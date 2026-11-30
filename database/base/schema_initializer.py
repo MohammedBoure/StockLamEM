@@ -26,7 +26,6 @@ _ALL_PERMISSIONS = [
     "nav_debts",
     "debts_management:view",
     "debts_management:settle",
-
     # --- تبويبات لوحة التحكم (Dashboard) ---
     "tab_dash_overview",
     "tab_dash_reception",
@@ -34,7 +33,6 @@ _ALL_PERMISSIONS = [
     "tab_dash_valuation",
     "tab_dash_waste",
     "tab_dash_alerts",
-
     # --- تبويبات البيانات الأساسية (Master Data) ---
     "tab_data_products",
     "tab_data_families",
@@ -49,27 +47,22 @@ _ALL_PERMISSIONS = [
     "tab_data_caisses",
     "tab_data_colors",
     "nav_clients",
-
     # --- تبويبات المشتريات (Procurement) ---
     "tab_proc_po",
     "tab_proc_reception",
     "tab_proc_credit",
     "tab_proc_reclamation",
-
     # --- تبويبات المخزن (Inventory) ---
     "tab_inv_list",
     "tab_inv_dispatch",
     "tab_inv_financials",
-
     # --- تبويبات السجل والتتبع (History) ---
     "tab_inv_history",
-
     # --- تبويبات المبيعات والتجارة (Sales, Wholesale & Invoices) ---
     "tab_wholesale_sales",
     "tab_sales_invoices",
     "tab_sales_returns",
     "tab_sales_payments",
-
     # --- تبويبات الإعدادات (Settings) ---
     "tab_config",
     "tab_auto_backup",
@@ -79,7 +72,6 @@ _ALL_PERMISSIONS = [
     "tab_system_logs",
     "tab_set_pdf",
     "tab_users",
-
     # --- إجراءات المنتجات والمشتريات ---
     "act_add_product",
     "act_edit_product",
@@ -87,7 +79,6 @@ _ALL_PERMISSIONS = [
     "act_create_po",
     "act_approve_po",
     "act_receive_po",
-
     # --- إجراءات الجرد والمخزن ---
     "act_inventory_create",
     "act_inventory_scan",
@@ -95,13 +86,11 @@ _ALL_PERMISSIONS = [
     "act_inventory_cancel",
     "act_inventory_export",
     "act_manage_stamps",
-
     # --- إجراءات مبيعات الجملة (Wholesale B2B Actions) ---
     "act_wholesale_create",
     "act_wholesale_validate",
     "act_wholesale_credit_override",
     "act_wholesale_pdf_export",
-
     # --- إجراءات نقطة البيع والكاشير (POS Actions) ---
     "act_create_sale",
     "act_validate_sale",
@@ -163,17 +152,15 @@ _ALL_PERMISSIONS = [
     "SAV_DIAGNOSTIC_RETURN",
     "SAV_RESTITUTION_CLOSE",
     "SAV_COMPENSATION_AUTO",
-    "STOCK_SCRAP_DECOMMISSION"
+    "STOCK_SCRAP_DECOMMISSION",
 ]
 # =============================================================================
 # 2. SCHEMA QUERIES (With Inline Alters)
 # =============================================================================
 SCHEMA_QUERIES = [
-
     """CREATE USER IF NOT EXISTS 'root'@'%' IDENTIFIED BY 'root';""",
     """GRANT ALL PRIVILEGES ON Lab_Inventory_Enterprise_DB.* TO 'root'@'%';""",
     """FLUSH PRIVILEGES;""",
-
     # --- 1. Users & Auth ---
     """CREATE TABLE IF NOT EXISTS Users (
         User_ID INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -185,17 +172,14 @@ SCHEMA_QUERIES = [
         Permissions JSON DEFAULT NULL,
         Created_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );""",
-
     # [Migration]: Ensure Permissions column exists for older DBs
     """ALTER TABLE Users ADD COLUMN Permissions JSON DEFAULT NULL;""",
-
     # --- 1.1 Company/PDF Settings ---
     """CREATE TABLE IF NOT EXISTS Company_Settings (
         Settings_ID INT PRIMARY KEY DEFAULT 1,
         Settings_Data JSON,
         Banner_Image LONGBLOB
     );""",
-
     """CREATE TABLE IF NOT EXISTS Company_Stamps (
         Stamp_ID INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         Stamp_Name VARCHAR(150) NOT NULL,
@@ -208,27 +192,23 @@ SCHEMA_QUERIES = [
         Created_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         Updated_At TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     );""",
-
     # --- 2. Master Data ---
     """CREATE TABLE IF NOT EXISTS Location_Types (
         Type_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Type_Name VARCHAR(50) NOT NULL UNIQUE,
         Description VARCHAR(150) NULL
     );""",
-
     """CREATE TABLE IF NOT EXISTS Product_Families (
         Family_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Family_Name VARCHAR(100) NOT NULL UNIQUE,
         Deleted_At DATETIME NULL
     );""",
-
     """CREATE TABLE IF NOT EXISTS Packaging_Units (
         Unit_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Unit_Name VARCHAR(50) NOT NULL UNIQUE,
         Description VARCHAR(150) NULL,
         Deleted_At DATETIME NULL
     );""",
-
     """CREATE TABLE IF NOT EXISTS Manufacturers (
         Manuf_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Manuf_Name VARCHAR(150) NOT NULL UNIQUE,
@@ -236,7 +216,6 @@ SCHEMA_QUERIES = [
         Website VARCHAR(200) NULL,
         Deleted_At DATETIME NULL
     );""",
-
     """CREATE TABLE IF NOT EXISTS Suppliers (
         Supplier_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Supplier_Name VARCHAR(255) NOT NULL UNIQUE,
@@ -254,7 +233,6 @@ SCHEMA_QUERIES = [
         Bank_Account_IBAN VARCHAR(150) NULL,
         Deleted_At DATETIME NULL
     );""",
-
     """CREATE TABLE IF NOT EXISTS External_Partners (
         Partner_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Partner_Name VARCHAR(255) NOT NULL UNIQUE,
@@ -274,7 +252,6 @@ SCHEMA_QUERIES = [
         Bank_Account_IBAN VARCHAR(150) NULL,
         Deleted_At DATETIME NULL
     );""",
-
     """CREATE TABLE IF NOT EXISTS Locations (
         Location_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Location_Name VARCHAR(100) NOT NULL,
@@ -285,10 +262,8 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Parent_Location_ID) REFERENCES Locations(Location_ID) ON DELETE SET NULL ON UPDATE CASCADE,
         FOREIGN KEY (Type_ID) REFERENCES Location_Types(Type_ID) ON DELETE SET NULL ON UPDATE CASCADE
     );""",
-
     """INSERT IGNORE INTO Location_Types (Type_Name) VALUES
        ('Bâtiment'), ('Étage'), ('Salle'), ('Réfrigérateur'), ('Congélateur'), ('Étagère'), ('Boîte');""",
-
     """CREATE TABLE IF NOT EXISTS Automates (
         Automate_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Automate_Name VARCHAR(150) NOT NULL UNIQUE,
@@ -299,13 +274,11 @@ SCHEMA_QUERIES = [
         Deleted_At DATETIME NULL,
         FOREIGN KEY (Location_ID) REFERENCES Locations(Location_ID) ON DELETE SET NULL ON UPDATE CASCADE
     );""",
-
     """CREATE TABLE IF NOT EXISTS Waste_Reasons (
         Reason_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Reason_Name VARCHAR(100) NOT NULL,
         Is_Active BOOLEAN DEFAULT TRUE
     );""",
-
     """CREATE TABLE IF NOT EXISTS Products_Master (
         Product_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Product_Name VARCHAR(255) NOT NULL,
@@ -335,7 +308,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Manuf_ID) REFERENCES Manufacturers(Manuf_ID) ON UPDATE CASCADE,
         FOREIGN KEY (Preferred_Automate_ID) REFERENCES Automates(Automate_ID) ON DELETE SET NULL ON UPDATE CASCADE
     );""",
-
     """ALTER TABLE Products_Master ADD COLUMN Default_Selling_Price_HT DECIMAL(15, 2) DEFAULT 0.00;""",
     """ALTER TABLE Products_Master ADD COLUMN Selling_Price_HT_2 DECIMAL(15, 2) DEFAULT 0.00;""",
     """ALTER TABLE Products_Master ADD COLUMN Selling_Price_HT_3 DECIMAL(15, 2) DEFAULT 0.00;""",
@@ -344,7 +316,6 @@ SCHEMA_QUERIES = [
     """ALTER TABLE Products_Master ADD COLUMN Show_In_Alerts BOOLEAN NULL DEFAULT NULL;""",
     """UPDATE Products_Master SET Show_In_Alerts = TRUE WHERE Show_In_Alerts IS NULL;""",
     """ALTER TABLE Products_Master MODIFY COLUMN Show_In_Alerts BOOLEAN NOT NULL DEFAULT FALSE;""",
-
     """CREATE TABLE IF NOT EXISTS Product_Documents (
         Doc_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Product_ID INT UNSIGNED NOT NULL,
@@ -353,7 +324,6 @@ SCHEMA_QUERIES = [
         Upload_Date DATETIME DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (Product_ID) REFERENCES Products_Master(Product_ID) ON DELETE CASCADE ON UPDATE CASCADE
     );""",
-
     # --- 3. Procurement Cycle ---
     """
     CREATE TABLE IF NOT EXISTS Purchase_Orders (
@@ -375,11 +345,9 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Created_By) REFERENCES Users(User_ID)
     );
     """,
-
     # [Migration]: Purchase_Orders
     """ALTER TABLE Purchase_Orders ADD COLUMN Supplier_Invoice_Ref VARCHAR(150) NULL;""",
     """ALTER TABLE Purchase_Orders ADD COLUMN Deleted_At DATETIME NULL;""",
-
     """CREATE TABLE IF NOT EXISTS PO_Details (
         ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         PO_ID BIGINT UNSIGNED NOT NULL,
@@ -395,7 +363,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (PO_ID) REFERENCES Purchase_Orders(PO_ID) ON DELETE CASCADE ON UPDATE CASCADE,
         FOREIGN KEY (Product_ID) REFERENCES Products_Master(Product_ID) ON UPDATE CASCADE
     );""",
-
     # --- 4. Inventory & Reception ---
     """
     CREATE TABLE IF NOT EXISTS Reception_Log (
@@ -421,11 +388,9 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Received_By) REFERENCES Users(User_ID)
     );
     """,
-
     # [Migration]: Reception_Log
     """ALTER TABLE Reception_Log ADD COLUMN Variance_Notes TEXT NULL;""",
     """ALTER TABLE Reception_Log ADD COLUMN Total_Discount DECIMAL(15,2) DEFAULT 0.00;""",
-
     """CREATE TABLE IF NOT EXISTS Reception_Details (
         Detail_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         BR_ID INT UNSIGNED NOT NULL,
@@ -439,7 +404,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (PO_Detail_ID) REFERENCES PO_Details(ID) ON DELETE SET NULL ON UPDATE CASCADE,
         FOREIGN KEY (Product_ID) REFERENCES Products_Master(Product_ID) ON UPDATE CASCADE
     );""",
-
     """CREATE TABLE IF NOT EXISTS Inventory_Batches (
         Batch_ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
         Internal_Barcode VARCHAR(50) NULL,
@@ -468,7 +432,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (PO_ID) REFERENCES Purchase_Orders(PO_ID) ON DELETE SET NULL ON UPDATE CASCADE,
         FOREIGN KEY (BR_ID) REFERENCES Reception_Log(BR_ID) ON DELETE SET NULL ON UPDATE CASCADE
     );""",
-
     """ALTER TABLE Inventory_Batches DROP INDEX uq_inventory_internal_barcode;""",
     """ALTER TABLE Inventory_Batches ADD COLUMN Selling_Price_HT DECIMAL(15, 2) DEFAULT 0.00;""",
     """ALTER TABLE Inventory_Batches ADD COLUMN Selling_Price_HT_2 DECIMAL(15, 2) DEFAULT 0.00;""",
@@ -480,7 +443,6 @@ SCHEMA_QUERIES = [
     """ALTER TABLE Inventory_Batches ADD CONSTRAINT fk_batch_supplier FOREIGN KEY (Supplier_ID) REFERENCES Suppliers(Supplier_ID) ON DELETE SET NULL ON UPDATE CASCADE;""",
     """ALTER TABLE Products_Master ADD COLUMN POS_Priority_Group INT NULL DEFAULT NULL;""",
     """ALTER TABLE Products_Master ADD INDEX idx_pos_priority_group (POS_Priority_Group);""",
-
     """CREATE TABLE IF NOT EXISTS Price_Change_Log (
         Log_ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Product_ID INT UNSIGNED NOT NULL,
@@ -499,7 +461,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Batch_ID) REFERENCES Inventory_Batches(Batch_ID) ON DELETE SET NULL ON UPDATE CASCADE,
         FOREIGN KEY (Changed_By_User_ID) REFERENCES Users(User_ID) ON DELETE SET NULL ON UPDATE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;""",
-
     """CREATE TABLE IF NOT EXISTS Inventory_Count_Sessions (
         Session_ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Session_Name VARCHAR(150) NOT NULL,
@@ -515,10 +476,8 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Created_By) REFERENCES Users(User_ID) ON DELETE SET NULL ON UPDATE CASCADE,
         FOREIGN KEY (Applied_By) REFERENCES Users(User_ID) ON DELETE SET NULL ON UPDATE CASCADE
     );""",
-
     """ALTER TABLE Inventory_Count_Sessions ADD COLUMN Applied_At DATETIME NULL;""",
     """ALTER TABLE Inventory_Count_Sessions ADD COLUMN Applied_By INT UNSIGNED NULL;""",
-
     """CREATE TABLE IF NOT EXISTS Inventory_Count_Lines (
         Line_ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Session_ID BIGINT UNSIGNED NOT NULL,
@@ -536,7 +495,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Product_ID) REFERENCES Products_Master(Product_ID) ON DELETE SET NULL ON UPDATE CASCADE,
         UNIQUE KEY uq_inventory_count_line_batch (Session_ID, Batch_ID)
     );""",
-
     """CREATE TABLE IF NOT EXISTS Inventory_Count_Scans (
         Scan_ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Session_ID BIGINT UNSIGNED NOT NULL,
@@ -550,7 +508,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Line_ID) REFERENCES Inventory_Count_Lines(Line_ID) ON DELETE SET NULL ON UPDATE CASCADE,
         FOREIGN KEY (Scanned_By) REFERENCES Users(User_ID) ON DELETE SET NULL ON UPDATE CASCADE
     );""",
-
     """CREATE TABLE IF NOT EXISTS Active_Containers (
         Container_ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Parent_Batch_ID BIGINT UNSIGNED NOT NULL,
@@ -565,7 +522,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Product_ID) REFERENCES Products_Master(Product_ID) ON UPDATE CASCADE,
         FOREIGN KEY (Current_Location_ID) REFERENCES Locations(Location_ID) ON DELETE SET NULL ON UPDATE CASCADE
     );""",
-
     # --- 5. External & Transfers ---
     """CREATE TABLE IF NOT EXISTS External_Transfer_Log (
         Transfer_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -585,7 +541,6 @@ SCHEMA_QUERIES = [
     """ALTER TABLE External_Transfer_Log ADD COLUMN Ref_Transfer_ID INT UNSIGNED NULL DEFAULT NULL;""",
     """ALTER TABLE External_Transfer_Log ADD CONSTRAINT fk_ref_transfer FOREIGN KEY (Ref_Transfer_ID) REFERENCES External_Transfer_Log(Transfer_ID) ON DELETE SET NULL;""",
     """ALTER TABLE external_partners MODIFY COLUMN Partner_Type ENUM('Laboratory', 'Doctor', 'Hospital', 'Pharmacy', 'CareRoom', 'Clinic', 'Other');""",
-
     """CREATE TABLE IF NOT EXISTS External_Transfer_Details (
         Detail_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Transfer_ID INT UNSIGNED NOT NULL,
@@ -599,7 +554,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Product_ID) REFERENCES Products_Master(Product_ID) ON UPDATE CASCADE,
         FOREIGN KEY (Batch_ID) REFERENCES Inventory_Batches(Batch_ID)
     );""",
-
     # --- 6. Sales & Clients ---
     """CREATE TABLE IF NOT EXISTS Clients (
         Client_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -615,7 +569,6 @@ SCHEMA_QUERIES = [
         Created_At DATETIME DEFAULT CURRENT_TIMESTAMP,
         Deleted_At DATETIME NULL
     );""",
-
     """CREATE TABLE IF NOT EXISTS POS_Terminals (
         Terminal_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Terminal_Code VARCHAR(100) NOT NULL UNIQUE,
@@ -623,7 +576,6 @@ SCHEMA_QUERIES = [
         Is_Active BOOLEAN DEFAULT TRUE,
         Created_At DATETIME DEFAULT CURRENT_TIMESTAMP
     );""",
-
     """CREATE TABLE IF NOT EXISTS POS_Cash_Sessions (
         Cash_Session_ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Session_No VARCHAR(100) NOT NULL UNIQUE,
@@ -645,13 +597,11 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Opened_By) REFERENCES Users(User_ID) ON DELETE SET NULL,
         FOREIGN KEY (Closed_By) REFERENCES Users(User_ID) ON DELETE SET NULL
     );""",
-
     """CREATE TABLE IF NOT EXISTS Sales_Invoice_Sequences (
         Year_Num INT UNSIGNED NOT NULL PRIMARY KEY,
         Next_Seq INT UNSIGNED NOT NULL DEFAULT 1,
         Updated_At DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     );""",
-
     """CREATE TABLE IF NOT EXISTS Sales_Invoices (
         Invoice_ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Invoice_No VARCHAR(100) NULL,
@@ -675,7 +625,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Terminal_ID) REFERENCES POS_Terminals(Terminal_ID) ON DELETE SET NULL,
         FOREIGN KEY (Cash_Session_ID) REFERENCES POS_Cash_Sessions(Cash_Session_ID) ON DELETE SET NULL
     );""",
-
     """ALTER TABLE Sales_Invoices MODIFY COLUMN Client_ID INT UNSIGNED NULL;""",
     """ALTER TABLE Sales_Invoices ADD COLUMN Invoice_No VARCHAR(100) NULL;""",
     """ALTER TABLE Sales_Invoices ADD COLUMN Terminal_ID INT UNSIGNED NULL;""",
@@ -684,7 +633,6 @@ SCHEMA_QUERIES = [
     """ALTER TABLE Sales_Invoices ADD COLUMN Payment_Method ENUM('Cash', 'Card', 'Transfer', 'Versement', 'Other') DEFAULT 'Cash';""",
     """ALTER TABLE Sales_Invoices ADD CONSTRAINT fk_sales_terminal FOREIGN KEY (Terminal_ID) REFERENCES POS_Terminals(Terminal_ID) ON DELETE SET NULL;""",
     """ALTER TABLE Sales_Invoices ADD CONSTRAINT fk_sales_cash_session FOREIGN KEY (Cash_Session_ID) REFERENCES POS_Cash_Sessions(Cash_Session_ID) ON DELETE SET NULL;""",
-
     """CREATE TABLE IF NOT EXISTS Sales_Details (
         Detail_ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Invoice_ID BIGINT UNSIGNED NOT NULL,
@@ -700,7 +648,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Product_ID) REFERENCES Products_Master(Product_ID) ON UPDATE CASCADE,
         FOREIGN KEY (Batch_ID) REFERENCES Inventory_Batches(Batch_ID) ON UPDATE CASCADE
     );""",
-
     """CREATE TABLE IF NOT EXISTS Client_Payments (
         Payment_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Client_ID INT UNSIGNED NOT NULL,
@@ -716,7 +663,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Invoice_ID) REFERENCES Sales_Invoices(Invoice_ID) ON DELETE SET NULL,
         FOREIGN KEY (Created_By) REFERENCES Users(User_ID) ON DELETE SET NULL
     );""",
-
     """CREATE TABLE IF NOT EXISTS Client_Credit_Notes (
         Credit_Note_ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Client_ID INT UNSIGNED NOT NULL,
@@ -733,7 +679,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Invoice_ID) REFERENCES Sales_Invoices(Invoice_ID) ON DELETE SET NULL,
         FOREIGN KEY (Created_By) REFERENCES Users(User_ID) ON DELETE SET NULL
     );""",
-
     """CREATE TABLE IF NOT EXISTS Client_Credit_Note_Details (
         Detail_ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Credit_Note_ID BIGINT UNSIGNED NOT NULL,
@@ -748,7 +693,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Product_ID) REFERENCES Products_Master(Product_ID) ON UPDATE CASCADE,
         FOREIGN KEY (Batch_ID) REFERENCES Inventory_Batches(Batch_ID) ON DELETE SET NULL
     );""",
-
     # --- 7. Audit Trail ---
     """CREATE TABLE IF NOT EXISTS Stock_Movement_Log (
         Movement_ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -773,9 +717,7 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Container_ID) REFERENCES Active_Containers(Container_ID) ON UPDATE CASCADE,
         FOREIGN KEY (Reason_ID) REFERENCES Waste_Reasons(Reason_ID) ON DELETE SET NULL ON UPDATE CASCADE
     );""",
-
     """ALTER TABLE Stock_Movement_Log MODIFY COLUMN Movement_Type ENUM('Purchase_Receive', 'Open_Pack', 'Patient_Test', 'QC_Run', 'Calibration', 'Adjustment', 'Waste', 'Transfer', 'External_Transfer', 'Transfer_Return', 'Return_To_Supplier', 'Sale', 'Sale_Return') NOT NULL;""",
-
     """CREATE TABLE IF NOT EXISTS Supplier_Credit_Notes (
         Credit_Note_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Credit_Note_Ref VARCHAR(150) NOT NULL,
@@ -794,7 +736,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (BR_ID) REFERENCES Reception_Log(BR_ID) ON DELETE SET NULL,
         FOREIGN KEY (Created_By) REFERENCES Users(User_ID)
     );""",
-
     """CREATE TABLE IF NOT EXISTS Credit_Note_Details (
         Detail_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Credit_Note_ID INT UNSIGNED NOT NULL,
@@ -809,7 +750,6 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Product_ID) REFERENCES Products_Master(Product_ID),
         FOREIGN KEY (Batch_ID) REFERENCES Inventory_Batches(Batch_ID) ON DELETE SET NULL
     );""",
-
     """CREATE TABLE IF NOT EXISTS Supplier_Payments (
         Payment_ID INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         Supplier_ID INT UNSIGNED NOT NULL,
@@ -823,11 +763,9 @@ SCHEMA_QUERIES = [
         FOREIGN KEY (Supplier_ID) REFERENCES Suppliers(Supplier_ID) ON UPDATE CASCADE,
         FOREIGN KEY (Created_By) REFERENCES Users(User_ID)
     );""",
-
     # [Migration]: Supplier_Payments
     """ALTER TABLE Supplier_Payments ADD COLUMN BR_ID INT UNSIGNED NULL;""",
     """ALTER TABLE Supplier_Payments ADD CONSTRAINT fk_payment_br FOREIGN KEY (BR_ID) REFERENCES Reception_Log(BR_ID) ON DELETE SET NULL;""",
-
     """CREATE TABLE IF NOT EXISTS SystemLogs (
         id INT PRIMARY KEY AUTO_INCREMENT,
         user_id INT UNSIGNED,
@@ -838,7 +776,6 @@ SCHEMA_QUERIES = [
         ip_address VARCHAR(50),
         FOREIGN KEY (user_id) REFERENCES Users(User_ID) ON DELETE SET NULL
     );""",
-
     """CREATE TABLE IF NOT EXISTS Print_Templates (
         id INT PRIMARY KEY AUTO_INCREMENT,
         template_type VARCHAR(50) NOT NULL,
@@ -848,11 +785,9 @@ SCHEMA_QUERIES = [
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         UNIQUE KEY idx_type_name (template_type, name)
     );""",
-
     # [Migration]: Expand Barcode columns for multiple barcodes support
     """ALTER TABLE Products_Master MODIFY COLUMN Barcode VARCHAR(255) NULL;""",
     """ALTER TABLE Inventory_Batches MODIFY COLUMN External_Barcode VARCHAR(255) NULL;""",
-
     # [Migration]: Wholesale & Retail Architecture Schema Enhancements
     """ALTER TABLE Locations ADD COLUMN Visibility ENUM('Private', 'Public') NOT NULL DEFAULT 'Private';""",
     """ALTER TABLE Locations ADD COLUMN Allow_POS_Sales BOOLEAN NOT NULL DEFAULT FALSE;""",
@@ -1142,7 +1077,7 @@ SCHEMA_QUERIES = [
         Assigned_User_ID INT UNSIGNED NULL,
         Is_Active BOOLEAN NOT NULL DEFAULT TRUE,
         Updated_At DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"""
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;""",
 ]
 
 INDEX_QUERIES = [
@@ -1180,8 +1115,9 @@ INDEX_QUERIES = [
     "CREATE INDEX idx_client_credit_client ON Client_Credit_Notes(Client_ID);",
     "CREATE INDEX idx_locations_visibility_pos ON Locations(Visibility, Allow_POS_Sales);",
     "CREATE INDEX idx_batch_parent_type ON Inventory_Batches(Parent_Batch_ID, Batch_Type);",
-    "CREATE INDEX idx_sales_type_due_date ON Sales_Invoices(Sale_Type, Due_Date);"
+    "CREATE INDEX idx_sales_type_due_date ON Sales_Invoices(Sale_Type, Due_Date);",
 ]
+
 
 class SchemaInitializerMixin:
     """Mixin that provides _initialize_schema() to the Database class."""
@@ -1201,7 +1137,10 @@ class SchemaInitializerMixin:
                 INSERT INTO Users (Username, Password, Role, Full_Name, Permissions)
                 VALUES (%s, %s, %s, %s, %s)
             """
-            cursor.execute(query, ('admin', plain_pw, 'Admin', 'Administrateur Système', perms_json))
+            cursor.execute(
+                query,
+                ("admin", plain_pw, "Admin", "Administrateur Système", perms_json),
+            )
         else:
             cursor.execute("SELECT Permissions FROM Users WHERE Username = 'admin'")
             res = cursor.fetchone()
@@ -1224,7 +1163,7 @@ class SchemaInitializerMixin:
             if updated:
                 cursor.execute(
                     "UPDATE Users SET Permissions = %s WHERE Username = 'admin'",
-                    (json.dumps(current_perms),)
+                    (json.dumps(current_perms),),
                 )
 
     def _initialize_schema(self):
@@ -1254,7 +1193,9 @@ class SchemaInitializerMixin:
                                 "would conflict; no existing data was changed."
                             )
                         else:
-                            logging.warning(f"Schema warning during query '{query[:30]}...': {err}")
+                            logging.warning(
+                                f"Schema warning during query '{query[:30]}...': {err}"
+                            )
 
                 logging.info("Creating performance indexes...")
                 for query in INDEX_QUERIES:
@@ -1263,7 +1204,7 @@ class SchemaInitializerMixin:
                         while cursor.nextset():
                             pass
                     except mysql.connector.Error as err:
-                        if err.errno == 1061: # Duplicate index name
+                        if err.errno == 1061:  # Duplicate index name
                             pass
                         elif err.errno == 1022:
                             logging.info(
