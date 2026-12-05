@@ -54,7 +54,8 @@ class TestStockActuelSimplified(unittest.TestCase):
         self.assertTrue(tab.table.isColumnHidden(8))   # Date Exp.
         self.assertTrue(tab.table.isColumnHidden(15))  # Automate
 
-        # Re-applying Admin permissions must NOT unhide Prix U. HT
+        # Re-applying permissions with tab_inv_financials must NOT unhide Prix U. HT
+        tab.current_user = {"Permissions": {"tab_inv_financials": True}}
         tab.apply_role_permissions("Admin")
         self.assertTrue(tab.table.isColumnHidden(3))
         self.assertFalse(tab.table.isColumnHidden(4))

@@ -18,12 +18,10 @@ from .widgets.procurement.procurement_tabs import ProcurementTab
 from .widgets.inventory.inventory_tabs import InventoryTab
 from .widgets.master_data.manufacturers_tab import ManufacturersTab
 from .widgets.master_data.locations_tab import LocationsTab
-from .widgets.master_data.automates_tab import AutomatesTab
 from .widgets.master_data.waste_reasons_tab import WasteReasonsTab
 from .widgets.settings.settings_tab import SettingsTab
 from .widgets.settings.local_settings import LocalSettingsStore
 from .widgets.master_data.product_families_tab import ProductFamiliesTab
-from .widgets.master_data.packaging_units_tab import PackagingUnitsTab
 from .widgets.users import UserManagementTab
 from .widgets.master_data.external_partners_tab import ExternalPartnersTab
 from .widgets.history import MovementHistoryTab
@@ -32,6 +30,7 @@ from .hardware.raw_input_filter import MultiScannerHIDManager, WindowsRawInputFi
 from .navigation_permissions import has_permission as check_permission, has_navigation_permission as check_navigation_permission
 from database.auto_backup_worker import AutoBackupWorker
 from database import active_user_id
+from i18n import get_translator, is_rtl, set_language as set_app_language, tr
 from branding import (
     get_app_name,
     get_logo_path,
@@ -48,6 +47,9 @@ class MainWindow(QMainWindow):
         self.current_user = current_user
         self.connection_error = connection_error
         self.local_settings = LocalSettingsStore(current_user)
+        saved_user_lang = self.local_settings.load_general({}).get("language")
+        if saved_user_lang:
+            set_app_language(saved_user_lang)
         if self.data_manager is not None:
             self.data_manager.current_user = current_user
             self.data_manager.local_settings = self.local_settings
@@ -70,15 +72,38 @@ class MainWindow(QMainWindow):
         self.sidebar_full_width = 240
         self.sidebar_compact_width = 70
         self.button_texts = {}
+        self.nav_text_keys = {
+            0: "nav.dashboard",
+            1: "nav.master_data",
+            16: "nav.clients",
+            2: "nav.procurement",
+            3: "nav.inventory",
+            8: "nav.reclamations",
+            14: "nav.bureaux",
+            17: "nav.versement",
+            18: "nav.paiement_livraison",
+            19: "nav.treasury",
+            20: "nav.decharges",
+            15: "nav.sav",
+            7: "nav.history",
+            5: "nav.users",
+            4: "nav.settings",
+        }
+        self.nav_tooltip_keys = {
+            14: "nav.tooltip_bureaux",
+            15: "nav.tooltip_sav",
+            17: "nav.tooltip_versement",
+            18: "nav.tooltip_paiement_livraison",
+            19: "nav.tooltip_treasury",
+        }
         self.button_tooltips = {
-            14: "Bureaux Opérationnels (Commandes, Caisse, Sortie)",
-            15: "Service Après-Vente (SAV) & Réparations",
-            17: "Gestion des Versements",
-            18: "Suivi Paiement à la Livraison",
-            19: "Trésorerie & Flux Financiers (Solde, Entrées, Sorties, Transferts)",
+            btn_id: tr(key) for btn_id, key in self.nav_tooltip_keys.items()
         }
 
-        full_name = self.current_user.get('Full_Name', 'Utilisateur') if self.current_user else 'Invité'
+        full_name = (
+            self.current_user.get('Full_Name') or tr("nav.default_user")
+            if self.current_user else tr("nav.guest")
+        )
         self.setWindowTitle(f"{get_app_name()} | {full_name}")
 
         logo_path = get_logo_path()
@@ -147,6 +172,9 @@ class MainWindow(QMainWindow):
         if self.data_manager and not self.connection_error:
             self.auto_backup_thread = AutoBackupWorker(self.data_manager)
             self.auto_backup_thread.start()
+
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
 
 
@@ -261,11 +289,11 @@ class MainWindow(QMainWindow):
         text_layout.setContentsMargins(0, 2, 0, 2)
         text_layout.setSpacing(0)
         lbl_title = QLabel(get_app_name())
-        lbl_title.setStyleSheet("font-family: 'Segoe UI', sans-serif; font-size: 16px; font-weight: 800; color: #2c3e50;")
-        lbl_sub = QLabel("gestion de stock")
-        lbl_sub.setStyleSheet("font-size: 10px; font-weight: 600; color: #007572; letter-spacing: 1px;")
+        lbl_title.setStyleSheet("font-family: 'Cairo', 'Segoe UI', sans-serif; font-size: 16px; font-weight: 800; color: #2c3e50;")
+        self.lbl_sub = QLabel(tr("nav.subtitle"))
+        self.lbl_sub.setStyleSheet("font-size: 10px; font-weight: 600; color: #007572; letter-spacing: 1px;")
         text_layout.addWidget(lbl_title)
-        text_layout.addWidget(lbl_sub)
+        text_layout.addWidget(self.lbl_sub)
 
         self.btn_toggle = QPushButton()
         self.btn_toggle.setObjectName("btn_sidebar_toggle")
@@ -273,7 +301,7 @@ class MainWindow(QMainWindow):
         self.btn_toggle.setIconSize(QSize(18, 18))
         self.btn_toggle.setFixedSize(34, 34)
         self.btn_toggle.setCursor(Qt.PointingHandCursor)
-        self.btn_toggle.setToolTip("Réduire la barre latérale")
+        self.btn_toggle.setToolTip(tr("nav.collapse_sidebar"))
         self.btn_toggle.clicked.connect(self.toggle_sidebar_compact)
 
         self.update_header_layout(compact=False)
@@ -290,21 +318,21 @@ class MainWindow(QMainWindow):
         self.nav_group.idClicked.connect(self.switch_page)
 
         buttons_info = [
-            (0, "Tableau de Bord", "dashboard"),
-            (1, "Données de Base", "master_data"),
-            (16, "Clients", "clients"),
-            (2, "Achats && Entrées", "procurement"),
-            (3, "Stock && Magasin", "inventory"),
-            (8, "Réclamations", "reclamations"),
-            (14, "Bureaux", "barcode_scan"),
-            (17, "Versement", "kpi_wallet"),
-            (18, "Paiement Livraison", "truck_delivery"),
-            (19, "Trésorerie", "treasury"),
-            (20, "Décharges", "return_arrow"),
-            (15, "SAV", "wrench_sav"),
-            (7, "Traçabilité", "history"),
-            (5, "Utilisateurs", "users"),
-            (4, "Paramètres", "settings"),
+            (0, tr("nav.dashboard"), "dashboard"),
+            (1, tr("nav.master_data"), "master_data"),
+            (16, tr("nav.clients"), "clients"),
+            (2, tr("nav.procurement"), "procurement"),
+            (3, tr("nav.inventory"), "inventory"),
+            (8, tr("nav.reclamations"), "reclamations"),
+            (14, tr("nav.bureaux"), "barcode_scan"),
+            (17, tr("nav.versement"), "kpi_wallet"),
+            (18, tr("nav.paiement_livraison"), "truck_delivery"),
+            (19, tr("nav.treasury"), "treasury"),
+            (20, tr("nav.decharges"), "return_arrow"),
+            (15, tr("nav.sav"), "wrench_sav"),
+            (7, tr("nav.history"), "history"),
+            (5, tr("nav.users"), "users"),
+            (4, tr("nav.settings"), "settings"),
         ]
 
         nav_scroll = QScrollArea()
@@ -340,16 +368,117 @@ class MainWindow(QMainWindow):
         nav_scroll.setWidget(nav_widget)
         sidebar_layout.addWidget(nav_scroll, 1)
 
-        self.btn_logout = QPushButton("Déconnexion")
+        self.btn_logout = QPushButton(tr("nav.logout"))
         self.btn_logout.setIcon(get_duotone_icon("logout", size=48))
         self.btn_logout.setIconSize(QSize(22, 22))
         self.btn_logout.setProperty("class", "logout_button")
         self.btn_logout.setCursor(Qt.PointingHandCursor)
         self.btn_logout.clicked.connect(self.logout)
-        self.button_texts[self.btn_logout] = "Déconnexion"
+        self.button_texts[self.btn_logout] = tr("nav.logout")
         sidebar_layout.addWidget(self.btn_logout)
 
         self.main_layout.addWidget(self.sidebar_container)
+
+    def retranslate_ui(self):
+        """Met à jour dynamiquement la direction RTL/LTR et les textes de la fenêtre principale."""
+        rtl_flag = is_rtl()
+        direction = Qt.LayoutDirection.RightToLeft if rtl_flag else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+        self.setProperty("rtl", rtl_flag)
+        self.sidebar_container.setProperty("rtl", rtl_flag)
+
+        full_name = (
+            self.current_user.get('Full_Name') or tr("nav.default_user")
+            if self.current_user else tr("nav.guest")
+        )
+        self.setWindowTitle(f"{get_app_name()} | {full_name}")
+
+        if hasattr(self, "lbl_sub"):
+            self.lbl_sub.setText(tr("nav.subtitle"))
+
+        self.button_tooltips = {
+            btn_id: tr(key) for btn_id, key in self.nav_tooltip_keys.items()
+        }
+
+        for btn_id, key in self.nav_text_keys.items():
+            btn = self.nav_group.button(btn_id)
+            if btn:
+                text = tr(key)
+                self.button_texts[btn] = text
+                if self.is_sidebar_expanded:
+                    btn.setText(text)
+                    btn.setToolTip(self.button_tooltips.get(btn_id, ""))
+                else:
+                    btn.setText("")
+                    btn.setToolTip(self.button_tooltips.get(btn_id, text.replace("&&", "&")))
+
+        logout_text = tr("nav.logout")
+        self.button_texts[self.btn_logout] = logout_text
+        if self.is_sidebar_expanded:
+            self.btn_logout.setText(logout_text)
+            self.btn_logout.setToolTip("")
+        else:
+            self.btn_logout.setText("")
+            self.btn_logout.setToolTip(logout_text)
+
+        self.btn_toggle.setToolTip(
+            tr("nav.collapse_sidebar") if self.is_sidebar_expanded else tr("nav.expand_sidebar")
+        )
+
+        # Mettre à jour les titres des onglets des pages chargées (0, 1, 2, 3, 4)
+        self._retranslate_loaded_page_tabs()
+
+        for w in (self, self.sidebar_container):
+            w.style().unpolish(w)
+            w.style().polish(w)
+
+    def _retranslate_loaded_page_tabs(self):
+        """Met à jour dynamiquement les titres des sous-onglets des pages déjà chargées."""
+        page_tab_mappings = {
+            0: (
+                ("page_overview", "tabs_main.dashboard.overview"),
+                ("page_monthly_profit", "tabs_main.dashboard.monthly_profit"),
+                ("page_family_reception", "tabs_main.dashboard.family_reception"),
+                ("page_consumption", "tabs_main.dashboard.consumption"),
+                ("page_valuation", "tabs_main.dashboard.valuation"),
+                ("page_waste", "tabs_main.dashboard.waste"),
+                ("page_alerts", "tabs_main.dashboard.alerts"),
+            ),
+            1: (
+                ("tab_products", "tabs_main.master_data.products"),
+                ("tab_families", "tabs_main.master_data.families"),
+                ("tab_suppliers", "tabs_main.master_data.suppliers"),
+                ("tab_manufacturers", "tabs_main.master_data.manufacturers"),
+                ("tab_partners", "tabs_main.master_data.partners"),
+                ("tab_locations", "tabs_main.master_data.locations"),
+                ("tab_waste", "tabs_main.master_data.waste_reasons"),
+                ("tab_decharge_types", "tabs_main.master_data.decharge_types"),
+            ),
+            2: (
+                ("po_tab", "tabs_main.procurement.po"),
+                ("history_tab", "tabs_main.procurement.reception"),
+                ("credit_tab", "tabs_main.procurement.credit"),
+                ("reclamation_tab", "tabs_main.procurement.reclamation"),
+            ),
+            3: (
+                ("batches_tab", "tabs_main.inventory.batches"),
+                ("dispatch_tab", "tabs_main.inventory.dispatch"),
+            ),
+        }
+
+        for page_id in (0, 1, 2, 3, 4):
+            widget = self.loaded_pages.get(page_id)
+            if widget is None:
+                continue
+            if hasattr(widget, "retranslate_tab_titles"):
+                widget.retranslate_tab_titles()
+            elif page_id in page_tab_mappings and hasattr(widget, "tabs"):
+                for attr_name, i18n_key in page_tab_mappings[page_id]:
+                    sub_tab = getattr(widget, attr_name, None)
+                    if sub_tab is not None:
+                        idx = widget.tabs.indexOf(sub_tab)
+                        if idx != -1:
+                            widget.tabs.setTabText(idx, tr(i18n_key))
 
     def toggle_sidebar_compact(self):
         if self.sidebar_container.width() == 0:
@@ -371,7 +500,7 @@ class MainWindow(QMainWindow):
             self.sidebar_container.setProperty("state", "compact")
             self.update_header_layout(compact=True)
             self.btn_toggle.setIcon(get_duotone_icon("expand", size=18))
-            self.btn_toggle.setToolTip("Développer la barre latérale")
+            self.btn_toggle.setToolTip(tr("nav.expand_sidebar"))
             for btn in self.nav_group.buttons() + [self.btn_logout]:
                 btn.setText("")
                 btn_id = self.nav_group.id(btn)
@@ -383,7 +512,7 @@ class MainWindow(QMainWindow):
             self.sidebar_container.setProperty("state", "expanded")
             self.update_header_layout(compact=False)
             self.btn_toggle.setIcon(get_duotone_icon("collapse", size=18))
-            self.btn_toggle.setToolTip("Réduire la barre latérale")
+            self.btn_toggle.setToolTip(tr("nav.collapse_sidebar"))
             for btn in self.nav_group.buttons() + [self.btn_logout]:
                 btn.setText(self.button_texts[btn])
                 btn_id = self.nav_group.id(btn)
@@ -401,8 +530,8 @@ class MainWindow(QMainWindow):
         # إظهار رسالة تأكيد باللغة الفرنسية (لتطابق باقي النظام)
         reply = QMessageBox.question(
             self,
-            "Confirmation de sortie",
-            "Voulez-vous vraiment quitter l'application ?",
+            tr("nav.exit_title"),
+            tr("nav.exit_confirm"),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No
         )
@@ -461,8 +590,8 @@ class MainWindow(QMainWindow):
         """تسجيل الخروج مع طلب التأكيد"""
         ans = QMessageBox.question(
             self,
-            "Confirmation",
-            "Voulez-vous vraiment vous déconnecter ?",
+            tr("common.confirm"),
+            tr("nav.logout_confirm"),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No
         )
@@ -497,19 +626,19 @@ class MainWindow(QMainWindow):
             widget = DashboardTab(self.data_manager)
             widget.tabs.setIconSize(QSize(16, 16))
             if self.has_permission("tab_dash_overview"):
-                widget.tabs.addTab(widget.page_overview, get_duotone_icon("dashboard", 16), "Vue d'ensemble")
+                widget.tabs.addTab(widget.page_overview, get_duotone_icon("dashboard", 16), tr("tabs_main.dashboard.overview"))
             if self.has_permission("tab_dash_overview") or self.has_permission("tab_dash_valuation"):
-                widget.tabs.addTab(widget.page_monthly_profit, get_duotone_icon("profit_chart", 16), "Bénéfices Mensuels")
+                widget.tabs.addTab(widget.page_monthly_profit, get_duotone_icon("profit_chart", 16), tr("tabs_main.dashboard.monthly_profit"))
             if self.has_permission("tab_dash_reception"):
-                widget.tabs.addTab(widget.page_family_reception, get_duotone_icon("receipt_in", 16), "Entrées par Famille")
+                widget.tabs.addTab(widget.page_family_reception, get_duotone_icon("receipt_in", 16), tr("tabs_main.dashboard.family_reception"))
             if self.has_permission("tab_dash_consumption"):
-                widget.tabs.addTab(widget.page_consumption, get_duotone_icon("consumption", 16), "Consommation")
+                widget.tabs.addTab(widget.page_consumption, get_duotone_icon("consumption", 16), tr("tabs_main.dashboard.consumption"))
             if self.has_permission("tab_dash_valuation"):
-                widget.tabs.addTab(widget.page_valuation, get_duotone_icon("valuation", 16), "Valorisation")
+                widget.tabs.addTab(widget.page_valuation, get_duotone_icon("valuation", 16), tr("tabs_main.dashboard.valuation"))
             if self.has_permission("tab_dash_waste"):
-                widget.tabs.addTab(widget.page_waste, get_duotone_icon("waste_bin", 16), "Pertes")
+                widget.tabs.addTab(widget.page_waste, get_duotone_icon("waste_bin", 16), tr("tabs_main.dashboard.waste"))
             if self.has_permission("tab_dash_alerts"):
-                widget.tabs.addTab(widget.page_alerts, get_duotone_icon("alert_warning", 16), "Alertes")
+                widget.tabs.addTab(widget.page_alerts, get_duotone_icon("alert_warning", 16), tr("tabs_main.dashboard.alerts"))
 
         # --- 1. Master Data (Données de Base) ---
         elif page_id == 1:
@@ -518,44 +647,36 @@ class MainWindow(QMainWindow):
             widget.tabs.setIconSize(QSize(16, 16))
 
             if self.has_permission("tab_data_products"):
-                widget.tabs.addTab(widget.tab_products, get_duotone_icon("box_product", 16), "Produits")
+                widget.tabs.addTab(widget.tab_products, get_duotone_icon("box_product", 16), tr("tabs_main.master_data.products"))
             if hasattr(self.data_manager, 'families') and self.has_permission("tab_data_families"):
-                widget.tabs.addTab(widget.tab_families, get_duotone_icon("tag_family", 16), "Familles")
-            if hasattr(self.data_manager, 'packaging_units') and self.has_permission("tab_data_units"):
-                widget.tabs.addTab(widget.tab_units, get_duotone_icon("package_unit", 16), "Unités (Pkg)")
+                widget.tabs.addTab(widget.tab_families, get_duotone_icon("tag_family", 16), tr("tabs_main.master_data.families"))
             if hasattr(self.data_manager, 'suppliers') and self.has_permission("tab_data_suppliers"):
-                widget.tabs.addTab(widget.tab_suppliers, get_duotone_icon("supplier", 16), "Fournisseurs")
+                widget.tabs.addTab(widget.tab_suppliers, get_duotone_icon("supplier", 16), tr("tabs_main.master_data.suppliers"))
             if hasattr(self.data_manager, 'manufacturers') and self.has_permission("tab_data_manufacturers"):
-                widget.tabs.addTab(widget.tab_manufacturers, get_duotone_icon("brand_badge", 16), "Marque")
+                widget.tabs.addTab(widget.tab_manufacturers, get_duotone_icon("brand_badge", 16), tr("tabs_main.master_data.manufacturers"))
             if hasattr(self.data_manager, 'partners') and self.has_permission("tab_data_partners"):
-                widget.tabs.addTab(widget.tab_partners, get_duotone_icon("services", 16), "Partenaires")
-            if hasattr(self.data_manager, 'automates') and self.has_permission("tab_data_automates"):
-                widget.tabs.addTab(widget.tab_automates, get_duotone_icon("cpu_automate", 16), "Automates")
+                widget.tabs.addTab(widget.tab_partners, get_duotone_icon("services", 16), tr("tabs_main.master_data.partners"))
             if hasattr(self.data_manager, 'locations') and self.has_permission("tab_data_locations"):
-                widget.tabs.addTab(widget.tab_locations, get_duotone_icon("location_pin", 16), "Emplacements")
+                widget.tabs.addTab(widget.tab_locations, get_duotone_icon("location_pin", 16), tr("tabs_main.master_data.locations"))
             if hasattr(self.data_manager, 'waste_reasons') and self.has_permission("tab_data_waste_reasons"):
-                widget.tabs.addTab(widget.tab_waste, get_duotone_icon("waste_bin", 16), "Motifs Rebut")
-            if hasattr(self.data_manager, 'pos_terminals') and self.has_permission("tab_data_caisses"):
-                widget.tabs.addTab(widget.tab_caisses, get_duotone_icon("pos", 16), "Caisses")
-            if hasattr(widget, 'tab_colors') and self.has_permission("tab_data_colors"):
-                widget.tabs.addTab(widget.tab_colors, get_duotone_icon("palette_color", 16), "Couleurs")
+                widget.tabs.addTab(widget.tab_waste, get_duotone_icon("waste_bin", 16), tr("tabs_main.master_data.waste_reasons"))
             if hasattr(widget, 'tab_decharge_types') and (
                 self.has_permission("tab_data_decharge_types") or self.has_permission("nav_data")
             ):
-                widget.tabs.addTab(widget.tab_decharge_types, get_duotone_icon("return_arrow", 16), "Types de Décharges")
+                widget.tabs.addTab(widget.tab_decharge_types, get_duotone_icon("return_arrow", 16), tr("tabs_main.master_data.decharge_types"))
 
         # --- 2. Procurement (Achats) ---
         elif page_id == 2:
             widget = ProcurementTab(self.data_manager)
             widget.tabs.setIconSize(QSize(16, 16))
             if self.has_permission("tab_proc_po"):
-                widget.tabs.addTab(widget.po_tab, get_duotone_icon("order_doc", 16), "Bons de Commandes")
+                widget.tabs.addTab(widget.po_tab, get_duotone_icon("order_doc", 16), tr("tabs_main.procurement.po"))
             if self.has_permission("tab_proc_reception"):
-                widget.tabs.addTab(widget.history_tab, get_duotone_icon("receipt_in", 16), "Bons de Réceptions")
+                widget.tabs.addTab(widget.history_tab, get_duotone_icon("receipt_in", 16), tr("tabs_main.procurement.reception"))
             if self.has_permission("tab_proc_credit"):
-                widget.tabs.addTab(widget.credit_tab, get_duotone_icon("return_arrow", 16), "Avoirs / Retours")
+                widget.tabs.addTab(widget.credit_tab, get_duotone_icon("return_arrow", 16), tr("tabs_main.procurement.credit"))
             if self.has_permission("tab_proc_reclamation"):
-                widget.tabs.addTab(widget.reclamation_tab, get_duotone_icon("reclamations", 16), "Réclamations")
+                widget.tabs.addTab(widget.reclamation_tab, get_duotone_icon("reclamations", 16), tr("tabs_main.procurement.reclamation"))
 
         # --- 8. Réclamations ---
         elif page_id == 8:
@@ -570,41 +691,45 @@ class MainWindow(QMainWindow):
             if hasattr(widget, 'batches_tab'):
                 widget.batches_tab.request_product_history.connect(self.open_product_history)
             if self.has_permission("tab_inv_list"):
-                widget.tabs.addTab(widget.batches_tab, get_duotone_icon("inventory", 16), "1. Stock Actuel")
+                widget.tabs.addTab(widget.batches_tab, get_duotone_icon("inventory", 16), tr("tabs_main.inventory.batches"))
             if self.has_permission("tab_inv_dispatch"):
-                widget.tabs.addTab(widget.dispatch_tab, get_duotone_icon("transfer_arrows", 16), "2. Transfert & Consommation")
+                widget.tabs.addTab(widget.dispatch_tab, get_duotone_icon("transfer_arrows", 16), tr("tabs_main.inventory.dispatch"))
 
         # --- 4. Settings (Paramètres) ---
         elif page_id == 4:
-            widget = SettingsTab(self.data_manager)
+            widget = SettingsTab(
+                self.data_manager,
+                current_user=self.current_user,
+                local_store=self.local_settings,
+            )
             widget.tabs.setIconSize(QSize(16, 16))
             if self.connection_error and hasattr(widget, 'set_connection_error'):
                 widget.set_connection_error(self.connection_error)
             if self.connection_error:
-                widget.tabs.addTab(widget.tab_db, get_duotone_icon("database_icon", 16), "Base de données")
+                widget.tabs.addTab(widget.tab_db, get_duotone_icon("database_icon", 16), tr("settings.tabs.database"))
                 widget.tabs.setCurrentWidget(widget.tab_db)
             if self.has_permission("tab_config"):
                 if hasattr(widget, 'tab_lab_info'):
-                    widget.tabs.addTab(widget.tab_lab_info, get_duotone_icon("lab_info", 16), "Informations du Laboratoire")
+                    widget.tabs.addTab(widget.tab_lab_info, get_duotone_icon("lab_info", 16), tr("settings.tabs.lab_info"))
                 elif hasattr(widget, 'tab_general'):
-                    widget.tabs.addTab(widget.tab_general, get_duotone_icon("lab_info", 16), "Informations du Laboratoire")
+                    widget.tabs.addTab(widget.tab_general, get_duotone_icon("lab_info", 16), tr("settings.tabs.lab_info"))
             if (self.has_permission("tab_auto_backup") or self.has_permission("tab_config")) and hasattr(widget, 'tab_auto_backup'):
-                widget.tabs.addTab(widget.tab_auto_backup, get_duotone_icon("cloud_backup", 16), "Sauvegarde Automatique")
+                widget.tabs.addTab(widget.tab_auto_backup, get_duotone_icon("cloud_backup", 16), tr("settings.tabs.auto_backup"))
             if self.has_permission("tab_set_db") and hasattr(widget, 'tab_db'):
-                widget.tabs.addTab(widget.tab_db, get_duotone_icon("database_icon", 16), "Base de données")
+                widget.tabs.addTab(widget.tab_db, get_duotone_icon("database_icon", 16), tr("settings.tabs.database"))
             if self.has_permission("tab_set_printer"):
                 if hasattr(widget, 'tab_printer'):
-                    widget.tabs.addTab(widget.tab_printer, get_duotone_icon("print", 16), "Imprimante")
+                    widget.tabs.addTab(widget.tab_printer, get_duotone_icon("print", 16), tr("settings.tabs.printer"))
                 if hasattr(widget, 'tab_barcode_config'):
-                    widget.tabs.addTab(widget.tab_barcode_config, get_duotone_icon("label_tag", 16), "Éditeur Étiquettes")
+                    widget.tabs.addTab(widget.tab_barcode_config, get_duotone_icon("label_tag", 16), tr("settings.tabs.barcode_editor"))
                 if hasattr(widget, 'tab_receipt_config'):
-                    widget.tabs.addTab(widget.tab_receipt_config, get_duotone_icon("receipt_thermal", 16), "Facture Thermique")
+                    widget.tabs.addTab(widget.tab_receipt_config, get_duotone_icon("receipt_thermal", 16), tr("settings.tabs.receipt_editor"))
             if self.has_permission("tab_set_system") and hasattr(widget, 'tab_system'):
-                widget.tabs.addTab(widget.tab_system, get_duotone_icon("settings", 16), "Système")
+                widget.tabs.addTab(widget.tab_system, get_duotone_icon("settings", 16), tr("settings.tabs.system"))
             if self.has_permission("tab_system_logs") and hasattr(widget, 'tab_system_logs'):
-                widget.tabs.addTab(widget.tab_system_logs, get_duotone_icon("terminal_logs", 16), "Logs Système")
+                widget.tabs.addTab(widget.tab_system_logs, get_duotone_icon("terminal_logs", 16), tr("settings.tabs.system_logs"))
             if self.has_permission("tab_set_pdf") and hasattr(widget, 'tab_pdf_config'):
-                widget.tabs.addTab(widget.tab_pdf_config, get_duotone_icon("pdf_doc", 16), "Configuration PDF")
+                widget.tabs.addTab(widget.tab_pdf_config, get_duotone_icon("pdf_doc", 16), tr("settings.tabs.pdf_config"))
 
         # --- 5. Users ---
         elif page_id == 5:
@@ -687,7 +812,7 @@ class MainWindow(QMainWindow):
 
     def switch_page(self, page_id):
         if self.connection_error and page_id != 4:
-            QMessageBox.warning(self, "Erreur Connexion", "Veuillez configurer la base de données.")
+            QMessageBox.warning(self, tr("nav.db_conn_error_title"), tr("nav.db_conn_error_msg"))
             self.switch_page(4)
             return
 

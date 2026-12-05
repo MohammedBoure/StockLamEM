@@ -48,6 +48,7 @@ from .order_bons_dialog import OrderDeskBonsDialog
 from .order_client_dialog import OrderClientDialog
 from .order_payment_dialog import OrderPaymentConfirmationDialog
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money, format_quantity
 from ui.hardware.raw_input_filter import MultiScannerHIDManager
 from ui.icons import get_duotone_icon, get_trash_icon
@@ -136,7 +137,7 @@ class ColorBadgeWidget(QWidget):
         )
         layout.addWidget(self.lbl_text)
 
-        tt = f"Couleur / Finition : {self.color_name}\nCode Hex : {self.hex_code}\n(Aperçu visuel direct)"
+        tt = tr("desks.order.color_tooltip", color_name=self.color_name, hex_code=self.hex_code)
         self.setToolTip(tt)
         self.swatch.setToolTip(tt)
         self.lbl_text.setToolTip(tt)
@@ -168,7 +169,7 @@ class ColorFilterBadge(QFrame):
         self.dot.setFixedSize(14, 14)
         layout.addWidget(self.dot)
 
-        self.lbl_text = QLabel("Toutes")
+        self.lbl_text = QLabel(tr("desks.order.color_all"))
         self.lbl_text.setStyleSheet(
             "font-size: 11px; font-weight: 700; color: #475569; background: transparent; border: none;"
         )
@@ -189,7 +190,7 @@ class ColorFilterBadge(QFrame):
                 "stop:0 #007572, stop:0.35 #2563EB, stop:0.7 #DC2626, stop:1 #D97706); "
                 "border-radius: 7px; border: 1px solid rgba(0,0,0,0.25);"
             )
-            self.lbl_text.setText("Toutes")
+            self.lbl_text.setText(tr("desks.order.color_all"))
             self.lbl_text.setStyleSheet(
                 "font-size: 11px; font-weight: 700; color: #475569; background: transparent; border: none;"
             )
@@ -204,7 +205,7 @@ class ColorFilterBadge(QFrame):
                     border-color: #94A3B8;
                 }
             """)
-            self.setToolTip("Couleurs : Toutes les finitions sont affichées (cliquez pour choisir)")
+            self.setToolTip(tr("desks.order.color_badge_all_tooltip"))
         else:
             actual_hex = hex_code or get_color_hex(clean_name)
             border = "#94A3B8" if actual_hex.upper() in ("#FFFFFF", "#FDFBF7", "#F5F5DC") else "rgba(0,0,0,0.3)"
@@ -226,7 +227,7 @@ class ColorFilterBadge(QFrame):
                     border-color: #0A5C59;
                 }
             """)
-            self.setToolTip(f"Filtre actif : {clean_name} ({actual_hex})\nCliquez pour réinitialiser sur 'Toutes'")
+            self.setToolTip(tr("desks.order.color_badge_active_tooltip", name=clean_name, hex_code=actual_hex))
 
 
 class ProductPriceWidget(QWidget):
@@ -288,7 +289,7 @@ class ProductPriceWidget(QWidget):
 
         # Label references for backwards compatibility
         self.lbl_p1 = QLabel(f"{format_money(self.p1)} DA")
-        self.lbl_sub = QLabel(f"DG: {format_money(self.p2)} • G: {format_money(self.p3)}")
+        self.lbl_sub = QLabel(tr("desks.order.price_sub_label", p2=format_money(self.p2), p3=format_money(self.p3)))
         self.lbl_sub.setVisible(False)
 
         self._update_button_label()
@@ -300,19 +301,18 @@ class ProductPriceWidget(QWidget):
     def _update_button_label(self) -> None:
         tier_tag = ""
         if self.selected_tier == "Prix_2":
-            tier_tag = " [DG]"
+            tier_tag = tr("desks.order.price_tier_dg_short")
         elif self.selected_tier == "Prix_3":
-            tier_tag = " [G]"
+            tier_tag = tr("desks.order.price_tier_g_short")
         self.btn_price.setText(f"{format_money(self.current_price)} DA{tier_tag}  ▾")
         self.lbl_p1.setText(f"{format_money(self.current_price)} DA")
 
     def _setup_tooltip(self) -> None:
-        tt = (
-            f"Grille Tarifaire du Produit (TTC) :\n"
-            f"• Prix 1 (Détail / Comptoir) : {format_money(self.p1)} DA\n"
-            f"• Prix 2 (Demi-Gros / Revendeur) : {format_money(self.p2)} DA\n"
-            f"• Prix 3 (Grossiste B2B) : {format_money(self.p3)} DA\n"
-            f"(Cliquez pour afficher la liste déroulante des prix)"
+        tt = tr(
+            "desks.order.price_tooltip_header",
+            p1=format_money(self.p1),
+            p2=format_money(self.p2),
+            p3=format_money(self.p3),
         )
         self.setToolTip(tt)
         self.btn_price.setToolTip(tt)
@@ -347,20 +347,20 @@ class ProductPriceWidget(QWidget):
             }
         """)
 
-        header_act = menu.addAction("Tarifs Disponibles (TTC) :")
+        header_act = menu.addAction(tr("desks.order.price_menu_header"))
         header_act.setEnabled(False)
         menu.addSeparator()
 
         prefix1 = "✔ " if self.selected_tier == "Prix_1" else "   "
-        act1 = menu.addAction(f"{prefix1}Prix 1 (Détail / Comptoir) : {format_money(self.p1)} DA")
+        act1 = menu.addAction(f"{prefix1}{tr('desks.order.price_1_label')} : {format_money(self.p1)} DA")
         act1.triggered.connect(lambda: self._select_tier("Prix_1", self.p1))
 
         prefix2 = "✔ " if self.selected_tier == "Prix_2" else "   "
-        act2 = menu.addAction(f"{prefix2}Prix 2 (Demi-Gros) : {format_money(self.p2)} DA")
+        act2 = menu.addAction(f"{prefix2}{tr('desks.order.price_2_label')} : {format_money(self.p2)} DA")
         act2.triggered.connect(lambda: self._select_tier("Prix_2", self.p2))
 
         prefix3 = "✔ " if self.selected_tier == "Prix_3" else "   "
-        act3 = menu.addAction(f"{prefix3}Prix 3 (Grossiste B2B) : {format_money(self.p3)} DA")
+        act3 = menu.addAction(f"{prefix3}{tr('desks.order.price_3_label')} : {format_money(self.p3)} DA")
         act3.triggered.connect(lambda: self._select_tier("Prix_3", self.p3))
 
         pos = self.btn_price.mapToGlobal(QPoint(0, self.btn_price.height()))
@@ -438,8 +438,8 @@ class AddActionCellWidget(QWidget):
                 }
             """)
             self.btn_add.clicked.connect(self._trigger_add)
-            self.setToolTip("Ajouter au panier (+)")
-            self.btn_add.setToolTip("Ajouter au panier (+)")
+            self.setToolTip(tr("desks.order.add_to_cart_tooltip"))
+            self.btn_add.setToolTip(tr("desks.order.add_to_cart_tooltip"))
         else:
             self.btn_add.setText("—")
             self.btn_add.setEnabled(False)
@@ -461,8 +461,8 @@ class AddActionCellWidget(QWidget):
                     margin: 0;
                 }
             """)
-            self.setToolTip("Épuisé — Rupture de stock")
-            self.btn_add.setToolTip("Épuisé — Rupture de stock")
+            self.setToolTip(tr("desks.order.out_of_stock_tooltip"))
+            self.btn_add.setToolTip(tr("desks.order.out_of_stock_tooltip"))
 
         slot_layout.addWidget(self.btn_add)
         layout.addWidget(self.slot_frame)
@@ -501,7 +501,7 @@ class CartRemoveCellWidget(QWidget):
         self.btn_delete.setCursor(Qt.PointingHandCursor)
         self.btn_delete.setIcon(get_trash_icon(16))
         self.btn_delete.setIconSize(QSize(16, 16))
-        self.btn_delete.setToolTip("Supprimer cet article de la commande")
+        self.btn_delete.setToolTip(tr("desks.order.remove_cart_item_tooltip"))
         self.btn_delete.setStyleSheet("""
             QPushButton#BtnCartRemove {
                 background-color: #FFFFFF;
@@ -692,7 +692,7 @@ class CartQtyStepper(QWidget):
         self.btn_minus.setObjectName("BtnCartQtyMinus")
         self.btn_minus.setFixedSize(28, 28)
         self.btn_minus.setCursor(Qt.PointingHandCursor)
-        self.btn_minus.setToolTip("Diminuer la quantité")
+        self.btn_minus.setToolTip(tr("desks.order.qty_minus_tooltip"))
         self.btn_minus.setStyleSheet("""
             QPushButton#BtnCartQtyMinus {
                 background-color: #FFFFFF;
@@ -731,7 +731,7 @@ class CartQtyStepper(QWidget):
         self.btn_plus.setObjectName("BtnCartQtyPlus")
         self.btn_plus.setFixedSize(28, 28)
         self.btn_plus.setCursor(Qt.PointingHandCursor)
-        self.btn_plus.setToolTip("Augmenter la quantité")
+        self.btn_plus.setToolTip(tr("desks.order.qty_plus_tooltip"))
         self.btn_plus.setStyleSheet("""
             QPushButton#BtnCartQtyPlus {
                 background-color: #F0FDFA;
@@ -871,10 +871,10 @@ class CartPriceEditor(QWidget):
         self.inp_price.setStyleSheet(self._STYLE_VALID)
         if self._purchase_price > 0:
             self.inp_price.setToolTip(
-                f"Prix de vente TTC modifiable\nPrix d'achat minimum : {format_money(self._purchase_price)} DA"
+                tr("desks.order.cart_price_tooltip_min", price=format_money(self._purchase_price))
             )
         else:
-            self.inp_price.setToolTip("Prix de vente TTC modifiable")
+            self.inp_price.setToolTip(tr("desks.order.cart_price_tooltip"))
         self.inp_price.textChanged.connect(self._on_text_changed)
         self.inp_price.editingFinished.connect(self.commit_edit)
         layout.addWidget(self.inp_price)
@@ -934,10 +934,12 @@ class OrderDeskWidget(QWidget):
         self.hid_manager = hid_manager or MultiScannerHIDManager()
 
         self._session_counter = 1
+        default_s1 = tr("desks.order.session_default", n=1)
         self._sessions: Dict[str, Dict[str, Any]] = {
             "SESSION_1": {
-                "label": "Session #1",
-                "default_label": "Session #1",
+                "label": default_s1,
+                "default_label": default_s1,
+                "session_num": 1,
                 "has_custom_label": False,
                 "scanner_id": None,
                 "client_id": None,
@@ -961,6 +963,8 @@ class OrderDeskWidget(QWidget):
 
         self._load_clients_cache()
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_catalog()
 
     def _init_ui(self) -> None:
@@ -1092,7 +1096,8 @@ class OrderDeskWidget(QWidget):
         sb_layout.addWidget(self.session_tab_bar)
 
         # "+ Nouvelle Session" Button (Clean text without duplicate '+' icon)
-        btn_new_sess = QPushButton("+ Nouvelle Session")
+        self.btn_new_session = QPushButton(tr("desks.order.btn_new_session"))
+        btn_new_sess = self.btn_new_session
         btn_new_sess.setCursor(Qt.PointingHandCursor)
         btn_new_sess.setFixedHeight(22)
         btn_new_sess.setStyleSheet("""
@@ -1119,12 +1124,12 @@ class OrderDeskWidget(QWidget):
         btn_new_sess.clicked.connect(lambda: self._create_new_session())
         sb_layout.addWidget(btn_new_sess)
 
-        self.btn_bind_scanner = QPushButton("Scanner")
+        self.btn_bind_scanner = QPushButton(tr("desks.order.btn_scanner"))
         self.btn_bind_scanner.setIcon(get_duotone_icon("barcode_scan", 12))
         self.btn_bind_scanner.setIconSize(QSize(12, 12))
         self.btn_bind_scanner.setCursor(Qt.PointingHandCursor)
         self.btn_bind_scanner.setFixedHeight(22)
-        self.btn_bind_scanner.setToolTip("Associer un lecteur code-barres libre à la session active")
+        self.btn_bind_scanner.setToolTip(tr("desks.order.btn_scanner_tooltip"))
         self.btn_bind_scanner.setStyleSheet("""
             QPushButton {
                 background-color: #FFFFFF;
@@ -1226,12 +1231,13 @@ class OrderDeskWidget(QWidget):
         layout.setSpacing(8)
 
         # 1. Subtle Filter Icon (Compact - Task #6: no space-wasting text badge)
-        f_icon = QLabel()
+        self.lbl_filter_icon = QLabel()
+        f_icon = self.lbl_filter_icon
         if qta:
             f_icon.setPixmap(qta.icon("fa5s.filter", color="#007572").pixmap(14, 14))
         else:
             f_icon.setPixmap(get_duotone_icon("filter", 14).pixmap(14, 14))
-        f_icon.setToolTip("Filtres du catalogue")
+        f_icon.setToolTip(tr("desks.order.filter_tooltip"))
         layout.addWidget(f_icon)
 
         # Retain filter_badge for compatibility without adding it to the visible line layout
@@ -1244,7 +1250,8 @@ class OrderDeskWidget(QWidget):
             return lbl
 
         # 2. Marque Filter
-        layout.addWidget(make_filter_lbl("Marque :", "fa5s.tag", "filter"))
+        self.lbl_mark_filter = make_filter_lbl(tr("desks.order.lbl_mark"), "fa5s.tag", "filter")
+        layout.addWidget(self.lbl_mark_filter)
         self.cbo_mark = QComboBox()
         self.cbo_mark.setFixedHeight(32)
         self.cbo_mark.setMinimumWidth(110)
@@ -1253,7 +1260,8 @@ class OrderDeskWidget(QWidget):
         layout.addWidget(self.cbo_mark)
 
         # 3. Catégorie Filter
-        layout.addWidget(make_filter_lbl("Catégorie :", "fa5s.th-large", "filter"))
+        self.lbl_category_filter = make_filter_lbl(tr("desks.order.lbl_category"), "fa5s.th-large", "filter")
+        layout.addWidget(self.lbl_category_filter)
         self.cbo_category = QComboBox()
         self.cbo_category.setFixedHeight(32)
         self.cbo_category.setMinimumWidth(145)
@@ -1262,7 +1270,8 @@ class OrderDeskWidget(QWidget):
         layout.addWidget(self.cbo_category)
 
         # 4. Vibrant Couleur Filter with Swatches (Task #6: removed redundant 'Toutes' pill button)
-        layout.addWidget(make_filter_lbl("Couleur :", "fa5s.palette", "filter"))
+        self.lbl_color_filter = make_filter_lbl(tr("desks.order.lbl_color"), "fa5s.palette", "filter")
+        layout.addWidget(self.lbl_color_filter)
         self.cbo_color = QComboBox()
         self.cbo_color.setFixedHeight(32)
         self.cbo_color.setFixedWidth(115)
@@ -1278,14 +1287,12 @@ class OrderDeskWidget(QWidget):
         self._update_color_filter_swatch()
 
         # 5. Disponibles Uniquement Filter (Task #6: simplified and shortened text to 'En stock')
-        self.chk_available_only = QCheckBox("En stock")
+        self.chk_available_only = QCheckBox(tr("desks.order.chk_in_stock"))
         self.chk_available_only.setObjectName("ChkAvailableOnly")
         self.chk_available_only.setChecked(True)
         self.chk_available_only.setFixedHeight(32)
         self.chk_available_only.setCursor(Qt.PointingHandCursor)
-        self.chk_available_only.setToolTip(
-            "Afficher uniquement les produits en stock (disponibles immédiatement)"
-        )
+        self.chk_available_only.setToolTip(tr("desks.order.chk_in_stock_tooltip"))
         self.chk_available_only.setStyleSheet("""
             QCheckBox#ChkAvailableOnly {
                 color: #2C3E50;
@@ -1330,7 +1337,7 @@ class OrderDeskWidget(QWidget):
         self.txt_search = QLineEdit()
         self.txt_search.setFixedHeight(32)
         self.txt_search.setMinimumWidth(160)
-        self.txt_search.setPlaceholderText("Rechercher désignation, marque, réf, code-barres...")
+        self.txt_search.setPlaceholderText(tr("desks.order.search_placeholder"))
         self.txt_search.setClearButtonEnabled(True)
         if qta:
             self.txt_search.addAction(qta.icon("fa5s.search", color="#94A3B8"), QLineEdit.LeadingPosition)
@@ -1339,7 +1346,7 @@ class OrderDeskWidget(QWidget):
         layout.addWidget(self.txt_search, 1)
 
         # Retain lbl_catalog_count_badge for testing and metrics without displaying it on the filter line (Task #6)
-        self.lbl_catalog_count_badge = QLabel("0 produit")
+        self.lbl_catalog_count_badge = QLabel(tr("desks.order.badge_zero"))
         self.lbl_catalog_count_badge.setVisible(False)
 
         # 7. Action Icon Buttons (Task #6: compact icon buttons saving maximum horizontal space)
@@ -1368,7 +1375,7 @@ class OrderDeskWidget(QWidget):
                 background-color: #E2E8F0;
             }
         """)
-        btn_reset.setToolTip("Réinitialiser tous les filtres de recherche")
+        btn_reset.setToolTip(tr("desks.order.btn_reset_tooltip"))
         btn_reset.clicked.connect(self._reset_filters)
         self.btn_reset = btn_reset
         layout.addWidget(btn_reset)
@@ -1398,7 +1405,7 @@ class OrderDeskWidget(QWidget):
                 background-color: #E2E8F0;
             }
         """)
-        btn_refresh.setToolTip("Actualiser / Recharger le catalogue")
+        btn_refresh.setToolTip(tr("desks.order.btn_refresh_tooltip"))
         btn_refresh.clicked.connect(self.refresh_catalog)
         self.btn_refresh = btn_refresh
         layout.addWidget(btn_refresh)
@@ -1425,7 +1432,7 @@ class OrderDeskWidget(QWidget):
         curr_text = self.cbo_mark.currentText()
         self.cbo_mark.blockSignals(True)
         self.cbo_mark.clear()
-        self.cbo_mark.addItem("Tous", None)
+        self.cbo_mark.addItem(tr("desks.order.filter_all"), None)
 
         marques = set()
         # 1. From data_manager.manufacturers
@@ -1467,7 +1474,7 @@ class OrderDeskWidget(QWidget):
         curr_text = self.cbo_category.currentText()
         self.cbo_category.blockSignals(True)
         self.cbo_category.clear()
-        self.cbo_category.addItem("Tous", None)
+        self.cbo_category.addItem(tr("desks.order.filter_all"), None)
 
         families = set()
         # 1. From data_manager.families
@@ -1560,30 +1567,19 @@ class OrderDeskWidget(QWidget):
         self.cbo_color.clear()
 
         # 1. "Tous" option (clean, without redundant palette icon)
-        self.cbo_color.addItem("Tous", {"Color_Name": "Tous", "Color_Code": ""})
+        self.cbo_color.addItem(tr("desks.order.filter_all"), {"Color_Name": "Tous", "Color_Code": ""})
 
-        # 2. Collect colors from ProductColorManager or default registry
-        colors_list: List[Dict[str, Any]] = []
-        color_mgr = getattr(self.data_manager, "product_colors", None) or getattr(self.data_manager, "colors", None)
-        if not color_mgr and hasattr(self.data_manager, "db") and self.data_manager.db:
-            try:
-                from database.product_color_manager import ProductColorManager
-                color_mgr = ProductColorManager(self.data_manager.db)
-            except Exception:
-                color_mgr = None
-
-        if color_mgr and hasattr(color_mgr, "get_all_colors"):
-            try:
-                colors_list = color_mgr.get_all_colors(active_only=True)
-            except Exception as e:
-                logger.debug(f"Could not load colors via manager: {e}")
-
-        if not colors_list:
-            from database.product_color_manager import DEFAULT_PRODUCT_COLORS
-            colors_list = [
-                {"Color_Name": name, "Color_Code": code, "Description": desc}
-                for name, code, desc in DEFAULT_PRODUCT_COLORS
-            ]
+        # 2. Default appliance color finishes
+        colors_list: List[Dict[str, Any]] = [
+            {"Color_Name": "Inox", "Color_Code": "#8A9EA7", "Description": "Finition acier inoxydable brossé"},
+            {"Color_Name": "Blanc", "Color_Code": "#FFFFFF", "Description": "Finition émail blanc standard"},
+            {"Color_Name": "Noir", "Color_Code": "#1E293B", "Description": "Finition noir mat / laqué"},
+            {"Color_Name": "Silver", "Color_Code": "#CBD5E1", "Description": "Finition gris argent métallisé"},
+            {"Color_Name": "Gris Anthracite", "Color_Code": "#475569", "Description": "Finition gris foncé contemporain"},
+            {"Color_Name": "Beige", "Color_Code": "#F5F5DC", "Description": "Finition crème / ivoire"},
+            {"Color_Name": "Rouge", "Color_Code": "#DC2626", "Description": "Finition rouge brillant"},
+            {"Color_Name": "Marron", "Color_Code": "#78350F", "Description": "Finition brun / aspect bois"},
+        ]
 
         seen_names = {"tous"}
         for c in colors_list:
@@ -1600,7 +1596,7 @@ class OrderDeskWidget(QWidget):
                     colors_list.append({
                         "Color_Name": c_fin,
                         "Color_Code": get_color_hex(c_fin),
-                        "Description": f"Finition {c_fin}",
+                        "Description": tr("desks.order.color_finish_desc", name=c_fin),
                     })
 
         # 3. Add each color with high-res circular swatch icon
@@ -1721,19 +1717,19 @@ class OrderDeskWidget(QWidget):
         layout.setSpacing(0)
 
         # Retain lbl_cat_title for backend metrics and test compatibility without wasting vertical space or clipping (Task #7)
-        self.lbl_cat_title = QLabel("Catalogue des Produits Disponibles")
+        self.lbl_cat_title = QLabel(tr("desks.order.cat_title_empty"))
         self.lbl_cat_title.setVisible(False)
 
         self.table = QTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels([
-            "Marque",
-            "Désignation Produit",
-            "Catégorie",
-            "Réf",
-            "Phys.",
-            "Dispo.",
-            "Prix TTC",
-            "Ajout",
+            tr("desks.order.col_mark"),
+            tr("desks.order.col_designation"),
+            tr("desks.order.col_category"),
+            tr("desks.order.col_ref"),
+            tr("desks.order.col_phys"),
+            tr("desks.order.col_avail"),
+            tr("desks.order.col_price_ttc"),
+            tr("desks.order.col_add"),
         ])
         self.table.setStyleSheet(
             TABLE_STYLE
@@ -1806,18 +1802,20 @@ class OrderDeskWidget(QWidget):
         empty_icon.setPixmap(get_duotone_icon("search", 40).pixmap(40, 40))
         empty_lay.addWidget(empty_icon)
 
-        empty_title = QLabel("Aucun produit trouvé")
+        self.empty_title = QLabel(tr("desks.order.empty_title"))
+        empty_title = self.empty_title
         empty_title.setAlignment(Qt.AlignCenter)
         empty_title.setStyleSheet("font-size: 14px; font-weight: 800; color: #1E293B;")
         empty_lay.addWidget(empty_title)
 
-        empty_desc = QLabel("Aucun article ne correspond aux filtres ou à la recherche en cours.")
+        self.empty_desc = QLabel(tr("desks.order.empty_desc"))
+        empty_desc = self.empty_desc
         empty_desc.setAlignment(Qt.AlignCenter)
         empty_desc.setWordWrap(True)
         empty_desc.setStyleSheet("font-size: 12px; color: #64748B;")
         empty_lay.addWidget(empty_desc)
 
-        self.btn_empty_reset = QPushButton("Réinitialiser les filtres")
+        self.btn_empty_reset = QPushButton(tr("desks.order.btn_empty_reset"))
         self.btn_empty_reset.setObjectName("BtnCatalogEmptyReset")
         self.btn_empty_reset.setIcon(get_duotone_icon("refresh", 16))
         self.btn_empty_reset.setIconSize(QSize(16, 16))
@@ -1883,7 +1881,7 @@ class OrderDeskWidget(QWidget):
         bar_layout.setSpacing(12)
 
         # 1. Total Value badge (TTC) - de-containerized clean typography (Task #7)
-        self.lbl_total_value = QLabel("Valeur Totale : 0,00 DA")
+        self.lbl_total_value = QLabel(tr("desks.order.total_value_label", amount="0,00"))
         self.lbl_total_value.setObjectName("LblCatalogTotalValue")
         self.lbl_total_value.setStyleSheet("""
             QLabel#LblCatalogTotalValue {
@@ -1904,7 +1902,7 @@ class OrderDeskWidget(QWidget):
         bar_layout.addWidget(sep1)
 
         # 2. Total Quantity available badge - de-containerized clean typography (Task #7)
-        self.lbl_total_quantity = QLabel("Stock disponible affiché : 0")
+        self.lbl_total_quantity = QLabel(tr("desks.order.total_qty_label", qty=0))
         self.lbl_total_quantity.setObjectName("LblCatalogTotalQuantity")
         self.lbl_total_quantity.setStyleSheet("""
             QLabel#LblCatalogTotalQuantity {
@@ -1923,7 +1921,7 @@ class OrderDeskWidget(QWidget):
         bar_layout.addWidget(sep2)
 
         # 3. Count Info: Displayed / Total
-        self.lbl_count_info = QLabel("Affichage: 0 / 0")
+        self.lbl_count_info = QLabel(tr("desks.order.count_info_label", loaded=0, total=0))
         self.lbl_count_info.setObjectName("LblCatalogCountInfo")
         self.lbl_count_info.setStyleSheet("""
             QLabel#LblCatalogCountInfo {
@@ -1958,21 +1956,23 @@ class OrderDeskWidget(QWidget):
 
         # Update Bottom Bar labels (matching Stock Actuel)
         if hasattr(self, "lbl_total_value") and self.lbl_total_value:
-            self.lbl_total_value.setText(f"Valeur Totale : {format_money(total_value_ttc)} DA")
-            self.lbl_total_value.setToolTip(f"Valeur marchande TTC totale des {total_items} produit(s) filtré(s)")
+            self.lbl_total_value.setText(tr("desks.order.total_value_label", amount=format_money(total_value_ttc)))
+            self.lbl_total_value.setToolTip(tr("desks.order.total_value_tooltip", count=total_items))
 
         if hasattr(self, "lbl_total_quantity") and self.lbl_total_quantity:
-            self.lbl_total_quantity.setText(f"Stock disponible affiché : {format_quantity(total_available_qty)}")
-            self.lbl_total_quantity.setToolTip(f"Quantité totale d'unités disponibles immédiatement à la vente")
+            self.lbl_total_quantity.setText(tr("desks.order.total_qty_label", qty=format_quantity(total_available_qty)))
+            self.lbl_total_quantity.setToolTip(tr("desks.order.total_qty_tooltip"))
 
         if hasattr(self, "lbl_count_info") and self.lbl_count_info:
-            self.lbl_count_info.setText(f"Affichage: {loaded_count} / {total_items}")
-            self.lbl_count_info.setToolTip(f"{loaded_count} produit(s) affiché(s) sur un total de {total_items} correspondant aux filtres")
+            self.lbl_count_info.setText(tr("desks.order.count_info_label", loaded=loaded_count, total=total_items))
+            self.lbl_count_info.setToolTip(tr("desks.order.count_info_tooltip", loaded=loaded_count, total=total_items))
 
         # Update Top KPI count badge
         if hasattr(self, "lbl_catalog_count_badge") and self.lbl_catalog_count_badge:
             if total_items == 1:
-                self.lbl_catalog_count_badge.setText(f"1 produit trouvé ({format_quantity(total_available_qty)} en stock)")
+                self.lbl_catalog_count_badge.setText(
+                    tr("desks.order.badge_one", qty=format_quantity(total_available_qty))
+                )
                 self.lbl_catalog_count_badge.setStyleSheet("""
                     QLabel {
                         background-color: #E6F4F1;
@@ -1985,7 +1985,9 @@ class OrderDeskWidget(QWidget):
                     }
                 """)
             elif total_items > 1:
-                self.lbl_catalog_count_badge.setText(f"{total_items} produits trouvés ({format_quantity(total_available_qty)} en stock)")
+                self.lbl_catalog_count_badge.setText(
+                    tr("desks.order.badge_many", count=total_items, qty=format_quantity(total_available_qty))
+                )
                 self.lbl_catalog_count_badge.setStyleSheet("""
                     QLabel {
                         background-color: #E6F4F1;
@@ -1998,7 +2000,7 @@ class OrderDeskWidget(QWidget):
                     }
                 """)
             else:
-                self.lbl_catalog_count_badge.setText("0 résultat")
+                self.lbl_catalog_count_badge.setText(tr("desks.order.badge_zero"))
                 self.lbl_catalog_count_badge.setStyleSheet("""
                     QLabel {
                         background-color: #F8FAFC;
@@ -2011,10 +2013,12 @@ class OrderDeskWidget(QWidget):
                     }
                 """)
             self.lbl_catalog_count_badge.setToolTip(
-                f"Catalogue Filtré :\n"
-                f"• {total_items} produit(s)\n"
-                f"• {format_quantity(total_available_qty)} unités disponibles en stock\n"
-                f"• {format_money(total_value_ttc)} DA de valeur marchande TTC"
+                tr(
+                    "desks.order.badge_tooltip",
+                    count=total_items,
+                    qty=format_quantity(total_available_qty),
+                    amount=format_money(total_value_ttc),
+                )
             )
 
     def _adjust_catalog_column_widths(self) -> None:
@@ -2143,22 +2147,25 @@ class OrderDeskWidget(QWidget):
         c_icon.setPixmap(get_duotone_icon("pos", 18).pixmap(18, 18))
         header_row.addWidget(c_icon)
 
-        self.lbl_cart_header = QLabel("Panier — Session #1")
+        self.lbl_cart_header = QLabel(
+            tr("desks.order.cart_header", label=self._sessions[self._active_session_id]["label"])
+        )
         self.lbl_cart_header.setStyleSheet("font-size: 13px; font-weight: bold; color: #007572;")
         header_row.addWidget(self.lbl_cart_header)
         header_row.addStretch()
 
-        self.btn_daily_bons = QPushButton("Bons du Jour")
+        self.btn_daily_bons = QPushButton(tr("desks.order.btn_daily_bons"))
         self.btn_daily_bons.setIcon(get_duotone_icon("statement", 14))
         self.btn_daily_bons.setIconSize(QSize(14, 14))
         self.btn_daily_bons.setCursor(Qt.PointingHandCursor)
         self.btn_daily_bons.setFixedHeight(28)
         self.btn_daily_bons.setStyleSheet(SLATE_OUTLINE_BTN_STYLE)
-        self.btn_daily_bons.setToolTip("Afficher, modifier ou exporter en PDF les bons du jour et les BL non clôturés")
+        self.btn_daily_bons.setToolTip(tr("desks.order.btn_daily_bons_tooltip"))
         self.btn_daily_bons.clicked.connect(self._open_daily_bons_dialog)
         header_row.addWidget(self.btn_daily_bons)
 
-        btn_clear = QPushButton("Vider")
+        self.btn_clear_cart = QPushButton(tr("desks.order.btn_clear_cart"))
+        btn_clear = self.btn_clear_cart
         btn_clear.setIcon(get_trash_icon(14))
         btn_clear.setIconSize(QSize(14, 14))
         btn_clear.setCursor(Qt.PointingHandCursor)
@@ -2171,7 +2178,14 @@ class OrderDeskWidget(QWidget):
         # Cart Items Table (6 columns: Désignation, Réf, Qté, Prix U., Total TTC, Suppr.)
         self.cart_table = QTableWidget(0, 6)
         self.cart_table.setObjectName("OrderCartTable")
-        self.cart_table.setHorizontalHeaderLabels(["Désignation", "Réf", "Qté", "Prix U.", "Total TTC", "Suppr."])
+        self.cart_table.setHorizontalHeaderLabels([
+            tr("desks.order.cart_col_designation"),
+            tr("desks.order.cart_col_ref"),
+            tr("desks.order.cart_col_qty"),
+            tr("desks.order.cart_col_unit_price"),
+            tr("desks.order.cart_col_total_ttc"),
+            tr("desks.order.cart_col_remove"),
+        ])
         self.cart_table.setStyleSheet(
             TABLE_STYLE
             + "\nQTableWidget#OrderCartTable::item { padding: 4px 6px; }"
@@ -2209,10 +2223,10 @@ class OrderDeskWidget(QWidget):
         self.cart_table.horizontalHeaderItem(1).setTextAlignment(Qt.AlignCenter)
         self.cart_table.horizontalHeaderItem(2).setTextAlignment(Qt.AlignCenter)
         self.cart_table.horizontalHeaderItem(3).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.cart_table.horizontalHeaderItem(3).setToolTip("Prix unitaire TTC modifiable manuellement (supérieur ou égal au prix d'achat)")
+        self.cart_table.horizontalHeaderItem(3).setToolTip(tr("desks.order.cart_col_unit_price_tooltip"))
         self.cart_table.horizontalHeaderItem(4).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.cart_table.horizontalHeaderItem(5).setTextAlignment(Qt.AlignCenter)
-        self.cart_table.horizontalHeaderItem(5).setToolTip("Supprimer l'article de la commande")
+        self.cart_table.horizontalHeaderItem(5).setToolTip(tr("desks.order.cart_col_remove_tooltip"))
         ch.sectionResized.connect(self._on_cart_header_section_resized)
         layout.addWidget(self.cart_table, 1)
 
@@ -2249,7 +2263,8 @@ class OrderDeskWidget(QWidget):
         """)
         tot_layout = QHBoxLayout(total_box)
         tot_layout.setContentsMargins(12, 0, 12, 0)
-        lbl_tot_tag = QLabel("TOTAL COMMANDE TTC :")
+        self.lbl_tot_tag = QLabel(tr("desks.order.lbl_total_order_ttc"))
+        lbl_tot_tag = self.lbl_tot_tag
         lbl_tot_tag.setStyleSheet("font-size: 11px; font-weight: bold; color: #007572;")
         tot_layout.addWidget(lbl_tot_tag)
         tot_layout.addStretch()
@@ -2259,7 +2274,7 @@ class OrderDeskWidget(QWidget):
         layout.addWidget(total_box)
 
         # Primary CTA: Paiement complet (Bon Comptant)
-        self.btn_bon_c = QPushButton("Paiement complet")
+        self.btn_bon_c = QPushButton(tr("desks.order.btn_bon_c"))
         self.btn_bon_c.setIcon(get_duotone_icon("payment_white", 16))
         self.btn_bon_c.setIconSize(QSize(16, 16))
         self.btn_bon_c.setCursor(Qt.PointingHandCursor)
@@ -2288,7 +2303,7 @@ class OrderDeskWidget(QWidget):
         sec_row = QHBoxLayout()
         sec_row.setSpacing(8)
 
-        self.btn_credit = QPushButton("Paiement à crédit")
+        self.btn_credit = QPushButton(tr("desks.order.btn_credit"))
         self.btn_credit.setIcon(get_duotone_icon("shield_admin", 15))
         self.btn_credit.setIconSize(QSize(15, 15))
         self.btn_credit.setCursor(Qt.PointingHandCursor)
@@ -2297,7 +2312,7 @@ class OrderDeskWidget(QWidget):
         self.btn_credit.clicked.connect(lambda: self._submit_order("BON_CREDIT"))
         sec_row.addWidget(self.btn_credit)
 
-        self.btn_livraison = QPushButton("Paiement à la livraison")
+        self.btn_livraison = QPushButton(tr("desks.order.btn_livraison"))
         self.btn_livraison.setIcon(get_duotone_icon("truck_delivery", 15))
         self.btn_livraison.setIconSize(QSize(15, 15))
         self.btn_livraison.setCursor(Qt.PointingHandCursor)
@@ -2309,14 +2324,12 @@ class OrderDeskWidget(QWidget):
         layout.addLayout(sec_row)
 
         # Versement Row: Client records products as Versement; amount is set strictly at Caisse
-        self.btn_versement = QPushButton("Versement")
+        self.btn_versement = QPushButton(tr("desks.order.btn_versement"))
         self.btn_versement.setIcon(get_duotone_icon("kpi_wallet", 15))
         self.btn_versement.setIconSize(QSize(15, 15))
         self.btn_versement.setCursor(Qt.PointingHandCursor)
         self.btn_versement.setFixedHeight(40)
-        self.btn_versement.setToolTip(
-            "Enregistrer les produits comme Versement — le montant versé est saisi uniquement au Bureau Caisse"
-        )
+        self.btn_versement.setToolTip(tr("desks.order.btn_versement_tooltip"))
         self.btn_versement.setStyleSheet(SLATE_OUTLINE_BTN_STYLE)
         self.btn_versement.clicked.connect(lambda: self._submit_order("BON_VERSEMENT"))
         layout.addWidget(self.btn_versement)
@@ -2332,7 +2345,11 @@ class OrderDeskWidget(QWidget):
                     cid = c.get("Client_ID")
                     if cid is None:
                         continue
-                    cname = str(c.get("Client_Name") or c.get("Full_Name") or f"Client #{cid}").strip()
+                    cname = str(
+                        c.get("Client_Name")
+                        or c.get("Full_Name")
+                        or tr("desks.order.client_id_fallback", cid=cid)
+                    ).strip()
                     cphone = str(c.get("Phone") or "").strip()
                     caddr = str(c.get("Address") or "").strip()
                     c_tier = str(c.get("Price_Tier") or "Prix_1").strip()
@@ -2347,7 +2364,13 @@ class OrderDeskWidget(QWidget):
                 logger.debug(f"Error loading clients: {err}")
         elif os.environ.get("PYTEST_CURRENT_TEST"):
             loaded_clients = [
-                {"Client_ID": 1, "Client_Name": "Client Standard", "Phone": "", "Address": "", "Price_Tier": "Prix_1"}
+                {
+                    "Client_ID": 1,
+                    "Client_Name": tr("desks.order.client_standard"),
+                    "Phone": "",
+                    "Address": "",
+                    "Price_Tier": "Prix_1",
+                }
             ]
         self._clients_cache = loaded_clients
 
@@ -2585,10 +2608,10 @@ class OrderDeskWidget(QWidget):
             if hasattr(self, "lbl_cat_title"):
                 if total > 0:
                     self.lbl_cat_title.setText(
-                        f"Catalogue des Produits Disponibles ({self._catalog_loaded_count} / {total})"
+                        tr("desks.order.cat_title_count", loaded=self._catalog_loaded_count, total=total)
                     )
                 else:
-                    self.lbl_cat_title.setText("Catalogue des Produits Disponibles (0)")
+                    self.lbl_cat_title.setText(tr("desks.order.cat_title_zero"))
 
             self._update_catalog_filter_metrics()
         finally:
@@ -2605,9 +2628,9 @@ class OrderDeskWidget(QWidget):
         """Renders an individual product row into the catalog table with high enterprise ergonomics."""
         row = self.table.rowCount()
         self.table.insertRow(row)
-        mark = str(prod.get("Brand_Mark") or "Générique")
+        mark = str(prod.get("Brand_Mark") or tr("desks.order.generic_brand"))
         name = str(prod.get("Product_Name") or "")
-        cat = str(prod.get("Category_Name") or "Électroménager")
+        cat = str(prod.get("Category_Name") or tr("desks.order.generic_category"))
         color = str(prod.get("Color_Finish") or "Standard")
         phys = int(prod.get("Physical_Qty") or 0)
         avail = int(prod.get("Available_Theoretical_Qty") or 0)
@@ -2623,7 +2646,7 @@ class OrderDeskWidget(QWidget):
         self.table.setItem(row, 1, it_name)
 
         it_cat = QTableWidgetItem(cat)
-        it_cat.setToolTip(f"Catégorie : {cat}")
+        it_cat.setToolTip(tr("desks.order.cat_tooltip", cat=cat))
         self.table.setItem(row, 2, it_cat)
 
         ref_val = str(
@@ -2638,7 +2661,7 @@ class OrderDeskWidget(QWidget):
         it_ref = QTableWidgetItem(ref_val)
         it_ref.setData(Qt.UserRole, ref_val)
         it_ref.setTextAlignment(Qt.AlignCenter)
-        it_ref.setToolTip(f"Réf : {all_refs}")
+        it_ref.setToolTip(tr("desks.order.ref_tooltip", refs=all_refs))
         self.table.setItem(row, 3, it_ref)
 
         it_phys = QTableWidgetItem(str(phys))
@@ -2649,7 +2672,7 @@ class OrderDeskWidget(QWidget):
         it_avail.setTextAlignment(Qt.AlignCenter)
         it_avail.setForeground(QColor("#16A34A" if avail > 0 else "#94A3B8"))
         it_avail.setFont(QFont("Segoe UI", 10, QFont.Bold))
-        it_avail.setToolTip(f"Quantité disponible : {avail}")
+        it_avail.setToolTip(tr("desks.order.avail_tooltip", avail=avail))
         self.table.setItem(row, 5, it_avail)
 
         # Column 6: Clean right-aligned price text; click cell to change pricing tier on demand
@@ -2662,7 +2685,11 @@ class OrderDeskWidget(QWidget):
             if prod.get("selected_price_ttc") is not None
             else p1
         )
-        tier_suffix = " [DG]" if active_tier == "Prix_2" else (" [G]" if active_tier == "Prix_3" else "")
+        tier_suffix = (
+            tr("desks.order.price_tier_dg_short")
+            if active_tier == "Prix_2"
+            else (tr("desks.order.price_tier_g_short") if active_tier == "Prix_3" else "")
+        )
 
         it_price = QTableWidgetItem(f"{format_money(active_price)} DA{tier_suffix}")
         it_price.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -2670,10 +2697,12 @@ class OrderDeskWidget(QWidget):
         it_price.setFont(QFont("Segoe UI", 10, QFont.Bold))
         it_price.setData(Qt.UserRole, prod)
         it_price.setToolTip(
-            f"Grille Tarifaire (TTC) — Cliquez pour changer le tarif :\n"
-            f"• Prix 1 (Détail / Comptoir) : {format_money(p1)} DA\n"
-            f"• Prix 2 (Demi-Gros / Revendeur) : {format_money(p2)} DA\n"
-            f"• Prix 3 (Grossiste B2B) : {format_money(p3)} DA"
+            tr(
+                "desks.order.price_row_tooltip",
+                p1=format_money(p1),
+                p2=format_money(p2),
+                p3=format_money(p3),
+            )
         )
         self.table.setItem(row, 6, it_price)
 
@@ -2739,14 +2768,14 @@ class OrderDeskWidget(QWidget):
             }
         """)
 
-        header_act = menu.addAction("Tarifs Disponibles (TTC) :")
+        header_act = menu.addAction(tr("desks.order.price_menu_header"))
         header_act.setEnabled(False)
         menu.addSeparator()
 
         for tier_key, label, val in [
-            ("Prix_1", "Prix 1 (Détail / Comptoir)", p1),
-            ("Prix_2", "Prix 2 (Demi-Gros)", p2),
-            ("Prix_3", "Prix 3 (Grossiste B2B)", p3),
+            ("Prix_1", tr("desks.order.price_1_label"), p1),
+            ("Prix_2", tr("desks.order.price_2_label"), p2),
+            ("Prix_3", tr("desks.order.price_3_label"), p3),
         ]:
             prefix = "✔ " if active_tier == tier_key else "   "
             act = menu.addAction(f"{prefix}{label} : {format_money(val)} DA")
@@ -2763,7 +2792,11 @@ class OrderDeskWidget(QWidget):
         prod["selected_price_ttc"] = float(price)
         it_price = self.table.item(row, 6)
         if it_price is not None:
-            tier_suffix = " [DG]" if tier == "Prix_2" else (" [G]" if tier == "Prix_3" else "")
+            tier_suffix = (
+                tr("desks.order.price_tier_dg_short")
+                if tier == "Prix_2"
+                else (tr("desks.order.price_tier_g_short") if tier == "Prix_3" else "")
+            )
             it_price.setText(f"{format_money(float(price))} DA{tier_suffix}")
             it_price.setData(Qt.UserRole, prod)
 
@@ -2778,10 +2811,15 @@ class OrderDeskWidget(QWidget):
         cart_count = len(sdata.get("cart", []))
         count_tag = f" ({cart_count})" if cart_count > 0 else ""
         if sdata.get("edit_order"):
-            return f"✏️ {sdata['label']}{count_tag}"
+            return tr("desks.order.session_edit_tab", label=sdata["label"], count_tag=count_tag)
         if sdata.get("scanner_id"):
-            return f"📷 Scanner [{sdata['scanner_id']}] • {sdata['label']}{count_tag}"
-        return f"🔍 Recherche • {sdata['label']}{count_tag}"
+            return tr(
+                "desks.order.session_scanner_tab",
+                scanner_id=sdata["scanner_id"],
+                label=sdata["label"],
+                count_tag=count_tag,
+            )
+        return tr("desks.order.session_search_tab", label=sdata["label"], count_tag=count_tag)
 
     def _get_session_tab_icon(self, sid: str):
         sdata = self._sessions.get(sid, {})
@@ -2881,7 +2919,11 @@ class OrderDeskWidget(QWidget):
             btn.setObjectName(f"TabCloseBtn_{sid}")
             btn.setFixedSize(14, 14)
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setToolTip("Fermer cette session" if total_tabs > 1 else "Réinitialiser cette session")
+            btn.setToolTip(
+                tr("desks.order.session_close_tooltip")
+                if total_tabs > 1
+                else tr("desks.order.session_reset_tooltip")
+            )
 
             close_color = "#FFFFFF" if is_active else "#64748B"
             btn.setStyleSheet(f"""
@@ -2928,12 +2970,15 @@ class OrderDeskWidget(QWidget):
                 sdata["client_phone"] = ""
                 sdata["delivery_address"] = ""
                 if not sdata.get("has_custom_label"):
-                    sdata["label"] = sdata.get("default_label") or ("Session #1" if sid == "SESSION_1" else sid)
+                    s_num = sdata.get("session_num")
+                    sdata["label"] = sdata.get("default_label") or (
+                        tr("desks.order.session_default", n=s_num) if s_num else sid
+                    )
             else:
                 sdata["delivery_address"] = ""
             self._update_tab_label(sid)
             if sid == self._active_session_id:
-                self.lbl_cart_header.setText(f"Panier — {sdata['label']}")
+                self.lbl_cart_header.setText(tr("desks.order.cart_header", label=sdata["label"]))
                 self._refresh_cart_ui()
 
     def _on_session_tab_context_menu(self, pos) -> None:
@@ -2945,20 +2990,20 @@ class OrderDeskWidget(QWidget):
         sdata = self._sessions.get(sid, {})
         menu = QMenu(self)
 
-        act_bind = menu.addAction(get_duotone_icon("barcode_scan", 13), "Associer un Lecteur Code-Barres...")
+        act_bind = menu.addAction(get_duotone_icon("barcode_scan", 13), tr("desks.order.ctx_bind_scanner"))
         act_bind.triggered.connect(lambda: self._prompt_scanner_binding(sid))
 
         if sdata.get("scanner_id"):
-            act_unbind = menu.addAction(get_duotone_icon("return_arrow", 13), "Dissocier le Lecteur (Mode Recherche)")
+            act_unbind = menu.addAction(get_duotone_icon("return_arrow", 13), tr("desks.order.ctx_unbind_scanner"))
             act_unbind.triggered.connect(lambda: self.unbind_scanner_from_session(sid))
 
         menu.addSeparator()
 
-        act_clear = menu.addAction(f"Vider le panier ({len(sdata.get('cart', []))} articles)")
+        act_clear = menu.addAction(tr("desks.order.ctx_clear_cart", count=len(sdata.get("cart", []))))
         act_clear.triggered.connect(lambda: self._clear_session_cart(sid))
 
         if self.session_tab_bar.count() > 1:
-            act_close = menu.addAction(f"Fermer '{sdata.get('label', sid)}'")
+            act_close = menu.addAction(tr("desks.order.ctx_close_session", label=sdata.get("label", sid)))
             act_close.triggered.connect(lambda: self._close_session_by_id(sid))
 
         menu.exec(self.session_tab_bar.mapToGlobal(pos))
@@ -2995,15 +3040,22 @@ class OrderDeskWidget(QWidget):
         sdata = self._sessions[sid]
         sdata["has_event"] = False
         self._apply_session_tab_visuals(idx, sid)
-        self.lbl_cart_header.setText(f"Panier — {sdata['label']}")
+        self.lbl_cart_header.setText(tr("desks.order.cart_header", label=sdata["label"]))
         if hasattr(self, "lbl_scanner_status"):
             edit_meta = sdata.get("edit_order")
             if edit_meta:
-                self.lbl_scanner_status.setText(f"Mode Modification — {edit_meta.get('order_number') or 'Bon'}")
+                self.lbl_scanner_status.setText(
+                    tr(
+                        "desks.order.status_edit_mode",
+                        order_num=edit_meta.get("order_number") or tr("desks.order.bon_fallback"),
+                    )
+                )
             elif sdata.get("scanner_id"):
-                self.lbl_scanner_status.setText(f"Scanner [{sdata['scanner_id']}] actif")
+                self.lbl_scanner_status.setText(
+                    tr("desks.order.status_scanner_active", scanner_id=sdata["scanner_id"])
+                )
             else:
-                self.lbl_scanner_status.setText("Prêt • Recherche directe / Scan")
+                self.lbl_scanner_status.setText(tr("desks.order.status_ready"))
 
         self._refresh_cart_ui()
         self._update_tab_close_buttons()
@@ -3023,9 +3075,8 @@ class OrderDeskWidget(QWidget):
             if sdata.get("cart") and not force:
                 reply = QMessageBox.question(
                     self,
-                    "Réinitialiser la session",
-                    f"Le panier de '{sdata['label']}' contient des articles en cours.\n"
-                    "Voulez-vous vider le panier et réinitialiser cette session ?",
+                    tr("desks.order.msg_reset_session_title"),
+                    tr("desks.order.msg_reset_session_body", label=sdata["label"]),
                     QMessageBox.Yes | QMessageBox.No,
                     QMessageBox.No,
                 )
@@ -3038,9 +3089,8 @@ class OrderDeskWidget(QWidget):
         if sdata.get("cart") and not force:
             reply = QMessageBox.question(
                 self,
-                "Confirmer la fermeture",
-                f"Le panier de '{sdata['label']}' contient des articles en cours.\n"
-                "Voulez-vous vraiment fermer cette session et perdre son contenu ?",
+                tr("desks.order.msg_close_session_title"),
+                tr("desks.order.msg_close_session_body", label=sdata["label"]),
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
@@ -3074,16 +3124,16 @@ class OrderDeskWidget(QWidget):
     def bind_scanner_to_session(self, sid: str, scanner_id: str) -> Tuple[bool, str]:
         """Binds a barcode scanner to a session if not already bound to another session on the same device."""
         if sid not in self._sessions:
-            return False, "Session introuvable."
+            return False, tr("desks.order.err_session_not_found")
         clean_dev = str(scanner_id or "").strip()
         if not clean_dev:
-            return False, "Identifiant du scanner invalide."
+            return False, tr("desks.order.err_invalid_scanner")
 
         bound = self.get_bound_scanners(exclude_sid=sid)
         if clean_dev in bound:
             other_sid = bound[clean_dev]
             other_label = self._sessions.get(other_sid, {}).get("label", other_sid)
-            return False, f"Le lecteur '{clean_dev}' est déjà assigné à '{other_label}'."
+            return False, tr("desks.order.err_scanner_already_bound", scanner_id=clean_dev, other_label=other_label)
 
         old_dev = self._sessions[sid].get("scanner_id")
         if old_dev and old_dev != clean_dev:
@@ -3093,7 +3143,9 @@ class OrderDeskWidget(QWidget):
         self.hid_manager.bind_scanner_to_session(clean_dev, sid)
         self._update_tab_label(sid)
         if hasattr(self, "lbl_scanner_status"):
-            self.lbl_scanner_status.setText(f"Scanner [{clean_dev}] associé à {self._sessions[sid]['label']}")
+            self.lbl_scanner_status.setText(
+                tr("desks.order.status_scanner_bound", scanner_id=clean_dev, label=self._sessions[sid]["label"])
+            )
         return True, "OK"
 
     def unbind_scanner_from_session(self, sid: str) -> None:
@@ -3139,11 +3191,12 @@ class OrderDeskWidget(QWidget):
             if resolved_name and resolved_name.lower() not in ("client divers", "client comptoir", "client standard"):
                 clean_cname = resolved_name
 
-        default_label = f"Session #{self._session_counter}"
+        default_label = tr("desks.order.session_default", n=self._session_counter)
         label = clean_label or clean_cname or default_label
         self._sessions[sid] = {
             "label": label,
             "default_label": default_label,
+            "session_num": self._session_counter,
             "has_custom_label": bool(clean_label),
             "scanner_id": clean_sc,
             "client_id": parsed_cid,
@@ -3179,14 +3232,14 @@ class OrderDeskWidget(QWidget):
         curr_dev = sdata.get("scanner_id") or ""
         text, ok = QInputDialog.getText(
             self,
-            "Association Scanner USB / HID",
-            f"Identifiant matériel (hDevice / Handle) du lecteur pour {sdata['label']} :",
+            tr("desks.order.prompt_scanner_title"),
+            tr("desks.order.prompt_scanner_body", label=sdata["label"]),
             text=curr_dev,
         )
         if ok and text.strip():
             success, msg = self.bind_scanner_to_session(sid, text.strip())
             if not success:
-                QMessageBox.warning(self, "Scanner Déjà Assigné", msg)
+                QMessageBox.warning(self, tr("desks.order.msg_scanner_assigned_title"), msg)
 
     @property
     def cbo_session(self):
@@ -3242,7 +3295,7 @@ class OrderDeskWidget(QWidget):
         # 4. Brand new device (different from first device): automatically create new session (unlimited)
         new_sid = self._create_new_session(scanner_id=clean_dev)
         sdata = self._sessions[new_sid]
-        self.lbl_scanner_status.setText(f"Nouvelle session créée pour le scanner [{clean_dev}]")
+        self.lbl_scanner_status.setText(tr("desks.order.status_new_scanner_session", scanner_id=clean_dev))
         return new_sid
 
     def _on_any_scanner_input(self, device_id: str, barcode: str, session_id: Optional[str] = None) -> None:
@@ -3308,9 +3361,9 @@ class OrderDeskWidget(QWidget):
             self.txt_search.clear()
             self.txt_search.blockSignals(False)
             self.refresh_catalog()
-            s_label = self._sessions.get(self._active_session_id, {}).get("label", "Session")
+            s_label = self._sessions.get(self._active_session_id, {}).get("label", tr("desks.order.session_fallback"))
             self.lbl_scanner_status.setText(
-                f"Code-barres identifié -> {s_label} : {matched_prod.get('Product_Name')} (Ajouté)"
+                tr("desks.order.status_barcode_added", label=s_label, product_name=matched_prod.get("Product_Name"))
             )
         else:
             self.refresh_catalog()
@@ -3325,12 +3378,17 @@ class OrderDeskWidget(QWidget):
             self._mark_session_event(session_id)
             s_label = self._sessions.get(session_id, {}).get("label", session_id)
             self.lbl_scanner_status.setText(
-                f"Scan [{device_id}] -> {s_label} : {matched_prod.get('Product_Name')} (Ajouté)"
+                tr(
+                    "desks.order.status_scan_added",
+                    device_id=device_id,
+                    label=s_label,
+                    product_name=matched_prod.get("Product_Name"),
+                )
             )
         else:
             self._mark_session_event(session_id)
             self.lbl_scanner_status.setText(
-                f"Scan [{device_id}] ({clean_bc}) : Référence introuvable dans le stock"
+                tr("desks.order.status_scan_not_found", device_id=device_id, barcode=clean_bc)
             )
 
     def _get_client_tiered_price(self, session_id: str, prod: Dict[str, Any]) -> float:
@@ -3388,8 +3446,8 @@ class OrderDeskWidget(QWidget):
                 if item["quantity"] + 1 > avail:
                     QMessageBox.warning(
                         self,
-                        "Stock Théorique Insuffisant",
-                        f"La quantité demandée dépasse le stock disponible ({avail}).",
+                        tr("desks.order.msg_insufficient_stock_title"),
+                        tr("desks.order.msg_insufficient_stock_body", avail=avail),
                     )
                     return
                 item["quantity"] += 1
@@ -3399,7 +3457,11 @@ class OrderDeskWidget(QWidget):
                 return
 
         if avail <= 0:
-            QMessageBox.warning(self, "Rupture de Stock", "Ce produit n'a plus de stock théorique disponible.")
+            QMessageBox.warning(
+                self,
+                tr("desks.order.msg_out_of_stock_title"),
+                tr("desks.order.msg_out_of_stock_body"),
+            )
             return
 
         unit_price = self._get_client_tiered_price(session_id, prod)
@@ -3432,15 +3494,23 @@ class OrderDeskWidget(QWidget):
         cid = int(client_id)
         for c in getattr(self, "_clients_cache", []):
             if int(c.get("Client_ID") or 0) == cid:
-                return str(c.get("Client_Name") or c.get("Full_Name") or f"Client #{cid}")
+                return str(
+                    c.get("Client_Name")
+                    or c.get("Full_Name")
+                    or tr("desks.order.client_id_fallback", cid=cid)
+                )
         if self.data_manager and hasattr(self.data_manager, "clients"):
             try:
                 for c in self.data_manager.clients.get_all_clients() or []:
                     if int(c.get("Client_ID") or 0) == cid:
-                        return str(c.get("Client_Name") or c.get("Full_Name") or f"Client #{cid}")
+                        return str(
+                            c.get("Client_Name")
+                            or c.get("Full_Name")
+                            or tr("desks.order.client_id_fallback", cid=cid)
+                        )
             except Exception:
                 pass
-        return "Client Divers" if cid == 1 else f"Client #{cid}"
+        return tr("desks.order.client_divers") if cid == 1 else tr("desks.order.client_id_fallback", cid=cid)
 
     def _serialize_session_snapshot(self, sid: str) -> Dict[str, Any]:
         sdata = self._sessions[sid]
@@ -3521,7 +3591,7 @@ class OrderDeskWidget(QWidget):
     ) -> Dict[str, Any]:
         """Ajoute un produit (par ID ou code-barres) à une session Commandes sans bloquer l'UI."""
         if session_id not in self._sessions:
-            return {"success": False, "message": f"Session '{session_id}' introuvable."}
+            return {"success": False, "message": tr("desks.order.mobile_session_not_found", session_id=session_id)}
 
         try:
             qty_to_add = max(1, int(quantity or 1))
@@ -3544,12 +3614,12 @@ class OrderDeskWidget(QWidget):
             prod = self._find_product_by_barcode(str(barcode).strip())
 
         if not prod:
-            return {"success": False, "message": "Produit introuvable ou hors stock."}
+            return {"success": False, "message": tr("desks.order.mobile_product_not_found")}
 
         pid = int(prod["Product_ID"])
         avail = int(prod.get("Available_Theoretical_Qty") or 0)
         if avail <= 0:
-            return {"success": False, "message": f"Rupture de stock pour {prod.get('Product_Name')}."}
+            return {"success": False, "message": tr("desks.order.mobile_out_of_stock", name=prod.get("Product_Name"))}
 
         cart = self._sessions[session_id]["cart"]
         existing_item = next((it for it in cart if it["product_id"] == pid), None)
@@ -3557,14 +3627,14 @@ class OrderDeskWidget(QWidget):
             if existing_item["quantity"] + qty_to_add > avail:
                 return {
                     "success": False,
-                    "message": f"Stock théorique insuffisant ({avail} disponible(s)).",
+                    "message": tr("desks.order.mobile_insufficient_stock", avail=avail),
                 }
             existing_item["quantity"] += qty_to_add
         else:
             if qty_to_add > avail:
                 return {
                     "success": False,
-                    "message": f"Stock théorique insuffisant ({avail} disponible(s)).",
+                    "message": tr("desks.order.mobile_insufficient_stock", avail=avail),
                 }
             if price_tier == "Prix_3":
                 unit_price = float(prod.get("Price_3_TTC") or prod.get("Price_1_TTC") or prod.get("Unit_Price_TTC") or 0)
@@ -3604,12 +3674,17 @@ class OrderDeskWidget(QWidget):
         if hasattr(self, "lbl_scanner_status"):
             actor = f" ({added_by})" if added_by else ""
             self.lbl_scanner_status.setText(
-                f"Mobile{actor} -> {self._sessions[session_id]['label']} : {prod.get('Product_Name')} (+{qty_to_add})"
+                tr(
+                    "desks.order.status_mobile_action",
+                    actor=actor,
+                    label=self._sessions[session_id]["label"],
+                    detail=f"{prod.get('Product_Name')} (+{qty_to_add})",
+                )
             )
 
         return {
             "success": True,
-            "message": f"{prod.get('Product_Name')} ajouté (+{qty_to_add}).",
+            "message": tr("desks.order.mobile_item_added", name=prod.get("Product_Name"), qty=qty_to_add),
             "session": self._serialize_session_snapshot(session_id),
         }
 
@@ -3622,28 +3697,28 @@ class OrderDeskWidget(QWidget):
     ) -> Dict[str, Any]:
         """Incrémente, décrémente ou retire un produit d'une session Commandes depuis le mobile."""
         if session_id not in self._sessions:
-            return {"success": False, "message": f"Session '{session_id}' introuvable."}
+            return {"success": False, "message": tr("desks.order.mobile_session_not_found", session_id=session_id)}
 
         pid = int(product_id)
         cart = self._sessions[session_id]["cart"]
         idx = next((i for i, it in enumerate(cart) if int(it.get("product_id") or 0) == pid), -1)
         if idx < 0:
-            return {"success": False, "message": "Produit absent du panier de cette session."}
+            return {"success": False, "message": tr("desks.order.mobile_item_absent")}
 
         item = cart[idx]
         new_qty = int(item.get("quantity") or 0) + int(delta or 0)
         if new_qty <= 0:
             cart.pop(idx)
-            msg = f"{item.get('name')} retiré."
+            msg = tr("desks.order.mobile_item_removed", name=item.get("name"))
         else:
             avail = int(item.get("max_avail") or 0)
             if avail > 0 and new_qty > avail:
                 return {
                     "success": False,
-                    "message": f"Stock théorique insuffisant ({avail} disponible(s)).",
+                    "message": tr("desks.order.mobile_insufficient_stock", avail=avail),
                 }
             item["quantity"] = new_qty
-            msg = f"{item.get('name')} : quantité {new_qty}."
+            msg = tr("desks.order.mobile_item_qty_updated", name=item.get("name"), qty=new_qty)
 
         if session_id == getattr(self, "_active_session_id", None):
             self._refresh_cart_ui()
@@ -3654,7 +3729,12 @@ class OrderDeskWidget(QWidget):
         if hasattr(self, "lbl_scanner_status"):
             who = f" ({actor})" if actor else ""
             self.lbl_scanner_status.setText(
-                f"Mobile{who} -> {self._sessions[session_id]['label']} : {msg}"
+                tr(
+                    "desks.order.status_mobile_action",
+                    actor=who,
+                    label=self._sessions[session_id]["label"],
+                    detail=msg,
+                )
             )
 
         return {
@@ -3680,18 +3760,26 @@ class OrderDeskWidget(QWidget):
             self._clear_cart_price_error()
             return
         if attempted <= 0:
-            self._show_cart_price_error("⚠️ Le prix unitaire de vente doit être strictement supérieur à 0 DA.")
+            self._show_cart_price_error(tr("desks.order.err_price_zero"))
         else:
             self._show_cart_price_error(
-                f"⚠️ Prix refusé : {format_money(attempted)} DA est inférieur au prix d'achat réel ({format_money(floor)} DA)."
+                tr(
+                    "desks.order.err_price_below_cost",
+                    attempted=format_money(attempted),
+                    floor=format_money(floor),
+                )
             )
 
     def _on_cart_price_rejected(self, attempted: float, floor: float) -> None:
         if attempted <= 0:
-            self._show_cart_price_error("⚠️ Prix invalide rétabli : le prix de vente doit être supérieur à 0 DA.")
+            self._show_cart_price_error(tr("desks.order.err_price_zero_reverted"))
         else:
             self._show_cart_price_error(
-                f"⚠️ Prix bloqué : {format_money(attempted)} DA < prix d'achat ({format_money(floor)} DA). Ancien prix rétabli."
+                tr(
+                    "desks.order.err_price_below_cost_reverted",
+                    attempted=format_money(attempted),
+                    floor=format_money(floor),
+                )
             )
 
     def _update_line_price(self, index: int, new_price: float, *, clear_error: bool = True) -> bool:
@@ -3714,7 +3802,11 @@ class OrderDeskWidget(QWidget):
         if it_tot:
             it_tot.setText(f"{format_money(line_tot)} DA")
             it_tot.setToolTip(
-                f"Prix unitaire TTC : {format_money(price_val)} DA\nTotal ligne : {format_money(line_tot)} DA"
+                tr(
+                    "desks.order.line_total_tooltip",
+                    unit_price=format_money(price_val),
+                    line_total=format_money(line_tot),
+                )
             )
 
         total_ttc = sum(float(it["unit_price_ttc"]) * int(it["quantity"]) for it in cart)
@@ -3752,7 +3844,7 @@ class OrderDeskWidget(QWidget):
             )
             it_ref = QTableWidgetItem(ref_val)
             it_ref.setTextAlignment(Qt.AlignCenter)
-            it_ref.setToolTip(f"Réf : {ref_val}")
+            it_ref.setToolTip(tr("desks.order.ref_tooltip", refs=ref_val))
             self.cart_table.setItem(row, 1, it_ref)
 
             # Col 2: Quantité (Stepper with - / qty / +)
@@ -3778,7 +3870,13 @@ class OrderDeskWidget(QWidget):
             it_tot = QTableWidgetItem(f"{format_money(line_tot)} DA")
             it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_tot.setFont(QFont("Segoe UI", 9, QFont.Bold))
-            it_tot.setToolTip(f"Prix unitaire TTC : {format_money(item['unit_price_ttc'])} DA\nTotal ligne : {format_money(line_tot)} DA")
+            it_tot.setToolTip(
+                tr(
+                    "desks.order.line_total_tooltip",
+                    unit_price=format_money(item["unit_price_ttc"]),
+                    line_total=format_money(line_tot),
+                )
+            )
             self.cart_table.setItem(row, 4, it_tot)
 
             # Col 5: Action Supprimer (Dedicated remove button with vector trash icon)
@@ -3811,7 +3909,11 @@ class OrderDeskWidget(QWidget):
             if it_tot:
                 it_tot.setText(f"{format_money(line_tot)} DA")
                 it_tot.setToolTip(
-                    f"Prix unitaire TTC : {format_money(cart[index]['unit_price_ttc'])} DA\nTotal ligne : {format_money(line_tot)} DA"
+                    tr(
+                        "desks.order.line_total_tooltip",
+                        unit_price=format_money(cart[index]["unit_price_ttc"]),
+                        line_total=format_money(line_tot),
+                    )
                 )
             total_ttc = sum(it["unit_price_ttc"] * it["quantity"] for it in cart)
             self.lbl_total.setText(f"{format_money(total_ttc)} DA")
@@ -3827,13 +3929,14 @@ class OrderDeskWidget(QWidget):
                 sdata["client_phone"] = ""
                 sdata["delivery_address"] = ""
                 if not sdata.get("has_custom_label"):
+                    s_num = sdata.get("session_num")
                     sdata["label"] = sdata.get("default_label") or (
-                        "Session #1" if self._active_session_id == "SESSION_1" else self._active_session_id
+                        tr("desks.order.session_default", n=s_num) if s_num else self._active_session_id
                     )
             else:
                 sdata["delivery_address"] = ""
             if hasattr(self, "lbl_cart_header"):
-                self.lbl_cart_header.setText(f"Panier — {sdata['label']}")
+                self.lbl_cart_header.setText(tr("desks.order.cart_header", label=sdata["label"]))
         self._clear_cart_price_error()
         self._update_tab_label(self._active_session_id)
         self._refresh_cart_ui()
@@ -3865,7 +3968,7 @@ class OrderDeskWidget(QWidget):
         from_mobile = bool(sdata.get("source") == "mobile" and str(sdata.get("delivery_address") or "").strip())
         dlg = OrderPaymentConfirmationDialog(
             bond_type=bond_type,
-            client_name=str(client_info.get("client_name") or "Client Comptoir"),
+            client_name=str(client_info.get("client_name") or tr("desks.order.client_walkin")),
             total_ttc=total_ttc,
             delivery_address=initial_addr,
             from_mobile=from_mobile,
@@ -3883,7 +3986,11 @@ class OrderDeskWidget(QWidget):
         sdata = self._sessions[self._active_session_id]
         cart = sdata["cart"]
         if not cart:
-            QMessageBox.warning(self, "Panier Vide", "Veuillez ajouter au moins un produit avant de créer le bon.")
+            QMessageBox.warning(
+                self,
+                tr("desks.order.msg_empty_cart_title"),
+                tr("desks.order.msg_empty_cart_body"),
+            )
             return
 
         # Commit any active price editor and enforce margin floor against purchase price
@@ -3894,8 +4001,8 @@ class OrderDeskWidget(QWidget):
                     if not editor.commit_edit():
                         QMessageBox.warning(
                             self,
-                            "Prix Non Autorisé",
-                            self.lbl_cart_price_error.text() or "Le prix de vente saisi est inférieur au prix d'achat réel.",
+                            tr("desks.order.msg_price_forbidden_title"),
+                            self.lbl_cart_price_error.text() or tr("desks.order.msg_price_forbidden_default"),
                         )
                         return
 
@@ -3903,12 +4010,14 @@ class OrderDeskWidget(QWidget):
             p_floor = float(it.get("purchase_price") or 0.0)
             p_sell = float(it.get("unit_price_ttc") or 0.0)
             if p_sell <= 0 or (p_floor > 0 and p_sell + 1e-6 < p_floor):
-                msg = (
-                    f"Prix non autorisé pour « {it.get('name', '')} » : "
-                    f"{format_money(p_sell)} DA < prix d'achat réel ({format_money(p_floor)} DA)."
+                msg = tr(
+                    "desks.order.msg_price_forbidden_item",
+                    name=it.get("name", ""),
+                    sell=format_money(p_sell),
+                    floor=format_money(p_floor),
                 )
                 self._show_cart_price_error(msg)
-                QMessageBox.warning(self, "Prix Non Autorisé", msg)
+                QMessageBox.warning(self, tr("desks.order.msg_price_forbidden_title"), msg)
                 return
 
         client_info = self._prompt_order_client(sdata, bond_type=bond_type)
@@ -3916,7 +4025,7 @@ class OrderDeskWidget(QWidget):
             return
 
         client_id = int(client_info.get("client_id") or 1)
-        client_label = str(client_info.get("client_name") or "").strip() or "Client Comptoir"
+        client_label = str(client_info.get("client_name") or "").strip() or tr("desks.order.client_walkin")
         deliv_phone = str(client_info.get("client_phone") or "").strip() or None
         deliv_addr = str(client_info.get("delivery_address") or "").strip() or None
 
@@ -4020,35 +4129,35 @@ class OrderDeskWidget(QWidget):
 
             if bond_type == "BON_C":
                 self.bonCGenerated.emit(res)
-                title_txt = "Bon Modifié" if edit_meta else "Bon Comptant Créé"
+                title_txt = tr("desks.order.bon_updated_title") if edit_meta else tr("desks.order.bon_c_created_title")
                 msg_txt = (
-                    f"Bon ({order_num}) mis à jour — {format_money(total_ttc)} DA."
+                    tr("desks.order.bon_updated_msg", order_num=order_num, total=format_money(total_ttc))
                     if edit_meta
-                    else f"Bon Comptant ({order_num}) enregistré — {format_money(total_ttc)} DA."
+                    else tr("desks.order.bon_c_created_msg", order_num=order_num, total=format_money(total_ttc))
                 )
             elif bond_type == "BON_CREDIT":
                 self.bonCreditRequested.emit(res)
-                title_txt = "Bon Modifié" if edit_meta else "Bon Crédit Créé"
+                title_txt = tr("desks.order.bon_updated_title") if edit_meta else tr("desks.order.bon_credit_created_title")
                 msg_txt = (
-                    f"Bon ({order_num}) mis à jour — {format_money(total_ttc)} DA."
+                    tr("desks.order.bon_updated_msg", order_num=order_num, total=format_money(total_ttc))
                     if edit_meta
-                    else f"Bon Crédit ({order_num}) transmis en Caisse — {format_money(total_ttc)} DA."
+                    else tr("desks.order.bon_credit_created_msg", order_num=order_num, total=format_money(total_ttc))
                 )
             elif bond_type == "BON_VERSEMENT":
                 self.bonCGenerated.emit(res)
-                title_txt = "Bon Modifié" if edit_meta else "Bon Versement Créé"
+                title_txt = tr("desks.order.bon_updated_title") if edit_meta else tr("desks.order.bon_versement_created_title")
                 msg_txt = (
-                    f"Bon ({order_num}) mis à jour — {format_money(total_ttc)} DA."
+                    tr("desks.order.bon_updated_msg", order_num=order_num, total=format_money(total_ttc))
                     if edit_meta
-                    else f"Bon Versement ({order_num}) enregistré — {format_money(total_ttc)} DA.\nLe montant du versement sera défini au Bureau Caisse."
+                    else tr("desks.order.bon_versement_created_msg", order_num=order_num, total=format_money(total_ttc))
                 )
             else:
                 self.bonLivraisonGenerated.emit(res)
-                title_txt = "Bon Modifié" if edit_meta else "Bon de Livraison Créé"
+                title_txt = tr("desks.order.bon_updated_title") if edit_meta else tr("desks.order.bon_livraison_created_title")
                 msg_txt = (
-                    f"Bon ({order_num}) mis à jour — {format_money(total_ttc)} DA."
+                    tr("desks.order.bon_updated_msg", order_num=order_num, total=format_money(total_ttc))
                     if edit_meta
-                    else f"Bon de Livraison ({order_num}) enregistré — {format_money(total_ttc)} DA."
+                    else tr("desks.order.bon_livraison_created_msg", order_num=order_num, total=format_money(total_ttc))
                 )
 
             if os.environ.get("PYTEST_CURRENT_TEST"):
@@ -4058,8 +4167,8 @@ class OrderDeskWidget(QWidget):
                 box.setWindowTitle(title_txt)
                 box.setIcon(QMessageBox.Information)
                 box.setText(msg_txt)
-                btn_pdf = box.addButton("Exporter PDF", QMessageBox.ActionRole)
-                box.addButton("Fermer", QMessageBox.AcceptRole)
+                btn_pdf = box.addButton(tr("desks.order.btn_export_pdf"), QMessageBox.ActionRole)
+                box.addButton(tr("desks.order.btn_close"), QMessageBox.AcceptRole)
                 box.exec()
                 if box.clickedButton() == btn_pdf:
                     export_order_bon_to_pdf(self.data_manager, bon_snapshot, parent_widget=self)
@@ -4069,14 +4178,18 @@ class OrderDeskWidget(QWidget):
                     self._close_session_by_id(self._active_session_id, force=True)
                 else:
                     sdata["edit_order"] = None
-                    sdata["label"] = "Session #1"
+                    sdata["label"] = tr("desks.order.session_default", n=sdata.get("session_num") or 1)
                     self._clear_current_cart()
                     self._update_tab_label(self._active_session_id)
             else:
                 self._clear_current_cart()
             self.refresh_catalog()
         except Exception as err:
-            QMessageBox.critical(self, "Erreur Création Bon", f"Impossible de créer le bon :\n{err}")
+            QMessageBox.critical(
+                self,
+                tr("desks.order.msg_create_error_title"),
+                tr("desks.order.msg_create_error_body", err=err),
+            )
 
     def open_bon_in_edit_session(self, bon: Dict[str, Any]) -> str:
         """Opens an existing editable Bon inside a dedicated 'تعديل' session in the main Order Desk."""
@@ -4141,7 +4254,7 @@ class OrderDeskWidget(QWidget):
             "order_number": order_num,
             "bond_type": str(bon.get("Bond_Type") or "BON_C"),
         }
-        sdata["label"] = f"تعديل • {order_num}"
+        sdata["label"] = tr("desks.order.edit_session_prefix", order_num=order_num)
         sdata["client_id"] = int(bon.get("Client_ID") or 1)
         sdata["client_name"] = str(bon.get("Client_Name") or "")
         sdata["client_phone"] = str(bon.get("Client_Phone") or bon.get("Delivery_Phone") or "")
@@ -4172,3 +4285,133 @@ class OrderDeskWidget(QWidget):
         dlg.exec()
         if dlg.was_modified:
             self.refresh_catalog()
+
+    def retranslate_ui(self) -> None:
+        """Updates all UI strings and layout direction for live language switching."""
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+
+        # Session tabs bar
+        if hasattr(self, "btn_new_session"):
+            self.btn_new_session.setText(tr("desks.order.btn_new_session"))
+        if hasattr(self, "btn_bind_scanner"):
+            self.btn_bind_scanner.setText(tr("desks.order.btn_scanner"))
+            self.btn_bind_scanner.setToolTip(tr("desks.order.btn_scanner_tooltip"))
+
+        for sid, sdata in self._sessions.items():
+            if not sdata.get("has_custom_label") and not sdata.get("edit_order") and not sdata.get("client_name"):
+                s_num = sdata.get("session_num")
+                if s_num:
+                    default_lbl = tr("desks.order.session_default", n=s_num)
+                    sdata["default_label"] = default_lbl
+                    sdata["label"] = default_lbl
+            self._update_tab_label(sid)
+
+        # Top filter bar
+        if hasattr(self, "lbl_filter_icon"):
+            self.lbl_filter_icon.setToolTip(tr("desks.order.filter_tooltip"))
+        if hasattr(self, "lbl_mark_filter"):
+            self.lbl_mark_filter.setText(tr("desks.order.lbl_mark"))
+        if hasattr(self, "lbl_category_filter"):
+            self.lbl_category_filter.setText(tr("desks.order.lbl_category"))
+        if hasattr(self, "lbl_color_filter"):
+            self.lbl_color_filter.setText(tr("desks.order.lbl_color"))
+        if hasattr(self, "cbo_mark") and self.cbo_mark.count() > 0 and self.cbo_mark.itemData(0) is None:
+            self.cbo_mark.setItemText(0, tr("desks.order.filter_all"))
+        if hasattr(self, "cbo_category") and self.cbo_category.count() > 0 and self.cbo_category.itemData(0) is None:
+            self.cbo_category.setItemText(0, tr("desks.order.filter_all"))
+        if hasattr(self, "cbo_color") and self.cbo_color.count() > 0:
+            self.cbo_color.setItemText(0, tr("desks.order.filter_all"))
+        self._update_color_filter_swatch()
+
+        if hasattr(self, "chk_available_only"):
+            self.chk_available_only.setText(tr("desks.order.chk_in_stock"))
+            self.chk_available_only.setToolTip(tr("desks.order.chk_in_stock_tooltip"))
+        if hasattr(self, "txt_search"):
+            self.txt_search.setPlaceholderText(tr("desks.order.search_placeholder"))
+        if hasattr(self, "btn_reset"):
+            self.btn_reset.setToolTip(tr("desks.order.btn_reset_tooltip"))
+        if hasattr(self, "btn_refresh"):
+            self.btn_refresh.setToolTip(tr("desks.order.btn_refresh_tooltip"))
+
+        # Catalog panel
+        if hasattr(self, "table"):
+            self.table.setHorizontalHeaderLabels([
+                tr("desks.order.col_mark"),
+                tr("desks.order.col_designation"),
+                tr("desks.order.col_category"),
+                tr("desks.order.col_ref"),
+                tr("desks.order.col_phys"),
+                tr("desks.order.col_avail"),
+                tr("desks.order.col_price_ttc"),
+                tr("desks.order.col_add"),
+            ])
+        if hasattr(self, "empty_title"):
+            self.empty_title.setText(tr("desks.order.empty_title"))
+        if hasattr(self, "empty_desc"):
+            self.empty_desc.setText(tr("desks.order.empty_desc"))
+        if hasattr(self, "btn_empty_reset"):
+            self.btn_empty_reset.setText(tr("desks.order.btn_empty_reset"))
+
+        total_filtered = len(getattr(self, "_catalog_filtered_items", []))
+        loaded_count = getattr(self, "_catalog_loaded_count", 0)
+        if hasattr(self, "lbl_cat_title"):
+            if total_filtered > 0:
+                self.lbl_cat_title.setText(
+                    tr("desks.order.cat_title_count", loaded=loaded_count, total=total_filtered)
+                )
+            else:
+                self.lbl_cat_title.setText(tr("desks.order.cat_title_empty"))
+        self._update_catalog_filter_metrics()
+
+        # Cart panel
+        active_sdata = self._sessions.get(self._active_session_id, {})
+        if hasattr(self, "lbl_cart_header"):
+            self.lbl_cart_header.setText(tr("desks.order.cart_header", label=active_sdata.get("label", "")))
+        if hasattr(self, "lbl_scanner_status") and self.lbl_scanner_status.text():
+            edit_meta = active_sdata.get("edit_order")
+            if edit_meta:
+                self.lbl_scanner_status.setText(
+                    tr(
+                        "desks.order.status_edit_mode",
+                        order_num=edit_meta.get("order_number") or tr("desks.order.bon_fallback"),
+                    )
+                )
+            elif active_sdata.get("scanner_id"):
+                self.lbl_scanner_status.setText(
+                    tr("desks.order.status_scanner_active", scanner_id=active_sdata["scanner_id"])
+                )
+            else:
+                self.lbl_scanner_status.setText(tr("desks.order.status_ready"))
+
+        if hasattr(self, "btn_daily_bons"):
+            self.btn_daily_bons.setText(tr("desks.order.btn_daily_bons"))
+            self.btn_daily_bons.setToolTip(tr("desks.order.btn_daily_bons_tooltip"))
+        if hasattr(self, "btn_clear_cart"):
+            self.btn_clear_cart.setText(tr("desks.order.btn_clear_cart"))
+        if hasattr(self, "cart_table"):
+            self.cart_table.setHorizontalHeaderLabels([
+                tr("desks.order.cart_col_designation"),
+                tr("desks.order.cart_col_ref"),
+                tr("desks.order.cart_col_qty"),
+                tr("desks.order.cart_col_unit_price"),
+                tr("desks.order.cart_col_total_ttc"),
+                tr("desks.order.cart_col_remove"),
+            ])
+            if self.cart_table.horizontalHeaderItem(3):
+                self.cart_table.horizontalHeaderItem(3).setToolTip(tr("desks.order.cart_col_unit_price_tooltip"))
+            if self.cart_table.horizontalHeaderItem(5):
+                self.cart_table.horizontalHeaderItem(5).setToolTip(tr("desks.order.cart_col_remove_tooltip"))
+            if self.cart_table.rowCount() > 0:
+                self._refresh_cart_ui()
+
+        if hasattr(self, "lbl_tot_tag"):
+            self.lbl_tot_tag.setText(tr("desks.order.lbl_total_order_ttc"))
+        if hasattr(self, "btn_bon_c"):
+            self.btn_bon_c.setText(tr("desks.order.btn_bon_c"))
+        if hasattr(self, "btn_credit"):
+            self.btn_credit.setText(tr("desks.order.btn_credit"))
+        if hasattr(self, "btn_livraison"):
+            self.btn_livraison.setText(tr("desks.order.btn_livraison"))
+        if hasattr(self, "btn_versement"):
+            self.btn_versement.setText(tr("desks.order.btn_versement"))
+            self.btn_versement.setToolTip(tr("desks.order.btn_versement_tooltip"))

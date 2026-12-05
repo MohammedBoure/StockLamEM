@@ -3,7 +3,6 @@ from .base import Database
 from .manufacturer_manager import ManufacturerManager
 from .supplier_manager import SupplierManager
 from .location_manager import LocationManager
-from .automate_manager import AutomateManager
 from .waste_reason_manager import WasteReasonManager
 from .product_manager import ProductManager
 from .product_document_manager import ProductDocumentManager
@@ -31,7 +30,6 @@ from .client_manager import ClientManager
 from .sales_manager import SalesManager
 from .client_payment_manager import ClientPaymentManager
 from .client_credit_note_manager import ClientCreditNoteManager
-from .pos_terminal_manager import POSTerminalManager
 from .cash_session_manager import CashSessionManager
 from .pos_feature_manager import POSFeatureManager
 from .serial_tracking_manager import SerialTrackingManager, SerialTrackingService
@@ -45,7 +43,6 @@ from .bond_lifecycle_manager import (
     SecurityViolationException,
 )
 from .sav_workflow_manager import SAVWorkflowManager, SAVWorkflowService
-from .product_color_manager import ProductColorManager
 from .treasury_manager import TreasuryManager
 from .decharge_manager import DechargeManager
 class LabDataManager:
@@ -57,11 +54,9 @@ class LabDataManager:
         self.manufacturers = ManufacturerManager(db_instance)
         self.suppliers = SupplierManager(db_instance)
         self.locations = LocationManager(db_instance)
-        self.automates = AutomateManager(db_instance)
         self.waste_reasons = WasteReasonManager(db_instance)
         self.families = ProductFamilyManager(db_instance)
         self.packaging_units = PackagingUnitManager(db_instance)
-        self.colors = ProductColorManager(db_instance)
 
         # 2. Product/Document Managers
         self.products = ProductManager(db_instance)
@@ -100,7 +95,6 @@ class LabDataManager:
         self.pos_features = POSFeatureManager(db_instance)
         self.client_payments = ClientPaymentManager(db_instance)
         self.client_credit_notes = ClientCreditNoteManager(db_instance)
-        self.pos_terminals = POSTerminalManager(db_instance)
         self.cash_sessions = CashSessionManager(db_instance)
         self.serials = SerialTrackingManager(db_instance)
         self.bonds = BondLifecycleManager(db_instance)

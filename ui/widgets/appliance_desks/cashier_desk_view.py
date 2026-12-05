@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from ui.widgets.appliance_desks._theme import (
@@ -110,7 +111,6 @@ class AdminAuthModal(QDialog):
         parent=None,
     ):
         super().__init__(parent)
-        self.setWindowTitle("Autorisation Superviseur (Admin) — Bon Crédit")
         self.setFixedSize(480, 410)
         self.setStyleSheet("""
             QDialog {
@@ -123,10 +123,16 @@ class AdminAuthModal(QDialog):
             }
         """)
         self.data_manager = data_manager
+        self._client_name = client_name
+        self._requested_amount = requested_amount
+        self._prior_debt = prior_debt
+        self._credit_limit = credit_limit
         self.approved = False
         self.admin_user_id = 1
         self.admin_secret = ""
         self._init_ui(client_name, requested_amount, prior_debt, credit_limit)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _init_ui(self, client_name: str, amount: float, prior_debt: float, credit_limit: float) -> None:
         layout = QVBoxLayout(self)
@@ -138,9 +144,9 @@ class AdminAuthModal(QDialog):
         ic = QLabel()
         ic.setPixmap(get_duotone_icon("shield_admin", 22).pixmap(22, 22))
         header_row.addWidget(ic)
-        lbl_warn = QLabel("Validation Administrateur Requise (Bon Crédit)")
-        lbl_warn.setStyleSheet("font-size: 14px; font-weight: 800; color: #0E7471;")
-        header_row.addWidget(lbl_warn)
+        self.lbl_warn = QLabel()
+        self.lbl_warn.setStyleSheet("font-size: 14px; font-weight: 800; color: #0E7471;")
+        header_row.addWidget(self.lbl_warn)
         header_row.addStretch()
         layout.addLayout(header_row)
 
@@ -160,75 +166,106 @@ class AdminAuthModal(QDialog):
         info_form = QFormLayout(info_card)
         info_form.setContentsMargins(14, 10, 14, 10)
         info_form.setSpacing(6)
-        info_form.addRow(QLabel("Client :"), QLabel(f"<b>{client_name}</b>"))
-        info_form.addRow(QLabel("Crédit Demandé :"), QLabel(f"<b style='color:#DC2626;'>{format_money(amount)} DA</b>"))
-        info_form.addRow(
-            QLabel("Encours / Plafond :"),
-            QLabel(f"{format_money(prior_debt)} DA  /  <b>{format_money(credit_limit)} DA</b>"),
-        )
+        self.lbl_info_client_cap = QLabel()
+        self.lbl_info_client_val = QLabel()
+        info_form.addRow(self.lbl_info_client_cap, self.lbl_info_client_val)
+        self.lbl_info_credit_cap = QLabel()
+        self.lbl_info_credit_val = QLabel()
+        info_form.addRow(self.lbl_info_credit_cap, self.lbl_info_credit_val)
+        self.lbl_info_limit_cap = QLabel()
+        self.lbl_info_limit_val = QLabel()
+        info_form.addRow(self.lbl_info_limit_cap, self.lbl_info_limit_val)
         layout.addWidget(info_card)
 
-        lbl_u = QLabel("Identifiant Administrateur :")
-        lbl_u.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
-        layout.addWidget(lbl_u)
+        self.lbl_admin_user = QLabel()
+        self.lbl_admin_user.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
+        layout.addWidget(self.lbl_admin_user)
         self.txt_admin_user = QLineEdit("admin")
         self.txt_admin_user.setFixedHeight(36)
         layout.addWidget(self.txt_admin_user)
 
-        lbl_p = QLabel("Mot de passe ou Code PIN Administrateur :")
-        lbl_p.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
-        layout.addWidget(lbl_p)
+        self.lbl_admin_pin = QLabel()
+        self.lbl_admin_pin.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
+        layout.addWidget(self.lbl_admin_pin)
         self.txt_pin = QLineEdit()
         self.txt_pin.setFixedHeight(36)
         self.txt_pin.setEchoMode(QLineEdit.Password)
-        self.txt_pin.setPlaceholderText("Saisissez le mot de passe superviseur...")
         layout.addWidget(self.txt_pin)
 
         layout.addStretch()
 
         btn_box = QHBoxLayout()
         btn_box.addStretch()
-        btn_cancel = QPushButton("Annuler")
-        btn_cancel.setCursor(Qt.PointingHandCursor)
-        btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { min-height: 38px; padding: 0 14px; }")
-        btn_cancel.setFixedHeight(40)
-        btn_cancel.clicked.connect(self.reject)
-        btn_box.addWidget(btn_cancel)
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { min-height: 38px; padding: 0 14px; }")
+        self.btn_cancel.setFixedHeight(40)
+        self.btn_cancel.clicked.connect(self.reject)
+        btn_box.addWidget(self.btn_cancel)
 
-        btn_auth = QPushButton("Autoriser le Bon Crédit")
-        btn_auth.setIcon(get_duotone_icon("shield_admin_white", 16))
-        btn_auth.setIconSize(QSize(16, 16))
-        btn_auth.setCursor(Qt.PointingHandCursor)
-        btn_auth.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 38px; padding: 0 16px; }")
-        btn_auth.setFixedHeight(40)
-        btn_auth.clicked.connect(self._verify_credentials)
-        btn_box.addWidget(btn_auth)
+        self.btn_auth = QPushButton()
+        self.btn_auth.setIcon(get_duotone_icon("shield_admin_white", 16))
+        self.btn_auth.setIconSize(QSize(16, 16))
+        self.btn_auth.setCursor(Qt.PointingHandCursor)
+        self.btn_auth.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 38px; padding: 0 16px; }")
+        self.btn_auth.setFixedHeight(40)
+        self.btn_auth.clicked.connect(self._verify_credentials)
+        btn_box.addWidget(self.btn_auth)
 
         layout.addLayout(btn_box)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.caisse.admin_auth.window_title"))
+        self.lbl_warn.setText(tr("desks.caisse.admin_auth.header_title"))
+        self.lbl_info_client_cap.setText(tr("desks.caisse.admin_auth.lbl_client"))
+        self.lbl_info_client_val.setText(f"<b>{self._client_name}</b>")
+        self.lbl_info_credit_cap.setText(tr("desks.caisse.admin_auth.lbl_credit_requested"))
+        amt_txt = tr("desks.caisse.admin_auth.amount_da", amount=format_money(self._requested_amount))
+        self.lbl_info_credit_val.setText(f"<b style='color:#DC2626;'>{amt_txt}</b>")
+        self.lbl_info_limit_cap.setText(tr("desks.caisse.admin_auth.lbl_encours_limit"))
+        self.lbl_info_limit_val.setText(
+            tr(
+                "desks.caisse.admin_auth.encours_limit_val",
+                prior=format_money(self._prior_debt),
+                limit=format_money(self._credit_limit),
+            )
+        )
+        self.lbl_admin_user.setText(tr("desks.caisse.admin_auth.lbl_admin_user"))
+        self.lbl_admin_pin.setText(tr("desks.caisse.admin_auth.lbl_admin_pin"))
+        self.txt_pin.setPlaceholderText(tr("desks.caisse.admin_auth.pin_placeholder"))
+        self.btn_cancel.setText(tr("desks.caisse.admin_auth.btn_cancel"))
+        self.btn_auth.setText(tr("desks.caisse.admin_auth.btn_auth"))
 
     def _verify_credentials(self) -> None:
         secret = self.txt_pin.text().strip()
         username = self.txt_admin_user.text().strip() or "admin"
         if not secret:
-            QMessageBox.warning(self, "Champ requis", "Veuillez saisir le mot de passe Administrateur.")
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.admin_auth.msg_required_title"),
+                tr("desks.caisse.admin_auth.msg_required_body"),
+            )
             return
 
         if self.data_manager and hasattr(self.data_manager, "users"):
             user = self.data_manager.users.authenticate(username, secret)
-            if user and str(user.get("Role", "")).strip().lower() in ("admin", "manager", "responsable", "administrateur"):
+            from ui.navigation_permissions import has_permission
+            if user and (
+                has_permission(user, "tab_desk_credit_auth")
+                or has_permission(user, "CREDIT_ADMIN_AUTHORIZE")
+            ):
                 self.approved = True
                 self.admin_user_id = int(user.get("User_ID") or 1)
                 self.admin_secret = secret
                 self.accept()
                 return
 
-        if secret in ("admin123", "9988"):
-            self.approved = True
-            self.admin_user_id = 1
-            self.admin_secret = secret
-            self.accept()
-        else:
-            QMessageBox.critical(self, "Accès Refusé", "Identifiants Administrateur invalides ou droits insuffisants.")
+        QMessageBox.critical(
+            self,
+            tr("desks.caisse.admin_auth.msg_denied_title"),
+            tr("desks.caisse.admin_auth.msg_denied_body"),
+        )
 
 
 class BonRetourDialog(QDialog):
@@ -236,7 +273,6 @@ class BonRetourDialog(QDialog):
 
     def __init__(self, data_manager=None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Bon de Retour — Avoir & Versement Virtuel")
         self.setFixedSize(520, 450)
         self.setStyleSheet("""
             QDialog {
@@ -250,7 +286,10 @@ class BonRetourDialog(QDialog):
         """)
         self.data_manager = data_manager
         self.result_data: Optional[Dict[str, Any]] = None
+        self._serial_detected: Optional[Dict[str, str]] = None
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -273,83 +312,111 @@ class BonRetourDialog(QDialog):
         """)
         b_layout = QVBoxLayout(banner_card)
         b_layout.setContentsMargins(12, 8, 12, 8)
-        b_title = QLabel("Isolation Caisse — Versement Virtuel")
-        b_title.setStyleSheet("font-size: 12px; font-weight: 800; color: #0E7471;")
-        b_layout.addWidget(b_title)
-        b_desc = QLabel(
-            "Le retour crédite le solde virtuel du client sans sortie d'espèces (Δ Caisse = 0.00 DA)."
-        )
-        b_desc.setWordWrap(True)
-        b_desc.setStyleSheet("font-size: 11px; color: #64748B;")
-        b_layout.addWidget(b_desc)
+        self.b_title = QLabel()
+        self.b_title.setStyleSheet("font-size: 12px; font-weight: 800; color: #0E7471;")
+        b_layout.addWidget(self.b_title)
+        self.b_desc = QLabel()
+        self.b_desc.setWordWrap(True)
+        self.b_desc.setStyleSheet("font-size: 11px; color: #64748B;")
+        b_layout.addWidget(self.b_desc)
         layout.addWidget(banner_card)
 
         form = QFormLayout()
         form.setSpacing(10)
 
+        self.lbl_inv_id = QLabel()
         self.spn_inv = QSpinBox()
         self.spn_inv.setFixedHeight(34)
         self.spn_inv.setRange(1, 99999999)
         self.spn_inv.setValue(1)
-        form.addRow(QLabel("ID Facture d'origine :"), self.spn_inv)
+        form.addRow(self.lbl_inv_id, self.spn_inv)
 
+        self.lbl_client_id = QLabel()
         self.spn_client = QSpinBox()
         self.spn_client.setFixedHeight(34)
         self.spn_client.setRange(1, 99999999)
         self.spn_client.setValue(1)
-        form.addRow(QLabel("ID Client :"), self.spn_client)
+        form.addRow(self.lbl_client_id, self.spn_client)
 
+        self.lbl_serial = QLabel()
         self.txt_serial = QLineEdit()
         self.txt_serial.setFixedHeight(34)
-        self.txt_serial.setPlaceholderText("Scanner ou saisir le N° de Série retourné...")
         self.txt_serial.textChanged.connect(self._on_serial_changed)
-        form.addRow(QLabel("N° de Série de l'article :"), self.txt_serial)
+        form.addRow(self.lbl_serial, self.txt_serial)
 
-        self.lbl_serial_info = QLabel("Scannez le N° de Série pour détecter automatiquement le client et la facture.")
+        self.lbl_serial_spacer = QLabel("")
+        self.lbl_serial_info = QLabel()
         self.lbl_serial_info.setWordWrap(True)
         self.lbl_serial_info.setStyleSheet("font-size: 11px; color: #64748B;")
-        form.addRow(QLabel(""), self.lbl_serial_info)
+        form.addRow(self.lbl_serial_spacer, self.lbl_serial_info)
 
+        self.lbl_condition = QLabel()
         self.cbo_condition = QComboBox()
         self.cbo_condition.setFixedHeight(34)
-        self.cbo_condition.addItem("Conforme — Réintégration Stock (LIKE_NEW_RESTOCK)", "LIKE_NEW_RESTOCK")
-        self.cbo_condition.addItem("Défectueux — Transfert SAV (DEFECTIVE_NEEDS_SAV)", "DEFECTIVE_NEEDS_SAV")
-        self.cbo_condition.addItem("Irrécupérable — Rebut (SCRAP_TOTAL_LOSS)", "SCRAP_TOTAL_LOSS")
-        form.addRow(QLabel("État après contrôle :"), self.cbo_condition)
+        self.cbo_condition.addItem("", "LIKE_NEW_RESTOCK")
+        self.cbo_condition.addItem("", "DEFECTIVE_NEEDS_SAV")
+        self.cbo_condition.addItem("", "SCRAP_TOTAL_LOSS")
+        form.addRow(self.lbl_condition, self.cbo_condition)
 
+        self.lbl_credit_val = QLabel()
         self.spn_val = QDoubleSpinBox()
         self.spn_val.setFixedHeight(34)
         self.spn_val.setRange(0.0, 10000000.0)
         self.spn_val.setDecimals(2)
         self.spn_val.setValue(45000.0)
-        self.spn_val.setSuffix(" DA")
-        form.addRow(QLabel("Montant Avoir Virtuel :"), self.spn_val)
+        form.addRow(self.lbl_credit_val, self.spn_val)
 
-        self.txt_reason = QLineEdit("Retour client — Avoir portefeuille virtuel")
+        self.lbl_reason = QLabel()
+        self.txt_reason = QLineEdit(tr("desks.caisse.bon_retour.default_reason"))
         self.txt_reason.setFixedHeight(34)
-        form.addRow(QLabel("Motif du retour :"), self.txt_reason)
+        form.addRow(self.lbl_reason, self.txt_reason)
 
         layout.addLayout(form)
         layout.addStretch()
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()
-        btn_cancel = QPushButton("Annuler")
-        btn_cancel.setCursor(Qt.PointingHandCursor)
-        btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { min-height: 38px; padding: 0 14px; }")
-        btn_cancel.setFixedHeight(40)
-        btn_cancel.clicked.connect(self.reject)
-        btn_row.addWidget(btn_cancel)
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { min-height: 38px; padding: 0 14px; }")
+        self.btn_cancel.setFixedHeight(40)
+        self.btn_cancel.clicked.connect(self.reject)
+        btn_row.addWidget(self.btn_cancel)
 
-        btn_ok = QPushButton("Valider Bon de Retour (Versement Virtuel)")
-        btn_ok.setIcon(get_duotone_icon("return_arrow_white", 16))
-        btn_ok.setIconSize(QSize(16, 16))
-        btn_ok.setCursor(Qt.PointingHandCursor)
-        btn_ok.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 38px; padding: 0 16px; }")
-        btn_ok.setFixedHeight(40)
-        btn_ok.clicked.connect(self._process_return)
-        btn_row.addWidget(btn_ok)
+        self.btn_ok = QPushButton()
+        self.btn_ok.setIcon(get_duotone_icon("return_arrow_white", 16))
+        self.btn_ok.setIconSize(QSize(16, 16))
+        self.btn_ok.setCursor(Qt.PointingHandCursor)
+        self.btn_ok.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 38px; padding: 0 16px; }")
+        self.btn_ok.setFixedHeight(40)
+        self.btn_ok.clicked.connect(self._process_return)
+        btn_row.addWidget(self.btn_ok)
         layout.addLayout(btn_row)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.caisse.bon_retour.window_title"))
+        self.b_title.setText(tr("desks.caisse.bon_retour.banner_title"))
+        self.b_desc.setText(tr("desks.caisse.bon_retour.banner_desc"))
+        self.lbl_inv_id.setText(tr("desks.caisse.bon_retour.lbl_inv_id"))
+        self.lbl_client_id.setText(tr("desks.caisse.bon_retour.lbl_client_id"))
+        self.lbl_serial.setText(tr("desks.caisse.bon_retour.lbl_serial"))
+        self.txt_serial.setPlaceholderText(tr("desks.caisse.bon_retour.serial_placeholder"))
+        if self._serial_detected:
+            self.lbl_serial_info.setText(
+                tr("desks.caisse.bon_retour.serial_info_detected", **self._serial_detected)
+            )
+        else:
+            self.lbl_serial_info.setText(tr("desks.caisse.bon_retour.serial_info_default"))
+        self.lbl_condition.setText(tr("desks.caisse.bon_retour.lbl_condition"))
+        self.cbo_condition.setItemText(0, tr("desks.caisse.bon_retour.cond_like_new"))
+        self.cbo_condition.setItemText(1, tr("desks.caisse.bon_retour.cond_defective"))
+        self.cbo_condition.setItemText(2, tr("desks.caisse.bon_retour.cond_scrap"))
+        self.lbl_credit_val.setText(tr("desks.caisse.bon_retour.lbl_credit_val"))
+        self.spn_val.setSuffix(tr("desks.caisse.bon_retour.suffix_da"))
+        self.lbl_reason.setText(tr("desks.caisse.bon_retour.lbl_reason"))
+        self.btn_cancel.setText(tr("desks.caisse.bon_retour.btn_cancel"))
+        self.btn_ok.setText(tr("desks.caisse.bon_retour.btn_confirm"))
 
     def _on_serial_changed(self, text: str) -> None:
         sn = (text or "").strip()
@@ -367,12 +434,14 @@ class BonRetourDialog(QDialog):
                     self.spn_client.setValue(int(cid))
                 if price > 0:
                     self.spn_val.setValue(price)
-                p_name = details.get("Product_Name") or "Appareil"
-                c_name = details.get("Original_Client_Name") or f"Client #{cid or 1}"
+                p_name = details.get("Product_Name") or tr("desks.caisse.bon_retour.default_product_name")
+                c_name = details.get("Original_Client_Name") or tr(
+                    "desks.caisse.bon_retour.default_client_name", id=cid or 1
+                )
                 inv_no = details.get("Original_Invoice_No") or f"#{inv_id or 1}"
+                self._serial_detected = {"product": p_name, "client": c_name, "invoice": inv_no}
                 self.lbl_serial_info.setText(
-                    f"<span style='color:#007572; font-weight:700;'>Détecté : {p_name}</span> — "
-                    f"Client : <b>{c_name}</b> | Facture : <b>{inv_no}</b>"
+                    tr("desks.caisse.bon_retour.serial_info_detected", **self._serial_detected)
                 )
         except Exception as err:
             logger.debug(f"Serial auto-lookup in BonRetourDialog skipped: {err}")
@@ -380,7 +449,11 @@ class BonRetourDialog(QDialog):
     def _process_return(self) -> None:
         sn = self.txt_serial.text().strip()
         if not sn:
-            QMessageBox.warning(self, "Champ manquant", "Veuillez scanner ou saisir le N° de Série de l'article retourné.")
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.bon_retour.msg_missing_title"),
+                tr("desks.caisse.bon_retour.msg_missing_body"),
+            )
             return
         try:
             if self.data_manager and hasattr(self.data_manager, "bonds"):
@@ -406,7 +479,7 @@ class BonRetourDialog(QDialog):
                 }
             self.accept()
         except Exception as err:
-            QMessageBox.critical(self, "Erreur Retour", str(err))
+            QMessageBox.critical(self, tr("desks.caisse.bon_retour.msg_error_title"), str(err))
 
 
 class ClientWalletDialog(QDialog):
@@ -423,10 +496,11 @@ class ClientWalletDialog(QDialog):
         super().__init__(parent)
         self.data_manager = data_manager
         self.default_client_id = default_client_id
-        self.setWindowTitle("Portefeuille & Solde Versement Client")
         self.setMinimumSize(640, 500)
         self.setModal(True)
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self._load_clients()
 
     def _init_ui(self):
@@ -449,9 +523,9 @@ class ClientWalletDialog(QDialog):
         sel_layout.setContentsMargins(0, 0, 0, 0)
         sel_layout.setSpacing(10)
 
-        lbl_c = QLabel("Client :")
-        lbl_c.setStyleSheet("font-weight: 700; color: #334155; font-size: 12px; border: none; background: transparent;")
-        sel_layout.addWidget(lbl_c)
+        self.lbl_c = QLabel()
+        self.lbl_c.setStyleSheet("font-weight: 700; color: #334155; font-size: 12px; border: none; background: transparent;")
+        sel_layout.addWidget(self.lbl_c)
 
         self.cbo_clients = QComboBox()
         self.cbo_clients.setEditable(True)
@@ -476,7 +550,7 @@ class ClientWalletDialog(QDialog):
         self.cbo_clients.currentIndexChanged.connect(self._on_client_selection_changed)
         sel_layout.addWidget(self.cbo_clients, 1)
 
-        self.btn_refresh = QPushButton("Actualiser")
+        self.btn_refresh = QPushButton()
         self.btn_refresh.setIcon(get_duotone_icon("refresh", 13))
         self.btn_refresh.setIconSize(QSize(13, 13))
         self.btn_refresh.setCursor(Qt.PointingHandCursor)
@@ -504,7 +578,7 @@ class ClientWalletDialog(QDialog):
 
         self.card_real = self._create_kpi_card(
             obj_name="WalletCardReal",
-            title="Versement Espèces",
+            title="",
             value="0.00 DA",
             accent_color="#007572",
             bg_color="#F0FDFA",
@@ -514,7 +588,7 @@ class ClientWalletDialog(QDialog):
 
         self.card_virt = self._create_kpi_card(
             obj_name="WalletCardVirt",
-            title="Versement Virtuel",
+            title="",
             value="0.00 DA",
             accent_color="#0284C7",
             bg_color="#F0F9FF",
@@ -524,7 +598,7 @@ class ClientWalletDialog(QDialog):
 
         self.card_tot = self._create_kpi_card(
             obj_name="WalletCardTot",
-            title="Solde Disponible",
+            title="",
             value="0.00 DA",
             accent_color="#0F172A",
             bg_color="#F8FAFC",
@@ -535,9 +609,7 @@ class ClientWalletDialog(QDialog):
         layout.addLayout(cards_layout)
 
         self.table_tx = QTableWidget()
-        cols = ["Date / Heure", "Type", "Montant", "Nouveau Solde", "Source / Notes"]
-        self.table_tx.setColumnCount(len(cols))
-        self.table_tx.setHorizontalHeaderLabels(cols)
+        self.table_tx.setColumnCount(5)
         self.table_tx.setStyleSheet(TABLE_STYLE)
         self.table_tx.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.table_tx.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -553,7 +625,7 @@ class ClientWalletDialog(QDialog):
         btn_box = QHBoxLayout()
         btn_box.addStretch()
 
-        self.btn_close = QPushButton("Fermer")
+        self.btn_close = QPushButton()
         self.btn_close.setCursor(Qt.PointingHandCursor)
         self.btn_close.setFixedHeight(36)
         self.btn_close.setStyleSheet("""
@@ -591,6 +663,7 @@ class ClientWalletDialog(QDialog):
         l.setSpacing(2)
 
         lbl_t = QLabel(title)
+        lbl_t.setObjectName("lbl_kpi_title")
         lbl_t.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {accent_color}; border: none; background: transparent;")
         l.addWidget(lbl_t)
 
@@ -599,6 +672,30 @@ class ClientWalletDialog(QDialog):
         lbl_v.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {accent_color}; border: none; background: transparent;")
         l.addWidget(lbl_v)
         return card
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.caisse.wallet_dialog.window_title"))
+        self.lbl_c.setText(tr("desks.caisse.wallet_dialog.lbl_client"))
+        self.btn_refresh.setText(tr("desks.caisse.wallet_dialog.btn_refresh"))
+        self.btn_close.setText(tr("desks.caisse.wallet_dialog.btn_close"))
+        for card, key in (
+            (self.card_real, "desks.caisse.wallet_dialog.card_real_title"),
+            (self.card_virt, "desks.caisse.wallet_dialog.card_virt_title"),
+            (self.card_tot, "desks.caisse.wallet_dialog.card_tot_title"),
+        ):
+            lbl_t = card.findChild(QLabel, "lbl_kpi_title")
+            if lbl_t:
+                lbl_t.setText(tr(key))
+        self.table_tx.setHorizontalHeaderLabels([
+            tr("desks.caisse.wallet_dialog.col_datetime"),
+            tr("desks.caisse.wallet_dialog.col_type"),
+            tr("desks.caisse.wallet_dialog.col_amount"),
+            tr("desks.caisse.wallet_dialog.col_new_balance"),
+            tr("desks.caisse.wallet_dialog.col_notes"),
+        ])
+        if self.cbo_clients.count() > 0:
+            self._refresh_client_wallet()
 
     def _load_clients(self):
         clients = []
@@ -669,12 +766,12 @@ class ClientWalletDialog(QDialog):
         # Populate Transactions Table
         self.table_tx.setRowCount(0)
         type_labels = {
-            "REAL_CASH_VERSEMENT": "Versement Espèces",
-            "RETURN_VIRTUAL_CREDIT": "Avoir / Bon de Retour",
-            "SAV_IRREPARABLE_COMPENSATION": "Compensation SAV",
-            "SALES_PURCHASE_DEBIT": "Déduction Vente",
-            "ADMIN_ADJUSTMENT": "Ajustement Admin",
-            "CASH_DISBURSEMENT_REFUND": "Remboursement Espèces",
+            "REAL_CASH_VERSEMENT": tr("desks.caisse.wallet_dialog.tx_real_cash"),
+            "RETURN_VIRTUAL_CREDIT": tr("desks.caisse.wallet_dialog.tx_return_virtual"),
+            "SAV_IRREPARABLE_COMPENSATION": tr("desks.caisse.wallet_dialog.tx_sav_comp"),
+            "SALES_PURCHASE_DEBIT": tr("desks.caisse.wallet_dialog.tx_sales_debit"),
+            "ADMIN_ADJUSTMENT": tr("desks.caisse.wallet_dialog.tx_admin_adj"),
+            "CASH_DISBURSEMENT_REFUND": tr("desks.caisse.wallet_dialog.tx_cash_refund"),
         }
         for tx in txs:
             row = self.table_tx.rowCount()
@@ -716,11 +813,11 @@ class OrderArticlesDialog(QDialog):
         super().__init__(parent)
         self.order_data = order_data or {}
         self.lines = lines if lines is not None else (self.order_data.get("lines") or [])
-        order_no = self.order_data.get("Order_Number") or f"#{self.order_data.get('Order_ID', '')}"
-        self.setWindowTitle(f"Articles du Bon N° {order_no}")
         self.setMinimumSize(840, 480)
         self.resize(900, 520)
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _init_ui(self) -> None:
         self.setStyleSheet("""
@@ -757,23 +854,19 @@ class OrderArticlesDialog(QDialog):
         # Left Column: Order No, Client, Date
         v_left = QVBoxLayout()
         v_left.setSpacing(4)
-        order_no = self.order_data.get("Order_Number") or f"#{self.order_data.get('Order_ID', '')}"
-        lbl_order_no = QLabel(f"Bon N° : <span style='color:#0E7471; font-weight:800;'>{order_no}</span>")
-        lbl_order_no.setStyleSheet("font-size: 15px;")
-        v_left.addWidget(lbl_order_no)
+        self.lbl_order_no = QLabel()
+        self.lbl_order_no.setStyleSheet("font-size: 15px;")
+        v_left.addWidget(self.lbl_order_no)
 
-        client_name = self.order_data.get("Client_Name") or "Client Comptoir"
-        client_phone = self.order_data.get("Client_Phone") or self.order_data.get("Delivery_Phone") or ""
-        phone_txt = f"  •  Tél : {client_phone}" if client_phone else ""
-        lbl_client = QLabel(f"Client : <b>{client_name}</b>{phone_txt}")
-        lbl_client.setStyleSheet("font-size: 12px; color: #334155;")
-        v_left.addWidget(lbl_client)
+        self.lbl_client = QLabel()
+        self.lbl_client.setStyleSheet("font-size: 12px; color: #334155;")
+        v_left.addWidget(self.lbl_client)
 
         date_val = str(self.order_data.get("Order_Date") or "")
-        if date_val:
-            lbl_date = QLabel(f"Date : {date_val[:16]}")
-            lbl_date.setStyleSheet("font-size: 11px; color: #64748B;")
-            v_left.addWidget(lbl_date)
+        self.lbl_date = QLabel()
+        self.lbl_date.setStyleSheet("font-size: 11px; color: #64748B;")
+        self.lbl_date.setVisible(bool(date_val))
+        v_left.addWidget(self.lbl_date)
 
         h_layout.addLayout(v_left, 1)
 
@@ -782,21 +875,13 @@ class OrderArticlesDialog(QDialog):
         v_right.setSpacing(4)
         v_right.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
-        tot_ttc = float(self.order_data.get("Total_Amount_TTC") or 0.0)
-        lbl_total = QLabel(f"Total TTC : <span style='color:#0E7471; font-weight:800;'>{format_money(tot_ttc)} DA</span>")
-        lbl_total.setStyleSheet("font-size: 16px;")
-        lbl_total.setAlignment(Qt.AlignRight)
-        v_right.addWidget(lbl_total)
+        self.lbl_total = QLabel()
+        self.lbl_total.setStyleSheet("font-size: 16px;")
+        self.lbl_total.setAlignment(Qt.AlignRight)
+        v_right.addWidget(self.lbl_total)
 
-        btype = self.order_data.get("Bond_Type") or "BON_C"
-        type_labels = {
-            "BON_C": "Paiement complet",
-            "BON_CREDIT": "Paiement à crédit",
-            "BON_LIVRAISON": "Paiement à la livraison",
-            "BON_VERSEMENT": "Versement",
-        }
-        lbl_type = QLabel(type_labels.get(btype, btype))
-        lbl_type.setStyleSheet("""
+        self.lbl_type = QLabel()
+        self.lbl_type.setStyleSheet("""
             background-color: #E6F4F1;
             color: #0E7471;
             border: 1px solid #99D1C9;
@@ -805,17 +890,14 @@ class OrderArticlesDialog(QDialog):
             font-size: 11px;
             font-weight: 700;
         """)
-        lbl_type.setAlignment(Qt.AlignCenter)
-        v_right.addWidget(lbl_type, 0, Qt.AlignRight)
+        self.lbl_type.setAlignment(Qt.AlignCenter)
+        v_right.addWidget(self.lbl_type, 0, Qt.AlignRight)
 
         h_layout.addLayout(v_right)
         layout.addWidget(header_card)
 
         # Products Table
         self.table = QTableWidget(0, 8)
-        self.table.setHorizontalHeaderLabels([
-            "#", "Réf / Code-barres", "Désignation Produit", "Marque", "Couleur", "Qté", "Prix Unit. TTC", "Total TTC"
-        ])
         self.table.setStyleSheet(TABLE_STYLE)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(36)
@@ -841,18 +923,16 @@ class OrderArticlesDialog(QDialog):
         b_row = QHBoxLayout()
         b_row.setSpacing(12)
 
-        nb_lines = len(self.lines)
-        total_units = sum(int(l.get("Quantity_Ordered") or 0) for l in self.lines)
-        lbl_summary = QLabel(f"<b>{nb_lines}</b> article(s)  •  <b>{total_units}</b> pièce(s) au total")
-        lbl_summary.setStyleSheet("font-size: 12px; color: #475569;")
-        b_row.addWidget(lbl_summary)
+        self.lbl_summary = QLabel()
+        self.lbl_summary.setStyleSheet("font-size: 12px; color: #475569;")
+        b_row.addWidget(self.lbl_summary)
 
         b_row.addStretch()
 
-        btn_close = QPushButton("Fermer")
-        btn_close.setCursor(Qt.PointingHandCursor)
-        btn_close.setFixedHeight(34)
-        btn_close.setStyleSheet("""
+        self.btn_close = QPushButton()
+        self.btn_close.setCursor(Qt.PointingHandCursor)
+        self.btn_close.setFixedHeight(34)
+        self.btn_close.setStyleSheet("""
             QPushButton {
                 background-color: #0E7471;
                 color: #FFFFFF;
@@ -864,10 +944,49 @@ class OrderArticlesDialog(QDialog):
             }
             QPushButton:hover { background-color: #005A57; }
         """)
-        btn_close.clicked.connect(self.accept)
-        b_row.addWidget(btn_close)
+        self.btn_close.clicked.connect(self.accept)
+        b_row.addWidget(self.btn_close)
 
         layout.addLayout(b_row)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        order_no = self.order_data.get("Order_Number") or f"#{self.order_data.get('Order_ID', '')}"
+        self.setWindowTitle(tr("desks.caisse.articles_dialog.window_title", order_no=order_no))
+        self.lbl_order_no.setText(tr("desks.caisse.articles_dialog.lbl_bon_no", order_no=order_no))
+
+        client_name = self.order_data.get("Client_Name") or tr("desks.caisse.articles_dialog.default_client")
+        client_phone = self.order_data.get("Client_Phone") or self.order_data.get("Delivery_Phone") or ""
+        phone_txt = tr("desks.caisse.articles_dialog.phone_sep", phone=client_phone) if client_phone else ""
+        self.lbl_client.setText(tr("desks.caisse.articles_dialog.lbl_client", client=client_name, phone=phone_txt))
+
+        date_val = str(self.order_data.get("Order_Date") or "")
+        if date_val:
+            self.lbl_date.setText(tr("desks.caisse.articles_dialog.lbl_date", date=date_val[:16]))
+
+        tot_ttc = float(self.order_data.get("Total_Amount_TTC") or 0.0)
+        self.lbl_total.setText(tr("desks.caisse.articles_dialog.lbl_total_ttc", amount=format_money(tot_ttc)))
+
+        btype = self.order_data.get("Bond_Type") or "BON_C"
+        self.lbl_type.setText(tr(f"desks.caisse.bond_types.{btype}", default=btype))
+
+        self.table.setHorizontalHeaderLabels([
+            tr("desks.caisse.articles_dialog.col_index"),
+            tr("desks.caisse.articles_dialog.col_ref"),
+            tr("desks.caisse.articles_dialog.col_designation"),
+            tr("desks.caisse.articles_dialog.col_brand"),
+            tr("desks.caisse.articles_dialog.col_color"),
+            tr("desks.caisse.articles_dialog.col_qty"),
+            tr("desks.caisse.articles_dialog.col_unit_price"),
+            tr("desks.caisse.articles_dialog.col_total_ttc"),
+        ])
+
+        nb_lines = len(self.lines)
+        total_units = sum(int(l.get("Quantity_Ordered") or 0) for l in self.lines)
+        self.lbl_summary.setText(
+            tr("desks.caisse.articles_dialog.lbl_summary", lines=nb_lines, units=total_units)
+        )
+        self.btn_close.setText(tr("desks.caisse.articles_dialog.btn_close"))
 
     def _populate_lines(self) -> None:
         self.table.setRowCount(0)
@@ -887,7 +1006,10 @@ class OrderArticlesDialog(QDialog):
             self.table.setItem(row, 1, it_ref)
 
             # 2: Désignation Produit
-            p_name = str(line.get("Product_Name") or f"Produit #{line.get('Product_ID', '')}")
+            p_name = str(
+                line.get("Product_Name")
+                or tr("desks.caisse.articles_dialog.default_product", id=line.get("Product_ID", ""))
+            )
             it_name = QTableWidgetItem(p_name)
             it_name.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
             self.table.setItem(row, 2, it_name)
@@ -951,9 +1073,10 @@ class VersementDialog(QDialog):
             "real_deposit_balance": 0.0,
             "virtual_credit_balance": 0.0,
         }
-        self.setWindowTitle("Versement Espèces — Portefeuille Client")
         self.setFixedSize(540, 530)
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self._load_clients()
 
     def _init_ui(self) -> None:
@@ -972,14 +1095,14 @@ class VersementDialog(QDialog):
         layout.setContentsMargins(22, 20, 22, 20)
         layout.setSpacing(12)
 
-        lbl_hdr_title = QLabel("Nouveau Versement Espèces")
-        lbl_hdr_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #007572;")
-        layout.addWidget(lbl_hdr_title)
+        self.lbl_hdr_title = QLabel()
+        self.lbl_hdr_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #007572;")
+        layout.addWidget(self.lbl_hdr_title)
 
         # Client Selection Box
-        lbl_client_title = QLabel("Client Bénéficiaire :")
-        lbl_client_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
-        layout.addWidget(lbl_client_title)
+        self.lbl_client_title = QLabel()
+        self.lbl_client_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        layout.addWidget(self.lbl_client_title)
 
         self.cbo_client = QComboBox()
         self.cbo_client.setEditable(True)
@@ -1000,7 +1123,7 @@ class VersementDialog(QDialog):
         self.cbo_client.currentIndexChanged.connect(self._on_client_changed)
         layout.addWidget(self.cbo_client)
 
-        self.lbl_no_client_warn = QLabel("Aucun client n'est enregistré dans la base de données. Veuillez d'abord créer un client.")
+        self.lbl_no_client_warn = QLabel()
         self.lbl_no_client_warn.setStyleSheet("font-size: 11px; color: #DC2626; font-weight: 600;")
         self.lbl_no_client_warn.setVisible(False)
         layout.addWidget(self.lbl_no_client_warn)
@@ -1029,9 +1152,9 @@ class VersementDialog(QDialog):
         layout.addWidget(self.wallet_card)
 
         # Amount Input
-        lbl_amt_title = QLabel("Montant Déposé en Espèces (DA) :")
-        lbl_amt_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
-        layout.addWidget(lbl_amt_title)
+        self.lbl_amt_title = QLabel()
+        self.lbl_amt_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        layout.addWidget(self.lbl_amt_title)
 
         self.spin_amount = QDoubleSpinBox()
         self.spin_amount.setRange(1.0, 100000000.0)
@@ -1040,7 +1163,6 @@ class VersementDialog(QDialog):
         self.spin_amount.setSingleStep(1000.0)
         self.spin_amount.setFixedHeight(38)
         self.spin_amount.setGroupSeparatorShown(True)
-        self.spin_amount.setSuffix(" DA")
         self.spin_amount.setStyleSheet("""
             QDoubleSpinBox {
                 background-color: #FFFFFF;
@@ -1059,11 +1181,11 @@ class VersementDialog(QDialog):
         layout.addWidget(self.spin_amount)
 
         # Notes / Reference
-        lbl_notes_title = QLabel("Observation / Motif :")
-        lbl_notes_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
-        layout.addWidget(lbl_notes_title)
+        self.lbl_notes_title = QLabel()
+        self.lbl_notes_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        layout.addWidget(self.lbl_notes_title)
 
-        self.txt_notes = QLineEdit("Versement espèces en caisse")
+        self.txt_notes = QLineEdit(tr("desks.caisse.versement_dialog.default_notes"))
         self.txt_notes.setFixedHeight(34)
         self.txt_notes.setStyleSheet("""
             QLineEdit {
@@ -1096,7 +1218,7 @@ class VersementDialog(QDialog):
         btn_box = QHBoxLayout()
         btn_box.setSpacing(10)
 
-        self.btn_cancel = QPushButton("Annuler")
+        self.btn_cancel = QPushButton()
         self.btn_cancel.setFixedHeight(40)
         self.btn_cancel.setCursor(Qt.PointingHandCursor)
         self.btn_cancel.setStyleSheet("""
@@ -1114,7 +1236,7 @@ class VersementDialog(QDialog):
         self.btn_cancel.clicked.connect(self.reject)
         btn_box.addWidget(self.btn_cancel)
 
-        self.btn_confirm = QPushButton("Valider le Versement")
+        self.btn_confirm = QPushButton()
         self.btn_confirm.setFixedHeight(40)
         self.btn_confirm.setCursor(Qt.PointingHandCursor)
         self.btn_confirm.setStyleSheet("""
@@ -1134,6 +1256,32 @@ class VersementDialog(QDialog):
         btn_box.addWidget(self.btn_confirm, 1)
 
         layout.addLayout(btn_box)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.caisse.versement_dialog.window_title"))
+        self.lbl_hdr_title.setText(tr("desks.caisse.versement_dialog.header_title"))
+        self.lbl_client_title.setText(tr("desks.caisse.versement_dialog.lbl_client"))
+        self.lbl_no_client_warn.setText(tr("desks.caisse.versement_dialog.lbl_no_client_warn"))
+        self.lbl_amt_title.setText(tr("desks.caisse.versement_dialog.lbl_amount"))
+        self.spin_amount.setSuffix(tr("desks.caisse.versement_dialog.suffix_da"))
+        self.lbl_notes_title.setText(tr("desks.caisse.versement_dialog.lbl_notes"))
+        self.btn_cancel.setText(tr("desks.caisse.versement_dialog.btn_cancel"))
+        self.btn_confirm.setText(tr("desks.caisse.versement_dialog.btn_confirm"))
+        cur_tot = float(self._wallet_info.get("current_balance") or 0.0)
+        cur_real = float(self._wallet_info.get("real_deposit_balance") or 0.0)
+        cur_virt = float(self._wallet_info.get("virtual_credit_balance") or 0.0)
+        self.lbl_current_bal.setText(
+            tr("desks.caisse.versement_dialog.lbl_current_bal", amount=format_money(cur_tot))
+        )
+        self.lbl_sub_bal.setText(
+            tr(
+                "desks.caisse.versement_dialog.lbl_sub_bal",
+                real=format_money(cur_real),
+                virt=format_money(cur_virt),
+            )
+        )
+        self._recalc_projected()
 
     def _load_clients(self) -> None:
         clients = []
@@ -1185,8 +1333,16 @@ class VersementDialog(QDialog):
         cid = self.cbo_client.currentData()
         if not cid:
             self._wallet_info = {"current_balance": 0.0, "real_deposit_balance": 0.0, "virtual_credit_balance": 0.0}
-            self.lbl_current_bal.setText("Solde Portefeuille Actuel : 0.00 DA")
-            self.lbl_sub_bal.setText("Dépôt Espèces : 0.00 DA  |  Avoir Virtuel : 0.00 DA")
+            self.lbl_current_bal.setText(
+                tr("desks.caisse.versement_dialog.lbl_current_bal", amount=format_money(0.0))
+            )
+            self.lbl_sub_bal.setText(
+                tr(
+                    "desks.caisse.versement_dialog.lbl_sub_bal",
+                    real=format_money(0.0),
+                    virt=format_money(0.0),
+                )
+            )
             self._recalc_projected()
             return
 
@@ -1201,28 +1357,46 @@ class VersementDialog(QDialog):
         cur_real = float(self._wallet_info.get("real_deposit_balance") or 0.0)
         cur_virt = float(self._wallet_info.get("virtual_credit_balance") or 0.0)
 
-        self.lbl_current_bal.setText(f"Solde Portefeuille Actuel : {format_money(cur_tot)} DA")
-        self.lbl_sub_bal.setText(f"Dépôt Espèces : {format_money(cur_real)} DA  |  Avoir Virtuel : {format_money(cur_virt)} DA")
+        self.lbl_current_bal.setText(
+            tr("desks.caisse.versement_dialog.lbl_current_bal", amount=format_money(cur_tot))
+        )
+        self.lbl_sub_bal.setText(
+            tr(
+                "desks.caisse.versement_dialog.lbl_sub_bal",
+                real=format_money(cur_real),
+                virt=format_money(cur_virt),
+            )
+        )
         self._recalc_projected()
 
     def _recalc_projected(self) -> None:
         amt = float(self.spin_amount.value())
         cur_tot = float(self._wallet_info.get("current_balance") or 0.0)
         proj = cur_tot + amt
-        self.lbl_projected.setText(f"Nouveau solde portefeuille après versement : <b style='color:#007572;'>{format_money(proj)} DA</b>")
+        self.lbl_projected.setText(
+            tr("desks.caisse.versement_dialog.lbl_projected", amount=format_money(proj))
+        )
 
     def _on_confirm_versement(self) -> None:
         cid = self.cbo_client.currentData()
         if not cid:
-            QMessageBox.warning(self, "Client Requis", "Veuillez sélectionner un client enregistré valide.")
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.versement_dialog.msg_client_req_title"),
+                tr("desks.caisse.versement_dialog.msg_client_req_body"),
+            )
             return
 
         amt = Decimal(str(self.spin_amount.value())).quantize(Decimal("0.01"))
         if amt <= Decimal("0.00"):
-            QMessageBox.warning(self, "Montant Invalide", "Le montant du versement doit être strictement supérieur à zéro.")
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.versement_dialog.msg_invalid_amt_title"),
+                tr("desks.caisse.versement_dialog.msg_invalid_amt_body"),
+            )
             return
 
-        notes = self.txt_notes.text().strip() or "Versement espèces en caisse"
+        notes = self.txt_notes.text().strip() or tr("desks.caisse.versement_dialog.default_notes")
 
         try:
             if self.data_manager and hasattr(self.data_manager, "bonds"):
@@ -1247,7 +1421,7 @@ class VersementDialog(QDialog):
             self.accept()
         except Exception as err:
             logger.error(f"Error in versement dialog: {err}")
-            QMessageBox.critical(self, "Erreur Versement", str(err))
+            QMessageBox.critical(self, tr("desks.caisse.versement_dialog.msg_error_title"), str(err))
 
 
 class CashierDeskWidget(QWidget):
@@ -1274,6 +1448,8 @@ class CashierDeskWidget(QWidget):
             "virtual_credit_balance": 0.0,
         }
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_queue()
 
     def showEvent(self, event) -> None:
@@ -1338,11 +1514,11 @@ class CashierDeskWidget(QWidget):
         q_icon.setPixmap(get_duotone_icon("payment", 18).pixmap(18, 18))
         top_q.addWidget(q_icon)
 
-        lbl_q = QLabel("File d'attente")
-        lbl_q.setStyleSheet(f"font-size: 14px; font-weight: 800; color: {TEXT_PRIMARY};")
-        top_q.addWidget(lbl_q)
+        self.lbl_q = QLabel()
+        self.lbl_q.setStyleSheet(f"font-size: 14px; font-weight: 800; color: {TEXT_PRIMARY};")
+        top_q.addWidget(self.lbl_q)
 
-        self.lbl_queue_summary = QLabel("0 bon")
+        self.lbl_queue_summary = QLabel()
         self.lbl_queue_summary.setStyleSheet(f"""
             background-color: {SUBTLE_BG};
             color: {TEXT_BODY};
@@ -1355,15 +1531,12 @@ class CashierDeskWidget(QWidget):
         top_q.addWidget(self.lbl_queue_summary)
         top_q.addStretch()
 
-        self.btn_remove_bon = QPushButton("Retirer Bon")
+        self.btn_remove_bon = QPushButton()
         self.btn_remove_bon.setObjectName("BtnRemoveBon")
         self.btn_remove_bon.setIcon(get_duotone_icon("trash", 16))
         self.btn_remove_bon.setIconSize(QSize(16, 16))
         self.btn_remove_bon.setCursor(Qt.PointingHandCursor)
         self.btn_remove_bon.setFixedHeight(32)
-        self.btn_remove_bon.setToolTip(
-            "Marquer le bon sélectionné comme non valide (les données sont conservées)"
-        )
         self.btn_remove_bon.setStyleSheet(DANGER_OUTLINE_QSS)
         self.btn_remove_bon.clicked.connect(self._remove_selected_bon)
         top_q.addWidget(self.btn_remove_bon)
@@ -1375,24 +1548,23 @@ class CashierDeskWidget(QWidget):
         self._caisse_filter_group = QButtonGroup(self)
         self._caisse_filter_group.setExclusive(True)
 
-        self.btn_filter_all = QPushButton("Tous (0)")
-        self.btn_filter_bc = QPushButton("Paiement complet (0)")
-        self.btn_filter_credit = QPushButton("Paiement à crédit (0)")
-        self.btn_filter_bl = QPushButton("Paiement à la livraison (0)")
-        self.btn_filter_vrs = QPushButton("Versement (0)")
+        self.btn_filter_all = QPushButton()
+        self.btn_filter_bc = QPushButton()
+        self.btn_filter_credit = QPushButton()
+        self.btn_filter_bl = QPushButton()
+        self.btn_filter_vrs = QPushButton()
 
-        for btn, code, tip in [
-            (self.btn_filter_all, "ALL", "Afficher tous les bons en attente"),
-            (self.btn_filter_bc, "BON_C", "Filtrer : Paiement complet (1)"),
-            (self.btn_filter_credit, "BON_CREDIT", "Filtrer : Paiement à crédit (2)"),
-            (self.btn_filter_bl, "BON_LIVRAISON", "Filtrer : Paiement à la livraison (3)"),
-            (self.btn_filter_vrs, "BON_VERSEMENT", "Filtrer : Versement (4)"),
+        for btn, code in [
+            (self.btn_filter_all, "ALL"),
+            (self.btn_filter_bc, "BON_C"),
+            (self.btn_filter_credit, "BON_CREDIT"),
+            (self.btn_filter_bl, "BON_LIVRAISON"),
+            (self.btn_filter_vrs, "BON_VERSEMENT"),
         ]:
             btn.setCheckable(True)
             btn.setFixedHeight(30)
             btn.setCursor(Qt.PointingHandCursor)
             btn.setStyleSheet(FILTER_CHIP_QSS)
-            btn.setToolTip(tip)
             btn.setProperty("filter_code", code)
             self._caisse_filter_group.addButton(btn)
             chips_row.addWidget(btn)
@@ -1425,7 +1597,6 @@ class CashierDeskWidget(QWidget):
         scan_layout.addWidget(sc_icon)
 
         self.txt_scan_bon = QLineEdit()
-        self.txt_scan_bon.setPlaceholderText("Scanner N° Bon ou client...")
         self.txt_scan_bon.setClearButtonEnabled(True)
         self.txt_scan_bon.setFixedHeight(34)
         self.txt_scan_bon.setStyleSheet(INPUT_QSS)
@@ -1433,7 +1604,7 @@ class CashierDeskWidget(QWidget):
         self.txt_scan_bon.returnPressed.connect(self._on_bon_scanned)
         scan_layout.addWidget(self.txt_scan_bon, 1)
 
-        self.lbl_scan_type_badge = QLabel("Tous les Types")
+        self.lbl_scan_type_badge = QLabel()
         self.lbl_scan_type_badge.setFixedHeight(28)
         self.lbl_scan_type_badge.setAlignment(Qt.AlignCenter)
         self.lbl_scan_type_badge.setStyleSheet(f"""
@@ -1447,7 +1618,7 @@ class CashierDeskWidget(QWidget):
         """)
         scan_layout.addWidget(self.lbl_scan_type_badge)
 
-        self.btn_scan_find = QPushButton("Trouver")
+        self.btn_scan_find = QPushButton()
         self.btn_scan_find.setIcon(get_duotone_icon("search", 16))
         self.btn_scan_find.setIconSize(QSize(16, 16))
         self.btn_scan_find.setCursor(Qt.PointingHandCursor)
@@ -1456,7 +1627,7 @@ class CashierDeskWidget(QWidget):
         self.btn_scan_find.clicked.connect(self._on_bon_scanned)
         scan_layout.addWidget(self.btn_scan_find)
 
-        self.btn_clear_scan = QPushButton("Effacer")
+        self.btn_clear_scan = QPushButton()
         self.btn_clear_scan.setIcon(get_duotone_icon("refresh", 16))
         self.btn_clear_scan.setIconSize(QSize(16, 16))
         self.btn_clear_scan.setCursor(Qt.PointingHandCursor)
@@ -1473,7 +1644,6 @@ class CashierDeskWidget(QWidget):
 
         # 1c. Queue Table
         self.queue_table = QTableWidget(0, 5)
-        self.queue_table.setHorizontalHeaderLabels(["N° Bon", "Client", "Type de Bon", "Montant TTC", "Statut"])
         if self.queue_table.horizontalHeaderItem(3) is not None:
             self.queue_table.horizontalHeaderItem(3).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.queue_table.setStyleSheet(BUREAUX_TABLE_QSS)
@@ -1495,38 +1665,34 @@ class CashierDeskWidget(QWidget):
 
         self.queue_table.itemSelectionChanged.connect(self._on_order_selected)
         self.queue_table.cellDoubleClicked.connect(self._on_table_cell_double_clicked)
-        self.queue_table.setToolTip("Double-cliquez sur une ligne pour consulter les articles du bon")
         l_layout.addWidget(self.queue_table, 1)
 
         # 1d. Bottom Caisse Operations Dock
         ops_bar = QHBoxLayout()
         ops_bar.setSpacing(10)
 
-        self.btn_versement = QPushButton("Versement")
+        self.btn_versement = QPushButton()
         self.btn_versement.setIcon(get_duotone_icon("kpi_wallet", 16))
         self.btn_versement.setIconSize(QSize(16, 16))
         self.btn_versement.setCursor(Qt.PointingHandCursor)
-        self.btn_versement.setToolTip("Enregistrer un Versement Client (Dépôt Espèces)")
         self.btn_versement.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { min-height: 42px; }")
         self.btn_versement.setFixedHeight(44)
         self.btn_versement.clicked.connect(self._open_versement_dialog)
         ops_bar.addWidget(self.btn_versement, 1)
 
-        self.btn_retour = QPushButton("Versement Virtuel")
+        self.btn_retour = QPushButton()
         self.btn_retour.setIcon(get_duotone_icon("return_arrow", 16))
         self.btn_retour.setIconSize(QSize(16, 16))
         self.btn_retour.setCursor(Qt.PointingHandCursor)
-        self.btn_retour.setToolTip("Émettre Bon de Retour (Avoir Virtuel sans impact Caisse)")
         self.btn_retour.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { min-height: 42px; }")
         self.btn_retour.setFixedHeight(44)
         self.btn_retour.clicked.connect(self._open_retour_dialog)
         ops_bar.addWidget(self.btn_retour, 1)
 
-        self.btn_wallet_balance = QPushButton("Solde Versement")
+        self.btn_wallet_balance = QPushButton()
         self.btn_wallet_balance.setIcon(get_duotone_icon("kpi_wallet", 16))
         self.btn_wallet_balance.setIconSize(QSize(16, 16))
         self.btn_wallet_balance.setCursor(Qt.PointingHandCursor)
-        self.btn_wallet_balance.setToolTip("Consulter le solde et l'historique du portefeuille versement client")
         self.btn_wallet_balance.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { min-height: 42px; }")
         self.btn_wallet_balance.setFixedHeight(44)
         self.btn_wallet_balance.clicked.connect(self._show_client_wallet_dialog)
@@ -1561,22 +1727,21 @@ class CashierDeskWidget(QWidget):
         w_ic = QLabel()
         w_ic.setPixmap(get_duotone_icon("kpi_wallet", 18).pixmap(18, 18))
         s_hdr.addWidget(w_ic)
-        lbl_settle = QLabel("Encaissement")
-        lbl_settle.setStyleSheet(f"font-size: 14px; font-weight: 800; color: {TEXT_PRIMARY};")
-        s_hdr.addWidget(lbl_settle)
+        self.lbl_settle = QLabel()
+        self.lbl_settle.setStyleSheet(f"font-size: 14px; font-weight: 800; color: {TEXT_PRIMARY};")
+        s_hdr.addWidget(self.lbl_settle)
 
         self.lbl_order_type_pill = QLabel("")
         self.lbl_order_type_pill.setVisible(False)
         s_hdr.addWidget(self.lbl_order_type_pill)
         s_hdr.addStretch()
 
-        self.btn_view_articles = QPushButton("Détails Articles")
+        self.btn_view_articles = QPushButton()
         self.btn_view_articles.setIcon(get_duotone_icon("statement", 16))
         self.btn_view_articles.setIconSize(QSize(16, 16))
         self.btn_view_articles.setCursor(Qt.PointingHandCursor)
         self.btn_view_articles.setFixedHeight(32)
         self.btn_view_articles.setEnabled(False)
-        self.btn_view_articles.setToolTip("Consulter la liste détaillée des articles et produits commandés dans ce bon")
         self.btn_view_articles.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 11px; padding: 0 10px; }")
         self.btn_view_articles.clicked.connect(self._show_order_articles_dialog)
         s_hdr.addWidget(self.btn_view_articles)
@@ -1601,7 +1766,7 @@ class CashierDeskWidget(QWidget):
         sel_layout.setContentsMargins(12, 8, 12, 8)
         sel_layout.setSpacing(4)
 
-        self.lbl_selected_info = QLabel("Sélectionnez un bon.")
+        self.lbl_selected_info = QLabel()
         self.lbl_selected_info.setWordWrap(True)
         self.lbl_selected_info.setStyleSheet(f"font-size: 12.5px; color: {TEXT_BODY}; line-height: 1.4;")
         sel_layout.addWidget(self.lbl_selected_info)
@@ -1628,19 +1793,15 @@ class CashierDeskWidget(QWidget):
         w_header_row = QHBoxLayout()
         w_header_row.setSpacing(8)
 
-        self.lbl_wallet_details = QLabel(
-            "Portefeuille Client : <b>0.00 DA</b><br>"
-            "<span style='font-size:11px; color:#475569;'>Dépôt Espèces (Versement) : 0.00 DA  |  Avoir Virtuel : 0.00 DA</span>"
-        )
+        self.lbl_wallet_details = QLabel()
         self.lbl_wallet_details.setStyleSheet(f"font-size: 12px; color: {BRAND_TEAL};")
         w_header_row.addWidget(self.lbl_wallet_details, 1)
 
-        self.btn_inspect_wallet = QPushButton("Détails Solde")
+        self.btn_inspect_wallet = QPushButton()
         self.btn_inspect_wallet.setIcon(get_duotone_icon("kpi_wallet", 16))
         self.btn_inspect_wallet.setIconSize(QSize(16, 16))
         self.btn_inspect_wallet.setCursor(Qt.PointingHandCursor)
         self.btn_inspect_wallet.setFixedHeight(30)
-        self.btn_inspect_wallet.setToolTip("Consulter le détail du solde versement du client")
         self.btn_inspect_wallet.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 11px; padding: 0 10px; }")
         self.btn_inspect_wallet.clicked.connect(self._show_client_wallet_dialog)
         self.btn_inspect_wallet.setVisible(False)
@@ -1651,21 +1812,18 @@ class CashierDeskWidget(QWidget):
         wallet_actions_row.setContentsMargins(0, 0, 0, 0)
         wallet_actions_row.setSpacing(8)
 
-        self.cb_wallet = QCheckBox("Utiliser le solde portefeuille")
+        self.cb_wallet = QCheckBox()
         self.cb_wallet.setCursor(Qt.PointingHandCursor)
         self.cb_wallet.setStyleSheet(f"color: {BRAND_TEAL}; font-weight: 700; font-size: 12px;")
         self.cb_wallet.toggled.connect(self._on_wallet_checkbox_toggled)
         wallet_actions_row.addWidget(self.cb_wallet, 1)
 
-        self.btn_use_versement = QPushButton("Versement")
+        self.btn_use_versement = QPushButton()
         self.btn_use_versement.setObjectName("BtnCaisseUseVersement")
         self.btn_use_versement.setIcon(get_duotone_icon("kpi_wallet", 16))
         self.btn_use_versement.setIconSize(QSize(16, 16))
         self.btn_use_versement.setCursor(Qt.PointingHandCursor)
         self.btn_use_versement.setFixedHeight(32)
-        self.btn_use_versement.setToolTip(
-            "Utiliser un solde Versement Réel ou Versement Virtuel pour cette commande"
-        )
         self.btn_use_versement.setStyleSheet(
             SLATE_OUTLINE_QSS + "QPushButton { font-size: 11.5px; padding: 0 12px; }"
         )
@@ -1685,7 +1843,6 @@ class CashierDeskWidget(QWidget):
         self.btn_clear_applied_versement = QPushButton("×")
         self.btn_clear_applied_versement.setCursor(Qt.PointingHandCursor)
         self.btn_clear_applied_versement.setFixedSize(22, 22)
-        self.btn_clear_applied_versement.setToolTip("Retirer la déduction Versement sélectionnée")
         self.btn_clear_applied_versement.setStyleSheet(
             SLATE_OUTLINE_QSS + "QPushButton { padding: 0px; font-size: 13px; border-radius: 11px; }"
         )
@@ -1719,11 +1876,11 @@ class CashierDeskWidget(QWidget):
         montant_col = QVBoxLayout()
         montant_col.setContentsMargins(0, 0, 0, 0)
         montant_col.setSpacing(2)
-        lbl_montant_cap = QLabel("MONTANT")
-        lbl_montant_cap.setStyleSheet(
+        self.lbl_montant_cap = QLabel()
+        self.lbl_montant_cap.setStyleSheet(
             f"font-size: 11px; font-weight: 800; color: {TEXT_MUTED}; letter-spacing: 0.6px;"
         )
-        montant_col.addWidget(lbl_montant_cap)
+        montant_col.addWidget(self.lbl_montant_cap)
 
         self.lbl_total_montant = QLabel("0,00 DA")
         self.lbl_total_montant.setObjectName("LblCaisseTotalMontant")
@@ -1736,12 +1893,12 @@ class CashierDeskWidget(QWidget):
         reste_col = QVBoxLayout()
         reste_col.setContentsMargins(0, 0, 0, 0)
         reste_col.setSpacing(2)
-        lbl_reste_cap = QLabel("RESTE À PAYER")
-        lbl_reste_cap.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        lbl_reste_cap.setStyleSheet(
+        self.lbl_reste_cap = QLabel()
+        self.lbl_reste_cap.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.lbl_reste_cap.setStyleSheet(
             f"font-size: 11px; font-weight: 800; color: {TEXT_MUTED}; letter-spacing: 0.6px;"
         )
-        reste_col.addWidget(lbl_reste_cap)
+        reste_col.addWidget(self.lbl_reste_cap)
 
         self.lbl_rem_due = QLabel("Reste : 0,00 DA")
         self.lbl_rem_due.setObjectName("LblCaisseResteDue")
@@ -1760,9 +1917,9 @@ class CashierDeskWidget(QWidget):
         r_layout.addWidget(hero_due_card)
 
         # 2e. Visual Payment Method Strip (Icon Tiles) & Fast Cash Input
-        lbl_m = QLabel("Mode de Paiement :")
-        lbl_m.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {TEXT_BODY};")
-        r_layout.addWidget(lbl_m)
+        self.lbl_m = QLabel()
+        self.lbl_m.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {TEXT_BODY};")
+        r_layout.addWidget(self.lbl_m)
 
         self.payment_method_strip = QFrame()
         self.payment_method_strip.setObjectName("CaissePaymentMethodStrip")
@@ -1799,20 +1956,19 @@ class CashierDeskWidget(QWidget):
 
         self.payment_method_group = QButtonGroup(self)
         self.payment_method_group.setExclusive(True)
-        for code, label, icon_name, tip in [
-            ("Cash", "Cash", "pay_cash", "Paiement en espèces (Cash)"),
-            ("BaridiMob", "BaridiMob", "pay_baridimob", "Paiement mobile BaridiMob"),
-            ("TPE", "TPE", "pay_tpe", "Carte bancaire / Terminal TPE"),
-            ("CCP", "CCP", "pay_ccp", "Virement / Chèque postal CCP"),
+        for code, icon_name in [
+            ("Cash", "pay_cash"),
+            ("BaridiMob", "pay_baridimob"),
+            ("TPE", "pay_tpe"),
+            ("CCP", "pay_ccp"),
         ]:
-            pm_btn = QPushButton(label)
+            pm_btn = QPushButton()
             pm_btn.setObjectName(f"BtnPayMethod_{code}")
             pm_btn.setCheckable(True)
             pm_btn.setIcon(get_duotone_icon(icon_name, 20))
             pm_btn.setIconSize(QSize(20, 20))
             pm_btn.setFixedHeight(44)
             pm_btn.setCursor(Qt.PointingHandCursor)
-            pm_btn.setToolTip(tip)
             pm_btn.setProperty("payment_code", code)
             self.payment_method_group.addButton(pm_btn)
             self.payment_method_buttons[code] = pm_btn
@@ -1827,9 +1983,9 @@ class CashierDeskWidget(QWidget):
         form.setHorizontalSpacing(10)
         form.setVerticalSpacing(8)
 
-        lbl_c = QLabel("Montant Reçu (DA) :")
-        lbl_c.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {TEXT_BODY};")
-        form.addWidget(lbl_c, 0, 0)
+        self.lbl_c = QLabel()
+        self.lbl_c.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {TEXT_BODY};")
+        form.addWidget(self.lbl_c, 0, 0)
 
         cash_input_row = QHBoxLayout()
         cash_input_row.setContentsMargins(0, 0, 0, 0)
@@ -1846,10 +2002,9 @@ class CashierDeskWidget(QWidget):
         self.txt_cash.returnPressed.connect(self._trigger_primary_validation)
         cash_input_row.addWidget(self.txt_cash, 1)
 
-        self.btn_exact_cash = QPushButton("Exact")
+        self.btn_exact_cash = QPushButton()
         self.btn_exact_cash.setCursor(Qt.PointingHandCursor)
         self.btn_exact_cash.setFixedHeight(42)
-        self.btn_exact_cash.setToolTip("Remplir exactement le montant Reste à Encaisser")
         self.btn_exact_cash.setStyleSheet(SECONDARY_OUTLINE_QSS + "QPushButton { padding: 0 12px; font-size: 12px; }")
         self.btn_exact_cash.clicked.connect(self._fill_exact_amount)
         cash_input_row.addWidget(self.btn_exact_cash)
@@ -1863,8 +2018,7 @@ class CashierDeskWidget(QWidget):
         r_layout.addStretch(1)
 
         # 2f. Dynamic Primary Settlement CTA Buttons (Unified Commandes labels)
-        self.btn_val_bon_c = QPushButton("Valider Paiement complet")
-        self.btn_val_bon_c.setToolTip("Valider Paiement complet (Encaissement Direct -> Sortie)")
+        self.btn_val_bon_c = QPushButton()
         self.btn_val_bon_c.setIcon(get_duotone_icon("payment_white", 16))
         self.btn_val_bon_c.setIconSize(QSize(16, 16))
         self.btn_val_bon_c.setCursor(Qt.PointingHandCursor)
@@ -1873,7 +2027,7 @@ class CashierDeskWidget(QWidget):
         self.btn_val_bon_c.clicked.connect(self._finalize_bon_c)
         r_layout.addWidget(self.btn_val_bon_c)
 
-        self.btn_val_credit = QPushButton("Autoriser Paiement à crédit (Validation Admin)")
+        self.btn_val_credit = QPushButton()
         self.btn_val_credit.setIcon(get_duotone_icon("shield_admin", 16))
         self.btn_val_credit.setIconSize(QSize(16, 16))
         self.btn_val_credit.setCursor(Qt.PointingHandCursor)
@@ -1882,8 +2036,7 @@ class CashierDeskWidget(QWidget):
         self.btn_val_credit.clicked.connect(self._authorize_bon_credit)
         r_layout.addWidget(self.btn_val_credit)
 
-        self.btn_val_livraison = QPushButton("Valider Paiement à la livraison")
-        self.btn_val_livraison.setToolTip("Valider Paiement à la livraison (Acompte maintenant / Solde après livraison)")
+        self.btn_val_livraison = QPushButton()
         self.btn_val_livraison.setIcon(get_duotone_icon("truck_delivery_white", 16))
         self.btn_val_livraison.setIconSize(QSize(16, 16))
         self.btn_val_livraison.setCursor(Qt.PointingHandCursor)
@@ -1892,8 +2045,7 @@ class CashierDeskWidget(QWidget):
         self.btn_val_livraison.clicked.connect(self._handle_bon_livraison)
         r_layout.addWidget(self.btn_val_livraison)
 
-        self.btn_val_livraison_cod_later = QPushButton("Paiement à la livraison (0 DA maintenant)")
-        self.btn_val_livraison_cod_later.setToolTip("Envoyer directement en livraison avec paiement total à domicile")
+        self.btn_val_livraison_cod_later = QPushButton()
         self.btn_val_livraison_cod_later.setIcon(get_duotone_icon("truck_delivery", 16))
         self.btn_val_livraison_cod_later.setIconSize(QSize(16, 16))
         self.btn_val_livraison_cod_later.setCursor(Qt.PointingHandCursor)
@@ -1909,6 +2061,82 @@ class CashierDeskWidget(QWidget):
         self._restore_caisse_splitter()
         self.splitter.splitterMoved.connect(self._save_caisse_splitter)
         root_layout.addWidget(self.splitter, 1)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.lbl_q.setText(tr("desks.caisse.desk.queue_title"))
+        self.btn_remove_bon.setText(tr("desks.caisse.desk.btn_remove_bon"))
+        self.btn_remove_bon.setToolTip(tr("desks.caisse.desk.btn_remove_bon_tooltip"))
+
+        self.btn_filter_all.setToolTip(tr("desks.caisse.desk.chip_all_tooltip"))
+        self.btn_filter_bc.setToolTip(tr("desks.caisse.desk.chip_bc_tooltip"))
+        self.btn_filter_credit.setToolTip(tr("desks.caisse.desk.chip_credit_tooltip"))
+        self.btn_filter_bl.setToolTip(tr("desks.caisse.desk.chip_bl_tooltip"))
+        self.btn_filter_vrs.setToolTip(tr("desks.caisse.desk.chip_vrs_tooltip"))
+        self._update_queue_summary_and_chips()
+
+        self.txt_scan_bon.setPlaceholderText(tr("desks.caisse.desk.scan_placeholder"))
+        self.btn_scan_find.setText(tr("desks.caisse.desk.btn_scan_find"))
+        self.btn_clear_scan.setText(tr("desks.caisse.desk.btn_clear_scan"))
+        self._update_scan_type_badge(self.txt_scan_bon.text())
+
+        self.queue_table.setHorizontalHeaderLabels([
+            tr("desks.caisse.desk.col_bon_no"),
+            tr("desks.caisse.desk.col_client"),
+            tr("desks.caisse.desk.col_bon_type"),
+            tr("desks.caisse.desk.col_amount_ttc"),
+            tr("desks.caisse.desk.col_status"),
+        ])
+        self.queue_table.setToolTip(tr("desks.caisse.desk.queue_table_tooltip"))
+
+        self.btn_versement.setText(tr("desks.caisse.desk.btn_versement"))
+        self.btn_versement.setToolTip(tr("desks.caisse.desk.btn_versement_tooltip"))
+        self.btn_retour.setText(tr("desks.caisse.desk.btn_retour"))
+        self.btn_retour.setToolTip(tr("desks.caisse.desk.btn_retour_tooltip"))
+        self.btn_wallet_balance.setText(tr("desks.caisse.desk.btn_wallet_balance"))
+        self.btn_wallet_balance.setToolTip(tr("desks.caisse.desk.btn_wallet_balance_tooltip"))
+
+        self.lbl_settle.setText(tr("desks.caisse.desk.settle_title"))
+        self.btn_view_articles.setToolTip(tr("desks.caisse.desk.btn_view_articles_tooltip"))
+        self.btn_inspect_wallet.setText(tr("desks.caisse.desk.btn_inspect_wallet"))
+        self.btn_inspect_wallet.setToolTip(tr("desks.caisse.desk.btn_inspect_wallet_tooltip"))
+        self.cb_wallet.setText(tr("desks.caisse.desk.cb_wallet"))
+        self.btn_use_versement.setText(tr("desks.caisse.desk.btn_use_versement"))
+        self.btn_use_versement.setToolTip(tr("desks.caisse.desk.btn_use_versement_tooltip"))
+        self.btn_clear_applied_versement.setToolTip(tr("desks.caisse.desk.btn_clear_applied_versement_tooltip"))
+
+        self.lbl_montant_cap.setText(tr("desks.caisse.desk.lbl_montant_cap"))
+        self.lbl_reste_cap.setText(tr("desks.caisse.desk.lbl_reste_cap"))
+        self.lbl_m.setText(tr("desks.caisse.desk.lbl_payment_method"))
+
+        pm_keys = {
+            "Cash": ("desks.caisse.desk.pm_cash", "desks.caisse.desk.pm_cash_tooltip"),
+            "BaridiMob": ("desks.caisse.desk.pm_baridimob", "desks.caisse.desk.pm_baridimob_tooltip"),
+            "TPE": ("desks.caisse.desk.pm_tpe", "desks.caisse.desk.pm_tpe_tooltip"),
+            "CCP": ("desks.caisse.desk.pm_ccp", "desks.caisse.desk.pm_ccp_tooltip"),
+        }
+        for code, (lbl_k, tip_k) in pm_keys.items():
+            pm_btn = self.payment_method_buttons.get(code)
+            if pm_btn is not None:
+                pm_btn.setText(tr(lbl_k))
+                pm_btn.setToolTip(tr(tip_k))
+
+        self.lbl_c.setText(tr("desks.caisse.desk.lbl_cash_received"))
+        self.btn_exact_cash.setText(tr("desks.caisse.desk.btn_exact_cash"))
+        self.btn_exact_cash.setToolTip(tr("desks.caisse.desk.btn_exact_cash_tooltip"))
+
+        self.btn_val_bon_c.setText(tr("desks.caisse.desk.btn_val_bon_c"))
+        self.btn_val_bon_c.setToolTip(tr("desks.caisse.desk.btn_val_bon_c_tooltip"))
+        self.btn_val_credit.setText(tr("desks.caisse.desk.btn_val_credit"))
+        self.btn_val_livraison.setText(tr("desks.caisse.desk.btn_val_livraison"))
+        self.btn_val_livraison.setToolTip(tr("desks.caisse.desk.btn_val_livraison_tooltip"))
+        self.btn_val_livraison_cod_later.setText(tr("desks.caisse.desk.btn_val_livraison_cod_later"))
+        self.btn_val_livraison_cod_later.setToolTip(tr("desks.caisse.desk.btn_val_livraison_cod_later_tooltip"))
+
+        self._populate_queue_table()
+        self._refresh_selected_order_labels()
+        self._update_action_buttons_for_order()
+        self._recalculate_amounts()
 
     def _restore_caisse_splitter(self) -> None:
         try:
@@ -1995,14 +2223,22 @@ class CashierDeskWidget(QWidget):
         cnt_vrs = sum(1 for o in orders if str(o.get("Bond_Type") or "").upper() == "BON_VERSEMENT")
 
         if hasattr(self, "lbl_queue_summary"):
-            word = "bon" if cnt_all == 1 else "bons"
-            self.lbl_queue_summary.setText(f"{cnt_all} {word} • {format_money(total_ttc)} DA")
+            if cnt_all == 0:
+                self.lbl_queue_summary.setText(tr("desks.caisse.desk.queue_summary_zero"))
+            elif cnt_all == 1:
+                self.lbl_queue_summary.setText(
+                    tr("desks.caisse.desk.queue_summary_one", count=cnt_all, amount=format_money(total_ttc))
+                )
+            else:
+                self.lbl_queue_summary.setText(
+                    tr("desks.caisse.desk.queue_summary_many", count=cnt_all, amount=format_money(total_ttc))
+                )
         if hasattr(self, "btn_filter_all"):
-            self.btn_filter_all.setText(f"Tous ({cnt_all})")
-            self.btn_filter_bc.setText(f"Paiement complet ({cnt_bc})")
-            self.btn_filter_credit.setText(f"Paiement à crédit ({cnt_cr})")
-            self.btn_filter_bl.setText(f"Paiement à la livraison ({cnt_bl})")
-            self.btn_filter_vrs.setText(f"Versement ({cnt_vrs})")
+            self.btn_filter_all.setText(tr("desks.caisse.desk.chip_all", count=cnt_all))
+            self.btn_filter_bc.setText(tr("desks.caisse.desk.chip_bc", count=cnt_bc))
+            self.btn_filter_credit.setText(tr("desks.caisse.desk.chip_credit", count=cnt_cr))
+            self.btn_filter_bl.setText(tr("desks.caisse.desk.chip_bl", count=cnt_bl))
+            self.btn_filter_vrs.setText(tr("desks.caisse.desk.chip_vrs", count=cnt_vrs))
 
     def refresh_queue(self) -> None:
         orders: List[Dict[str, Any]] = []
@@ -2058,27 +2294,48 @@ class CashierDeskWidget(QWidget):
 
         self._orders_queue = orders
         self._update_queue_summary_and_chips()
+        self._populate_queue_table()
+
+        self.queueUpdated.emit()
+        if hasattr(self, "txt_scan_bon") and (self.txt_scan_bon.text().strip() or self._active_type_filter != "ALL"):
+            self._filter_queue_table(self.txt_scan_bon.text().strip())
+        elif orders and self.queue_table.rowCount() > 0:
+            self.queue_table.selectRow(0)
+            self._on_order_selected()
+        else:
+            self._selected_order = None
+            if hasattr(self, "lbl_selected_info"):
+                self.lbl_selected_info.setText(tr("desks.caisse.desk.lbl_empty_queue"))
+            if hasattr(self, "lbl_order_type_pill"):
+                self.lbl_order_type_pill.setVisible(False)
+            self._update_action_buttons_for_order()
+            self._recalculate_amounts()
+
+    def _populate_queue_table(self) -> None:
+        if not hasattr(self, "queue_table"):
+            return
+        selected_oid = self._selected_order.get("Order_ID") if self._selected_order else None
+        self.queue_table.blockSignals(True)
         self.queue_table.setRowCount(0)
-        for ord_item in orders:
+        reselect_row = -1
+        for row_idx, ord_item in enumerate(self._orders_queue or []):
             row = self.queue_table.rowCount()
             self.queue_table.insertRow(row)
 
+            oid = ord_item.get("Order_ID")
+            if selected_oid is not None and oid == selected_oid:
+                reselect_row = row_idx
+
             it_num = QTableWidgetItem(str(ord_item.get("Order_Number") or ""))
-            it_num.setData(Qt.UserRole, ord_item.get("Order_ID"))
+            it_num.setData(Qt.UserRole, oid)
             it_num.setFont(QFont("Segoe UI", 10, QFont.Bold))
             self.queue_table.setItem(row, 0, it_num)
 
             self.queue_table.setItem(row, 1, QTableWidgetItem(str(ord_item.get("Client_Name") or "")))
 
             raw_type = str(ord_item.get("Bond_Type") or "BON_C").upper()
-            type_labels = {
-                "BON_C": "Paiement complet",
-                "BON_CREDIT": "Paiement à crédit",
-                "BON_LIVRAISON": "Paiement à la livraison",
-                "BON_VERSEMENT": "Versement",
-            }
             badge_meta = BOND_TYPE_BADGES.get(raw_type, BOND_TYPE_BADGES["BON_C"])
-            it_type = QTableWidgetItem(type_labels.get(raw_type, raw_type))
+            it_type = QTableWidgetItem(tr(f"desks.caisse.bond_types.{raw_type}", default=raw_type))
             it_type.setTextAlignment(Qt.AlignCenter)
             it_type.setForeground(QColor(badge_meta["fg"]))
             it_type.setFont(QFont("Segoe UI", 9, QFont.Bold))
@@ -2092,14 +2349,18 @@ class CashierDeskWidget(QWidget):
             raw_status = str(ord_item.get("Status") or "")
             rem_amt = float(ord_item.get("Amount_Remaining_Credit") if ord_item.get("Amount_Remaining_Credit") is not None else (ord_item.get("Total_Amount_TTC") or 0.0))
             status_labels = {
-                "CONFIRMED_PENDING_PAYMENT": "Attente Caisse",
-                "PAID_PENDING_DISPATCH": "Payé • Prêt Sortie",
-                "PARTIALLY_PAID": "Acompte versé",
+                "CONFIRMED_PENDING_PAYMENT": tr("desks.caisse.statuses.CONFIRMED_PENDING_PAYMENT"),
+                "PAID_PENDING_DISPATCH": tr("desks.caisse.statuses.PAID_PENDING_DISPATCH"),
+                "PARTIALLY_PAID": tr("desks.caisse.statuses.PARTIALLY_PAID"),
                 "APPROVED_LIVRAISON_PENDING_DISPATCH": (
-                    f"BL • Reste {format_money(rem_amt)} DA" if rem_amt > 0.01 else "BL Payé • Attente Sortie"
+                    tr("desks.caisse.statuses.APPROVED_LIVRAISON_PENDING_DISPATCH_REM", amount=format_money(rem_amt))
+                    if rem_amt > 0.01
+                    else tr("desks.caisse.statuses.APPROVED_LIVRAISON_PENDING_DISPATCH_PAID")
                 ),
-                "PARTIALLY_DISPATCHED": f"Sortie Partielle • Reste {format_money(rem_amt)} DA",
-                "DISPATCHED_PENDING_COD": "Livré / Attente Solde COD",
+                "PARTIALLY_DISPATCHED": tr(
+                    "desks.caisse.statuses.PARTIALLY_DISPATCHED", amount=format_money(rem_amt)
+                ),
+                "DISPATCHED_PENDING_COD": tr("desks.caisse.statuses.DISPATCHED_PENDING_COD"),
             }
             it_st = QTableWidgetItem(status_labels.get(raw_status, raw_status))
             it_st.setTextAlignment(Qt.AlignCenter)
@@ -2108,20 +2369,9 @@ class CashierDeskWidget(QWidget):
             it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
             self.queue_table.setItem(row, 4, it_st)
 
-        self.queueUpdated.emit()
-        if hasattr(self, "txt_scan_bon") and (self.txt_scan_bon.text().strip() or self._active_type_filter != "ALL"):
-            self._filter_queue_table(self.txt_scan_bon.text().strip())
-        elif orders and self.queue_table.rowCount() > 0:
-            self.queue_table.selectRow(0)
-            self._on_order_selected()
-        else:
-            self._selected_order = None
-            if hasattr(self, "lbl_selected_info"):
-                self.lbl_selected_info.setText("Aucun bon en attente dans la file.")
-            if hasattr(self, "lbl_order_type_pill"):
-                self.lbl_order_type_pill.setVisible(False)
-            self._update_action_buttons_for_order()
-            self._recalculate_amounts()
+        if reselect_row >= 0:
+            self.queue_table.selectRow(reselect_row)
+        self.queue_table.blockSignals(False)
 
     def _update_action_buttons_for_order(self) -> None:
         """Dynamically shows only the action button(s) matching the active Bon type."""
@@ -2131,7 +2381,7 @@ class CashierDeskWidget(QWidget):
         if not self._selected_order:
             self.btn_val_bon_c.setVisible(False)
             self.btn_val_credit.setVisible(False)
-            self.btn_val_livraison.setText("Valider Paiement à la livraison")
+            self.btn_val_livraison.setText(tr("desks.caisse.desk.btn_val_livraison"))
             self.btn_val_livraison.setEnabled(True)
             self.btn_val_livraison.setVisible(False)
             if hasattr(self, "btn_val_livraison_cod_later"):
@@ -2142,13 +2392,13 @@ class CashierDeskWidget(QWidget):
         status = str(self._selected_order.get("Status") or "").upper()
 
         if b_type == "BON_C":
-            self.btn_val_bon_c.setText("Valider Paiement complet")
+            self.btn_val_bon_c.setText(tr("desks.caisse.desk.btn_val_bon_c"))
             self.btn_val_bon_c.setVisible(True)
             self.btn_val_credit.setVisible(False)
             self.btn_val_livraison.setVisible(False)
             self.btn_val_livraison_cod_later.setVisible(False)
         elif b_type == "BON_VERSEMENT":
-            self.btn_val_bon_c.setText("Valider Versement")
+            self.btn_val_bon_c.setText(tr("desks.caisse.desk.btn_val_bon_versement"))
             self.btn_val_bon_c.setVisible(True)
             self.btn_val_credit.setVisible(False)
             self.btn_val_livraison.setVisible(False)
@@ -2162,7 +2412,7 @@ class CashierDeskWidget(QWidget):
             self.btn_val_bon_c.setVisible(False)
             self.btn_val_credit.setVisible(False)
             if status == "CONFIRMED_PENDING_PAYMENT":
-                self.btn_val_livraison.setText("Payer Acompte & Valider Paiement à la livraison")
+                self.btn_val_livraison.setText(tr("desks.caisse.desk.btn_val_livraison_advance"))
                 self.btn_val_livraison.setEnabled(True)
                 self.btn_val_livraison.setVisible(True)
                 self.btn_val_livraison_cod_later.setVisible(True)
@@ -2174,10 +2424,10 @@ class CashierDeskWidget(QWidget):
                     else 0.0
                 )
                 if rem_cod > 0.01:
-                    self.btn_val_livraison.setText("Encaisser Solde & Clôturer Paiement à la livraison")
+                    self.btn_val_livraison.setText(tr("desks.caisse.desk.btn_val_livraison_settle"))
                     self.btn_val_livraison.setEnabled(True)
                 else:
-                    self.btn_val_livraison.setText("Payé — Attente Sortie Magasin")
+                    self.btn_val_livraison.setText(tr("desks.caisse.desk.btn_val_livraison_paid_wait"))
                     self.btn_val_livraison.setEnabled(False)
                 self.btn_val_livraison.setVisible(True)
         else:
@@ -2191,13 +2441,7 @@ class CashierDeskWidget(QWidget):
         if row < 0:
             self._selected_order = None
             self._current_remaining_due = 0.0
-            if hasattr(self, "lbl_selected_info"):
-                self.lbl_selected_info.setText("Sélectionnez un bon.")
-            if hasattr(self, "lbl_order_type_pill"):
-                self.lbl_order_type_pill.setVisible(False)
-            if hasattr(self, "btn_view_articles"):
-                self.btn_view_articles.setEnabled(False)
-                self.btn_view_articles.setText("Détails Articles")
+            self._refresh_selected_order_labels()
             if hasattr(self, "lbl_change_due"):
                 self.lbl_change_due.setVisible(False)
             self._update_action_buttons_for_order()
@@ -2219,13 +2463,7 @@ class CashierDeskWidget(QWidget):
         if not ord_item:
             self._selected_order = None
             self._current_remaining_due = 0.0
-            if hasattr(self, "lbl_selected_info"):
-                self.lbl_selected_info.setText("Sélectionnez un bon.")
-            if hasattr(self, "lbl_order_type_pill"):
-                self.lbl_order_type_pill.setVisible(False)
-            if hasattr(self, "btn_view_articles"):
-                self.btn_view_articles.setEnabled(False)
-                self.btn_view_articles.setText("Détails Articles")
+            self._refresh_selected_order_labels()
             if hasattr(self, "lbl_change_due"):
                 self.lbl_change_due.setVisible(False)
             self._update_action_buttons_for_order()
@@ -2244,10 +2482,55 @@ class CashierDeskWidget(QWidget):
                 "virtual_credit_balance": 25000.0,
             }
 
+        self._refresh_selected_order_labels()
+        self._custom_wallet_source = None
+        self._custom_wallet_amount = 0.0
+        if hasattr(self, "applied_versement_row"):
+            self.applied_versement_row.setVisible(False)
+        if hasattr(self, "cb_wallet"):
+            self.cb_wallet.blockSignals(True)
+            self.cb_wallet.setChecked(False)
+            self.cb_wallet.blockSignals(False)
+        tot = float(ord_item.get("Total_Amount_TTC") or 0.0)
+        raw_st = str(ord_item.get("Status") or "")
+        if raw_st in ("DISPATCHED_PENDING_COD", "APPROVED_LIVRAISON_PENDING_DISPATCH", "PARTIALLY_DISPATCHED"):
+            rem_cod = float(ord_item.get("Amount_Remaining_Credit") if ord_item.get("Amount_Remaining_Credit") is not None else tot)
+            self.txt_cash.setText(str(int(rem_cod)) if rem_cod > 0 else "0")
+        else:
+            self.txt_cash.setText(str(int(tot)) if ord_item.get("Bond_Type") == "BON_C" else "0")
+        self._update_action_buttons_for_order()
+        self._recalculate_amounts()
+
+    def _refresh_selected_order_labels(self) -> None:
+        if not self._selected_order:
+            if hasattr(self, "lbl_selected_info"):
+                msg_key = (
+                    "desks.caisse.desk.lbl_select_bon"
+                    if self._orders_queue
+                    else "desks.caisse.desk.lbl_empty_queue"
+                )
+                self.lbl_selected_info.setText(tr(msg_key))
+            if hasattr(self, "lbl_order_type_pill"):
+                self.lbl_order_type_pill.setVisible(False)
+            if hasattr(self, "btn_view_articles"):
+                self.btn_view_articles.setEnabled(False)
+                self.btn_view_articles.setText(tr("desks.caisse.desk.btn_view_articles"))
+            if hasattr(self, "lbl_wallet_details"):
+                self.lbl_wallet_details.setText(
+                    tr(
+                        "desks.caisse.desk.wallet_details_html",
+                        total=format_money(float(self._wallet_info.get("current_balance") or 0.0)),
+                        real=format_money(float(self._wallet_info.get("real_deposit_balance") or 0.0)),
+                        virt=format_money(float(self._wallet_info.get("virtual_credit_balance") or 0.0)),
+                    )
+                )
+            return
+
+        ord_item = self._selected_order
         b_type = str(ord_item.get("Bond_Type") or "BON_C").upper()
         badge = BOND_TYPE_BADGES.get(b_type, BOND_TYPE_BADGES["BON_C"])
         if hasattr(self, "lbl_order_type_pill"):
-            self.lbl_order_type_pill.setText(badge["label"])
+            self.lbl_order_type_pill.setText(tr(f"desks.caisse.bond_types.{b_type}", default=badge["label"]))
             self.lbl_order_type_pill.setStyleSheet(f"""
                 background-color: {badge['bg']};
                 color: {badge['fg']};
@@ -2262,43 +2545,65 @@ class CashierDeskWidget(QWidget):
         lines = ord_item.get("lines") or []
         nb_lines = len(lines)
         tot_units = sum(int(l.get("Quantity_Ordered") or 0) for l in lines)
-        articles_txt = f"  •  <b>{nb_lines}</b> article(s) ({tot_units} unité(s))" if nb_lines > 0 else ""
+        articles_txt = (
+            tr("desks.caisse.desk.selected_articles", lines=nb_lines, units=tot_units)
+            if nb_lines > 0
+            else ""
+        )
 
         tot = float(ord_item.get("Total_Amount_TTC") or 0.0)
         paid_so_far = float(ord_item.get("Amount_Paid_So_Far") or 0.0)
-        paid_info = f"  •  Déjà versé : <b>{format_money(paid_so_far)} DA</b>" if paid_so_far > 0.01 else ""
+        paid_info = (
+            tr("desks.caisse.desk.selected_paid_info", amount=format_money(paid_so_far))
+            if paid_so_far > 0.01
+            else ""
+        )
+        total_ttc_html = tr(
+            "desks.caisse.desk.selected_total_ttc",
+            color=BRAND_TEAL,
+            amount=format_money(tot),
+        )
         self.lbl_selected_info.setText(
             f"<span style='font-size:13px; font-weight:800; color:{TEXT_PRIMARY};'>{ord_item.get('Order_Number')}</span>"
             f"  —  <b>{ord_item.get('Client_Name')}</b><br>"
-            f"Total TTC : <b style='color:{BRAND_TEAL}; font-size:13px;'>{format_money(tot)} DA</b>"
+            f"{total_ttc_html}"
             f"{paid_info}"
             f"<span style='font-size:11px; color:{TEXT_MUTED};'>{articles_txt}</span>"
         )
         if hasattr(self, "btn_view_articles"):
             self.btn_view_articles.setEnabled(True)
-            self.btn_view_articles.setText(f"Détails Articles ({nb_lines})" if nb_lines > 0 else "Détails Articles")
+            self.btn_view_articles.setText(
+                tr("desks.caisse.desk.btn_view_articles_count", count=nb_lines)
+                if nb_lines > 0
+                else tr("desks.caisse.desk.btn_view_articles")
+            )
 
         self.lbl_wallet_details.setText(
-            f"Portefeuille Client : <b>{format_money(self._wallet_info['current_balance'])} DA</b><br>"
-            f"<span style='font-size:11px; color:{TEXT_BODY};'>Dépôt Espèces : {format_money(self._wallet_info['real_deposit_balance'])} DA  |  "
-            f"Avoir Virtuel : {format_money(self._wallet_info['virtual_credit_balance'])} DA</span>"
+            tr(
+                "desks.caisse.desk.wallet_details_selected_html",
+                total=format_money(self._wallet_info["current_balance"]),
+                text_body=TEXT_BODY,
+                real=format_money(self._wallet_info["real_deposit_balance"]),
+                virt=format_money(self._wallet_info["virtual_credit_balance"]),
+            )
         )
-        self._custom_wallet_source = None
-        self._custom_wallet_amount = 0.0
-        if hasattr(self, "applied_versement_row"):
-            self.applied_versement_row.setVisible(False)
-        if hasattr(self, "cb_wallet"):
-            self.cb_wallet.blockSignals(True)
-            self.cb_wallet.setChecked(False)
-            self.cb_wallet.blockSignals(False)
-        raw_st = str(ord_item.get("Status") or "")
-        if raw_st in ("DISPATCHED_PENDING_COD", "APPROVED_LIVRAISON_PENDING_DISPATCH", "PARTIALLY_DISPATCHED"):
-            rem_cod = float(ord_item.get("Amount_Remaining_Credit") if ord_item.get("Amount_Remaining_Credit") is not None else tot)
-            self.txt_cash.setText(str(int(rem_cod)) if rem_cod > 0 else "0")
-        else:
-            self.txt_cash.setText(str(int(tot)) if ord_item.get("Bond_Type") == "BON_C" else "0")
-        self._update_action_buttons_for_order()
-        self._recalculate_amounts()
+        if self._custom_wallet_source in ("REAL", "VIRTUAL") and self._custom_wallet_amount > 0:
+            type_key = "virtual_credit_balance" if self._custom_wallet_source == "VIRTUAL" else "real_deposit_balance"
+            type_label = (
+                tr("desks.caisse.desk.versement_virtual_label")
+                if self._custom_wallet_source == "VIRTUAL"
+                else tr("desks.caisse.desk.versement_real_label")
+            )
+            avail = max(0.0, float(self._wallet_info.get(type_key) or 0.0))
+            rem_client = max(0.0, avail - self._custom_wallet_amount)
+            self.lbl_applied_versement.setText(
+                tr(
+                    "desks.caisse.desk.applied_versement",
+                    type_label=type_label,
+                    amount=format_money(self._custom_wallet_amount),
+                    rem=format_money(rem_client),
+                )
+            )
 
     def _on_table_cell_double_clicked(self, row: int, col: int) -> None:
         """Double-clicking any table cell displays the ordered products dialog."""
@@ -2326,10 +2631,10 @@ class CashierDeskWidget(QWidget):
     # BARCODE SCANNING, BON TYPE DETECTION & QUEUE MANAGEMENT (Task #5)
     # =========================================================================
 
-    def _on_scan_text_changed(self, text: str) -> None:
+    def _update_scan_type_badge(self, text: str) -> None:
         raw = (text or "").strip()
         if not raw:
-            self.lbl_scan_type_badge.setText("Tous les Types")
+            self.lbl_scan_type_badge.setText(tr("desks.caisse.desk.badge_all_types"))
             self.lbl_scan_type_badge.setStyleSheet("""
                 background-color: #F1F5F9;
                 color: #475569;
@@ -2339,7 +2644,6 @@ class CashierDeskWidget(QWidget):
                 font-size: 11px;
                 font-weight: 700;
             """)
-            self._filter_queue_table("")
             return
 
         first_char = raw[0]
@@ -2349,7 +2653,7 @@ class CashierDeskWidget(QWidget):
         is_versement = first_char == "4" or raw.upper().startswith("VRS-") or raw.upper().startswith("4-VRS")
 
         if is_comptant:
-            self.lbl_scan_type_badge.setText("1 : Paiement complet")
+            self.lbl_scan_type_badge.setText(tr("desks.caisse.desk.badge_type_1"))
             self.lbl_scan_type_badge.setStyleSheet("""
                 background-color: #E6F4F1;
                 color: #007572;
@@ -2360,7 +2664,7 @@ class CashierDeskWidget(QWidget):
                 font-weight: 800;
             """)
         elif is_credit:
-            self.lbl_scan_type_badge.setText("2 : Paiement à crédit")
+            self.lbl_scan_type_badge.setText(tr("desks.caisse.desk.badge_type_2"))
             self.lbl_scan_type_badge.setStyleSheet("""
                 background-color: #EFF6FF;
                 color: #1D4ED8;
@@ -2371,7 +2675,7 @@ class CashierDeskWidget(QWidget):
                 font-weight: 800;
             """)
         elif is_livraison:
-            self.lbl_scan_type_badge.setText("3 : Paiement à la livraison")
+            self.lbl_scan_type_badge.setText(tr("desks.caisse.desk.badge_type_3"))
             self.lbl_scan_type_badge.setStyleSheet("""
                 background-color: #FEF3C7;
                 color: #B45309;
@@ -2382,7 +2686,7 @@ class CashierDeskWidget(QWidget):
                 font-weight: 800;
             """)
         elif is_versement:
-            self.lbl_scan_type_badge.setText("4 : Versement")
+            self.lbl_scan_type_badge.setText(tr("desks.caisse.desk.badge_type_4"))
             self.lbl_scan_type_badge.setStyleSheet("""
                 background-color: #ECFDF5;
                 color: #047857;
@@ -2393,7 +2697,7 @@ class CashierDeskWidget(QWidget):
                 font-weight: 800;
             """)
         else:
-            self.lbl_scan_type_badge.setText("Recherche")
+            self.lbl_scan_type_badge.setText(tr("desks.caisse.desk.badge_search"))
             self.lbl_scan_type_badge.setStyleSheet("""
                 background-color: #F8FAFC;
                 color: #334155;
@@ -2404,6 +2708,9 @@ class CashierDeskWidget(QWidget):
                 font-weight: 700;
             """)
 
+    def _on_scan_text_changed(self, text: str) -> None:
+        raw = (text or "").strip()
+        self._update_scan_type_badge(raw)
         self._filter_queue_table(raw)
 
     def _filter_queue_table(self, query: str) -> None:
@@ -2511,8 +2818,8 @@ class CashierDeskWidget(QWidget):
             if not found:
                 QMessageBox.warning(
                     self,
-                    "Bon Introuvable",
-                    f"Aucun bon correspondant au code '{raw}' n'a été trouvé dans la file d'attente de la caisse.",
+                    tr("desks.caisse.desk.msg_bon_not_found_title"),
+                    tr("desks.caisse.desk.msg_bon_not_found_body", code=raw),
                 )
 
     def _reset_scan_filter(self) -> None:
@@ -2522,7 +2829,7 @@ class CashierDeskWidget(QWidget):
         self.txt_scan_bon.clear()
         for row in range(self.queue_table.rowCount()):
             self.queue_table.setRowHidden(row, False)
-        self.lbl_scan_type_badge.setText("Tous les Types")
+        self.lbl_scan_type_badge.setText(tr("desks.caisse.desk.badge_all_types"))
         self.lbl_scan_type_badge.setStyleSheet(f"""
             background-color: {CARD_BG};
             color: {TEXT_BODY};
@@ -2536,7 +2843,11 @@ class CashierDeskWidget(QWidget):
 
     def _remove_selected_bon(self) -> None:
         if not self._selected_order:
-            QMessageBox.warning(self, "Sélection requise", "Veuillez sélectionner un bon dans la file d'attente à retirer.")
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.desk.msg_select_required_title"),
+                tr("desks.caisse.desk.msg_select_remove_body"),
+            )
             return
 
         order_num = str(self._selected_order.get("Order_Number") or "")
@@ -2546,13 +2857,13 @@ class CashierDeskWidget(QWidget):
 
         reply = QMessageBox.question(
             self,
-            "Confirmer le retrait du bon",
-            f"Voulez-vous vraiment retirer ce bon de la file d'attente ?\n\n"
-            f"N° Bon : {order_num}\n"
-            f"Client : {client_name}\n"
-            f"Montant : {tot_str} DA\n\n"
-            "Les données du bon seront conservées dans l'historique (statut Non valide / Annulé) "
-            "et le stock théorique réservé sera libéré.",
+            tr("desks.caisse.desk.msg_confirm_remove_title"),
+            tr(
+                "desks.caisse.desk.msg_confirm_remove_body",
+                order_num=order_num,
+                client_name=client_name,
+                amount=tot_str,
+            ),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -2565,7 +2876,7 @@ class CashierDeskWidget(QWidget):
                 self.data_manager.bonds.cancel_or_remove_caisse_order(
                     order_id=order_id,
                     user_id=uid,
-                    reason="Marqué non valide par Caisse",
+                    reason=tr("desks.caisse.desk.remove_reason_default"),
                 )
             elif os.environ.get("PYTEST_CURRENT_TEST"):
                 if hasattr(self, "_pytest_dummy_orders"):
@@ -2576,15 +2887,18 @@ class CashierDeskWidget(QWidget):
 
             QMessageBox.information(
                 self,
-                "Bon Marqué Non Valide",
-                f"Le bon {order_num} a été marqué comme non valide (données conservées).\n"
-                "Le stock théorique a été libéré.",
+                tr("desks.caisse.desk.msg_removed_title"),
+                tr("desks.caisse.desk.msg_removed_body", order_num=order_num),
             )
             self._selected_order = None
             self.refresh_queue()
             self.focus_scan_input()
         except Exception as err:
-            QMessageBox.critical(self, "Erreur lors du retrait", f"Impossible de retirer le bon :\n{err}")
+            QMessageBox.critical(
+                self,
+                tr("desks.caisse.desk.msg_remove_error_title"),
+                tr("desks.caisse.desk.msg_remove_error_body", err=err),
+            )
 
     def _get_active_base_due(self) -> float:
         if not self._selected_order:
@@ -2621,7 +2935,11 @@ class CashierDeskWidget(QWidget):
     def _apply_custom_versement(self, versement_type: str, amount: float) -> None:
         src = "VIRTUAL" if str(versement_type).upper() == "VIRTUAL" else "REAL"
         type_key = "virtual_credit_balance" if src == "VIRTUAL" else "real_deposit_balance"
-        type_label = "Versement Virtuel" if src == "VIRTUAL" else "Versement Réel"
+        type_label = (
+            tr("desks.caisse.desk.versement_virtual_label")
+            if src == "VIRTUAL"
+            else tr("desks.caisse.desk.versement_real_label")
+        )
         avail = max(0.0, float(self._wallet_info.get(type_key) or 0.0))
         base_due = self._get_active_base_due()
         applied = max(0.0, min(float(amount or 0.0), avail, base_due))
@@ -2639,8 +2957,12 @@ class CashierDeskWidget(QWidget):
 
         if hasattr(self, "lbl_applied_versement") and hasattr(self, "applied_versement_row"):
             self.lbl_applied_versement.setText(
-                f"{type_label} appliqué : -{format_money(applied)} DA  "
-                f"(Solde client restant : {format_money(rem_client)} DA)"
+                tr(
+                    "desks.caisse.desk.applied_versement",
+                    type_label=type_label,
+                    amount=format_money(applied),
+                    rem=format_money(rem_client),
+                )
             )
             self.applied_versement_row.setVisible(True)
 
@@ -2658,8 +2980,8 @@ class CashierDeskWidget(QWidget):
         if not self._selected_order:
             QMessageBox.warning(
                 self,
-                "Sélection requise",
-                "Veuillez sélectionner un bon dans la file d'attente avant d'utiliser un Versement.",
+                tr("desks.caisse.desk.msg_select_required_title"),
+                tr("desks.caisse.desk.msg_select_versement_body"),
             )
             return
 
@@ -2721,17 +3043,21 @@ class CashierDeskWidget(QWidget):
         no_cash_needed = is_settled or net_due <= 0.01
 
         cash_tip = (
-            "Aucun bon sélectionné"
+            tr("desks.caisse.desk.tip_no_bon")
             if not has_order
-            else ("Bon déjà soldé (Reste : 0,00 DA)" if is_settled else ("Reste à payer : 0,00 DA" if no_cash_needed else ""))
+            else (
+                tr("desks.caisse.desk.tip_settled")
+                if is_settled
+                else (tr("desks.caisse.desk.tip_zero_due") if no_cash_needed else "")
+            )
         )
 
         if hasattr(self, "txt_cash"):
             self.txt_cash.setEnabled(not no_cash_needed)
-            self.txt_cash.setToolTip(cash_tip or "Saisir le montant reçu")
+            self.txt_cash.setToolTip(cash_tip or tr("desks.caisse.desk.tip_enter_cash"))
         if hasattr(self, "btn_exact_cash"):
             self.btn_exact_cash.setEnabled(not no_cash_needed)
-            self.btn_exact_cash.setToolTip(cash_tip or "Remplir exactement le montant Reste à Encaisser")
+            self.btn_exact_cash.setToolTip(cash_tip or tr("desks.caisse.desk.btn_exact_cash_tooltip"))
         for chip in getattr(self, "quick_cash_buttons", []):
             chip.setEnabled(not no_cash_needed)
             chip.setToolTip(cash_tip)
@@ -2746,20 +3072,20 @@ class CashierDeskWidget(QWidget):
         if hasattr(self, "cb_wallet"):
             self.cb_wallet.setEnabled(allow_wallet)
             if not has_order:
-                self.cb_wallet.setToolTip("Aucun bon sélectionné")
+                self.cb_wallet.setToolTip(tr("desks.caisse.desk.tip_no_bon"))
             elif is_settled or base_due <= 0.01:
-                self.cb_wallet.setToolTip("Aucun montant à déduire (Reste : 0,00 DA)")
+                self.cb_wallet.setToolTip(tr("desks.caisse.desk.tip_wallet_no_due"))
             elif wallet_bal <= 0.01:
-                self.cb_wallet.setToolTip("Solde portefeuille client nul (0,00 DA)")
+                self.cb_wallet.setToolTip(tr("desks.caisse.desk.tip_wallet_empty"))
             else:
-                self.cb_wallet.setToolTip("Utiliser le solde disponible du portefeuille client")
+                self.cb_wallet.setToolTip(tr("desks.caisse.desk.tip_wallet_use"))
 
         if hasattr(self, "btn_use_versement"):
             self.btn_use_versement.setVisible(allow_wallet)
             self.btn_use_versement.setEnabled(allow_wallet)
 
         if hasattr(self, "lbl_change_due") and has_order and is_settled:
-            self.lbl_change_due.setText("Bon déjà soldé (Reste : 0,00 DA) — Aucun encaissement requis")
+            self.lbl_change_due.setText(tr("desks.caisse.desk.lbl_settled_banner"))
             self.lbl_change_due.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {BRAND_TEAL};")
             self.lbl_change_due.setVisible(True)
 
@@ -2770,7 +3096,7 @@ class CashierDeskWidget(QWidget):
             if hasattr(self, "lbl_total_montant"):
                 self.lbl_total_montant.setText(f"{format_money(0.0)} DA")
             if hasattr(self, "lbl_rem_due"):
-                self.lbl_rem_due.setText(f"Reste : {format_money(0.0)} DA")
+                self.lbl_rem_due.setText(tr("desks.caisse.desk.lbl_reste_val", amount=format_money(0.0)))
                 self.lbl_rem_due.setStyleSheet(f"font-size: 19px; font-weight: 800; color: {TEXT_MUTED};")
             if hasattr(self, "lbl_change_due"):
                 self.lbl_change_due.setVisible(False)
@@ -2799,7 +3125,7 @@ class CashierDeskWidget(QWidget):
         if hasattr(self, "lbl_total_montant"):
             self.lbl_total_montant.setText(f"{format_money(tot)} DA")
 
-        self.lbl_rem_due.setText(f"Reste : {format_money(rem_after_payment)} DA")
+        self.lbl_rem_due.setText(tr("desks.caisse.desk.lbl_reste_val", amount=format_money(rem_after_payment)))
         due_color = STATUS_SUCCESS if rem_after_payment <= 0.01 else STATUS_DANGER
         self.lbl_rem_due.setStyleSheet(f"font-size: 19px; font-weight: 800; color: {due_color};")
 
@@ -2807,11 +3133,11 @@ class CashierDeskWidget(QWidget):
             diff = cash_val - net_due
             b_type = str(self._selected_order.get("Bond_Type") or "BON_C").upper()
             if diff > 0.01 and b_type != "BON_VERSEMENT":
-                self.lbl_change_due.setText(f"Monnaie à rendre : {format_money(diff)} DA")
+                self.lbl_change_due.setText(tr("desks.caisse.desk.lbl_change_due", amount=format_money(diff)))
                 self.lbl_change_due.setStyleSheet(f"font-size: 12.5px; font-weight: 800; color: {STATUS_SUCCESS};")
                 self.lbl_change_due.setVisible(True)
             elif diff < -0.01 and b_type == "BON_C":
-                self.lbl_change_due.setText(f"Manquant : {format_money(abs(diff))} DA")
+                self.lbl_change_due.setText(tr("desks.caisse.desk.lbl_missing_due", amount=format_money(abs(diff))))
                 self.lbl_change_due.setStyleSheet(f"font-size: 12.5px; font-weight: 700; color: {STATUS_WARN};")
                 self.lbl_change_due.setVisible(True)
             else:
@@ -2825,7 +3151,11 @@ class CashierDeskWidget(QWidget):
 
     def _finalize_bon_c(self) -> None:
         if not self._selected_order:
-            QMessageBox.warning(self, "Sélection requise", "Veuillez sélectionner un bon dans la file d'attente.")
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.desk.msg_select_required_title"),
+                tr("desks.caisse.desk.msg_select_bon_body"),
+            )
             return
 
         order_id = int(self._selected_order["Order_ID"])
@@ -2838,7 +3168,11 @@ class CashierDeskWidget(QWidget):
         try:
             cash_val = float(raw_cash or "0")
         except ValueError:
-            QMessageBox.warning(self, "Montant invalide", "Veuillez saisir un montant numérique valide.")
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.desk.msg_invalid_amount_title"),
+                tr("desks.caisse.desk.msg_invalid_amount_body"),
+            )
             return
 
         pay_method = self.selected_payment_method()
@@ -2847,8 +3181,8 @@ class CashierDeskWidget(QWidget):
             if cash_val + w_ded <= 0:
                 QMessageBox.warning(
                     self,
-                    "Montant Requis",
-                    "Veuillez saisir le montant du versement dans la Caisse avant de valider.",
+                    tr("desks.caisse.desk.msg_amount_required_title"),
+                    tr("desks.caisse.desk.msg_versement_amount_required_body"),
                 )
                 return
             try:
@@ -2868,20 +3202,29 @@ class CashierDeskWidget(QWidget):
                 self.orderSettled.emit(order_num, "BON_VERSEMENT_PAID")
                 QMessageBox.information(
                     self,
-                    "Versement Validé",
-                    f"Le Versement ({order_num}) de {format_money(cash_val + w_ded)} DA ({pay_method}) a été enregistré en Caisse.\nTransmis au Bureau de Sortie.",
+                    tr("desks.caisse.desk.msg_versement_ok_title"),
+                    tr(
+                        "desks.caisse.desk.msg_versement_ok_body",
+                        order_num=order_num,
+                        amount=format_money(cash_val + w_ded),
+                        method=pay_method,
+                    ),
                 )
                 self.refresh_queue()
                 self.focus_scan_input()
             except Exception as err:
-                QMessageBox.critical(self, "Erreur Validation Versement", str(err))
+                QMessageBox.critical(self, tr("desks.caisse.desk.msg_versement_err_title"), str(err))
             return
 
         if cash_val + w_ded < tot:
             QMessageBox.warning(
                 self,
-                "Montant Insuffisant",
-                f"Le total encaissé ({format_money(cash_val + w_ded)} DA) est inférieur au montant Paiement complet ({format_money(tot)} DA).",
+                tr("desks.caisse.desk.msg_insufficient_title"),
+                tr(
+                    "desks.caisse.desk.msg_insufficient_body",
+                    paid=format_money(cash_val + w_ded),
+                    total=format_money(tot),
+                ),
             )
             return
 
@@ -2905,13 +3248,13 @@ class CashierDeskWidget(QWidget):
             self.orderSettled.emit(order_num, "BON_C_PAID")
             QMessageBox.information(
                 self,
-                "Paiement complet Validé",
-                f"Le bon Paiement complet ({order_num}) a été encaissé et validé.\nTransmis au Bureau de Sortie pour scan du N° de Série.",
+                tr("desks.caisse.desk.msg_bon_c_ok_title"),
+                tr("desks.caisse.desk.msg_bon_c_ok_body", order_num=order_num),
             )
             self.refresh_queue()
             self.focus_scan_input()
         except Exception as err:
-            QMessageBox.critical(self, "Erreur Validation Paiement complet", str(err))
+            QMessageBox.critical(self, tr("desks.caisse.desk.msg_bon_c_err_title"), str(err))
 
     # =========================================================================
     # 2. BON CRÉDIT AUTHORIZATION (بيع بالأجل بموافقة المشرف)
@@ -2919,7 +3262,11 @@ class CashierDeskWidget(QWidget):
 
     def _authorize_bon_credit(self) -> None:
         if not self._selected_order:
-            QMessageBox.warning(self, "Sélection requise", "Veuillez sélectionner un bon dans la file d'attente.")
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.desk.msg_select_required_title"),
+                tr("desks.caisse.desk.msg_select_bon_body"),
+            )
             return
 
         order_id = int(self._selected_order["Order_ID"])
@@ -2962,14 +3309,18 @@ class CashierDeskWidget(QWidget):
                 self.orderSettled.emit(order_num, "BON_CREDIT_APPROVED")
                 QMessageBox.information(
                     self,
-                    "Paiement à crédit Approuvé",
-                    f"Paiement à crédit ({order_num}) autorisé par l'Administrateur.\n"
-                    f"Acompte : {format_money(dp_cash + dp_wallet)} DA | Crédit inscrit : {format_money(rem_credit)} DA.",
+                    tr("desks.caisse.desk.msg_credit_ok_title"),
+                    tr(
+                        "desks.caisse.desk.msg_credit_ok_body",
+                        order_num=order_num,
+                        downpayment=format_money(dp_cash + dp_wallet),
+                        credit=format_money(rem_credit),
+                    ),
                 )
                 self.refresh_queue()
                 self.focus_scan_input()
             except Exception as err:
-                QMessageBox.critical(self, "Refus Paiement à crédit", str(err))
+                QMessageBox.critical(self, tr("desks.caisse.desk.msg_credit_err_title"), str(err))
 
     # =========================================================================
     # 3. BON DE LIVRAISON (توصيل مع تسبيق واستكمال بعد التوصيل)
@@ -2977,7 +3328,11 @@ class CashierDeskWidget(QWidget):
 
     def _handle_bon_livraison(self) -> None:
         if not self._selected_order:
-            QMessageBox.warning(self, "Sélection requise", "Veuillez sélectionner un bon dans la file d'attente.")
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.desk.msg_select_required_title"),
+                tr("desks.caisse.desk.msg_select_bon_body"),
+            )
             return
 
         order_id = int(self._selected_order["Order_ID"])
@@ -3002,16 +3357,16 @@ class CashierDeskWidget(QWidget):
                 self.orderSettled.emit(order_num, "BON_LIVRAISON_COD_SETTLED")
                 QMessageBox.information(
                     self,
-                    "Règlement Livraison Enregistré",
-                    f"Le solde Paiement à la livraison ({order_num}) a été encaissé.",
+                    tr("desks.caisse.desk.msg_bl_cod_settled_title"),
+                    tr("desks.caisse.desk.msg_bl_cod_settled_body", order_num=order_num),
                 )
             else:
                 tot_ttc = float(self._selected_order.get("Total_Amount_TTC") or 0.0)
                 if tot_ttc > 0.0 and (cash_val + w_ded) <= 0:
                     QMessageBox.warning(
                         self,
-                        "Montant Acompte Requis",
-                        "Saisissez un montant d'acompte supérieur à 0 DA, ou cliquez sur « Paiement à la livraison (0 DA maintenant) ».",
+                        tr("desks.caisse.desk.msg_bl_advance_req_title"),
+                        tr("desks.caisse.desk.msg_bl_advance_req_body"),
                     )
                     return
                 adv_res = {}
@@ -3030,17 +3385,25 @@ class CashierDeskWidget(QWidget):
                 self.orderSettled.emit(order_num, "BON_LIVRAISON_ADVANCE")
                 paid_eff = float(adv_res.get("advance_paid", min(tot_ttc, cash_val + w_ded)))
                 change_due = float(adv_res.get("change_due", max(0.0, (cash_val + w_ded) - tot_ttc)))
-                change_txt = f"\nMonnaie à rendre : {format_money(change_due)} DA" if change_due > 0.01 else ""
+                change_txt = (
+                    tr("desks.caisse.desk.msg_bl_advance_ok_change", change=format_money(change_due))
+                    if change_due > 0.01
+                    else ""
+                )
                 QMessageBox.information(
                     self,
-                    "Paiement à la livraison Validé (Acompte)",
-                    f"Acompte enregistré ({format_money(paid_eff)} DA) pour {order_num}.{change_txt}\n"
-                    "Le bon reste visible jusqu'à sa clôture complète.",
+                    tr("desks.caisse.desk.msg_bl_advance_ok_title"),
+                    tr(
+                        "desks.caisse.desk.msg_bl_advance_ok_body",
+                        paid=format_money(paid_eff),
+                        order_num=order_num,
+                        change_txt=change_txt,
+                    ),
                 )
             self.refresh_queue()
             self.focus_scan_input()
         except Exception as err:
-            QMessageBox.critical(self, "Erreur Paiement à la livraison", str(err))
+            QMessageBox.critical(self, tr("desks.caisse.desk.msg_bl_err_title"), str(err))
 
     def _handle_bon_livraison_cod_later(self) -> None:
         """Validates a Paiement à la livraison with 0 DA upfront (100% payment upon home delivery)."""
@@ -3061,14 +3424,13 @@ class CashierDeskWidget(QWidget):
             self.orderSettled.emit(order_num, "BON_LIVRAISON_COD_DEFERRED")
             QMessageBox.information(
                 self,
-                "Paiement à la livraison Activé",
-                f"Paiement à la livraison ({order_num}) envoyé en livraison (0 DA maintenant).\n"
-                "Il restera affiché jusqu'au règlement final et clôture.",
+                tr("desks.caisse.desk.msg_bl_cod_later_ok_title"),
+                tr("desks.caisse.desk.msg_bl_cod_later_ok_body", order_num=order_num),
             )
             self.refresh_queue()
             self.focus_scan_input()
         except Exception as err:
-            QMessageBox.critical(self, "Erreur Paiement à la livraison", str(err))
+            QMessageBox.critical(self, tr("desks.caisse.desk.msg_bl_err_title"), str(err))
 
     # =========================================================================
     # 4. VERSEMENT (إيداع مالي فعلي) & 5. BON DE RETOUR (رصيد افتراضي)
@@ -3090,9 +3452,13 @@ class CashierDeskWidget(QWidget):
             new_bal = float(res.get("new_wallet_balance", 0.0))
             QMessageBox.information(
                 self,
-                "Versement Enregistré",
-                f"Versement de {format_money(amt)} DA enregistré dans la Caisse physique.\n"
-                f"Nouveau solde portefeuille Client #{cid} : {format_money(new_bal)} DA.",
+                tr("desks.caisse.desk.msg_versement_saved_title"),
+                tr(
+                    "desks.caisse.desk.msg_versement_saved_body",
+                    amount=format_money(amt),
+                    client_id=cid,
+                    balance=format_money(new_bal),
+                ),
             )
             self._on_order_selected()
 
@@ -3102,10 +3468,12 @@ class CashierDeskWidget(QWidget):
             r = dlg.result_data
             QMessageBox.information(
                 self,
-                "Bon de Retour & Versement Virtuel",
-                f"Bon de Retour ({r.get('return_bond_number')}) validé.\n"
-                f"Avoir Virtuel crédité : {format_money(float(r.get('credited_virtual_amount', 0.0)))} DA\n"
-                "Impact sur la liquidité Caisse physique : 0.00 DA",
+                tr("desks.caisse.desk.msg_retour_ok_title"),
+                tr(
+                    "desks.caisse.desk.msg_retour_ok_body",
+                    bond_no=r.get("return_bond_number"),
+                    amount=format_money(float(r.get("credited_virtual_amount", 0.0))),
+                ),
             )
             self._on_order_selected()
 

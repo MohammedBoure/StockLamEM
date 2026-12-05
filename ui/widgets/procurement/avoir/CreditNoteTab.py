@@ -13,6 +13,7 @@ import qtawesome as qta
 from ui.widgets.inventory.dialogs import BarcodeLineEdit, NumericSpinBox
 from .CreditNoteForm import CreditNoteForm
 from .CreditNoteList import CreditNoteList
+from i18n import get_translator, is_rtl, tr
 
 
 class CreditNoteTab(QWidget):
@@ -31,8 +32,8 @@ class CreditNoteTab(QWidget):
         self.form_tab = CreditNoteForm(data_manager)
         self.list_tab = CreditNoteList(data_manager)
         
-        self.tabs.addTab(self.list_tab, "Avoirs")  # Index 0
-        self.tabs.addTab(self.form_tab, "Saisie Avoir") # Index 1
+        self.tabs.addTab(self.list_tab, "")  # Index 0
+        self.tabs.addTab(self.form_tab, "") # Index 1
         
         self.list_tab.request_edit.connect(self.handle_edit_request)
         self.list_tab.request_new.connect(self.handle_new_request)
@@ -42,6 +43,13 @@ class CreditNoteTab(QWidget):
         
         self.tabs.currentChanged.connect(self.on_tab_change)
         layout.addWidget(self.tabs)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.tabs.setTabText(0, tr("procurement.avoir.tabs.list"))
+        self.tabs.setTabText(1, tr("procurement.avoir.tabs.form"))
 
     def on_back_request(self):
         self.tabs.setCurrentIndex(0)

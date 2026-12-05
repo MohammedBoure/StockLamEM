@@ -46,6 +46,7 @@ from api import build_server as build_inventory_mobile_server
 from api import build_discovery_server as build_inventory_discovery_server
 from tools.mobile_barcode_bridge import MobileBarcodeBridge
 from tools.mobile_order_session_bridge import MobileOrderSessionBridge
+from i18n import load_startup_language, set_language as set_app_language, tr
 
 # =========================================================================
 # 1. إعدادات التسجيل (Logging) المتقدمة
@@ -108,10 +109,11 @@ def check_env_file():
     if not os.path.exists(env_path):
         logger.critical(f"FATAL: .env file not found at {env_path}.")
         app = QApplication(sys.argv)
+        set_app_language(load_startup_language())
         QMessageBox.critical(
             None,
-            "Erreur Fatale",
-            f"Le fichier .env est introuvable:\n{env_path}\n\nVeuillez configurer la base de donnees."
+            tr("app.fatal_error"),
+            tr("app.env_missing", env_path=env_path)
         )
         return False
     return True
@@ -308,6 +310,8 @@ def main():
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    branding.load_embedded_fonts(app)
+    set_app_language(load_startup_language())
 
     # --- فرض الثيم الأبيض وتفادي تأثير الوضع الداكن للنظام ---
     palette = QPalette()
@@ -351,8 +355,8 @@ def main():
     if not lock_file.tryLock(100):
         QMessageBox.warning(
             None,
-            "Déjà ouvert",
-            "Le programme est déjà en cours d'exécution !\n(Impossible d'ouvrir une seconde instance)"
+            tr("app.already_open_title"),
+            tr("app.already_open_msg")
         )
         sys.exit(1)
 
@@ -367,14 +371,13 @@ def main():
         try:
             last_run_date = datetime.strptime(last_run_str, "%Y-%m-%d").date()
             if current_date < last_run_date:
-                error_msg = (
-                    f"⚠️ Erreur Critique : Date Système Invalide\n\n"
-                    f"La date actuelle de votre ordinateur ({current_date.strftime('%d/%m/%Y')}) "
-                    f"est antérieure à la dernière utilisation du programme ({last_run_date.strftime('%d/%m/%Y')}).\n\n"
-                    f"Cela peut corrompre la base de données. Veuillez corriger la date et l'heure de votre système avant de continuer."
+                error_msg = tr(
+                    "app.date_error_msg",
+                    current_date=current_date.strftime('%d/%m/%Y'),
+                    last_run_date=last_run_date.strftime('%d/%m/%Y'),
                 )
                 logger.error(f"System date error: Current ({current_date}) < Last Run ({last_run_date})")
-                QMessageBox.critical(None, "Erreur de Date", error_msg)
+                QMessageBox.critical(None, tr("app.date_error_title"), error_msg)
                 sys.exit(1)
         except Exception as e:
             logger.error(f"Error parsing last_run_date: {e}")

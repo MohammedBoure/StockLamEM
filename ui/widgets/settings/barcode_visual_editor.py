@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPixmap, QImage, QPainter, QColor
 import barcode
 from barcode.writer import ImageWriter
+from i18n import get_translator, is_rtl, tr
 
 try:
     from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -32,6 +33,8 @@ class BarcodeVisualEditor(QWidget):
         
         self.load_config()
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.trigger_preview()
 
     def load_config(self):
@@ -98,37 +101,38 @@ class BarcodeVisualEditor(QWidget):
 
         # 1. General Settings
         # 0. Template Management
-        grp_tpl = QGroupBox("0. Modèles (Templates)")
-        v_tpl = QVBoxLayout(grp_tpl)
+        self.grp_tpl = QGroupBox()
+        v_tpl = QVBoxLayout(self.grp_tpl)
         
         h_combo = QHBoxLayout()
         self.cmb_template = QComboBox()
         self.cmb_template.currentTextChanged.connect(self.on_template_changed)
-        h_combo.addWidget(QLabel("Modèle actuel:"))
+        self.lbl_current_tpl = QLabel()
+        h_combo.addWidget(self.lbl_current_tpl)
         h_combo.addWidget(self.cmb_template, 1)
         
         h_btn = QHBoxLayout()
-        btn_new = QPushButton("+ Nouveau")
-        btn_save = QPushButton("Enregistrer")
-        btn_ren = QPushButton("Renommer")
-        btn_del = QPushButton("Supprimer")
+        self.btn_tpl_new = QPushButton()
+        self.btn_tpl_save = QPushButton()
+        self.btn_tpl_ren = QPushButton()
+        self.btn_tpl_del = QPushButton()
         
-        btn_new.clicked.connect(self.new_template)
-        btn_save.clicked.connect(self.save_template)
-        btn_ren.clicked.connect(self.rename_template)
-        btn_del.clicked.connect(self.delete_template)
+        self.btn_tpl_new.clicked.connect(self.new_template)
+        self.btn_tpl_save.clicked.connect(self.save_template)
+        self.btn_tpl_ren.clicked.connect(self.rename_template)
+        self.btn_tpl_del.clicked.connect(self.delete_template)
         
-        h_btn.addWidget(btn_new)
-        h_btn.addWidget(btn_save)
-        h_btn.addWidget(btn_ren)
-        h_btn.addWidget(btn_del)
+        h_btn.addWidget(self.btn_tpl_new)
+        h_btn.addWidget(self.btn_tpl_save)
+        h_btn.addWidget(self.btn_tpl_ren)
+        h_btn.addWidget(self.btn_tpl_del)
         
         v_tpl.addLayout(h_combo)
         v_tpl.addLayout(h_btn)
-        form_layout.addWidget(grp_tpl)
+        form_layout.addWidget(self.grp_tpl)
 
-        grp_gen = QGroupBox("1. Dimensions (mm)")
-        f_gen = QFormLayout(grp_gen)
+        self.grp_gen = QGroupBox()
+        self.f_gen = QFormLayout(self.grp_gen)
         
         self.sp_w = QDoubleSpinBox()
         self.sp_w.setRange(10, 200)
@@ -140,21 +144,28 @@ class BarcodeVisualEditor(QWidget):
         self.sp_w.valueChanged.connect(self.update_config_from_ui)
         self.sp_h.valueChanged.connect(self.update_config_from_ui)
 
-        f_gen.addRow("Largeur (mm):", self.sp_w)
-        f_gen.addRow("Hauteur (mm):", self.sp_h)
-        form_layout.addWidget(grp_gen)
+        self._gen_label_bindings = []
+        for field, key in (
+            (self.sp_w, "settings.barcode_editor.width_mm"),
+            (self.sp_h, "settings.barcode_editor.height_mm"),
+        ):
+            lbl = QLabel()
+            self.f_gen.addRow(lbl, field)
+            self._gen_label_bindings.append((lbl, key))
+        form_layout.addWidget(self.grp_gen)
 
         # 2. Elements Settings
-        grp_el = QGroupBox("2. Éléments et Positions (mm)")
-        v_el = QVBoxLayout(grp_el)
+        self.grp_el = QGroupBox()
+        v_el = QVBoxLayout(self.grp_el)
+        self._el_i18n_refs = {}
 
         # Helper to create row
-        def create_element_row(key, label, is_barcode=False, has_prefix=False, has_text=False):
+        def create_element_row(key, label_key, is_barcode=False, has_prefix=False, has_text=False):
             el = self.label_config["elements"][key]
             row_main = QVBoxLayout()
             
             h_top = QHBoxLayout()
-            chk = QCheckBox(label)
+            chk = QCheckBox()
             chk.setChecked(el["show"])
             chk.stateChanged.connect(self.update_config_from_ui)
             h_top.addWidget(chk)
@@ -162,12 +173,10 @@ class BarcodeVisualEditor(QWidget):
             inp_prefix, inp_text = None, None
             if has_prefix:
                 inp_prefix = QLineEdit(el.get("prefix", ""))
-                inp_prefix.setPlaceholderText("Préfixe (ex: LOT:)")
                 inp_prefix.textChanged.connect(self.update_config_from_ui)
                 h_top.addWidget(inp_prefix)
             if has_text:
                 inp_text = QLineEdit(el.get("text", ""))
-                inp_text.setPlaceholderText("Texte libre")
                 inp_text.textChanged.connect(self.update_config_from_ui)
                 h_top.addWidget(inp_text)
                 
@@ -178,28 +187,32 @@ class BarcodeVisualEditor(QWidget):
             sy = QDoubleSpinBox(); sy.setRange(0, 300); sy.setValue(el["y"])
             sx.valueChanged.connect(self.update_config_from_ui)
             sy.valueChanged.connect(self.update_config_from_ui)
-            h_bot.addWidget(QLabel("X:")); h_bot.addWidget(sx)
-            h_bot.addWidget(QLabel("Y:")); h_bot.addWidget(sy)
+            lbl_x = QLabel(); lbl_y = QLabel(); lbl_sz = QLabel()
+            h_bot.addWidget(lbl_x); h_bot.addWidget(sx)
+            h_bot.addWidget(lbl_y); h_bot.addWidget(sy)
             
             sz = QSpinBox(); sz.setRange(4, 72)
             sz.setValue(el.get("text_size" if is_barcode else "size", 10))
             sz.valueChanged.connect(self.update_config_from_ui)
-            h_bot.addWidget(QLabel("Taille:")); h_bot.addWidget(sz)
+            h_bot.addWidget(lbl_sz); h_bot.addWidget(sz)
             
+            lbl_w = lbl_h = lbl_a = None
             if is_barcode:
                 sw = QDoubleSpinBox(); sw.setRange(5, 200); sw.setValue(el.get("width", 30))
                 sh = QDoubleSpinBox(); sh.setRange(2, 100); sh.setValue(el.get("height", 8))
                 sw.valueChanged.connect(self.update_config_from_ui)
                 sh.valueChanged.connect(self.update_config_from_ui)
-                h_bot.addWidget(QLabel("W:")); h_bot.addWidget(sw)
-                h_bot.addWidget(QLabel("H:")); h_bot.addWidget(sh)
+                lbl_w = QLabel(); lbl_h = QLabel()
+                h_bot.addWidget(lbl_w); h_bot.addWidget(sw)
+                h_bot.addWidget(lbl_h); h_bot.addWidget(sh)
                 setattr(self, f"sp_{key}_w", sw)
                 setattr(self, f"sp_{key}_h", sh)
             else:
                 cmb_a = QComboBox(); cmb_a.addItems(["0°", "90°", "270°"])
                 cmb_a.setCurrentText(f"{el.get('angle', 0)}°")
                 cmb_a.currentTextChanged.connect(self.update_config_from_ui)
-                h_bot.addWidget(QLabel("Angle:")); h_bot.addWidget(cmb_a)
+                lbl_a = QLabel()
+                h_bot.addWidget(lbl_a); h_bot.addWidget(cmb_a)
                 setattr(self, f"cmb_{key}_a", cmb_a)
 
             row_main.addLayout(h_bot)
@@ -218,14 +231,18 @@ class BarcodeVisualEditor(QWidget):
             setattr(self, f"sp_{key}_sz", sz)
             if has_prefix: setattr(self, f"inp_{key}_pref", inp_prefix)
             if has_text: setattr(self, f"inp_{key}_txt", inp_text)
+            self._el_i18n_refs[key] = {
+                "chk": chk, "label_key": label_key, "inp_prefix": inp_prefix, "inp_text": inp_text,
+                "lbl_x": lbl_x, "lbl_y": lbl_y, "lbl_sz": lbl_sz, "lbl_w": lbl_w, "lbl_h": lbl_h, "lbl_a": lbl_a,
+            }
 
-        create_element_row("barcode", "Code-barres:", is_barcode=True)
-        create_element_row("product", "Nom du Produit:")
-        create_element_row("lot", "Numéro de Lot:", has_prefix=True)
-        create_element_row("expiry", "Date d'Expiration:", has_prefix=True)
-        create_element_row("company", "En-tête (Nom Société):", has_text=True)
+        create_element_row("barcode", "settings.barcode_editor.el_barcode", is_barcode=True)
+        create_element_row("product", "settings.barcode_editor.el_product")
+        create_element_row("lot", "settings.barcode_editor.el_lot", has_prefix=True)
+        create_element_row("expiry", "settings.barcode_editor.el_expiry", has_prefix=True)
+        create_element_row("company", "settings.barcode_editor.el_company", has_text=True)
 
-        form_layout.addWidget(grp_el)
+        form_layout.addWidget(self.grp_el)
         form_layout.addStretch()
         
         content.setLayout(form_layout)
@@ -236,14 +253,14 @@ class BarcodeVisualEditor(QWidget):
         right_panel = QWidget()
         right_layout = QVBoxLayout(right_panel)
         
-        grp_prev = QGroupBox("Aperçu (Prévisualisation)")
-        l_prev = QVBoxLayout(grp_prev)
+        self.grp_prev = QGroupBox()
+        l_prev = QVBoxLayout(self.grp_prev)
         
         tools_h = QHBoxLayout()
-        btn_zout = QPushButton("- Zoom Out"); btn_zout.clicked.connect(self.zoom_out)
-        btn_zres = QPushButton("Reset Zoom"); btn_zres.clicked.connect(self.zoom_reset)
-        btn_zin = QPushButton("+ Zoom In"); btn_zin.clicked.connect(self.zoom_in)
-        tools_h.addWidget(btn_zout); tools_h.addWidget(btn_zres); tools_h.addWidget(btn_zin)
+        self.btn_zout = QPushButton(); self.btn_zout.clicked.connect(self.zoom_out)
+        self.btn_zres = QPushButton(); self.btn_zres.clicked.connect(self.zoom_reset)
+        self.btn_zin = QPushButton(); self.btn_zin.clicked.connect(self.zoom_in)
+        tools_h.addWidget(self.btn_zout); tools_h.addWidget(self.btn_zres); tools_h.addWidget(self.btn_zin)
         l_prev.addLayout(tools_h)
 
         scroll_prev = QScrollArea()
@@ -254,12 +271,47 @@ class BarcodeVisualEditor(QWidget):
         scroll_prev.setWidget(self.lbl_preview)
         l_prev.addWidget(scroll_prev)
         
-        right_layout.addWidget(grp_prev)
+        right_layout.addWidget(self.grp_prev)
 
         self.splitter.addWidget(left_panel)
         self.splitter.addWidget(right_panel)
         self.splitter.setSizes([400, 600])
         self.load_templates()
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.grp_tpl.setTitle(tr("settings.barcode_editor.group_templates"))
+        self.lbl_current_tpl.setText(tr("settings.barcode_editor.current_template"))
+        self.btn_tpl_new.setText(tr("common.new"))
+        self.btn_tpl_save.setText(tr("common.save"))
+        self.btn_tpl_ren.setText(tr("common.rename"))
+        self.btn_tpl_del.setText(tr("common.delete"))
+
+        self.grp_gen.setTitle(tr("settings.barcode_editor.group_dimensions"))
+        for lbl, key in self._gen_label_bindings:
+            lbl.setText(tr(key))
+
+        self.grp_el.setTitle(tr("settings.barcode_editor.group_elements"))
+        for ref in self._el_i18n_refs.values():
+            ref["chk"].setText(tr(ref["label_key"]))
+            if ref["inp_prefix"] is not None:
+                ref["inp_prefix"].setPlaceholderText(tr("settings.barcode_editor.prefix_placeholder"))
+            if ref["inp_text"] is not None:
+                ref["inp_text"].setPlaceholderText(tr("settings.barcode_editor.free_text_placeholder"))
+            ref["lbl_x"].setText(tr("settings.barcode_editor.x_label"))
+            ref["lbl_y"].setText(tr("settings.barcode_editor.y_label"))
+            ref["lbl_sz"].setText(tr("settings.barcode_editor.size_label"))
+            if ref["lbl_w"] is not None:
+                ref["lbl_w"].setText(tr("settings.barcode_editor.w_label"))
+            if ref["lbl_h"] is not None:
+                ref["lbl_h"].setText(tr("settings.barcode_editor.h_label"))
+            if ref["lbl_a"] is not None:
+                ref["lbl_a"].setText(tr("settings.barcode_editor.angle_label"))
+
+        self.grp_prev.setTitle(tr("settings.barcode_editor.group_preview"))
+        self.btn_zout.setText(tr("settings.barcode_editor.zoom_out"))
+        self.btn_zres.setText(tr("settings.barcode_editor.zoom_reset"))
+        self.btn_zin.setText(tr("settings.barcode_editor.zoom_in"))
 
     def update_config_from_ui(self):
         # Prevent update loop
@@ -439,10 +491,12 @@ class BarcodeVisualEditor(QWidget):
 
     def new_template(self):
         from PySide6.QtWidgets import QInputDialog, QMessageBox
-        name, ok = QInputDialog.getText(self, "Nouveau modèle", "Nom du nouveau modèle:")
+        name, ok = QInputDialog.getText(
+            self, tr("settings.barcode_editor.new_tpl_title"), tr("settings.barcode_editor.new_tpl_prompt")
+        )
         if ok and name:
             if self.cmb_template.findText(name) >= 0:
-                QMessageBox.warning(self, "Erreur", "Ce nom existe déjà.")
+                QMessageBox.warning(self, tr("common.error"), tr("settings.barcode_editor.tpl_exists"))
                 return
             self.tpl_mgr.save_template('label', name, self.label_config)
             self.data_manager.printer.config["active_label_template"] = name
@@ -453,31 +507,41 @@ class BarcodeVisualEditor(QWidget):
         name = self.cmb_template.currentText()
         if name:
             self.tpl_mgr.save_template('label', name, self.label_config)
-            QMessageBox.information(self, "Succès", "Modèle enregistré dans la base de données.")
+            QMessageBox.information(self, tr("common.success"), tr("settings.barcode_editor.tpl_saved"))
             self.load_templates()
 
     def rename_template(self):
         from PySide6.QtWidgets import QInputDialog, QMessageBox
         old_name = self.cmb_template.currentText()
         if not old_name: return
-        new_name, ok = QInputDialog.getText(self, "Renommer", "Nouveau nom:", text=old_name)
+        new_name, ok = QInputDialog.getText(
+            self,
+            tr("settings.barcode_editor.rename_tpl_title"),
+            tr("settings.barcode_editor.rename_tpl_prompt"),
+            text=old_name,
+        )
         if ok and new_name and new_name != old_name:
             success, msg = self.tpl_mgr.rename_template('label', old_name, new_name)
             if success:
                 self.data_manager.printer.config["active_label_template"] = new_name
                 self.load_templates()
             else:
-                QMessageBox.warning(self, "Erreur", msg)
+                QMessageBox.warning(self, tr("common.error"), msg)
 
     def delete_template(self):
         from PySide6.QtWidgets import QMessageBox
         name = self.cmb_template.currentText()
         if not name: return
         if self.cmb_template.count() <= 1:
-            QMessageBox.warning(self, "Erreur", "Vous ne pouvez pas supprimer le dernier modèle.")
+            QMessageBox.warning(self, tr("common.error"), tr("settings.barcode_editor.delete_last_err"))
             return
             
-        reply = QMessageBox.question(self, "Confirmer", f"Supprimer le modèle '{name}' ?", QMessageBox.Yes | QMessageBox.No)
+        reply = QMessageBox.question(
+            self,
+            tr("common.confirm"),
+            tr("settings.barcode_editor.delete_confirm", name=name),
+            QMessageBox.Yes | QMessageBox.No,
+        )
         if reply == QMessageBox.Yes:
             self.tpl_mgr.delete_template('label', name)
             self.load_templates()

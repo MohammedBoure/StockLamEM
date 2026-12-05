@@ -36,17 +36,17 @@ _ALL_PERMISSIONS = [
     # --- تبويبات البيانات الأساسية (Master Data) ---
     "tab_data_products",
     "tab_data_families",
-    "tab_data_units",
     "tab_data_suppliers",
     "tab_data_manufacturers",
     "tab_data_partners",
-    "tab_data_automates",
     "tab_data_locations",
     "tab_data_waste_reasons",
     "tab_clients",
-    "tab_data_caisses",
-    "tab_data_colors",
+    "tab_data_decharge_types",
     "nav_clients",
+    "act_add_client",
+    "act_edit_client",
+    "act_delete_client",
     # --- تبويبات المشتريات (Procurement) ---
     "tab_proc_po",
     "tab_proc_reception",
@@ -56,6 +56,7 @@ _ALL_PERMISSIONS = [
     "tab_inv_list",
     "tab_inv_dispatch",
     "tab_inv_financials",
+    "tab_inv_stock_auth",
     # --- تبويبات السجل والتتبع (History) ---
     "tab_inv_history",
     # --- تبويبات المبيعات والتجارة (Sales, Wholesale & Invoices) ---
@@ -123,6 +124,7 @@ _ALL_PERMISSIONS = [
     "tab_desk_order",
     "tab_desk_caisse",
     "tab_desk_dispatch",
+    "tab_desk_credit_auth",
     "nav_sav",
     "tab_sav_all",
     "tab_sav_received",
@@ -153,6 +155,12 @@ _ALL_PERMISSIONS = [
     "SAV_RESTITUTION_CLOSE",
     "SAV_COMPENSATION_AUTO",
     "STOCK_SCRAP_DECOMMISSION",
+    "nav_versement",
+    "nav_paiement_livraison",
+    "nav_treasury",
+    "tab_treasury_journal",
+    "tab_treasury_balances",
+    "nav_decharges",
 ]
 # =============================================================================
 # 2. SCHEMA QUERIES (With Inline Alters)
@@ -1122,7 +1130,7 @@ INDEX_QUERIES = [
 class SchemaInitializerMixin:
     """Mixin that provides _initialize_schema() to the Database class."""
 
-    def _create_default_admin(self, cursor):
+    def _create_default_admin(self, cursor, force_grant_all: bool = False):
         cursor.execute("SELECT User_ID FROM Users WHERE Username = 'admin'")
         admin_exists = cursor.fetchone()
 
@@ -1156,11 +1164,20 @@ class SchemaInitializerMixin:
 
             updated = False
             for perm in _ALL_PERMISSIONS:
-                if perm not in current_perms:
+                if force_grant_all:
+                    if current_perms.get(perm) is not True:
+                        current_perms[perm] = True
+                        updated = True
+                elif perm not in current_perms:
                     current_perms[perm] = True
                     updated = True
 
-            if updated:
+            if force_grant_all:
+                cursor.execute(
+                    "UPDATE Users SET Role = 'Admin', Is_Active = 1, Permissions = %s WHERE Username = 'admin'",
+                    (json.dumps(current_perms),),
+                )
+            elif updated:
                 cursor.execute(
                     "UPDATE Users SET Permissions = %s WHERE Username = 'admin'",
                     (json.dumps(current_perms),),

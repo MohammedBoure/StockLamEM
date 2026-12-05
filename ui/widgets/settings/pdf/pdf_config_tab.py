@@ -14,6 +14,7 @@ from PySide6.QtGui import QColor, QPixmap, QFont, QPainter, QPen, QBrush, QImage
 from .pdf_visual_editor import VisualPdfEditorDialog
 from ..local_settings import LocalSettingsStore
 from .pdf_stamp import FOOTER_TITLE_HEIGHT_CM, fit_stamp_size_cm
+from i18n import get_translator, is_rtl, tr
 
 class PdfConfigWidget(QWidget):
     settings_updated = Signal(dict)
@@ -48,6 +49,8 @@ class PdfConfigWidget(QWidget):
         self.stamps = self.load_stamps()
 
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def get_default_settings(self):
         return {
@@ -223,7 +226,7 @@ class PdfConfigWidget(QWidget):
     def on_stamp_selected(self, row):
         if row < 0 or row >= len(self.stamps):
             self.current_stamp_id = None
-            self.stamp_preview.setText("Aucun cachet sélectionné")
+            self.stamp_preview.setText(tr("settings.pdf.stamps.none_selected"))
             self.stamp_preview.setPixmap(QPixmap())
             self.preview_canvas.active_stamp = None
             self.preview_canvas.active_stamp_pixmap = QPixmap()
@@ -290,12 +293,12 @@ class PdfConfigWidget(QWidget):
 
     def add_stamp(self):
         if not self.can_manage_stamps:
-            QMessageBox.warning(self, "Cachets", "Vous n'avez pas la permission de gerer les cachets.")
+            QMessageBox.warning(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.no_permission"))
             return
 
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Choisir un cachet PNG",
+            tr("settings.pdf.stamps.choose_png"),
             "",
             "Images PNG (*.png)",
         )
@@ -307,7 +310,7 @@ class PdfConfigWidget(QWidget):
                 image_bytes = image_file.read()
             image = QPixmap()
             if not image.loadFromData(image_bytes):
-                raise ValueError("Le fichier selectionne n'est pas une image PNG valide.")
+                raise ValueError("Invalid PNG image.")
 
             stamp_name = os.path.splitext(os.path.basename(path))[0][:150]
             manager = self._shared_stamp_manager()
@@ -331,13 +334,13 @@ class PdfConfigWidget(QWidget):
                     4.0,
                 )
             if not stamp_id:
-                raise RuntimeError("Impossible d'enregistrer le cachet dans la bibliotheque partagee.")
+                raise RuntimeError("Could not save stamp to shared library.")
 
             self.stamps = self.load_stamps()
             self.refresh_stamp_list(select_id=stamp_id, reload=False)
         except Exception as exc:
             logging.error(f"Error adding PDF stamp: {exc}")
-            QMessageBox.critical(self, "Cachets", f"Echec de l'ajout du cachet :\n{exc}")
+            QMessageBox.critical(self, tr("settings.pdf.tabs.stamps"), f"{tr('settings.pdf.stamps.save_failed')}\n{exc}")
 
     def save_current_stamp(self, show_message=True):
         if self.current_stamp_id is None:
@@ -345,7 +348,7 @@ class PdfConfigWidget(QWidget):
 
         stamp_name = self.edit_stamp_name.text().strip()
         if not stamp_name:
-            QMessageBox.warning(self, "Cachets", "Donnez un nom au cachet.")
+            QMessageBox.warning(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.name_required"))
             return False
 
         stamp = next(
@@ -353,7 +356,7 @@ class PdfConfigWidget(QWidget):
             None,
         )
         if stamp is None:
-            QMessageBox.critical(self, "Cachets", "Impossible de trouver le cachet selectionne.")
+            QMessageBox.critical(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.not_found"))
             return False
 
         stamp.update({
@@ -385,13 +388,13 @@ class PdfConfigWidget(QWidget):
             )
 
         if not success:
-            QMessageBox.critical(self, "Cachets", "Echec de l'enregistrement du cachet.")
+            QMessageBox.critical(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.save_failed"))
             return False
 
         self.stamps = self.load_stamps()
         self.refresh_stamp_list(select_id=self.current_stamp_id, reload=False)
         if show_message:
-            QMessageBox.information(self, "Cachets", "Les proprietes du cachet partage ont ete enregistrees.")
+            QMessageBox.information(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.saved_ok"))
         return True
 
     def activate_stamp(self):
@@ -406,7 +409,7 @@ class PdfConfigWidget(QWidget):
         else:
             success = self.local_store.set_active_stamp(self.current_stamp_id)
         if not success:
-            QMessageBox.warning(self, "Cachets", "Impossible d'activer le cachet.")
+            QMessageBox.warning(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.activate_failed"))
             return
 
         self.stamps = self.load_stamps()
@@ -419,7 +422,7 @@ class PdfConfigWidget(QWidget):
         else:
             success = self.local_store.set_active_stamp(None)
         if not success:
-            QMessageBox.warning(self, "Cachets", "Impossible de desactiver le cachet.")
+            QMessageBox.warning(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.deactivate_failed"))
             return
 
         self.stamps = self.load_stamps()
@@ -427,14 +430,14 @@ class PdfConfigWidget(QWidget):
 
     def delete_stamp(self):
         if not self.can_manage_stamps:
-            QMessageBox.warning(self, "Cachets", "Vous n'avez pas la permission de gerer les cachets.")
+            QMessageBox.warning(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.no_permission"))
             return
         if self.current_stamp_id is None:
             return
         reply = QMessageBox.question(
             self,
-            "Supprimer le cachet",
-            "Supprimer definitivement le cachet selectionne ?",
+            tr("settings.pdf.stamps.btn_delete"),
+            tr("settings.pdf.stamps.delete_confirm", name=self.edit_stamp_name.text().strip()),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -447,7 +450,7 @@ class PdfConfigWidget(QWidget):
         else:
             success = self.local_store.delete_stamp(self.current_stamp_id)
         if not success:
-            QMessageBox.warning(self, "Cachets", "Impossible de supprimer le cachet.")
+            QMessageBox.warning(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.delete_failed"))
             return
 
         self.current_stamp_id = None
@@ -547,7 +550,7 @@ class PdfConfigWidget(QWidget):
         """Read DB settings into the dialog without persisting them locally."""
         manager = getattr(self.data_manager, "company_settings", None)
         if manager is None:
-            QMessageBox.warning(self, "Configuration PDF", "Le gestionnaire des paramètres de la base de données est indisponible.")
+            QMessageBox.warning(self, tr("settings.pdf.dialog_title"), tr("settings.pdf.stamps.db_unavailable"))
             return False
 
         try:
@@ -561,7 +564,7 @@ class PdfConfigWidget(QWidget):
             if self.new_image_bytes:
                 self.banner_pixmap.loadFromData(self.new_image_bytes)
             self.lbl_path.setText(
-                "Image chargée depuis la base de données" if not self.banner_pixmap.isNull() else "Aucune image"
+                tr("settings.pdf.identity.local_image_loaded") if not self.banner_pixmap.isNull() else tr("settings.pdf.identity.no_image")
             )
 
             self.stamps = self.load_stamps()
@@ -575,7 +578,7 @@ class PdfConfigWidget(QWidget):
             return True
         except Exception as exc:
             logging.error(f"Error loading PDF settings from database: {exc}")
-            QMessageBox.critical(self, "Configuration PDF", f"Échec du chargement depuis la base :\n{exc}")
+            QMessageBox.critical(self, tr("settings.pdf.dialog_title"), tr("settings.pdf.stamps.load_db_failed", error=exc))
             return False
 
     def save_settings(self):
@@ -626,18 +629,24 @@ class PdfConfigWidget(QWidget):
         tabs.setStyleSheet("QTabBar::tab { height: 30px; padding: 5px; font-weight: bold; }")
         tabs.tabBar().hide()
 
-        # TAB 1: IDENTITÉ & IMAGE
-        tab_branding = QScrollArea()
-        branding_content = QWidget()
-        branding_form = QFormLayout(branding_content)
+        self._form_label_bindings = []
 
-        self.btn_color = QPushButton("Changer la couleur du thème")
+        # TAB 1: IDENTITÉ & IMAGE
+        self._tab_branding = QScrollArea()
+        branding_content = QWidget()
+        self._branding_form = QFormLayout(branding_content)
+
+        self.btn_color = QPushButton()
         self.color_preview = QFrame()
         self.color_preview.setFixedSize(50, 20)
         self.color_preview.setStyleSheet(f"background-color: {self.settings.get('theme_color', '#0b666a')}; border: 1px solid gray;")
 
-        self.btn_banner = QPushButton("Choisir l'image de l'en-tête...")
-        self.lbl_path = QLabel("Image locale chargée" if not self.banner_pixmap.isNull() else "Aucune image")
+        self.btn_banner = QPushButton()
+        self.lbl_path = QLabel(
+            tr("settings.pdf.identity.local_image_loaded")
+            if not self.banner_pixmap.isNull()
+            else tr("settings.pdf.identity.no_image")
+        )
         self.lbl_path.setStyleSheet("color: #2c3e50; font-weight: bold; font-size: 10px;")
 
         self.sp_banner_total_h = self._create_spin(1.0, 15.0, self.settings.get('banner_height_cm', 4.8))
@@ -646,63 +655,65 @@ class PdfConfigWidget(QWidget):
         self.sp_img_w = self._create_spin(1.0, 30.0, self.settings.get('banner_img_w_cm', 21.0))
         self.sp_img_h = self._create_spin(1.0, 15.0, self.settings.get('banner_img_h_cm', 4.8))
 
-        branding_form.addRow("Couleur Thème:", self.btn_color)
-        branding_form.addRow("Aperçu Couleur:", self.color_preview)
-        branding_form.addRow(QLabel(""))
-        branding_form.addRow("Image de l'en-tête :", self.btn_banner)
-        branding_form.addRow("", self.lbl_path)
-        branding_form.addRow("Hauteur de la zone d'en-tête (cm):", self.sp_banner_total_h)
-        branding_form.addRow("Position Image X (cm):", self.sp_img_x)
-        branding_form.addRow("Position Image Y (cm):", self.sp_img_y)
-        branding_form.addRow("Largeur Image (cm):", self.sp_img_w)
-        branding_form.addRow("Hauteur Image (cm):", self.sp_img_h)
+        self._add_i18n_row(self._branding_form, self.btn_color, "settings.pdf.identity.color_label")
+        self._add_i18n_row(self._branding_form, self.color_preview, "settings.pdf.identity.color_preview")
+        self._branding_form.addRow(QLabel(""))
+        self._add_i18n_row(self._branding_form, self.btn_banner, "settings.pdf.identity.banner_image_label")
+        self._branding_form.addRow("", self.lbl_path)
+        self._add_i18n_row(self._branding_form, self.sp_banner_total_h, "settings.pdf.identity.banner_height_label")
+        self._add_i18n_row(self._branding_form, self.sp_img_x, "settings.pdf.identity.img_x_label")
+        self._add_i18n_row(self._branding_form, self.sp_img_y, "settings.pdf.identity.img_y_label")
+        self._add_i18n_row(self._branding_form, self.sp_img_w, "settings.pdf.identity.img_w_label")
+        self._add_i18n_row(self._branding_form, self.sp_img_h, "settings.pdf.identity.img_h_label")
 
-        tab_branding.setWidget(branding_content)
-        tab_branding.setWidgetResizable(True)
-        tabs.addTab(tab_branding, "1. Identité")
+        self._tab_branding.setWidget(branding_content)
+        self._tab_branding.setWidgetResizable(True)
+        tabs.addTab(self._tab_branding, "")
 
         # TAB 2: TEXTES BL
-        tab_bl = QScrollArea()
+        self._tab_bl = QScrollArea()
         bl_content = QWidget()
-        bl_form = QFormLayout(bl_content)
+        self._bl_form = QFormLayout(bl_content)
 
         self.edit_title_bl = QLineEdit(self.settings.get('doc_title_bl', ''))
         self.edit_dest_bl = QLineEdit(self.settings.get('dest_label_bl', ''))
         self.edit_qty_bl = QLineEdit(self.settings.get('qty_header_bl', ''))
         self.edit_tot_bl = QLineEdit(self.settings.get('total_label_bl', ''))
 
-        bl_form.addRow("Titre Document:", self.edit_title_bl)
-        bl_form.addRow("Label Correspondant:", self.edit_dest_bl)
-        bl_form.addRow("En-tête Quantité:", self.edit_qty_bl)
-        bl_form.addRow("Label Total:", self.edit_tot_bl)
+        for field, key in zip(
+            (self.edit_title_bl, self.edit_dest_bl, self.edit_qty_bl, self.edit_tot_bl),
+            ("settings.pdf.docs.title_label", "settings.pdf.docs.dest_label", "settings.pdf.docs.qty_label", "settings.pdf.docs.total_label"),
+        ):
+            self._add_i18n_row(self._bl_form, field, key)
 
-        tab_bl.setWidget(bl_content)
-        tab_bl.setWidgetResizable(True)
-        tabs.addTab(tab_bl, "2. Textes B.L.")
+        self._tab_bl.setWidget(bl_content)
+        self._tab_bl.setWidgetResizable(True)
+        tabs.addTab(self._tab_bl, "")
 
         # TAB 3: TEXTES RETOUR
-        tab_rt = QScrollArea()
+        self._tab_rt = QScrollArea()
         rt_content = QWidget()
-        rt_form = QFormLayout(rt_content)
+        self._rt_form = QFormLayout(rt_content)
 
         self.edit_title_rt = QLineEdit(self.settings.get('doc_title_rt', ''))
         self.edit_dest_rt = QLineEdit(self.settings.get('dest_label_rt', ''))
         self.edit_qty_rt = QLineEdit(self.settings.get('qty_header_rt', ''))
         self.edit_tot_rt = QLineEdit(self.settings.get('total_label_rt', ''))
 
-        rt_form.addRow("Titre Document:", self.edit_title_rt)
-        rt_form.addRow("Label Correspondant:", self.edit_dest_rt)
-        rt_form.addRow("En-tête Quantité:", self.edit_qty_rt)
-        rt_form.addRow("Label Total:", self.edit_tot_rt)
+        for field, key in zip(
+            (self.edit_title_rt, self.edit_dest_rt, self.edit_qty_rt, self.edit_tot_rt),
+            ("settings.pdf.docs.title_label", "settings.pdf.docs.dest_label", "settings.pdf.docs.qty_label", "settings.pdf.docs.total_label"),
+        ):
+            self._add_i18n_row(self._rt_form, field, key)
 
-        tab_rt.setWidget(rt_content)
-        tab_rt.setWidgetResizable(True)
-        tabs.addTab(tab_rt, "3. Textes Retour")
+        self._tab_rt.setWidget(rt_content)
+        self._tab_rt.setWidgetResizable(True)
+        tabs.addTab(self._tab_rt, "")
 
         # TAB 4: POSITIONS
-        tab_pos = QScrollArea()
+        self._tab_pos = QScrollArea()
         pos_content = QWidget()
-        pos_form = QFormLayout(pos_content)
+        self._pos_form = QFormLayout(pos_content)
 
         self.edit_bank = QLineEdit(self.settings.get('bank_name', ''))
         self.edit_rib = QLineEdit(self.settings.get('bank_acc', ''))
@@ -718,21 +729,21 @@ class PdfConfigWidget(QWidget):
         self.sp_dest_y = self._create_spin(0, 29, self.settings.get('dest_box_y_cm', 5.4))
         self.sp_dest_w = self._create_spin(1, 15, self.settings.get('dest_box_w_cm', 8.0))
         self.sp_dest_h = self._create_spin(2.5, 12, self.settings.get('dest_box_h_cm', 6.5))
-        self.chk_partner_name = QCheckBox("Nom du partenaire")
-        self.chk_partner_contact_person = QCheckBox("Personne de contact")
-        self.chk_partner_phone = QCheckBox("Téléphone")
-        self.chk_partner_email = QCheckBox("Email")
-        self.chk_partner_website = QCheckBox("Site web")
-        self.chk_partner_address_line1 = QCheckBox("Adresse ligne 1")
-        self.chk_partner_address_line2 = QCheckBox("Adresse ligne 2")
-        self.chk_partner_postal_code = QCheckBox("Code postal")
-        self.chk_partner_city = QCheckBox("Ville")
-        self.chk_partner_type = QCheckBox("Type de partenaire")
-        self.chk_partner_agrement = QCheckBox("Numéro d'agrément")
-        self.chk_partner_tax_id = QCheckBox("NIF")
-        self.chk_partner_commercial_reg = QCheckBox("Registre de commerce")
-        self.chk_partner_bank_name = QCheckBox("Nom de la banque")
-        self.chk_partner_iban = QCheckBox("RIB / IBAN")
+        self.chk_partner_name = QCheckBox()
+        self.chk_partner_contact_person = QCheckBox()
+        self.chk_partner_phone = QCheckBox()
+        self.chk_partner_email = QCheckBox()
+        self.chk_partner_website = QCheckBox()
+        self.chk_partner_address_line1 = QCheckBox()
+        self.chk_partner_address_line2 = QCheckBox()
+        self.chk_partner_postal_code = QCheckBox()
+        self.chk_partner_city = QCheckBox()
+        self.chk_partner_type = QCheckBox()
+        self.chk_partner_agrement = QCheckBox()
+        self.chk_partner_tax_id = QCheckBox()
+        self.chk_partner_commercial_reg = QCheckBox()
+        self.chk_partner_bank_name = QCheckBox()
+        self.chk_partner_iban = QCheckBox()
         self.partner_detail_checkboxes = (
             ("partner_show_name", self.chk_partner_name),
             ("partner_show_contact_person", self.chk_partner_contact_person),
@@ -761,86 +772,82 @@ class PdfConfigWidget(QWidget):
         self.sp_footer_stamp_w = self._create_spin(1, 21, self.settings.get('footer_stamp_area_w_cm', 6.0))
         self.sp_footer_stamp_h = self._create_spin(1, 15, self.settings.get('footer_stamp_area_h_cm', 3.5))
 
-        pos_form.addRow("Nom Banque:", self.edit_bank)
-        pos_form.addRow("N° Compte (RIB):", self.edit_rib)
-        pos_form.addRow("Position Banque Y (cm):", self.sp_bank_y)
-        pos_form.addRow(QLabel("--- Informations d'en-tête ---"))
-        pos_form.addRow("Informations X (cm):", self.sp_header_x)
-        pos_form.addRow("Informations Y (cm):", self.sp_header_y)
-        pos_form.addRow("Largeur Informations (cm):", self.sp_header_w)
-        pos_form.addRow("Date de création X (cm):", self.sp_date_x)
-        pos_form.addRow("Date de création Y (cm):", self.sp_date_y)
-        pos_form.addRow(QLabel("--- Tableau ---"))
-        pos_form.addRow("Début Tableau X (cm):", self.sp_table_x)
-        pos_form.addRow("Début Tableau Y (cm):", self.sp_table_y)
-        pos_form.addRow(QLabel("--- Correspondant ---"))
-        pos_form.addRow("Boîte Correspondant X (cm):", self.sp_dest_x)
-        pos_form.addRow("Boîte Correspondant Y (cm):", self.sp_dest_y)
-        pos_form.addRow("Largeur Boîte (cm):", self.sp_dest_w)
-        pos_form.addRow("Hauteur minimale Boîte (cm):", self.sp_dest_h)
-        pos_form.addRow(QLabel("--- Champs Correspondant ---"))
-        pos_form.addRow("Afficher:", self.chk_partner_name)
-        pos_form.addRow("Afficher:", self.chk_partner_contact_person)
-        pos_form.addRow("Afficher:", self.chk_partner_phone)
-        pos_form.addRow("Afficher:", self.chk_partner_email)
-        pos_form.addRow("Afficher:", self.chk_partner_website)
-        pos_form.addRow("Afficher:", self.chk_partner_address_line1)
-        pos_form.addRow("Afficher:", self.chk_partner_address_line2)
-        pos_form.addRow("Afficher:", self.chk_partner_postal_code)
-        pos_form.addRow("Afficher:", self.chk_partner_city)
-        pos_form.addRow("Afficher:", self.chk_partner_type)
-        pos_form.addRow("Afficher:", self.chk_partner_agrement)
-        pos_form.addRow("Afficher:", self.chk_partner_tax_id)
-        pos_form.addRow("Afficher:", self.chk_partner_commercial_reg)
-        pos_form.addRow("Afficher:", self.chk_partner_bank_name)
-        pos_form.addRow("Afficher:", self.chk_partner_iban)
+        self._lbl_sec_header = QLabel()
+        self._lbl_sec_table = QLabel()
+        self._lbl_sec_dest = QLabel()
+        self._lbl_sec_dest_fields = QLabel()
 
-        tab_pos.setWidget(pos_content)
-        tab_pos.setWidgetResizable(True)
-        tabs.addTab(tab_pos, "4. Mise en page")
+        self._add_i18n_row(self._pos_form, self.edit_bank, "settings.pdf.layout.bank_name")
+        self._add_i18n_row(self._pos_form, self.edit_rib, "settings.pdf.layout.bank_rib")
+        self._add_i18n_row(self._pos_form, self.sp_bank_y, "settings.pdf.layout.bank_y")
+        self._pos_form.addRow(self._lbl_sec_header)
+        self._add_i18n_row(self._pos_form, self.sp_header_x, "settings.pdf.layout.header_x")
+        self._add_i18n_row(self._pos_form, self.sp_header_y, "settings.pdf.layout.header_y")
+        self._add_i18n_row(self._pos_form, self.sp_header_w, "settings.pdf.layout.header_w")
+        self._add_i18n_row(self._pos_form, self.sp_date_x, "settings.pdf.layout.date_x")
+        self._add_i18n_row(self._pos_form, self.sp_date_y, "settings.pdf.layout.date_y")
+        self._pos_form.addRow(self._lbl_sec_table)
+        self._add_i18n_row(self._pos_form, self.sp_table_x, "settings.pdf.layout.table_x")
+        self._add_i18n_row(self._pos_form, self.sp_table_y, "settings.pdf.layout.table_y")
+        self._pos_form.addRow(self._lbl_sec_dest)
+        self._add_i18n_row(self._pos_form, self.sp_dest_x, "settings.pdf.layout.dest_x")
+        self._add_i18n_row(self._pos_form, self.sp_dest_y, "settings.pdf.layout.dest_y")
+        self._add_i18n_row(self._pos_form, self.sp_dest_w, "settings.pdf.layout.dest_w")
+        self._add_i18n_row(self._pos_form, self.sp_dest_h, "settings.pdf.layout.dest_h")
+        self._pos_form.addRow(self._lbl_sec_dest_fields)
+        for _sn, chk in self.partner_detail_checkboxes:
+            self._add_i18n_row(self._pos_form, chk, "settings.pdf.layout.show_prefix")
+
+        self._tab_pos.setWidget(pos_content)
+        self._tab_pos.setWidgetResizable(True)
+        tabs.addTab(self._tab_pos, "")
 
         # TAB 5: SIGNATURES
-        tab_sig = QScrollArea()
+        self._tab_sig = QScrollArea()
         sig_content = QWidget()
-        sig_form = QFormLayout(sig_content)
+        self._sig_form = QFormLayout(sig_content)
 
         self.edit_fl_bl = QLineEdit(self.settings.get('footer_left_bl', ''))
         self.edit_fr_bl = QLineEdit(self.settings.get('footer_right_bl', ''))
         self.edit_fl_rt = QLineEdit(self.settings.get('footer_left_rt', ''))
         self.edit_fr_rt = QLineEdit(self.settings.get('footer_right_rt', ''))
 
-        sig_form.addRow(QLabel("--- Textes B.L. ---"))
-        sig_form.addRow("Signature Gauche:", self.edit_fl_bl)
-        sig_form.addRow("Signature Droite:", self.edit_fr_bl)
-        sig_form.addRow(QLabel("--- Textes Retour ---"))
-        sig_form.addRow("Signature Gauche:", self.edit_fl_rt)
-        sig_form.addRow("Signature Droite:", self.edit_fr_rt)
-        sig_form.addRow(QLabel("--- Positionnement ---"))
-        sig_form.addRow("Signature Gauche X (cm):", self.sp_footer_left_x)
-        sig_form.addRow("Signature Droite X (cm):", self.sp_footer_right_x)
-        sig_form.addRow("Signatures Y Offset (cm):", self.sp_footer_y)
-        sig_form.addRow("Hauteur de la Signature (cm):", self.sp_footer_h)
-        sig_form.addRow(QLabel("--- Zone du cachet sous « Responsable Stock » ---"))
-        sig_form.addRow("Espace sous le titre (cm):", self.sp_footer_stamp_gap)
-        sig_form.addRow("Largeur de la zone du cachet (cm):", self.sp_footer_stamp_w)
-        sig_form.addRow("Hauteur de la zone du cachet (cm):", self.sp_footer_stamp_h)
+        self._lbl_sig_sec_bl = QLabel()
+        self._lbl_sig_sec_rt = QLabel()
+        self._lbl_sig_sec_pos = QLabel()
+        self._lbl_sig_sec_stamp = QLabel()
 
-        tab_sig.setWidget(sig_content)
-        tab_sig.setWidgetResizable(True)
-        tabs.addTab(tab_sig, "5. Signatures")
+        self._sig_form.addRow(self._lbl_sig_sec_bl)
+        self._add_i18n_row(self._sig_form, self.edit_fl_bl, "settings.pdf.signatures.sig_left")
+        self._add_i18n_row(self._sig_form, self.edit_fr_bl, "settings.pdf.signatures.sig_right")
+        self._sig_form.addRow(self._lbl_sig_sec_rt)
+        self._add_i18n_row(self._sig_form, self.edit_fl_rt, "settings.pdf.signatures.sig_left")
+        self._add_i18n_row(self._sig_form, self.edit_fr_rt, "settings.pdf.signatures.sig_right")
+        self._sig_form.addRow(self._lbl_sig_sec_pos)
+        self._add_i18n_row(self._sig_form, self.sp_footer_left_x, "settings.pdf.signatures.sig_left_x")
+        self._add_i18n_row(self._sig_form, self.sp_footer_right_x, "settings.pdf.signatures.sig_right_x")
+        self._add_i18n_row(self._sig_form, self.sp_footer_y, "settings.pdf.signatures.sig_y_offset")
+        self._add_i18n_row(self._sig_form, self.sp_footer_h, "settings.pdf.signatures.sig_height")
+        self._sig_form.addRow(self._lbl_sig_sec_stamp)
+        self._add_i18n_row(self._sig_form, self.sp_footer_stamp_gap, "settings.pdf.signatures.stamp_gap")
+        self._add_i18n_row(self._sig_form, self.sp_footer_stamp_w, "settings.pdf.signatures.stamp_w")
+        self._add_i18n_row(self._sig_form, self.sp_footer_stamp_h, "settings.pdf.signatures.stamp_h")
+
+        self._tab_sig.setWidget(sig_content)
+        self._tab_sig.setWidgetResizable(True)
+        tabs.addTab(self._tab_sig, "")
 
         # TAB 6: BIBLIOTHEQUE DES CACHETS PNG
-        tab_stamps = QWidget()
-        stamps_layout = QVBoxLayout(tab_stamps)
-        stamps_group = QGroupBox("Bibliothèque des cachets PNG")
-        stamps_group_layout = QVBoxLayout(stamps_group)
+        self._tab_stamps = QWidget()
+        stamps_layout = QVBoxLayout(self._tab_stamps)
+        self._stamps_group = QGroupBox()
+        stamps_group_layout = QVBoxLayout(self._stamps_group)
 
         stamps_top = QHBoxLayout()
         self.list_stamps = QListWidget()
         self.list_stamps.setMinimumHeight(135)
-        self.list_stamps.setToolTip("Bibliotheque partagee des cachets PDF ; un seul peut etre actif a la fois.")
 
-        self.stamp_preview = QLabel("Aucun cachet sélectionné")
+        self.stamp_preview = QLabel()
         self.stamp_preview.setAlignment(Qt.AlignCenter)
         self.stamp_preview.setMinimumSize(180, 130)
         self.stamp_preview.setStyleSheet(
@@ -851,10 +858,10 @@ class PdfConfigWidget(QWidget):
         stamps_group_layout.addLayout(stamps_top)
 
         stamps_actions = QHBoxLayout()
-        self.btn_add_stamp = QPushButton("Ajouter un cachet PNG")
-        self.btn_delete_stamp = QPushButton("Supprimer le cachet")
-        self.btn_deactivate_stamp = QPushButton("Desactiver le cachet")
-        self.btn_activate_stamp = QPushButton("Definir comme actif")
+        self.btn_add_stamp = QPushButton()
+        self.btn_delete_stamp = QPushButton()
+        self.btn_deactivate_stamp = QPushButton()
+        self.btn_activate_stamp = QPushButton()
         from ui.theme_tokens import PRIMARY_CTA_QSS, DANGER_OUTLINE_QSS
         self.btn_delete_stamp.setMinimumHeight(32)
         self.btn_delete_stamp.setStyleSheet(DANGER_OUTLINE_QSS)
@@ -867,7 +874,7 @@ class PdfConfigWidget(QWidget):
         stamps_group_layout.addLayout(stamps_actions)
 
         self.edit_stamp_name = QLineEdit()
-        self.lbl_stamp_file = QLabel("Aucun fichier PNG")
+        self.lbl_stamp_file = QLabel(tr("settings.pdf.stamps.no_file"))
         self.lbl_stamp_file.setWordWrap(True)
         self.sp_stamp_x = self._create_spin(0, 21, 13.0)
         self.sp_stamp_y = self._create_spin(0, 29.7, 22.0)
@@ -875,60 +882,54 @@ class PdfConfigWidget(QWidget):
         self.sp_stamp_h = self._create_spin(0.5, 29.7, 4.0)
         self.btn_add_stamp.setEnabled(self.can_manage_stamps)
         self.btn_delete_stamp.setEnabled(self.can_manage_stamps)
-        if not self.can_manage_stamps:
-            permission_hint = "Permission requise pour ajouter ou supprimer des cachets."
-            self.btn_add_stamp.setToolTip(permission_hint)
-            self.btn_delete_stamp.setToolTip(permission_hint)
 
-        stamp_form = QFormLayout()
-        stamp_form.addRow("Nom du cachet :", self.edit_stamp_name)
-        stamp_form.addRow("Fichier :", self.lbl_stamp_file)
-        stamp_form.addRow(QLabel(
-            "Le cachet est automatiquement placé sous le premier titre de signature."
-        ))
-        stamp_form.addRow("Largeur (cm) :", self.sp_stamp_w)
-        stamp_form.addRow("Hauteur (cm) :", self.sp_stamp_h)
-        stamps_group_layout.addLayout(stamp_form)
+        self._stamp_form = QFormLayout()
+        self._lbl_stamp_place_note = QLabel()
+        self._add_i18n_row(self._stamp_form, self.edit_stamp_name, "settings.pdf.stamps.name_label")
+        self._add_i18n_row(self._stamp_form, self.lbl_stamp_file, "settings.pdf.stamps.file_label")
+        self._stamp_form.addRow(self._lbl_stamp_place_note)
+        self._add_i18n_row(self._stamp_form, self.sp_stamp_w, "settings.pdf.stamps.width_label")
+        self._add_i18n_row(self._stamp_form, self.sp_stamp_h, "settings.pdf.stamps.height_label")
+        stamps_group_layout.addLayout(self._stamp_form)
 
-        stamps_layout.addWidget(stamps_group)
-        stamps_layout.addWidget(QLabel(
-            "Les images PNG transparentes ou classiques sont acceptées. "
-            "La bibliotheque et le cachet actif sont partages par les utilisateurs autorises."
-        ))
+        stamps_layout.addWidget(self._stamps_group)
+        self._lbl_stamps_shared_hint = QLabel()
+        self._lbl_stamps_shared_hint.setWordWrap(True)
+        stamps_layout.addWidget(self._lbl_stamps_shared_hint)
         stamps_layout.addStretch()
-        tabs.addTab(tab_stamps, "6. Cachets")
+        tabs.addTab(self._tab_stamps, "")
 
         # TAB 7: ÉDITEUR VISUEL (WYSIWYG)
-        tab_wy = QWidget()
-        wy_layout = QVBoxLayout(tab_wy)
-        wy_lbl = QLabel("<h3>Éditeur Visuel Interactif (WYSIWYG)</h3><p>Vous manquez d'espace ? Cliquez sur le bouton ci-dessous pour ouvrir l'éditeur de PDF dans une nouvelle fenêtre plein écran où vous pourrez ajuster tous vos éléments à la souris avec précision.</p>")
-        wy_lbl.setWordWrap(True)
-        wy_lbl.setAlignment(Qt.AlignCenter)
+        self._tab_wy = QWidget()
+        wy_layout = QVBoxLayout(self._tab_wy)
+        self._wy_lbl = QLabel()
+        self._wy_lbl.setWordWrap(True)
+        self._wy_lbl.setAlignment(Qt.AlignCenter)
 
         from ui.theme_tokens import PRIMARY_CTA_QSS
-        self.btn_open_visual = QPushButton("Ouvrir l'Éditeur Visuel Plein Écran")
+        self.btn_open_visual = QPushButton()
         self.btn_open_visual.setMinimumHeight(46)
         self.btn_open_visual.setStyleSheet(PRIMARY_CTA_QSS)
         self.btn_open_visual.setCursor(Qt.PointingHandCursor)
         self.btn_open_visual.clicked.connect(self.open_visual_editor_dialog)
 
         wy_layout.addStretch()
-        wy_layout.addWidget(wy_lbl)
+        wy_layout.addWidget(self._wy_lbl)
         wy_layout.addWidget(self.btn_open_visual)
         wy_layout.addStretch()
 
-        tabs.addTab(tab_wy, "7. Éditeur Visuel (WYSIWYG)")
+        tabs.addTab(self._tab_wy, "")
 
         vbox.addWidget(tabs)
 
         # Aperçu en temps réel
-        preview_group = QGroupBox("Aperçu en temps réel (Simulation A4)")
-        preview_layout = QVBoxLayout(preview_group)
+        self._preview_group = QGroupBox()
+        preview_layout = QVBoxLayout(self._preview_group)
 
         # Toggle BL / Retour
         toggle_layout = QHBoxLayout()
-        self.rb_bl = QRadioButton("Aperçu: Bon de Livraison")
-        self.rb_rt = QRadioButton("Aperçu: Bon de Retour")
+        self.rb_bl = QRadioButton()
+        self.rb_rt = QRadioButton()
         self.rb_bl.setChecked(True)
         toggle_group = QButtonGroup(self)
         toggle_group.addButton(self.rb_bl)
@@ -944,7 +945,7 @@ class PdfConfigWidget(QWidget):
         preview_layout.addWidget(self.preview_canvas)
 
         main_layout.addWidget(control_panel)
-        main_layout.addWidget(preview_group, stretch=1)
+        main_layout.addWidget(self._preview_group, stretch=1)
 
         self._connect_signals()
         self.btn_color.clicked.connect(self.pick_color)
@@ -960,6 +961,93 @@ class PdfConfigWidget(QWidget):
 
         self.sync_settings()
         self.refresh_stamp_list()
+
+    def _add_i18n_row(self, form, field, key):
+        lbl = QLabel()
+        form.addRow(lbl, field)
+        self._form_label_bindings.append((lbl, key))
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+
+        for tab_widget, key in (
+            (self._tab_branding, "settings.pdf.tabs.identity"),
+            (self._tab_bl, "settings.pdf.tabs.bl_texts"),
+            (self._tab_rt, "settings.pdf.tabs.rt_texts"),
+            (self._tab_pos, "settings.pdf.tabs.layout"),
+            (self._tab_sig, "settings.pdf.tabs.signatures"),
+            (self._tab_stamps, "settings.pdf.tabs.stamps"),
+            (self._tab_wy, "settings.pdf.tabs.visual_editor"),
+        ):
+            idx = self.tabs.indexOf(tab_widget)
+            if idx != -1:
+                self.tabs.setTabText(idx, tr(key))
+
+        # Tab 1: Identity
+        self.btn_color.setText(tr("settings.pdf.identity.btn_color"))
+        self.btn_banner.setText(tr("settings.pdf.identity.btn_banner"))
+        if self.banner_pixmap.isNull():
+            self.lbl_path.setText(tr("settings.pdf.identity.no_image"))
+
+        # Tab 4: Layout
+        self._lbl_sec_header.setText(tr("settings.pdf.layout.sec_header"))
+        self._lbl_sec_table.setText(tr("settings.pdf.layout.sec_table"))
+        self._lbl_sec_dest.setText(tr("settings.pdf.layout.sec_dest"))
+        self._lbl_sec_dest_fields.setText(tr("settings.pdf.layout.sec_dest_fields"))
+
+        partner_keys = (
+            (self.chk_partner_name, "settings.pdf.layout.partner_name"),
+            (self.chk_partner_contact_person, "settings.pdf.layout.partner_contact"),
+            (self.chk_partner_phone, "settings.pdf.layout.partner_phone"),
+            (self.chk_partner_email, "settings.pdf.layout.partner_email"),
+            (self.chk_partner_website, "settings.pdf.layout.partner_website"),
+            (self.chk_partner_address_line1, "settings.pdf.layout.partner_addr1"),
+            (self.chk_partner_address_line2, "settings.pdf.layout.partner_addr2"),
+            (self.chk_partner_postal_code, "settings.pdf.layout.partner_postal"),
+            (self.chk_partner_city, "settings.pdf.layout.partner_city"),
+            (self.chk_partner_type, "settings.pdf.layout.partner_type"),
+            (self.chk_partner_agrement, "settings.pdf.layout.partner_agrement"),
+            (self.chk_partner_tax_id, "settings.pdf.layout.partner_nif"),
+            (self.chk_partner_commercial_reg, "settings.pdf.layout.partner_rc"),
+            (self.chk_partner_bank_name, "settings.pdf.layout.partner_bank"),
+            (self.chk_partner_iban, "settings.pdf.layout.partner_iban"),
+        )
+        for chk, key in partner_keys:
+            chk.setText(tr(key))
+
+        # Tab 5: Signatures
+        self._lbl_sig_sec_bl.setText(tr("settings.pdf.signatures.sec_bl"))
+        self._lbl_sig_sec_rt.setText(tr("settings.pdf.signatures.sec_rt"))
+        self._lbl_sig_sec_pos.setText(tr("settings.pdf.signatures.sec_pos"))
+        self._lbl_sig_sec_stamp.setText(tr("settings.pdf.signatures.sec_stamp_zone"))
+
+        # Tab 6: Stamps
+        self._stamps_group.setTitle(tr("settings.pdf.stamps.group_title"))
+        self.list_stamps.setToolTip(tr("settings.pdf.stamps.list_tooltip"))
+        if self.current_stamp_id is None:
+            self.stamp_preview.setText(tr("settings.pdf.stamps.none_selected"))
+        self.btn_add_stamp.setText(tr("settings.pdf.stamps.btn_add"))
+        self.btn_delete_stamp.setText(tr("settings.pdf.stamps.btn_delete"))
+        self.btn_deactivate_stamp.setText(tr("settings.pdf.stamps.btn_deactivate"))
+        self.btn_activate_stamp.setText(tr("settings.pdf.stamps.btn_activate"))
+        if not self.can_manage_stamps:
+            permission_hint = tr("settings.pdf.stamps.permission_hint")
+            self.btn_add_stamp.setToolTip(permission_hint)
+            self.btn_delete_stamp.setToolTip(permission_hint)
+        self._lbl_stamp_place_note.setText(tr("settings.pdf.stamps.place_note"))
+        self._lbl_stamps_shared_hint.setText(tr("settings.pdf.stamps.shared_hint"))
+
+        for lbl, key in self._form_label_bindings:
+            lbl.setText(tr(key))
+
+        # Tab 7: WYSIWYG
+        self._wy_lbl.setText(tr("settings.pdf.visual.intro_html"))
+        self.btn_open_visual.setText(tr("settings.pdf.visual.btn_open"))
+
+        # Preview group
+        self._preview_group.setTitle(tr("settings.pdf.stamps.preview_title"))
+        self.rb_bl.setText(tr("settings.pdf.stamps.preview_bl"))
+        self.rb_rt.setText(tr("settings.pdf.stamps.preview_rt"))
 
     def _create_spin(self, min_v, max_v, current_v):
         sb = QDoubleSpinBox()
@@ -1042,7 +1130,9 @@ class PdfConfigWidget(QWidget):
         self.settings_updated.emit(self.settings)
 
     def pick_banner(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Choisir l'image de l'en-tête", "", "Images (*.png *.jpg *.jpeg)")
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("settings.pdf.identity.btn_banner"), "", "Images (*.png *.jpg *.jpeg)"
+        )
         if path:
             self.lbl_path.setText(os.path.basename(path))
             try:

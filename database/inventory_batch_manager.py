@@ -60,6 +60,9 @@ class InventoryBatchManager:
             conn.start_transaction()
             cursor = conn.cursor()
 
+            if not data.get('Location_ID'):
+                data['Location_ID'] = self._resolve_default_location_id(cursor)
+
             final_barcode = internal_barcode
             if not final_barcode:
                 prefix = self.get_barcode_prefix_for_po(po_id) if po_id else (f"BR{br_id}-" if br_id else "STK")
@@ -758,6 +761,9 @@ class InventoryBatchManager:
             conn.start_transaction()
             cursor = conn.cursor()
 
+            if not data.get('Location_ID'):
+                data['Location_ID'] = self._resolve_default_location_id(cursor)
+
             # 1. توليد الباركود إذا لم يكن موجوداً
             prefix = self.get_barcode_prefix_for_po(po_id) if po_id else (f"BR{br_id}-" if br_id else "STK")
             final_barcode = internal_barcode
@@ -1106,6 +1112,18 @@ class InventoryBatchManager:
                 return candidate
             next_serial += 1
 
+    def _resolve_default_location_id(self, cursor) -> int:
+        """Retourne le premier emplacement disponible ou crée un emplacement par défaut."""
+        cursor.execute("SELECT Location_ID FROM Locations ORDER BY Location_ID ASC LIMIT 1")
+        row = cursor.fetchone()
+        if row:
+            return int(row[0] if not isinstance(row, dict) else row["Location_ID"])
+        cursor.execute(
+            "INSERT INTO Locations (Location_Name, Storage_Type) VALUES (%s, %s)",
+            ("Stock Principal", "Sec"),
+        )
+        return int(cursor.lastrowid)
+
     def add_direct_batch(self, data: dict, user_id: int = None) -> bool:
         """
         Adds a batch via Ajouter Rapide by linking it to the supplier's reference
@@ -1114,8 +1132,6 @@ class InventoryBatchManager:
         """
         if not data.get('Product_ID'):
             raise ValueError("Product_ID est obligatoire pour enregistrer un lot.")
-        if not data.get('Location_ID'):
-            raise ValueError("Location_ID est obligatoire pour enregistrer un lot.")
         if not data.get('Supplier_ID'):
             raise ValueError("Supplier_ID est obligatoire pour enregistrer un lot.")
         raw_lot = str(data.get('Lot_Number') or '').strip()
@@ -1132,6 +1148,9 @@ class InventoryBatchManager:
             conn = self.db.get_raw_connection()
             conn.start_transaction()
             cursor = conn.cursor()
+
+            if not data.get('Location_ID'):
+                data['Location_ID'] = self._resolve_default_location_id(cursor)
 
             supplier_id = int(data['Supplier_ID'])
             bl_number = str(data.get('BL_Number') or '').strip()
@@ -1305,10 +1324,15 @@ class InventoryBatchManager:
             conn.start_transaction()
             cursor = conn.cursor()
 
-            cursor.execute("SELECT BR_ID, Product_ID FROM Inventory_Batches WHERE Batch_ID = %s", (batch_id,))
+            if not data.get('Location_ID'):
+                data['Location_ID'] = self._resolve_default_location_id(cursor)
+
+            cursor.execute("SELECT BR_ID, Product_ID, Location_ID FROM Inventory_Batches WHERE Batch_ID = %s", (batch_id,))
             res = cursor.fetchone()
             has_br = bool(res and res[0] is not None)
             effective_product_id = (res[1] if (has_br and res and len(res) > 1 and res[1]) else data['Product_ID'])
+            if not data.get('Location_ID'):
+                data['Location_ID'] = (res[2] if (res and len(res) > 2 and res[2]) else self._resolve_default_location_id(cursor))
 
             if has_br:
                 query = """

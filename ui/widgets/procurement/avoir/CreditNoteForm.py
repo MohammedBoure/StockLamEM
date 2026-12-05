@@ -20,6 +20,7 @@ from ui.theme_tokens import (
     CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, SECONDARY_OUTLINE_QSS, SLATE_OUTLINE_QSS,
     DANGER_OUTLINE_QSS, AMBER_OUTLINE_QSS, set_enabled_with_reason,
 )
+from i18n import get_translator, is_rtl, tr
 
 # ==============================================================================
 # 2. نموذج الإدخال والتعديل (Form)
@@ -43,8 +44,16 @@ class CreditNoteForm(QWidget):
         
         self.linked_br_id = None  # [NOUVEAU] متغير لتخزين معرف وصل الاستلام المرتبط
         self.current_total = Decimal("0")
+        self._header_locked = False
+        self._ref_linked_placeholder = False
+        self._search_scope_mode = "global"
+        self._product_status_mode = "none"
+        self._save_btn_mode = "create"
+        self._form_labels = []
         
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.load_initial_data()
 
     def init_ui(self):
@@ -52,23 +61,16 @@ class CreditNoteForm(QWidget):
         main_layout.setSpacing(10)
         
         # --- Header ---
-        header_group = QGroupBox("Informations Générales")
-        header_group.setObjectName("CreditNoteHeaderGroup")
-        header_group.setStyleSheet(
-            f"QGroupBox#CreditNoteHeaderGroup {{ background: {CARD_BG}; font-weight: 700; color: {TEXT_PRIMARY}; "
-            f"border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px; margin-top: 10px; padding-top: 12px; }}"
-            "QGroupBox#CreditNoteHeaderGroup::title { subcontrol-origin: margin; left: 12px; padding: 0 6px; }"
-        )
-        header_layout = QHBoxLayout(header_group)
+        self.header_group = QGroupBox()
+        self.header_group.setObjectName("CreditNoteHeaderGroup")
+        header_layout = QHBoxLayout(self.header_group)
 
         self.combo_supplier = QComboBox()
-        self.combo_supplier.setPlaceholderText("Sélectionner un fournisseur...")
         self.combo_supplier.setMinimumWidth(250)
 
         # [NOUVEAU] إضافة حقل وزر البحث عن وصل الاستلام
         self.txt_search_br = QLineEdit()
-        self.txt_search_br.setPlaceholderText("N° Facture ou N° BL...")
-        self.btn_search_br = QPushButton("Lier BR")
+        self.btn_search_br = QPushButton()
         self.btn_search_br.setMinimumHeight(32)
         self.btn_search_br.setStyleSheet(SECONDARY_OUTLINE_QSS)
         self.btn_search_br.clicked.connect(self.search_and_link_br)
@@ -79,7 +81,6 @@ class CreditNoteForm(QWidget):
         layout_br_search.addWidget(self.btn_search_br)
 
         self.txt_ref = QLineEdit()
-        self.txt_ref.setPlaceholderText("Ex: AVOIR-2025/001")
         
         self.date_edit = QDateEdit(QDate.currentDate())
         self.date_edit.setCalendarPopup(True)
@@ -87,43 +88,46 @@ class CreditNoteForm(QWidget):
         self.date_edit.setFixedWidth(120)
 
         self.combo_type = QComboBox()
-        self.combo_type.addItem("Retour Marchandise (Avec Stock)", "Return_Goods")
-        self.combo_type.addItem("Correction Financière (Prix)", "Price_Correction")
+        self._type_items = [
+            ("procurement.avoir.form.type_return_goods", "Return_Goods"),
+            ("procurement.avoir.form.type_price_correction", "Price_Correction"),
+        ]
+        for key, code in self._type_items:
+            self.combo_type.addItem(tr(key), code)
         self.combo_type.currentIndexChanged.connect(self.toggle_stock_fields)
 
+        def add_form_row(form, key, field):
+            lbl = QLabel()
+            form.addRow(lbl, field)
+            self._form_labels.append((lbl, key))
+
         form_left = QFormLayout()
-        form_left.addRow("Fournisseur:", self.combo_supplier)
-        form_left.addRow("Lier Réception:", layout_br_search) # [NOUVEAU] إدراج البحث هنا
-        form_left.addRow("Réf. Avoir:", self.txt_ref)
+        add_form_row(form_left, "procurement.avoir.form.lbl_supplier", self.combo_supplier)
+        add_form_row(form_left, "procurement.avoir.form.lbl_link_br", layout_br_search)
+        add_form_row(form_left, "procurement.avoir.form.lbl_ref", self.txt_ref)
         
         form_right = QFormLayout()
-        form_right.addRow("Date:", self.date_edit)
-        form_right.addRow("Type:", self.combo_type)
+        add_form_row(form_right, "procurement.avoir.form.lbl_date", self.date_edit)
+        add_form_row(form_right, "procurement.avoir.form.lbl_type", self.combo_type)
         
-        self.btn_validate_header = QPushButton("Valider l'En-tête")
+        self.btn_validate_header = QPushButton()
         self.btn_validate_header.setMinimumHeight(34)
         self.btn_validate_header.setStyleSheet(PRIMARY_CTA_QSS)
         self.btn_validate_header.clicked.connect(self.handle_header_click)
-        form_right.addRow("", self.btn_validate_header)
+        form_right.addRow(QLabel(""), self.btn_validate_header)
 
         header_layout.addLayout(form_left)
         header_layout.addLayout(form_right)
-        main_layout.addWidget(header_group)
+        main_layout.addWidget(self.header_group)
 
         # --- Entry Area ---
-        entry_group = QGroupBox("Ajout des Lignes")
-        entry_group.setObjectName("CreditNoteEntryGroup")
-        entry_group.setStyleSheet(
-            f"QGroupBox#CreditNoteEntryGroup {{ background: {CARD_BG}; font-weight: 700; color: {BRAND_TEAL}; "
-            f"border: 1px solid {BRAND_TEAL_BORDER}; border-radius: 8px; margin-top: 10px; padding-top: 12px; }}"
-            "QGroupBox#CreditNoteEntryGroup::title { subcontrol-origin: margin; left: 12px; padding: 0 6px; }"
-        )
-        entry_layout = QHBoxLayout(entry_group)
+        self.entry_group = QGroupBox()
+        self.entry_group.setObjectName("CreditNoteEntryGroup")
+        entry_layout = QHBoxLayout(self.entry_group)
 
         search_layout = QVBoxLayout()
-        self.lbl_search_info = QLabel("Recherche (Global):")
+        self.lbl_search_info = QLabel()
         self.txt_search = BarcodeLineEdit()
-        self.txt_search.setPlaceholderText("Scan ou tapez ici...")
         self.txt_search.returnPressed.connect(self.on_barcode_scanned)
         
         self.completer = QCompleter([])
@@ -141,14 +145,13 @@ class CreditNoteForm(QWidget):
         
         stock_layout = QVBoxLayout()
         self.txt_lot = QLineEdit()
-        self.txt_lot.setPlaceholderText("N° Lot")
         self.date_expiry = QDateEdit(QDate.currentDate().addYears(1))
         self.date_expiry.setCalendarPopup(True)
         self.date_expiry.setDisplayFormat("yyyy-MM-dd")
         
         stock_form = QFormLayout()
-        stock_form.addRow("Lot:", self.txt_lot)
-        stock_form.addRow("Péremption:", self.date_expiry)
+        add_form_row(stock_form, "procurement.avoir.form.lbl_lot", self.txt_lot)
+        add_form_row(stock_form, "procurement.avoir.form.lbl_expiry", self.date_expiry)
         stock_layout.addLayout(stock_form)
 
         qty_layout = QVBoxLayout()
@@ -161,11 +164,11 @@ class CreditNoteForm(QWidget):
         self.spin_price.setDecimals(2)
         
         qty_form = QFormLayout()
-        qty_form.addRow("Quantité:", self.spin_qty)
-        qty_form.addRow("Prix Unitaire:", self.spin_price)
+        add_form_row(qty_form, "procurement.avoir.form.lbl_qty", self.spin_qty)
+        add_form_row(qty_form, "procurement.avoir.form.lbl_unit_price", self.spin_price)
         qty_layout.addLayout(qty_form)
 
-        self.btn_add_line = QPushButton("Ajouter")
+        self.btn_add_line = QPushButton()
         self.btn_add_line.setMinimumHeight(36)
         self.btn_add_line.setStyleSheet(PRIMARY_CTA_QSS)
         self.btn_add_line.clicked.connect(self.add_line_to_table)
@@ -174,14 +177,12 @@ class CreditNoteForm(QWidget):
         entry_layout.addLayout(stock_layout, stretch=1)
         entry_layout.addLayout(qty_layout, stretch=1)
         entry_layout.addWidget(self.btn_add_line)
-        main_layout.addWidget(entry_group)
+        main_layout.addWidget(self.entry_group)
 
         # --- Table ---
         self.table = QTableWidget()
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
-        cols = ["ID", "Désignation", "Lot", "Péremption", "Qté", "P.U (HT)", "Total Ligne", "Action"]
-        self.table.setColumnCount(len(cols))
-        self.table.setHorizontalHeaderLabels(cols)
+        self.table.setColumnCount(8)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.table.setColumnHidden(0, True)
         self.table.setAlternatingRowColors(True)
@@ -201,26 +202,26 @@ class CreditNoteForm(QWidget):
         )
         footer_layout = QHBoxLayout(footer_frame)
         
-        self.btn_back = QPushButton("Retour à la liste")
+        self.btn_back = QPushButton()
         self.btn_back.setMinimumHeight(36)
         self.btn_back.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_back.clicked.connect(self.request_back.emit)
         
-        self.btn_reset = QPushButton("Réinitialiser")
+        self.btn_reset = QPushButton()
         self.btn_reset.setMinimumHeight(36)
         self.btn_reset.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_reset.clicked.connect(self.reset_form)
         
-        self.btn_cancel_edit = QPushButton("Annuler Modif")
+        self.btn_cancel_edit = QPushButton()
         self.btn_cancel_edit.setMinimumHeight(36)
         self.btn_cancel_edit.setStyleSheet(DANGER_OUTLINE_QSS)
         self.btn_cancel_edit.clicked.connect(self.cancel_edit_mode)
         self.btn_cancel_edit.hide()
         
-        self.lbl_total = QLabel("Total TTC: 0,00 DA")
+        self.lbl_total = QLabel()
         self.lbl_total.setStyleSheet(f"font-size: 17px; font-weight: 800; color: {STATUS_DANGER};")
         
-        self.btn_save = QPushButton(" Valider l'Avoir")
+        self.btn_save = QPushButton()
         self.btn_save.setIcon(qta.icon("fa5s.save", color="white"))
         self.btn_save.setMinimumHeight(38)
         self.btn_save.setStyleSheet(PRIMARY_CTA_QSS)
@@ -236,18 +237,109 @@ class CreditNoteForm(QWidget):
         footer_layout.addWidget(self.btn_save)
         main_layout.addWidget(footer_frame)
 
+    def retranslate_ui(self):
+        rtl = is_rtl()
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight)
+        side = "right: 12px;" if rtl else "left: 12px;"
+
+        self.header_group.setTitle(tr("procurement.avoir.form.group_header"))
+        self.header_group.setStyleSheet(
+            f"QGroupBox#CreditNoteHeaderGroup {{ background: {CARD_BG}; font-weight: 700; color: {TEXT_PRIMARY}; "
+            f"border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px; margin-top: 10px; padding-top: 12px; }}"
+            f"QGroupBox#CreditNoteHeaderGroup::title {{ subcontrol-origin: margin; {side} padding: 0 6px; }}"
+        )
+        self.entry_group.setTitle(tr("procurement.avoir.form.group_entry"))
+        self.entry_group.setStyleSheet(
+            f"QGroupBox#CreditNoteEntryGroup {{ background: {CARD_BG}; font-weight: 700; color: {BRAND_TEAL}; "
+            f"border: 1px solid {BRAND_TEAL_BORDER}; border-radius: 8px; margin-top: 10px; padding-top: 12px; }}"
+            f"QGroupBox#CreditNoteEntryGroup::title {{ subcontrol-origin: margin; {side} padding: 0 6px; }}"
+        )
+
+        for lbl, key in self._form_labels:
+            lbl.setText(tr(key))
+
+        self.combo_supplier.setPlaceholderText(tr("procurement.avoir.form.supplier_placeholder"))
+        self.txt_search_br.setPlaceholderText(tr("procurement.avoir.form.br_search_placeholder"))
+        self.btn_search_br.setText(tr("procurement.avoir.form.btn_link_br"))
+        self.txt_ref.setPlaceholderText(
+            tr("procurement.avoir.form.ref_placeholder_linked")
+            if self._ref_linked_placeholder
+            else tr("procurement.avoir.form.ref_placeholder")
+        )
+
+        self.combo_type.blockSignals(True)
+        for idx, (key, _code) in enumerate(self._type_items):
+            if idx < self.combo_type.count():
+                self.combo_type.setItemText(idx, tr(key))
+        self.combo_type.blockSignals(False)
+
+        self.btn_validate_header.setText(
+            tr("procurement.avoir.form.btn_edit_header")
+            if self._header_locked
+            else tr("procurement.avoir.form.btn_validate_header")
+        )
+
+        if self._search_scope_mode == "scoped_noaccent":
+            self.lbl_search_info.setText(tr("procurement.avoir.form.lbl_search_scoped_noaccent", br_id=self.linked_br_id))
+        elif self._search_scope_mode == "scoped":
+            self.lbl_search_info.setText(tr("procurement.avoir.form.lbl_search_scoped", br_id=self.linked_br_id))
+        else:
+            self.lbl_search_info.setText(tr("procurement.avoir.form.lbl_search_global"))
+
+        self.txt_search.setPlaceholderText(tr("procurement.avoir.form.search_placeholder"))
+        self.txt_lot.setPlaceholderText(tr("procurement.avoir.form.lot_placeholder"))
+
+        if self._product_status_mode == "not_found":
+            suffix = tr("procurement.avoir.form.product_not_found_scoped") if self.is_reception_scoped() else tr("procurement.avoir.form.product_not_found")
+            if self.is_reception_scoped():
+                self.lbl_product_name.setText(tr("procurement.avoir.form.product_not_found_scoped"))
+            else:
+                self.lbl_product_name.setText(tr("procurement.avoir.form.product_not_found"))
+        elif self._product_status_mode == "editing" and self.selected_product:
+            self.lbl_product_name.setText(tr("procurement.avoir.form.editing_product_prefix", product=self.selected_product['Product_Name']))
+        elif self._product_status_mode == "selected" and self.selected_product:
+            self.lbl_product_name.setText(f"{self.selected_product['Product_Name']}")
+
+        self.btn_add_line.setText(
+            tr("procurement.avoir.form.btn_edit_line")
+            if self.editing_row is not None
+            else tr("procurement.avoir.form.btn_add_line")
+        )
+
+        headers = get_translator().t("procurement.avoir.form.headers")
+        if isinstance(headers, list) and len(headers) == 8:
+            self.table.setHorizontalHeaderLabels(headers)
+        else:
+            self.table.setHorizontalHeaderLabels(["ID", "Désignation", "Lot", "Péremption", "Qté", "P.U (HT)", "Total Ligne", "Action"])
+
+        self.btn_back.setText(tr("procurement.avoir.form.btn_back"))
+        self.btn_reset.setText(tr("procurement.avoir.form.btn_reset"))
+        self.btn_cancel_edit.setText(tr("procurement.avoir.form.btn_cancel_edit"))
+        self.lbl_total.setText(tr("procurement.avoir.form.lbl_total", amount=format_money(self.current_total, 'DA')))
+
+        if self._save_btn_mode == "update":
+            self.btn_save.setText(tr("procurement.avoir.form.btn_update"))
+        elif self._save_btn_mode == "create_no_space":
+            self.btn_save.setText(tr("procurement.avoir.form.btn_save_no_space"))
+        else:
+            self.btn_save.setText(tr("procurement.avoir.form.btn_save"))
+
+        if self.is_reception_scoped():
+            set_enabled_with_reason(self.combo_supplier, False, tr("procurement.avoir.form.supplier_locked_tip"))
+        self.toggle_stock_fields()
+
     def search_and_link_br(self):
         """البحث عن وصل الاستلام وربطه دون قفل الرأس لترك المجال لكتابة المرجع"""
         ref = self.txt_search_br.text().strip()
         if not ref:
-            QMessageBox.warning(self, "Attention", "Veuillez entrer le N° de Facture ou BL.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.avoir.form.msg_enter_br_ref"))
             return
 
         try:
             br_data = self.manager.reception.get_reception_with_batches_by_ref(ref)
             
             if not br_data or not br_data.get('Batches'):
-                QMessageBox.warning(self, "Introuvable", f"Aucune réception trouvée pour la référence: {ref}")
+                QMessageBox.warning(self, tr("procurement.avoir.form.msg_not_found_title"), tr("procurement.avoir.form.msg_br_not_found", ref=ref))
                 return
 
             self.linked_br_id = br_data['Header']['BR_ID']
@@ -256,7 +348,7 @@ class CreditNoteForm(QWidget):
             # [تم الحذف] أزلنا كود القفل التلقائي من هنا لتتمكن من كتابة المرجع براحتك
             
         except Exception as e:
-            QMessageBox.critical(self, "Erreur", f"Erreur lors de la recherche: {str(e)}")
+            QMessageBox.critical(self, tr("common.error"), tr("procurement.avoir.form.msg_search_error", error=str(e)))
     def load_initial_data(self):
         if hasattr(self.manager, 'suppliers'):
             suppliers = self.manager.suppliers.get_all_suppliers()
@@ -314,7 +406,7 @@ class CreditNoteForm(QWidget):
             self.combo_supplier.setCurrentIndex(idx)
             set_enabled_with_reason(
                 self.combo_supplier, False,
-                "Fournisseur verrouillé par le Bon de Réception lié."
+                tr("procurement.avoir.form.supplier_locked_tip")
             )
 
         br_ref = header.get('Supplier_Invoice_Ref') or header.get('Supplier_BL_Ref') or str(self.linked_br_id or "")
@@ -322,7 +414,8 @@ class CreditNoteForm(QWidget):
         self.txt_search_br.setStyleSheet(f"border: 1.5px solid {BRAND_TEAL}; background-color: #E6F4F1;")
 
         self.update_completer(self.reception_batches_cache)
-        self.lbl_search_info.setText(f"Recherche (Limitee au Bon #{self.linked_br_id}):")
+        self._search_scope_mode = "scoped_noaccent"
+        self.lbl_search_info.setText(tr("procurement.avoir.form.lbl_search_scoped_noaccent", br_id=self.linked_br_id))
         self.lbl_search_info.setStyleSheet(f"color: {STATUS_WARN}; font-weight: 700;")
 
     def on_barcode_scanned(self):
@@ -350,7 +443,11 @@ class CreditNoteForm(QWidget):
 
         if not matches:
             self.selected_product = None
-            self.lbl_product_name.setText("Produit introuvable" + (" (dans ce Bon)" if reception_scoped else ""))
+            self._product_status_mode = "not_found"
+            self.lbl_product_name.setText(
+                tr("procurement.avoir.form.product_not_found_scoped")
+                if reception_scoped else tr("procurement.avoir.form.product_not_found")
+            )
             self.lbl_product_name.setStyleSheet(f"color: {STATUS_DANGER}; font-weight: 700; font-size: 13px;")
             self.clear_entry_fields(keep_search=True)
             return
@@ -370,6 +467,7 @@ class CreditNoteForm(QWidget):
 
     def _apply_selected_product(self, found):
         self.selected_product = found
+        self._product_status_mode = "selected"
         self.lbl_product_name.setText(f"{found['Product_Name']}")
         self.lbl_product_name.setStyleSheet(f"color: {BRAND_TEAL}; font-weight: 700; font-size: 13px;")
         
@@ -403,8 +501,8 @@ class CreditNoteForm(QWidget):
 
     def toggle_stock_fields(self):
         is_return = (self.combo_type.currentData() == "Return_Goods")
-        set_enabled_with_reason(self.txt_lot, is_return, "Non requis pour une correction financière (prix uniquement).")
-        set_enabled_with_reason(self.date_expiry, is_return, "Non requis pour une correction financière (prix uniquement).")
+        set_enabled_with_reason(self.txt_lot, is_return, tr("procurement.avoir.form.stock_fields_disabled_tip"))
+        set_enabled_with_reason(self.date_expiry, is_return, tr("procurement.avoir.form.stock_fields_disabled_tip"))
         if self.is_reception_scoped():
             self.txt_lot.setReadOnly(True)
 
@@ -422,7 +520,8 @@ class CreditNoteForm(QWidget):
         
         if product_data:
             self.selected_product = product_data
-            self.lbl_product_name.setText(f"MODIFICATION : {product_data['Product_Name']}")
+            self._product_status_mode = "editing"
+            self.lbl_product_name.setText(tr("procurement.avoir.form.editing_product_prefix", product=product_data['Product_Name']))
             self.lbl_product_name.setStyleSheet(f"color: {STATUS_WARN}; font-weight: 700; font-size: 13px;")
             
             self.txt_lot.setText(self.table.item(row, 2).text().replace("---", ""))
@@ -442,7 +541,7 @@ class CreditNoteForm(QWidget):
             self.spin_price.setValue(price_val)
             
             self.editing_row = row
-            self.btn_add_line.setText("Modifier la ligne")
+            self.btn_add_line.setText(tr("procurement.avoir.form.btn_edit_line"))
             self.btn_add_line.setStyleSheet(AMBER_OUTLINE_QSS)
             
             self.spin_qty.setFocus()
@@ -450,12 +549,12 @@ class CreditNoteForm(QWidget):
 
     def add_line_to_table(self):
         if not self.selected_product:
-            QMessageBox.warning(self, "Erreur", "Veuillez sélectionner un produit.")
+            QMessageBox.warning(self, tr("common.error"), tr("procurement.avoir.form.msg_select_product"))
             return
 
         qty = self.spin_qty.value()
         if qty <= 0:
-            QMessageBox.warning(self, "Erreur", "La quantité doit être supérieure à 0.")
+            QMessageBox.warning(self, tr("common.error"), tr("procurement.avoir.form.msg_qty_gt_zero"))
             return
 
         price = self.spin_price.value()
@@ -463,7 +562,7 @@ class CreditNoteForm(QWidget):
         is_return = (self.combo_type.currentData() == "Return_Goods")
         
         if is_return and not lot:
-            QMessageBox.warning(self, "Attention", "Le N° de Lot est obligatoire pour un retour.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.avoir.form.msg_lot_required"))
             self.txt_lot.setFocus()
             return
 
@@ -472,8 +571,8 @@ class CreditNoteForm(QWidget):
         if is_return and batch_id and current_qty is not None and qty > float(_to_decimal(current_qty)):
             QMessageBox.warning(
                 self,
-                "Stock insuffisant",
-                f"Quantité disponible pour ce lot: {format_quantity(current_qty)}."
+                tr("procurement.avoir.form.msg_insufficient_stock_title"),
+                tr("procurement.avoir.form.msg_insufficient_stock", qty=format_quantity(current_qty))
             )
             self.spin_qty.setFocus()
             self.spin_qty.selectAll()
@@ -509,7 +608,7 @@ class CreditNoteForm(QWidget):
             self.table.setItem(row, 6, item_total)
             
             self.editing_row = None
-            self.btn_add_line.setText("Ajouter")
+            self.btn_add_line.setText(tr("procurement.avoir.form.btn_add_line"))
             self.btn_add_line.setStyleSheet("background-color: #27ae60; color: white; border-radius: 4px; padding: 10px; font-weight: bold;")
             
         else:
@@ -554,8 +653,8 @@ class CreditNoteForm(QWidget):
             return
 
         confirm = QMessageBox.question(
-            self, "Confirmation", 
-            "Voulez-vous vraiment retirer cette ligne ?",
+            self, tr("common.confirm"), 
+            tr("procurement.avoir.form.msg_confirm_remove_line"),
             QMessageBox.Yes | QMessageBox.No
         )
         if confirm == QMessageBox.No:
@@ -564,7 +663,7 @@ class CreditNoteForm(QWidget):
         self.table.removeRow(row)
         if self.editing_row == row:
             self.editing_row = None
-            self.btn_add_line.setText("Ajouter")
+            self.btn_add_line.setText(tr("procurement.avoir.form.btn_add_line"))
             self.btn_add_line.setStyleSheet("background-color: #27ae60; color: white; border-radius: 4px; padding: 10px; font-weight: bold;")
             self.clear_entry_fields()
             
@@ -591,11 +690,12 @@ class CreditNoteForm(QWidget):
             except Exception:
                 pass
         self.current_total = total
-        self.lbl_total.setText(f"Total TTC: {format_money(total, 'DA')}")
+        self.lbl_total.setText(tr("procurement.avoir.form.lbl_total", amount=format_money(total, 'DA')))
 
     def clear_entry_fields(self, keep_search=False):
         if not keep_search:
             self.txt_search.clear()
+            self._product_status_mode = "none"
             self.lbl_product_name.setText("---")
             self.selected_product = None
         
@@ -609,18 +709,22 @@ class CreditNoteForm(QWidget):
             
         self.txt_search.setFocus()
         if self.editing_row is None:
-             self.btn_add_line.setText("Ajouter")
+             self.btn_add_line.setText(tr("procurement.avoir.form.btn_add_line"))
              self.btn_add_line.setStyleSheet("background-color: #27ae60; color: white; border-radius: 4px; padding: 10px; font-weight: bold;")
 
     def reset_form(self):
         self.table.setRowCount(0)
         self.txt_ref.clear()
+        self._ref_linked_placeholder = False
+        self.txt_ref.setPlaceholderText(tr("procurement.avoir.form.ref_placeholder"))
         self.linked_br_id = None
         self.current_edit_id = None
         self.current_total = Decimal("0")
         self.editing_row = None
         self.selected_product = None
-        self.btn_save.setText(" Valider l'Avoir")
+        self._product_status_mode = "none"
+        self._save_btn_mode = "create"
+        self.btn_save.setText(tr("procurement.avoir.form.btn_save"))
         self.btn_save.setStyleSheet("background-color: #2980b9; color: white; padding: 10px 20px; font-size: 14px; font-weight: bold;")
         self.btn_save.hide()
         self.btn_cancel_edit.hide()
@@ -633,7 +737,8 @@ class CreditNoteForm(QWidget):
         self.calculate_total()
         self.current_reception_mode = False
         self.reception_batches_cache = []
-        self.lbl_search_info.setText("Recherche (Global):")
+        self._search_scope_mode = "global"
+        self.lbl_search_info.setText(tr("procurement.avoir.form.lbl_search_global"))
         self.lbl_search_info.setStyleSheet("color: black;")
         
         # إعادة نظام البحث الشامل
@@ -648,29 +753,30 @@ class CreditNoteForm(QWidget):
             batches = data.get('Batches', [])
 
             if not batches:
-                QMessageBox.warning(self, "Vide", "Cette réception ne contient aucun produit.")
+                QMessageBox.warning(self, tr("procurement.avoir.form.msg_empty_title"), tr("procurement.avoir.form.msg_empty_reception"))
                 return
 
             self.apply_reception_scope(data)
             # [تعديل] تصفير حقل المرجع ليتم إدخاله يدوياً من الورقة
             self.txt_ref.setText("") 
-            self.txt_ref.setPlaceholderText("Saisissez la Réf Avoir ici...")
+            self._ref_linked_placeholder = True
+            self.txt_ref.setPlaceholderText(tr("procurement.avoir.form.ref_placeholder_linked"))
             
             idx_type = self.combo_type.findData("Return_Goods")
             self.combo_type.setCurrentIndex(idx_type)
 
-            self.lbl_search_info.setText(f"Recherche (Limité au Bon #{header.get('BR_ID')}):")
+            self._search_scope_mode = "scoped"
+            self.lbl_search_info.setText(tr("procurement.avoir.form.lbl_search_scoped", br_id=header.get('BR_ID')))
 
-            QMessageBox.information(self, "Liaison Réussie", 
-                f"L'Avoir a été lié au Bon de Réception #{self.linked_br_id}.\n"
-                "Veuillez saisir la Réf Avoir manuellement puis cliquez sur 'Valider l'En-tête'.")
+            QMessageBox.information(self, tr("procurement.avoir.form.msg_link_success_title"), 
+                tr("procurement.avoir.form.msg_link_success", br_id=self.linked_br_id))
                 
             # [جديد] نقل المؤشر (Focus) مباشرة إلى حقل Réf Avoir لتسهيل الكتابة الفورية
             self.txt_ref.setFocus()
 
         except Exception as e:
             logging.error(f"Erreur populate_from_reception: {e}")
-            QMessageBox.critical(self, "Erreur", f"Échec du chargement: {str(e)}")
+            QMessageBox.critical(self, tr("common.error"), tr("procurement.avoir.form.msg_load_failed", error=str(e)))
 
             
     def load_for_edit(self, credit_note_id):
@@ -678,7 +784,7 @@ class CreditNoteForm(QWidget):
         try:
             data = self.manager.credit_notes.get_credit_note_details(credit_note_id)
             if not data:
-                QMessageBox.warning(self, "Erreur", "Impossible de charger les données.")
+                QMessageBox.warning(self, tr("common.error"), tr("procurement.avoir.form.msg_load_data_failed"))
                 return
 
             self.reset_form()
@@ -689,7 +795,8 @@ class CreditNoteForm(QWidget):
             self.current_edit_id = credit_note_id
             self.linked_br_id = header.get('BR_ID')
             
-            self.btn_save.setText("Modifier l'Avoir")
+            self._save_btn_mode = "update"
+            self.btn_save.setText(tr("procurement.avoir.form.btn_update"))
             self.btn_save.setStyleSheet(AMBER_OUTLINE_QSS)
             self.btn_save.hide()
             self.btn_cancel_edit.show()
@@ -753,11 +860,12 @@ class CreditNoteForm(QWidget):
 
         except Exception as e:
             logging.error(f"Load Edit Error: {e}")
-            QMessageBox.critical(self, "Erreur", str(e))
+            QMessageBox.critical(self, tr("common.error"), str(e))
 
     def cancel_edit_mode(self):
         self.current_edit_id = None
-        self.btn_save.setText("Valider l'Avoir")
+        self._save_btn_mode = "create_no_space"
+        self.btn_save.setText(tr("procurement.avoir.form.btn_save_no_space"))
         self.btn_save.setStyleSheet("background-color: #2980b9; color: white; padding: 10px 20px; font-weight: bold;")
         self.btn_cancel_edit.hide()
 
@@ -766,7 +874,7 @@ class CreditNoteForm(QWidget):
         ref = self.txt_ref.text().strip()
 
         if not supplier_id or not ref:
-            QMessageBox.warning(self, "Manquant", "Fournisseur et Reference obligatoires.")
+            QMessageBox.warning(self, tr("procurement.avoir.form.msg_missing_title"), tr("procurement.avoir.form.msg_missing_header_fields"))
             return None
 
         total_ttc = float(self.current_total) if hasattr(self, 'current_total') and self.current_total is not None else float(_to_decimal(self.lbl_total.text()))
@@ -778,7 +886,7 @@ class CreditNoteForm(QWidget):
             'Total_Amount_TTC': total_ttc,
             'Total_Amount_HT': total_ttc,
             'Total_TVA': 0,
-            'Notes': "Saisie via Interface Avoir",
+            'Notes': tr("procurement.avoir.form.default_note"),
             'BR_ID': self.linked_br_id
         }
 
@@ -811,7 +919,8 @@ class CreditNoteForm(QWidget):
 
     def mark_credit_note_saved(self, credit_note_id):
         self.current_edit_id = credit_note_id
-        self.btn_save.setText("Modifier l'Avoir")
+        self._save_btn_mode = "update"
+        self.btn_save.setText(tr("procurement.avoir.form.btn_update"))
         self.btn_save.setStyleSheet("background-color: #d35400; color: white; padding: 10px 20px; font-weight: bold;")
         self.btn_save.hide()
         self.btn_cancel_edit.hide()
@@ -838,15 +947,15 @@ class CreditNoteForm(QWidget):
                     self.mark_credit_note_saved(credit_note_id)
                 self.set_header_enabled(False)
                 if show_message:
-                    QMessageBox.information(self, "Succes", "L'en-tete de l'Avoir a ete enregistre.")
+                    QMessageBox.information(self, tr("procurement.avoir.form.msg_success_title_ascii"), tr("procurement.avoir.form.msg_header_saved"))
                 return True
 
-            QMessageBox.critical(self, "Erreur", f"Echec: {msg}")
+            QMessageBox.critical(self, tr("common.error"), tr("procurement.avoir.form.msg_fail_ascii", msg=msg))
             return False
 
         except Exception as e:
             logging.error(f"Header Save Error: {e}")
-            QMessageBox.critical(self, "Erreur", str(e))
+            QMessageBox.critical(self, tr("common.error"), str(e))
             return False
 
     def ensure_credit_note_header_saved(self):
@@ -876,12 +985,12 @@ class CreditNoteForm(QWidget):
             if success:
                 return True
 
-            QMessageBox.critical(self, "Erreur", f"Echec: {msg}")
+            QMessageBox.critical(self, tr("common.error"), tr("procurement.avoir.form.msg_fail_ascii", msg=msg))
             self.reload_current_credit_note()
             return False
         except Exception as e:
             logging.error(f"Immediate Avoir Save Error: {e}")
-            QMessageBox.critical(self, "Erreur", str(e))
+            QMessageBox.critical(self, tr("common.error"), str(e))
             self.reload_current_credit_note()
             return False
 
@@ -904,15 +1013,15 @@ class CreditNoteForm(QWidget):
                 )
 
             if success:
-                QMessageBox.information(self, "Succes", "L'Avoir a ete enregistre avec succes.")
+                QMessageBox.information(self, tr("procurement.avoir.form.msg_success_title_ascii"), tr("procurement.avoir.form.msg_saved_ok"))
                 self.saved_successfully.emit()
                 self.reset_form()
             else:
-                QMessageBox.critical(self, "Erreur", f"Echec: {msg}")
+                QMessageBox.critical(self, tr("common.error"), tr("procurement.avoir.form.msg_fail_ascii", msg=msg))
 
         except Exception as e:
             logging.error(f"Save Error: {e}")
-            QMessageBox.critical(self, "Erreur", str(e))
+            QMessageBox.critical(self, tr("common.error"), str(e))
 
     def set_header_enabled(self, enabled: bool):
         """قفل أو فتح حقول رأس الصفحة وتغيير شكل الزر"""
@@ -922,23 +1031,24 @@ class CreditNoteForm(QWidget):
         self.txt_ref.setEnabled(enabled)
         self.date_edit.setEnabled(enabled)
         self.combo_type.setEnabled(enabled)
+        self._header_locked = not enabled
         
         if enabled:
-            self.btn_validate_header.setText("Valider l'En-tête")
+            self.btn_validate_header.setText(tr("procurement.avoir.form.btn_validate_header"))
             self.btn_validate_header.setStyleSheet(PRIMARY_CTA_QSS)
         else:
-            self.btn_validate_header.setText("Modifier l'En-tête")
+            self.btn_validate_header.setText(tr("procurement.avoir.form.btn_edit_header"))
             self.btn_validate_header.setStyleSheet(AMBER_OUTLINE_QSS)
     def handle_header_click(self):
         """تبديل حالة الرأس بين التعديل والتأكيد"""
-        if "Modifier" in self.btn_validate_header.text():
+        if self._header_locked:
             # إذا ضغط على Modifier، نفتح الحقول
             self.set_header_enabled(True)
             self.txt_ref.setFocus()
         else:
             # إذا ضغط على Valider، نتحقق من البيانات ثم نقفلها
             if not self.txt_ref.text().strip():
-                QMessageBox.warning(self, "Attention", "Veuillez remplir la référence (Réf Avoir).")
+                QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.avoir.form.msg_fill_ref"))
                 return
             
             self.save_header_only()

@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
+    QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from i18n import get_translator, is_rtl, tr
 from database.decharge_manager import DechargeManager
 from ui.icons import apply_button_icon
 from ui.theme_tokens import CLEAN_TABLE_QSS, DANGER_OUTLINE_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS
@@ -26,7 +28,7 @@ from ui.theme_tokens import CLEAN_TABLE_QSS, DANGER_OUTLINE_QSS, PRIMARY_CTA_QSS
 class _DechargeTypeDialog(QDialog):
     def __init__(self, type_data=None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Modifier Type de Décharge" if type_data else "Nouveau Type de Décharge")
+        self._is_edit = bool(type_data)
         self.setModal(True)
         self.resize(420, 200)
         lay = QVBoxLayout(self)
@@ -35,37 +37,57 @@ class _DechargeTypeDialog(QDialog):
 
         form = QFormLayout()
         form.setSpacing(10)
+        self.lbl_name = QLabel()
         self.txt_name = QLineEdit(str((type_data or {}).get("Type_Name") or ""))
-        self.txt_name.setPlaceholderText("Ex : Loyer, Électricité, Transport...")
         self.txt_name.setMinimumHeight(34)
+        self.lbl_desc = QLabel()
         self.txt_desc = QLineEdit(str((type_data or {}).get("Description") or ""))
-        self.txt_desc.setPlaceholderText("Description (optionnelle)")
         self.txt_desc.setMinimumHeight(34)
-        form.addRow("Nom du Type * :", self.txt_name)
-        form.addRow("Description :", self.txt_desc)
+        form.addRow(self.lbl_name, self.txt_name)
+        form.addRow(self.lbl_desc, self.txt_desc)
         lay.addLayout(form)
 
         btns = QHBoxLayout()
         btns.addStretch()
-        btn_cancel = QPushButton("Annuler")
-        apply_button_icon(btn_cancel, "close_slate", 15)
-        btn_cancel.setMinimumHeight(34)
-        btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_cancel.clicked.connect(self.reject)
+        self.btn_cancel = QPushButton()
+        apply_button_icon(self.btn_cancel, "close_slate", 15)
+        self.btn_cancel.setMinimumHeight(34)
+        self.btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_cancel.clicked.connect(self.reject)
 
-        btn_save = QPushButton("Enregistrer")
-        apply_button_icon(btn_save, "save_white", 15)
-        btn_save.setMinimumHeight(34)
-        btn_save.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_save.clicked.connect(self._on_save)
+        self.btn_save = QPushButton()
+        apply_button_icon(self.btn_save, "save_white", 15)
+        self.btn_save.setMinimumHeight(34)
+        self.btn_save.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_save.clicked.connect(self._on_save)
 
-        btns.addWidget(btn_cancel)
-        btns.addWidget(btn_save)
+        btns.addWidget(self.btn_cancel)
+        btns.addWidget(self.btn_save)
         lay.addLayout(btns)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(
+            tr("master_data.decharge_types.dialog_title_edit")
+            if self._is_edit
+            else tr("master_data.decharge_types.dialog_title_add")
+        )
+        self.lbl_name.setText(tr("master_data.decharge_types.lbl_name"))
+        self.txt_name.setPlaceholderText(tr("master_data.decharge_types.name_placeholder"))
+        self.lbl_desc.setText(tr("master_data.decharge_types.lbl_desc"))
+        self.txt_desc.setPlaceholderText(tr("master_data.decharge_types.desc_placeholder"))
+        self.btn_cancel.setText(tr("master_data.decharge_types.btn_cancel"))
+        self.btn_save.setText(tr("master_data.decharge_types.btn_save"))
 
     def _on_save(self):
         if not self.txt_name.text().strip():
-            QMessageBox.warning(self, "Champ Requis", "Veuillez saisir le nom du type de décharge.")
+            QMessageBox.warning(
+                self,
+                tr("master_data.decharge_types.title_required"),
+                tr("master_data.decharge_types.msg_name_required"),
+            )
             self.txt_name.setFocus()
             return
         self.accept()
@@ -85,6 +107,8 @@ class DechargeTypesTab(QWidget):
             self._mgr = DechargeManager(data_manager.db)
         self._rows = []
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.load_data()
 
     def _init_ui(self):
@@ -94,31 +118,29 @@ class DechargeTypesTab(QWidget):
 
         toolbar = QHBoxLayout()
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Rechercher un type de décharge...")
         self.search_input.setMinimumHeight(35)
         self.search_input.setClearButtonEnabled(True)
         self.search_input.textChanged.connect(self._apply_filter)
 
-        btn_add = QPushButton("Ajouter Type")
-        apply_button_icon(btn_add, "plus_white", 15)
-        btn_add.setMinimumHeight(35)
-        btn_add.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_add.clicked.connect(self.open_add_dialog)
+        self.btn_add = QPushButton()
+        apply_button_icon(self.btn_add, "plus_white", 15)
+        self.btn_add.setMinimumHeight(35)
+        self.btn_add.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_add.clicked.connect(self.open_add_dialog)
 
-        btn_refresh = QPushButton("Actualiser")
-        apply_button_icon(btn_refresh, "refresh", 15)
-        btn_refresh.setMinimumHeight(35)
-        btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_refresh.clicked.connect(self.load_data)
+        self.btn_refresh = QPushButton()
+        apply_button_icon(self.btn_refresh, "refresh", 15)
+        self.btn_refresh.setMinimumHeight(35)
+        self.btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_refresh.clicked.connect(self.load_data)
 
         toolbar.addWidget(self.search_input, 1)
-        toolbar.addWidget(btn_add)
-        toolbar.addWidget(btn_refresh)
+        toolbar.addWidget(self.btn_add)
+        toolbar.addWidget(self.btn_refresh)
         layout.addLayout(toolbar)
 
         self.table = QTableWidget(0, 3)
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
-        self.table.setHorizontalHeaderLabels(["ID", "Type de Décharge", "Description"])
         self.table.setColumnHidden(0, True)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
@@ -132,13 +154,13 @@ class DechargeTypesTab(QWidget):
         actions = QHBoxLayout()
         actions.addStretch()
 
-        self.btn_edit = QPushButton("Modifier")
+        self.btn_edit = QPushButton()
         apply_button_icon(self.btn_edit, "edit", 15)
         self.btn_edit.setMinimumHeight(34)
         self.btn_edit.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_edit.clicked.connect(self.open_edit_dialog)
 
-        self.btn_delete = QPushButton("Supprimer")
+        self.btn_delete = QPushButton()
         apply_button_icon(self.btn_delete, "trash", 15)
         self.btn_delete.setMinimumHeight(34)
         self.btn_delete.setStyleSheet(DANGER_OUTLINE_QSS)
@@ -147,6 +169,19 @@ class DechargeTypesTab(QWidget):
         actions.addWidget(self.btn_edit)
         actions.addWidget(self.btn_delete)
         layout.addLayout(actions)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.search_input.setPlaceholderText(tr("master_data.decharge_types.search_placeholder"))
+        self.btn_add.setText(tr("master_data.decharge_types.btn_add"))
+        self.btn_refresh.setText(tr("master_data.decharge_types.btn_refresh"))
+        self.table.setHorizontalHeaderLabels([
+            tr("master_data.decharge_types.headers.id"),
+            tr("master_data.decharge_types.headers.name"),
+            tr("master_data.decharge_types.headers.desc"),
+        ])
+        self.btn_edit.setText(tr("master_data.decharge_types.btn_edit"))
+        self.btn_delete.setText(tr("master_data.decharge_types.btn_delete"))
 
     def load_data(self):
         self._rows = self._mgr.get_all_types(only_active=True) if self._mgr else []
@@ -182,12 +217,16 @@ class DechargeTypesTab(QWidget):
                 self._mgr.add_type(name, desc)
                 self.load_data()
             except Exception as err:
-                QMessageBox.critical(self, "Erreur", str(err))
+                QMessageBox.critical(self, tr("master_data.decharge_types.title_error"), str(err))
 
     def open_edit_dialog(self):
         data = self._selected_row_data()
         if not data:
-            QMessageBox.information(self, "Sélection", "Veuillez sélectionner un type de décharge à modifier.")
+            QMessageBox.information(
+                self,
+                tr("master_data.decharge_types.title_selection"),
+                tr("master_data.decharge_types.msg_select_edit"),
+            )
             return
         dlg = _DechargeTypeDialog(type_data=data, parent=self)
         if dlg.exec() == QDialog.Accepted:
@@ -196,17 +235,21 @@ class DechargeTypesTab(QWidget):
                 self._mgr.update_type(int(data["Type_ID"]), name, desc, is_active=True)
                 self.load_data()
             except Exception as err:
-                QMessageBox.critical(self, "Erreur", str(err))
+                QMessageBox.critical(self, tr("master_data.decharge_types.title_error"), str(err))
 
     def delete_selected(self):
         data = self._selected_row_data()
         if not data:
-            QMessageBox.information(self, "Sélection", "Veuillez sélectionner un type de décharge à supprimer.")
+            QMessageBox.information(
+                self,
+                tr("master_data.decharge_types.title_selection"),
+                tr("master_data.decharge_types.msg_select_delete"),
+            )
             return
         ans = QMessageBox.question(
             self,
-            "Confirmation",
-            f"Supprimer le type de décharge « {data.get('Type_Name')} » ?",
+            tr("master_data.decharge_types.title_confirm"),
+            tr("master_data.decharge_types.msg_delete_confirm", name=data.get("Type_Name")),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -215,4 +258,4 @@ class DechargeTypesTab(QWidget):
                 self._mgr.delete_type(int(data["Type_ID"]))
                 self.load_data()
             except Exception as err:
-                QMessageBox.critical(self, "Erreur", str(err))
+                QMessageBox.critical(self, tr("master_data.decharge_types.title_error"), str(err))

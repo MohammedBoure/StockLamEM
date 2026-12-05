@@ -11,18 +11,19 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QDate, QSize
 from PySide6.QtGui import QFont, QKeySequence, QShortcut
 
+from i18n import is_rtl, tr
 from ui.icons import get_duotone_icon
 from ..location_tree_combo import LocationTreeComboBox
 from ._table import BatchesVerticalHeader
 
 
-def build_ui(self):
-    """تهيئة كامل الواجهة بتصميم أبيض ناصع وعصري وربطها بـ self"""
-    self.setStyleSheet("""
-        QWidget#BatchesTabRoot {
+def _batches_tab_qss():
+    title_side = "right: 10px;" if is_rtl() else "left: 10px;"
+    return f"""
+        QWidget#BatchesTabRoot {{
             background-color: #ffffff;
-        }
-        QGroupBox {
+        }}
+        QGroupBox {{
             font-weight: bold;
             color: #007572;
             border: 1px solid #dcdfe6;
@@ -30,15 +31,15 @@ def build_ui(self):
             margin-top: 6px;
             background-color: #ffffff;
             padding-top: 14px;
-        }
-        QGroupBox::title {
+        }}
+        QGroupBox::title {{
             subcontrol-origin: margin;
-            left: 10px;
+            {title_side}
             padding: 0 6px;
             background-color: #ffffff;
             color: #007572;
-        }
-        QLineEdit, QComboBox, QDateEdit {
+        }}
+        QLineEdit, QComboBox, QDateEdit {{
             background-color: #ffffff;
             border: 1px solid #ced4da;
             border-radius: 4px;
@@ -47,22 +48,22 @@ def build_ui(self):
             height: 28px;
             font-size: 12px;
             color: #2c3e50;
-        }
-        QLineEdit:focus, QComboBox:focus, QDateEdit:focus {
+        }}
+        QLineEdit:focus, QComboBox:focus, QDateEdit:focus {{
             border: 1.5px solid #007572;
             background-color: #ffffff;
-        }
-        QCheckBox {
+        }}
+        QCheckBox {{
             background-color: transparent;
             font-size: 12px;
             color: #2c3e50;
-        }
-        QLabel {
+        }}
+        QLabel {{
             background-color: transparent;
             font-size: 12px;
             color: #2c3e50;
-        }
-        QTableWidget {
+        }}
+        QTableWidget {{
             background-color: #ffffff;
             border: 1px solid #dcdfe6;
             gridline-color: #f1f5f9;
@@ -70,8 +71,8 @@ def build_ui(self):
             color: #2c3e50;
             selection-background-color: #e6f4f1;
             selection-color: #007572;
-        }
-        QHeaderView::section {
+        }}
+        QHeaderView::section {{
             background-color: #f8fafc;
             color: #2c3e50;
             font-weight: bold;
@@ -80,8 +81,13 @@ def build_ui(self):
             border-bottom: 2px solid #007572;
             border-right: 1px solid #e2e8f0;
             padding: 5px 8px;
-        }
-    """)
+        }}
+    """
+
+
+def build_ui(self):
+    """تهيئة كامل الواجهة بتصميم أبيض ناصع وعصري وربطها بـ self"""
+    self.setStyleSheet(_batches_tab_qss())
     self.setObjectName("BatchesTabRoot")
 
     layout = QVBoxLayout(self)
@@ -113,9 +119,9 @@ def build_ui(self):
 # ---------------------------------------------------------------------------
 
 def _build_filter_group(self):
-    filter_group = QGroupBox("Recherche & Filtres")
+    self.filter_group = QGroupBox()
 
-    main_filter_layout = QHBoxLayout(filter_group)
+    main_filter_layout = QHBoxLayout(self.filter_group)
     main_filter_layout.setContentsMargins(10, 14, 10, 10)
 
     left_layout = _build_left_filters(self)
@@ -129,7 +135,7 @@ def _build_filter_group(self):
     right_layout = _build_right_filters(self)
     main_filter_layout.addLayout(right_layout, 1)
 
-    return filter_group
+    return self.filter_group
 
 
 def _build_left_filters(self):
@@ -139,13 +145,11 @@ def _build_left_filters(self):
     # الصف 1: بحث نصي + موقع
     row1 = QHBoxLayout()
     self.search_input = QLineEdit()
-    self.search_input.setPlaceholderText("Rechercher produit, référence, code-barres, n° lot...")
     self.search_input.setClearButtonEnabled(True)
     self.search_input.returnPressed.connect(self.load_data)
     self.search_input.textChanged.connect(self.apply_filters_local)
 
     self.loc_filter = LocationTreeComboBox(self.manager.locations)
-    self.loc_filter.setPlaceholderText("Emplacement")
     self.loc_filter.setMinimumWidth(180)
     self.loc_filter.currentIndexChanged.connect(self.apply_filters_local)
 
@@ -157,26 +161,26 @@ def _build_left_filters(self):
     row2 = QHBoxLayout()
 
     self.combo_family = QComboBox()
-    self.combo_family.addItem("Familles", None)
+    self.combo_family.addItem(tr("inventory.batches.filters.families_init"), None)
     self.combo_family.setMinimumWidth(125)
     self.populate_families()
     self.combo_family.currentIndexChanged.connect(self.apply_filters_local)
 
     self.combo_manuf = QComboBox()
-    self.combo_manuf.addItem("Marques", None)
+    self.combo_manuf.addItem(tr("inventory.batches.filters.manufs_init"), None)
     self.combo_manuf.setMinimumWidth(125)
     self.populate_manufacturers()
     self.combo_manuf.currentIndexChanged.connect(self.apply_filters_local)
 
     self.combo_automate = QComboBox()
-    self.combo_automate.addItem("Automates", None)
+    self.combo_automate.addItem(tr("inventory.batches.filters.automates_init"), None)
     self.combo_automate.setMinimumWidth(125)
     self.populate_automates()
     self.combo_automate.currentIndexChanged.connect(self.apply_filters_local)
     self.combo_automate.setVisible(False)
 
     self.combo_supplier = QComboBox()
-    self.combo_supplier.addItem("Fournisseurs", None)
+    self.combo_supplier.addItem(tr("inventory.batches.filters.suppliers_init"), None)
     self.combo_supplier.setMinimumWidth(130)
     self.populate_suppliers()
     self.combo_supplier.currentIndexChanged.connect(self.apply_filters_local)
@@ -184,20 +188,24 @@ def _build_left_filters(self):
     self.combo_status = QComboBox()
     from ui.icons import get_duotone_icon
     status_items = [
-        ("Tous (>0)", "inventory"),
-        ("En Stock", "kpi_recovered"),
-        ("Faible (Seuil)", "alert_warning"),
-        ("Épuisé (Qté=0)", "kpi_overdue"),
-        ("Rebuts / Pertes", "waste_bin"),
+        ("all_pos", "inventory"),
+        ("in_stock", "kpi_recovered"),
+        ("low", "alert_warning"),
+        ("zero", "kpi_overdue"),
+        ("waste", "waste_bin"),
     ]
-    for st_label, st_icon in status_items:
-        self.combo_status.addItem(get_duotone_icon(st_icon, 15), st_label)
+    for st_code, st_icon in status_items:
+        self.combo_status.addItem(
+            get_duotone_icon(st_icon, 15),
+            tr(f"inventory.batches.filters.status_{st_code}"),
+            st_code,
+        )
     self.combo_status.setMinimumWidth(145)
     self.combo_status.setCurrentIndex(1)
     self.combo_status.currentIndexChanged.connect(self.load_data)
 
     self.combo_priority_group = QComboBox()
-    self.combo_priority_group.addItem(get_duotone_icon("tag_family", 15), "Groupes Vente", None)
+    self.combo_priority_group.addItem(get_duotone_icon("tag_family", 15), tr("inventory.batches.filters.priority_groups"), None)
     self.combo_priority_group.setMinimumWidth(135)
     self.combo_priority_group.currentIndexChanged.connect(self.apply_filters_local)
 
@@ -218,7 +226,7 @@ def _build_right_filters(self):
 
     # فلتر تاريخ الانتهاء (مخفي حسب طلب العميل)
     exp_layout = QHBoxLayout()
-    self.chk_date_filter = QCheckBox("Date Expiration:")
+    self.chk_date_filter = QCheckBox()
     self.chk_date_filter.setStyleSheet("font-weight: bold; color: #c0392b;")
     self.chk_date_filter.setChecked(False)
     self.chk_date_filter.stateChanged.connect(self.toggle_date_filter)
@@ -235,20 +243,20 @@ def _build_right_filters(self):
     self.date_to.setFixedWidth(135)
     self.date_to.dateChanged.connect(self.apply_filters_local)
 
-    lbl_exp_du = QLabel("Du:")
-    lbl_exp_au = QLabel("Au:")
-    for w in (self.chk_date_filter, lbl_exp_du, self.date_from, lbl_exp_au, self.date_to):
+    self.lbl_exp_du = QLabel()
+    self.lbl_exp_au = QLabel()
+    for w in (self.chk_date_filter, self.lbl_exp_du, self.date_from, self.lbl_exp_au, self.date_to):
         w.setVisible(False)
     exp_layout.addWidget(self.chk_date_filter)
     exp_layout.addStretch()
-    exp_layout.addWidget(lbl_exp_du)
+    exp_layout.addWidget(self.lbl_exp_du)
     exp_layout.addWidget(self.date_from)
-    exp_layout.addWidget(lbl_exp_au)
+    exp_layout.addWidget(self.lbl_exp_au)
     exp_layout.addWidget(self.date_to)
 
     # فلتر تاريخ الدخول
     ent_layout = QHBoxLayout()
-    self.chk_entry_filter = QCheckBox("Date Entrée:")
+    self.chk_entry_filter = QCheckBox()
     self.chk_entry_filter.setStyleSheet("font-weight: bold; color: #2980b9;")
     self.chk_entry_filter.setChecked(False)
     self.chk_entry_filter.stateChanged.connect(self.toggle_entry_filter)
@@ -265,11 +273,14 @@ def _build_right_filters(self):
     self.date_in_to.setFixedWidth(135)
     self.date_in_to.dateChanged.connect(self.apply_filters_local)
 
+    self.lbl_ent_du = QLabel()
+    self.lbl_ent_au = QLabel()
+
     ent_layout.addWidget(self.chk_entry_filter)
     ent_layout.addStretch()
-    ent_layout.addWidget(QLabel("Du:"))
+    ent_layout.addWidget(self.lbl_ent_du)
     ent_layout.addWidget(self.date_in_from)
-    ent_layout.addWidget(QLabel("Au:"))
+    ent_layout.addWidget(self.lbl_ent_au)
     ent_layout.addWidget(self.date_in_to)
 
     right_layout.addLayout(exp_layout)
@@ -278,7 +289,7 @@ def _build_right_filters(self):
     # أزرار الإجراءات
     reset_layout = QHBoxLayout()
 
-    self.chk_reclamation = QCheckBox("Réclamations Uniquement")
+    self.chk_reclamation = QCheckBox()
     self.chk_reclamation.setStyleSheet("font-weight: bold; color: #d35400;")
     self.chk_reclamation.setChecked(False)
     self.chk_reclamation.stateChanged.connect(self.apply_filters_local)
@@ -286,30 +297,28 @@ def _build_right_filters(self):
 
     reset_layout.addStretch()
 
-    btn_refresh = QPushButton("Actualiser")
-    btn_refresh.setFixedWidth(104)
-    btn_refresh.setCursor(Qt.PointingHandCursor)
-    btn_refresh.setIcon(get_duotone_icon("refresh", 14))
-    btn_refresh.setIconSize(QSize(14, 14))
-    btn_refresh.setToolTip("Actualiser le stock (F5 / Ctrl+R)")
-    btn_refresh.setStyleSheet(
+    self.btn_refresh = QPushButton()
+    self.btn_refresh.setFixedWidth(104)
+    self.btn_refresh.setCursor(Qt.PointingHandCursor)
+    self.btn_refresh.setIcon(get_duotone_icon("refresh", 14))
+    self.btn_refresh.setIconSize(QSize(14, 14))
+    self.btn_refresh.setStyleSheet(
         "QPushButton { background-color: #ffffff; color: #334155; font-weight: 600; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 10px; min-height: 28px; }"
         "QPushButton:hover { background-color: #f8fafc; border-color: #94a3b8; color: #0f172a; }"
     )
-    btn_refresh.clicked.connect(self.load_data)
+    self.btn_refresh.clicked.connect(self.load_data)
 
-    btn_reset = QPushButton("Réinitialiser")
-    btn_reset.setFixedWidth(104)
-    btn_reset.setCursor(Qt.PointingHandCursor)
-    btn_reset.setToolTip("Réinitialiser les filtres (Échap)")
-    btn_reset.setStyleSheet(
+    self.btn_reset = QPushButton()
+    self.btn_reset.setFixedWidth(104)
+    self.btn_reset.setCursor(Qt.PointingHandCursor)
+    self.btn_reset.setStyleSheet(
         "QPushButton { background-color: #ffffff; color: #475569; font-weight: 600; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 10px; min-height: 28px; }"
         "QPushButton:hover { background-color: #f8fafc; border-color: #94a3b8; color: #0f172a; }"
     )
-    btn_reset.clicked.connect(self.reset_filters)
+    self.btn_reset.clicked.connect(self.reset_filters)
 
-    reset_layout.addWidget(btn_refresh)
-    reset_layout.addWidget(btn_reset)
+    reset_layout.addWidget(self.btn_refresh)
+    reset_layout.addWidget(self.btn_reset)
     right_layout.addLayout(reset_layout)
 
     return right_layout
@@ -323,16 +332,8 @@ def _build_table(self):
     self.table = QTableWidget()
     self.table.setVerticalHeader(BatchesVerticalHeader(self.table))
 
-    # ترتيب الأعمدة: الأولوية الأولى للمنتج والمخزون والوحدة والأسعار الأساسية (HT, TTC, Valeur, Vente 1)، تليها بيانات اللوط والتصنيفات، ثم أسعار البيع 2 و 3 و 4 قبل الشكاوى
-    cols = [
-        "Désignation Produit", "Stock (Actuel)", "Unité", "Prix U. HT", "Prix d'Achat",
-        "Valeur (DA)", "Prix Vente 1", "N° Lot", "Date Exp.", "Qté Init.",
-        "Code-Barres", "Code Ext", "Emplacement", "Famille", "Marque",
-        "Automate", "Fournisseur", "Ref PO", "Date Entrée",
-        "Prix Vente 2", "Prix Vente 3", "Prix Vente 4", "Réclamation",
-        "Groupe Vente", "Réf", "Qté Dispo"
-    ]
-    self.table.setColumnCount(len(cols))
+    self.table.setColumnCount(26)
+    cols = [tr(f"inventory.batches.headers.col_{i}") for i in range(26)]
     self.table.setHorizontalHeaderLabels(cols)
     for m_col in (3, 4, 5, 6, 19, 20, 21):
         hdr_it = self.table.horizontalHeaderItem(m_col)
@@ -484,17 +485,17 @@ def _build_empty_state(self):
     icon_lbl.setPixmap(get_duotone_icon("inventory", 40).pixmap(40, 40))
     lay.addWidget(icon_lbl)
 
-    title = QLabel("Aucun lot trouvé")
-    title.setAlignment(Qt.AlignCenter)
-    title.setStyleSheet("font-size: 14px; font-weight: 800; color: #1E293B;")
-    lay.addWidget(title)
+    self.lbl_empty_title = QLabel()
+    self.lbl_empty_title.setAlignment(Qt.AlignCenter)
+    self.lbl_empty_title.setStyleSheet("font-size: 14px; font-weight: 800; color: #1E293B;")
+    lay.addWidget(self.lbl_empty_title)
 
-    desc = QLabel("Aucun lot en stock ne correspond aux filtres ou à la recherche en cours.")
-    desc.setAlignment(Qt.AlignCenter)
-    desc.setStyleSheet("font-size: 12px; color: #64748B;")
-    lay.addWidget(desc)
+    self.lbl_empty_desc = QLabel()
+    self.lbl_empty_desc.setAlignment(Qt.AlignCenter)
+    self.lbl_empty_desc.setStyleSheet("font-size: 12px; color: #64748B;")
+    lay.addWidget(self.lbl_empty_desc)
 
-    self.btn_empty_reset = QPushButton("Réinitialiser les filtres")
+    self.btn_empty_reset = QPushButton()
     self.btn_empty_reset.setObjectName("BtnBatchesEmptyReset")
     self.btn_empty_reset.setIcon(get_duotone_icon("refresh", 16))
     self.btn_empty_reset.setIconSize(QSize(16, 16))
@@ -541,46 +542,40 @@ def _build_bottom_bar(self):
     bottom_bar.setContentsMargins(10, 8, 10, 8)
     bottom_bar.setSpacing(8)
 
-    self.lbl_total_value = QLabel("Total Filtré : 0,00 DA")
+    self.lbl_total_value = QLabel()
     self.lbl_total_value.setFont(QFont("Segoe UI", 11, QFont.Bold))
     self.lbl_total_value.setStyleSheet(
         "color: #0E7471; font-weight: 800; padding: 4px 8px; background: transparent; border: none;"
     )
     bottom_bar.addWidget(self.lbl_total_value)
 
-    self.lbl_total_quantity = QLabel("Stock disponible affiché : 0")
+    self.lbl_total_quantity = QLabel()
     self.lbl_total_quantity.setFont(QFont("Segoe UI", 11, QFont.Bold))
     self.lbl_total_quantity.setStyleSheet(
         "color: #0F172A; font-weight: 700; padding: 4px 8px; background: transparent; border: none;"
     )
     bottom_bar.addWidget(self.lbl_total_quantity)
 
-    self.lbl_count_info = QLabel("0 éléments")
+    self.lbl_count_info = QLabel()
     self.lbl_count_info.setStyleSheet(
         "color: #64748B; font-weight: 600; font-size: 11.5px; margin-left: 4px;"
     )
     bottom_bar.addWidget(self.lbl_count_info)
     bottom_bar.addStretch()
 
-    def _primary_btn(label, slot):
-        b = QPushButton(label)
-        b.setCursor(Qt.PointingHandCursor)
-        b.setFixedHeight(32)
-        b.setStyleSheet(
-            "QPushButton { background-color: #0E7471; color: #FFFFFF; font-weight: 700; border: none; border-radius: 5px; padding: 0 14px; font-size: 12px; }"
-            "QPushButton:hover { background-color: #0A5C59; }"
-        )
-        b.clicked.connect(slot)
-        return b
-
-    def _outline_btn(label, slot, icon_name=None, danger=False):
+    def _bar_btn(label, slot, icon_name=None, primary=False, danger=False):
         b = QPushButton(label)
         b.setCursor(Qt.PointingHandCursor)
         b.setFixedHeight(32)
         if icon_name:
             b.setIcon(get_duotone_icon(icon_name, 14))
             b.setIconSize(QSize(14, 14))
-        if danger:
+        if primary:
+            b.setStyleSheet(
+                "QPushButton { background-color: #0E7471; color: #FFFFFF; font-weight: 700; border: none; border-radius: 5px; padding: 0 14px; font-size: 12px; }"
+                "QPushButton:hover { background-color: #0A5C59; }"
+            )
+        elif danger:
             b.setStyleSheet(
                 "QPushButton { background-color: #FFFFFF; color: #DC2626; font-weight: 600; border: 1px solid #FCA5A5; border-radius: 5px; padding: 0 11px; font-size: 12px; }"
                 "QPushButton:hover { background-color: #FEF2F2; border-color: #DC2626; }"
@@ -593,14 +588,21 @@ def _build_bottom_bar(self):
         b.clicked.connect(slot)
         return b
 
-    bottom_bar.addWidget(_primary_btn("+ Ajout Rapide", self.open_quick_add))
-    bottom_bar.addWidget(_outline_btn("Éditer", self.open_quick_edit, icon_name="edit"))
-    self.btn_sales_price = _outline_btn("Prix de Vente", self.open_modify_sales_prices, icon_name="payment")
+    self.btn_quick_add = _bar_btn("", self.open_quick_add, icon_name="plus_white", primary=True)
+    self.btn_quick_edit = _bar_btn("", self.open_quick_edit, icon_name="edit")
+    self.btn_sales_price = _bar_btn("", self.open_modify_sales_prices, icon_name="payment")
+    self.btn_direct_use = _bar_btn("", self.direct_use_process, icon_name="stock_out")
+    self.btn_adjust_stock = _bar_btn("", self.adjust_stock, icon_name="stock_adjust")
+    self.btn_waste_batch = _bar_btn("", self.waste_batch, icon_name="trash", danger=True)
+    self.btn_print_label = _bar_btn("", self.print_batch_label, icon_name="print")
+
+    bottom_bar.addWidget(self.btn_quick_add)
+    bottom_bar.addWidget(self.btn_quick_edit)
     bottom_bar.addWidget(self.btn_sales_price)
-    bottom_bar.addWidget(_outline_btn("Sortie", self.direct_use_process))
-    bottom_bar.addWidget(_outline_btn("Ajustement", self.adjust_stock))
-    bottom_bar.addWidget(_outline_btn("Rebut", self.waste_batch, icon_name="trash", danger=True))
-    bottom_bar.addWidget(_outline_btn("Étiquette", self.print_batch_label, icon_name="print"))
+    bottom_bar.addWidget(self.btn_direct_use)
+    bottom_bar.addWidget(self.btn_adjust_stock)
+    bottom_bar.addWidget(self.btn_waste_batch)
+    bottom_bar.addWidget(self.btn_print_label)
 
     line_sep = QFrame()
     line_sep.setFrameShape(QFrame.VLine)
@@ -608,7 +610,89 @@ def _build_bottom_bar(self):
     line_sep.setStyleSheet("color: #cbd5e1;")
     bottom_bar.addWidget(line_sep)
 
-    bottom_bar.addWidget(_outline_btn("Excel", self.export_to_excel, icon_name="export"))
-    bottom_bar.addWidget(_outline_btn("PDF", self.export_to_pdf, icon_name="export"))
+    self.btn_export_excel = _bar_btn("", self.export_to_excel, icon_name="excel_doc")
+    self.btn_export_pdf = _bar_btn("", self.export_to_pdf, icon_name="pdf_doc")
+    bottom_bar.addWidget(self.btn_export_excel)
+    bottom_bar.addWidget(self.btn_export_pdf)
 
     return bottom_frame
+
+
+def retranslate_ui(self):
+    self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+    self.setStyleSheet(_batches_tab_qss())
+
+    self.filter_group.setTitle(tr("inventory.batches.filters.group_title"))
+    self.search_input.setPlaceholderText(tr("inventory.batches.filters.search_placeholder"))
+    self.loc_filter.setPlaceholderText(tr("inventory.batches.filters.location_placeholder"))
+
+    for combo, key in (
+        (self.combo_family, "inventory.batches.filters.all_families"),
+        (self.combo_manuf, "inventory.batches.filters.all_manufs"),
+        (self.combo_automate, "inventory.batches.filters.all_automates"),
+        (self.combo_supplier, "inventory.batches.filters.all_suppliers"),
+    ):
+        if combo.count() > 0 and combo.itemData(0) is None:
+            combo.setItemText(0, tr(key))
+
+    for i in range(self.combo_status.count()):
+        st_code = self.combo_status.itemData(i)
+        if st_code:
+            self.combo_status.setItemText(i, tr(f"inventory.batches.filters.status_{st_code}"))
+
+    for i in range(self.combo_priority_group.count()):
+        p_data = self.combo_priority_group.itemData(i)
+        if p_data is None:
+            self.combo_priority_group.setItemText(i, tr("inventory.batches.filters.priority_groups"))
+        elif p_data == "ALL_PRIORITY":
+            self.combo_priority_group.setItemText(i, tr("inventory.batches.filters.all_priority"))
+        else:
+            self.combo_priority_group.setItemText(i, f"{tr('inventory.batches.filters.group_prefix')} {p_data}")
+
+    self.chk_date_filter.setText(tr("inventory.batches.filters.chk_expiry"))
+    self.lbl_exp_du.setText(tr("inventory.batches.filters.date_from"))
+    self.lbl_exp_au.setText(tr("inventory.batches.filters.date_to"))
+    self.chk_entry_filter.setText(tr("inventory.batches.filters.chk_entry"))
+    self.lbl_ent_du.setText(tr("inventory.batches.filters.date_from"))
+    self.lbl_ent_au.setText(tr("inventory.batches.filters.date_to"))
+    self.chk_reclamation.setText(tr("inventory.batches.filters.chk_reclamation"))
+    self.btn_refresh.setText(tr("inventory.batches.filters.btn_refresh"))
+    self.btn_refresh.setToolTip(tr("inventory.batches.filters.btn_refresh_tip"))
+    self.btn_reset.setText(tr("inventory.batches.filters.btn_reset"))
+    self.btn_reset.setToolTip(tr("inventory.batches.filters.btn_reset_tip"))
+
+    cols = [tr(f"inventory.batches.headers.col_{i}") for i in range(26)]
+    self.table.setHorizontalHeaderLabels(cols)
+    for m_col in (3, 4, 5, 6, 19, 20, 21):
+        hdr_it = self.table.horizontalHeaderItem(m_col)
+        if hdr_it is not None:
+            hdr_it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+    for qty_col in (1, 9, 25):
+        hdr_it = self.table.horizontalHeaderItem(qty_col)
+        if hdr_it is not None:
+            hdr_it.setTextAlignment(Qt.AlignCenter)
+
+    self.lbl_empty_title.setText(tr("inventory.batches.empty.title"))
+    self.lbl_empty_desc.setText(tr("inventory.batches.empty.desc"))
+    self.btn_empty_reset.setText(tr("inventory.batches.empty.btn_reset"))
+
+    self.btn_quick_add.setText(tr("inventory.batches.bottom.btn_quick_add"))
+    self.btn_quick_edit.setText(tr("inventory.batches.bottom.btn_edit"))
+    self.btn_sales_price.setText(tr("inventory.batches.bottom.btn_sales_price"))
+    self.btn_direct_use.setText(tr("inventory.batches.bottom.btn_sortie"))
+    self.btn_adjust_stock.setText(tr("inventory.batches.bottom.btn_adjust"))
+    self.btn_waste_batch.setText(tr("inventory.batches.bottom.btn_waste"))
+    self.btn_print_label.setText(tr("inventory.batches.bottom.btn_label"))
+    self.btn_export_excel.setText(tr("inventory.batches.bottom.btn_excel"))
+    self.btn_export_pdf.setText(tr("inventory.batches.bottom.btn_pdf"))
+
+    if getattr(self, "filtered_data", None):
+        from ._filters import _update_total_label
+        _update_total_label(self)
+        self.lbl_count_info.setText(
+            tr("inventory.batches.bottom.showing_count", loaded=self.loaded_count, total=len(self.filtered_data))
+        )
+    else:
+        self.lbl_total_value.setText(tr("inventory.batches.bottom.total_value", val="0,00 DA"))
+        self.lbl_total_quantity.setText(tr("inventory.batches.bottom.total_qty", qty="0"))
+        self.lbl_count_info.setText(tr("inventory.batches.bottom.elements_zero"))

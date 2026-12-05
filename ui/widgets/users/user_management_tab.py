@@ -5,12 +5,13 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, 
     QTableWidgetItem, QPushButton, QHeaderView, QMessageBox, 
     QAbstractItemView, QFormLayout, QLineEdit, QComboBox,
-    QTreeWidget, QTreeWidgetItem
+    QTreeWidget, QTreeWidgetItem, QLabel, QDialogButtonBox
 )
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QBrush
 import qtawesome as qta
-from ui.widgets.master_data.dialogs import BaseDialog 
+from ui.widgets.master_data.dialogs import BaseDialog
+from i18n import get_translator, is_rtl, tr
 
 SYSTEM_PERMISSIONS = {
     "1. TABLEAU_DE_BORD": {
@@ -33,15 +34,12 @@ SYSTEM_PERMISSIONS = {
             "nav_data": "Accès aux Données de base",
             "tab_data_products": "Produits",
             "tab_data_families": "Familles",
-            "tab_data_units": "Unités (Pkg)",
             "tab_data_suppliers": "Fournisseurs",
             "tab_data_manufacturers": "Marque",
             "tab_data_partners": "Partenaires",
-            "tab_data_automates": "Automates",
             "tab_data_locations": "Emplacements",
             "tab_data_waste_reasons": "Motifs Rebut",
-            "tab_data_caisses": "Caisses",
-            "tab_data_colors": "Couleurs"
+            "tab_data_decharge_types": "Types de Décharges"
         }
     },
     "2b. CLIENTS": {
@@ -75,7 +73,8 @@ SYSTEM_PERMISSIONS = {
             "nav_inventory": "Accès au Stock",
             "tab_inv_list": "1. Stock Actuel",
             "tab_inv_dispatch": "2. Transfert & Consommation",
-            "tab_inv_financials": "Voir les valeurs financières (Prix/Total)" 
+            "tab_inv_financials": "Voir les valeurs financières (Prix/Total)",
+            "tab_inv_stock_auth": "Autoriser Sortie / Ajustement Stock"
         }
     },
     "7. TRACABILITE": {
@@ -113,7 +112,8 @@ SYSTEM_PERMISSIONS = {
             "nav_appliance_workflow": "Accès aux Bureaux",
             "tab_desk_order": "1. Commandes",
             "tab_desk_caisse": "2. Caisse",
-            "tab_desk_dispatch": "3. Sortie Magasin"
+            "tab_desk_dispatch": "3. Sortie Magasin",
+            "tab_desk_credit_auth": "Autoriser Bon Crédit (Validation)"
         }
     },
     "11. SAV_WORKSPACE": {
@@ -151,19 +151,61 @@ SYSTEM_PERMISSIONS = {
             "tab_treasury_journal": "Journal des Mouvements",
             "tab_treasury_balances": "Synthèse par Mode de Paiement"
         }
+    },
+    "15. DECHARGES": {
+        "label": "Décharges",
+        "icon": "fa5s.file-invoice-dollar",
+        "perms": {
+            "nav_decharges": "Accès aux Décharges"
+        }
     }
 }
+
+PERM_GROUP_I18N_KEYS = {
+    "1. TABLEAU_DE_BORD": "users.perm_groups.dashboard",
+    "2. DONNEES_DE_BASE": "users.perm_groups.master_data",
+    "2b. CLIENTS": "users.perm_groups.clients",
+    "3. ACHATS": "users.perm_groups.procurement",
+    "3a. RECLAMATIONS": "users.perm_groups.reclamations",
+    "4. STOCK": "users.perm_groups.inventory",
+    "7. TRACABILITE": "users.perm_groups.history",
+    "8. UTILISATEURS": "users.perm_groups.users",
+    "9. PARAMETRES": "users.perm_groups.settings",
+    "10. BUREAUX_WORKFLOW": "users.perm_groups.bureaux",
+    "11. SAV_WORKSPACE": "users.perm_groups.sav",
+    "12. VERSEMENT": "users.perm_groups.versement",
+    "13. PAIEMENT_LIVRAISON": "users.perm_groups.paiement_livraison",
+    "14. TRESORERIE": "users.perm_groups.treasury",
+    "15. DECHARGES": "users.perm_groups.decharges",
+}
+
+ROLE_I18N_KEYS = {
+    "Admin": "users.roles.admin",
+    "Manager": "users.roles.manager",
+    "Technician": "users.roles.technician",
+}
+
+
+def _translate_role_label(db_role):
+    key = ROLE_I18N_KEYS.get(db_role)
+    return tr(key) if key else db_role
+
+
 # =================================================================================
 # 1. CLASS UserDialog (نافذة الإضافة والتعديل المدمجة مع شجرة الصلاحيات)
 # =================================================================================
 class UserDialog(BaseDialog):
     """Boîte de dialogue pour ajouter/modifier un utilisateur avec permissions granulaires"""
     def __init__(self, parent=None, data=None):
-        title = "Modifier l'utilisateur" if data else "Ajouter un utilisateur"
+        title = tr("users.dialog.edit_title") if data else tr("users.dialog.add_title")
         super().__init__(title, parent)
         self.resize(850, 600)  # توسيع النافذة لتسع شجرة الصلاحيات
         self.data = data
+        self._group_items = []
+        self._perm_items = []
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         # الاعتماد على تخطيط أفقي لفصل البيانات الأساسية عن الصلاحيات
@@ -177,23 +219,26 @@ class UserDialog(BaseDialog):
         self.password_input = QLineEdit()
         self.password_input.setEchoMode(QLineEdit.Password)
         
-        if self.data:
-            self.password_input.setPlaceholderText("Laissez vide pour ne pas changer")
-        
         self.full_name_input = QLineEdit()
         self.role_combo = QComboBox()
-        self.role_combo.addItems(['Administrateur', 'Responsable', 'Technicien'])
+        self.role_combo.addItem(tr("users.roles.admin"), "Admin")
+        self.role_combo.addItem(tr("users.roles.manager"), "Manager")
+        self.role_combo.addItem(tr("users.roles.technician"), "Technician")
 
-        form_layout.addRow("Nom d'utilisateur:", self.username_input)
-        form_layout.addRow("Mot de passe:", self.password_input)
-        form_layout.addRow("Nom complet:", self.full_name_input)
-        form_layout.addRow("Rôle (Catégorie):", self.role_combo)
+        self.lbl_username = QLabel()
+        self.lbl_password = QLabel()
+        self.lbl_full_name = QLabel()
+        self.lbl_role = QLabel()
+
+        form_layout.addRow(self.lbl_username, self.username_input)
+        form_layout.addRow(self.lbl_password, self.password_input)
+        form_layout.addRow(self.lbl_full_name, self.full_name_input)
+        form_layout.addRow(self.lbl_role, self.role_combo)
         
         main_layout.addWidget(left_widget, 1) # الوزن 1
 
         # --- اللوحة اليمنى (شجرة الصلاحيات) ---
         self.tree_perms = QTreeWidget()
-        self.tree_perms.setHeaderLabel("Accès et Permissions (Cochez pour autoriser)")
         self.tree_perms.itemChanged.connect(self.handle_item_changed)
         self.build_permissions_tree()
         main_layout.addWidget(self.tree_perms, 2) # الوزن 2 لتكون أوسع
@@ -204,27 +249,67 @@ class UserDialog(BaseDialog):
             self.full_name_input.setText(self.data.get('Full_Name', ''))
             
             db_role = self.data.get('Role', 'Technician')
-            display_role = "Technicien"
-            if db_role == 'Admin': display_role = 'Administrateur'
-            elif db_role == 'Manager': display_role = 'Responsable'
-            self.role_combo.setCurrentText(display_role)
+            idx = self.role_combo.findData(db_role)
+            if idx >= 0:
+                self.role_combo.setCurrentIndex(idx)
+            else:
+                self.role_combo.setCurrentIndex(self.role_combo.findData('Technician'))
             
             # إسقاط الصلاحيات على الشجرة
             self.set_permissions(self.data.get('Permissions', {}))
         else:
-            self.role_combo.currentTextChanged.connect(self._apply_role_defaults)
-            self._apply_role_defaults(self.role_combo.currentText())
+            self.role_combo.currentIndexChanged.connect(
+                lambda _idx: self._apply_role_defaults(self.role_combo.currentData())
+            )
+            self._apply_role_defaults(self.role_combo.currentData())
 
-    def _apply_role_defaults(self, role_name):
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+        self.setWindowTitle(tr("users.dialog.edit_title") if self.data else tr("users.dialog.add_title"))
+
+        if hasattr(self, "buttons") and self.buttons is not None:
+            save_btn = self.buttons.button(QDialogButtonBox.Save)
+            if save_btn:
+                save_btn.setText(tr("common.save"))
+            cancel_btn = self.buttons.button(QDialogButtonBox.Cancel)
+            if cancel_btn:
+                cancel_btn.setText(tr("common.cancel"))
+
+        self.lbl_username.setText(tr("users.dialog.username_label"))
+        self.lbl_password.setText(tr("users.dialog.password_label"))
+        self.lbl_full_name.setText(tr("users.dialog.full_name_label"))
+        self.lbl_role.setText(tr("users.dialog.role_label"))
+        if self.data:
+            self.password_input.setPlaceholderText(tr("users.dialog.password_placeholder_edit"))
+
+        self.role_combo.blockSignals(True)
+        for idx, role_code in enumerate(("Admin", "Manager", "Technician")):
+            if idx < self.role_combo.count():
+                self.role_combo.setItemText(idx, _translate_role_label(role_code))
+        self.role_combo.blockSignals(False)
+
+        self.tree_perms.setHeaderLabel(tr("users.dialog.perms_header"))
+        self.tree_perms.blockSignals(True)
+        for group_item, group_id, fallback_label in self._group_items:
+            group_key = PERM_GROUP_I18N_KEYS.get(group_id)
+            group_item.setText(0, tr(group_key, default=fallback_label) if group_key else fallback_label)
+        for child_item, perm_key, fallback_label in self._perm_items:
+            child_item.setText(0, tr(f"users.perms.{perm_key}", default=fallback_label))
+        self.tree_perms.blockSignals(False)
+
+    def _apply_role_defaults(self, role_name=None):
         """Applique des permissions par défaut selon le rôle lors de l'ajout d'un utilisateur."""
+        if role_name is None:
+            role_name = self.role_combo.currentData() or self.role_combo.currentText()
         all_keys = []
         for group in SYSTEM_PERMISSIONS.values():
             if "perms" in group:
                 all_keys.extend(group["perms"].keys())
 
-        if role_name == 'Administrateur':
+        if role_name in ('Admin', 'Administrateur'):
             self.set_permissions({k: True for k in all_keys})
-        elif role_name == 'Responsable':
+        elif role_name in ('Manager', 'Responsable'):
             excluded = {"tab_set_db", "tab_system_logs", "tab_set_system"}
             self.set_permissions({k: (k not in excluded) for k in all_keys})
         else:
@@ -247,6 +332,8 @@ class UserDialog(BaseDialog):
     def build_permissions_tree(self):
         self.tree_perms.blockSignals(True)
         self.tree_perms.clear()
+        self._group_items = []
+        self._perm_items = []
         
         header_font = QFont()
         header_font.setBold(True)
@@ -259,7 +346,9 @@ class UserDialog(BaseDialog):
 
         for group_id, content in sorted(SYSTEM_PERMISSIONS.items(), key=_sort_key):
             group_item = QTreeWidgetItem(self.tree_perms)
-            group_item.setText(0, content["label"])
+            group_key = PERM_GROUP_I18N_KEYS.get(group_id)
+            group_label = tr(group_key, default=content["label"]) if group_key else content["label"]
+            group_item.setText(0, group_label)
             group_item.setIcon(0, qta.icon(content["icon"], color="#d4af37"))
             
             group_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
@@ -267,14 +356,16 @@ class UserDialog(BaseDialog):
             group_item.setFont(0, header_font)
             group_item.setForeground(0, QBrush(QColor("#2c3e50")))
             group_item.setBackground(0, QBrush(QColor("#F8FAFC")))
+            self._group_items.append((group_item, group_id, content["label"]))
 
             if "perms" in content:
                 for key, label in content["perms"].items():
                     child = QTreeWidgetItem(group_item)
-                    child.setText(0, label)
+                    child.setText(0, tr(f"users.perms.{key}", default=label))
                     child.setData(0, Qt.UserRole, key) # تخزين الـ Key (مثال: nav_dashboard)
                     child.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
                     child.setCheckState(0, Qt.Unchecked)
+                    self._perm_items.append((child, key, label))
 
         self.tree_perms.expandAll()
         self.tree_perms.blockSignals(False)
@@ -307,8 +398,6 @@ class UserDialog(BaseDialog):
             try: perms_data = json.loads(perms_data)
             except: perms_data = {}
 
-        is_admin_user = bool(self.data and str(self.data.get("Role", "")).strip().lower() == "admin")
-            
         for i in range(self.tree_perms.topLevelItemCount()):
             group = self.tree_perms.topLevelItem(i)
             checked_children = 0
@@ -316,19 +405,22 @@ class UserDialog(BaseDialog):
                 child = group.child(j)
                 key = child.data(0, Qt.UserRole)
                 
-                # فحص ما إذا كان المفتاح مفعلاً
+                # فحص ما إذا كان المفتاح مفعلاً بناءً على الصلاحيات المخزنة فقط (دون اعتماد اسم الدور)
                 is_checked = False
                 if isinstance(perms_data, list):
-                    is_checked = key in perms_data
+                    is_checked = key in perms_data or (
+                        key == "tab_desk_credit_auth" and "CREDIT_ADMIN_AUTHORIZE" in perms_data
+                    )
                 elif isinstance(perms_data, dict):
-                    if key in perms_data:
-                        val = perms_data.get(key)
+                    lookup_key = key
+                    if key not in perms_data and key == "tab_desk_credit_auth" and "CREDIT_ADMIN_AUTHORIZE" in perms_data:
+                        lookup_key = "CREDIT_ADMIN_AUTHORIZE"
+                    if lookup_key in perms_data:
+                        val = perms_data.get(lookup_key)
                         if isinstance(val, str):
                             is_checked = val.strip().lower() not in {"", "0", "false", "no", "none", "null"}
                         else:
                             is_checked = bool(val)
-                    else:
-                        is_checked = is_admin_user
                 
                 if is_checked:
                     child.setCheckState(0, Qt.Checked)
@@ -344,6 +436,15 @@ class UserDialog(BaseDialog):
 
     def get_selected_permissions(self):
         perms = {}
+        if isinstance(self.data, dict):
+            existing = self.data.get("Permissions")
+            if isinstance(existing, str):
+                try:
+                    existing = json.loads(existing)
+                except Exception:
+                    existing = {}
+            if isinstance(existing, dict):
+                perms.update(existing)
         for i in range(self.tree_perms.topLevelItemCount()):
             group = self.tree_perms.topLevelItem(i)
             for j in range(group.childCount()):
@@ -351,17 +452,19 @@ class UserDialog(BaseDialog):
                 key = child.data(0, Qt.UserRole)
                 if key:
                     perms[key] = (child.checkState(0) == Qt.Checked)
+        if "tab_desk_credit_auth" in perms:
+            perms["CREDIT_ADMIN_AUTHORIZE"] = bool(perms["tab_desk_credit_auth"])
         return perms
 
     def get_data(self):
-        role_map = {
-            'Administrateur': 'Admin',
-            'Responsable': 'Manager',
-            'Technicien': 'Technician'
-        }
-        
-        selected_display_role = self.role_combo.currentText()
-        db_role = role_map.get(selected_display_role, 'Technician')
+        db_role = self.role_combo.currentData()
+        if not db_role:
+            role_map = {
+                'Administrateur': 'Admin',
+                'Responsable': 'Manager',
+                'Technicien': 'Technician'
+            }
+            db_role = role_map.get(self.role_combo.currentText(), 'Technician')
 
         data = {
             "Username": self.username_input.text().strip(),
@@ -385,6 +488,8 @@ class UserManagementTab(QWidget):
         self.data_manager = data_manager
         self.users_list = []
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.load_users()
 
     def init_ui(self):
@@ -396,25 +501,25 @@ class UserManagementTab(QWidget):
         from ui.theme_tokens import (
             PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, DANGER_OUTLINE_QSS, SECONDARY_OUTLINE_QSS, BRAND_TEAL,
         )
-        self.btn_add = QPushButton(" Ajouter")
+        self.btn_add = QPushButton()
         self.btn_add.setIcon(qta.icon("fa5s.plus", color="white"))
         self.btn_add.setMinimumHeight(36)
         self.btn_add.setStyleSheet(PRIMARY_CTA_QSS)
         self.btn_add.clicked.connect(self.add_user)
         
-        self.btn_edit = QPushButton(" Modifier")
+        self.btn_edit = QPushButton()
         self.btn_edit.setIcon(qta.icon("fa5s.edit", color="#334155"))
         self.btn_edit.setMinimumHeight(36)
         self.btn_edit.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_edit.clicked.connect(self.edit_selected_user)
         
-        self.btn_delete = QPushButton(" Supprimer")
+        self.btn_delete = QPushButton()
         self.btn_delete.setIcon(qta.icon("fa5s.trash-alt", color="#DC2626"))
         self.btn_delete.setMinimumHeight(36)
         self.btn_delete.setStyleSheet(DANGER_OUTLINE_QSS)
         self.btn_delete.clicked.connect(self.delete_selected_user)
 
-        self.btn_refresh = QPushButton(" Actualiser")
+        self.btn_refresh = QPushButton()
         self.btn_refresh.setIcon(qta.icon("fa5s.sync-alt", color=BRAND_TEAL))
         self.btn_refresh.setMinimumHeight(36)
         self.btn_refresh.setStyleSheet(SECONDARY_OUTLINE_QSS) 
@@ -432,7 +537,6 @@ class UserManagementTab(QWidget):
         # --- Tableau ---
         self.table = QTableWidget()
         self.table.setColumnCount(4)
-        self.table.setHorizontalHeaderLabels(["ID", "Nom d'utilisateur", "Nom Complet", "Rôle"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -441,13 +545,30 @@ class UserManagementTab(QWidget):
         
         layout.addWidget(self.table)
 
-    def load_users(self):
-        role_translation = {
-            "Admin": "Administrateur",
-            "Manager": "Responsable",
-            "Technician": "Technicien"
-        }
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
 
+        self.btn_add.setText(tr("users.toolbar.add"))
+        self.btn_edit.setText(tr("users.toolbar.edit"))
+        self.btn_delete.setText(tr("users.toolbar.delete"))
+        self.btn_refresh.setText(tr("users.toolbar.refresh"))
+
+        self.table.setHorizontalHeaderLabels([
+            tr("users.table.id"),
+            tr("users.table.username"),
+            tr("users.table.full_name"),
+            tr("users.table.role"),
+        ])
+
+        for row in range(self.table.rowCount()):
+            role_item = self.table.item(row, 3)
+            if role_item is not None:
+                db_role = role_item.data(Qt.UserRole)
+                if db_role:
+                    role_item.setText(_translate_role_label(db_role))
+
+    def load_users(self):
         self.users_list = self.data_manager.users.get_all_users(include_inactive=True)
         self.table.setRowCount(0)
         
@@ -458,8 +579,9 @@ class UserManagementTab(QWidget):
             self.table.setItem(row, 2, QTableWidgetItem(u['Full_Name'] or ""))
             
             db_role = u['Role']
-            translated_role = role_translation.get(db_role, db_role)
-            self.table.setItem(row, 3, QTableWidgetItem(translated_role))
+            role_item = QTableWidgetItem(_translate_role_label(db_role))
+            role_item.setData(Qt.UserRole, db_role)
+            self.table.setItem(row, 3, role_item)
 
     def get_selected_user_data(self):
         selected_row = self.table.currentRow()
@@ -480,18 +602,18 @@ class UserManagementTab(QWidget):
                     data['Username'], data['Password'], data['Role'], data['Full_Name'], permissions=perms
                 )
                 if res == -1:
-                    QMessageBox.warning(self, "Erreur", "Ce nom d'utilisateur existe déjà.")
+                    QMessageBox.warning(self, tr("common.error"), tr("users.messages.username_exists"))
                 elif res is None:
-                    QMessageBox.critical(self, "Erreur", "Erreur base de données.")
+                    QMessageBox.critical(self, tr("common.error"), tr("users.messages.db_error"))
                 
                 self.load_users()
             else:
-                QMessageBox.warning(self, "Champs requis", "Nom d'utilisateur et mot de passe obligatoires.")
+                QMessageBox.warning(self, tr("users.messages.required_title"), tr("users.messages.required_msg"))
 
     def edit_selected_user(self):
         user_data = self.get_selected_user_data()
         if not user_data:
-            QMessageBox.warning(self, "Sélection", "Veuillez sélectionner un utilisateur.")
+            QMessageBox.warning(self, tr("users.messages.selection_title"), tr("users.messages.selection_msg"))
             return
 
         dlg = UserDialog(self, data=user_data)
@@ -512,21 +634,21 @@ class UserManagementTab(QWidget):
                             main_win.apply_permissions(reload_pages=True)
                 self.load_users()
             else:
-                QMessageBox.critical(self, "Erreur", "Échec de la modification.")
+                QMessageBox.critical(self, tr("common.error"), tr("users.messages.update_failed"))
 
     def delete_selected_user(self):
         user_data = self.get_selected_user_data()
         if not user_data:
-            QMessageBox.warning(self, "Sélection", "Veuillez sélectionner un utilisateur.")
+            QMessageBox.warning(self, tr("users.messages.selection_title"), tr("users.messages.selection_msg"))
             return
 
         if user_data['Username'].lower() == "admin":
-            QMessageBox.critical(self, "Interdit", "L'utilisateur 'admin' ne peut pas être supprimé.")
+            QMessageBox.critical(self, tr("users.messages.forbidden_title"), tr("users.messages.delete_admin_forbidden"))
             return
 
         confirm = QMessageBox.question(
-            self, "Confirmation", 
-            f"Voulez-vous vraiment supprimer '{user_data['Username']}' ?",
+            self, tr("common.confirm"), 
+            tr("users.messages.delete_confirm", username=user_data['Username']),
             QMessageBox.Yes | QMessageBox.No
         )
 
@@ -535,4 +657,4 @@ class UserManagementTab(QWidget):
             if success:
                 self.load_users()
             else:
-                QMessageBox.critical(self, "Erreur", "Échec de la suppression.")
+                QMessageBox.critical(self, tr("common.error"), tr("users.messages.delete_failed"))

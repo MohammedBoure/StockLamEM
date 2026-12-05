@@ -19,6 +19,7 @@ from PySide6.QtGui import QColor
 
 from ..bulk_barcode_selection_dialog import BulkBarcodeSelectionDialog
 from ui.formatting import format_money, format_quantity, quantity_to_int
+from i18n import tr
 
 
 class ReceptionDialogLogicMixin:
@@ -29,11 +30,6 @@ class ReceptionDialogLogicMixin:
     # ------------------------------------------------------------------ #
     def setup_connections(self):
         self.cb_product.currentIndexChanged.connect(self.on_product_selected)
-        if hasattr(self, 'btn_add_ref'):
-            self.btn_add_ref.clicked.connect(self.on_add_ref_clicked)
-        if hasattr(self, 'cb_color'):
-            self.cb_color.currentIndexChanged.connect(self._update_color_swatch)
-            self.cb_color.editTextChanged.connect(self._update_color_swatch)
 
         for w in [self.inp_qty, self.inp_remise]:
             w.valueChanged.connect(self.calculate_live_item_ttc)
@@ -63,232 +59,8 @@ class ReceptionDialogLogicMixin:
     #  اختيار المنتج & الحساب الفوري                                     #
     # ------------------------------------------------------------------ #
 
-    def _load_colors(self):
-        self._colors_map = {}
-        if not hasattr(self, 'cb_color'):
-            return
-        self.cb_color.blockSignals(True)
-        self.cb_color.clear()
-        self.cb_color.addItem("--- Standard / Non définie ---", {"Color_Name": "", "Color_Code": "#CBD5E1"})
-
-        colors_list = []
-        color_mgr = None
-        if hasattr(self.manager, 'colors') and self.manager.colors:
-            color_mgr = self.manager.colors
-        elif hasattr(self.manager, 'db') and self.manager.db:
-            try:
-                from database.product_color_manager import ProductColorManager
-                color_mgr = ProductColorManager(self.manager.db)
-            except Exception:
-                pass
-
-        if not color_mgr and self.parent():
-            p_mgr = getattr(self.parent(), 'manager', None)
-            if p_mgr:
-                if hasattr(p_mgr, 'colors') and p_mgr.colors:
-                    color_mgr = p_mgr.colors
-                elif hasattr(p_mgr, 'db') and p_mgr.db:
-                    try:
-                        from database.product_color_manager import ProductColorManager
-                        color_mgr = ProductColorManager(p_mgr.db)
-                    except Exception:
-                        pass
-
-        if color_mgr and hasattr(color_mgr, 'get_all_colors'):
-            try:
-                colors_list = color_mgr.get_all_colors(active_only=True)
-            except Exception as e:
-                logging.debug(f"Could not load colors in ReceptionDialog: {e}")
-
-        if not colors_list:
-            from database.product_color_manager import DEFAULT_PRODUCT_COLORS
-            colors_list = [
-                {"Color_Name": name, "Color_Code": code, "Description": desc}
-                for name, code, desc in DEFAULT_PRODUCT_COLORS
-            ]
-
-        from PySide6.QtGui import QPixmap, QPainter, QBrush, QPen, QColor, QIcon
-
-        for c in colors_list:
-            name = str(c.get('Color_Name', '')).strip()
-            code = str(c.get('Color_Code', '#CBD5E1')).strip()
-            if not name:
-                continue
-            self._colors_map[name.lower()] = code
-
-            pixmap = QPixmap(14, 14)
-            pixmap.fill(Qt.transparent)
-            painter = QPainter(pixmap)
-            painter.setRenderHint(QPainter.Antialiasing)
-            painter.setBrush(QBrush(QColor(code)))
-            border_qcol = QColor("#94A3B8" if code.upper() in ("#FFFFFF", "#FDFBF7", "#F5F5DC") else "#475569")
-            painter.setPen(QPen(border_qcol, 1))
-            painter.drawRoundedRect(0, 0, 13, 13, 3, 3)
-            painter.end()
-
-            self.cb_color.addItem(QIcon(pixmap), name, {"Color_Name": name, "Color_Code": code})
-
-        self.cb_color.blockSignals(False)
-        self._update_color_swatch()
-
-    def _update_color_swatch(self):
-        if not hasattr(self, 'cb_color') or not hasattr(self, 'lbl_color_swatch'):
-            return
-        color_text = self.cb_color.currentText().strip()
-        data = self.cb_color.currentData()
-        hex_code = "#CBD5E1"
-
-        if isinstance(data, dict) and data.get("Color_Code"):
-            hex_code = data.get("Color_Code")
-        elif hasattr(self, '_colors_map') and color_text.lower() in self._colors_map:
-            hex_code = self._colors_map[color_text.lower()]
-        elif color_text.startswith("#") and len(color_text) in (4, 7):
-            hex_code = color_text
-        elif color_text:
-            try:
-                from ui.widgets.appliance_desks.order_desk_view import COLOR_PALETTE
-                hex_code = COLOR_PALETTE.get(color_text.lower(), "#CBD5E1")
-            except Exception:
-                hex_code = "#CBD5E1"
-
-        border_col = "#94A3B8" if hex_code.upper() in ("#FFFFFF", "#FDFBF7", "#F5F5DC") else "rgba(0,0,0,0.25)"
-        self.lbl_color_swatch.setStyleSheet(
-            f"background-color: {hex_code}; border: 1px solid {border_col}; border-radius: 4px;"
-        )
-        display_name = color_text if not color_text.startswith("---") else "Standard / Non définie"
-        self.lbl_color_swatch.setToolTip(f"Couleur / Finition : {display_name}\nCode Hex : {hex_code}")
-
-    def set_selected_color(self, color_name: str):
-        if not hasattr(self, 'cb_color'):
-            return
-        if not color_name:
-            self.cb_color.setCurrentIndex(0)
-            self._update_color_swatch()
-            return
-
-        c_clean = str(color_name).strip()
-        found = False
-        for i in range(self.cb_color.count()):
-            item_text = self.cb_color.itemText(i)
-            item_data = self.cb_color.itemData(i)
-            cand_name = item_data.get("Color_Name") if isinstance(item_data, dict) else item_text
-            if str(cand_name).strip().lower() == c_clean.lower() or str(item_text).strip().lower() == c_clean.lower():
-                self.cb_color.setCurrentIndex(i)
-                found = True
-                break
-
-        if not found:
-            self.cb_color.setCurrentText(c_clean)
-        self._update_color_swatch()
-
-    def _load_product_references(self, product_data, selected_ref=None):
-        """Charge l'unique référence (Réf) associée directement au produit sélectionné."""
-        if not hasattr(self, 'cb_ref'):
-            return
-        self.cb_ref.blockSignals(True)
-        self.cb_ref.clear()
-
-        if not product_data:
-            self.cb_ref.addItem("--- Réf ---", "")
-            self.cb_ref.setEnabled(False)
-            self.cb_ref.setToolTip("Sélectionnez d'abord un produit.")
-            if hasattr(self, 'btn_add_ref'):
-                self.btn_add_ref.setEnabled(False)
-                self.btn_add_ref.setToolTip("Sélectionnez d'abord un produit pour définir sa Réf.")
-            self.cb_ref.blockSignals(False)
-            return
-
-        inputs_unlocked = self.cb_product.isEnabled()
-        self.cb_ref.setEnabled(inputs_unlocked)
-        self.cb_ref.setToolTip("" if inputs_unlocked else "Validez d'abord l'en-tête de réception.")
-        if hasattr(self, 'btn_add_ref'):
-            self.btn_add_ref.setEnabled(inputs_unlocked)
-            self.btn_add_ref.setToolTip(
-                "Définir ou modifier l'unique Réf du produit sélectionné"
-                if inputs_unlocked else "Validez d'abord l'en-tête de réception."
-            )
-
-        direct_ref = str(
-            selected_ref
-            or product_data.get('Primary_Ref')
-            or product_data.get('Manuf_Cat_No')
-            or ''
-        ).strip()
-
-        if not direct_ref and product_data.get('Product_ID'):
-            prod_mgr = getattr(self.manager, 'products', None)
-            if prod_mgr and hasattr(prod_mgr, 'get_product_by_id'):
-                try:
-                    fresh = prod_mgr.get_product_by_id(product_data['Product_ID']) or {}
-                    direct_ref = str(fresh.get('Primary_Ref') or fresh.get('Manuf_Cat_No') or '').strip()
-                except Exception as e:
-                    logging.debug(f"Could not load product single ref: {e}")
-
-        if direct_ref:
-            self.cb_ref.addItem(direct_ref, direct_ref)
-            self.cb_ref.setCurrentIndex(0)
-        else:
-            self.cb_ref.addItem("--- Aucune Réf ---", "")
-
-        self.cb_ref.blockSignals(False)
-
-    def on_add_ref_clicked(self):
-        """Définit ou met à jour l'unique Réf directement sur le produit sélectionné."""
-        p = self.cb_product.currentData()
-        if not p:
-            QMessageBox.warning(self, "Produit requis", "Veuillez d'abord sélectionner un produit.")
-            return
-
-        current_ref = str(p.get('Primary_Ref') or p.get('Manuf_Cat_No') or '').strip()
-        new_ref, ok = QInputDialog.getText(
-            self,
-            "Référence du Produit (Réf)",
-            f"Définir l'unique Réf pour « {p.get('Product_Name', '')} » :",
-            text=current_ref,
-        )
-        if not ok:
-            return
-
-        new_ref = str(new_ref or '').strip()
-        if not new_ref:
-            return
-
-        prod_mgr = getattr(self.manager, 'products', None)
-        if not prod_mgr and hasattr(self.manager, 'db') and self.manager.db:
-            try:
-                from database.product_manager import ProductManager
-                prod_mgr = ProductManager(self.manager.db)
-            except Exception:
-                prod_mgr = None
-
-        if not prod_mgr or not hasattr(prod_mgr, 'set_product_ref'):
-            QMessageBox.warning(self, "Indisponible", "Le gestionnaire de produits n'est pas disponible.")
-            return
-
-        try:
-            saved_ref = prod_mgr.set_product_ref(p['Product_ID'], new_ref)
-        except Exception as exc:
-            QMessageBox.warning(self, "Erreur Réf", str(exc))
-            return
-
-        p['Manuf_Cat_No'] = saved_ref
-        p['Primary_Ref'] = saved_ref
-        p['All_Refs'] = saved_ref
-        self._load_product_references(p, selected_ref=saved_ref)
-
     def on_product_selected(self):
-        p = self.cb_product.currentData()
-        self.cb_unit_type.clear()
-        if not p:
-            self.set_selected_color("")
-            self._load_product_references(None)
-            return
-        col = p.get('Color_Finish') or ''
-        self.set_selected_color(col)
-        self._load_product_references(p)
-        self.cb_unit_type.addItem(p.get('Stock_Unit', 'U'), 1.0)
-        if p.get('Ordering_Unit') and p['Ordering_Unit'] != p.get('Stock_Unit'):
-            self.cb_unit_type.addItem(p['Ordering_Unit'], float(p.get('Stock_Qty_Per_Order_Unit', 1.0)))
+        pass
 
     def on_ht_changed(self):
         try:
@@ -321,24 +93,15 @@ class ReceptionDialogLogicMixin:
             price    = self.inp_price.value()
             rem_val  = self.inp_remise.value()
             rem_type = self.cb_remise_type.currentText()
-            factor   = float(self.cb_unit_type.currentData() or 1.0)
 
-            base_ht = qty * factor * price
+            base_ht = qty * price
             rem_amt = base_ht * (rem_val / 100) if rem_type == "%" else rem_val
             net_ht  = base_ht - rem_amt
             tax     = net_ht * 0.19 if self.chk_tva.isChecked() else 0
             ttc     = net_ht + tax
 
-            self.lbl_item_ttc.setText(f"Total : {format_money(ttc, 'DA')}")
-
-            if factor > 1:
-                p_data  = self.cb_product.currentData()
-                stock_u = p_data.get('Stock_Unit', 'U') if p_data else 'U'
-                self.lbl_conversion_logic.setText(
-                    f"{format_quantity(qty)} {self.cb_unit_type.currentText()} = {format_quantity(qty * factor)} {stock_u} en stock."
-                )
-            else:
-                self.lbl_conversion_logic.setText("Saisie directe en unité de stockage.")
+            self.lbl_item_ttc.setText(tr("procurement.reception_dialog.item_total", amount=format_money(ttc, 'DA')))
+            self.lbl_conversion_logic.setText(tr("procurement.reception_dialog.conversion_direct"))
         except RuntimeError:
             pass
 
@@ -354,9 +117,10 @@ class ReceptionDialogLogicMixin:
             self.cb_supplier.setEnabled(True)
 
         from ui.theme_tokens import PRIMARY_CTA_QSS, AMBER_OUTLINE_QSS
-        self.btn_validate_ref.setText(" Enregistrer")
+        self._header_state = "unlocked_edit"
+        self.btn_validate_ref.setText(tr("procurement.reception_dialog.btn_save_header"))
         self.btn_validate_ref.setEnabled(True)
-        self.btn_validate_ref.setToolTip("Enregistrer et verrouiller l'en-tête")
+        self.btn_validate_ref.setToolTip(tr("procurement.reception_dialog.btn_save_header_tip"))
         self.btn_validate_ref.setStyleSheet(PRIMARY_CTA_QSS)
         self.btn_unlock_header.setVisible(False)
         self.toggle_inputs_state(False)
@@ -372,8 +136,8 @@ class ReceptionDialogLogicMixin:
             supplier_id = self.cb_supplier.currentData()
             if not supplier_id:
                 QMessageBox.warning(
-                    self, "Données manquantes",
-                    "Veuillez sélectionner un fournisseur avant de valider."
+                    self, tr("procurement.reception_dialog.msg_missing_data_title"),
+                    tr("procurement.reception_dialog.msg_select_supplier")
                 )
                 self.cb_supplier.setFocus()
                 return False
@@ -382,8 +146,8 @@ class ReceptionDialogLogicMixin:
 
         if not inv_ref and not bl_ref:
             QMessageBox.warning(
-                self, "Données manquantes",
-                "Veuillez saisir au moins une référence (Facture ou BL) avant de valider."
+                self, tr("procurement.reception_dialog.msg_missing_data_title"),
+                tr("procurement.reception_dialog.msg_enter_ref")
             )
             self.invoice_ref.setFocus()
             return False
@@ -408,7 +172,7 @@ class ReceptionDialogLogicMixin:
                 new_id = mgr.create_new_reception_header(header_data)
                 if not new_id:
                     self.btn_validate_ref.setEnabled(True)
-                    QMessageBox.critical(self, "Erreur Doublon", "Cette référence existe déjà.")
+                    QMessageBox.critical(self, tr("procurement.reception_dialog.msg_duplicate_title"), tr("procurement.reception_dialog.msg_duplicate_ref"))
                     return False
                 self.br_id = new_id
             else:
@@ -420,11 +184,12 @@ class ReceptionDialogLogicMixin:
             self.reception_date.setReadOnly(True)
             if hasattr(self, 'cb_supplier'):
                 self.cb_supplier.setEnabled(False)
-                self.cb_supplier.setToolTip("Fournisseur verrouillé après validation de l'en-tête.")
+                self.cb_supplier.setToolTip(tr("procurement.reception_dialog.supplier_locked_tip"))
 
             from ui.theme_tokens import SECONDARY_OUTLINE_QSS
-            self.btn_validate_ref.setText(" Validé")
-            self.btn_validate_ref.setToolTip("En-tête validé (cliquez sur l'icône d'édition pour modifier).")
+            self._header_state = "validated"
+            self.btn_validate_ref.setText(tr("procurement.reception_dialog.btn_validated"))
+            self.btn_validate_ref.setToolTip(tr("procurement.reception_dialog.btn_validated_tip"))
             self.btn_validate_ref.setStyleSheet(SECONDARY_OUTLINE_QSS)
             self.btn_unlock_header.setVisible(True)
             self.toggle_inputs_state(True)
@@ -434,17 +199,15 @@ class ReceptionDialogLogicMixin:
         except Exception as e:
             logging.error(f"Validation error: {e}")
             self.btn_validate_ref.setEnabled(True)
-            QMessageBox.critical(self, "Erreur Système", str(e))
+            QMessageBox.critical(self, tr("procurement.reception_dialog.msg_system_error_title"), str(e))
             return False
 
     # ------------------------------------------------------------------ #
     #  إدارة حالة الحقول                                                  #
     # ------------------------------------------------------------------ #
     def toggle_inputs_state(self, enabled: bool):
-        widgets_to_toggle = [self.cb_product, self.cb_unit_type, self.inp_qty]
-        if hasattr(self, 'cb_color'):
-            widgets_to_toggle.append(self.cb_color)
-        for w in widgets_to_toggle + [
+        for w in [
+            self.cb_product, self.inp_qty,
             self.inp_lot, self.inp_expiry, self.cb_location,
             self.inp_price, self.inp_price_ttc, self.inp_remise, self.cb_remise_type,
             self.chk_tva, self.inp_observation,
@@ -452,11 +215,6 @@ class ReceptionDialogLogicMixin:
             self.table_items,
         ]:
             w.setEnabled(enabled)
-        has_prod = bool(self.cb_product.currentData())
-        if hasattr(self, 'cb_ref'):
-            self.cb_ref.setEnabled(enabled and has_prod)
-        if hasattr(self, 'btn_add_ref'):
-            self.btn_add_ref.setEnabled(enabled and has_prod)
 
     # ------------------------------------------------------------------ #
     #  المجاميع                                                            #
@@ -530,12 +288,13 @@ class ReceptionDialogLogicMixin:
             self.reception_date.setReadOnly(True)
             if hasattr(self, 'cb_supplier'):
                 self.cb_supplier.setEnabled(False)
-                self.cb_supplier.setToolTip("Fournisseur verrouillé sur une réception existante.")
+                self.cb_supplier.setToolTip(tr("procurement.reception_dialog.supplier_locked_existing_tip"))
 
             from ui.theme_tokens import SECONDARY_OUTLINE_QSS
-            self.btn_validate_ref.setText(" Validé")
+            self._header_state = "validated_loaded"
+            self.btn_validate_ref.setText(tr("procurement.reception_dialog.btn_validated"))
             self.btn_validate_ref.setEnabled(False)
-            self.btn_validate_ref.setToolTip("En-tête validé (cliquez sur le bouton d'édition pour déverrouiller).")
+            self.btn_validate_ref.setToolTip(tr("procurement.reception_dialog.btn_validated_loaded_tip"))
             self.btn_validate_ref.setStyleSheet(SECONDARY_OUTLINE_QSS)
             self.btn_unlock_header.setVisible(True)
 
@@ -662,8 +421,8 @@ class ReceptionDialogLogicMixin:
         try:
             if not self.br_id:
                 QMessageBox.warning(
-                    self, "Action Requise",
-                    "Veuillez valider l'en-tête (Bouton Valider) avant d'ajouter des produits."
+                    self, tr("procurement.reception_dialog.msg_action_required_title"),
+                    tr("procurement.reception_dialog.msg_validate_header_before_add")
                 )
                 self.invoice_ref.setFocus()
                 return
@@ -672,18 +431,13 @@ class ReceptionDialogLogicMixin:
             loc_id = self.cb_location.get_current_location_id()
 
             if not p_data:
-                QMessageBox.warning(self, "Données Incomplètes", "Veuillez sélectionner un produit valide.")
+                QMessageBox.warning(self, tr("procurement.reception_dialog.msg_incomplete_title"), tr("procurement.reception_dialog.msg_select_valid_product"))
                 self.cb_product.setFocus()
-                return
-
-            if loc_id is None:
-                QMessageBox.warning(self, "Données Incomplètes", "Veuillez sélectionner un emplacement de stockage.")
-                self.cb_location.setFocus()
                 return
 
             qty = float(self.inp_qty.value())
             if qty <= 0:
-                QMessageBox.warning(self, "Données Incomplètes", "La quantité reçue doit être strictement supérieure à zéro.")
+                QMessageBox.warning(self, tr("procurement.reception_dialog.msg_incomplete_title"), tr("procurement.reception_dialog.msg_qty_gt_zero"))
                 self.inp_qty.setFocus()
                 return
 
@@ -695,8 +449,8 @@ class ReceptionDialogLogicMixin:
             buy_price = float(self.inp_price.value())
             if buy_price <= 0:
                 QMessageBox.warning(
-                    self, "Données Incomplètes",
-                    "Le prix unitaire d'achat HT doit être renseigné et strictement supérieur à zéro."
+                    self, tr("procurement.reception_dialog.msg_incomplete_title"),
+                    tr("procurement.reception_dialog.msg_price_gt_zero")
                 )
                 self.inp_price.setFocus()
                 return
@@ -704,20 +458,19 @@ class ReceptionDialogLogicMixin:
             u_id   = self.get_current_user_id()
             mgr    = self.manager.reception if hasattr(self.manager, 'reception') else self.manager
 
-            factor       = float(self.cb_unit_type.currentData() or 1.0)
-            effective_qty= qty * factor
+            effective_qty = qty
 
             if self.current_editing_row != -1:
                 old_meta       = self.table_items.item(self.current_editing_row, 0).data(Qt.UserRole)
                 barcode_to_save= old_meta.get('Internal_Barcode')
+                chosen_color   = str(old_meta.get('Color_Finish') or '').strip()
+                chosen_ref     = str(old_meta.get('Ref_Code') or p_data.get('Primary_Ref') or p_data.get('Manuf_Cat_No') or '').strip()
             else:
                 barcode_to_save= self.generate_internal_barcode()
+                chosen_color   = ""
+                chosen_ref     = str(p_data.get('Primary_Ref') or p_data.get('Manuf_Cat_No') or '').strip()
 
             current_po_id = self.po_data.get('PO_ID')
-
-            chosen_color = self.cb_color.currentText().strip() if hasattr(self, 'cb_color') else ""
-            if chosen_color.startswith("---"):
-                chosen_color = ""
 
             base_line_ht = effective_qty * buy_price
             rem_input = float(self.inp_remise.value())
@@ -725,8 +478,6 @@ class ReceptionDialogLogicMixin:
                 disc_pct = rem_input
             else:
                 disc_pct = min(100.0, (rem_input / base_line_ht) * 100.0) if base_line_ht > 0 else 0.0
-
-            chosen_ref = (self.cb_ref.currentData() or '').strip() if hasattr(self, 'cb_ref') else ""
 
             line_data = {
                 "BR_ID":               self.br_id,
@@ -758,16 +509,16 @@ class ReceptionDialogLogicMixin:
                 self.load_items_from_db()
                 self.clear_inputs()
             else:
-                QMessageBox.critical(self, "Erreur", msg)
+                QMessageBox.critical(self, tr("common.error"), msg)
 
         except Exception as e:
-            QMessageBox.critical(self, "Erreur", str(e))
+            QMessageBox.critical(self, tr("common.error"), str(e))
 
     def load_item_for_edit(self):
         try:
             row = self.table_items.currentRow()
             if row < 0:
-                QMessageBox.warning(self, "Attention", "Veuillez sélectionner une ligne.")
+                QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.reception_dialog.msg_select_row"))
                 return
 
             item_0 = self.table_items.item(row, 0)
@@ -784,20 +535,8 @@ class ReceptionDialogLogicMixin:
                     self.cb_product.setCurrentIndex(i)
                     break
 
-            factor      = float(meta.get('factor', 1.0))
-            qty_display = quantity_to_int(float(meta.get('Qty_Received', 0)) / factor)
+            qty_display = quantity_to_int(float(meta.get('Qty_Received', 0)))
             self.inp_qty.setValue(qty_display)
-
-            idx_unit = self.cb_unit_type.findText(meta.get('Unit_Label', ''))
-            if idx_unit >= 0:
-                self.cb_unit_type.setCurrentIndex(idx_unit)
-
-            col = meta.get('Color_Finish')
-            p_curr = self.cb_product.currentData()
-            if not col and p_curr:
-                col = p_curr.get('Color_Finish')
-            self.set_selected_color(col or "")
-            self._load_product_references(p_curr, selected_ref=meta.get('Ref_Code') or '')
 
             self.chk_tva.setChecked(float(meta.get('Tax_Rate_Percent', 0)) > 0)
             self.inp_price.setValue(float(meta.get('Unit_Price_Received', 0.0)))
@@ -827,12 +566,12 @@ class ReceptionDialogLogicMixin:
 
             from ui.theme_tokens import AMBER_OUTLINE_QSS
             self.current_editing_row = row
-            self.btn_add.setText(" Enregistrer Modif.")
+            self.btn_add.setText(tr("procurement.reception_dialog.btn_save_edit"))
             self.btn_add.setStyleSheet(AMBER_OUTLINE_QSS)
             self.calculate_live_item_ttc()
 
         except Exception as e:
-            QMessageBox.critical(self, "Erreur", f"Erreur de chargement: {str(e)}")
+            QMessageBox.critical(self, tr("common.error"), tr("procurement.reception_dialog.msg_load_edit_error", error=str(e)))
 
     def delete_selected_row(self):
         row = self.table_items.currentRow()
@@ -846,8 +585,8 @@ class ReceptionDialogLogicMixin:
             return
 
         if QMessageBox.question(
-            self, "Confirmation",
-            "Supprimer définitivement ce produit du stock ?",
+            self, tr("common.confirm"),
+            tr("procurement.reception_dialog.msg_confirm_delete"),
             QMessageBox.Yes | QMessageBox.No
         ) == QMessageBox.Yes:
             mgr = self.get_reception_mgr()
@@ -856,7 +595,7 @@ class ReceptionDialogLogicMixin:
                 mgr._recalculate_reception_totals(self.br_id)
                 self.load_items_from_db()
             else:
-                QMessageBox.warning(self, "Action Impossible", msg)
+                QMessageBox.warning(self, tr("procurement.reception_dialog.msg_action_impossible_title"), msg)
 
     # ------------------------------------------------------------------ #
     #  الطباعة                                                             #
@@ -872,14 +611,14 @@ class ReceptionDialogLogicMixin:
             lot          = (meta.get('Lot_Number') if meta else None) or self.table_items.item(row, 5).text()
             expiry       = (meta.get('Expiry_Date') if meta else None) or self.table_items.item(row, 6).text()
             qty          = int(meta.get('Qty_Received', 1))
-            copies, ok   = QInputDialog.getInt(self, "Impression", f"Copies pour {product_name}", qty, 1, 1000)
+            copies, ok   = QInputDialog.getInt(self, tr("procurement.reception_dialog.print_title"), tr("procurement.reception_dialog.print_copies_prompt", product=product_name), qty, 1, 1000)
             if ok:
                 self.printer.print_label(product_name, barcode_val, lot, expiry, copies)
 
     def open_bulk_print_dialog(self):
         """فتح نافذة الطباعة الجماعية."""
         if self.table_items.rowCount() == 0:
-            QMessageBox.information(self, "Info", "La liste est vide.")
+            QMessageBox.information(self, tr("procurement.reception_dialog.msg_info_title"), tr("procurement.reception_dialog.msg_empty_list"))
             return
 
         items_to_process = []
@@ -898,7 +637,7 @@ class ReceptionDialogLogicMixin:
             total_labels = 0
             for index, item in enumerate(selected):
                 qty    = int(item.get('Qty_Received', 1))
-                name   = item.get('Product_Name', 'Inconnu')
+                name   = item.get('Product_Name', tr("procurement.reception_dialog.unknown_product"))
                 barcode= item.get('Internal_Barcode', '')
                 lot    = item.get('Lot_Number', '')
                 expiry = str(item.get('Expiry_Date', ''))
@@ -909,7 +648,7 @@ class ReceptionDialogLogicMixin:
                     self.printer.print_label("----------------", "   ", "---", "---", 1)
 
             QMessageBox.information(
-                self, "Terminé", f"Ordre d'impression envoyé pour {total_labels} étiquettes."
+                self, tr("common.done"), tr("procurement.reception_dialog.msg_print_done", count=total_labels)
             )
 
     # ------------------------------------------------------------------ #
@@ -983,8 +722,6 @@ class ReceptionDialogLogicMixin:
 
     def clear_inputs(self):
         self.cb_product.setCurrentIndex(0)
-        self._load_product_references(None)
-        self.cb_unit_type.clear()
         self.cb_location.setCurrentIndex(0)
         self.inp_lot.clear()
         self.inp_qty.setValue(1)
@@ -995,7 +732,7 @@ class ReceptionDialogLogicMixin:
         self.inp_expiry.setDate(QDate.currentDate().addYears(2))
         self.chk_tva.setChecked(False)
         self.current_editing_row = -1
-        self.btn_add.setText(" Ajouter")
+        self.btn_add.setText(tr("procurement.reception_dialog.btn_add"))
         self.btn_add.setStyleSheet("")
         self.cb_product.setFocus()
 

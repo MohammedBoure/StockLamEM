@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QSize, QTimer
 from PySide6.QtGui import QAction, QColor, QFont, QBrush
 
+from i18n import get_translator, is_rtl, tr
 from ui.widgets.master_data.dialogs import ClientDialog
 from .client_statement_dialog import ClientStatementDialog
 from .client_versements_dialog import ClientVersementsDialog
@@ -38,8 +39,13 @@ class ClientsTab(QWidget):
         self._is_loading = False
         self._has_more = True
         self._loaded_ids = set()
+        self._initialized = False
 
         self.init_ui()
+        self.retranslate_ui()
+        self._initialized = True
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+        self.load_clients_data(reset=True)
 
     def init_ui(self):
         main_layout = QVBoxLayout(self)
@@ -69,11 +75,11 @@ class ClientsTab(QWidget):
         lbl_icon.setPixmap(get_duotone_icon("clients", 20).pixmap(20, 20))
         t_layout.addWidget(lbl_icon)
 
-        lbl_title = QLabel("Répertoire des Clients")
-        lbl_title.setStyleSheet("font-size: 14px; font-weight: 800; color: #1E293B;")
-        t_layout.addWidget(lbl_title)
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet("font-size: 14px; font-weight: 800; color: #1E293B;")
+        t_layout.addWidget(self.lbl_title)
 
-        self.lbl_counter = QLabel("0 client(s)")
+        self.lbl_counter = QLabel()
         self.lbl_counter.setStyleSheet("""
             QLabel {
                 background-color: #E6F4F1;
@@ -91,7 +97,6 @@ class ClientsTab(QWidget):
 
         # Search Bar with Debounce
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Rechercher par N° Client, nom, téléphone, email, ville...")
         self.search_input.setFixedHeight(36)
         self.search_input.setStyleSheet("""
             QLineEdit {
@@ -114,7 +119,7 @@ class ClientsTab(QWidget):
         t_layout.addWidget(self.search_input, 1)
 
         # Action Buttons
-        self.add_button = QPushButton("Nouveau Client")
+        self.add_button = QPushButton()
         self.add_button.setIcon(get_duotone_icon("add_client", 16))
         self.add_button.setIconSize(QSize(16, 16))
         self.add_button.setCursor(Qt.PointingHandCursor)
@@ -135,7 +140,7 @@ class ClientsTab(QWidget):
         self.add_button.clicked.connect(self.open_add_dialog)
         t_layout.addWidget(self.add_button)
 
-        self.btn_statement_top = QPushButton("Relevé de Compte")
+        self.btn_statement_top = QPushButton()
         self.btn_statement_top.setIcon(get_duotone_icon("statement", 14))
         self.btn_statement_top.setIconSize(QSize(14, 14))
         self.btn_statement_top.setCursor(Qt.PointingHandCursor)
@@ -156,12 +161,11 @@ class ClientsTab(QWidget):
         self.btn_statement_top.clicked.connect(self.open_statement_dialog)
         t_layout.addWidget(self.btn_statement_top)
 
-        self.btn_versements = QPushButton("Versements")
+        self.btn_versements = QPushButton()
         self.btn_versements.setIcon(get_duotone_icon("kpi_wallet", 14))
         self.btn_versements.setIconSize(QSize(14, 14))
         self.btn_versements.setCursor(Qt.PointingHandCursor)
         self.btn_versements.setFixedHeight(36)
-        self.btn_versements.setToolTip("Consulter l'historique des versements et le solde portefeuille du client")
         self.btn_versements.setStyleSheet("""
             QPushButton {
                 background-color: #FFFFFF;
@@ -178,7 +182,7 @@ class ClientsTab(QWidget):
         self.btn_versements.clicked.connect(self.open_versements_dialog)
         t_layout.addWidget(self.btn_versements)
 
-        self.refresh_button = QPushButton("Actualiser")
+        self.refresh_button = QPushButton()
         self.refresh_button.setIcon(get_duotone_icon("refresh", 14))
         self.refresh_button.setIconSize(QSize(14, 14))
         self.refresh_button.setCursor(Qt.PointingHandCursor)
@@ -203,12 +207,7 @@ class ClientsTab(QWidget):
 
         # --- Table Widget with Dense Data & Lazy Loading on Scroll ---
         self.clients_table = QTableWidget()
-        columns = [
-            "ID", "Nom du Client", "N° Client", "Contact", "Téléphone", "Email",
-            "Ville", "Catégorie", "Plafond Crédit", "Solde Actuel", "NIF", "RC"
-        ]
-        self.clients_table.setColumnCount(len(columns))
-        self.clients_table.setHorizontalHeaderLabels(columns)
+        self.clients_table.setColumnCount(12)
 
         self.clients_table.setStyleSheet("""
             QTableWidget {
@@ -292,11 +291,11 @@ class ClientsTab(QWidget):
         actions_layout.setContentsMargins(4, 2, 4, 2)
         actions_layout.setSpacing(10)
 
-        self.lbl_lazy_status = QLabel("Chargement initial des clients...")
+        self.lbl_lazy_status = QLabel()
         self.lbl_lazy_status.setStyleSheet("font-size: 12px; color: #64748B; font-weight: 600;")
         actions_layout.addWidget(self.lbl_lazy_status)
 
-        self.btn_load_more = QPushButton("Charger plus de clients...")
+        self.btn_load_more = QPushButton()
         self.btn_load_more.setCursor(Qt.PointingHandCursor)
         self.btn_load_more.setFixedHeight(30)
         self.btn_load_more.setStyleSheet("""
@@ -317,7 +316,7 @@ class ClientsTab(QWidget):
 
         actions_layout.addStretch()
 
-        self.statement_button = QPushButton("Relevé de Compte")
+        self.statement_button = QPushButton()
         self.statement_button.setIcon(get_duotone_icon("statement", 13))
         self.statement_button.setIconSize(QSize(13, 13))
         self.statement_button.setCursor(Qt.PointingHandCursor)
@@ -337,7 +336,7 @@ class ClientsTab(QWidget):
         self.statement_button.clicked.connect(self.open_statement_dialog)
         actions_layout.addWidget(self.statement_button)
 
-        self.edit_button = QPushButton("Modifier")
+        self.edit_button = QPushButton()
         self.edit_button.setIcon(get_duotone_icon("edit", 13))
         self.edit_button.setIconSize(QSize(13, 13))
         self.edit_button.setCursor(Qt.PointingHandCursor)
@@ -357,7 +356,7 @@ class ClientsTab(QWidget):
         self.edit_button.clicked.connect(self.open_edit_dialog)
         actions_layout.addWidget(self.edit_button)
 
-        self.delete_button = QPushButton("Supprimer")
+        self.delete_button = QPushButton()
         self.delete_button.setIcon(get_duotone_icon("trash", 13))
         self.delete_button.setIconSize(QSize(13, 13))
         self.delete_button.setCursor(Qt.PointingHandCursor)
@@ -379,8 +378,38 @@ class ClientsTab(QWidget):
 
         main_layout.addLayout(actions_layout)
 
-        # Initial Lazy Load
-        self.load_clients_data(reset=True)
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.lbl_title.setText(tr("clients.tab.title"))
+        self.search_input.setPlaceholderText(tr("clients.tab.search_placeholder"))
+        self.add_button.setText(tr("clients.tab.btn_add"))
+        self.btn_statement_top.setText(tr("clients.tab.btn_statement"))
+        self.btn_versements.setText(tr("clients.tab.btn_versements"))
+        self.btn_versements.setToolTip(tr("clients.tab.btn_versements_tip"))
+        self.refresh_button.setText(tr("clients.tab.btn_refresh"))
+        self.clients_table.setHorizontalHeaderLabels([
+            tr("clients.tab.headers.id"),
+            tr("clients.tab.headers.name"),
+            tr("clients.tab.headers.code"),
+            tr("clients.tab.headers.contact"),
+            tr("clients.tab.headers.phone"),
+            tr("clients.tab.headers.email"),
+            tr("clients.tab.headers.city"),
+            tr("clients.tab.headers.tier"),
+            tr("clients.tab.headers.credit_limit"),
+            tr("clients.tab.headers.balance"),
+            tr("clients.tab.headers.nif"),
+            tr("clients.tab.headers.rc"),
+        ])
+        self.btn_load_more.setText(tr("clients.tab.btn_load_more"))
+        self.statement_button.setText(tr("clients.tab.btn_statement"))
+        self.edit_button.setText(tr("clients.tab.btn_edit"))
+        self.delete_button.setText(tr("clients.tab.btn_delete"))
+        if self._initialized and (self._loaded_ids or self._total_count > 0):
+            self.load_clients_data(reset=True)
+        else:
+            self.lbl_counter.setText(tr("clients.tab.counter_initial"))
+            self.lbl_lazy_status.setText(tr("clients.tab.status_loading"))
 
     def _create_centered_item(self, text, is_numeric=False):
         item = QTableWidgetItem()
@@ -479,18 +508,20 @@ class ClientsTab(QWidget):
 
             # Update counter & status
             loaded_count = self.clients_table.rowCount()
-            self.lbl_counter.setText(f"{loaded_count} / {self._total_count} client{'s' if self._total_count > 1 else ''}")
+            self.lbl_counter.setText(
+                tr("clients.tab.counter_paged", loaded=loaded_count, total=self._total_count, plural="s" if self._total_count > 1 else "")
+            )
 
             if self._has_more:
-                self.lbl_lazy_status.setText(f"Affichage de {loaded_count} sur {self._total_count} clients (défilez pour charger la suite)")
+                self.lbl_lazy_status.setText(tr("clients.tab.status_more", loaded=loaded_count, total=self._total_count))
                 self.btn_load_more.setVisible(True)
             else:
-                self.lbl_lazy_status.setText(f"Tous les clients sont affichés ({loaded_count} clients au total)")
+                self.lbl_lazy_status.setText(tr("clients.tab.status_all", loaded=loaded_count))
                 self.btn_load_more.setVisible(False)
 
         except Exception as e:
             logger.error(f"Error lazy loading clients: {e}", exc_info=True)
-            self.lbl_lazy_status.setText(f"Erreur de chargement: {str(e)}")
+            self.lbl_lazy_status.setText(tr("clients.tab.status_error", error=str(e)))
         finally:
             self._is_loading = False
 
@@ -499,11 +530,12 @@ class ClientsTab(QWidget):
         self.clients_table.setSortingEnabled(False)
 
         tier_map = {
-            'Prix_1': 'Prix 1 (Détail)',
-            'Prix_2': 'Prix 2 (Demi-Gros)',
-            'Prix_3': 'Prix 3 (Gros)',
-            'Prix_4': 'Prix 4 (Super-Gros)'
+            'Prix_1': tr("clients.tab.tiers.Prix_1"),
+            'Prix_2': tr("clients.tab.tiers.Prix_2"),
+            'Prix_3': tr("clients.tab.tiers.Prix_3"),
+            'Prix_4': tr("clients.tab.tiers.Prix_4"),
         }
+        currency = tr("clients.tab.currency")
 
         for c in clients_batch:
             cid = c.get('Client_ID')
@@ -552,14 +584,14 @@ class ClientsTab(QWidget):
 
             # 8. Plafond Crédit
             limit_val = float(c.get('Credit_Limit') or 0.0)
-            item_limit = QTableWidgetItem(f"{format_money(limit_val)} DA" if limit_val > 0 else "Illimité")
+            item_limit = QTableWidgetItem(f"{format_money(limit_val)} {currency}" if limit_val > 0 else tr("clients.tab.unlimited"))
             item_limit.setData(Qt.EditRole, limit_val)
             item_limit.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             self.clients_table.setItem(row_idx, 8, item_limit)
 
             # 9. Solde Actuel avec Badge Pastel
             bal_val = float(c.get('Current_Balance') or 0.0)
-            item_bal = QTableWidgetItem(f"{format_money(bal_val)} DA")
+            item_bal = QTableWidgetItem(f"{format_money(bal_val)} {currency}")
             item_bal.setData(Qt.EditRole, bal_val)
             item_bal.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             item_bal.setFont(QFont("Segoe UI", 9, QFont.Bold))
@@ -592,12 +624,12 @@ class ClientsTab(QWidget):
                 if res:
                     self.load_clients_data(reset=True)
                 else:
-                    QMessageBox.warning(self, "Erreur", "Ce nom de client existe déjà ou une erreur est survenue.")
+                    QMessageBox.warning(self, tr("clients.tab.title_error"), tr("clients.tab.msg_add_error"))
 
     def open_edit_dialog(self):
         row = self.clients_table.currentRow()
         if row < 0:
-            QMessageBox.warning(self, "Sélection", "Veuillez sélectionner un client à modifier.")
+            QMessageBox.warning(self, tr("clients.tab.title_selection"), tr("clients.tab.msg_select_edit"))
             return
 
         client_id_item = self.clients_table.item(row, 0)
@@ -607,7 +639,7 @@ class ClientsTab(QWidget):
 
         client_data = self.client_manager.get_client_by_id(client_id)
         if not client_data:
-            QMessageBox.warning(self, "Erreur", "Données introuvables.")
+            QMessageBox.warning(self, tr("clients.tab.title_error"), tr("clients.tab.msg_not_found"))
             return
 
         dialog = ClientDialog(self, client_data)
@@ -617,12 +649,12 @@ class ClientsTab(QWidget):
                 if self.client_manager.update_client(client_id, **new_data):
                     self.load_clients_data(reset=True)
                 else:
-                    QMessageBox.warning(self, "Erreur", "Impossible de mettre à jour le client.")
+                    QMessageBox.warning(self, tr("clients.tab.title_error"), tr("clients.tab.msg_update_error"))
 
     def delete_client(self):
         row = self.clients_table.currentRow()
         if row < 0:
-            QMessageBox.warning(self, "Sélection", "Veuillez sélectionner un client à supprimer.")
+            QMessageBox.warning(self, tr("clients.tab.title_selection"), tr("clients.tab.msg_select_delete"))
             return
 
         client_id = int(self.clients_table.item(row, 0).text())
@@ -630,8 +662,8 @@ class ClientsTab(QWidget):
 
         confirm = QMessageBox.question(
             self,
-            "Confirmation",
-            f"Êtes-vous sûr de vouloir supprimer le client « {client_name} » ?",
+            tr("clients.tab.title_confirm"),
+            tr("clients.tab.msg_delete_confirm", name=client_name),
             QMessageBox.Yes | QMessageBox.No
         )
 
@@ -641,14 +673,14 @@ class ClientsTab(QWidget):
             else:
                 QMessageBox.warning(
                     self,
-                    "Erreur",
-                    "Impossible de supprimer le client. Il est peut-être associé à des factures ou opérations existantes."
+                    tr("clients.tab.title_error"),
+                    tr("clients.tab.msg_delete_blocked")
                 )
 
     def open_statement_dialog(self):
         row = self.clients_table.currentRow()
         if row < 0:
-            QMessageBox.warning(self, "Sélection", "Veuillez sélectionner un client pour afficher son relevé de compte.")
+            QMessageBox.warning(self, tr("clients.tab.title_selection"), tr("clients.tab.msg_select_statement"))
             return
 
         client_id_item = self.clients_table.item(row, 0)
@@ -699,19 +731,19 @@ class ClientsTab(QWidget):
             }
         """)
 
-        act_statement = QAction("Relevé de Compte", self)
+        act_statement = QAction(tr("clients.tab.ctx_statement"), self)
         act_statement.setIcon(get_duotone_icon("statement", 14))
         act_statement.triggered.connect(self.open_statement_dialog)
 
-        act_versements = QAction("Versements & Solde", self)
+        act_versements = QAction(tr("clients.tab.ctx_versements"), self)
         act_versements.setIcon(get_duotone_icon("kpi_wallet", 14))
         act_versements.triggered.connect(self.open_versements_dialog)
 
-        act_edit = QAction("Modifier le Client", self)
+        act_edit = QAction(tr("clients.tab.ctx_edit"), self)
         act_edit.setIcon(get_duotone_icon("edit", 14))
         act_edit.triggered.connect(self.open_edit_dialog)
 
-        act_delete = QAction("Supprimer le Client", self)
+        act_delete = QAction(tr("clients.tab.ctx_delete"), self)
         act_delete.setIcon(get_duotone_icon("trash", 14))
         act_delete.triggered.connect(self.delete_client)
 

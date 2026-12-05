@@ -7,15 +7,8 @@ import logging
 from ._table import _can_view_financials
 
 def apply_role_permissions(self, role=None):
-    """إخفاء البيانات المالية تماماً لمن لا يملك الصلاحية"""
-
-    if role == 'Technician':
-        hide_fin = True
-    elif role in ('Admin', 'Pharmacist', 'Manager'):
-        hide_fin = False
-    else:
-        # استخدام الدالة الديناميكية للتحقق من صلاحية "tab_inv_financials"
-        hide_fin = not _can_view_financials(self)
+    """إخفاء البيانات المالية تماماً لمن لا يملك صلاحية tab_inv_financials الصريحة."""
+    hide_fin = not _can_view_financials(self)
 
     self.table.setColumnHidden(3, True)  # Prix U. HT toujours masqué
     for col in (4, 5, 6, 19, 20, 21):

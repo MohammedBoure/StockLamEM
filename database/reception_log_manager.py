@@ -346,6 +346,18 @@ class ReceptionLogManager:
             logging.error(f"Error recalculating totals: {e}")
             
 
+    def _resolve_default_location_id(self, cursor) -> int:
+        """Retourne le premier emplacement disponible ou crée un emplacement par défaut."""
+        cursor.execute("SELECT Location_ID FROM Locations ORDER BY Location_ID ASC LIMIT 1")
+        row = cursor.fetchone()
+        if row:
+            return int(row[0] if not isinstance(row, dict) else row["Location_ID"])
+        cursor.execute(
+            "INSERT INTO Locations (Location_Name, Storage_Type) VALUES (%s, %s)",
+            ("Stock Principal", "Sec"),
+        )
+        return int(cursor.lastrowid)
+
     def add_reception_line(self, line_data: Dict) -> Tuple[bool, str]:
         """إضافة سطر جديد (Batch) مع تسجيل PO_ID وحركة مخزنية."""
         conn = None
@@ -355,6 +367,8 @@ class ReceptionLogManager:
             conn = self.db.get_raw_connection()
             conn.start_transaction()
             cursor = conn.cursor()
+            if not line_data.get('Location_ID'):
+                line_data['Location_ID'] = self._resolve_default_location_id(cursor)
             self._acquire_barcode_generation_lock(cursor)
             barcode_lock_acquired = True
 
@@ -496,6 +510,8 @@ class ReceptionLogManager:
             barcode_to_save = old_data.get('Internal_Barcode')
 
             # 2. تحديث الباتش
+            if not line_data.get('Location_ID'):
+                line_data['Location_ID'] = old_data.get('Location_ID') or self._resolve_default_location_id(cursor)
             query = """
                 UPDATE Inventory_Batches 
                 SET Product_ID=%s, Location_ID=%s, Quantity_Initial=%s, Quantity_Current=%s,

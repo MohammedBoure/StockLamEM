@@ -26,6 +26,7 @@ from ui.widgets.procurement.po_list_view import PurchaseOrderListView
 from ui.formatting import format_quantity
 from ui.widgets.settings.pdf.pdf_stamp import fit_stamp_size_cm, get_active_stamp, SignatureFooter
 from ui.widgets.settings.local_settings import get_local_settings_store
+from i18n import get_translator, is_rtl, tr
 
 
 def get_resource_path(relative_path):
@@ -40,6 +41,8 @@ class ProcurementTab(QWidget):
         super().__init__()
         self.data_manager = data_manager
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -69,6 +72,18 @@ class ProcurementTab(QWidget):
         self.po_tab.po_view.view_receptions_requested.connect(self.on_view_receptions_requested)
         
         layout.addWidget(self.tabs)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        for tab_widget, key in (
+            (self.po_tab, "procurement.tabs.po"),
+            (self.history_tab, "procurement.tabs.reception_history"),
+            (self.credit_tab, "procurement.tabs.credit_notes"),
+            (self.reclamation_tab, "procurement.tabs.reclamations"),
+        ):
+            idx = self.tabs.indexOf(tab_widget)
+            if idx != -1:
+                self.tabs.setTabText(idx, tr(key))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -120,6 +135,8 @@ class PurchaseOrdersTab(QWidget):
         self.sent_btn_style = AMBER_OUTLINE_QSS
         self._label_color = TEXT_BODY
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -138,8 +155,8 @@ class PurchaseOrdersTab(QWidget):
         start_of_year = QDate(today.year(), 1, 1)
         end_of_year = QDate(today.year(), 12, 31)
 
-        lbl_du = QLabel("Du:")
-        lbl_du.setStyleSheet(f"font-weight: 600; color: {self._label_color};")
+        self.lbl_du = QLabel()
+        self.lbl_du.setStyleSheet(f"font-weight: 600; color: {self._label_color};")
         
         self.date_from = QDateEdit()
         self.date_from.setCalendarPopup(True)
@@ -148,8 +165,8 @@ class PurchaseOrdersTab(QWidget):
         self.date_from.setFixedWidth(140)
         self.date_from.dateChanged.connect(self.refresh_orders)
 
-        lbl_au = QLabel("Au:")
-        lbl_au.setStyleSheet(f"font-weight: 600; color: {self._label_color};")
+        self.lbl_au = QLabel()
+        self.lbl_au.setStyleSheet(f"font-weight: 600; color: {self._label_color};")
 
         self.date_to = QDateEdit()
         self.date_to.setCalendarPopup(True)
@@ -158,29 +175,29 @@ class PurchaseOrdersTab(QWidget):
         self.date_to.setFixedWidth(140)
         self.date_to.dateChanged.connect(self.refresh_orders)
 
-        btn_add = QPushButton("+ Créer Commande")
-        btn_add.setMinimumHeight(34)
-        btn_add.clicked.connect(self.open_add_dialog)
-        btn_add.setStyleSheet(self.primary_btn_style)
+        self.btn_add = QPushButton()
+        self.btn_add.setMinimumHeight(34)
+        self.btn_add.clicked.connect(self.open_add_dialog)
+        self.btn_add.setStyleSheet(self.primary_btn_style)
 
-        btn_mark_sent = QPushButton("Soumettre la demande")
-        btn_mark_sent.setMinimumHeight(34)
-        btn_mark_sent.setStyleSheet(self.sent_btn_style)
-        btn_mark_sent.clicked.connect(self.confirm_order_sent)
+        self.btn_mark_sent = QPushButton()
+        self.btn_mark_sent.setMinimumHeight(34)
+        self.btn_mark_sent.setStyleSheet(self.sent_btn_style)
+        self.btn_mark_sent.clicked.connect(self.confirm_order_sent)
 
-        btn_pdf = QPushButton("Bon de Commande (PDF)")
-        btn_pdf.setMinimumHeight(34)
-        btn_pdf.clicked.connect(self.export_po_pdf)
-        btn_pdf.setStyleSheet(self.btn_style)
+        self.btn_pdf = QPushButton()
+        self.btn_pdf.setMinimumHeight(34)
+        self.btn_pdf.clicked.connect(self.export_po_pdf)
+        self.btn_pdf.setStyleSheet(self.btn_style)
 
-        btn_refresh = QPushButton("Actualiser")
-        btn_refresh.setMinimumHeight(34)
-        btn_refresh.clicked.connect(self.refresh_orders)
-        btn_refresh.setStyleSheet(self.btn_style)
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setMinimumHeight(34)
+        self.btn_refresh.clicked.connect(self.refresh_orders)
+        self.btn_refresh.setStyleSheet(self.btn_style)
         
-        controls.addWidget(lbl_du)
+        controls.addWidget(self.lbl_du)
         controls.addWidget(self.date_from)
-        controls.addWidget(lbl_au)
+        controls.addWidget(self.lbl_au)
         controls.addWidget(self.date_to)
         
         line = QFrame()
@@ -188,18 +205,27 @@ class PurchaseOrdersTab(QWidget):
         line.setFrameShadow(QFrame.Sunken)
         controls.addWidget(line)
         
-        controls.addWidget(btn_add)
-        controls.addWidget(btn_mark_sent)
+        controls.addWidget(self.btn_add)
+        controls.addWidget(self.btn_mark_sent)
         controls.addSpacing(20) 
-        controls.addWidget(btn_pdf)
+        controls.addWidget(self.btn_pdf)
         controls.addStretch() 
-        controls.addWidget(btn_refresh)
+        controls.addWidget(self.btn_refresh)
         
         layout.addWidget(toolbar_frame)
         
         # هنا يتم إنشاء po_view الذي يحتوي على الإشارة الجديدة
         self.po_view = PurchaseOrderListView(self.manager)
         layout.addWidget(self.po_view)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.lbl_du.setText(tr("procurement.po.lbl_from"))
+        self.lbl_au.setText(tr("procurement.po.lbl_to"))
+        self.btn_add.setText(tr("procurement.po.btn_create"))
+        self.btn_mark_sent.setText(tr("procurement.po.btn_submit"))
+        self.btn_pdf.setText(tr("procurement.po.btn_pdf"))
+        self.btn_refresh.setText(tr("procurement.po.btn_refresh"))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -213,15 +239,15 @@ class PurchaseOrdersTab(QWidget):
     def confirm_order_sent(self):
         order = self.po_view.get_selected_order()
         if not order:
-            QMessageBox.warning(self, "Sélection", "Veuillez sélectionner une commande.")
+            QMessageBox.warning(self, tr("procurement.po.msg_select_title"), tr("procurement.po.msg_select_order"))
             return
 
         if order['Status'] != 'Draft':
-            QMessageBox.warning(self, "État", "Seules les commandes 'Draft' peuvent être marquées كـ Envoyée.")
+            QMessageBox.warning(self, tr("procurement.po.msg_state_title"), tr("procurement.po.msg_only_draft"))
             return
 
-        confirm = QMessageBox.question(self, "Confirmation", 
-                                     f"Marquer la commande #{order['PO_ID']} 'Envoyée' ?",
+        confirm = QMessageBox.question(self, tr("procurement.po.msg_confirm_title"), 
+                                     tr("procurement.po.msg_confirm_sent", po_id=order['PO_ID']),
                                      QMessageBox.Yes | QMessageBox.No)
         
         if confirm == QMessageBox.Yes:
@@ -230,7 +256,7 @@ class PurchaseOrdersTab(QWidget):
                     self.refresh_orders()
                     self.data_changed.emit()
             except Exception as e:
-                QMessageBox.critical(self, "Erreur", f"Échec : {e}")
+                QMessageBox.critical(self, tr("procurement.po.msg_error_title"), tr("procurement.po.msg_fail", error=e))
 
     def open_add_dialog(self):
         try:
@@ -246,14 +272,14 @@ class PurchaseOrdersTab(QWidget):
     def export_po_pdf(self):
         order_summary = self.po_view.get_selected_order()
         if not order_summary:
-            QMessageBox.warning(self, "Avertissement", "Veuillez sélectionner une commande.")
+            QMessageBox.warning(self, tr("procurement.po.msg_warn_title"), tr("procurement.po.msg_select_order"))
             return
 
         po_id = order_summary['PO_ID']
         full_data = self.manager.po.get_full_order_details(po_id)
 
         if not full_data or not full_data.get('Details'):
-            QMessageBox.warning(self, "Avertissement", "Aucun détail trouvé.")
+            QMessageBox.warning(self, tr("procurement.po.msg_warn_title"), tr("procurement.po.msg_no_details"))
             return
 
         raw_po_id = str(po_id).strip()
@@ -269,15 +295,15 @@ class PurchaseOrdersTab(QWidget):
             local_store = get_local_settings_store(self.manager)
             settings = local_store.load_merged_pdf_settings()
         except Exception as e:
-            QMessageBox.critical(self, "Error", f"Could not load settings: {e}")
+            QMessageBox.critical(self, tr("procurement.po.msg_settings_error_title"), tr("procurement.po.msg_settings_error", error=e))
             return
 
         safe_po_id = formatted_po_id.replace(" | ", "_")
         path, _ = QFileDialog.getSaveFileName(
             self,
-            "Enregistrer PDF",
+            tr("procurement.po.save_pdf_title"),
             f"BC_MODERNLAM_{safe_po_id}.pdf",
-            "PDF Files (*.pdf)"
+            tr("procurement.po.pdf_filter")
         )
         if not path:
             return
@@ -428,4 +454,4 @@ class PurchaseOrdersTab(QWidget):
 
         except Exception as e:
             logging.error(f"Erreur PDF: {e}")
-            QMessageBox.critical(self, "Erreur", f"Erreur: {str(e)}")
+            QMessageBox.critical(self, tr("procurement.po.msg_error_title"), tr("procurement.po.msg_pdf_error", error=str(e)))

@@ -56,8 +56,13 @@ class TestStockSortieAjustementAdminAuth(unittest.TestCase):
         mgr = self._make_mock_manager()
         dlg = AdminStockAuthDialog("Sortie de Stock", "Réfrigérateur 400L", data_manager=mgr)
 
-        # Non-admin role must be rejected
-        mgr.users.authenticate.return_value = {"User_ID": 3, "Username": "caissier", "Role": "Caissier"}
+        # Even Admin role without explicit tab_inv_stock_auth permission must be rejected
+        mgr.users.authenticate.return_value = {
+            "User_ID": 3,
+            "Username": "caissier",
+            "Role": "Admin",
+            "Permissions": {"tab_inv_list": True},
+        }
         dlg.txt_admin_user.setText("caissier")
         dlg.txt_password.setText("1234")
         with patch.object(QMessageBox, "warning") as mock_warn:
@@ -65,9 +70,14 @@ class TestStockSortieAjustementAdminAuth(unittest.TestCase):
             mock_warn.assert_called_once()
         self.assertFalse(dlg.approved)
 
-        # Admin role must be accepted
-        mgr.users.authenticate.return_value = {"User_ID": 7, "Username": "admin", "Role": "Admin"}
-        dlg.txt_admin_user.setText("admin")
+        # Any role with explicit tab_inv_stock_auth permission must be accepted
+        mgr.users.authenticate.return_value = {
+            "User_ID": 7,
+            "Username": "authorizer",
+            "Role": "Technician",
+            "Permissions": {"tab_inv_stock_auth": True},
+        }
+        dlg.txt_admin_user.setText("authorizer")
         dlg.txt_password.setText("secret")
         dlg._verify_credentials()
         self.assertTrue(dlg.approved)

@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from i18n import get_translator, is_rtl, tr
 from ui.icons import get_duotone_icon
 
 
@@ -32,10 +33,11 @@ class QuickClientDialog(QDialog):
         super().__init__(parent)
         self.data_manager = data_manager
         self.created_client: Optional[Dict[str, Any]] = None
-        self.setWindowTitle("Nouveau Client Rapide")
         self.setFixedWidth(440)
         self.setModal(True)
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _init_ui(self) -> None:
         self.setObjectName("QuickClientDialog")
@@ -107,9 +109,9 @@ class QuickClientDialog(QDialog):
         icon_lbl.setPixmap(get_duotone_icon("users", 20).pixmap(20, 20))
         header_layout.addWidget(icon_lbl)
 
-        title_lbl = QLabel("Création Rapide d'un Client")
-        title_lbl.setStyleSheet("font-size: 14px; font-weight: 800; color: #007572;")
-        header_layout.addWidget(title_lbl)
+        self.title_lbl = QLabel()
+        self.title_lbl.setStyleSheet("font-size: 14px; font-weight: 800; color: #007572;")
+        header_layout.addWidget(self.title_lbl)
         header_layout.addStretch()
         layout.addLayout(header_layout)
 
@@ -119,30 +121,31 @@ class QuickClientDialog(QDialog):
         form_grid.setHorizontalSpacing(10)
 
         # 1. Nom
-        form_grid.addWidget(QLabel("Nom complet / Raison Sociale * :"), 0, 0)
+        self.lbl_name = QLabel()
+        form_grid.addWidget(self.lbl_name, 0, 0)
         self.txt_name = QLineEdit()
-        self.txt_name.setPlaceholderText("Ex: SARL Electro Djazair, Amine Benali...")
         form_grid.addWidget(self.txt_name, 0, 1)
 
         # 2. Téléphone
-        form_grid.addWidget(QLabel("Numéro de Téléphone :"), 1, 0)
+        self.lbl_phone = QLabel()
+        form_grid.addWidget(self.lbl_phone, 1, 0)
         self.txt_phone = QLineEdit()
-        self.txt_phone.setPlaceholderText("Ex: 0550 12 34 56")
         form_grid.addWidget(self.txt_phone, 1, 1)
 
         # 3. Adresse
-        form_grid.addWidget(QLabel("Adresse / Ville :"), 2, 0)
+        self.lbl_address = QLabel()
+        form_grid.addWidget(self.lbl_address, 2, 0)
         self.txt_address = QLineEdit()
-        self.txt_address.setPlaceholderText("Ex: Bab Ezzouar, Alger")
         form_grid.addWidget(self.txt_address, 2, 1)
 
         # 4. Catégorie Tarifaire
-        form_grid.addWidget(QLabel("Tarif Client :"), 3, 0)
+        self.lbl_tier = QLabel()
+        form_grid.addWidget(self.lbl_tier, 3, 0)
         self.cbo_tier = QComboBox()
-        self.cbo_tier.addItem("Prix_1 (Prix Public / Comptoir)", "Prix_1")
-        self.cbo_tier.addItem("Prix_2 (Demi-Gros / Revendeur)", "Prix_2")
-        self.cbo_tier.addItem("Prix_3 (Grossiste B2B)", "Prix_3")
-        self.cbo_tier.addItem("Prix_4 (Partenaire Privilégié)", "Prix_4")
+        self.cbo_tier.addItem("", "Prix_1")
+        self.cbo_tier.addItem("", "Prix_2")
+        self.cbo_tier.addItem("", "Prix_3")
+        self.cbo_tier.addItem("", "Prix_4")
         form_grid.addWidget(self.cbo_tier, 3, 1)
 
         layout.addLayout(form_grid)
@@ -151,18 +154,18 @@ class QuickClientDialog(QDialog):
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
 
-        btn_cancel = QPushButton("Annuler")
-        btn_cancel.setObjectName("CancelBtn")
-        btn_cancel.setCursor(Qt.PointingHandCursor)
-        btn_cancel.clicked.connect(self.reject)
-        btn_layout.addWidget(btn_cancel)
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setObjectName("CancelBtn")
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.clicked.connect(self.reject)
+        btn_layout.addWidget(self.btn_cancel)
 
-        btn_save = QPushButton("Enregistrer le Client")
-        btn_save.setObjectName("SaveBtn")
-        btn_save.setIcon(get_duotone_icon("users", 14))
-        btn_save.setCursor(Qt.PointingHandCursor)
-        btn_save.clicked.connect(self._on_save)
-        btn_layout.addWidget(btn_save)
+        self.btn_save = QPushButton()
+        self.btn_save.setObjectName("SaveBtn")
+        self.btn_save.setIcon(get_duotone_icon("users", 14))
+        self.btn_save.setCursor(Qt.PointingHandCursor)
+        self.btn_save.clicked.connect(self._on_save)
+        btn_layout.addWidget(self.btn_save)
 
         layout.addLayout(btn_layout)
 
@@ -171,10 +174,37 @@ class QuickClientDialog(QDialog):
         self.txt_phone.returnPressed.connect(self._on_save)
         self.txt_address.returnPressed.connect(self._on_save)
 
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.quick_client.window_title"))
+        self.title_lbl.setText(tr("desks.quick_client.header_title"))
+        self.lbl_name.setText(tr("desks.quick_client.lbl_name"))
+        self.txt_name.setPlaceholderText(tr("desks.quick_client.name_placeholder"))
+        self.lbl_phone.setText(tr("desks.quick_client.lbl_phone"))
+        self.txt_phone.setPlaceholderText(tr("desks.quick_client.phone_placeholder"))
+        self.lbl_address.setText(tr("desks.quick_client.lbl_address"))
+        self.txt_address.setPlaceholderText(tr("desks.quick_client.address_placeholder"))
+        self.lbl_tier.setText(tr("desks.quick_client.lbl_tier"))
+        tier_keys = [
+            "desks.quick_client.tier_1",
+            "desks.quick_client.tier_2",
+            "desks.quick_client.tier_3",
+            "desks.quick_client.tier_4",
+        ]
+        for idx, key in enumerate(tier_keys):
+            if idx < self.cbo_tier.count():
+                self.cbo_tier.setItemText(idx, tr(key))
+        self.btn_cancel.setText(tr("desks.quick_client.btn_cancel"))
+        self.btn_save.setText(tr("desks.quick_client.btn_save"))
+
     def _on_save(self) -> None:
         name = self.txt_name.text().strip()
         if not name:
-            QMessageBox.warning(self, "Champ Requis", "Veuillez saisir le nom du client.")
+            QMessageBox.warning(
+                self,
+                tr("desks.quick_client.msg_required_title"),
+                tr("desks.quick_client.msg_required_body"),
+            )
             self.txt_name.setFocus()
             return
 
@@ -192,7 +222,11 @@ class QuickClientDialog(QDialog):
                     price_tier=tier,
                 )
             except Exception as err:
-                QMessageBox.critical(self, "Erreur Base de Données", f"Impossible d'enregistrer le client :\n{err}")
+                QMessageBox.critical(
+                    self,
+                    tr("desks.quick_client.msg_db_error_title"),
+                    tr("desks.quick_client.msg_db_error_body", err=err),
+                )
                 return
 
         self.created_client = {

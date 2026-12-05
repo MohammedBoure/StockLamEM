@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from .sav_kanban_view import IrreparableDefectModal, SAVReceptionDialog
@@ -78,7 +79,6 @@ class SAVReceptionResolutionDialog(QDialog):
         self.refund_amount = float(default_price or 0.0)
         self.notes = ""
 
-        self.setWindowTitle(f"Résolution SAV — {ticket.get('Ticket_Number', '')}")
         self.setMinimumWidth(420)
         self.setStyleSheet("""
             QDialog { background-color: #FFFFFF; color: #0F172A; }
@@ -99,62 +99,88 @@ class SAVReceptionResolutionDialog(QDialog):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(10)
 
-        lbl_info = QLabel(
-            f"<b>{ticket.get('Ticket_Number', '')}</b>  |  "
-            f"{ticket.get('Client_Name', 'Client')}  |  "
-            f"{ticket.get('Product_Name', '')}"
-        )
-        lbl_info.setStyleSheet("color: #0F172A; font-size: 12.5px; border: none; background: transparent;")
-        layout.addWidget(lbl_info)
+        self.lbl_info = QLabel()
+        self.lbl_info.setStyleSheet("color: #0F172A; font-size: 12.5px; border: none; background: transparent;")
+        layout.addWidget(self.lbl_info)
 
-        layout.addWidget(QLabel("Décision :"))
+        self.lbl_decision = QLabel()
+        layout.addWidget(self.lbl_decision)
         self.cbo_mode = QComboBox()
         self.cbo_mode.setFixedHeight(36)
-        self.cbo_mode.addItem("Bon état → Stock + Remb. Caisse", "GOOD_RESTOCK_CASH_REFUND")
-        self.cbo_mode.addItem("Endommagé → Remb. Caisse", "DAMAGED_CASH_REFUND")
-        self.cbo_mode.addItem("Endommagé → Avoir Portefeuille", "DAMAGED_VIRTUAL_VERSEMENT")
+        self.cbo_mode.addItem("", "GOOD_RESTOCK_CASH_REFUND")
+        self.cbo_mode.addItem("", "DAMAGED_CASH_REFUND")
+        self.cbo_mode.addItem("", "DAMAGED_VIRTUAL_VERSEMENT")
         layout.addWidget(self.cbo_mode)
 
-        layout.addWidget(QLabel("Montant (DA) :"))
+        self.lbl_amount = QLabel()
+        layout.addWidget(self.lbl_amount)
         self.spin_amount = QDoubleSpinBox()
         self.spin_amount.setFixedHeight(36)
         self.spin_amount.setRange(1.0, 99_999_999.0)
         self.spin_amount.setDecimals(2)
-        self.spin_amount.setSuffix(" DA")
         self.spin_amount.setValue(max(1.0, float(default_price or 1000.0)))
         layout.addWidget(self.spin_amount)
 
-        layout.addWidget(QLabel("Note :"))
+        self.lbl_note = QLabel()
+        layout.addWidget(self.lbl_note)
         self.txt_notes = QLineEdit()
         self.txt_notes.setFixedHeight(36)
-        self.txt_notes.setPlaceholderText("Optionnel...")
         layout.addWidget(self.txt_notes)
 
         btns = QHBoxLayout()
         btns.setContentsMargins(0, 6, 0, 0)
         btns.addStretch()
-        btn_cancel = QPushButton("Annuler")
-        btn_cancel.setFixedHeight(36)
-        btn_cancel.setCursor(Qt.PointingHandCursor)
-        btn_cancel.setStyleSheet(
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setFixedHeight(36)
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setStyleSheet(
             "QPushButton { background: #FFFFFF; color: #334155; font-weight: 600; "
             "border: 1px solid #CBD5E1; border-radius: 6px; padding: 0 16px; }"
             "QPushButton:hover { background: #F1F5F9; }"
         )
-        btn_cancel.clicked.connect(self.reject)
-        btns.addWidget(btn_cancel)
+        self.btn_cancel.clicked.connect(self.reject)
+        btns.addWidget(self.btn_cancel)
 
-        btn_ok = QPushButton("Valider")
-        btn_ok.setFixedHeight(36)
-        btn_ok.setCursor(Qt.PointingHandCursor)
-        btn_ok.setStyleSheet(
+        self.btn_ok = QPushButton()
+        self.btn_ok.setFixedHeight(36)
+        self.btn_ok.setCursor(Qt.PointingHandCursor)
+        self.btn_ok.setStyleSheet(
             "QPushButton { background-color: #0E7471; color: #FFFFFF; font-weight: 700; "
             "border: none; border-radius: 6px; padding: 0 18px; }"
             "QPushButton:hover { background-color: #0A5C59; }"
         )
-        btn_ok.clicked.connect(self._on_confirm)
-        btns.addWidget(btn_ok)
+        self.btn_ok.clicked.connect(self._on_confirm)
+        btns.addWidget(self.btn_ok)
         layout.addLayout(btns)
+
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("sav.resolution_dialog.title", ticket=self.ticket.get('Ticket_Number', '')))
+        client_name = self.ticket.get('Client_Name') or tr("sav.resolution_dialog.client_fallback")
+        self.lbl_info.setText(
+            f"<b>{self.ticket.get('Ticket_Number', '')}</b>  |  "
+            f"{client_name}  |  "
+            f"{self.ticket.get('Product_Name', '')}"
+        )
+        self.lbl_decision.setText(tr("sav.resolution_dialog.lbl_decision"))
+        mode_keys = {
+            "GOOD_RESTOCK_CASH_REFUND": "sav.resolution_dialog.mode_good",
+            "DAMAGED_CASH_REFUND": "sav.resolution_dialog.mode_damaged_cash",
+            "DAMAGED_VIRTUAL_VERSEMENT": "sav.resolution_dialog.mode_damaged_wallet",
+        }
+        for i in range(self.cbo_mode.count()):
+            code = self.cbo_mode.itemData(i)
+            if code in mode_keys:
+                self.cbo_mode.setItemText(i, tr(mode_keys[code]))
+        self.lbl_amount.setText(tr("sav.resolution_dialog.lbl_amount"))
+        self.spin_amount.setSuffix(tr("sav.resolution_dialog.amount_suffix"))
+        self.lbl_note.setText(tr("sav.resolution_dialog.lbl_note"))
+        self.txt_notes.setPlaceholderText(tr("sav.resolution_dialog.note_placeholder"))
+        self.btn_cancel.setText(tr("common.cancel"))
+        self.btn_ok.setText(tr("sav.resolution_dialog.btn_validate"))
 
     def _on_confirm(self) -> None:
         self.selected_mode = str(self.cbo_mode.currentData() or "GOOD_RESTOCK_CASH_REFUND")
@@ -180,7 +206,7 @@ class ActionCellWidget(QWidget):
         btn.setCursor(Qt.PointingHandCursor if enabled else Qt.ForbiddenCursor)
         effective_tooltip = tooltip or text
         if not enabled:
-            effective_tooltip = f"{effective_tooltip} (Action non autorisée)"
+            effective_tooltip = f"{effective_tooltip}{tr('sav.workspace.unauthorized_suffix')}"
         btn.setToolTip(effective_tooltip)
         if enabled:
             btn.setStyleSheet(f"""
@@ -267,6 +293,8 @@ class SAVWorkspaceTab(QWidget):
         """)
 
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_tickets()
 
     def _can_do(self, perm_key: str) -> bool:
@@ -297,19 +325,19 @@ class SAVWorkspaceTab(QWidget):
         self.tabs.tabBar().setObjectName("SAVTabBar")
         self.tabs.setIconSize(QSize(15, 15))
 
-        self.tab_all = self._create_stage_tab_widget(None, "Toutes")
-        self.tab_received = self._create_stage_tab_widget("SAV_RECEIVED", "Réception")
-        self.tab_sent_to_tech = self._create_stage_tab_widget("SAV_SENT_TO_TECH", "Atelier")
-        self.tab_returned = self._create_stage_tab_widget("SAV_RETURNED_FROM_TECH", "Prêts Restitution")
-        self.tab_closed = self._create_stage_tab_widget("SAV_CLOSED_DELIVERED", "Clôturés")
-        self.tab_irreparable = self._create_stage_tab_widget("IRREPARABLE", "Irréparables")
+        self.tab_all = self._create_stage_tab_widget(None, "")
+        self.tab_received = self._create_stage_tab_widget("SAV_RECEIVED", "")
+        self.tab_sent_to_tech = self._create_stage_tab_widget("SAV_SENT_TO_TECH", "")
+        self.tab_returned = self._create_stage_tab_widget("SAV_RETURNED_FROM_TECH", "")
+        self.tab_closed = self._create_stage_tab_widget("SAV_CLOSED_DELIVERED", "")
+        self.tab_irreparable = self._create_stage_tab_widget("IRREPARABLE", "")
 
-        self.tabs.addTab(self.tab_all, get_duotone_icon("wrench_sav", 15), "Toutes")
-        self.tabs.addTab(self.tab_received, get_duotone_icon("barcode_scan", 15), "Réception")
-        self.tabs.addTab(self.tab_sent_to_tech, get_duotone_icon("services", 15), "Atelier")
-        self.tabs.addTab(self.tab_returned, get_duotone_icon("check_circle", 15), "Prêts Restitution")
-        self.tabs.addTab(self.tab_closed, get_duotone_icon("truck_delivery", 15), "Clôturés")
-        self.tabs.addTab(self.tab_irreparable, get_duotone_icon("alert_warning", 15), "Irréparables")
+        self.tabs.addTab(self.tab_all, get_duotone_icon("wrench_sav", 15), "")
+        self.tabs.addTab(self.tab_received, get_duotone_icon("barcode_scan", 15), "")
+        self.tabs.addTab(self.tab_sent_to_tech, get_duotone_icon("services", 15), "")
+        self.tabs.addTab(self.tab_returned, get_duotone_icon("check_circle", 15), "")
+        self.tabs.addTab(self.tab_closed, get_duotone_icon("truck_delivery", 15), "")
+        self.tabs.addTab(self.tab_irreparable, get_duotone_icon("alert_warning", 15), "")
 
         sav_tab_perms = [
             (0, "tab_sav_all"),
@@ -344,14 +372,13 @@ class SAVWorkspaceTab(QWidget):
         ico.setPixmap(get_duotone_icon("wrench_sav", 20).pixmap(20, 20))
         h_layout.addWidget(ico)
 
-        lbl_title = QLabel("SAV")
-        lbl_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #0F172A;")
-        h_layout.addWidget(lbl_title)
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #0F172A;")
+        h_layout.addWidget(self.lbl_title)
 
         h_layout.addStretch()
 
         self.txt_global_search = QLineEdit()
-        self.txt_global_search.setPlaceholderText("Rechercher...")
         self.txt_global_search.setClearButtonEnabled(True)
         self.txt_global_search.setFixedHeight(34)
         self.txt_global_search.setFixedWidth(240)
@@ -371,7 +398,7 @@ class SAVWorkspaceTab(QWidget):
         self.txt_global_search.textChanged.connect(self._on_search_changed)
         h_layout.addWidget(self.txt_global_search)
 
-        btn_intake = QPushButton("+ Réceptionner")
+        btn_intake = QPushButton()
         btn_intake.setIcon(get_duotone_icon("wrench_sav", 15))
         btn_intake.setIconSize(QSize(15, 15))
         btn_intake.setFixedHeight(34)
@@ -393,12 +420,12 @@ class SAVWorkspaceTab(QWidget):
         self.btn_intake = btn_intake
         h_layout.addWidget(btn_intake)
 
-        btn_refresh = QPushButton("Actualiser")
-        btn_refresh.setIcon(get_duotone_icon("refresh", 14))
-        btn_refresh.setIconSize(QSize(14, 14))
-        btn_refresh.setCursor(Qt.PointingHandCursor)
-        btn_refresh.setFixedHeight(34)
-        btn_refresh.setStyleSheet("""
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setIcon(get_duotone_icon("refresh", 14))
+        self.btn_refresh.setIconSize(QSize(14, 14))
+        self.btn_refresh.setCursor(Qt.PointingHandCursor)
+        self.btn_refresh.setFixedHeight(34)
+        self.btn_refresh.setStyleSheet("""
             QPushButton {
                 background-color: #FFFFFF;
                 color: #334155;
@@ -414,8 +441,8 @@ class SAVWorkspaceTab(QWidget):
                 border-color: #0E7471;
             }
         """)
-        btn_refresh.clicked.connect(self.refresh_tickets)
-        h_layout.addWidget(btn_refresh)
+        self.btn_refresh.clicked.connect(self.refresh_tickets)
+        h_layout.addWidget(self.btn_refresh)
 
         return header_bar
 
@@ -469,18 +496,6 @@ class SAVWorkspaceTab(QWidget):
 
         # Table configuration
         table = QTableWidget(0, 10)
-        table.setHorizontalHeaderLabels([
-            "N° Ticket",
-            "Bon",
-            "Client",
-            "Produit",
-            "N° Série",
-            "Garantie",
-            "Panne",
-            "Atelier",
-            "Date",
-            "Actions",
-        ])
         table.setStyleSheet(TABLE_STYLE)
         table.verticalHeader().setVisible(False)
         table.verticalHeader().setDefaultSectionSize(42)
@@ -511,6 +526,31 @@ class SAVWorkspaceTab(QWidget):
         key = stage_filter or "ALL"
         self._stage_tables[key] = table
         return container
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.lbl_title.setText(tr("sav.workspace.title"))
+        self.txt_global_search.setPlaceholderText(tr("sav.workspace.search_placeholder"))
+        if self.btn_intake is not None:
+            self.btn_intake.setText(tr("sav.workspace.btn_intake"))
+        self.btn_refresh.setText(tr("sav.workspace.btn_refresh"))
+
+        headers = [
+            tr("sav.workspace.headers.ticket_no"),
+            tr("sav.workspace.headers.bon"),
+            tr("sav.workspace.headers.client"),
+            tr("sav.workspace.headers.product"),
+            tr("sav.workspace.headers.serial"),
+            tr("sav.workspace.headers.warranty"),
+            tr("sav.workspace.headers.symptom"),
+            tr("sav.workspace.headers.atelier"),
+            tr("sav.workspace.headers.date"),
+            tr("sav.workspace.headers.actions"),
+        ]
+        for table in self._stage_tables.values():
+            table.setHorizontalHeaderLabels(headers)
+
+        self._update_all_stage_views()
 
     def refresh_tickets(self) -> None:
         """Loads SAV tickets strictly from backend (no fake/mock fallback data) and refreshes all stage tables & KPIs."""
@@ -576,21 +616,21 @@ class SAVWorkspaceTab(QWidget):
         self._stage_counts = counts
 
         # Update KPI Header Badges
-        self.lbl_kpi_total.setText(f"Total Demandes : {len(self._all_tickets)}")
-        self.lbl_kpi_received.setText(f"En Dépôt : {counts.get('SAV_RECEIVED', 0)}")
-        self.lbl_kpi_sent.setText(f"En Atelier : {counts.get('SAV_SENT_TO_TECH', 0)}")
-        self.lbl_kpi_returned.setText(f"Prêts Restitution : {counts.get('SAV_RETURNED_FROM_TECH', 0)}")
-        self.lbl_kpi_closed.setText(f"Clôturés : {counts.get('SAV_CLOSED_DELIVERED', 0)}")
-        self.lbl_kpi_irreparable.setText(f"Irréparables : {counts.get('IRREPARABLE', 0)}")
+        self.lbl_kpi_total.setText(tr("sav.workspace.kpi.total", count=len(self._all_tickets)))
+        self.lbl_kpi_received.setText(tr("sav.workspace.kpi.received", count=counts.get('SAV_RECEIVED', 0)))
+        self.lbl_kpi_sent.setText(tr("sav.workspace.kpi.sent", count=counts.get('SAV_SENT_TO_TECH', 0)))
+        self.lbl_kpi_returned.setText(tr("sav.workspace.kpi.returned", count=counts.get('SAV_RETURNED_FROM_TECH', 0)))
+        self.lbl_kpi_closed.setText(tr("sav.workspace.kpi.closed", count=counts.get('SAV_CLOSED_DELIVERED', 0)))
+        self.lbl_kpi_irreparable.setText(tr("sav.workspace.kpi.irreparable", count=counts.get('IRREPARABLE', 0)))
 
         # Update Tab Titles with Live Badges (clean, minimal wording)
         if hasattr(self, "tabs"):
-            self.tabs.setTabText(0, f"Toutes ({counts.get('ALL', 0)})")
-            self.tabs.setTabText(1, f"Réception ({counts.get('SAV_RECEIVED', 0)})")
-            self.tabs.setTabText(2, f"Atelier ({counts.get('SAV_SENT_TO_TECH', 0)})")
-            self.tabs.setTabText(3, f"Prêts Restitution ({counts.get('SAV_RETURNED_FROM_TECH', 0)})")
-            self.tabs.setTabText(4, f"Clôturés ({counts.get('SAV_CLOSED_DELIVERED', 0)})")
-            self.tabs.setTabText(5, f"Irréparables ({counts.get('IRREPARABLE', 0)})")
+            self.tabs.setTabText(0, tr("sav.workspace.tabs.all", count=counts.get('ALL', 0)))
+            self.tabs.setTabText(1, tr("sav.workspace.tabs.received", count=counts.get('SAV_RECEIVED', 0)))
+            self.tabs.setTabText(2, tr("sav.workspace.tabs.atelier", count=counts.get('SAV_SENT_TO_TECH', 0)))
+            self.tabs.setTabText(3, tr("sav.workspace.tabs.returned", count=counts.get('SAV_RETURNED_FROM_TECH', 0)))
+            self.tabs.setTabText(4, tr("sav.workspace.tabs.closed", count=counts.get('SAV_CLOSED_DELIVERED', 0)))
+            self.tabs.setTabText(5, tr("sav.workspace.tabs.irreparable", count=counts.get('IRREPARABLE', 0)))
 
     def _populate_table(self, table: QTableWidget, tickets: List[Dict[str, Any]], stage_context: str) -> None:
         table.setRowCount(0)
@@ -599,13 +639,13 @@ class SAVWorkspaceTab(QWidget):
         for row, t in enumerate(tickets):
             t_num = str(t.get("Ticket_Number") or f"SAV-{t.get('SAV_Ticket_ID') or t.get('Ticket_ID')}")
             b_code = str(t.get("Bon_Reparation_Barcode") or t.get("Bon_Number") or f"BREP-{t.get('SAV_Ticket_ID') or t.get('Ticket_ID')}")
-            client = str(t.get("Client_Name") or "Client SAV")
+            client = str(t.get("Client_Name") or tr("sav.workspace.default_client"))
             prod = str(t.get("Product_Name") or "")
             brand = str(t.get("Brand_Mark") or "")
             sn = str(t.get("Serial_Number") or "")
             is_warr = bool(t.get("Is_Under_Warranty") or str(t.get("Warranty_Status")).upper() == "IN_WARRANTY")
             symp = str(t.get("Customer_Stated_Symptom") or t.get("Reported_Defect") or "")
-            tech = str(t.get("Technician_Name") or "Non assigné")
+            tech = str(t.get("Technician_Name") or tr("sav.workspace.unassigned_tech"))
             dt_raw = str(t.get("Reception_Date") or "")[:16]
 
             # 0. N° Ticket
@@ -636,7 +676,7 @@ class SAVWorkspaceTab(QWidget):
             table.setItem(row, 4, it_sn)
 
             # 5. Garantie Badge
-            w_text = "✔ Garantie" if is_warr else "Hors Garantie"
+            w_text = tr("sav.workspace.warranty_yes") if is_warr else tr("sav.workspace.warranty_no")
             w_color = "#16A34A" if is_warr else "#64748B"
             it_warr = QTableWidgetItem(w_text)
             it_warr.setTextAlignment(Qt.AlignCenter)
@@ -666,70 +706,70 @@ class SAVWorkspaceTab(QWidget):
 
             if is_irrep:
                 act_widget.add_action_button(
-                    "Avoir",
+                    tr("sav.workspace.actions.avoir"),
                     "#DC2626",
                     lambda checked=False, t_copy=t: self._show_ticket_details(t_copy),
-                    "Détails de la compensation portefeuille",
+                    tr("sav.workspace.actions.avoir_tip"),
                 )
             elif stage == "SAV_RECEIVED":
                 act_widget.add_action_button(
-                    "Reprise",
+                    tr("sav.workspace.actions.reprise"),
                     "#007572",
                     lambda checked=False, t_copy=t: self._open_reception_resolution_dialog(t_copy),
-                    "Retour stock ou remboursement / avoir",
+                    tr("sav.workspace.actions.reprise_tip"),
                 )
                 act_widget.add_action_button(
-                    "Atelier",
+                    tr("sav.workspace.actions.atelier"),
                     "#D97706",
                     lambda checked=False, t_copy=t: self._open_dispatch_dialog(t_copy),
-                    "Envoyer au technicien / atelier",
+                    tr("sav.workspace.actions.atelier_tip"),
                 )
                 act_widget.add_action_button(
-                    "Irréparable",
+                    tr("sav.workspace.actions.irreparable"),
                     "#DC2626",
                     lambda checked=False, t_copy=t: self._declare_irreparable(t_copy),
-                    "Déclarer irréparable",
+                    tr("sav.workspace.actions.irreparable_tip"),
                 )
             elif stage == "SAV_SENT_TO_TECH":
                 act_widget.add_action_button(
-                    "Retour",
+                    tr("sav.workspace.actions.retour"),
                     "#0284C7",
                     lambda checked=False, t_copy=t: self._open_return_dialog(t_copy),
-                    "Enregistrer le retour d'atelier",
+                    tr("sav.workspace.actions.retour_tip"),
                 )
                 act_widget.add_action_button(
-                    "Irréparable",
+                    tr("sav.workspace.actions.irreparable"),
                     "#DC2626",
                     lambda checked=False, t_copy=t: self._declare_irreparable(t_copy),
-                    "Déclarer irréparable",
+                    tr("sav.workspace.actions.irreparable_tip"),
                 )
             elif stage == "SAV_RETURNED_FROM_TECH":
                 act_widget.add_action_button(
-                    "Remettre",
+                    tr("sav.workspace.actions.remettre"),
                     "#16A34A",
                     lambda checked=False, t_copy=t: self._deliver_to_client(t_copy),
-                    "Remettre au client et clôturer",
+                    tr("sav.workspace.actions.remettre_tip"),
                 )
                 act_widget.add_action_button(
-                    "Irréparable",
+                    tr("sav.workspace.actions.irreparable"),
                     "#DC2626",
                     lambda checked=False, t_copy=t: self._declare_irreparable(t_copy),
-                    "Déclarer irréparable",
+                    tr("sav.workspace.actions.irreparable_tip"),
                 )
             elif stage == "SAV_CLOSED_DELIVERED":
                 act_widget.add_action_button(
-                    "Détails",
+                    tr("sav.workspace.actions.details"),
                     "#16A34A",
                     lambda checked=False, t_copy=t: self._show_ticket_details(t_copy),
-                    "Fiche ticket",
+                    tr("sav.workspace.actions.details_tip"),
                 )
 
             # Global "Bon" receipt print button available on all active cards
             act_widget.add_action_button(
-                "Bon",
+                tr("sav.workspace.actions.bon"),
                 "#64748B",
                 lambda checked=False, t_copy=t: self._print_bon_reparation(t_copy),
-                "Imprimer / Afficher le Bon de Réparation SAV",
+                tr("sav.workspace.actions.bon_tip"),
             )
 
             table.setCellWidget(row, 9, act_widget)
@@ -742,11 +782,13 @@ class SAVWorkspaceTab(QWidget):
         if dlg.exec() == QDialog.Accepted and dlg.created_ticket:
             QMessageBox.information(
                 self,
-                "Réception SAV Enregistrée",
-                f"Appareil réceptionné avec succès !\n"
-                f"• Ticket : {dlg.created_ticket.get('ticket_number')}\n"
-                f"• Code Bon : {dlg.created_ticket.get('bon_reparation_barcode')}\n"
-                f"• N° Série : {dlg.created_ticket.get('serial_number')}",
+                tr("sav.workspace.dialogs.reception_saved_title"),
+                tr(
+                    "sav.workspace.dialogs.reception_saved_msg",
+                    ticket=dlg.created_ticket.get('ticket_number'),
+                    bon=dlg.created_ticket.get('bon_reparation_barcode'),
+                    serial=dlg.created_ticket.get('serial_number'),
+                ),
             )
             self.refresh_tickets()
             self.tabs.setCurrentIndex(1)  # Focus on Réception tab
@@ -776,32 +818,24 @@ class SAVWorkspaceTab(QWidget):
                     ticket["Current_Stage"] = "SAV_CLOSED_DELIVERED"
                     ticket["Resolution_Status"] = dlg.selected_mode
 
+                amt_str = format_money(dlg.refund_amount)
                 if dlg.selected_mode == "GOOD_RESTOCK_CASH_REFUND":
-                    msg = (
-                        f"Appareil remis en stock (IN_STOCK) et remboursement de "
-                        f"{format_money(dlg.refund_amount)} DA enregistré en négatif dans la Caisse (-{format_money(dlg.refund_amount)} DA)."
-                    )
+                    msg = tr("sav.workspace.dialogs.res_good_msg", amount=amt_str)
                 elif dlg.selected_mode == "DAMAGED_CASH_REFUND":
-                    msg = (
-                        f"Remboursement client de {format_money(dlg.refund_amount)} DA "
-                        f"enregistré en négatif dans la Caisse (-{format_money(dlg.refund_amount)} DA)."
-                    )
+                    msg = tr("sav.workspace.dialogs.res_damaged_cash_msg", amount=amt_str)
                 else:
-                    msg = (
-                        f"Versement virtuel de {format_money(dlg.refund_amount)} DA crédité sur le portefeuille client "
-                        f"sans impact sur la Caisse."
-                    )
-                QMessageBox.information(self, "Décision SAV Enregistrée", msg)
+                    msg = tr("sav.workspace.dialogs.res_damaged_wallet_msg", amount=amt_str)
+                QMessageBox.information(self, tr("sav.workspace.dialogs.res_saved_title"), msg)
                 self.refresh_tickets()
             except Exception as err:
-                QMessageBox.critical(self, "Erreur Résolution SAV", str(err))
+                QMessageBox.critical(self, tr("sav.workspace.dialogs.res_error_title"), str(err))
 
     def _open_dispatch_dialog(self, ticket: Dict[str, Any]) -> None:
         t_id = ticket.get("SAV_Ticket_ID") or ticket.get("Ticket_ID") or ticket.get("ticket_id")
         tech_name, ok = QInputDialog.getText(
             self,
-            "Envoi Atelier",
-            f"{ticket.get('Ticket_Number')} — Atelier / Technicien :",
+            tr("sav.workspace.dialogs.dispatch_title"),
+            tr("sav.workspace.dialogs.dispatch_prompt", ticket=ticket.get('Ticket_Number')),
             QLineEdit.Normal,
             "",
         )
@@ -815,7 +849,7 @@ class SAVWorkspaceTab(QWidget):
                     sav_ticket_id=int(t_id),
                     technician_id=None,
                     user_id=u_id,
-                    notes=f"Affecté à {tech_name.strip()}",
+                    notes=tr("sav.workspace.dialogs.dispatch_note_prefix", tech=tech_name.strip()),
                 )
             else:
                 ticket["Current_Stage"] = "SAV_SENT_TO_TECH"
@@ -823,20 +857,20 @@ class SAVWorkspaceTab(QWidget):
 
             QMessageBox.information(
                 self,
-                "Envoi Effectué",
-                f"L'appareil a été transféré au réparateur '{tech_name.strip()}'.",
+                tr("sav.workspace.dialogs.dispatch_success_title"),
+                tr("sav.workspace.dialogs.dispatch_success_msg", tech=tech_name.strip()),
             )
             self.refresh_tickets()
             self.tabs.setCurrentIndex(2)  # Focus on En Atelier tab
         except Exception as err:
-            QMessageBox.critical(self, "Erreur Envoi", str(err))
+            QMessageBox.critical(self, tr("sav.workspace.dialogs.dispatch_error_title"), str(err))
 
     def _open_return_dialog(self, ticket: Dict[str, Any]) -> None:
         t_id = ticket.get("SAV_Ticket_ID") or ticket.get("Ticket_ID") or ticket.get("ticket_id")
         diag, ok = QInputDialog.getText(
             self,
-            "Retour Atelier",
-            f"{ticket.get('Ticket_Number')} — Diagnostic :",
+            tr("sav.workspace.dialogs.return_title"),
+            tr("sav.workspace.dialogs.return_prompt", ticket=ticket.get('Ticket_Number')),
             QLineEdit.Normal,
             "",
         )
@@ -858,21 +892,25 @@ class SAVWorkspaceTab(QWidget):
 
             QMessageBox.information(
                 self,
-                "Retour Enregistré",
-                "L'appareil réparé est désormais prêt pour restitution au client.",
+                tr("sav.workspace.dialogs.return_success_title"),
+                tr("sav.workspace.dialogs.return_success_msg"),
             )
             self.refresh_tickets()
             self.tabs.setCurrentIndex(3)  # Focus on Prêts tab
         except Exception as err:
-            QMessageBox.critical(self, "Erreur Retour", str(err))
+            QMessageBox.critical(self, tr("sav.workspace.dialogs.return_error_title"), str(err))
 
     def _deliver_to_client(self, ticket: Dict[str, Any]) -> None:
         t_id = ticket.get("SAV_Ticket_ID") or ticket.get("Ticket_ID") or ticket.get("ticket_id")
         reply = QMessageBox.question(
             self,
-            "Restitution au Client",
-            f"Confirmez-vous la remise de l'appareil réparé au client {ticket.get('Client_Name')} ?\n"
-            f"Ticket : {ticket.get('Ticket_Number')}\nN° Série : {ticket.get('Serial_Number')}",
+            tr("sav.workspace.dialogs.deliver_title"),
+            tr(
+                "sav.workspace.dialogs.deliver_confirm",
+                client=ticket.get('Client_Name'),
+                ticket=ticket.get('Ticket_Number'),
+                serial=ticket.get('Serial_Number'),
+            ),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.Yes,
         )
@@ -892,13 +930,13 @@ class SAVWorkspaceTab(QWidget):
 
             QMessageBox.information(
                 self,
-                "Ticket Clôturé",
-                "L'appareil a été remis au client. Le ticket SAV est maintenant clôturé avec succès.",
+                tr("sav.workspace.dialogs.deliver_success_title"),
+                tr("sav.workspace.dialogs.deliver_success_msg"),
             )
             self.refresh_tickets()
             self.tabs.setCurrentIndex(4)  # Focus on Clôturés tab
         except Exception as err:
-            QMessageBox.critical(self, "Erreur Restitution", str(err))
+            QMessageBox.critical(self, tr("sav.workspace.dialogs.deliver_error_title"), str(err))
 
     def _declare_irreparable(self, ticket: Dict[str, Any]) -> None:
         t_id = ticket.get("SAV_Ticket_ID") or ticket.get("Ticket_ID") or ticket.get("ticket_id")
@@ -911,8 +949,8 @@ class SAVWorkspaceTab(QWidget):
 
         dlg = IrreparableDefectModal(
             ticket_id=str(ticket.get("Ticket_Number") or t_id),
-            client_name=str(ticket.get("Client_Name") or "Client"),
-            appliance_model=str(ticket.get("Product_Name") or "Appareil"),
+            client_name=str(ticket.get("Client_Name") or tr("sav.workspace.dialogs.client_fallback")),
+            appliance_model=str(ticket.get("Product_Name") or tr("sav.workspace.dialogs.appliance_fallback")),
             purchase_price=price,
             parent=self,
         )
@@ -931,48 +969,47 @@ class SAVWorkspaceTab(QWidget):
 
                 QMessageBox.information(
                     self,
-                    "Avoir Portefeuille Émis",
-                    f"Constat d'irréparabilité validé !\n"
-                    f"Un versement virtuel de {format_money(dlg.compensation_amount)} DA "
-                    f"a été crédité sur le portefeuille du client sans aucun impact sur la caisse physique.",
+                    tr("sav.workspace.dialogs.irrep_success_title"),
+                    tr("sav.workspace.dialogs.irrep_success_msg", amount=format_money(dlg.compensation_amount)),
                 )
                 self.refresh_tickets()
                 self.tabs.setCurrentIndex(5)  # Focus on Irréparables tab
             except Exception as err:
-                QMessageBox.critical(self, "Erreur Constat Irréparable", str(err))
+                QMessageBox.critical(self, tr("sav.workspace.dialogs.irrep_error_title"), str(err))
 
     def _print_bon_reparation(self, ticket: Dict[str, Any]) -> None:
+        warranty_str = tr("sav.workspace.warranty_full_yes") if ticket.get('Is_Under_Warranty') else tr("sav.workspace.warranty_no")
         QMessageBox.information(
             self,
-            "Bon de Réparation SAV",
-            f"----------------------------------------\n"
-            f"BON DE RÉPARATION — SAV\n"
-            f"----------------------------------------\n"
-            f"N° Ticket : {ticket.get('Ticket_Number')}\n"
-            f"Code-barres : {ticket.get('Bon_Reparation_Barcode')}\n"
-            f"Client : {ticket.get('Client_Name')}\n"
-            f"Appareil : {ticket.get('Product_Name')}\n"
-            f"N° Série : {ticket.get('Serial_Number')}\n"
-            f"Garantie : {'Sous Garantie' if ticket.get('Is_Under_Warranty') else 'Hors Garantie'}\n"
-            f"Symptôme : {ticket.get('Customer_Stated_Symptom')}\n"
-            f"Date : {str(ticket.get('Reception_Date'))[:16]}\n"
-            f"----------------------------------------\n"
-            f"(Document prêt pour impression thermique ou PDF)",
+            tr("sav.workspace.dialogs.bon_title"),
+            tr(
+                "sav.workspace.dialogs.bon_body",
+                ticket=ticket.get('Ticket_Number'),
+                bon=ticket.get('Bon_Reparation_Barcode'),
+                client=ticket.get('Client_Name'),
+                product=ticket.get('Product_Name'),
+                serial=ticket.get('Serial_Number'),
+                warranty=warranty_str,
+                symptom=ticket.get('Customer_Stated_Symptom'),
+                date=str(ticket.get('Reception_Date'))[:16],
+            ),
         )
 
     def _show_ticket_details(self, ticket: Dict[str, Any]) -> None:
         QMessageBox.information(
             self,
-            f"Fiche Ticket {ticket.get('Ticket_Number')}",
-            f"Détails complets du Ticket SAV :\n\n"
-            f"• N° Ticket : {ticket.get('Ticket_Number')}\n"
-            f"• Code Bon : {ticket.get('Bon_Reparation_Barcode')}\n"
-            f"• Client : {ticket.get('Client_Name')}\n"
-            f"• Appareil : {ticket.get('Product_Name')}\n"
-            f"• N° Série : {ticket.get('Serial_Number')}\n"
-            f"• État Actuel : {ticket.get('Current_Stage')}\n"
-            f"• Statut Résolution : {ticket.get('Resolution_Status')}\n"
-            f"• Technicien : {ticket.get('Technician_Name')}\n"
-            f"• Panne / Symptôme : {ticket.get('Customer_Stated_Symptom')}\n"
-            f"• Date Réception : {str(ticket.get('Reception_Date'))[:16]}",
+            tr("sav.workspace.dialogs.details_title", ticket=ticket.get('Ticket_Number')),
+            tr(
+                "sav.workspace.dialogs.details_body",
+                ticket=ticket.get('Ticket_Number'),
+                bon=ticket.get('Bon_Reparation_Barcode'),
+                client=ticket.get('Client_Name'),
+                product=ticket.get('Product_Name'),
+                serial=ticket.get('Serial_Number'),
+                stage=ticket.get('Current_Stage'),
+                resolution=ticket.get('Resolution_Status'),
+                tech=ticket.get('Technician_Name'),
+                symptom=ticket.get('Customer_Stated_Symptom'),
+                date=str(ticket.get('Reception_Date'))[:16],
+            ),
         )

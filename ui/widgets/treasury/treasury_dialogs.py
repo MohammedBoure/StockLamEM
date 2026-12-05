@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from database.treasury_manager import ENTRY_CATEGORIES, EXIT_CATEGORIES
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import apply_button_icon, get_duotone_icon
 
@@ -71,8 +72,8 @@ def _build_payment_strip(
     group.setExclusive(True)
     buttons: Dict[str, QPushButton] = {}
 
-    for code, label, icon_name in PAYMENT_METHOD_TILES:
-        btn = QPushButton(label)
+    for code, _label, icon_name in PAYMENT_METHOD_TILES:
+        btn = QPushButton(tr(f"treasury.methods.{code}"))
         btn.setObjectName("TreasuryMethodTile")
         btn.setCheckable(True)
         btn.setFixedHeight(38)
@@ -166,11 +167,11 @@ class TreasuryOperationDialog(QDialog):
         self._default_method = default_method if default_method in ("Cash", "BaridiMob", "TPE", "CCP") else "Cash"
         self.result_data: Optional[Dict[str, Any]] = None
 
-        is_in = self.direction == "IN"
-        self.setWindowTitle("Nouvelle Entrée en Trésorerie (دخول)" if is_in else "Nouvelle Sortie de Trésorerie (خروج)")
         self.setModal(True)
         self.resize(520, 480)
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self._center_on_parent()
 
     def _center_on_parent(self) -> None:
@@ -206,16 +207,12 @@ class TreasuryOperationDialog(QDialog):
 
         title_box = QVBoxLayout()
         title_box.setSpacing(2)
-        lbl_t = QLabel("Enregistrer une Entrée (دخول)" if is_in else "Enregistrer une Sortie (خروج)")
-        lbl_t.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {accent};")
-        lbl_s = QLabel(
-            "Alimentation de caisse, apport ou encaissement divers"
-            if is_in
-            else "Dépense, retrait, paiement fournisseur ou décaissement"
-        )
-        lbl_s.setStyleSheet("font-size: 12px; color: #64748B;")
-        title_box.addWidget(lbl_t)
-        title_box.addWidget(lbl_s)
+        self.lbl_hdr_title = QLabel()
+        self.lbl_hdr_title.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {accent};")
+        self.lbl_hdr_sub = QLabel()
+        self.lbl_hdr_sub.setStyleSheet("font-size: 12px; color: #64748B;")
+        title_box.addWidget(self.lbl_hdr_title)
+        title_box.addWidget(self.lbl_hdr_sub)
         hdr_lay.addLayout(title_box, 1)
         root.addWidget(hdr_card)
 
@@ -226,9 +223,9 @@ class TreasuryOperationDialog(QDialog):
         f_lay.setContentsMargins(14, 14, 14, 14)
         f_lay.setSpacing(10)
 
-        lbl_m = QLabel("Mode de paiement / Compte concerné :")
-        lbl_m.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
-        f_lay.addWidget(lbl_m)
+        self.lbl_method_title = QLabel()
+        self.lbl_method_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        f_lay.addWidget(self.lbl_method_title)
 
         strip, self.method_group, self.method_buttons = _build_payment_strip(
             self, default_method=self._default_method, on_changed=self._update_balance_preview
@@ -242,9 +239,9 @@ class TreasuryOperationDialog(QDialog):
         )
         bp_lay = QHBoxLayout(self.balance_preview)
         bp_lay.setContentsMargins(12, 8, 12, 8)
-        self.lbl_cur_bal = QLabel("Solde actuel : 0,00 DA")
+        self.lbl_cur_bal = QLabel()
         self.lbl_cur_bal.setStyleSheet("font-size: 12px; font-weight: 700; color: #475569;")
-        self.lbl_new_bal = QLabel("Nouveau solde prévu : 0,00 DA")
+        self.lbl_new_bal = QLabel()
         self.lbl_new_bal.setStyleSheet(f"font-size: 12px; font-weight: 800; color: {accent};")
         bp_lay.addWidget(self.lbl_cur_bal)
         bp_lay.addStretch(1)
@@ -252,9 +249,9 @@ class TreasuryOperationDialog(QDialog):
         f_lay.addWidget(self.balance_preview)
 
         # Amount (clean direct numeric entry — no quick-add chips)
-        amt_lbl = QLabel("Montant (DA) * :")
-        amt_lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
-        f_lay.addWidget(amt_lbl)
+        self.lbl_amt_title = QLabel()
+        self.lbl_amt_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        f_lay.addWidget(self.lbl_amt_title)
 
         self.spin_amount = QDoubleSpinBox()
         self.spin_amount.setRange(0.0, 999_999_999.99)
@@ -273,30 +270,31 @@ class TreasuryOperationDialog(QDialog):
         form = QFormLayout()
         form.setSpacing(8)
 
+        self._form_label_bindings = []
+
         self.cbo_category = QComboBox()
         self.cbo_category.setEditable(True)
         self.cbo_category.addItems(list(ENTRY_CATEGORIES if is_in else EXIT_CATEGORIES))
         self.cbo_category.currentTextChanged.connect(self._validate_inline)
-        form.addRow("Catégorie :", self.cbo_category)
+        lbl_cat = QLabel()
+        form.addRow(lbl_cat, self.cbo_category)
+        self._form_label_bindings.append((lbl_cat, "treasury.op_dialog.lbl_category"))
 
         self.txt_reason = QLineEdit()
-        self.txt_reason.setPlaceholderText(
-            "Ex : Fond de caisse matin, apport gérant (optionnel — utilise la catégorie par défaut)"
-            if is_in
-            else "Ex : Facture électricité, retrait patron, transport (optionnel — utilise la catégorie par défaut)"
-        )
         self.txt_reason.textChanged.connect(self._validate_inline)
-        form.addRow("Motif / Libellé :", self.txt_reason)
+        lbl_reason = QLabel()
+        form.addRow(lbl_reason, self.txt_reason)
+        self._form_label_bindings.append((lbl_reason, "treasury.op_dialog.lbl_reason"))
 
         row_extra = QHBoxLayout()
         row_extra.setSpacing(8)
         self.txt_counterparty = QLineEdit()
-        self.txt_counterparty.setPlaceholderText("Tiers / Bénéficiaire (optionnel)")
         self.txt_reference = QLineEdit()
-        self.txt_reference.setPlaceholderText("N° Pièce / Reçu (optionnel)")
         row_extra.addWidget(self.txt_counterparty, 1)
         row_extra.addWidget(self.txt_reference, 1)
-        form.addRow("Tiers / Réf. :", row_extra)
+        lbl_cp_ref = QLabel()
+        form.addRow(lbl_cp_ref, row_extra)
+        self._form_label_bindings.append((lbl_cp_ref, "treasury.op_dialog.lbl_counterparty_ref"))
 
         row_dt = QHBoxLayout()
         row_dt.setSpacing(8)
@@ -304,10 +302,11 @@ class TreasuryOperationDialog(QDialog):
         self.dt_movement.setCalendarPopup(True)
         self.dt_movement.setDisplayFormat("yyyy-MM-dd")
         self.txt_notes = QLineEdit()
-        self.txt_notes.setPlaceholderText("Notes complémentaires...")
         row_dt.addWidget(self.dt_movement)
         row_dt.addWidget(self.txt_notes, 1)
-        form.addRow("Date & Notes :", row_dt)
+        lbl_dt_notes = QLabel()
+        form.addRow(lbl_dt_notes, row_dt)
+        self._form_label_bindings.append((lbl_dt_notes, "treasury.op_dialog.lbl_date_notes"))
 
         f_lay.addLayout(form)
 
@@ -322,11 +321,11 @@ class TreasuryOperationDialog(QDialog):
         # Footer buttons
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)
-        btn_cancel = QPushButton("Annuler")
-        apply_button_icon(btn_cancel, "close_slate", 15)
-        btn_cancel.setFixedHeight(38)
-        btn_cancel.setCursor(Qt.PointingHandCursor)
-        btn_cancel.setStyleSheet(
+        self.btn_cancel = QPushButton()
+        apply_button_icon(self.btn_cancel, "close_slate", 15)
+        self.btn_cancel.setFixedHeight(38)
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setStyleSheet(
             """
             QPushButton {
                 background-color: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 6px;
@@ -335,9 +334,9 @@ class TreasuryOperationDialog(QDialog):
             QPushButton:hover { background-color: #F1F5F9; }
             """
         )
-        btn_cancel.clicked.connect(self.reject)
+        self.btn_cancel.clicked.connect(self.reject)
 
-        self.btn_submit = QPushButton("Valider l'Entrée" if is_in else "Valider la Sortie")
+        self.btn_submit = QPushButton()
         apply_button_icon(self.btn_submit, "check_white", 15)
         self.btn_submit.setObjectName("BtnTreasurySubmit")
         self.btn_submit.setFixedHeight(38)
@@ -358,7 +357,7 @@ class TreasuryOperationDialog(QDialog):
         )
         self.btn_submit.clicked.connect(self._submit)
         btn_row.addStretch(1)
-        btn_row.addWidget(btn_cancel)
+        btn_row.addWidget(self.btn_cancel)
         btn_row.addWidget(self.btn_submit)
         root.addLayout(btn_row)
 
@@ -366,17 +365,39 @@ class TreasuryOperationDialog(QDialog):
         self.spin_amount.setFocus()
         self.spin_amount.selectAll()
 
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        is_in = self.direction == "IN"
+        self.setWindowTitle(tr("treasury.op_dialog.title_in" if is_in else "treasury.op_dialog.title_out"))
+        self.lbl_hdr_title.setText(tr("treasury.op_dialog.hdr_in" if is_in else "treasury.op_dialog.hdr_out"))
+        self.lbl_hdr_sub.setText(tr("treasury.op_dialog.sub_in" if is_in else "treasury.op_dialog.sub_out"))
+        self.lbl_method_title.setText(tr("treasury.op_dialog.lbl_method"))
+        for code, btn in self.method_buttons.items():
+            btn.setText(tr(f"treasury.methods.{code}"))
+        self.lbl_amt_title.setText(tr("treasury.op_dialog.lbl_amount"))
+        for lbl, key in self._form_label_bindings:
+            lbl.setText(tr(key))
+        self.txt_reason.setPlaceholderText(
+            tr("treasury.op_dialog.reason_ph_in" if is_in else "treasury.op_dialog.reason_ph_out")
+        )
+        self.txt_counterparty.setPlaceholderText(tr("treasury.op_dialog.counterparty_ph"))
+        self.txt_reference.setPlaceholderText(tr("treasury.op_dialog.ref_ph"))
+        self.txt_notes.setPlaceholderText(tr("treasury.op_dialog.notes_ph"))
+        self.btn_cancel.setText(tr("treasury.op_dialog.btn_cancel"))
+        self.btn_submit.setText(tr("treasury.op_dialog.btn_submit_in" if is_in else "treasury.op_dialog.btn_submit_out"))
+        self._update_balance_preview()
+
     def _update_balance_preview(self) -> None:
         method = self._selected_method()
         cur = float(self.balances_by_method.get(method, 0.0) or 0.0)
         amt = float(self.spin_amount.value() or 0.0)
         projected = cur + amt if self.direction == "IN" else cur - amt
 
-        self.lbl_cur_bal.setText(f"Solde actuel ({method}) : {format_money(cur)} DA")
-        self.lbl_new_bal.setText(f"Nouveau solde prévu : {format_money(projected)} DA")
+        self.lbl_cur_bal.setText(tr("treasury.op_dialog.cur_bal_fmt", method=method, amount=format_money(cur)))
+        self.lbl_new_bal.setText(tr("treasury.op_dialog.new_bal_fmt", amount=format_money(projected)))
         if self.direction == "OUT" and amt > cur + 0.01:
             self.lbl_warning.setText(
-                f"Attention : la sortie ({format_money(amt)} DA) dépasse le solde actuel de {method} ({format_money(cur)} DA)."
+                tr("treasury.op_dialog.warn_exceeds", amount=format_money(amt), method=method, cur=format_money(cur))
             )
             self.lbl_warning.setVisible(True)
         else:
@@ -388,20 +409,20 @@ class TreasuryOperationDialog(QDialog):
         if raw:
             return raw
         cat = (self.cbo_category.currentText() or "").strip()
-        return cat or ("Entrée en trésorerie" if self.direction == "IN" else "Sortie de trésorerie")
+        return cat or tr("treasury.op_dialog.default_reason_in" if self.direction == "IN" else "treasury.op_dialog.default_reason_out")
 
     def _validate_inline(self) -> None:
         amt = float(self.spin_amount.value() or 0.0)
         ok = amt > 0.0
         self.btn_submit.setEnabled(ok)
         if amt <= 0.0:
-            self.btn_submit.setToolTip("Saisissez un montant strictement supérieur à 0,00 DA.")
+            self.btn_submit.setToolTip(tr("treasury.op_dialog.tip_amount_zero"))
         else:
-            self.btn_submit.setToolTip("Enregistrer l'opération dans le journal de trésorerie")
+            self.btn_submit.setToolTip(tr("treasury.op_dialog.tip_submit"))
 
     def _submit(self) -> None:
         if self._treasury_mgr is None:
-            QMessageBox.critical(self, "Erreur", "Gestionnaire de trésorerie indisponible.")
+            QMessageBox.critical(self, tr("treasury.op_dialog.msg_err_title"), tr("treasury.op_dialog.msg_no_mgr"))
             return
         amt = float(self.spin_amount.value() or 0.0)
         reason = self._effective_reason()
@@ -414,9 +435,13 @@ class TreasuryOperationDialog(QDialog):
         if self.direction == "OUT" and amt > cur + 0.01:
             reply = QMessageBox.question(
                 self,
-                "Solde insuffisant",
-                f"Le montant de sortie ({format_money(amt)} DA) dépasse le solde actuel de {method} ({format_money(cur)} DA).\n"
-                "Voulez-vous tout de même enregistrer cette sortie ?",
+                tr("treasury.op_dialog.msg_insufficient_title"),
+                tr(
+                    "treasury.op_dialog.msg_insufficient_body",
+                    amount=format_money(amt),
+                    method=method,
+                    cur=format_money(cur),
+                ),
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
@@ -424,7 +449,7 @@ class TreasuryOperationDialog(QDialog):
                 return
 
         self.btn_submit.setEnabled(False)
-        self.btn_submit.setToolTip("Enregistrement en cours...")
+        self.btn_submit.setToolTip(tr("treasury.op_dialog.tip_saving"))
         try:
             uid = int(self.current_user.get("User_ID") or 1) if isinstance(self.current_user, dict) else 1
             dt_val = self.dt_movement.date().toString("yyyy-MM-dd")
@@ -445,7 +470,7 @@ class TreasuryOperationDialog(QDialog):
             self.accept()
         except Exception as exc:
             self.btn_submit.setEnabled(True)
-            QMessageBox.critical(self, "Erreur Trésorerie", str(exc))
+            QMessageBox.critical(self, tr("treasury.op_dialog.msg_treasury_err_title"), str(exc))
 
 
 class TreasuryTransferDialog(QDialog):
@@ -465,10 +490,11 @@ class TreasuryTransferDialog(QDialog):
         self.current_user = current_user or {}
         self.result_data: Optional[Dict[str, Any]] = None
 
-        self.setWindowTitle("Transfert Interne de Trésorerie")
         self.setModal(True)
         self.resize(500, 420)
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _init_ui(self) -> None:
         self.setObjectName("TreasuryModalDialog")
@@ -482,12 +508,12 @@ class TreasuryTransferDialog(QDialog):
         hl = QVBoxLayout(hdr)
         hl.setContentsMargins(14, 10, 14, 10)
         hl.setSpacing(2)
-        t = QLabel("Transfert Interne entre Comptes")
-        t.setStyleSheet("font-size: 16px; font-weight: 800; color: #0E7471;")
-        s = QLabel("Déplacer un montant d'un mode de paiement vers un autre (ex : Cash → CCP)")
-        s.setStyleSheet("font-size: 12px; color: #64748B;")
-        hl.addWidget(t)
-        hl.addWidget(s)
+        self.lbl_hdr_title = QLabel()
+        self.lbl_hdr_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #0E7471;")
+        self.lbl_hdr_sub = QLabel()
+        self.lbl_hdr_sub.setStyleSheet("font-size: 12px; color: #64748B;")
+        hl.addWidget(self.lbl_hdr_title)
+        hl.addWidget(self.lbl_hdr_sub)
         root.addWidget(hdr)
 
         card = QFrame()
@@ -496,9 +522,11 @@ class TreasuryTransferDialog(QDialog):
         form.setContentsMargins(14, 14, 14, 14)
         form.setSpacing(10)
 
+        self._form_label_bindings = []
+
         self.cbo_from = QComboBox()
         self.cbo_to = QComboBox()
-        for code, label, icon_name in PAYMENT_METHOD_TILES:
+        for code, _label, icon_name in PAYMENT_METHOD_TILES:
             bal = float(self.balances_by_method.get(code, 0.0) or 0.0)
             txt = f"{code} ({format_money(bal)} DA)"
             self.cbo_from.addItem(get_duotone_icon(icon_name, 16), txt, code)
@@ -508,8 +536,13 @@ class TreasuryTransferDialog(QDialog):
         self.cbo_from.currentIndexChanged.connect(self._validate_inline)
         self.cbo_to.currentIndexChanged.connect(self._validate_inline)
 
-        form.addRow("Compte source (De) :", self.cbo_from)
-        form.addRow("Compte destination (Vers) :", self.cbo_to)
+        lbl_from = QLabel()
+        form.addRow(lbl_from, self.cbo_from)
+        self._form_label_bindings.append((lbl_from, "treasury.transfer_dialog.lbl_from"))
+
+        lbl_to = QLabel()
+        form.addRow(lbl_to, self.cbo_to)
+        self._form_label_bindings.append((lbl_to, "treasury.transfer_dialog.lbl_to"))
 
         self.spin_amount = QDoubleSpinBox()
         self.spin_amount.setRange(0.0, 999_999_999.99)
@@ -519,35 +552,40 @@ class TreasuryTransferDialog(QDialog):
         self.spin_amount.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.spin_amount.setStyleSheet("QDoubleSpinBox { font-size: 16px; font-weight: 800; min-height: 36px; }")
         self.spin_amount.valueChanged.connect(self._validate_inline)
-        form.addRow("Montant à transférer * :", self.spin_amount)
+        lbl_amt = QLabel()
+        form.addRow(lbl_amt, self.spin_amount)
+        self._form_label_bindings.append((lbl_amt, "treasury.transfer_dialog.lbl_amount"))
 
-        self.txt_reason = QLineEdit("Versement caisse vers compte")
+        self.txt_reason = QLineEdit(tr("treasury.transfer_dialog.default_reason"))
         self.txt_reason.textChanged.connect(self._validate_inline)
-        form.addRow("Motif * :", self.txt_reason)
+        lbl_reason = QLabel()
+        form.addRow(lbl_reason, self.txt_reason)
+        self._form_label_bindings.append((lbl_reason, "treasury.transfer_dialog.lbl_reason"))
 
         self.txt_ref = QLineEdit()
-        self.txt_ref.setPlaceholderText("N° bordereau / référence (optionnel)")
-        form.addRow("Référence :", self.txt_ref)
+        lbl_ref = QLabel()
+        form.addRow(lbl_ref, self.txt_ref)
+        self._form_label_bindings.append((lbl_ref, "treasury.transfer_dialog.lbl_ref"))
 
         self.lbl_error = QLabel("")
         self.lbl_error.setWordWrap(True)
         self.lbl_error.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #B45309;")
         self.lbl_error.setVisible(False)
-        form.addRow("", self.lbl_error)
+        form.addRow(QLabel(""), self.lbl_error)
 
         root.addWidget(card)
 
         btns = QHBoxLayout()
         btns.setSpacing(10)
-        btn_cancel = QPushButton("Annuler")
-        btn_cancel.setFixedHeight(38)
-        btn_cancel.setCursor(Qt.PointingHandCursor)
-        btn_cancel.setStyleSheet(
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setFixedHeight(38)
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setStyleSheet(
             "QPushButton { background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 6px; padding: 0 18px; font-weight: 600; }"
         )
-        btn_cancel.clicked.connect(self.reject)
+        self.btn_cancel.clicked.connect(self.reject)
 
-        self.btn_submit = QPushButton("Exécuter le Transfert")
+        self.btn_submit = QPushButton()
         self.btn_submit.setObjectName("BtnTransferSubmit")
         self.btn_submit.setFixedHeight(38)
         self.btn_submit.setCursor(Qt.PointingHandCursor)
@@ -565,12 +603,24 @@ class TreasuryTransferDialog(QDialog):
         )
         self.btn_submit.clicked.connect(self._submit)
         btns.addStretch(1)
-        btns.addWidget(btn_cancel)
+        btns.addWidget(self.btn_cancel)
         btns.addWidget(self.btn_submit)
         root.addLayout(btns)
 
         self._validate_inline()
         self.spin_amount.setFocus()
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("treasury.transfer_dialog.window_title"))
+        self.lbl_hdr_title.setText(tr("treasury.transfer_dialog.hdr_title"))
+        self.lbl_hdr_sub.setText(tr("treasury.transfer_dialog.hdr_sub"))
+        for lbl, key in self._form_label_bindings:
+            lbl.setText(tr(key))
+        self.txt_ref.setPlaceholderText(tr("treasury.transfer_dialog.ref_ph"))
+        self.btn_cancel.setText(tr("treasury.transfer_dialog.btn_cancel"))
+        self.btn_submit.setText(tr("treasury.transfer_dialog.btn_submit"))
+        self._validate_inline()
 
     def _validate_inline(self) -> None:
         src = str(self.cbo_from.currentData() or "Cash")
@@ -580,15 +630,15 @@ class TreasuryTransferDialog(QDialog):
         src_bal = float(self.balances_by_method.get(src, 0.0) or 0.0)
 
         if src == dst:
-            self.lbl_error.setText("Le compte source et le compte destination doivent être différents.")
+            self.lbl_error.setText(tr("treasury.transfer_dialog.err_same_account"))
             self.lbl_error.setVisible(True)
             self.btn_submit.setEnabled(False)
-            self.btn_submit.setToolTip("Sélectionnez deux comptes différents.")
+            self.btn_submit.setToolTip(tr("treasury.transfer_dialog.tip_same_account"))
             return
 
         if amt > src_bal + 0.01:
             self.lbl_error.setText(
-                f"Attention : le montant dépasse le solde actuel de {src} ({format_money(src_bal)} DA)."
+                tr("treasury.transfer_dialog.warn_exceeds", src=src, bal=format_money(src_bal))
             )
             self.lbl_error.setVisible(True)
         else:
@@ -597,11 +647,13 @@ class TreasuryTransferDialog(QDialog):
         ok = amt > 0.0 and bool(reason)
         self.btn_submit.setEnabled(ok)
         if amt <= 0.0:
-            self.btn_submit.setToolTip("Saisissez un montant supérieur à 0,00 DA.")
+            self.btn_submit.setToolTip(tr("treasury.transfer_dialog.tip_amount_zero"))
         elif not reason:
-            self.btn_submit.setToolTip("Le motif du transfert est requis.")
+            self.btn_submit.setToolTip(tr("treasury.transfer_dialog.tip_reason_req"))
         else:
-            self.btn_submit.setToolTip(f"Transférer {format_money(amt)} DA de {src} vers {dst}")
+            self.btn_submit.setToolTip(
+                tr("treasury.transfer_dialog.tip_transfer", amount=format_money(amt), src=src, dst=dst)
+            )
 
     def _submit(self) -> None:
         if self._treasury_mgr is None:
@@ -613,7 +665,7 @@ class TreasuryTransferDialog(QDialog):
         if src == dst or amt <= 0 or not reason:
             return
         self.btn_submit.setEnabled(False)
-        self.btn_submit.setToolTip("Enregistrement en cours...")
+        self.btn_submit.setToolTip(tr("treasury.transfer_dialog.tip_saving"))
         try:
             uid = int(self.current_user.get("User_ID") or 1) if isinstance(self.current_user, dict) else 1
             self.result_data = self._treasury_mgr.record_transfer(
@@ -627,7 +679,7 @@ class TreasuryTransferDialog(QDialog):
             self.accept()
         except Exception as exc:
             self.btn_submit.setEnabled(True)
-            QMessageBox.critical(self, "Erreur Transfert", str(exc))
+            QMessageBox.critical(self, tr("treasury.transfer_dialog.msg_err_title"), str(exc))
 
 
 class TreasuryMovementDetailsDialog(QDialog):
@@ -636,10 +688,11 @@ class TreasuryMovementDetailsDialog(QDialog):
     def __init__(self, movement: Dict[str, Any], parent: Optional[QWidget] = None):
         super().__init__(parent)
         self.movement = dict(movement or {})
-        self.setWindowTitle(f"Détails Mouvement — {self.movement.get('movement_code', '')}")
         self.setModal(True)
         self.resize(460, 380)
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _init_ui(self) -> None:
         self.setObjectName("TreasuryModalDialog")
@@ -659,35 +712,64 @@ class TreasuryMovementDetailsDialog(QDialog):
         sign = "+" if direction == "IN" else "-"
         color = "#16A34A" if direction == "IN" else "#DC2626"
 
+        self._form_label_bindings = []
+
         lbl_amt = QLabel(f"{sign}{format_money(amt)} DA")
         lbl_amt.setStyleSheet(f"font-size: 20px; font-weight: 800; color: {color};")
-        form.addRow("Montant :", lbl_amt)
+        lbl_amt_title = QLabel()
+        form.addRow(lbl_amt_title, lbl_amt)
+        self._form_label_bindings.append((lbl_amt_title, "treasury.details_dialog.lbl_amount"))
+
+        self.lbl_dir_val = QLabel()
+        self.lbl_dir_val.setWordWrap(True)
+        self.lbl_dir_val.setStyleSheet("font-size: 12.5px; font-weight: 600; color: #0F172A;")
+
+        self.lbl_op_val = QLabel()
+        self.lbl_op_val.setWordWrap(True)
+        self.lbl_op_val.setStyleSheet("font-size: 12.5px; font-weight: 600; color: #0F172A;")
 
         fields = [
-            ("Référence / Pièce :", self.movement.get("reference") or self.movement.get("movement_code") or "—"),
-            ("Date & Heure :", self.movement.get("timestamp") or "—"),
-            ("Sens :", "Entrée (+)" if direction == "IN" else "Sortie (-)"),
-            ("Mode de Paiement :", self.movement.get("payment_method") or "Cash"),
-            ("Origine / Catégorie :", self.movement.get("category") or "—"),
-            ("Libellé / Motif :", self.movement.get("reason") or "—"),
-            ("Tiers / Client :", self.movement.get("counterparty") or "—"),
-            ("Solde après op. :", f"{format_money(float(self.movement.get('display_balance_after') or 0.0))} DA"),
-            ("Opérateur :", self.movement.get("operator") or "Système"),
-            ("Notes :", self.movement.get("notes") or "—"),
+            ("treasury.details_dialog.lbl_ref", self.movement.get("reference") or self.movement.get("movement_code") or "—", None),
+            ("treasury.details_dialog.lbl_dt", self.movement.get("timestamp") or "—", None),
+            ("treasury.details_dialog.lbl_dir", "", self.lbl_dir_val),
+            ("treasury.details_dialog.lbl_mode", self.movement.get("payment_method") or "Cash", None),
+            ("treasury.details_dialog.lbl_cat", self.movement.get("category") or "—", None),
+            ("treasury.details_dialog.lbl_reason", self.movement.get("reason") or "—", None),
+            ("treasury.details_dialog.lbl_counterparty", self.movement.get("counterparty") or "—", None),
+            ("treasury.details_dialog.lbl_balance_after", f"{format_money(float(self.movement.get('display_balance_after') or 0.0))} DA", None),
+            ("treasury.details_dialog.lbl_operator", "", self.lbl_op_val),
+            ("treasury.details_dialog.lbl_notes", self.movement.get("notes") or "—", None),
         ]
-        for label, val in fields:
-            lbl = QLabel(str(val))
-            lbl.setWordWrap(True)
-            lbl.setStyleSheet("font-size: 12.5px; font-weight: 600; color: #0F172A;")
-            form.addRow(label, lbl)
+        for key, val, existing_lbl in fields:
+            lbl_key = QLabel()
+            if existing_lbl is not None:
+                lbl_val = existing_lbl
+            else:
+                lbl_val = QLabel(str(val))
+                lbl_val.setWordWrap(True)
+                lbl_val.setStyleSheet("font-size: 12.5px; font-weight: 600; color: #0F172A;")
+            form.addRow(lbl_key, lbl_val)
+            self._form_label_bindings.append((lbl_key, key))
 
         root.addWidget(card)
 
-        btn_close = QPushButton("Fermer")
-        btn_close.setFixedHeight(36)
-        btn_close.setCursor(Qt.PointingHandCursor)
-        btn_close.setStyleSheet(
+        self.btn_close = QPushButton()
+        self.btn_close.setFixedHeight(36)
+        self.btn_close.setCursor(Qt.PointingHandCursor)
+        self.btn_close.setStyleSheet(
             "QPushButton { background: #0E7471; color: #FFFFFF; border: none; border-radius: 6px; padding: 0 20px; font-weight: 700; }"
         )
-        btn_close.clicked.connect(self.accept)
-        root.addWidget(btn_close, alignment=Qt.AlignRight)
+        self.btn_close.clicked.connect(self.accept)
+        root.addWidget(self.btn_close, alignment=Qt.AlignRight)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(
+            tr("treasury.details_dialog.window_title", code=self.movement.get("movement_code", ""))
+        )
+        direction = str(self.movement.get("direction") or "IN").upper()
+        self.lbl_dir_val.setText(tr("treasury.details_dialog.dir_in" if direction == "IN" else "treasury.details_dialog.dir_out"))
+        self.lbl_op_val.setText(str(self.movement.get("operator") or tr("treasury.details_dialog.default_operator")))
+        for lbl, key in self._form_label_bindings:
+            lbl.setText(tr(key))
+        self.btn_close.setText(tr("treasury.details_dialog.btn_close"))

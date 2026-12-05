@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget,
                                QTableWidgetItem, QHeaderView, QPushButton, QLineEdit, 
                                QMessageBox)
 from PySide6.QtCore import Qt
+from i18n import get_translator, is_rtl, tr
 from .dialogs import ProductDialog
 
 class ProductsTab(QWidget):
@@ -16,8 +17,13 @@ class ProductsTab(QWidget):
     """
     def __init__(self, data_manager):
         super().__init__()
-        self.data_manager = data_manager 
+        self.data_manager = data_manager
+        self._initialized = False
         self.init_ui()
+        self.retranslate_ui()
+        self._initialized = True
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+        self.load_products_data()
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -98,7 +104,29 @@ class ProductsTab(QWidget):
         actions.addWidget(self.btn_delete)
         layout.addLayout(actions)
 
-        self.load_products_data()
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.search_input.setPlaceholderText(tr("master_data.products.search_placeholder"))
+        self.btn_add.setText(tr("master_data.products.btn_add"))
+        self.btn_refresh.setText(tr("master_data.products.btn_refresh"))
+        self.table.setHorizontalHeaderLabels([
+            tr("master_data.products.headers.id"),
+            tr("master_data.products.headers.name"),
+            tr("master_data.products.headers.ref"),
+            tr("master_data.products.headers.family"),
+            tr("master_data.products.headers.brand"),
+            tr("master_data.products.headers.stock_unit"),
+            tr("master_data.products.headers.order_unit"),
+            tr("master_data.products.headers.min_stock"),
+            tr("master_data.products.headers.temperature"),
+            tr("master_data.products.headers.automate"),
+            tr("master_data.products.headers.alerts"),
+            tr("master_data.products.headers.pos_group"),
+        ])
+        self.btn_edit.setText(tr("master_data.products.btn_edit"))
+        self.btn_delete.setText(tr("master_data.products.btn_delete"))
+        if self._initialized:
+            self.load_products_data()
 
     def _create_centered_item(self, text, is_numeric=False):
         item = QTableWidgetItem(str(text) if text is not None else '---')
@@ -121,14 +149,7 @@ class ProductsTab(QWidget):
             search_term = self.search_input.text().strip()
             products = self.data_manager.products.search_products(search_term)
             
-            # جلب جميع الـ Automates مرة واحدة لتحسين الأداء وتجنب الخطأ
             all_automates = {}
-            try:
-                automates_list = self.data_manager.automates.get_all_automates()
-                all_automates = {a['Automate_ID']: a['Automate_Name'] for a in automates_list}
-            except Exception as e:
-                logging.warning(f"Impossible de charger les automates pour l'affichage : {e}")
-                all_automates = {}
 
             self.table.setRowCount(0)
             for row_idx, product in enumerate(products):
@@ -165,74 +186,76 @@ class ProductsTab(QWidget):
                 
                 # 8. Température
                 temp = product.get('Storage_Temp_Req', '')
-                self.table.setItem(row_idx, 8, self._create_centered_item(temp if temp else 'Ambiante'))
+                temp_map = {
+                    'Sec': tr("master_data.products.temp_sec"),
+                    'Frigo': tr("master_data.products.temp_frigo"),
+                    'Congélateur': tr("master_data.products.temp_freezer"),
+                }
+                temp_display = temp_map.get(temp, temp) if temp else tr("master_data.products.val_ambient")
+                self.table.setItem(row_idx, 8, self._create_centered_item(temp_display))
                 
                 # 9. Automate Préféré ← مصحح هنا
                 preferred_id = product.get('Preferred_Automate_ID')
-                automate_name = all_automates.get(preferred_id, 'Aucun') if preferred_id else 'Aucun'
+                automate_name = all_automates.get(preferred_id, tr("master_data.products.val_none")) if preferred_id else tr("master_data.products.val_none")
                 self.table.setItem(row_idx, 9, self._create_centered_item(automate_name))
 
                 # 10. Alertes
                 show_alerts = product.get('Show_In_Alerts', False)
-                alert_text = "Oui" if show_alerts else "Non"
+                alert_text = tr("master_data.products.val_yes") if show_alerts else tr("master_data.products.val_no")
                 self.table.setItem(row_idx, 10, self._create_centered_item(alert_text))
 
                 # 11. Groupe Vente (Caisse)
                 pos_grp = product.get('POS_Priority_Group')
-                grp_text = f"Liste {pos_grp}" if pos_grp else "---"
+                grp_text = tr("master_data.products.val_pos_list", group=pos_grp) if pos_grp else "---"
                 self.table.setItem(row_idx, 11, self._create_centered_item(grp_text))
 
             self.table.setSortingEnabled(True)
             logging.info(f"{len(products)} produits chargés dans le tableau.")
         except Exception as e:
             logging.error(f"Erreur lors du chargement des produits : {traceback.format_exc()}")
-            QMessageBox.critical(self, "Erreur", f"Impossible de charger les produits :\n{e}")
+            QMessageBox.critical(self, tr("master_data.products.title_error"), tr("master_data.products.msg_load_error", error=e))
 
     def open_add_dialog(self):
         try:
             manufacturers = self.data_manager.manufacturers.get_all_manufacturers()
-            automates = self.data_manager.automates.get_all_automates()
             families = self.data_manager.families.get_all_families()
-            packaging_units = self.data_manager.packaging_units.get_all_units()
             
-            dialog = ProductDialog(manufacturers, automates, families, packaging_units, parent=self)
+            dialog = ProductDialog(manufacturers, [], families, [], parent=self)
             if dialog.exec():
                 product_data = dialog.get_data()
                 if not product_data:
-                    QMessageBox.warning(self, "Erreur", "Aucune donnée reçue du formulaire.")
+                    QMessageBox.warning(self, tr("master_data.products.title_error"), tr("master_data.products.msg_no_form_data"))
                     return
                     
                 success = self.data_manager.products.add_product(product_data)
                 if success:
                     self.load_products_data()
                 else:
-                    QMessageBox.warning(self, "Erreur", "Échec de l'ajout en base de données.")
+                    QMessageBox.warning(self, tr("master_data.products.title_error"), tr("master_data.products.msg_add_db_fail"))
         except Exception as e:
             logging.error(f"Exception ajout produit : {traceback.format_exc()}")
-            QMessageBox.critical(self, "Erreur", f"Échec de l'ajout : {e}")
+            QMessageBox.critical(self, tr("master_data.products.title_error"), tr("master_data.products.msg_add_fail", error=e))
 
     def open_edit_dialog(self):
         row = self.table.currentRow()
         if row < 0:
-            QMessageBox.information(self, "Information", "Veuillez sélectionner un produit à modifier.")
+            QMessageBox.information(self, tr("master_data.products.title_info"), tr("master_data.products.msg_select_edit"))
             return
 
         product_data = self.table.item(row, 0).data(Qt.UserRole)
         if not product_data:
-            QMessageBox.warning(self, "Erreur", "Données du produit non disponibles.")
+            QMessageBox.warning(self, tr("master_data.products.title_error"), tr("master_data.products.msg_no_product_data"))
             return
         
         try:
             manufacturers = self.data_manager.manufacturers.get_all_manufacturers()
-            automates = self.data_manager.automates.get_all_automates()
             families = self.data_manager.families.get_all_families()
-            packaging_units = self.data_manager.packaging_units.get_all_units()
 
             dialog = ProductDialog(
                 manufacturers, 
-                automates, 
+                [], 
                 families, 
-                packaging_units, 
+                [], 
                 parent=self, 
                 data=product_data
             )
@@ -244,25 +267,25 @@ class ProductsTab(QWidget):
                     if isinstance(res, tuple):
                         ok, err_msg = res
                     else:
-                        ok, err_msg = bool(res), "Échec de la mise à jour en base de données."
+                        ok, err_msg = bool(res), tr("master_data.products.msg_update_db_fail")
                     if ok:
                         self.load_products_data()
                     else:
-                        QMessageBox.warning(self, "Erreur", err_msg or "Échec de la mise à jour en base de données.")
+                        QMessageBox.warning(self, tr("master_data.products.title_error"), err_msg or tr("master_data.products.msg_update_db_fail"))
                 
         except Exception as e:
             logging.error(f"Erreur édition produit : {traceback.format_exc()}")
-            QMessageBox.critical(self, "Erreur", f"Erreur lors de l'édition :\n{e}")
+            QMessageBox.critical(self, tr("master_data.products.title_error"), tr("master_data.products.msg_edit_error", error=e))
 
     def delete_product(self):
         row = self.table.currentRow()
         if row < 0:
-            QMessageBox.warning(self, "Avertissement", "Veuillez sélectionner un produit.")
+            QMessageBox.warning(self, tr("master_data.products.title_warning"), tr("master_data.products.msg_select_delete"))
             return
 
         product_data = self.table.item(row, 0).data(Qt.UserRole)
-        confirm = QMessageBox.question(self, "Confirmation", 
-                                       f"Supprimer le produit :\n{product_data['Product_Name']} ?",
+        confirm = QMessageBox.question(self, tr("master_data.products.title_confirm"), 
+                                       tr("master_data.products.msg_delete_confirm", name=product_data['Product_Name']),
                                        QMessageBox.Yes | QMessageBox.No)
         
         if confirm == QMessageBox.Yes:
@@ -270,7 +293,7 @@ class ProductsTab(QWidget):
                 if self.data_manager.products.delete_product(product_data['Product_ID']):
                     self.load_products_data()
                 else:
-                    QMessageBox.warning(self, "Avertissement", "Impossible de supprimer (stock ou mouvements existants).")
+                    QMessageBox.warning(self, tr("master_data.products.title_warning"), tr("master_data.products.msg_delete_blocked"))
             except Exception as e:
                 logging.error(f"Erreur suppression : {traceback.format_exc()}")
-                QMessageBox.critical(self, "Erreur", f"Échec de la suppression :\n{e}")
+                QMessageBox.critical(self, tr("master_data.products.title_error"), tr("master_data.products.msg_delete_fail", error=e))

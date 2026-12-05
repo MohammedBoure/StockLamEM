@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget,
                                QTableWidgetItem, QHeaderView, QPushButton, QLineEdit, 
                                QMessageBox)
 from PySide6.QtCore import Qt
+from i18n import get_translator, is_rtl, tr
 from .dialogs import PackagingUnitDialog
 
 class PackagingUnitsTab(QWidget):
@@ -15,6 +16,9 @@ class PackagingUnitsTab(QWidget):
         super().__init__()
         self.manager = manager
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+        self.load_data()
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -29,19 +33,19 @@ class PackagingUnitsTab(QWidget):
         self.search_input.textChanged.connect(self.load_data)
         
         from ui.theme_tokens import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, DANGER_OUTLINE_QSS, CLEAN_TABLE_QSS
-        btn_add = QPushButton("+ Ajouter Unité")
-        btn_add.setMinimumHeight(35)
-        btn_add.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_add.clicked.connect(self.open_add_dialog)
+        self.btn_add = QPushButton()
+        self.btn_add.setMinimumHeight(35)
+        self.btn_add.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_add.clicked.connect(self.open_add_dialog)
 
-        btn_refresh = QPushButton("Actualiser")
-        btn_refresh.setMinimumHeight(35)
-        btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_refresh.clicked.connect(self.load_data)
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setMinimumHeight(35)
+        self.btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_refresh.clicked.connect(self.load_data)
         
         toolbar.addWidget(self.search_input, 1)
-        toolbar.addWidget(btn_add)
-        toolbar.addWidget(btn_refresh)
+        toolbar.addWidget(self.btn_add)
+        toolbar.addWidget(self.btn_refresh)
         layout.addLayout(toolbar)
 
         # --- Tableau (Table) ---
@@ -86,7 +90,18 @@ class PackagingUnitsTab(QWidget):
         actions.addWidget(self.btn_delete)
         layout.addLayout(actions)
 
-        self.load_data()
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.search_input.setPlaceholderText(tr("master_data.units.search_placeholder"))
+        self.btn_add.setText(tr("master_data.units.btn_add"))
+        self.btn_refresh.setText(tr("master_data.units.btn_refresh"))
+        self.table.setHorizontalHeaderLabels([
+            tr("master_data.units.headers.id"),
+            tr("master_data.units.headers.name"),
+            tr("master_data.units.headers.description"),
+        ])
+        self.btn_edit.setText(tr("master_data.units.btn_edit"))
+        self.btn_delete.setText(tr("master_data.units.btn_delete"))
 
     def _create_centered_item(self, text, is_numeric=False):
         """دالة مساعدة لإنشاء عنصر جدول محاذى للمركز مع دعم الترتيب الرقمي."""
@@ -155,7 +170,7 @@ class PackagingUnitsTab(QWidget):
                 )
                 self.load_data()
             except Exception as e:
-                QMessageBox.critical(self, "Erreur", f"Échec de l'ajout : {e}")
+                QMessageBox.critical(self, tr("master_data.units.title_error"), tr("master_data.units.msg_add_fail", error=e))
 
     def open_edit_dialog(self):
         """تعديل الوحدة المختارة عند النقر المزدوج أو ضغط الزر."""
@@ -177,18 +192,18 @@ class PackagingUnitsTab(QWidget):
                 )
                 self.load_data()
             except Exception as e:
-                QMessageBox.critical(self, "Erreur", f"Échec de la modification : {e}")
+                QMessageBox.critical(self, tr("master_data.units.title_error"), tr("master_data.units.msg_edit_fail", error=e))
 
     def delete_unit(self):
         """حذف الوحدة المختارة مع التحقق من الارتباطات."""
         row = self.table.currentRow()
         if row < 0:
-            QMessageBox.warning(self, "Avertissement", "Veuillez sélectionner une unité à supprimer.")
+            QMessageBox.warning(self, tr("master_data.units.title_warning"), tr("master_data.units.msg_select_delete"))
             return
         
         item_data = self.table.item(row, 0).data(Qt.UserRole)
-        confirm = QMessageBox.question(self, "Confirmation", 
-                                     f"Supprimer l'unité '{item_data['Unit_Name']}' ?",
+        confirm = QMessageBox.question(self, tr("master_data.units.title_confirm"), 
+                                     tr("master_data.units.msg_delete_confirm", name=item_data['Unit_Name']),
                                      QMessageBox.Yes | QMessageBox.No)
         
         if confirm == QMessageBox.Yes:
@@ -197,8 +212,8 @@ class PackagingUnitsTab(QWidget):
                 success, msg = self.manager.packaging_units.soft_delete_unit(item_data['Unit_ID'], item_data['Unit_Name'])
                 if success:
                     self.load_data()
-                    QMessageBox.information(self, "Succès", "Unité supprimée.")
+                    QMessageBox.information(self, tr("master_data.units.title_success"), tr("master_data.units.msg_delete_success"))
                 else:
-                    QMessageBox.warning(self, "Erreur", msg)
+                    QMessageBox.warning(self, tr("master_data.units.title_error"), msg)
             except Exception as e:
-                QMessageBox.critical(self, "Erreur", f"Erreur système : {e}")
+                QMessageBox.critical(self, tr("master_data.units.title_error"), tr("master_data.units.msg_system_error", error=e))

@@ -3,12 +3,12 @@
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QLineEdit, QTreeWidget, 
                                QTreeWidgetItem, QDialogButtonBox)
 from PySide6.QtCore import Qt
+from i18n import get_translator, is_rtl, tr
 
 class LocationTreeDialog(QDialog):
     """نافذة منبثقة لعرض المواقع بشكل شجري واختيار أحدها."""
     def __init__(self, locations_flat_list, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Sélectionner un Emplacement")
         self.resize(400, 500)
         self.selected_location_id = None
         self.selected_location_name = None
@@ -17,13 +17,11 @@ class LocationTreeDialog(QDialog):
         
         # شريط بحث سريع
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Filtrer (ex: Frigo, Salle A)...")
         self.search_input.textChanged.connect(self.filter_tree)
         layout.addWidget(self.search_input)
 
         # شجرة المواقع
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabel("Structure des Emplacements")
         self.tree.itemDoubleClicked.connect(self.accept_selection)
         layout.addWidget(self.tree)
         
@@ -31,10 +29,24 @@ class LocationTreeDialog(QDialog):
         self.build_tree(locations_flat_list)
         
         # أزرار التأكيد والإلغاء
-        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        btns.accepted.connect(self.accept_selection)
-        btns.rejected.connect(self.reject)
-        layout.addWidget(btns)
+        self.btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.btns.accepted.connect(self.accept_selection)
+        self.btns.rejected.connect(self.reject)
+        layout.addWidget(self.btns)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("procurement.location_dialog.title"))
+        self.search_input.setPlaceholderText(tr("procurement.location_dialog.search_placeholder"))
+        self.tree.setHeaderLabel(tr("procurement.location_dialog.header"))
+        ok_btn = self.btns.button(QDialogButtonBox.Ok)
+        if ok_btn:
+            ok_btn.setText(tr("procurement.location_dialog.btn_ok"))
+        cancel_btn = self.btns.button(QDialogButtonBox.Cancel)
+        if cancel_btn:
+            cancel_btn.setText(tr("procurement.location_dialog.btn_cancel"))
 
     def build_tree(self, flat_list):
         """بناء هيكل الشجرة من قائمة مسطحة."""

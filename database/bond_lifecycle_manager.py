@@ -1372,7 +1372,6 @@ class BondLifecycleManager:
             if not admin:
                 raise SecurityViolationException("Provided user is not an active Administrator.")
 
-            role_str = str(admin.get("Role") or "").strip().lower()
             perms_raw = admin.get("Permissions") or {}
             if isinstance(perms_raw, str):
                 import json
@@ -1381,12 +1380,13 @@ class BondLifecycleManager:
                 except Exception:
                     perms_raw = {}
 
-            has_credit_auth_perm = role_str == "admin" or bool(
-                isinstance(perms_raw, dict) and perms_raw.get("CREDIT_ADMIN_AUTHORIZE")
+            has_credit_auth_perm = bool(
+                isinstance(perms_raw, dict)
+                and (perms_raw.get("tab_desk_credit_auth") or perms_raw.get("CREDIT_ADMIN_AUTHORIZE"))
             )
             if not has_credit_auth_perm:
                 raise SecurityViolationException(
-                    "Frontline cashiers are denied Bon Crédit authorization authority. Admin role required."
+                    "Frontline cashiers are denied Bon Crédit authorization authority. Permission required."
                 )
 
             stored_pwd = admin.get("Password") or admin.get("Password_Hash") or ""

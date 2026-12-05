@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from database.decharge_manager import DechargeManager
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import apply_button_icon, get_duotone_icon
 
@@ -59,10 +60,11 @@ class DechargeCreateDialog(QDialog):
         self.current_user = current_user or {}
         self.result_data: Optional[Dict[str, Any]] = None
 
-        self.setWindowTitle("Nouvelle Décharge (Sortie Financière)")
         self.setModal(True)
         self.resize(520, 460)
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _init_ui(self) -> None:
         self.setObjectName("DechargeModalDialog")
@@ -108,12 +110,12 @@ class DechargeCreateDialog(QDialog):
         hl.addWidget(ic)
         tc = QVBoxLayout()
         tc.setSpacing(2)
-        t = QLabel("Enregistrer une Décharge")
-        t.setStyleSheet("font-size: 16px; font-weight: 800; color: #B91C1C;")
-        s = QLabel("Sortie financière enregistrée automatiquement dans la Trésorerie (حركة المال)")
-        s.setStyleSheet("font-size: 12px; color: #64748B;")
-        tc.addWidget(t)
-        tc.addWidget(s)
+        self.lbl_hdr_title = QLabel()
+        self.lbl_hdr_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #B91C1C;")
+        self.lbl_hdr_sub = QLabel()
+        self.lbl_hdr_sub.setStyleSheet("font-size: 12px; color: #64748B;")
+        tc.addWidget(self.lbl_hdr_title)
+        tc.addWidget(self.lbl_hdr_sub)
         hl.addLayout(tc, 1)
         root.addWidget(hdr)
 
@@ -124,14 +126,15 @@ class DechargeCreateDialog(QDialog):
         cl.setContentsMargins(16, 14, 16, 14)
         cl.setSpacing(12)
 
-        lbl_src = QLabel("Source financière (Compte débité) :")
-        lbl_src.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
-        cl.addWidget(lbl_src)
+        self.lbl_src = QLabel()
+        self.lbl_src.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        cl.addWidget(self.lbl_src)
 
         src_row = QHBoxLayout()
         src_row.setSpacing(8)
         self.src_group = QButtonGroup(self)
         self.src_group.setExclusive(True)
+        self.src_buttons: Dict[str, QPushButton] = {}
         for idx, (code, label, icon_name) in enumerate(SOURCE_TILES):
             btn = QPushButton(label)
             btn.setObjectName("DchSrcTile")
@@ -155,17 +158,21 @@ class DechargeCreateDialog(QDialog):
                 """
             )
             self.src_group.addButton(btn)
+            self.src_buttons[code] = btn
             src_row.addWidget(btn, 1)
         cl.addLayout(src_row)
 
         form = QFormLayout()
         form.setSpacing(10)
+        self._form_label_bindings = []
 
         self.cbo_type = QComboBox()
         types = self._mgr.get_all_types(only_active=True) if self._mgr else []
         for tp in types:
             self.cbo_type.addItem(get_duotone_icon("tag_family", 15), str(tp["Type_Name"]), int(tp["Type_ID"]))
-        form.addRow("Type de Décharge * :", self.cbo_type)
+        lbl_type = QLabel()
+        form.addRow(lbl_type, self.cbo_type)
+        self._form_label_bindings.append((lbl_type, "decharges.create_dialog.lbl_type"))
 
         self.spin_amount = QDoubleSpinBox()
         self.spin_amount.setRange(0.0, 999_999_999.99)
@@ -175,15 +182,19 @@ class DechargeCreateDialog(QDialog):
         self.spin_amount.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.spin_amount.setStyleSheet("QDoubleSpinBox { font-size: 17px; font-weight: 800; color: #0F172A; min-height: 38px; }")
         self.spin_amount.valueChanged.connect(self._validate)
-        form.addRow("Montant (DA) * :", self.spin_amount)
+        lbl_amt = QLabel()
+        form.addRow(lbl_amt, self.spin_amount)
+        self._form_label_bindings.append((lbl_amt, "decharges.create_dialog.lbl_amount"))
 
         self.txt_beneficiary = QLineEdit()
-        self.txt_beneficiary.setPlaceholderText("Bénéficiaire / Personne / Organisme")
-        form.addRow("Bénéficiaire :", self.txt_beneficiary)
+        lbl_ben = QLabel()
+        form.addRow(lbl_ben, self.txt_beneficiary)
+        self._form_label_bindings.append((lbl_ben, "decharges.create_dialog.lbl_beneficiary"))
 
         self.txt_reason = QLineEdit()
-        self.txt_reason.setPlaceholderText("Motif / Description (optionnel — utilise le Type par défaut)")
-        form.addRow("Motif :", self.txt_reason)
+        lbl_reason = QLabel()
+        form.addRow(lbl_reason, self.txt_reason)
+        self._form_label_bindings.append((lbl_reason, "decharges.create_dialog.lbl_reason"))
 
         row_meta = QHBoxLayout()
         row_meta.setSpacing(8)
@@ -191,10 +202,11 @@ class DechargeCreateDialog(QDialog):
         self.dt_date.setCalendarPopup(True)
         self.dt_date.setDisplayFormat("yyyy-MM-dd")
         self.txt_ref = QLineEdit()
-        self.txt_ref.setPlaceholderText("N° Pièce / Reçu (optionnel)")
         row_meta.addWidget(self.dt_date)
         row_meta.addWidget(self.txt_ref, 1)
-        form.addRow("Date & Réf. :", row_meta)
+        lbl_meta = QLabel()
+        form.addRow(lbl_meta, row_meta)
+        self._form_label_bindings.append((lbl_meta, "decharges.create_dialog.lbl_date_ref"))
 
         cl.addLayout(form)
         root.addWidget(card)
@@ -208,18 +220,18 @@ class DechargeCreateDialog(QDialog):
         btns.setSpacing(10)
         btns.addStretch(1)
 
-        btn_cancel = QPushButton("Annuler")
-        apply_button_icon(btn_cancel, "close_slate", 15)
-        btn_cancel.setFixedHeight(38)
-        btn_cancel.setCursor(Qt.PointingHandCursor)
-        btn_cancel.setStyleSheet(
+        self.btn_cancel = QPushButton()
+        apply_button_icon(self.btn_cancel, "close_slate", 15)
+        self.btn_cancel.setFixedHeight(38)
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setStyleSheet(
             "QPushButton { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:6px; "
             "color:#334155; font-size:13px; font-weight:600; padding:0 18px; }"
             "QPushButton:hover { background:#F1F5F9; }"
         )
-        btn_cancel.clicked.connect(self.reject)
+        self.btn_cancel.clicked.connect(self.reject)
 
-        self.btn_submit = QPushButton("Valider la Décharge")
+        self.btn_submit = QPushButton()
         apply_button_icon(self.btn_submit, "check_white", 15)
         self.btn_submit.setFixedHeight(38)
         self.btn_submit.setCursor(Qt.PointingHandCursor)
@@ -235,13 +247,30 @@ class DechargeCreateDialog(QDialog):
         )
         self.btn_submit.clicked.connect(self._submit)
 
-        btns.addWidget(btn_cancel)
+        btns.addWidget(self.btn_cancel)
         btns.addWidget(self.btn_submit)
         root.addLayout(btns)
 
         self._validate()
         self.spin_amount.setFocus()
         self.spin_amount.selectAll()
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("decharges.create_dialog.window_title"))
+        self.lbl_hdr_title.setText(tr("decharges.create_dialog.hdr_title"))
+        self.lbl_hdr_sub.setText(tr("decharges.create_dialog.hdr_sub"))
+        self.lbl_src.setText(tr("decharges.create_dialog.lbl_source"))
+        for code, btn in self.src_buttons.items():
+            btn.setText(tr(f"decharges.sources.{code}"))
+        for lbl, key in self._form_label_bindings:
+            lbl.setText(tr(key))
+        self.txt_beneficiary.setPlaceholderText(tr("decharges.create_dialog.beneficiary_ph"))
+        self.txt_reason.setPlaceholderText(tr("decharges.create_dialog.reason_ph"))
+        self.txt_ref.setPlaceholderText(tr("decharges.create_dialog.ref_ph"))
+        self.btn_cancel.setText(tr("decharges.create_dialog.btn_cancel"))
+        self.btn_submit.setText(tr("decharges.create_dialog.btn_submit"))
+        self._validate()
 
     def _selected_source(self) -> str:
         btn = self.src_group.checkedButton()
@@ -253,14 +282,14 @@ class DechargeCreateDialog(QDialog):
         ok = amt > 0.0 and has_type
         self.btn_submit.setEnabled(ok)
         if not has_type:
-            self.lbl_hint.setText("Ajoutez d'abord un Type de Décharge dans Données de Base.")
-            self.btn_submit.setToolTip("Aucun type de décharge configuré.")
+            self.lbl_hint.setText(tr("decharges.create_dialog.hint_no_type"))
+            self.btn_submit.setToolTip(tr("decharges.create_dialog.tip_no_type"))
         elif amt <= 0.0:
-            self.lbl_hint.setText("Saisissez un montant supérieur à 0,00 DA pour valider.")
-            self.btn_submit.setToolTip("Montant requis (> 0 DA).")
+            self.lbl_hint.setText(tr("decharges.create_dialog.hint_zero_amount"))
+            self.btn_submit.setToolTip(tr("decharges.create_dialog.tip_zero_amount"))
         else:
             self.lbl_hint.setText("")
-            self.btn_submit.setToolTip("Enregistrer la décharge et débiter la trésorerie")
+            self.btn_submit.setToolTip(tr("decharges.create_dialog.tip_submit"))
 
     def _submit(self) -> None:
         type_id = self.cbo_type.currentData()
@@ -283,7 +312,7 @@ class DechargeCreateDialog(QDialog):
             )
             self.accept()
         except Exception as err:
-            QMessageBox.critical(self, "Erreur Décharge", str(err))
+            QMessageBox.critical(self, tr("decharges.create_dialog.msg_err_title"), str(err))
 
 
 class DechargesTab(QWidget):
@@ -298,6 +327,8 @@ class DechargesTab(QWidget):
             self._mgr = DechargeManager(data_manager.db)
         self._rows: List[Dict[str, Any]] = []
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_data()
 
     def _init_ui(self) -> None:
@@ -334,46 +365,46 @@ class DechargesTab(QWidget):
 
         tc = QVBoxLayout()
         tc.setSpacing(2)
-        t = QLabel("Décharges & Sorties Financières")
-        t.setStyleSheet("font-size: 16px; font-weight: 800; color: #0F172A;")
-        s = QLabel("Enregistrement des décharges par type et source financière — synchronisé avec la Trésorerie")
-        s.setStyleSheet("font-size: 12px; color: #64748B;")
-        tc.addWidget(t)
-        tc.addWidget(s)
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #0F172A;")
+        self.lbl_subtitle = QLabel()
+        self.lbl_subtitle.setStyleSheet("font-size: 12px; color: #64748B;")
+        tc.addWidget(self.lbl_title)
+        tc.addWidget(self.lbl_subtitle)
         hl.addLayout(tc, 1)
 
-        btn_new = QPushButton("Nouvelle Décharge")
-        apply_button_icon(btn_new, "plus_white", 16)
-        btn_new.setFixedHeight(38)
-        btn_new.setCursor(Qt.PointingHandCursor)
-        btn_new.setStyleSheet(
+        self.btn_new = QPushButton()
+        apply_button_icon(self.btn_new, "plus_white", 16)
+        self.btn_new.setFixedHeight(38)
+        self.btn_new.setCursor(Qt.PointingHandCursor)
+        self.btn_new.setStyleSheet(
             "QPushButton { background:#DC2626; color:#FFFFFF; border:none; border-radius:6px; "
             "font-size:13px; font-weight:700; padding:0 16px; }"
             "QPushButton:hover { background:#B91C1C; }"
         )
-        btn_new.clicked.connect(self.open_create_dialog)
-        hl.addWidget(btn_new)
+        self.btn_new.clicked.connect(self.open_create_dialog)
+        hl.addWidget(self.btn_new)
 
-        btn_ref = QPushButton("Actualiser")
-        apply_button_icon(btn_ref, "refresh", 15)
-        btn_ref.setFixedHeight(38)
-        btn_ref.setCursor(Qt.PointingHandCursor)
-        btn_ref.setStyleSheet(
+        self.btn_ref = QPushButton()
+        apply_button_icon(self.btn_ref, "refresh", 15)
+        self.btn_ref.setFixedHeight(38)
+        self.btn_ref.setCursor(Qt.PointingHandCursor)
+        self.btn_ref.setStyleSheet(
             "QPushButton { background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; border-radius:6px; "
             "font-size:12.5px; font-weight:600; padding:0 14px; }"
             "QPushButton:hover { background:#F1F5F9; }"
         )
-        btn_ref.clicked.connect(self.refresh_data)
-        hl.addWidget(btn_ref)
+        self.btn_ref.clicked.connect(self.refresh_data)
+        hl.addWidget(self.btn_ref)
         root.addWidget(hdr)
 
         # KPI Row
         kpi_row = QHBoxLayout()
         kpi_row.setSpacing(10)
-        self.lbl_kpi_total, c1 = self._make_kpi("TOTAL DÉCHARGES", "0,00 DA", "#DC2626", "waste_bin")
-        self.lbl_kpi_count, c2 = self._make_kpi("OPÉRATIONS", "0", "#0F172A", "order_doc")
-        self.lbl_kpi_cash, c3 = self._make_kpi("ESPÈCES (CASH)", "0,00 DA", "#0E7471", "pay_cash")
-        self.lbl_kpi_bank, c4 = self._make_kpi("CCP / BARIDIMOB / TPE", "0,00 DA", "#2563EB", "pay_ccp")
+        self.lbl_kpi_total, c1, self.lbl_kpi_total_title = self._make_kpi("TOTAL DÉCHARGES", "0,00 DA", "#DC2626", "waste_bin")
+        self.lbl_kpi_count, c2, self.lbl_kpi_count_title = self._make_kpi("OPÉRATIONS", "0", "#0F172A", "order_doc")
+        self.lbl_kpi_cash, c3, self.lbl_kpi_cash_title = self._make_kpi("ESPÈCES (CASH)", "0,00 DA", "#0E7471", "pay_cash")
+        self.lbl_kpi_bank, c4, self.lbl_kpi_bank_title = self._make_kpi("CCP / BARIDIMOB / TPE", "0,00 DA", "#2563EB", "pay_ccp")
         for c in (c1, c2, c3, c4):
             kpi_row.addWidget(c, 1)
         root.addLayout(kpi_row)
@@ -415,9 +446,11 @@ class DechargesTab(QWidget):
         self.txt_search.setPlaceholderText("Rechercher code, bénéficiaire, motif, réf...")
         self.txt_search.textChanged.connect(self.refresh_data)
 
-        fl.addWidget(QLabel("Du:"))
+        self.lbl_from = QLabel("Du:")
+        fl.addWidget(self.lbl_from)
         fl.addWidget(self.dt_from)
-        fl.addWidget(QLabel("Au:"))
+        self.lbl_to = QLabel("Au:")
+        fl.addWidget(self.lbl_to)
         fl.addWidget(self.dt_to)
         fl.addWidget(self.cbo_type_filter)
         fl.addWidget(self.cbo_src_filter)
@@ -481,7 +514,43 @@ class DechargesTab(QWidget):
         ic.setPixmap(get_duotone_icon(icon_name, 20).pixmap(20, 20))
         ic.setStyleSheet(f"background-color: {color}15; border-radius: 18px;")
         lay.addWidget(ic)
-        return lv, card
+        return lv, card, lk
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.lbl_title.setText(tr("decharges.title"))
+        self.lbl_subtitle.setText(tr("decharges.subtitle"))
+        self.btn_new.setText(tr("decharges.btn_new"))
+        self.btn_ref.setText(tr("decharges.btn_refresh"))
+
+        self.lbl_kpi_total_title.setText(tr("decharges.kpi_total"))
+        self.lbl_kpi_count_title.setText(tr("decharges.kpi_count"))
+        self.lbl_kpi_cash_title.setText(tr("decharges.kpi_cash"))
+        self.lbl_kpi_bank_title.setText(tr("decharges.kpi_bank"))
+
+        self.lbl_from.setText(tr("decharges.lbl_from"))
+        self.lbl_to.setText(tr("decharges.lbl_to"))
+        if self.cbo_type_filter.count() > 0:
+            self.cbo_type_filter.setItemText(0, tr("decharges.filter_all_types"))
+        if self.cbo_src_filter.count() > 0:
+            self.cbo_src_filter.setItemText(0, tr("decharges.filter_all_sources"))
+            for idx, (code, _lbl, _ic) in enumerate(SOURCE_TILES, start=1):
+                if idx < self.cbo_src_filter.count():
+                    self.cbo_src_filter.setItemText(idx, tr(f"decharges.sources.{code}"))
+        self.txt_search.setPlaceholderText(tr("decharges.search_placeholder"))
+
+        self.table.setHorizontalHeaderLabels([
+            tr("decharges.col_code"),
+            tr("decharges.col_date"),
+            tr("decharges.col_type"),
+            tr("decharges.col_source"),
+            tr("decharges.col_beneficiary"),
+            tr("decharges.col_reason"),
+            tr("decharges.col_amount"),
+            tr("decharges.col_action"),
+        ])
+        if hasattr(self, "_rows"):
+            self._render_table_rows()
 
     def _sync_type_filter(self) -> None:
         if not self._mgr:
@@ -489,7 +558,7 @@ class DechargesTab(QWidget):
         cur_data = self.cbo_type_filter.currentData()
         self.cbo_type_filter.blockSignals(True)
         self.cbo_type_filter.clear()
-        self.cbo_type_filter.addItem(get_duotone_icon("tag_family", 15), "Tous les types", None)
+        self.cbo_type_filter.addItem(get_duotone_icon("tag_family", 15), tr("decharges.filter_all_types"), None)
         for tp in self._mgr.get_all_types(only_active=False):
             self.cbo_type_filter.addItem(str(tp["Type_Name"]), int(tp["Type_ID"]))
         idx = self.cbo_type_filter.findData(cur_data)
@@ -517,7 +586,10 @@ class DechargesTab(QWidget):
         self.lbl_kpi_count.setText(str(len(rows)))
         self.lbl_kpi_cash.setText(f"{format_money(cash)} DA")
         self.lbl_kpi_bank.setText(f"{format_money(bank)} DA")
+        self._render_table_rows()
 
+    def _render_table_rows(self) -> None:
+        rows = self._rows
         self.table.setRowCount(0)
         bold = QFont("Segoe UI", 9.5, QFont.Bold)
         for r_idx, r in enumerate(rows):
@@ -546,7 +618,7 @@ class DechargesTab(QWidget):
             it_amt.setForeground(QColor("#DC2626"))
             self.table.setItem(r_idx, 6, it_amt)
 
-            btn_del = QPushButton("Annuler")
+            btn_del = QPushButton(tr("decharges.btn_cancel_row"))
             apply_button_icon(btn_del, "trash", 14)
             btn_del.setFixedHeight(28)
             btn_del.setCursor(Qt.PointingHandCursor)
@@ -572,8 +644,8 @@ class DechargesTab(QWidget):
     def _cancel_decharge(self, decharge_id: int, code: str) -> None:
         ans = QMessageBox.question(
             self,
-            "Annuler la Décharge",
-            f"Voulez-vous annuler la décharge {code} ?\nLe mouvement correspondant en Trésorerie sera également annulé.",
+            tr("decharges.msg_cancel_title"),
+            tr("decharges.msg_cancel_body", code=code),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )

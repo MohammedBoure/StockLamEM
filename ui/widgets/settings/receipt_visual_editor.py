@@ -15,6 +15,7 @@ from .receipt_config import merge_receipt_config
 import barcode
 from barcode.writer import ImageWriter
 from datetime import datetime
+from i18n import get_translator, is_rtl, tr
 
 try:
     from PIL import Image, ImageDraw, ImageFont
@@ -34,6 +35,8 @@ class ReceiptVisualEditor(QWidget):
         
         self.load_config()
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.trigger_preview()
 
     def load_config(self):
@@ -141,38 +144,40 @@ class ReceiptVisualEditor(QWidget):
         form_layout = QVBoxLayout(content)
 
         # 0. Template Management
-        grp_tpl = QGroupBox("0. Modèles (Templates)")
-        v_tpl = QVBoxLayout(grp_tpl)
+        self.grp_tpl = QGroupBox()
+        v_tpl = QVBoxLayout(self.grp_tpl)
         
         h_combo = QHBoxLayout()
         self.cmb_template = QComboBox()
         self.cmb_template.currentTextChanged.connect(self.on_template_changed)
-        h_combo.addWidget(QLabel("Modèle actuel:"))
+        self.lbl_current_tpl = QLabel()
+        h_combo.addWidget(self.lbl_current_tpl)
         h_combo.addWidget(self.cmb_template, 1)
         
         h_btn = QHBoxLayout()
-        btn_new = QPushButton("+ Nouveau")
-        btn_save = QPushButton("Enregistrer")
-        btn_ren = QPushButton("Renommer")
-        btn_del = QPushButton("Supprimer")
+        self.btn_tpl_new = QPushButton()
+        self.btn_tpl_save = QPushButton()
+        self.btn_tpl_ren = QPushButton()
+        self.btn_tpl_del = QPushButton()
         
-        btn_new.clicked.connect(self.new_template)
-        btn_save.clicked.connect(self.save_template)
-        btn_ren.clicked.connect(self.rename_template)
-        btn_del.clicked.connect(self.delete_template)
+        self.btn_tpl_new.clicked.connect(self.new_template)
+        self.btn_tpl_save.clicked.connect(self.save_template)
+        self.btn_tpl_ren.clicked.connect(self.rename_template)
+        self.btn_tpl_del.clicked.connect(self.delete_template)
         
-        h_btn.addWidget(btn_new)
-        h_btn.addWidget(btn_save)
-        h_btn.addWidget(btn_ren)
-        h_btn.addWidget(btn_del)
+        h_btn.addWidget(self.btn_tpl_new)
+        h_btn.addWidget(self.btn_tpl_save)
+        h_btn.addWidget(self.btn_tpl_ren)
+        h_btn.addWidget(self.btn_tpl_del)
         
         v_tpl.addLayout(h_combo)
         v_tpl.addLayout(h_btn)
-        form_layout.addWidget(grp_tpl)
+        form_layout.addWidget(self.grp_tpl)
 
         # 1. Dimensions
-        grp_gen = QGroupBox("1. Papier et Dimensions")
-        f_gen = QFormLayout(grp_gen)
+        self._form_label_bindings = []
+        self.grp_gen = QGroupBox()
+        self.f_gen = QFormLayout(self.grp_gen)
         self.cmb_width = QComboBox()
         self.cmb_width.addItems(["80mm", "58mm"])
         if self.receipt_config["paper_width_mm"] == 58.0:
@@ -180,26 +185,27 @@ class ReceiptVisualEditor(QWidget):
         else:
             self.cmb_width.setCurrentText("80mm")
         self.cmb_width.currentTextChanged.connect(self.update_config_from_ui)
-        f_gen.addRow("Largeur (Papier):", self.cmb_width)
-        form_layout.addWidget(grp_gen)
+        lbl_pw = QLabel()
+        self.f_gen.addRow(lbl_pw, self.cmb_width)
+        self._form_label_bindings.append((lbl_pw, "settings.receipt_editor.paper_width"))
+        form_layout.addWidget(self.grp_gen)
 
         # 2. Logo and visual style
-        grp_logo = QGroupBox("Logo et lisibilite")
-        v_logo = QVBoxLayout(grp_logo)
-        self.chk_logo = QCheckBox("Afficher le logo")
+        self.grp_logo = QGroupBox()
+        v_logo = QVBoxLayout(self.grp_logo)
+        self.chk_logo = QCheckBox()
         self.chk_logo.setChecked(self.receipt_config["logo"].get("show", True))
         self.chk_logo.stateChanged.connect(self.update_config_from_ui)
 
         logo_path_layout = QHBoxLayout()
         self.txt_logo_path = QLineEdit(self.receipt_config["logo"].get("path", ""))
-        self.txt_logo_path.setPlaceholderText(f"Logo par defaut: {get_logo_path()}")
         self.txt_logo_path.textChanged.connect(self.update_config_from_ui)
-        btn_logo = QPushButton("Choisir...")
-        btn_logo.clicked.connect(self.choose_logo)
+        self.btn_logo = QPushButton()
+        self.btn_logo.clicked.connect(self.choose_logo)
         logo_path_layout.addWidget(self.txt_logo_path, 1)
-        logo_path_layout.addWidget(btn_logo)
+        logo_path_layout.addWidget(self.btn_logo)
 
-        logo_options = QFormLayout()
+        self.logo_options = QFormLayout()
         self.sp_logo_w = QDoubleSpinBox(); self.sp_logo_w.setRange(10, 70); self.sp_logo_w.setSuffix(" mm")
         self.sp_logo_w.setValue(self.receipt_config["logo"].get("max_width_mm", 42.0))
         self.sp_logo_w.valueChanged.connect(self.update_config_from_ui)
@@ -209,62 +215,74 @@ class ReceiptVisualEditor(QWidget):
         self.cmb_logo_al = QComboBox(); self.cmb_logo_al.addItems(["left", "center", "right"])
         self.cmb_logo_al.setCurrentText(self.receipt_config["logo"].get("align", "center"))
         self.cmb_logo_al.currentTextChanged.connect(self.update_config_from_ui)
-        logo_options.addRow("Fichier logo:", logo_path_layout)
-        logo_options.addRow("Largeur max:", self.sp_logo_w)
-        logo_options.addRow("Hauteur max:", self.sp_logo_h)
-        logo_options.addRow("Alignement:", self.cmb_logo_al)
+        for field, key in (
+            (logo_path_layout, "settings.receipt_editor.logo_file"),
+            (self.sp_logo_w, "settings.receipt_editor.logo_max_w"),
+            (self.sp_logo_h, "settings.receipt_editor.logo_max_h"),
+            (self.cmb_logo_al, "settings.receipt_editor.align_label"),
+        ):
+            lbl = QLabel()
+            self.logo_options.addRow(lbl, field)
+            self._form_label_bindings.append((lbl, key))
+        self._logo_path_layout = logo_path_layout
 
-        style_options = QFormLayout()
+        self.style_options = QFormLayout()
         self.cmb_font = QComboBox(); self.cmb_font.addItems(["Segoe UI", "Arial", "Calibri", "Tahoma"])
         self.cmb_font.setCurrentText(self.receipt_config["font"].get("family", "Segoe UI"))
         self.cmb_font.currentTextChanged.connect(self.update_config_from_ui)
-        style_options.addRow("Police:", self.cmb_font)
+        lbl_font = QLabel()
+        self.style_options.addRow(lbl_font, self.cmb_font)
+        self._form_label_bindings.append((lbl_font, "settings.receipt_editor.font_label"))
         v_logo.addWidget(self.chk_logo)
-        v_logo.addLayout(logo_options)
-        v_logo.addLayout(style_options)
-        form_layout.addWidget(grp_logo)
+        v_logo.addLayout(self.logo_options)
+        v_logo.addLayout(self.style_options)
+        form_layout.addWidget(self.grp_logo)
 
         # 3. Product detail visibility and sizing
-        grp_items = QGroupBox("Produits, prix et taxes")
-        f_items = QFormLayout(grp_items)
+        self.grp_items = QGroupBox()
+        self.f_items = QFormLayout(self.grp_items)
         self.sp_table_sz = QSpinBox(); self.sp_table_sz.setRange(9, 28)
         self.sp_table_sz.setValue(self.receipt_config["table"].get("size", 13))
         self.sp_table_sz.valueChanged.connect(self.update_config_from_ui)
-        self.chk_table_header = QCheckBox("Afficher l'en-tete")
+        self.chk_table_header = QCheckBox()
         self.chk_table_header.setChecked(self.receipt_config["table"].get("show_header", True))
         self.chk_table_header.stateChanged.connect(self.update_config_from_ui)
-        self.chk_unit_price = QCheckBox("Afficher prix unitaire HT")
+        self.chk_unit_price = QCheckBox()
         self.chk_unit_price.setChecked(self.receipt_config["table"].get("show_unit_price", True))
         self.chk_unit_price.stateChanged.connect(self.update_config_from_ui)
-        self.chk_price_before = QCheckBox("Afficher prix avant remise")
+        self.chk_price_before = QCheckBox()
         self.chk_price_before.setChecked(self.receipt_config["table"].get("show_price_before", True))
         self.chk_price_before.stateChanged.connect(self.update_config_from_ui)
-        self.chk_line_discount = QCheckBox("Afficher remise si > 0")
+        self.chk_line_discount = QCheckBox()
         self.chk_line_discount.setChecked(self.receipt_config["table"].get("show_discount", True))
         self.chk_line_discount.stateChanged.connect(self.update_config_from_ui)
-        self.chk_line_tva = QCheckBox("Afficher TVA si > 0")
+        self.chk_line_tva = QCheckBox()
         self.chk_line_tva.setChecked(self.receipt_config["table"].get("show_tva", True))
         self.chk_line_tva.stateChanged.connect(self.update_config_from_ui)
         self.sp_total_sz = QSpinBox(); self.sp_total_sz.setRange(12, 32)
         self.sp_total_sz.setValue(self.receipt_config["totals"].get("size", 18))
         self.sp_total_sz.valueChanged.connect(self.update_config_from_ui)
-        self.chk_total_bold = QCheckBox("Total TTC en gras")
+        self.chk_total_bold = QCheckBox()
         self.chk_total_bold.setChecked(self.receipt_config["totals"].get("bold", True))
         self.chk_total_bold.stateChanged.connect(self.update_config_from_ui)
-        f_items.addRow("Taille lignes:", self.sp_table_sz)
-        f_items.addRow(self.chk_table_header)
-        f_items.addRow(self.chk_unit_price)
-        f_items.addRow(self.chk_price_before)
-        f_items.addRow(self.chk_line_discount)
-        f_items.addRow(self.chk_line_tva)
-        f_items.addRow("Taille total:", self.sp_total_sz)
-        f_items.addRow(self.chk_total_bold)
-        form_layout.addWidget(grp_items)
+        lbl_rows_sz = QLabel()
+        self.f_items.addRow(lbl_rows_sz, self.sp_table_sz)
+        self._form_label_bindings.append((lbl_rows_sz, "settings.receipt_editor.rows_size"))
+        self.f_items.addRow(self.chk_table_header)
+        self.f_items.addRow(self.chk_unit_price)
+        self.f_items.addRow(self.chk_price_before)
+        self.f_items.addRow(self.chk_line_discount)
+        self.f_items.addRow(self.chk_line_tva)
+        lbl_tot_sz = QLabel()
+        self.f_items.addRow(lbl_tot_sz, self.sp_total_sz)
+        self._form_label_bindings.append((lbl_tot_sz, "settings.receipt_editor.total_size"))
+        self.f_items.addRow(self.chk_total_bold)
+        form_layout.addWidget(self.grp_items)
 
         # 2. En-tête (Header)
-        grp_header = QGroupBox("2. En-tête (Header)")
-        v_head = QVBoxLayout(grp_header)
-        self.chk_head = QCheckBox("Afficher l'En-tête")
+        self.grp_header = QGroupBox()
+        v_head = QVBoxLayout(self.grp_header)
+        self.chk_head = QCheckBox()
         self.chk_head.setChecked(self.receipt_config["header"]["show"])
         self.chk_head.stateChanged.connect(self.update_config_from_ui)
         self.txt_head = QTextEdit(self.receipt_config["header"]["text"])
@@ -278,36 +296,40 @@ class ReceiptVisualEditor(QWidget):
         self.cmb_head_al = QComboBox(); self.cmb_head_al.addItems(["left", "center", "right"])
         self.cmb_head_al.setCurrentText(self.receipt_config["header"]["align"])
         self.cmb_head_al.currentTextChanged.connect(self.update_config_from_ui)
-        h_head.addWidget(QLabel("Taille:")); h_head.addWidget(self.sp_head_sz)
-        h_head.addWidget(QLabel("Align:")); h_head.addWidget(self.cmb_head_al)
+        self.lbl_head_sz = QLabel()
+        self.lbl_head_al = QLabel()
+        h_head.addWidget(self.lbl_head_sz); h_head.addWidget(self.sp_head_sz)
+        h_head.addWidget(self.lbl_head_al); h_head.addWidget(self.cmb_head_al)
         
         v_head.addWidget(self.chk_head)
         v_head.addWidget(self.txt_head)
         v_head.addLayout(h_head)
-        form_layout.addWidget(grp_header)
+        form_layout.addWidget(self.grp_header)
 
         # 3. Informations
-        grp_info = QGroupBox("3. Informations Facture")
-        f_info = QFormLayout(grp_info)
-        self.chk_date = QCheckBox("Afficher Date"); self.chk_date.setChecked(self.receipt_config["info"]["show_date"])
-        self.chk_client = QCheckBox("Afficher Client"); self.chk_client.setChecked(self.receipt_config["info"]["show_client"])
-        self.chk_cashier = QCheckBox("Afficher Caissier"); self.chk_cashier.setChecked(self.receipt_config["info"]["show_cashier"])
+        self.grp_info = QGroupBox()
+        self.f_info = QFormLayout(self.grp_info)
+        self.chk_date = QCheckBox(); self.chk_date.setChecked(self.receipt_config["info"]["show_date"])
+        self.chk_client = QCheckBox(); self.chk_client.setChecked(self.receipt_config["info"]["show_client"])
+        self.chk_cashier = QCheckBox(); self.chk_cashier.setChecked(self.receipt_config["info"]["show_cashier"])
         self.sp_info_sz = QSpinBox(); self.sp_info_sz.setRange(8, 24); self.sp_info_sz.setValue(self.receipt_config["info"]["size"])
         self.chk_date.stateChanged.connect(self.update_config_from_ui)
         self.chk_client.stateChanged.connect(self.update_config_from_ui)
         self.chk_cashier.stateChanged.connect(self.update_config_from_ui)
         self.sp_info_sz.valueChanged.connect(self.update_config_from_ui)
         
-        f_info.addRow(self.chk_date, self.chk_client)
-        f_info.addRow(self.chk_cashier, None)
-        f_info.addRow("Taille du texte:", self.sp_info_sz)
-        form_layout.addWidget(grp_info)
+        self.f_info.addRow(self.chk_date, self.chk_client)
+        self.f_info.addRow(self.chk_cashier, None)
+        lbl_info_sz = QLabel()
+        self.f_info.addRow(lbl_info_sz, self.sp_info_sz)
+        self._form_label_bindings.append((lbl_info_sz, "settings.receipt_editor.text_size"))
+        form_layout.addWidget(self.grp_info)
 
         # 4. Pied de page & Code-barres
-        grp_foot = QGroupBox("4. Pied de page & Code-barres")
-        v_foot = QVBoxLayout(grp_foot)
+        self.grp_foot = QGroupBox()
+        v_foot = QVBoxLayout(self.grp_foot)
         
-        self.chk_foot = QCheckBox("Afficher Pied de page")
+        self.chk_foot = QCheckBox()
         self.chk_foot.setChecked(self.receipt_config["footer"]["show"])
         self.chk_foot.stateChanged.connect(self.update_config_from_ui)
         self.txt_foot = QTextEdit(self.receipt_config["footer"]["text"])
@@ -318,11 +340,12 @@ class ReceiptVisualEditor(QWidget):
         self.sp_foot_sz = QSpinBox(); self.sp_foot_sz.setRange(8, 36)
         self.sp_foot_sz.setValue(self.receipt_config["footer"]["size"])
         self.sp_foot_sz.valueChanged.connect(self.update_config_from_ui)
-        h_foot.addWidget(QLabel("Taille:")); h_foot.addWidget(self.sp_foot_sz)
+        self.lbl_foot_sz = QLabel()
+        h_foot.addWidget(self.lbl_foot_sz); h_foot.addWidget(self.sp_foot_sz)
         
         line = QWidget(); line.setFixedHeight(1); line.setStyleSheet("background-color: #ddd;")
         
-        self.chk_bc = QCheckBox("Afficher Code-barres (ID Facture)")
+        self.chk_bc = QCheckBox()
         self.chk_bc.setChecked(self.receipt_config["barcode"]["show"])
         self.chk_bc.stateChanged.connect(self.update_config_from_ui)
         
@@ -330,7 +353,8 @@ class ReceiptVisualEditor(QWidget):
         self.sp_bc_h = QDoubleSpinBox(); self.sp_bc_h.setRange(5, 50)
         self.sp_bc_h.setValue(self.receipt_config["barcode"]["height_mm"])
         self.sp_bc_h.valueChanged.connect(self.update_config_from_ui)
-        h_bc.addWidget(QLabel("Hauteur (mm):")); h_bc.addWidget(self.sp_bc_h)
+        self.lbl_bc_h = QLabel()
+        h_bc.addWidget(self.lbl_bc_h); h_bc.addWidget(self.sp_bc_h)
 
         v_foot.addWidget(self.chk_foot)
         v_foot.addWidget(self.txt_foot)
@@ -338,7 +362,7 @@ class ReceiptVisualEditor(QWidget):
         v_foot.addWidget(line)
         v_foot.addWidget(self.chk_bc)
         v_foot.addLayout(h_bc)
-        form_layout.addWidget(grp_foot)
+        form_layout.addWidget(self.grp_foot)
         
         form_layout.addStretch()
         content.setLayout(form_layout)
@@ -348,14 +372,14 @@ class ReceiptVisualEditor(QWidget):
         # Preview Panel
         right_panel = QWidget()
         right_layout = QVBoxLayout(right_panel)
-        grp_prev = QGroupBox("Aperçu (Prévisualisation)")
-        l_prev = QVBoxLayout(grp_prev)
+        self.grp_prev = QGroupBox()
+        l_prev = QVBoxLayout(self.grp_prev)
         
         tools_h = QHBoxLayout()
-        btn_zout = QPushButton("- Zoom Out"); btn_zout.clicked.connect(self.zoom_out)
-        btn_zres = QPushButton("Reset Zoom"); btn_zres.clicked.connect(self.zoom_reset)
-        btn_zin = QPushButton("+ Zoom In"); btn_zin.clicked.connect(self.zoom_in)
-        tools_h.addWidget(btn_zout); tools_h.addWidget(btn_zres); tools_h.addWidget(btn_zin)
+        self.btn_zout = QPushButton(); self.btn_zout.clicked.connect(self.zoom_out)
+        self.btn_zres = QPushButton(); self.btn_zres.clicked.connect(self.zoom_reset)
+        self.btn_zin = QPushButton(); self.btn_zin.clicked.connect(self.zoom_in)
+        tools_h.addWidget(self.btn_zout); tools_h.addWidget(self.btn_zres); tools_h.addWidget(self.btn_zin)
         l_prev.addLayout(tools_h)
 
         scroll_prev = QScrollArea()
@@ -366,17 +390,64 @@ class ReceiptVisualEditor(QWidget):
         scroll_prev.setWidget(self.lbl_preview)
         l_prev.addWidget(scroll_prev)
         
-        right_layout.addWidget(grp_prev)
+        right_layout.addWidget(self.grp_prev)
 
         self.splitter.addWidget(left_panel)
         self.splitter.addWidget(right_panel)
         self.splitter.setSizes([400, 600])
         self.load_templates()
 
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.grp_tpl.setTitle(tr("settings.receipt_editor.group_templates"))
+        self.lbl_current_tpl.setText(tr("settings.receipt_editor.current_template"))
+        self.btn_tpl_new.setText(tr("common.new"))
+        self.btn_tpl_save.setText(tr("common.save"))
+        self.btn_tpl_ren.setText(tr("common.rename"))
+        self.btn_tpl_del.setText(tr("common.delete"))
+
+        self.grp_gen.setTitle(tr("settings.receipt_editor.group_paper"))
+
+        self.grp_logo.setTitle(tr("settings.receipt_editor.group_logo"))
+        self.chk_logo.setText(tr("settings.receipt_editor.show_logo"))
+        self.txt_logo_path.setPlaceholderText(tr("settings.receipt_editor.logo_default_ph", path=get_logo_path()))
+        self.btn_logo.setText(tr("common.choose"))
+        for lbl, key in self._form_label_bindings:
+            lbl.setText(tr(key))
+
+        self.grp_items.setTitle(tr("settings.receipt_editor.group_items"))
+        self.chk_table_header.setText(tr("settings.receipt_editor.show_table_header"))
+        self.chk_unit_price.setText(tr("settings.receipt_editor.show_unit_price"))
+        self.chk_price_before.setText(tr("settings.receipt_editor.show_price_before"))
+        self.chk_line_discount.setText(tr("settings.receipt_editor.show_discount"))
+        self.chk_line_tva.setText(tr("settings.receipt_editor.show_tva"))
+        self.chk_total_bold.setText(tr("settings.receipt_editor.total_bold"))
+
+        self.grp_header.setTitle(tr("settings.receipt_editor.group_header"))
+        self.chk_head.setText(tr("settings.receipt_editor.show_header"))
+        self.lbl_head_sz.setText(tr("settings.receipt_editor.size_label"))
+        self.lbl_head_al.setText(tr("settings.receipt_editor.align_short"))
+
+        self.grp_info.setTitle(tr("settings.receipt_editor.group_info"))
+        self.chk_date.setText(tr("settings.receipt_editor.show_date"))
+        self.chk_client.setText(tr("settings.receipt_editor.show_client"))
+        self.chk_cashier.setText(tr("settings.receipt_editor.show_cashier"))
+
+        self.grp_foot.setTitle(tr("settings.receipt_editor.group_footer"))
+        self.chk_foot.setText(tr("settings.receipt_editor.show_footer"))
+        self.lbl_foot_sz.setText(tr("settings.receipt_editor.size_label"))
+        self.chk_bc.setText(tr("settings.receipt_editor.show_barcode"))
+        self.lbl_bc_h.setText(tr("settings.receipt_editor.barcode_height"))
+
+        self.grp_prev.setTitle(tr("settings.receipt_editor.group_preview"))
+        self.btn_zout.setText(tr("settings.receipt_editor.zoom_out"))
+        self.btn_zres.setText(tr("settings.receipt_editor.zoom_reset"))
+        self.btn_zin.setText(tr("settings.receipt_editor.zoom_in"))
+
     def choose_logo(self):
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Choisir le logo de la facture",
+            tr("settings.receipt_editor.choose_logo_title"),
             "",
             "Images (*.png *.jpg *.jpeg *.bmp *.webp)",
         )
@@ -681,10 +752,12 @@ class ReceiptVisualEditor(QWidget):
 
     def new_template(self):
         from PySide6.QtWidgets import QInputDialog, QMessageBox
-        name, ok = QInputDialog.getText(self, "Nouveau modèle", "Nom du nouveau modèle:")
+        name, ok = QInputDialog.getText(
+            self, tr("settings.barcode_editor.new_tpl_title"), tr("settings.barcode_editor.new_tpl_prompt")
+        )
         if ok and name:
             if self.cmb_template.findText(name) >= 0:
-                QMessageBox.warning(self, "Erreur", "Ce nom existe déjà.")
+                QMessageBox.warning(self, tr("common.error"), tr("settings.barcode_editor.tpl_exists"))
                 return
             self.tpl_mgr.save_template('receipt', name, self.receipt_config)
             self.data_manager.printer.config["active_receipt_template"] = name
@@ -695,31 +768,41 @@ class ReceiptVisualEditor(QWidget):
         name = self.cmb_template.currentText()
         if name:
             self.tpl_mgr.save_template('receipt', name, self.receipt_config)
-            QMessageBox.information(self, "Succès", "Modèle enregistré dans la base de données.")
+            QMessageBox.information(self, tr("common.success"), tr("settings.barcode_editor.tpl_saved"))
             self.load_templates()
 
     def rename_template(self):
         from PySide6.QtWidgets import QInputDialog, QMessageBox
         old_name = self.cmb_template.currentText()
         if not old_name: return
-        new_name, ok = QInputDialog.getText(self, "Renommer", "Nouveau nom:", text=old_name)
+        new_name, ok = QInputDialog.getText(
+            self,
+            tr("settings.barcode_editor.rename_tpl_title"),
+            tr("settings.barcode_editor.rename_tpl_prompt"),
+            text=old_name,
+        )
         if ok and new_name and new_name != old_name:
             success, msg = self.tpl_mgr.rename_template('receipt', old_name, new_name)
             if success:
                 self.data_manager.printer.config["active_receipt_template"] = new_name
                 self.load_templates()
             else:
-                QMessageBox.warning(self, "Erreur", msg)
+                QMessageBox.warning(self, tr("common.error"), msg)
 
     def delete_template(self):
         from PySide6.QtWidgets import QMessageBox
         name = self.cmb_template.currentText()
         if not name: return
         if self.cmb_template.count() <= 1:
-            QMessageBox.warning(self, "Erreur", "Vous ne pouvez pas supprimer le dernier modèle.")
+            QMessageBox.warning(self, tr("common.error"), tr("settings.barcode_editor.delete_last_err"))
             return
             
-        reply = QMessageBox.question(self, "Confirmer", f"Supprimer le modèle '{name}' ?", QMessageBox.Yes | QMessageBox.No)
+        reply = QMessageBox.question(
+            self,
+            tr("common.confirm"),
+            tr("settings.barcode_editor.delete_confirm", name=name),
+            QMessageBox.Yes | QMessageBox.No,
+        )
         if reply == QMessageBox.Yes:
             self.tpl_mgr.delete_template('receipt', name)
             # Switch to first available

@@ -7,7 +7,10 @@ from PySide6.QtWidgets import QMenu
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 
+from i18n import is_rtl, tr
 from ui.icons import get_duotone_icon
+from ui.navigation_permissions import has_permission
+from ._table import get_widget_user
 
 
 def show_context_menu(self, pos):
@@ -20,10 +23,10 @@ def show_context_menu(self, pos):
     if not batch_data:
         return
 
-    from ._actions import get_current_role
-    role = get_current_role(self)
+    user = get_widget_user(self)
 
     menu = QMenu(self)
+    menu.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
     menu.setStyleSheet("""
         QMenu {
             background-color: #FFFFFF;
@@ -49,44 +52,44 @@ def show_context_menu(self, pos):
     """)
 
     # --- متاح للجميع ---
-    _add_action(menu, "Consommation Rapide",
+    _add_action(menu, tr("inventory.batches.context.quick_consume"),
                 lambda: self.open_quick_consume(batch_data), "consumption")
-    _add_action(menu, "Transfert vers...",
+    _add_action(menu, tr("inventory.batches.context.quick_transfer"),
                 lambda: self.open_quick_transfer(batch_data), "transfer_arrows")
-    _add_action(menu, "Déconditionner / Transférer en unité détail",
+    _add_action(menu, tr("inventory.batches.context.unpack_transfer"),
                 lambda: self.unpack_and_transfer_batch(batch_data), "package_unit")
     menu.addSeparator()
 
-    # --- للـ Admin فقط: سجل الباركود ---
-    if role == 'Admin':
+    # --- سجل الباركود حسب صلاحية التتبع (nav_history) ---
+    if has_permission(user, "nav_history"):
         search_term = (
             batch_data.get('Internal_Barcode')
             or batch_data.get('Barcode')
             or batch_data.get('Product_Name')
         )
-        _add_action(menu, "Voir Historique (Code-Barres)",
+        _add_action(menu, tr("inventory.batches.context.view_history"),
                     lambda: self.go_to_history(search_term), "barcode_scan")
 
-    # --- تفاصيل اللوط وتعديل الشكوى (للجميع) ---
-    _add_action(menu, "Détails du lot", self.show_batch_details, "audit")
-    _add_action(menu, "Modifier la réclamation", lambda: self.edit_reclamation(batch_data), "reclamations")
+    # --- تفاصيل اللوط وتعديل الشكوى ---
+    _add_action(menu, tr("inventory.batches.context.batch_details"), self.show_batch_details, "audit")
+    _add_action(menu, tr("inventory.batches.context.edit_reclamation"), lambda: self.edit_reclamation(batch_data), "reclamations")
 
-    # --- تعديل أسعار البيع وسجل الأسعار (ليس للتقني) ---
-    if role != 'Technician':
-        _add_action(menu, "Modifier les prix de vente...", lambda: self.open_modify_sales_prices(batch_data), "valuation")
-        _add_action(menu, "Historique des prix...", lambda: self.open_price_history(batch_data), "history")
-        _add_action(menu, "Assigner au Groupe de Vente (Liste N°)...", lambda: self.open_assign_pos_group(batch_data), "tag_family")
+    # --- تعديل أسعار البيع وسجل الأسعار حسب صلاحية القيم المالية (tab_inv_financials) ---
+    if has_permission(user, "tab_inv_financials"):
+        _add_action(menu, tr("inventory.batches.context.modify_prices"), lambda: self.open_modify_sales_prices(batch_data), "valuation")
+        _add_action(menu, tr("inventory.batches.context.price_history"), lambda: self.open_price_history(batch_data), "history")
+        _add_action(menu, tr("inventory.batches.context.assign_pos_group"), lambda: self.open_assign_pos_group(batch_data), "tag_family")
 
-    # --- وصل الاستلام وبون الإرجاع (ليس للتقني) ---
-    if role != 'Technician':
+    # --- وصل الاستلام وبون الإرجاع حسب صلاحيات المشتريات ---
+    if has_permission(user, "tab_proc_credit"):
         _add_action(
-            menu, "Créer Bon de Retour / Avoir",
+            menu, tr("inventory.batches.context.create_bon_retour"),
             lambda: self.create_direct_bon_retour(batch_data),
             "return_arrow",
         )
-    if batch_data.get('BR_ID') and role != 'Technician':
+    if batch_data.get('BR_ID') and has_permission(user, "tab_proc_reception"):
         _add_action(
-            menu, "Voir Bon de Réception",
+            menu, tr("inventory.batches.context.view_reception"),
             lambda: self.go_to_reception(
                 batch_data['BR_ID'], batch_data.get('Batch_ID')
             ),
@@ -96,7 +99,7 @@ def show_context_menu(self, pos):
     menu.addSeparator()
 
     # --- طباعة (للجميع) ---
-    _add_action(menu, "Imprimer Étiquette", self.print_batch_label, "label_tag")
+    _add_action(menu, tr("inventory.batches.context.print_label"), self.print_batch_label, "label_tag")
 
     menu.exec(self.table.viewport().mapToGlobal(pos))
 

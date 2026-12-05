@@ -9,34 +9,33 @@ import logging
 from ui.theme_tokens import (
     STATUS_SUCCESS, STATUS_WARN, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, CLEAN_TABLE_QSS, scoped_dialog_qss,
 )
+from i18n import get_translator, is_rtl, tr
 
 class BarcodeSummaryDialog(QDialog):
     def __init__(self, batches_data, manager, parent=None):
         super().__init__(parent)
         self.setObjectName("BarcodeSummaryDialog")
-        self.setWindowTitle("Étiquettes de Code-barres Générées")
         self.resize(900, 600)
         self.setStyleSheet(scoped_dialog_qss("BarcodeSummaryDialog"))
         self.batches_data = batches_data
         self.manager = manager # نحتاج المدير للوصول للطابعة
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QVBoxLayout(self)
         
         # --- Header ---
-        lbl_info = QLabel("Réception enregistrée avec succès.\n"
-                          "Voici les codes-barres internes générés. Vérifiez le nombre de copies et imprimez.")
-        lbl_info.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {STATUS_SUCCESS}; margin-bottom: 10px;")
-        layout.addWidget(lbl_info)
+        self.lbl_info = QLabel()
+        self.lbl_info.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {STATUS_SUCCESS}; margin-bottom: 10px;")
+        layout.addWidget(self.lbl_info)
 
         # --- Table ---
         self.table = QTableWidget()
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
         # الأعمدة: المنتج، الوت، الباركود، الكمية المستلمة، عدد النسخ للطباعة
-        cols = ["Produit", "Lot", "Code-barres (Interne)", "Qté Reçue", "Copies à Imprimer"]
-        self.table.setColumnCount(len(cols))
-        self.table.setHorizontalHeaderLabels(cols)
+        self.table.setColumnCount(5)
         
         # تنسيق الجدول
         header = self.table.horizontalHeader()
@@ -91,20 +90,32 @@ class BarcodeSummaryDialog(QDialog):
         # --- Buttons ---
         btn_layout = QHBoxLayout()
         
-        btn_print = QPushButton("Imprimer Étiquettes")
-        btn_print.setMinimumHeight(36)
-        btn_print.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_print.clicked.connect(self.print_labels)
+        self.btn_print = QPushButton()
+        self.btn_print.setMinimumHeight(36)
+        self.btn_print.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_print.clicked.connect(self.print_labels)
         
-        btn_close = QPushButton("Fermer")
-        btn_close.setMinimumHeight(34)
-        btn_close.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_close.clicked.connect(self.accept)
+        self.btn_close = QPushButton()
+        self.btn_close.setMinimumHeight(34)
+        self.btn_close.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_close.clicked.connect(self.accept)
         
         btn_layout.addStretch()
-        btn_layout.addWidget(btn_print)
-        btn_layout.addWidget(btn_close)
+        btn_layout.addWidget(self.btn_print)
+        btn_layout.addWidget(self.btn_close)
         layout.addLayout(btn_layout)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("procurement.barcode_summary.title"))
+        self.lbl_info.setText(tr("procurement.barcode_summary.info"))
+        headers = get_translator().t("procurement.barcode_summary.headers")
+        if isinstance(headers, list) and len(headers) == 5:
+            self.table.setHorizontalHeaderLabels(headers)
+        else:
+            self.table.setHorizontalHeaderLabels(["Produit", "Lot", "Code-barres (Interne)", "Qté Reçue", "Copies à Imprimer"])
+        self.btn_print.setText(tr("procurement.barcode_summary.btn_print"))
+        self.btn_close.setText(tr("procurement.barcode_summary.btn_close"))
 
     def print_labels(self):
         """تنفيذ أمر الطباعة لكل سطر مع حماية من أخطاء الفهارس"""
@@ -113,7 +124,7 @@ class BarcodeSummaryDialog(QDialog):
             success_count = 0
             
             if not printer.config.get('selected_printer'):
-                QMessageBox.warning(self, "Erreur", "Aucune imprimante sélectionnée.")
+                QMessageBox.warning(self, tr("common.error"), tr("procurement.barcode_summary.msg_no_printer"))
                 return
 
             for row in range(self.table.rowCount()):
@@ -145,11 +156,11 @@ class BarcodeSummaryDialog(QDialog):
                     if success: success_count += 1
 
             if success_count > 0:
-                QMessageBox.information(self, "Impression", f"Impression lancée pour {success_count} lots.")
+                QMessageBox.information(self, tr("procurement.barcode_summary.msg_print_title"), tr("procurement.barcode_summary.msg_print_started", count=success_count))
                 self.accept()
             else:
-                QMessageBox.warning(self, "Attention", "Aucune étiquette n'a été imprimée.")
+                QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.barcode_summary.msg_no_labels"))
 
         except Exception as e:
             logging.error(f"Print Dialog Error: {e}", exc_info=True)
-            QMessageBox.critical(self, "Erreur Critique", str(e))
+            QMessageBox.critical(self, tr("procurement.barcode_summary.msg_critical_title"), str(e))

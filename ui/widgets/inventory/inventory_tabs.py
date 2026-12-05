@@ -1,6 +1,8 @@
 # ui/widgets/inventory/inventory_view.py
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QTabWidget)
+from i18n import get_translator, is_rtl, tr
 from .tabs_batches import BatchesTab
 from ..history import MovementHistoryTab
 from .tabs_dispatch import DispatchTab
@@ -11,6 +13,8 @@ class InventoryTab(QWidget):
         super().__init__()
         self.data_manager = data_manager
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -28,22 +32,30 @@ class InventoryTab(QWidget):
         
         layout.addWidget(self.tabs)
 
-    def apply_role_permissions(self, role):
+    def retranslate_tab_titles(self):
+        if not hasattr(self, "tabs"):
+            return
+        for widget, key in (
+            (getattr(self, "batches_tab", None), "inventory.tabs.stock_actuel"),
+            (getattr(self, "dispatch_tab", None), "inventory.tabs.transfer_consumption"),
+        ):
+            if widget is not None:
+                idx = self.tabs.indexOf(widget)
+                if idx != -1:
+                    self.tabs.setTabText(idx, tr(key))
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.retranslate_tab_titles()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.retranslate_tab_titles()
+
+    def apply_role_permissions(self, role=None):
         """
-        التحكم في ظهور الأزرار والعناصر الداخلية داخل التبويبات بناءً على الدور.
-        ملاحظة: إدارة التبويبات نفسها (إظهار/إخفاء السجل) تمت إزالتها من هنا ونقلها إلى main_window.py
+        تحكم الصلاحيات يتم ديناميكياً عبر مفاتيح Permissions في main_window.py وBatchesTab
+        دون الاعتماد على اسم الدور (Role).
         """
-        is_technician = (role == 'Technician')
-        is_consumer = (role == 'Manager') # المستهلك
-        
-        # وضع القراءة فقط للمستهلك (إخفاء أزرار الإضافة في BatchesTab)
-        if is_consumer:
-            if hasattr(self.batches_tab, 'btn_add_batch'):
-                self.batches_tab.btn_add_batch.setVisible(False)
-            if hasattr(self.batches_tab, 'btn_import'):
-                self.batches_tab.btn_import.setVisible(False)
-        
-        # التقني يرى الأزرار بشكل طبيعي
-        elif is_technician:
-            if hasattr(self.batches_tab, 'btn_add_batch'):
-                self.batches_tab.btn_add_batch.setVisible(True)
+        if hasattr(self.batches_tab, 'apply_role_permissions'):
+            self.batches_tab.apply_role_permissions()

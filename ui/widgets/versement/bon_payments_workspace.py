@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from .bon_payments_dialogs import (
@@ -52,12 +53,15 @@ class BonStatusBadgeDelegate(QStyledItemDelegate):
     """Content-fitted status indicator preserving row selection and hairline dividers."""
 
     _PILL_STYLES = {
+        "PARTIAL": (QColor("#FEF3C7"), QColor("#B45309")),
+        "UNPAID": (QColor("#FEE2E2"), QColor("#B91C1C")),
         "Partiel": (QColor("#FEF3C7"), QColor("#B45309")),
         "Non payé": (QColor("#FEE2E2"), QColor("#B91C1C")),
     }
 
     def paint(self, painter: QPainter, option, index) -> None:
         text = str(index.data(Qt.DisplayRole) or "").strip()
+        state = str(index.data(Qt.UserRole) or "").strip().upper()
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing, True)
 
@@ -80,7 +84,7 @@ class BonStatusBadgeDelegate(QStyledItemDelegate):
             painter.setFont(font)
             fm = QFontMetrics(font)
 
-            if text == "Soldé":
+            if state == "PAID" or text == "Soldé":
                 dot_d = 7
                 gap = 6
                 content_w = dot_d + gap + fm.horizontalAdvance(text)
@@ -95,7 +99,10 @@ class BonStatusBadgeDelegate(QStyledItemDelegate):
                 text_rect = QRect(start_x + dot_d + gap, option.rect.y(), fm.horizontalAdvance(text) + 4, option.rect.height())
                 painter.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter, text)
             else:
-                fill_col, text_col = self._PILL_STYLES.get(text, (QColor("#F1F5F9"), QColor("#475569")))
+                fill_col, text_col = self._PILL_STYLES.get(
+                    state,
+                    self._PILL_STYLES.get(text, (QColor("#F1F5F9"), QColor("#475569"))),
+                )
                 pill_w = min(option.rect.width() - 12, fm.horizontalAdvance(text) + 20)
                 pill_h = 22
                 pill_x = option.rect.x() + (option.rect.width() - pill_w) // 2
@@ -134,6 +141,11 @@ class BonPaymentsWorkspaceWidget(QWidget):
         add_button_text: str = "Versement",
         add_dialog_title: str = "Ajouter un Versement",
         manage_dialog_title: str = "Gérer les Versements du Bon",
+        title_key: Optional[str] = None,
+        subtitle_key: Optional[str] = None,
+        add_button_key: Optional[str] = None,
+        add_dialog_title_key: Optional[str] = None,
+        manage_dialog_title_key: Optional[str] = None,
         parent: Optional[QWidget] = None,
     ):
         super().__init__(parent)
@@ -146,6 +158,11 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self._add_button_text = add_button_text
         self._add_dialog_title = add_dialog_title
         self._manage_dialog_title = manage_dialog_title
+        self._title_key = title_key
+        self._subtitle_key = subtitle_key
+        self._add_button_key = add_button_key
+        self._add_dialog_title_key = add_dialog_title_key
+        self._manage_dialog_title_key = manage_dialog_title_key
 
         self._bonds_mgr = _resolve_bonds_manager(data_manager)
         self._all_bons: List[Dict[str, Any]] = []
@@ -153,6 +170,8 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self._active_status_filter = "ALL"
 
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_bons()
 
     def _init_ui(self) -> None:
@@ -284,10 +303,10 @@ class BonPaymentsWorkspaceWidget(QWidget):
         # 2. Responsive KPI Summary Grid (4x1 on wide screens, 2x2 on narrow screens)
         self.kpi_grid = QGridLayout()
         self.kpi_grid.setSpacing(10)
-        self.lbl_kpi_count, self.card_count = self._build_stat_card("Nombre de Bons", "0", "#0F172A")
-        self.lbl_kpi_total, self.card_total = self._build_stat_card("Total TTC", "0,00 DA", "#0F172A")
-        self.lbl_kpi_paid, self.card_paid = self._build_stat_card("Total Versé", "0,00 DA", "#0E7471")
-        self.lbl_kpi_rem, self.card_rem = self._build_stat_card("Reste à Payer", "0,00 DA", "#D97706")
+        self.lbl_kpi_count, self.card_count, self.lbl_kpi_count_title = self._build_stat_card("Nombre de Bons", "0", "#0F172A")
+        self.lbl_kpi_total, self.card_total, self.lbl_kpi_total_title = self._build_stat_card("Total TTC", "0,00 DA", "#0F172A")
+        self.lbl_kpi_paid, self.card_paid, self.lbl_kpi_paid_title = self._build_stat_card("Total Versé", "0,00 DA", "#0E7471")
+        self.lbl_kpi_rem, self.card_rem, self.lbl_kpi_rem_title = self._build_stat_card("Reste à Payer", "0,00 DA", "#D97706")
         self._kpi_cards = [self.card_count, self.card_total, self.card_paid, self.card_rem]
         self._kpi_is_grid_2x2: Optional[bool] = None
         self._apply_kpi_grid_layout(two_by_two=False)
@@ -421,15 +440,15 @@ class BonPaymentsWorkspaceWidget(QWidget):
         es_icon.setPixmap(get_duotone_icon(self._icon_name, 40).pixmap(40, 40))
         es_lay.addWidget(es_icon)
 
-        es_title = QLabel("Aucun bon trouvé")
-        es_title.setAlignment(Qt.AlignCenter)
-        es_title.setStyleSheet("font-size: 14px; font-weight: 800; color: #0F172A;")
-        es_lay.addWidget(es_title)
+        self.es_title = QLabel(tr("versement.workspace.empty_title"))
+        self.es_title.setAlignment(Qt.AlignCenter)
+        self.es_title.setStyleSheet("font-size: 14px; font-weight: 800; color: #0F172A;")
+        es_lay.addWidget(self.es_title)
 
-        es_desc = QLabel("Aucun bon ne correspond à votre recherche ou aux filtres sélectionnés.")
-        es_desc.setAlignment(Qt.AlignCenter)
-        es_desc.setStyleSheet("font-size: 12px; color: #64748B;")
-        es_lay.addWidget(es_desc)
+        self.es_desc = QLabel(tr("versement.workspace.empty_desc"))
+        self.es_desc.setAlignment(Qt.AlignCenter)
+        self.es_desc.setStyleSheet("font-size: 12px; color: #64748B;")
+        es_lay.addWidget(self.es_desc)
 
         self.btn_empty_reset = QPushButton("Réinitialiser les filtres")
         self.btn_empty_reset.setObjectName("BtnBonsEmptyReset")
@@ -486,6 +505,44 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self._shortcut_esc = QShortcut(QKeySequence(Qt.Key_Escape), self)
         self._shortcut_esc.setContext(Qt.WidgetWithChildrenShortcut)
         self._shortcut_esc.activated.connect(self._reset_filters)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        title_txt = tr(self._title_key) if self._title_key else self._title_text
+        subtitle_txt = tr(self._subtitle_key) if self._subtitle_key else self._subtitle_text
+        self.lbl_title.setText(title_txt)
+        self.lbl_subtitle.setText(subtitle_txt)
+
+        self.btn_refresh.setText(tr("versement.workspace.btn_refresh"))
+        self.btn_refresh.setToolTip(tr("versement.workspace.btn_refresh_tip"))
+
+        self.lbl_kpi_count_title.setText(tr("versement.workspace.kpi_count"))
+        self.lbl_kpi_total_title.setText(tr("versement.workspace.kpi_total"))
+        self.lbl_kpi_paid_title.setText(tr("versement.workspace.kpi_paid"))
+        self.lbl_kpi_rem_title.setText(tr("versement.workspace.kpi_rem"))
+
+        self.txt_search.setPlaceholderText(tr("versement.workspace.search_placeholder"))
+        self.bons_table.setHorizontalHeaderLabels(
+            [
+                tr("versement.workspace.col_bon_num"),
+                tr("versement.workspace.col_date"),
+                tr("versement.workspace.col_client"),
+                tr("versement.workspace.col_invoice"),
+                tr("versement.workspace.col_total_ttc"),
+                tr("versement.workspace.col_paid"),
+                tr("versement.workspace.col_rem"),
+                tr("versement.workspace.col_status"),
+                tr("versement.workspace.col_payments"),
+                tr("versement.workspace.col_actions"),
+            ]
+        )
+        self.es_title.setText(tr("versement.workspace.empty_title"))
+        self.es_desc.setText(tr("versement.workspace.empty_desc"))
+        self.btn_empty_reset.setText(tr("versement.workspace.btn_empty_reset"))
+        self.lbl_hints.setText(tr("versement.workspace.footer_hints"))
+
+        self._update_kpis()
+        self._populate_table()
 
     def _apply_kpi_grid_layout(self, two_by_two: bool) -> None:
         if self._kpi_is_grid_2x2 is two_by_two:
@@ -598,7 +655,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
 
         lay.addWidget(lbl_name)
         lay.addWidget(lbl_val)
-        return lbl_val, card
+        return lbl_val, card, lbl_name
 
     def _create_filter_chip(self, label: str, code: str, checked: bool = False) -> QPushButton:
         btn = QPushButton(label)
@@ -718,7 +775,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self.lbl_kpi_total.setText(f"{format_money(sum_total)} DA")
         self.lbl_kpi_paid.setText(f"{format_money(sum_paid)} DA")
         self.lbl_kpi_rem.setText(f"{format_money(sum_rem)} DA")
-        self.lbl_footer_info.setText(f"{count} bon(s) affiché(s)")
+        self.lbl_footer_info.setText(tr("versement.workspace.footer_count", count=count))
 
         # Update segmented filter chip counts across all loaded bons
         total_all = len(self._all_bons)
@@ -735,9 +792,9 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 paid_count += 1
             else:
                 pending_count += 1
-        self.btn_filter_all.setText(f"Tous ({total_all})")
-        self.btn_filter_pending.setText(f"Reste à payer ({pending_count})")
-        self.btn_filter_paid.setText(f"Soldés ({paid_count})")
+        self.btn_filter_all.setText(tr("versement.workspace.filter_all_count", count=total_all))
+        self.btn_filter_pending.setText(tr("versement.workspace.filter_pending_count", count=pending_count))
+        self.btn_filter_paid.setText(tr("versement.workspace.filter_paid_count", count=paid_count))
 
     def _populate_table(self) -> None:
         self.bons_table.setRowCount(0)
@@ -754,10 +811,11 @@ class BonPaymentsWorkspaceWidget(QWidget):
 
             ord_num = str(bon.get("Order_Number") or f"#{bon.get('Order_ID', '')}")
             date_str = str(bon.get("Order_Date") or "")[:10]
-            client_name = str(bon.get("Client_Name") or "Client Comptoir")
+            client_name = str(bon.get("Client_Name") or tr("versement.workspace.client_walkin"))
             phone = str(bon.get("Client_Phone") or "").strip()
             client_display = f"{client_name} ({phone})" if phone else client_name
-            inv_no = str(bon.get("Invoice_No") or "En attente")
+            inv_raw = bon.get("Invoice_No")
+            inv_no = str(inv_raw) if inv_raw else tr("versement.workspace.invoice_pending")
 
             total_ttc = float(bon.get("Total_Amount_TTC") or 0.0)
             total_paid = float(bon.get("Total_Paid") or 0.0)
@@ -765,11 +823,14 @@ class BonPaymentsWorkspaceWidget(QWidget):
             pay_count = int(bon.get("Payments_Count") or 0)
 
             if total_ttc > 0.0 and remaining <= 0.01:
-                status_text = "Soldé"
+                status_code = "PAID"
+                status_text = tr("versement.workspace.status_paid")
             elif total_paid > 0.01:
-                status_text = "Partiel"
+                status_code = "PARTIAL"
+                status_text = tr("versement.workspace.status_partial")
             else:
-                status_text = "Non payé"
+                status_code = "UNPAID"
+                status_text = tr("versement.workspace.status_unpaid")
 
             it_num = QTableWidgetItem(ord_num)
             it_num.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
@@ -784,7 +845,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
 
             it_inv = QTableWidgetItem(inv_no)
             it_inv.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-            if inv_no == "En attente":
+            if not inv_raw:
                 it_inv.setForeground(QColor("#64748B"))
 
             it_tot = QTableWidgetItem(f"{format_money(total_ttc)} DA")
@@ -802,6 +863,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
             it_rem.setForeground(QColor("#D97706") if remaining > 0.01 else QColor("#16A34A"))
 
             it_status = QTableWidgetItem(status_text)
+            it_status.setData(Qt.UserRole, status_code)
             it_status.setTextAlignment(Qt.AlignCenter)
 
             it_count = QTableWidgetItem(f"{pay_count}")
@@ -818,11 +880,16 @@ class BonPaymentsWorkspaceWidget(QWidget):
             self.bons_table.setItem(row_idx, 8, it_count)
 
             # Rich tooltip exposes full details even when secondary columns hide on small screens
-            row_tooltip = (
-                f"Bon : {ord_num}  |  Date : {date_str}\n"
-                f"Client : {client_display}\n"
-                f"Facture : {inv_no}  |  Paiements : {pay_count}\n"
-                f"Total TTC : {format_money(total_ttc)} DA  |  Payé : {format_money(total_paid)} DA  |  Reste : {format_money(remaining)} DA"
+            row_tooltip = tr(
+                "versement.workspace.row_tooltip",
+                ord_num=ord_num,
+                date=date_str,
+                client=client_display,
+                invoice=inv_no,
+                count=pay_count,
+                total=format_money(total_ttc),
+                paid=format_money(total_paid),
+                rem=format_money(remaining),
             )
             for item in (it_num, it_date, it_client, it_inv, it_tot, it_paid, it_rem, it_status, it_count):
                 item.setToolTip(row_tooltip)
@@ -835,7 +902,8 @@ class BonPaymentsWorkspaceWidget(QWidget):
             a_lay.setSpacing(6)
             a_lay.setAlignment(Qt.AlignVCenter)
 
-            btn_add = QPushButton(f"+ {self._add_button_text}")
+            add_btn_lbl = tr(self._add_button_key) if self._add_button_key else self._add_button_text
+            btn_add = QPushButton(tr("versement.workspace.btn_row_add_fmt", label=add_btn_lbl))
             btn_add.setObjectName("btn_row_add")
             btn_add.setFixedHeight(28)
             btn_add.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -844,11 +912,11 @@ class BonPaymentsWorkspaceWidget(QWidget):
             btn_add.setIconSize(QSize(14, 14))
             btn_add.setEnabled(remaining > 0.01)
             if remaining > 0.01:
-                btn_add.setToolTip("Ajouter une nouvelle tranche de paiement sur ce bon")
+                btn_add.setToolTip(tr("versement.workspace.btn_row_add_tip_open"))
             elif total_ttc > 0.0:
-                btn_add.setToolTip("Ce bon est déjà soldé (aucun reste à payer)")
+                btn_add.setToolTip(tr("versement.workspace.btn_row_add_tip_paid"))
             else:
-                btn_add.setToolTip("Montant du bon nul (0,00 DA) — aucun paiement requis")
+                btn_add.setToolTip(tr("versement.workspace.btn_row_add_tip_zero"))
             btn_add.setStyleSheet(
                 """
                 QPushButton#btn_row_add {
@@ -872,14 +940,14 @@ class BonPaymentsWorkspaceWidget(QWidget):
             )
             btn_add.clicked.connect(lambda _=False, b=bon: self.open_add_payment_for_bon(b))
 
-            btn_edit = QPushButton("Modifier")
+            btn_edit = QPushButton(tr("versement.workspace.btn_row_edit"))
             btn_edit.setObjectName("btn_row_edit")
             btn_edit.setFixedHeight(28)
             btn_edit.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
             btn_edit.setCursor(Qt.PointingHandCursor)
             btn_edit.setIcon(get_duotone_icon("edit", 14))
             btn_edit.setIconSize(QSize(14, 14))
-            btn_edit.setToolTip("Voir et modifier les versements de ce bon")
+            btn_edit.setToolTip(tr("versement.workspace.btn_row_edit_tip"))
             btn_edit.setStyleSheet(
                 """
                 QPushButton#btn_row_edit {
@@ -902,14 +970,14 @@ class BonPaymentsWorkspaceWidget(QWidget):
             )
             btn_edit.clicked.connect(lambda _=False, b=bon: self.open_manage_payments_for_bon(b))
 
-            btn_edit_products = QPushButton("Produits")
+            btn_edit_products = QPushButton(tr("versement.workspace.btn_row_products"))
             btn_edit_products.setObjectName("btn_row_edit_products")
             btn_edit_products.setIcon(get_duotone_icon("box_product", 14))
             btn_edit_products.setIconSize(QSize(14, 14))
             btn_edit_products.setFixedHeight(28)
             btn_edit_products.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
             btn_edit_products.setCursor(Qt.PointingHandCursor)
-            btn_edit_products.setToolTip("Modifier les produits, quantités et prix de ce bon")
+            btn_edit_products.setToolTip(tr("versement.workspace.btn_row_products_tip"))
             btn_edit_products.setStyleSheet(
                 """
                 QPushButton#btn_row_edit_products {
@@ -931,16 +999,14 @@ class BonPaymentsWorkspaceWidget(QWidget):
             btn_edit_products.clicked.connect(lambda _=False, b=bon: self.open_edit_products_for_bon(b))
 
             if self.bond_type == "BON_VERSEMENT" and total_ttc > 0.0 and remaining <= 0.01:
-                btn_pc_pdf = QPushButton("PC (PDF)")
+                btn_pc_pdf = QPushButton(tr("versement.workspace.btn_row_pc_pdf"))
                 btn_pc_pdf.setObjectName("btn_row_pc_pdf")
                 btn_pc_pdf.setFixedHeight(28)
                 btn_pc_pdf.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
                 btn_pc_pdf.setCursor(Qt.PointingHandCursor)
                 btn_pc_pdf.setIcon(get_duotone_icon("print_white", 14))
                 btn_pc_pdf.setIconSize(QSize(14, 14))
-                btn_pc_pdf.setToolTip(
-                    "Versement complété : exporter le Bon Paiement Complet (PC) en PDF (déjà transféré vers Sortie Magasin)"
-                )
+                btn_pc_pdf.setToolTip(tr("versement.workspace.btn_row_pc_pdf_tip"))
                 btn_pc_pdf.setStyleSheet(
                     """
                     QPushButton#btn_row_pc_pdf {
@@ -972,11 +1038,12 @@ class BonPaymentsWorkspaceWidget(QWidget):
             self.open_manage_payments_for_bon(self._filtered_bons[row])
 
     def open_add_payment_for_bon(self, bon_data: Dict[str, Any]) -> bool:
+        add_title = tr(self._add_dialog_title_key) if self._add_dialog_title_key else self._add_dialog_title
         dlg = BonPaymentAddDialog(
             data_manager=self.data_manager,
             bon_data=bon_data,
             current_user=self.current_user,
-            dialog_title=self._add_dialog_title,
+            dialog_title=add_title,
             parent=self,
         )
         if dlg.exec() == QDialog.Accepted:
@@ -991,10 +1058,11 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 from PySide6.QtWidgets import QMessageBox
                 reply = QMessageBox.question(
                     self,
-                    "Versement Complété — PC Généré",
-                    f"Le versement du bon {bon_data.get('Order_Number') or order_id} est maintenant intégralement soldé.\n"
-                    "Un Bon Paiement Complet (PC) a été généré automatiquement et transféré vers Bureaux → Sortie Magasin.\n\n"
-                    "Souhaitez-vous exporter le PC en PDF maintenant ?",
+                    tr("versement.workspace.msg_pc_title"),
+                    tr(
+                        "versement.workspace.msg_pc_body",
+                        order_ref=bon_data.get("Order_Number") or order_id,
+                    ),
                     QMessageBox.Yes | QMessageBox.No,
                     QMessageBox.Yes,
                 )
@@ -1012,11 +1080,12 @@ class BonPaymentsWorkspaceWidget(QWidget):
 
     def open_manage_payments_for_bon(self, bon_data: Dict[str, Any]) -> bool:
         order_id = int(bon_data.get("Order_ID") or 0)
+        manage_title = tr(self._manage_dialog_title_key) if self._manage_dialog_title_key else self._manage_dialog_title
         dlg = BonPaymentsManageDialog(
             data_manager=self.data_manager,
             order_id=order_id,
             current_user=self.current_user,
-            dialog_title=self._manage_dialog_title,
+            dialog_title=manage_title,
             parent=self,
         )
         dlg.exec()

@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QTreeView, QPushButton,
 from PySide6.QtGui import QStandardItemModel, QStandardItem
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QStyle
+from i18n import get_translator, is_rtl, tr
 from ui.theme_tokens import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, INPUT_QSS, scoped_dialog_qss
 
 class LocationPickerDialog(QDialog):
@@ -14,7 +15,6 @@ class LocationPickerDialog(QDialog):
     def __init__(self, location_manager, parent=None):
         super().__init__(parent)
         self.setObjectName("LocationPickerDialog")
-        self.setWindowTitle("Sélectionner un Emplacement")
         self.resize(600, 700)
         self.setStyleSheet(scoped_dialog_qss("LocationPickerDialog"))
         self.manager = location_manager
@@ -22,6 +22,8 @@ class LocationPickerDialog(QDialog):
         self.selected_name = None
         
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.load_data()
 
     def init_ui(self):
@@ -30,14 +32,13 @@ class LocationPickerDialog(QDialog):
         layout.setSpacing(12)
         
         search_layout = QHBoxLayout()
-        lbl_search = QLabel("Rechercher :")
-        lbl_search.setStyleSheet("font-weight: 600;")
+        self.lbl_search = QLabel()
+        self.lbl_search.setStyleSheet("font-weight: 600;")
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Tapez le nom de l'emplacement...")
         self.search_input.setStyleSheet(INPUT_QSS)
         self.search_input.textChanged.connect(self.filter_tree) # ربط البحث
         
-        search_layout.addWidget(lbl_search)
+        search_layout.addWidget(self.lbl_search)
         search_layout.addWidget(self.search_input)
         layout.addLayout(search_layout)
 
@@ -53,27 +54,36 @@ class LocationPickerDialog(QDialog):
 
         btn_layout = QHBoxLayout()
         
-        btn_clear = QPushButton("Tout Afficher / Désélectionner")
-        btn_clear.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_clear.setMinimumHeight(34)
-        btn_clear.clicked.connect(self.clear_selection)
+        self.btn_clear = QPushButton()
+        self.btn_clear.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_clear.setMinimumHeight(34)
+        self.btn_clear.clicked.connect(self.clear_selection)
         
-        btn_cancel = QPushButton("Annuler")
-        btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_cancel.setMinimumHeight(34)
-        btn_cancel.clicked.connect(self.reject)
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_cancel.setMinimumHeight(34)
+        self.btn_cancel.clicked.connect(self.reject)
         
-        btn_select = QPushButton("Sélectionner")
-        btn_select.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_select.setMinimumHeight(34)
-        btn_select.clicked.connect(self.accept_selection)
+        self.btn_select = QPushButton()
+        self.btn_select.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_select.setMinimumHeight(34)
+        self.btn_select.clicked.connect(self.accept_selection)
 
-        btn_layout.addWidget(btn_clear)
+        btn_layout.addWidget(self.btn_clear)
         btn_layout.addStretch()
-        btn_layout.addWidget(btn_cancel)
-        btn_layout.addWidget(btn_select)
+        btn_layout.addWidget(self.btn_cancel)
+        btn_layout.addWidget(self.btn_select)
         
         layout.addLayout(btn_layout)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("inventory.location_picker.title"))
+        self.lbl_search.setText(tr("inventory.location_picker.search_label"))
+        self.search_input.setPlaceholderText(tr("inventory.location_picker.search_placeholder"))
+        self.btn_clear.setText(tr("inventory.location_picker.btn_clear"))
+        self.btn_cancel.setText(tr("common.cancel"))
+        self.btn_select.setText(tr("inventory.location_picker.btn_select"))
 
     def load_data(self):
         try:
@@ -149,7 +159,7 @@ class LocationPickerDialog(QDialog):
 
     def clear_selection(self):
         self.selected_id = None
-        self.selected_name = "Tous les Emplacements"
+        self.selected_name = tr("inventory.location_picker.all_locations")
         self.accept()
 
     def accept_selection(self):
@@ -160,7 +170,7 @@ class LocationPickerDialog(QDialog):
             self.selected_name = item.text()
         else:
             if self.selected_id is None:
-                self.selected_name = "Tous les Emplacements"
+                self.selected_name = tr("inventory.location_picker.all_locations")
         
         self.accept()
 

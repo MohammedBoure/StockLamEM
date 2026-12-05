@@ -4,6 +4,7 @@ import logging
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QTableWidget, QTableWidgetItem, 
                                QHeaderView, QPushButton, QHBoxLayout, QMessageBox, QLineEdit)
 from PySide6.QtCore import Qt
+from i18n import get_translator, is_rtl, tr
 from .dialogs import SupplierDialog
 
 class SuppliersTab(QWidget):
@@ -15,6 +16,9 @@ class SuppliersTab(QWidget):
         super().__init__()
         self.supplier_manager = supplier_manager
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+        self.load_suppliers_data()
 
     def init_ui(self):
         main_layout = QVBoxLayout(self)
@@ -91,7 +95,21 @@ class SuppliersTab(QWidget):
         actions_layout.addWidget(self.delete_button)
         main_layout.addLayout(actions_layout)
 
-        self.load_suppliers_data()
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.search_input.setPlaceholderText(tr("master_data.suppliers.search_placeholder"))
+        self.add_button.setText(tr("master_data.suppliers.btn_add"))
+        self.refresh_button.setText(tr("master_data.suppliers.btn_refresh"))
+        self.suppliers_table.setHorizontalHeaderLabels([
+            tr("master_data.suppliers.headers.id"),
+            tr("master_data.suppliers.headers.name"),
+            tr("master_data.suppliers.headers.contact"),
+            tr("master_data.suppliers.headers.phone"),
+            tr("master_data.suppliers.headers.email"),
+            tr("master_data.suppliers.headers.city"),
+        ])
+        self.edit_button.setText(tr("master_data.suppliers.btn_edit"))
+        self.delete_button.setText(tr("master_data.suppliers.btn_delete"))
 
     def _create_centered_item(self, text, is_numeric=False):
         """دالة مساعدة لإنشاء عنصر جدول محاذى للمركز مع دعم الترتيب الرقمي."""
@@ -171,7 +189,7 @@ class SuppliersTab(QWidget):
                 self.load_suppliers_data()
             except Exception as e:
                 logging.error(f"Failed to add supplier: {e}")
-                QMessageBox.critical(self, "Erreur", f"Échec de l'ajout : {e}")
+                QMessageBox.critical(self, tr("master_data.suppliers.title_error"), tr("master_data.suppliers.msg_add_fail", error=e))
 
     def open_edit_dialog(self):
         """تعديل المورد المختار عند النقر المزدوج أو ضغط الزر."""
@@ -189,18 +207,18 @@ class SuppliersTab(QWidget):
                 self.supplier_manager.update_supplier(current_data['Supplier_ID'], **new_data)
                 self.load_suppliers_data()
             except Exception as e:
-                QMessageBox.critical(self, "Erreur", f"Échec de la modification : {e}")
+                QMessageBox.critical(self, tr("master_data.suppliers.title_error"), tr("master_data.suppliers.msg_edit_fail", error=e))
 
     def delete_supplier(self):
         """حذف المورد المختار مع التحقق من الارتباطات."""
         row = self.suppliers_table.currentRow()
         if row < 0:
-            QMessageBox.warning(self, "Avertissement", "Veuillez sélectionner un fournisseur à supprimer.")
+            QMessageBox.warning(self, tr("master_data.suppliers.title_warning"), tr("master_data.suppliers.msg_select_delete"))
             return
 
         current_data = self.suppliers_table.item(row, 0).data(Qt.UserRole)
-        confirm = QMessageBox.question(self, "Confirmation de Suppression", 
-                                     f"Êtes-vous sûr de vouloir supprimer le fournisseur : {current_data['Supplier_Name']}?",
+        confirm = QMessageBox.question(self, tr("master_data.suppliers.title_delete_confirm"), 
+                                     tr("master_data.suppliers.msg_delete_confirm", name=current_data['Supplier_Name']),
                                      QMessageBox.Yes | QMessageBox.No)
         if confirm == QMessageBox.Yes:
             try:
@@ -209,6 +227,6 @@ class SuppliersTab(QWidget):
                 if success:
                     self.load_suppliers_data()
                 else:
-                    QMessageBox.warning(self, "Erreur", "Impossible de supprimer le fournisseur (lié à des commandes d'achat actives).")
+                    QMessageBox.warning(self, tr("master_data.suppliers.title_error"), tr("master_data.suppliers.msg_delete_blocked"))
             except Exception as e:
-                QMessageBox.critical(self, "Erreur", f"Échec de la suppression : {e}")
+                QMessageBox.critical(self, tr("master_data.suppliers.title_error"), tr("master_data.suppliers.msg_delete_fail", error=e))

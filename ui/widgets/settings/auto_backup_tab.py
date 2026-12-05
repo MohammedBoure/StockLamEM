@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
                                QSpinBox, QMessageBox, QFileDialog, QCheckBox,
                                QDoubleSpinBox, QListWidget, QInputDialog)
 from PySide6.QtCore import Qt
+from i18n import get_translator, is_rtl, tr
 
 
 class AutoBackupTab(QWidget):
@@ -19,6 +20,29 @@ class AutoBackupTab(QWidget):
         self.data_manager = data_manager
         self.local_store = local_store
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def _groupbox_qss(self, obj_name):
+        from ui.theme_tokens import CARD_BG, BORDER_HAIRLINE, BRAND_TEAL
+        side = "right: 15px;" if is_rtl() else "left: 15px;"
+        return f"""
+            QGroupBox#{obj_name} {{
+                background-color: {CARD_BG};
+                font-weight: 700;
+                font-size: 13.5px;
+                color: {BRAND_TEAL};
+                border: 1px solid {BORDER_HAIRLINE};
+                border-radius: 8px;
+                margin-top: 10px;
+                padding-top: 15px;
+            }}
+            QGroupBox#{obj_name}::title {{
+                subcontrol-origin: margin;
+                {side}
+                padding: 0 6px;
+            }}
+        """
 
     def init_ui(self):
         main_layout = QHBoxLayout(self)
@@ -30,59 +54,48 @@ class AutoBackupTab(QWidget):
 
         from ui.theme_tokens import (
             PRIMARY_CTA_QSS, SECONDARY_OUTLINE_QSS, SLATE_OUTLINE_QSS, DANGER_OUTLINE_QSS,
-            CARD_BG, BORDER_HAIRLINE, TEXT_MUTED, BRAND_TEAL,
+            TEXT_MUTED,
         )
         # =========================================================================
         # 1. Sauvegarde Automatique (Arrière-plan)
         # =========================================================================
-        grp_auto_backup = QGroupBox("Sauvegarde Automatique (Arrière-plan)")
-        grp_auto_backup.setObjectName("AutoBackupGroup")
-        grp_auto_backup.setStyleSheet(f"""
-            QGroupBox#AutoBackupGroup {{
-                background-color: {CARD_BG};
-                font-weight: 700;
-                font-size: 13.5px;
-                color: {BRAND_TEAL};
-                border: 1px solid {BORDER_HAIRLINE};
-                border-radius: 8px;
-                margin-top: 10px;
-                padding-top: 15px;
-            }}
-            QGroupBox#AutoBackupGroup::title {{
-                subcontrol-origin: margin;
-                left: 15px;
-                padding: 0 6px;
-            }}
-        """)
+        self.grp_auto_backup = QGroupBox()
+        self.grp_auto_backup.setObjectName("AutoBackupGroup")
+        self.grp_auto_backup.setStyleSheet(self._groupbox_qss("AutoBackupGroup"))
         auto_backup_layout = QVBoxLayout()
         auto_backup_layout.setSpacing(10)
 
-        form_auto = QFormLayout()
-        form_auto.setSpacing(10)
+        self.form_auto = QFormLayout()
+        self.form_auto.setSpacing(10)
 
-        self.chk_auto_backup = QCheckBox("Activer la sauvegarde automatique")
+        self.chk_auto_backup = QCheckBox()
         self.chk_auto_backup.setChecked(bool(self.settings.get("auto_backup_enabled", False)))
 
         self.spin_auto_interval = QDoubleSpinBox()
         self.spin_auto_interval.setRange(0.1, 1440.0)
         self.spin_auto_interval.setValue(float(self.settings.get("auto_backup_interval", 60.0)))
-        self.spin_auto_interval.setSuffix(" min")
 
         self.txt_auto_pwd = QLineEdit(str(self.settings.get("auto_backup_password", "")))
         self.txt_auto_pwd.setEchoMode(QLineEdit.EchoMode.Password)
-        self.txt_auto_pwd.setPlaceholderText("Optionnel (Chiffrement AES-256)")
 
         self.spin_max_backups = QSpinBox()
         self.spin_max_backups.setRange(1, 100)
         self.spin_max_backups.setValue(int(self.settings.get("auto_backup_max_files", 5)))
 
-        form_auto.addRow("", self.chk_auto_backup)
-        form_auto.addRow("Intervalle (Minutes) :", self.spin_auto_interval)
-        form_auto.addRow("Mot de passe ZIP :", self.txt_auto_pwd)
-        form_auto.addRow("Nbre max de sauvegardes :", self.spin_max_backups)
-        auto_backup_layout.addLayout(form_auto)
+        self.form_auto.addRow("", self.chk_auto_backup)
+        self._auto_label_bindings = []
+        for field, key in (
+            (self.spin_auto_interval, "settings.auto_backup.interval_label"),
+            (self.txt_auto_pwd, "settings.auto_backup.password_label"),
+            (self.spin_max_backups, "settings.auto_backup.max_files_label"),
+        ):
+            lbl = QLabel()
+            self.form_auto.addRow(lbl, field)
+            self._auto_label_bindings.append((lbl, key))
+        auto_backup_layout.addLayout(self.form_auto)
 
-        auto_backup_layout.addWidget(QLabel("Dossiers de destination (Cibles multiples) :"))
+        self.lbl_dest_folders = QLabel()
+        auto_backup_layout.addWidget(self.lbl_dest_folders)
         self.list_backup_paths = QListWidget()
 
         paths = self.settings.get("backup_paths", [])
@@ -92,83 +105,90 @@ class AutoBackupTab(QWidget):
             self.list_backup_paths.addItem(str(p))
 
         path_btns_layout = QHBoxLayout()
-        btn_add_path = QPushButton("+ Ajouter un dossier")
-        btn_add_path.setMinimumHeight(32)
-        btn_add_path.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_add_path.clicked.connect(self.add_backup_path)
-        btn_rem_path = QPushButton("Supprimer sélection")
-        btn_rem_path.setMinimumHeight(32)
-        btn_rem_path.setStyleSheet(DANGER_OUTLINE_QSS)
-        btn_rem_path.clicked.connect(self.remove_backup_path)
-        path_btns_layout.addWidget(btn_add_path)
-        path_btns_layout.addWidget(btn_rem_path)
+        self.btn_add_path = QPushButton()
+        self.btn_add_path.setMinimumHeight(32)
+        self.btn_add_path.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_add_path.clicked.connect(self.add_backup_path)
+        self.btn_rem_path = QPushButton()
+        self.btn_rem_path.setMinimumHeight(32)
+        self.btn_rem_path.setStyleSheet(DANGER_OUTLINE_QSS)
+        self.btn_rem_path.clicked.connect(self.remove_backup_path)
+        path_btns_layout.addWidget(self.btn_add_path)
+        path_btns_layout.addWidget(self.btn_rem_path)
 
         auto_backup_layout.addWidget(self.list_backup_paths)
         auto_backup_layout.addLayout(path_btns_layout)
 
-        self.btn_force_auto = QPushButton("Forcer la sauvegarde maintenant")
+        self.btn_force_auto = QPushButton()
         self.btn_force_auto.setMinimumHeight(38)
         self.btn_force_auto.setStyleSheet(SECONDARY_OUTLINE_QSS)
         self.btn_force_auto.clicked.connect(self.force_manual_backup)
         auto_backup_layout.addWidget(self.btn_force_auto)
 
-        grp_auto_backup.setLayout(auto_backup_layout)
-        left_col.addWidget(grp_auto_backup)
+        self.grp_auto_backup.setLayout(auto_backup_layout)
+        left_col.addWidget(self.grp_auto_backup)
         left_col.addStretch()
 
         # =========================================================================
         # 2. Sauvegarde & Restauration Manuelle
         # =========================================================================
-        grp_manual = QGroupBox("Sauvegarde & Restauration Manuelle")
-        grp_manual.setObjectName("ManualBackupGroup")
-        grp_manual.setStyleSheet(f"""
-            QGroupBox#ManualBackupGroup {{
-                background-color: {CARD_BG};
-                font-weight: 700;
-                font-size: 13.5px;
-                color: {BRAND_TEAL};
-                border: 1px solid {BORDER_HAIRLINE};
-                border-radius: 8px;
-                margin-top: 10px;
-                padding-top: 15px;
-            }}
-            QGroupBox#ManualBackupGroup::title {{
-                subcontrol-origin: margin;
-                left: 15px;
-                padding: 0 6px;
-            }}
-        """)
+        self.grp_manual = QGroupBox()
+        self.grp_manual.setObjectName("ManualBackupGroup")
+        self.grp_manual.setStyleSheet(self._groupbox_qss("ManualBackupGroup"))
         manual_layout = QVBoxLayout()
         manual_layout.setSpacing(12)
 
-        lbl_desc = QLabel("Effectuez des sauvegardes complètes ponctuelles ou restaurez vos données à partir d'une sauvegarde existante.")
-        lbl_desc.setWordWrap(True)
-        lbl_desc.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 12px; margin-bottom: 5px;")
-        manual_layout.addWidget(lbl_desc)
+        self.lbl_manual_desc = QLabel()
+        self.lbl_manual_desc.setWordWrap(True)
+        self.lbl_manual_desc.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 12px; margin-bottom: 5px;")
+        manual_layout.addWidget(self.lbl_manual_desc)
 
-        btn_backup = QPushButton("Sauvegarde complète (Excel)")
-        btn_backup.setMinimumHeight(40)
-        btn_backup.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_backup.clicked.connect(self.perform_backup)
-        manual_layout.addWidget(btn_backup)
+        self.btn_backup = QPushButton()
+        self.btn_backup.setMinimumHeight(40)
+        self.btn_backup.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_backup.clicked.connect(self.perform_backup)
+        manual_layout.addWidget(self.btn_backup)
 
-        btn_restore = QPushButton("Restauration complète")
-        btn_restore.setMinimumHeight(40)
-        btn_restore.setStyleSheet(DANGER_OUTLINE_QSS)
-        btn_restore.clicked.connect(self.perform_restore)
-        manual_layout.addWidget(btn_restore)
+        self.btn_restore = QPushButton()
+        self.btn_restore.setMinimumHeight(40)
+        self.btn_restore.setStyleSheet(DANGER_OUTLINE_QSS)
+        self.btn_restore.clicked.connect(self.perform_restore)
+        manual_layout.addWidget(self.btn_restore)
 
         manual_layout.addStretch()
-        grp_manual.setLayout(manual_layout)
-        right_col.addWidget(grp_manual)
+        self.grp_manual.setLayout(manual_layout)
+        right_col.addWidget(self.grp_manual)
         right_col.addStretch()
 
         main_layout.addLayout(left_col, 60)
         main_layout.addLayout(right_col, 40)
 
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.grp_auto_backup.setTitle(tr("settings.auto_backup.group_auto"))
+        self.grp_auto_backup.setStyleSheet(self._groupbox_qss("AutoBackupGroup"))
+        self.grp_manual.setTitle(tr("settings.auto_backup.group_manual"))
+        self.grp_manual.setStyleSheet(self._groupbox_qss("ManualBackupGroup"))
+
+        self.chk_auto_backup.setText(tr("settings.auto_backup.enable_chk"))
+        self.spin_auto_interval.setSuffix(tr("settings.auto_backup.interval_suffix"))
+        self.txt_auto_pwd.setPlaceholderText(tr("settings.auto_backup.password_placeholder"))
+
+        for lbl, key in self._auto_label_bindings:
+            lbl.setText(tr(key))
+
+        self.lbl_dest_folders.setText(tr("settings.auto_backup.dest_folders_label"))
+        self.btn_add_path.setText(tr("settings.auto_backup.btn_add_folder"))
+        self.btn_rem_path.setText(tr("settings.auto_backup.btn_remove_folder"))
+        self.btn_force_auto.setText(tr("settings.auto_backup.btn_force_backup"))
+
+        self.lbl_manual_desc.setText(tr("settings.auto_backup.manual_desc"))
+        self.btn_backup.setText(tr("settings.auto_backup.btn_backup_excel"))
+        self.btn_restore.setText(tr("settings.auto_backup.btn_restore"))
+
     # --- Actions Auto-Backup ---
     def add_backup_path(self):
-        folder_path = QFileDialog.getExistingDirectory(self, "Sélectionner un dossier de sauvegarde")
+        folder_path = QFileDialog.getExistingDirectory(self, tr("settings.auto_backup.select_folder_title"))
         if folder_path:
             existing_paths = [self.list_backup_paths.item(i).text() for i in range(self.list_backup_paths.count())]
             if folder_path not in existing_paths:
@@ -184,7 +204,7 @@ class AutoBackupTab(QWidget):
     def force_manual_backup(self):
         paths = [self.list_backup_paths.item(i).text() for i in range(self.list_backup_paths.count())]
         if not paths:
-            QMessageBox.warning(self, "Attention", "Veuillez ajouter au moins un dossier de destination.")
+            QMessageBox.warning(self, tr("common.warning"), tr("settings.auto_backup.missing_folder_warn"))
             return
 
         password = self.txt_auto_pwd.text()
@@ -192,38 +212,42 @@ class AutoBackupTab(QWidget):
         if self.data_manager and hasattr(self.data_manager, 'db') and hasattr(self.data_manager.db, 'create_multi_backup'):
             success, msg = self.data_manager.db.create_multi_backup(paths, password, is_auto=False)
             if success:
-                QMessageBox.information(self, "Succès", f"Sauvegarde forcée terminée !\n{msg}")
+                QMessageBox.information(self, tr("common.success"), tr("settings.auto_backup.force_success", msg=msg))
             else:
-                QMessageBox.critical(self, "Erreur", f"Échec de la sauvegarde forcée :\n{msg}")
+                QMessageBox.critical(self, tr("common.error"), tr("settings.auto_backup.force_error", msg=msg))
         else:
-            QMessageBox.critical(self, "Erreur", "La fonction 'create_multi_backup' est introuvable.")
+            QMessageBox.critical(self, tr("common.error"), tr("settings.auto_backup.multi_backup_missing"))
 
     # --- Actions Sauvegarde & Restauration Manuelle ---
     def perform_backup(self):
         filename = f"sauvegarde_excel_{datetime.now().strftime('%Y%m%d_%H%M%S')}.zip"
-        path, _ = QFileDialog.getSaveFileName(self, "Enregistrer la sauvegarde (Excel)", filename, "Fichiers ZIP (*.zip)")
+        path, _ = QFileDialog.getSaveFileName(
+            self, tr("settings.auto_backup.save_excel_title"), filename, tr("settings.auto_backup.zip_filter")
+        )
         if path:
             if self.data_manager and hasattr(self.data_manager, 'db') and hasattr(self.data_manager.db, 'backup_database_excel'):
                 success, msg = self.data_manager.db.backup_database_excel(path)
                 if success:
-                    QMessageBox.information(self, "Terminé", "La sauvegarde Excel a été créée avec succès.")
+                    QMessageBox.information(self, tr("common.done"), tr("settings.auto_backup.excel_success"))
                 else:
-                    QMessageBox.critical(self, "Erreur", msg)
+                    QMessageBox.critical(self, tr("common.error"), msg)
             else:
-                QMessageBox.critical(self, "Erreur", "La fonction de sauvegarde Excel est introuvable.")
+                QMessageBox.critical(self, tr("common.error"), tr("settings.auto_backup.excel_missing"))
 
     def perform_restore(self):
         confirm = QMessageBox.warning(
             self,
-            "Attention - Restauration",
-            "Toutes les données actuelles seront supprimées et remplacées par celles du fichier de sauvegarde !\n\nÊtes-vous sûr ?",
+            tr("settings.auto_backup.restore_title"),
+            tr("settings.auto_backup.restore_confirm"),
             QMessageBox.Yes | QMessageBox.No
         )
         if confirm == QMessageBox.Yes:
-            path, _ = QFileDialog.getOpenFileName(self, "Sélectionner le fichier de sauvegarde", "", "Fichiers ZIP (*.zip)")
+            path, _ = QFileDialog.getOpenFileName(
+                self, tr("settings.auto_backup.restore_select_title"), "", tr("settings.auto_backup.zip_filter")
+            )
             if path:
                 if not self.data_manager or not hasattr(self.data_manager, 'db'):
-                    QMessageBox.critical(self, "Erreur", "Gestionnaire de base de données introuvable.")
+                    QMessageBox.critical(self, tr("common.error"), tr("settings.auto_backup.db_manager_missing"))
                     return
 
                 db_ref = self.data_manager.db
@@ -233,8 +257,8 @@ class AutoBackupTab(QWidget):
                     if hasattr(db_ref, 'backup_zip_requires_password') and db_ref.backup_zip_requires_password(path):
                         password, ok = QInputDialog.getText(
                             self,
-                            "Mot de passe sauvegarde",
-                            "Cette sauvegarde est protégée. Entrez le mot de passe ZIP :",
+                            tr("settings.auto_backup.zip_pwd_title"),
+                            tr("settings.auto_backup.zip_pwd_prompt"),
                             QLineEdit.EchoMode.Password,
                             str(self.settings.get("auto_backup_password", ""))
                         )
@@ -246,23 +270,31 @@ class AutoBackupTab(QWidget):
                 if hasattr(db_ref, 'restore_database_backup'):
                     success, msg = db_ref.restore_database_backup(path, password=password)
                     if not success and str(msg).startswith("BACKUP_PASSWORD_REQUIRED"):
-                        QMessageBox.warning(self, "Mot de passe requis", "Cette sauvegarde est chiffrée. Veuillez entrer le mot de passe.")
+                        QMessageBox.warning(
+                            self,
+                            tr("settings.auto_backup.zip_pwd_required_title"),
+                            tr("settings.auto_backup.zip_pwd_required_msg"),
+                        )
                         return
                     if not success and str(msg).startswith("BACKUP_BAD_PASSWORD"):
-                        QMessageBox.critical(self, "Mot de passe incorrect", "Le mot de passe de la sauvegarde est incorrect.")
+                        QMessageBox.critical(
+                            self,
+                            tr("settings.auto_backup.zip_pwd_bad_title"),
+                            tr("settings.auto_backup.zip_pwd_bad_msg"),
+                        )
                         return
                     if success:
-                        QMessageBox.information(self, "Terminé", "Restauration terminée avec succès.")
+                        QMessageBox.information(self, tr("common.done"), tr("settings.auto_backup.restore_success"))
                     else:
-                        QMessageBox.critical(self, "Échec", msg)
+                        QMessageBox.critical(self, tr("common.failed"), msg)
                 elif hasattr(db_ref, 'restore_database_excel'):
                     success, msg = db_ref.restore_database_excel(path, password=password)
                     if success:
-                        QMessageBox.information(self, "Terminé", "Restauration terminée avec succès.")
+                        QMessageBox.information(self, tr("common.done"), tr("settings.auto_backup.restore_success"))
                     else:
-                        QMessageBox.critical(self, "Échec", msg)
+                        QMessageBox.critical(self, tr("common.failed"), msg)
                 else:
-                    QMessageBox.critical(self, "Erreur", "La fonction de restauration est introuvable.")
+                    QMessageBox.critical(self, tr("common.error"), tr("settings.auto_backup.restore_missing"))
 
     # --- Synchronisation des réglages ---
     def load_settings(self, settings):

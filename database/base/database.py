@@ -30,7 +30,7 @@ class Database(SchemaInitializerMixin, BackupManagerMixin, ArchiveViewManagerMix
         try:
             with self.get_db_connection() as conn:
                 cursor = conn.cursor()
-                self._ensure_default_admin(cursor)
+                self._create_default_admin(cursor, force_grant_all=True)
                 conn.commit()
                 logging.info("Admin permissions synchronized successfully.")
                 return True

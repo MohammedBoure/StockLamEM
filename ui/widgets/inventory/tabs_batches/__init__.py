@@ -23,8 +23,9 @@ import time
 from PySide6.QtWidgets import QWidget
 from PySide6.QtCore import Signal
 
+from i18n import get_translator
 # استيراد كل الوحدات الداخلية
-from ._ui           import build_ui
+from ._ui           import build_ui, retranslate_ui
 from ._filters      import (
     load_data, apply_filters_local,
     toggle_date_filter, toggle_entry_filter, reset_filters,
@@ -79,6 +80,8 @@ class BatchesTab(QWidget):
         self._auto_reload_interval_seconds = 15.0
 
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     # ------------------------------------------------------------------
     # تهيئة الواجهة
@@ -87,13 +90,12 @@ class BatchesTab(QWidget):
     def init_ui(self):
         build_ui(self)
 
+    retranslate_ui = retranslate_ui
+
     def showEvent(self, event):
         super().showEvent(event)
         try:
-            main_win = self.window()
-            if hasattr(main_win, 'current_user'):
-                role = main_win.current_user.get('Role', 'Technician')
-                self.apply_role_permissions(role)
+            self.apply_role_permissions()
         except Exception as e:
             logging.error(f"Error applying permissions in showEvent: {e}")
         now = time.monotonic()

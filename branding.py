@@ -124,6 +124,33 @@ def load_stylesheet_content(relative_path="ui/styles.qss"):
         return ""
 
 
+def load_embedded_fonts(app=None, default_family="Cairo"):
+    """Charge les polices embarquées dans assets/fonts et applique la police par défaut."""
+    fonts_dir = get_resource_path(os.path.join("assets", "fonts"))
+    if not os.path.isdir(fonts_dir):
+        return []
+
+    from PySide6.QtGui import QFontDatabase, QFont
+
+    loaded_families = []
+    for fname in sorted(os.listdir(fonts_dir)):
+        if fname.lower().endswith((".ttf", ".otf")):
+            font_id = QFontDatabase.addApplicationFont(os.path.join(fonts_dir, fname))
+            if font_id >= 0:
+                for fam in QFontDatabase.applicationFontFamilies(font_id):
+                    if fam not in loaded_families:
+                        loaded_families.append(fam)
+
+    if app is not None and default_family in loaded_families:
+        current_font = app.font()
+        current_font.setFamily(default_family)
+        if current_font.pointSize() <= 0:
+            current_font.setPointSize(10)
+        app.setFont(current_font)
+
+    return loaded_families
+
+
 def _read_packaged_brand_key():
     brand_file = get_resource_path("brand.json")
     if not os.path.exists(brand_file):

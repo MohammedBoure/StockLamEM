@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from .pdf_config_tab import PdfConfigWidget
 from ..local_settings import LocalSettingsStore
+from i18n import get_translator, is_rtl, tr
 
 
 class PdfConfigDialog(QDialog):
@@ -26,7 +27,6 @@ class PdfConfigDialog(QDialog):
         parent=None,
     ):
         super().__init__(parent)
-        self.setWindowTitle("Configuration PDF")
         self.setMinimumSize(1250, 780)
         self.setWindowState(Qt.WindowMaximized)
         self.local_store = local_store or LocalSettingsStore(current_user)
@@ -50,9 +50,12 @@ class PdfConfigDialog(QDialog):
         self.btn_save_db.clicked.connect(self.save_to_database)
 
         manager = getattr(data_manager, "company_settings", None)
-        if manager is None or not hasattr(manager, "update_settings"):
+        self._db_save_unavailable = manager is None or not hasattr(manager, "update_settings")
+        if self._db_save_unavailable:
             self.btn_save_db.setEnabled(False)
-            self.btn_save_db.setToolTip("La base de données PDF n'est pas disponible.")
+
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _build_top_bar(self):
         top_bar = QFrame()
@@ -62,10 +65,10 @@ class PdfConfigDialog(QDialog):
         row.setContentsMargins(12, 6, 12, 6)
         row.setSpacing(10)
 
-        self.btn_back = QPushButton("← Retour")
+        self.btn_back = QPushButton()
         self.btn_back.setMinimumHeight(38)
 
-        title = QLabel("Configuration PDF")
+        self.lbl_top_title = QLabel()
 
         self.top_tabs = QTabBar()
         self.top_tabs.setExpanding(True)
@@ -78,7 +81,7 @@ class PdfConfigDialog(QDialog):
         self.top_tabs.setCurrentIndex(self.config_widget.tabs.currentIndex())
 
         row.addWidget(self.btn_back)
-        row.addWidget(title)
+        row.addWidget(self.lbl_top_title)
         row.addWidget(self.top_tabs, stretch=1)
         return top_bar
 
@@ -89,18 +92,9 @@ class PdfConfigDialog(QDialog):
         actions.setContentsMargins(18, 10, 18, 10)
         actions.setSpacing(10)
 
-        self.btn_load_db = QPushButton("Charger depuis la base de donnees")
-        self.btn_save_local = QPushButton("Enregistrer la mise en page locale")
-        self.btn_save_db = QPushButton("Enregistrer le modele PDF partage")
-        self.btn_load_db.setToolTip(
-            "Charge les reglages PDF et la bibliotheque de cachets partagee depuis la base."
-        )
-        self.btn_save_local.setToolTip(
-            "Enregistre votre mise en page PDF locale. Les actions sur les cachets sont partagees."
-        )
-        self.btn_save_db.setToolTip(
-            "Enregistre le modele PDF commun et le bandeau dans la base de donnees."
-        )
+        self.btn_load_db = QPushButton()
+        self.btn_save_local = QPushButton()
+        self.btn_save_db = QPushButton()
         self.btn_save_local.setStyleSheet(
             "background-color: #27ae60; color: white; font-weight: bold; padding: 9px 14px;"
         )
@@ -114,6 +108,24 @@ class PdfConfigDialog(QDialog):
         actions.addWidget(self.btn_save_db)
         return action_bar
 
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("settings.pdf.dialog_title"))
+        self.lbl_top_title.setText(tr("settings.pdf.dialog_title"))
+        self.btn_back.setText(tr("settings.pdf.btn_back"))
+        self.btn_load_db.setText(tr("settings.pdf.btn_load_db"))
+        self.btn_load_db.setToolTip(tr("settings.pdf.btn_load_db_tip"))
+        self.btn_save_local.setText(tr("settings.pdf.btn_save_local"))
+        self.btn_save_local.setToolTip(tr("settings.pdf.btn_save_local_tip"))
+        self.btn_save_db.setText(tr("settings.pdf.btn_save_db"))
+        if self._db_save_unavailable:
+            self.btn_save_db.setToolTip(tr("settings.pdf.save_db_disabled_tip"))
+        else:
+            self.btn_save_db.setToolTip(tr("settings.pdf.btn_save_db_tip"))
+
+        for index in range(min(self.top_tabs.count(), self.config_widget.tabs.count())):
+            self.top_tabs.setTabText(index, self.config_widget.tabs.tabText(index))
+
     def _show_pdf_tab(self, index):
         if index >= 0 and self.config_widget.tabs.currentIndex() != index:
             self.config_widget.tabs.setCurrentIndex(index)
@@ -126,9 +138,8 @@ class PdfConfigDialog(QDialog):
         if self.config_widget.load_from_database():
             QMessageBox.information(
                 self,
-                "Configuration PDF",
-                "Les réglages ont été chargés en mémoire depuis la base de données. "
-                "Utilisez « Enregistrer localement » ou « Enregistrer dans la base de données » selon votre besoin.",
+                tr("settings.pdf.dialog_title"),
+                tr("settings.pdf.loaded_from_db"),
             )
 
     def save_local(self):
@@ -136,20 +147,19 @@ class PdfConfigDialog(QDialog):
             self.config_widget.save_settings()
             QMessageBox.information(
                 self,
-                "Configuration PDF",
-                "Les réglages PDF et les cachets ont été enregistrés localement pour cet utilisateur.",
+                tr("settings.pdf.dialog_title"),
+                tr("settings.pdf.saved_local"),
             )
         except Exception as exc:
-            QMessageBox.critical(self, "Configuration PDF", str(exc))
+            QMessageBox.critical(self, tr("settings.pdf.dialog_title"), str(exc))
 
     def save_to_database(self):
         try:
             self.config_widget.save_to_database()
             QMessageBox.information(
                 self,
-                "Configuration PDF",
-                "Le modèle PDF et le bandeau ont été enregistrés dans la base de données. "
-                "Les cachets locaux restent propres à cet utilisateur.",
+                tr("settings.pdf.dialog_title"),
+                tr("settings.pdf.saved_db"),
             )
         except Exception as exc:
-            QMessageBox.critical(self, "Configuration PDF", str(exc))
+            QMessageBox.critical(self, tr("settings.pdf.dialog_title"), str(exc))

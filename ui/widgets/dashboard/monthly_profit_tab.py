@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 
@@ -72,6 +73,8 @@ class MonthlyProfitTab(QWidget):
         self._mode = "year"  # "year" | "period"
         self._rows: List[Dict[str, Any]] = []
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -130,18 +133,18 @@ class MonthlyProfitTab(QWidget):
 
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
-        lbl_title = QLabel("Bénéfices Mensuels & par Période")
-        lbl_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #0F172A;")
-        lbl_sub = QLabel("Calcul en temps réel : Prix de Vente − Coût Moyen d'Achat (PMP) − Décharges")
-        lbl_sub.setStyleSheet("font-size: 12px; color: #64748B;")
-        title_col.addWidget(lbl_title)
-        title_col.addWidget(lbl_sub)
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #0F172A;")
+        self.lbl_sub = QLabel()
+        self.lbl_sub.setStyleSheet("font-size: 12px; color: #64748B;")
+        title_col.addWidget(self.lbl_title)
+        title_col.addWidget(self.lbl_sub)
         tb_lay.addLayout(title_col)
 
         tb_lay.addStretch(1)
 
         # Mode switch buttons
-        self.btn_mode_year = QPushButton("Par Année (Mensuel)")
+        self.btn_mode_year = QPushButton()
         self.btn_mode_year.setObjectName("ProfitModeBtn")
         self.btn_mode_year.setCheckable(True)
         self.btn_mode_year.setChecked(True)
@@ -149,7 +152,7 @@ class MonthlyProfitTab(QWidget):
         self.btn_mode_year.setCursor(Qt.PointingHandCursor)
         self.btn_mode_year.clicked.connect(lambda: self._set_mode("year"))
 
-        self.btn_mode_period = QPushButton("Par Période (Temps)")
+        self.btn_mode_period = QPushButton()
         self.btn_mode_period.setObjectName("ProfitModeBtn")
         self.btn_mode_period.setCheckable(True)
         self.btn_mode_period.setChecked(False)
@@ -168,9 +171,9 @@ class MonthlyProfitTab(QWidget):
         yr_ic = QLabel()
         yr_ic.setPixmap(get_duotone_icon("calendar", 16).pixmap(16, 16))
         yc_lay.addWidget(yr_ic)
-        lbl_yr = QLabel("Année :")
-        lbl_yr.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #334155;")
-        yc_lay.addWidget(lbl_yr)
+        self.lbl_yr = QLabel()
+        self.lbl_yr.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #334155;")
+        yc_lay.addWidget(self.lbl_yr)
         self.cbo_year = QComboBox()
         self.cbo_year.setFixedHeight(34)
         self.cbo_year.setMinimumWidth(96)
@@ -188,8 +191,8 @@ class MonthlyProfitTab(QWidget):
         pc_lay = QHBoxLayout(self.period_controls)
         pc_lay.setContentsMargins(6, 0, 0, 0)
         pc_lay.setSpacing(6)
-        lbl_du = QLabel("Du :")
-        lbl_du.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #334155;")
+        self.lbl_du = QLabel()
+        self.lbl_du.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #334155;")
         self.date_from = QDateEdit(QDate.currentDate().addDays(-30))
         self.date_to = QDateEdit(QDate.currentDate())
         for d_edit in (self.date_from, self.date_to):
@@ -202,16 +205,16 @@ class MonthlyProfitTab(QWidget):
                 "padding:4px 8px; font-size:12.5px; font-weight:600; color:#0F172A; }"
             )
             d_edit.dateChanged.connect(self._on_period_changed)
-        lbl_au = QLabel("Au :")
-        lbl_au.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #334155;")
-        pc_lay.addWidget(lbl_du)
+        self.lbl_au = QLabel()
+        self.lbl_au.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #334155;")
+        pc_lay.addWidget(self.lbl_du)
         pc_lay.addWidget(self.date_from)
-        pc_lay.addWidget(lbl_au)
+        pc_lay.addWidget(self.lbl_au)
         pc_lay.addWidget(self.date_to)
         self.period_controls.setVisible(False)
         tb_lay.addWidget(self.period_controls)
 
-        self.btn_refresh = QPushButton("Actualiser")
+        self.btn_refresh = QPushButton()
         self.btn_refresh.setIcon(get_duotone_icon("refresh", 15))
         self.btn_refresh.setIconSize(QSize(15, 15))
         self.btn_refresh.setFixedHeight(34)
@@ -242,19 +245,19 @@ class MonthlyProfitTab(QWidget):
         kpi_row.setSpacing(10)
 
         self.lbl_kpi_profit_title, self.lbl_kpi_profit, card_profit = self._make_kpi_card(
-            "BÉNÉFICE NET ANNUEL", "0,00 DA", "#0E7471", "profit_chart"
+            "", "0,00 DA", "#0E7471", "profit_chart"
         )
-        _, self.lbl_kpi_rev, card_rev = self._make_kpi_card(
-            "CHIFFRE D'AFFAIRES", "0,00 DA", "#0F172A", "kpi_wallet"
+        self.lbl_kpi_rev_title, self.lbl_kpi_rev, card_rev = self._make_kpi_card(
+            "", "0,00 DA", "#0F172A", "kpi_wallet"
         )
-        _, self.lbl_kpi_cost, card_cost = self._make_kpi_card(
-            "COÛT D'ACHAT (PMP)", "0,00 DA", "#B45309", "valuation"
+        self.lbl_kpi_cost_title, self.lbl_kpi_cost, card_cost = self._make_kpi_card(
+            "", "0,00 DA", "#B45309", "valuation"
         )
-        _, self.lbl_kpi_dech, card_dech = self._make_kpi_card(
-            "DÉCHARGES DÉDUITES", "0,00 DA", "#DC2626", "waste_bin"
+        self.lbl_kpi_dech_title, self.lbl_kpi_dech, card_dech = self._make_kpi_card(
+            "", "0,00 DA", "#DC2626", "waste_bin"
         )
         self.lbl_kpi_best_title, self.lbl_kpi_best, card_best = self._make_kpi_card(
-            "MEILLEUR MOIS", "—", "#15803D", "trophy_best"
+            "", "—", "#15803D", "trophy_best"
         )
 
         for c in (card_profit, card_rev, card_cost, card_dech, card_best):
@@ -286,16 +289,6 @@ class MonthlyProfitTab(QWidget):
 
         self.table = QTableWidget(0, 8)
         self.table.setMinimumHeight(320)
-        self.table.setHorizontalHeaderLabels([
-            "Mois",
-            "Ventes (Nb)",
-            "Unités",
-            "Chiffre d'Affaires",
-            "Coût Moyen (PMP)",
-            "Décharges",
-            "Bénéfice Net",
-            "Marge (%)",
-        ])
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.horizontalHeader().setFixedHeight(38)
@@ -335,6 +328,54 @@ class MonthlyProfitTab(QWidget):
 
         scroll.setWidget(body)
         root.addWidget(scroll, 1)
+
+    def retranslate_ui(self) -> None:
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        self.lbl_title.setText(tr("dashboard.profit.title"))
+        self.lbl_sub.setText(tr("dashboard.profit.subtitle"))
+        self.btn_mode_year.setText(tr("dashboard.profit.mode_year"))
+        self.btn_mode_period.setText(tr("dashboard.profit.mode_period"))
+        self.lbl_yr.setText(tr("dashboard.profit.year_label"))
+        self.lbl_du.setText(tr("dashboard.profit.from_label"))
+        self.lbl_au.setText(tr("dashboard.profit.to_label"))
+        self.btn_refresh.setText(tr("dashboard.profit.refresh"))
+
+        self.lbl_kpi_rev_title.setText(tr("dashboard.profit.kpi_revenue"))
+        self.lbl_kpi_cost_title.setText(tr("dashboard.profit.kpi_cost"))
+        self.lbl_kpi_dech_title.setText(tr("dashboard.profit.kpi_decharges"))
+
+        is_year = self._mode == "year"
+        self.lbl_kpi_profit_title.setText(
+            tr("dashboard.profit.kpi_profit_year") if is_year else tr("dashboard.profit.kpi_profit_period")
+        )
+        self.lbl_kpi_best_title.setText(
+            tr("dashboard.profit.kpi_best_month") if is_year else tr("dashboard.profit.kpi_best_day")
+        )
+
+        self.table.setHorizontalHeaderLabels([
+            tr("dashboard.profit.col_month") if is_year else tr("dashboard.profit.col_date"),
+            tr("dashboard.profit.col_sales_count"),
+            tr("dashboard.profit.col_units"),
+            tr("dashboard.profit.col_revenue"),
+            tr("dashboard.profit.col_pmp"),
+            tr("dashboard.profit.col_decharges"),
+            tr("dashboard.profit.col_net_profit"),
+            tr("dashboard.profit.col_margin"),
+        ])
+
+        if self._rows:
+            if is_year:
+                self._render_year_kpis_and_table()
+                self._render_year_chart()
+            else:
+                d1 = self.date_from.date()
+                d2 = self.date_to.date()
+                if d1 > d2:
+                    d1, d2 = d2, d1
+                self._render_period_kpis_and_table(d1, d2)
+                self._render_period_chart(d1, d2)
 
     def _make_kpi_card(self, label: str, value: str, color_hex: str, icon_name: str = ""):
         card = QFrame()
@@ -564,25 +605,30 @@ class MonthlyProfitTab(QWidget):
     def _render_year_kpis_and_table(self) -> None:
         best_row = max(self._rows, key=lambda r: float(r.get("profit") or 0.0), default=None)
         if best_row and float(best_row.get("profit") or 0.0) > 0:
-            best_m = MONTH_NAMES_FR[int(best_row["month"]) - 1]
+            m_idx = int(best_row["month"])
+            best_m = tr(f"dashboard.months_full.m{m_idx}") if 1 <= m_idx <= 12 else tr("dashboard.profit.month_n", num=m_idx)
             best_text = f"{best_m} ({format_money(best_row['profit'])} DA)"
         else:
             best_text = "—"
 
-        self._update_kpi_totals("BÉNÉFICE NET ANNUEL", "MEILLEUR MOIS", best_text)
-        self.table.horizontalHeaderItem(0).setText("Mois")
+        self._update_kpi_totals(
+            tr("dashboard.profit.kpi_profit_year"),
+            tr("dashboard.profit.kpi_best_month"),
+            best_text,
+        )
+        self.table.horizontalHeaderItem(0).setText(tr("dashboard.profit.col_month"))
         self.table.setRowCount(0)
 
         now_month = datetime.now().month if self._current_year == datetime.now().year else -1
         for idx, r in enumerate(self._rows):
             self.table.insertRow(idx)
             m_num = int(r.get("month") or (idx + 1))
-            m_name = MONTH_NAMES_FR[m_num - 1] if 1 <= m_num <= 12 else f"Mois {m_num}"
+            m_name = tr(f"dashboard.months_full.m{m_num}") if 1 <= m_num <= 12 else tr("dashboard.profit.month_n", num=m_num)
             if m_num == now_month:
-                m_name = f"{m_name} (En cours)"
+                m_name = f"{m_name} ({tr('dashboard.profit.in_progress')})"
             self._populate_table_row(idx, m_name, r, highlight_label=(m_num == now_month))
 
-        self._append_total_row(f"TOTAL ANNUEL ({self._current_year})")
+        self._append_total_row(tr("dashboard.profit.total_year", year=self._current_year))
 
     def _render_period_kpis_and_table(self, d1: QDate, d2: QDate) -> None:
         best_row = max(self._rows, key=lambda r: float(r.get("profit") or 0.0), default=None)
@@ -591,8 +637,12 @@ class MonthlyProfitTab(QWidget):
         else:
             best_text = "—"
 
-        self._update_kpi_totals("BÉNÉFICE NET (PÉRIODE)", "MEILLEUR JOUR", best_text)
-        self.table.horizontalHeaderItem(0).setText("Date")
+        self._update_kpi_totals(
+            tr("dashboard.profit.kpi_profit_period"),
+            tr("dashboard.profit.kpi_best_day"),
+            best_text,
+        )
+        self.table.horizontalHeaderItem(0).setText(tr("dashboard.profit.col_date"))
         self.table.setRowCount(0)
 
         for idx, r in enumerate(self._rows):
@@ -602,7 +652,7 @@ class MonthlyProfitTab(QWidget):
             lbl = qd.toString("dd/MM/yyyy") if qd.isValid() else d_str
             self._populate_table_row(idx, lbl, r)
 
-        p_lbl = f"TOTAL ({d1.toString('dd/MM/yyyy')} → {d2.toString('dd/MM/yyyy')})"
+        p_lbl = tr("dashboard.profit.total_period", start=d1.toString('dd/MM/yyyy'), end=d2.toString('dd/MM/yyyy'))
         self._append_total_row(p_lbl)
 
     def _draw_profit_bars(self, labels: List[str], profits: List[float], title: str) -> None:
@@ -611,7 +661,7 @@ class MonthlyProfitTab(QWidget):
         self._figure.clear()
         ax = self._figure.add_subplot(111)
         if not labels:
-            ax.text(0.5, 0.5, "Aucune opération sur cette période", ha="center", va="center", color="#64748B", fontsize=10)
+            ax.text(0.5, 0.5, self._chart_text("dashboard.profit.chart_empty"), ha="center", va="center", color="#64748B", fontsize=10)
             ax.set_axis_off()
             self._canvas.draw()
             return
@@ -658,12 +708,27 @@ class MonthlyProfitTab(QWidget):
         self._figure.tight_layout()
         self._canvas.draw()
 
+    def _chart_text(self, key: str, **kwargs: Any) -> str:
+        """Use French strings in matplotlib charts because matplotlib lacks native Arabic shaping/BiDi."""
+        from i18n.translator import _lookup_key
+        t = get_translator()
+        text = _lookup_key(getattr(t, "_fallback_data", {}), key)
+        if text is None:
+            return tr(key, **kwargs)
+        if kwargs:
+            try:
+                return text.format(**kwargs)
+            except Exception:
+                return text
+        return text
+
     def _render_year_chart(self) -> None:
         profits = [float(r.get("profit") or 0.0) for r in self._rows]
+        short_months = [self._chart_text(f"dashboard.months_short_profit.m{i}") for i in range(1, 13)]
         self._draw_profit_bars(
-            MONTH_SHORT_FR,
+            short_months,
             profits,
-            f"Évolution du Bénéfice Net Mensuel (après Décharges) — {self._current_year} (DA)",
+            self._chart_text("dashboard.profit.chart_year_title", year=self._current_year),
         )
 
     def _render_period_chart(self, d1: QDate, d2: QDate) -> None:
@@ -676,5 +741,9 @@ class MonthlyProfitTab(QWidget):
         self._draw_profit_bars(
             labels,
             profits,
-            f"Bénéfice Net par Jour ({d1.toString('dd/MM/yyyy')} → {d2.toString('dd/MM/yyyy')}) (DA)",
+            self._chart_text(
+                "dashboard.profit.chart_period_title",
+                start=d1.toString('dd/MM/yyyy'),
+                end=d2.toString('dd/MM/yyyy'),
+            ),
         )

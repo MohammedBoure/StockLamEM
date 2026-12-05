@@ -7,6 +7,7 @@ import logging
 import time
 from datetime import datetime, date
 
+from i18n import tr
 from ui.formatting import format_money, format_quantity, quantity_to_int
 
 
@@ -17,9 +18,10 @@ from ui.formatting import format_money, format_quantity, quantity_to_int
 def load_data(self):
     """جلب كامل البيانات من قاعدة البيانات ثم تطبيق الفلاتر"""
     try:
+        status_code = self.combo_status.currentData()
         status_txt  = self.combo_status.currentText()
         search_text = self.search_input.text().strip()
-        fetch_zero  = ("Épuisé" in status_txt or "Rebuts" in status_txt) or (len(search_text) > 0)
+        fetch_zero  = (status_code in ("zero", "waste") or "Épuisé" in status_txt or "Rebuts" in status_txt) or (len(search_text) > 0)
 
         # حفظ الصف المحدد حالياً للعودة إليه بعد التحديث
         selected_batch_id = None
@@ -66,12 +68,13 @@ def apply_filters_local(self):
         manuf_id     = self.combo_manuf.currentData()
         automate_id  = self.combo_automate.currentData()
         supplier_id  = self.combo_supplier.currentData() if hasattr(self, 'combo_supplier') else None
+        status_code  = self.combo_status.currentData()
         status_txt   = self.combo_status.currentText()
-        is_low_stock = "Faible" in status_txt
+        is_low_stock = (status_code == "low") or ("Faible" in status_txt)
         is_expired   = "Périmés" in status_txt
         is_soon_exp  = "Bientôt" in status_txt
-        is_zero_st   = "Épuisé" in status_txt
-        is_waste_st  = "Rebuts" in status_txt
+        is_zero_st   = (status_code == "zero") or ("Épuisé" in status_txt)
+        is_waste_st  = (status_code == "waste") or ("Rebuts" in status_txt)
         priority_group = self.combo_priority_group.currentData() if hasattr(self, 'combo_priority_group') else None
 
         use_exp_date  = self.chk_date_filter.isChecked()
@@ -233,7 +236,7 @@ def _update_total_label(self):
             pass
 
     self.lbl_total_quantity.setText(
-        f"Stock disponible affich\u00e9 : {format_quantity(total_quantity)}"
+        tr("inventory.batches.bottom.total_qty", qty=format_quantity(total_quantity))
     )
     try:
         role = self.window().current_user.get('Role', 'Technician')
@@ -256,7 +259,7 @@ def _update_total_label(self):
         except Exception:
             pass
 
-    self.lbl_total_value.setText(f"Total Filtré : {format_money(total, 'DA')}")
+    self.lbl_total_value.setText(tr("inventory.batches.bottom.total_value", val=format_money(total, 'DA')))
     self.lbl_total_value.show()
 
 

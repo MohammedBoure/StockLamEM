@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from .bon_pdf_export import export_order_bon_to_pdf
@@ -34,22 +35,22 @@ from .bon_pdf_export import export_order_bon_to_pdf
 logger = logging.getLogger("StockLam.UI.OrderBonsDialog")
 
 
-BOND_TYPE_LABELS = {
-    "BON_C": "Bon Comptant",
-    "BON_CREDIT": "Bon Crédit",
-    "BON_LIVRAISON": "Bon de Livraison",
-    "BON_VERSEMENT": "Bon Versement",
+BOND_TYPE_LABEL_KEYS = {
+    "BON_C": "desks.order_bons.bond_type_bon_c",
+    "BON_CREDIT": "desks.order_bons.bond_type_bon_credit",
+    "BON_LIVRAISON": "desks.order_bons.bond_type_bon_livraison",
+    "BON_VERSEMENT": "desks.order_bons.bond_type_bon_versement",
 }
 
-STATUS_LABELS = {
-    "CONFIRMED_PENDING_PAYMENT": "Attente Caisse",
-    "PAID_PENDING_DISPATCH": "Payé • Attente Sortie",
-    "APPROVED_CREDIT_PENDING_DISPATCH": "Crédit • Attente Sortie",
-    "APPROVED_LIVRAISON_PENDING_DISPATCH": "BL • Attente Sortie",
-    "PARTIALLY_DISPATCHED": "Sortie Partielle",
-    "DISPATCHED_PENDING_COD": "BL En Livraison (COD)",
-    "COMPLETED": "Clôturé",
-    "CANCELLED": "Annulé",
+STATUS_LABEL_KEYS = {
+    "CONFIRMED_PENDING_PAYMENT": "desks.order_bons.status_CONFIRMED_PENDING_PAYMENT",
+    "PAID_PENDING_DISPATCH": "desks.order_bons.status_PAID_PENDING_DISPATCH",
+    "APPROVED_CREDIT_PENDING_DISPATCH": "desks.order_bons.status_APPROVED_CREDIT_PENDING_DISPATCH",
+    "APPROVED_LIVRAISON_PENDING_DISPATCH": "desks.order_bons.status_APPROVED_LIVRAISON_PENDING_DISPATCH",
+    "PARTIALLY_DISPATCHED": "desks.order_bons.status_PARTIALLY_DISPATCHED",
+    "DISPATCHED_PENDING_COD": "desks.order_bons.status_DISPATCHED_PENDING_COD",
+    "COMPLETED": "desks.order_bons.status_COMPLETED",
+    "CANCELLED": "desks.order_bons.status_CANCELLED",
 }
 
 
@@ -72,10 +73,11 @@ class OrderBonEditDialog(QDialog):
         self.updated_result: Optional[Dict[str, Any]] = None
         self._edit_lines: List[Dict[str, Any]] = []
 
-        self.setWindowTitle(f"Modifier {self.order_data.get('Order_Number', 'Bon')}")
         self.resize(740, 480)
         self._load_initial_data()
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self._refresh_table()
 
     def _load_initial_data(self) -> None:
@@ -129,7 +131,8 @@ class OrderBonEditDialog(QDialog):
         top_row = QHBoxLayout()
         top_row.setSpacing(10)
 
-        top_row.addWidget(QLabel("Client :"))
+        self.lbl_client = QLabel()
+        top_row.addWidget(self.lbl_client)
         self.cbo_client = QComboBox()
         self.cbo_client.setEditable(True)
         self.cbo_client.setFixedHeight(34)
@@ -142,7 +145,7 @@ class OrderBonEditDialog(QDialog):
             if cid == curr_cid:
                 sel_idx = idx
         if self.cbo_client.count() == 0:
-            self.cbo_client.addItem(str(self.order_data.get("Client_Name") or "Client Standard"), curr_cid)
+            self.cbo_client.addItem(str(self.order_data.get("Client_Name") or tr("desks.order_bons.client_standard")), curr_cid)
         self.cbo_client.setCurrentIndex(sel_idx)
         completer = QCompleter(self.cbo_client.model(), self.cbo_client)
         completer.setFilterMode(Qt.MatchContains)
@@ -150,11 +153,12 @@ class OrderBonEditDialog(QDialog):
         self.cbo_client.setCompleter(completer)
         top_row.addWidget(self.cbo_client, 2)
 
-        top_row.addWidget(QLabel("Type :"))
+        self.lbl_type = QLabel()
+        top_row.addWidget(self.lbl_type)
         self.cbo_type = QComboBox()
         self.cbo_type.setFixedHeight(34)
-        for code, label in BOND_TYPE_LABELS.items():
-            self.cbo_type.addItem(label, code)
+        for code, key in BOND_TYPE_LABEL_KEYS.items():
+            self.cbo_type.addItem(tr(key), code)
         curr_type = str(self.order_data.get("Bond_Type") or "BON_C").upper()
         t_idx = self.cbo_type.findData(curr_type)
         if t_idx >= 0:
@@ -162,7 +166,6 @@ class OrderBonEditDialog(QDialog):
         # Lock type change if an invoice already exists
         if self.order_data.get("Invoice_ID"):
             self.cbo_type.setEnabled(False)
-            self.cbo_type.setToolTip("Type verrouillé car une facture a déjà été émise pour ce bon.")
         self.cbo_type.currentIndexChanged.connect(self._on_type_changed)
         top_row.addWidget(self.cbo_type, 1)
         layout.addLayout(top_row)
@@ -170,7 +173,6 @@ class OrderBonEditDialog(QDialog):
         # Row 2: Delivery Address (visible when BON_LIVRAISON or non-empty)
         self.txt_addr = QLineEdit(str(self.order_data.get("Delivery_Address") or ""))
         self.txt_addr.setFixedHeight(34)
-        self.txt_addr.setPlaceholderText("Adresse de livraison & téléphone...")
         layout.addWidget(self.txt_addr)
         self._on_type_changed()
 
@@ -185,27 +187,24 @@ class OrderBonEditDialog(QDialog):
             p_title = f"{p.get('Brand_Mark', '')} {p.get('Product_Name', '')}".strip()
             p_price = float(p.get("Unit_Price_TTC") or p.get("Price_1_TTC") or 0.0)
             self.cbo_add_prod.addItem(f"{p_title} — {format_money(p_price)} DA", p)
-        if self.cbo_add_prod.lineEdit():
-            self.cbo_add_prod.lineEdit().setPlaceholderText("Ajouter un article du stock...")
         add_row.addWidget(self.cbo_add_prod, 1)
 
-        btn_add = QPushButton("+ Ajouter")
-        btn_add.setFixedHeight(34)
-        btn_add.setCursor(Qt.PointingHandCursor)
-        btn_add.setStyleSheet("""
+        self.btn_add = QPushButton()
+        self.btn_add.setFixedHeight(34)
+        self.btn_add.setCursor(Qt.PointingHandCursor)
+        self.btn_add.setStyleSheet("""
             QPushButton {
                 background-color: #FFFFFF; color: #007572; border: 1px solid #007572;
                 border-radius: 4px; font-weight: 700; padding: 0 12px;
             }
             QPushButton:hover { background-color: #E6F4F1; }
         """)
-        btn_add.clicked.connect(self._add_selected_product)
-        add_row.addWidget(btn_add)
+        self.btn_add.clicked.connect(self._add_selected_product)
+        add_row.addWidget(self.btn_add)
         layout.addLayout(add_row)
 
         # Row 4: Lines Table
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Désignation", "Couleur", "Qté", "Prix Unit.", "Suppr."])
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(38)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -230,25 +229,25 @@ class OrderBonEditDialog(QDialog):
 
         # Row 5: Total + Save / Cancel
         footer = QHBoxLayout()
-        self.lbl_total = QLabel("Total TTC : 0.00 DA")
+        self.lbl_total = QLabel()
         self.lbl_total.setStyleSheet("font-size: 14px; font-weight: 800; color: #007572;")
         footer.addWidget(self.lbl_total)
         footer.addStretch()
 
-        btn_cancel = QPushButton("Annuler")
-        btn_cancel.setFixedHeight(38)
-        btn_cancel.setCursor(Qt.PointingHandCursor)
-        btn_cancel.setStyleSheet("""
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setFixedHeight(38)
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setStyleSheet("""
             QPushButton {
                 background-color: #FFFFFF; color: #475569; border: 1px solid #CBD5E1;
                 border-radius: 4px; font-weight: 600; padding: 0 14px;
             }
             QPushButton:hover { background-color: #F1F5F9; }
         """)
-        btn_cancel.clicked.connect(self.reject)
-        footer.addWidget(btn_cancel)
+        self.btn_cancel.clicked.connect(self.reject)
+        footer.addWidget(self.btn_cancel)
 
-        self.btn_save = QPushButton("Enregistrer")
+        self.btn_save = QPushButton()
         self.btn_save.setFixedHeight(38)
         self.btn_save.setCursor(Qt.PointingHandCursor)
         self.btn_save.setStyleSheet("""
@@ -261,6 +260,35 @@ class OrderBonEditDialog(QDialog):
         self.btn_save.clicked.connect(self._save_changes)
         footer.addWidget(self.btn_save)
         layout.addLayout(footer)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(
+            tr("desks.order_bons.edit_title", order_num=self.order_data.get("Order_Number", "Bon"))
+        )
+        self.lbl_client.setText(tr("desks.order_bons.lbl_client"))
+        self.lbl_type.setText(tr("desks.order_bons.lbl_type"))
+        for idx in range(self.cbo_type.count()):
+            code = self.cbo_type.itemData(idx)
+            if code in BOND_TYPE_LABEL_KEYS:
+                self.cbo_type.setItemText(idx, tr(BOND_TYPE_LABEL_KEYS[code]))
+        if self.order_data.get("Invoice_ID"):
+            self.cbo_type.setToolTip(tr("desks.order_bons.type_locked_tooltip"))
+        self.txt_addr.setPlaceholderText(tr("desks.order_bons.addr_placeholder"))
+        if self.cbo_add_prod.lineEdit():
+            self.cbo_add_prod.lineEdit().setPlaceholderText(tr("desks.order_bons.add_prod_placeholder"))
+        self.btn_add.setText(tr("desks.order_bons.btn_add"))
+        self.table.setHorizontalHeaderLabels([
+            tr("desks.order_bons.edit_col_designation"),
+            tr("desks.order_bons.edit_col_color"),
+            tr("desks.order_bons.edit_col_qty"),
+            tr("desks.order_bons.edit_col_unit_price"),
+            tr("desks.order_bons.edit_col_remove"),
+        ])
+        self.btn_cancel.setText(tr("desks.order_bons.btn_cancel"))
+        self.btn_save.setText(tr("desks.order_bons.btn_save"))
+        tot = sum(float(x["unit_price_ttc"]) * int(x["quantity"]) for x in self._edit_lines)
+        self.lbl_total.setText(tr("desks.order_bons.lbl_total_ttc", amount=format_money(tot)))
 
     def _on_type_changed(self) -> None:
         is_bl = self.cbo_type.currentData() == "BON_LIVRAISON"
@@ -322,13 +350,13 @@ class OrderBonEditDialog(QDialog):
             btn_del.clicked.connect(lambda _=False, i=idx: self._remove_line(i))
             self.table.setCellWidget(idx, 4, btn_del)
 
-        self.lbl_total.setText(f"Total TTC : {format_money(tot)} DA")
+        self.lbl_total.setText(tr("desks.order_bons.lbl_total_ttc", amount=format_money(tot)))
 
     def _on_qty_changed(self, idx: int, val: int) -> None:
         if 0 <= idx < len(self._edit_lines):
             self._edit_lines[idx]["quantity"] = int(val)
             tot = sum(float(x["unit_price_ttc"]) * int(x["quantity"]) for x in self._edit_lines)
-            self.lbl_total.setText(f"Total TTC : {format_money(tot)} DA")
+            self.lbl_total.setText(tr("desks.order_bons.lbl_total_ttc", amount=format_money(tot)))
 
     def _remove_line(self, idx: int) -> None:
         if 0 <= idx < len(self._edit_lines):
@@ -337,7 +365,11 @@ class OrderBonEditDialog(QDialog):
 
     def _save_changes(self) -> None:
         if not self._edit_lines:
-            QMessageBox.warning(self, "Articles requis", "Veuillez conserver au moins un article dans le bon.")
+            QMessageBox.warning(
+                self,
+                tr("desks.order_bons.msg_items_required_title"),
+                tr("desks.order_bons.msg_items_required_body"),
+            )
             return
         try:
             oid = int(self.order_data["Order_ID"])
@@ -366,7 +398,7 @@ class OrderBonEditDialog(QDialog):
                 }
             self.accept()
         except Exception as err:
-            QMessageBox.critical(self, "Erreur Modification", str(err))
+            QMessageBox.critical(self, tr("desks.order_bons.msg_edit_error_title"), str(err))
 
 
 class OrderDeskBonsDialog(QDialog):
@@ -393,9 +425,10 @@ class OrderDeskBonsDialog(QDialog):
         self._bons: List[Dict[str, Any]] = []
         self.was_modified = False
 
-        self.setWindowTitle("Bons du Jour & Livraisons en Cours")
         self.resize(880, 520)
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_bons()
 
     def _init_ui(self) -> None:
@@ -423,41 +456,37 @@ class OrderDeskBonsDialog(QDialog):
         self.txt_search = QLineEdit()
         self.txt_search.setFixedHeight(34)
         self.txt_search.setClearButtonEnabled(True)
-        self.txt_search.setPlaceholderText("Rechercher par N° Bon ou Client...")
         self.txt_search.textChanged.connect(self._apply_filter)
         top_bar.addWidget(self.txt_search, 1)
 
         self.cbo_filter = QComboBox()
         self.cbo_filter.setFixedHeight(34)
-        self.cbo_filter.addItem("Tous les Bons", "ALL")
-        self.cbo_filter.addItem("BL Non Clôturés", "BL_OPEN")
-        self.cbo_filter.addItem("Bon Comptant", "BON_C")
-        self.cbo_filter.addItem("Bon Crédit", "BON_CREDIT")
-        self.cbo_filter.addItem("Bon de Livraison", "BON_LIVRAISON")
+        self.cbo_filter.addItem("", "ALL")
+        self.cbo_filter.addItem("", "BL_OPEN")
+        self.cbo_filter.addItem("", "BON_C")
+        self.cbo_filter.addItem("", "BON_CREDIT")
+        self.cbo_filter.addItem("", "BON_LIVRAISON")
         self.cbo_filter.currentIndexChanged.connect(self._apply_filter)
         top_bar.addWidget(self.cbo_filter)
 
-        btn_refresh = QPushButton("Actualiser")
-        btn_refresh.setIcon(get_duotone_icon("refresh", 14))
-        btn_refresh.setIconSize(QSize(14, 14))
-        btn_refresh.setFixedHeight(34)
-        btn_refresh.setCursor(Qt.PointingHandCursor)
-        btn_refresh.setStyleSheet("""
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setIcon(get_duotone_icon("refresh", 14))
+        self.btn_refresh.setIconSize(QSize(14, 14))
+        self.btn_refresh.setFixedHeight(34)
+        self.btn_refresh.setCursor(Qt.PointingHandCursor)
+        self.btn_refresh.setStyleSheet("""
             QPushButton {
                 background-color: #FFFFFF; color: #475569; border: 1px solid #CBD5E1;
                 border-radius: 4px; font-weight: 600; padding: 0 12px;
             }
             QPushButton:hover { background-color: #F8FAFC; }
         """)
-        btn_refresh.clicked.connect(self.refresh_bons)
-        top_bar.addWidget(btn_refresh)
+        self.btn_refresh.clicked.connect(self.refresh_bons)
+        top_bar.addWidget(self.btn_refresh)
         layout.addLayout(top_bar)
 
         # Clean single Table
         self.table = QTableWidget(0, 7)
-        self.table.setHorizontalHeaderLabels([
-            "N° Bon", "Type", "Client", "Date", "Total TTC", "Reste", "Statut"
-        ])
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(38)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -490,18 +519,17 @@ class OrderDeskBonsDialog(QDialog):
         footer = QHBoxLayout()
         footer.setSpacing(8)
 
-        self.lbl_count = QLabel("0 bon(s)")
+        self.lbl_count = QLabel()
         self.lbl_count.setStyleSheet("font-size: 12px; color: #64748B; font-weight: 600;")
         footer.addWidget(self.lbl_count)
         footer.addStretch()
 
-        self.btn_edit = QPushButton("Modifier")
+        self.btn_edit = QPushButton()
         self.btn_edit.setIcon(get_duotone_icon("edit", 14))
         self.btn_edit.setIconSize(QSize(14, 14))
         self.btn_edit.setFixedHeight(38)
         self.btn_edit.setCursor(Qt.PointingHandCursor)
         self.btn_edit.setEnabled(False)
-        self.btn_edit.setToolTip("Sélectionnez un bon dans la liste pour le modifier.")
         self.btn_edit.setStyleSheet("""
             QPushButton {
                 background-color: #FFFFFF; color: #007572; border: 1.5px solid #007572;
@@ -513,13 +541,12 @@ class OrderDeskBonsDialog(QDialog):
         self.btn_edit.clicked.connect(self._edit_selected)
         footer.addWidget(self.btn_edit)
 
-        self.btn_pdf = QPushButton("Exporter PDF")
+        self.btn_pdf = QPushButton()
         self.btn_pdf.setIcon(get_duotone_icon("statement", 14))
         self.btn_pdf.setIconSize(QSize(14, 14))
         self.btn_pdf.setFixedHeight(38)
         self.btn_pdf.setCursor(Qt.PointingHandCursor)
         self.btn_pdf.setEnabled(False)
-        self.btn_pdf.setToolTip("Sélectionnez un bon dans la liste pour exporter son PDF.")
         self.btn_pdf.setStyleSheet("""
             QPushButton {
                 background-color: #007572; color: #FFFFFF; border: none;
@@ -531,19 +558,52 @@ class OrderDeskBonsDialog(QDialog):
         self.btn_pdf.clicked.connect(self._export_selected_pdf)
         footer.addWidget(self.btn_pdf)
 
-        btn_close = QPushButton("Fermer")
-        btn_close.setFixedHeight(38)
-        btn_close.setCursor(Qt.PointingHandCursor)
-        btn_close.setStyleSheet("""
+        self.btn_close = QPushButton()
+        self.btn_close.setFixedHeight(38)
+        self.btn_close.setCursor(Qt.PointingHandCursor)
+        self.btn_close.setStyleSheet("""
             QPushButton {
                 background-color: #FFFFFF; color: #475569; border: 1px solid #CBD5E1;
                 border-radius: 4px; font-weight: 600; padding: 0 14px;
             }
             QPushButton:hover { background-color: #F1F5F9; }
         """)
-        btn_close.clicked.connect(self.accept)
-        footer.addWidget(btn_close)
+        self.btn_close.clicked.connect(self.accept)
+        footer.addWidget(self.btn_close)
         layout.addLayout(footer)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.order_bons.list_title"))
+        self.txt_search.setPlaceholderText(tr("desks.order_bons.search_placeholder"))
+        filter_keys = {
+            "ALL": "desks.order_bons.filter_all",
+            "BL_OPEN": "desks.order_bons.filter_bl_open",
+            "BON_C": "desks.order_bons.filter_bon_c",
+            "BON_CREDIT": "desks.order_bons.filter_bon_credit",
+            "BON_LIVRAISON": "desks.order_bons.filter_bon_livraison",
+        }
+        for idx in range(self.cbo_filter.count()):
+            code = self.cbo_filter.itemData(idx)
+            if code in filter_keys:
+                self.cbo_filter.setItemText(idx, tr(filter_keys[code]))
+        self.btn_refresh.setText(tr("desks.order_bons.btn_refresh"))
+        self.table.setHorizontalHeaderLabels([
+            tr("desks.order_bons.list_col_num"),
+            tr("desks.order_bons.list_col_type"),
+            tr("desks.order_bons.list_col_client"),
+            tr("desks.order_bons.list_col_date"),
+            tr("desks.order_bons.list_col_total"),
+            tr("desks.order_bons.list_col_rem"),
+            tr("desks.order_bons.list_col_status"),
+        ])
+        self.btn_edit.setText(tr("desks.order_bons.btn_edit"))
+        self.btn_edit.setToolTip(tr("desks.order_bons.btn_edit_tooltip"))
+        self.btn_pdf.setText(tr("desks.order_bons.btn_pdf"))
+        self.btn_pdf.setToolTip(tr("desks.order_bons.btn_pdf_tooltip"))
+        self.btn_close.setText(tr("desks.order_bons.btn_close"))
+        if hasattr(self, "_filtered_bons"):
+            self._apply_filter()
 
     def refresh_bons(self) -> None:
         bons: List[Dict[str, Any]] = []
@@ -586,7 +646,8 @@ class OrderDeskBonsDialog(QDialog):
             self.table.setItem(row, 0, it_num)
 
             b_type = str(b.get("Bond_Type") or "BON_C").upper()
-            it_type = QTableWidgetItem(BOND_TYPE_LABELS.get(b_type, b_type))
+            type_key = BOND_TYPE_LABEL_KEYS.get(b_type)
+            it_type = QTableWidgetItem(tr(type_key) if type_key else b_type)
             it_type.setTextAlignment(Qt.AlignCenter)
             if b_type == "BON_LIVRAISON":
                 it_type.setForeground(QColor("#B45309"))
@@ -597,7 +658,7 @@ class OrderDeskBonsDialog(QDialog):
             it_type.setFont(QFont("Segoe UI", 9, QFont.Bold))
             self.table.setItem(row, 1, it_type)
 
-            self.table.setItem(row, 2, QTableWidgetItem(str(b.get("Client_Name") or "Client Comptoir")))
+            self.table.setItem(row, 2, QTableWidgetItem(str(b.get("Client_Name") or tr("desks.order_client.client_walkin"))))
             self.table.setItem(row, 3, QTableWidgetItem(str(b.get("Order_Date") or "")[:16]))
 
             tot = float(b.get("Total_Amount_TTC") or 0.0)
@@ -615,13 +676,14 @@ class OrderDeskBonsDialog(QDialog):
             self.table.setItem(row, 5, it_rem)
 
             raw_st = str(b.get("Status") or "")
-            it_st = QTableWidgetItem(STATUS_LABELS.get(raw_st, raw_st))
+            st_key = STATUS_LABEL_KEYS.get(raw_st)
+            it_st = QTableWidgetItem(tr(st_key) if st_key else raw_st)
             it_st.setTextAlignment(Qt.AlignCenter)
             it_st.setForeground(QColor("#D97706" if raw_st != "COMPLETED" else "#16A34A"))
             it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
             self.table.setItem(row, 6, it_st)
 
-        self.lbl_count.setText(f"{len(filtered)} bon(s)")
+        self.lbl_count.setText(tr("desks.order_bons.count_label", count=len(filtered)))
         self._on_selection_changed()
 
     def _selected_bon(self) -> Optional[Dict[str, Any]]:
@@ -657,8 +719,8 @@ class OrderDeskBonsDialog(QDialog):
         if not self._is_editable(bon):
             QMessageBox.information(
                 self,
-                "Modification non disponible",
-                "Ce bon a déjà été expédié ou clôturé. Vous pouvez toujours l'exporter en PDF.",
+                tr("desks.order_bons.msg_not_editable_title"),
+                tr("desks.order_bons.msg_not_editable_body"),
             )
             return
         if self._inline_edit:

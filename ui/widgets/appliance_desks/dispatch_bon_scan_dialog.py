@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from ui.widgets.appliance_desks._theme import (
@@ -87,13 +88,14 @@ class DispatchBonScanDialog(QDialog):
         self._used_serials: Set[str] = set()
         self._build_line_states()
 
-        ord_num = str(self.order_data.get("Order_Number") or f"#{self.order_data.get('Order_ID', '')}")
-        self.setWindowTitle(f"Sortie Magasin — {ord_num}")
+        self._ord_num = str(self.order_data.get("Order_Number") or f"#{self.order_data.get('Order_ID', '')}")
         self.setModal(True)
         self.resize(1040, 680)
         self.setMinimumSize(860, 560)
 
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self._refresh_table()
 
     def showEvent(self, event) -> None:
@@ -141,7 +143,7 @@ class DispatchBonScanDialog(QDialog):
                     "valid_codes": valid_codes,
                     "qty_ordered": qty_ordered,
                     "qty_required": qty_required,
-                    "scanned_codes": [] if not self.is_completed else ["VÉRIFIÉ"] * qty_ordered,
+                    "scanned_codes": [] if not self.is_completed else [tr("desks.dispatch_scan.verified_marker")] * qty_ordered,
                     "unit_price_ttc": float(line.get("Unit_Price_TTC") or 0.0),
                     "last_scan_time": "-" if not self.is_completed else str(self.order_data.get("Exit_Timestamp") or "-")[:16],
                 }
@@ -171,25 +173,25 @@ class DispatchBonScanDialog(QDialog):
         top_row = QHBoxLayout()
         top_row.setSpacing(10)
 
-        ord_num = str(self.order_data.get("Order_Number") or f"#{self.order_data.get('Order_ID', '')}")
-        lbl_bon = QLabel(f"Bon : {ord_num}")
-        lbl_bon.setStyleSheet(f"font-size: 17px; font-weight: 800; color: {TEXT_PRIMARY};")
-        top_row.addWidget(lbl_bon)
+        ord_num = self._ord_num
+        self.lbl_bon = QLabel()
+        self.lbl_bon.setStyleSheet(f"font-size: 17px; font-weight: 800; color: {TEXT_PRIMARY};")
+        top_row.addWidget(self.lbl_bon)
 
         b_type = str(self.order_data.get("Bond_Type") or "BON_C").upper()
         type_map = {
-            "BON_C": ("Paiement Complet (PC)", "#0F766E", "#CCFBF1"),
-            "BON_VERSEMENT": ("Versement (PC)", "#0F766E", "#CCFBF1"),
-            "BON_LIVRAISON": ("Paiement à la Livraison (PL)", "#B45309", "#FEF3C7"),
-            "BON_CREDIT": ("Paiement à Crédit (CR)", "#1D4ED8", "#DBEAFE"),
+            "BON_C": (tr("desks.dispatch_scan.type_BON_C"), "#0F766E", "#CCFBF1"),
+            "BON_VERSEMENT": (tr("desks.dispatch_scan.type_BON_VERSEMENT"), "#0F766E", "#CCFBF1"),
+            "BON_LIVRAISON": (tr("desks.dispatch_scan.type_BON_LIVRAISON"), "#B45309", "#FEF3C7"),
+            "BON_CREDIT": (tr("desks.dispatch_scan.type_BON_CREDIT"), "#1D4ED8", "#DBEAFE"),
         }
         t_txt, t_fg, t_bg = type_map.get(b_type, (b_type, "#334155", "#E2E8F0"))
-        lbl_type = QLabel(t_txt)
-        lbl_type.setStyleSheet(
+        self.lbl_type = QLabel(t_txt)
+        self.lbl_type.setStyleSheet(
             f"font-size: 11.5px; font-weight: 700; color: {t_fg}; background-color: {t_bg}; "
             f"border-radius: 10px; padding: 3px 10px;"
         )
-        top_row.addWidget(lbl_type)
+        top_row.addWidget(self.lbl_type)
         top_row.addStretch(1)
 
         self.lbl_progress = QLabel("")
@@ -202,38 +204,30 @@ class DispatchBonScanDialog(QDialog):
 
         meta_row = QHBoxLayout()
         meta_row.setSpacing(18)
-        client_name = str(self.order_data.get("Client_Name") or "Client Comptoir")
-        phone = str(self.order_data.get("Client_Phone") or "").strip()
+        self.lbl_client = QLabel()
+        self.lbl_client.setStyleSheet("font-size: 12.5px; color: #334155;")
+        meta_row.addWidget(self.lbl_client)
+
         addr = str(self.order_data.get("Delivery_Address") or "").strip()
-        total_ttc = float(self.order_data.get("Total_Amount_TTC") or 0.0)
-
-        lbl_client = QLabel(f"<b>Client :</b> {client_name}" + (f"  •  <b>Tél :</b> {phone}" if phone else ""))
-        lbl_client.setStyleSheet("font-size: 12.5px; color: #334155;")
-        meta_row.addWidget(lbl_client)
-
-        if addr:
-            lbl_addr = QLabel(f"<b>Adresse :</b> {addr}")
-            lbl_addr.setStyleSheet("font-size: 12.5px; color: #475569;")
-            meta_row.addWidget(lbl_addr)
+        self.lbl_addr = QLabel()
+        self.lbl_addr.setStyleSheet("font-size: 12.5px; color: #475569;")
+        self.lbl_addr.setVisible(bool(addr))
+        meta_row.addWidget(self.lbl_addr)
 
         meta_row.addStretch(1)
-        lbl_tot = QLabel(f"<b>Total TTC :</b> {format_money(total_ttc)} DA")
-        lbl_tot.setStyleSheet("font-size: 13px; color: #0F172A;")
-        meta_row.addWidget(lbl_tot)
+        self.lbl_tot = QLabel()
+        self.lbl_tot.setStyleSheet("font-size: 13px; color: #0F172A;")
+        meta_row.addWidget(self.lbl_tot)
         hdr_lay.addLayout(meta_row)
 
+        self.done_banner = None
         if self.is_completed:
-            exit_no = str(self.order_data.get("Exit_Bond_Number") or "—")
-            doc_t = "Bon Rouge" if self.order_data.get("Exit_Doc_Type") == "BON_ROUGE" else "Bon de Sortie"
-            ts = str(self.order_data.get("Exit_Timestamp") or "")[:16]
-            done_banner = QLabel(
-                f"Sortie déjà complétée — Document émis : {doc_t} ({exit_no})" + (f" le {ts}" if ts else "")
-            )
-            done_banner.setStyleSheet(
+            self.done_banner = QLabel()
+            self.done_banner.setStyleSheet(
                 "font-size: 12.5px; font-weight: 700; color: #15803D; background-color: #DCFCE7; "
                 "border-radius: 6px; padding: 6px 10px;"
             )
-            hdr_lay.addWidget(done_banner)
+            hdr_lay.addWidget(self.done_banner)
 
         root.addWidget(hdr_card)
 
@@ -259,36 +253,30 @@ class DispatchBonScanDialog(QDialog):
             self.txt_scan = QLineEdit()
             self.txt_scan.setFixedHeight(40)
             self.txt_scan.setStyleSheet(INPUT_QSS + "QLineEdit { font-size: 13.5px; font-weight: 600; }")
-            self.txt_scan.setPlaceholderText(
-                "Scanner le Code-Barres produit, Réf ou N° de Série puis appuyer sur Entrée..."
-            )
             self.txt_scan.returnPressed.connect(self._on_scan_submit)
             row_in.addWidget(self.txt_scan, 1)
 
-            btn_scan = QPushButton("Valider Scan")
-            btn_scan.setIcon(get_duotone_icon("check_white", 15))
-            btn_scan.setIconSize(QSize(15, 15))
-            btn_scan.setFixedHeight(40)
-            btn_scan.setCursor(Qt.PointingHandCursor)
-            btn_scan.setStyleSheet(PRIMARY_CTA_QSS)
-            btn_scan.clicked.connect(self._on_scan_submit)
-            row_in.addWidget(btn_scan)
+            self.btn_scan = QPushButton()
+            self.btn_scan.setIcon(get_duotone_icon("check_white", 15))
+            self.btn_scan.setIconSize(QSize(15, 15))
+            self.btn_scan.setFixedHeight(40)
+            self.btn_scan.setCursor(Qt.PointingHandCursor)
+            self.btn_scan.setStyleSheet(PRIMARY_CTA_QSS)
+            self.btn_scan.clicked.connect(self._on_scan_submit)
+            row_in.addWidget(self.btn_scan)
 
-            btn_reset_scans = QPushButton("Réinitialiser")
-            btn_reset_scans.setIcon(get_duotone_icon("refresh", 15))
-            btn_reset_scans.setIconSize(QSize(15, 15))
-            btn_reset_scans.setFixedHeight(40)
-            btn_reset_scans.setCursor(Qt.PointingHandCursor)
-            btn_reset_scans.setStyleSheet(SLATE_OUTLINE_QSS)
-            btn_reset_scans.setToolTip("Effacer tous les scans en cours pour recommencer")
-            btn_reset_scans.clicked.connect(self._reset_scans)
-            row_in.addWidget(btn_reset_scans)
+            self.btn_reset_scans = QPushButton()
+            self.btn_reset_scans.setIcon(get_duotone_icon("refresh", 15))
+            self.btn_reset_scans.setIconSize(QSize(15, 15))
+            self.btn_reset_scans.setFixedHeight(40)
+            self.btn_reset_scans.setCursor(Qt.PointingHandCursor)
+            self.btn_reset_scans.setStyleSheet(SLATE_OUTLINE_QSS)
+            self.btn_reset_scans.clicked.connect(self._reset_scans)
+            row_in.addWidget(self.btn_reset_scans)
 
             sc_lay.addLayout(row_in)
 
-            self.lbl_scan_feedback = QLabel(
-                "Scannez chaque produit listé ci-dessous pour débloquer l'émission du Bon de Sortie ou Bon Rouge."
-            )
+            self.lbl_scan_feedback = QLabel()
             self.lbl_scan_feedback.setStyleSheet("font-size: 12px; color: #475569; font-weight: 600;")
             sc_lay.addWidget(self.lbl_scan_feedback)
             root.addWidget(scan_card)
@@ -326,19 +314,19 @@ class DispatchBonScanDialog(QDialog):
         footer = QHBoxLayout()
         footer.setSpacing(10)
 
-        btn_close = QPushButton("Fermer")
-        btn_close.setIcon(get_duotone_icon("close_slate", 15))
-        btn_close.setIconSize(QSize(15, 15))
-        btn_close.setFixedHeight(40)
-        btn_close.setCursor(Qt.PointingHandCursor)
-        btn_close.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_close.clicked.connect(self.reject)
-        footer.addWidget(btn_close)
+        self.btn_close = QPushButton()
+        self.btn_close.setIcon(get_duotone_icon("close_slate", 15))
+        self.btn_close.setIconSize(QSize(15, 15))
+        self.btn_close.setFixedHeight(40)
+        self.btn_close.setCursor(Qt.PointingHandCursor)
+        self.btn_close.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_close.clicked.connect(self.reject)
+        footer.addWidget(self.btn_close)
 
         footer.addStretch(1)
 
         if self.is_completed:
-            self.btn_reprint_sortie = QPushButton("Exporter Bon de Sortie (PDF)")
+            self.btn_reprint_sortie = QPushButton()
             self.btn_reprint_sortie.setIcon(get_duotone_icon("print_white", 16))
             self.btn_reprint_sortie.setIconSize(QSize(16, 16))
             self.btn_reprint_sortie.setFixedHeight(42)
@@ -347,7 +335,7 @@ class DispatchBonScanDialog(QDialog):
             self.btn_reprint_sortie.clicked.connect(lambda: self._export_completed_pdf("BON_SORTIE"))
             footer.addWidget(self.btn_reprint_sortie)
 
-            self.btn_reprint_rouge = QPushButton("Exporter Bon Rouge (PDF)")
+            self.btn_reprint_rouge = QPushButton()
             self.btn_reprint_rouge.setIcon(get_duotone_icon("print_white", 16))
             self.btn_reprint_rouge.setIconSize(QSize(16, 16))
             self.btn_reprint_rouge.setFixedHeight(42)
@@ -356,7 +344,7 @@ class DispatchBonScanDialog(QDialog):
             self.btn_reprint_rouge.clicked.connect(lambda: self._export_completed_pdf("BON_ROUGE"))
             footer.addWidget(self.btn_reprint_rouge)
         else:
-            self.btn_confirm_sortie = QPushButton("Confirmer && Bon de Sortie")
+            self.btn_confirm_sortie = QPushButton()
             self.btn_confirm_sortie.setIcon(get_duotone_icon("print_white", 16))
             self.btn_confirm_sortie.setIconSize(QSize(16, 16))
             self.btn_confirm_sortie.setFixedHeight(42)
@@ -366,7 +354,7 @@ class DispatchBonScanDialog(QDialog):
             self.btn_confirm_sortie.clicked.connect(lambda: self._confirm_dispatch("BON_SORTIE"))
             footer.addWidget(self.btn_confirm_sortie)
 
-            self.btn_confirm_rouge = QPushButton("Confirmer && Bon Rouge")
+            self.btn_confirm_rouge = QPushButton()
             self.btn_confirm_rouge.setIcon(get_duotone_icon("print_white", 16))
             self.btn_confirm_rouge.setIconSize(QSize(16, 16))
             self.btn_confirm_rouge.setFixedHeight(42)
@@ -377,6 +365,64 @@ class DispatchBonScanDialog(QDialog):
             footer.addWidget(self.btn_confirm_rouge)
 
         root.addLayout(footer)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.dispatch_scan.window_title", order_num=self._ord_num))
+        self.lbl_bon.setText(tr("desks.dispatch_scan.lbl_bon", order_num=self._ord_num))
+
+        b_type = str(self.order_data.get("Bond_Type") or "BON_C").upper()
+        type_key = f"desks.dispatch_scan.type_{b_type}"
+        self.lbl_type.setText(tr(type_key, default=b_type))
+
+        client_name = str(self.order_data.get("Client_Name") or tr("desks.dispatch_scan.client_walkin"))
+        phone = str(self.order_data.get("Client_Phone") or "").strip()
+        phone_part = tr("desks.dispatch_scan.lbl_phone_part", phone=phone) if phone else ""
+        self.lbl_client.setText(tr("desks.dispatch_scan.lbl_client", client=client_name) + phone_part)
+
+        addr = str(self.order_data.get("Delivery_Address") or "").strip()
+        if addr:
+            self.lbl_addr.setText(tr("desks.dispatch_scan.lbl_addr", addr=addr))
+        total_ttc = float(self.order_data.get("Total_Amount_TTC") or 0.0)
+        self.lbl_tot.setText(tr("desks.dispatch_scan.lbl_total_ttc", amount=format_money(total_ttc)))
+
+        if self.done_banner is not None:
+            exit_no = str(self.order_data.get("Exit_Bond_Number") or "—")
+            doc_t = tr(
+                "desks.dispatch_scan.doc_bon_rouge"
+                if self.order_data.get("Exit_Doc_Type") == "BON_ROUGE"
+                else "desks.dispatch_scan.doc_bon_sortie"
+            )
+            ts = str(self.order_data.get("Exit_Timestamp") or "")[:16]
+            ts_part = tr("desks.dispatch_scan.done_banner_ts", ts=ts) if ts else ""
+            self.done_banner.setText(
+                tr("desks.dispatch_scan.done_banner", doc_t=doc_t, exit_no=exit_no, ts_part=ts_part)
+            )
+
+        if not self.is_completed:
+            self.txt_scan.setPlaceholderText(tr("desks.dispatch_scan.scan_placeholder"))
+            self.btn_scan.setText(tr("desks.dispatch_scan.btn_validate_scan"))
+            self.btn_reset_scans.setText(tr("desks.dispatch_scan.btn_reset"))
+            self.btn_reset_scans.setToolTip(tr("desks.dispatch_scan.btn_reset_tip"))
+            self.lbl_scan_feedback.setText(tr("desks.dispatch_scan.feedback_init"))
+
+        self.table.setHorizontalHeaderLabels([
+            tr("desks.dispatch_scan.col_product"),
+            tr("desks.dispatch_scan.col_brand_color"),
+            tr("desks.dispatch_scan.col_ref_barcode"),
+            tr("desks.dispatch_scan.col_qty_expected"),
+            tr("desks.dispatch_scan.col_scanned"),
+            tr("desks.dispatch_scan.col_last_code"),
+            tr("desks.dispatch_scan.col_status"),
+        ])
+        self.btn_close.setText(tr("desks.dispatch_scan.btn_close"))
+        if self.is_completed:
+            self.btn_reprint_sortie.setText(tr("desks.dispatch_scan.btn_reprint_sortie"))
+            self.btn_reprint_rouge.setText(tr("desks.dispatch_scan.btn_reprint_rouge"))
+        else:
+            self.btn_confirm_sortie.setText(tr("desks.dispatch_scan.btn_confirm_sortie"))
+            self.btn_confirm_rouge.setText(tr("desks.dispatch_scan.btn_confirm_rouge"))
+        self._refresh_table()
 
     def _set_feedback(self, text: str, kind: str = "info") -> None:
         if not hasattr(self, "lbl_scan_feedback"):
@@ -395,7 +441,7 @@ class DispatchBonScanDialog(QDialog):
         for st in self._line_states:
             st["scanned_codes"] = []
             st["last_scan_time"] = "-"
-        self._set_feedback("Scans réinitialisés. Veuillez rescanner les produits du bon.", "info")
+        self._set_feedback(tr("desks.dispatch_scan.feedback_reset"), "info")
         self._refresh_table()
         if hasattr(self, "txt_scan"):
             self.txt_scan.setFocus()
@@ -438,13 +484,13 @@ class DispatchBonScanDialog(QDialog):
             if db_serial:
                 if db_serial.get("Status") != "IN_STOCK":
                     self._set_feedback(
-                        f"Rejeté : le N° de Série '{code_part}' n'est pas en stock ({db_serial.get('Status')}).",
+                        tr("desks.dispatch_scan.feedback_not_in_stock", code=code_part, status=db_serial.get("Status")),
                         "error",
                     )
                     return False
                 if code_part in self._used_serials:
                     self._set_feedback(
-                        f"Doublon : le N° de Série '{code_part}' a déjà été scanné sur ce bon.",
+                        tr("desks.dispatch_scan.feedback_duplicate_serial", code=code_part),
                         "error",
                     )
                     return False
@@ -479,12 +525,12 @@ class DispatchBonScanDialog(QDialog):
         if matched_line is None:
             if already_complete_match:
                 self._set_feedback(
-                    f"Quantité déjà atteinte pour le code '{code_part}'.",
+                    tr("desks.dispatch_scan.feedback_qty_reached", code=code_part),
                     "warn",
                 )
             else:
                 self._set_feedback(
-                    f"Produit non attendu : le code '{code_part}' ne correspond à aucun article de ce bon.",
+                    tr("desks.dispatch_scan.feedback_unexpected", code=code_part),
                     "error",
                 )
             return False
@@ -497,7 +543,13 @@ class DispatchBonScanDialog(QDialog):
         done_cnt = len(matched_line["scanned_codes"])
         req_cnt = matched_line["qty_required"]
         self._set_feedback(
-            f"Validé : {matched_line['product_name']} ({done_cnt}/{req_cnt}) — Code : {code_part}",
+            tr(
+                "desks.dispatch_scan.feedback_ok",
+                product=matched_line["product_name"],
+                done=done_cnt,
+                req=req_cnt,
+                code=code_part,
+            ),
             "ok",
         )
         self._refresh_table()
@@ -549,7 +601,11 @@ class DispatchBonScanDialog(QDialog):
             it_last.setFont(QFont("Consolas", 9, QFont.Bold))
             self.table.setItem(row, 5, it_last)
 
-            st_text = "COMPLÉTÉ" if complete else f"RESTE {req - done}"
+            st_text = (
+                tr("desks.dispatch_scan.status_completed")
+                if complete
+                else tr("desks.dispatch_scan.status_remaining", rem=req - done)
+            )
             it_st = QTableWidgetItem(st_text)
             it_st.setTextAlignment(Qt.AlignCenter)
             it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
@@ -557,7 +613,7 @@ class DispatchBonScanDialog(QDialog):
             self.table.setItem(row, 6, it_st)
 
         all_complete = total_req > 0 and total_done >= total_req
-        self.lbl_progress.setText(f"Scannés : {total_done} / {total_req}")
+        self.lbl_progress.setText(tr("desks.dispatch_scan.progress_fmt", done=total_done, total=total_req))
         if all_complete:
             self.lbl_progress.setStyleSheet(
                 "font-size: 13px; font-weight: 800; color: #15803D; background-color: #DCFCE7; "
@@ -570,16 +626,14 @@ class DispatchBonScanDialog(QDialog):
             )
 
         if not self.is_completed:
-            tip_disabled = (
-                f"Scannez tous les produits restants ({total_done}/{total_req}) avant de confirmer la sortie."
-            )
+            tip_disabled = tr("desks.dispatch_scan.tip_scan_remaining", done=total_done, total=total_req)
             self.btn_confirm_sortie.setEnabled(all_complete)
             self.btn_confirm_sortie.setToolTip(
-                "Confirmer la sortie physique et générer le Bon de Sortie" if all_complete else tip_disabled
+                tr("desks.dispatch_scan.tip_confirm_sortie") if all_complete else tip_disabled
             )
             self.btn_confirm_rouge.setEnabled(all_complete)
             self.btn_confirm_rouge.setToolTip(
-                "Confirmer la sortie physique et générer le Bon Rouge" if all_complete else tip_disabled
+                tr("desks.dispatch_scan.tip_confirm_rouge") if all_complete else tip_disabled
             )
 
     def _confirm_dispatch(self, exit_doc_type: str) -> None:
@@ -598,7 +652,7 @@ class DispatchBonScanDialog(QDialog):
 
         order_id = int(self.order_data["Order_ID"])
         invoice_id = int(self.order_data.get("Invoice_ID") or 0)
-        doc_label = "Bon Rouge" if exit_doc_type == "BON_ROUGE" else "Bon de Sortie"
+        doc_label = tr("desks.dispatch_scan.doc_bon_rouge" if exit_doc_type == "BON_ROUGE" else "desks.dispatch_scan.doc_bon_sortie")
 
         try:
             if self.data_manager and hasattr(self.data_manager, "bonds"):
@@ -626,10 +680,13 @@ class DispatchBonScanDialog(QDialog):
 
             reply = QMessageBox.question(
                 self,
-                f"{doc_label} Validé",
-                f"{doc_label} ({exit_num}) généré avec succès.\n"
-                f"Code laissez-passer : {gate_pass}\n\n"
-                f"Souhaitez-vous exporter le {doc_label} en PDF maintenant ?",
+                tr("desks.dispatch_scan.msg_success_title", doc_label=doc_label),
+                tr(
+                    "desks.dispatch_scan.msg_success_body",
+                    doc_label=doc_label,
+                    exit_num=exit_num,
+                    gate_pass=gate_pass,
+                ),
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.Yes,
             )
@@ -648,7 +705,7 @@ class DispatchBonScanDialog(QDialog):
 
             self.accept()
         except Exception as err:
-            QMessageBox.critical(self, f"Erreur {doc_label}", str(err))
+            QMessageBox.critical(self, tr("desks.dispatch_scan.msg_error_title", doc_label=doc_label), str(err))
 
     def _export_completed_pdf(self, exit_doc_type: str) -> None:
         exit_num = str(self.order_data.get("Exit_Bond_Number") or f"BS-{self.order_data.get('Order_ID', 0)}")

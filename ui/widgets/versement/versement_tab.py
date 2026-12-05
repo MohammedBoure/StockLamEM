@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional
 
 from PySide6.QtWidgets import QWidget
 
+from i18n import tr
 from .bon_payments_workspace import BonPaymentsWorkspaceWidget
 
 
@@ -21,11 +22,16 @@ class VersementTab(BonPaymentsWorkspaceWidget):
             data_manager=data_manager,
             current_user=current_user,
             bond_type="BON_VERSEMENT",
-            title="Gestion des Bons de Versement",
-            subtitle="Liste des bons de versement, ajout direct d'un versement et modification des paiements",
+            title=tr("versement.title"),
+            subtitle=tr("versement.subtitle"),
             icon_name="kpi_wallet",
-            add_button_text="Versement",
-            add_dialog_title="Ajouter un Versement",
-            manage_dialog_title="Gérer les Versements du Bon",
+            add_button_text=tr("versement.add_button_text"),
+            add_dialog_title=tr("versement.add_dialog_title"),
+            manage_dialog_title=tr("versement.manage_dialog_title"),
+            title_key="versement.title",
+            subtitle_key="versement.subtitle",
+            add_button_key="versement.add_button_text",
+            add_dialog_title_key="versement.add_dialog_title",
+            manage_dialog_title_key="versement.manage_dialog_title",
             parent=parent,
         )

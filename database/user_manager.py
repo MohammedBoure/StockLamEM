@@ -90,6 +90,13 @@ class UserManager:
             "SAV_RESTITUTION_CLOSE": True,
             "SAV_COMPENSATION_AUTO": True,
             "STOCK_SCRAP_DECOMMISSION": True,
+            "nav_versement": True,
+            "nav_paiement_livraison": True,
+            "nav_treasury": True,
+            "tab_treasury_journal": True,
+            "tab_treasury_balances": True,
+            "nav_decharges": True,
+            "tab_data_decharge_types": True,
         },
     }
 

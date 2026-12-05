@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, QDate
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtCharts import QChart, QChartView, QPieSeries, QPieSlice
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money, format_quantity
 
 # =============================================================================
@@ -18,20 +19,19 @@ from ui.formatting import format_money, format_quantity
 class StockValuationTab(QWidget):
     def __init__(self):
         super().__init__()
+        self._last_total_value = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
 
         from ui.theme_tokens import CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, STATUS_SUCCESS, TEXT_PRIMARY
         # ملخص سريع في الأعلى
-        self.lbl_summary = QLabel("Valeur Totale : 0,00 DA")
+        self.lbl_summary = QLabel()
         self.lbl_summary.setStyleSheet(f"font-size: 15px; font-weight: 700; color: {STATUS_SUCCESS}; margin-bottom: 10px;")
         layout.addWidget(self.lbl_summary)
 
         # الجدول
         self.table = QTableWidget()
-        cols = ["Produit", "Stock (Boîtes)", "Unités d'Usage (Tests)", "Valeur HT (DA)"]
-        self.table.setColumnCount(len(cols))
-        self.table.setHorizontalHeaderLabels(cols)
+        self.table.setColumnCount(4)
         
         # تنسيق الجدول
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -41,6 +41,23 @@ class StockValuationTab(QWidget):
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
         
         layout.addWidget(self.table)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        if self._last_total_value is None:
+            self.lbl_summary.setText(tr("dashboard.valuation.summary_initial"))
+        else:
+            self.lbl_summary.setText(tr("dashboard.valuation.summary_stock_loaded", amount=format_money(self._last_total_value, 'DA')))
+        self.table.setHorizontalHeaderLabels([
+            tr("dashboard.valuation.col_product"),
+            tr("dashboard.valuation.col_stock_boxes"),
+            tr("dashboard.valuation.col_usage_units_full"),
+            tr("dashboard.valuation.col_value_ht"),
+        ])
 
     def refresh(self, stats_manager):
         """جلب البيانات من get_stock_valuation_detailed"""
@@ -58,12 +75,12 @@ class StockValuationTab(QWidget):
                 self.table.setItem(row, 0, QTableWidgetItem(str(item['Product_Name'])))
                 
                 # 2. Stock Boxes (Stock Unit)
-                box_unit = item['Stock_Unit'] or "U"
+                box_unit = item['Stock_Unit'] or tr("dashboard.valuation.default_stock_unit")
                 boxes = item['total_boxes']
                 self.table.setItem(row, 1, QTableWidgetItem(format_quantity(boxes, box_unit)))
                 
                 # 3. Usage Units (Tests) - ميزة قوية للمختبرات
-                usage_unit = item['Usage_Unit'] or "Tests"
+                usage_unit = item['Usage_Unit'] or tr("dashboard.valuation.default_usage_unit")
                 tests = item['total_tests']
                 item_tests = QTableWidgetItem(format_quantity(tests, usage_unit))
                 item_tests.setForeground(QColor("#2980b9")) # أزرق
@@ -77,7 +94,8 @@ class StockValuationTab(QWidget):
                 item_val.setForeground(QColor("#27ae60")) # أخضر
                 self.table.setItem(row, 3, item_val)
 
-            self.lbl_summary.setText(f"Valeur Totale du Stock : {format_money(total_value, 'DA')}")
+            self._last_total_value = total_value
+            self.lbl_summary.setText(tr("dashboard.valuation.summary_stock_loaded", amount=format_money(total_value, 'DA')))
             self.table.setSortingEnabled(True)
             
         except Exception as e:
@@ -97,7 +115,6 @@ class WasteAnalysisTab(QWidget):
         chart_layout = QVBoxLayout(chart_frame)
         
         self.chart = QChart()
-        self.chart.setTitle("Répartition des Pertes (Par Coût)")
         self.chart.setTitleFont(QFont("Segoe UI", 10, QFont.Bold))
         self.chart.setAnimationOptions(QChart.SeriesAnimations)
         self.chart.legend().setVisible(True)
@@ -110,7 +127,6 @@ class WasteAnalysisTab(QWidget):
         # --- الجانب الأيمن: جدول التفاصيل ---
         self.table = QTableWidget()
         self.table.setColumnCount(3)
-        self.table.setHorizontalHeaderLabels(["Motif (Raison)", "Fréquence", "Perte Estimée (DA)"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setAlternatingRowColors(True)
         
@@ -121,6 +137,19 @@ class WasteAnalysisTab(QWidget):
         splitter.setSizes([400, 600]) # نسبة العرض
         
         layout.addWidget(splitter)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        self.chart.setTitle(tr("dashboard.waste.simple_chart_title"))
+        self.table.setHorizontalHeaderLabels([
+            tr("dashboard.waste.simple_col_reason"),
+            tr("dashboard.waste.simple_col_freq"),
+            tr("dashboard.waste.simple_col_loss"),
+        ])
 
     def refresh(self, stats_manager, d_from, d_to):
         """جلب البيانات من get_waste_analysis"""
@@ -134,7 +163,7 @@ class WasteAnalysisTab(QWidget):
             for row, item in enumerate(data):
                 self.table.insertRow(row)
                 
-                reason = item['Reason_Name'] or "Inconnu"
+                reason = item['Reason_Name'] or tr("dashboard.common.unknown")
                 freq = item['frequency']
                 loss = float(item['estimated_loss'])
                 
@@ -174,15 +203,26 @@ class FullConsumptionTab(QWidget):
         layout = QVBoxLayout(self)
         
         self.table = QTableWidget()
-        cols = ["Produit", "Unité Usage", "Qté Consommée", "Coût Total TTC (DA)"]
-        self.table.setColumnCount(len(cols))
-        self.table.setHorizontalHeaderLabels(cols)
+        self.table.setColumnCount(4)
         self.table.setSortingEnabled(True)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.table.setAlternatingRowColors(True)
         
         layout.addWidget(self.table)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        self.table.setHorizontalHeaderLabels([
+            tr("dashboard.full_consumption.col_product"),
+            tr("dashboard.full_consumption.col_usage_unit"),
+            tr("dashboard.full_consumption.col_qty_consumed"),
+            tr("dashboard.full_consumption.col_cost_ttc"),
+        ])
 
     def refresh(self, stats_manager, d_from, d_to):
         """جلب البيانات من get_detailed_consumption_report"""
@@ -220,6 +260,8 @@ class CashSessionsAnalysisTab(QWidget):
         self.data_manager = data_manager
         self.raw_data = []
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -228,19 +270,21 @@ class CashSessionsAnalysisTab(QWidget):
 
         # --- Filtres internes : Choix de Caisse ---
         filter_bar = QHBoxLayout()
-        filter_bar.addWidget(QLabel("Filtrer par Caisse :"))
+        self.lbl_caisse = QLabel()
+        filter_bar.addWidget(self.lbl_caisse)
         self.combo_caisse = QComboBox()
         self.combo_caisse.setMinimumWidth(220)
-        self.combo_caisse.addItem("Toutes les Caisses", None)
+        self.combo_caisse.addItem(tr("dashboard.analysis.all_caisses"), None)
         self.combo_caisse.currentIndexChanged.connect(self.filter_table)
         filter_bar.addWidget(self.combo_caisse)
 
         self.combo_status = QComboBox()
-        self.combo_status.addItem("Tous les statuts", None)
-        self.combo_status.addItem("Sessions Clôturées", "Closed")
-        self.combo_status.addItem("Sessions Ouvertes", "Open")
+        self.combo_status.addItem(tr("dashboard.analysis.all_statuses"), None)
+        self.combo_status.addItem(tr("dashboard.analysis.status_closed"), "Closed")
+        self.combo_status.addItem(tr("dashboard.analysis.status_open"), "Open")
         self.combo_status.currentIndexChanged.connect(self.filter_table)
-        filter_bar.addWidget(QLabel("Statut :"))
+        self.lbl_status = QLabel()
+        filter_bar.addWidget(self.lbl_status)
         filter_bar.addWidget(self.combo_status)
 
         filter_bar.addStretch()
@@ -250,11 +294,11 @@ class CashSessionsAnalysisTab(QWidget):
         kpi_layout = QHBoxLayout()
         kpi_layout.setSpacing(8)
 
-        self.kpi_sessions = self._create_kpi_card("Total Sessions", "0", "#2c3e50")
-        self.kpi_opening = self._create_kpi_card("Total Fonds d'Ouverture", "0,00 DA", "#2980b9")
-        self.kpi_sales = self._create_kpi_card("Ventes Encaissées", "0,00 DA", "#27ae60")
-        self.kpi_counted = self._create_kpi_card("Total Sorties / Compté", "0,00 DA", "#8e44ad")
-        self.kpi_diff = self._create_kpi_card("Écart Net Constaté", "0,00 DA", "#c0392b")
+        self.kpi_sessions = self._create_kpi_card("", "0", "#2c3e50")
+        self.kpi_opening = self._create_kpi_card("", "0,00 DA", "#2980b9")
+        self.kpi_sales = self._create_kpi_card("", "0,00 DA", "#27ae60")
+        self.kpi_counted = self._create_kpi_card("", "0,00 DA", "#8e44ad")
+        self.kpi_diff = self._create_kpi_card("", "0,00 DA", "#c0392b")
 
         kpi_layout.addWidget(self.kpi_sessions)
         kpi_layout.addWidget(self.kpi_opening)
@@ -265,13 +309,7 @@ class CashSessionsAnalysisTab(QWidget):
 
         # --- Tableau des Sessions ---
         self.table = QTableWidget()
-        cols = [
-            "ID", "N° Session", "Caisse", "Statut",
-            "Ouverture", "Clôture", "Tickets",
-            "Fond Initial", "Ventes Session", "Sortie / Compté", "Écart"
-        ]
-        self.table.setColumnCount(len(cols))
-        self.table.setHorizontalHeaderLabels(cols)
+        self.table.setColumnCount(11)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -302,6 +340,7 @@ class CashSessionsAnalysisTab(QWidget):
         l.setContentsMargins(4, 4, 4, 4)
         l.setSpacing(2)
         lbl_t = QLabel(title)
+        lbl_t.setObjectName("title")
         lbl_t.setStyleSheet("font-size: 11px; font-weight: bold; color: #64748b;")
         lbl_v = QLabel(default_val)
         lbl_v.setObjectName("val")
@@ -310,14 +349,66 @@ class CashSessionsAnalysisTab(QWidget):
         l.addWidget(lbl_v)
         return frame
 
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        self.lbl_caisse.setText(tr("dashboard.analysis.filter_caisse"))
+        self.lbl_status.setText(tr("dashboard.analysis.status_label"))
+
+        if self.combo_caisse.count() > 0:
+            self.combo_caisse.setItemText(0, tr("dashboard.analysis.all_caisses"))
+
+        self.combo_status.blockSignals(True)
+        for idx, key in enumerate((
+            "dashboard.analysis.all_statuses",
+            "dashboard.analysis.status_closed",
+            "dashboard.analysis.status_open",
+        )):
+            if idx < self.combo_status.count():
+                self.combo_status.setItemText(idx, tr(key))
+        self.combo_status.blockSignals(False)
+
+        for card, key in (
+            (self.kpi_sessions, "dashboard.analysis.kpi_sessions"),
+            (self.kpi_opening, "dashboard.analysis.kpi_opening"),
+            (self.kpi_sales, "dashboard.analysis.kpi_sales"),
+            (self.kpi_counted, "dashboard.analysis.kpi_counted"),
+            (self.kpi_diff, "dashboard.analysis.kpi_diff"),
+        ):
+            lbl_t = card.findChild(QLabel, "title")
+            if lbl_t is not None:
+                lbl_t.setText(tr(key))
+
+        self.table.setHorizontalHeaderLabels([
+            tr("dashboard.analysis.col_id"),
+            tr("dashboard.analysis.col_session_no"),
+            tr("dashboard.analysis.col_caisse"),
+            tr("dashboard.analysis.col_status"),
+            tr("dashboard.analysis.col_opened"),
+            tr("dashboard.analysis.col_closed"),
+            tr("dashboard.analysis.col_tickets"),
+            tr("dashboard.analysis.col_opening_amt"),
+            tr("dashboard.analysis.col_sales_amt"),
+            tr("dashboard.analysis.col_counted_amt"),
+            tr("dashboard.analysis.col_diff"),
+        ])
+
+        for r in range(self.table.rowCount()):
+            st_item = self.table.item(r, 3)
+            if st_item is not None:
+                is_open = st_item.data(Qt.UserRole)
+                if is_open is not None:
+                    st_item.setText(tr("dashboard.analysis.state_open") if is_open else tr("dashboard.analysis.state_closed"))
+
     def refresh(self, d_from, d_to):
         try:
             # Charger les caisses dans le filtre si non chargées
             curr_caisse = self.combo_caisse.currentData()
             self.combo_caisse.blockSignals(True)
             self.combo_caisse.clear()
-            self.combo_caisse.addItem("Toutes les Caisses", None)
-            terminals = self.data_manager.pos_terminals.get_all_terminals(include_inactive=True) if hasattr(self.data_manager, 'pos_terminals') else []
+            self.combo_caisse.addItem(tr("dashboard.analysis.all_caisses"), None)
+            terminals = self.data_manager.cash_sessions.get_terminals() if hasattr(self.data_manager, 'cash_sessions') else []
             for t in terminals:
                 self.combo_caisse.addItem(f"{t.get('Terminal_Name')} ({t.get('Terminal_Code')})", t.get('Terminal_ID'))
             idx = self.combo_caisse.findData(curr_caisse)
@@ -385,7 +476,8 @@ class CashSessionsAnalysisTab(QWidget):
             self.table.setItem(r, 1, QTableWidgetItem(sess_no))
             self.table.setItem(r, 2, QTableWidgetItem(caisse_name))
 
-            st_item = QTableWidgetItem("Ouverte" if is_open else "Clôturée")
+            st_item = QTableWidgetItem(tr("dashboard.analysis.state_open") if is_open else tr("dashboard.analysis.state_closed"))
+            st_item.setData(Qt.UserRole, is_open)
             st_item.setTextAlignment(Qt.AlignCenter)
             st_item.setForeground(QBrush(QColor("#27ae60" if is_open else "#64748b")))
             st_item.setFont(QFont("Segoe UI", 9, QFont.Bold))
@@ -434,24 +526,37 @@ class CashSessionsAnalysisTab(QWidget):
         if sess_id and hasattr(self.data_manager, "cash_sessions"):
             from PySide6.QtWidgets import QDialog
             session_data = self.data_manager.cash_sessions.get_session_details_full(int(sess_id)) or {}
-            caisse_name = session_data.get('Terminal_Name') or session_data.get('Terminal_Code') or "Caisse"
+            caisse_name = session_data.get('Terminal_Name') or session_data.get('Terminal_Code') or tr("dashboard.analysis.default_caisse")
             session_no = session_data.get('Session_No') or f"#{sess_id}"
             dlg = QDialog(self)
             dlg.setObjectName("CashSessionDetailsDialog")
-            dlg.setWindowTitle(f"Détails de la Session : {session_no} - {caisse_name}")
+            dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+            dlg.setWindowTitle(tr("dashboard.analysis.session_details_title", session_no=session_no, caisse=caisse_name))
             from ui.theme_tokens import CLEAN_TABLE_QSS, scoped_dialog_qss
             dlg.setStyleSheet(scoped_dialog_qss("CashSessionDetailsDialog"))
             dlg.resize(700, 480)
             lay = QVBoxLayout(dlg)
             lbl_info = QLabel(
-                f"<b>{caisse_name} — Session {session_no}</b><br>"
-                f"Ouvert par : {session_data.get('Opened_By_Name') or '-'} le {str(session_data.get('Opened_At', '---'))[:19]}<br>"
-                f"Fond initial : {format_money(float(session_data.get('Opening_Amount') or 0.0))} DA"
+                tr(
+                    "dashboard.analysis.session_details_header",
+                    caisse=caisse_name,
+                    session_no=session_no,
+                    opened_by=session_data.get('Opened_By_Name') or '-',
+                    opened_at=str(session_data.get('Opened_At', '---'))[:19],
+                    opening_amount=format_money(float(session_data.get('Opening_Amount') or 0.0)),
+                )
             )
             lay.addWidget(lbl_info)
             tbl = QTableWidget()
             tbl.setStyleSheet(CLEAN_TABLE_QSS)
-            cols = ["N° Facture", "Date", "Client", "Statut", "Mode Règlement", "Total TTC"]
+            cols = [
+                tr("dashboard.analysis.det_col_invoice"),
+                tr("dashboard.analysis.det_col_date"),
+                tr("dashboard.analysis.det_col_client"),
+                tr("dashboard.analysis.det_col_status"),
+                tr("dashboard.analysis.det_col_method"),
+                tr("dashboard.analysis.det_col_total"),
+            ]
             tbl.setColumnCount(len(cols))
             tbl.setHorizontalHeaderLabels(cols)
             tbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -460,7 +565,7 @@ class CashSessionsAnalysisTab(QWidget):
             for r_idx, inv in enumerate(invoices):
                 tbl.setItem(r_idx, 0, QTableWidgetItem(str(inv.get('Invoice_No') or f"#{inv.get('Invoice_ID')}")))
                 tbl.setItem(r_idx, 1, QTableWidgetItem(str(inv.get('Invoice_Date') or '---')))
-                tbl.setItem(r_idx, 2, QTableWidgetItem(str(inv.get('Client_Name') or 'Vente comptoir')))
+                tbl.setItem(r_idx, 2, QTableWidgetItem(str(inv.get('Client_Name') or tr("dashboard.analysis.walk_in_client"))))
                 tbl.setItem(r_idx, 3, QTableWidgetItem(str(inv.get('Status') or '-')))
                 tbl.setItem(r_idx, 4, QTableWidgetItem(str(inv.get('Payment_Method') or '-')))
                 tbl.setItem(r_idx, 5, QTableWidgetItem(f"{format_money(float(inv.get('Total_Amount_TTC') or 0.0))} DA"))
@@ -481,6 +586,8 @@ class AnalysisView(QWidget):
         self.stats = manager.stats # الوصول السريع لـ StatisticsManager
         
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         main_layout = QVBoxLayout(self)
@@ -499,8 +606,8 @@ class AnalysisView(QWidget):
         toolbar.setFixedHeight(64)
         tool_layout = QHBoxLayout(toolbar)
         
-        lbl_title = QLabel("ANALYSE & RAPPORTS")
-        lbl_title.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {TEXT_PRIMARY};")
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {TEXT_PRIMARY};")
         
         self.date_from = QDateEdit(QDate.currentDate().addDays(-30))
         self.date_to = QDateEdit(QDate.currentDate())
@@ -509,21 +616,24 @@ class AnalysisView(QWidget):
             d.setFixedWidth(120)
             d.setStyleSheet(f"padding: 4px 6px; border: 1px solid {BORDER_CONTROL}; border-radius: 6px;")
 
-        btn_refresh = QPushButton("Actualiser les données")
-        btn_refresh.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_refresh.setIcon(qta.icon('fa5s.sync-alt', color='white') if 'qta' in globals() else None)
-        btn_refresh.setMinimumHeight(34)
-        btn_refresh.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_refresh.clicked.connect(self.refresh_all)
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setCursor(Qt.CursorShape.PointingHandCursor)
+        if 'qta' in globals():
+            self.btn_refresh.setIcon(qta.icon('fa5s.sync-alt', color='white'))
+        self.btn_refresh.setMinimumHeight(34)
+        self.btn_refresh.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_refresh.clicked.connect(self.refresh_all)
 
-        tool_layout.addWidget(lbl_title)
+        self.lbl_period_from = QLabel()
+        self.lbl_period_to = QLabel()
+        tool_layout.addWidget(self.lbl_title)
         tool_layout.addStretch()
-        tool_layout.addWidget(QLabel("Période du:"))
+        tool_layout.addWidget(self.lbl_period_from)
         tool_layout.addWidget(self.date_from)
-        tool_layout.addWidget(QLabel("au:"))
+        tool_layout.addWidget(self.lbl_period_to)
         tool_layout.addWidget(self.date_to)
         tool_layout.addSpacing(10)
-        tool_layout.addWidget(btn_refresh)
+        tool_layout.addWidget(self.btn_refresh)
         
         main_layout.addWidget(toolbar)
 
@@ -540,16 +650,36 @@ class AnalysisView(QWidget):
         self.tab_caisse = CashSessionsAnalysisTab(self.manager)
         self.tab_ai = AiAnalyticsTab(db_instance=self.stats.db)
         
-        self.tabs.addTab(self.tab_valuation, "Valorisation du Stock")
-        self.tabs.addTab(self.tab_waste, "Analyse des Pertes")
-        self.tabs.addTab(self.tab_consumption, "Consommation")
-        self.tabs.addTab(self.tab_caisse, "Caisses & Sessions")
-        self.tabs.addTab(self.tab_ai, "Prédictions IA")
+        self.tabs.addTab(self.tab_valuation, "")
+        self.tabs.addTab(self.tab_waste, "")
+        self.tabs.addTab(self.tab_consumption, "")
+        self.tabs.addTab(self.tab_caisse, "")
+        self.tabs.addTab(self.tab_ai, "")
         
         main_layout.addWidget(self.tabs)
         
         # تحميل البيانات الأولي
         self.refresh_all()
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        self.lbl_title.setText(tr("dashboard.analysis.title"))
+        self.lbl_period_from.setText(tr("dashboard.analysis.period_from"))
+        self.lbl_period_to.setText(tr("dashboard.analysis.period_to"))
+        self.btn_refresh.setText(tr("dashboard.analysis.refresh_data"))
+
+        for sub_tab, key in (
+            (self.tab_valuation, "dashboard.analysis.tab_valuation"),
+            (self.tab_waste, "dashboard.analysis.tab_waste"),
+            (self.tab_consumption, "dashboard.analysis.tab_consumption"),
+            (self.tab_caisse, "dashboard.analysis.tab_caisse"),
+            (self.tab_ai, "dashboard.analysis.tab_ai"),
+        ):
+            idx = self.tabs.indexOf(sub_tab)
+            if idx != -1:
+                self.tabs.setTabText(idx, tr(key))
 
     def refresh_all(self):
         """تحديث جميع التبويبات دفعة واحدة"""

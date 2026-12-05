@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, Signal, QRectF
 from PySide6.QtGui import QColor, QPen, QBrush, QFont, QPainter
+from i18n import get_translator, is_rtl, tr
 
 # 1 CM = 30 Pixels for our canvas rendering
 CM_TO_PX = 30.0
@@ -96,7 +97,8 @@ class VisualPdfEditorDialog(QDialog):
 
     def __init__(self, settings, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Éditeur Visuel PDF (WYSIWYG)")
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("settings.pdf.visual.title"))
         self.resize(1000, 800) # Big window
         self.settings = settings.copy()
         self.elements = {}
@@ -119,21 +121,21 @@ class VisualPdfEditorDialog(QDialog):
         self.el_header = DraggableElement(
             'header_info_x_cm', 'header_info_y_cm',
             width_cm=self.settings.get('header_info_w_cm', 9.5), height_cm=2.8,
-            label="Informations / Adresse", color="#16a085"
+            label=tr("settings.pdf.visual.el_header"), color="#16a085"
         )
         self.scene.addItem(self.el_header)
 
         self.el_date = DraggableElement(
             'creation_date_x_cm', 'creation_date_y_cm',
             width_cm=9.5, height_cm=0.8,
-            label="Date de création", color="#34495e"
+            label=tr("settings.pdf.visual.el_date"), color="#34495e"
         )
         self.scene.addItem(self.el_date)
 
         self.el_table = DraggableElement(
             'table_start_x_cm', 'table_start_y_cm',
             width_cm=19.0, height_cm=5.0,
-            label="Zone du Tableau", color="#f1c40f"
+            label=tr("settings.pdf.visual.el_table"), color="#f1c40f"
         )
         self.scene.addItem(self.el_table)
 
@@ -142,7 +144,7 @@ class VisualPdfEditorDialog(QDialog):
             'dest_box_x_cm', 'dest_box_y_cm',
             width_cm=self.settings.get('dest_box_w_cm', 8.0),
             height_cm=self.settings.get('dest_box_h_cm', 6.5),
-            label="Boîte Correspondant", color="#9b59b6"
+            label=tr("settings.pdf.visual.el_dest"), color="#9b59b6"
         )
         self.scene.addItem(self.el_dest)
 
@@ -150,7 +152,7 @@ class VisualPdfEditorDialog(QDialog):
         self.el_sig_l = DraggableElement(
             'footer_left_x_cm', None,
             width_cm=4.0, height_cm=self.settings.get('footer_height_cm', 2.5),
-            label="Sig. Gauche", color="#e74c3c", allow_y=False
+            label=tr("settings.pdf.visual.el_sig_l"), color="#e74c3c", allow_y=False
         )
         self.scene.addItem(self.el_sig_l)
 
@@ -158,7 +160,7 @@ class VisualPdfEditorDialog(QDialog):
         self.el_sig_r = DraggableElement(
             'footer_right_x_cm', None,
             width_cm=4.0, height_cm=self.settings.get('footer_height_cm', 2.5),
-            label="Sig. Droite", color="#2ecc71", allow_y=False
+            label=tr("settings.pdf.visual.el_sig_r"), color="#2ecc71", allow_y=False
         )
         self.scene.addItem(self.el_sig_r)
 
@@ -178,29 +180,29 @@ class VisualPdfEditorDialog(QDialog):
         self.lbl_sig_l_x = QLabel("0.0 cm")
         self.lbl_sig_r_x = QLabel("0.0 cm")
 
-        form.addRow(QLabel("<b>Informations / Adresse</b>"))
-        form.addRow("Position X:", self.lbl_header_x)
-        form.addRow("Position Y (depuis le haut):", self.lbl_header_y)
+        form.addRow(QLabel(tr("settings.pdf.visual.sec_header")))
+        form.addRow(tr("settings.pdf.visual.pos_x"), self.lbl_header_x)
+        form.addRow(tr("settings.pdf.visual.pos_y"), self.lbl_header_y)
         form.addRow(QLabel("<hr>"))
-        form.addRow(QLabel("<b>Date de création</b>"))
-        form.addRow("Position X:", self.lbl_date_x)
-        form.addRow("Position Y (depuis le haut):", self.lbl_date_y)
+        form.addRow(QLabel(tr("settings.pdf.visual.sec_date")))
+        form.addRow(tr("settings.pdf.visual.pos_x"), self.lbl_date_x)
+        form.addRow(tr("settings.pdf.visual.pos_y"), self.lbl_date_y)
         form.addRow(QLabel("<hr>"))
-        form.addRow(QLabel("<b>Tableau</b>"))
-        form.addRow("Position X:", self.lbl_table_x)
-        form.addRow("Position Y (depuis le haut):", self.lbl_table_y)
+        form.addRow(QLabel(tr("settings.pdf.visual.sec_table")))
+        form.addRow(tr("settings.pdf.visual.pos_x"), self.lbl_table_x)
+        form.addRow(tr("settings.pdf.visual.pos_y"), self.lbl_table_y)
         form.addRow(QLabel("<hr>"))
-        form.addRow(QLabel("<b>Boîte Correspondant</b>"))
-        form.addRow("Position X:", self.lbl_dest_x)
-        form.addRow("Position Y (depuis le haut):", self.lbl_dest_y)
+        form.addRow(QLabel(tr("settings.pdf.visual.sec_dest")))
+        form.addRow(tr("settings.pdf.visual.pos_x"), self.lbl_dest_x)
+        form.addRow(tr("settings.pdf.visual.pos_y"), self.lbl_dest_y)
         form.addRow(QLabel("<hr>"))
-        form.addRow(QLabel("<b>Signatures (X uniquement)</b>"))
-        form.addRow("Sig. Gauche X:", self.lbl_sig_l_x)
-        form.addRow("Sig. Droite X:", self.lbl_sig_r_x)
-        form.addRow(QLabel("<br><i>Note : La position Y des signatures dépend de la taille du tableau (dynamique).</i>"))
+        form.addRow(QLabel(tr("settings.pdf.visual.sec_sigs")))
+        form.addRow(tr("settings.pdf.visual.sig_l_x"), self.lbl_sig_l_x)
+        form.addRow(tr("settings.pdf.visual.sig_r_x"), self.lbl_sig_r_x)
+        form.addRow(QLabel(tr("settings.pdf.visual.note")))
 
         from ui.theme_tokens import PRIMARY_CTA_QSS
-        btn_close = QPushButton("Valider et Fermer")
+        btn_close = QPushButton(tr("settings.pdf.visual.btn_validate_close"))
         btn_close.setMinimumHeight(38)
         btn_close.setStyleSheet(PRIMARY_CTA_QSS)
         btn_close.clicked.connect(self.accept)

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from i18n import get_translator, is_rtl, tr
 from ui.hardware.raw_input_filter import MultiScannerHIDManager
 from ui.icons import get_duotone_icon
 from ui.widgets.appliance_desks._theme import (
@@ -76,7 +77,8 @@ class ApplianceWorkflowTab(QWidget):
         self.setStyleSheet(f"QWidget#ApplianceWorkflowTab {{ background-color: {CANVAS_BG}; }}")
         self._build_ui()
         self._connect_cross_desk_signals()
-        self._sync_desk_tab_badges()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.apply_rbac_permissions(self.user_permissions)
 
     def _build_ui(self) -> None:
@@ -216,6 +218,19 @@ class ApplianceWorkflowTab(QWidget):
             self._sync_desk_tab_badges()
             self.dispatch_desk.txt_scan.setFocus()
 
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.refresh_all_btn.setText(tr("desks.workflow.btn_refresh_all"))
+        self.refresh_all_btn.setToolTip(tr("desks.workflow.btn_refresh_all_tooltip"))
+        o_idx = self.desk_tabs.indexOf(self.order_desk)
+        if o_idx >= 0:
+            self.desk_tabs.setTabText(o_idx, tr("desks.workflow.tab_orders"))
+        if getattr(self, "sav_desk", None) is not None:
+            s_idx = self.desk_tabs.indexOf(self.sav_desk)
+            if s_idx >= 0:
+                self.desk_tabs.setTabText(s_idx, tr("desks.workflow.tab_sav"))
+        self._sync_desk_tab_badges()
+
     def _sync_desk_tab_badges(self) -> None:
         """Displays live pending counts directly on Caisse and Sortie Magasin tab labels."""
         if not hasattr(self, "desk_tabs"):
@@ -223,7 +238,8 @@ class ApplianceWorkflowTab(QWidget):
         c_count = len(getattr(self.cashier_desk, "_orders_queue", []) or [])
         c_idx = self.desk_tabs.indexOf(self.cashier_desk)
         if c_idx >= 0:
-            self.desk_tabs.setTabText(c_idx, f"2. Caisse ({c_count})" if c_count > 0 else "2. Caisse")
+            c_base = tr("desks.workflow.tab_caisse")
+            self.desk_tabs.setTabText(c_idx, f"{c_base} ({c_count})" if c_count > 0 else c_base)
 
         all_disp = getattr(self.dispatch_desk, "_all_dispatch_orders", getattr(self.dispatch_desk, "_dispatch_orders", [])) or []
         d_count = sum(
@@ -233,7 +249,8 @@ class ApplianceWorkflowTab(QWidget):
         )
         d_idx = self.desk_tabs.indexOf(self.dispatch_desk)
         if d_idx >= 0:
-            self.desk_tabs.setTabText(d_idx, f"3. Sortie Magasin ({d_count})" if d_count > 0 else "3. Sortie Magasin")
+            d_base = tr("desks.workflow.tab_dispatch")
+            self.desk_tabs.setTabText(d_idx, f"{d_base} ({d_count})" if d_count > 0 else d_base)
 
     def _on_order_created(self, payload: dict) -> None:
         self.cashier_desk.refresh_queue()

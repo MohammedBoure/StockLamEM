@@ -9,6 +9,7 @@ from datetime import date
 
 from PySide6.QtWidgets import QMessageBox, QInputDialog, QFileDialog
 from PySide6.QtCore import Qt
+from i18n import tr
 from ui.formatting import format_money, format_quantity, quantity_to_int
 
 try:
@@ -159,7 +160,7 @@ def print_batch_label(self):
         if current_idx.isValid():
             selected_rows = [current_idx]
         else:
-            QMessageBox.warning(self, "Attention", "Veuillez sélectionner au moins un lot.")
+            QMessageBox.warning(self, tr("common.warning"), tr("inventory.batches.export.select_one_label"))
             return
 
     for index in selected_rows:
@@ -171,15 +172,15 @@ def print_batch_label(self):
         if not data:
             continue
 
-        product_name  = data.get('Product_Name', 'Produit')
+        product_name  = data.get('Product_Name') or tr("inventory.common.product")
         lot_number    = data.get('Lot_Number', '')
         current_qty   = quantity_to_int(data.get('Quantity_Current', 0))
         default_copies = max(1, current_qty)
 
         qty, ok = QInputDialog.getInt(
             self,
-            f"Étiquette : {product_name}",
-            f"Nombre de copies pour le lot {lot_number}:",
+            tr("inventory.batches.export.label_title", product=product_name),
+            tr("inventory.batches.export.label_copies_prompt", lot=lot_number),
             default_copies, 1, 9999
         )
         if ok:
@@ -202,13 +203,13 @@ def export_to_excel(self):
     """تصدير بيانات الجدول إلى Excel أو CSV"""
     cols, rows = get_table_data(self)
     if not rows:
-        QMessageBox.warning(self, "Export", "Aucune donnée à exporter.")
+        QMessageBox.warning(self, tr("inventory.batches.export.export_title"), tr("inventory.batches.export.no_data"))
         return
 
     filename, _ = QFileDialog.getSaveFileName(
-        self, "Exporter Excel",
+        self, tr("inventory.batches.export.excel_dialog_title"),
         f"Stock_Lots_{date.today()}.xlsx",
-        "Fichiers Excel (*.xlsx);;Fichiers CSV (*.csv)"
+        tr("inventory.batches.export.excel_filter")
     )
     if not filename:
         return
@@ -216,7 +217,11 @@ def export_to_excel(self):
     try:
         if filename.endswith('.xlsx') and HAS_PANDAS:
             df = pd.DataFrame(rows, columns=cols)
-            for col_name in ['Stock (Actuel)', 'Qté Init.', 'Prix U.', 'Valeur (DA)']:
+            numeric_headers = {
+                'Stock (Actuel)', 'Qté Init.', 'Prix U.', 'Valeur (DA)',
+                _header_text(self, 1), _header_text(self, 4), _header_text(self, 5), _header_text(self, 9),
+            }
+            for col_name in numeric_headers:
                 if col_name in df.columns:
                     df[col_name] = (
                         df[col_name]
@@ -225,12 +230,25 @@ def export_to_excel(self):
                     )
                     df[col_name] = pd.to_numeric(df[col_name], errors='coerce').fillna(0)
 
-            with pd.ExcelWriter(filename, engine='xlsxwriter') as writer:
-                df.to_excel(writer, sheet_name='Stock', index=False)
-                ws = writer.sheets['Stock']
-                for idx, col in enumerate(df.columns):
-                    max_len = max(df[col].astype(str).map(len).max(), len(col)) + 2
-                    ws.set_column(idx, idx, max_len)
+            import importlib.util
+            sheet_name = tr("inventory.batches.export.excel_sheet_name")[:31]
+            if importlib.util.find_spec("xlsxwriter"):
+                with pd.ExcelWriter(filename, engine='xlsxwriter') as writer:
+                    df.to_excel(writer, sheet_name=sheet_name, index=False)
+                    ws = writer.sheets[sheet_name]
+                    for idx, col in enumerate(df.columns):
+                        max_len = max(df[col].astype(str).map(len).max(), len(col)) + 2
+                        ws.set_column(idx, idx, max_len)
+            elif importlib.util.find_spec("openpyxl"):
+                from openpyxl.utils import get_column_letter
+                with pd.ExcelWriter(filename, engine='openpyxl') as writer:
+                    df.to_excel(writer, sheet_name=sheet_name, index=False)
+                    ws = writer.sheets[sheet_name]
+                    for idx, col in enumerate(df.columns):
+                        max_len = max(df[col].astype(str).map(len).max(), len(col)) + 2
+                        ws.column_dimensions[get_column_letter(idx + 1)].width = max_len
+            else:
+                raise ImportError("No Excel engine found (install openpyxl or xlsxwriter).")
         else:
             if not filename.endswith('.csv'):
                 filename += ".csv"
@@ -241,7 +259,7 @@ def export_to_excel(self):
 
     except Exception as e:
         logging.error(f"Erreur Export Excel: {e}")
-        QMessageBox.critical(self, "Erreur", f"Échec: {str(e)}")
+        QMessageBox.critical(self, tr("common.error"), tr("inventory.batches.export.excel_fail", error=str(e)))
 
 
 # ---------------------------------------------------------------------------
@@ -252,13 +270,13 @@ def export_to_pdf(self):
     """Export the full currently filtered batch list to PDF."""
     cols, rows = get_table_data(self)
     if not rows:
-        QMessageBox.warning(self, "Attention", "Aucune donnÃ©e Ã  exporter.")
+        QMessageBox.warning(self, tr("common.warning"), tr("inventory.batches.export.no_data"))
         return
 
     filename, _ = QFileDialog.getSaveFileName(
-        self, "Exporter PDF",
+        self, tr("inventory.batches.export.pdf_dialog_title"),
         f"Etat_Stock_{date.today().strftime('%Y-%m-%d')}.pdf",
-        "PDF Files (*.pdf)"
+        tr("inventory.batches.export.pdf_filter")
     )
     if not filename:
         return
@@ -286,14 +304,17 @@ def export_to_pdf(self):
         elements = []
         elements.append(
             Paragraph(
-                f"Etat du Stock par Lot - {date.today().strftime('%d/%m/%Y')}",
+                tr("inventory.batches.export.pdf_doc_title", date=date.today().strftime('%d/%m/%Y')),
                 styles['Title']
             )
         )
         elements.append(
             Paragraph(
-                f"<b>{self.lbl_total_value.text()}</b> | Famille: "
-                f"{self.combo_family.currentText()}",
+                tr(
+                    "inventory.batches.export.pdf_subtitle",
+                    total=self.lbl_total_value.text(),
+                    family=self.combo_family.currentText(),
+                ),
                 styles['Normal']
             )
         )
@@ -304,7 +325,10 @@ def export_to_pdf(self):
 
         text_headers = {
             'Produit', 'Famille', 'Fabricant', 'Automate', 'Fournisseur',
-            'Lot', 'Code-Barres', 'PO', 'Emplacement'
+            'Lot', 'Code-Barres', 'PO', 'Emplacement',
+            _header_text(self, 0), _header_text(self, 13), _header_text(self, 14),
+            _header_text(self, 15), _header_text(self, 16), _header_text(self, 7),
+            _header_text(self, 10), _header_text(self, 17), _header_text(self, 12),
         }
         for row in rows:
             row_data = []
@@ -313,7 +337,7 @@ def export_to_pdf(self):
                 row_data.append(Paragraph(str(value), style))
             data.append(row_data)
 
-        data.append([Paragraph("<b>TOTAL</b>", style_left)] + [""] * (len(cols) - 1))
+        data.append([Paragraph(f"<b>{tr('inventory.batches.export.pdf_total_row')}</b>", style_left)] + [""] * (len(cols) - 1))
 
         base_widths = {
             'Produit': 140,
@@ -359,4 +383,4 @@ def export_to_pdf(self):
 
     except Exception as e:
         logging.error(f"PDF Export Error: {e}", exc_info=True)
-        QMessageBox.critical(self, "Erreur", f"Erreur export PDF: {str(e)}")
+        QMessageBox.critical(self, tr("common.error"), tr("inventory.batches.export.pdf_fail", error=str(e)))

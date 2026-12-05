@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
+from i18n import tr
 from ui.formatting import format_money
 
 logger = logging.getLogger("StockLam.UI.BonPDFExport")
@@ -46,7 +47,11 @@ def export_order_bon_to_pdf(
     """
     if not HAS_REPORTLAB:
         if parent_widget:
-            QMessageBox.warning(parent_widget, "PDF indisponible", "La bibliothèque 'reportlab' n'est pas installée.")
+            QMessageBox.warning(
+                parent_widget,
+                tr("desks.pdf.unavailable_title"),
+                tr("desks.pdf.unavailable_body"),
+            )
         return None
 
     # Hydrate full order record if only minimal dict was passed
@@ -98,9 +103,9 @@ def export_order_bon_to_pdf(
         default_name = f"{safe_num}.pdf"
         path, _ = QFileDialog.getSaveFileName(
             parent_widget,
-            "Exporter le Bon en PDF",
+            tr("desks.pdf.save_bon_title"),
             default_name,
-            "Fichiers PDF (*.pdf)",
+            tr("desks.pdf.pdf_filter"),
         )
         if not path:
             return None
@@ -266,7 +271,11 @@ def export_order_bon_to_pdf(
     except Exception as err:
         logger.error(f"Failed to generate Bon PDF: {err}")
         if parent_widget:
-            QMessageBox.critical(parent_widget, "Erreur PDF", f"Impossible d'exporter le PDF :\n{err}")
+            QMessageBox.critical(
+                parent_widget,
+                tr("desks.pdf.error_title"),
+                tr("desks.pdf.error_bon_body", err=err),
+            )
         return None
 
 
@@ -282,7 +291,11 @@ def export_exit_bon_to_pdf(
     """
     if not HAS_REPORTLAB:
         if parent_widget:
-            QMessageBox.warning(parent_widget, "PDF indisponible", "La bibliothèque 'reportlab' n'est pas installée.")
+            QMessageBox.warning(
+                parent_widget,
+                tr("desks.pdf.unavailable_title"),
+                tr("desks.pdf.unavailable_body"),
+            )
         return None
 
     exit_info = dict(exit_info or {})
@@ -319,9 +332,9 @@ def export_exit_bon_to_pdf(
         safe_num = exit_num.replace("/", "-").replace(" ", "_")
         path, _ = QFileDialog.getSaveFileName(
             parent_widget,
-            f"Exporter le {doc_title} en PDF",
+            tr("desks.pdf.save_exit_title", doc_title=doc_title),
             f"{safe_num}.pdf",
-            "Fichiers PDF (*.pdf)",
+            tr("desks.pdf.pdf_filter"),
         )
         if not path:
             return None
@@ -513,5 +526,9 @@ def export_exit_bon_to_pdf(
     except Exception as err:
         logger.error(f"Failed to generate Exit Bon PDF: {err}")
         if parent_widget:
-            QMessageBox.critical(parent_widget, "Erreur PDF", f"Impossible d'exporter le {doc_title} :\n{err}")
+            QMessageBox.critical(
+                parent_widget,
+                tr("desks.pdf.error_title"),
+                tr("desks.pdf.error_exit_body", doc_title=doc_title, err=err),
+            )
         return None

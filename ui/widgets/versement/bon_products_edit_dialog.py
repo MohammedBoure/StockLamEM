@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from .bon_payments_dialogs import _resolve_bonds_manager
@@ -66,14 +67,15 @@ class BonProductsEditDialog(QDialog):
         self._bon_lines: List[Dict[str, Any]] = []
         self._already_paid = float(self.bon_data.get("Total_Paid") or 0.0)
 
-        ord_num = str(self.bon_data.get("Order_Number") or f"#{self.order_id}")
-        self.setWindowTitle(f"Modifier les Produits du Bon — {ord_num}")
+        self._ord_num = str(self.bon_data.get("Order_Number") or f"#{self.order_id}")
         self.setModal(True)
         self.resize(1100, 660)
         self.setMinimumSize(880, 540)
 
         self._load_initial_data()
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self._filter_catalog()
         self._rebuild_lines_table()
 
@@ -186,26 +188,25 @@ class BonProductsEditDialog(QDialog):
 
         ord_num = str(self._order_full.get("Order_Number") or self.bon_data.get("Order_Number") or f"#{self.order_id}")
         client_name = str(self._order_full.get("Client_Name") or self.bon_data.get("Client_Name") or "Client")
+        self._ord_num = ord_num
+        self._client_name = client_name
 
-        lbl_info = QLabel(
-            f"<b style='font-size:15px; color:#0F172A;'>Bon {ord_num}</b>  •  "
-            f"<span style='color:#475569;'>Client : <b>{client_name}</b></span>"
-        )
-        h_lay.addWidget(lbl_info)
+        self.lbl_info = QLabel()
+        h_lay.addWidget(self.lbl_info)
         h_lay.addStretch(1)
 
-        self.lbl_paid_info = QLabel(f"Déjà payé : {format_money(self._already_paid)} DA")
+        self.lbl_paid_info = QLabel()
         self.lbl_paid_info.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #0E7471;")
         h_lay.addWidget(self.lbl_paid_info)
 
-        self.lbl_new_total = QLabel("Nouveau Total : 0,00 DA")
+        self.lbl_new_total = QLabel()
         self.lbl_new_total.setStyleSheet(
             "font-size: 13.5px; font-weight: 800; color: #0F172A; "
             "background-color: #CCFBF1; border-radius: 6px; padding: 5px 12px;"
         )
         h_lay.addWidget(self.lbl_new_total)
 
-        self.lbl_new_rem = QLabel("Reste : 0,00 DA")
+        self.lbl_new_rem = QLabel()
         self.lbl_new_rem.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #B45309;")
         h_lay.addWidget(self.lbl_new_rem)
         root.addWidget(hdr)
@@ -221,14 +222,13 @@ class BonProductsEditDialog(QDialog):
         l_lay.setContentsMargins(12, 12, 12, 12)
         l_lay.setSpacing(8)
 
-        lbl_cat = QLabel("1. Rechercher et ajouter un produit manuellement")
-        lbl_cat.setStyleSheet("font-size: 13px; font-weight: 700; color: #0F172A;")
-        l_lay.addWidget(lbl_cat)
+        self.lbl_cat = QLabel()
+        self.lbl_cat.setStyleSheet("font-size: 13px; font-weight: 700; color: #0F172A;")
+        l_lay.addWidget(self.lbl_cat)
 
         self.txt_cat_search = QLineEdit()
         self.txt_cat_search.setFixedHeight(36)
         self.txt_cat_search.setClearButtonEnabled(True)
-        self.txt_cat_search.setPlaceholderText("Rechercher par nom, Réf, code-barres, marque ou couleur...")
         self.txt_cat_search.textChanged.connect(self._filter_catalog)
         l_lay.addWidget(self.txt_cat_search)
 
@@ -258,9 +258,9 @@ class BonProductsEditDialog(QDialog):
         r_lay.setContentsMargins(12, 12, 12, 12)
         r_lay.setSpacing(8)
 
-        lbl_lines = QLabel("2. Produits actuels du Bon (quantités & prix modifiables)")
-        lbl_lines.setStyleSheet("font-size: 13px; font-weight: 700; color: #0F172A;")
-        r_lay.addWidget(lbl_lines)
+        self.lbl_lines = QLabel()
+        self.lbl_lines.setStyleSheet("font-size: 13px; font-weight: 700; color: #0F172A;")
+        r_lay.addWidget(self.lbl_lines)
 
         self.lines_table = QTableWidget(0, 5)
         self.lines_table.setHorizontalHeaderLabels(["Produit", "Qté", "Prix Unit. TTC", "Total TTC", "Suppr."])
@@ -294,21 +294,21 @@ class BonProductsEditDialog(QDialog):
         footer = QHBoxLayout()
         footer.setSpacing(10)
 
-        btn_cancel = QPushButton("Annuler")
-        btn_cancel.setIcon(get_duotone_icon("close_slate", 15))
-        btn_cancel.setIconSize(QSize(15, 15))
-        btn_cancel.setFixedHeight(38)
-        btn_cancel.setCursor(Qt.PointingHandCursor)
-        btn_cancel.setStyleSheet(
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setIcon(get_duotone_icon("close_slate", 15))
+        self.btn_cancel.setIconSize(QSize(15, 15))
+        self.btn_cancel.setFixedHeight(38)
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setStyleSheet(
             "QPushButton { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:6px; "
             "color:#334155; font-weight:600; padding:0px 18px; }"
             "QPushButton:hover { background:#F8FAFC; }"
         )
-        btn_cancel.clicked.connect(self.reject)
-        footer.addWidget(btn_cancel)
+        self.btn_cancel.clicked.connect(self.reject)
+        footer.addWidget(self.btn_cancel)
         footer.addStretch(1)
 
-        self.btn_save = QPushButton("Enregistrer les Modifications")
+        self.btn_save = QPushButton()
         self.btn_save.setIcon(get_duotone_icon("save_white", 16))
         self.btn_save.setIconSize(QSize(16, 16))
         self.btn_save.setFixedHeight(40)
@@ -322,6 +322,37 @@ class BonProductsEditDialog(QDialog):
         self.btn_save.clicked.connect(self._save_changes)
         footer.addWidget(self.btn_save)
         root.addLayout(footer)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("versement.products_dialog.window_title", ord_num=self._ord_num))
+        self.lbl_info.setText(
+            tr("versement.products_dialog.header_info", ord_num=self._ord_num, client=self._client_name)
+        )
+        self.lbl_paid_info.setText(tr("versement.products_dialog.lbl_paid", amount=format_money(self._already_paid)))
+        self.lbl_cat.setText(tr("versement.products_dialog.lbl_catalog_step"))
+        self.txt_cat_search.setPlaceholderText(tr("versement.products_dialog.catalog_search_placeholder"))
+        self.cat_table.setHorizontalHeaderLabels([
+            tr("versement.products_dialog.cat_col_product"),
+            tr("versement.products_dialog.cat_col_ref"),
+            tr("versement.products_dialog.cat_col_stock"),
+            tr("versement.products_dialog.cat_col_price"),
+            "",
+        ])
+        self.lbl_lines.setText(tr("versement.products_dialog.lbl_lines_step"))
+        self.lines_table.setHorizontalHeaderLabels([
+            tr("versement.products_dialog.lines_col_product"),
+            tr("versement.products_dialog.lines_col_qty"),
+            tr("versement.products_dialog.lines_col_unit_price"),
+            tr("versement.products_dialog.lines_col_total_ttc"),
+            tr("versement.products_dialog.lines_col_remove"),
+        ])
+        self.btn_cancel.setText(tr("versement.products_dialog.btn_cancel"))
+        self.btn_save.setText(tr("versement.products_dialog.btn_save"))
+        if hasattr(self, "_filtered_catalog"):
+            self._populate_catalog_table()
+        if hasattr(self, "_bon_lines"):
+            self._rebuild_lines_table()
 
     def _resolve_product_price_ttc(self, prod: Dict[str, Any]) -> float:
         for key in ("Selling_Price_TTC", "Prix_1_TTC", "Price_1_TTC"):
@@ -375,7 +406,7 @@ class BonProductsEditDialog(QDialog):
             it_pr.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             self.cat_table.setItem(row_idx, 3, it_pr)
 
-            btn_add = QPushButton("+ Ajouter")
+            btn_add = QPushButton(tr("versement.products_dialog.btn_add_product"))
             btn_add.setFixedHeight(28)
             btn_add.setCursor(Qt.PointingHandCursor)
             btn_add.setStyleSheet(
@@ -449,7 +480,7 @@ class BonProductsEditDialog(QDialog):
             btn_del = QPushButton("×")
             btn_del.setFixedSize(28, 28)
             btn_del.setCursor(Qt.PointingHandCursor)
-            btn_del.setToolTip("Retirer ce produit du bon")
+            btn_del.setToolTip(tr("versement.products_dialog.btn_remove_line_tip"))
             btn_del.setStyleSheet(
                 "QPushButton { background:#FEE2E2; color:#B91C1C; border:none; border-radius:4px; font-weight:800; font-size:14px; }"
                 "QPushButton:hover { background:#EF4444; color:#FFFFFF; }"
@@ -492,28 +523,33 @@ class BonProductsEditDialog(QDialog):
         new_total = sum(float(ln["quantity"]) * float(ln["unit_price_ttc"]) for ln in self._bon_lines)
         new_rem = max(0.0, new_total - self._already_paid)
 
-        self.lbl_new_total.setText(f"Nouveau Total : {format_money(new_total)} DA")
-        self.lbl_new_rem.setText(f"Reste : {format_money(new_rem)} DA")
+        self.lbl_new_total.setText(tr("versement.products_dialog.lbl_new_total", amount=format_money(new_total)))
+        self.lbl_new_rem.setText(tr("versement.products_dialog.lbl_new_rem", amount=format_money(new_rem)))
 
         err = ""
         if not self._bon_lines:
-            err = "Le bon doit contenir au moins un produit."
+            err = tr("versement.products_dialog.err_empty_lines")
         elif new_total + 0.01 < self._already_paid:
-            err = (
-                f"Le nouveau total ({format_money(new_total)} DA) ne peut pas être inférieur "
-                f"au montant déjà versé ({format_money(self._already_paid)} DA)."
+            err = tr(
+                "versement.products_dialog.err_below_paid",
+                new_total=format_money(new_total),
+                paid=format_money(self._already_paid),
             )
 
         self.lbl_validation_err.setText(err)
         self.lbl_validation_err.setVisible(bool(err))
         self.btn_save.setEnabled(not bool(err))
-        self.btn_save.setToolTip(err if err else "Enregistrer les nouveaux produits et recalculer le bon")
+        self.btn_save.setToolTip(err if err else tr("versement.products_dialog.save_tip"))
 
     def _save_changes(self) -> None:
         if not self._bon_lines:
             return
         if not self._bonds_mgr or not hasattr(self._bonds_mgr, "update_sales_order_draft"):
-            QMessageBox.warning(self, "Erreur", "Gestionnaire de bons indisponible.")
+            QMessageBox.warning(
+                self,
+                tr("versement.products_dialog.msg_err_title"),
+                tr("versement.products_dialog.msg_no_mgr"),
+            )
             return
 
         client_id = int(self._order_full.get("Client_ID") or self.bon_data.get("Client_ID") or 1)
@@ -543,4 +579,4 @@ class BonProductsEditDialog(QDialog):
             self.has_changes = True
             self.accept()
         except Exception as err:
-            QMessageBox.critical(self, "Modification Impossible", str(err))
+            QMessageBox.critical(self, tr("versement.products_dialog.msg_save_err_title"), str(err))

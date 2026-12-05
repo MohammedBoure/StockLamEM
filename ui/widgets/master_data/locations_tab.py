@@ -10,14 +10,19 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTreeWidget,
 from PySide6.QtCore import Qt, QSize, QTimer 
 from PySide6.QtGui import QAction, QFont, QColor, QBrush, QIcon
 
+from i18n import get_translator, is_rtl, tr
 from .dialogs import LocationDialog
 from .location_types_manager import LocationTypesManagerDialog
 
 class LocationsTab(QWidget):
     def __init__(self, location_manager):
         super().__init__()
-        self.manager = location_manager 
+        self.manager = location_manager
+        self._initialized = False
         self.init_ui()
+        self.retranslate_ui()
+        self._initialized = True
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.load_tree_data()
 
     def init_ui(self):
@@ -29,36 +34,35 @@ class LocationsTab(QWidget):
         toolbar = QHBoxLayout()
         
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Rechercher un emplacement...")
         self.search_input.textChanged.connect(self.filter_tree)
         self.search_input.setFixedHeight(36)
 
         # زر إدارة الأنواع مع أيقونة Tags
-        btn_manage_types = QPushButton(" Gérer les Types")
-        btn_manage_types.setIcon(qta.icon('fa5s.tags', color='#2c3e50'))
-        btn_manage_types.setCursor(Qt.PointingHandCursor)
-        btn_manage_types.setFixedHeight(36)
-        btn_manage_types.clicked.connect(self.open_types_manager)
+        self.btn_manage_types = QPushButton()
+        self.btn_manage_types.setIcon(qta.icon('fa5s.tags', color='#2c3e50'))
+        self.btn_manage_types.setCursor(Qt.PointingHandCursor)
+        self.btn_manage_types.setFixedHeight(36)
+        self.btn_manage_types.clicked.connect(self.open_types_manager)
 
         # زر التحديث مع أيقونة Sync
-        btn_refresh = QPushButton(" Actualiser")
-        btn_refresh.setIcon(qta.icon('fa5s.sync-alt', color='#2c3e50'))
-        btn_refresh.setCursor(Qt.PointingHandCursor)
-        btn_refresh.setFixedHeight(36)
-        btn_refresh.clicked.connect(self.load_tree_data)
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setIcon(qta.icon('fa5s.sync-alt', color='#2c3e50'))
+        self.btn_refresh.setCursor(Qt.PointingHandCursor)
+        self.btn_refresh.setFixedHeight(36)
+        self.btn_refresh.clicked.connect(self.load_tree_data)
         
         # زر الإضافة الرئيسي مع أيقونة Plus بيضاء
-        btn_add_root = QPushButton(" Racine")
-        btn_add_root.setIcon(qta.icon('fa5s.plus', color='white'))
-        btn_add_root.setCursor(Qt.PointingHandCursor)
-        btn_add_root.setFixedHeight(36)
-        btn_add_root.setProperty("class", "primary") 
-        btn_add_root.clicked.connect(self.add_root_location)
+        self.btn_add_root = QPushButton()
+        self.btn_add_root.setIcon(qta.icon('fa5s.plus', color='white'))
+        self.btn_add_root.setCursor(Qt.PointingHandCursor)
+        self.btn_add_root.setFixedHeight(36)
+        self.btn_add_root.setProperty("class", "primary") 
+        self.btn_add_root.clicked.connect(self.add_root_location)
 
         toolbar.addWidget(self.search_input, 1)
-        toolbar.addWidget(btn_manage_types)
-        toolbar.addWidget(btn_refresh)
-        toolbar.addWidget(btn_add_root)
+        toolbar.addWidget(self.btn_manage_types)
+        toolbar.addWidget(self.btn_refresh)
+        toolbar.addWidget(self.btn_add_root)
         
         main_layout.addLayout(toolbar)
 
@@ -68,7 +72,7 @@ class LocationsTab(QWidget):
 
         # === A. The Tree Widget ===
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Structure Hiérarchique", "Type", "Conditions", "Visibilité", "POS"])
+        self.tree.setColumnCount(5)
         self.tree.setColumnWidth(0, 320)
         self.tree.setColumnWidth(1, 120)
         self.tree.setColumnWidth(2, 100)
@@ -94,11 +98,11 @@ class LocationsTab(QWidget):
         main_layout.addWidget(splitter)
 
     def setup_details_panel(self):
-        header_lbl = QLabel("INFORMATIONS")
-        header_lbl.setProperty("class", "header")
-        self.details_layout.addWidget(header_lbl)
+        self.lbl_info_header = QLabel()
+        self.lbl_info_header.setProperty("class", "header")
+        self.details_layout.addWidget(self.lbl_info_header)
         
-        self.lbl_selected_name = QLabel("Sélectionnez un emplacement")
+        self.lbl_selected_name = QLabel()
         self.lbl_selected_name.setWordWrap(True)
         self.details_layout.addWidget(self.lbl_selected_name)
         
@@ -116,34 +120,42 @@ class LocationsTab(QWidget):
         self.lbl_parent = QLabel("-")
         self.lbl_visibility = QLabel("-")
         self.lbl_allow_pos = QLabel("-")
-        info_layout.addRow("ID:", self.lbl_id)
-        info_layout.addRow("Type:", self.lbl_type)
-        info_layout.addRow("Zone:", self.lbl_zone)
-        info_layout.addRow("Parent:", self.lbl_parent)
-        info_layout.addRow("Visibilité:", self.lbl_visibility)
-        info_layout.addRow("Vente Caisse (POS):", self.lbl_allow_pos)
+
+        self.lbl_title_id = QLabel()
+        self.lbl_title_type = QLabel()
+        self.lbl_title_zone = QLabel()
+        self.lbl_title_parent = QLabel()
+        self.lbl_title_visibility = QLabel()
+        self.lbl_title_allow_pos = QLabel()
+
+        info_layout.addRow(self.lbl_title_id, self.lbl_id)
+        info_layout.addRow(self.lbl_title_type, self.lbl_type)
+        info_layout.addRow(self.lbl_title_zone, self.lbl_zone)
+        info_layout.addRow(self.lbl_title_parent, self.lbl_parent)
+        info_layout.addRow(self.lbl_title_visibility, self.lbl_visibility)
+        info_layout.addRow(self.lbl_title_allow_pos, self.lbl_allow_pos)
         self.details_layout.addWidget(info_frame)
         self.details_layout.addStretch()
 
-        actions_lbl = QLabel("ACTIONS")
-        actions_lbl.setProperty("class", "header")
-        self.details_layout.addWidget(actions_lbl)
+        self.lbl_actions_header = QLabel()
+        self.lbl_actions_header.setProperty("class", "header")
+        self.details_layout.addWidget(self.lbl_actions_header)
 
         btn_layout = QVBoxLayout()
         btn_layout.setSpacing(10)
 
         # أزرار الإجراءات مع أيقونات qta
-        self.btn_add_child = QPushButton(" Ajouter Sous-Emplacement")
+        self.btn_add_child = QPushButton()
         self.btn_add_child.setMinimumHeight(34)
         self.btn_add_child.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_add_child.setIcon(qta.icon('fa5s.plus-circle', color='#2c3e50'))
         
-        self.btn_edit = QPushButton(" Modifier les détails")
+        self.btn_edit = QPushButton()
         self.btn_edit.setMinimumHeight(34)
         self.btn_edit.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_edit.setIcon(qta.icon('fa5s.edit', color='#2c3e50'))
         
-        self.btn_delete = QPushButton(" Supprimer cet emplacement")
+        self.btn_delete = QPushButton()
         self.btn_delete.setMinimumHeight(34)
         self.btn_delete.setIcon(qta.icon('fa5s.trash-alt', color='#DC2626'))
         self.btn_delete.setStyleSheet(DANGER_OUTLINE_QSS)
@@ -157,6 +169,41 @@ class LocationsTab(QWidget):
         btn_layout.addWidget(self.btn_delete)
         self.details_layout.addLayout(btn_layout)
         self.set_actions_enabled(False)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.search_input.setPlaceholderText(tr("master_data.locations.search_placeholder"))
+        self.btn_manage_types.setText(tr("master_data.locations.btn_manage_types"))
+        self.btn_refresh.setText(tr("master_data.locations.btn_refresh"))
+        self.btn_add_root.setText(tr("master_data.locations.btn_add_root"))
+        self.tree.setHeaderLabels([
+            tr("master_data.locations.headers.hierarchy"),
+            tr("master_data.locations.headers.type"),
+            tr("master_data.locations.headers.conditions"),
+            tr("master_data.locations.headers.visibility"),
+            tr("master_data.locations.headers.pos"),
+        ])
+        self.lbl_info_header.setText(tr("master_data.locations.info_header"))
+        self.lbl_title_id.setText(tr("master_data.locations.lbl_id"))
+        self.lbl_title_type.setText(tr("master_data.locations.lbl_type"))
+        self.lbl_title_zone.setText(tr("master_data.locations.lbl_zone"))
+        self.lbl_title_parent.setText(tr("master_data.locations.lbl_parent"))
+        self.lbl_title_visibility.setText(tr("master_data.locations.lbl_visibility"))
+        self.lbl_title_allow_pos.setText(tr("master_data.locations.lbl_allow_pos"))
+        self.lbl_actions_header.setText(tr("master_data.locations.actions_header"))
+        self.btn_add_child.setText(tr("master_data.locations.btn_add_child"))
+        self.btn_edit.setText(tr("master_data.locations.btn_edit"))
+        self.btn_delete.setText(tr("master_data.locations.btn_delete"))
+
+        current_item = self.tree.currentItem()
+        if current_item:
+            self.on_item_clicked(current_item, 0)
+        else:
+            self.set_actions_enabled(False)
+            self.lbl_selected_name.setText(tr("master_data.locations.select_prompt"))
+
+        if self._initialized:
+            self.load_tree_data()
 
     def populate_tree_recursive(self, parent_widget, data_list):
         for item_data in data_list:
@@ -176,8 +223,8 @@ class LocationsTab(QWidget):
             item.setText(1, loc_type)
             item.setText(2, item_data['Temperature_Zone'])
             vis = item_data.get('Visibility', 'Private')
-            item.setText(3, "Public" if vis == 'Public' else "Privé")
-            item.setText(4, "✓ POS" if item_data.get('Allow_POS_Sales') else "Non")
+            item.setText(3, tr("master_data.locations.vis_public") if vis == 'Public' else tr("master_data.locations.vis_private"))
+            item.setText(4, tr("master_data.locations.pos_yes") if item_data.get('Allow_POS_Sales') else tr("master_data.locations.pos_no"))
             item.setData(0, Qt.UserRole, item_data)
 
             if item_data.get('children'):
@@ -203,23 +250,23 @@ class LocationsTab(QWidget):
         if not data: return
         self.lbl_id.setText(str(data['Location_ID']))
         self.lbl_selected_name.setText(data['Location_Name'])
-        self.lbl_type.setText(data.get('Type_Name', 'Non défini'))
+        self.lbl_type.setText(data.get('Type_Name', tr("master_data.locations.val_undefined")))
         self.lbl_zone.setText(data['Temperature_Zone'])
         vis = data.get('Visibility', 'Private')
-        self.lbl_visibility.setText("Public (Détail)" if vis == 'Public' else "Privé (Dépôt)")
-        self.lbl_allow_pos.setText("Oui" if data.get('Allow_POS_Sales') else "Non")
+        self.lbl_visibility.setText(tr("master_data.locations.vis_public_detail") if vis == 'Public' else tr("master_data.locations.vis_private_depot"))
+        self.lbl_allow_pos.setText(tr("master_data.locations.val_yes") if data.get('Allow_POS_Sales') else tr("master_data.locations.val_no"))
         parent_item = item.parent()
-        self.lbl_parent.setText(parent_item.text(0) if parent_item else "Racine (Aucun)")
+        self.lbl_parent.setText(parent_item.text(0) if parent_item else tr("master_data.locations.val_root_none"))
         self.set_actions_enabled(True)
 
     def set_actions_enabled(self, enabled):
         from ui.theme_tokens import set_enabled_with_reason
-        reason = "Sélectionnez un emplacement dans l'arborescence pour activer cette action."
-        set_enabled_with_reason(self.btn_add_child, enabled, reason, "Ajouter un sous-emplacement")
-        set_enabled_with_reason(self.btn_edit, enabled, reason, "Modifier l'emplacement sélectionné")
-        set_enabled_with_reason(self.btn_delete, enabled, reason, "Supprimer l'emplacement sélectionné")
+        reason = tr("master_data.locations.tooltip_disabled_reason")
+        set_enabled_with_reason(self.btn_add_child, enabled, reason, tr("master_data.locations.tooltip_add_child"))
+        set_enabled_with_reason(self.btn_edit, enabled, reason, tr("master_data.locations.tooltip_edit"))
+        set_enabled_with_reason(self.btn_delete, enabled, reason, tr("master_data.locations.tooltip_delete"))
         if not enabled:
-            self.lbl_selected_name.setText("Aucune sélection")
+            self.lbl_selected_name.setText(tr("master_data.locations.none_selected"))
             self.lbl_id.setText("-")
             self.lbl_type.setText("-")
             self.lbl_zone.setText("-")
@@ -236,9 +283,9 @@ class LocationsTab(QWidget):
         from ui.icons import get_duotone_icon
         menu = QMenu()
         menu.setStyleSheet("QMenu::item:selected { background-color: #007572; color: white; }")
-        act_add = QAction(get_duotone_icon("plus_teal", 16), "Ajouter Sous-Emplacement", self)
-        act_edit = QAction(get_duotone_icon("edit", 16), "Modifier", self)
-        act_del = QAction(get_duotone_icon("trash", 16), "Supprimer", self)
+        act_add = QAction(get_duotone_icon("plus_teal", 16), tr("master_data.locations.ctx_add_child"), self)
+        act_edit = QAction(get_duotone_icon("edit", 16), tr("master_data.locations.ctx_edit"), self)
+        act_del = QAction(get_duotone_icon("trash", 16), tr("master_data.locations.ctx_delete"), self)
         act_add.triggered.connect(self.add_child_location)
         act_edit.triggered.connect(self.edit_location)
         act_del.triggered.connect(self.delete_location)
@@ -308,13 +355,13 @@ class LocationsTab(QWidget):
         if not current_item: return
         data = current_item.data(0, Qt.UserRole)
         if current_item.childCount() > 0:
-            QMessageBox.warning(self, "Attention", "Cet emplacement contient des sous-emplacements.")
+            QMessageBox.warning(self, tr("master_data.locations.title_warning"), tr("master_data.locations.msg_has_children"))
             return
         if self.manager.delete_location(data['Location_ID']):
             self.load_tree_data()
             self.set_actions_enabled(False)
         else:
-            QMessageBox.warning(self, "Erreur", "Impossible de supprimer.")
+            QMessageBox.warning(self, tr("master_data.locations.title_error"), tr("master_data.locations.msg_delete_error"))
 
     def filter_tree(self, text):
         it = QTreeWidgetItemIterator(self.tree)

@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from ui.navigation_permissions import has_permission
@@ -61,6 +62,9 @@ class TreasuryDirectionDelegate(QStyledItemDelegate):
     """Pill badge delegate for Entrée / Sortie / Transfert direction column."""
 
     _STYLES = {
+        "IN": (QColor("#DCFCE7"), QColor("#15803D")),
+        "OUT": (QColor("#FEE2E2"), QColor("#B91C1C")),
+        "TRANSFER": (QColor("#DBEAFE"), QColor("#1D4ED8")),
         "Entrée": (QColor("#DCFCE7"), QColor("#15803D")),
         "Sortie": (QColor("#FEE2E2"), QColor("#B91C1C")),
         "Transfert": (QColor("#DBEAFE"), QColor("#1D4ED8")),
@@ -68,6 +72,7 @@ class TreasuryDirectionDelegate(QStyledItemDelegate):
 
     def paint(self, painter: QPainter, option, index) -> None:
         text = str(index.data(Qt.DisplayRole) or "").strip()
+        dir_code = str(index.data(Qt.UserRole) or "").strip().upper()
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing, True)
 
@@ -89,7 +94,10 @@ class TreasuryDirectionDelegate(QStyledItemDelegate):
             painter.setFont(font)
             fm = QFontMetrics(font)
 
-            key = "Transfert" if "Transfert" in text else ("Entrée" if "Entrée" in text else "Sortie")
+            if dir_code in ("TRANSFER", "IN", "OUT"):
+                key = dir_code
+            else:
+                key = "Transfert" if "Transfert" in text else ("Entrée" if "Entrée" in text else "Sortie")
             fill_col, text_col = self._STYLES.get(key, (QColor("#F1F5F9"), QColor("#475569")))
             pill_w = min(option.rect.width() - 10, fm.horizontalAdvance(text) + 18)
             pill_h = 22
@@ -138,6 +146,8 @@ class TreasuryTab(QWidget):
         self._active_method = "ALL"
 
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_data()
 
     def _init_ui(self) -> None:
@@ -358,19 +368,19 @@ class TreasuryTab(QWidget):
         # 2. Live Balances Grid (Total + Cash + BaridiMob + TPE + CCP)
         self.kpi_grid = QGridLayout()
         self.kpi_grid.setSpacing(10)
-        self.lbl_bal_total, self.card_total = self._build_balance_card(
+        self.lbl_bal_total, self.card_total, self.lbl_bal_total_title = self._build_balance_card(
             "Solde Total Actuel", "0,00 DA", "#0E7471", "treasury", is_hero=True
         )
-        self.lbl_bal_cash, self.card_cash = self._build_balance_card(
+        self.lbl_bal_cash, self.card_cash, self.lbl_bal_cash_title = self._build_balance_card(
             "Cash (Espèces)", "0,00 DA", "#0F172A", "pay_cash"
         )
-        self.lbl_bal_baridimob, self.card_baridimob = self._build_balance_card(
+        self.lbl_bal_baridimob, self.card_baridimob, self.lbl_bal_baridimob_title = self._build_balance_card(
             "BaridiMob", "0,00 DA", "#0F172A", "pay_baridimob"
         )
-        self.lbl_bal_tpe, self.card_tpe = self._build_balance_card(
+        self.lbl_bal_tpe, self.card_tpe, self.lbl_bal_tpe_title = self._build_balance_card(
             "TPE (Carte)", "0,00 DA", "#0F172A", "pay_tpe"
         )
-        self.lbl_bal_ccp, self.card_ccp = self._build_balance_card(
+        self.lbl_bal_ccp, self.card_ccp, self.lbl_bal_ccp_title = self._build_balance_card(
             "CCP", "0,00 DA", "#0F172A", "pay_ccp"
         )
         self._balance_labels = {
@@ -462,7 +472,7 @@ class TreasuryTab(QWidget):
         lbl_val = QLabel(value_text)
         lbl_val.setStyleSheet(f"font-size: 17px; font-weight: 800; color: {value_color};")
         lay.addWidget(lbl_val)
-        return lbl_val, card
+        return lbl_val, card, lbl_name
 
     def _create_chip(self, label: str, code: str, group: QButtonGroup, callback, checked: bool = False) -> QPushButton:
         btn = QPushButton(label)
@@ -548,9 +558,11 @@ class TreasuryTab(QWidget):
         self.dt_to.setCalendarPopup(True)
         self.dt_to.setDisplayFormat("yyyy-MM-dd")
         self.dt_to.dateChanged.connect(self._on_filter_changed)
-        cd_lay.addWidget(QLabel("Du"))
+        self.lbl_from = QLabel("Du")
+        cd_lay.addWidget(self.lbl_from)
         cd_lay.addWidget(self.dt_from)
-        cd_lay.addWidget(QLabel("Au"))
+        self.lbl_to = QLabel("Au")
+        cd_lay.addWidget(self.lbl_to)
         cd_lay.addWidget(self.dt_to)
         self.custom_dates_box.setVisible(False)
         row1.addWidget(self.custom_dates_box)
@@ -682,15 +694,15 @@ class TreasuryTab(QWidget):
         es_icon.setPixmap(get_duotone_icon("treasury", 40).pixmap(40, 40))
         es_lay.addWidget(es_icon)
 
-        es_title = QLabel("Aucun mouvement financier trouvé")
-        es_title.setAlignment(Qt.AlignCenter)
-        es_title.setStyleSheet("font-size: 14px; font-weight: 800; color: #0F172A;")
-        es_lay.addWidget(es_title)
+        self.es_title = QLabel("Aucun mouvement financier trouvé")
+        self.es_title.setAlignment(Qt.AlignCenter)
+        self.es_title.setStyleSheet("font-size: 14px; font-weight: 800; color: #0F172A;")
+        es_lay.addWidget(self.es_title)
 
-        es_desc = QLabel("Les règlements Caisse et vos opérations Entrée / Sortie apparaîtront ici.")
-        es_desc.setAlignment(Qt.AlignCenter)
-        es_desc.setStyleSheet("font-size: 12px; color: #64748B;")
-        es_lay.addWidget(es_desc)
+        self.es_desc = QLabel("Les règlements Caisse et vos opérations Entrée / Sortie apparaîtront ici.")
+        self.es_desc.setAlignment(Qt.AlignCenter)
+        self.es_desc.setStyleSheet("font-size: 12px; color: #64748B;")
+        es_lay.addWidget(self.es_desc)
 
         self.btn_empty_reset = QPushButton("Réinitialiser les filtres")
         self.btn_empty_reset.setFixedHeight(32)
@@ -764,6 +776,100 @@ class TreasuryTab(QWidget):
         c_lay.addWidget(self.summary_table, 1)
         lay.addWidget(card, 1)
         return page
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.lbl_title.setText(tr("treasury.title"))
+        self.lbl_subtitle.setText(tr("treasury.subtitle"))
+
+        self.btn_entry.setText(tr("treasury.btn_entry"))
+        self.btn_entry.setToolTip(tr("treasury.btn_entry_tip"))
+        self.btn_exit.setText(tr("treasury.btn_exit"))
+        self.btn_exit.setToolTip(tr("treasury.btn_exit_tip"))
+        self.btn_transfer.setText(tr("treasury.btn_transfer"))
+        self.btn_transfer.setToolTip(tr("treasury.btn_transfer_tip"))
+        self.btn_export.setText(tr("treasury.btn_export"))
+        self.btn_export.setToolTip(tr("treasury.btn_export_tip"))
+        self.btn_refresh.setText(tr("treasury.btn_refresh"))
+        self.btn_refresh.setToolTip(tr("treasury.btn_refresh_tip"))
+
+        self.lbl_bal_total_title.setText(tr("treasury.card_total"))
+        self.lbl_bal_cash_title.setText(tr("treasury.card_cash"))
+        self.lbl_bal_baridimob_title.setText(tr("treasury.card_baridimob"))
+        self.lbl_bal_tpe_title.setText(tr("treasury.card_tpe"))
+        self.lbl_bal_ccp_title.setText(tr("treasury.card_ccp"))
+
+        j_idx = self.tabs.indexOf(self.page_journal)
+        if j_idx >= 0:
+            self.tabs.setTabText(j_idx, tr("treasury.tab_journal"))
+        s_idx = self.tabs.indexOf(self.page_summary)
+        if s_idx >= 0:
+            self.tabs.setTabText(s_idx, tr("treasury.tab_summary"))
+
+        self.txt_search.setPlaceholderText(tr("treasury.search_placeholder"))
+        period_keys = [
+            "treasury.period_all",
+            "treasury.period_today",
+            "treasury.period_week",
+            "treasury.period_month",
+            "treasury.period_custom",
+        ]
+        for i, k in enumerate(period_keys):
+            if i < self.cbo_period.count():
+                self.cbo_period.setItemText(i, tr(k))
+        self.lbl_from.setText(tr("treasury.lbl_from"))
+        self.lbl_to.setText(tr("treasury.lbl_to"))
+
+        self.btn_dir_all.setText(tr("treasury.dir_all"))
+        self.btn_dir_in.setText(tr("treasury.dir_in"))
+        self.btn_dir_out.setText(tr("treasury.dir_out"))
+        self.btn_dir_trf.setText(tr("treasury.dir_trf"))
+
+        for code, key in (
+            ("ALL", "treasury.method_all"),
+            ("Cash", "treasury.method_Cash"),
+            ("BaridiMob", "treasury.method_BaridiMob"),
+            ("TPE", "treasury.method_TPE"),
+            ("CCP", "treasury.method_CCP"),
+        ):
+            if code in self.method_filter_buttons:
+                self.method_filter_buttons[code].setText(tr(key))
+
+        self.table.setHorizontalHeaderLabels(
+            [
+                tr("treasury.col_dt"),
+                tr("treasury.col_ref"),
+                tr("treasury.col_dir"),
+                tr("treasury.col_mode"),
+                tr("treasury.col_cat"),
+                tr("treasury.col_motif"),
+                tr("treasury.col_amount"),
+                tr("treasury.col_balance"),
+                tr("treasury.col_operator"),
+                tr("treasury.col_actions"),
+            ]
+        )
+        self.es_title.setText(tr("treasury.empty_title"))
+        self.es_desc.setText(tr("treasury.empty_desc"))
+        self.btn_empty_reset.setText(tr("treasury.btn_empty_reset"))
+        self.lbl_hints.setText(tr("treasury.footer_hints"))
+
+        self.summary_table.setHorizontalHeaderLabels(
+            [
+                tr("treasury.sum_col_mode"),
+                tr("treasury.sum_col_balance"),
+                tr("treasury.sum_col_today_in"),
+                tr("treasury.sum_col_today_out"),
+                tr("treasury.sum_col_month_in"),
+                tr("treasury.sum_col_month_out"),
+                tr("treasury.sum_col_count"),
+                tr("treasury.sum_col_ops"),
+            ]
+        )
+
+        self._render_kpis()
+        self._render_journal_table()
+        self._render_summary_table()
 
     def _apply_kpi_grid(self, compact: bool) -> None:
         if self._kpi_compact_grid is compact:
@@ -931,16 +1037,16 @@ class TreasuryTab(QWidget):
         pin = float(self._snapshot.get("period_in") or 0.0)
         pout = float(self._snapshot.get("period_out") or 0.0)
         pnet = float(self._snapshot.get("period_net") or 0.0)
-        self.lbl_period_in.setText(f"Entrées : +{format_money(pin)} DA")
-        self.lbl_period_out.setText(f"Sorties : -{format_money(pout)} DA")
+        self.lbl_period_in.setText(tr("treasury.period_in_fmt", amount=format_money(pin)))
+        self.lbl_period_out.setText(tr("treasury.period_out_fmt", amount=format_money(pout)))
         net_sign = "+" if pnet > 0.01 else ""
         net_col = "#0E7471" if pnet >= -0.01 else "#DC2626"
-        self.lbl_period_net.setText(f"Flux net : {net_sign}{format_money(pnet)} DA")
+        self.lbl_period_net.setText(tr("treasury.period_net_fmt", sign=net_sign, amount=format_money(pnet)))
         self.lbl_period_net.setStyleSheet(f"font-size: 12px; font-weight: 800; color: {net_col};")
 
         fcount = len(self._snapshot.get("movements") or [])
         tcount = int(self._snapshot.get("total_count") or fcount)
-        self.lbl_footer_info.setText(f"{fcount} mouvement(s) affiché(s) sur {tcount}")
+        self.lbl_footer_info.setText(tr("treasury.footer_count", fcount=fcount, tcount=tcount))
 
     def _render_journal_table(self) -> None:
         movs: List[Dict[str, Any]] = list(self._snapshot.get("movements") or [])
@@ -960,7 +1066,8 @@ class TreasuryTab(QWidget):
             ref = str(mov.get("reference") or mov.get("movement_code") or "—")
             direction = str(mov.get("direction") or "IN").upper()
             is_trf = bool(mov.get("is_transfer"))
-            dir_text = "Transfert" if is_trf else ("Entrée" if direction == "IN" else "Sortie")
+            dir_code = "TRANSFER" if is_trf else ("IN" if direction == "IN" else "OUT")
+            dir_text = tr(f"treasury.dir_badge_{dir_code}")
             pm = str(mov.get("payment_method") or "Cash")
             cat = str(mov.get("category") or "—")
             reason = str(mov.get("reason") or "")
@@ -968,7 +1075,7 @@ class TreasuryTab(QWidget):
             motif_txt = f"{reason}  •  {cp}" if cp and cp != "—" else reason
             amt = float(mov.get("amount") or 0.0)
             bal = float(mov.get("display_balance_after") or 0.0)
-            op = str(mov.get("operator") or "Système")
+            op = str(mov.get("operator") or tr("treasury.default_operator"))
 
             it_dt = QTableWidgetItem(ts)
             it_dt.setTextAlignment(Qt.AlignCenter)
@@ -978,6 +1085,7 @@ class TreasuryTab(QWidget):
             it_ref.setFont(bold)
 
             it_dir = QTableWidgetItem(dir_text)
+            it_dir.setData(Qt.UserRole, dir_code)
             it_dir.setTextAlignment(Qt.AlignCenter)
 
             it_pm = QTableWidgetItem(pm)
@@ -1001,8 +1109,17 @@ class TreasuryTab(QWidget):
             it_op = QTableWidgetItem(op)
             it_op.setForeground(QColor("#475569"))
 
+            row_tip = tr(
+                "treasury.row_tooltip",
+                ts=ts,
+                pm=pm,
+                cat=cat,
+                motif=motif_txt,
+                sign=sign,
+                amount=format_money(amt),
+            )
             for c_idx, item in enumerate((it_dt, it_ref, it_dir, it_pm, it_cat, it_motif, it_amt, it_bal, it_op)):
-                item.setToolTip(f"{ts} | {pm} | {cat}\n{motif_txt}\nMontant : {sign}{format_money(amt)} DA")
+                item.setToolTip(row_tip)
                 self.table.setItem(r_idx, c_idx, item)
 
             # Action cell
@@ -1012,7 +1129,7 @@ class TreasuryTab(QWidget):
             a_lay.setContentsMargins(4, 4, 4, 4)
             a_lay.setSpacing(6)
 
-            btn_det = QPushButton("Détails")
+            btn_det = QPushButton(tr("treasury.btn_details"))
             btn_det.setFixedHeight(26)
             btn_det.setCursor(Qt.PointingHandCursor)
             btn_det.setStyleSheet(
@@ -1026,15 +1143,15 @@ class TreasuryTab(QWidget):
             )
             btn_det.clicked.connect(lambda _=False, m=mov: self._open_details(m))
 
-            btn_void = QPushButton("Annuler")
+            btn_void = QPushButton(tr("treasury.btn_void"))
             btn_void.setFixedHeight(26)
             btn_void.setCursor(Qt.PointingHandCursor)
             is_manual = bool(mov.get("is_manual")) and mov.get("movement_id") is not None
             btn_void.setEnabled(is_manual)
             btn_void.setToolTip(
-                f"Annuler l'opération manuelle {mov.get('movement_code')}"
+                tr("treasury.btn_void_manual_tip", code=mov.get("movement_code"))
                 if is_manual
-                else "Opération issue de la Caisse / Versement : modifiable depuis le module d'origine"
+                else tr("treasury.btn_void_locked_tip")
             )
             btn_void.setStyleSheet(
                 """
@@ -1133,7 +1250,7 @@ class TreasuryTab(QWidget):
             op_lay.setContentsMargins(4, 4, 4, 4)
             op_lay.setSpacing(6)
 
-            b_in = QPushButton("+ Entrée")
+            b_in = QPushButton(tr("treasury.btn_entry"))
             b_in.setFixedHeight(28)
             b_in.setCursor(Qt.PointingHandCursor)
             b_in.setStyleSheet(
@@ -1141,7 +1258,7 @@ class TreasuryTab(QWidget):
             )
             b_in.clicked.connect(lambda _=False, m=code: self.open_operation_dialog("IN", default_method=m))
 
-            b_out = QPushButton("- Sortie")
+            b_out = QPushButton(tr("treasury.btn_exit"))
             b_out.setFixedHeight(28)
             b_out.setCursor(Qt.PointingHandCursor)
             b_out.setStyleSheet(
@@ -1158,7 +1275,7 @@ class TreasuryTab(QWidget):
         self.summary_table.insertRow(tot_idx)
         self.summary_table.setRowHeight(tot_idx, 46)
         total_cells = [
-            ("TOTAL TRÉSORERIE", Qt.AlignLeft | Qt.AlignVCenter, "#0F172A"),
+            (tr("treasury.sum_total_row"), Qt.AlignLeft | Qt.AlignVCenter, "#0F172A"),
             (f"{format_money(tot_bal)} DA", Qt.AlignRight | Qt.AlignVCenter, "#0E7471"),
             (f"+{format_money(tot_tin)} DA", Qt.AlignRight | Qt.AlignVCenter, "#16A34A"),
             (f"-{format_money(tot_tout)} DA", Qt.AlignRight | Qt.AlignVCenter, "#DC2626"),
@@ -1192,8 +1309,8 @@ class TreasuryTab(QWidget):
         amt = float(movement.get("amount") or 0.0)
         reply = QMessageBox.question(
             self,
-            "Confirmation d'annulation",
-            f"Voulez-vous vraiment annuler le mouvement {code} ({format_money(amt)} DA) ?",
+            tr("treasury.msg_cancel_title"),
+            tr("treasury.msg_cancel_body", code=code, amount=format_money(amt)),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -1205,7 +1322,7 @@ class TreasuryTab(QWidget):
             self.refresh_data()
             self.movementRecorded.emit()
         except Exception as exc:
-            QMessageBox.critical(self, "Erreur Annulation", str(exc))
+            QMessageBox.critical(self, tr("treasury.msg_cancel_err_title"), str(exc))
 
     def open_operation_dialog(self, direction: str = "IN", default_method: str = "Cash") -> bool:
         dlg = TreasuryOperationDialog(
@@ -1238,22 +1355,30 @@ class TreasuryTab(QWidget):
     def export_csv(self) -> None:
         movs = list(self._snapshot.get("movements") or [])
         if not movs:
-            QMessageBox.information(self, "Export CSV", "Aucun mouvement à exporter.")
+            QMessageBox.information(self, tr("treasury.export_title"), tr("treasury.export_empty"))
             return
         path, _ = QFileDialog.getSaveFileName(
             self,
-            "Exporter le Journal de Trésorerie",
+            tr("treasury.export_save_title"),
             f"tresorerie_{QDate.currentDate().toString('yyyyMMdd')}.csv",
-            "Fichiers CSV (*.csv)",
+            tr("treasury.export_filter"),
         )
         if not path:
             return
         try:
             with open(path, "w", newline="", encoding="utf-8-sig") as fh:
                 writer = csv.writer(fh, delimiter=";")
-                writer.writerow(
-                    ["Date", "Référence", "Sens", "Mode", "Catégorie", "Motif", "Tiers", "Montant", "Solde", "Opérateur"]
-                )
+                writer.writerow([
+                    tr("treasury.col_dt"),
+                    tr("treasury.col_ref"),
+                    tr("treasury.col_dir"),
+                    tr("treasury.col_mode"),
+                    tr("treasury.col_cat"),
+                    tr("treasury.col_motif"),
+                    tr("treasury.col_amount"),
+                    tr("treasury.col_balance"),
+                    tr("treasury.col_operator"),
+                ])
                 for m in movs:
                     amt = float(m.get("amount") or 0.0)
                     signed = amt if m.get("direction") == "IN" else -amt
@@ -1271,6 +1396,6 @@ class TreasuryTab(QWidget):
                             m.get("operator", ""),
                         ]
                     )
-            QMessageBox.information(self, "Export CSV", f"Journal exporté avec succès :\n{path}")
+            QMessageBox.information(self, tr("treasury.export_title"), tr("treasury.export_ok", path=path))
         except Exception as exc:
-            QMessageBox.critical(self, "Erreur Export", str(exc))
+            QMessageBox.critical(self, tr("treasury.export_err_title"), str(exc))

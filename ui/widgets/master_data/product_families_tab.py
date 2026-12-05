@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget,
                                QTableWidgetItem, QHeaderView, QPushButton, QLineEdit, 
                                QMessageBox)
 from PySide6.QtCore import Qt
+from i18n import get_translator, is_rtl, tr
 from .dialogs import ProductFamilyDialog
 
 class ProductFamiliesTab(QWidget):
@@ -15,6 +16,9 @@ class ProductFamiliesTab(QWidget):
         super().__init__()
         self.manager = manager
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+        self.load_data()
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -31,21 +35,21 @@ class ProductFamiliesTab(QWidget):
         
         from ui.theme_tokens import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, DANGER_OUTLINE_QSS, CLEAN_TABLE_QSS
         from ui.icons import apply_button_icon
-        btn_add = QPushButton("Ajouter Famille")
-        apply_button_icon(btn_add, "plus_white", 15)
-        btn_add.setMinimumHeight(35)
-        btn_add.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_add.clicked.connect(self.open_add_dialog)
+        self.btn_add = QPushButton()
+        apply_button_icon(self.btn_add, "plus_white", 15)
+        self.btn_add.setMinimumHeight(35)
+        self.btn_add.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_add.clicked.connect(self.open_add_dialog)
 
-        btn_refresh = QPushButton("Actualiser")
-        apply_button_icon(btn_refresh, "refresh", 15)
-        btn_refresh.setMinimumHeight(35)
-        btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_refresh.clicked.connect(self.load_data)
+        self.btn_refresh = QPushButton()
+        apply_button_icon(self.btn_refresh, "refresh", 15)
+        self.btn_refresh.setMinimumHeight(35)
+        self.btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_refresh.clicked.connect(self.load_data)
         
         toolbar.addWidget(self.search_input, 1)
-        toolbar.addWidget(btn_add)
-        toolbar.addWidget(btn_refresh)
+        toolbar.addWidget(self.btn_add)
+        toolbar.addWidget(self.btn_refresh)
         layout.addLayout(toolbar)
 
         # --- Tableau (Table) ---
@@ -92,7 +96,17 @@ class ProductFamiliesTab(QWidget):
         actions.addWidget(self.btn_delete)
         layout.addLayout(actions)
 
-        self.load_data()
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.search_input.setPlaceholderText(tr("master_data.families.search_placeholder"))
+        self.btn_add.setText(tr("master_data.families.btn_add"))
+        self.btn_refresh.setText(tr("master_data.families.btn_refresh"))
+        self.table.setHorizontalHeaderLabels([
+            tr("master_data.families.headers.id"),
+            tr("master_data.families.headers.name"),
+        ])
+        self.btn_edit.setText(tr("master_data.families.btn_edit"))
+        self.btn_delete.setText(tr("master_data.families.btn_delete"))
 
     def _create_centered_item(self, text, is_numeric=False):
         """دالة مساعدة لإنشاء عنصر جدول محاذى للمركز مع دعم الترتيب الرقمي."""
@@ -155,7 +169,7 @@ class ProductFamiliesTab(QWidget):
                 self.manager.families.add_family(new_data['Family_Name'])
                 self.load_data()
             except Exception as e:
-                QMessageBox.critical(self, "Erreur", f"Échec de l'ajout : {e}")
+                QMessageBox.critical(self, tr("master_data.families.title_error"), tr("master_data.families.msg_add_fail", error=e))
 
     def open_edit_dialog(self):
         """تعديل العائلة المختارة عند النقر المزدوج أو ضغط الزر."""
@@ -174,18 +188,18 @@ class ProductFamiliesTab(QWidget):
                 self.manager.families.update_family(item_data['Family_ID'], new_data['Family_Name'])
                 self.load_data()
             except Exception as e:
-                QMessageBox.critical(self, "Erreur", f"Échec de la modification : {e}")
+                QMessageBox.critical(self, tr("master_data.families.title_error"), tr("master_data.families.msg_edit_fail", error=e))
 
     def delete_family(self):
         """حذف العائلة المختارة مع التحقق من الارتباطات بمنتجات أخرى."""
         row = self.table.currentRow()
         if row < 0:
-            QMessageBox.warning(self, "Avertissement", "Veuillez sélectionner une famille à supprimer.")
+            QMessageBox.warning(self, tr("master_data.families.title_warning"), tr("master_data.families.msg_select_delete"))
             return
         
         item_data = self.table.item(row, 0).data(Qt.UserRole)
-        confirm = QMessageBox.question(self, "Confirmation", 
-                                     f"Supprimer la famille '{item_data['Family_Name']}' ?",
+        confirm = QMessageBox.question(self, tr("master_data.families.title_confirm"), 
+                                     tr("master_data.families.msg_delete_confirm", name=item_data['Family_Name']),
                                      QMessageBox.Yes | QMessageBox.No)
         
         if confirm == QMessageBox.Yes:
@@ -195,6 +209,6 @@ class ProductFamiliesTab(QWidget):
                 if success:
                     self.load_data()
                 else:
-                    QMessageBox.warning(self, "Erreur", msg)
+                    QMessageBox.warning(self, tr("master_data.families.title_error"), msg)
             except Exception as e:
-                QMessageBox.critical(self, "Erreur", f"Erreur système : {e}")
+                QMessageBox.critical(self, tr("master_data.families.title_error"), tr("master_data.families.msg_system_error", error=e))

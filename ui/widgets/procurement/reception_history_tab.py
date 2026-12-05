@@ -26,6 +26,7 @@ from .reception_dialog import ReceptionDialog
 from ui.formatting import format_money, _to_decimal
 from ui.widgets.settings.pdf.pdf_stamp import fit_stamp_size_cm, get_active_stamp, SignatureFooter
 from ui.widgets.settings.local_settings import get_local_settings_store
+from i18n import get_translator, is_rtl, tr
 
 class NumericTableWidgetItem(QTableWidgetItem):
     def __lt__(self, other):
@@ -48,7 +49,9 @@ class ReceptionHistoryTab(QWidget):
     def __init__(self, manager):
         super().__init__()
         self.manager = manager
+        self._ui_ready = False
         self.init_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -56,7 +59,7 @@ class ReceptionHistoryTab(QWidget):
         # --- Toolbar ---
         toolbar = QHBoxLayout()
         
-        self.lbl_date = QLabel("Date :")
+        self.lbl_date = QLabel()
         self.date_from = QDateEdit()
         self.date_from.setCalendarPopup(True)
         self.date_from.setDisplayFormat("yyyy-MM-dd")
@@ -64,7 +67,7 @@ class ReceptionHistoryTab(QWidget):
         self.date_from.setDate(QDate(current_date.year(), current_date.month(), 1))
         self.date_from.dateChanged.connect(self.load_data)
 
-        self.lbl_to = QLabel("à")
+        self.lbl_to = QLabel()
         self.date_to = QDateEdit()
         self.date_to.setCalendarPopup(True)
         self.date_to.setDisplayFormat("yyyy-MM-dd")
@@ -73,54 +76,53 @@ class ReceptionHistoryTab(QWidget):
 
         from ui.theme_tokens import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Rechercher...")
         self.search_input.textChanged.connect(self.load_data)
         
         # --- [جديد] فلتر الموردين ---
         self.supplier_filter = QComboBox()
         self.supplier_filter.setFixedWidth(200)
-        self.supplier_filter.addItem("Tous les fournisseurs")
+        self.supplier_filter.addItem("", None)
         self.load_suppliers() # تعبئة القائمة
         self.supplier_filter.currentTextChanged.connect(self.load_data)
         # -----------------------------
 
         self.status_filter = QComboBox()
         from ui.icons import get_duotone_icon
-        for st_lbl, st_ic in [
-            ("Tous", "filter"),
-            ("Terminée", "kpi_recovered"),
-            ("Variance détectée", "alert_warning"),
-            ("Pending Audit", "kpi_overdue"),
-            ("Avec notes", "statement"),
-        ]:
-            self.status_filter.addItem(get_duotone_icon(st_ic, 15), st_lbl)
+        self._status_filter_items = [
+            ("procurement.reception_history.status_all", "ALL", "filter"),
+            ("procurement.reception_history.status_completed", "Terminée", "kpi_recovered"),
+            ("procurement.reception_history.status_variance", "Variance détectée", "alert_warning"),
+            ("procurement.reception_history.status_pending_audit", "Pending Audit", "kpi_overdue"),
+            ("procurement.reception_history.status_with_notes", "Avec notes", "statement"),
+        ]
+        for key, code, st_ic in self._status_filter_items:
+            self.status_filter.addItem(get_duotone_icon(st_ic, 15), tr(key), code)
         self.status_filter.currentTextChanged.connect(self.load_data)
         
         from ui.icons import apply_button_icon
-        btn_refresh = QPushButton("Actualiser")
-        apply_button_icon(btn_refresh, "refresh", 15)
-        btn_refresh.setMinimumHeight(34)
-        btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_refresh.clicked.connect(self.load_data)
+        self.btn_refresh = QPushButton()
+        apply_button_icon(self.btn_refresh, "refresh", 15)
+        self.btn_refresh.setMinimumHeight(34)
+        self.btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_refresh.clicked.connect(self.load_data)
 
-        self.btn_new_direct_bl = QPushButton("Nouveau BL Direct")
+        self.btn_new_direct_bl = QPushButton()
         apply_button_icon(self.btn_new_direct_bl, "plus_white", 15)
         self.btn_new_direct_bl.setMinimumHeight(34)
         self.btn_new_direct_bl.setStyleSheet(PRIMARY_CTA_QSS)
-        self.btn_new_direct_bl.setToolTip("Créer un Bon de Livraison directement lié à un fournisseur sans Bon de Commande")
         self.btn_new_direct_bl.clicked.connect(self.create_direct_reception)
         
-        btn_edit = QPushButton("Modifier")
-        apply_button_icon(btn_edit, "edit", 15)
-        btn_edit.setMinimumHeight(34)
-        btn_edit.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_edit.clicked.connect(self.edit_reception)
+        self.btn_edit = QPushButton()
+        apply_button_icon(self.btn_edit, "edit", 15)
+        self.btn_edit.setMinimumHeight(34)
+        self.btn_edit.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_edit.clicked.connect(self.edit_reception)
 
-        btn_pdf = QPushButton("PDF")
-        apply_button_icon(btn_pdf, "pdf_doc", 15)
-        btn_pdf.setMinimumHeight(34)
-        btn_pdf.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_pdf.clicked.connect(self.export_reception_pdf)
+        self.btn_pdf = QPushButton()
+        apply_button_icon(self.btn_pdf, "pdf_doc", 15)
+        self.btn_pdf.setMinimumHeight(34)
+        self.btn_pdf.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_pdf.clicked.connect(self.export_reception_pdf)
         
         toolbar.addWidget(self.lbl_date)
         toolbar.addWidget(self.date_from)
@@ -130,18 +132,16 @@ class ReceptionHistoryTab(QWidget):
         toolbar.addWidget(self.search_input)
         toolbar.addWidget(self.supplier_filter) # إضافة الفلتر هنا
         toolbar.addWidget(self.status_filter)
-        toolbar.addWidget(btn_refresh)
+        toolbar.addWidget(self.btn_refresh)
         toolbar.addWidget(self.btn_new_direct_bl)
-        toolbar.addWidget(btn_edit)
-        toolbar.addWidget(btn_pdf)
+        toolbar.addWidget(self.btn_edit)
+        toolbar.addWidget(self.btn_pdf)
         
         layout.addLayout(toolbar)
 
         # --- Table ---
         self.table = QTableWidget()
-        columns = ["ID (BR)", "Réf. Facture", "Fournisseur", "Date", "Total HT", "Total TVA", "Remise", "Total TTC", "Origine (PO)"]    
-        self.table.setColumnCount(len(columns))
-        self.table.setHorizontalHeaderLabels(columns)
+        self.table.setColumnCount(9)
         self.table.setColumnHidden(5, True)  # TVA non requise dans Bons de Réceptions
         
         self.table.setSortingEnabled(True)
@@ -158,7 +158,43 @@ class ReceptionHistoryTab(QWidget):
         self.table.doubleClicked.connect(self.edit_reception)
         
         layout.addWidget(self.table)
+        self.retranslate_ui()
         self.load_data()
+        self._ui_ready = True
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.lbl_date.setText(tr("procurement.reception_history.lbl_date"))
+        self.lbl_to.setText(tr("procurement.reception_history.lbl_to"))
+        self.search_input.setPlaceholderText(tr("procurement.reception_history.search_placeholder"))
+
+        self.supplier_filter.blockSignals(True)
+        if self.supplier_filter.count() > 0:
+            self.supplier_filter.setItemText(0, tr("procurement.reception_history.all_suppliers"))
+        self.supplier_filter.blockSignals(False)
+
+        self.status_filter.blockSignals(True)
+        for idx, (key, _code, _ic) in enumerate(self._status_filter_items):
+            if idx < self.status_filter.count():
+                self.status_filter.setItemText(idx, tr(key))
+        self.status_filter.blockSignals(False)
+
+        self.btn_refresh.setText(tr("procurement.reception_history.btn_refresh"))
+        self.btn_new_direct_bl.setText(tr("procurement.reception_history.btn_new_direct_bl"))
+        self.btn_new_direct_bl.setToolTip(tr("procurement.reception_history.btn_new_direct_bl_tooltip"))
+        self.btn_edit.setText(tr("procurement.reception_history.btn_edit"))
+        self.btn_pdf.setText(tr("procurement.reception_history.btn_pdf"))
+
+        headers = get_translator().t("procurement.reception_history.headers")
+        if isinstance(headers, list) and len(headers) == 9:
+            self.table.setHorizontalHeaderLabels(headers)
+        else:
+            self.table.setHorizontalHeaderLabels([
+                "ID (BR)", "Réf. Facture", "Fournisseur", "Date", "Total HT", "Total TVA", "Remise", "Total TTC", "Origine (PO)"
+            ])
+
+        if self._ui_ready:
+            self.load_data()
 
     def load_suppliers(self):
         """[جديد] تحميل قائمة الموردين في الفلتر"""
@@ -187,8 +223,8 @@ class ReceptionHistoryTab(QWidget):
         # فتح مربع حوار للنصوص المتعددة الأسطر
         text, ok = QInputDialog.getMultiLineText(
             self, 
-            "Réclamation / Note Générale", 
-            f"Saisir une note pour le Bon #{br_id} :", 
+            tr("procurement.reception_history.note_dialog_title"), 
+            tr("procurement.reception_history.note_dialog_prompt", br_id=br_id), 
             current_note
         )
         
@@ -197,12 +233,12 @@ class ReceptionHistoryTab(QWidget):
             if hasattr(self.manager.reception, 'update_variance_note'):
                 success = self.manager.reception.update_variance_note(br_id, text.strip())
                 if success:
-                    QMessageBox.information(self, "Succès", "Note enregistrée avec succès.")
+                    QMessageBox.information(self, tr("common.success"), tr("procurement.reception_history.msg_note_saved"))
                     self.load_data() # تحديث الجدول لإظهار التغييرات (الأيقونات أو الألوان)
                 else:
-                    QMessageBox.critical(self, "Erreur", "Échec de l'enregistrement.")
+                    QMessageBox.critical(self, tr("common.error"), tr("procurement.reception_history.msg_note_failed"))
             else:
-                QMessageBox.warning(self, "Erreur", "Fonction update_variance_note introuvable dans le Manager.")
+                QMessageBox.warning(self, tr("common.error"), tr("procurement.reception_history.msg_note_missing_fn"))
 
     def show_context_menu(self, pos):
         index = self.table.indexAt(pos)
@@ -212,26 +248,26 @@ class ReceptionHistoryTab(QWidget):
         menu = QMenu(self)
         
         # خيار التعديل
-        action_edit = QAction(get_duotone_icon("edit", 16), "Modifier la réception", self)
+        action_edit = QAction(get_duotone_icon("edit", 16), tr("procurement.reception_history.ctx_edit"), self)
         action_edit.triggered.connect(self.edit_reception)
         menu.addAction(action_edit)
 
         # [جديد] خيار إضافة/تعديل ملاحظة
-        action_note = QAction(get_duotone_icon("reclamations", 16), "Ajouter une Réclamation / Note", self)
+        action_note = QAction(get_duotone_icon("reclamations", 16), tr("procurement.reception_history.ctx_note"), self)
         action_note.triggered.connect(self.open_reclamation_dialog)
         menu.addAction(action_note)
 
         menu.addSeparator()
 
         # خيار الـ PDF
-        action_pdf = QAction(get_duotone_icon("pdf_doc", 16), "Exporter PDF", self)
+        action_pdf = QAction(get_duotone_icon("pdf_doc", 16), tr("procurement.reception_history.ctx_pdf"), self)
         action_pdf.triggered.connect(self.export_reception_pdf)
         menu.addAction(action_pdf)
 
         menu.addSeparator()
 
         # خيار الـ Avoir
-        action_avoir = QAction(get_duotone_icon("return_arrow", 16), "Créer un Avoir (Retour)", self)
+        action_avoir = QAction(get_duotone_icon("return_arrow", 16), tr("procurement.reception_history.ctx_avoir"), self)
         action_avoir.triggered.connect(self.trigger_create_avoir)
         menu.addAction(action_avoir)
 
@@ -252,7 +288,7 @@ class ReceptionHistoryTab(QWidget):
         if full_data:
             self.request_create_avoir.emit(full_data)
         else:
-            QMessageBox.warning(self, "Erreur", "Impossible de charger les détails.")
+            QMessageBox.warning(self, tr("common.error"), tr("procurement.reception_history.msg_load_details_failed"))
 
     def _create_centered_item(self, text, is_numeric=False, raw_value=None):
         if is_numeric:
@@ -306,9 +342,10 @@ class ReceptionHistoryTab(QWidget):
             to_date = datetime.combine(self.date_to.date().toPyDate(), datetime.max.time())
             
             search_txt = self.search_input.text().lower().strip()
-            filter_status = self.status_filter.currentText()
+            filter_status = self.status_filter.currentData()
             
             # [جديد] الحصول على المورد المختار
+            supplier_idx = self.supplier_filter.currentIndex()
             supplier_sel = self.supplier_filter.currentText()
 
             # 2. مجموعة لتتبع المعرفات المضافة (منع التكرار)
@@ -334,7 +371,7 @@ class ReceptionHistoryTab(QWidget):
                     pass 
 
                 # 4. فلترة المورد (جديد)
-                if supplier_sel != "Tous les fournisseurs" and reception.get('Supplier_Name') != supplier_sel:
+                if supplier_idx > 0 and reception.get('Supplier_Name') != supplier_sel:
                     continue
 
                 # 5. البحث النصي
@@ -355,7 +392,7 @@ class ReceptionHistoryTab(QWidget):
                     if not has_notes: status_match = False
                 elif filter_status == "Variance détectée":
                     if not self._has_variance_notes(po_id): status_match = False
-                elif filter_status != "Tous" and filter_status != db_status:
+                elif filter_status not in (None, "ALL") and filter_status != db_status:
                     status_match = False
                 
                 if not status_match:
@@ -392,7 +429,13 @@ class ReceptionHistoryTab(QWidget):
                 self.table.setItem(row, 5, self._create_centered_item(format_money(total_tva), is_numeric=True, raw_value=total_tva))
                 self.table.setItem(row, 6, self._create_centered_item(format_money(remise), is_numeric=True, raw_value=remise))
                 self.table.setItem(row, 7, self._create_centered_item(format_money(total_ttc), is_numeric=True, raw_value=total_ttc))
-                self.table.setItem(row, 8, self._create_centered_item(f"BC #{po_id}" if po_id else "Direct (Sans BC)"))
+                self.table.setItem(
+                    row, 8,
+                    self._create_centered_item(
+                        tr("procurement.reception_history.origin_po", po_id=po_id)
+                        if po_id else tr("procurement.reception_history.origin_direct")
+                    )
+                )
                 
                 self.table.item(row, 0).setData(Qt.UserRole, reception)
                 
@@ -444,7 +487,7 @@ class ReceptionHistoryTab(QWidget):
                 self.load_data()
         except Exception as e:
             logging.error(f"Error creating direct BL reception: {str(e)}")
-            QMessageBox.critical(self, "Erreur", f"Impossible de créer un BL direct :\n{str(e)}")
+            QMessageBox.critical(self, tr("common.error"), tr("procurement.reception_history.msg_direct_bl_failed", error=str(e)))
 
     def edit_reception(self):
         """
@@ -453,7 +496,7 @@ class ReceptionHistoryTab(QWidget):
         try:
             row = self.table.currentRow()
             if row < 0:
-                QMessageBox.warning(self, "Attention", "Veuillez sélectionner une réception dans le tableau.")
+                QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.reception_history.msg_select_reception"))
                 return
             
             item = self.table.item(row, 0)
@@ -461,14 +504,14 @@ class ReceptionHistoryTab(QWidget):
 
             reception = item.data(Qt.UserRole)
             if not reception:
-                QMessageBox.critical(self, "Erreur", "Données de réception introuvables.")
+                QMessageBox.critical(self, tr("common.error"), tr("procurement.reception_history.msg_reception_not_found"))
                 return
 
             br_id = reception.get('BR_ID')
             po_id = reception.get('PO_ID')
 
             if not br_id:
-                QMessageBox.critical(self, "Erreur", "ID de réception (BR_ID) manquant.")
+                QMessageBox.critical(self, tr("common.error"), tr("procurement.reception_history.msg_missing_br_id"))
                 return
 
             logging.info(f"Ouverture modification BR: {br_id}, PO: {po_id}")
@@ -509,19 +552,19 @@ class ReceptionHistoryTab(QWidget):
                 
         except Exception as e:
             logging.error(f"Error editing reception: {str(e)}")
-            QMessageBox.critical(self, "Erreur", f"Impossible d'ouvrir la modification :\n{str(e)}")
+            QMessageBox.critical(self, tr("common.error"), tr("procurement.reception_history.msg_open_edit_failed", error=str(e)))
 
     def export_reception_pdf(self):
         """
         تصدير ملف PDF مع التفاف النص وإظهار الباركود.
         """
         if not HAS_REPORTLAB:
-            QMessageBox.warning(self, "Erreur", "La bibliothèque 'reportlab' n'est pas installée.")
+            QMessageBox.warning(self, tr("common.error"), tr("procurement.reception_history.msg_no_reportlab"))
             return
 
         row = self.table.currentRow()
         if row < 0:
-            QMessageBox.warning(self, "Attention", "Veuillez sélectionner une réception à exporter.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.reception_history.msg_select_export"))
             return
 
         item = self.table.item(row, 0)
@@ -532,13 +575,18 @@ class ReceptionHistoryTab(QWidget):
             # جلب البيانات التفصيلية
             full_data = self.manager.reception.get_reception_details(br_id)
             if not full_data:
-                QMessageBox.warning(self, "Erreur", "Impossible de récupérer les détails.")
+                QMessageBox.warning(self, tr("common.error"), tr("procurement.reception_history.msg_fetch_details_failed"))
                 return
 
             header = full_data['Header']
             batches = full_data['Batches']
 
-            path, _ = QFileDialog.getSaveFileName(self, "Enregistrer PDF", f"Bon_Reception_BR_{br_id}.pdf", "Fichiers PDF (*.pdf)")
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                tr("procurement.reception_history.save_pdf_title"),
+                f"Bon_Reception_BR_{br_id}.pdf",
+                tr("procurement.reception_history.pdf_filter")
+            )
             if not path: return
 
             # إعداد الصفحة
@@ -669,7 +717,7 @@ class ReceptionHistoryTab(QWidget):
 
         except Exception as e:
             logging.error(f"PDF Error: {e}")
-            QMessageBox.critical(self, "Erreur", f"Échec PDF : {e}")
+            QMessageBox.critical(self, tr("common.error"), tr("procurement.reception_history.msg_pdf_failed", error=e))
 
     def show_history_for_po(self, po_id):
         """تصفية السجل لعرض استلامات طلب محدد فقط"""
