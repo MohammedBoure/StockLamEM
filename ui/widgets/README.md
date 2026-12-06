@@ -19,3 +19,7 @@ Conformément à l'architecture modulaire 1-pour-1 de la barre de navigation lat
 - `history/` (`Page 7 : Traçabilité`) : Vue de traçabilité complète des mouvements de stock internes et externes (`MovementHistoryTab`) avec champ unique unifié de recherche et scan code-barres/`N° de Série` et suivi des `Bon de Sortie` et `Bon de Retour`.
 - `users/` (`Page 5 : Utilisateurs`) : Gestion des comptes utilisateurs (`UserManagementTab`, `UserDialog`), des rôles et de la matrice complète des autorisations RBAC.
 - `settings/` (`Page 4 : Paramètres`) : Paramètres de configuration système, imprimantes et sauvegardes automatiques (`SettingsWidget`).
+
+## Composants Partagés
+
+- `flow_layout.py` : Layout adaptatif avec retour à la ligne automatique (`FlowLayout`) pour les barres d'outils, filtres et barres d'actions PySide6, avec support RTL.
