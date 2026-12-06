@@ -700,15 +700,21 @@ class ReceptionDialogLogicMixin:
             batch_mgr = InventoryBatchManager(self.manager.db)
 
         po_id = self.po_data.get('PO_ID') or 0
-        if hasattr(batch_mgr, 'get_barcode_prefix_for_po'):
+        if self.br_id and hasattr(batch_mgr, 'get_next_reception_barcode'):
+            next_barcode = batch_mgr.get_next_reception_barcode(self.br_id, po_id=po_id)
+        elif hasattr(batch_mgr, 'get_barcode_prefix_for_br'):
+            next_barcode = batch_mgr.generate_smart_barcode(
+                batch_mgr.get_barcode_prefix_for_br(self.br_id), 1
+            )
+        else:
+            next_barcode = batch_mgr.get_next_smart_barcode(po_id)
+
+        if self.br_id and str(next_barcode).startswith(f"BR{self.br_id}-"):
+            base_prefix = f"BR{self.br_id}-"
+        elif hasattr(batch_mgr, 'get_barcode_prefix_for_po'):
             base_prefix = batch_mgr.get_barcode_prefix_for_po(po_id)
         else:
             base_prefix = str(po_id)
-
-        if self.br_id and hasattr(batch_mgr, 'get_next_reception_barcode'):
-            next_barcode = batch_mgr.get_next_reception_barcode(self.br_id, po_id=po_id)
-        else:
-            next_barcode = batch_mgr.get_next_smart_barcode(po_id)
 
         if hasattr(batch_mgr, 'extract_smart_barcode_serial'):
             serial = batch_mgr.extract_smart_barcode_serial(next_barcode, base_prefix) or 0

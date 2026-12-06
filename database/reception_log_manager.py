@@ -73,14 +73,21 @@ class ReceptionLogManager:
         return row[0] if row else None
 
     def _generate_next_reception_barcode(self, cursor, br_id, exclude_batch_id=None, po_id=None):
-        po_id = self._get_reception_po_id(cursor, br_id, po_id)
-        prefix = InventoryBatchManager.get_barcode_prefix_for_po(po_id) if po_id else f"BR{br_id}-"
-        query = """
-            SELECT Internal_Barcode
-            FROM Inventory_Batches
-            WHERE BR_ID = %s AND Internal_Barcode LIKE %s
-        """
-        params = [br_id, f"{prefix}%"]
+        prefix = InventoryBatchManager.get_barcode_prefix_for_br(br_id)
+        if br_id:
+            query = """
+                SELECT Internal_Barcode
+                FROM Inventory_Batches
+                WHERE BR_ID = %s AND Internal_Barcode LIKE %s
+            """
+            params = [br_id, f"{prefix}%"]
+        else:
+            query = """
+                SELECT Internal_Barcode
+                FROM Inventory_Batches
+                WHERE Internal_Barcode LIKE %s
+            """
+            params = [f"{prefix}%"]
         if exclude_batch_id:
             query += " AND Batch_ID <> %s"
             params.append(exclude_batch_id)
@@ -95,25 +102,25 @@ class ReceptionLogManager:
                 max_serial = max(max_serial, serial)
 
         serial = max_serial + 1
-        barcode = InventoryBatchManager.generate_smart_barcode(prefix, serial)
-        while self._barcode_exists(cursor, barcode, exclude_batch_id):
-            serial += 1
+        for _ in range(10000):
             barcode = InventoryBatchManager.generate_smart_barcode(prefix, serial)
-        return barcode
+            if not self._barcode_exists(cursor, barcode, exclude_batch_id):
+                return barcode
+            serial += 1
+        raise RuntimeError(f"Impossible de générer un code-barres unique pour le BR #{br_id}.")
 
     def _allocate_reception_barcode(self, cursor, br_id, preferred_barcode=None, exclude_batch_id=None, po_id=None):
-        po_id = self._get_reception_po_id(cursor, br_id, po_id)
-        expected_prefix = (
-            InventoryBatchManager.get_barcode_prefix_for_po(po_id)
-            if po_id else f"BR{br_id}-"
-        )
+        expected_prefix = InventoryBatchManager.get_barcode_prefix_for_br(br_id)
         preferred_barcode = str(preferred_barcode).strip() if preferred_barcode else None
-        if preferred_barcode and preferred_barcode != '---':
-            # Accept any preferred barcode directly without prefix or uniqueness enforcement
-            # since Internal_Barcode is no longer strictly unique per batch (manufacturer barcodes)
+        if (
+            preferred_barcode
+            and preferred_barcode != '---'
+            and InventoryBatchManager.extract_smart_barcode_serial(preferred_barcode, expected_prefix) is not None
+            and not self._barcode_exists(cursor, preferred_barcode, exclude_batch_id)
+        ):
             return preferred_barcode
 
-        return self._generate_next_reception_barcode(cursor, br_id, exclude_batch_id, po_id)
+        return self._generate_next_reception_barcode(cursor, br_id, exclude_batch_id)
 
     @staticmethod
     def _is_duplicate_key_error(error):
@@ -992,7 +999,7 @@ class ReceptionLogManager:
             receipt_id = cursor.lastrowid
 
             # 2. إدخال المنتجات (Batches)
-            po_id = header_data.get('PO_ID') or receipt_id
+            po_id = header_data.get('PO_ID')
 
             for i, item in enumerate(items):
                 smart_barcode = self._allocate_reception_barcode(

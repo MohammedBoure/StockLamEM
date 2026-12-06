@@ -21,6 +21,18 @@ class InventoryBatchManager:
         self.stock_movement_log = StockMovementLogManager(db_instance)
 
     @staticmethod
+    def get_barcode_prefix_for_br(br_id) -> str:
+        """
+        Return the reception barcode prefix scoped to one Bon de Réception (BR_ID).
+
+        Example: BR_ID=15 -> 'BR15-' (barcodes: BR15-001, BR15-002, ...).
+        """
+        br_text = str(br_id or "").strip()
+        if br_text and br_text != "0":
+            return f"BR{br_text}-"
+        return f"BR{datetime.now().strftime('%y')}-"
+
+    @staticmethod
     def get_barcode_prefix_for_po(po_id):
         """
         Return the legacy reception barcode prefix.
@@ -65,7 +77,7 @@ class InventoryBatchManager:
 
             final_barcode = internal_barcode
             if not final_barcode:
-                prefix = self.get_barcode_prefix_for_po(po_id) if po_id else (f"BR{br_id}-" if br_id else "STK")
+                prefix = self.get_barcode_prefix_for_br(br_id) if br_id else (self.get_barcode_prefix_for_po(po_id) if po_id else "STK")
                 final_barcode = self.generate_smart_barcode(prefix, item_index)
 
             # التحقق من وجود نفس الباركود في نفس الموقع لدمج الكمية
@@ -216,35 +228,37 @@ class InventoryBatchManager:
 
     def get_next_reception_barcode(self, br_id, po_id=None):
         """
-        Return the next barcode for a reception while preserving the old shape.
+        Return the next barcode scoped to one Bon de Réception: BR<BR_ID>-<NNN>.
 
-        The serial is first based on existing rows in the current BR, then it
-        skips any value already used anywhere in Inventory_Batches. This keeps
-        BR editing stable and prevents collisions across multiple BRs for the
-        same PO.
+        Uses BR_ID as the sole identifier prefix (independent of PO_ID) and checks
+        Inventory_Batches globally so multiple receptions or locations never collide.
         """
-        prefix = None
+        prefix = self.get_barcode_prefix_for_br(br_id)
         try:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor()
-                if not po_id and br_id:
-                    cursor.execute("SELECT PO_ID FROM Reception_Log WHERE BR_ID = %s", (br_id,))
-                    row = cursor.fetchone()
-                    po_id = row[0] if row else None
-
-                prefix = self.get_barcode_prefix_for_po(po_id) if po_id else f"BR{br_id}-"
-                cursor.execute(
-                    """
-                    SELECT Internal_Barcode
-                    FROM Inventory_Batches
-                    WHERE BR_ID = %s AND Internal_Barcode LIKE %s
-                    """,
-                    (br_id, f"{prefix}%")
-                )
+                if br_id:
+                    cursor.execute(
+                        """
+                        SELECT Internal_Barcode
+                        FROM Inventory_Batches
+                        WHERE BR_ID = %s AND Internal_Barcode LIKE %s
+                        """,
+                        (br_id, f"{prefix}%")
+                    )
+                else:
+                    cursor.execute(
+                        """
+                        SELECT Internal_Barcode
+                        FROM Inventory_Batches
+                        WHERE Internal_Barcode LIKE %s
+                        """,
+                        (f"{prefix}%",)
+                    )
 
                 max_serial = 0
                 for row in cursor.fetchall():
-                    barcode = row[0] if row else None
+                    barcode = row[0] if not isinstance(row, dict) else row.get("Internal_Barcode")
                     serial = self.extract_smart_barcode_serial(barcode, prefix)
                     if serial is not None:
                         max_serial = max(max_serial, serial)
@@ -258,8 +272,6 @@ class InventoryBatchManager:
 
         except Exception as e:
             logging.error(f"Error getting next reception barcode: {e}")
-            if not prefix:
-                prefix = self.get_barcode_prefix_for_po(po_id) if po_id else f"BR{br_id}-"
             return self.generate_smart_barcode(prefix, 1)
 
     def is_barcode_exists_in_db(self, barcode):
@@ -765,7 +777,7 @@ class InventoryBatchManager:
                 data['Location_ID'] = self._resolve_default_location_id(cursor)
 
             # 1. توليد الباركود إذا لم يكن موجوداً
-            prefix = self.get_barcode_prefix_for_po(po_id) if po_id else (f"BR{br_id}-" if br_id else "STK")
+            prefix = self.get_barcode_prefix_for_br(br_id) if br_id else (self.get_barcode_prefix_for_po(po_id) if po_id else "STK")
             final_barcode = internal_barcode
             barcode_was_provided = bool(final_barcode)
             if not final_barcode:
@@ -1080,6 +1092,39 @@ class InventoryBatchManager:
         )
         return int(cursor.lastrowid)
 
+    def _generate_next_br_barcode(self, cursor, br_id: int) -> str:
+        """
+        Generates the next smart barcode (BR<BR_ID>-<NNN>, e.g. BR15-001) scoped
+        to the Bon de Réception (BR_ID) and globally unique across Inventory_Batches.
+        """
+        prefix = self.get_barcode_prefix_for_br(br_id)
+        cursor.execute(
+            """
+            SELECT Internal_Barcode
+            FROM Inventory_Batches
+            WHERE BR_ID = %s AND Internal_Barcode LIKE %s
+            """,
+            (br_id, f"{prefix}%"),
+        )
+        max_serial = 0
+        for row in cursor.fetchall() or []:
+            bc = row[0] if not isinstance(row, dict) else row.get("Internal_Barcode")
+            serial = self.extract_smart_barcode_serial(bc, prefix)
+            if serial is not None:
+                max_serial = max(max_serial, serial)
+
+        next_serial = max_serial + 1
+        for _ in range(10000):
+            candidate = self.generate_smart_barcode(prefix, next_serial)
+            cursor.execute(
+                "SELECT Batch_ID FROM Inventory_Batches WHERE Internal_Barcode = %s LIMIT 1",
+                (candidate,),
+            )
+            if not cursor.fetchone():
+                return candidate
+            next_serial += 1
+        raise RuntimeError(f"Impossible de générer un code-barres unique pour le BR #{br_id}.")
+
     def _generate_next_po_barcode(self, cursor, po_id: int) -> str:
         """
         Generates the next smart barcode (<PO_ID><NNN>, e.g. 2618001) scoped across
@@ -1154,7 +1199,7 @@ class InventoryBatchManager:
             br_id = self._get_or_create_quick_reception(
                 cursor, po_id, supplier_id, bl_number=bl_number, user_id=user_id
             )
-            final_barcode = self._generate_next_po_barcode(cursor, po_id)
+            final_barcode = self._generate_next_br_barcode(cursor, br_id)
 
             query = """
                 INSERT INTO Inventory_Batches
