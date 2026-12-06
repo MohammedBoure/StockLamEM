@@ -7,11 +7,11 @@ financial outflow operations linked directly to Treasury_Movements (حركة ا�
 """
 
 import logging
-import uuid
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
+from database.document_code_generator import next_sequential_code
 from database.treasury_manager import TreasuryManager, normalize_treasury_method
 
 logger = logging.getLogger("StockLam.Database.DechargeManager")
@@ -250,8 +250,9 @@ class DechargeManager:
         if len(dt_str) == 10:
             dt_str = f"{dt_str} {datetime.now().strftime('%H:%M:%S')}"
 
-        # Resolve type name
+        # Resolve type name and allocate next sequential Decharge_Code
         type_name = "Décharge"
+        code = None
         conn_lookup = self._get_connection()
         if conn_lookup is not None:
             cur_l = conn_lookup.cursor(dictionary=True)
@@ -261,12 +262,14 @@ class DechargeManager:
                 if not tr:
                     raise ValueError("Type de décharge introuvable.")
                 type_name = str(tr["Type_Name"])
+                code, _, _ = next_sequential_code(cur_l, "Decharges", "Decharge_Code", "DCH")
             finally:
                 cur_l.close()
                 self._close_conn(conn_lookup)
 
         reason_clean = str(reason or "").strip() or f"Décharge — {type_name}"
-        code = f"DCH-{datetime.now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
+        if not code:
+            code = f"DCH-{datetime.now().strftime('%y')}00001"
 
         # 1. Record outflow in Treasury_Movements (حركة المال)
         treasury_mgr = TreasuryManager(self.db)

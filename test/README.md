@@ -145,6 +145,8 @@ This test suite enforces strict software quality gatekeeping across:
   - *Scope*: Verifies Task #6 deliverables: `QuickAddDialog` product selector displays `Réf` alongside product name with case-insensitive `MatchContains` filtering, provides optional `N° BL` (`inp_bl_number`) input with edit pre-fill, and `InventoryBatchManager.add_direct_batch` persists `BL_Number`.
 - **`test_stock_actuel_simplified.py`**:
   - *Scope*: Verifies Task #5 deliverables: `BatchesTab` (`Stock Actuel`) hides `Prix U. HT`, `Date Exp.`, and `Automate` columns/filters while renaming `Prix U. TTC` to `Prix d'Achat` (preserved across `apply_role_permissions`), `QuickAddDialog` hides Expiry Date and TVA fields (defaulting to `None` / `0%`), and `ModifySalesPricesDialog` hides `TVA Vente`.
+- **`test_document_code_generator.py`**:
+  - *Scope*: Verifies compact sequential document & barcode allocation (`<PREFIX>-<YY><SEQ:05d>`), ignoring legacy `YYYYMMDD-NNNNN` entries, burst collision freedom, MySQL `1062` retry handling in `BondLifecycleManager`, paired `SAV`/`BREP` allocation and dash-tolerant Bon Rouge lookup in `SAVWorkflowManager`, and `TR-*`/`TRF-*`/`DCH-*` sequencing in `TreasuryManager` & `DechargeManager`.
 - **`test_reception_br_barcode_allocation.py`**:
   - *Scope*: Verifies BR-scoped reception barcode allocation (`BR<BR_ID>-<NNN>` independent of `PO_ID`), atomic uniqueness validation across locations in `ReceptionLogManager._allocate_reception_barcode` and `add_reception_line`, multi-line `process_full_reception`, `InventoryBatchManager.get_next_reception_barcode`, and `ReceptionDialog.generate_internal_barcode`.
 - **`test_reception_direct_bl.py`**:

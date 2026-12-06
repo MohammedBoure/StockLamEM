@@ -20,6 +20,11 @@ from typing import Any, Dict, List, Optional
 
 import mysql.connector
 
+from .document_code_generator import (
+    format_invoice_number,
+    format_sequential_code,
+    next_sequential_code,
+)
 from .serial_tracking_manager import SerialTrackingManager
 
 logger = logging.getLogger("StockLam.Backend.BondLifecycle")
@@ -227,7 +232,12 @@ class BondLifecycleManager:
                 "BON_VERSEMENT": "4-VRS",
             }
             prefix = prefix_map.get(normalized_bond, "1-BC")
-            order_num = f"{prefix}-{datetime.now().strftime('%Y%m%d')}-{int(datetime.now().timestamp() * 1000) % 100000:05d}"
+            order_num, order_seq, order_yy = next_sequential_code(
+                cursor,
+                "Sales_Orders_Theoretical",
+                "Order_Number",
+                prefix,
+            )
 
             total_ttc = sum(
                 (Decimal(str(item["unit_price_ttc"])) * int(item["quantity"])).quantize(Decimal("0.01"))
@@ -235,29 +245,38 @@ class BondLifecycleManager:
             )
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
 
-            cursor.execute(
-                """
-                INSERT INTO Sales_Orders_Theoretical (
-                    Order_Number, Client_ID, Order_Desk_User_ID, Scanner_Session_ID,
-                    Bond_Type, Total_Amount_HT, Total_Amount_TTC,
-                    Status, Payment_Method_Requested,
-                    Delivery_Address, Delivery_Phone, Delivery_Notes
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'CONFIRMED_PENDING_PAYMENT', %s, %s, %s, %s)
-                """,
-                (
-                    order_num,
-                    int(client_id),
-                    int(order_desk_user_id),
-                    scanner_session_id,
-                    normalized_bond,
-                    total_ht,
-                    total_ttc,
-                    norm_pay_req,
-                    delivery_address,
-                    delivery_phone,
-                    delivery_notes,
-                ),
-            )
+            for _attempt in range(10):
+                try:
+                    cursor.execute(
+                        """
+                        INSERT INTO Sales_Orders_Theoretical (
+                            Order_Number, Client_ID, Order_Desk_User_ID, Scanner_Session_ID,
+                            Bond_Type, Total_Amount_HT, Total_Amount_TTC,
+                            Status, Payment_Method_Requested,
+                            Delivery_Address, Delivery_Phone, Delivery_Notes
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'CONFIRMED_PENDING_PAYMENT', %s, %s, %s, %s)
+                        """,
+                        (
+                            order_num,
+                            int(client_id),
+                            int(order_desk_user_id),
+                            scanner_session_id,
+                            normalized_bond,
+                            total_ht,
+                            total_ttc,
+                            norm_pay_req,
+                            delivery_address,
+                            delivery_phone,
+                            delivery_notes,
+                        ),
+                    )
+                    break
+                except mysql.connector.Error as err:
+                    if getattr(err, "errno", None) == 1062:
+                        order_seq += 1
+                        order_num = format_sequential_code(prefix, order_seq, year_2d=order_yy)
+                        continue
+                    raise
             order_id = cursor.lastrowid
 
             line_sql = """
@@ -1101,7 +1120,7 @@ class BondLifecycleManager:
             change_due = max(Decimal("0.00"), (total_tendered - total_ttc).quantize(Decimal("0.01")))
             net_cash_retained = max(Decimal("0.00"), (cash_dec - change_due).quantize(Decimal("0.01")))
 
-            invoice_num = f"FAC-C-{datetime.now().strftime('%Y%m%d')}-{order_id}"
+            invoice_num = format_invoice_number("FAC-C", order_id)
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
             total_tva = (total_ttc - total_ht).quantize(Decimal("0.01"))
 
@@ -1236,7 +1255,7 @@ class BondLifecycleManager:
             remaining_credit = max(Decimal("0.00"), (total_ttc - applied_total).quantize(Decimal("0.01")))
 
             inv_status = "Paid" if remaining_credit <= Decimal("0.00") else "Partial"
-            invoice_num = f"FAC-VRS-{datetime.now().strftime('%Y%m%d')}-{order_id}"
+            invoice_num = format_invoice_number("FAC-VRS", order_id)
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
             total_tva = (total_ttc - total_ht).quantize(Decimal("0.01"))
 
@@ -1430,7 +1449,7 @@ class BondLifecycleManager:
 
             # 3. Create Bon Crédit Invoice
             cash_session_id = self._resolve_cash_session_id(cursor, cash_session_id)
-            inv_num = f"FAC-CR-{datetime.now().strftime('%Y%m%d')}-{order_id}"
+            inv_num = format_invoice_number("FAC-CR", order_id)
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
             total_tva = (total_ttc - total_ht).quantize(Decimal("0.01"))
             norm_method = payment_method if payment_method in ("Cash", "BaridiMob", "TPE", "CCP") else "Cash"
@@ -1641,7 +1660,7 @@ class BondLifecycleManager:
             total_advance = (adv_cash + adv_wallet).quantize(Decimal("0.01"))
 
             remaining_cod = max(Decimal("0.00"), (total_ttc - total_advance).quantize(Decimal("0.01")))
-            inv_num = f"BL-LIV-{datetime.now().strftime('%Y%m%d')}-{order_id}"
+            inv_num = format_invoice_number("BL-LIV", order_id)
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
             total_tva = (total_ttc - total_ht).quantize(Decimal("0.01"))
             inv_status = "Paid" if remaining_cod == Decimal("0.00") else "Validated"
@@ -2003,18 +2022,33 @@ class BondLifecycleManager:
                             f"Sortie physique non autorisée : La commande #{order_id} est annulée/rejetée ({st})."
                         )
 
-                exit_num = f"BS-{datetime.now().strftime('%Y%m%d')}-{order_id}-{int(datetime.now().timestamp() * 1000) % 10000:04d}"
-                gate_pass = f"GATE-{hashlib.sha1(exit_num.encode('utf-8')).hexdigest()[:12].upper()}"
-
-                cursor.execute(
-                    """
-                    INSERT INTO Delivery_Exit_Bonds (
-                        Exit_Bond_Number, Order_ID, Invoice_ID, Storekeeper_User_ID,
-                        Security_Gate_Pass_Barcode, Exit_Status
-                    ) VALUES (%s, %s, %s, %s, %s, 'VALIDATED_EXIT')
-                    """,
-                    (exit_num, int(order_id), int(invoice_id), int(storekeeper_user_id), gate_pass),
+                exit_num, exit_seq, exit_yy = next_sequential_code(
+                    cursor,
+                    "Delivery_Exit_Bonds",
+                    "Exit_Bond_Number",
+                    "BS",
                 )
+                gate_pass = format_sequential_code("GATE", exit_seq, year_2d=exit_yy)
+
+                for _attempt in range(10):
+                    try:
+                        cursor.execute(
+                            """
+                            INSERT INTO Delivery_Exit_Bonds (
+                                Exit_Bond_Number, Order_ID, Invoice_ID, Storekeeper_User_ID,
+                                Security_Gate_Pass_Barcode, Exit_Status
+                            ) VALUES (%s, %s, %s, %s, %s, 'VALIDATED_EXIT')
+                            """,
+                            (exit_num, int(order_id), int(invoice_id), int(storekeeper_user_id), gate_pass),
+                        )
+                        break
+                    except mysql.connector.Error as err:
+                        if getattr(err, "errno", None) == 1062:
+                            exit_seq += 1
+                            exit_num = format_sequential_code("BS", exit_seq, year_2d=exit_yy)
+                            gate_pass = format_sequential_code("GATE", exit_seq, year_2d=exit_yy)
+                            continue
+                        raise
                 exit_bond_id = cursor.lastrowid
 
                 seen_serials = set()
@@ -2531,24 +2565,38 @@ class BondLifecycleManager:
                 Decimal(str(item["unit_credit_value"])).quantize(Decimal("0.01"))
                 for item in returned_serials
             )
-            ret_num = f"BR-RET-{datetime.now().strftime('%Y%m%d')}-{int(datetime.now().timestamp() * 1000) % 100000:05d}"
-
-            cursor.execute(
-                """
-                INSERT INTO Return_Bonds (
-                    Return_Bond_Number, Original_Invoice_ID, Client_ID,
-                    Received_By_User_ID, Return_Reason, Total_Return_Value, Return_Status
-                ) VALUES (%s, %s, %s, %s, %s, %s, 'APPROVED_VIRTUAL_CREDITED')
-                """,
-                (
-                    ret_num,
-                    int(original_invoice_id),
-                    int(client_id),
-                    int(received_by_user_id),
-                    return_reason,
-                    total_return_val,
-                ),
+            ret_num, ret_seq, ret_yy = next_sequential_code(
+                cursor,
+                "Return_Bonds",
+                "Return_Bond_Number",
+                "BR-RET",
             )
+
+            for _attempt in range(10):
+                try:
+                    cursor.execute(
+                        """
+                        INSERT INTO Return_Bonds (
+                            Return_Bond_Number, Original_Invoice_ID, Client_ID,
+                            Received_By_User_ID, Return_Reason, Total_Return_Value, Return_Status
+                        ) VALUES (%s, %s, %s, %s, %s, %s, 'APPROVED_VIRTUAL_CREDITED')
+                        """,
+                        (
+                            ret_num,
+                            int(original_invoice_id),
+                            int(client_id),
+                            int(received_by_user_id),
+                            return_reason,
+                            total_return_val,
+                        ),
+                    )
+                    break
+                except mysql.connector.Error as err:
+                    if getattr(err, "errno", None) == 1062:
+                        ret_seq += 1
+                        ret_num = format_sequential_code("BR-RET", ret_seq, year_2d=ret_yy)
+                        continue
+                    raise
             return_bond_id = cursor.lastrowid
 
             for item in returned_serials:
@@ -3229,7 +3277,7 @@ class BondLifecycleManager:
                 inv_status = "Paid" if rem <= Decimal("0.00") else "Partial"
 
                 prefix_inv = "BL-LIV" if bond_type == "BON_LIVRAISON" else "FAC-VRS"
-                inv_no = f"{prefix_inv}-{datetime.now().strftime('%Y%m%d')}-{order_id}"
+                inv_no = format_invoice_number(prefix_inv, order_id)
                 paid_cash_col = applied if norm_method in ("Cash", "Espèce") else Decimal("0.00")
                 paid_card_col = applied if norm_method not in ("Cash", "Espèce") else Decimal("0.00")
                 deliv_status = "PENDING_DISPATCH" if bond_type == "BON_LIVRAISON" else "NONE"

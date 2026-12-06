@@ -14,6 +14,9 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+import mysql.connector
+
+from .document_code_generator import format_sequential_code, next_sequential_code
 from .serial_tracking_manager import SerialTrackingManager
 
 logger = logging.getLogger("StockLam.Backend.SAVWorkflow")
@@ -105,34 +108,48 @@ class SAVWorkflowManager:
                 except Exception:
                     pass
             client_id = int(resolved_cid or 1)
-            ts_suffix = int(datetime.now().timestamp() * 1000) % 100000
-            ticket_num = f"SAV-{datetime.now().strftime('%Y%m%d')}-{ts_suffix:05d}"
-            bon_rep_code = f"BREP-{datetime.now().strftime('%Y%m%d')}-{ts_suffix:05d}"
-
-            cursor.execute(
-                """
-                INSERT INTO SAV_Tickets (
-                    Ticket_Number, Bon_Reparation_Barcode, Serial_ID, Product_ID,
-                    Client_ID, Original_Invoice_ID, Received_By_User_ID,
-                    Customer_Stated_Symptom, Cosmetic_Condition_Notes,
-                    Accessories_Included, Is_Under_Warranty,
-                    Current_Stage, Resolution_Status
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'SAV_RECEIVED', 'PENDING_EVALUATION')
-                """,
-                (
-                    ticket_num,
-                    bon_rep_code,
-                    s["Serial_ID"],
-                    s["Product_ID"],
-                    client_id,
-                    s.get("Original_Sales_Invoice_ID"),
-                    int(received_by_user_id),
-                    symptom,
-                    cosmetic_condition,
-                    accessories,
-                    bool(is_under_warranty),
-                ),
+            ticket_num, sav_seq, sav_yy = next_sequential_code(
+                cursor,
+                "SAV_Tickets",
+                "Ticket_Number",
+                "SAV",
             )
+            bon_rep_code = format_sequential_code("BREP", sav_seq, year_2d=sav_yy)
+
+            for _attempt in range(10):
+                try:
+                    cursor.execute(
+                        """
+                        INSERT INTO SAV_Tickets (
+                            Ticket_Number, Bon_Reparation_Barcode, Serial_ID, Product_ID,
+                            Client_ID, Original_Invoice_ID, Received_By_User_ID,
+                            Customer_Stated_Symptom, Cosmetic_Condition_Notes,
+                            Accessories_Included, Is_Under_Warranty,
+                            Current_Stage, Resolution_Status
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'SAV_RECEIVED', 'PENDING_EVALUATION')
+                        """,
+                        (
+                            ticket_num,
+                            bon_rep_code,
+                            s["Serial_ID"],
+                            s["Product_ID"],
+                            client_id,
+                            s.get("Original_Sales_Invoice_ID"),
+                            int(received_by_user_id),
+                            symptom,
+                            cosmetic_condition,
+                            accessories,
+                            bool(is_under_warranty),
+                        ),
+                    )
+                    break
+                except mysql.connector.Error as err:
+                    if getattr(err, "errno", None) == 1062:
+                        sav_seq += 1
+                        ticket_num = format_sequential_code("SAV", sav_seq, year_2d=sav_yy)
+                        bon_rep_code = format_sequential_code("BREP", sav_seq, year_2d=sav_yy)
+                        continue
+                    raise
             ticket_id = cursor.lastrowid
 
             cursor.execute(
@@ -863,6 +880,7 @@ class SAVWorkflowManager:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
                 like_q = f"%{raw}%"
+                norm_raw = raw.replace("-", "").replace(" ", "").upper()
                 cursor.execute(
                     """
                     SELECT
@@ -878,14 +896,16 @@ class SAVWorkflowManager:
                     WHERE o.Order_Number = %s
                        OR i.Invoice_No = %s
                        OR ps.Serial_Number = %s
+                       OR UPPER(REPLACE(o.Order_Number, '-', '')) = %s
+                       OR UPPER(REPLACE(COALESCE(i.Invoice_No, ''), '-', '')) = %s
                        OR o.Order_Number LIKE %s
                        OR i.Invoice_No LIKE %s
                     ORDER BY
-                        CASE WHEN o.Order_Number = %s OR i.Invoice_No = %s THEN 0 ELSE 1 END,
+                        CASE WHEN o.Order_Number = %s OR i.Invoice_No = %s OR UPPER(REPLACE(o.Order_Number, '-', '')) = %s THEN 0 ELSE 1 END,
                         o.Order_Date DESC
                     LIMIT 1
                     """,
-                    (raw, raw, raw, like_q, like_q, raw, raw),
+                    (raw, raw, raw, norm_raw, norm_raw, like_q, like_q, raw, raw, norm_raw),
                 )
                 row = cursor.fetchone()
                 if not row:

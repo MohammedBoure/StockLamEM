@@ -18,8 +18,9 @@ physical liquidity impact (`Affects_Physical_Caisse = FALSE`) and are excluded.
 from datetime import date, datetime
 from decimal import Decimal
 import logging
-import uuid
 from typing import Any, Dict, List, Optional, Tuple
+
+from .document_code_generator import next_sequential_code
 
 logger = logging.getLogger("StockLam.Backend.Treasury")
 
@@ -232,7 +233,6 @@ class TreasuryManager:
             dt_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         prefix = "TR-IN" if dir_norm == "IN" else "TR-OUT"
-        code = f"{prefix}-{datetime.now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
 
         conn = self._get_connection()
         if conn is None:
@@ -241,6 +241,12 @@ class TreasuryManager:
         try:
             if hasattr(conn, "start_transaction") and not getattr(conn, "in_transaction", False):
                 conn.start_transaction()
+            code, _, _ = next_sequential_code(
+                cursor,
+                "Treasury_Movements",
+                "Movement_Code",
+                prefix,
+            )
             cursor.execute(
                 """
                 INSERT INTO Treasury_Movements (
@@ -309,7 +315,6 @@ class TreasuryManager:
         ref_clean = str(reference or "").strip()[:120]
         notes_clean = str(notes or "").strip()
         dt_str = _to_iso_datetime(movement_date) if movement_date else datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        group_id = f"TRF-{datetime.now().strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:4].upper()}"
 
         conn = self._get_connection()
         if conn is None:
@@ -319,6 +324,12 @@ class TreasuryManager:
             if hasattr(conn, "start_transaction") and not getattr(conn, "in_transaction", False):
                 conn.start_transaction()
 
+            group_id, _, _ = next_sequential_code(
+                cursor,
+                "Treasury_Movements",
+                "Transfer_Group_ID",
+                "TRF",
+            )
             code_out = f"{group_id}-OUT"
             code_in = f"{group_id}-IN"
             uid = int(user_id) if user_id else None
