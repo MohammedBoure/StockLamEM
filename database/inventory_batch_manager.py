@@ -1114,15 +1114,9 @@ class InventoryBatchManager:
 
     def _resolve_default_location_id(self, cursor) -> int:
         """Retourne le premier emplacement disponible ou crée un emplacement par défaut."""
-        cursor.execute("SELECT Location_ID FROM Locations ORDER BY Location_ID ASC LIMIT 1")
-        row = cursor.fetchone()
-        if row:
-            return int(row[0] if not isinstance(row, dict) else row["Location_ID"])
-        cursor.execute(
-            "INSERT INTO Locations (Location_Name, Storage_Type) VALUES (%s, %s)",
-            ("Stock Principal", "Sec"),
-        )
-        return int(cursor.lastrowid)
+        from .location_manager import LocationManager
+
+        return LocationManager.resolve_default_location_id(cursor)
 
     def add_direct_batch(self, data: dict, user_id: int = None) -> bool:
         """

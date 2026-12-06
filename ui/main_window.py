@@ -111,7 +111,13 @@ class MainWindow(QMainWindow):
             self.setWindowIcon(QIcon(logo_path))
         else:
             self.setWindowIcon(qta.icon('fa5s.heartbeat', color='#007572'))
-        self.setMinimumSize(QSize(1366, 768))
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            self.setMinimumSize(QSize(min(900, max(640, avail.width() - 40)), min(560, max(440, avail.height() - 40))))
+            self.resize(min(1366, avail.width()), min(768, avail.height()))
+        else:
+            self.setMinimumSize(QSize(900, 560))
 
         self.main_widget = QWidget()
         self.setCentralWidget(self.main_widget)

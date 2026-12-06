@@ -15,12 +15,7 @@ def apply_role_permissions(self, role=None):
         self.table.setColumnHidden(col, hide_fin)
 
     if hasattr(self, 'lbl_total_value'):
-        if hide_fin:
-            self.lbl_total_value.hide()
-            self.lbl_total_value.setFixedWidth(0)
-        else:
-            self.lbl_total_value.show()
-            self.lbl_total_value.setFixedWidth(250)
+        self.lbl_total_value.setVisible(not hide_fin)
 
     if hasattr(self, 'btn_sales_price'):
         self.btn_sales_price.setVisible(not hide_fin)

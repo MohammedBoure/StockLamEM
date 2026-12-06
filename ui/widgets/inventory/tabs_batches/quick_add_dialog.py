@@ -2,9 +2,9 @@ from datetime import datetime
 import logging
 import qtawesome as qta
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QDateEdit,
+    QApplication, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QDateEdit,
     QPushButton, QFrame, QDoubleSpinBox, QCompleter, QCheckBox, QMessageBox, QLineEdit,
-    QGridLayout, QGroupBox, QInputDialog
+    QGridLayout, QGroupBox, QInputDialog, QScrollArea, QWidget, QSizePolicy
 )
 from PySide6.QtCore import Qt, QDate, QLocale
 from PySide6.QtGui import QFont, QPixmap, QPainter, QBrush, QPen, QColor, QIcon
@@ -26,11 +26,10 @@ class QuickAddDialog(QDialog):
         self.manager = manager
         self.batch_data = batch_data
 
-        self.setMinimumWidth(800)
-
         self.product_defaults = {}
 
         self._build_ui()
+        self._apply_responsive_size()
         self._setup_connections()
         self._load_products()
         self.retranslate_ui()
@@ -116,16 +115,48 @@ class QuickAddDialog(QDialog):
                     w.setEnabled(False)
                     w.setToolTip(lock_tip)
 
+    def _apply_responsive_size(self):
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            avail_w = max(520, avail.width() - 32)
+            avail_h = max(400, avail.height() - 32)
+        else:
+            avail_w, avail_h = 1024, 720
+
+        min_w = min(740, avail_w)
+        min_h = min(440, avail_h)
+        self.setMinimumSize(min_w, min_h)
+        self.setMaximumSize(avail_w, avail_h)
+        self.resize(min(840, avail_w), min(690, avail_h))
+
     def _build_ui(self):
-        self.setStyleSheet(scoped_dialog_qss("QuickAddDialog"))
+        self.setStyleSheet(
+            scoped_dialog_qss("QuickAddDialog")
+            + "QDialog#QuickAddDialog QScrollArea { background-color: #FFFFFF; border: none; }"
+        )
         main_layout = QVBoxLayout(self)
-        main_layout.setSpacing(12)
+        main_layout.setSpacing(10)
+        main_layout.setContentsMargins(14, 12, 14, 12)
 
         self.lbl_header = QLabel()
         self.lbl_header.setFont(QFont("Arial", 14, QFont.Bold))
         self.lbl_header.setStyleSheet(f"color: {BRAND_TEAL}; padding-bottom: 4px;")
         self.lbl_header.setAlignment(Qt.AlignCenter)
         main_layout.addWidget(self.lbl_header)
+
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.NoFrame)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.scroll_area.viewport().setStyleSheet("background-color: #FFFFFF;")
+
+        body_widget = QWidget()
+        body_widget.setStyleSheet("background-color: #FFFFFF;")
+        body_layout = QVBoxLayout(body_widget)
+        body_layout.setSpacing(10)
+        body_layout.setContentsMargins(2, 2, 6, 4)
 
         # ---------------------------------------------------------
         # Product & Location Group
@@ -137,16 +168,22 @@ class QuickAddDialog(QDialog):
         self.cb_product = QComboBox()
         self.cb_product.setEditable(True)
         self.cb_product.setInsertPolicy(QComboBox.NoInsert)
+        self.cb_product.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cb_product.setMinimumContentsLength(12)
+        self.cb_product.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.cb_product.setLineEdit(AutoSelectLineEdit())
         prod_completer = self.cb_product.completer()
         prod_completer.setFilterMode(Qt.MatchContains)
         prod_completer.setCaseSensitivity(Qt.CaseInsensitive)
         prod_completer.setCompletionMode(QCompleter.PopupCompletion)
-        prod_completer.popup().setMinimumWidth(450)
+        prod_completer.popup().setMinimumWidth(420)
 
         self.cb_location = LocationTreeComboBox(self.manager.locations)
         self.cb_supplier = QComboBox()
         self.cb_supplier.setEditable(True)
+        self.cb_supplier.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cb_supplier.setMinimumContentsLength(10)
+        self.cb_supplier.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.cb_supplier.completer().setFilterMode(Qt.MatchContains)
         self.cb_supplier.setLineEdit(AutoSelectLineEdit())
 
@@ -161,15 +198,17 @@ class QuickAddDialog(QDialog):
 
         lay_prod.addWidget(self.lbl_supplier, 1, 3)
         lay_prod.addWidget(self.cb_supplier, 1, 4, 1, 2)
+        lay_prod.setColumnStretch(1, 1)
+        lay_prod.setColumnStretch(4, 1)
 
-        main_layout.addWidget(self.grp_prod)
+        body_layout.addWidget(self.grp_prod)
 
         # ---------------------------------------------------------
         # Quantities & Dates Group
         # ---------------------------------------------------------
         self.grp_qty = QGroupBox()
         lay_qty = QHBoxLayout(self.grp_qty)
-        lay_qty.setSpacing(15)
+        lay_qty.setSpacing(12)
 
         self.inp_qty = AutoSelectSpinBox()
         self.inp_qty.setRange(0, 999999)
@@ -192,13 +231,13 @@ class QuickAddDialog(QDialog):
         lay_qty.addWidget(self.lbl_qty)
         lay_qty.addWidget(self.inp_qty)
         lay_qty.addWidget(self.lbl_lot)
-        lay_qty.addWidget(self.inp_lot)
+        lay_qty.addWidget(self.inp_lot, 1)
         lay_qty.addWidget(self.lbl_exp)
         lay_qty.addWidget(self.inp_expiry)
         lay_qty.addWidget(self.lbl_ext_bc)
-        lay_qty.addWidget(self.inp_barcode)
+        lay_qty.addWidget(self.inp_barcode, 1)
 
-        main_layout.addWidget(self.grp_qty)
+        body_layout.addWidget(self.grp_qty)
 
         # ---------------------------------------------------------
         # Purchase Prices Group
@@ -251,7 +290,7 @@ class QuickAddDialog(QDialog):
         lay_achat.addWidget(self.chk_tva, 1, 2)
         lay_achat.addWidget(self.lbl_item_ttc, 1, 3, alignment=Qt.AlignRight)
 
-        main_layout.addWidget(self.grp_achat)
+        body_layout.addWidget(self.grp_achat)
 
         # ---------------------------------------------------------
         # Selling Prices Group
@@ -296,7 +335,7 @@ class QuickAddDialog(QDialog):
         lay_vente.addWidget(self.chk_sell_tva, 2, 0, 1, 2)
         lay_vente.addWidget(self.lbl_sell_ttc, 2, 2, 1, 2, alignment=Qt.AlignRight)
 
-        main_layout.addWidget(self.grp_vente)
+        body_layout.addWidget(self.grp_vente)
 
         # ---------------------------------------------------------
         # Observation & Actions
@@ -310,7 +349,7 @@ class QuickAddDialog(QDialog):
         lay_obs.addWidget(self.inp_bl_number, 1)
         lay_obs.addWidget(self.lbl_obs)
         lay_obs.addWidget(self.inp_observation, 2)
-        main_layout.addLayout(lay_obs)
+        body_layout.addLayout(lay_obs)
 
         lay_recl = QHBoxLayout()
         self.inp_reclamation = AutoSelectLineEdit()
@@ -318,12 +357,16 @@ class QuickAddDialog(QDialog):
         self.lbl_recl.setStyleSheet("color: #B91C1C; font-weight: 700;")
         lay_recl.addWidget(self.lbl_recl)
         lay_recl.addWidget(self.inp_reclamation, 1)
-        main_layout.addLayout(lay_recl)
+        body_layout.addLayout(lay_recl)
 
         self.chk_print = QCheckBox()
         self.chk_print.setChecked(True)
         self.chk_print.setStyleSheet(f"color: {BRAND_TEAL}; font-weight: 700;")
-        main_layout.addWidget(self.chk_print)
+        body_layout.addWidget(self.chk_print)
+        body_layout.addStretch(1)
+
+        self.scroll_area.setWidget(body_widget)
+        main_layout.addWidget(self.scroll_area, 1)
 
         line = QFrame()
         line.setFrameShape(QFrame.HLine)
