@@ -92,6 +92,7 @@ class TestReceptionBonRemiseAndProductRef(unittest.TestCase):
             # 1) DZD discount: 2 * 1000 = 2000 HT, 500 DZD discount => 25%
             dlg.inp_qty.setValue(2)
             dlg.inp_price.setValue(1000.0)
+            dlg.inp_sell_price.setValue(1500.0)
             dlg.cb_remise_type.setCurrentText("DZD")
             dlg.inp_remise.setValue(500.0)
             dlg.add_item_to_table()
@@ -103,6 +104,7 @@ class TestReceptionBonRemiseAndProductRef(unittest.TestCase):
             dlg.cb_product.setCurrentIndex(1)
             dlg.inp_qty.setValue(1)
             dlg.inp_price.setValue(1000.0)
+            dlg.inp_sell_price.setValue(1500.0)
             dlg.cb_remise_type.setCurrentText("%")
             dlg.inp_remise.setValue(15.0)
             dlg.add_item_to_table()

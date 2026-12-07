@@ -452,6 +452,13 @@ class ReceptionLogManager:
                 except Exception:
                     pass
 
+            sell_price_val = float(line_data.get('Selling_Price_HT') or 0.0)
+            if sell_price_val > 0:
+                cursor.execute(
+                    "UPDATE Products_Master SET Default_Selling_Price_HT = %s WHERE Product_ID = %s",
+                    (Decimal(str(sell_price_val)), line_data['Product_ID'])
+                )
+
             # 2. تسجيل الحركة
             self.stock_movement_log.create_movement_log(
                 product_id=line_data['Product_ID'],
@@ -558,6 +565,13 @@ class ReceptionLogManager:
                     )
                 except Exception:
                     pass
+
+            sell_price_val = float(line_data.get('Selling_Price_HT') or 0.0)
+            if sell_price_val > 0:
+                cursor.execute(
+                    "UPDATE Products_Master SET Default_Selling_Price_HT = %s WHERE Product_ID = %s",
+                    (Decimal(str(sell_price_val)), line_data['Product_ID'])
+                )
 
             # 3. تسجيل حركة التعديل (إذا تغيرت الكمية)
             if abs(diff) > 0.0001:
@@ -1013,15 +1027,15 @@ class ReceptionLogManager:
                     INSERT INTO Inventory_Batches 
                     (Product_ID, Location_ID, Lot_Number, Expiry_Date, Quantity_Initial, 
                     Quantity_Current, PO_ID, BR_ID, Status, Internal_Barcode,
-                    Unit_Price_Received, Tax_Rate_Percent, Discount_Percent, Reception_Note, Created_At) 
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'Available', %s, %s, %s, %s, %s, NOW())
+                    Unit_Price_Received, Tax_Rate_Percent, Discount_Percent, Selling_Price_HT, Reception_Note, Created_At) 
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'Available', %s, %s, %s, %s, %s, %s, NOW())
                 """
                 cursor.execute(query_batch, (
                     item['Product_ID'], item['Location_ID'], item.get('Lot_Number'),
                     item.get('Expiry_Date'), item['Qty_Received'], item['Qty_Received'],
                     header_data.get('PO_ID'), receipt_id, smart_barcode,
                     item.get('Unit_Price_Received', 0), item.get('Tax_Rate_Percent', 0),
-                    item.get('Discount_Percent', 0), item.get('Line_Note', '')
+                    item.get('Discount_Percent', 0), item.get('Selling_Price_HT', 0), item.get('Line_Note', '')
                 ))
                 
                 batch_id = cursor.lastrowid

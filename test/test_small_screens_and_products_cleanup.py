@@ -185,3 +185,104 @@ def test_batches_tab_removes_sales_group_system(qapp):
     assert "مجموعة البيع" not in export_cols
 
     tab.deleteLater()
+
+
+def test_reception_dialog_requires_and_persists_base_selling_price(qapp):
+    from unittest.mock import patch
+    from ui.widgets.procurement.reception_dialog.reception_dialog import ReceptionDialog
+
+    mock_mgr = MagicMock()
+    mock_mgr.products.get_all_products.return_value = [
+        {
+            "Product_ID": 10,
+            "Product_Name": "Réfrigérateur Bosch",
+            "Stock_Unit": "U",
+            "Default_Selling_Price_HT": 68000.0,
+        }
+    ]
+    mock_mgr.locations = MagicMock()
+    mock_mgr.reception = MagicMock()
+    mock_mgr.reception.add_reception_line.return_value = (True, "OK")
+    mock_mgr.reception.get_reception_full_details.return_value = {
+        "Header": {"BR_ID": 9, "Supplier_ID": 1, "Supplier_Name": "Fournisseur"},
+        "Batches": [
+            {
+                "Batch_ID": 90,
+                "Product_ID": 10,
+                "Product_Name": "Réfrigérateur Bosch",
+                "Location_ID": 1,
+                "Location_Name": "Dépôt",
+                "Quantity_Initial": 2,
+                "Unit_Price_Received": 50000.0,
+                "Selling_Price_HT": 72000.0,
+                "Tax_Rate_Percent": 0.0,
+                "Discount_Percent": 0.0,
+                "Lot_Number": "LOT-9",
+                "Internal_Barcode": "BR9-001",
+                "Stock_Unit": "U",
+            }
+        ],
+    }
+
+    dlg = ReceptionDialog(
+        po_data={"PO_ID": 1, "Supplier_Name": "Fournisseur", "Supplier_ID": 1},
+        locations_list=[{"Location_ID": 1, "Location_Name": "Dépôt"}],
+        location_manager=mock_mgr.locations,
+        manager=mock_mgr,
+        printer_manager=MagicMock(),
+    )
+    dlg.br_id = 9
+    dlg.toggle_inputs_state(True)
+
+    # Selecting product prefills base selling price
+    dlg.cb_product.setCurrentIndex(1)
+    assert dlg.inp_sell_price.value() == 68000.0
+
+    # Zero selling price triggers validation warning and blocks submit
+    dlg.inp_qty.setValue(2)
+    dlg.inp_price.setValue(50000.0)
+    dlg.inp_sell_price.setValue(0.0)
+    with patch("ui.widgets.procurement.reception_dialog.reception_dialog_logic.QMessageBox.warning") as mock_warn:
+        dlg.add_item_to_table()
+        assert mock_warn.called
+        assert not mock_mgr.reception.add_reception_line.called
+
+    # Valid selling price saves Selling_Price_HT and displays it in table col 15
+    dlg.inp_sell_price.setValue(72000.0)
+    with patch.object(dlg.cb_location, "get_current_location_id", return_value=1):
+        dlg.add_item_to_table()
+
+    mock_mgr.reception.add_reception_line.assert_called_once()
+    payload = mock_mgr.reception.add_reception_line.call_args[0][0]
+    assert payload["Selling_Price_HT"] == 72000.0
+    assert dlg.table_items.columnCount() == 16
+    assert dlg.table_items.rowCount() == 1
+    assert "72" in dlg.table_items.item(0, 15).text()
+
+    # Load item for edit populates inp_sell_price
+    dlg.table_items.selectRow(0)
+    dlg.load_item_for_edit()
+    assert dlg.inp_sell_price.value() == 72000.0
+
+    dlg.deleteLater()
+
+
+def test_quick_add_dialog_hides_lot_and_external_barcode(qapp):
+    from ui.widgets.inventory.tabs_batches.quick_add_dialog import QuickAddDialog
+
+    mgr = _make_mock_dm()
+    mgr.products.get_all_products.return_value = [
+        {"Product_ID": 10, "Product_Name": "TV 55", "Default_Selling_Price_HT": 85000.0}
+    ]
+    dlg = QuickAddDialog(mgr)
+
+    assert dlg.lbl_lot.isHidden()
+    assert dlg.inp_lot.isHidden()
+    assert dlg.lbl_ext_bc.isHidden()
+    assert dlg.inp_barcode.isHidden()
+
+    dlg.cb_product.setCurrentIndex(1)
+    data = dlg.get_data()
+    assert data["Lot_Number"].startswith("LOT-")
+    assert data["External_Barcode"] == ""
+    dlg.deleteLater()

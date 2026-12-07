@@ -223,10 +223,14 @@ class QuickAddDialog(QDialog):
 
         self.lbl_qty = QLabel()
         self.lbl_lot = QLabel()
+        self.lbl_lot.setVisible(False)
+        self.inp_lot.setVisible(False)
         self.lbl_exp = QLabel()
         self.lbl_exp.setVisible(False)
         self.inp_expiry.setVisible(False)
         self.lbl_ext_bc = QLabel()
+        self.lbl_ext_bc.setVisible(False)
+        self.inp_barcode.setVisible(False)
 
         lay_qty.addWidget(self.lbl_qty)
         lay_qty.addWidget(self.inp_qty)
@@ -236,6 +240,7 @@ class QuickAddDialog(QDialog):
         lay_qty.addWidget(self.inp_expiry)
         lay_qty.addWidget(self.lbl_ext_bc)
         lay_qty.addWidget(self.inp_barcode, 1)
+        lay_qty.addStretch(1)
 
         body_layout.addWidget(self.grp_qty)
 

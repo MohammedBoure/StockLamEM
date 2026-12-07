@@ -60,7 +60,12 @@ class ReceptionDialogLogicMixin:
     # ------------------------------------------------------------------ #
 
     def on_product_selected(self):
-        pass
+        if getattr(self, "current_editing_row", -1) != -1:
+            return
+        p_data = self.cb_product.currentData() if hasattr(self, "cb_product") else None
+        if hasattr(self, "inp_sell_price"):
+            default_sp = float((p_data or {}).get("Default_Selling_Price_HT") or 0.0)
+            self.inp_sell_price.setValue(default_sp)
 
     def on_ht_changed(self):
         try:
@@ -209,7 +214,7 @@ class ReceptionDialogLogicMixin:
         for w in [
             self.cb_product, self.inp_qty,
             self.inp_lot, self.inp_expiry, self.cb_location,
-            self.inp_price, self.inp_price_ttc, self.inp_remise, self.cb_remise_type,
+            self.inp_price, self.inp_price_ttc, self.inp_sell_price, self.inp_remise, self.cb_remise_type,
             self.chk_tva, self.inp_observation,
             self.btn_add, self.btn_modify, self.btn_delete, self.btn_print,
             self.table_items,
@@ -345,6 +350,7 @@ class ReceptionDialogLogicMixin:
 
             qty      = float(batch.get('Quantity_Initial', 0))
             price    = float(batch.get('Unit_Price_Received', 0))
+            sell_p   = float(batch.get('Selling_Price_HT', 0) or 0)
             tax_pct  = float(batch.get('Tax_Rate_Percent', 0))
             disc_pct = float(batch.get('Discount_Percent', 0))
 
@@ -366,6 +372,10 @@ class ReceptionDialogLogicMixin:
                 'Color_Finish':         batch.get('Color_Finish', ''),
                 'Qty_Received':         qty,
                 'Unit_Price_Received':  price,
+                'Selling_Price_HT':     sell_p,
+                'Selling_Price_HT_2':   float(batch.get('Selling_Price_HT_2') or 0),
+                'Selling_Price_HT_3':   float(batch.get('Selling_Price_HT_3') or 0),
+                'Selling_Price_HT_4':   float(batch.get('Selling_Price_HT_4') or 0),
                 'Discount_Val':         disc_amt,
                 'Discount_Percent':     disc_pct,
                 'Tax_Rate_Percent':     tax_pct,
@@ -389,7 +399,9 @@ class ReceptionDialogLogicMixin:
                 format_money(net_ht, 'DA'),
                 format_money(tva_amt, 'DA'),
                 format_money(pu_ttc, 'DA'),
-                format_money(total_ttc, 'DA')
+                format_money(total_ttc, 'DA'),
+                '',
+                format_money(sell_p, 'DA'),
             ]
 
             from PySide6.QtWidgets import QTableWidgetItem
@@ -455,6 +467,15 @@ class ReceptionDialogLogicMixin:
                 self.inp_price.setFocus()
                 return
 
+            sell_price = float(self.inp_sell_price.value()) if hasattr(self, 'inp_sell_price') else 0.0
+            if sell_price <= 0:
+                QMessageBox.warning(
+                    self, tr("procurement.reception_dialog.msg_incomplete_title"),
+                    tr("procurement.reception_dialog.msg_sell_price_gt_zero")
+                )
+                self.inp_sell_price.setFocus()
+                return
+
             u_id   = self.get_current_user_id()
             mgr    = self.manager.reception if hasattr(self.manager, 'reception') else self.manager
 
@@ -465,10 +486,16 @@ class ReceptionDialogLogicMixin:
                 barcode_to_save= old_meta.get('Internal_Barcode')
                 chosen_color   = str(old_meta.get('Color_Finish') or '').strip()
                 chosen_ref     = str(old_meta.get('Ref_Code') or p_data.get('Primary_Ref') or p_data.get('Manuf_Cat_No') or '').strip()
+                sell_p2        = float(old_meta.get('Selling_Price_HT_2') or 0.0)
+                sell_p3        = float(old_meta.get('Selling_Price_HT_3') or 0.0)
+                sell_p4        = float(old_meta.get('Selling_Price_HT_4') or 0.0)
             else:
                 barcode_to_save= self.generate_internal_barcode()
                 chosen_color   = ""
                 chosen_ref     = str(p_data.get('Primary_Ref') or p_data.get('Manuf_Cat_No') or '').strip()
+                sell_p2        = 0.0
+                sell_p3        = 0.0
+                sell_p4        = 0.0
 
             current_po_id = self.po_data.get('PO_ID')
 
@@ -489,6 +516,11 @@ class ReceptionDialogLogicMixin:
                 "Quantity_Initial":    effective_qty,
                 "Quantity_Current":    effective_qty,
                 "Unit_Price_Received": buy_price,
+                "Selling_Price_HT":    sell_price,
+                "Selling_Price_HT_2":  sell_p2,
+                "Selling_Price_HT_3":  sell_p3,
+                "Selling_Price_HT_4":  sell_p4,
+                "Selling_TVA_Percent": 0.0,
                 "Tax_Rate_Percent":    19.0 if self.chk_tva.isChecked() else 0.0,
                 "Discount_Percent":    disc_pct,
                 "Lot_Number":          lot_num,
@@ -540,6 +572,8 @@ class ReceptionDialogLogicMixin:
 
             self.chk_tva.setChecked(float(meta.get('Tax_Rate_Percent', 0)) > 0)
             self.inp_price.setValue(float(meta.get('Unit_Price_Received', 0.0)))
+            if hasattr(self, 'inp_sell_price'):
+                self.inp_sell_price.setValue(float(meta.get('Selling_Price_HT', 0.0)))
 
             if float(meta.get('Discount_Percent', 0)) > 0:
                 self.cb_remise_type.setCurrentText("%")
@@ -733,6 +767,8 @@ class ReceptionDialogLogicMixin:
         self.inp_qty.setValue(1)
         self.inp_price.setValue(0.0)
         self.inp_price_ttc.setValue(0.0)
+        if hasattr(self, 'inp_sell_price'):
+            self.inp_sell_price.setValue(0.0)
         self.inp_remise.setValue(0.0)
         self.inp_observation.clear()
         self.inp_expiry.setDate(QDate.currentDate().addYears(2))
@@ -746,7 +782,8 @@ class ReceptionDialogLogicMixin:
         return (
             self.cb_product.currentIndex() > 0 or
             self.inp_lot.text().strip() != "" or
-            self.inp_price.value() > 0
+            self.inp_price.value() > 0 or
+            (hasattr(self, 'inp_sell_price') and self.inp_sell_price.value() > 0)
         )
 
     def get_reception_data(self):

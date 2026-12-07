@@ -10,13 +10,14 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QDateEdit,
     QTreeWidget, QTreeWidgetItem, QSpinBox, QPushButton,
     QFrame, QHeaderView, QCheckBox, QCompleter, QAbstractItemView,
-    QDoubleSpinBox,QTableWidget
+    QDoubleSpinBox, QTableWidget, QWidget, QSizePolicy
 )
 from PySide6.QtCore import Qt, QDate, QLocale
 from PySide6.QtGui import QFont, QPixmap, QPainter, QBrush, QPen, QColor, QIcon
 
 from .auto_select_widgets import AutoSelectLineEdit, AutoSelectSpinBox, AutoSelectDoubleSpinBox
 from ..location_tree_combo import LocationTreeComboBox
+from ui.widgets.flow_layout import FlowLayout
 from ui.theme_tokens import (
     BRAND_TEAL, SUBTLE_BG, CARD_BG, BORDER_HAIRLINE, TEXT_PRIMARY, TEXT_MUTED,
     STATUS_INFO, CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, AMBER_OUTLINE_QSS,
@@ -145,6 +146,14 @@ class ReceptionDialogUIMixin:
         self.inp_price_ttc.setLocale(QLocale.c())
         self.inp_price_ttc.setGroupSeparatorShown(True)
 
+        self.inp_sell_price = AutoSelectDoubleSpinBox()
+        self.inp_sell_price.setRange(0, 99999999.99)
+        self.inp_sell_price.setDecimals(2)
+        self.inp_sell_price.setButtonSymbols(QDoubleSpinBox.NoButtons)
+        self.inp_sell_price.setLocale(QLocale.c())
+        self.inp_sell_price.setGroupSeparatorShown(True)
+        self.inp_sell_price.setMinimumWidth(115)
+
         self.inp_remise = AutoSelectDoubleSpinBox()
         self.inp_remise.setRange(0, 99999999.99)
         self.inp_remise.setDecimals(2)
@@ -182,16 +191,16 @@ class ReceptionDialogUIMixin:
         # إعداد الجدول
         self.table_items = QTableWidget()
         self.table_items.setStyleSheet(CLEAN_TABLE_QSS) 
-        self.table_items.setColumnCount(15)
+        self.table_items.setColumnCount(16)
         
         headers = get_translator().t("procurement.reception_dialog.headers")
-        if isinstance(headers, list) and len(headers) == 15:
+        if isinstance(headers, list) and len(headers) == 16:
             self.table_items.setHorizontalHeaderLabels(headers)
         else:
             self.table_items.setHorizontalHeaderLabels([
                 "Produit", "Couleur", "Code", "Unité", "Qté", "Lot", "Date Exp",
                 "Stock", "Prix U", "Remise", "Prix HT", "TVA (DA)",
-                "P.U TTC", "Total TTC", "Meta"
+                "P.U TTC", "Total TTC", "Meta", "Prix Vente"
             ])
         
         self.table_items.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -269,20 +278,34 @@ class ReceptionDialogUIMixin:
 
         self.lbl_row_stock = QLabel()
         self.lbl_row_price = QLabel()
+        self.lbl_row_sell_price = QLabel()
         self.lbl_row_remise = QLabel()
         self.lbl_row_reclamation = QLabel()
 
-        row2 = QHBoxLayout()
-        row2.addWidget(self.lbl_row_stock)
-        row2.addWidget(self.cb_location, 2)
-        row2.addWidget(self.lbl_row_price)
-        row2.addWidget(self.inp_price, 2)
-        row2.addWidget(self.lbl_row_remise)
-        row2.addWidget(self.inp_remise, 1)
-        row2.addWidget(self.cb_remise_type, 1)
+        def _pair(lbl, *widgets):
+            wrap = QWidget()
+            wrap.setStyleSheet("background: transparent;")
+            hl = QHBoxLayout(wrap)
+            hl.setContentsMargins(0, 0, 0, 0)
+            hl.setSpacing(6)
+            hl.addWidget(lbl)
+            for w in widgets:
+                hl.addWidget(w)
+            return wrap
+
+        row2 = FlowLayout(margin=0, h_spacing=10, v_spacing=6)
+        self.cb_location.setMinimumWidth(140)
+        self.inp_price.setMinimumWidth(105)
+        self.inp_remise.setMinimumWidth(80)
+        self.inp_observation.setMinimumWidth(160)
+        self.inp_observation.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+        row2.addWidget(_pair(self.lbl_row_stock, self.cb_location))
+        row2.addWidget(_pair(self.lbl_row_price, self.inp_price))
+        row2.addWidget(_pair(self.lbl_row_sell_price, self.inp_sell_price))
+        row2.addWidget(_pair(self.lbl_row_remise, self.inp_remise, self.cb_remise_type))
         row2.addWidget(self.lbl_item_ttc)
-        row2.addWidget(self.lbl_row_reclamation)
-        row2.addWidget(self.inp_observation, 3)
+        row2.addWidget(_pair(self.lbl_row_reclamation, self.inp_observation))
         entry_layout.addLayout(row2)
 
         entry_layout.addWidget(self.lbl_conversion_logic)
@@ -376,6 +399,7 @@ class ReceptionDialogUIMixin:
         self.lbl_row_qty.setText(tr("procurement.reception_dialog.lbl_qty"))
         self.lbl_row_stock.setText(tr("procurement.reception_dialog.lbl_stock"))
         self.lbl_row_price.setText(tr("procurement.reception_dialog.lbl_unit_price"))
+        self.lbl_row_sell_price.setText(tr("procurement.reception_dialog.lbl_sell_price"))
         self.lbl_row_remise.setText(tr("procurement.reception_dialog.lbl_discount"))
         self.lbl_row_reclamation.setText(tr("procurement.reception_dialog.lbl_reclamation"))
 
@@ -395,13 +419,15 @@ class ReceptionDialogUIMixin:
         self.btn_print_all.setToolTip(tr("procurement.reception_dialog.btn_print_all_tip"))
 
         headers = get_translator().t("procurement.reception_dialog.headers")
-        if isinstance(headers, list) and len(headers) == 15:
+        if isinstance(headers, list) and len(headers) == 16:
             self.table_items.setHorizontalHeaderLabels(headers)
+        elif isinstance(headers, list) and len(headers) == 15:
+            self.table_items.setHorizontalHeaderLabels(headers + [tr("procurement.reception_dialog.col_sell_price")])
         else:
             self.table_items.setHorizontalHeaderLabels([
                 "Produit", "Couleur", "Code", "Unité", "Qté", "Lot", "Date Exp",
                 "Stock", "Prix U", "Remise", "Prix HT", "TVA (DA)",
-                "P.U TTC", "Total TTC", "Meta"
+                "P.U TTC", "Total TTC", "Meta", tr("procurement.reception_dialog.col_sell_price")
             ])
 
         if hasattr(self, 'calculate_live_item_ttc'):
