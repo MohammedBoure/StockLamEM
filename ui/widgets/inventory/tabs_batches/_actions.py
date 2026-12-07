@@ -292,18 +292,12 @@ def waste_batch(self):
 
 
 def show_batch_details(self):
-    """عرض نافذة تفاصيل اللوط أو تعديل مجموعة البيع عند النقر المزدوج على عمود المجموعة"""
+    """عرض نافذة تفاصيل اللوط"""
     row = self.table.currentRow()
-    col = self.table.currentColumn()
     if row < 0:
         return
     batch_data = self.table.item(row, 0).data(Qt.UserRole)
     if not batch_data:
-        return
-
-    header_text = self.table.horizontalHeaderItem(col).text() if self.table.horizontalHeaderItem(col) else ""
-    if col == 23 or header_text == tr("inventory.batches.headers.col_23"):
-        self.open_assign_pos_group(batch_data)
         return
 
     dialog = BatchDetailsDialog(batch_data, self)
@@ -670,63 +664,4 @@ def open_price_history(self, batch_data=None):
         product_name=batch_data.get('Product_Name', '')
     )
     dialog.exec()
-
-
-def open_assign_pos_group(self, batch_data=None):
-    """Permet à l'utilisateur d'assigner un numéro de groupe prioritaire (Liste N°) au produit pour la caisse."""
-    if not batch_data:
-        selected_rows = set(item.row() for item in self.table.selectedItems())
-        if not selected_rows or len(selected_rows) != 1:
-            QMessageBox.warning(self, tr("inventory.common.selection_title"), tr("inventory.batches.actions.select_one_pos_group"))
-            return
-        row = list(selected_rows)[0]
-        batch_data = self.table.item(row, 0).data(Qt.UserRole)
-
-    if not batch_data:
-        return
-
-    product_id = batch_data.get('Product_ID')
-    product_name = batch_data.get('Product_Name') or tr("inventory.common.product")
-    current_group = batch_data.get('POS_Priority_Group')
-
-    from PySide6.QtWidgets import QInputDialog, QLineEdit
-    curr_str = str(current_group) if current_group is not None else ""
-    text, ok = QInputDialog.getText(
-        self,
-        tr("inventory.batches.actions.pos_group_title"),
-        tr("inventory.batches.actions.pos_group_prompt", product=product_name),
-        QLineEdit.Normal,
-        curr_str
-    )
-    if not ok:
-        return
-
-    text = text.strip()
-    new_group = None
-    if text and text != "0":
-        try:
-            new_group = int(text)
-            if new_group <= 0:
-                new_group = None
-        except ValueError:
-            QMessageBox.warning(self, tr("inventory.batches.actions.pos_group_invalid_title"), tr("inventory.batches.actions.pos_group_invalid_msg"))
-            return
-
-    mgr = getattr(self, 'manager', None) or getattr(self, 'data_manager', None)
-    if mgr and hasattr(mgr, 'products'):
-        success = mgr.products.set_product_pos_priority_group(product_id, new_group)
-        if success:
-            batch_data['POS_Priority_Group'] = new_group
-            msg = (
-                tr("inventory.batches.actions.pos_group_assigned", product=product_name, group=new_group)
-                if new_group
-                else tr("inventory.batches.actions.pos_group_removed", product=product_name)
-            )
-            QMessageBox.information(self, tr("inventory.batches.actions.pos_group_updated_title"), msg)
-            if hasattr(self, 'load_data'):
-                self.load_data()
-            if hasattr(self, 'data_changed'):
-                self.data_changed.emit()
-        else:
-            QMessageBox.critical(self, tr("common.error"), tr("inventory.batches.actions.pos_group_save_err"))
 

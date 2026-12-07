@@ -55,7 +55,8 @@ class OrderClientDialog(QDialog):
             and not self.session_data.get("edit_order")
         )
 
-        self.setFixedWidth(500)
+        self.setMinimumWidth(360)
+        self.resize(500, 480)
         self.setModal(True)
         self._ensure_clients_cache()
         self._init_ui()

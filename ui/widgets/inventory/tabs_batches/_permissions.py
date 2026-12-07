@@ -11,6 +11,7 @@ def apply_role_permissions(self, role=None):
     hide_fin = not _can_view_financials(self)
 
     self.table.setColumnHidden(3, True)  # Prix U. HT toujours masqué
+    self.table.setColumnHidden(23, True) # Groupe Vente supprimé
     for col in (4, 5, 6, 19, 20, 21):
         self.table.setColumnHidden(col, hide_fin)
 

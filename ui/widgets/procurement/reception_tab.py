@@ -1,8 +1,9 @@
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QTableWidget, QDateEdit,
                                QHeaderView, QPushButton, QHBoxLayout, QMessageBox, 
-                               QTableWidgetItem, QLabel, QFrame, QLineEdit, QComboBox)
+                               QTableWidgetItem, QLabel, QFrame, QLineEdit, QComboBox, QSizePolicy)
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtGui import QColor, QFont
+from ui.widgets.flow_layout import FlowLayout
 import logging
 from .reception_dialog import ReceptionDialog
 from ui.theme_tokens import (
@@ -34,8 +35,7 @@ class ReceptionTab(QWidget):
             f"QFrame#ReceptionTopToolbar {{ background-color: {CARD_BG}; border: none; border-bottom: 1px solid {BORDER_HAIRLINE}; }}"
             "QFrame#ReceptionTopToolbar QLabel { border: none; background: transparent; }"
         )
-        top_layout = QHBoxLayout(top_frame)
-        top_layout.setContentsMargins(10, 10, 10, 10)
+        top_layout = FlowLayout(top_frame, margin=10, h_spacing=8, v_spacing=8)
         
         self.lbl_title = QLabel()
         self.lbl_title.setStyleSheet(f"border: none; font-size: 14px; font-weight: 700; color: {TEXT_PRIMARY};")
@@ -43,14 +43,16 @@ class ReceptionTab(QWidget):
         # مربع البحث
         self.search_input = QLineEdit()
         self.search_input.setStyleSheet(INPUT_QSS)
-        self.search_input.setFixedWidth(160)
+        self.search_input.setMinimumWidth(160)
+        self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.search_input.setMinimumHeight(34)
         self.search_input.textChanged.connect(self.load_pending_pos)
 
         # فلتر الموردين (موجود ومفعل)
         self.supplier_filter = QComboBox()
         self.supplier_filter.setStyleSheet(COMBO_QSS)
-        self.supplier_filter.setFixedWidth(210)
+        self.supplier_filter.setMinimumWidth(180)
+        self.supplier_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.supplier_filter.setMinimumHeight(34)
         self.supplier_filter.addItem("", None)
         self.load_suppliers() # تعبئة القائمة
@@ -67,10 +69,8 @@ class ReceptionTab(QWidget):
         self.btn_receive.clicked.connect(self.open_receive_dialog)
 
         top_layout.addWidget(self.lbl_title)
-        top_layout.addSpacing(20)
         top_layout.addWidget(self.search_input)
         top_layout.addWidget(self.supplier_filter) # الفلتر مضاف هنا
-        top_layout.addStretch()
         top_layout.addWidget(self.btn_refresh)
         top_layout.addWidget(self.btn_receive)
         

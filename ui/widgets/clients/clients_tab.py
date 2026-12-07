@@ -5,12 +5,13 @@ import logging
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QTableWidget, QTableWidgetItem,
     QHeaderView, QPushButton, QHBoxLayout, QMessageBox, QLineEdit,
-    QMenu, QLabel, QFrame
+    QMenu, QLabel, QFrame, QSizePolicy
 )
 from PySide6.QtCore import Qt, QSize, QTimer
 from PySide6.QtGui import QAction, QColor, QFont, QBrush
 
 from i18n import get_translator, is_rtl, tr
+from ui.widgets.flow_layout import FlowLayout
 from ui.widgets.master_data.dialogs import ClientDialog
 from .client_statement_dialog import ClientStatementDialog
 from .client_versements_dialog import ClientVersementsDialog
@@ -66,18 +67,22 @@ class ClientsTab(QWidget):
                 background: transparent;
             }
         """)
-        t_layout = QHBoxLayout(toolbar_card)
-        t_layout.setContentsMargins(14, 10, 14, 10)
-        t_layout.setSpacing(10)
+        t_layout = FlowLayout(toolbar_card, margin=12, h_spacing=8, v_spacing=8)
 
-        # Title & Icon
+        # Title & Icon + Counter grouped together
+        title_wrap = QWidget()
+        title_wrap.setStyleSheet("background: transparent;")
+        title_lay = QHBoxLayout(title_wrap)
+        title_lay.setContentsMargins(0, 0, 6, 0)
+        title_lay.setSpacing(8)
+
         lbl_icon = QLabel()
         lbl_icon.setPixmap(get_duotone_icon("clients", 20).pixmap(20, 20))
-        t_layout.addWidget(lbl_icon)
+        title_lay.addWidget(lbl_icon)
 
         self.lbl_title = QLabel()
         self.lbl_title.setStyleSheet("font-size: 14px; font-weight: 800; color: #1E293B;")
-        t_layout.addWidget(self.lbl_title)
+        title_lay.addWidget(self.lbl_title)
 
         self.lbl_counter = QLabel()
         self.lbl_counter.setStyleSheet("""
@@ -91,13 +96,14 @@ class ClientsTab(QWidget):
                 font-weight: 700;
             }
         """)
-        t_layout.addWidget(self.lbl_counter)
-
-        t_layout.addSpacing(15)
+        title_lay.addWidget(self.lbl_counter)
+        t_layout.addWidget(title_wrap)
 
         # Search Bar with Debounce
         self.search_input = QLineEdit()
         self.search_input.setFixedHeight(36)
+        self.search_input.setMinimumWidth(200)
+        self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.search_input.setStyleSheet("""
             QLineEdit {
                 background-color: #FFFFFF;
@@ -116,7 +122,7 @@ class ClientsTab(QWidget):
         self.search_timer.setInterval(250)
         self.search_timer.timeout.connect(lambda: self.load_clients_data(reset=True))
         self.search_input.textChanged.connect(self.search_timer.start)
-        t_layout.addWidget(self.search_input, 1)
+        t_layout.addWidget(self.search_input)
 
         # Action Buttons
         self.add_button = QPushButton()

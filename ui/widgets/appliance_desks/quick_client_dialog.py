@@ -33,7 +33,8 @@ class QuickClientDialog(QDialog):
         super().__init__(parent)
         self.data_manager = data_manager
         self.created_client: Optional[Dict[str, Any]] = None
-        self.setFixedWidth(440)
+        self.setMinimumWidth(340)
+        self.resize(440, 320)
         self.setModal(True)
         self._init_ui()
         self.retranslate_ui()

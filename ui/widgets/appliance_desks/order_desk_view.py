@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QSplitter,
     QStackedWidget,
@@ -43,6 +44,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from ui.widgets.flow_layout import FlowLayout
 from .bon_pdf_export import export_order_bon_to_pdf
 from .order_bons_dialog import OrderDeskBonsDialog
 from .order_client_dialog import OrderClientDialog
@@ -1226,9 +1228,7 @@ class OrderDeskWidget(QWidget):
                 background-color: #FFFFFF;
             }
         """)
-        layout = QHBoxLayout(panel)
-        layout.setContentsMargins(10, 6, 10, 6)
-        layout.setSpacing(8)
+        layout = FlowLayout(panel, margin=10, h_spacing=8, v_spacing=6)
 
         # 1. Subtle Filter Icon (Compact - Task #6: no space-wasting text badge)
         self.lbl_filter_icon = QLabel()
@@ -1249,36 +1249,43 @@ class OrderDeskWidget(QWidget):
             lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155; background: transparent; border: none;")
             return lbl
 
+        def _pair_widget(lbl: QWidget, ctrl: QWidget) -> QWidget:
+            w = QWidget()
+            w.setStyleSheet("background: transparent;")
+            hl = QHBoxLayout(w)
+            hl.setContentsMargins(0, 0, 0, 0)
+            hl.setSpacing(6)
+            hl.addWidget(lbl)
+            hl.addWidget(ctrl)
+            return w
+
         # 2. Marque Filter
         self.lbl_mark_filter = make_filter_lbl(tr("desks.order.lbl_mark"), "fa5s.tag", "filter")
-        layout.addWidget(self.lbl_mark_filter)
         self.cbo_mark = QComboBox()
         self.cbo_mark.setFixedHeight(32)
         self.cbo_mark.setMinimumWidth(110)
         self.populate_manufacturers()
         self.cbo_mark.currentIndexChanged.connect(self.refresh_catalog)
-        layout.addWidget(self.cbo_mark)
+        layout.addWidget(_pair_widget(self.lbl_mark_filter, self.cbo_mark))
 
         # 3. Catégorie Filter
         self.lbl_category_filter = make_filter_lbl(tr("desks.order.lbl_category"), "fa5s.th-large", "filter")
-        layout.addWidget(self.lbl_category_filter)
         self.cbo_category = QComboBox()
         self.cbo_category.setFixedHeight(32)
         self.cbo_category.setMinimumWidth(145)
         self.populate_families()
         self.cbo_category.currentIndexChanged.connect(self.refresh_catalog)
-        layout.addWidget(self.cbo_category)
+        layout.addWidget(_pair_widget(self.lbl_category_filter, self.cbo_category))
 
         # 4. Vibrant Couleur Filter with Swatches (Task #6: removed redundant 'Toutes' pill button)
         self.lbl_color_filter = make_filter_lbl(tr("desks.order.lbl_color"), "fa5s.palette", "filter")
-        layout.addWidget(self.lbl_color_filter)
         self.cbo_color = QComboBox()
         self.cbo_color.setFixedHeight(32)
         self.cbo_color.setFixedWidth(115)
         self.cbo_color.setIconSize(QSize(14, 14))
         self._load_colors_into_combo()
         self.cbo_color.currentIndexChanged.connect(self._on_color_filter_changed)
-        layout.addWidget(self.cbo_color)
+        layout.addWidget(_pair_widget(self.lbl_color_filter, self.cbo_color))
 
         # Hidden color_preview_badge kept for backend and test compatibility
         self.color_preview_badge = ColorFilterBadge()
@@ -1336,14 +1343,15 @@ class OrderDeskWidget(QWidget):
         # 6. Search Bar with Instant Clear
         self.txt_search = QLineEdit()
         self.txt_search.setFixedHeight(32)
-        self.txt_search.setMinimumWidth(160)
+        self.txt_search.setMinimumWidth(180)
+        self.txt_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.txt_search.setPlaceholderText(tr("desks.order.search_placeholder"))
         self.txt_search.setClearButtonEnabled(True)
         if qta:
             self.txt_search.addAction(qta.icon("fa5s.search", color="#94A3B8"), QLineEdit.LeadingPosition)
         self.txt_search.textChanged.connect(self.refresh_catalog)
         self.txt_search.returnPressed.connect(self._on_search_return_pressed)
-        layout.addWidget(self.txt_search, 1)
+        layout.addWidget(self.txt_search)
 
         # Retain lbl_catalog_count_badge for testing and metrics without displaying it on the filter line (Task #6)
         self.lbl_catalog_count_badge = QLabel(tr("desks.order.badge_zero"))

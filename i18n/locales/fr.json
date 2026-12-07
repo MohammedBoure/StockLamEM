@@ -952,7 +952,7 @@
       "decharge_types": "Types de Décharges"
     },
     "products": {
-      "search_placeholder": "Rechercher un produit (Nom, Famille, Marque, Unité)...",
+      "search_placeholder": "Rechercher un produit (Nom, Réf, Famille, Marque)...",
       "btn_add": "Ajouter un Nouveau Produit",
       "btn_refresh": "Actualiser",
       "btn_edit": "Modifier le Produit Sélectionné",

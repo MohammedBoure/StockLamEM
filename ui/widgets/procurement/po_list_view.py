@@ -3,9 +3,11 @@
 import logging
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, 
                                QTableWidgetItem, QPushButton, QLabel, QLineEdit, 
-                               QComboBox, QHeaderView, QMessageBox, QFrame, QMenu)
+                               QComboBox, QHeaderView, QMessageBox, QFrame, QMenu, QSizePolicy)
 from PySide6.QtGui import QAction, QColor, QFont
 from PySide6.QtCore import Qt, Signal # [إضافة Signal]
+
+from ui.widgets.flow_layout import FlowLayout
 
 from ui.widgets.procurement.dialogs import PurchaseOrderDialog
 from ui.widgets.procurement.reception_dialog import ReceptionDialog
@@ -41,21 +43,24 @@ class PurchaseOrderListView(QWidget):
     def init_ui(self):
         layout = QVBoxLayout(self)
 
-        filter_layout = QHBoxLayout()
+        filter_layout = FlowLayout(margin=0, h_spacing=8, v_spacing=6)
         
         self.search_input = QLineEdit()
+        self.search_input.setMinimumWidth(160)
+        self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.search_input.textChanged.connect(self.refresh_data)
         
         self.lbl_supplier = QLabel()
-        filter_layout.addWidget(self.lbl_supplier)
         from ui.icons import get_duotone_icon
         self.supplier_filter = QComboBox()
         self.supplier_filter.setMinimumWidth(150)
+        self.supplier_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.supplier_filter.addItem(get_duotone_icon("supplier", 15), "", None)
         self.load_suppliers() 
         self.supplier_filter.currentTextChanged.connect(self.refresh_data)
 
         self.status_filter = QComboBox()
+        self.status_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self._status_filter_items = [
             ("procurement.po_list.filter_all", None, "filter"),
             ("procurement.po_list.status_draft", "Draft", "edit"),
@@ -67,11 +72,26 @@ class PurchaseOrderListView(QWidget):
             self.status_filter.addItem(get_duotone_icon(st_ic, 15), tr(key), code)
         self.status_filter.currentTextChanged.connect(self.refresh_data)
         
-        filter_layout.addWidget(self.search_input)
-        filter_layout.addWidget(self.supplier_filter) 
+        sup_wrap = QWidget()
+        sup_wrap.setStyleSheet("background: transparent;")
+        sw_lay = QHBoxLayout(sup_wrap)
+        sw_lay.setContentsMargins(0, 0, 0, 0)
+        sw_lay.setSpacing(6)
+        sw_lay.addWidget(self.lbl_supplier)
+        sw_lay.addWidget(self.supplier_filter)
+
+        st_wrap = QWidget()
+        st_wrap.setStyleSheet("background: transparent;")
+        stw_lay = QHBoxLayout(st_wrap)
+        stw_lay.setContentsMargins(0, 0, 0, 0)
+        stw_lay.setSpacing(6)
         self.lbl_status = QLabel()
-        filter_layout.addWidget(self.lbl_status)
-        filter_layout.addWidget(self.status_filter)
+        stw_lay.addWidget(self.lbl_status)
+        stw_lay.addWidget(self.status_filter)
+
+        filter_layout.addWidget(self.search_input)
+        filter_layout.addWidget(sup_wrap)
+        filter_layout.addWidget(st_wrap)
         
         layout.addLayout(filter_layout)
 

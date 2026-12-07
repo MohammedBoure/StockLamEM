@@ -69,7 +69,7 @@ class TransactionDetailsDialog(QDialog):
             }
         """)
         self.resize(800, 520)
-        self.setMinimumSize(720, 420)
+        self.setMinimumSize(520, 360)
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
@@ -484,8 +484,8 @@ class ClientStatementDialog(QDialog):
         self._initialized = False
 
         self.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
-        self.resize(1200, 780)
-        self.setMinimumSize(950, 600)
+        self.resize(1100, 700)
+        self.setMinimumSize(680, 440)
 
         self.init_ui()
         self.retranslate_ui()

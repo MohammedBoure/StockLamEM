@@ -72,7 +72,7 @@ def _export_column_indices(self):
     is_tech = _is_technician(self)
     return [
         c for c in range(self.table.columnCount())
-        if not (is_tech and c in (3, 4, 5, 6, 19, 20, 21))
+        if c != 23 and not (is_tech and c in (3, 4, 5, 6, 19, 20, 21))
     ]
 
 

@@ -79,7 +79,8 @@ class VersementTypeChoiceDialog(QDialog):
         self.virtual_balance = max(0.0, float(virtual_balance or 0.0))
         self.selected_type: Optional[str] = None
 
-        self.setFixedWidth(460)
+        self.setMinimumWidth(340)
+        self.resize(460, 350)
         self.setModal(True)
         self._init_ui()
         self.retranslate_ui()
@@ -214,7 +215,8 @@ class VersementAmountApplyDialog(QDialog):
         self.order_due = max(0.0, float(order_due or 0.0))
         self.applied_amount: float = 0.0
 
-        self.setFixedWidth(460)
+        self.setMinimumWidth(340)
+        self.resize(460, 350)
         self.setModal(True)
         self._init_ui(initial_amount)
         self.retranslate_ui()

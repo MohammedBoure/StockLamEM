@@ -79,7 +79,7 @@ class SAVReceptionResolutionDialog(QDialog):
         self.refund_amount = float(default_price or 0.0)
         self.notes = ""
 
-        self.setMinimumWidth(420)
+        self.setMinimumWidth(320)
         self.setStyleSheet("""
             QDialog { background-color: #FFFFFF; color: #0F172A; }
             QLabel { border: none; background: transparent; color: #334155; font-size: 12px; font-weight: 600; }
@@ -381,7 +381,8 @@ class SAVWorkspaceTab(QWidget):
         self.txt_global_search = QLineEdit()
         self.txt_global_search.setClearButtonEnabled(True)
         self.txt_global_search.setFixedHeight(34)
-        self.txt_global_search.setFixedWidth(240)
+        self.txt_global_search.setMinimumWidth(160)
+        self.txt_global_search.setMaximumWidth(280)
         self.txt_global_search.setStyleSheet("""
             QLineEdit {
                 background-color: #FFFFFF;

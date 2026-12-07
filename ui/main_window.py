@@ -114,10 +114,13 @@ class MainWindow(QMainWindow):
         screen = QApplication.primaryScreen()
         if screen is not None:
             avail = screen.availableGeometry()
-            self.setMinimumSize(QSize(min(900, max(640, avail.width() - 40)), min(560, max(440, avail.height() - 40))))
+            self.setMinimumSize(QSize(min(760, max(560, avail.width() - 24)), min(500, max(400, avail.height() - 24))))
             self.resize(min(1366, avail.width()), min(768, avail.height()))
         else:
-            self.setMinimumSize(QSize(900, 560))
+            self.setMinimumSize(QSize(760, 500))
+
+        from .theme_tokens import install_dialog_screen_fit_filter
+        install_dialog_screen_fit_filter()
 
         self.main_widget = QWidget()
         self.setCentralWidget(self.main_widget)

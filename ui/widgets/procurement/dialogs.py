@@ -132,11 +132,17 @@ class PurchaseOrderDialog(BaseDialog):
 
         super().__init__(title, parent)
         
-        # التأكد من ظهور النافذة بحجم الشاشة بالكامل
+        # التأكد من ظهور النافذة بحجم يتناسب مع الشاشة
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowCloseButtonHint)
         self.setWindowState(Qt.WindowMaximized)
-        self.showMaximized() 
-        self.setMinimumSize(1200, 800)
+        self.showMaximized()
+        from PySide6.QtGui import QGuiApplication
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            self.setMinimumSize(min(820, max(520, avail.width() - 32)), min(520, max(380, avail.height() - 32)))
+        else:
+            self.setMinimumSize(820, 520)
         
         self.editing_row = -1
         self.init_ui()

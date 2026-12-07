@@ -33,9 +33,14 @@ class BaseDialog(QDialog):
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(12, 12, 12, 12)
         self.layout.setSpacing(10)
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.NoFrame)
+        self.scroll_area.setStyleSheet("QScrollArea { background-color: #ffffff; border: none; }")
         self.form_widget = QWidget()
         self.form_widget.setStyleSheet("background-color: #ffffff;")
-        self.layout.addWidget(self.form_widget)
+        self.scroll_area.setWidget(self.form_widget)
+        self.layout.addWidget(self.scroll_area, 1)
         
         # Boutons Enregistrer et Annuler (traduits et stylisés au thème de l'application)
         self.buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
@@ -154,25 +159,22 @@ class ProductDialog(BaseDialog):
         get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def adjust_dialog_size(self):
-        screen_geo = QGuiApplication.primaryScreen().availableGeometry()
-        width = min(1100, int(screen_geo.width() * 0.7))
-        height = min(950, int(screen_geo.height() * 0.85))
-        self.setMinimumSize(900, 700)
-        self.resize(width, height)
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        if screen is not None:
+            screen_geo = screen.availableGeometry()
+            width = min(900, max(540, int(screen_geo.width() * 0.72)))
+            height = min(560, max(380, int(screen_geo.height() * 0.75)))
+            self.setMinimumSize(min(600, screen_geo.width() - 32), min(380, screen_geo.height() - 32))
+            self.resize(width, height)
+        else:
+            self.setMinimumSize(600, 380)
+            self.resize(820, 520)
 
     def init_ui(self):
-        # استخدام تخطيط BaseDialog الموجود
-        outer_layout = QVBoxLayout(self.form_widget)
-        outer_layout.setContentsMargins(5, 5, 5, 5)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        
-        container = QWidget()
-        main_grid = QGridLayout(container)
-        main_grid.setSpacing(25)
-        main_grid.setContentsMargins(25, 25, 25, 25)
+        # استخدام تخطيط BaseDialog الموجود داخل QScrollArea
+        main_grid = QGridLayout(self.form_widget)
+        main_grid.setSpacing(16)
+        main_grid.setContentsMargins(16, 16, 16, 16)
 
         # ---------------------------------------------------------
         # Groupe 1 : Informations de Base
@@ -189,15 +191,10 @@ class ProductDialog(BaseDialog):
         self.family_combo = QComboBox()
         self.manuf_combo = QComboBox()
         
-        # --- Groupe Prioritaire de Vente (Caisse) ---
-        self.pos_priority_group_spin = QSpinBox()
-        self.pos_priority_group_spin.setRange(0, 999999)
-        
         self._add_form_row(basic_layout, "master_data.dialogs.product.lbl_name", self.name_input)
         self._add_form_row(basic_layout, "master_data.dialogs.product.lbl_ref", self.ref_input)
         self._add_form_row(basic_layout, "master_data.dialogs.product.lbl_family", self.family_combo)
         self._add_form_row(basic_layout, "master_data.dialogs.product.lbl_brand", self.manuf_combo)
-        self._add_form_row(basic_layout, "master_data.dialogs.product.lbl_pos_group", self.pos_priority_group_spin)
 
         # ---------------------------------------------------------
         # Groupe 2 : Stockage & Alertes
@@ -216,7 +213,7 @@ class ProductDialog(BaseDialog):
         main_grid.addWidget(self.storage_group, 0, 1)
 
         # Uniformisation de la hauteur des champs
-        for widget in container.findChildren(QWidget):
+        for widget in self.form_widget.findChildren(QWidget):
             if isinstance(widget, (QLineEdit, QSpinBox)):
                 widget.setMinimumHeight(40)
                 # محاذاة النص والـ SpinBox
@@ -238,8 +235,6 @@ class ProductDialog(BaseDialog):
                     widget.lineEdit().setStyleSheet("padding-top: 0px; padding-bottom: 0px;")
 
         self._initialize_combos_data()
-        scroll.setWidget(container)
-        outer_layout.addWidget(scroll)
 
         if self.data:
             self.populate_data()
@@ -250,9 +245,6 @@ class ProductDialog(BaseDialog):
         self.storage_group.setTitle(tr("master_data.dialogs.product.grp_storage"))
         self.name_input.setPlaceholderText(tr("master_data.dialogs.product.name_placeholder"))
         self.ref_input.setPlaceholderText(tr("master_data.dialogs.product.ref_placeholder"))
-        self.pos_priority_group_spin.setSpecialValueText(tr("master_data.dialogs.product.pos_special"))
-        self.pos_priority_group_spin.setPrefix(tr("master_data.dialogs.product.pos_prefix"))
-        self.pos_priority_group_spin.setToolTip(tr("master_data.dialogs.product.pos_tip"))
 
     def _apply_auto_select_to_all_inputs(self):
         for widget in self.findChildren(QWidget):
@@ -307,10 +299,6 @@ class ProductDialog(BaseDialog):
             if idx >= 0:
                 combo.setCurrentIndex(idx)
 
-        # تعيين Groupe Vente
-        pos_grp = d.get('POS_Priority_Group')
-        self.pos_priority_group_spin.setValue(int(pos_grp) if pos_grp is not None else 0)
-
         self.min_stock_spin.setValue(int(d.get('Minimum_Stock_Level', 5)))
 
     def get_data(self):
@@ -332,7 +320,6 @@ class ProductDialog(BaseDialog):
             "Family_ID": self.family_combo.currentData(),
             "Manuf_ID": self.manuf_combo.currentData(),
             "Is_Billable": bool(d.get('Is_Billable', False)),
-            "POS_Priority_Group": self.pos_priority_group_spin.value() if self.pos_priority_group_spin.value() > 0 else None,
             "Show_In_Alerts": bool(d.get('Show_In_Alerts', False)),
             "Ordering_Unit": str(d.get('Ordering_Unit') or 'U').strip() or 'U',
             "Stock_Unit": str(d.get('Stock_Unit') or 'U').strip() or 'U',
@@ -427,8 +414,13 @@ class SupplierDialog(BaseDialog):
         title_key = "master_data.dialogs.supplier.title_edit" if self.data else "master_data.dialogs.supplier.title_add"
         super().__init__(title_key, parent)
         
-        # حجم مناسب لاستيعاب كافة الحقول براحة
-        self.resize(1000, 600) 
+        # حجم مناسب لاستيعاب كافة الحقول براحة مع التكيف مع الشاشات الصغيرة
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            self.resize(min(960, max(540, avail.width() - 40)), min(580, max(400, avail.height() - 40)))
+        else:
+            self.resize(900, 560)
         self.init_ui()
         
         if self.data:
@@ -940,7 +932,12 @@ class PartnerDialog(BaseDialog):
         title_key = "master_data.dialogs.partner.title_edit" if self.data else "master_data.dialogs.partner.title_add"
         super().__init__(title_key, parent)
         
-        self.resize(1100, 650) # حجم كبير لاستيعاب كل البيانات
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            self.resize(min(980, max(560, avail.width() - 40)), min(620, max(420, avail.height() - 40)))
+        else:
+            self.resize(960, 600)
         self.init_ui()
         
         # تعبئة البيانات إذا كنا في وضع التعديل

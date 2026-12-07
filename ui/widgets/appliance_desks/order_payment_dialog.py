@@ -59,7 +59,8 @@ class OrderPaymentConfirmationDialog(QDialog):
         self.result_info: Optional[Dict[str, Any]] = None
         self.method_buttons: Dict[str, QPushButton] = {}
 
-        self.setFixedWidth(480)
+        self.setMinimumWidth(340)
+        self.resize(480, 400)
         self.setModal(True)
         self._init_ui()
         self.retranslate_ui()

@@ -621,7 +621,7 @@ class PdfConfigWidget(QWidget):
         main_layout.setSpacing(15)
 
         control_panel = QWidget()
-        control_panel.setMinimumWidth(500)
+        control_panel.setMinimumWidth(340)
         vbox = QVBoxLayout(control_panel)
 
         self.tabs = QTabWidget()
@@ -1234,7 +1234,7 @@ class LivePreviewCanvas(QWidget):
         self.is_retour = False
         self.active_stamp = None
         self.active_stamp_pixmap = QPixmap()
-        self.setMinimumSize(450, 600)
+        self.setMinimumSize(320, 420)
 
     def paintEvent(self, event):
         p = QPainter(self)

@@ -715,8 +715,8 @@ class UnpackTransferDialog(BaseDialog):
         # Charger la hiérarchie des unités et facteurs depuis Données de Base
         self.prod_units = self._load_product_units()
 
-        self.resize(860, 520)
-        self.setMinimumSize(780, 460)
+        self.resize(840, 520)
+        self.setMinimumSize(580, 380)
         self.init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
@@ -1762,7 +1762,8 @@ class AdminStockAuthDialog(QDialog):
         self.setObjectName("AdminStockAuthDialog")
         self.action_label = action_label
         self.item_summary = item_summary
-        self.setFixedSize(440, 320)
+        self.resize(440, 320)
+        self.setMinimumSize(340, 260)
         self.setStyleSheet(scoped_dialog_qss("AdminStockAuthDialog", bg=CARD_BG))
         self.data_manager = data_manager
         self.approved = False
@@ -1878,7 +1879,8 @@ class DirectBonRetourDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("DirectBonRetourDialog")
         self.batch_data = batch_data or {}
-        self.setFixedSize(430, 260)
+        self.resize(430, 260)
+        self.setMinimumSize(340, 220)
         self.setStyleSheet(scoped_dialog_qss("DirectBonRetourDialog", bg=CARD_BG))
         self._init_ui()
         self.retranslate_ui()

@@ -21,12 +21,15 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -37,6 +40,7 @@ from database.decharge_manager import DechargeManager
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import apply_button_icon, get_duotone_icon
+from ui.widgets.flow_layout import FlowLayout
 
 SOURCE_TILES = [
     ("Cash", "Espèces", "pay_cash"),
@@ -130,8 +134,7 @@ class DechargeCreateDialog(QDialog):
         self.lbl_src.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
         cl.addWidget(self.lbl_src)
 
-        src_row = QHBoxLayout()
-        src_row.setSpacing(8)
+        src_row = FlowLayout(margin=0, h_spacing=8, v_spacing=8)
         self.src_group = QButtonGroup(self)
         self.src_group.setExclusive(True)
         self.src_buttons: Dict[str, QPushButton] = {}
@@ -141,6 +144,8 @@ class DechargeCreateDialog(QDialog):
             btn.setCheckable(True)
             btn.setChecked(idx == 0)
             btn.setFixedHeight(38)
+            btn.setMinimumWidth(100)
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             btn.setCursor(Qt.PointingHandCursor)
             btn.setIcon(get_duotone_icon(icon_name, 18))
             btn.setIconSize(QSize(18, 18))
@@ -159,7 +164,7 @@ class DechargeCreateDialog(QDialog):
             )
             self.src_group.addButton(btn)
             self.src_buttons[code] = btn
-            src_row.addWidget(btn, 1)
+            src_row.addWidget(btn)
         cl.addLayout(src_row)
 
         form = QFormLayout()
@@ -209,11 +214,25 @@ class DechargeCreateDialog(QDialog):
         self._form_label_bindings.append((lbl_meta, "decharges.create_dialog.lbl_date_ref"))
 
         cl.addLayout(form)
-        root.addWidget(card)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        scroll_body = QWidget()
+        scroll_body.setStyleSheet("background: transparent;")
+        sbl = QVBoxLayout(scroll_body)
+        sbl.setContentsMargins(0, 0, 0, 0)
+        sbl.setSpacing(8)
+        sbl.addWidget(card)
 
         self.lbl_hint = QLabel("")
+        self.lbl_hint.setWordWrap(True)
         self.lbl_hint.setStyleSheet("font-size: 12px; font-weight: 600; color: #B45309;")
-        root.addWidget(self.lbl_hint)
+        sbl.addWidget(self.lbl_hint)
+        sbl.addStretch(1)
+        scroll.setWidget(scroll_body)
+        root.addWidget(scroll, 1)
 
         # Footer
         btns = QHBoxLayout()
@@ -346,95 +365,120 @@ class DechargesTab(QWidget):
         )
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(12)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
 
         # Header
         hdr = QFrame()
         hdr.setObjectName("DchPanel")
-        hl = QHBoxLayout(hdr)
-        hl.setContentsMargins(14, 10, 14, 10)
-        hl.setSpacing(12)
+        hl = FlowLayout(hdr, margin=12, h_spacing=10, v_spacing=8)
+
+        title_wrap = QWidget()
+        title_wrap.setStyleSheet("background: transparent;")
+        title_wrap.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        tw_lay = QHBoxLayout(title_wrap)
+        tw_lay.setContentsMargins(0, 0, 0, 0)
+        tw_lay.setSpacing(10)
 
         ic = QLabel()
         ic.setFixedSize(36, 36)
         ic.setAlignment(Qt.AlignCenter)
         ic.setPixmap(get_duotone_icon("return_arrow", 22).pixmap(22, 22))
         ic.setStyleSheet("background-color: #FEF2F2; border-radius: 8px;")
-        hl.addWidget(ic)
+        tw_lay.addWidget(ic)
 
         tc = QVBoxLayout()
         tc.setSpacing(2)
         self.lbl_title = QLabel()
-        self.lbl_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #0F172A;")
+        self.lbl_title.setMinimumWidth(0)
+        self.lbl_title.setWordWrap(True)
+        self.lbl_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.lbl_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #0F172A;")
         self.lbl_subtitle = QLabel()
+        self.lbl_subtitle.setMinimumWidth(0)
+        self.lbl_subtitle.setWordWrap(True)
+        self.lbl_subtitle.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.lbl_subtitle.setStyleSheet("font-size: 12px; color: #64748B;")
         tc.addWidget(self.lbl_title)
         tc.addWidget(self.lbl_subtitle)
-        hl.addLayout(tc, 1)
+        tw_lay.addLayout(tc, 1)
+        hl.addWidget(title_wrap)
+
+        btns_wrap = QWidget()
+        btns_wrap.setStyleSheet("background: transparent;")
+        bw_lay = QHBoxLayout(btns_wrap)
+        bw_lay.setContentsMargins(0, 0, 0, 0)
+        bw_lay.setSpacing(8)
 
         self.btn_new = QPushButton()
         apply_button_icon(self.btn_new, "plus_white", 16)
-        self.btn_new.setFixedHeight(38)
+        self.btn_new.setFixedHeight(36)
         self.btn_new.setCursor(Qt.PointingHandCursor)
         self.btn_new.setStyleSheet(
             "QPushButton { background:#DC2626; color:#FFFFFF; border:none; border-radius:6px; "
-            "font-size:13px; font-weight:700; padding:0 16px; }"
+            "font-size:12.5px; font-weight:700; padding:0 14px; }"
             "QPushButton:hover { background:#B91C1C; }"
         )
         self.btn_new.clicked.connect(self.open_create_dialog)
-        hl.addWidget(self.btn_new)
+        bw_lay.addWidget(self.btn_new)
 
         self.btn_ref = QPushButton()
         apply_button_icon(self.btn_ref, "refresh", 15)
-        self.btn_ref.setFixedHeight(38)
+        self.btn_ref.setFixedHeight(36)
         self.btn_ref.setCursor(Qt.PointingHandCursor)
         self.btn_ref.setStyleSheet(
             "QPushButton { background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; border-radius:6px; "
-            "font-size:12.5px; font-weight:600; padding:0 14px; }"
+            "font-size:12px; font-weight:600; padding:0 12px; }"
             "QPushButton:hover { background:#F1F5F9; }"
         )
         self.btn_ref.clicked.connect(self.refresh_data)
-        hl.addWidget(self.btn_ref)
+        bw_lay.addWidget(self.btn_ref)
+        hl.addWidget(btns_wrap)
         root.addWidget(hdr)
 
-        # KPI Row
-        kpi_row = QHBoxLayout()
-        kpi_row.setSpacing(10)
+        # KPI Row (4x1 on wide screens, 2x2 on narrow screens)
+        self.kpi_grid = QGridLayout()
+        self.kpi_grid.setSpacing(10)
         self.lbl_kpi_total, c1, self.lbl_kpi_total_title = self._make_kpi("TOTAL DÉCHARGES", "0,00 DA", "#DC2626", "waste_bin")
         self.lbl_kpi_count, c2, self.lbl_kpi_count_title = self._make_kpi("OPÉRATIONS", "0", "#0F172A", "order_doc")
         self.lbl_kpi_cash, c3, self.lbl_kpi_cash_title = self._make_kpi("ESPÈCES (CASH)", "0,00 DA", "#0E7471", "pay_cash")
         self.lbl_kpi_bank, c4, self.lbl_kpi_bank_title = self._make_kpi("CCP / BARIDIMOB / TPE", "0,00 DA", "#2563EB", "pay_ccp")
-        for c in (c1, c2, c3, c4):
-            kpi_row.addWidget(c, 1)
-        root.addLayout(kpi_row)
+        self._kpi_cards = [c1, c2, c3, c4]
+        self._kpi_is_2x2: Optional[bool] = None
+        self._apply_kpi_grid(two_by_two=True)
+        root.addLayout(self.kpi_grid)
 
-        # Filter Bar
+        # Filter Bar (responsive wrapping FlowLayout so controls never overlap or clip)
         flt_card = QFrame()
         flt_card.setObjectName("DchPanel")
-        fl = QHBoxLayout(flt_card)
-        fl.setContentsMargins(12, 8, 12, 8)
-        fl.setSpacing(8)
+        fl = FlowLayout(flt_card, margin=10, h_spacing=8, v_spacing=8)
 
         self.dt_from = QDateEdit(QDate.currentDate().addMonths(-1))
         self.dt_from.setCalendarPopup(True)
         self.dt_from.setDisplayFormat("yyyy-MM-dd")
         self.dt_from.setFixedHeight(34)
+        self.dt_from.setMinimumWidth(116)
         self.dt_from.dateChanged.connect(self.refresh_data)
 
         self.dt_to = QDateEdit(QDate.currentDate())
         self.dt_to.setCalendarPopup(True)
         self.dt_to.setDisplayFormat("yyyy-MM-dd")
         self.dt_to.setFixedHeight(34)
+        self.dt_to.setMinimumWidth(116)
         self.dt_to.dateChanged.connect(self.refresh_data)
 
         self.cbo_type_filter = QComboBox()
         self.cbo_type_filter.setFixedHeight(34)
-        self.cbo_type_filter.setMinimumWidth(160)
+        self.cbo_type_filter.setMinimumWidth(145)
+        self.cbo_type_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.cbo_type_filter.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.cbo_type_filter.currentIndexChanged.connect(self.refresh_data)
 
         self.cbo_src_filter = QComboBox()
         self.cbo_src_filter.setFixedHeight(34)
+        self.cbo_src_filter.setMinimumWidth(140)
+        self.cbo_src_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.cbo_src_filter.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.cbo_src_filter.addItem(get_duotone_icon("filter", 15), "Toutes sources", "ALL")
         for code, lbl, ic_n in SOURCE_TILES:
             self.cbo_src_filter.addItem(get_duotone_icon(ic_n, 15), lbl, code)
@@ -442,19 +486,35 @@ class DechargesTab(QWidget):
 
         self.txt_search = QLineEdit()
         self.txt_search.setFixedHeight(34)
+        self.txt_search.setMinimumWidth(190)
+        self.txt_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.txt_search.setClearButtonEnabled(True)
         self.txt_search.setPlaceholderText("Rechercher code, bénéficiaire, motif, réf...")
         self.txt_search.textChanged.connect(self.refresh_data)
 
         self.lbl_from = QLabel("Du:")
-        fl.addWidget(self.lbl_from)
-        fl.addWidget(self.dt_from)
+        from_wrap = QWidget()
+        from_wrap.setStyleSheet("background: transparent;")
+        from_lay = QHBoxLayout(from_wrap)
+        from_lay.setContentsMargins(0, 0, 0, 0)
+        from_lay.setSpacing(6)
+        from_lay.addWidget(self.lbl_from)
+        from_lay.addWidget(self.dt_from)
+
         self.lbl_to = QLabel("Au:")
-        fl.addWidget(self.lbl_to)
-        fl.addWidget(self.dt_to)
+        to_wrap = QWidget()
+        to_wrap.setStyleSheet("background: transparent;")
+        to_lay = QHBoxLayout(to_wrap)
+        to_lay.setContentsMargins(0, 0, 0, 0)
+        to_lay.setSpacing(6)
+        to_lay.addWidget(self.lbl_to)
+        to_lay.addWidget(self.dt_to)
+
+        fl.addWidget(from_wrap)
+        fl.addWidget(to_wrap)
         fl.addWidget(self.cbo_type_filter)
         fl.addWidget(self.cbo_src_filter)
-        fl.addWidget(self.txt_search, 1)
+        fl.addWidget(self.txt_search)
         root.addWidget(flt_card)
 
         # Table
@@ -466,7 +526,11 @@ class DechargesTab(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(42)
         self.table.horizontalHeader().setFixedHeight(36)
+        self.table.horizontalHeader().setMinimumSectionSize(72)
         self.table.setAlternatingRowColors(True)
+        self.table.setWordWrap(False)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setStyleSheet(
@@ -493,17 +557,45 @@ class DechargesTab(QWidget):
         self.table.setColumnWidth(7, 96)
         root.addWidget(self.table, 1)
 
+    def _apply_kpi_grid(self, two_by_two: bool) -> None:
+        if getattr(self, "_kpi_is_2x2", None) == two_by_two:
+            return
+        self._kpi_is_2x2 = two_by_two
+        while self.kpi_grid.count():
+            self.kpi_grid.takeAt(0)
+        for idx, card in enumerate(self._kpi_cards):
+            row = idx // 2 if two_by_two else 0
+            col = idx % 2 if two_by_two else idx
+            self.kpi_grid.addWidget(card, row, col)
+        cols = 2 if two_by_two else 4
+        for c in range(4):
+            self.kpi_grid.setColumnStretch(c, 1 if c < cols else 0)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if hasattr(self, "kpi_grid"):
+            self._apply_kpi_grid(self.width() < 760)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "kpi_grid"):
+            self._apply_kpi_grid(self.width() < 760)
+
     def _make_kpi(self, title: str, val: str, color: str, icon_name: str):
         card = QFrame()
         card.setObjectName("DchPanel")
-        card.setFixedHeight(74)
+        card.setMinimumHeight(70)
+        card.setMinimumWidth(130)
+        card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         lay = QHBoxLayout(card)
         lay.setContentsMargins(14, 10, 14, 10)
         tc = QVBoxLayout()
         tc.setSpacing(2)
         lk = QLabel(title)
+        lk.setMinimumWidth(0)
         lk.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748B;")
         lv = QLabel(val)
+        lv.setMinimumWidth(0)
         lv.setStyleSheet(f"font-size: 17px; font-weight: 800; color: {color};")
         tc.addWidget(lk)
         tc.addWidget(lv)

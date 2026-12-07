@@ -27,7 +27,13 @@ class PdfConfigDialog(QDialog):
         parent=None,
     ):
         super().__init__(parent)
-        self.setMinimumSize(1250, 780)
+        from PySide6.QtGui import QGuiApplication
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            self.setMinimumSize(min(820, max(520, avail.width() - 32)), min(520, max(380, avail.height() - 32)))
+        else:
+            self.setMinimumSize(820, 520)
         self.setWindowState(Qt.WindowMaximized)
         self.local_store = local_store or LocalSettingsStore(current_user)
         self.config_widget = PdfConfigWidget(

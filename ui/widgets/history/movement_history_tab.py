@@ -16,11 +16,13 @@ from PySide6.QtWidgets import (
     QFrame,
     QGroupBox,
     QAbstractItemView,
+    QSizePolicy,
 )
 from PySide6.QtCore import Qt, QDate, QSize, QTimer
 from PySide6.QtGui import QColor, QBrush, QFont
 
 from ui.icons import get_duotone_icon
+from ui.widgets.flow_layout import FlowLayout
 from ui.widgets.inventory.dialogs import BarcodeLineEdit
 from ui.formatting import format_money, format_quantity
 from i18n import get_translator, is_rtl, tr
@@ -161,8 +163,7 @@ class MovementHistoryTab(QWidget):
         layout.setSpacing(8)
         layout.setContentsMargins(10, 10, 10, 10)
 
-        filter_layout = QHBoxLayout()
-        filter_layout.setSpacing(8)
+        filter_layout = FlowLayout(margin=0, h_spacing=8, v_spacing=8)
 
         self.date_from = QDateEdit(QDate.currentDate().addYears(-1))
         self.date_from.setCalendarPopup(True)
@@ -202,7 +203,9 @@ class MovementHistoryTab(QWidget):
         for key, movement_type, icon_name in self._movement_filter_items:
             self.combo_type.addItem(get_duotone_icon(icon_name, 15), tr(key), movement_type)
 
-        self.combo_type.setMinimumWidth(220)
+        self.combo_type.setMinimumWidth(180)
+        self.combo_type.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.combo_type.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.combo_type.setStyleSheet("QComboBox { padding: 4px 8px; font-size: 13px; }")
         self.combo_type.currentIndexChanged.connect(self.reset_and_reload)
 
@@ -210,6 +213,8 @@ class MovementHistoryTab(QWidget):
         self.search_input = BarcodeLineEdit()
         self.search_input.setObjectName("UnifiedTraceSearchInput")
         self.search_input.setFixedHeight(36)
+        self.search_input.setMinimumWidth(180)
+        self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.search_input.setClearButtonEnabled(True)
         self.search_input.setStyleSheet(
             "QLineEdit#UnifiedTraceSearchInput {"
@@ -237,16 +242,31 @@ class MovementHistoryTab(QWidget):
         ic_cal.setPixmap(get_duotone_icon("calendar", 16).pixmap(16, 16))
         self.lbl_from = QLabel()
         self.lbl_to = QLabel()
-        filter_layout.addWidget(ic_cal)
-        filter_layout.addWidget(self.lbl_from)
-        filter_layout.addWidget(self.date_from)
-        filter_layout.addWidget(self.lbl_to)
-        filter_layout.addWidget(self.date_to)
+
+        date_wrap = QWidget()
+        date_wrap.setStyleSheet("background: transparent;")
+        dw_lay = QHBoxLayout(date_wrap)
+        dw_lay.setContentsMargins(0, 0, 0, 0)
+        dw_lay.setSpacing(6)
+        dw_lay.addWidget(ic_cal)
+        dw_lay.addWidget(self.lbl_from)
+        dw_lay.addWidget(self.date_from)
+        dw_lay.addWidget(self.lbl_to)
+        dw_lay.addWidget(self.date_to)
+
         ic_flt = QLabel()
         ic_flt.setPixmap(get_duotone_icon("filter", 15).pixmap(15, 15))
-        filter_layout.addWidget(ic_flt)
-        filter_layout.addWidget(self.combo_type)
-        filter_layout.addWidget(self.search_input, stretch=1)
+        type_wrap = QWidget()
+        type_wrap.setStyleSheet("background: transparent;")
+        tw_lay = QHBoxLayout(type_wrap)
+        tw_lay.setContentsMargins(0, 0, 0, 0)
+        tw_lay.setSpacing(6)
+        tw_lay.addWidget(ic_flt)
+        tw_lay.addWidget(self.combo_type)
+
+        filter_layout.addWidget(date_wrap)
+        filter_layout.addWidget(type_wrap)
+        filter_layout.addWidget(self.search_input)
         filter_layout.addWidget(self.btn_refresh)
         layout.addLayout(filter_layout)
 

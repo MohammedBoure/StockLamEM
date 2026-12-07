@@ -1,0 +1,187 @@
+# -*- coding: utf-8 -*-
+"""
+test/test_small_screens_and_products_cleanup.py
+================================================
+Regression tests for:
+1. Small-screen responsiveness across main views (DechargesTab, ClientsTab, etc.)
+2. Responsive QDialog sizing & QScrollArea wrapping (BaseDialog, ProductDialog, etc.)
+3. ProductsTab column cleanup (removing Stock Unit, Order Unit, Temperature, Automate, Sales Group)
+4. Complete removal of the Sales Groups (POS_Priority_Group / Groupe Vente) system in UI.
+"""
+
+import os
+from unittest.mock import MagicMock
+
+import pytest
+from PySide6.QtCore import QRect
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QScrollArea, QVBoxLayout
+
+from ui.theme_tokens import fit_dialog_to_screen, install_dialog_screen_fit_filter
+from ui.widgets.decharges.decharges_tab import DechargeCreateDialog, DechargesTab
+from ui.widgets.flow_layout import FlowLayout
+from ui.widgets.inventory.tabs_batches import BatchesTab
+from ui.widgets.master_data.dialogs import BaseDialog, ProductDialog, SupplierDialog
+from ui.widgets.master_data.products_tab import ProductsTab
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    os.environ["PYTEST_CURRENT_TEST"] = "1"
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication([])
+    return app
+
+
+def _make_mock_dm():
+    dm = MagicMock()
+    dm.manufacturers.get_all_manufacturers.return_value = [{"Manuf_ID": 1, "Manuf_Name": "Bosch"}]
+    dm.families.get_all_families.return_value = [{"Family_ID": 1, "Family_Name": "Froid"}]
+    dm.automates.get_all_automates.return_value = []
+    dm.suppliers.get_all_suppliers.return_value = []
+    dm.locations.get_all_locations_flat.return_value = []
+    dm.products.search_products.return_value = [
+        {
+            "Product_ID": 10,
+            "Product_Name": "Réfrigérateur Bosch 400L",
+            "Primary_Ref": "KGN39VLEB",
+            "Family_Name": "Froid",
+            "Manuf_Name": "Bosch",
+            "Stock_Unit": "U",
+            "Ordering_Unit": "Carton",
+            "Minimum_Stock_Level": 2,
+            "Storage_Temp_Req": "Sec",
+            "Preferred_Automate_ID": None,
+            "Show_In_Alerts": True,
+            "POS_Priority_Group": 1,
+        }
+    ]
+    dm.batches.get_all_batches_with_details.return_value = [
+        {
+            "Batch_ID": 1,
+            "Product_ID": 10,
+            "Product_Name": "Réfrigérateur Bosch 400L",
+            "Quantity_Current": 5,
+            "Theoretical_Reserved_Qty": 1,
+            "Available_Qty": 4,
+            "Stock_Unit": "U",
+            "Unit_Price_Received": 50000.0,
+            "Selling_Price_HT": 65000.0,
+            "Lot_Number": "LOT-1",
+            "Internal_Barcode": "100000000001",
+            "Location_ID": 1,
+            "Location_Name": "Dépôt",
+            "POS_Priority_Group": 2,
+        }
+    ]
+    dm.decharges.get_all_types.return_value = [{"Type_ID": 1, "Type_Name": "Transport"}]
+    dm.decharges.get_decharges.return_value = []
+    return dm
+
+
+def test_dialog_screen_fit_clamps_oversized_dialogs(qapp):
+    install_dialog_screen_fit_filter(qapp)
+    avail = qapp.primaryScreen().availableGeometry()
+
+    dlg = QDialog()
+    dlg.setMinimumSize(3000, 2000)
+    dlg.setMaximumSize(3000, 2000)
+    dlg.resize(3000, 2000)
+    fit_dialog_to_screen(dlg, margin=24)
+
+    assert dlg.minimumWidth() <= avail.width() - 24
+    assert dlg.minimumHeight() <= avail.height() - 24
+    assert dlg.width() <= avail.width() - 24
+    assert dlg.height() <= avail.height() - 24
+    dlg.deleteLater()
+
+
+def test_base_and_product_dialog_scrollable_and_compact(qapp):
+    base = BaseDialog("master_data.dialogs.product.title")
+    assert base.findChild(QScrollArea) is not None
+    base.deleteLater()
+
+    dlg = ProductDialog(
+        manufacturers=[{"Manuf_ID": 1, "Manuf_Name": "Bosch"}],
+        automates=[],
+        families=[{"Family_ID": 1, "Family_Name": "Froid"}],
+        packaging_units=[],
+        data={"Product_ID": 1, "Product_Name": "TV", "Family_ID": 1, "Manuf_ID": 1},
+    )
+    assert dlg.minimumWidth() < 900
+    assert dlg.minimumHeight() < 700
+    assert not hasattr(dlg, "pos_priority_group_spin")
+    payload = dlg.get_data()
+    assert "POS_Priority_Group" not in payload
+    dlg.deleteLater()
+
+    sup = SupplierDialog()
+    assert sup.findChild(QScrollArea) is not None
+    sup.deleteLater()
+
+
+def test_decharges_tab_responsive_filter_and_kpi_grid(qapp):
+    dm = _make_mock_dm()
+    tab = DechargesTab(dm)
+
+    # Filter bar uses wrapping FlowLayout
+    flow_layouts = tab.findChildren(FlowLayout)
+    assert len(flow_layouts) >= 1
+
+    # Narrow resize switches KPI grid to 2x2
+    tab.show()
+    tab.resize(640, 500)
+    qapp.processEvents()
+    assert tab._kpi_is_2x2 is True
+
+    # Wide resize switches KPI grid to 4x1
+    tab.resize(1100, 600)
+    qapp.processEvents()
+    assert tab._kpi_is_2x2 is False
+
+    # Create dialog uses scroll area for small screens
+    dlg = DechargeCreateDialog(dm.decharges)
+    assert dlg.findChild(QScrollArea) is not None
+    dlg.deleteLater()
+    tab.close()
+    tab.deleteLater()
+
+
+def test_products_tab_removes_unwanted_columns(qapp):
+    dm = _make_mock_dm()
+    tab = ProductsTab(dm)
+
+    assert tab.table.columnCount() == 7
+    assert tab.table.isColumnHidden(0)
+    assert tab.table.rowCount() == 1
+    assert tab.table.item(0, 1).text() == "Réfrigérateur Bosch 400L"
+    assert tab.table.item(0, 2).text() == "KGN39VLEB"
+    assert tab.table.item(0, 3).text() == "Froid"
+    assert tab.table.item(0, 4).text() == "Bosch"
+    assert tab.table.item(0, 5).text() == "2"
+
+    # None of the removed columns should exist in headers
+    headers = [tab.table.horizontalHeaderItem(c).text() for c in range(tab.table.columnCount())]
+    for forbidden in ("وحدة المخزون", "وحدة الطلب", "درجة الحرارة", "الجهاز المفضل", "مجموعة البيع",
+                      "Unité Stock", "Unité Commande", "Température", "Automate Préféré", "Groupe Vente"):
+        assert forbidden not in headers
+
+    tab.deleteLater()
+
+
+def test_batches_tab_removes_sales_group_system(qapp):
+    dm = _make_mock_dm()
+    tab = BatchesTab(dm)
+    tab.load_data()
+
+    assert not hasattr(tab, "combo_priority_group")
+    assert not hasattr(tab, "open_assign_pos_group")
+    assert tab.table.isColumnHidden(23)
+    # Qté Dispo at col 25 remains intact
+    assert tab.table.horizontalHeader().visualIndex(25) == 2
+
+    export_cols, _ = tab.get_table_data()
+    assert "Groupe Vente" not in export_cols
+    assert "مجموعة البيع" not in export_cols
+
+    tab.deleteLater()

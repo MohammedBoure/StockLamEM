@@ -69,8 +69,8 @@ class BonProductsEditDialog(QDialog):
 
         self._ord_num = str(self.bon_data.get("Order_Number") or f"#{self.order_id}")
         self.setModal(True)
-        self.resize(1100, 660)
-        self.setMinimumSize(880, 540)
+        self.resize(980, 620)
+        self.setMinimumSize(640, 420)
 
         self._load_initial_data()
         self._init_ui()

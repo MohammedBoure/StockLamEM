@@ -74,7 +74,8 @@ class IrreparableDefectModal(QDialog):
         parent=None,
     ):
         super().__init__(parent)
-        self.setFixedSize(460, 320)
+        self.resize(460, 320)
+        self.setMinimumSize(360, 280)
         self.setStyleSheet(
             "QDialog { background-color: #FFFFFF; color: #0F172A; }"
             "QLabel { border: none; background: transparent; color: #334155; font-size: 12px; }"
@@ -203,8 +204,8 @@ class SAVReceptionDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("SAVReceptionDialog")
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint)
-        self.resize(940, 620)
-        self.setMinimumSize(780, 540)
+        self.resize(900, 580)
+        self.setMinimumSize(600, 420)
         self.setStyleSheet(
             """
             QDialog#SAVReceptionDialog {

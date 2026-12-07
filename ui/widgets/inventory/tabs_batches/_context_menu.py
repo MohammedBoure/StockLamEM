@@ -78,7 +78,6 @@ def show_context_menu(self, pos):
     if has_permission(user, "tab_inv_financials"):
         _add_action(menu, tr("inventory.batches.context.modify_prices"), lambda: self.open_modify_sales_prices(batch_data), "valuation")
         _add_action(menu, tr("inventory.batches.context.price_history"), lambda: self.open_price_history(batch_data), "history")
-        _add_action(menu, tr("inventory.batches.context.assign_pos_group"), lambda: self.open_assign_pos_group(batch_data), "tag_family")
 
     # --- وصل الاستلام وبون الإرجاع حسب صلاحيات المشتريات ---
     if has_permission(user, "tab_proc_credit"):

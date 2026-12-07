@@ -23,7 +23,11 @@ class MasterDataTabs(QWidget):
 
     def init_ui(self):
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 6, 8, 8)
+        layout.setSpacing(6)
         self.tabs = QTabWidget()
+        self.tabs.setUsesScrollButtons(True)
+        self.tabs.tabBar().setExpanding(False)
         
         # 1. تهيئة الواجهات فقط
         self.tab_products = ProductsTab(self.data_manager)

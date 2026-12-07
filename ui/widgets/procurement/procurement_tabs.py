@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QTabWidget, QPushButton,
                                QFrame, QDateEdit) 
 from PySide6.QtCore import Qt, Signal, QDate
 from PySide6.QtGui import QColor
+from ui.widgets.flow_layout import FlowLayout
 
 # --- ReportLab Imports for PDF ---
 from reportlab.lib.pagesizes import A4
@@ -149,7 +150,7 @@ class PurchaseOrdersTab(QWidget):
             "QFrame#ProcurementToolbar { background-color: #FFFFFF; border: none; border-bottom: 1px solid #E2E8F0; }"
             "QFrame#ProcurementToolbar QLabel { border: none; background: transparent; }"
         )
-        controls = QHBoxLayout(toolbar_frame)
+        controls = FlowLayout(toolbar_frame, margin=8, h_spacing=8, v_spacing=6)
         
         today = QDate.currentDate()
         start_of_year = QDate(today.year(), 1, 1)
@@ -162,7 +163,7 @@ class PurchaseOrdersTab(QWidget):
         self.date_from.setCalendarPopup(True)
         self.date_from.setDisplayFormat("yyyy-MM-dd")
         self.date_from.setDate(start_of_year)
-        self.date_from.setFixedWidth(140)
+        self.date_from.setFixedWidth(124)
         self.date_from.dateChanged.connect(self.refresh_orders)
 
         self.lbl_au = QLabel()
@@ -172,7 +173,7 @@ class PurchaseOrdersTab(QWidget):
         self.date_to.setCalendarPopup(True)
         self.date_to.setDisplayFormat("yyyy-MM-dd")
         self.date_to.setDate(end_of_year)
-        self.date_to.setFixedWidth(140)
+        self.date_to.setFixedWidth(124)
         self.date_to.dateChanged.connect(self.refresh_orders)
 
         self.btn_add = QPushButton()
@@ -195,21 +196,20 @@ class PurchaseOrdersTab(QWidget):
         self.btn_refresh.clicked.connect(self.refresh_orders)
         self.btn_refresh.setStyleSheet(self.btn_style)
         
-        controls.addWidget(self.lbl_du)
-        controls.addWidget(self.date_from)
-        controls.addWidget(self.lbl_au)
-        controls.addWidget(self.date_to)
-        
-        line = QFrame()
-        line.setFrameShape(QFrame.VLine)
-        line.setFrameShadow(QFrame.Sunken)
-        controls.addWidget(line)
+        dates_wrap = QWidget()
+        dates_wrap.setStyleSheet("background: transparent;")
+        dw_lay = QHBoxLayout(dates_wrap)
+        dw_lay.setContentsMargins(0, 0, 0, 0)
+        dw_lay.setSpacing(6)
+        dw_lay.addWidget(self.lbl_du)
+        dw_lay.addWidget(self.date_from)
+        dw_lay.addWidget(self.lbl_au)
+        dw_lay.addWidget(self.date_to)
+        controls.addWidget(dates_wrap)
         
         controls.addWidget(self.btn_add)
         controls.addWidget(self.btn_mark_sent)
-        controls.addSpacing(20) 
         controls.addWidget(self.btn_pdf)
-        controls.addStretch() 
         controls.addWidget(self.btn_refresh)
         
         layout.addWidget(toolbar_frame)

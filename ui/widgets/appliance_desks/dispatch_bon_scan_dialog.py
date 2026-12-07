@@ -90,8 +90,8 @@ class DispatchBonScanDialog(QDialog):
 
         self._ord_num = str(self.order_data.get("Order_Number") or f"#{self.order_data.get('Order_ID', '')}")
         self.setModal(True)
-        self.resize(1040, 680)
-        self.setMinimumSize(860, 560)
+        self.resize(960, 620)
+        self.setMinimumSize(620, 420)
 
         self._init_ui()
         self.retranslate_ui()

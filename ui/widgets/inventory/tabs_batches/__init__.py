@@ -40,7 +40,7 @@ from ._actions      import (
     show_batch_details, open_quick_transfer, open_quick_consume, unpack_and_transfer_batch,
     go_to_history, open_history_via_barcode, go_to_reception,
     handle_barcode_scan, open_quick_add, open_quick_edit,
-    open_modify_sales_prices, open_price_history, open_assign_pos_group,
+    open_modify_sales_prices, open_price_history,
     edit_reclamation, on_vertical_header_clicked, on_cell_clicked
 )
 from ._export       import (
@@ -48,7 +48,7 @@ from ._export       import (
 )
 from ._combos       import (
     populate_families, populate_manufacturers, populate_automates,
-    populate_suppliers, populate_priority_groups
+    populate_suppliers,
 )
 from ._context_menu import show_context_menu
 from ._permissions  import apply_role_permissions
@@ -140,7 +140,6 @@ class BatchesTab(QWidget):
     open_quick_edit         = open_quick_edit
     open_modify_sales_prices = open_modify_sales_prices
     open_price_history      = open_price_history
-    open_assign_pos_group   = open_assign_pos_group
     edit_reclamation        = edit_reclamation
     on_vertical_header_clicked = on_vertical_header_clicked
     on_cell_clicked         = on_cell_clicked
@@ -156,7 +155,6 @@ class BatchesTab(QWidget):
     populate_manufacturers = populate_manufacturers
     populate_automates     = populate_automates
     populate_suppliers     = populate_suppliers
-    populate_priority_groups = populate_priority_groups
 
     # قائمة السياق
     show_context_menu = show_context_menu

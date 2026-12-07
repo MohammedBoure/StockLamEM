@@ -214,17 +214,11 @@ def _build_left_filters(self):
     self.combo_status.setCurrentIndex(1)
     self.combo_status.currentIndexChanged.connect(self.load_data)
 
-    self.combo_priority_group = QComboBox()
-    self.combo_priority_group.addItem(get_duotone_icon("tag_family", 15), tr("inventory.batches.filters.priority_groups"), None)
-    _configure_filter_combo(self.combo_priority_group, 135)
-    self.combo_priority_group.currentIndexChanged.connect(self.apply_filters_local)
-
     row2.addWidget(self.combo_family)
     row2.addWidget(self.combo_manuf)
     row2.addWidget(self.combo_automate)
     row2.addWidget(self.combo_supplier)
     row2.addWidget(self.combo_status)
-    row2.addWidget(self.combo_priority_group)
     left_layout.addLayout(row2)
 
     return left_layout
@@ -359,6 +353,7 @@ def _build_table(self):
     self.table.setColumnHidden(3, True)   # Prix U. HT non requis
     self.table.setColumnHidden(8, True)   # Date Exp. non requise
     self.table.setColumnHidden(15, True)  # Automate non requis
+    self.table.setColumnHidden(23, True)  # Groupe Vente supprimé
 
     header = self.table.horizontalHeader()
     for c in range(len(cols)):
@@ -666,15 +661,6 @@ def retranslate_ui(self):
         st_code = self.combo_status.itemData(i)
         if st_code:
             self.combo_status.setItemText(i, tr(f"inventory.batches.filters.status_{st_code}"))
-
-    for i in range(self.combo_priority_group.count()):
-        p_data = self.combo_priority_group.itemData(i)
-        if p_data is None:
-            self.combo_priority_group.setItemText(i, tr("inventory.batches.filters.priority_groups"))
-        elif p_data == "ALL_PRIORITY":
-            self.combo_priority_group.setItemText(i, tr("inventory.batches.filters.all_priority"))
-        else:
-            self.combo_priority_group.setItemText(i, f"{tr('inventory.batches.filters.group_prefix')} {p_data}")
 
     self.chk_date_filter.setText(tr("inventory.batches.filters.chk_expiry"))
     self.lbl_exp_du.setText(tr("inventory.batches.filters.date_from"))

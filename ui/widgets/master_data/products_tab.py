@@ -4,9 +4,10 @@ import logging
 import traceback
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, 
                                QTableWidgetItem, QHeaderView, QPushButton, QLineEdit, 
-                               QMessageBox)
+                               QMessageBox, QAbstractItemView, QSizePolicy)
 from PySide6.QtCore import Qt
 from i18n import get_translator, is_rtl, tr
+from ui.widgets.flow_layout import FlowLayout
 from .dialogs import ProductDialog
 
 class ProductsTab(QWidget):
@@ -29,10 +30,12 @@ class ProductsTab(QWidget):
         layout = QVBoxLayout(self)
 
         # --- Barre d'outils ---
-        toolbar = QHBoxLayout()
+        toolbar = FlowLayout(margin=0, h_spacing=8, v_spacing=6)
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Rechercher un produit (Nom, Famille, Marque, Unité)...")
+        self.search_input.setPlaceholderText("Rechercher un produit (Nom, Famille, Marque)...")
         self.search_input.setMinimumHeight(35)
+        self.search_input.setMinimumWidth(180)
+        self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.search_input.textChanged.connect(self.load_products_data)
 
         from ui.theme_tokens import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, DANGER_OUTLINE_QSS, CLEAN_TABLE_QSS
@@ -49,12 +52,12 @@ class ProductsTab(QWidget):
         self.btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_refresh.clicked.connect(self.load_products_data)
         
-        toolbar.addWidget(self.search_input, 1)
+        toolbar.addWidget(self.search_input)
         toolbar.addWidget(self.btn_add)
         toolbar.addWidget(self.btn_refresh)
         layout.addLayout(toolbar)
 
-        # --- Tableau avec colonnes sélectionnées ---
+        # --- Tableau avec colonnes essentielles uniquement ---
         self.table = QTableWidget()
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
         columns = [
@@ -63,22 +66,24 @@ class ProductsTab(QWidget):
             "Réf",                 # 2
             "Famille",             # 3
             "Marque",              # 4
-            "Unité Stock",         # 5
-            "Unité Commande",      # 6
-            "Seuil Min",           # 7
-            "Température",         # 8
-            "Automate Préféré",    # 9
-            "Alertes",             # 10
-            "Groupe Vente"         # 11
+            "Seuil Min",           # 5
+            "Alertes",             # 6
         ]
         self.table.setColumnCount(len(columns))
         self.table.setHorizontalHeaderLabels(columns)
 
         self.table.setSortingEnabled(True)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header = self.table.horizontalHeader()
+        header.setMinimumSectionSize(80)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        for col in (2, 3, 4, 5, 6):
+            header.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setAlternatingRowColors(True)
-        self.table.verticalHeader().setDefaultSectionSize(45)
+        self.table.setWordWrap(False)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.table.verticalHeader().setDefaultSectionSize(42)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setColumnHidden(0, True)  # إخفاء عمود ID
 
@@ -115,13 +120,8 @@ class ProductsTab(QWidget):
             tr("master_data.products.headers.ref"),
             tr("master_data.products.headers.family"),
             tr("master_data.products.headers.brand"),
-            tr("master_data.products.headers.stock_unit"),
-            tr("master_data.products.headers.order_unit"),
             tr("master_data.products.headers.min_stock"),
-            tr("master_data.products.headers.temperature"),
-            tr("master_data.products.headers.automate"),
             tr("master_data.products.headers.alerts"),
-            tr("master_data.products.headers.pos_group"),
         ])
         self.btn_edit.setText(tr("master_data.products.btn_edit"))
         self.btn_delete.setText(tr("master_data.products.btn_delete"))
@@ -149,8 +149,6 @@ class ProductsTab(QWidget):
             search_term = self.search_input.text().strip()
             products = self.data_manager.products.search_products(search_term)
             
-            all_automates = {}
-
             self.table.setRowCount(0)
             for row_idx, product in enumerate(products):
                 self.table.insertRow(row_idx)
@@ -174,40 +172,14 @@ class ProductsTab(QWidget):
                 # 4. Marque
                 self.table.setItem(row_idx, 4, self._create_centered_item(product.get('Manuf_Name', '---')))
                 
-                # 5. Unité Stock
-                self.table.setItem(row_idx, 5, self._create_centered_item(product.get('Stock_Unit', '---')))
-                
-                # 6. Unité Commande
-                self.table.setItem(row_idx, 6, self._create_centered_item(product.get('Ordering_Unit', '---')))
-                
-                # 7. Seuil Min
+                # 5. Seuil Min
                 min_stock = product.get('Minimum_Stock_Level', 0)
-                self.table.setItem(row_idx, 7, self._create_centered_item(min_stock, is_numeric=True))
-                
-                # 8. Température
-                temp = product.get('Storage_Temp_Req', '')
-                temp_map = {
-                    'Sec': tr("master_data.products.temp_sec"),
-                    'Frigo': tr("master_data.products.temp_frigo"),
-                    'Congélateur': tr("master_data.products.temp_freezer"),
-                }
-                temp_display = temp_map.get(temp, temp) if temp else tr("master_data.products.val_ambient")
-                self.table.setItem(row_idx, 8, self._create_centered_item(temp_display))
-                
-                # 9. Automate Préféré ← مصحح هنا
-                preferred_id = product.get('Preferred_Automate_ID')
-                automate_name = all_automates.get(preferred_id, tr("master_data.products.val_none")) if preferred_id else tr("master_data.products.val_none")
-                self.table.setItem(row_idx, 9, self._create_centered_item(automate_name))
+                self.table.setItem(row_idx, 5, self._create_centered_item(min_stock, is_numeric=True))
 
-                # 10. Alertes
+                # 6. Alertes
                 show_alerts = product.get('Show_In_Alerts', False)
                 alert_text = tr("master_data.products.val_yes") if show_alerts else tr("master_data.products.val_no")
-                self.table.setItem(row_idx, 10, self._create_centered_item(alert_text))
-
-                # 11. Groupe Vente (Caisse)
-                pos_grp = product.get('POS_Priority_Group')
-                grp_text = tr("master_data.products.val_pos_list", group=pos_grp) if pos_grp else "---"
-                self.table.setItem(row_idx, 11, self._create_centered_item(grp_text))
+                self.table.setItem(row_idx, 6, self._create_centered_item(alert_text))
 
             self.table.setSortingEnabled(True)
             logging.info(f"{len(products)} produits chargés dans le tableau.")

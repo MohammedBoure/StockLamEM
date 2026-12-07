@@ -35,6 +35,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QSplitter,
     QTableWidget,
@@ -42,6 +44,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from ui.widgets.flow_layout import FlowLayout
 
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
@@ -111,7 +114,8 @@ class AdminAuthModal(QDialog):
         parent=None,
     ):
         super().__init__(parent)
-        self.setFixedSize(480, 410)
+        self.resize(480, 410)
+        self.setMinimumSize(360, 320)
         self.setStyleSheet("""
             QDialog {
                 background-color: #FFFFFF;
@@ -273,7 +277,8 @@ class BonRetourDialog(QDialog):
 
     def __init__(self, data_manager=None, parent=None):
         super().__init__(parent)
-        self.setFixedSize(520, 450)
+        self.resize(520, 450)
+        self.setMinimumSize(360, 340)
         self.setStyleSheet("""
             QDialog {
                 background-color: #FFFFFF;
@@ -496,7 +501,8 @@ class ClientWalletDialog(QDialog):
         super().__init__(parent)
         self.data_manager = data_manager
         self.default_client_id = default_client_id
-        self.setMinimumSize(640, 500)
+        self.resize(700, 520)
+        self.setMinimumSize(500, 380)
         self.setModal(True)
         self._init_ui()
         self.retranslate_ui()
@@ -813,8 +819,8 @@ class OrderArticlesDialog(QDialog):
         super().__init__(parent)
         self.order_data = order_data or {}
         self.lines = lines if lines is not None else (self.order_data.get("lines") or [])
-        self.setMinimumSize(840, 480)
-        self.resize(900, 520)
+        self.setMinimumSize(580, 380)
+        self.resize(860, 500)
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
@@ -1073,7 +1079,8 @@ class VersementDialog(QDialog):
             "real_deposit_balance": 0.0,
             "virtual_credit_balance": 0.0,
         }
-        self.setFixedSize(540, 530)
+        self.resize(540, 530)
+        self.setMinimumSize(380, 380)
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
@@ -1491,7 +1498,7 @@ class CashierDeskWidget(QWidget):
         # =====================================================================
         left_panel = QFrame()
         left_panel.setObjectName("CaisseQueuePanel")
-        left_panel.setMinimumWidth(480)
+        left_panel.setMinimumWidth(340)
         left_panel.setStyleSheet(f"""
             QFrame#CaisseQueuePanel {{
                 background-color: {CARD_BG};
@@ -1543,8 +1550,7 @@ class CashierDeskWidget(QWidget):
         l_layout.addLayout(top_q)
 
         # 1b. Quick Filter Chips + Barcode Scan Bar
-        chips_row = QHBoxLayout()
-        chips_row.setSpacing(6)
+        chips_row = FlowLayout(margin=0, h_spacing=6, v_spacing=6)
         self._caisse_filter_group = QButtonGroup(self)
         self._caisse_filter_group.setExclusive(True)
 
@@ -1570,7 +1576,6 @@ class CashierDeskWidget(QWidget):
             chips_row.addWidget(btn)
 
         self.btn_filter_all.setChecked(True)
-        chips_row.addStretch()
         self._caisse_filter_group.buttonClicked.connect(self._on_type_chip_clicked)
         l_layout.addLayout(chips_row)
 
@@ -1705,7 +1710,7 @@ class CashierDeskWidget(QWidget):
         # =====================================================================
         right_panel = QFrame()
         right_panel.setObjectName("CaisseSettlementPanel")
-        right_panel.setMinimumWidth(380)
+        right_panel.setMinimumWidth(300)
         right_panel.setStyleSheet(f"""
             QFrame#CaisseSettlementPanel {{
                 background-color: {CARD_BG};

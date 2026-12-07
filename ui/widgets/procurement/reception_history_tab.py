@@ -7,9 +7,10 @@ from datetime import datetime
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QFrame,QMenu,
                                QTableWidgetItem, QHeaderView, QPushButton, QLineEdit,QInputDialog,
                                QMessageBox, QDialog, QLabel, QFormLayout, QFileDialog,
-                               QDateEdit, QComboBox)
+                               QDateEdit, QComboBox, QSizePolicy)
 from PySide6.QtGui import QColor, QFont,QAction
 from PySide6.QtCore import Qt, QDate, Signal 
+from ui.widgets.flow_layout import FlowLayout
 
 # --- ReportLab Imports for PDF ---
 try:
@@ -57,7 +58,7 @@ class ReceptionHistoryTab(QWidget):
         layout = QVBoxLayout(self)
         
         # --- Toolbar ---
-        toolbar = QHBoxLayout()
+        toolbar = FlowLayout(margin=0, h_spacing=8, v_spacing=6)
         
         self.lbl_date = QLabel()
         self.date_from = QDateEdit()
@@ -76,17 +77,21 @@ class ReceptionHistoryTab(QWidget):
 
         from ui.theme_tokens import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS
         self.search_input = QLineEdit()
+        self.search_input.setMinimumWidth(160)
+        self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.search_input.textChanged.connect(self.load_data)
         
         # --- [جديد] فلتر الموردين ---
         self.supplier_filter = QComboBox()
-        self.supplier_filter.setFixedWidth(200)
+        self.supplier_filter.setMinimumWidth(160)
+        self.supplier_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.supplier_filter.addItem("", None)
         self.load_suppliers() # تعبئة القائمة
         self.supplier_filter.currentTextChanged.connect(self.load_data)
         # -----------------------------
 
         self.status_filter = QComboBox()
+        self.status_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         from ui.icons import get_duotone_icon
         self._status_filter_items = [
             ("procurement.reception_history.status_all", "ALL", "filter"),
@@ -124,11 +129,17 @@ class ReceptionHistoryTab(QWidget):
         self.btn_pdf.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_pdf.clicked.connect(self.export_reception_pdf)
         
-        toolbar.addWidget(self.lbl_date)
-        toolbar.addWidget(self.date_from)
-        toolbar.addWidget(self.lbl_to)
-        toolbar.addWidget(self.date_to)
-        toolbar.addSpacing(10)
+        dates_wrap = QWidget()
+        dates_wrap.setStyleSheet("background: transparent;")
+        dw_lay = QHBoxLayout(dates_wrap)
+        dw_lay.setContentsMargins(0, 0, 0, 0)
+        dw_lay.setSpacing(6)
+        dw_lay.addWidget(self.lbl_date)
+        dw_lay.addWidget(self.date_from)
+        dw_lay.addWidget(self.lbl_to)
+        dw_lay.addWidget(self.date_to)
+
+        toolbar.addWidget(dates_wrap)
         toolbar.addWidget(self.search_input)
         toolbar.addWidget(self.supplier_filter) # إضافة الفلتر هنا
         toolbar.addWidget(self.status_filter)
