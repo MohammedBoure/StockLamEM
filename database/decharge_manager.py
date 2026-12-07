@@ -78,7 +78,7 @@ class DechargeManager:
                     Decharge_ID BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                     Decharge_Code VARCHAR(64) NOT NULL UNIQUE,
                     Type_ID INT UNSIGNED NOT NULL,
-                    Payment_Method VARCHAR(32) NOT NULL DEFAULT 'Cash',
+                    Payment_Method VARCHAR(64) NOT NULL DEFAULT 'Cash',
                     Amount DECIMAL(15, 2) NOT NULL,
                     Beneficiary VARCHAR(150) NULL,
                     Reason VARCHAR(255) NOT NULL,
@@ -96,6 +96,13 @@ class DechargeManager:
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """
             )
+            try:
+                cursor.execute("SHOW COLUMNS FROM Decharges LIKE 'Payment_Method'")
+                dch_col = cursor.fetchone()
+                if isinstance(dch_col, dict) and str(dch_col.get("Type") or "").lower() in ("varchar(32)", "varchar(20)"):
+                    cursor.execute("ALTER TABLE Decharges MODIFY COLUMN Payment_Method VARCHAR(64) NOT NULL DEFAULT 'Cash'")
+            except Exception:
+                pass
             cursor.execute("SELECT COUNT(*) AS cnt FROM Decharge_Types")
             row = cursor.fetchone() or {}
             if int(row.get("cnt") or 0) == 0:
@@ -245,7 +252,8 @@ class DechargeManager:
         if amt <= Decimal("0.00"):
             raise ValueError("Le montant de la décharge doit être strictement supérieur à 0,00 DA.")
 
-        method_norm = normalize_treasury_method(payment_method)
+        treasury_mgr = TreasuryManager(self.db)
+        method_norm = treasury_mgr.normalize_account_code(payment_method)
         dt_str = decharge_date or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         if len(dt_str) == 10:
             dt_str = f"{dt_str} {datetime.now().strftime('%H:%M:%S')}"
@@ -272,7 +280,6 @@ class DechargeManager:
             code = f"DCH-{datetime.now().strftime('%y')}00001"
 
         # 1. Record outflow in Treasury_Movements (حركة المال)
-        treasury_mgr = TreasuryManager(self.db)
         tr_res = treasury_mgr.record_movement(
             direction="OUT",
             payment_method=method_norm,

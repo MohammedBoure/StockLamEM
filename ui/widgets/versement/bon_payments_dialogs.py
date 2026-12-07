@@ -34,6 +34,12 @@ from PySide6.QtWidgets import (
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
+from ui.widgets.payment_account_selector import (
+    SubAccountPickerRow,
+    fetch_treasury_accounts,
+    format_account_label,
+    resolve_account_display_name,
+)
 
 logger = logging.getLogger("StockLam.UI.BonPaymentsDialogs")
 
@@ -264,7 +270,12 @@ class BonPaymentAddDialog(QDialog):
             self.method_group.addButton(btn)
             self.method_buttons[code] = btn
             method_row.addWidget(btn, 1)
+        self.method_group.buttonClicked.connect(self._on_method_button_clicked)
         root.addLayout(method_row)
+
+        self.sub_account_picker = SubAccountPickerRow(data_manager=self.data_manager, parent=self)
+        self.sub_account_picker.sync_for_type("Cash")
+        root.addWidget(self.sub_account_picker)
 
         # Date & Notes row
         dn_row = QHBoxLayout()
@@ -361,6 +372,8 @@ class BonPaymentAddDialog(QDialog):
         for code, _label, _icon in PAYMENT_METHODS:
             if code in self.method_buttons:
                 self.method_buttons[code].setText(tr(f"versement.add_dialog.method_{code}"))
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            self.sub_account_picker.retranslate_ui()
         self.lbl_date_lbl.setText(tr("versement.add_dialog.lbl_date"))
         self.lbl_notes_lbl.setText(tr("versement.add_dialog.lbl_notes"))
         self.txt_notes.setPlaceholderText(tr("versement.add_dialog.notes_placeholder"))
@@ -368,11 +381,24 @@ class BonPaymentAddDialog(QDialog):
         self.btn_save.setText(tr("versement.add_dialog.btn_save"))
         self._validate_live()
 
+    def _on_method_button_clicked(self, btn: QPushButton) -> None:
+        base_code = "Cash"
+        for code, b in self.method_buttons.items():
+            if b is btn:
+                base_code = code
+                break
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            self.sub_account_picker.sync_for_type(base_code)
+
     def _selected_payment_method(self) -> str:
+        base_code = "Cash"
         for code, btn in self.method_buttons.items():
             if btn.isChecked():
-                return code
-        return "Cash"
+                base_code = code
+                break
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            return self.sub_account_picker.selected_code(base_code)
+        return base_code
 
     def _validate_live(self) -> None:
         val = float(self.txt_amount.value())
@@ -637,10 +663,9 @@ class BonPaymentsManageDialog(QDialog):
         self.edit_amount.setMinimumWidth(140)
 
         self.edit_method = QComboBox()
-        for code, _label, _icon in PAYMENT_METHODS:
-            self.edit_method.addItem(tr(f"versement.add_dialog.method_{code}"), code)
+        self._populate_edit_methods()
         self.edit_method.setFixedHeight(36)
-        self.edit_method.setMinimumWidth(115)
+        self.edit_method.setMinimumWidth(135)
 
         self.edit_date = QDateEdit()
         self.edit_date.setCalendarPopup(True)
@@ -740,9 +765,7 @@ class BonPaymentsManageDialog(QDialog):
             tr("versement.manage_dialog.col_actions"),
         ])
         self.lbl_edit_title.setText(tr("versement.manage_dialog.lbl_edit_title"))
-        for idx, (code, _label, _icon) in enumerate(PAYMENT_METHODS):
-            if idx < self.edit_method.count():
-                self.edit_method.setItemText(idx, tr(f"versement.add_dialog.method_{code}"))
+        self._populate_edit_methods()
         self.edit_notes.setPlaceholderText(tr("versement.manage_dialog.edit_notes_placeholder"))
         self.btn_save_edit.setText(tr("versement.manage_dialog.btn_save_edit"))
         self.btn_cancel_edit.setText(tr("versement.manage_dialog.btn_cancel_edit"))
@@ -750,9 +773,27 @@ class BonPaymentsManageDialog(QDialog):
         if self._bon_summary:
             self._render_summary_and_table()
 
+    def _populate_edit_methods(self) -> None:
+        if not hasattr(self, "edit_method"):
+            return
+        cur_val = self.edit_method.currentData()
+        self.edit_method.clear()
+        accounts = fetch_treasury_accounts(self.data_manager, active_only=True)
+        defaults_tr = {c: tr(f"versement.add_dialog.method_{c}") for c, _, _ in PAYMENT_METHODS}
+        for acc in accounts:
+            acode = str(acc.get("Account_Code") or "Cash")
+            aname = str(acc.get("Account_Name") or acode)
+            disp = defaults_tr[acode] if acode in defaults_tr and aname == acode else format_account_label(acc, show_number=False)
+            self.edit_method.addItem(disp, acode)
+        if cur_val:
+            idx = self.edit_method.findData(str(cur_val))
+            if idx >= 0:
+                self.edit_method.setCurrentIndex(idx)
+
     def refresh_data(self) -> None:
         if self._bonds_mgr is None:
             return
+        self._populate_edit_methods()
         data = self._bonds_mgr.get_bon_payments(self.order_id)
         if not isinstance(data, dict):
             return
@@ -804,7 +845,10 @@ class BonPaymentsManageDialog(QDialog):
             it_date = QTableWidgetItem(str(entry.get("payment_date") or ""))
             it_src = QTableWidgetItem(src_map.get(etype, etype))
             pm_code = str(entry.get("payment_method") or "Cash")
-            it_mode = QTableWidgetItem(tr(f"versement.add_dialog.method_{pm_code}", default=pm_code))
+            defaults_tr = {c: tr(f"versement.add_dialog.method_{c}") for c, _, _ in PAYMENT_METHODS}
+            accounts = fetch_treasury_accounts(self.data_manager, active_only=False)
+            pm_disp = resolve_account_display_name(accounts, pm_code, translated_defaults=defaults_tr)
+            it_mode = QTableWidgetItem(pm_disp)
 
             it_amt = QTableWidgetItem(format_money(float(entry.get("amount") or 0.0)))
             it_amt.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)

@@ -41,6 +41,12 @@ from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import apply_button_icon, get_duotone_icon
 from ui.widgets.flow_layout import FlowLayout
+from ui.widgets.payment_account_selector import (
+    SubAccountPickerRow,
+    fetch_treasury_accounts,
+    format_account_label,
+    resolve_account_display_name,
+)
 
 SOURCE_TILES = [
     ("Cash", "Espèces", "pay_cash"),
@@ -165,7 +171,13 @@ class DechargeCreateDialog(QDialog):
             self.src_group.addButton(btn)
             self.src_buttons[code] = btn
             src_row.addWidget(btn)
+        self.src_group.buttonClicked.connect(self._on_src_button_clicked)
         cl.addLayout(src_row)
+
+        dm_proxy = type("_DMProxy", (), {"db": getattr(self._mgr, "db", None)})() if self._mgr is not None else None
+        self.sub_account_picker = SubAccountPickerRow(data_manager=dm_proxy, parent=self)
+        self.sub_account_picker.sync_for_type("Cash")
+        cl.addWidget(self.sub_account_picker)
 
         form = QFormLayout()
         form.setSpacing(10)
@@ -282,6 +294,8 @@ class DechargeCreateDialog(QDialog):
         self.lbl_src.setText(tr("decharges.create_dialog.lbl_source"))
         for code, btn in self.src_buttons.items():
             btn.setText(tr(f"decharges.sources.{code}"))
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            self.sub_account_picker.retranslate_ui()
         for lbl, key in self._form_label_bindings:
             lbl.setText(tr(key))
         self.txt_beneficiary.setPlaceholderText(tr("decharges.create_dialog.beneficiary_ph"))
@@ -291,9 +305,17 @@ class DechargeCreateDialog(QDialog):
         self.btn_submit.setText(tr("decharges.create_dialog.btn_submit"))
         self._validate()
 
+    def _on_src_button_clicked(self, btn: QPushButton) -> None:
+        base = str(btn.property("source_code") or "Cash")
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            self.sub_account_picker.sync_for_type(base)
+
     def _selected_source(self) -> str:
         btn = self.src_group.checkedButton()
-        return str(btn.property("source_code") or "Cash") if btn else "Cash"
+        base = str(btn.property("source_code") or "Cash") if btn else "Cash"
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            return self.sub_account_picker.selected_code(base)
+        return base
 
     def _validate(self) -> None:
         amt = float(self.spin_amount.value() or 0.0)
@@ -629,11 +651,7 @@ class DechargesTab(QWidget):
         self.lbl_to.setText(tr("decharges.lbl_to"))
         if self.cbo_type_filter.count() > 0:
             self.cbo_type_filter.setItemText(0, tr("decharges.filter_all_types"))
-        if self.cbo_src_filter.count() > 0:
-            self.cbo_src_filter.setItemText(0, tr("decharges.filter_all_sources"))
-            for idx, (code, _lbl, _ic) in enumerate(SOURCE_TILES, start=1):
-                if idx < self.cbo_src_filter.count():
-                    self.cbo_src_filter.setItemText(idx, tr(f"decharges.sources.{code}"))
+        self._sync_source_filter()
         self.txt_search.setPlaceholderText(tr("decharges.search_placeholder"))
 
         self.table.setHorizontalHeaderLabels([
@@ -648,6 +666,26 @@ class DechargesTab(QWidget):
         ])
         if hasattr(self, "_rows"):
             self._render_table_rows()
+
+    def _sync_source_filter(self) -> None:
+        if not hasattr(self, "cbo_src_filter"):
+            return
+        cur_val = self.cbo_src_filter.currentData()
+        accounts = fetch_treasury_accounts(self.data_manager, active_only=True)
+        icon_map = {code: ic_n for code, _lbl, ic_n in SOURCE_TILES}
+        self.cbo_src_filter.blockSignals(True)
+        self.cbo_src_filter.clear()
+        self.cbo_src_filter.addItem(get_duotone_icon("filter", 15), tr("decharges.filter_all_sources"), "ALL")
+        for acc in accounts:
+            acode = str(acc.get("Account_Code") or "Cash")
+            atype = str(acc.get("Account_Type") or "Cash")
+            aname = str(acc.get("Account_Name") or acode)
+            disp = tr(f"decharges.sources.{acode}") if acode in icon_map and aname == acode else format_account_label(acc, show_number=False)
+            self.cbo_src_filter.addItem(get_duotone_icon(icon_map.get(atype, "pay_cash"), 15), disp, acode)
+        idx = self.cbo_src_filter.findData(cur_val)
+        if idx >= 0:
+            self.cbo_src_filter.setCurrentIndex(idx)
+        self.cbo_src_filter.blockSignals(False)
 
     def _sync_type_filter(self) -> None:
         if not self._mgr:
@@ -664,6 +702,7 @@ class DechargesTab(QWidget):
         self.cbo_type_filter.blockSignals(False)
 
     def refresh_data(self) -> None:
+        self._sync_source_filter()
         self._sync_type_filter()
         if not self._mgr:
             return
@@ -701,7 +740,9 @@ class DechargesTab(QWidget):
 
             self.table.setItem(r_idx, 2, QTableWidgetItem(str(r.get("Type_Name") or "")))
 
-            it_src = QTableWidgetItem(str(r.get("Payment_Method") or "Cash"))
+            accounts = fetch_treasury_accounts(self.data_manager, active_only=False)
+            src_disp = resolve_account_display_name(accounts, str(r.get("Payment_Method") or "Cash"))
+            it_src = QTableWidgetItem(src_disp)
             it_src.setTextAlignment(Qt.AlignCenter)
             it_src.setFont(bold)
             self.table.setItem(r_idx, 3, it_src)

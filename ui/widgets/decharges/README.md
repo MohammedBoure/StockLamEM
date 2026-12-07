@@ -4,5 +4,5 @@ Espace dédié à l'entrée **Décharges** de la barre de navigation latérale (
 
 ## Fichiers
 - `__init__.py` : Exporte `DechargesTab` et `DechargeCreateDialog`.
-- `decharges_tab.py` : Vue principale `DechargesTab` (en-tête compact `QHBoxLayout` avec `lbl_title`/`lbl_subtitle` extensibles, grille KPI adaptative 4x1 / 2x2, barre de filtres `FlowLayout` par date/type/source/recherche, tableau des décharges, annulation) et dialogue `DechargeCreateDialog` avec zone défilante `QScrollArea` pour s'adapter aux petits écrans.
+- `decharges_tab.py` : Vue principale `DechargesTab` (en-tête compact `QHBoxLayout` avec `lbl_title`/`lbl_subtitle` extensibles, grille KPI adaptative 4x1 / 2x2, barre de filtres `FlowLayout` par date/type/source/compte/recherche, tableau des décharges, annulation) et dialogue `DechargeCreateDialog` avec sélecteur contextuel CCP/TPE et zone défilante `QScrollArea` pour s'adapter aux petits écrans.
 - `README.md` : Documentation de ce répertoire.

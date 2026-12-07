@@ -27,10 +27,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from database.treasury_manager import ENTRY_CATEGORIES, EXIT_CATEGORIES
+from database.treasury_manager import ENTRY_CATEGORIES, EXIT_CATEGORIES, normalize_treasury_method
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import apply_button_icon, get_duotone_icon
+from ui.widgets.payment_account_selector import (
+    SubAccountPickerRow,
+    fetch_treasury_accounts,
+    format_account_label,
+)
 
 PAYMENT_METHOD_TILES = [
     ("Cash", "Espèces", "pay_cash"),
@@ -164,7 +169,9 @@ class TreasuryOperationDialog(QDialog):
         self.direction = "OUT" if str(direction).upper() == "OUT" else "IN"
         self.balances_by_method = dict(balances_by_method or {})
         self.current_user = current_user or {}
-        self._default_method = default_method if default_method in ("Cash", "BaridiMob", "TPE", "CCP") else "Cash"
+        raw_def = str(default_method or "Cash").strip() or "Cash"
+        self._default_account = raw_def
+        self._default_method = normalize_treasury_method(raw_def)
         self.result_data: Optional[Dict[str, Any]] = None
 
         self.setModal(True)
@@ -182,7 +189,18 @@ class TreasuryOperationDialog(QDialog):
 
     def _selected_method(self) -> str:
         btn = self.method_group.checkedButton()
-        return str(btn.property("payment_code") or "Cash") if btn else "Cash"
+        base = str(btn.property("payment_code") or "Cash") if btn else "Cash"
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            return self.sub_account_picker.selected_code(base)
+        return base
+
+    def _on_method_tile_changed(self) -> None:
+        btn = self.method_group.checkedButton()
+        base = str(btn.property("payment_code") or "Cash") if btn else "Cash"
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            pref = self._default_account if normalize_treasury_method(self._default_account) == base else None
+            self.sub_account_picker.sync_for_type(base, preferred_code=pref)
+        self._update_balance_preview()
 
     def _init_ui(self) -> None:
         self.setObjectName("TreasuryModalDialog")
@@ -228,9 +246,18 @@ class TreasuryOperationDialog(QDialog):
         f_lay.addWidget(self.lbl_method_title)
 
         strip, self.method_group, self.method_buttons = _build_payment_strip(
-            self, default_method=self._default_method, on_changed=self._update_balance_preview
+            self, default_method=self._default_method, on_changed=self._on_method_tile_changed
         )
         f_lay.addWidget(strip)
+
+        self.sub_account_picker = SubAccountPickerRow(
+            data_manager=self.data_manager,
+            on_changed=self._update_balance_preview,
+            balances_by_account=self.balances_by_method,
+            parent=self,
+        )
+        self.sub_account_picker.sync_for_type(self._default_method, preferred_code=self._default_account)
+        f_lay.addWidget(self.sub_account_picker)
 
         # Live balance preview strip
         self.balance_preview = QFrame()
@@ -374,6 +401,8 @@ class TreasuryOperationDialog(QDialog):
         self.lbl_method_title.setText(tr("treasury.op_dialog.lbl_method"))
         for code, btn in self.method_buttons.items():
             btn.setText(tr(f"treasury.methods.{code}"))
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            self.sub_account_picker.retranslate_ui()
         self.lbl_amt_title.setText(tr("treasury.op_dialog.lbl_amount"))
         for lbl, key in self._form_label_bindings:
             lbl.setText(tr(key))
@@ -389,11 +418,16 @@ class TreasuryOperationDialog(QDialog):
 
     def _update_balance_preview(self) -> None:
         method = self._selected_method()
+        method_label = method
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None and self.sub_account_picker.isVisible():
+            idx = self.sub_account_picker.combo.findData(method)
+            if idx >= 0:
+                method_label = self.sub_account_picker.combo.itemText(idx).split(" (", 1)[0]
         cur = float(self.balances_by_method.get(method, 0.0) or 0.0)
         amt = float(self.spin_amount.value() or 0.0)
         projected = cur + amt if self.direction == "IN" else cur - amt
 
-        self.lbl_cur_bal.setText(tr("treasury.op_dialog.cur_bal_fmt", method=method, amount=format_money(cur)))
+        self.lbl_cur_bal.setText(tr("treasury.op_dialog.cur_bal_fmt", method=method_label, amount=format_money(cur)))
         self.lbl_new_bal.setText(tr("treasury.op_dialog.new_bal_fmt", amount=format_money(projected)))
         if self.direction == "OUT" and amt > cur + 0.01:
             self.lbl_warning.setText(
@@ -526,13 +560,19 @@ class TreasuryTransferDialog(QDialog):
 
         self.cbo_from = QComboBox()
         self.cbo_to = QComboBox()
-        for code, _label, icon_name in PAYMENT_METHOD_TILES:
+        icon_by_type = {code: ic for code, _lbl, ic in PAYMENT_METHOD_TILES}
+        accounts = fetch_treasury_accounts(self.data_manager, active_only=True)
+        for acc in accounts:
+            code = str(acc.get("Account_Code") or "Cash")
+            atype = str(acc.get("Account_Type") or "Cash")
             bal = float(self.balances_by_method.get(code, 0.0) or 0.0)
-            txt = f"{code} ({format_money(bal)} DA)"
-            self.cbo_from.addItem(get_duotone_icon(icon_name, 16), txt, code)
-            self.cbo_to.addItem(get_duotone_icon(icon_name, 16), txt, code)
+            lbl = format_account_label(acc, show_number=True, balance=bal)
+            ic_name = icon_by_type.get(atype, "pay_cash")
+            self.cbo_from.addItem(get_duotone_icon(ic_name, 16), lbl, code)
+            self.cbo_to.addItem(get_duotone_icon(ic_name, 16), lbl, code)
         self.cbo_from.setCurrentIndex(0)  # Cash
-        self.cbo_to.setCurrentIndex(3)    # CCP
+        ccp_idx = self.cbo_to.findData("CCP")
+        self.cbo_to.setCurrentIndex(ccp_idx if ccp_idx >= 0 else min(3, max(0, self.cbo_to.count() - 1)))
         self.cbo_from.currentIndexChanged.connect(self._validate_inline)
         self.cbo_to.currentIndexChanged.connect(self._validate_inline)
 
@@ -732,7 +772,7 @@ class TreasuryMovementDetailsDialog(QDialog):
             ("treasury.details_dialog.lbl_ref", self.movement.get("reference") or self.movement.get("movement_code") or "—", None),
             ("treasury.details_dialog.lbl_dt", self.movement.get("timestamp") or "—", None),
             ("treasury.details_dialog.lbl_dir", "", self.lbl_dir_val),
-            ("treasury.details_dialog.lbl_mode", self.movement.get("payment_method") or "Cash", None),
+            ("treasury.details_dialog.lbl_mode", self.movement.get("payment_account_name") or self.movement.get("payment_method") or "Cash", None),
             ("treasury.details_dialog.lbl_cat", self.movement.get("category") or "—", None),
             ("treasury.details_dialog.lbl_reason", self.movement.get("reason") or "—", None),
             ("treasury.details_dialog.lbl_counterparty", self.movement.get("counterparty") or "—", None),

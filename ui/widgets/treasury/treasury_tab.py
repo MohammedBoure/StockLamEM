@@ -42,6 +42,7 @@ from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from ui.navigation_permissions import has_permission
+from .treasury_accounts_dialog import TreasuryAccountsDialog
 from .treasury_dialogs import (
     PAYMENT_METHOD_TILES,
     TreasuryMovementDetailsDialog,
@@ -49,6 +50,8 @@ from .treasury_dialogs import (
     TreasuryTransferDialog,
     _resolve_treasury_manager,
 )
+from ui.widgets.flow_layout import FlowLayout
+from ui.widgets.payment_account_selector import fetch_treasury_accounts, format_account_label
 
 try:
     import qtawesome as qta
@@ -119,6 +122,7 @@ class TreasuryTab(QWidget):
     """Main Trésorerie page for live multi-method balances, full journal, and Entrée/Sortie."""
 
     movementRecorded = Signal()
+    accountsUpdated = Signal()
 
     def __init__(
         self,
@@ -134,7 +138,10 @@ class TreasuryTab(QWidget):
         self._snapshot: Dict[str, Any] = {
             "total_balance": 0.0,
             "balances_by_method": {m: 0.0 for m, _, _ in PAYMENT_METHOD_TILES},
+            "balances_by_account": {m: 0.0 for m, _, _ in PAYMENT_METHOD_TILES},
+            "accounts": [],
             "method_summaries": [],
+            "account_summaries": [],
             "movements": [],
             "total_count": 0,
             "filtered_count": 0,
@@ -142,6 +149,9 @@ class TreasuryTab(QWidget):
             "period_out": 0.0,
             "period_net": 0.0,
         }
+        self._account_pills_group = QButtonGroup(self)
+        self._account_pills_group.setExclusive(True)
+        self._account_pill_buttons: Dict[str, QPushButton] = {}
         self._active_direction = "ALL"
         self._active_method = "ALL"
 
@@ -326,6 +336,24 @@ class TreasuryTab(QWidget):
         self.btn_transfer.clicked.connect(self.open_transfer_dialog)
         self._hdr_lay.addWidget(self.btn_transfer)
 
+        self.btn_accounts = QPushButton("CCP / TPE")
+        self.btn_accounts.setObjectName("BtnTreasuryAccounts")
+        self.btn_accounts.setFixedHeight(34)
+        self.btn_accounts.setCursor(Qt.PointingHandCursor)
+        self.btn_accounts.setIcon(get_duotone_icon("pay_ccp", 15))
+        self.btn_accounts.setIconSize(QSize(15, 15))
+        self.btn_accounts.setStyleSheet(
+            """
+            QPushButton#BtnTreasuryAccounts {
+                background-color: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 6px;
+                color: #334155; font-size: 12px; font-weight: 700; padding: 0 12px;
+            }
+            QPushButton#BtnTreasuryAccounts:hover { background-color: #F8FAFC; border-color: #0E7471; color: #0E7471; }
+            """
+        )
+        self.btn_accounts.clicked.connect(self.open_accounts_dialog)
+        self._hdr_lay.addWidget(self.btn_accounts)
+
         self.btn_export = QPushButton("Exporter CSV")
         self.btn_export.setObjectName("BtnTreasuryExport")
         self.btn_export.setFixedHeight(34)
@@ -399,6 +427,22 @@ class TreasuryTab(QWidget):
         self._kpi_compact_grid: Optional[bool] = None
         self._apply_kpi_grid(compact=False)
         self._root_layout.addLayout(self.kpi_grid)
+
+        # 2b. Compact Multi-CCP / Multi-TPE Per-Account Pill Strip (hidden when <= 1 CCP and <= 1 TPE = ZERO noise)
+        self.account_pills_bar = QFrame()
+        self.account_pills_bar.setObjectName("TreasuryAccountPillsBar")
+        self.account_pills_bar.setStyleSheet(
+            """
+            QFrame#TreasuryAccountPillsBar {
+                background-color: #FFFFFF;
+                border: 1px solid #E2E8F0;
+                border-radius: 8px;
+            }
+            """
+        )
+        self._account_pills_layout = FlowLayout(self.account_pills_bar, margin=8, h_spacing=8, v_spacing=6)
+        self.account_pills_bar.setVisible(False)
+        self._root_layout.addWidget(self.account_pills_bar)
 
         # 3. Sub-tabs (Journal & Opérations | Synthèse par Mode de Paiement)
         self.tabs = QTabWidget()
@@ -591,6 +635,14 @@ class TreasuryTab(QWidget):
             btn = self._create_chip(label, code, self.method_filter_group, self._set_method_filter, checked=(code == "ALL"))
             self.method_filter_buttons[code] = btn
             row2.addWidget(btn)
+
+        self.cbo_account_filter = QComboBox()
+        self.cbo_account_filter.setObjectName("TreasuryAccountFilterCombo")
+        self.cbo_account_filter.setFixedHeight(32)
+        self.cbo_account_filter.setMinimumWidth(160)
+        self.cbo_account_filter.setVisible(False)
+        self.cbo_account_filter.currentIndexChanged.connect(self._on_account_combo_changed)
+        row2.addWidget(self.cbo_account_filter)
         row2.addStretch(1)
         tb_root.addLayout(row2)
         c_lay.addWidget(toolbar)
@@ -773,6 +825,7 @@ class TreasuryTab(QWidget):
         shdr.setSectionResizeMode(7, QHeaderView.Fixed)
         self.summary_table.setColumnWidth(7, 210)
 
+        self.summary_table.cellDoubleClicked.connect(self._on_summary_row_double_clicked)
         c_lay.addWidget(self.summary_table, 1)
         lay.addWidget(card, 1)
         return page
@@ -788,6 +841,8 @@ class TreasuryTab(QWidget):
         self.btn_exit.setToolTip(tr("treasury.btn_exit_tip"))
         self.btn_transfer.setText(tr("treasury.btn_transfer"))
         self.btn_transfer.setToolTip(tr("treasury.btn_transfer_tip"))
+        self.btn_accounts.setText(tr("treasury.btn_accounts"))
+        self.btn_accounts.setToolTip(tr("treasury.btn_accounts_tip"))
         self.btn_export.setText(tr("treasury.btn_export"))
         self.btn_export.setToolTip(tr("treasury.btn_export_tip"))
         self.btn_refresh.setText(tr("treasury.btn_refresh"))
@@ -958,8 +1013,97 @@ class TreasuryTab(QWidget):
         self._active_direction = code
         self.refresh_data()
 
+    def _sync_method_chip_modes(self, accounts: List[Dict[str, Any]]) -> None:
+        ccp_accts = [a for a in accounts if a.get("Account_Type") == "CCP"]
+        tpe_accts = [a for a in accounts if a.get("Account_Type") == "TPE"]
+        has_multi = len(ccp_accts) > 1 or len(tpe_accts) > 1
+
+        # Rewire TPE / CCP chips cleanly so clicking 'CCP' when >1 CCPs exist shows all CCPs (TYPE:CCP),
+        # while individual CCP pills / combo allow isolating each CCP strictly separately.
+        tpe_target = "TYPE:TPE" if len(tpe_accts) > 1 else "TPE"
+        ccp_target = "TYPE:CCP" if len(ccp_accts) > 1 else "CCP"
+        for code, target in (("TPE", tpe_target), ("CCP", ccp_target)):
+            btn = self.method_filter_buttons.get(code)
+            if btn is not None:
+                try:
+                    btn.clicked.disconnect()
+                except Exception:
+                    pass
+                btn.clicked.connect(lambda _=False, t=target: self._set_method_filter(t))
+
+        # Populate compact per-account selector + clickable pill bar ONLY when >1 CCP or >1 TPE exists
+        self.cbo_account_filter.blockSignals(True)
+        self.cbo_account_filter.clear()
+        self.cbo_account_filter.addItem(tr("treasury.account_filter_all"), "ALL")
+        for acc in accounts:
+            acode = str(acc.get("Account_Code") or "")
+            bal = float((self._snapshot.get("balances_by_account") or {}).get(acode, 0.0) or 0.0)
+            self.cbo_account_filter.addItem(format_account_label(acc, show_number=False, balance=bal), acode)
+        idx = self.cbo_account_filter.findData(self._active_method)
+        if idx >= 0:
+            self.cbo_account_filter.setCurrentIndex(idx)
+        else:
+            self.cbo_account_filter.setCurrentIndex(0)
+        self.cbo_account_filter.blockSignals(False)
+        self.cbo_account_filter.setVisible(has_multi)
+
+        while self._account_pills_layout.count():
+            item = self._account_pills_layout.takeAt(0)
+            w = item.widget() if item else None
+            if w is not None:
+                if w in self._account_pills_group.buttons():
+                    self._account_pills_group.removeButton(w)
+                w.deleteLater()
+        self._account_pill_buttons.clear()
+
+        if has_multi:
+            multi_accounts = [a for a in accounts if a.get("Account_Type") in ("CCP", "TPE")]
+            balances_acc = self._snapshot.get("balances_by_account") or {}
+            icon_by_type = {"CCP": "pay_ccp", "TPE": "pay_tpe"}
+            for acc in multi_accounts:
+                acode = str(acc.get("Account_Code") or "")
+                atype = str(acc.get("Account_Type") or "CCP")
+                bal = float(balances_acc.get(acode, 0.0) or 0.0)
+                pill = self._create_chip(
+                    f"{acc.get('Account_Name') or acode}  •  {format_money(bal)} DA",
+                    acode,
+                    self._account_pills_group,
+                    self._set_method_filter,
+                    checked=(self._active_method == acode),
+                )
+                pill.setIcon(get_duotone_icon(icon_by_type.get(atype, "pay_ccp"), 14))
+                pill.setIconSize(QSize(14, 14))
+                self._account_pill_buttons[acode] = pill
+                self._account_pills_layout.addWidget(pill)
+        self.account_pills_bar.setVisible(has_multi)
+
+    def _on_account_combo_changed(self) -> None:
+        code = str(self.cbo_account_filter.currentData() or "ALL")
+        self._set_method_filter(code)
+
+    def _on_summary_row_double_clicked(self, row: int, _col: int) -> None:
+        it = self.summary_table.item(row, 0)
+        code = it.data(Qt.UserRole) if it else None
+        if code:
+            self._set_method_filter(str(code))
+            self.tabs.setCurrentWidget(self.page_journal)
+
     def _set_method_filter(self, code: str) -> None:
         self._active_method = code
+        if code in self.method_filter_buttons:
+            self.method_filter_buttons[code].setChecked(True)
+        elif code == "TYPE:TPE" and "TPE" in self.method_filter_buttons:
+            self.method_filter_buttons["TPE"].setChecked(True)
+        elif code == "TYPE:CCP" and "CCP" in self.method_filter_buttons:
+            self.method_filter_buttons["CCP"].setChecked(True)
+        if code in self._account_pill_buttons:
+            self._account_pill_buttons[code].setChecked(True)
+        else:
+            checked = self._account_pills_group.checkedButton()
+            if checked is not None:
+                self._account_pills_group.setExclusive(False)
+                checked.setChecked(False)
+                self._account_pills_group.setExclusive(True)
         self.refresh_data()
 
     def _on_filter_changed(self) -> None:
@@ -970,10 +1114,18 @@ class TreasuryTab(QWidget):
         self._active_method = "ALL"
         self.btn_dir_all.setChecked(True)
         self.method_filter_buttons["ALL"].setChecked(True)
+        checked_pill = self._account_pills_group.checkedButton()
+        if checked_pill is not None:
+            self._account_pills_group.setExclusive(False)
+            checked_pill.setChecked(False)
+            self._account_pills_group.setExclusive(True)
         self.cbo_period.blockSignals(True)
         self.cbo_period.setCurrentIndex(0)
         self.cbo_period.blockSignals(False)
         self.custom_dates_box.setVisible(False)
+        self.cbo_account_filter.blockSignals(True)
+        self.cbo_account_filter.setCurrentIndex(0)
+        self.cbo_account_filter.blockSignals(False)
         self.txt_search.blockSignals(True)
         self.txt_search.clear()
         self.txt_search.blockSignals(False)
@@ -1007,7 +1159,10 @@ class TreasuryTab(QWidget):
             self._snapshot = {
                 "total_balance": 0.0,
                 "balances_by_method": {m: 0.0 for m, _, _ in PAYMENT_METHOD_TILES},
+                "balances_by_account": {m: 0.0 for m, _, _ in PAYMENT_METHOD_TILES},
+                "accounts": [],
                 "method_summaries": [],
+                "account_summaries": [],
                 "movements": [],
                 "total_count": 0,
                 "filtered_count": 0,
@@ -1016,6 +1171,10 @@ class TreasuryTab(QWidget):
                 "period_net": 0.0,
             }
 
+        accounts = list(self._snapshot.get("accounts") or [])
+        if not accounts:
+            accounts = fetch_treasury_accounts(self.data_manager, active_only=True)
+        self._sync_method_chip_modes(accounts)
         self._render_kpis()
         self._render_journal_table()
         self._render_summary_table()
@@ -1069,6 +1228,7 @@ class TreasuryTab(QWidget):
             dir_code = "TRANSFER" if is_trf else ("IN" if direction == "IN" else "OUT")
             dir_text = tr(f"treasury.dir_badge_{dir_code}")
             pm = str(mov.get("payment_method") or "Cash")
+            pm_display = str(mov.get("payment_account_name") or pm)
             cat = str(mov.get("category") or "—")
             reason = str(mov.get("reason") or "")
             cp = str(mov.get("counterparty") or "").strip()
@@ -1088,7 +1248,7 @@ class TreasuryTab(QWidget):
             it_dir.setData(Qt.UserRole, dir_code)
             it_dir.setTextAlignment(Qt.AlignCenter)
 
-            it_pm = QTableWidgetItem(pm)
+            it_pm = QTableWidgetItem(pm_display)
             it_pm.setTextAlignment(Qt.AlignCenter)
             it_pm.setFont(bold)
 
@@ -1112,7 +1272,7 @@ class TreasuryTab(QWidget):
             row_tip = tr(
                 "treasury.row_tooltip",
                 ts=ts,
-                pm=pm,
+                pm=pm_display,
                 cat=cat,
                 motif=motif_txt,
                 sign=sign,
@@ -1174,11 +1334,17 @@ class TreasuryTab(QWidget):
         self._adjust_table_columns()
 
     def _render_summary_table(self) -> None:
-        summaries: List[Dict[str, Any]] = list(self._snapshot.get("method_summaries") or [])
+        summaries: List[Dict[str, Any]] = list(
+            self._snapshot.get("account_summaries")
+            or self._snapshot.get("method_summaries")
+            or []
+        )
         if not summaries:
             summaries = [
                 {
                     "payment_method": code,
+                    "account_code": code,
+                    "account_name": code,
                     "balance": 0.0,
                     "today_in": 0.0,
                     "today_out": 0.0,
@@ -1200,7 +1366,12 @@ class TreasuryTab(QWidget):
         for idx, ms in enumerate(summaries):
             self.summary_table.insertRow(idx)
             self.summary_table.setRowHeight(idx, 52)
-            code = str(ms.get("payment_method") or "Cash")
+            ptype = str(ms.get("payment_method") or ms.get("account_type") or "Cash")
+            code = str(ms.get("account_code") or ptype)
+            disp_name = str(ms.get("account_name") or code)
+            num_hint = str(ms.get("account_number") or "").strip()
+            if num_hint:
+                disp_name = f"{disp_name} ({num_hint})"
             bal = float(ms.get("balance") or 0.0)
             tin = float(ms.get("today_in") or 0.0)
             tout = float(ms.get("today_out") or 0.0)
@@ -1215,8 +1386,9 @@ class TreasuryTab(QWidget):
             tot_mout += mout_v
             tot_cnt += cnt
 
-            it_m = QTableWidgetItem(code)
-            it_m.setIcon(get_duotone_icon(icon_map.get(code, "pay_cash"), 18))
+            it_m = QTableWidgetItem(disp_name)
+            it_m.setData(Qt.UserRole, code)
+            it_m.setIcon(get_duotone_icon(icon_map.get(ptype, "pay_cash"), 18))
             it_m.setFont(bold)
 
             it_bal = QTableWidgetItem(f"{format_money(bal)} DA")
@@ -1324,11 +1496,16 @@ class TreasuryTab(QWidget):
         except Exception as exc:
             QMessageBox.critical(self, tr("treasury.msg_cancel_err_title"), str(exc))
 
+    def _balances_lookup(self) -> Dict[str, float]:
+        merged = dict(self._snapshot.get("balances_by_method") or {})
+        merged.update(self._snapshot.get("balances_by_account") or {})
+        return merged
+
     def open_operation_dialog(self, direction: str = "IN", default_method: str = "Cash") -> bool:
         dlg = TreasuryOperationDialog(
             data_manager=self.data_manager,
             direction=direction,
-            balances_by_method=self._snapshot.get("balances_by_method"),
+            balances_by_method=self._balances_lookup(),
             current_user=self.current_user,
             default_method=default_method,
             parent=self,
@@ -1342,13 +1519,30 @@ class TreasuryTab(QWidget):
     def open_transfer_dialog(self) -> bool:
         dlg = TreasuryTransferDialog(
             data_manager=self.data_manager,
-            balances_by_method=self._snapshot.get("balances_by_method"),
+            balances_by_method=self._balances_lookup(),
             current_user=self.current_user,
             parent=self,
         )
         if dlg.exec() == QDialog.Accepted:
             self.refresh_data()
             self.movementRecorded.emit()
+            return True
+        return False
+
+    def open_accounts_dialog(self) -> bool:
+        if self._treasury_mgr is None:
+            self._treasury_mgr = _resolve_treasury_manager(self.data_manager)
+        if self._treasury_mgr is None:
+            return False
+        dlg = TreasuryAccountsDialog(
+            treasury_mgr=self._treasury_mgr,
+            balances_by_account=self._snapshot.get("balances_by_account"),
+            parent=self,
+        )
+        dlg.exec()
+        if dlg.changed:
+            self.refresh_data()
+            self.accountsUpdated.emit()
             return True
         return False
 
@@ -1387,7 +1581,7 @@ class TreasuryTab(QWidget):
                             m.get("timestamp", ""),
                             m.get("reference") or m.get("movement_code") or "",
                             m.get("direction", ""),
-                            m.get("payment_method", ""),
+                            m.get("payment_account_name") or m.get("payment_method", ""),
                             m.get("category", ""),
                             m.get("reason", ""),
                             m.get("counterparty", ""),

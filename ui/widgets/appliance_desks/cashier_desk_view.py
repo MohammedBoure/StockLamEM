@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from ui.widgets.flow_layout import FlowLayout
+from ui.widgets.payment_account_selector import SubAccountPickerRow
 
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
@@ -1461,6 +1462,8 @@ class CashierDeskWidget(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            self.sub_account_picker.refresh_accounts()
         QTimer.singleShot(0, self.focus_scan_input)
 
     def focus_scan_input(self) -> None:
@@ -1996,6 +1999,14 @@ class CashierDeskWidget(QWidget):
         self.payment_method_group.buttonClicked.connect(self._on_payment_method_clicked)
         r_layout.addWidget(self.payment_method_strip)
 
+        self.sub_account_picker = SubAccountPickerRow(
+            data_manager=self.data_manager,
+            on_changed=self._on_sub_account_changed,
+            parent=self,
+        )
+        self.sub_account_picker.sync_for_type("Cash")
+        r_layout.addWidget(self.sub_account_picker)
+
         form = QGridLayout()
         form.setHorizontalSpacing(10)
         form.setVerticalSpacing(8)
@@ -2139,6 +2150,8 @@ class CashierDeskWidget(QWidget):
             if pm_btn is not None:
                 pm_btn.setText(tr(lbl_k))
                 pm_btn.setToolTip(tr(tip_k))
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            self.sub_account_picker.retranslate_ui()
 
         self.lbl_c.setText(tr("desks.caisse.desk.lbl_cash_received"))
         self.btn_exact_cash.setText(tr("desks.caisse.desk.btn_exact_cash"))
@@ -2176,21 +2189,43 @@ class CashierDeskWidget(QWidget):
             pass
 
     def _on_payment_method_clicked(self, btn: QPushButton) -> None:
-        self._selected_payment_method = str(btn.property("payment_code") or "Cash")
+        base_code = str(btn.property("payment_code") or "Cash")
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            self.sub_account_picker.refresh_accounts()
+            self.sub_account_picker.sync_for_type(base_code)
+            self._selected_payment_method = self.sub_account_picker.selected_code(base_code)
+        else:
+            self._selected_payment_method = base_code
+
+    def _on_sub_account_changed(self) -> None:
+        checked = self.payment_method_group.checkedButton() if hasattr(self, "payment_method_group") else None
+        base_code = str(checked.property("payment_code") or "Cash") if checked is not None else "Cash"
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            self._selected_payment_method = self.sub_account_picker.selected_code(base_code)
 
     def selected_payment_method(self) -> str:
-        """Returns the currently selected payment method code ('Cash', 'BaridiMob', 'TPE', 'CCP')."""
+        """Returns the currently selected payment method or specific sub-account code (e.g. 'CCP_2', 'TPE_2')."""
         checked = self.payment_method_group.checkedButton() if hasattr(self, "payment_method_group") else None
-        if checked is not None:
-            return str(checked.property("payment_code") or "Cash")
-        return str(getattr(self, "_selected_payment_method", "Cash") or "Cash")
+        base_code = str(checked.property("payment_code") or "Cash") if checked is not None else str(getattr(self, "_selected_payment_method", "Cash") or "Cash")
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            return self.sub_account_picker.selected_code(base_code)
+        return base_code
 
     def set_payment_method(self, code: str) -> None:
-        """Programmatically selects a payment method tile in the visual icon strip."""
-        btn = self.payment_method_buttons.get(code)
+        """Programmatically selects a payment method tile (and specific CCP/TPE sub-account if passed)."""
+        from database.treasury_manager import normalize_treasury_method
+
+        raw = str(code or "Cash").strip() or "Cash"
+        base = raw if raw in self.payment_method_buttons else normalize_treasury_method(raw)
+        btn = self.payment_method_buttons.get(base)
         if btn is not None:
             btn.setChecked(True)
-            self._selected_payment_method = code
+            if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+                self.sub_account_picker.refresh_accounts()
+                self.sub_account_picker.sync_for_type(base, preferred_code=raw)
+                self._selected_payment_method = self.sub_account_picker.selected_code(base)
+            else:
+                self._selected_payment_method = raw
 
     def _parse_cash_input(self) -> float:
         """Parses numeric cash input tolerating spaces and French decimal commas."""
@@ -2260,6 +2295,8 @@ class CashierDeskWidget(QWidget):
             self.btn_filter_vrs.setText(tr("desks.caisse.desk.chip_vrs", count=cnt_vrs))
 
     def refresh_queue(self) -> None:
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            self.sub_account_picker.refresh_accounts()
         orders: List[Dict[str, Any]] = []
         if self.data_manager and hasattr(self.data_manager, "bonds"):
             try:

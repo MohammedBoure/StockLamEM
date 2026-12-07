@@ -23,3 +23,4 @@ Conformément à l'architecture modulaire 1-pour-1 de la barre de navigation lat
 ## Composants Partagés
 
 - `flow_layout.py` : Layout adaptatif avec retour à la ligne automatique (`FlowLayout`) pour les barres d'outils, filtres et barres d'actions PySide6, avec support RTL.
+- `payment_account_selector.py` : Sélecteur contextuel faible bruit (`SubAccountPickerRow`, `fetch_treasury_accounts`, `resolve_account_display_name`) partagé entre Caisse, Versement, Paiement Livraison, Décharges et Trésorerie pour sélectionner un compte CCP ou terminal TPE spécifique uniquement lorsque plusieurs existent.

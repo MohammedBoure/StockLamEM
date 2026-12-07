@@ -1124,7 +1124,7 @@ class BondLifecycleManager:
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
             total_tva = (total_ttc - total_ht).quantize(Decimal("0.01"))
 
-            norm_method = payment_method if payment_method in ("Cash", "BaridiMob", "TPE", "CCP") else "Cash"
+            norm_method = self._normalize_bon_payment_method(payment_method, cursor)
             cursor.execute(
                 """
                 INSERT INTO Sales_Invoices (
@@ -1259,7 +1259,7 @@ class BondLifecycleManager:
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
             total_tva = (total_ttc - total_ht).quantize(Decimal("0.01"))
 
-            norm_method = payment_method if payment_method in ("Cash", "BaridiMob", "TPE", "CCP") else "Cash"
+            norm_method = self._normalize_bon_payment_method(payment_method, cursor)
             paid_cash_col = net_cash_retained if norm_method == "Cash" else Decimal("0.00")
             paid_card_col = net_cash_retained if norm_method != "Cash" else Decimal("0.00")
             cursor.execute(
@@ -1452,7 +1452,7 @@ class BondLifecycleManager:
             inv_num = format_invoice_number("FAC-CR", order_id)
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
             total_tva = (total_ttc - total_ht).quantize(Decimal("0.01"))
-            norm_method = payment_method if payment_method in ("Cash", "BaridiMob", "TPE", "CCP") else "Cash"
+            norm_method = self._normalize_bon_payment_method(payment_method, cursor)
             if dp_cash > Decimal("0.00") and norm_method != "Cash":
                 cursor.execute(
                     """
@@ -1664,7 +1664,7 @@ class BondLifecycleManager:
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
             total_tva = (total_ttc - total_ht).quantize(Decimal("0.01"))
             inv_status = "Paid" if remaining_cod == Decimal("0.00") else "Validated"
-            norm_method = payment_method if payment_method in ("Cash", "BaridiMob", "TPE", "CCP") else "Cash"
+            norm_method = self._normalize_bon_payment_method(payment_method, cursor)
             if adv_cash > Decimal("0.00") and norm_method != "Cash":
                 cursor.execute(
                     """
@@ -1804,7 +1804,7 @@ class BondLifecycleManager:
             if cash_in < rem_due:
                 raise ValueError(f"Collected COD cash ({cash_in}) is less than remaining balance ({rem_due}).")
 
-            norm_method = payment_method if payment_method in ("Cash", "BaridiMob", "TPE", "CCP") else "Cash"
+            norm_method = self._normalize_bon_payment_method(payment_method, cursor)
             if norm_method == "Cash":
                 cursor.execute(
                     """
@@ -3196,10 +3196,27 @@ class BondLifecycleManager:
             logger.error(f"Error fetching payments for order #{order_id}: {err}")
             return None
 
-    def _normalize_bon_payment_method(self, payment_method: str) -> str:
-        allowed = {"Cash", "BaridiMob", "TPE", "CCP", "Espèce"}
+    def _normalize_bon_payment_method(self, payment_method: str, cursor=None) -> str:
         pm = (payment_method or "Cash").strip()
-        return pm if pm in allowed else "Cash"
+        if not pm:
+            return "Cash"
+        if pm in ("Cash", "BaridiMob", "TPE", "CCP", "Espèce"):
+            return pm
+        low = pm.lower()
+        if low.startswith("ccp_") or low.startswith("tpe_") or low.startswith("ccp ") or low.startswith("tpe "):
+            return pm[:64]
+        if cursor is not None:
+            try:
+                cursor.execute(
+                    "SELECT Account_Code FROM Treasury_Accounts WHERE Account_Code = %s LIMIT 1",
+                    (pm[:64],),
+                )
+                row = cursor.fetchone()
+                if row:
+                    return str(row.get("Account_Code") or pm)[:64]
+            except Exception:
+                pass
+        return "Cash"
 
     def add_payment_to_bon(
         self,
