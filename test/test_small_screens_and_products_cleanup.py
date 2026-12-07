@@ -286,3 +286,33 @@ def test_quick_add_dialog_hides_lot_and_external_barcode(qapp):
     assert data["Lot_Number"].startswith("LOT-")
     assert data["External_Barcode"] == ""
     dlg.deleteLater()
+
+
+def test_navbar_excludes_reclamations_button_while_procurement_keeps_tab(qapp):
+    from unittest.mock import patch
+    from ui.main_window import MainWindow
+
+    dm = _make_mock_dm()
+    admin_user = {
+        "Role": "Admin",
+        "Permissions": {
+            "nav_dashboard": True,
+            "nav_procurement": True,
+            "tab_proc_po": True,
+            "tab_proc_reclamation": True,
+        },
+    }
+    with patch("ui.main_window.AutoBackupWorker"), \
+         patch("ui.widgets.dashboard.dashboard_view.DashboardTab.refresh_all"), \
+         patch("PySide6.QtWidgets.QMessageBox.question"):
+        win = MainWindow(data_manager=dm, current_user=admin_user)
+
+    assert win.nav_group.button(8) is None
+    assert 8 not in win.nav_text_keys
+
+    win.switch_page(2)
+    proc_widget = win.content_area.currentWidget()
+    assert hasattr(proc_widget, "reclamation_tab")
+    tab_widgets = [proc_widget.tabs.widget(i) for i in range(proc_widget.tabs.count())]
+    assert proc_widget.reclamation_tab in tab_widgets
+    win.deleteLater()

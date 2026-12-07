@@ -78,7 +78,6 @@ class MainWindow(QMainWindow):
             16: "nav.clients",
             2: "nav.procurement",
             3: "nav.inventory",
-            8: "nav.reclamations",
             14: "nav.bureaux",
             17: "nav.versement",
             18: "nav.paiement_livraison",
@@ -148,7 +147,6 @@ class MainWindow(QMainWindow):
                 1: "nav_data",
                 16: "nav_clients",
                 2: "nav_procurement",
-                8: "tab_proc_reclamation",
                 3: "nav_inventory",
                 7: "nav_history",
                 14: "nav_appliance_workflow",
@@ -332,7 +330,6 @@ class MainWindow(QMainWindow):
             (16, tr("nav.clients"), "clients"),
             (2, tr("nav.procurement"), "procurement"),
             (3, tr("nav.inventory"), "inventory"),
-            (8, tr("nav.reclamations"), "reclamations"),
             (14, tr("nav.bureaux"), "barcode_scan"),
             (17, tr("nav.versement"), "kpi_wallet"),
             (18, tr("nav.paiement_livraison"), "truck_delivery"),
@@ -568,7 +565,6 @@ class MainWindow(QMainWindow):
             1: "nav_data",
             16: "nav_clients",
             2: "nav_procurement",
-            8: "tab_proc_reclamation",
             3: "nav_inventory",
             14: "nav_appliance_workflow",
             17: "nav_versement",
@@ -686,13 +682,6 @@ class MainWindow(QMainWindow):
                 widget.tabs.addTab(widget.credit_tab, get_duotone_icon("return_arrow", 16), tr("tabs_main.procurement.credit"))
             if self.has_permission("tab_proc_reclamation"):
                 widget.tabs.addTab(widget.reclamation_tab, get_duotone_icon("reclamations", 16), tr("tabs_main.procurement.reclamation"))
-
-        # --- 8. Réclamations ---
-        elif page_id == 8:
-            from .widgets.reclamation.reclamation_tab import ReclamationTab
-            widget = ReclamationTab(self.data_manager)
-            if hasattr(widget, "load_data"):
-                widget.load_data()
 
         elif page_id == 3:
             widget = InventoryTab(self.data_manager)
@@ -831,7 +820,6 @@ class MainWindow(QMainWindow):
             1: "nav_data",
             16: "nav_clients",
             2: "nav_procurement",
-            8: "tab_proc_reclamation",
             3: "nav_inventory",
             14: "nav_appliance_workflow",
             17: "nav_versement",
