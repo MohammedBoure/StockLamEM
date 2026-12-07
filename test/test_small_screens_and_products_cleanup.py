@@ -296,6 +296,7 @@ def test_quick_add_dialog_hides_lot_and_external_barcode(qapp):
 
 def test_navbar_excludes_reclamations_button_while_procurement_keeps_tab(qapp):
     from unittest.mock import patch
+    from i18n import get_language, set_language
     from ui.main_window import MainWindow
 
     dm = _make_mock_dm()
@@ -308,20 +309,26 @@ def test_navbar_excludes_reclamations_button_while_procurement_keeps_tab(qapp):
             "tab_proc_reclamation": True,
         },
     }
-    with patch("ui.main_window.AutoBackupWorker"), \
-         patch("ui.widgets.dashboard.dashboard_view.DashboardTab.refresh_all"), \
-         patch("PySide6.QtWidgets.QMessageBox.question"):
-        win = MainWindow(data_manager=dm, current_user=admin_user)
+    prev_lang = get_language()
+    prev_dir = qapp.layoutDirection()
+    try:
+        with patch("ui.main_window.AutoBackupWorker"), \
+             patch("ui.widgets.dashboard.dashboard_view.DashboardTab.refresh_all"), \
+             patch("PySide6.QtWidgets.QMessageBox.question"):
+            win = MainWindow(data_manager=dm, current_user=admin_user)
 
-    assert win.nav_group.button(8) is None
-    assert 8 not in win.nav_text_keys
+        assert win.nav_group.button(8) is None
+        assert 8 not in win.nav_text_keys
 
-    win.switch_page(2)
-    proc_widget = win.content_area.currentWidget()
-    assert hasattr(proc_widget, "reclamation_tab")
-    tab_widgets = [proc_widget.tabs.widget(i) for i in range(proc_widget.tabs.count())]
-    assert proc_widget.reclamation_tab in tab_widgets
-    win.deleteLater()
+        win.switch_page(2)
+        proc_widget = win.content_area.currentWidget()
+        assert hasattr(proc_widget, "reclamation_tab")
+        tab_widgets = [proc_widget.tabs.widget(i) for i in range(proc_widget.tabs.count())]
+        assert proc_widget.reclamation_tab in tab_widgets
+        win.deleteLater()
+    finally:
+        set_language(prev_lang)
+        qapp.setLayoutDirection(prev_dir)
 
 
 def test_bureaux_order_desk_shows_products_in_arabic_and_wraps_filter_bar(qapp):
@@ -332,6 +339,7 @@ def test_bureaux_order_desk_shows_products_in_arabic_and_wraps_filter_bar(qapp):
     from ui.widgets.appliance_desks.appliance_workflow_tab import ApplianceWorkflowTab
 
     prev_lang = get_language()
+    prev_dir = qapp.layoutDirection()
     try:
         set_language("ar")
         dm = _make_mock_dm()
@@ -412,3 +420,4 @@ def test_bureaux_order_desk_shows_products_in_arabic_and_wraps_filter_bar(qapp):
         tab.deleteLater()
     finally:
         set_language(prev_lang)
+        qapp.setLayoutDirection(prev_dir)

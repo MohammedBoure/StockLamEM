@@ -2356,7 +2356,10 @@ class CashierDeskWidget(QWidget):
         if hasattr(self, "txt_scan_bon") and (self.txt_scan_bon.text().strip() or self._active_type_filter != "ALL"):
             self._filter_queue_table(self.txt_scan_bon.text().strip())
         elif orders and self.queue_table.rowCount() > 0:
+            self.queue_table.blockSignals(True)
             self.queue_table.selectRow(0)
+            self.queue_table.setCurrentCell(0, 0)
+            self.queue_table.blockSignals(False)
             self._on_order_selected()
         else:
             self._selected_order = None
@@ -2427,6 +2430,7 @@ class CashierDeskWidget(QWidget):
 
         if reselect_row >= 0:
             self.queue_table.selectRow(reselect_row)
+            self.queue_table.setCurrentCell(reselect_row, 0)
         self.queue_table.blockSignals(False)
 
     def _update_action_buttons_for_order(self) -> None:

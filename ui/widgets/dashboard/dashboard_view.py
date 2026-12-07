@@ -50,16 +50,20 @@ class DashboardTab(QWidget):
             f"QFrame#DashboardToolbar {{ background-color: {CARD_BG}; border-bottom: 1px solid {BORDER_HAIRLINE}; }}"
             "QFrame#DashboardToolbar QLabel { border: none; background: transparent; }"
         )
-        toolbar.setFixedHeight(46)
+        toolbar.setMinimumHeight(48)
         tool_layout = QHBoxLayout(toolbar)
-        tool_layout.setContentsMargins(15, 2, 15, 2)
+        tool_layout.setContentsMargins(15, 4, 15, 4)
 
         self.date_from = QDateEdit(QDate.currentDate().addDays(-30))
         self.date_to = QDateEdit(QDate.currentDate())
         for d in [self.date_from, self.date_to]:
             d.setCalendarPopup(True)
-            d.setFixedWidth(120)
-            d.setStyleSheet(f"padding: 4px 6px; border: 1px solid {BORDER_CONTROL}; border-radius: 6px;")
+            d.setMinimumWidth(134)
+            d.setMinimumHeight(34)
+            d.setStyleSheet(
+                f"QDateEdit {{ background: #FFFFFF; padding: 4px 26px 4px 8px; border: 1px solid {BORDER_CONTROL}; border-radius: 6px; min-height: 22px; }}"
+                "QDateEdit::drop-down { subcontrol-origin: border; subcontrol-position: center right; width: 24px; border: none; background: transparent; }"
+            )
 
         self.btn_refresh = QPushButton()
         self.btn_refresh.setIcon(get_duotone_icon("refresh_white", 15))
@@ -142,8 +146,16 @@ class DashboardTab(QWidget):
                     self.tabs.setTabText(idx_alerts, tr("tabs_main.dashboard.alerts"))
 
     def retranslate_ui(self):
-        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        rtl = is_rtl()
+        direction = Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight
         self.setLayoutDirection(direction)
+        d_pad = "4px 8px 4px 26px" if rtl else "4px 26px 4px 8px"
+        d_pos = "center left" if rtl else "center right"
+        for d in (self.date_from, self.date_to):
+            d.setStyleSheet(
+                f"QDateEdit {{ background: #FFFFFF; padding: {d_pad}; border: 1px solid #CBD5E1; border-radius: 6px; min-height: 22px; }}"
+                f"QDateEdit::drop-down {{ subcontrol-origin: border; subcontrol-position: {d_pos}; width: 24px; border: none; background: transparent; }}"
+            )
 
         self.lbl_from.setText(tr("dashboard.toolbar.from_label"))
         self.lbl_to.setText(tr("dashboard.toolbar.to_label"))
