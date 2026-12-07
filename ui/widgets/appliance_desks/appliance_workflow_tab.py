@@ -121,7 +121,8 @@ class ApplianceWorkflowTab(QWidget):
             }}
         """)
 
-        corner_frame = QWidget(self.desk_tabs)
+        self.corner_frame = QWidget(self.desk_tabs)
+        corner_frame = self.corner_frame
         corner_frame.setObjectName("WorkflowCornerWidget")
         corner_frame.setStyleSheet("QWidget#WorkflowCornerWidget { background: transparent; border: none; }")
         corner_layout = QHBoxLayout(corner_frame)
@@ -214,12 +215,25 @@ class ApplianceWorkflowTab(QWidget):
             self._sync_desk_tab_badges()
             if hasattr(self.cashier_desk, "txt_scan_bon"):
                 self.cashier_desk.txt_scan_bon.setFocus()
-        elif w is self.dispatch_desk and hasattr(self.dispatch_desk, "txt_scan"):
+        elif w is self.order_desk:
             self._sync_desk_tab_badges()
-            self.dispatch_desk.txt_scan.setFocus()
+        elif w is self.dispatch_desk:
+            self._sync_desk_tab_badges()
+            if hasattr(self.dispatch_desk, "_focus_primary_input"):
+                self.dispatch_desk._focus_primary_input()
+            elif hasattr(self.dispatch_desk, "txt_order_search"):
+                self.dispatch_desk.txt_order_search.setFocus()
 
     def retranslate_ui(self) -> None:
-        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        rtl = is_rtl()
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight)
+        if hasattr(self, "corner_frame") and self.corner_frame is not None:
+            target_corner = Qt.TopLeftCorner if rtl else Qt.TopRightCorner
+            other_corner = Qt.TopRightCorner if rtl else Qt.TopLeftCorner
+            if self.desk_tabs.cornerWidget(other_corner) is self.corner_frame:
+                self.desk_tabs.setCornerWidget(None, other_corner)
+            self.desk_tabs.setCornerWidget(self.corner_frame, target_corner)
+            self.corner_frame.setVisible(True)
         self.refresh_all_btn.setText(tr("desks.workflow.btn_refresh_all"))
         self.refresh_all_btn.setToolTip(tr("desks.workflow.btn_refresh_all_tooltip"))
         o_idx = self.desk_tabs.indexOf(self.order_desk)

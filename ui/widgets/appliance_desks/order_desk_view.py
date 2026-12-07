@@ -993,7 +993,7 @@ class OrderDeskWidget(QWidget):
 
         content_widget = QWidget()
         content_widget.setObjectName("OrderDeskContentWidget")
-        content_widget.setMinimumWidth(860)
+        content_widget.setMinimumWidth(720)
         content_layout = QVBoxLayout(content_widget)
         content_layout.setContentsMargins(10, 6, 10, 8)
         content_layout.setSpacing(6)
@@ -1023,8 +1023,8 @@ class OrderDeskWidget(QWidget):
         """)
         self.catalog_panel = self._create_catalog_panel()
         self.cart_panel = self._create_cart_panel()
-        self.catalog_panel.setMinimumWidth(500)
-        self.cart_panel.setMinimumWidth(320)
+        self.catalog_panel.setMinimumWidth(410)
+        self.cart_panel.setMinimumWidth(285)
         self.splitter.addWidget(self.catalog_panel)
         self.splitter.addWidget(self.cart_panel)
         self.splitter.setCollapsible(0, False)
@@ -1166,7 +1166,8 @@ class OrderDeskWidget(QWidget):
     def _create_top_filter_bar(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("OrderTopFilterBar")
-        panel.setFixedHeight(54)
+        panel.setMinimumHeight(46)
+        panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         panel.setStyleSheet("""
             QFrame#OrderTopFilterBar {
                 background-color: #FFFFFF;
@@ -1263,7 +1264,7 @@ class OrderDeskWidget(QWidget):
         self.lbl_mark_filter = make_filter_lbl(tr("desks.order.lbl_mark"), "fa5s.tag", "filter")
         self.cbo_mark = QComboBox()
         self.cbo_mark.setFixedHeight(32)
-        self.cbo_mark.setMinimumWidth(110)
+        self.cbo_mark.setMinimumWidth(95)
         self.populate_manufacturers()
         self.cbo_mark.currentIndexChanged.connect(self.refresh_catalog)
         layout.addWidget(_pair_widget(self.lbl_mark_filter, self.cbo_mark))
@@ -1272,7 +1273,7 @@ class OrderDeskWidget(QWidget):
         self.lbl_category_filter = make_filter_lbl(tr("desks.order.lbl_category"), "fa5s.th-large", "filter")
         self.cbo_category = QComboBox()
         self.cbo_category.setFixedHeight(32)
-        self.cbo_category.setMinimumWidth(145)
+        self.cbo_category.setMinimumWidth(115)
         self.populate_families()
         self.cbo_category.currentIndexChanged.connect(self.refresh_catalog)
         layout.addWidget(_pair_widget(self.lbl_category_filter, self.cbo_category))
@@ -1281,7 +1282,7 @@ class OrderDeskWidget(QWidget):
         self.lbl_color_filter = make_filter_lbl(tr("desks.order.lbl_color"), "fa5s.palette", "filter")
         self.cbo_color = QComboBox()
         self.cbo_color.setFixedHeight(32)
-        self.cbo_color.setFixedWidth(115)
+        self.cbo_color.setFixedWidth(105)
         self.cbo_color.setIconSize(QSize(14, 14))
         self._load_colors_into_combo()
         self.cbo_color.currentIndexChanged.connect(self._on_color_filter_changed)
@@ -1455,9 +1456,10 @@ class OrderDeskWidget(QWidget):
 
         # 2. From _catalog_cache
         if hasattr(self, "_catalog_cache") and self._catalog_cache:
+            skip_marks = {"générique", "generique", "tous", "all", "الكل", tr("desks.order.filter_all").strip().lower()}
             for item in self._catalog_cache:
                 m_name = (item.get("Brand_Mark") or "").strip()
-                if m_name and m_name.lower() not in ("générique", "generique", "tous", "all"):
+                if m_name and m_name.lower() not in skip_marks:
                     marques.add(m_name)
 
         if not marques:
@@ -1497,9 +1499,10 @@ class OrderDeskWidget(QWidget):
 
         # 2. From _catalog_cache
         if hasattr(self, "_catalog_cache") and self._catalog_cache:
+            skip_cats = {"électroménager", "electromenager", "tous", "all", "الكل", tr("desks.order.filter_all").strip().lower()}
             for item in self._catalog_cache:
                 c_name = (item.get("Category_Name") or "").strip()
-                if c_name and c_name.lower() not in ("électroménager", "electromenager", "tous", "all"):
+                if c_name and c_name.lower() not in skip_cats:
                     families.add(c_name)
 
         if not families:
@@ -1534,24 +1537,26 @@ class OrderDeskWidget(QWidget):
             return
 
         # 1. Sync Brands
+        skip_sync_marks = {"générique", "generique", "tous", "all", "الكل", tr("desks.order.filter_all").strip().lower()}
         if hasattr(self, "cbo_mark") and self.cbo_mark:
             existing_marks = {self.cbo_mark.itemText(i).strip().lower() for i in range(self.cbo_mark.count())}
             self.cbo_mark.blockSignals(True)
             for it in self._catalog_cache:
                 m = str(it.get("Brand_Mark") or "").strip()
-                if m and m.lower() not in existing_marks and m.lower() not in ("générique", "generique", "tous", "all"):
+                if m and m.lower() not in existing_marks and m.lower() not in skip_sync_marks:
                     existing_marks.add(m.lower())
                     self.cbo_mark.addItem(m, m)
             self._adjust_combo_view_width(self.cbo_mark)
             self.cbo_mark.blockSignals(False)
 
         # 2. Sync Categories
+        skip_sync_cats = {"électroménager", "electromenager", "tous", "all", "الكل", tr("desks.order.filter_all").strip().lower()}
         if hasattr(self, "cbo_category") and self.cbo_category:
             existing_cats = {self.cbo_category.itemText(i).strip().lower() for i in range(self.cbo_category.count())}
             self.cbo_category.blockSignals(True)
             for it in self._catalog_cache:
                 c = str(it.get("Category_Name") or "").strip()
-                if c and c.lower() not in existing_cats and c.lower() not in ("électroménager", "electromenager", "tous", "all"):
+                if c and c.lower() not in existing_cats and c.lower() not in skip_sync_cats:
                     existing_cats.add(c.lower())
                     self.cbo_category.addItem(c, c)
             self._adjust_combo_view_width(self.cbo_category)
@@ -2131,7 +2136,7 @@ class OrderDeskWidget(QWidget):
     def _create_cart_panel(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("OrderCartPanel")
-        panel.setMinimumWidth(300)
+        panel.setMinimumWidth(285)
         panel.setStyleSheet("""
             QFrame#OrderCartPanel {
                 background-color: #FFFFFF;
@@ -2145,8 +2150,8 @@ class OrderDeskWidget(QWidget):
             }
         """)
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(8, 10, 8, 10)
-        layout.setSpacing(8)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
 
         # Cart Header + Clear Button
         header_row = QHBoxLayout()
@@ -2212,6 +2217,7 @@ class OrderDeskWidget(QWidget):
         self.cart_table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.cart_table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.cart_table.installEventFilter(self)
+        self.cart_table.setMinimumHeight(110)
 
         ch = self.cart_table.horizontalHeader()
         ch.setSectionResizeMode(0, QHeaderView.Interactive)
@@ -2400,49 +2406,41 @@ class OrderDeskWidget(QWidget):
         self._update_color_filter_swatch()
         self.refresh_catalog()
 
+    @staticmethod
+    def _filter_wildcards() -> set:
+        return {
+            "tous", "all", "toutes", "none", "marques", "familles", "catégories",
+            "toutes les marques", "toutes les familles",
+            "الكل", "جميع", "جميع العلامات", "جميع الفئات", "جميع الألوان",
+            tr("desks.order.filter_all").strip().lower(),
+            "",
+        }
+
+    def _extract_combo_filter_term(self, combo: Optional[QComboBox], icons_to_strip: Tuple[str, ...] = ()) -> str:
+        if not combo:
+            return "Tous"
+        wildcards = self._filter_wildcards()
+        c_data = combo.currentData()
+        if c_data is None and combo.currentIndex() == 0:
+            return "Tous"
+        if isinstance(c_data, dict):
+            raw = str(c_data.get("Color_Name") or combo.currentText() or "").strip()
+            return "Tous" if raw.lower() in wildcards else raw
+        if c_data and str(c_data).strip().lower() not in wildcards:
+            return str(c_data).strip()
+        txt = combo.currentText().strip()
+        for ch in icons_to_strip:
+            txt = txt.replace(ch, "")
+        clean = txt.strip()
+        return "Tous" if clean.lower() in wildcards else clean
+
     def refresh_catalog(self) -> None:
         """Loads catalog items from database (or fallback showcase rows) with theoretical availability and resets lazy loading."""
         search_txt = self.txt_search.text().strip() if hasattr(self, "txt_search") else ""
 
-        # Extract brand filter term
-        mark_txt = "Tous"
-        if hasattr(self, "cbo_mark") and self.cbo_mark:
-            m_data = self.cbo_mark.currentData()
-            if m_data and str(m_data).strip().lower() not in ("tous", "all", "toutes", "none"):
-                mark_txt = str(m_data).strip()
-            else:
-                m_txt = self.cbo_mark.currentText().strip()
-                clean_m = m_txt.replace("🏭", "").replace("📁", "").strip()
-                if clean_m.lower() not in ("tous", "all", "toutes", "marques", ""):
-                    mark_txt = clean_m
-                else:
-                    mark_txt = "Tous"
-
-        # Extract category / family filter term
-        cat_txt = "Tous"
-        if hasattr(self, "cbo_category") and self.cbo_category:
-            c_data = self.cbo_category.currentData()
-            if c_data and str(c_data).strip().lower() not in ("tous", "all", "toutes", "none"):
-                cat_txt = str(c_data).strip()
-            else:
-                c_txt = self.cbo_category.currentText().strip()
-                clean_c = c_txt.replace("📁", "").replace("🏭", "").strip()
-                if clean_c.lower() not in ("tous", "all", "toutes", "familles", "catégories", ""):
-                    cat_txt = clean_c
-                else:
-                    cat_txt = "Tous"
-
-        col_txt = "Tous"
-        if hasattr(self, "cbo_color") and self.cbo_color:
-            c_data = self.cbo_color.currentData()
-            if isinstance(c_data, dict):
-                col_txt = c_data.get("Color_Name") or self.cbo_color.currentText()
-            elif isinstance(c_data, str) and c_data:
-                col_txt = c_data
-            else:
-                col_txt = self.cbo_color.currentText()
-        if not col_txt:
-            col_txt = "Tous"
+        mark_txt = self._extract_combo_filter_term(getattr(self, "cbo_mark", None), ("🏭", "📁"))
+        cat_txt = self._extract_combo_filter_term(getattr(self, "cbo_category", None), ("📁", "🏭"))
+        col_txt = self._extract_combo_filter_term(getattr(self, "cbo_color", None))
 
         only_avail = True
 
@@ -2905,14 +2903,14 @@ class OrderDeskWidget(QWidget):
             else:
                 saved_sizes = settings.value("main_splitter_sizes")
                 if saved_sizes and isinstance(saved_sizes, (list, tuple)) and len(saved_sizes) == 2:
-                    cat_sz = max(720, int(saved_sizes[0]))
-                    cart_sz = max(430, min(465, int(saved_sizes[1])))
+                    cat_sz = max(420, int(saved_sizes[0]))
+                    cart_sz = max(290, min(465, int(saved_sizes[1])))
                     self.splitter.setSizes([cat_sz, cart_sz])
                 else:
-                    self.splitter.setSizes([1110, 455])
+                    self.splitter.setSizes([680, 380])
         except Exception as err:
             logger.debug(f"Could not restore splitter state: {err}")
-            self.splitter.setSizes([1110, 455])
+            self.splitter.setSizes([680, 380])
 
     def _update_tab_close_buttons(self) -> None:
         """Attaches sleek, human-crafted close buttons to all tabs with proper color contrast."""
@@ -4323,12 +4321,15 @@ class OrderDeskWidget(QWidget):
             self.lbl_category_filter.setText(tr("desks.order.lbl_category"))
         if hasattr(self, "lbl_color_filter"):
             self.lbl_color_filter.setText(tr("desks.order.lbl_color"))
-        if hasattr(self, "cbo_mark") and self.cbo_mark.count() > 0 and self.cbo_mark.itemData(0) is None:
-            self.cbo_mark.setItemText(0, tr("desks.order.filter_all"))
-        if hasattr(self, "cbo_category") and self.cbo_category.count() > 0 and self.cbo_category.itemData(0) is None:
-            self.cbo_category.setItemText(0, tr("desks.order.filter_all"))
-        if hasattr(self, "cbo_color") and self.cbo_color.count() > 0:
-            self.cbo_color.setItemText(0, tr("desks.order.filter_all"))
+        for cbo, check_none in (
+            (getattr(self, "cbo_mark", None), True),
+            (getattr(self, "cbo_category", None), True),
+            (getattr(self, "cbo_color", None), False),
+        ):
+            if cbo and cbo.count() > 0 and (not check_none or cbo.itemData(0) is None):
+                cbo.blockSignals(True)
+                cbo.setItemText(0, tr("desks.order.filter_all"))
+                cbo.blockSignals(False)
         self._update_color_filter_swatch()
 
         if hasattr(self, "chk_available_only"):

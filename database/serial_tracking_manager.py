@@ -358,7 +358,11 @@ class SerialTrackingManager:
                 c_term = (category_name or "").strip().lower()
                 col_term = (color_finish or "").strip().lower()
 
-                WILDCARD_TERMS = {"tous", "all", "toutes", "none", "marques", "familles", "toutes les marques", "toutes les familles", ""}
+                WILDCARD_TERMS = {
+                    "tous", "all", "toutes", "none", "marques", "familles", "catégories",
+                    "toutes les marques", "toutes les familles",
+                    "الكل", "جميع", "جميع العلامات", "جميع الفئات", "جميع الألوان", "",
+                }
                 for r in rows:
                     mark_val = str(r.get("Brand_Mark") or "")
                     cat_val = str(r.get("Category_Name") or "")

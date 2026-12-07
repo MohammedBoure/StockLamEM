@@ -1710,7 +1710,7 @@ class CashierDeskWidget(QWidget):
         # =====================================================================
         right_panel = QFrame()
         right_panel.setObjectName("CaisseSettlementPanel")
-        right_panel.setMinimumWidth(300)
+        right_panel.setMinimumWidth(290)
         right_panel.setStyleSheet(f"""
             QFrame#CaisseSettlementPanel {{
                 background-color: {CARD_BG};
@@ -1722,9 +1722,21 @@ class CashierDeskWidget(QWidget):
                 background: transparent;
             }}
         """)
-        r_layout = QVBoxLayout(right_panel)
+        r_outer = QVBoxLayout(right_panel)
+        r_outer.setContentsMargins(0, 0, 0, 0)
+        r_outer.setSpacing(0)
+
+        r_scroll = QScrollArea(right_panel)
+        r_scroll.setWidgetResizable(True)
+        r_scroll.setFrameShape(QFrame.NoFrame)
+        r_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        r_content = QWidget()
+        r_content.setStyleSheet("background: transparent;")
+        r_layout = QVBoxLayout(r_content)
         r_layout.setContentsMargins(14, 14, 14, 14)
         r_layout.setSpacing(10)
+        r_scroll.setWidget(r_content)
+        r_outer.addWidget(r_scroll)
 
         # 2a. Console Header + Active Bon Type Pill
         s_hdr = QHBoxLayout()
@@ -2092,6 +2104,8 @@ class CashierDeskWidget(QWidget):
             tr("desks.caisse.desk.col_amount_ttc"),
             tr("desks.caisse.desk.col_status"),
         ])
+        if self.queue_table.horizontalHeaderItem(3) is not None:
+            self.queue_table.horizontalHeaderItem(3).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.queue_table.setToolTip(tr("desks.caisse.desk.queue_table_tooltip"))
 
         self.btn_versement.setText(tr("desks.caisse.desk.btn_versement"))

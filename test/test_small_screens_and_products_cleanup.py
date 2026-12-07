@@ -139,6 +139,12 @@ def test_decharges_tab_responsive_filter_and_kpi_grid(qapp):
     qapp.processEvents()
     assert tab._kpi_is_2x2 is False
 
+    # Header card must stay compact and keep title/subtitle visible with positive width
+    hdr = tab.lbl_title.parentWidget().parentWidget()
+    assert hdr.height() < 120
+    assert tab.lbl_title.width() > 80
+    assert tab.lbl_subtitle.width() > 80
+
     # Create dialog uses scroll area for small screens
     dlg = DechargeCreateDialog(dm.decharges)
     assert dlg.findChild(QScrollArea) is not None
@@ -316,3 +322,93 @@ def test_navbar_excludes_reclamations_button_while_procurement_keeps_tab(qapp):
     tab_widgets = [proc_widget.tabs.widget(i) for i in range(proc_widget.tabs.count())]
     assert proc_widget.reclamation_tab in tab_widgets
     win.deleteLater()
+
+
+def test_bureaux_order_desk_shows_products_in_arabic_and_wraps_filter_bar(qapp):
+    from unittest.mock import patch
+    from PySide6.QtCore import Qt
+    from i18n import get_language, set_language
+    from database.serial_tracking_manager import SerialTrackingManager
+    from ui.widgets.appliance_desks.appliance_workflow_tab import ApplianceWorkflowTab
+
+    prev_lang = get_language()
+    try:
+        set_language("ar")
+        dm = _make_mock_dm()
+        dm.serials.get_catalog_with_theoretical_stock.return_value = [
+            {
+                "Product_ID": 101,
+                "Brand_Mark": "LG",
+                "Product_Name": "Lave-linge DirectDrive",
+                "Category_Name": "Lave-linge",
+                "Primary_Ref": "LG-900",
+                "Color_Finish": "Blanc",
+                "Physical_Qty": 6,
+                "Reserved_Qty": 0,
+                "Available_Theoretical_Qty": 6,
+                "Unit_Price_TTC": 82000.0,
+                "Price_1_TTC": 82000.0,
+                "Price_2_TTC": 78000.0,
+                "Price_3_TTC": 75000.0,
+                "Barcode": "8806098321092",
+            }
+        ]
+        dm.bonds.get_caisse_order_queue.return_value = []
+        dm.bonds.get_dispatch_order_queue.return_value = []
+
+        with patch("ui.widgets.appliance_desks.order_desk_view.QSettings"):
+            tab = ApplianceWorkflowTab(
+                db_manager=dm,
+                user_permissions={"tab_desk_order", "tab_desk_caisse", "tab_desk_dispatch"},
+            )
+        tab.resize(840, 620)
+        tab.show()
+        qapp.processEvents()
+
+        od = tab.order_desk
+        assert od.cbo_mark.currentText() == "الكل"
+        assert len(od._catalog_filtered_items) == 1
+        assert od.table.rowCount() == 1
+        assert od.table.isVisible()
+
+        fb = od.txt_search.parentWidget()
+        assert fb.maximumHeight() > 54
+        assert fb.height() >= fb.layout().heightForWidth(fb.width())
+        assert tab.desk_tabs.cornerWidget(Qt.TopLeftCorner) is tab.corner_frame
+
+        # Switching tabs refreshes badges & focuses Dispatch search cleanly without txt_scan AttributeError
+        tab.desk_tabs.setCurrentWidget(tab.dispatch_desk)
+        qapp.processEvents()
+        dd = tab.dispatch_desk
+        assert dd.txt_order_search.parentWidget().height() >= dd.txt_order_search.height()
+
+        # Verify backend wildcard filtering accepts Arabic 'الكل'
+        mock_cursor = MagicMock()
+        mock_cursor.fetchall.return_value = [
+            {
+                "Product_ID": 101,
+                "Product_Name": "Lave-linge DirectDrive",
+                "Brand_Mark": "LG",
+                "Category_Name": "Lave-linge",
+                "Color_Finish": "Blanc",
+                "Barcode": "8806098321092",
+                "Physical_Qty": 6,
+                "Reserved_Qty": 0,
+                "Batch_Selling_Price_HT": 68907.56,
+                "Default_Selling_Price_HT": 68907.56,
+                "Selling_TVA_Percent": 19.0,
+            }
+        ]
+        mock_conn = MagicMock()
+        mock_conn.cursor.return_value = mock_cursor
+        mock_db = MagicMock()
+        mock_db.get_db_connection.return_value.__enter__.return_value = mock_conn
+        stm = SerialTrackingManager(mock_db)
+        rows = stm.get_catalog_with_theoretical_stock(
+            brand_mark="الكل", category_name="الكل", color_finish="الكل", only_available=True
+        )
+        assert len(rows) == 1
+
+        tab.deleteLater()
+    finally:
+        set_language(prev_lang)

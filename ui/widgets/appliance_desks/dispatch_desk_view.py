@@ -23,11 +23,13 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
+from ui.widgets.flow_layout import FlowLayout
 
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
@@ -125,19 +127,21 @@ class DispatchDeskWidget(QWidget):
         header_v.setContentsMargins(4, 4, 4, 10)
         header_v.setSpacing(8)
 
-        # Row 1: Title + Status Filter Chips + Refresh
-        top_row = QHBoxLayout()
-        top_row.setSpacing(10)
+        # Row 1: Title + Status Filter Chips + Refresh (responsive FlowLayout on narrow screens)
+        top_row = FlowLayout(margin=0, h_spacing=8, v_spacing=6)
 
+        title_wrap = QWidget()
+        title_wrap.setStyleSheet("background: transparent;")
+        tw_lay = QHBoxLayout(title_wrap)
+        tw_lay.setContentsMargins(0, 0, 0, 0)
+        tw_lay.setSpacing(8)
         ic = QLabel()
         ic.setPixmap(get_duotone_icon("barcode_scan", 18).pixmap(18, 18))
-        top_row.addWidget(ic)
-
+        tw_lay.addWidget(ic)
         self.lbl_title = QLabel()
         self.lbl_title.setStyleSheet(f"font-size: 14.5px; font-weight: 800; color: {TEXT_PRIMARY};")
-        top_row.addWidget(self.lbl_title)
-
-        top_row.addSpacing(8)
+        tw_lay.addWidget(self.lbl_title)
+        top_row.addWidget(title_wrap)
 
         # Status Filter Group: Tous / Non complétés (En attente) / Complétés
         self._status_filter_group = QButtonGroup(self)
@@ -163,8 +167,6 @@ class DispatchDeskWidget(QWidget):
         self.btn_status_pending.setChecked(True)
         self._status_filter_group.buttonClicked.connect(lambda _b: self._apply_order_filters())
 
-        top_row.addStretch(1)
-
         self.lbl_status = QLabel()
         self.lbl_status.setStyleSheet(
             f"font-size: 11.5px; font-weight: 700; color: {BRAND_TEAL}; background-color: {BRAND_TEAL_TINT}; "
@@ -182,9 +184,8 @@ class DispatchDeskWidget(QWidget):
         top_row.addWidget(self.btn_refresh)
         header_v.addLayout(top_row)
 
-        # Row 2: Type Filter Chips (Tous / PC / PL / CR) + Search Input
-        f_layout = QHBoxLayout()
-        f_layout.setSpacing(8)
+        # Row 2: Type Filter Chips (Tous / PC / PL / CR) + Search Input (wraps gracefully on narrow screens)
+        f_layout = FlowLayout(margin=0, h_spacing=8, v_spacing=6)
 
         self._type_filter_group = QButtonGroup(self)
         self._type_filter_group.setExclusive(True)
@@ -213,6 +214,8 @@ class DispatchDeskWidget(QWidget):
 
         self.txt_order_search = QLineEdit()
         self.txt_order_search.setFixedHeight(34)
+        self.txt_order_search.setMinimumWidth(240)
+        self.txt_order_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.txt_order_search.setClearButtonEnabled(True)
         self.txt_order_search.setStyleSheet(INPUT_QSS)
         self.txt_order_search.setPlaceholderText(
@@ -220,7 +223,7 @@ class DispatchDeskWidget(QWidget):
         )
         self.txt_order_search.textChanged.connect(self._apply_order_filters)
         self.txt_order_search.returnPressed.connect(self._on_search_enter)
-        f_layout.addWidget(self.txt_order_search, stretch=1)
+        f_layout.addWidget(self.txt_order_search)
         header_v.addLayout(f_layout)
         layout.addWidget(header)
 

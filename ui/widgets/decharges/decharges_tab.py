@@ -371,7 +371,10 @@ class DechargesTab(QWidget):
         # Header
         hdr = QFrame()
         hdr.setObjectName("DchPanel")
-        hl = FlowLayout(hdr, margin=12, h_spacing=10, v_spacing=8)
+        hdr.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+        hl = QHBoxLayout(hdr)
+        hl.setContentsMargins(14, 10, 14, 10)
+        hl.setSpacing(12)
 
         title_wrap = QWidget()
         title_wrap.setStyleSheet("background: transparent;")
@@ -392,17 +395,17 @@ class DechargesTab(QWidget):
         self.lbl_title = QLabel()
         self.lbl_title.setMinimumWidth(0)
         self.lbl_title.setWordWrap(True)
-        self.lbl_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.lbl_title.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.lbl_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #0F172A;")
         self.lbl_subtitle = QLabel()
         self.lbl_subtitle.setMinimumWidth(0)
         self.lbl_subtitle.setWordWrap(True)
-        self.lbl_subtitle.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.lbl_subtitle.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.lbl_subtitle.setStyleSheet("font-size: 12px; color: #64748B;")
         tc.addWidget(self.lbl_title)
         tc.addWidget(self.lbl_subtitle)
         tw_lay.addLayout(tc, 1)
-        hl.addWidget(title_wrap)
+        hl.addWidget(title_wrap, 1)
 
         btns_wrap = QWidget()
         btns_wrap.setStyleSheet("background: transparent;")
@@ -451,6 +454,7 @@ class DechargesTab(QWidget):
         # Filter Bar (responsive wrapping FlowLayout so controls never overlap or clip)
         flt_card = QFrame()
         flt_card.setObjectName("DchPanel")
+        flt_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         fl = FlowLayout(flt_card, margin=10, h_spacing=8, v_spacing=8)
 
         self.dt_from = QDateEdit(QDate.currentDate().addMonths(-1))
@@ -486,7 +490,7 @@ class DechargesTab(QWidget):
 
         self.txt_search = QLineEdit()
         self.txt_search.setFixedHeight(34)
-        self.txt_search.setMinimumWidth(190)
+        self.txt_search.setMinimumWidth(250)
         self.txt_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.txt_search.setClearButtonEnabled(True)
         self.txt_search.setPlaceholderText("Rechercher code, bénéficiaire, motif, réf...")
@@ -555,6 +559,7 @@ class DechargesTab(QWidget):
         hdr_tbl.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         hdr_tbl.setSectionResizeMode(7, QHeaderView.Fixed)
         self.table.setColumnWidth(7, 96)
+        self.table.setMinimumHeight(180)
         root.addWidget(self.table, 1)
 
     def _apply_kpi_grid(self, two_by_two: bool) -> None:
