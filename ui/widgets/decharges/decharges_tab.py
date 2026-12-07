@@ -76,34 +76,67 @@ class DechargeCreateDialog(QDialog):
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
 
-    def _init_ui(self) -> None:
-        self.setObjectName("DechargeModalDialog")
+    def _apply_dialog_style(self) -> None:
+        rtl = is_rtl()
+        pad_arrow = "5px 10px 5px 28px" if rtl else "5px 28px 5px 10px"
+        arrow_pos = "center left" if rtl else "center right"
         self.setStyleSheet(
-            """
-            QDialog#DechargeModalDialog { background-color: #F8FAFC; color: #0F172A; }
-            QDialog#DechargeModalDialog QLabel { border: none; background: transparent; }
-            QFrame#DchCard {
+            f"""
+            QDialog#DechargeModalDialog {{ background-color: #F8FAFC; color: #0F172A; }}
+            QDialog#DechargeModalDialog QLabel {{ border: none; background: transparent; }}
+            QFrame#DchCard {{
                 background-color: #FFFFFF;
                 border: 1px solid #E2E8F0;
                 border-radius: 10px;
-            }
+            }}
             QDialog#DechargeModalDialog QLineEdit,
-            QDialog#DechargeModalDialog QComboBox,
-            QDialog#DechargeModalDialog QDoubleSpinBox,
-            QDialog#DechargeModalDialog QDateEdit {
+            QDialog#DechargeModalDialog QDoubleSpinBox {{
                 background-color: #FFFFFF;
                 border: 1px solid #CBD5E1;
                 border-radius: 6px;
                 padding: 5px 10px;
-                min-height: 34px;
+                min-height: 24px;
                 font-size: 13px;
                 color: #0F172A;
-            }
-            QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QDateEdit:focus {
+            }}
+            QDialog#DechargeModalDialog QComboBox {{
+                background-color: #FFFFFF;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: {pad_arrow};
+                min-height: 24px;
+                font-size: 13px;
+                color: #0F172A;
+            }}
+            QDialog#DechargeModalDialog QDateEdit {{
+                background-color: #FFFFFF;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: {pad_arrow};
+                min-height: 20px;
+                font-size: 13px;
+                color: #0F172A;
+            }}
+            QDialog#DechargeModalDialog QComboBox::drop-down,
+            QDialog#DechargeModalDialog QDateEdit::drop-down {{
+                subcontrol-origin: border;
+                subcontrol-position: {arrow_pos};
+                width: 26px;
+                border: none;
+                background: transparent;
+            }}
+            QDialog#DechargeModalDialog QLineEdit:focus,
+            QDialog#DechargeModalDialog QComboBox:focus,
+            QDialog#DechargeModalDialog QDoubleSpinBox:focus,
+            QDialog#DechargeModalDialog QDateEdit:focus {{
                 border: 1.5px solid #0E7471;
-            }
+            }}
             """
         )
+
+    def _init_ui(self) -> None:
+        self.setObjectName("DechargeModalDialog")
+        self._apply_dialog_style()
 
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
@@ -288,6 +321,7 @@ class DechargeCreateDialog(QDialog):
 
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self._apply_dialog_style()
         self.setWindowTitle(tr("decharges.create_dialog.window_title"))
         self.lbl_hdr_title.setText(tr("decharges.create_dialog.hdr_title"))
         self.lbl_hdr_sub.setText(tr("decharges.create_dialog.hdr_sub"))

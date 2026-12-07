@@ -18,14 +18,18 @@ from database.treasury_manager import (
     TreasuryManager,
     normalize_treasury_method,
 )
-from i18n import tr
-from ui.formatting import format_money
+from i18n import is_rtl, tr
+from ui.formatting import format_money, format_money_ltr
 from ui.icons import get_duotone_icon
 
 
 def fetch_treasury_accounts(data_manager: Any, active_only: bool = True) -> List[Dict[str, Any]]:
     """Safely loads configured Treasury accounts with fallback to defaults."""
-    mgr = getattr(data_manager, "treasury", None) if data_manager is not None else None
+    mgr = (
+        data_manager
+        if (data_manager is not None and hasattr(data_manager, "list_accounts"))
+        else (getattr(data_manager, "treasury", None) if data_manager is not None else None)
+    )
     if mgr is not None and hasattr(mgr, "list_accounts"):
         try:
             rows = mgr.list_accounts(active_only=active_only)
@@ -57,7 +61,7 @@ def format_account_label(
         parts.append(num)
     label = " • ".join(parts)
     if balance is not None:
-        label = f"{label} ({format_money(float(balance))} DA)"
+        label = f"{label} ({format_money_ltr(float(balance), 'DA')})"
     return label
 
 
@@ -101,7 +105,7 @@ class SubAccountPickerRow(QWidget):
         self._current_type: str = "Cash"
 
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 2, 0, 0)
+        lay.setContentsMargins(0, 2, 0, 2)
         lay.setSpacing(8)
 
         self.lbl_account = QLabel(tr("treasury.sub_account_lbl"))
@@ -112,25 +116,43 @@ class SubAccountPickerRow(QWidget):
 
         self.combo = QComboBox()
         self.combo.setObjectName("SubAccountCombo")
-        self.combo.setFixedHeight(32)
+        self.combo.setMinimumHeight(38)
+        self.combo.setMinimumWidth(180)
         self.combo.setIconSize(QSize(14, 14))
-        self.combo.setStyleSheet(
-            """
-            QComboBox#SubAccountCombo {
-                background-color: #FFFFFF;
-                border: 1.5px solid #0E7471;
-                border-radius: 6px;
-                padding: 2px 10px;
-                font-size: 12px;
-                font-weight: 600;
-                color: #0F172A;
-            }
-            """
-        )
+        self._apply_combo_style()
         self.combo.currentIndexChanged.connect(self._handle_combo_changed)
         lay.addWidget(self.combo, 1)
 
         self.setVisible(False)
+
+    def _apply_combo_style(self) -> None:
+        rtl = is_rtl()
+        pad = "5px 10px 5px 28px" if rtl else "5px 28px 5px 10px"
+        arrow_pos = "center left" if rtl else "center right"
+        self.combo.setStyleSheet(
+            f"""
+            QComboBox#SubAccountCombo {{
+                background-color: #FFFFFF;
+                border: 1.5px solid #0E7471;
+                border-radius: 6px;
+                padding: {pad};
+                min-height: 24px;
+                font-size: 12.5px;
+                font-weight: 600;
+                color: #0F172A;
+            }}
+            QComboBox#SubAccountCombo:focus {{
+                border: 1.5px solid #0A5C59;
+            }}
+            QComboBox#SubAccountCombo::drop-down {{
+                subcontrol-origin: border;
+                subcontrol-position: {arrow_pos};
+                width: 26px;
+                border: none;
+                background: transparent;
+            }}
+            """
+        )
 
     def _handle_combo_changed(self, _idx: int) -> None:
         if callable(self._on_changed):
@@ -151,6 +173,7 @@ class SubAccountPickerRow(QWidget):
 
     def retranslate_ui(self) -> None:
         self.lbl_account.setText(tr("treasury.sub_account_lbl"))
+        self._apply_combo_style()
 
     def accounts_for_type(self, account_type: str) -> List[Dict[str, Any]]:
         norm_t = normalize_treasury_method(account_type)

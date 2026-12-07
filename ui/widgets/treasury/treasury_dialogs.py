@@ -23,13 +23,14 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
 from database.treasury_manager import ENTRY_CATEGORIES, EXIT_CATEGORIES, normalize_treasury_method
 from i18n import get_translator, is_rtl, tr
-from ui.formatting import format_money
+from ui.formatting import format_money, format_money_ltr
 from ui.icons import apply_button_icon, get_duotone_icon
 from ui.widgets.payment_account_selector import (
     SubAccountPickerRow,
@@ -119,36 +120,77 @@ def _build_payment_strip(
     return strip, group, buttons
 
 
-_DIALOG_BASE_QSS = """
-QDialog#TreasuryModalDialog {
+def _dialog_base_qss() -> str:
+    rtl = is_rtl()
+    pad_arrow = "5px 10px 5px 28px" if rtl else "5px 28px 5px 10px"
+    arrow_pos = "center left" if rtl else "center right"
+    return f"""
+QDialog#TreasuryModalDialog {{
     background-color: #F8FAFC;
     color: #0F172A;
-}
-QDialog#TreasuryModalDialog QLabel {
+}}
+QDialog#TreasuryModalDialog QLabel {{
     border: none;
     background: transparent;
-}
-QFrame#DialogCard {
+}}
+QFrame#DialogCard {{
     background-color: #FFFFFF;
     border: 1px solid #E2E8F0;
     border-radius: 10px;
-}
-QDialog#TreasuryModalDialog QLineEdit,
-QDialog#TreasuryModalDialog QComboBox,
-QDialog#TreasuryModalDialog QDoubleSpinBox,
-QDialog#TreasuryModalDialog QDateEdit {
+}}
+QDialog#TreasuryModalDialog QLineEdit {{
     background-color: #FFFFFF;
     border: 1px solid #CBD5E1;
     border-radius: 6px;
     padding: 5px 10px;
-    min-height: 32px;
+    min-height: 24px;
     font-size: 13px;
     color: #0F172A;
-}
-QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QDateEdit:focus {
+}}
+QDialog#TreasuryModalDialog QDoubleSpinBox {{
+    background-color: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 13px;
+    color: #0F172A;
+}}
+QDialog#TreasuryModalDialog QComboBox {{
+    background-color: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    padding: {pad_arrow};
+    min-height: 24px;
+    font-size: 13px;
+    color: #0F172A;
+}}
+QDialog#TreasuryModalDialog QDateEdit {{
+    background-color: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    padding: {pad_arrow};
+    min-height: 20px;
+    font-size: 13px;
+    color: #0F172A;
+}}
+QDialog#TreasuryModalDialog QComboBox::drop-down,
+QDialog#TreasuryModalDialog QDateEdit::drop-down {{
+    subcontrol-origin: border;
+    subcontrol-position: {arrow_pos};
+    width: 26px;
+    border: none;
+    background: transparent;
+}}
+QDialog#TreasuryModalDialog QLineEdit:focus,
+QDialog#TreasuryModalDialog QComboBox:focus,
+QDialog#TreasuryModalDialog QDoubleSpinBox:focus,
+QDialog#TreasuryModalDialog QDateEdit:focus {{
     border: 1.5px solid #0E7471;
-}
+}}
 """
+
+
+_DIALOG_BASE_QSS = _dialog_base_qss()
 
 
 class TreasuryOperationDialog(QDialog):
@@ -175,7 +217,7 @@ class TreasuryOperationDialog(QDialog):
         self.result_data: Optional[Dict[str, Any]] = None
 
         self.setModal(True)
-        self.resize(520, 480)
+        self.resize(540, 580)
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
@@ -204,7 +246,7 @@ class TreasuryOperationDialog(QDialog):
 
     def _init_ui(self) -> None:
         self.setObjectName("TreasuryModalDialog")
-        self.setStyleSheet(_DIALOG_BASE_QSS)
+        self.setStyleSheet(_dialog_base_qss())
         is_in = self.direction == "IN"
         accent = "#0E7471" if is_in else "#DC2626"
 
@@ -287,8 +329,9 @@ class TreasuryOperationDialog(QDialog):
         self.spin_amount.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.spin_amount.setSuffix(" DA")
         self.spin_amount.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.spin_amount.setMinimumHeight(46)
         self.spin_amount.setStyleSheet(
-            "QDoubleSpinBox { font-size: 17px; font-weight: 800; color: #0F172A; min-height: 38px; }"
+            "QDoubleSpinBox { font-size: 17px; font-weight: 800; color: #0F172A; padding: 6px 12px; }"
         )
         self.spin_amount.valueChanged.connect(self._update_balance_preview)
         f_lay.addWidget(self.spin_amount)
@@ -343,7 +386,12 @@ class TreasuryOperationDialog(QDialog):
         self.lbl_warning.setVisible(False)
         f_lay.addWidget(self.lbl_warning)
 
-        root.addWidget(form_card)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        scroll.setWidget(form_card)
+        root.addWidget(scroll, 1)
 
         # Footer buttons
         btn_row = QHBoxLayout()
@@ -394,6 +442,7 @@ class TreasuryOperationDialog(QDialog):
 
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setStyleSheet(_dialog_base_qss())
         is_in = self.direction == "IN"
         self.setWindowTitle(tr("treasury.op_dialog.title_in" if is_in else "treasury.op_dialog.title_out"))
         self.lbl_hdr_title.setText(tr("treasury.op_dialog.hdr_in" if is_in else "treasury.op_dialog.hdr_out"))
@@ -419,7 +468,7 @@ class TreasuryOperationDialog(QDialog):
     def _update_balance_preview(self) -> None:
         method = self._selected_method()
         method_label = method
-        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None and self.sub_account_picker.isVisible():
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None and not self.sub_account_picker.isHidden():
             idx = self.sub_account_picker.combo.findData(method)
             if idx >= 0:
                 method_label = self.sub_account_picker.combo.itemText(idx).split(" (", 1)[0]
@@ -427,8 +476,8 @@ class TreasuryOperationDialog(QDialog):
         amt = float(self.spin_amount.value() or 0.0)
         projected = cur + amt if self.direction == "IN" else cur - amt
 
-        self.lbl_cur_bal.setText(tr("treasury.op_dialog.cur_bal_fmt", method=method_label, amount=format_money(cur)))
-        self.lbl_new_bal.setText(tr("treasury.op_dialog.new_bal_fmt", amount=format_money(projected)))
+        self.lbl_cur_bal.setText(tr("treasury.op_dialog.cur_bal_fmt", method=method_label, amount=format_money_ltr(cur)))
+        self.lbl_new_bal.setText(tr("treasury.op_dialog.new_bal_fmt", amount=format_money_ltr(projected)))
         if self.direction == "OUT" and amt > cur + 0.01:
             self.lbl_warning.setText(
                 tr("treasury.op_dialog.warn_exceeds", amount=format_money(amt), method=method, cur=format_money(cur))
@@ -532,7 +581,7 @@ class TreasuryTransferDialog(QDialog):
 
     def _init_ui(self) -> None:
         self.setObjectName("TreasuryModalDialog")
-        self.setStyleSheet(_DIALOG_BASE_QSS)
+        self.setStyleSheet(_dialog_base_qss())
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(12)
@@ -590,7 +639,8 @@ class TreasuryTransferDialog(QDialog):
         self.spin_amount.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.spin_amount.setSuffix(" DA")
         self.spin_amount.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.spin_amount.setStyleSheet("QDoubleSpinBox { font-size: 16px; font-weight: 800; min-height: 36px; }")
+        self.spin_amount.setMinimumHeight(46)
+        self.spin_amount.setStyleSheet("QDoubleSpinBox { font-size: 16px; font-weight: 800; padding: 6px 12px; }")
         self.spin_amount.valueChanged.connect(self._validate_inline)
         lbl_amt = QLabel()
         form.addRow(lbl_amt, self.spin_amount)
@@ -652,6 +702,7 @@ class TreasuryTransferDialog(QDialog):
 
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setStyleSheet(_dialog_base_qss())
         self.setWindowTitle(tr("treasury.transfer_dialog.window_title"))
         self.lbl_hdr_title.setText(tr("treasury.transfer_dialog.hdr_title"))
         self.lbl_hdr_sub.setText(tr("treasury.transfer_dialog.hdr_sub"))
@@ -736,7 +787,7 @@ class TreasuryMovementDetailsDialog(QDialog):
 
     def _init_ui(self) -> None:
         self.setObjectName("TreasuryModalDialog")
-        self.setStyleSheet(_DIALOG_BASE_QSS)
+        self.setStyleSheet(_dialog_base_qss())
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(12)
@@ -804,6 +855,7 @@ class TreasuryMovementDetailsDialog(QDialog):
 
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setStyleSheet(_dialog_base_qss())
         self.setWindowTitle(
             tr("treasury.details_dialog.window_title", code=self.movement.get("movement_code", ""))
         )

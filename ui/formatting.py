@@ -64,3 +64,9 @@ def format_money(value, currency=None):
     if currency:
         return f"{text} {currency}"
     return text
+
+
+def format_money_ltr(value, currency=None, prefix=""):
+    """Wrap formatted monetary values in Unicode LTR isolates so BiDi/RTL never splits digits or signs."""
+    core = format_money(value, currency=currency)
+    return f"\u2066{prefix}{core}\u2069"

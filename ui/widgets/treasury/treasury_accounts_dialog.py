@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import get_translator, is_rtl, tr
-from ui.formatting import format_money
+from ui.formatting import format_money_ltr
 from ui.icons import apply_button_icon, get_duotone_icon
 
 
@@ -53,22 +53,42 @@ class TreasuryAccountsDialog(QDialog):
         get_translator().connect_retranslate(self, self.retranslate_ui)
         self._load_accounts()
 
-    def _init_ui(self) -> None:
-        self.setObjectName("TreasuryAccountsDialog")
+    def _apply_dialog_style(self) -> None:
+        rtl = is_rtl()
+        combo_pad = "5px 10px 5px 28px" if rtl else "5px 28px 5px 10px"
+        arrow_pos = "center left" if rtl else "center right"
         self.setStyleSheet(
-            """
-            QDialog#TreasuryAccountsDialog { background-color: #F8FAFC; color: #0F172A; }
-            QDialog#TreasuryAccountsDialog QLabel { border: none; background: transparent; }
-            QFrame#AccCard {
+            f"""
+            QDialog#TreasuryAccountsDialog {{ background-color: #F8FAFC; color: #0F172A; }}
+            QDialog#TreasuryAccountsDialog QLabel {{ border: none; background: transparent; }}
+            QFrame#AccCard {{
                 background-color: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px;
-            }
-            QLineEdit, QComboBox {
+            }}
+            QDialog#TreasuryAccountsDialog QLineEdit,
+            QDialog#TreasuryAccountsDialog QComboBox {{
                 background-color: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 6px;
-                padding: 4px 10px; min-height: 32px; font-size: 12.5px; color: #0F172A;
-            }
-            QLineEdit:focus, QComboBox:focus { border: 1.5px solid #0E7471; }
+                padding: 5px 10px; min-height: 24px; font-size: 13px; color: #0F172A;
+            }}
+            QDialog#TreasuryAccountsDialog QComboBox {{
+                padding: {combo_pad};
+            }}
+            QDialog#TreasuryAccountsDialog QComboBox::drop-down {{
+                subcontrol-origin: border;
+                subcontrol-position: {arrow_pos};
+                width: 26px;
+                border: none;
+                background: transparent;
+            }}
+            QDialog#TreasuryAccountsDialog QLineEdit:focus,
+            QDialog#TreasuryAccountsDialog QComboBox:focus {{
+                border: 1.5px solid #0E7471;
+            }}
             """
         )
+
+    def _init_ui(self) -> None:
+        self.setObjectName("TreasuryAccountsDialog")
+        self._apply_dialog_style()
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 14)
         root.setSpacing(10)
@@ -102,29 +122,29 @@ class TreasuryAccountsDialog(QDialog):
         al.setSpacing(8)
 
         self.cbo_type = QComboBox()
-        self.cbo_type.setFixedHeight(34)
-        self.cbo_type.setMinimumWidth(110)
+        self.cbo_type.setMinimumHeight(38)
+        self.cbo_type.setMinimumWidth(115)
         self.cbo_type.addItem(get_duotone_icon("pay_ccp", 15), "CCP", "CCP")
         self.cbo_type.addItem(get_duotone_icon("pay_tpe", 15), "TPE", "TPE")
         al.addWidget(self.cbo_type)
 
         self.txt_name = QLineEdit()
-        self.txt_name.setFixedHeight(34)
+        self.txt_name.setMinimumHeight(38)
         self.txt_name.returnPressed.connect(self._add_account)
         al.addWidget(self.txt_name, 2)
 
         self.txt_number = QLineEdit()
-        self.txt_number.setFixedHeight(34)
+        self.txt_number.setMinimumHeight(38)
         self.txt_number.returnPressed.connect(self._add_account)
         al.addWidget(self.txt_number, 1)
 
         self.btn_add = QPushButton()
         apply_button_icon(self.btn_add, "plus_white", 15)
-        self.btn_add.setFixedHeight(34)
+        self.btn_add.setMinimumHeight(38)
         self.btn_add.setCursor(Qt.PointingHandCursor)
         self.btn_add.setStyleSheet(
             "QPushButton { background: #0E7471; color: #FFFFFF; border: none; border-radius: 6px; "
-            "font-size: 12px; font-weight: 700; padding: 0 14px; }"
+            "font-size: 12.5px; font-weight: 700; padding: 0 16px; min-height: 36px; }"
             "QPushButton:hover { background: #0A5C59; }"
         )
         self.btn_add.clicked.connect(self._add_account)
@@ -139,7 +159,7 @@ class TreasuryAccountsDialog(QDialog):
 
         self.table = QTableWidget(0, 6)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(44)
+        self.table.verticalHeader().setDefaultSectionSize(48)
         self.table.horizontalHeader().setFixedHeight(36)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -148,6 +168,9 @@ class TreasuryAccountsDialog(QDialog):
             QTableWidget {
                 background-color: #FFFFFF; border: none; border-radius: 10px;
                 gridline-color: #F1F5F9; font-size: 12.5px; color: #0F172A;
+            }
+            QTableWidget::item {
+                padding: 4px 8px; border-bottom: 1px solid #F1F5F9;
             }
             QHeaderView::section {
                 background-color: #F8FAFC; color: #334155; font-weight: 700; font-size: 12px;
@@ -162,7 +185,7 @@ class TreasuryAccountsDialog(QDialog):
         th.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         th.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         th.setSectionResizeMode(5, QHeaderView.Fixed)
-        self.table.setColumnWidth(5, 175)
+        self.table.setColumnWidth(5, 168)
         tl.addWidget(self.table, 1)
         root.addWidget(tbl_card, 1)
 
@@ -183,6 +206,7 @@ class TreasuryAccountsDialog(QDialog):
 
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self._apply_dialog_style()
         self.setWindowTitle(tr("treasury.accounts_dialog.window_title"))
         self.lbl_title.setText(tr("treasury.accounts_dialog.title"))
         self.lbl_sub.setText(tr("treasury.accounts_dialog.subtitle"))
@@ -236,7 +260,7 @@ class TreasuryAccountsDialog(QDialog):
             it_name = QTableWidgetItem(name)
             it_num = QTableWidgetItem(number)
 
-            it_bal = QTableWidgetItem(f"{format_money(bal)} DA")
+            it_bal = QTableWidgetItem(format_money_ltr(bal, "DA"))
             it_bal.setFlags(it_bal.flags() & ~Qt.ItemIsEditable)
             it_bal.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_bal.setFont(bold)
@@ -261,15 +285,17 @@ class TreasuryAccountsDialog(QDialog):
             act_w = QWidget()
             act_w.setStyleSheet("background: transparent;")
             al = QHBoxLayout(act_w)
-            al.setContentsMargins(4, 4, 4, 4)
+            al.setContentsMargins(6, 4, 6, 4)
             al.setSpacing(6)
+            al.setAlignment(Qt.AlignCenter)
 
             btn_save = QPushButton(tr("treasury.accounts_dialog.btn_save"))
-            btn_save.setFixedHeight(28)
+            btn_save.setFixedHeight(30)
+            btn_save.setFixedWidth(68)
             btn_save.setCursor(Qt.PointingHandCursor)
             btn_save.setStyleSheet(
                 "QPushButton { background: #FFFFFF; border: 1px solid #0E7471; border-radius: 5px; "
-                "color: #0E7471; font-size: 11px; font-weight: 700; padding: 0 8px; }"
+                "color: #0E7471; font-size: 11px; font-weight: 700; padding: 0 8px; min-height: 28px; }"
                 "QPushButton:hover { background: #F0FDFA; }"
             )
             btn_save.clicked.connect(lambda _=False, row=r_idx: self._save_row(row))
@@ -277,11 +303,12 @@ class TreasuryAccountsDialog(QDialog):
 
             if not is_def:
                 btn_del = QPushButton(tr("treasury.accounts_dialog.btn_remove"))
-                btn_del.setFixedHeight(28)
+                btn_del.setFixedHeight(30)
+                btn_del.setFixedWidth(68)
                 btn_del.setCursor(Qt.PointingHandCursor)
                 btn_del.setStyleSheet(
                     "QPushButton { background: #FFFFFF; border: 1px solid #FCA5A5; border-radius: 5px; "
-                    "color: #DC2626; font-size: 11px; font-weight: 700; padding: 0 8px; }"
+                    "color: #DC2626; font-size: 11px; font-weight: 700; padding: 0 8px; min-height: 28px; }"
                     "QPushButton:hover { background: #FEF2F2; }"
                 )
                 btn_del.clicked.connect(lambda _=False, row=r_idx: self._remove_row(row))

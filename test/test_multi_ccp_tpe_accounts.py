@@ -425,3 +425,73 @@ def test_ui_receivers_low_noise_and_separate_tracking(qapp):
 
     tab.deleteLater()
     caisse.deleteLater()
+
+
+def test_multi_account_dialogs_no_clipping_and_rtl_bidi(qapp):
+    """Ensure inputs/combos are never clipped by global QSS, friendly names show before show(), and RTL money is LTR-isolated."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QComboBox, QDateEdit, QDoubleSpinBox, QLineEdit, QPushButton, QWidget
+    from i18n import get_language, set_language
+
+    db = _MultiAccDB()
+    mgr = TreasuryManager(db)
+    mgr.create_account("CCP", "CCP BNA", "007999990001")
+    mgr.create_account("TPE", "TPE Desk 2", "TPE-DESK-02")
+
+    dm = MagicMock()
+    dm.db = db
+    dm.treasury = mgr
+
+    prev_qss = qapp.styleSheet()
+    prev_lang = get_language()
+    prev_dir = qapp.layoutDirection()
+    try:
+        qss_path = os.path.join(os.path.dirname(__file__), "..", "ui", "styles.qss")
+        with open(qss_path, "r", encoding="utf-8") as fh:
+            qapp.setStyleSheet(fh.read())
+        set_language("ar")
+        qapp.setLayoutDirection(Qt.RightToLeft)
+
+        def _assert_unclipped(root):
+            root.setProperty("rtl", True)
+            root.show()
+            qapp.processEvents()
+            for w in root.findChildren(QWidget):
+                if (
+                    isinstance(w, (QComboBox, QLineEdit, QDateEdit, QDoubleSpinBox, QPushButton))
+                    and w.objectName() != "qt_spinbox_lineedit"
+                    and not w.isHidden()
+                ):
+                    sh = w.sizeHint().height()
+                    msh = w.minimumSizeHint().height()
+                    assert w.height() >= sh, f"Clipped widget {type(w).__name__}#{w.objectName()}: h={w.height()} < sh={sh}"
+                    assert w.height() >= msh, f"Clipped widget {type(w).__name__}#{w.objectName()}: h={w.height()} < msh={msh}"
+                    assert w.maximumHeight() >= sh, f"MaxHeight clips {type(w).__name__}#{w.objectName()}: maxh={w.maximumHeight()} < sh={sh}"
+
+        op_dlg = TreasuryOperationDialog(dm, "IN", balances_by_method={"TPE_2": 120582.42}, default_method="TPE_2")
+        assert "TPE Desk 2" in op_dlg.lbl_cur_bal.text()
+        assert "TPE_2" not in op_dlg.lbl_cur_bal.text()
+        assert "\u2066120 582,42\u2069" in op_dlg.lbl_cur_bal.text()
+        _assert_unclipped(op_dlg)
+        op_dlg.deleteLater()
+
+        mgr.record_movement("IN", "Cash", 120582.42, reason="Opening")
+        acc_dlg = TreasuryAccountsDialog(mgr)
+        _assert_unclipped(acc_dlg)
+        assert "\u2066120 582,42 DA\u2069" in acc_dlg.table.item(0, 3).text()
+        row0_btns = acc_dlg.table.cellWidget(0, 5).findChildren(QPushButton)
+        assert row0_btns and row0_btns[0].height() >= 28
+        acc_dlg.deleteLater()
+
+        trf_dlg = TreasuryTransferDialog(dm, balances_by_method={"Cash": 5000.0})
+        _assert_unclipped(trf_dlg)
+        trf_dlg.deleteLater()
+
+        tab = TreasuryTab(dm)
+        tab.resize(1100, 700)
+        _assert_unclipped(tab)
+        tab.deleteLater()
+    finally:
+        qapp.setStyleSheet(prev_qss)
+        set_language(prev_lang)
+        qapp.setLayoutDirection(prev_dir)

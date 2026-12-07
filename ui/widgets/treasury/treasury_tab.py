@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import get_translator, is_rtl, tr
-from ui.formatting import format_money
+from ui.formatting import format_money, format_money_ltr
 from ui.icons import get_duotone_icon
 from ui.navigation_permissions import has_permission
 from .treasury_accounts_dialog import TreasuryAccountsDialog
@@ -196,16 +196,40 @@ class TreasuryTab(QWidget):
                 border-bottom-left-radius: 10px;
                 border-bottom-right-radius: 10px;
             }
-            QLineEdit#TreasurySearchInput, QComboBox#TreasuryPeriodCombo, QDateEdit#TreasuryDateInput {
+            QLineEdit#TreasurySearchInput, QComboBox#TreasuryPeriodCombo,
+            QComboBox#TreasuryAccountFilterCombo, QDateEdit#TreasuryDateInput {
                 background-color: #FFFFFF;
                 border: 1px solid #CBD5E1;
                 border-radius: 6px;
-                padding: 4px 10px;
-                min-height: 30px;
+                padding: 5px 10px;
+                min-height: 22px;
                 font-size: 12.5px;
                 color: #0F172A;
             }
-            QLineEdit#TreasurySearchInput:focus, QComboBox#TreasuryPeriodCombo:focus, QDateEdit#TreasuryDateInput:focus {
+            QComboBox#TreasuryPeriodCombo, QComboBox#TreasuryAccountFilterCombo, QDateEdit#TreasuryDateInput {
+                padding: 5px 28px 5px 10px;
+            }
+            QWidget[rtl="true"] QComboBox#TreasuryPeriodCombo,
+            QWidget[rtl="true"] QComboBox#TreasuryAccountFilterCombo,
+            QWidget[rtl="true"] QDateEdit#TreasuryDateInput {
+                padding: 5px 10px 5px 28px;
+            }
+            QComboBox#TreasuryPeriodCombo::drop-down,
+            QComboBox#TreasuryAccountFilterCombo::drop-down,
+            QDateEdit#TreasuryDateInput::drop-down {
+                subcontrol-origin: border;
+                subcontrol-position: center right;
+                width: 26px;
+                border: none;
+                background: transparent;
+            }
+            QWidget[rtl="true"] QComboBox#TreasuryPeriodCombo::drop-down,
+            QWidget[rtl="true"] QComboBox#TreasuryAccountFilterCombo::drop-down,
+            QWidget[rtl="true"] QDateEdit#TreasuryDateInput::drop-down {
+                subcontrol-position: center left;
+            }
+            QLineEdit#TreasurySearchInput:focus, QComboBox#TreasuryPeriodCombo:focus,
+            QComboBox#TreasuryAccountFilterCombo:focus, QDateEdit#TreasuryDateInput:focus {
                 border: 1.5px solid #0E7471;
             }
             QTableWidget#TreasuryTable {
@@ -523,13 +547,13 @@ class TreasuryTab(QWidget):
         btn.setObjectName("TreasuryFilterChip")
         btn.setCheckable(True)
         btn.setChecked(checked)
-        btn.setFixedHeight(32)
+        btn.setMinimumHeight(36)
         btn.setCursor(Qt.PointingHandCursor)
         btn.setStyleSheet(
             """
             QPushButton#TreasuryFilterChip {
                 background-color: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 6px;
-                color: #334155; font-size: 11.5px; font-weight: 600; padding: 0 11px;
+                color: #334155; font-size: 11.5px; font-weight: 600; padding: 5px 12px;
             }
             QPushButton#TreasuryFilterChip:checked {
                 background-color: #CCFBF1; border: 1.5px solid #0E7471;
@@ -569,7 +593,7 @@ class TreasuryTab(QWidget):
 
         self.txt_search = QLineEdit()
         self.txt_search.setObjectName("TreasurySearchInput")
-        self.txt_search.setFixedHeight(32)
+        self.txt_search.setMinimumHeight(36)
         self.txt_search.setClearButtonEnabled(True)
         self.txt_search.setPlaceholderText("Rechercher par réf., motif, tiers, client, opérateur...")
         if qta:
@@ -579,7 +603,7 @@ class TreasuryTab(QWidget):
 
         self.cbo_period = QComboBox()
         self.cbo_period.setObjectName("TreasuryPeriodCombo")
-        self.cbo_period.setFixedHeight(32)
+        self.cbo_period.setMinimumHeight(36)
         self.cbo_period.addItem("Tout l'historique", "ALL")
         self.cbo_period.addItem("Aujourd'hui", "TODAY")
         self.cbo_period.addItem("7 derniers jours", "WEEK")
@@ -638,7 +662,7 @@ class TreasuryTab(QWidget):
 
         self.cbo_account_filter = QComboBox()
         self.cbo_account_filter.setObjectName("TreasuryAccountFilterCombo")
-        self.cbo_account_filter.setFixedHeight(32)
+        self.cbo_account_filter.setMinimumHeight(36)
         self.cbo_account_filter.setMinimumWidth(160)
         self.cbo_account_filter.setVisible(False)
         self.cbo_account_filter.currentIndexChanged.connect(self._on_account_combo_changed)
@@ -1065,7 +1089,7 @@ class TreasuryTab(QWidget):
                 atype = str(acc.get("Account_Type") or "CCP")
                 bal = float(balances_acc.get(acode, 0.0) or 0.0)
                 pill = self._create_chip(
-                    f"{acc.get('Account_Name') or acode}  •  {format_money(bal)} DA",
+                    f" {acc.get('Account_Name') or acode}  •  {format_money_ltr(bal, 'DA')}",
                     acode,
                     self._account_pills_group,
                     self._set_method_filter,
@@ -1256,12 +1280,12 @@ class TreasuryTab(QWidget):
             it_motif = QTableWidgetItem(motif_txt)
 
             sign = "+" if direction == "IN" else "-"
-            it_amt = QTableWidgetItem(f"{sign}{format_money(amt)} DA")
+            it_amt = QTableWidgetItem(format_money_ltr(amt, "DA", prefix=sign))
             it_amt.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_amt.setFont(bold)
             it_amt.setForeground(QColor("#16A34A" if direction == "IN" else "#DC2626"))
 
-            it_bal = QTableWidgetItem(f"{format_money(bal)} DA")
+            it_bal = QTableWidgetItem(format_money_ltr(bal, "DA"))
             it_bal.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_bal.setFont(bold)
             it_bal.setForeground(QColor("#DC2626" if bal < -0.01 else "#0F172A"))
@@ -1391,23 +1415,23 @@ class TreasuryTab(QWidget):
             it_m.setIcon(get_duotone_icon(icon_map.get(ptype, "pay_cash"), 18))
             it_m.setFont(bold)
 
-            it_bal = QTableWidgetItem(f"{format_money(bal)} DA")
+            it_bal = QTableWidgetItem(format_money_ltr(bal, "DA"))
             it_bal.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_bal.setFont(bold)
             it_bal.setForeground(QColor("#DC2626" if bal < -0.01 else "#0E7471"))
 
-            it_tin = QTableWidgetItem(f"+{format_money(tin)} DA")
+            it_tin = QTableWidgetItem(format_money_ltr(tin, "DA", prefix="+"))
             it_tin.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_tin.setForeground(QColor("#16A34A"))
 
-            it_tout = QTableWidgetItem(f"-{format_money(tout)} DA")
+            it_tout = QTableWidgetItem(format_money_ltr(tout, "DA", prefix="-"))
             it_tout.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_tout.setForeground(QColor("#DC2626"))
 
-            it_min = QTableWidgetItem(f"+{format_money(min_v)} DA")
+            it_min = QTableWidgetItem(format_money_ltr(min_v, "DA", prefix="+"))
             it_min.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
-            it_mout = QTableWidgetItem(f"-{format_money(mout_v)} DA")
+            it_mout = QTableWidgetItem(format_money_ltr(mout_v, "DA", prefix="-"))
             it_mout.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
             it_cnt = QTableWidgetItem(str(cnt))
@@ -1448,11 +1472,11 @@ class TreasuryTab(QWidget):
         self.summary_table.setRowHeight(tot_idx, 46)
         total_cells = [
             (tr("treasury.sum_total_row"), Qt.AlignLeft | Qt.AlignVCenter, "#0F172A"),
-            (f"{format_money(tot_bal)} DA", Qt.AlignRight | Qt.AlignVCenter, "#0E7471"),
-            (f"+{format_money(tot_tin)} DA", Qt.AlignRight | Qt.AlignVCenter, "#16A34A"),
-            (f"-{format_money(tot_tout)} DA", Qt.AlignRight | Qt.AlignVCenter, "#DC2626"),
-            (f"+{format_money(tot_min)} DA", Qt.AlignRight | Qt.AlignVCenter, "#0F172A"),
-            (f"-{format_money(tot_mout)} DA", Qt.AlignRight | Qt.AlignVCenter, "#0F172A"),
+            (format_money_ltr(tot_bal, "DA"), Qt.AlignRight | Qt.AlignVCenter, "#0E7471"),
+            (format_money_ltr(tot_tin, "DA", prefix="+"), Qt.AlignRight | Qt.AlignVCenter, "#16A34A"),
+            (format_money_ltr(tot_tout, "DA", prefix="-"), Qt.AlignRight | Qt.AlignVCenter, "#DC2626"),
+            (format_money_ltr(tot_min, "DA", prefix="+"), Qt.AlignRight | Qt.AlignVCenter, "#0F172A"),
+            (format_money_ltr(tot_mout, "DA", prefix="-"), Qt.AlignRight | Qt.AlignVCenter, "#0F172A"),
             (str(tot_cnt), Qt.AlignCenter, "#0F172A"),
             ("—", Qt.AlignCenter, "#64748B"),
         ]

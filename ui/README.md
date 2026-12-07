@@ -5,7 +5,7 @@ This directory contains the user interface components, styling, and navigation a
 ## Files and Purpose
 
 - **`__init__.py`**: Module initialization for the `ui` package.
-- **`formatting.py`**: Common formatting helper functions for prices, currency, quantities, and dates across the UI.
+- **`formatting.py`**: Common formatting helper functions for prices, currency (`format_money`, `format_money_ltr` for BiDi/RTL-safe monetary display), quantities, and dates across the UI.
 - **`icons.py`**: Icon generation helpers (`get_duotone_icon`, `apply_button_icon`), cached vector icon utilities, and 87 2D flat dual-tone SVG icons aligned with the StockLam `#0E7471` brand palette covering navigation, all workspace sub-tabs (Dashboard, Master Data, Procurement, Inventory, Settings), KPI cards (`profit_chart`, `consumption`, `valuation`, `waste_bin`, `trophy_best`), empty states, CRUD/action buttons (`plus_white`, `save_white`, `check_white`, `close_slate`, `pdf_doc`), multi-desk appliance workflows (`barcode_scan`, `wrench_sav`, `truck_delivery`, `shield_admin`, `return_arrow`), Caisse payment methods, and Trésorerie.
 - **`login_dialog.py`**: Authentication and login dialog handling user credential validation and session initialization.
 - **`main_window.py`**: Main application window managing the animated collapsible sidebar navigation (optimized 240px width with concise labels such as `Bureaux` and `SAV`), responsive screen-aware window sizing, page routing/switching, permissions-based menu visibility, mnemonic accelerator escaping, Multi-Desk Appliance & SAV workflow integration, and header layout.
