@@ -66,6 +66,17 @@ class PdfConfigDialog(QDialog):
     def _build_top_bar(self):
         top_bar = QFrame()
         top_bar.setObjectName("pdfTopBar")
+        top_bar.setStyleSheet(
+            """
+            QFrame#pdfTopBar { background-color: #FFFFFF; border-bottom: 1px solid #E2E8F0; }
+            QFrame#pdfTopBar QLabel { font-size: 14px; font-weight: 800; color: #0F172A; border: none; background: transparent; }
+            QFrame#pdfTopBar QPushButton {
+                background-color: #FFFFFF; color: #334155; border: 1px solid #CBD5E1;
+                border-radius: 6px; font-weight: 700; padding: 4px 12px;
+            }
+            QFrame#pdfTopBar QPushButton:hover { background-color: #F1F5F9; }
+            """
+        )
 
         row = QHBoxLayout(top_bar)
         row.setContentsMargins(12, 6, 12, 6)
@@ -93,19 +104,32 @@ class PdfConfigDialog(QDialog):
 
     def _build_action_bar(self):
         action_bar = QFrame()
-        action_bar.setStyleSheet("background: #f5f7f9; border-top: 1px solid #ccd6dd;")
+        action_bar.setObjectName("pdfActionBar")
+        action_bar.setStyleSheet(
+            "QFrame#pdfActionBar { background: #F8FAFC; border-top: 1px solid #CBD5E1; }"
+        )
         actions = QHBoxLayout(action_bar)
         actions.setContentsMargins(18, 10, 18, 10)
         actions.setSpacing(10)
 
         self.btn_load_db = QPushButton()
+        self.btn_load_db.setMinimumHeight(38)
+        self.btn_load_db.setStyleSheet(
+            "QPushButton { background-color: #FFFFFF; color: #334155; border: 1px solid #CBD5E1; border-radius: 6px; font-weight: 700; padding: 6px 14px; }"
+            "QPushButton:hover { background-color: #F1F5F9; }"
+        )
         self.btn_save_local = QPushButton()
+        self.btn_save_local.setMinimumHeight(38)
         self.btn_save_db = QPushButton()
+        self.btn_save_db.setMinimumHeight(38)
         self.btn_save_local.setStyleSheet(
-            "background-color: #27ae60; color: white; font-weight: bold; padding: 9px 14px;"
+            "QPushButton { background-color: #0E7471; color: #FFFFFF; border: none; border-radius: 6px; font-weight: 700; padding: 6px 16px; }"
+            "QPushButton:hover { background-color: #0A5C59; }"
         )
         self.btn_save_db.setStyleSheet(
-            "background-color: #2877ad; color: white; font-weight: bold; padding: 9px 14px;"
+            "QPushButton { background-color: #FFFFFF; color: #0E7471; border: 1.5px solid #0E7471; border-radius: 6px; font-weight: 700; padding: 6px 16px; }"
+            "QPushButton:hover:enabled { background-color: #F0FDFA; }"
+            "QPushButton:disabled { background-color: #F1F5F9; color: #94A3B8; border-color: #CBD5E1; }"
         )
 
         actions.addWidget(self.btn_load_db)

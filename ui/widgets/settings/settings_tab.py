@@ -380,31 +380,141 @@ class SettingsTab(QWidget):
 
     def _setup_pdf_launcher(self):
         layout = QVBoxLayout(self.tab_pdf_config)
-        layout.setContentsMargins(30, 30, 30, 30)
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(14)
 
         self.lbl_pdf_title = QLabel()
         self.lbl_pdf_desc = QLabel()
         self.lbl_pdf_desc.setWordWrap(True)
+        self.lbl_pdf_desc.setStyleSheet("color: #475569; font-size: 12.5px;")
+
+        # Dedicated independent Document Paper Size & Language Card
+        self.card_pdf_doc_prefs = QFrame()
+        self.card_pdf_doc_prefs.setObjectName("PdfDocPrefsCard")
+        self.card_pdf_doc_prefs.setStyleSheet(
+            """
+            QFrame#PdfDocPrefsCard {
+                background-color: #FFFFFF;
+                border: 1px solid #E2E8F0;
+                border-radius: 10px;
+            }
+            QFrame#PdfDocPrefsCard QLabel { border: none; background: transparent; }
+            """
+        )
+        pref_lay = QVBoxLayout(self.card_pdf_doc_prefs)
+        pref_lay.setContentsMargins(18, 14, 18, 14)
+        pref_lay.setSpacing(10)
+
+        self.lbl_pdf_prefs_title = QLabel()
+        self.lbl_pdf_prefs_title.setStyleSheet("font-size: 14px; font-weight: 800; color: #0F172A;")
+        self.lbl_pdf_prefs_desc = QLabel()
+        self.lbl_pdf_prefs_desc.setWordWrap(True)
+        self.lbl_pdf_prefs_desc.setStyleSheet("font-size: 12px; color: #64748B;")
+        pref_lay.addWidget(self.lbl_pdf_prefs_title)
+        pref_lay.addWidget(self.lbl_pdf_prefs_desc)
+
+        self.form_pdf_doc_prefs = QFormLayout()
+        self.form_pdf_doc_prefs.setSpacing(10)
+
+        self.combo_pdf_paper_size = QComboBox()
+        self.combo_pdf_paper_size.setMinimumWidth(220)
+        self.combo_pdf_paper_size.setMinimumHeight(36)
+        self.combo_pdf_paper_size.addItem("A4", "A4")
+        self.combo_pdf_paper_size.addItem("A5", "A5")
+
+        self.combo_pdf_doc_language = QComboBox()
+        self.combo_pdf_doc_language.setMinimumWidth(220)
+        self.combo_pdf_doc_language.setMinimumHeight(36)
+        self.combo_pdf_doc_language.addItem("FR", "fr")
+        self.combo_pdf_doc_language.addItem("AR", "ar")
+
+        lbl_ps = QLabel()
+        self.form_pdf_doc_prefs.addRow(lbl_ps, self.combo_pdf_paper_size)
+        self._form_label_bindings.append((lbl_ps, "settings.pdf.paper_size_label"))
+
+        lbl_dl = QLabel()
+        self.form_pdf_doc_prefs.addRow(lbl_dl, self.combo_pdf_doc_language)
+        self._form_label_bindings.append((lbl_dl, "settings.pdf.doc_lang_label"))
+        pref_lay.addLayout(self.form_pdf_doc_prefs)
+
+        self.lbl_pdf_doc_lang_hint = QLabel()
+        self.lbl_pdf_doc_lang_hint.setWordWrap(True)
+        self.lbl_pdf_doc_lang_hint.setStyleSheet("font-size: 11.5px; color: #0E7471; font-weight: 600;")
+        pref_lay.addWidget(self.lbl_pdf_doc_lang_hint)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
+        self.btn_save_pdf_prefs = QPushButton()
+        self.btn_save_pdf_prefs.setMinimumHeight(40)
+        self.btn_save_pdf_prefs.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_save_pdf_prefs.setStyleSheet(
+            "QPushButton { background-color: #0E7471; color: #FFFFFF; border: none; border-radius: 6px; font-size: 13px; font-weight: 700; padding: 6px 18px; }"
+            "QPushButton:hover { background-color: #0A5C59; }"
+        )
+        self.btn_save_pdf_prefs.clicked.connect(self.save_pdf_doc_preferences)
 
         self.btn_open_pdf_config = QPushButton()
-        self.btn_open_pdf_config.setMinimumHeight(48)
+        self.btn_open_pdf_config.setMinimumHeight(40)
+        self.btn_open_pdf_config.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_open_pdf_config.setStyleSheet(
-            "background-color: #9b59b6; color: white; font-weight: bold; "
-            "font-size: 15px; padding: 10px;"
+            "QPushButton { background-color: #FFFFFF; color: #0E7471; border: 1.5px solid #0E7471; border-radius: 6px; font-size: 13px; font-weight: 700; padding: 6px 18px; }"
+            "QPushButton:hover { background-color: #F0FDFA; }"
         )
         self.btn_open_pdf_config.clicked.connect(self.open_pdf_config_dialog)
 
+        btn_row.addWidget(self.btn_save_pdf_prefs)
+        btn_row.addWidget(self.btn_open_pdf_config)
+        btn_row.addStretch()
+        pref_lay.addLayout(btn_row)
+
         self.lbl_pdf_hint = QLabel()
         self.lbl_pdf_hint.setWordWrap(True)
-        self.lbl_pdf_hint.setStyleSheet("color: #566573;")
+        self.lbl_pdf_hint.setStyleSheet("color: #64748B; font-size: 12px;")
 
         layout.addWidget(self.lbl_pdf_title)
         layout.addWidget(self.lbl_pdf_desc)
-        layout.addWidget(self.btn_open_pdf_config)
+        layout.addWidget(self.card_pdf_doc_prefs)
         layout.addWidget(self.lbl_pdf_hint)
         layout.addStretch()
+        self._load_pdf_doc_prefs()
+
+    def _load_pdf_doc_prefs(self):
+        pdf_cfg = self.local_store.load_pdf() or {}
+        paper = str(pdf_cfg.get("document_paper_size") or "A4").strip().upper()
+        if paper not in ("A4", "A5"):
+            paper = "A4"
+        doc_lang = str(pdf_cfg.get("document_language") or "fr").strip().lower()
+        if doc_lang not in ("fr", "ar"):
+            doc_lang = "fr"
+        idx_p = self.combo_pdf_paper_size.findData(paper)
+        if idx_p >= 0:
+            self.combo_pdf_paper_size.setCurrentIndex(idx_p)
+        idx_l = self.combo_pdf_doc_language.findData(doc_lang)
+        if idx_l >= 0:
+            self.combo_pdf_doc_language.setCurrentIndex(idx_l)
+
+    def save_pdf_doc_preferences(self):
+        paper = self.combo_pdf_paper_size.currentData() or "A4"
+        doc_lang = self.combo_pdf_doc_language.currentData() or "fr"
+        pdf_cfg = self.local_store.load_pdf() or {}
+        pdf_cfg["document_paper_size"] = paper
+        pdf_cfg["document_language"] = doc_lang
+        self.local_store.save_pdf(pdf_cfg)
+        QMessageBox.information(
+            self,
+            tr("common.success"),
+            tr("settings.pdf.doc_prefs_saved", paper=paper, lang=doc_lang.upper()),
+        )
 
     def open_pdf_config_dialog(self):
+        # Flush unsaved dropdown selections into local store before opening visual editor
+        paper = self.combo_pdf_paper_size.currentData() or "A4"
+        doc_lang = self.combo_pdf_doc_language.currentData() or "fr"
+        pdf_cfg = self.local_store.load_pdf() or {}
+        if pdf_cfg.get("document_paper_size") != paper or pdf_cfg.get("document_language") != doc_lang:
+            pdf_cfg["document_paper_size"] = paper
+            pdf_cfg["document_language"] = doc_lang
+            self.local_store.save_pdf(pdf_cfg)
         dialog = PdfConfigDialog(
             self.data_manager,
             current_user=self.current_user,
@@ -413,6 +523,7 @@ class SettingsTab(QWidget):
             parent=self,
         )
         dialog.exec()
+        self._load_pdf_doc_prefs()
 
     def _setup_system_tab(self):
         layout = QVBoxLayout(self.tab_system)
@@ -496,6 +607,14 @@ class SettingsTab(QWidget):
         # PDF Launcher tab
         self.lbl_pdf_title.setText(tr("settings.pdf.launcher_title"))
         self.lbl_pdf_desc.setText(tr("settings.pdf.launcher_desc"))
+        self.lbl_pdf_prefs_title.setText(tr("settings.pdf.doc_prefs_card_title"))
+        self.lbl_pdf_prefs_desc.setText(tr("settings.pdf.doc_prefs_card_desc"))
+        self.lbl_pdf_doc_lang_hint.setText(tr("settings.pdf.doc_lang_hint"))
+        self.combo_pdf_paper_size.setItemText(0, tr("settings.pdf.paper_a4"))
+        self.combo_pdf_paper_size.setItemText(1, tr("settings.pdf.paper_a5"))
+        self.combo_pdf_doc_language.setItemText(0, tr("settings.pdf.doc_lang_fr"))
+        self.combo_pdf_doc_language.setItemText(1, tr("settings.pdf.doc_lang_ar"))
+        self.btn_save_pdf_prefs.setText(tr("settings.pdf.btn_save_doc_prefs"))
         self.btn_open_pdf_config.setText(tr("settings.pdf.launcher_btn"))
         self.lbl_pdf_hint.setText(tr("settings.pdf.launcher_hint"))
 
@@ -579,6 +698,13 @@ class SettingsTab(QWidget):
         # --- Réglages de sauvegarde ---
         if hasattr(self, 'tab_auto_backup'):
             self.settings.update(self.tab_auto_backup.get_settings())
+
+        # Persist independent document paper size & print language into pdf.json as well
+        if hasattr(self, "combo_pdf_paper_size") and hasattr(self, "combo_pdf_doc_language"):
+            pdf_cfg = self.local_store.load_pdf() or {}
+            pdf_cfg["document_paper_size"] = self.combo_pdf_paper_size.currentData() or "A4"
+            pdf_cfg["document_language"] = self.combo_pdf_doc_language.currentData() or "fr"
+            self.local_store.save_pdf(pdf_cfg)
 
         try:
             logging.info(f"💾 Sauvegarde vers : {self.config_file}")

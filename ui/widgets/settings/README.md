@@ -4,7 +4,7 @@ Configuration générale, éditeurs visuels d'étiquettes/tickets et journaux d'
 
 ## Fichiers et Rôles
 
-- `settings_tab.py` : Onglet principal des paramètres de l'application orchestrant les sous-onglets de configuration.
+- `settings_tab.py` : Onglet principal des paramètres de l'application orchestrant les sous-onglets de configuration ainsi que la carte dédiée aux préférences d'impression PDF (`#PdfDocPrefsCard` : format papier `A4`/`A5` et langue des documents `fr`/`ar` indépendante de la langue de l'interface).
 - `lab_info_tab.py` : Onglet dédié aux informations administratives et d'identification du laboratoire (Nom, Adresse, NIF, RC).
 - `auto_backup_tab.py` : Onglet dédié aux sauvegardes automatiques en arrière-plan et aux opérations de sauvegarde/restauration manuelles.
 - `local_settings.py` : Persistance locale des préférences utilisateurs.

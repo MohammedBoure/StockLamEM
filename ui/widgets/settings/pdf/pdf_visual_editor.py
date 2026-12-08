@@ -48,7 +48,7 @@ class DraggableElement(QGraphicsRectItem):
     def itemChange(self, change, value):
         if change == QGraphicsItem.ItemPositionChange:
             new_pos = value
-            # Restrict movement bounds (A4 = 21x29.7)
+            # Restrict movement bounds cleanly within active paper dimensions
             x = new_pos.x()
             y = new_pos.y()
 
@@ -57,11 +57,14 @@ class DraggableElement(QGraphicsRectItem):
             if not self.allow_y:
                 y = self.pos().y()
 
-            x = max(0, min(x, 21.0 * CM_TO_PX - self.rect().width()))
-            y = max(0, min(y, 29.7 * CM_TO_PX - self.rect().height()))
+            scene = self.scene()
+            max_w = scene.sceneRect().width() if scene else 21.0 * CM_TO_PX
+            max_h = scene.sceneRect().height() if scene else 29.7 * CM_TO_PX
+            x = max(0, min(x, max(0, max_w - self.rect().width())))
+            y = max(0, min(y, max(0, max_h - self.rect().height())))
 
-            if self.scene():
-                self.scene().element_moved.emit(self.key_x, self.key_y, x / CM_TO_PX, y / CM_TO_PX)
+            if scene:
+                scene.element_moved.emit(self.key_x, self.key_y, x / CM_TO_PX, y / CM_TO_PX)
 
             return super().itemChange(change, new_pos)
         return super().itemChange(change, value)
@@ -70,22 +73,22 @@ class DraggableElement(QGraphicsRectItem):
 class A4Scene(QGraphicsScene):
     element_moved = Signal(str, str, float, float)
 
-    def __init__(self):
+    def __init__(self, width_cm=21.0, height_cm=29.7):
         super().__init__()
-        self.setSceneRect(0, 0, 21.0 * CM_TO_PX, 29.7 * CM_TO_PX)
+        self.width_cm = float(width_cm)
+        self.height_cm = float(height_cm)
+        self.setSceneRect(0, 0, self.width_cm * CM_TO_PX, self.height_cm * CM_TO_PX)
 
     def drawBackground(self, painter, rect):
         painter.fillRect(self.sceneRect(), Qt.white)
-        # Draw some subtle grid lines every CM
+        # Draw subtle grid lines every CM
         pen = QPen(QColor(240, 240, 240))
         painter.setPen(pen)
 
-        # Vertical lines
-        for i in range(1, 21):
-            painter.drawLine(int(i * CM_TO_PX), 0, int(i * CM_TO_PX), int(29.7 * CM_TO_PX))
-        # Horizontal lines
-        for i in range(1, 30):
-            painter.drawLine(0, int(i * CM_TO_PX), int(21.0 * CM_TO_PX), int(i * CM_TO_PX))
+        for i in range(1, int(self.width_cm) + 1):
+            painter.drawLine(int(i * CM_TO_PX), 0, int(i * CM_TO_PX), int(self.height_cm * CM_TO_PX))
+        for i in range(1, int(self.height_cm) + 1):
+            painter.drawLine(0, int(i * CM_TO_PX), int(self.width_cm * CM_TO_PX), int(i * CM_TO_PX))
 
         # Draw border
         painter.setPen(QPen(Qt.black, 1))
@@ -104,13 +107,23 @@ class VisualPdfEditorDialog(QDialog):
         self.elements = {}
         self.init_ui()
         self.load_from_settings()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("settings.pdf.visual.title"))
+        if hasattr(self, "btn_close"):
+            self.btn_close.setText(tr("settings.pdf.visual.btn_validate_close"))
 
     def init_ui(self):
         main_layout = QVBoxLayout(self)
         layout = QHBoxLayout()
 
         # --- LEFT: Visual Canvas ---
-        self.scene = A4Scene()
+        from .pdf_document_service import PAPER_DIMENSIONS_CM, normalize_paper_size
+        paper = normalize_paper_size(self.settings.get("document_paper_size"))
+        w_cm, h_cm = PAPER_DIMENSIONS_CM[paper]
+        self.scene = A4Scene(w_cm, h_cm)
         self.scene.element_moved.connect(self.on_element_moved)
 
         self.view = QGraphicsView(self.scene)
@@ -166,7 +179,6 @@ class VisualPdfEditorDialog(QDialog):
 
         # --- RIGHT: Live Property Panel ---
         self.panel = QWidget()
-        self.panel.setMaximumWidth(300)
         form = QFormLayout(self.panel)
 
         self.lbl_header_x = QLabel("0.0 cm")
@@ -183,34 +195,36 @@ class VisualPdfEditorDialog(QDialog):
         form.addRow(QLabel(tr("settings.pdf.visual.sec_header")))
         form.addRow(tr("settings.pdf.visual.pos_x"), self.lbl_header_x)
         form.addRow(tr("settings.pdf.visual.pos_y"), self.lbl_header_y)
-        form.addRow(QLabel("<hr>"))
         form.addRow(QLabel(tr("settings.pdf.visual.sec_date")))
         form.addRow(tr("settings.pdf.visual.pos_x"), self.lbl_date_x)
         form.addRow(tr("settings.pdf.visual.pos_y"), self.lbl_date_y)
-        form.addRow(QLabel("<hr>"))
         form.addRow(QLabel(tr("settings.pdf.visual.sec_table")))
         form.addRow(tr("settings.pdf.visual.pos_x"), self.lbl_table_x)
         form.addRow(tr("settings.pdf.visual.pos_y"), self.lbl_table_y)
-        form.addRow(QLabel("<hr>"))
         form.addRow(QLabel(tr("settings.pdf.visual.sec_dest")))
         form.addRow(tr("settings.pdf.visual.pos_x"), self.lbl_dest_x)
         form.addRow(tr("settings.pdf.visual.pos_y"), self.lbl_dest_y)
-        form.addRow(QLabel("<hr>"))
         form.addRow(QLabel(tr("settings.pdf.visual.sec_sigs")))
         form.addRow(tr("settings.pdf.visual.sig_l_x"), self.lbl_sig_l_x)
         form.addRow(tr("settings.pdf.visual.sig_r_x"), self.lbl_sig_r_x)
-        form.addRow(QLabel(tr("settings.pdf.visual.note")))
+        note_lbl = QLabel(tr("settings.pdf.visual.note"))
+        note_lbl.setWordWrap(True)
+        form.addRow(note_lbl)
 
         from ui.theme_tokens import PRIMARY_CTA_QSS
-        btn_close = QPushButton(tr("settings.pdf.visual.btn_validate_close"))
-        btn_close.setMinimumHeight(38)
-        btn_close.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_close.clicked.connect(self.accept)
-        form.addRow(QLabel("<br>"))
-        form.addRow(btn_close)
+        self.btn_close = QPushButton(tr("settings.pdf.visual.btn_validate_close"))
+        self.btn_close.setMinimumHeight(38)
+        self.btn_close.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_close.clicked.connect(self.accept)
+        form.addRow(self.btn_close)
+
+        panel_scroll = QScrollArea()
+        panel_scroll.setWidgetResizable(True)
+        panel_scroll.setMaximumWidth(310)
+        panel_scroll.setWidget(self.panel)
 
         layout.addWidget(self.view, stretch=1)
-        layout.addWidget(self.panel)
+        layout.addWidget(panel_scroll)
         main_layout.addLayout(layout)
 
     def load_from_settings(self):

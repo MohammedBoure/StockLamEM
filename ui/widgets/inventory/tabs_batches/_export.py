@@ -11,6 +11,16 @@ from PySide6.QtWidgets import QMessageBox, QInputDialog, QFileDialog
 from PySide6.QtCore import Qt
 from i18n import tr
 from ui.formatting import format_money, format_quantity, quantity_to_int
+from ui.widgets.settings.pdf.pdf_document_service import (
+    doc_tr,
+    get_doc_metrics,
+    make_doc_styles,
+    make_paragraph,
+    resolve_pdf_preferences,
+    rtl_row,
+    rtl_widths,
+    scale_widths,
+)
 
 try:
     from reportlab.lib.pagesizes import A4, landscape
@@ -282,46 +292,64 @@ def export_to_pdf(self):
         return
 
     try:
+        prefs = resolve_pdf_preferences(getattr(self, "manager", None))
+        doc_lang = prefs["doc_lang"]
+        metrics = get_doc_metrics(prefs["paper_size"], landscape_mode=True)
+        styles = make_doc_styles(doc_lang, metrics, accent_hex=prefs["theme_color"])
+        m_pt = max(10.0, metrics["margin_pt"] * 0.45)
+        avail_w = metrics["page_w"] - 2 * m_pt
+
         doc = SimpleDocTemplate(
             filename,
-            pagesize=landscape(A4),
-            rightMargin=10, leftMargin=10,
-            topMargin=10,  bottomMargin=10
+            pagesize=metrics["pagesize"],
+            rightMargin=m_pt,
+            leftMargin=m_pt,
+            topMargin=m_pt,
+            bottomMargin=m_pt,
         )
 
-        styles = getSampleStyleSheet()
+        f_sz = 5.0 if metrics["is_a5"] else 6.0
         style_left = ParagraphStyle(
-            'CellText', parent=styles['Normal'],
-            fontName='Helvetica', fontSize=6, leading=7,
-            alignment=TA_LEFT, splitLongWords=1, wordWrap='CJK'
+            'CellText',
+            parent=styles["tbl_cell"],
+            fontSize=f_sz,
+            leading=f_sz + 1.5,
+            alignment=styles["align_text"],
         )
         style_center = ParagraphStyle(
-            'CellCenter', parent=styles['Normal'],
-            fontName='Helvetica', fontSize=6, leading=7,
-            alignment=TA_CENTER
+            'CellCenter',
+            parent=styles["tbl_cell_center"],
+            fontSize=f_sz,
+            leading=f_sz + 1.5,
+            alignment=TA_CENTER,
+        )
+        style_hdr = ParagraphStyle(
+            'CellHdr',
+            parent=styles["tbl_header_center"],
+            fontSize=f_sz,
+            leading=f_sz + 1.5,
+            alignment=TA_CENTER,
         )
 
-        elements = []
-        elements.append(
-            Paragraph(
-                tr("inventory.batches.export.pdf_doc_title", date=date.today().strftime('%d/%m/%Y')),
-                styles['Title']
-            )
-        )
-        elements.append(
-            Paragraph(
-                tr(
-                    "inventory.batches.export.pdf_subtitle",
+        elements = [
+            make_paragraph(
+                doc_tr("pdf_docs.batches_title", doc_lang, date=date.today().strftime('%d/%m/%Y')),
+                styles["title"],
+                max_width_pt=avail_w,
+                bold=True,
+            ),
+            make_paragraph(
+                doc_tr(
+                    "pdf_docs.batches_subtitle",
+                    doc_lang,
                     total=self.lbl_total_value.text(),
                     family=self.combo_family.currentText(),
                 ),
-                styles['Normal']
-            )
-        )
-        elements.append(Spacer(1, 10))
-
-        header_row = [Paragraph(f"<b>{h}</b>", style_center) for h in cols]
-        data = [header_row]
+                styles["body"],
+                max_width_pt=avail_w,
+            ),
+            Spacer(1, 8),
+        ]
 
         text_headers = {
             'Produit', 'Famille', 'Fabricant', 'Automate', 'Fournisseur',
@@ -330,47 +358,43 @@ def export_to_pdf(self):
             _header_text(self, 15), _header_text(self, 16), _header_text(self, 7),
             _header_text(self, 10), _header_text(self, 17), _header_text(self, 12),
         }
+        base_widths = {
+            'Produit': 140, 'Famille': 45, 'Fabricant': 45, 'Automate': 40,
+            'Fournisseur': 45, 'Stock (Actuel)': 35, 'Date EntrÃ©e': 45, 'Lot': 40,
+            'Expiration': 45, 'QtÃ© Init.': 32, 'Code-Barres': 50, 'Prix U.': 35,
+            'Valeur (DA)': 45, 'PO': 35, 'Emplacement': 45,
+        }
+        raw_widths = scale_widths([base_widths.get(col, 45) for col in cols], avail_w)
+        col_widths = rtl_widths(raw_widths, doc_lang)
+
+        header_row = rtl_row([make_paragraph(h, style_hdr, bold=True) for h in cols], doc_lang)
+        data = [header_row]
+
         for row in rows:
             row_data = []
-            for header, value in zip(cols, row):
-                style = style_left if header in text_headers else style_center
-                row_data.append(Paragraph(str(value), style))
-            data.append(row_data)
+            for idx_c, (header, value) in enumerate(zip(cols, row)):
+                st_cell = style_left if header in text_headers else style_center
+                row_data.append(make_paragraph(str(value), st_cell, max_width_pt=max(18.0, raw_widths[idx_c] - 4)))
+            data.append(rtl_row(row_data, doc_lang))
 
-        data.append([Paragraph(f"<b>{tr('inventory.batches.export.pdf_total_row')}</b>", style_left)] + [""] * (len(cols) - 1))
-
-        base_widths = {
-            'Produit': 140,
-            'Famille': 45,
-            'Fabricant': 45,
-            'Automate': 40,
-            'Fournisseur': 45,
-            'Stock (Actuel)': 35,
-            'Date EntrÃ©e': 45,
-            'Lot': 40,
-            'Expiration': 45,
-            'QtÃ© Init.': 32,
-            'Code-Barres': 50,
-            'Prix U.': 35,
-            'Valeur (DA)': 45,
-            'PO': 35,
-            'Emplacement': 45,
-        }
-        col_widths = [base_widths.get(col, 45) for col in cols]
+        total_lbl = make_paragraph(doc_tr("pdf_docs.total_row", doc_lang), style_left, bold=True)
+        tot_row_raw = [total_lbl] + [""] * (len(cols) - 1)
+        data.append(rtl_row(tot_row_raw, doc_lang))
 
         pdf_table = Table(data, colWidths=col_widths, repeatRows=1)
         span_end = min(4, len(cols) - 1)
+        span_cmd = ('SPAN', (len(cols) - 1 - span_end, -1), (-1, -1)) if doc_lang == "ar" else ('SPAN', (0, -1), (span_end, -1))
         style = TableStyle([
-            ('BACKGROUND',   (0, 0),  (-1, 0),  colors.grey),
-            ('VALIGN',       (0, 0),  (-1, -1), 'TOP'),
-            ('GRID',         (0, 0),  (-1, -1), 0.25, colors.black),
-            ('BOX',          (0, 0),  (-1, -1), 0.5,  colors.black),
-            ('LEFTPADDING',  (0, 0),  (-1, -1), 2),
-            ('RIGHTPADDING', (0, 0),  (-1, -1), 2),
-            ('TOPPADDING',   (0, 0),  (-1, -1), 2),
-            ('BOTTOMPADDING',(0, 0),  (-1, -1), 2),
-            ('BACKGROUND',   (0, -1), (-1, -1), colors.beige),
-            ('SPAN',         (0, -1), (span_end, -1)),
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor(prefs["theme_color"])),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('GRID', (0, 0), (-1, -1), 0.25, colors.black),
+            ('BOX', (0, 0), (-1, -1), 0.5, colors.black),
+            ('LEFTPADDING', (0, 0), (-1, -1), 2),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 2),
+            ('TOPPADDING', (0, 0), (-1, -1), 2),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
+            ('BACKGROUND', (0, -1), (-1, -1), colors.beige),
+            span_cmd,
         ])
 
         for i in range(1, len(data) - 1):

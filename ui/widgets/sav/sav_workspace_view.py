@@ -979,10 +979,13 @@ class SAVWorkspaceTab(QWidget):
                 QMessageBox.critical(self, tr("sav.workspace.dialogs.irrep_error_title"), str(err))
 
     def _print_bon_reparation(self, ticket: Dict[str, Any]) -> None:
+        from ui.widgets.appliance_desks.bon_pdf_export import export_sav_bon_to_pdf
+
         warranty_str = tr("sav.workspace.warranty_full_yes") if ticket.get('Is_Under_Warranty') else tr("sav.workspace.warranty_no")
-        QMessageBox.information(
-            self,
-            tr("sav.workspace.dialogs.bon_title"),
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Information)
+        box.setWindowTitle(tr("sav.workspace.dialogs.bon_title"))
+        box.setText(
             tr(
                 "sav.workspace.dialogs.bon_body",
                 ticket=ticket.get('Ticket_Number'),
@@ -993,8 +996,13 @@ class SAVWorkspaceTab(QWidget):
                 warranty=warranty_str,
                 symptom=ticket.get('Customer_Stated_Symptom'),
                 date=str(ticket.get('Reception_Date'))[:16],
-            ),
+            )
         )
+        btn_pdf = box.addButton("PDF", QMessageBox.ActionRole)
+        box.addButton(QMessageBox.Ok)
+        box.exec()
+        if box.clickedButton() == btn_pdf:
+            export_sav_bon_to_pdf(self.data_manager, ticket, parent_widget=self)
 
     def _show_ticket_details(self, ticket: Dict[str, Any]) -> None:
         QMessageBox.information(

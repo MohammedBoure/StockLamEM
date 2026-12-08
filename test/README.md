@@ -16,6 +16,8 @@ This test suite enforces strict software quality gatekeeping across:
 ## 2. Itemized Breakdown of Test Files & Harness Modules
 
 ### 2.1. Specialized Appliance Retail, Concurrency & Security Gatekeeping
+- **`test_pdf_a4_a5_bilingual_settings.py`**:
+  - *Scope*: Verifies independent PDF document paper size (`A4` / `A5`) and print language (`fr` / `ar` RTL) settings stored in `pdf.json` decoupled from `general.json` UI language (`SettingsTab` & `PdfConfigDialog`), verifies real PDF page point dimensions and QtPdf rendering across `export_order_bon_to_pdf`, `export_exit_bon_to_pdf`, `export_sav_bon_to_pdf`, and `ClientStatementDialog` (`A5-AR` and `A4-FR`), and verifies removal of `btn_bind_scanner` plus clean RTL/LTR close button geometry on `OrderDeskWidget`.
 - **`test_ui_consistency_overhaul.py`**:
   - *Scope*: Verifies the shared StockLam design tokens (`ui/theme_tokens.py`), `#ObjectName`-scoped container QSS helpers (`scoped_card_qss`, `scoped_banner_qss`, `scoped_dialog_qss`), `set_enabled_with_reason` tooltips on disabled controls, emoji-free toolbar/group/combo controls across Inventory/Procurement/Dashboard/Master Data/Settings/Users, and complete absence of legacy slop backgrounds (`#ecf0f1`, `#bdc3c7`, `#f4f7fa`).
 - **`test_multi_ccp_tpe_accounts.py`**:

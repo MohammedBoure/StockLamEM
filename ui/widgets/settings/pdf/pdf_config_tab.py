@@ -6,12 +6,13 @@ from PySide6.QtWidgets import (
     QPushButton, QGroupBox, QFormLayout, QDoubleSpinBox,
     QFileDialog, QColorDialog, QTabWidget, QScrollArea,
     QFrame, QMessageBox, QSizePolicy, QRadioButton, QButtonGroup,
-    QCheckBox, QListWidget, QListWidgetItem
+    QCheckBox, QListWidget, QListWidgetItem, QComboBox
 )
 from PySide6.QtCore import Qt, Signal, QRectF, QRect, QByteArray, QBuffer, QIODevice
 from PySide6.QtGui import QColor, QPixmap, QFont, QPainter, QPen, QBrush, QImage
 
 from .pdf_visual_editor import VisualPdfEditorDialog
+from .pdf_document_service import PAPER_DIMENSIONS_CM, normalize_doc_language, normalize_paper_size
 from ..local_settings import LocalSettingsStore
 from .pdf_stamp import FOOTER_TITLE_HEIGHT_CM, fit_stamp_size_cm
 from i18n import get_translator, is_rtl, tr
@@ -54,6 +55,8 @@ class PdfConfigWidget(QWidget):
 
     def get_default_settings(self):
         return {
+            "document_paper_size": "A4",
+            "document_language": "fr",
             "theme_color": "#0b666a",
 
             # Textes BL
@@ -204,8 +207,8 @@ class PdfConfigWidget(QWidget):
         row_to_select = None
         for row, stamp in enumerate(self.stamps):
             stamp_id = str(stamp["Stamp_ID"])
-            active_marker = " [ACTIF]" if stamp_id == active_id else ""
-            item = QListWidgetItem(f"{stamp.get('Stamp_Name') or 'Cachet'}{active_marker}")
+            active_marker = tr("settings.pdf.stamp_active_tag") if stamp_id == active_id else ""
+            item = QListWidgetItem(f"{stamp.get('Stamp_Name') or tr('settings.pdf.stamp_label')}{active_marker}")
             item.setData(Qt.UserRole, stamp_id)
             self.list_stamps.addItem(item)
             if select_id is not None and stamp_id == str(select_id):
@@ -256,8 +259,8 @@ class PdfConfigWidget(QWidget):
         image_bytes = stamp.get("Image_Data")
         if image_bytes:
             image.loadFromData(bytes(image_bytes))
-        self.lbl_stamp_file.setText("Image PNG disponible dans la bibliotheque partagee")
-        self.stamp_preview.setText("" if not image.isNull() else "Image PNG invalide")
+        self.lbl_stamp_file.setText(tr("settings.pdf.stamp_available_in_db"))
+        self.stamp_preview.setText("" if not image.isNull() else tr("settings.pdf.stamp_invalid_png"))
         self.stamp_preview.setPixmap(
             image.scaled(180, 130, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             if not image.isNull() else QPixmap()
@@ -522,12 +525,20 @@ class PdfConfigWidget(QWidget):
             "chk_partner_bank_name": "partner_show_bank_name",
             "chk_partner_iban": "partner_show_iban",
         }
-        controls = [getattr(self, name) for name in text_fields]
+        controls = [self.cbo_paper_size, self.cbo_doc_lang] + [getattr(self, name) for name in text_fields]
         controls += [getattr(self, name) for name in spin_fields]
         controls += [getattr(self, name) for name in checkbox_fields]
         for control in controls:
             control.blockSignals(True)
         try:
+            ps = normalize_paper_size(self.settings.get("document_paper_size"))
+            dl = normalize_doc_language(self.settings.get("document_language"))
+            idx_ps = self.cbo_paper_size.findData(ps)
+            if idx_ps >= 0:
+                self.cbo_paper_size.setCurrentIndex(idx_ps)
+            idx_dl = self.cbo_doc_lang.findData(dl)
+            if idx_dl >= 0:
+                self.cbo_doc_lang.setCurrentIndex(idx_dl)
             for widget_name, setting_name in text_fields.items():
                 getattr(self, widget_name).setText(str(self.settings.get(setting_name, "")))
             for widget_name, setting_name in spin_fields.items():
@@ -626,15 +637,36 @@ class PdfConfigWidget(QWidget):
 
         self.tabs = QTabWidget()
         tabs = self.tabs
-        tabs.setStyleSheet("QTabBar::tab { height: 30px; padding: 5px; font-weight: bold; }")
         tabs.tabBar().hide()
 
         self._form_label_bindings = []
 
-        # TAB 1: IDENTITÉ & IMAGE
+        # TAB 1: IDENTITÉ, FORMAT & IMAGE
         self._tab_branding = QScrollArea()
         branding_content = QWidget()
         self._branding_form = QFormLayout(branding_content)
+
+        self.cbo_paper_size = QComboBox()
+        self.cbo_paper_size.setMinimumHeight(34)
+        self.cbo_paper_size.addItem("A4", "A4")
+        self.cbo_paper_size.addItem("A5", "A5")
+        idx_p = self.cbo_paper_size.findData(normalize_paper_size(self.settings.get("document_paper_size")))
+        if idx_p >= 0:
+            self.cbo_paper_size.setCurrentIndex(idx_p)
+        self.cbo_paper_size.currentIndexChanged.connect(self.sync_settings)
+
+        self.cbo_doc_lang = QComboBox()
+        self.cbo_doc_lang.setMinimumHeight(34)
+        self.cbo_doc_lang.addItem("FR", "fr")
+        self.cbo_doc_lang.addItem("AR", "ar")
+        idx_d = self.cbo_doc_lang.findData(normalize_doc_language(self.settings.get("document_language")))
+        if idx_d >= 0:
+            self.cbo_doc_lang.setCurrentIndex(idx_d)
+        self.cbo_doc_lang.currentIndexChanged.connect(self.sync_settings)
+
+        self._add_i18n_row(self._branding_form, self.cbo_paper_size, "settings.pdf.paper_size_label")
+        self._add_i18n_row(self._branding_form, self.cbo_doc_lang, "settings.pdf.doc_lang_label")
+        self._branding_form.addRow(QLabel(""))
 
         self.btn_color = QPushButton()
         self.color_preview = QFrame()
@@ -983,11 +1015,17 @@ class PdfConfigWidget(QWidget):
             if idx != -1:
                 self.tabs.setTabText(idx, tr(key))
 
-        # Tab 1: Identity
+        # Tab 1: Identity & Format
+        self.cbo_paper_size.setItemText(0, tr("settings.pdf.paper_a4"))
+        self.cbo_paper_size.setItemText(1, tr("settings.pdf.paper_a5"))
+        self.cbo_doc_lang.setItemText(0, tr("settings.pdf.doc_lang_fr"))
+        self.cbo_doc_lang.setItemText(1, tr("settings.pdf.doc_lang_ar"))
         self.btn_color.setText(tr("settings.pdf.identity.btn_color"))
         self.btn_banner.setText(tr("settings.pdf.identity.btn_banner"))
         if self.banner_pixmap.isNull():
             self.lbl_path.setText(tr("settings.pdf.identity.no_image"))
+        elif self.lbl_path.text() in ("Image locale chargée", "تم تحميل صورة محلية"):
+            self.lbl_path.setText(tr("settings.pdf.identity.local_image_loaded"))
 
         # Tab 4: Layout
         self._lbl_sec_header.setText(tr("settings.pdf.layout.sec_header"))
@@ -1167,6 +1205,8 @@ class PdfConfigWidget(QWidget):
 
     def sync_settings(self):
         self.settings.update({
+            "document_paper_size": self.cbo_paper_size.currentData() or "A4",
+            "document_language": self.cbo_doc_lang.currentData() or "fr",
             "doc_title_bl": self.edit_title_bl.text(),
             "dest_label_bl": self.edit_dest_bl.text(),
             "qty_header_bl": self.edit_qty_bl.text(),
@@ -1239,34 +1279,46 @@ class LivePreviewCanvas(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        scale = min(self.width() / 210, self.height() / 297) * 0.95
+        s = self.settings
+        paper = normalize_paper_size(s.get("document_paper_size"))
+        doc_lang = normalize_doc_language(s.get("document_language"))
+        w_cm, h_cm = PAPER_DIMENSIONS_CM[paper]
+        page_w_mm = w_cm * 10.0
+        page_h_mm = h_cm * 10.0
+        sx = w_cm / 21.0
+        sy = h_cm / 29.7
+
+        scale = min(self.width() / page_w_mm, self.height() / page_h_mm) * 0.95
         p.translate(self.width() / 2, self.height() / 2)
         p.scale(scale, scale)
-        p.translate(-105, -148.5)
+        p.translate(-page_w_mm / 2, -page_h_mm / 2)
 
         # Draw paper
         p.setBrush(Qt.white)
         p.setPen(QPen(Qt.black, 0.2))
-        p.drawRect(0, 0, 210, 297)
+        p.drawRect(0, 0, int(page_w_mm), int(page_h_mm))
 
-        s = self.settings
         color = QColor(s.get('theme_color', "#0b666a"))
-        total_h_mm = int(s.get('banner_height_cm', 4.8) * 10)
+        total_h_mm = int(s.get('banner_height_cm', 4.8) * 10 * sy)
 
         # Banner image
         p.save()
-        p.setClipRect(0, 0, 210, total_h_mm)
+        p.setClipRect(0, 0, int(page_w_mm), total_h_mm)
         pixmap = getattr(self, 'banner_pixmap', QPixmap())
         if not pixmap.isNull():
-            img_x = int(s.get('banner_img_x_cm', 0.0) * 10)
-            img_y = int(s.get('banner_img_y_cm', 0.0) * 10)
-            img_w = int(s.get('banner_img_w_cm', 21.0) * 10)
-            img_h = int(s.get('banner_img_h_cm', 4.8) * 10)
+            img_x = int(s.get('banner_img_x_cm', 0.0) * 10 * sx)
+            img_y = int(s.get('banner_img_y_cm', 0.0) * 10 * sy)
+            img_w = int(s.get('banner_img_w_cm', 21.0) * 10 * sx)
+            img_h = int(s.get('banner_img_h_cm', 4.8) * 10 * sy)
             p.drawPixmap(QRect(img_x, img_y, img_w, img_h), pixmap)
         else:
             p.setPen(QPen(Qt.lightGray, 0.5, Qt.DashLine))
-            p.drawRect(0, 0, 210, total_h_mm)
-            p.drawText(QRect(0, 0, 210, total_h_mm), Qt.AlignCenter, "Zone image / en-tête")
+            p.drawRect(0, 0, int(page_w_mm), total_h_mm)
+            p.drawText(
+                QRect(0, 0, int(page_w_mm), total_h_mm),
+                Qt.AlignCenter,
+                f"{paper} ({doc_lang.upper()})",
+            )
         p.restore()
 
         # Get dynamic texts

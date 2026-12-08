@@ -114,9 +114,9 @@ def test_close_button_stylesheet_and_padding_reset(qapp, mock_data_manager):
         assert "margin: 0px;" in ss or "margin:0px;" in ss, "Close button must reset margin to 0px"
         # Must have rounded border-radius for sleek circular badge (anti-red-block)
         assert "border-radius: 7px;" in ss or "border-radius: 8px;" in ss, "Close button must have circular border-radius"
-        # Must have hover state with red background
+        # Hover state uses tasteful subtle translucent white pill (active) or soft coral tint (inactive)
         assert ":hover" in ss
-        assert "#EF4444" in ss or "#DC2626" in ss
+        assert "rgba(255, 255, 255" in ss or "#FEE2E2" in ss or "#DC2626" in ss
 
 
 def test_close_button_contrast_active_vs_inactive(qapp, mock_data_manager):

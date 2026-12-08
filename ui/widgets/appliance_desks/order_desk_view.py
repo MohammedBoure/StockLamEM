@@ -1040,45 +1040,53 @@ class OrderDeskWidget(QWidget):
         self.scroll_area.setWidget(content_widget)
         root_layout.addWidget(self.scroll_area)
 
-    def _create_session_tabs_bar(self) -> QWidget:
-        session_bar = QWidget()
-        session_bar.setObjectName("SessionTabsBar")
-        session_bar.setFixedHeight(26)
-        session_bar.setStyleSheet("""
-            QWidget#SessionTabsBar {
+    def _apply_session_bar_style(self) -> None:
+        if not hasattr(self, "_session_bar") or self._session_bar is None:
+            return
+        rtl = is_rtl()
+        tab_pad = "4px 12px 4px 28px" if rtl else "4px 28px 4px 12px"
+        self._session_bar.setStyleSheet(f"""
+            QWidget#SessionTabsBar {{
                 background: transparent;
                 border: none;
-            }
-            QTabBar#SessionTabBar {
+            }}
+            QTabBar#SessionTabBar {{
                 border-bottom: 1.5px solid #DCDFE6;
-            }
-            QTabBar#SessionTabBar::tab {
+            }}
+            QTabBar#SessionTabBar::tab {{
                 background-color: #F8FAFC;
                 color: #495057;
                 font-weight: bold;
                 font-size: 11px;
-                padding: 2px 24px 2px 10px;
+                padding: {tab_pad};
                 margin-right: 0px;
-                border-top-left-radius: 4px;
-                border-top-right-radius: 4px;
+                border-top-left-radius: 5px;
+                border-top-right-radius: 5px;
                 border: 1px solid #CED4DA;
                 border-bottom: none;
-                height: 22px;
-                min-height: 22px;
-                max-height: 22px;
-            }
-            QTabBar#SessionTabBar::tab:selected {
+                height: 24px;
+                min-height: 24px;
+                max-height: 24px;
+            }}
+            QTabBar#SessionTabBar::tab:selected {{
                 background-color: #007572;
                 color: #FFFFFF;
                 border: 1px solid #007572;
                 border-bottom: 2px solid #007572;
-            }
-            QTabBar#SessionTabBar::tab:hover:!selected {
+            }}
+            QTabBar#SessionTabBar::tab:hover:!selected {{
                 background-color: #E9ECEF;
                 color: #212529;
                 border-color: #ADB5BD;
-            }
+            }}
         """)
+
+    def _create_session_tabs_bar(self) -> QWidget:
+        session_bar = QWidget()
+        session_bar.setObjectName("SessionTabsBar")
+        session_bar.setFixedHeight(28)
+        self._session_bar = session_bar
+        self._apply_session_bar_style()
         sb_layout = QHBoxLayout(session_bar)
         sb_layout.setContentsMargins(0, 0, 0, 0)
         sb_layout.setSpacing(6)
@@ -1101,7 +1109,7 @@ class OrderDeskWidget(QWidget):
         self.btn_new_session = QPushButton(tr("desks.order.btn_new_session"))
         btn_new_sess = self.btn_new_session
         btn_new_sess.setCursor(Qt.PointingHandCursor)
-        btn_new_sess.setFixedHeight(22)
+        btn_new_sess.setFixedHeight(24)
         btn_new_sess.setStyleSheet("""
             QPushButton {
                 background-color: #FFFFFF;
@@ -1109,11 +1117,8 @@ class OrderDeskWidget(QWidget):
                 font-weight: bold;
                 font-size: 11px;
                 border: 1px solid #CED4DA;
-                border-radius: 4px;
+                border-radius: 5px;
                 padding: 0 10px;
-                height: 22px;
-                min-height: 22px;
-                max-height: 22px;
             }
             QPushButton:hover {
                 background-color: #E8F8F5;
@@ -1125,34 +1130,6 @@ class OrderDeskWidget(QWidget):
         """)
         btn_new_sess.clicked.connect(lambda: self._create_new_session())
         sb_layout.addWidget(btn_new_sess)
-
-        self.btn_bind_scanner = QPushButton(tr("desks.order.btn_scanner"))
-        self.btn_bind_scanner.setIcon(get_duotone_icon("barcode_scan", 12))
-        self.btn_bind_scanner.setIconSize(QSize(12, 12))
-        self.btn_bind_scanner.setCursor(Qt.PointingHandCursor)
-        self.btn_bind_scanner.setFixedHeight(22)
-        self.btn_bind_scanner.setToolTip(tr("desks.order.btn_scanner_tooltip"))
-        self.btn_bind_scanner.setStyleSheet("""
-            QPushButton {
-                background-color: #FFFFFF;
-                color: #475569;
-                font-weight: bold;
-                font-size: 11px;
-                border: 1px solid #CED4DA;
-                border-radius: 4px;
-                padding: 0 8px;
-                height: 22px;
-                min-height: 22px;
-                max-height: 22px;
-            }
-            QPushButton:hover {
-                background-color: #E8F8F5;
-                color: #007572;
-                border-color: #007572;
-            }
-        """)
-        self.btn_bind_scanner.clicked.connect(lambda: self._prompt_scanner_binding())
-        sb_layout.addWidget(self.btn_bind_scanner)
 
         sb_layout.addStretch()
 
@@ -2923,7 +2900,7 @@ class OrderDeskWidget(QWidget):
 
             btn = QPushButton("×")
             btn.setObjectName(f"TabCloseBtn_{sid}")
-            btn.setFixedSize(14, 14)
+            btn.setFixedSize(16, 16)
             btn.setCursor(Qt.PointingHandCursor)
             btn.setToolTip(
                 tr("desks.order.session_close_tooltip")
@@ -2932,25 +2909,30 @@ class OrderDeskWidget(QWidget):
             )
 
             close_color = "#FFFFFF" if is_active else "#64748B"
+            hover_bg = "rgba(255, 255, 255, 0.24)" if is_active else "#FEE2E2"
+            hover_fg = "#FFFFFF" if is_active else "#DC2626"
+            pressed_bg = "rgba(255, 255, 255, 0.36)" if is_active else "#FECACA"
             btn.setStyleSheet(f"""
                 QPushButton#{btn.objectName()} {{
                     border: none;
                     background-color: transparent;
                     color: {close_color};
-                    font-size: 12px;
-                    font-weight: bold;
+                    font-size: 13px;
+                    font-weight: 700;
                     padding: 0px;
                     margin: 0px;
-                    border-radius: 7px;
+                    min-width: 0px;
+                    min-height: 0px;
+                    border-radius: 8px;
                     text-align: center;
                 }}
                 QPushButton#{btn.objectName()}:hover {{
-                    background-color: #EF4444;
-                    color: #FFFFFF;
+                    background-color: {hover_bg};
+                    color: {hover_fg};
                 }}
                 QPushButton#{btn.objectName()}:pressed {{
-                    background-color: #B91C1C;
-                    color: #FFFFFF;
+                    background-color: {pressed_bg};
+                    color: {hover_fg};
                 }}
             """)
             btn.clicked.connect(lambda checked=False, target_sid=sid: self._close_session_by_id(target_sid))
@@ -4297,11 +4279,10 @@ class OrderDeskWidget(QWidget):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
 
         # Session tabs bar
+        self._apply_session_bar_style()
         if hasattr(self, "btn_new_session"):
             self.btn_new_session.setText(tr("desks.order.btn_new_session"))
-        if hasattr(self, "btn_bind_scanner"):
-            self.btn_bind_scanner.setText(tr("desks.order.btn_scanner"))
-            self.btn_bind_scanner.setToolTip(tr("desks.order.btn_scanner_tooltip"))
+        self._update_tab_close_buttons()
 
         for sid, sdata in self._sessions.items():
             if not sdata.get("has_custom_label") and not sdata.get("edit_order") and not sdata.get("client_name"):

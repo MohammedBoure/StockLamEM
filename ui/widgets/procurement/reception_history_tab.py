@@ -25,7 +25,20 @@ except ImportError:
 
 from .reception_dialog import ReceptionDialog
 from ui.formatting import format_money, _to_decimal
-from ui.widgets.settings.pdf.pdf_stamp import fit_stamp_size_cm, get_active_stamp, SignatureFooter
+from ui.widgets.settings.pdf.pdf_stamp import SignatureFooter, get_active_stamp
+from ui.widgets.settings.pdf.pdf_document_service import (
+    currency_unit,
+    doc_tr,
+    format_doc_money,
+    get_doc_metrics,
+    make_doc_styles,
+    make_paragraph,
+    make_stamp_header_drawer,
+    resolve_pdf_preferences,
+    rtl_row,
+    rtl_widths,
+    scale_widths,
+)
 from ui.widgets.settings.local_settings import get_local_settings_store
 from i18n import get_translator, is_rtl, tr
 
@@ -600,113 +613,142 @@ class ReceptionHistoryTab(QWidget):
             )
             if not path: return
 
-            # إعداد الصفحة
-            doc = SimpleDocTemplate(path, pagesize=A4, rightMargin=20, leftMargin=20, topMargin=30, bottomMargin=30)
+            prefs = resolve_pdf_preferences(self.manager)
+            doc_lang = prefs["doc_lang"]
+            metrics = get_doc_metrics(prefs["paper_size"])
+            settings = prefs["settings"]
+            local_store = prefs["local_store"]
+            company = prefs["company"]
+            styles = make_doc_styles(doc_lang, metrics, accent_hex=prefs["theme_color"])
+            pad = metrics["cell_pad"]
+            m_pt = metrics["margin_pt"]
+
+            has_banner = bool(local_store.load_banner_bytes(settings))
+            banner_h_cm = float(settings.get('banner_height_cm', 4.8))
+            top_m = max(m_pt, (banner_h_cm + 0.4) * cm * metrics["scale"]) if has_banner else m_pt
+
+            doc = SimpleDocTemplate(
+                path,
+                pagesize=metrics["pagesize"],
+                rightMargin=m_pt,
+                leftMargin=m_pt,
+                topMargin=top_m,
+                bottomMargin=m_pt,
+            )
             elements = []
-            styles = getSampleStyleSheet()
-            
-            # نمط مخصص للنصوص داخل الجدول
-            cell_style = ParagraphStyle(
-                'CellStyle',
-                parent=styles['Normal'],
-                fontSize=9,
-                leading=11,  # المسافة بين السطور
-                alignment=1  # توسيط
-            )
-            
-            # نمط مخصص لاسم المنتج (محاذاة لليسار)
-            product_style = ParagraphStyle(
-                'ProductStyle',
-                parent=styles['Normal'],
-                fontSize=9,
-                leading=11,
-                alignment=0  # محاذاة لليسار
-            )
 
-            # --- العنوان ---
-            company_text = "<b><font color='#333333'>MODERN</font><font color='#16a085'>LAM</font></b>"
-            elements.append(Paragraph(company_text, styles["Heading2"]))
-            elements.append(Spacer(1, 0.5 * cm))
-            
-            title_st = styles["Heading1"]
-            title_st.alignment = 1
-            elements.append(Paragraph("<b>BON DE RÉCEPTION</b>", title_st))
-            elements.append(Spacer(1, 1 * cm))
+            elements.append(make_paragraph(company["name"], styles["body"], max_width_pt=metrics["avail_w"], bold=True))
+            elements.append(Spacer(1, metrics["spacer_sm"] * 0.6))
+            elements.append(make_paragraph(doc_tr("pdf_docs.rec_title", doc_lang), styles["title_center"], max_width_pt=metrics["avail_w"], bold=True))
+            elements.append(Spacer(1, metrics["spacer_sm"]))
 
-            # --- المعلومات ---
-            info_data = [
-                [f"N° Bon : #{br_id}", f"Date : {header.get('Reception_Date')}"],
-                [f"Fournisseur : {header.get('Supplier_Name')}", f"Réf PO : #{header.get('PO_ID')}"],
-                [f"Réf Facture : {header.get('Supplier_Invoice_Ref')}", ""]
+            # Metadata Table (2 balanced columns, mirrored RTL)
+            info_w = rtl_widths(scale_widths([9.0, 9.0], metrics["avail_w"]), doc_lang)
+            col_inner = max(40.0, (metrics["avail_w"] * 0.5) - 2 * pad)
+            info_rows_raw = [
+                [
+                    make_paragraph(f"{doc_tr('pdf_docs.rec_no', doc_lang)} #{br_id}", styles["body"], max_width_pt=col_inner, bold=True),
+                    make_paragraph(f"{doc_tr('pdf_docs.date', doc_lang)} {header.get('Reception_Date') or ''}", styles["body"], max_width_pt=col_inner, bold=True),
+                ],
+                [
+                    make_paragraph(f"{doc_tr('pdf_docs.supplier', doc_lang)} {header.get('Supplier_Name') or ''}", styles["body"], max_width_pt=col_inner),
+                    make_paragraph(f"{doc_tr('pdf_docs.po_no', doc_lang)} #{header.get('PO_ID') or '-'}", styles["body"], max_width_pt=col_inner),
+                ],
+                [
+                    make_paragraph(f"{doc_tr('pdf_docs.invoice_ref', doc_lang)} {header.get('Supplier_Invoice_Ref') or '-'}", styles["body"], max_width_pt=col_inner),
+                    make_paragraph("", styles["body"]),
+                ],
             ]
-            it = Table(info_data, colWidths=[9*cm, 9*cm])
+            it = Table([rtl_row(r, doc_lang) for r in info_rows_raw], colWidths=info_w)
             it.setStyle(TableStyle([
-                ('FONTNAME', (0,0), (-1,-1), 'Helvetica-Bold'),
-                ('GRID', (0,0), (-1,-1), 0.5, colors.grey),
-                ('PADDING', (0,0), (-1,-1), 6)
+                ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+                ('LEFTPADDING', (0, 0), (-1, -1), pad),
+                ('RIGHTPADDING', (0, 0), (-1, -1), pad),
+                ('TOPPADDING', (0, 0), (-1, -1), pad * 0.8),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), pad * 0.8),
             ]))
             elements.append(it)
-            elements.append(Spacer(1, 1 * cm))
+            elements.append(Spacer(1, metrics["spacer_md"]))
 
-            # --- جدول المنتجات ---
-            table_headers = ["Désignation / Code", "Lot", "Exp.", "Qté", "Prix U.", "Total TTC"]
-            headers_formatted = [Paragraph(f"<b>{h}</b>", cell_style) for h in table_headers]
-            table_data = [headers_formatted]
-            
+            # Products Table
+            w_ltr = scale_widths([7.5, 2.5, 2.5, 1.5, 2.5, 3.0], metrics["avail_w"])
+            c_widths = rtl_widths(w_ltr, doc_lang)
+            raw_hdrs = [
+                doc_tr("pdf_docs.col_desig_code", doc_lang),
+                doc_tr("pdf_docs.col_lot", doc_lang),
+                doc_tr("pdf_docs.col_exp", doc_lang),
+                doc_tr("pdf_docs.col_qty", doc_lang),
+                doc_tr("pdf_docs.col_unit_price", doc_lang),
+                doc_tr("pdf_docs.col_total_ttc", doc_lang),
+            ]
+            table_data = [
+                rtl_row(
+                    [
+                        make_paragraph(h, styles["tbl_header"] if i == 0 else styles["tbl_header_center"], bold=True)
+                        for i, h in enumerate(raw_hdrs)
+                    ],
+                    doc_lang,
+                )
+            ]
+
             for b in batches:
-                product_name = b.get('Product_Name', 'N/A')
-                barcode = b.get('Internal_Barcode') or b.get('Barcode') or '---'
-                prod_cell_text = f"<b>{product_name}</b><br/><font color='grey' size='7'>Code: {barcode}</font>"
-                prod_paragraph = Paragraph(prod_cell_text, product_style)
+                product_name = str(b.get('Product_Name') or 'N/A')
+                barcode = str(b.get('Internal_Barcode') or b.get('Barcode') or '---')
+                code_line = doc_tr("pdf_docs.code_prefix", doc_lang, code=barcode)
+                prod_w = max(40.0, w_ltr[0] - 2 * pad)
+                prod_cell = [
+                    make_paragraph(product_name, styles["tbl_cell"], max_width_pt=prod_w, bold=True),
+                    make_paragraph(code_line, styles["meta"], max_width_pt=prod_w),
+                ]
 
                 try:
                     q = int(float(b.get('Quantity_Initial') or 0))
-                except:
+                except Exception:
                     q = float(b.get('Quantity_Initial') or 0)
 
                 p = float(b.get('Unit_Price_Received') or 0)
                 discount = float(b.get('Discount_Percent', 0))
                 tax = float(b.get('Tax_Rate_Percent', 0))
-                line_ttc = q * p * (1 - discount/100) * (1 + tax/100)
-                
-                table_data.append([
-                    prod_paragraph,                               
-                    Paragraph(str(b.get('Lot_Number')), cell_style),
-                    str(b.get('Expiry_Date')),
-                    f"{q}",
-                    format_money(p),
-                    format_money(line_ttc)
-                ])
+                line_ttc = q * p * (1 - discount / 100) * (1 + tax / 100)
 
-            col_widths = [7.5*cm, 2.5*cm, 2.5*cm, 1.5*cm, 2.5*cm, 3*cm]
+                row_cells = [
+                    prod_cell,
+                    make_paragraph(str(b.get('Lot_Number') or '—'), styles["tbl_cell_center"], max_width_pt=max(20.0, w_ltr[1] - 2 * pad)),
+                    make_paragraph(str(b.get('Expiry_Date') or '—'), styles["tbl_cell_center"]),
+                    make_paragraph(str(q), styles["tbl_cell_center"]),
+                    make_paragraph(format_doc_money(p, doc_lang, include_currency=False), styles["tbl_cell_num"]),
+                    make_paragraph(format_doc_money(line_ttc, doc_lang, include_currency=False), styles["tbl_cell_num"], bold=True),
+                ]
+                table_data.append(rtl_row(row_cells, doc_lang))
 
-            main_t = Table(table_data, colWidths=col_widths)
+            main_t = Table(table_data, colWidths=c_widths, repeatRows=1)
             main_t.setStyle(TableStyle([
-                ('BACKGROUND', (0,0), (-1,0), colors.HexColor("#2c3e50")), 
-                ('TEXTCOLOR', (0,0), (-1,0), colors.whitesmoke),
-                ('ALIGN', (0,0), (-1,-1), 'CENTER'),       
-                ('ALIGN', (0,1), (0,-1), 'LEFT'),          
-                ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),      
-                ('GRID', (0,0), (-1,-1), 0.5, colors.grey),
-                ('LEFTPADDING', (0,0), (-1,-1), 4),
-                ('RIGHTPADDING', (0,0), (-1,-1), 4),
-                ('TOPPADDING', (0,0), (-1,-1), 4),
-                ('BOTTOMPADDING', (0,0), (-1,-1), 4),
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#1E293B")),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+                ('LEFTPADDING', (0, 0), (-1, -1), pad * 0.75),
+                ('RIGHTPADDING', (0, 0), (-1, -1), pad * 0.75),
+                ('TOPPADDING', (0, 0), (-1, -1), pad * 0.75),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), pad * 0.75),
             ]))
             elements.append(main_t)
-            elements.append(Spacer(1, 1 * cm))
+            elements.append(Spacer(1, metrics["spacer_md"]))
 
-            # --- التذييل ---
             t_ttc = float(header.get('Invoice_Total_TTC') or 0)
-            elements.append(Paragraph(f"<para align='right'><b>TOTAL TTC : {format_money(t_ttc, 'DA')}</b></para>", styles["Normal"]))
-            elements.append(Spacer(1, 2 * cm))
-            local_store = get_local_settings_store(self.manager)
-            settings = local_store.load_merged_pdf_settings()
+            tot_txt = doc_tr("pdf_docs.total_ttc_fmt", doc_lang, total=format_money(t_ttc), cur=currency_unit(doc_lang))
+            elements.append(make_paragraph(tot_txt, styles["total_label"], max_width_pt=metrics["avail_w"], bold=True))
+            elements.append(Spacer(1, metrics["spacer_md"] * 1.4))
+
             stamp_provider = getattr(self.manager, "company_settings", None) or local_store
             active_stamp = get_active_stamp(stamp_provider)
-            
-            f_left = settings.get('footer_left_rt', 'Signature Magasin / Expéditeur')
-            f_right = settings.get('footer_right_rt', 'Accusé de Réception (Fournisseur)')
+
+            f_left = doc_tr("pdf_docs.sign_sender", doc_lang)
+            f_right = doc_tr("pdf_docs.sign_receiver_supplier", doc_lang)
+            if doc_lang == "fr":
+                f_left = settings.get('footer_left_rt', f_left)
+                f_right = settings.get('footer_right_rt', f_right)
             footer_height = float(settings.get('footer_height_cm', 2.5))
             left_x = float(settings.get('footer_left_x_cm', 1.0))
             right_x = float(settings.get('footer_right_x_cm', 12.0))
@@ -719,12 +761,16 @@ class ReceptionHistoryTab(QWidget):
                 left_x, right_x,
                 footer_height,
                 active_stamp,
-                stamp_gap, stamp_area_w, stamp_area_h
+                stamp_gap, stamp_area_w, stamp_area_h,
+                doc_lang=doc_lang,
+                paper_size=prefs["paper_size"],
             )
             elements.append(footer)
 
-            doc.build(elements)
-            os.startfile(path)
+            banner_drawer = make_stamp_header_drawer(prefs, metrics)
+            doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
+            if os.name == 'nt' and not os.environ.get("PYTEST_CURRENT_TEST"):
+                os.startfile(path)
 
         except Exception as e:
             logging.error(f"PDF Error: {e}")
