@@ -127,16 +127,21 @@ class BonPaymentAddDialog(QDialog):
                 border: 1px solid #E2E8F0;
                 border-radius: 8px;
             }
-            QDoubleSpinBox, QLineEdit, QDateEdit {
+            QDialog#BonPaymentAddDialog QDoubleSpinBox,
+            QDialog#BonPaymentAddDialog QLineEdit,
+            QDialog#BonPaymentAddDialog QDateEdit {
                 background-color: #FFFFFF;
                 border: 1.5px solid #CBD5E1;
                 border-radius: 6px;
                 padding: 4px 10px;
+                min-height: 28px;
                 color: #0F172A;
                 font-size: 13px;
                 font-weight: 600;
             }
-            QDoubleSpinBox:focus, QLineEdit:focus, QDateEdit:focus {
+            QDialog#BonPaymentAddDialog QDoubleSpinBox:focus,
+            QDialog#BonPaymentAddDialog QLineEdit:focus,
+            QDialog#BonPaymentAddDialog QDateEdit:focus {
                 border-color: #0E7471;
             }
             """
@@ -521,16 +526,24 @@ class BonPaymentsManageDialog(QDialog):
                 border: 1px solid #E2E8F0;
                 border-radius: 8px;
             }
-            QDoubleSpinBox, QComboBox, QDateEdit, QLineEdit {
+            QDialog#BonPaymentsManageDialog QDoubleSpinBox,
+            QDialog#BonPaymentsManageDialog QComboBox,
+            QDialog#BonPaymentsManageDialog QDateEdit,
+            QDialog#BonPaymentsManageDialog QLineEdit {
                 background-color: #FFFFFF;
                 border: 1px solid #CBD5E1;
                 border-radius: 6px;
-                padding: 4px 8px;
+                padding: 4px 10px;
+                min-height: 26px;
+                max-height: 36px;
                 color: #0F172A;
                 font-size: 12px;
                 font-weight: 600;
             }
-            QDoubleSpinBox:focus, QComboBox:focus, QDateEdit:focus, QLineEdit:focus {
+            QDialog#BonPaymentsManageDialog QDoubleSpinBox:focus,
+            QDialog#BonPaymentsManageDialog QComboBox:focus,
+            QDialog#BonPaymentsManageDialog QDateEdit:focus,
+            QDialog#BonPaymentsManageDialog QLineEdit:focus {
                 border: 1.5px solid #0E7471;
             }
             QTableWidget#BonPaymentsTable {
@@ -599,12 +612,12 @@ class BonPaymentsManageDialog(QDialog):
         top_row.addWidget(self.btn_add_payment)
         root.addLayout(top_row)
 
-        # Summary card
+        # Summary card (wrapping FlowLayout keeps metrics unclipped on narrow screens)
         summary_card = QFrame()
         summary_card.setObjectName("ManageSummaryCard")
-        s_lay = QHBoxLayout(summary_card)
-        s_lay.setContentsMargins(14, 10, 14, 10)
-        s_lay.setSpacing(16)
+        s_outer = QVBoxLayout(summary_card)
+        s_outer.setContentsMargins(14, 10, 14, 10)
+        s_lay = FlowLayout(margin=0, h_spacing=18, v_spacing=6)
 
         self.lbl_sum_total = QLabel("Total : 0.00 DA")
         self.lbl_sum_total.setStyleSheet("font-size: 13px; font-weight: 700; color: #0F172A;")
@@ -616,7 +629,7 @@ class BonPaymentsManageDialog(QDialog):
         s_lay.addWidget(self.lbl_sum_total)
         s_lay.addWidget(self.lbl_sum_paid)
         s_lay.addWidget(self.lbl_sum_rem)
-        s_lay.addStretch()
+        s_outer.addLayout(s_lay)
         root.addWidget(summary_card)
 
         # Payments Table
@@ -646,7 +659,7 @@ class BonPaymentsManageDialog(QDialog):
         hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(4, QHeaderView.Stretch)
         hdr.setSectionResizeMode(5, QHeaderView.Fixed)
-        self.table.setColumnWidth(5, 165)
+        self.table.setColumnWidth(5, 185)
         self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
         root.addWidget(self.table, 1)
 

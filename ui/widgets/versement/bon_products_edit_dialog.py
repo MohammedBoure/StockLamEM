@@ -166,20 +166,26 @@ class BonProductsEditDialog(QDialog):
             }
             QLineEdit#BonCatalogSearch:focus { border: 1.5px solid #0E7471; }
             QDialog#BonProductsEditDialog QSpinBox,
-            QDialog#BonProductsEditDialog QDoubleSpinBox {
+            QDialog#BonProductsEditDialog QDoubleSpinBox,
+            QDialog#BonProductsEditDialog QTableWidget#BonLinesTable QSpinBox,
+            QDialog#BonProductsEditDialog QTableWidget#BonLinesTable QDoubleSpinBox {
                 background-color: #FFFFFF;
                 border: 1px solid #CBD5E1;
                 border-radius: 5px;
                 padding: 2px 6px;
+                margin: 0px;
                 min-height: 28px;
-                max-height: 34px;
+                max-height: 32px;
                 font-size: 12px;
                 font-weight: 600;
                 color: #0F172A;
             }
             QDialog#BonProductsEditDialog QSpinBox:focus,
-            QDialog#BonProductsEditDialog QDoubleSpinBox:focus {
+            QDialog#BonProductsEditDialog QDoubleSpinBox:focus,
+            QDialog#BonProductsEditDialog QTableWidget#BonLinesTable QSpinBox:focus,
+            QDialog#BonProductsEditDialog QTableWidget#BonLinesTable QDoubleSpinBox:focus {
                 border: 1.5px solid #0E7471;
+                background-color: #FFFFFF;
             }
             QTableWidget#BonCatalogTable,
             QTableWidget#BonLinesTable {

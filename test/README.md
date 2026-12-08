@@ -18,6 +18,8 @@ This test suite enforces strict software quality gatekeeping across:
 ### 2.1. Specialized Appliance Retail, Concurrency & Security Gatekeeping
 - **`test_versement_products_edit_ui_fixes.py`**:
   - *Scope*: Verifies visual & layout fixes in `BonProductsEditDialog` and `BonPaymentsManageDialog` under Arabic RTL (unclipped search bar `#BonCatalogSearch`, padded `QSpinBox`/`QDoubleSpinBox` inside `48px` rows, visible trash icon on `#BtnBonLineDelete`, `FlowLayout` inline payment editor, and LTR-isolated BiDi monetary displays).
+- **`test_versement_dialogs_design_rtl.py`**:
+  - *Scope*: Verifies UI geometry, `ui/styles.qss` specificity overrides, zero clipping in Arabic RTL, and `format_money_ltr` BiDi digit isolation across `BonProductsEditDialog` (`#BonCatalogSearch`, contained `QSpinBox`/`QDoubleSpinBox`, `#BtnBonLineDelete` icon, `#BtnBonCatalogAdd`), `BonPaymentsManageDialog` (`FlowLayout` inline edit & summary, `185px` Actions column), and `BonPaymentAddDialog`.
 - **`test_dispatch_admin_force_exit.py`**:
   - *Scope*: Verifies Admin-authorized forced physical dispatch (`Sortie Forcée (Admin)`) in `DispatchBonScanDialog` (`DispatchAdminForceModal`) and `BondLifecycleManager.validate_and_dispatch_items(force_admin_exit=True)`, including permission registration (`tab_desk_dispatch_force_auth`), strict denial of non-admin or unpermitted accounts and invalid secrets, Arabic RTL / small-screen layout fit, merging of partial scans with `FORCE_ADMIN_EXIT` markers, FIFO `Inventory_Batches` deduction, and `Delivery_Exit_Bonds` / `Stock_Movement_Log` audit logging.
 - **`test_pdf_a4_a5_bilingual_settings.py`**:
