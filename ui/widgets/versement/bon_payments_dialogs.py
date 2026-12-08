@@ -32,8 +32,10 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import get_translator, is_rtl, tr
-from ui.formatting import format_money
+from ui.formatting import format_money, format_money_ltr
 from ui.icons import get_duotone_icon
+from ui.theme_tokens import fit_dialog_to_screen
+from ui.widgets.flow_layout import FlowLayout
 from ui.widgets.payment_account_selector import (
     SubAccountPickerRow,
     fetch_treasury_accounts,
@@ -88,11 +90,15 @@ class BonPaymentAddDialog(QDialog):
         self._custom_dialog_title = dialog_title
 
         self.setModal(True)
-        self.resize(480, 410)
+        self.resize(480, 420)
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self._center_on_screen()
+        fit_dialog_to_screen(self, center=True)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        fit_dialog_to_screen(self, center=True)
 
     def _center_on_screen(self) -> None:
         parent = self.parentWidget()
@@ -174,9 +180,9 @@ class BonPaymentAddDialog(QDialog):
 
         self._summary_title_labels: List[tuple[QLabel, str]] = []
         for title_key, val_txt, color_hex in (
-            ("versement.add_dialog.lbl_total_bon", format_money(total_ttc), "#0F172A"),
-            ("versement.add_dialog.lbl_already_paid", format_money(total_paid), "#0E7471"),
-            ("versement.add_dialog.lbl_remaining", format_money(remaining), "#D97706" if remaining > 0.01 else "#16A34A"),
+            ("versement.add_dialog.lbl_total_bon", format_money_ltr(total_ttc), "#0F172A"),
+            ("versement.add_dialog.lbl_already_paid", format_money_ltr(total_paid), "#0E7471"),
+            ("versement.add_dialog.lbl_remaining", format_money_ltr(remaining), "#D97706" if remaining > 0.01 else "#16A34A"),
         ):
             col = QVBoxLayout()
             col.setSpacing(2)
@@ -368,6 +374,7 @@ class BonPaymentAddDialog(QDialog):
             lbl.setText(tr(key))
         self.lbl_amt_label.setText(tr("versement.add_dialog.lbl_amount"))
         self.btn_fill_remaining.setText(tr("versement.add_dialog.btn_fill_remaining"))
+        fit_dialog_to_screen(self, center=True)
         self.lbl_method_lbl.setText(tr("versement.add_dialog.lbl_method"))
         for code, _label, _icon in PAYMENT_METHODS:
             if code in self.method_buttons:
@@ -409,7 +416,7 @@ class BonPaymentAddDialog(QDialog):
             self.btn_save.setToolTip(tr("versement.add_dialog.err_zero_tip"))
             return
         if self._remaining > 0.0 and val > self._remaining + 0.01:
-            rem_txt = format_money(self._remaining)
+            rem_txt = format_money_ltr(self._remaining)
             self.lbl_error.setText(tr("versement.add_dialog.err_exceeds", amount=rem_txt))
             self.lbl_error.setVisible(True)
             self.btn_save.setEnabled(False)
@@ -476,12 +483,16 @@ class BonPaymentsManageDialog(QDialog):
         self._custom_dialog_title = dialog_title
 
         self.setModal(True)
-        self.resize(760, 520)
+        self.resize(800, 540)
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_data()
-        self._center_on_screen()
+        fit_dialog_to_screen(self, center=True)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        fit_dialog_to_screen(self, center=True)
 
     def _center_on_screen(self) -> None:
         parent = self.parentWidget()
@@ -651,8 +662,7 @@ class BonPaymentsManageDialog(QDialog):
         self.lbl_edit_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #0E7471;")
         e_lay.addWidget(self.lbl_edit_title)
 
-        fields_row = QHBoxLayout()
-        fields_row.setSpacing(8)
+        fields_row = FlowLayout(margin=0, h_spacing=8, v_spacing=8)
 
         self.edit_amount = QDoubleSpinBox()
         self.edit_amount.setButtonSymbols(QAbstractSpinBox.NoButtons)
@@ -665,16 +675,17 @@ class BonPaymentsManageDialog(QDialog):
         self.edit_method = QComboBox()
         self._populate_edit_methods()
         self.edit_method.setFixedHeight(36)
-        self.edit_method.setMinimumWidth(135)
+        self.edit_method.setMinimumWidth(145)
 
         self.edit_date = QDateEdit()
         self.edit_date.setCalendarPopup(True)
         self.edit_date.setDisplayFormat("yyyy-MM-dd")
         self.edit_date.setFixedHeight(36)
-        self.edit_date.setMinimumWidth(120)
+        self.edit_date.setMinimumWidth(125)
 
         self.edit_notes = QLineEdit()
         self.edit_notes.setFixedHeight(36)
+        self.edit_notes.setMinimumWidth(180)
         self.edit_notes.setPlaceholderText("Notes...")
 
         self.btn_save_edit = QPushButton("Enregistrer")
@@ -718,7 +729,7 @@ class BonPaymentsManageDialog(QDialog):
         fields_row.addWidget(self.edit_amount)
         fields_row.addWidget(self.edit_method)
         fields_row.addWidget(self.edit_date)
-        fields_row.addWidget(self.edit_notes, 1)
+        fields_row.addWidget(self.edit_notes)
         fields_row.addWidget(self.btn_save_edit)
         fields_row.addWidget(self.btn_cancel_edit)
         e_lay.addLayout(fields_row)
@@ -813,10 +824,10 @@ class BonPaymentsManageDialog(QDialog):
         total_paid = float(self._bon_summary.get("Total_Paid") or 0.0)
         remaining = float(self._bon_summary.get("Remaining_Amount") or 0.0)
 
-        self.lbl_sum_total.setText(tr("versement.manage_dialog.lbl_total_fmt", amount=format_money(total_ttc)))
-        self.lbl_sum_paid.setText(tr("versement.manage_dialog.lbl_paid_fmt", amount=format_money(total_paid)))
+        self.lbl_sum_total.setText(tr("versement.manage_dialog.lbl_total_fmt", amount=format_money_ltr(total_ttc)))
+        self.lbl_sum_paid.setText(tr("versement.manage_dialog.lbl_paid_fmt", amount=format_money_ltr(total_paid)))
         rem_color = "#D97706" if remaining > 0.01 else "#16A34A"
-        self.lbl_sum_rem.setText(tr("versement.manage_dialog.lbl_rem_fmt", amount=format_money(remaining)))
+        self.lbl_sum_rem.setText(tr("versement.manage_dialog.lbl_rem_fmt", amount=format_money_ltr(remaining)))
         self.lbl_sum_rem.setStyleSheet(f"font-size: 13px; font-weight: 700; color: {rem_color};")
 
         self.btn_add_payment.setEnabled(remaining > 0.01)
@@ -850,8 +861,8 @@ class BonPaymentsManageDialog(QDialog):
             pm_disp = resolve_account_display_name(accounts, pm_code, translated_defaults=defaults_tr)
             it_mode = QTableWidgetItem(pm_disp)
 
-            it_amt = QTableWidgetItem(format_money(float(entry.get("amount") or 0.0)))
-            it_amt.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_amt = QTableWidgetItem(format_money_ltr(float(entry.get("amount") or 0.0)))
+            it_amt.setTextAlignment((Qt.AlignLeft if is_rtl() else Qt.AlignRight) | Qt.AlignVCenter)
             f_bold = QFont()
             f_bold.setBold(True)
             it_amt.setFont(f_bold)

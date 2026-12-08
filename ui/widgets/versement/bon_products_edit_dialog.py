@@ -14,6 +14,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QAbstractSpinBox,
     QDialog,
     QDoubleSpinBox,
     QFrame,
@@ -32,8 +33,10 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import get_translator, is_rtl, tr
-from ui.formatting import format_money
+from ui.formatting import format_money, format_money_ltr
 from ui.icons import get_duotone_icon
+from ui.theme_tokens import fit_dialog_to_screen
+from ui.widgets.flow_layout import FlowLayout
 from .bon_payments_dialogs import _resolve_bonds_manager
 
 logger = logging.getLogger("StockLam.UI.BonProductsEditDialog")
@@ -69,8 +72,8 @@ class BonProductsEditDialog(QDialog):
 
         self._ord_num = str(self.bon_data.get("Order_Number") or f"#{self.order_id}")
         self.setModal(True)
-        self.resize(980, 620)
-        self.setMinimumSize(640, 420)
+        self.resize(1120, 680)
+        self.setMinimumSize(680, 440)
 
         self._load_initial_data()
         self._init_ui()
@@ -78,6 +81,11 @@ class BonProductsEditDialog(QDialog):
         get_translator().connect_retranslate(self, self.retranslate_ui)
         self._filter_catalog()
         self._rebuild_lines_table()
+        fit_dialog_to_screen(self, center=True)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        fit_dialog_to_screen(self, center=True)
 
     def _load_initial_data(self) -> None:
         # 1. Load full order & lines
@@ -146,24 +154,51 @@ class BonProductsEditDialog(QDialog):
                 border-radius: 10px;
             }
             QFrame#BonEditCard QLabel { border: none; background: transparent; }
-            QLineEdit {
+            QLineEdit#BonCatalogSearch {
                 background-color: #FFFFFF;
-                border: 1px solid #CBD5E1;
+                border: 1.5px solid #CBD5E1;
                 border-radius: 6px;
-                padding: 4px 10px;
-                font-size: 12.5px;
+                padding: 6px 12px;
+                min-height: 26px;
+                max-height: 40px;
+                font-size: 13px;
                 color: #0F172A;
             }
-            QLineEdit:focus { border: 1.5px solid #0E7471; }
-            QTableWidget {
+            QLineEdit#BonCatalogSearch:focus { border: 1.5px solid #0E7471; }
+            QDialog#BonProductsEditDialog QSpinBox,
+            QDialog#BonProductsEditDialog QDoubleSpinBox {
+                background-color: #FFFFFF;
+                border: 1px solid #CBD5E1;
+                border-radius: 5px;
+                padding: 2px 6px;
+                min-height: 28px;
+                max-height: 34px;
+                font-size: 12px;
+                font-weight: 600;
+                color: #0F172A;
+            }
+            QDialog#BonProductsEditDialog QSpinBox:focus,
+            QDialog#BonProductsEditDialog QDoubleSpinBox:focus {
+                border: 1.5px solid #0E7471;
+            }
+            QTableWidget#BonCatalogTable,
+            QTableWidget#BonLinesTable {
                 background-color: #FFFFFF;
                 border: 1px solid #E2E8F0;
                 border-radius: 6px;
                 gridline-color: #F1F5F9;
                 font-size: 12px;
                 color: #0F172A;
+                alternate-background-color: #F8FAFC;
+                selection-background-color: #E6F4F1;
+                selection-color: #0F172A;
             }
-            QHeaderView::section {
+            QTableWidget#BonCatalogTable::item,
+            QTableWidget#BonLinesTable::item {
+                padding: 4px 8px;
+            }
+            QTableWidget#BonCatalogTable QHeaderView::section,
+            QTableWidget#BonLinesTable QHeaderView::section {
                 background-color: #F8FAFC;
                 color: #334155;
                 font-weight: 700;
@@ -179,12 +214,13 @@ class BonProductsEditDialog(QDialog):
         root.setContentsMargins(16, 14, 16, 14)
         root.setSpacing(12)
 
-        # Header Summary Card
+        # Header Summary Card (responsive FlowLayout avoids clipping on compact screens)
         hdr = QFrame()
         hdr.setObjectName("BonEditCard")
-        h_lay = QHBoxLayout(hdr)
-        h_lay.setContentsMargins(14, 10, 14, 10)
-        h_lay.setSpacing(16)
+        hdr_outer = QVBoxLayout(hdr)
+        hdr_outer.setContentsMargins(14, 10, 14, 10)
+        hdr_outer.setSpacing(6)
+        h_lay = FlowLayout(margin=0, h_spacing=16, v_spacing=8)
 
         ord_num = str(self._order_full.get("Order_Number") or self.bon_data.get("Order_Number") or f"#{self.order_id}")
         client_name = str(self._order_full.get("Client_Name") or self.bon_data.get("Client_Name") or "Client")
@@ -192,23 +228,24 @@ class BonProductsEditDialog(QDialog):
         self._client_name = client_name
 
         self.lbl_info = QLabel()
+        self.lbl_info.setStyleSheet("font-size: 13px; color: #0F172A; padding: 3px 0px;")
         h_lay.addWidget(self.lbl_info)
-        h_lay.addStretch(1)
 
         self.lbl_paid_info = QLabel()
-        self.lbl_paid_info.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #0E7471;")
+        self.lbl_paid_info.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #0E7471; padding: 3px 0px;")
         h_lay.addWidget(self.lbl_paid_info)
 
         self.lbl_new_total = QLabel()
         self.lbl_new_total.setStyleSheet(
-            "font-size: 13.5px; font-weight: 800; color: #0F172A; "
+            "font-size: 13px; font-weight: 800; color: #0F172A; "
             "background-color: #CCFBF1; border-radius: 6px; padding: 5px 12px;"
         )
         h_lay.addWidget(self.lbl_new_total)
 
         self.lbl_new_rem = QLabel()
-        self.lbl_new_rem.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #B45309;")
+        self.lbl_new_rem.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #B45309; padding: 3px 0px;")
         h_lay.addWidget(self.lbl_new_rem)
+        hdr_outer.addLayout(h_lay)
         root.addWidget(hdr)
 
         # Split Pane: Left = Manual Product Catalog Search | Right = Bon Products Editor
@@ -218,27 +255,33 @@ class BonProductsEditDialog(QDialog):
         # Left Pane: Catalog Search
         left_card = QFrame()
         left_card.setObjectName("BonEditCard")
+        left_card.setMinimumWidth(330)
         l_lay = QVBoxLayout(left_card)
         l_lay.setContentsMargins(12, 12, 12, 12)
-        l_lay.setSpacing(8)
+        l_lay.setSpacing(10)
 
         self.lbl_cat = QLabel()
         self.lbl_cat.setStyleSheet("font-size: 13px; font-weight: 700; color: #0F172A;")
         l_lay.addWidget(self.lbl_cat)
 
         self.txt_cat_search = QLineEdit()
-        self.txt_cat_search.setFixedHeight(36)
+        self.txt_cat_search.setObjectName("BonCatalogSearch")
+        self.txt_cat_search.setFixedHeight(40)
         self.txt_cat_search.setClearButtonEnabled(True)
         self.txt_cat_search.textChanged.connect(self._filter_catalog)
         l_lay.addWidget(self.txt_cat_search)
 
         self.cat_table = QTableWidget(0, 5)
+        self.cat_table.setObjectName("BonCatalogTable")
         self.cat_table.setHorizontalHeaderLabels(["Produit", "Réf / Code", "Stock", "Prix TTC", ""])
         self.cat_table.verticalHeader().setVisible(False)
-        self.cat_table.verticalHeader().setDefaultSectionSize(38)
+        self.cat_table.verticalHeader().setDefaultSectionSize(46)
+        self.cat_table.horizontalHeader().setFixedHeight(40)
         self.cat_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.cat_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.cat_table.setAlternatingRowColors(True)
+        self.cat_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.cat_table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.cat_table.doubleClicked.connect(self._on_catalog_double_click)
         ch = self.cat_table.horizontalHeader()
         ch.setSectionResizeMode(0, QHeaderView.Stretch)
@@ -246,7 +289,7 @@ class BonProductsEditDialog(QDialog):
         ch.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         ch.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         ch.setSectionResizeMode(4, QHeaderView.Fixed)
-        self.cat_table.setColumnWidth(4, 72)
+        self.cat_table.setColumnWidth(4, 94)
         l_lay.addWidget(self.cat_table, 1)
 
         splitter.addWidget(left_card)
@@ -254,30 +297,35 @@ class BonProductsEditDialog(QDialog):
         # Right Pane: Current Bon Products
         right_card = QFrame()
         right_card.setObjectName("BonEditCard")
+        right_card.setMinimumWidth(330)
         r_lay = QVBoxLayout(right_card)
         r_lay.setContentsMargins(12, 12, 12, 12)
-        r_lay.setSpacing(8)
+        r_lay.setSpacing(10)
 
         self.lbl_lines = QLabel()
         self.lbl_lines.setStyleSheet("font-size: 13px; font-weight: 700; color: #0F172A;")
         r_lay.addWidget(self.lbl_lines)
 
         self.lines_table = QTableWidget(0, 5)
+        self.lines_table.setObjectName("BonLinesTable")
         self.lines_table.setHorizontalHeaderLabels(["Produit", "Qté", "Prix Unit. TTC", "Total TTC", "Suppr."])
         self.lines_table.verticalHeader().setVisible(False)
-        self.lines_table.verticalHeader().setDefaultSectionSize(42)
+        self.lines_table.verticalHeader().setDefaultSectionSize(48)
+        self.lines_table.horizontalHeader().setFixedHeight(40)
         self.lines_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.lines_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.lines_table.setAlternatingRowColors(True)
+        self.lines_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.lines_table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         lh = self.lines_table.horizontalHeader()
         lh.setSectionResizeMode(0, QHeaderView.Stretch)
         lh.setSectionResizeMode(1, QHeaderView.Fixed)
         lh.setSectionResizeMode(2, QHeaderView.Fixed)
         lh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         lh.setSectionResizeMode(4, QHeaderView.Fixed)
-        self.lines_table.setColumnWidth(1, 76)
-        self.lines_table.setColumnWidth(2, 128)
-        self.lines_table.setColumnWidth(4, 58)
+        self.lines_table.setColumnWidth(1, 86)
+        self.lines_table.setColumnWidth(2, 138)
+        self.lines_table.setColumnWidth(4, 70)
         r_lay.addWidget(self.lines_table, 1)
 
         self.lbl_validation_err = QLabel("")
@@ -287,7 +335,7 @@ class BonProductsEditDialog(QDialog):
         r_lay.addWidget(self.lbl_validation_err)
 
         splitter.addWidget(right_card)
-        splitter.setSizes([500, 560])
+        splitter.setSizes([540, 560])
         root.addWidget(splitter, 1)
 
         # Footer Buttons
@@ -327,9 +375,9 @@ class BonProductsEditDialog(QDialog):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         self.setWindowTitle(tr("versement.products_dialog.window_title", ord_num=self._ord_num))
         self.lbl_info.setText(
-            tr("versement.products_dialog.header_info", ord_num=self._ord_num, client=self._client_name)
+            tr("versement.products_dialog.header_info", ord_num=f"\u2066{self._ord_num}\u2069", client=self._client_name)
         )
-        self.lbl_paid_info.setText(tr("versement.products_dialog.lbl_paid", amount=format_money(self._already_paid)))
+        self.lbl_paid_info.setText(tr("versement.products_dialog.lbl_paid", amount=format_money_ltr(self._already_paid)))
         self.lbl_cat.setText(tr("versement.products_dialog.lbl_catalog_step"))
         self.txt_cat_search.setPlaceholderText(tr("versement.products_dialog.catalog_search_placeholder"))
         self.cat_table.setHorizontalHeaderLabels([
@@ -402,20 +450,28 @@ class BonProductsEditDialog(QDialog):
             self.cat_table.setItem(row_idx, 2, it_stk)
 
             price_ttc = self._resolve_product_price_ttc(p)
-            it_pr = QTableWidgetItem(f"{format_money(price_ttc)} DA")
-            it_pr.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_pr = QTableWidgetItem(format_money_ltr(price_ttc, currency="DA"))
+            it_pr.setTextAlignment((Qt.AlignLeft if is_rtl() else Qt.AlignRight) | Qt.AlignVCenter)
             self.cat_table.setItem(row_idx, 3, it_pr)
 
             btn_add = QPushButton(tr("versement.products_dialog.btn_add_product"))
-            btn_add.setFixedHeight(28)
+            btn_add.setObjectName("BtnBonCatalogAdd")
+            btn_add.setFixedHeight(32)
             btn_add.setCursor(Qt.PointingHandCursor)
             btn_add.setStyleSheet(
-                "QPushButton { background:#CCFBF1; color:#0F766E; border:1px solid #99F6E4; "
-                "border-radius:4px; font-size:11px; font-weight:700; padding:0px 6px; }"
-                "QPushButton:hover { background:#0F766E; color:#FFFFFF; }"
+                "QPushButton#BtnBonCatalogAdd { background:#CCFBF1; color:#0F766E; border:1px solid #99F6E4; "
+                "border-radius:5px; font-size:11.5px; font-weight:700; padding:0px 10px; margin:0px; "
+                "min-height:28px; max-height:32px; }"
+                "QPushButton#BtnBonCatalogAdd:hover { background:#0F766E; color:#FFFFFF; border-color:#0F766E; }"
             )
             btn_add.clicked.connect(lambda _=False, prod=p: self._add_product_to_bon(prod))
-            self.cat_table.setCellWidget(row_idx, 4, btn_add)
+            add_wrap = QWidget()
+            add_wrap.setStyleSheet("background: transparent;")
+            add_lay = QHBoxLayout(add_wrap)
+            add_lay.setContentsMargins(6, 4, 6, 4)
+            add_lay.setAlignment(Qt.AlignCenter)
+            add_lay.addWidget(btn_add)
+            self.cat_table.setCellWidget(row_idx, 4, add_wrap)
 
     def _on_catalog_double_click(self, index) -> None:
         r = index.row()
@@ -456,34 +512,55 @@ class BonProductsEditDialog(QDialog):
             self.lines_table.setItem(idx, 0, it_name)
 
             sp_qty = QSpinBox()
+            sp_qty.setButtonSymbols(QAbstractSpinBox.NoButtons)
+            sp_qty.setAlignment(Qt.AlignCenter)
+            sp_qty.setLayoutDirection(Qt.LeftToRight)
             sp_qty.setRange(1, 9999)
             sp_qty.setValue(int(ln["quantity"]))
-            sp_qty.setFixedHeight(30)
+            sp_qty.setFixedHeight(32)
             sp_qty.valueChanged.connect(lambda val, i=idx: self._on_line_qty_changed(i, val))
-            self.lines_table.setCellWidget(idx, 1, sp_qty)
+            qty_wrap = QWidget()
+            qty_wrap.setStyleSheet("background: transparent;")
+            ql = QHBoxLayout(qty_wrap)
+            ql.setContentsMargins(4, 4, 4, 4)
+            ql.addWidget(sp_qty)
+            self.lines_table.setCellWidget(idx, 1, qty_wrap)
 
             sp_price = QDoubleSpinBox()
+            sp_price.setButtonSymbols(QAbstractSpinBox.NoButtons)
+            sp_price.setAlignment(Qt.AlignCenter)
+            sp_price.setLayoutDirection(Qt.LeftToRight)
             sp_price.setRange(0.0, 99999999.0)
             sp_price.setDecimals(2)
             sp_price.setSingleStep(100.0)
             sp_price.setValue(float(ln["unit_price_ttc"]))
-            sp_price.setFixedHeight(30)
+            sp_price.setFixedHeight(32)
             sp_price.valueChanged.connect(lambda val, i=idx: self._on_line_price_changed(i, val))
-            self.lines_table.setCellWidget(idx, 2, sp_price)
+            pr_wrap = QWidget()
+            pr_wrap.setStyleSheet("background: transparent;")
+            pl = QHBoxLayout(pr_wrap)
+            pl.setContentsMargins(4, 4, 4, 4)
+            pl.addWidget(sp_price)
+            self.lines_table.setCellWidget(idx, 2, pr_wrap)
 
             line_tot = float(ln["quantity"]) * float(ln["unit_price_ttc"])
-            it_tot = QTableWidgetItem(f"{format_money(line_tot)} DA")
-            it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_tot = QTableWidgetItem(format_money_ltr(line_tot, currency="DA"))
+            it_tot.setTextAlignment((Qt.AlignLeft if is_rtl() else Qt.AlignRight) | Qt.AlignVCenter)
             it_tot.setFont(bold)
             self.lines_table.setItem(idx, 3, it_tot)
 
-            btn_del = QPushButton("×")
-            btn_del.setFixedSize(28, 28)
+            btn_del = QPushButton()
+            btn_del.setObjectName("BtnBonLineDelete")
+            btn_del.setFixedSize(30, 30)
+            btn_del.setIcon(get_duotone_icon("trash", 14))
+            btn_del.setIconSize(QSize(14, 14))
             btn_del.setCursor(Qt.PointingHandCursor)
             btn_del.setToolTip(tr("versement.products_dialog.btn_remove_line_tip"))
             btn_del.setStyleSheet(
-                "QPushButton { background:#FEE2E2; color:#B91C1C; border:none; border-radius:4px; font-weight:800; font-size:14px; }"
-                "QPushButton:hover { background:#EF4444; color:#FFFFFF; }"
+                "QPushButton#BtnBonLineDelete { background:#FEF2F2; border:1px solid #FECACA; "
+                "border-radius:5px; padding:0px; margin:0px; "
+                "min-width:28px; max-width:30px; min-height:28px; max-height:30px; }"
+                "QPushButton#BtnBonLineDelete:hover { background:#FEE2E2; border-color:#EF4444; }"
             )
             btn_del.clicked.connect(lambda _=False, i=idx: self._remove_line(i))
             wrap = QWidget()
@@ -512,7 +589,7 @@ class BonProductsEditDialog(QDialog):
         line_tot = float(ln["quantity"]) * float(ln["unit_price_ttc"])
         it = self.lines_table.item(idx, 3)
         if it:
-            it.setText(f"{format_money(line_tot)} DA")
+            it.setText(format_money_ltr(line_tot, currency="DA"))
 
     def _remove_line(self, idx: int) -> None:
         if 0 <= idx < len(self._bon_lines):
@@ -523,8 +600,8 @@ class BonProductsEditDialog(QDialog):
         new_total = sum(float(ln["quantity"]) * float(ln["unit_price_ttc"]) for ln in self._bon_lines)
         new_rem = max(0.0, new_total - self._already_paid)
 
-        self.lbl_new_total.setText(tr("versement.products_dialog.lbl_new_total", amount=format_money(new_total)))
-        self.lbl_new_rem.setText(tr("versement.products_dialog.lbl_new_rem", amount=format_money(new_rem)))
+        self.lbl_new_total.setText(tr("versement.products_dialog.lbl_new_total", amount=format_money_ltr(new_total)))
+        self.lbl_new_rem.setText(tr("versement.products_dialog.lbl_new_rem", amount=format_money_ltr(new_rem)))
 
         err = ""
         if not self._bon_lines:
@@ -532,8 +609,8 @@ class BonProductsEditDialog(QDialog):
         elif new_total + 0.01 < self._already_paid:
             err = tr(
                 "versement.products_dialog.err_below_paid",
-                new_total=format_money(new_total),
-                paid=format_money(self._already_paid),
+                new_total=format_money_ltr(new_total),
+                paid=format_money_ltr(self._already_paid),
             )
 
         self.lbl_validation_err.setText(err)

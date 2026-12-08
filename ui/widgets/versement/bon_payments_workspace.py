@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import get_translator, is_rtl, tr
-from ui.formatting import format_money
+from ui.formatting import format_money, format_money_ltr
 from ui.icons import get_duotone_icon
 from .bon_payments_dialogs import (
     BonPaymentAddDialog,
@@ -414,7 +414,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
         hdr.setSectionResizeMode(8, QHeaderView.Fixed)
         self.bons_table.setColumnWidth(8, 84)
         hdr.setSectionResizeMode(9, QHeaderView.Fixed)
-        self.bons_table.setColumnWidth(9, 325)
+        self.bons_table.setColumnWidth(9, 340)
 
         self.bons_table.cellDoubleClicked.connect(self._on_row_double_clicked)
         tc_lay.addWidget(self.bons_table, 1)
@@ -772,9 +772,9 @@ class BonPaymentsWorkspaceWidget(QWidget):
         sum_rem = sum(float(b.get("Remaining_Amount") or 0.0) for b in self._filtered_bons)
 
         self.lbl_kpi_count.setText(str(count))
-        self.lbl_kpi_total.setText(f"{format_money(sum_total)} DA")
-        self.lbl_kpi_paid.setText(f"{format_money(sum_paid)} DA")
-        self.lbl_kpi_rem.setText(f"{format_money(sum_rem)} DA")
+        self.lbl_kpi_total.setText(format_money_ltr(sum_total, currency="DA"))
+        self.lbl_kpi_paid.setText(format_money_ltr(sum_paid, currency="DA"))
+        self.lbl_kpi_rem.setText(format_money_ltr(sum_rem, currency="DA"))
         self.lbl_footer_info.setText(tr("versement.workspace.footer_count", count=count))
 
         # Update segmented filter chip counts across all loaded bons
@@ -848,17 +848,17 @@ class BonPaymentsWorkspaceWidget(QWidget):
             if not inv_raw:
                 it_inv.setForeground(QColor("#64748B"))
 
-            it_tot = QTableWidgetItem(f"{format_money(total_ttc)} DA")
-            it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_tot = QTableWidgetItem(format_money_ltr(total_ttc, currency="DA"))
+            it_tot.setTextAlignment((Qt.AlignLeft if is_rtl() else Qt.AlignRight) | Qt.AlignVCenter)
             it_tot.setFont(bold_font)
 
-            it_paid = QTableWidgetItem(f"{format_money(total_paid)} DA")
-            it_paid.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_paid = QTableWidgetItem(format_money_ltr(total_paid, currency="DA"))
+            it_paid.setTextAlignment((Qt.AlignLeft if is_rtl() else Qt.AlignRight) | Qt.AlignVCenter)
             it_paid.setFont(bold_font)
             it_paid.setForeground(QColor("#0E7471"))
 
-            it_rem = QTableWidgetItem(f"{format_money(remaining)} DA")
-            it_rem.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_rem = QTableWidgetItem(format_money_ltr(remaining, currency="DA"))
+            it_rem.setTextAlignment((Qt.AlignLeft if is_rtl() else Qt.AlignRight) | Qt.AlignVCenter)
             it_rem.setFont(bold_font)
             it_rem.setForeground(QColor("#D97706") if remaining > 0.01 else QColor("#16A34A"))
 
