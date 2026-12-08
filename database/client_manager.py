@@ -616,11 +616,13 @@ class ClientManager:
                     bond_st = str(r.get('Bond_Settlement_Type') or '').upper()
 
                     if bond_st == 'BON_C_CASH' or ref.startswith("FAC-BC-"):
-                        label = "Bon Comptant (Bureaux)"
+                        label = "Paiement Complet (PC)"
                     elif bond_st == 'BON_CREDIT' or ref.startswith("FAC-BCR-"):
-                        label = "Bon Crédit (Bureaux)"
+                        label = "Paiement à Crédit (CR)"
                     elif bond_st == 'BON_LIVRAISON' or ref.startswith("FAC-BL-") or ref.startswith("BL-"):
-                        label = "Bon de Livraison (BL)"
+                        label = "Paiement à la Livraison (PL)"
+                    elif bond_st == 'BON_VERSEMENT' or ref.startswith("FAC-VRS-") or ref.startswith("4-VRS"):
+                        label = "Versement"
                     elif ref.startswith("DEV-"):
                         label = "Devis"
                     elif ref.startswith("BC-"):

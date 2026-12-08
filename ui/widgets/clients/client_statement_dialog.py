@@ -38,6 +38,27 @@ if HAS_REPORTLAB:
     from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Spacer
 
 
+def _format_statement_op_label(raw_type: Any, doc_lang: str) -> str:
+    """Normalize and localize statement operation labels (PC, CR, PL, Versement) into doc_lang."""
+    txt = str(raw_type or "").strip()
+    is_ar = doc_lang == "ar"
+    low = txt.lower()
+    if "bon comptant" in low or "paiement complet" in low:
+        return doc_tr("pdf_docs.bon_c", doc_lang)
+    if "bon crédit" in low or "paiement à crédit" in low:
+        return doc_tr("pdf_docs.bon_credit", doc_lang)
+    if "bon de livraison" in low or "paiement à la livraison" in low:
+        return doc_tr("pdf_docs.bon_livraison", doc_lang)
+    if "versement" in low:
+        return doc_tr("pdf_docs.bon_versement", doc_lang)
+    if is_ar:
+        if "règlement caisse" in low or "paiement caisse" in low:
+            return "تحصيل في الصندوق"
+        if low.startswith("règlement"):
+            return txt.replace("Règlement", "تسوية دفعة", 1)
+    return txt
+
+
 class TransactionDetailsDialog(QDialog):
     """
     Dialogue Non-Modal (Modalless) de consultation détaillée d'une opération financière.
@@ -1385,7 +1406,7 @@ class ClientStatementDialog(QDialog):
             off_tag = doc_tr("pdf_docs.off_balance", doc_lang)
             for t in txs:
                 is_nb = t.get('is_non_binding', False)
-                type_display = str(t.get('type') or '')
+                type_display = _format_statement_op_label(t.get('type'), doc_lang)
                 if is_nb and "[Hors bilan]" not in type_display and off_tag not in type_display:
                     type_display = f"{type_display} {off_tag}"
                 d_str = "0.00" if is_nb else (format_money(t['debit']) if float(t.get('debit') or 0) > 0 else "-")

@@ -292,3 +292,24 @@ def test_order_desk_removes_scanner_btn_and_fixes_rtl_close_button(qapp):
     finally:
         set_language(prev_lang, apply_qt=False)
         qapp.setLayoutDirection(prev_dir)
+
+
+def test_voucher_terminology_pc_credit_livraison_versement():
+    """Bons & Statements strictly use Paiement Complet (PC), Crédit (CR), Livraison (PL), Versement."""
+    from ui.widgets.settings.pdf.pdf_document_service import doc_tr
+    from ui.widgets.clients.client_statement_dialog import _format_statement_op_label
+
+    assert doc_tr("pdf_docs.bon_c", "fr") == "PAIEMENT COMPLET (PC)"
+    assert doc_tr("pdf_docs.bon_credit", "fr") == "PAIEMENT À CRÉDIT (CR)"
+    assert doc_tr("pdf_docs.bon_livraison", "fr") == "PAIEMENT À LA LIVRAISON (PL)"
+    assert doc_tr("pdf_docs.bon_versement", "fr") == "VERSEMENT"
+
+    assert doc_tr("pdf_docs.bon_c", "ar") == "دفع كامل (PC)"
+    assert doc_tr("pdf_docs.bon_credit", "ar") == "دفع بالآجل (CR)"
+    assert doc_tr("pdf_docs.bon_livraison", "ar") == "دفع عند التوصيل (PL)"
+    assert "دفعة مالية" in doc_tr("pdf_docs.bon_versement", "ar")
+
+    for lang in ("fr", "ar"):
+        assert "comptant" not in doc_tr("desks.order_bons.bond_type_bon_c", lang).lower()
+        assert "comptant" not in _format_statement_op_label("Bon Comptant (Bureaux)", lang).lower()
+        assert "pc" not in doc_tr("desks.dispatch_scan.type_BON_VERSEMENT", lang).lower()

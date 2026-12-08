@@ -1426,11 +1426,13 @@ class SalesManager:
             bond_type = str(inv.get('Bond_Settlement_Type') or '').upper()
             inv_no = str(inv.get('Invoice_No') or '').upper()
             if bond_type == 'BON_C_CASH' or inv_no.startswith('FAC-BC-'):
-                inv['Operation_Label'] = 'Bon Comptant'
+                inv['Operation_Label'] = 'Paiement Complet (PC)'
             elif bond_type == 'BON_CREDIT' or inv_no.startswith('FAC-BCR-'):
-                inv['Operation_Label'] = 'Bon Crédit'
+                inv['Operation_Label'] = 'Paiement à Crédit (CR)'
             elif bond_type == 'BON_LIVRAISON' or inv_no.startswith('FAC-BL-'):
-                inv['Operation_Label'] = 'Bon de Livraison'
+                inv['Operation_Label'] = 'Paiement à la Livraison (PL)'
+            elif bond_type == 'BON_VERSEMENT' or inv_no.startswith('FAC-VRS-'):
+                inv['Operation_Label'] = 'Versement'
             elif sale_type == 'Wholesale':
                 inv['Operation_Label'] = 'Vente en Gros'
             elif sale_type == 'Retail_POS':

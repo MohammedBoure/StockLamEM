@@ -89,9 +89,9 @@ class TestWorkflowFiveInterfacesIntegration(unittest.TestCase):
 
         ops = sales_mgr.get_sales_operations_history()
         labels = {op["Invoice_No"]: op["Operation_Label"] for op in ops}
-        self.assertEqual(labels["FAC-BC-2026-001"], "Bon Comptant")
-        self.assertEqual(labels["FAC-BCR-2026-002"], "Bon Crédit")
-        self.assertEqual(labels["FAC-BL-2026-003"], "Bon de Livraison")
+        self.assertEqual(labels["FAC-BC-2026-001"], "Paiement Complet (PC)")
+        self.assertEqual(labels["FAC-BCR-2026-002"], "Paiement à Crédit (CR)")
+        self.assertEqual(labels["FAC-BL-2026-003"], "Paiement à la Livraison (PL)")
 
         # Verify theoretical order line fallback in get_invoice_details_with_profit
         mock_cursor.fetchall.side_effect = [
