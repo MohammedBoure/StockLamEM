@@ -113,7 +113,8 @@ SYSTEM_PERMISSIONS = {
             "tab_desk_order": "1. Commandes",
             "tab_desk_caisse": "2. Caisse",
             "tab_desk_dispatch": "3. Sortie Magasin",
-            "tab_desk_credit_auth": "Autoriser Bon Crédit (Validation)"
+            "tab_desk_credit_auth": "Autoriser Bon Crédit (Validation)",
+            "tab_desk_dispatch_force_auth": "Autoriser Sortie Forcée (Admin)"
         }
     },
     "11. SAV_WORKSPACE": {

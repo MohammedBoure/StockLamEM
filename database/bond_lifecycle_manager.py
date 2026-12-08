@@ -2243,6 +2243,10 @@ class BondLifecycleManager:
         storekeeper_user_id: int,
         scanned_items: List[Dict[str, Any]],
         exit_doc_type: str = "BON_SORTIE",
+        force_admin_exit: bool = False,
+        admin_user_id: Optional[int] = None,
+        admin_pin_or_pwd: str = "",
+        force_reason: str = "",
     ) -> Dict[str, Any]:
         """
         Dispatches physical items for a confirmed order at Sortie Magasin and issues either
@@ -2250,8 +2254,10 @@ class BondLifecycleManager:
         Supports BOTH:
           - Product / Réf barcode tracking (decrements Inventory_Batches FIFO for Product_ID)
           - Unique Serial Number tracking (when scanned_code matches an IN_STOCK Product_Serials row)
+          - Admin-authorized forced physical exit (`force_admin_exit=True`) requiring valid
+            Administrator credentials and explicit authorization permission.
         """
-        if not scanned_items:
+        if not force_admin_exit and not scanned_items:
             raise ValueError("Au moins un article scanné est requis pour valider la sortie.")
 
         norm_doc_type = str(exit_doc_type or "BON_SORTIE").strip().upper()
@@ -2264,6 +2270,51 @@ class BondLifecycleManager:
             cursor = conn.cursor(dictionary=True)
             try:
                 self._safe_start_transaction(conn)
+
+                admin_username = None
+                if force_admin_exit:
+                    if not admin_user_id or not str(admin_pin_or_pwd or "").strip():
+                        raise SecurityViolationException(
+                            "Authentification Administrateur requise pour forcer la sortie physique."
+                        )
+                    cursor.execute(
+                        """
+                        SELECT User_ID, Username, Password, Role, Permissions
+                        FROM Users
+                        WHERE User_ID = %s AND Is_Active = 1
+                        """,
+                        (int(admin_user_id),),
+                    )
+                    admin = cursor.fetchone()
+                    if not admin:
+                        raise SecurityViolationException("Compte Administrateur introuvable ou inactif.")
+
+                    perms_raw = admin.get("Permissions") or {}
+                    if isinstance(perms_raw, str):
+                        import json
+                        try:
+                            perms_raw = json.loads(perms_raw)
+                        except Exception:
+                            perms_raw = {}
+
+                    allowed_keys = (
+                        "tab_desk_dispatch_force_auth",
+                        "tab_inv_stock_auth",
+                        "tab_desk_credit_auth",
+                        "CREDIT_ADMIN_AUTHORIZE",
+                    )
+                    has_force_perm = bool(
+                        isinstance(perms_raw, dict) and any(bool(perms_raw.get(k)) for k in allowed_keys)
+                    )
+                    if not has_force_perm:
+                        raise SecurityViolationException(
+                            "Sortie forcée refusée : ce compte ne dispose pas de la permission Administrateur requise."
+                        )
+
+                    stored_pwd = admin.get("Password") or admin.get("Password_Hash") or ""
+                    if not _verify_password_secret(str(admin_pin_or_pwd), stored_pwd):
+                        raise SecurityViolationException("Mot de passe / PIN Administrateur invalide.")
+                    admin_username = str(admin.get("Username") or f"User#{admin_user_id}")
 
                 cursor.execute(
                     """
@@ -2283,6 +2334,30 @@ class BondLifecycleManager:
                         f"Sortie physique non autorisée : La commande #{order_id} est annulée/rejetée ({st})."
                     )
 
+                items_to_dispatch = list(scanned_items or [])
+                if force_admin_exit and not items_to_dispatch:
+                    cursor.execute(
+                        """
+                        SELECT Line_ID, Product_ID, Quantity_Ordered, Quantity_Dispatched
+                        FROM Sales_Order_Lines_Theoretical
+                        WHERE Order_ID = %s
+                        FOR UPDATE
+                        """,
+                        (int(order_id),),
+                    )
+                    for l_row in cursor.fetchall() or []:
+                        rem_q = max(0, int(l_row.get("Quantity_Ordered") or 0) - int(l_row.get("Quantity_Dispatched") or 0))
+                        for _ in range(rem_q):
+                            items_to_dispatch.append(
+                                {
+                                    "order_line_id": int(l_row["Line_ID"]),
+                                    "product_id": int(l_row["Product_ID"]),
+                                    "scanned_code": "FORCE_ADMIN_EXIT",
+                                }
+                            )
+                if not items_to_dispatch:
+                    raise ValueError("Aucun article restant à sortir pour ce bon.")
+
                 # Resolve valid Invoice_ID if not provided
                 resolved_inv_id = int(invoice_id or 0)
                 if resolved_inv_id <= 0:
@@ -2297,6 +2372,10 @@ class BondLifecycleManager:
                 exit_num = f"{prefix}-{datetime.now().strftime('%Y%m%d')}-{order_id}-{int(datetime.now().timestamp() * 1000) % 10000:04d}"
                 gate_pass = f"GATE-{hashlib.sha1(exit_num.encode('utf-8')).hexdigest()[:12].upper()}"
                 doc_label = "Bon Rouge" if norm_doc_type == "BON_ROUGE" else "Bon de Sortie"
+                clean_reason = str(force_reason or "").strip() or "Sortie physique forcée par Administrateur"
+                logistics_note = f"Type: {norm_doc_type} ({doc_label})"
+                if force_admin_exit:
+                    logistics_note += f" | SORTIE FORCÉE ADMIN ({admin_username}, ID:{admin_user_id}) : {clean_reason}"
 
                 cursor.execute(
                     """
@@ -2311,16 +2390,17 @@ class BondLifecycleManager:
                         resolved_inv_id,
                         int(storekeeper_user_id),
                         gate_pass,
-                        f"Type: {norm_doc_type} ({doc_label})",
+                        logistics_note,
                     ),
                 )
                 exit_bond_id = cursor.lastrowid
 
                 seen_serials = set()
-                for scan in scanned_items:
+                for scan in items_to_dispatch:
                     line_id = int(scan["order_line_id"])
                     code_raw = str(scan.get("scanned_code") or scan.get("serial_number") or "").strip()
-                    sn_clean = SerialTrackingManager.sanitize_serial_number(code_raw) if code_raw else ""
+                    is_forced_item = force_admin_exit and code_raw.upper() in ("", "FORCE_ADMIN_EXIT")
+                    sn_clean = "" if is_forced_item else (SerialTrackingManager.sanitize_serial_number(code_raw) if code_raw else "")
 
                     cursor.execute(
                         """
@@ -2432,7 +2512,13 @@ class BondLifecycleManager:
                                 """,
                                 (batch_id,),
                             )
-                        note_detail = f"{doc_label} {exit_num} - Code: {code_raw or 'REF'} (Réf Commande #{order_id} | Prix: {unit_sale_ttc} DA)"
+                        if is_forced_item:
+                            note_detail = (
+                                f"{doc_label} {exit_num} - [SORTIE FORCÉE ADMIN: {admin_username}] "
+                                f"{clean_reason} (Réf Commande #{order_id} | Prix: {unit_sale_ttc} DA)"
+                            )
+                        else:
+                            note_detail = f"{doc_label} {exit_num} - Code: {code_raw or 'REF'} (Réf Commande #{order_id} | Prix: {unit_sale_ttc} DA)"
 
                     cursor.execute(
                         """

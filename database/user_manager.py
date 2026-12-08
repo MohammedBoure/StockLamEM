@@ -67,6 +67,7 @@ class UserManager:
             "tab_desk_order": True,
             "tab_desk_caisse": True,
             "tab_desk_dispatch": True,
+            "tab_desk_dispatch_force_auth": True,
             "tab_desk_sav": True,
             "tab_serial_registry": True,
             "CATALOG_VIEW_PRICING": True,

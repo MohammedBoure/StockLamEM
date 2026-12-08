@@ -12,7 +12,9 @@ from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QButtonGroup,
     QDialog,
+    QFormLayout,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -20,6 +22,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -29,15 +32,22 @@ from PySide6.QtWidgets import (
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
+from ui.navigation_permissions import has_permission
+from ui.theme_tokens import fit_dialog_to_screen
 from ui.widgets.appliance_desks._theme import (
+    AMBER_OUTLINE_QSS,
     BORDER_SUBTLE,
     BRAND_TEAL,
     BRAND_TEAL_TINT,
     BUREAUX_TABLE_QSS,
     CARD_BG,
+    FILTER_CHIP_QSS,
     INPUT_QSS,
     PRIMARY_CTA_QSS,
     SLATE_OUTLINE_QSS,
+    STATUS_WARN,
+    STATUS_WARN_BG,
+    STATUS_WARN_BORDER,
     TEXT_PRIMARY,
 )
 from ui.widgets.appliance_desks.bon_pdf_export import export_exit_bon_to_pdf
@@ -60,6 +70,269 @@ BON_ROUGE_CTA_QSS = """
         color: #94A3B8;
     }
 """
+
+
+_FORCE_AUTH_PERM_KEYS = (
+    "tab_desk_dispatch_force_auth",
+    "tab_inv_stock_auth",
+    "tab_desk_credit_auth",
+    "CREDIT_ADMIN_AUTHORIZE",
+)
+
+
+class DispatchAdminForceModal(QDialog):
+    """Administrator override dialog required to force physical stock exit without complete scanning."""
+
+    def __init__(
+        self,
+        order_num: str,
+        client_name: str,
+        remaining_units: int,
+        total_units: int,
+        data_manager: Any = None,
+        parent: Optional[QWidget] = None,
+    ):
+        super().__init__(parent)
+        self.setObjectName("DispatchAdminForceModal")
+        self.resize(500, 480)
+        self.setMinimumSize(360, 340)
+        self.setStyleSheet(
+            f"QDialog#DispatchAdminForceModal {{ background-color: {CARD_BG}; color: {TEXT_PRIMARY}; }}"
+            "QDialog#DispatchAdminForceModal QLabel { border: none; background: transparent; }"
+        )
+        self.data_manager = data_manager
+        self._order_num = str(order_num or "")
+        self._client_name = str(client_name or "")
+        self._remaining_units = int(remaining_units)
+        self._total_units = int(total_units)
+
+        self.approved = False
+        self.admin_user_id: Optional[int] = None
+        self.admin_secret = ""
+        self.selected_doc_type = "BON_SORTIE"
+        self.force_reason = ""
+
+        self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+        fit_dialog_to_screen(self)
+
+    def _init_ui(self) -> None:
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(20, 18, 20, 14)
+        layout.setSpacing(10)
+
+        hdr_row = QHBoxLayout()
+        hdr_row.setSpacing(8)
+        ic = QLabel()
+        ic.setPixmap(get_duotone_icon("shield_admin", 22).pixmap(22, 22))
+        hdr_row.addWidget(ic)
+        self.lbl_header = QLabel()
+        self.lbl_header.setWordWrap(True)
+        self.lbl_header.setStyleSheet(f"font-size: 14px; font-weight: 800; color: {STATUS_WARN};")
+        hdr_row.addWidget(self.lbl_header, 1)
+        layout.addLayout(hdr_row)
+
+        warn_card = QFrame()
+        warn_card.setObjectName("DispatchForceWarningCard")
+        warn_card.setStyleSheet(
+            f"QFrame#DispatchForceWarningCard {{ background-color: {STATUS_WARN_BG}; "
+            f"border: 1px solid {STATUS_WARN_BORDER}; border-radius: 6px; }}"
+            "QFrame#DispatchForceWarningCard QLabel { border: none; background: transparent; }"
+        )
+        warn_lay = QVBoxLayout(warn_card)
+        warn_lay.setContentsMargins(12, 8, 12, 8)
+        self.lbl_warn_desc = QLabel()
+        self.lbl_warn_desc.setWordWrap(True)
+        self.lbl_warn_desc.setStyleSheet(f"font-size: 12px; color: {TEXT_PRIMARY};")
+        warn_lay.addWidget(self.lbl_warn_desc)
+        layout.addWidget(warn_card)
+
+        summary = QFrame()
+        summary.setObjectName("DispatchForceSummaryCard")
+        summary.setStyleSheet(
+            f"QFrame#DispatchForceSummaryCard {{ background-color: #F8FAFC; "
+            f"border: 1px solid {BORDER_SUBTLE}; border-radius: 6px; }}"
+            "QFrame#DispatchForceSummaryCard QLabel { border: none; background: transparent; }"
+        )
+        form = QFormLayout(summary)
+        form.setContentsMargins(12, 8, 12, 8)
+        form.setSpacing(6)
+        self.lbl_cap_bon = QLabel()
+        self.lbl_val_bon = QLabel()
+        form.addRow(self.lbl_cap_bon, self.lbl_val_bon)
+        self.lbl_cap_client = QLabel()
+        self.lbl_val_client = QLabel()
+        form.addRow(self.lbl_cap_client, self.lbl_val_client)
+        self.lbl_cap_rem = QLabel()
+        self.lbl_val_rem = QLabel()
+        form.addRow(self.lbl_cap_rem, self.lbl_val_rem)
+        layout.addWidget(summary)
+
+        # Exit document type selector (Bon de Sortie vs Bon Rouge)
+        self.lbl_doc_type = QLabel()
+        self.lbl_doc_type.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        layout.addWidget(self.lbl_doc_type)
+
+        doc_row = QHBoxLayout()
+        doc_row.setSpacing(8)
+        self._doc_group = QButtonGroup(self)
+        self._doc_group.setExclusive(True)
+        self.btn_doc_sortie = QPushButton()
+        self.btn_doc_sortie.setCheckable(True)
+        self.btn_doc_sortie.setChecked(True)
+        self.btn_doc_sortie.setFixedHeight(32)
+        self.btn_doc_sortie.setCursor(Qt.PointingHandCursor)
+        self.btn_doc_sortie.setStyleSheet(FILTER_CHIP_QSS)
+        self._doc_group.addButton(self.btn_doc_sortie)
+        doc_row.addWidget(self.btn_doc_sortie)
+
+        self.btn_doc_rouge = QPushButton()
+        self.btn_doc_rouge.setCheckable(True)
+        self.btn_doc_rouge.setFixedHeight(32)
+        self.btn_doc_rouge.setCursor(Qt.PointingHandCursor)
+        self.btn_doc_rouge.setStyleSheet(FILTER_CHIP_QSS)
+        self._doc_group.addButton(self.btn_doc_rouge)
+        doc_row.addWidget(self.btn_doc_rouge)
+        doc_row.addStretch(1)
+        layout.addLayout(doc_row)
+
+        self.lbl_reason = QLabel()
+        self.lbl_reason.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
+        layout.addWidget(self.lbl_reason)
+        self.txt_reason = QLineEdit()
+        self.txt_reason.setFixedHeight(34)
+        self.txt_reason.setStyleSheet(INPUT_QSS)
+        layout.addWidget(self.txt_reason)
+
+        self.lbl_admin_user = QLabel()
+        self.lbl_admin_user.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
+        layout.addWidget(self.lbl_admin_user)
+        self.txt_admin_user = QLineEdit("admin")
+        self.txt_admin_user.setFixedHeight(34)
+        self.txt_admin_user.setStyleSheet(INPUT_QSS)
+        layout.addWidget(self.txt_admin_user)
+
+        self.lbl_admin_pin = QLabel()
+        self.lbl_admin_pin.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
+        layout.addWidget(self.lbl_admin_pin)
+        self.txt_admin_pin = QLineEdit()
+        self.txt_admin_pin.setFixedHeight(34)
+        self.txt_admin_pin.setEchoMode(QLineEdit.Password)
+        self.txt_admin_pin.setStyleSheet(INPUT_QSS)
+        self.txt_admin_pin.returnPressed.connect(self._verify_credentials)
+        layout.addWidget(self.txt_admin_pin)
+        layout.addStretch(1)
+
+        scroll.setWidget(body)
+        outer.addWidget(scroll, 1)
+
+        btn_bar = QFrame()
+        btn_bar.setObjectName("DispatchForceBtnBar")
+        btn_bar.setStyleSheet(
+            f"QFrame#DispatchForceBtnBar {{ background-color: #F8FAFC; border-top: 1px solid {BORDER_SUBTLE}; }}"
+        )
+        btn_box = QHBoxLayout(btn_bar)
+        btn_box.setContentsMargins(16, 10, 16, 12)
+        btn_box.setSpacing(10)
+        btn_box.addStretch(1)
+
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setFixedHeight(38)
+        self.btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_cancel.clicked.connect(self.reject)
+        btn_box.addWidget(self.btn_cancel)
+
+        self.btn_authorize = QPushButton()
+        self.btn_authorize.setIcon(get_duotone_icon("shield_admin_white", 16))
+        self.btn_authorize.setIconSize(QSize(16, 16))
+        self.btn_authorize.setCursor(Qt.PointingHandCursor)
+        self.btn_authorize.setFixedHeight(38)
+        self.btn_authorize.setStyleSheet(BON_ROUGE_CTA_QSS)
+        self.btn_authorize.clicked.connect(self._verify_credentials)
+        btn_box.addWidget(self.btn_authorize)
+        outer.addWidget(btn_bar)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        fit_dialog_to_screen(self, center=True)
+        QTimer.singleShot(30, self.txt_admin_pin.setFocus)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.dispatch_scan.force_modal.window_title"))
+        self.lbl_header.setText(tr("desks.dispatch_scan.force_modal.header_title"))
+        self.lbl_warn_desc.setText(tr("desks.dispatch_scan.force_modal.warn_desc"))
+        self.lbl_cap_bon.setText(tr("desks.dispatch_scan.force_modal.lbl_bon"))
+        self.lbl_val_bon.setText(f"<b>{self._order_num}</b>")
+        self.lbl_cap_client.setText(tr("desks.dispatch_scan.force_modal.lbl_client"))
+        self.lbl_val_client.setText(f"<b>{self._client_name}</b>")
+        self.lbl_cap_rem.setText(tr("desks.dispatch_scan.force_modal.lbl_remaining"))
+        rem_txt = tr(
+            "desks.dispatch_scan.force_modal.remaining_val",
+            rem=self._remaining_units,
+            total=self._total_units,
+        )
+        self.lbl_val_rem.setText(f"<b style='color:#B45309;'>{rem_txt}</b>")
+        self.lbl_doc_type.setText(tr("desks.dispatch_scan.force_modal.lbl_doc_type"))
+        self.btn_doc_sortie.setText(tr("desks.dispatch_scan.force_modal.doc_sortie"))
+        self.btn_doc_rouge.setText(tr("desks.dispatch_scan.force_modal.doc_rouge"))
+        self.lbl_reason.setText(tr("desks.dispatch_scan.force_modal.lbl_reason"))
+        self.txt_reason.setPlaceholderText(tr("desks.dispatch_scan.force_modal.reason_placeholder"))
+        self.lbl_admin_user.setText(tr("desks.dispatch_scan.force_modal.lbl_admin_user"))
+        self.lbl_admin_pin.setText(tr("desks.dispatch_scan.force_modal.lbl_admin_pin"))
+        self.txt_admin_pin.setPlaceholderText(tr("desks.dispatch_scan.force_modal.pin_placeholder"))
+        self.btn_cancel.setText(tr("desks.dispatch_scan.force_modal.btn_cancel"))
+        self.btn_authorize.setText(tr("desks.dispatch_scan.force_modal.btn_authorize"))
+
+    @staticmethod
+    def user_can_force_dispatch(user: Any) -> bool:
+        if not isinstance(user, dict):
+            return False
+        return any(has_permission(user, key) for key in _FORCE_AUTH_PERM_KEYS)
+
+    def _verify_credentials(self) -> None:
+        secret = self.txt_admin_pin.text().strip()
+        username = self.txt_admin_user.text().strip() or "admin"
+        if not secret:
+            QMessageBox.warning(
+                self,
+                tr("desks.dispatch_scan.force_modal.msg_required_title"),
+                tr("desks.dispatch_scan.force_modal.msg_required_body"),
+            )
+            self.txt_admin_pin.setFocus()
+            return
+
+        if self.data_manager and hasattr(self.data_manager, "users"):
+            try:
+                user = self.data_manager.users.authenticate(username, secret)
+            except Exception:
+                user = None
+            if user and self.user_can_force_dispatch(user):
+                self.approved = True
+                self.admin_user_id = int(user.get("User_ID") or 1)
+                self.admin_secret = secret
+                self.selected_doc_type = "BON_ROUGE" if self.btn_doc_rouge.isChecked() else "BON_SORTIE"
+                self.force_reason = self.txt_reason.text().strip() or tr("desks.dispatch_scan.force_modal.default_reason")
+                self.accept()
+                return
+
+        QMessageBox.critical(
+            self,
+            tr("desks.dispatch_scan.force_modal.msg_denied_title"),
+            tr("desks.dispatch_scan.force_modal.msg_denied_body"),
+        )
+        self.txt_admin_pin.clear()
+        self.txt_admin_pin.setFocus()
 
 
 class DispatchBonScanDialog(QDialog):
@@ -344,6 +617,15 @@ class DispatchBonScanDialog(QDialog):
             self.btn_reprint_rouge.clicked.connect(lambda: self._export_completed_pdf("BON_ROUGE"))
             footer.addWidget(self.btn_reprint_rouge)
         else:
+            self.btn_force_admin_exit = QPushButton()
+            self.btn_force_admin_exit.setIcon(get_duotone_icon("shield_admin", 16))
+            self.btn_force_admin_exit.setIconSize(QSize(16, 16))
+            self.btn_force_admin_exit.setFixedHeight(42)
+            self.btn_force_admin_exit.setCursor(Qt.PointingHandCursor)
+            self.btn_force_admin_exit.setStyleSheet(AMBER_OUTLINE_QSS)
+            self.btn_force_admin_exit.clicked.connect(self._force_admin_dispatch)
+            footer.addWidget(self.btn_force_admin_exit)
+
             self.btn_confirm_sortie = QPushButton()
             self.btn_confirm_sortie.setIcon(get_duotone_icon("print_white", 16))
             self.btn_confirm_sortie.setIconSize(QSize(16, 16))
@@ -420,6 +702,7 @@ class DispatchBonScanDialog(QDialog):
             self.btn_reprint_sortie.setText(tr("desks.dispatch_scan.btn_reprint_sortie"))
             self.btn_reprint_rouge.setText(tr("desks.dispatch_scan.btn_reprint_rouge"))
         else:
+            self.btn_force_admin_exit.setText(tr("desks.dispatch_scan.btn_force_admin_exit"))
             self.btn_confirm_sortie.setText(tr("desks.dispatch_scan.btn_confirm_sortie"))
             self.btn_confirm_rouge.setText(tr("desks.dispatch_scan.btn_confirm_rouge"))
         self._refresh_table()
@@ -635,18 +918,22 @@ class DispatchBonScanDialog(QDialog):
             self.btn_confirm_rouge.setToolTip(
                 tr("desks.dispatch_scan.tip_confirm_rouge") if all_complete else tip_disabled
             )
+            self.btn_force_admin_exit.setEnabled(total_req > 0 and not all_complete)
+            self.btn_force_admin_exit.setToolTip(
+                tr("desks.dispatch_scan.tip_force_already_complete")
+                if all_complete
+                else tr("desks.dispatch_scan.tip_force_admin_exit")
+            )
 
-    def _confirm_dispatch(self, exit_doc_type: str) -> None:
-        scans_payload: List[Dict[str, Any]] = []
-        for st in self._line_states:
-            for code in st["scanned_codes"]:
-                scans_payload.append(
-                    {
-                        "order_line_id": st["line_id"],
-                        "product_id": st["product_id"],
-                        "scanned_code": code,
-                    }
-                )
+    def _submit_dispatch_payload(
+        self,
+        exit_doc_type: str,
+        scans_payload: List[Dict[str, Any]],
+        force_admin_exit: bool = False,
+        admin_user_id: Optional[int] = None,
+        admin_pin_or_pwd: str = "",
+        force_reason: str = "",
+    ) -> None:
         if not scans_payload:
             return
 
@@ -657,13 +944,23 @@ class DispatchBonScanDialog(QDialog):
         try:
             if self.data_manager and hasattr(self.data_manager, "bonds"):
                 uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
-                res = self.data_manager.bonds.validate_and_dispatch_items(
-                    order_id=order_id,
-                    invoice_id=invoice_id,
-                    storekeeper_user_id=uid,
-                    scanned_items=scans_payload,
-                    exit_doc_type=exit_doc_type,
-                )
+                kwargs: Dict[str, Any] = {
+                    "order_id": order_id,
+                    "invoice_id": invoice_id,
+                    "storekeeper_user_id": uid,
+                    "scanned_items": scans_payload,
+                    "exit_doc_type": exit_doc_type,
+                }
+                if force_admin_exit:
+                    kwargs.update(
+                        {
+                            "force_admin_exit": True,
+                            "admin_user_id": admin_user_id,
+                            "admin_pin_or_pwd": admin_pin_or_pwd,
+                            "force_reason": force_reason,
+                        }
+                    )
+                res = self.data_manager.bonds.validate_and_dispatch_items(**kwargs)
             else:
                 pfx = "BRG" if exit_doc_type == "BON_ROUGE" else "BS"
                 res = {
@@ -706,6 +1003,71 @@ class DispatchBonScanDialog(QDialog):
             self.accept()
         except Exception as err:
             QMessageBox.critical(self, tr("desks.dispatch_scan.msg_error_title", doc_label=doc_label), str(err))
+
+    def _confirm_dispatch(self, exit_doc_type: str) -> None:
+        scans_payload: List[Dict[str, Any]] = []
+        for st in self._line_states:
+            for code in st["scanned_codes"]:
+                scans_payload.append(
+                    {
+                        "order_line_id": st["line_id"],
+                        "product_id": st["product_id"],
+                        "scanned_code": code,
+                    }
+                )
+        self._submit_dispatch_payload(exit_doc_type, scans_payload)
+
+    def _force_admin_dispatch(self) -> None:
+        if self.is_completed:
+            return
+        total_req = sum(int(st["qty_required"]) for st in self._line_states)
+        total_done = sum(len(st["scanned_codes"]) for st in self._line_states)
+        remaining = max(0, total_req - total_done)
+        if remaining <= 0:
+            return
+
+        client_name = str(self.order_data.get("Client_Name") or tr("desks.dispatch_scan.client_walkin"))
+        auth_dlg = DispatchAdminForceModal(
+            order_num=self._ord_num,
+            client_name=client_name,
+            remaining_units=remaining,
+            total_units=total_req,
+            data_manager=self.data_manager,
+            parent=self,
+        )
+        if auth_dlg.exec() != QDialog.Accepted or not auth_dlg.approved:
+            return
+
+        scans_payload: List[Dict[str, Any]] = []
+        forced_marker = tr("desks.dispatch_scan.force_forced_marker")
+        for st in self._line_states:
+            for code in st["scanned_codes"]:
+                scans_payload.append(
+                    {
+                        "order_line_id": st["line_id"],
+                        "product_id": st["product_id"],
+                        "scanned_code": code,
+                    }
+                )
+            missing = max(0, int(st["qty_required"]) - len(st["scanned_codes"]))
+            for _ in range(missing):
+                scans_payload.append(
+                    {
+                        "order_line_id": st["line_id"],
+                        "product_id": st["product_id"],
+                        "scanned_code": "FORCE_ADMIN_EXIT",
+                    }
+                )
+                st["scanned_codes"].append(forced_marker)
+
+        self._submit_dispatch_payload(
+            exit_doc_type=auth_dlg.selected_doc_type,
+            scans_payload=scans_payload,
+            force_admin_exit=True,
+            admin_user_id=auth_dlg.admin_user_id,
+            admin_pin_or_pwd=auth_dlg.admin_secret,
+            force_reason=auth_dlg.force_reason,
+        )
 
     def _export_completed_pdf(self, exit_doc_type: str) -> None:
         exit_num = str(self.order_data.get("Exit_Bond_Number") or f"BS-{self.order_data.get('Order_ID', 0)}")

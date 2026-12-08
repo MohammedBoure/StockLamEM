@@ -16,6 +16,8 @@ This test suite enforces strict software quality gatekeeping across:
 ## 2. Itemized Breakdown of Test Files & Harness Modules
 
 ### 2.1. Specialized Appliance Retail, Concurrency & Security Gatekeeping
+- **`test_dispatch_admin_force_exit.py`**:
+  - *Scope*: Verifies Admin-authorized forced physical dispatch (`Sortie Forcée (Admin)`) in `DispatchBonScanDialog` (`DispatchAdminForceModal`) and `BondLifecycleManager.validate_and_dispatch_items(force_admin_exit=True)`, including permission registration (`tab_desk_dispatch_force_auth`), strict denial of non-admin or unpermitted accounts and invalid secrets, Arabic RTL / small-screen layout fit, merging of partial scans with `FORCE_ADMIN_EXIT` markers, FIFO `Inventory_Batches` deduction, and `Delivery_Exit_Bonds` / `Stock_Movement_Log` audit logging.
 - **`test_pdf_a4_a5_bilingual_settings.py`**:
   - *Scope*: Verifies independent PDF document paper size (`A4` / `A5`) and print language (`fr` / `ar` RTL) settings stored in `pdf.json` decoupled from `general.json` UI language (`SettingsTab` & `PdfConfigDialog`), verifies real PDF page point dimensions and QtPdf rendering across `export_order_bon_to_pdf`, `export_exit_bon_to_pdf`, `export_sav_bon_to_pdf`, and `ClientStatementDialog` (`A5-AR` and `A4-FR`), and verifies removal of `btn_bind_scanner` plus clean RTL/LTR close button geometry on `OrderDeskWidget`.
 - **`test_ui_consistency_overhaul.py`**:

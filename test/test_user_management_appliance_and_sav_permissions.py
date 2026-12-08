@@ -55,6 +55,7 @@ class UserPermissionsDefinitionTests(unittest.TestCase):
             "tab_desk_caisse",
             "tab_desk_dispatch",
             "tab_desk_credit_auth",
+            "tab_desk_dispatch_force_auth",
         ]
         self.assertEqual(list(perms.keys()), expected_perms)
 
