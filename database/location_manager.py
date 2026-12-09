@@ -267,3 +267,18 @@ class LocationManager:
         except Exception as e:
             logging.error(f"Error in _is_descendant: {e}")
             return False
+
+    @staticmethod
+    def resolve_default_location_id(cursor) -> int:
+        """Return the first active location ID or create a default location."""
+        cursor.execute(
+            "SELECT Location_ID FROM Locations WHERE Deleted_At IS NULL ORDER BY Location_ID ASC LIMIT 1"
+        )
+        row = cursor.fetchone()
+        if row:
+            return int(row[0] if not isinstance(row, dict) else row["Location_ID"])
+        cursor.execute(
+            "INSERT INTO Locations (Location_Name, Temperature_Zone) VALUES (%s, %s)",
+            ("Stock Principal", "Room Temp"),
+        )
+        return int(cursor.lastrowid)

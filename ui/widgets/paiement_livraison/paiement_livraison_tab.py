@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional
 
 from PySide6.QtWidgets import QWidget
 
+from i18n import tr
 from ui.widgets.versement.bon_payments_workspace import BonPaymentsWorkspaceWidget
 
 
@@ -21,11 +22,16 @@ class PaiementLivraisonTab(BonPaymentsWorkspaceWidget):
             data_manager=data_manager,
             current_user=current_user,
             bond_type="BON_LIVRAISON",
-            title="Gestion des Paiements Livraison",
-            subtitle="Suivi des bons de livraison, ajout direct d'un paiement et modification des montants versés",
+            title=tr("paiement_livraison.title"),
+            subtitle=tr("paiement_livraison.subtitle"),
             icon_name="truck_delivery",
-            add_button_text="Paiement",
-            add_dialog_title="Ajouter un Paiement Livraison",
-            manage_dialog_title="Gérer les Paiements du Bon de Livraison",
+            add_button_text=tr("paiement_livraison.add_button_text"),
+            add_dialog_title=tr("paiement_livraison.add_dialog_title"),
+            manage_dialog_title=tr("paiement_livraison.manage_dialog_title"),
+            title_key="paiement_livraison.title",
+            subtitle_key="paiement_livraison.subtitle",
+            add_button_key="paiement_livraison.add_button_text",
+            add_dialog_title_key="paiement_livraison.add_dialog_title",
+            manage_dialog_title_key="paiement_livraison.manage_dialog_title",
             parent=parent,
         )

@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QScrollArea,
 from PySide6.QtCore import QDate, QSize, Qt
 from PySide6.QtGui import QColor
 
+from i18n import get_translator, is_rtl, tr
 from ui.icons import get_duotone_icon
 
 try:
@@ -16,16 +17,22 @@ except ImportError:
 
 from .overview_tab import OverviewTab 
 from .alerts_section import AlertsSection, is_stock_alert
-from .consumption_reports import ConsumptionReportSection
-from .statistics_tabs import StockValuationTab, WasteAnalysisTab
-from .family_reception_tab import FamilyReceptionTab
 from .monthly_profit_tab import MonthlyProfitTab
 
 class DashboardTab(QWidget):
     def __init__(self, data_manager):
         super().__init__()
         self.data_manager = data_manager
-        
+        self._last_alerts_count = None
+        self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+        # التحديث الأولي
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(100, self.refresh_all)
+
+    def init_ui(self):
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
@@ -40,18 +47,22 @@ class DashboardTab(QWidget):
             f"QFrame#DashboardToolbar {{ background-color: {CARD_BG}; border-bottom: 1px solid {BORDER_HAIRLINE}; }}"
             "QFrame#DashboardToolbar QLabel { border: none; background: transparent; }"
         )
-        toolbar.setFixedHeight(46)
+        toolbar.setMinimumHeight(48)
         tool_layout = QHBoxLayout(toolbar)
-        tool_layout.setContentsMargins(15, 2, 15, 2)
+        tool_layout.setContentsMargins(15, 4, 15, 4)
 
         self.date_from = QDateEdit(QDate.currentDate().addDays(-30))
         self.date_to = QDateEdit(QDate.currentDate())
         for d in [self.date_from, self.date_to]:
             d.setCalendarPopup(True)
-            d.setFixedWidth(120)
-            d.setStyleSheet(f"padding: 4px 6px; border: 1px solid {BORDER_CONTROL}; border-radius: 6px;")
+            d.setMinimumWidth(134)
+            d.setMinimumHeight(34)
+            d.setStyleSheet(
+                f"QDateEdit {{ background: #FFFFFF; padding: 4px 26px 4px 8px; border: 1px solid {BORDER_CONTROL}; border-radius: 6px; min-height: 22px; }}"
+                "QDateEdit::drop-down { subcontrol-origin: border; subcontrol-position: center right; width: 24px; border: none; background: transparent; }"
+            )
 
-        self.btn_refresh = QPushButton("Actualiser")
+        self.btn_refresh = QPushButton()
         self.btn_refresh.setIcon(get_duotone_icon("refresh_white", 15))
         self.btn_refresh.setIconSize(QSize(15, 15))
         self.btn_refresh.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -62,10 +73,12 @@ class DashboardTab(QWidget):
         tool_layout.addStretch()
         cal_icon = QLabel()
         cal_icon.setPixmap(get_duotone_icon("calendar", 16).pixmap(16, 16))
+        self.lbl_from = QLabel()
+        self.lbl_to = QLabel()
         tool_layout.addWidget(cal_icon)
-        tool_layout.addWidget(QLabel("Du:"))
+        tool_layout.addWidget(self.lbl_from)
         tool_layout.addWidget(self.date_from)
-        tool_layout.addWidget(QLabel("Au:"))
+        tool_layout.addWidget(self.lbl_to)
         tool_layout.addWidget(self.date_to)
         tool_layout.addSpacing(10)
         tool_layout.addWidget(self.btn_refresh)
@@ -96,25 +109,59 @@ class DashboardTab(QWidget):
         self.page_overview = OverviewTab(stats_manager=self.data_manager.stats if hasattr(self.data_manager, 'stats') else None)
         
         # باقي الصفحات
-        self.page_monthly_profit = MonthlyProfitTab(data_manager)
-        self.page_family_reception = FamilyReceptionTab(data_manager)
-        self.page_valuation = StockValuationTab()
-        self.page_consumption = ConsumptionReportSection(data_manager.stats)
-        self.page_waste = WasteAnalysisTab()
+        self.page_monthly_profit = MonthlyProfitTab(self.data_manager)
         self.page_alerts = AlertsSection()
 
         content_layout.addWidget(self.tabs)
         main_layout.addWidget(content_container)
-        
-        # التحديث الأولي
-        from PySide6.QtCore import QTimer
-        QTimer.singleShot(100, self.refresh_all)
+
+    def retranslate_tab_titles(self):
+        tab_keys = (
+            (getattr(self, "page_overview", None), "tabs_main.dashboard.overview"),
+            (getattr(self, "page_monthly_profit", None), "tabs_main.dashboard.monthly_profit"),
+        )
+        for widget, key in tab_keys:
+            if widget is not None:
+                idx = self.tabs.indexOf(widget)
+                if idx != -1:
+                    self.tabs.setTabText(idx, tr(key))
+
+        if hasattr(self, "page_alerts") and self.page_alerts is not None:
+            idx_alerts = self.tabs.indexOf(self.page_alerts)
+            if idx_alerts != -1:
+                if self._last_alerts_count is not None:
+                    self.tabs.setTabText(idx_alerts, tr("tabs_main.dashboard.alerts_count", count=self._last_alerts_count))
+                else:
+                    self.tabs.setTabText(idx_alerts, tr("tabs_main.dashboard.alerts"))
+
+    def retranslate_ui(self):
+        rtl = is_rtl()
+        direction = Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+        d_pad = "4px 8px 4px 26px" if rtl else "4px 26px 4px 8px"
+        d_pos = "center left" if rtl else "center right"
+        for d in (self.date_from, self.date_to):
+            d.setStyleSheet(
+                f"QDateEdit {{ background: #FFFFFF; padding: {d_pad}; border: 1px solid #CBD5E1; border-radius: 6px; min-height: 22px; }}"
+                f"QDateEdit::drop-down {{ subcontrol-origin: border; subcontrol-position: {d_pos}; width: 24px; border: none; background: transparent; }}"
+            )
+
+        self.lbl_from.setText(tr("dashboard.toolbar.from_label"))
+        self.lbl_to.setText(tr("dashboard.toolbar.to_label"))
+        if self.btn_refresh.isEnabled():
+            self.btn_refresh.setText(tr("dashboard.toolbar.refresh"))
+            self.btn_refresh.setToolTip("")
+        else:
+            self.btn_refresh.setText(tr("dashboard.toolbar.loading"))
+            self.btn_refresh.setToolTip(tr("dashboard.toolbar.refreshing_tooltip"))
+
+        self.retranslate_tab_titles()
 
     def refresh_all(self):
         if not self.btn_refresh.isEnabled(): return
         self.btn_refresh.setEnabled(False)
-        self.btn_refresh.setToolTip("Actualisation des données en cours...")
-        self.btn_refresh.setText("Chargement...")
+        self.btn_refresh.setToolTip(tr("dashboard.toolbar.refreshing_tooltip"))
+        self.btn_refresh.setText(tr("dashboard.toolbar.loading"))
         QApplication.processEvents()
 
         if plt: plt.close('all')
@@ -149,41 +196,27 @@ class DashboardTab(QWidget):
             # 2. التبويبات الأخرى
             if hasattr(self, "page_monthly_profit"):
                 self.page_monthly_profit.set_period_dates(self.date_from.date(), self.date_to.date(), refresh_now=True)
-            self.page_valuation.refresh(self.data_manager.stats)
-            self.page_consumption.update_params(self.date_from.date(), self.date_to.date())
-            self.page_consumption.refresh_report()
-            self.page_waste.refresh(self.data_manager.stats, d1_str, d2_str)
             
             alerts = self.data_manager.stats.get_active_alerts()
             alerts = [alert for alert in alerts if is_stock_alert(alert)]
             self.page_alerts.update_alerts(alerts)
 
+            self._last_alerts_count = len(alerts)
             idx_alerts = self.tabs.indexOf(self.page_alerts)
-
             if idx_alerts != -1:
                 crit_count = sum(1 for a in alerts if a.get('Criticality') == 'High')
+                self.tabs.setTabText(idx_alerts, tr("tabs_main.dashboard.alerts_count", count=len(alerts)))
                 if crit_count > 0:
-                    self.tabs.setTabText(idx_alerts, f"Alertes ({len(alerts)})")
                     self.tabs.tabBar().setTabTextColor(idx_alerts, QColor("#c0392b"))
                 else:
-                    self.tabs.setTabText(idx_alerts, "Alertes (0)")
                     self.tabs.tabBar().setTabTextColor(idx_alerts, QColor("#27ae60"))
-            
-            # تلوين تبويب التنبيهات (الاندكس 5 لأننا أضفنا 6 تبويبات والترتيب يبدأ من 0)
-            crit_count = sum(1 for a in alerts if a.get('Criticality') == 'High')
-            idx_alerts = 5
-            if crit_count > 0:
-                self.tabs.setTabText(idx_alerts, f"Alertes ({len(alerts)})")
-                self.tabs.tabBar().setTabTextColor(idx_alerts, QColor("#c0392b"))
-            else:
-                self.tabs.setTabText(idx_alerts, "Alertes (0)")
-                self.tabs.tabBar().setTabTextColor(idx_alerts, QColor("#27ae60"))
         except Exception as e:
             logging.error(f"Dashboard Refresh Error: {e}", exc_info=True)
             from PySide6.QtWidgets import QMessageBox
-            QMessageBox.warning(self, "Erreur", f"Erreur lors de l'actualisation: {str(e)}")
+            QMessageBox.warning(self, tr("common.error"), tr("dashboard.messages.refresh_error", error=str(e)))
         
         finally:
             self.btn_refresh.setEnabled(True)
-            self.btn_refresh.setText("ACTUALISER")
+            self.btn_refresh.setToolTip("")
+            self.btn_refresh.setText(tr("dashboard.toolbar.refresh"))
             gc.collect()

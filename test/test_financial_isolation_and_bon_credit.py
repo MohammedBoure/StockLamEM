@@ -562,8 +562,8 @@ def test_bon_credit_admin_auth_and_credit_limit_enforcement():
     db = FinancialAndSAVMockDB()
     bond_mgr = BondLifecycleManager(db)
 
-    # 1. Non-admin user (#5) attempting to authorize -> SecurityViolationException
-    with pytest.raises(SecurityViolationException, match="Admin role required"):
+    # 1. Non-authorized user (#5) attempting to authorize -> SecurityViolationException
+    with pytest.raises(SecurityViolationException, match="Permission required"):
         bond_mgr.authorize_bon_credit(
             order_id=201,
             cashier_user_id=5,

@@ -10,18 +10,20 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QDateEdit,
     QTreeWidget, QTreeWidgetItem, QSpinBox, QPushButton,
     QFrame, QHeaderView, QCheckBox, QCompleter, QAbstractItemView,
-    QDoubleSpinBox,QTableWidget
+    QDoubleSpinBox, QTableWidget, QWidget, QSizePolicy
 )
 from PySide6.QtCore import Qt, QDate, QLocale
 from PySide6.QtGui import QFont, QPixmap, QPainter, QBrush, QPen, QColor, QIcon
 
 from .auto_select_widgets import AutoSelectLineEdit, AutoSelectSpinBox, AutoSelectDoubleSpinBox
 from ..location_tree_combo import LocationTreeComboBox
+from ui.widgets.flow_layout import FlowLayout
 from ui.theme_tokens import (
     BRAND_TEAL, SUBTLE_BG, CARD_BG, BORDER_HAIRLINE, TEXT_PRIMARY, TEXT_MUTED,
     STATUS_INFO, CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, AMBER_OUTLINE_QSS,
     SECONDARY_OUTLINE_QSS, set_enabled_with_reason,
 )
+from i18n import get_translator, is_rtl, tr
 
 
 class ReceptionDialogUIMixin:
@@ -29,21 +31,18 @@ class ReceptionDialogUIMixin:
 
     def create_widgets(self):
         self.invoice_ref = AutoSelectLineEdit()
-        self.invoice_ref.setPlaceholderText("Ex: FACT-2024-001")
-
+        self.invoice_ref.setMinimumWidth(135)
         self.bl_ref = AutoSelectLineEdit()
-        self.bl_ref.setPlaceholderText("Ex: BL-2024-001")
+        self.bl_ref.setMinimumWidth(135)
 
-        self.btn_validate_ref = QPushButton(" Valider & Verrouiller")
+        self.btn_validate_ref = QPushButton()
         self.btn_validate_ref.setIcon(qta.icon('fa5s.check-circle', color='white'))
         self.btn_validate_ref.setCursor(Qt.PointingHandCursor)
         self.btn_validate_ref.setMinimumHeight(34)
-        self.btn_validate_ref.setToolTip("Valider les références pour commencer")
         self.btn_validate_ref.setStyleSheet(PRIMARY_CTA_QSS)
 
         self.btn_unlock_header = QPushButton("")
         self.btn_unlock_header.setIcon(qta.icon('fa5s.pen', color='#B45309'))
-        self.btn_unlock_header.setToolTip("Modifier les informations de l'en-tête")
         self.btn_unlock_header.setCursor(Qt.PointingHandCursor)
         self.btn_unlock_header.setVisible(False)
         self.btn_unlock_header.setFixedSize(32, 32)
@@ -51,6 +50,8 @@ class ReceptionDialogUIMixin:
 
         self.reception_date = QDateEdit(QDate.currentDate())
         self.reception_date.setCalendarPopup(True)
+        self.reception_date.setDisplayFormat("yyyy-MM-dd")
+        self.reception_date.setMinimumWidth(128)
 
         self.cb_supplier = QComboBox()
         self.cb_supplier.setEditable(True)
@@ -59,7 +60,7 @@ class ReceptionDialogUIMixin:
         sup_completer = self.cb_supplier.completer()
         sup_completer.setFilterMode(Qt.MatchContains)
         sup_completer.setCaseSensitivity(Qt.CaseInsensitive)
-        self.cb_supplier.addItem("--- Choisir un Fournisseur ---", None)
+        self.cb_supplier.addItem(tr("procurement.reception_dialog.choose_supplier"), None)
         suppliers_list = []
         sup_mgr = getattr(self.manager, 'suppliers', None)
         if not sup_mgr and self.parent() and hasattr(self.parent(), 'manager'):
@@ -88,6 +89,7 @@ class ReceptionDialogUIMixin:
         self.cb_product = QComboBox()
         self.cb_product.setEditable(True)
         self.cb_product.setInsertPolicy(QComboBox.NoInsert)
+        self.cb_product.setMinimumWidth(260)
         completer = self.cb_product.completer()
         completer.setFilterMode(Qt.MatchContains)
         completer.setCaseSensitivity(Qt.CaseInsensitive)
@@ -122,48 +124,17 @@ class ReceptionDialogUIMixin:
         for p in all_products:
             brand = p.get('Manuf_Name') or "---"
             ref = p.get('All_Refs') or p.get('Primary_Ref') or p.get('Manuf_Cat_No') or p.get('Reference') or p.get('Product_Code') or p.get('Barcode') or "---"
-            self.cb_product.addItem(f"{p['Product_Name']}  |  Réf: {ref}  ({brand})", p)
+            bc = str(p.get('Barcode') or '').strip()
+            bc_part = f"  |  {bc}" if (bc and bc != str(ref)) else ""
+            self.cb_product.addItem(
+                f"{p['Product_Name']}  |  {tr('procurement.reception_dialog.product_ref_prefix')}: {ref}{bc_part}  ({brand})",
+                p,
+            )
 
-        self.cb_ref = QComboBox()
-        set_enabled_with_reason(self.cb_ref, False, "Sélectionnez d'abord un produit.")
-        self.cb_ref.addItem("--- Réf ---", "")
-
-        self.btn_add_ref = QPushButton("+")
-        self.btn_add_ref.setFixedSize(28, 26)
-        self.btn_add_ref.setCursor(Qt.PointingHandCursor)
-        self.btn_add_ref.setEnabled(False)
-        self.btn_add_ref.setToolTip("Sélectionnez d'abord un produit pour définir sa Réf.")
-        self.btn_add_ref.setStyleSheet(
-            "QPushButton { background-color: #e6f4f1; color: #007572; border: 1px solid #007572; "
-            "border-radius: 4px; font-weight: bold; font-size: 14px; padding: 0px; margin: 0px; }"
-            "QPushButton:hover { background-color: #007572; color: white; }"
-            "QPushButton:disabled { background-color: #f1f5f9; color: #94a3b8; border-color: #cbd5e1; }"
-        )
-
-        # Product Color / Finish
-        self.cb_color = QComboBox()
-        self.cb_color.setEditable(True)
-        self.cb_color.setInsertPolicy(QComboBox.NoInsert)
-        if self.cb_color.completer():
-            self.cb_color.completer().setFilterMode(Qt.MatchContains)
-        self.cb_color.setLineEdit(AutoSelectLineEdit())
-        if self.cb_color.lineEdit():
-            self.cb_color.lineEdit().setPlaceholderText("Couleur / Finition")
-
-        self.lbl_color_swatch = QLabel()
-        self.lbl_color_swatch.setFixedSize(26, 24)
-        self.lbl_color_swatch.setStyleSheet(
-            "background-color: #CBD5E1; border: 1px solid #94A3B8; border-radius: 4px;"
-        )
-        self.lbl_color_swatch.setToolTip("Aperçu visuel de la couleur")
-        if hasattr(self, '_load_colors'):
-            self._load_colors()
-
-        self.cb_unit_type = QComboBox()
         self.inp_qty = AutoSelectSpinBox()
         self.inp_qty.setRange(0, 999999)
+        self.inp_qty.setMinimumWidth(90)
         self.inp_lot = AutoSelectLineEdit()
-        self.inp_lot.setPlaceholderText("Optionnel")
         self.inp_lot.setVisible(False)
         self.inp_expiry = QDateEdit(QDate.currentDate().addYears(2))
         self.inp_expiry.setVisible(False)
@@ -183,6 +154,14 @@ class ReceptionDialogUIMixin:
         self.inp_price_ttc.setLocale(QLocale.c())
         self.inp_price_ttc.setGroupSeparatorShown(True)
 
+        self.inp_sell_price = AutoSelectDoubleSpinBox()
+        self.inp_sell_price.setRange(0, 99999999.99)
+        self.inp_sell_price.setDecimals(2)
+        self.inp_sell_price.setButtonSymbols(QDoubleSpinBox.NoButtons)
+        self.inp_sell_price.setLocale(QLocale.c())
+        self.inp_sell_price.setGroupSeparatorShown(True)
+        self.inp_sell_price.setMinimumWidth(115)
+
         self.inp_remise = AutoSelectDoubleSpinBox()
         self.inp_remise.setRange(0, 99999999.99)
         self.inp_remise.setDecimals(2)
@@ -197,40 +176,43 @@ class ReceptionDialogUIMixin:
         self.inp_bon_remise.setRange(0, 999999999)
         self.inp_bon_remise.setDecimals(2)
         self.inp_bon_remise.setMinimumWidth(95)
-        self.inp_bon_remise.setToolTip("Remise globale appliquée sur l'ensemble du bon")
         self.cb_bon_remise_type = QComboBox()
         self.cb_bon_remise_type.addItems(["%", "DZD"])
         self.cb_bon_remise_type.setFixedWidth(60)
 
-        self.chk_tva = QCheckBox("TVA 19%")
+        self.chk_tva = QCheckBox()
         self.chk_tva.setChecked(False)
         self.chk_tva.setVisible(False)
         self.inp_observation = AutoSelectLineEdit()
-        self.lbl_item_ttc = QLabel("Total : 0,00 DA")
+        self.lbl_item_ttc = QLabel()
         self.lbl_conversion_logic = QLabel("")
 
-        self.btn_add    = QPushButton(qta.icon('fa5s.plus',      color='white'), " Ajouter")
-        self.btn_modify = QPushButton(qta.icon('fa5s.edit',      color='white'), " Modifier")
-        self.btn_delete = QPushButton(qta.icon('fa5s.trash-alt', color='white'), " Supprimer")
-        self.btn_print  = QPushButton(qta.icon('fa5s.print',     color='white'), " Imprimer")
+        self.btn_add    = QPushButton(qta.icon('fa5s.plus',      color='white'), "")
+        self.btn_modify = QPushButton(qta.icon('fa5s.edit',      color='white'), "")
+        self.btn_delete = QPushButton(qta.icon('fa5s.trash-alt', color='white'), "")
+        self.btn_print  = QPushButton(qta.icon('fa5s.print',     color='white'), "")
 
-        self.btn_print_all = QPushButton(qta.icon('fa5s.copy', color=BRAND_TEAL), " Imprimer Tout")
-        self.btn_print_all.setToolTip("Imprimer les étiquettes pour tous les articles de la liste")
+        self.btn_print_all = QPushButton(qta.icon('fa5s.copy', color=BRAND_TEAL), "")
         self.btn_print_all.setMinimumHeight(34)
         self.btn_print_all.setStyleSheet(SECONDARY_OUTLINE_QSS)
 
         # إعداد الجدول
         self.table_items = QTableWidget()
         self.table_items.setStyleSheet(CLEAN_TABLE_QSS) 
-        self.table_items.setColumnCount(15)
+        self.table_items.setColumnCount(16)
+        self.table_items.setMinimumHeight(210)
+        self.table_items.verticalHeader().setVisible(False)
+        self.table_items.verticalHeader().setDefaultSectionSize(34)
         
-        headers = [
-            "Produit", "Couleur", "Code", "Unité", "Qté", "Lot", "Date Exp",
-            "Stock", "Prix U", "Remise", "Prix HT", "TVA (DA)",
-            "P.U TTC", "Total TTC", "Meta"
-        ]
-        
-        self.table_items.setHorizontalHeaderLabels(headers)
+        headers = get_translator().t("procurement.reception_dialog.headers")
+        if isinstance(headers, list) and len(headers) == 16:
+            self.table_items.setHorizontalHeaderLabels(headers)
+        else:
+            self.table_items.setHorizontalHeaderLabels([
+                "Produit", "Couleur", "Code", "Unité", "Qté", "Lot", "Date Exp",
+                "Stock", "Prix U", "Remise", "Prix HT", "TVA (DA)",
+                "P.U TTC", "Total TTC", "Meta", "Prix Vente"
+            ])
         
         self.table_items.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table_items.setAlternatingRowColors(True)
@@ -262,39 +244,39 @@ class ReceptionDialogUIMixin:
         main_layout.setSpacing(8)
 
         is_direct_bl = not bool(self.po_data.get('PO_ID'))
-        if is_direct_bl:
-            header_text = "<b>Mode :</b> Bon de Livraison Direct (Sans Bon de Commande)"
-            border_color = BRAND_TEAL
-        else:
-            header_text = (
-                f"<b>Fournisseur :</b> {self.po_data.get('Supplier_Name', 'N/A')} "
-                f"| <b>N°BC :</b> #{self.po_data.get('PO_ID', 'N/A')}"
-            )
-            border_color = STATUS_INFO
+        self._header_border_color = BRAND_TEAL if is_direct_bl else STATUS_INFO
+        self.header_info = QLabel()
+        main_layout.addWidget(self.header_info)
 
-        header_info = QLabel(header_text)
-        header_info.setStyleSheet(
-            f"font-size: 13.5px; color: {TEXT_PRIMARY}; background: {SUBTLE_BG}; "
-            f"border: 1px solid {BORDER_HAIRLINE}; padding: 8px 12px; border-radius: 6px; "
-            f"border-left: 3px solid {border_color};"
-        )
-        main_layout.addWidget(header_info)
+        def _pair(lbl, *widgets):
+            wrap = QWidget()
+            wrap.setStyleSheet("background: transparent;")
+            hl = QHBoxLayout(wrap)
+            hl.setContentsMargins(0, 0, 0, 0)
+            hl.setSpacing(6)
+            hl.addWidget(lbl)
+            for w in widgets:
+                hl.addWidget(w)
+            return wrap
 
-        top_layout = QHBoxLayout()
+        top_layout = FlowLayout(margin=0, h_spacing=10, v_spacing=6)
+        self.lbl_hdr_supplier = QLabel()
         if is_direct_bl:
-            top_layout.addWidget(QLabel("<b>Fournisseur:</b>"))
-            top_layout.addWidget(self.cb_supplier)
-            top_layout.addSpacing(10)
-        top_layout.addWidget(QLabel("<b>Date:</b>"))
-        top_layout.addWidget(self.reception_date)
-        top_layout.addSpacing(15)
-        top_layout.addWidget(QLabel("<b>Facture:</b>"))
-        top_layout.addWidget(self.invoice_ref)
-        top_layout.addWidget(QLabel("<b>BL:</b>"))
-        top_layout.addWidget(self.bl_ref)
-        top_layout.addSpacing(10)
-        top_layout.addWidget(self.btn_validate_ref)
-        top_layout.addWidget(self.btn_unlock_header)
+            top_layout.addWidget(_pair(self.lbl_hdr_supplier, self.cb_supplier))
+        self.lbl_hdr_date = QLabel()
+        self.lbl_hdr_invoice = QLabel()
+        self.lbl_hdr_bl = QLabel()
+        top_layout.addWidget(_pair(self.lbl_hdr_date, self.reception_date))
+        top_layout.addWidget(_pair(self.lbl_hdr_invoice, self.invoice_ref))
+        top_layout.addWidget(_pair(self.lbl_hdr_bl, self.bl_ref))
+        hdr_btns = QWidget()
+        hdr_btns.setStyleSheet("background: transparent;")
+        hb_lay = QHBoxLayout(hdr_btns)
+        hb_lay.setContentsMargins(0, 0, 0, 0)
+        hb_lay.setSpacing(6)
+        hb_lay.addWidget(self.btn_validate_ref)
+        hb_lay.addWidget(self.btn_unlock_header)
+        top_layout.addWidget(hdr_btns)
         main_layout.addLayout(top_layout)
 
         line = QFrame()
@@ -305,69 +287,152 @@ class ReceptionDialogUIMixin:
         entry_layout = QVBoxLayout()
         entry_layout.setSpacing(5)
 
-        lay_ref = QHBoxLayout()
-        lay_ref.setSpacing(6)
-        lay_ref.setContentsMargins(0, 0, 0, 0)
-        lay_ref.addWidget(self.cb_ref, 1)
-        lay_ref.addWidget(self.btn_add_ref, 0)
-
-        lay_col = QHBoxLayout()
-        lay_col.setSpacing(6)
-        lay_col.setContentsMargins(0, 0, 0, 0)
-        lay_col.addWidget(self.cb_color, 1)
-        lay_col.addWidget(self.lbl_color_swatch, 0)
+        self.lbl_row_product = QLabel()
+        self.lbl_row_qty = QLabel()
 
         row1 = QHBoxLayout()
-        row1.addWidget(QLabel("<b>Produit:</b>"))
-        row1.addWidget(self.cb_product, 3)
-        row1.addWidget(QLabel("<b>Réf:</b>"))
-        row1.addLayout(lay_ref, 2)
-        row1.addWidget(QLabel("<b>Couleur:</b>"))
-        row1.addLayout(lay_col, 2)
-        row1.addWidget(QLabel("<b>Unité:</b>"))
-        row1.addWidget(self.cb_unit_type, 1)
-        row1.addWidget(QLabel("<b>Qté:</b>"))
+        row1.addWidget(self.lbl_row_product)
+        row1.addWidget(self.cb_product, 4)
+        row1.addWidget(self.lbl_row_qty)
         row1.addWidget(self.inp_qty, 1)
         entry_layout.addLayout(row1)
 
-        row2 = QHBoxLayout()
-        row2.addWidget(QLabel("<b>Stock:</b>"))
-        row2.addWidget(self.cb_location, 2)
-        row2.addWidget(QLabel("<b>Prix U:</b>"))
-        row2.addWidget(self.inp_price, 2)
-        row2.addWidget(QLabel("<b>Remise:</b>"))
-        row2.addWidget(self.inp_remise, 1)
-        row2.addWidget(self.cb_remise_type, 1)
+        self.lbl_row_stock = QLabel()
+        self.lbl_row_price = QLabel()
+        self.lbl_row_sell_price = QLabel()
+        self.lbl_row_remise = QLabel()
+        self.lbl_row_reclamation = QLabel()
+
+        row2 = FlowLayout(margin=0, h_spacing=10, v_spacing=6)
+        self.cb_location.setMinimumWidth(140)
+        self.inp_price.setMinimumWidth(105)
+        self.inp_remise.setMinimumWidth(80)
+        self.inp_observation.setMinimumWidth(160)
+        self.inp_observation.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+        row2.addWidget(_pair(self.lbl_row_stock, self.cb_location))
+        row2.addWidget(_pair(self.lbl_row_price, self.inp_price))
+        row2.addWidget(_pair(self.lbl_row_sell_price, self.inp_sell_price))
+        row2.addWidget(_pair(self.lbl_row_remise, self.inp_remise, self.cb_remise_type))
         row2.addWidget(self.lbl_item_ttc)
-        row2.addWidget(QLabel("<b>Réclamation:</b>"))
-        row2.addWidget(self.inp_observation, 3)
+        row2.addWidget(_pair(self.lbl_row_reclamation, self.inp_observation))
         entry_layout.addLayout(row2)
 
         entry_layout.addWidget(self.lbl_conversion_logic)
         main_layout.addLayout(entry_layout)
 
-        ctrl_bar  = QHBoxLayout()
-        fin_layout = QHBoxLayout()
-        fin_layout.addWidget(QLabel("<b>Total HT:</b>"))
-        fin_layout.addWidget(self.lbl_total_ht)
-        fin_layout.addWidget(QLabel("<b>Remise Bon:</b>"))
-        fin_layout.addWidget(self.inp_bon_remise)
-        fin_layout.addWidget(self.cb_bon_remise_type)
-        fin_layout.addWidget(QLabel("<b>Remise Totale:</b>"))
-        fin_layout.addWidget(self.lbl_total_remise)
-        fin_layout.addWidget(QLabel("<b style='color: #007572;'>Total Net:</b>"))
+        fin_layout = FlowLayout(margin=0, h_spacing=12, v_spacing=6)
+        self.lbl_fin_ht = QLabel()
+        self.lbl_fin_bon_remise = QLabel()
+        self.lbl_fin_total_remise = QLabel()
+        self.lbl_fin_net = QLabel()
         self.lbl_total_ttc.setStyleSheet("font-weight: bold; color: #007572;")
-        fin_layout.addWidget(self.lbl_total_ttc)
-        ctrl_bar.addLayout(fin_layout)
+        fin_layout.addWidget(_pair(self.lbl_fin_ht, self.lbl_total_ht))
+        fin_layout.addWidget(_pair(self.lbl_fin_bon_remise, self.inp_bon_remise, self.cb_bon_remise_type))
+        fin_layout.addWidget(_pair(self.lbl_fin_total_remise, self.lbl_total_remise))
+        fin_layout.addWidget(_pair(self.lbl_fin_net, self.lbl_total_ttc))
+        main_layout.addLayout(fin_layout)
 
-        ctrl_bar.addStretch(1)
-        ctrl_bar.addWidget(self.btn_add)
-        ctrl_bar.addWidget(self.btn_modify)
-        ctrl_bar.addWidget(self.btn_delete)
-        ctrl_bar.addWidget(self.btn_print)
-        ctrl_bar.addWidget(self.btn_print_all)
-        main_layout.addLayout(ctrl_bar)
+        actions_layout = FlowLayout(margin=0, h_spacing=8, v_spacing=6)
+        actions_layout.addWidget(self.btn_add)
+        actions_layout.addWidget(self.btn_modify)
+        actions_layout.addWidget(self.btn_delete)
+        actions_layout.addWidget(self.btn_print)
+        actions_layout.addWidget(self.btn_print_all)
+        main_layout.addLayout(actions_layout)
 
         main_layout.addWidget(self.table_items, 1)
         
         self.table_items.horizontalHeader().setSortIndicator(2, Qt.DescendingOrder)
+
+    def retranslate_ui(self):
+        rtl = is_rtl()
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight)
+        po_id = self.po_data.get('PO_ID')
+        sup_name = self.po_data.get('Supplier_Name') or tr("procurement.reception_dialog.default_supplier")
+        if po_id:
+            self.setWindowTitle(tr("procurement.reception_dialog.title_po", po_id=po_id, supplier=sup_name))
+            header_text = tr("procurement.reception_dialog.header_po_mode", supplier=self.po_data.get('Supplier_Name', 'N/A'), po_id=po_id or 'N/A')
+        else:
+            self.setWindowTitle(tr("procurement.reception_dialog.title_direct", supplier=sup_name))
+            header_text = tr("procurement.reception_dialog.header_direct_mode")
+
+        side_border = "border-right" if rtl else "border-left"
+        self.header_info.setText(header_text)
+        self.header_info.setStyleSheet(
+            f"font-size: 13.5px; color: {TEXT_PRIMARY}; background: {SUBTLE_BG}; "
+            f"border: 1px solid {BORDER_HAIRLINE}; padding: 8px 12px; border-radius: 6px; "
+            f"{side_border}: 3px solid {self._header_border_color};"
+        )
+
+        self.invoice_ref.setPlaceholderText(tr("procurement.reception_dialog.invoice_placeholder"))
+        self.bl_ref.setPlaceholderText(tr("procurement.reception_dialog.bl_placeholder"))
+        self.btn_unlock_header.setToolTip(tr("procurement.reception_dialog.btn_unlock_tip"))
+
+        header_state = getattr(self, "_header_state", "initial")
+        if header_state == "unlocked_edit":
+            self.btn_validate_ref.setText(tr("procurement.reception_dialog.btn_save_header"))
+            self.btn_validate_ref.setToolTip(tr("procurement.reception_dialog.btn_save_header_tip"))
+        elif header_state == "validated_loaded":
+            self.btn_validate_ref.setText(tr("procurement.reception_dialog.btn_validated"))
+            self.btn_validate_ref.setToolTip(tr("procurement.reception_dialog.btn_validated_loaded_tip"))
+        elif header_state == "validated":
+            self.btn_validate_ref.setText(tr("procurement.reception_dialog.btn_validated"))
+            self.btn_validate_ref.setToolTip(tr("procurement.reception_dialog.btn_validated_tip"))
+        else:
+            self.btn_validate_ref.setText(tr("procurement.reception_dialog.btn_validate_lock"))
+            self.btn_validate_ref.setToolTip(tr("procurement.reception_dialog.btn_validate_lock_tip"))
+
+        if self.cb_supplier.count() > 0 and self.cb_supplier.itemData(0) is None:
+            self.cb_supplier.setItemText(0, tr("procurement.reception_dialog.choose_supplier"))
+        if not self.cb_supplier.isEnabled() and header_state == "validated_loaded":
+            self.cb_supplier.setToolTip(tr("procurement.reception_dialog.supplier_locked_existing_tip"))
+        elif not self.cb_supplier.isEnabled() and header_state == "validated":
+            self.cb_supplier.setToolTip(tr("procurement.reception_dialog.supplier_locked_tip"))
+
+        self.inp_lot.setPlaceholderText(tr("procurement.reception_dialog.lot_placeholder"))
+        self.inp_bon_remise.setToolTip(tr("procurement.reception_dialog.bon_discount_tip"))
+        self.chk_tva.setText(tr("procurement.reception_dialog.chk_tva"))
+
+        self.lbl_hdr_supplier.setText(tr("procurement.reception_dialog.lbl_supplier"))
+        self.lbl_hdr_date.setText(tr("procurement.reception_dialog.lbl_date"))
+        self.lbl_hdr_invoice.setText(tr("procurement.reception_dialog.lbl_invoice"))
+        self.lbl_hdr_bl.setText(tr("procurement.reception_dialog.lbl_bl"))
+
+        self.lbl_row_product.setText(tr("procurement.reception_dialog.lbl_product"))
+        self.lbl_row_qty.setText(tr("procurement.reception_dialog.lbl_qty"))
+        self.lbl_row_stock.setText(tr("procurement.reception_dialog.lbl_stock"))
+        self.lbl_row_price.setText(tr("procurement.reception_dialog.lbl_unit_price"))
+        self.lbl_row_sell_price.setText(tr("procurement.reception_dialog.lbl_sell_price"))
+        self.lbl_row_remise.setText(tr("procurement.reception_dialog.lbl_discount"))
+        self.lbl_row_reclamation.setText(tr("procurement.reception_dialog.lbl_reclamation"))
+
+        self.lbl_fin_ht.setText(tr("procurement.reception_dialog.lbl_total_ht"))
+        self.lbl_fin_bon_remise.setText(tr("procurement.reception_dialog.lbl_bon_discount"))
+        self.lbl_fin_total_remise.setText(tr("procurement.reception_dialog.lbl_total_discount"))
+        self.lbl_fin_net.setText(tr("procurement.reception_dialog.lbl_total_net"))
+
+        if getattr(self, "current_editing_row", -1) != -1:
+            self.btn_add.setText(tr("procurement.reception_dialog.btn_save_edit"))
+        else:
+            self.btn_add.setText(tr("procurement.reception_dialog.btn_add"))
+        self.btn_modify.setText(tr("procurement.reception_dialog.btn_modify"))
+        self.btn_delete.setText(tr("procurement.reception_dialog.btn_delete"))
+        self.btn_print.setText(tr("procurement.reception_dialog.btn_print"))
+        self.btn_print_all.setText(tr("procurement.reception_dialog.btn_print_all"))
+        self.btn_print_all.setToolTip(tr("procurement.reception_dialog.btn_print_all_tip"))
+
+        headers = get_translator().t("procurement.reception_dialog.headers")
+        if isinstance(headers, list) and len(headers) == 16:
+            self.table_items.setHorizontalHeaderLabels(headers)
+        elif isinstance(headers, list) and len(headers) == 15:
+            self.table_items.setHorizontalHeaderLabels(headers + [tr("procurement.reception_dialog.col_sell_price")])
+        else:
+            self.table_items.setHorizontalHeaderLabels([
+                "Produit", "Couleur", "Code", "Unité", "Qté", "Lot", "Date Exp",
+                "Stock", "Prix U", "Remise", "Prix HT", "TVA (DA)",
+                "P.U TTC", "Total TTC", "Meta", tr("procurement.reception_dialog.col_sell_price")
+            ])
+
+        if hasattr(self, 'calculate_live_item_ttc'):
+            self.calculate_live_item_ttc()

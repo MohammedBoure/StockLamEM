@@ -54,7 +54,9 @@ class TestSingleProductRefAndMarque(unittest.TestCase):
         self.assertFalse((PROJECT_ROOT / "database" / "product_reference_manager.py").exists())
 
         main_window_src = (PROJECT_ROOT / "ui" / "main_window.py").read_text(encoding="utf-8")
-        self.assertIn('addTab(widget.tab_manufacturers, "Marque")', main_window_src)
+        self.assertIn('addTab(widget.tab_manufacturers', main_window_src)
+        from i18n import tr
+        self.assertEqual(tr("tabs_main.master_data.manufacturers"), "Marque")
         self.assertNotIn("tab_data_references", main_window_src)
         self.assertNotIn("tab_references", main_window_src)
 

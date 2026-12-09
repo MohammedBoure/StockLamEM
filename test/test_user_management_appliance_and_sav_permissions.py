@@ -54,6 +54,7 @@ class UserPermissionsDefinitionTests(unittest.TestCase):
             "tab_desk_order",
             "tab_desk_caisse",
             "tab_desk_dispatch",
+            "tab_desk_credit_auth",
         ]
         self.assertEqual(list(perms.keys()), expected_perms)
 
@@ -78,7 +79,24 @@ class UserPermissionsDefinitionTests(unittest.TestCase):
         self.assertIn("7. TRACABILITE", SYSTEM_PERMISSIONS)
         perms = SYSTEM_PERMISSIONS["7. TRACABILITE"]["perms"]
         self.assertIn("nav_history", perms)
-        self.assertIn("tab_data_colors", SYSTEM_PERMISSIONS["2. DONNEES_DE_BASE"]["perms"])
+        self.assertIn("tab_data_products", SYSTEM_PERMISSIONS["2. DONNEES_DE_BASE"]["perms"])
+        self.assertIn("tab_data_decharge_types", SYSTEM_PERMISSIONS["2. DONNEES_DE_BASE"]["perms"])
+
+    def test_decharges_group_and_all_permissions_complete(self):
+        from database.base.schema_initializer import _ALL_PERMISSIONS
+
+        self.assertIn("15. DECHARGES", SYSTEM_PERMISSIONS)
+        self.assertIn("nav_decharges", SYSTEM_PERMISSIONS["15. DECHARGES"]["perms"])
+        for perm in (
+            "nav_versement",
+            "nav_paiement_livraison",
+            "nav_treasury",
+            "tab_treasury_journal",
+            "tab_treasury_balances",
+            "nav_decharges",
+            "tab_data_decharge_types",
+        ):
+            self.assertIn(perm, _ALL_PERMISSIONS)
 
 
 class UserDialogTreeAndRoleTests(unittest.TestCase):
@@ -120,36 +138,35 @@ class UserDialogTreeAndRoleTests(unittest.TestCase):
         self.assertTrue(perms.get("tab_sav_returned"))
         self.assertTrue(perms.get("tab_sav_closed"))
         self.assertTrue(perms.get("tab_sav_irreparable"))
-        self.assertTrue(perms.get("tab_data_colors"))
+        self.assertTrue(perms.get("tab_data_products"))
         self.assertTrue(perms.get("nav_history"))
 
     def test_unchecking_colors_for_admin_explicitly_saves_false(self):
-        """Verifies that unchecking tab_data_colors for an Admin user saves False and denies has_permission."""
+        """Verifies that unchecking tab_data_products for a user saves False and denies has_permission."""
         admin_user = {
             "User_ID": 1,
             "Username": "admin",
             "Role": "Admin",
-            "Permissions": {},
+            "Permissions": {"tab_data_products": True},
         }
         dlg = UserDialog(data=admin_user)
-        # Missing keys on existing Admin should default to checked in UI
         initial_perms = dlg.get_selected_permissions()
-        self.assertTrue(initial_perms.get("tab_data_colors"))
+        self.assertTrue(initial_perms.get("tab_data_products"))
 
-        # Uncheck tab_data_colors in the tree
+        # Uncheck tab_data_products in the tree
         for i in range(dlg.tree_perms.topLevelItemCount()):
             group_item = dlg.tree_perms.topLevelItem(i)
             for j in range(group_item.childCount()):
                 child = group_item.child(j)
-                if child.data(0, Qt.UserRole) == "tab_data_colors":
+                if child.data(0, Qt.UserRole) == "tab_data_products":
                     child.setCheckState(0, Qt.Unchecked)
 
         updated_perms = dlg.get_selected_permissions()
-        self.assertIn("tab_data_colors", updated_perms)
-        self.assertFalse(updated_perms["tab_data_colors"])
+        self.assertIn("tab_data_products", updated_perms)
+        self.assertFalse(updated_perms["tab_data_products"])
 
         admin_user["Permissions"] = updated_perms
-        self.assertFalse(has_permission(admin_user, "tab_data_colors"))
+        self.assertFalse(has_permission(admin_user, "tab_data_products"))
         dlg.close()
 
     def test_set_and_get_permissions_roundtrip(self):
@@ -158,7 +175,7 @@ class UserDialogTreeAndRoleTests(unittest.TestCase):
             "tab_desk_order": True,
             "nav_sav": True,
             "tab_sav_received": True,
-            "tab_data_colors": False,
+            "tab_data_products": False,
         }
         self.dialog.set_permissions(custom_perms)
         selected = self.dialog.get_selected_permissions()
@@ -169,7 +186,27 @@ class UserDialogTreeAndRoleTests(unittest.TestCase):
         self.assertTrue(selected.get("tab_sav_received"))
         self.assertFalse(selected.get("tab_desk_caisse"))
         self.assertFalse(selected.get("tab_desk_dispatch"))
-        self.assertFalse(selected.get("tab_data_colors"))
+        self.assertFalse(selected.get("tab_data_products"))
+
+    def test_editing_admin_preserves_backend_permissions_without_role_grants(self):
+        admin_user = {
+            "User_ID": 1,
+            "Username": "admin",
+            "Role": "Admin",
+            "Permissions": {
+                "CREDIT_ADMIN_AUTHORIZE": True,
+                "act_manage_stamps": True,
+                "nav_decharges": True,
+            },
+        }
+        dlg = UserDialog(data=admin_user)
+        selected = dlg.get_selected_permissions()
+        self.assertTrue(selected.get("CREDIT_ADMIN_AUTHORIZE"))
+        self.assertTrue(selected.get("act_manage_stamps"))
+        self.assertTrue(selected.get("nav_decharges"))
+        # Missing keys on existing user stay False regardless of Role='Admin'
+        self.assertFalse(selected.get("tab_data_decharge_types"))
+        dlg.close()
 
 
 class NavigationFallbackTests(unittest.TestCase):
@@ -287,17 +324,20 @@ class SAVWorkspaceTabGatingTests(unittest.TestCase):
 
 
 class AdminAuthModalTests(unittest.TestCase):
-    """Verifies that AdminAuthModal authorizes supervisors/admins for Bon Crédit."""
+    """Verifies that AdminAuthModal authorizes strictly by explicit permission, not Role name."""
 
     def test_admin_auth_modal_authorizes_supervisor(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QMessageBox
+
         mock_db = MagicMock()
         mock_users = MagicMock()
-        supervisor_user = {
-            "User_ID": 42,
-            "Role": "Responsable",
+        # Role=Admin WITHOUT tab_desk_credit_auth must be denied
+        mock_users.authenticate.return_value = {
+            "User_ID": 41,
+            "Role": "Admin",
             "Permissions": {"tab_desk_caisse": True},
         }
-        mock_users.authenticate.return_value = supervisor_user
         mock_db.users = mock_users
 
         modal = AdminAuthModal(
@@ -305,6 +345,20 @@ class AdminAuthModalTests(unittest.TestCase):
             requested_amount=15000.0,
             data_manager=mock_db,
         )
+        modal.txt_admin_user.setText("admin_no_perm")
+        modal.txt_pin.setText("pass123")
+        with patch.object(QMessageBox, "critical") as mock_crit:
+            modal._verify_credentials()
+            mock_crit.assert_called_once()
+        self.assertFalse(modal.approved)
+
+        # Any role WITH tab_desk_credit_auth must be approved
+        supervisor_user = {
+            "User_ID": 42,
+            "Role": "Technician",
+            "Permissions": {"tab_desk_credit_auth": True},
+        }
+        mock_users.authenticate.return_value = supervisor_user
         modal.txt_admin_user.setText("responsable1")
         modal.txt_pin.setText("pass123")
         modal._verify_credentials()

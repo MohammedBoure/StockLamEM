@@ -16,6 +16,7 @@ from ui.theme_tokens import (
     BRAND_TEAL, CARD_BG, BORDER_HAIRLINE, CLEAN_TABLE_QSS,
     PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS,
 )
+from i18n import get_translator, is_rtl, tr
 
 
 class NumericTableWidgetItem(QTableWidgetItem):
@@ -42,20 +43,17 @@ class CreditNoteList(QWidget):
     def __init__(self, data_manager):
         super().__init__()
         self.manager = data_manager
+        self._ui_ready = False
         self.init_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QVBoxLayout(self)
         
         # --- شريط الفلترة العلوي ---
-        filter_group = QGroupBox("Recherche et Filtres")
-        filter_group.setObjectName("CreditNoteFilterGroup")
-        filter_group.setStyleSheet(
-            f"QGroupBox#CreditNoteFilterGroup {{ background: {CARD_BG}; font-weight: 700; color: {BRAND_TEAL}; "
-            f"border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px; margin-top: 8px; padding-top: 12px; }}"
-            "QGroupBox#CreditNoteFilterGroup::title { subcontrol-origin: margin; left: 12px; padding: 0 6px; }"
-        )
-        filter_layout = QHBoxLayout(filter_group)
+        self.filter_group = QGroupBox()
+        self.filter_group.setObjectName("CreditNoteFilterGroup")
+        filter_layout = QHBoxLayout(self.filter_group)
         
         self.date_from = QDateEdit(QDate.currentDate().addMonths(-1)) 
         self.date_from.setCalendarPopup(True)
@@ -65,32 +63,32 @@ class CreditNoteList(QWidget):
         self.date_to.setCalendarPopup(True)
         self.date_to.setDisplayFormat("yyyy-MM-dd")
         
-        btn_search = QPushButton("Rechercher")
-        btn_search.setMinimumHeight(34)
-        btn_search.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_search.clicked.connect(self.load_data)
+        self.btn_search = QPushButton()
+        self.btn_search.setMinimumHeight(34)
+        self.btn_search.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_search.clicked.connect(self.load_data)
 
         # زر إنشاء جديد
-        btn_new = QPushButton("+ Nouveau Avoir")
-        btn_new.setMinimumHeight(34)
-        btn_new.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_new.clicked.connect(self.request_new.emit)
+        self.btn_new = QPushButton()
+        self.btn_new.setMinimumHeight(34)
+        self.btn_new.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_new.clicked.connect(self.request_new.emit)
 
-        filter_layout.addWidget(QLabel("Du:"))
+        self.lbl_from = QLabel()
+        self.lbl_to = QLabel()
+        filter_layout.addWidget(self.lbl_from)
         filter_layout.addWidget(self.date_from)
-        filter_layout.addWidget(QLabel("Au:"))
+        filter_layout.addWidget(self.lbl_to)
         filter_layout.addWidget(self.date_to)
-        filter_layout.addWidget(btn_search)
+        filter_layout.addWidget(self.btn_search)
         filter_layout.addStretch() 
-        filter_layout.addWidget(btn_new) # إضافة الزر هنا
+        filter_layout.addWidget(self.btn_new) # إضافة الزر هنا
         
-        layout.addWidget(filter_group)
+        layout.addWidget(self.filter_group)
 
         self.table = QTableWidget()
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
-        cols = ["ID", "Réf. Avoir", "Fournisseur", "Date", "Type", "Montant TTC"]
-        self.table.setColumnCount(len(cols))
-        self.table.setHorizontalHeaderLabels(cols)
+        self.table.setColumnCount(6)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -103,7 +101,33 @@ class CreditNoteList(QWidget):
         
         layout.addWidget(self.table)
         
+        self.retranslate_ui()
         self.load_data()
+        self._ui_ready = True
+
+    def retranslate_ui(self):
+        rtl = is_rtl()
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight)
+        side = "right: 12px;" if rtl else "left: 12px;"
+        self.filter_group.setTitle(tr("procurement.avoir.list.filter_group"))
+        self.filter_group.setStyleSheet(
+            f"QGroupBox#CreditNoteFilterGroup {{ background: {CARD_BG}; font-weight: 700; color: {BRAND_TEAL}; "
+            f"border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px; margin-top: 8px; padding-top: 12px; }}"
+            f"QGroupBox#CreditNoteFilterGroup::title {{ subcontrol-origin: margin; {side} padding: 0 6px; }}"
+        )
+        self.lbl_from.setText(tr("procurement.avoir.list.lbl_from"))
+        self.lbl_to.setText(tr("procurement.avoir.list.lbl_to"))
+        self.btn_search.setText(tr("procurement.avoir.list.btn_search"))
+        self.btn_new.setText(tr("procurement.avoir.list.btn_new"))
+
+        headers = get_translator().t("procurement.avoir.list.headers")
+        if isinstance(headers, list) and len(headers) == 6:
+            self.table.setHorizontalHeaderLabels(headers)
+        else:
+            self.table.setHorizontalHeaderLabels(["ID", "Réf. Avoir", "Fournisseur", "Date", "Type", "Montant TTC"])
+
+        if self._ui_ready:
+            self.load_data()
 
     def show_context_menu(self, pos):
         index = self.table.indexAt(pos)
@@ -111,11 +135,11 @@ class CreditNoteList(QWidget):
 
         from ui.icons import get_duotone_icon
         menu = QMenu(self)
-        action_edit = QAction(get_duotone_icon("edit", 16), "Modifier", self)
+        action_edit = QAction(get_duotone_icon("edit", 16), tr("procurement.avoir.list.ctx_edit"), self)
         action_edit.triggered.connect(self.trigger_edit)
         menu.addAction(action_edit)
 
-        action_delete = QAction(get_duotone_icon("trash", 16), "Supprimer", self)
+        action_delete = QAction(get_duotone_icon("trash", 16), tr("procurement.avoir.list.ctx_delete"), self)
         action_delete.triggered.connect(self.trigger_delete)
         menu.addAction(action_delete)
 
@@ -150,9 +174,8 @@ class CreditNoteList(QWidget):
         if not cn_id: return
         
         reply = QMessageBox.question(
-            self, "Confirmation", 
-            "Voulez-vous vraiment supprimer cet Avoir ?\n\n"
-            "Attention : Si c'est un retour marchandise, le stock sera restauré.",
+            self, tr("common.confirm"), 
+            tr("procurement.avoir.list.msg_confirm_delete"),
             QMessageBox.Yes | QMessageBox.No
         )
         
@@ -164,7 +187,7 @@ class CreditNoteList(QWidget):
                 if success:
                     self.load_data()
                 else:
-                    QMessageBox.critical(self, "Erreur", msg)
+                    QMessageBox.critical(self, tr("common.error"), msg)
 
     def load_data(self):
         try:
@@ -199,7 +222,10 @@ class CreditNoteList(QWidget):
                 item_date.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(row, 3, item_date)
                 
-                type_map = {"Return_Goods": "Retour Marchandise", "Price_Correction": "Correction Prix"}
+                type_map = {
+                    "Return_Goods": tr("procurement.avoir.list.type_return_goods"),
+                    "Price_Correction": tr("procurement.avoir.list.type_price_correction"),
+                }
                 type_display = type_map.get(note['Type'], note['Type'])
                 item_type = QTableWidgetItem(type_display)
                 item_type.setTextAlignment(Qt.AlignCenter)
@@ -214,4 +240,4 @@ class CreditNoteList(QWidget):
 
         except Exception as e:
             logging.error(f"Error loading credit notes: {e}")
-            QMessageBox.warning(self, "Erreur", f"Erreur de chargement: {e}")
+            QMessageBox.warning(self, tr("common.error"), tr("procurement.avoir.list.msg_load_error", error=e))

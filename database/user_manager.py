@@ -67,6 +67,7 @@ class UserManager:
             "tab_desk_order": True,
             "tab_desk_caisse": True,
             "tab_desk_dispatch": True,
+            "tab_desk_dispatch_force_auth": True,
             "tab_desk_sav": True,
             "tab_serial_registry": True,
             "CATALOG_VIEW_PRICING": True,
@@ -90,6 +91,13 @@ class UserManager:
             "SAV_RESTITUTION_CLOSE": True,
             "SAV_COMPENSATION_AUTO": True,
             "STOCK_SCRAP_DECOMMISSION": True,
+            "nav_versement": True,
+            "nav_paiement_livraison": True,
+            "nav_treasury": True,
+            "tab_treasury_journal": True,
+            "tab_treasury_balances": True,
+            "nav_decharges": True,
+            "tab_data_decharge_types": True,
         },
     }
 

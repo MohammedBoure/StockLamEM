@@ -18,12 +18,21 @@ physical liquidity impact (`Affects_Physical_Caisse = FALSE`) and are excluded.
 from datetime import date, datetime
 from decimal import Decimal
 import logging
-import uuid
 from typing import Any, Dict, List, Optional, Tuple
+
+from .document_code_generator import next_sequential_code
 
 logger = logging.getLogger("StockLam.Backend.Treasury")
 
 CANONICAL_PAYMENT_METHODS: Tuple[str, ...] = ("Cash", "BaridiMob", "TPE", "CCP")
+MANAGED_MULTI_ACCOUNT_TYPES: Tuple[str, ...] = ("CCP", "TPE")
+
+DEFAULT_TREASURY_ACCOUNTS: Tuple[Dict[str, Any], ...] = (
+    {"Account_Code": "Cash", "Account_Type": "Cash", "Account_Name": "Cash", "Account_Number": "", "Is_Default": 1, "Is_Active": 1, "Sort_Order": 1},
+    {"Account_Code": "BaridiMob", "Account_Type": "BaridiMob", "Account_Name": "BaridiMob", "Account_Number": "", "Is_Default": 1, "Is_Active": 1, "Sort_Order": 2},
+    {"Account_Code": "TPE", "Account_Type": "TPE", "Account_Name": "TPE", "Account_Number": "", "Is_Default": 1, "Is_Active": 1, "Sort_Order": 3},
+    {"Account_Code": "CCP", "Account_Type": "CCP", "Account_Name": "CCP", "Account_Number": "", "Is_Default": 1, "Is_Active": 1, "Sort_Order": 4},
+)
 
 _METHOD_ALIASES: Dict[str, str] = {
     "cash": "Cash",
@@ -65,11 +74,20 @@ EXIT_CATEGORIES: Tuple[str, ...] = (
 
 
 def normalize_treasury_method(method: Optional[str]) -> str:
-    """Maps any payment method label to one of Cash, BaridiMob, TPE, CCP."""
+    """Maps any payment method or sub-account code/label to one of Cash, BaridiMob, TPE, CCP."""
     raw = str(method or "").strip()
     if not raw:
         return "Cash"
-    return _METHOD_ALIASES.get(raw.lower(), "Cash")
+    low = raw.lower()
+    if low in _METHOD_ALIASES:
+        return _METHOD_ALIASES[low]
+    if low.startswith("ccp"):
+        return "CCP"
+    if low.startswith("tpe"):
+        return "TPE"
+    if low.startswith("baridimob") or low.startswith("baridi_mob"):
+        return "BaridiMob"
+    return "Cash"
 
 
 def _to_decimal(value: Any) -> Decimal:
@@ -160,15 +178,49 @@ class TreasuryManager:
                 """
             )
 
-            # Ensure Sales_Invoices.Payment_Method and Client_Payments.Payment_Method
-            # can store BaridiMob / TPE / CCP without MySQL ENUM truncation.
-            for tbl in ("Sales_Invoices", "Client_Payments"):
+            # Multi-account registry for separate CCP & TPE tracking
+            cursor.execute(
+                """
+                CREATE TABLE IF NOT EXISTS Treasury_Accounts (
+                    Account_ID INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    Account_Code VARCHAR(64) NOT NULL UNIQUE,
+                    Account_Type ENUM('Cash', 'BaridiMob', 'TPE', 'CCP') NOT NULL,
+                    Account_Name VARCHAR(64) NOT NULL,
+                    Account_Number VARCHAR(64) NULL,
+                    Is_Default BOOLEAN NOT NULL DEFAULT FALSE,
+                    Is_Active BOOLEAN NOT NULL DEFAULT TRUE,
+                    Sort_Order INT NOT NULL DEFAULT 100,
+                    Created_At DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_ta_type (Account_Type),
+                    INDEX idx_ta_active (Is_Active)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """
+            )
+            for acc in DEFAULT_TREASURY_ACCOUNTS:
+                cursor.execute(
+                    """
+                    INSERT IGNORE INTO Treasury_Accounts
+                        (Account_Code, Account_Type, Account_Name, Account_Number, Is_Default, Is_Active, Sort_Order)
+                    VALUES (%s, %s, %s, NULL, %s, 1, %s)
+                    """,
+                    (
+                        acc["Account_Code"],
+                        acc["Account_Type"],
+                        acc["Account_Name"],
+                        acc["Is_Default"],
+                        acc["Sort_Order"],
+                    ),
+                )
+
+            # Ensure Sales_Invoices.Payment_Method, Client_Payments.Payment_Method,
+            # and Decharges.Payment_Method can store sub-account codes up to 64 chars.
+            for tbl in ("Sales_Invoices", "Client_Payments", "Decharges"):
                 try:
                     cursor.execute(f"SHOW COLUMNS FROM {tbl} LIKE 'Payment_Method'")
                     col = cursor.fetchone()
                     if isinstance(col, dict):
                         ctype = str(col.get("Type") or "").lower()
-                        if ctype.startswith("enum(") and "baridimob" not in ctype:
+                        if (ctype.startswith("enum(") and "baridimob" not in ctype) or ctype in ("varchar(32)", "varchar(20)"):
                             cursor.execute(
                                 f"ALTER TABLE {tbl} MODIFY COLUMN Payment_Method VARCHAR(64) NOT NULL DEFAULT 'Cash'"
                             )
@@ -186,6 +238,281 @@ class TreasuryManager:
                     cursor.close()
                 except Exception:
                     pass
+            self._close_conn(conn)
+
+    # =========================================================================
+    # ACCOUNTS REGISTRY (Multi-CCP & Multi-TPE Management)
+    # =========================================================================
+
+    def _fetch_accounts_with_cursor(
+        self,
+        cursor,
+        account_type: Optional[str] = None,
+        active_only: bool = True,
+    ) -> List[Dict[str, Any]]:
+        rows = self._safe_fetch_all(
+            cursor,
+            """
+            SELECT Account_ID, Account_Code, Account_Type, Account_Name,
+                   COALESCE(Account_Number, '') AS Account_Number,
+                   Is_Default, Is_Active, Sort_Order
+            FROM Treasury_Accounts
+            ORDER BY Sort_Order ASC, Account_ID ASC
+            """,
+        )
+        by_code: Dict[str, Dict[str, Any]] = {}
+        ordered: List[Dict[str, Any]] = []
+        for acc in DEFAULT_TREASURY_ACCOUNTS:
+            copy_acc = dict(acc)
+            copy_acc.setdefault("Account_ID", copy_acc["Sort_Order"])
+            by_code[copy_acc["Account_Code"]] = copy_acc
+            ordered.append(copy_acc)
+
+        if rows:
+            ordered = []
+            by_code = {}
+            for r in rows:
+                code = str(r.get("Account_Code") or "").strip()
+                if not code:
+                    continue
+                item = {
+                    "Account_ID": r.get("Account_ID"),
+                    "Account_Code": code,
+                    "Account_Type": normalize_treasury_method(r.get("Account_Type") or code),
+                    "Account_Name": str(r.get("Account_Name") or code).strip(),
+                    "Account_Number": str(r.get("Account_Number") or "").strip(),
+                    "Is_Default": int(r.get("Is_Default") or 0),
+                    "Is_Active": int(r.get("Is_Active") if r.get("Is_Active") is not None else 1),
+                    "Sort_Order": int(r.get("Sort_Order") or 100),
+                }
+                by_code[code] = item
+                ordered.append(item)
+            # Ensure built-in defaults are always present even on partial DBs
+            for acc in DEFAULT_TREASURY_ACCOUNTS:
+                if acc["Account_Code"] not in by_code:
+                    copy_acc = dict(acc)
+                    copy_acc.setdefault("Account_ID", copy_acc["Sort_Order"])
+                    ordered.append(copy_acc)
+            ordered.sort(key=lambda a: (int(a.get("Sort_Order") or 100), int(a.get("Account_ID") or 0)))
+
+        t_filter = normalize_treasury_method(account_type) if account_type else None
+        out: List[Dict[str, Any]] = []
+        for item in ordered:
+            if active_only and not int(item.get("Is_Active") if item.get("Is_Active") is not None else 1):
+                continue
+            if t_filter and item.get("Account_Type") != t_filter:
+                continue
+            out.append(item)
+        return out
+
+    def list_accounts(
+        self,
+        account_type: Optional[str] = None,
+        active_only: bool = True,
+    ) -> List[Dict[str, Any]]:
+        """Returns configured Treasury accounts (Cash, BaridiMob, and all CCP / TPE accounts)."""
+        conn = self._get_connection()
+        if conn is None or not hasattr(conn, "cursor"):
+            res = [dict(a, Account_ID=a["Sort_Order"]) for a in DEFAULT_TREASURY_ACCOUNTS]
+            if account_type:
+                res = [a for a in res if a["Account_Type"] == normalize_treasury_method(account_type)]
+            return res
+        cursor = conn.cursor(dictionary=True)
+        try:
+            return self._fetch_accounts_with_cursor(cursor, account_type=account_type, active_only=active_only)
+        finally:
+            cursor.close()
+            self._close_conn(conn)
+
+    def resolve_payment_account(
+        self,
+        raw_value: Optional[str],
+        accounts_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    ) -> Tuple[str, str]:
+        """
+        Resolves any payment method or sub-account identifier to (account_code, canonical_type).
+        Preserves exact account codes (e.g. 'CCP_2', 'TPE_2') for individual tracking while mapping
+        canonical category cleanly to Cash / BaridiMob / TPE / CCP.
+        """
+        raw = str(raw_value or "").strip()
+        if not raw:
+            return "Cash", "Cash"
+
+        if accounts_map is None:
+            accounts_list = self.list_accounts(active_only=False)
+            accounts_map = {a["Account_Code"]: a for a in accounts_list}
+
+        if raw in accounts_map:
+            acc = accounts_map[raw]
+            return acc["Account_Code"], str(acc["Account_Type"])
+
+        low = raw.lower()
+        for code, acc in accounts_map.items():
+            if code.lower() == low or str(acc.get("Account_Name") or "").strip().lower() == low:
+                return acc["Account_Code"], str(acc["Account_Type"])
+
+        if low.startswith("ccp_") or low.startswith("tpe_") or (" " in raw and normalize_treasury_method(raw) in ("CCP", "TPE")):
+            canon = normalize_treasury_method(raw)
+            return raw[:64], canon
+
+        canon = normalize_treasury_method(raw)
+        return canon, canon
+
+    def normalize_account_code(self, raw_value: Optional[str]) -> str:
+        """Returns exact persisted account code (e.g. 'CCP_2', 'TPE_2', 'CCP', 'TPE', 'BaridiMob', 'Cash')."""
+        acct_code, _ = self.resolve_payment_account(raw_value)
+        return acct_code
+
+    def create_account(
+        self,
+        account_type: str,
+        account_name: str,
+        account_number: str = "",
+    ) -> Dict[str, Any]:
+        """Creates an additional CCP account or TPE terminal for separate tracking."""
+        atype = normalize_treasury_method(account_type)
+        if atype not in MANAGED_MULTI_ACCOUNT_TYPES:
+            raise ValueError("Seuls les comptes CCP et terminaux TPE peuvent être ajoutés en multiple.")
+        name_clean = str(account_name or "").strip()[:64]
+        if not name_clean:
+            raise ValueError("Le nom du compte / terminal est obligatoire.")
+        num_clean = str(account_number or "").strip()[:64] or None
+
+        conn = self._get_connection()
+        if conn is None:
+            raise RuntimeError("Connexion base de données indisponible.")
+        cursor = conn.cursor(dictionary=True)
+        try:
+            existing = self._fetch_accounts_with_cursor(cursor, active_only=False)
+            existing_codes = {a["Account_Code"].lower(): a for a in existing}
+            for a in existing:
+                if a["Account_Type"] == atype and a["Account_Name"].strip().lower() == name_clean.lower():
+                    raise ValueError(f"Un compte {atype} nommé '{name_clean}' existe déjà.")
+
+            seq = 2
+            while f"{atype}_{seq}".lower() in existing_codes:
+                seq += 1
+            acct_code = f"{atype}_{seq}"
+            sort_order = (100 if atype == "TPE" else 200) + seq
+
+            cursor.execute(
+                """
+                INSERT INTO Treasury_Accounts
+                    (Account_Code, Account_Type, Account_Name, Account_Number, Is_Default, Is_Active, Sort_Order)
+                VALUES (%s, %s, %s, %s, 0, 1, %s)
+                """,
+                (acct_code, atype, name_clean, num_clean, sort_order),
+            )
+            acc_id = cursor.lastrowid
+            if hasattr(conn, "commit"):
+                conn.commit()
+            return {
+                "success": True,
+                "Account_ID": acc_id,
+                "Account_Code": acct_code,
+                "Account_Type": atype,
+                "Account_Name": name_clean,
+                "Account_Number": num_clean or "",
+                "Is_Default": 0,
+                "Is_Active": 1,
+            }
+        except Exception as exc:
+            if hasattr(conn, "rollback"):
+                conn.rollback()
+            raise exc
+        finally:
+            cursor.close()
+            self._close_conn(conn)
+
+    def update_account(
+        self,
+        account_id: int,
+        account_name: str,
+        account_number: str = "",
+        is_active: Optional[bool] = None,
+    ) -> bool:
+        """Renames or updates number/active status for an account/terminal."""
+        name_clean = str(account_name or "").strip()[:64]
+        if not name_clean:
+            raise ValueError("Le nom du compte / terminal est obligatoire.")
+        num_clean = str(account_number or "").strip()[:64] or None
+
+        conn = self._get_connection()
+        if conn is None:
+            return False
+        cursor = conn.cursor(dictionary=True)
+        try:
+            cursor.execute(
+                "SELECT Account_ID, Account_Code, Account_Type, Is_Default FROM Treasury_Accounts WHERE Account_ID = %s",
+                (int(account_id),),
+            )
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError("Compte introuvable.")
+
+            active_val = 1 if (row.get("Is_Default") or is_active is None) else (1 if is_active else 0)
+            cursor.execute(
+                """
+                UPDATE Treasury_Accounts
+                SET Account_Name = %s, Account_Number = %s, Is_Active = %s
+                WHERE Account_ID = %s
+                """,
+                (name_clean, num_clean, active_val, int(account_id)),
+            )
+            if hasattr(conn, "commit"):
+                conn.commit()
+            return True
+        except Exception as exc:
+            if hasattr(conn, "rollback"):
+                conn.rollback()
+            raise exc
+        finally:
+            cursor.close()
+            self._close_conn(conn)
+
+    def delete_or_deactivate_account(self, account_id: int) -> Dict[str, Any]:
+        """Deletes a non-default account if unused, otherwise archives it (Is_Active = 0)."""
+        conn = self._get_connection()
+        if conn is None:
+            return {"deleted": False, "deactivated": False}
+        cursor = conn.cursor(dictionary=True)
+        try:
+            cursor.execute(
+                "SELECT Account_ID, Account_Code, Is_Default FROM Treasury_Accounts WHERE Account_ID = %s",
+                (int(account_id),),
+            )
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError("Compte introuvable.")
+            if row.get("Is_Default"):
+                raise ValueError("Les comptes principaux par défaut ne peuvent pas être supprimés.")
+
+            code = str(row["Account_Code"])
+            used = 0
+            for tbl in ("Treasury_Movements", "Sales_Invoices", "Client_Payments", "Decharges"):
+                cnt_rows = self._safe_fetch_all(
+                    cursor, f"SELECT COUNT(*) AS cnt FROM {tbl} WHERE Payment_Method = %s", (code,)
+                )
+                if cnt_rows and int(cnt_rows[0].get("cnt") or 0) > 0:
+                    used += int(cnt_rows[0]["cnt"])
+                    break
+
+            if used > 0:
+                cursor.execute("UPDATE Treasury_Accounts SET Is_Active = 0 WHERE Account_ID = %s", (int(account_id),))
+                res = {"deleted": False, "deactivated": True, "Account_Code": code}
+            else:
+                cursor.execute("DELETE FROM Treasury_Accounts WHERE Account_ID = %s", (int(account_id),))
+                res = {"deleted": True, "deactivated": False, "Account_Code": code}
+
+            if hasattr(conn, "commit"):
+                conn.commit()
+            return res
+        except Exception as exc:
+            if hasattr(conn, "rollback"):
+                conn.rollback()
+            raise exc
+        finally:
+            cursor.close()
             self._close_conn(conn)
 
     # =========================================================================
@@ -219,7 +546,7 @@ class TreasuryManager:
         if not reason_clean:
             raise ValueError("Le motif / libellé de l'opération est obligatoire.")
 
-        method_norm = normalize_treasury_method(payment_method)
+        acct_code, method_norm = self.resolve_payment_account(payment_method)
         op_type = (operation_type or ("MANUAL_IN" if dir_norm == "IN" else "MANUAL_OUT")).strip().upper()
         cat_clean = str(category or "").strip()[:100]
         ref_clean = str(reference or "").strip()[:120]
@@ -232,7 +559,6 @@ class TreasuryManager:
             dt_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         prefix = "TR-IN" if dir_norm == "IN" else "TR-OUT"
-        code = f"{prefix}-{datetime.now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
 
         conn = self._get_connection()
         if conn is None:
@@ -241,6 +567,12 @@ class TreasuryManager:
         try:
             if hasattr(conn, "start_transaction") and not getattr(conn, "in_transaction", False):
                 conn.start_transaction()
+            code, _, _ = next_sequential_code(
+                cursor,
+                "Treasury_Movements",
+                "Movement_Code",
+                prefix,
+            )
             cursor.execute(
                 """
                 INSERT INTO Treasury_Movements (
@@ -253,7 +585,7 @@ class TreasuryManager:
                     code,
                     dir_norm,
                     op_type,
-                    method_norm,
+                    acct_code,
                     amt,
                     cat_clean or None,
                     reason_clean[:255],
@@ -273,6 +605,7 @@ class TreasuryManager:
                 "movement_code": code,
                 "direction": dir_norm,
                 "payment_method": method_norm,
+                "payment_account": acct_code,
                 "amount": float(amt),
             }
         except Exception as exc:
@@ -295,21 +628,25 @@ class TreasuryManager:
         movement_date: Optional[str] = None,
         user_id: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """Atomically transfers funds from one payment method account to another."""
-        src = normalize_treasury_method(from_method)
-        dst = normalize_treasury_method(to_method)
+        """Atomically transfers funds from one account/terminal to another."""
+        accounts_list = self.list_accounts(active_only=False)
+        accounts_map = {a["Account_Code"]: a for a in accounts_list}
+        src, _ = self.resolve_payment_account(from_method, accounts_map)
+        dst, _ = self.resolve_payment_account(to_method, accounts_map)
         if src == dst:
             raise ValueError("Le compte source et le compte destination doivent être différents.")
+
+        src_label = accounts_map.get(src, {}).get("Account_Name") or src
+        dst_label = accounts_map.get(dst, {}).get("Account_Name") or dst
 
         amt = _to_decimal(amount)
         if amt <= Decimal("0.00"):
             raise ValueError("Le montant du transfert doit être strictement supérieur à 0,00 DA.")
 
-        reason_clean = str(reason or "").strip() or f"Transfert {src} -> {dst}"
+        reason_clean = str(reason or "").strip() or f"Transfert {src_label} -> {dst_label}"
         ref_clean = str(reference or "").strip()[:120]
         notes_clean = str(notes or "").strip()
         dt_str = _to_iso_datetime(movement_date) if movement_date else datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        group_id = f"TRF-{datetime.now().strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:4].upper()}"
 
         conn = self._get_connection()
         if conn is None:
@@ -319,6 +656,12 @@ class TreasuryManager:
             if hasattr(conn, "start_transaction") and not getattr(conn, "in_transaction", False):
                 conn.start_transaction()
 
+            group_id, _, _ = next_sequential_code(
+                cursor,
+                "Treasury_Movements",
+                "Transfer_Group_ID",
+                "TRF",
+            )
             code_out = f"{group_id}-OUT"
             code_in = f"{group_id}-IN"
             uid = int(user_id) if user_id else None
@@ -335,9 +678,9 @@ class TreasuryManager:
                     code_out,
                     src,
                     amt,
-                    f"{reason_clean} ({src} → {dst})"[:255],
+                    f"{reason_clean} ({src_label} → {dst_label})"[:255],
                     ref_clean or group_id,
-                    f"Vers {dst}",
+                    f"Vers {dst_label}",
                     group_id,
                     notes_clean or None,
                     dt_str,
@@ -358,9 +701,9 @@ class TreasuryManager:
                     code_in,
                     dst,
                     amt,
-                    f"{reason_clean} ({src} → {dst})"[:255],
+                    f"{reason_clean} ({src_label} → {dst_label})"[:255],
                     ref_clean or group_id,
-                    f"Depuis {src}",
+                    f"Depuis {src_label}",
                     group_id,
                     notes_clean or None,
                     dt_str,
@@ -473,6 +816,13 @@ class TreasuryManager:
 
         cursor = conn.cursor(dictionary=True)
         try:
+            accounts_list = self._fetch_accounts_with_cursor(cursor, active_only=False)
+            accounts_map = {a["Account_Code"]: a for a in accounts_list}
+
+            def _label_for(code: str) -> str:
+                acc = accounts_map.get(code)
+                return str(acc.get("Account_Name") or code) if acc else code
+
             # 1. Sales_Invoices initial Caisse / Bon settlements
             inv_rows = self._safe_fetch_all(
                 cursor,
@@ -519,11 +869,16 @@ class TreasuryManager:
                 client_name = str(row.get("Client_Name") or "Client Comptoir")
                 op_name = str(row.get("Operator_Name") or "Système")
 
+                acct_code, pm_type = self.resolve_payment_account(raw_pm, accounts_map)
+
                 if cash_amt > 0.009:
-                    if card_amt <= 0.009 and raw_pm in ("BaridiMob", "TPE", "CCP"):
-                        pm_cash = raw_pm
+                    if card_amt <= 0.009 and pm_type in ("BaridiMob", "TPE", "CCP"):
+                        pm_cash = pm_type
+                        cash_acct = acct_code
                     else:
                         pm_cash = "Cash"
+                        cash_acct = "Cash"
+                    cash_acct_lbl = _label_for(cash_acct)
                     movements.append(
                         {
                             "uid": f"INV-CASH-{row['Invoice_ID']}",
@@ -533,13 +888,15 @@ class TreasuryManager:
                             "direction": "IN",
                             "operation_type": bst or "SALE_INVOICE",
                             "payment_method": pm_cash,
-                            "raw_payment_method": raw_pm or pm_cash,
+                            "payment_account": cash_acct,
+                            "payment_account_name": cash_acct_lbl,
+                            "raw_payment_method": raw_pm or cash_acct,
                             "amount": round(cash_amt, 2),
                             "category": origin_label,
                             "reason": f"Encaissement {ord_no or inv_no}",
                             "reference": ref_display,
                             "counterparty": client_name,
-                            "notes": f"Règlement initial ({pm_cash})",
+                            "notes": f"Règlement initial ({cash_acct_lbl})",
                             "operator": op_name,
                             "is_manual": False,
                             "is_transfer": False,
@@ -549,7 +906,9 @@ class TreasuryManager:
                     )
 
                 if card_amt > 0.009:
-                    pm_card = raw_pm if raw_pm in ("BaridiMob", "TPE", "CCP") else "TPE"
+                    pm_card = pm_type if pm_type in ("BaridiMob", "TPE", "CCP") else "TPE"
+                    card_acct = acct_code if pm_type in ("BaridiMob", "TPE", "CCP") else "TPE"
+                    card_acct_lbl = _label_for(card_acct)
                     movements.append(
                         {
                             "uid": f"INV-CARD-{row['Invoice_ID']}",
@@ -559,13 +918,15 @@ class TreasuryManager:
                             "direction": "IN",
                             "operation_type": bst or "SALE_INVOICE",
                             "payment_method": pm_card,
-                            "raw_payment_method": raw_pm or pm_card,
+                            "payment_account": card_acct,
+                            "payment_account_name": card_acct_lbl,
+                            "raw_payment_method": raw_pm or card_acct,
                             "amount": round(card_amt, 2),
                             "category": origin_label,
                             "reason": f"Encaissement {ord_no or inv_no}",
                             "reference": ref_display,
                             "counterparty": client_name,
-                            "notes": f"Règlement électronique ({pm_card})",
+                            "notes": f"Règlement électronique ({card_acct_lbl})",
                             "operator": op_name,
                             "is_manual": False,
                             "is_transfer": False,
@@ -605,7 +966,7 @@ class TreasuryManager:
                 if amt <= 0.009:
                     continue
                 raw_pm = str(row.get("Payment_Method") or "Cash")
-                pm = normalize_treasury_method(raw_pm)
+                acct_code, pm = self.resolve_payment_account(raw_pm, accounts_map)
                 inv_no = str(row.get("Invoice_No") or f"FAC-{row.get('Invoice_ID')}")
                 movements.append(
                     {
@@ -616,6 +977,8 @@ class TreasuryManager:
                         "direction": "IN",
                         "operation_type": "POS_PAYMENT",
                         "payment_method": pm,
+                        "payment_account": acct_code,
+                        "payment_account_name": _label_for(acct_code),
                         "raw_payment_method": raw_pm,
                         "amount": round(amt, 2),
                         "category": "Vente POS",
@@ -662,7 +1025,7 @@ class TreasuryManager:
                 if amt <= 0.009:
                     continue
                 raw_pm = str(row.get("Payment_Method") or "Cash")
-                pm = normalize_treasury_method(raw_pm)
+                acct_code, pm = self.resolve_payment_account(raw_pm, accounts_map)
                 bst = str(row.get("Bond_Settlement_Type") or "").upper()
                 if raw_pm.lower() == "versement" and not row.get("Invoice_ID"):
                     cat = "Caisse — Dépôt Versement"
@@ -684,6 +1047,8 @@ class TreasuryManager:
                         "direction": "IN",
                         "operation_type": "CLIENT_PAYMENT",
                         "payment_method": pm,
+                        "payment_account": acct_code,
+                        "payment_account_name": _label_for(acct_code),
                         "raw_payment_method": raw_pm,
                         "amount": round(amt, 2),
                         "category": cat,
@@ -735,6 +1100,8 @@ class TreasuryManager:
                         "direction": direction,
                         "operation_type": mtype.upper(),
                         "payment_method": "Cash",
+                        "payment_account": "Cash",
+                        "payment_account_name": _label_for("Cash"),
                         "raw_payment_method": "Cash",
                         "amount": round(amt, 2),
                         "category": cat,
@@ -781,7 +1148,7 @@ class TreasuryManager:
                     continue
                 direction = str(row.get("Direction") or "IN").upper()
                 op_type = str(row.get("Operation_Type") or "MANUAL_IN").upper()
-                pm = normalize_treasury_method(row.get("Payment_Method"))
+                acct_code, pm = self.resolve_payment_account(row.get("Payment_Method"), accounts_map)
                 is_transfer = op_type in ("TRANSFER_IN", "TRANSFER_OUT") or bool(row.get("Transfer_Group_ID"))
                 default_cat = "Transfert Interne" if is_transfer else ("Entrée Manuelle" if direction == "IN" else "Sortie Manuelle")
                 movements.append(
@@ -793,7 +1160,9 @@ class TreasuryManager:
                         "direction": direction,
                         "operation_type": op_type,
                         "payment_method": pm,
-                        "raw_payment_method": str(row.get("Payment_Method") or pm),
+                        "payment_account": acct_code,
+                        "payment_account_name": _label_for(acct_code),
+                        "raw_payment_method": str(row.get("Payment_Method") or acct_code),
                         "amount": round(amt, 2),
                         "category": str(row.get("Category") or default_cat),
                         "reason": str(row.get("Reason") or ""),
@@ -824,25 +1193,34 @@ class TreasuryManager:
     ) -> Dict[str, Any]:
         """
         Computes:
-        - Live balances by payment method & global total (all-time)
-        - Running balance per movement (chronological ASC, returned newest-first DESC)
+        - Live balances by canonical method, by individual account/terminal, & global total
+        - Running balance per movement (global, method, and individual account)
         - Filtered movements list & period summary totals
-        - Per-method summary metrics (Today / This Month / Count / Last Movement)
+        - Per-method and per-account summary metrics (Today / This Month / Count / Last Movement)
         """
+        accounts_list = self.list_accounts(active_only=False)
+        accounts_map = {a["Account_Code"]: a for a in accounts_list}
         all_movs = self._collect_all_raw_movements()
 
         # Sort chronologically ascending to compute exact running balances
         all_movs.sort(key=lambda m: (m.get("timestamp") or "", str(m.get("uid") or "")))
 
         balances_by_method: Dict[str, float] = {m: 0.0 for m in CANONICAL_PAYMENT_METHODS}
+        balances_by_account: Dict[str, float] = {a["Account_Code"]: 0.0 for a in accounts_list}
         global_running = 0.0
 
         today_str = date.today().strftime("%Y-%m-%d")
         month_prefix = date.today().strftime("%Y-%m")
 
-        method_stats: Dict[str, Dict[str, Any]] = {
-            m: {
-                "payment_method": m,
+        def _empty_stat(code: str, ptype: str, name: str, num: str = "", is_def: int = 0, is_act: int = 1) -> Dict[str, Any]:
+            return {
+                "payment_method": ptype,
+                "account_code": code,
+                "account_name": name,
+                "account_number": num,
+                "account_type": ptype,
+                "is_default": is_def,
+                "is_active": is_act,
                 "balance": 0.0,
                 "today_in": 0.0,
                 "today_out": 0.0,
@@ -853,7 +1231,21 @@ class TreasuryManager:
                 "count": 0,
                 "last_timestamp": "",
             }
+
+        method_stats: Dict[str, Dict[str, Any]] = {
+            m: _empty_stat(m, m, m, is_def=1, is_act=1)
             for m in CANONICAL_PAYMENT_METHODS
+        }
+        account_stats: Dict[str, Dict[str, Any]] = {
+            a["Account_Code"]: _empty_stat(
+                a["Account_Code"],
+                a["Account_Type"],
+                a["Account_Name"],
+                a.get("Account_Number", ""),
+                int(a.get("Is_Default") or 0),
+                int(a.get("Is_Active") if a.get("Is_Active") is not None else 1),
+            )
+            for a in accounts_list
         }
 
         for mov in all_movs:
@@ -861,39 +1253,52 @@ class TreasuryManager:
             if pm not in balances_by_method:
                 pm = "Cash"
                 mov["payment_method"] = pm
+            acct_code = str(mov.get("payment_account") or pm)
+            if acct_code not in balances_by_account:
+                balances_by_account[acct_code] = 0.0
+                account_stats[acct_code] = _empty_stat(acct_code, pm, str(mov.get("payment_account_name") or acct_code), is_def=0, is_act=1)
+
             amt = float(mov["amount"] or 0.0)
             signed = amt if mov["direction"] == "IN" else -amt
 
             global_running = round(global_running + signed, 2)
             balances_by_method[pm] = round(balances_by_method[pm] + signed, 2)
+            balances_by_account[acct_code] = round(balances_by_account[acct_code] + signed, 2)
 
             mov["running_balance_global"] = global_running
             mov["running_balance_method"] = balances_by_method[pm]
+            mov["running_balance_account"] = balances_by_account[acct_code]
 
-            ms = method_stats[pm]
-            ms["balance"] = balances_by_method[pm]
-            ms["count"] += 1
             ts = str(mov.get("timestamp") or "")
-            ms["last_timestamp"] = ts
             day_part = ts[:10]
             month_part = ts[:7]
-            if mov["direction"] == "IN":
-                ms["total_in"] = round(ms["total_in"] + amt, 2)
-                if day_part == today_str:
-                    ms["today_in"] = round(ms["today_in"] + amt, 2)
-                if month_part == month_prefix:
-                    ms["month_in"] = round(ms["month_in"] + amt, 2)
-            else:
-                ms["total_out"] = round(ms["total_out"] + amt, 2)
-                if day_part == today_str:
-                    ms["today_out"] = round(ms["today_out"] + amt, 2)
-                if month_part == month_prefix:
-                    ms["month_out"] = round(ms["month_out"] + amt, 2)
+            for stats_row, bal_val in ((method_stats[pm], balances_by_method[pm]), (account_stats[acct_code], balances_by_account[acct_code])):
+                stats_row["balance"] = bal_val
+                stats_row["count"] += 1
+                stats_row["last_timestamp"] = ts
+                if mov["direction"] == "IN":
+                    stats_row["total_in"] = round(stats_row["total_in"] + amt, 2)
+                    if day_part == today_str:
+                        stats_row["today_in"] = round(stats_row["today_in"] + amt, 2)
+                    if month_part == month_prefix:
+                        stats_row["month_in"] = round(stats_row["month_in"] + amt, 2)
+                else:
+                    stats_row["total_out"] = round(stats_row["total_out"] + amt, 2)
+                    if day_part == today_str:
+                        stats_row["today_out"] = round(stats_row["today_out"] + amt, 2)
+                    if month_part == month_prefix:
+                        stats_row["month_out"] = round(stats_row["month_out"] + amt, 2)
 
         total_balance = round(sum(balances_by_method.values()), 2)
 
         # Apply UI filters
         pm_filter = str(payment_method or "ALL").strip()
+        is_type_filter = pm_filter.upper().startswith("TYPE:") or pm_filter.upper().startswith("ALL_")
+        filter_target_type = (
+            normalize_treasury_method(pm_filter.split(":", 1)[-1] if ":" in pm_filter else pm_filter.split("_", 1)[-1])
+            if is_type_filter
+            else None
+        )
         dir_filter = str(direction or "ALL").strip().upper()
         q = str(search or "").strip().lower()
         sd = str(start_date or "").strip()[:10]
@@ -909,8 +1314,14 @@ class TreasuryManager:
                 continue
             if ed and day_part and day_part > ed:
                 continue
-            if pm_filter != "ALL" and mov["payment_method"] != pm_filter:
-                continue
+            if pm_filter != "ALL":
+                if is_type_filter:
+                    if mov["payment_method"] != filter_target_type:
+                        continue
+                else:
+                    mov_acct = str(mov.get("payment_account") or mov["payment_method"])
+                    if mov_acct != pm_filter:
+                        continue
             if dir_filter == "IN" and (mov["direction"] != "IN" or mov.get("is_transfer")):
                 continue
             if dir_filter == "OUT" and (mov["direction"] != "OUT" or mov.get("is_transfer")):
@@ -929,19 +1340,20 @@ class TreasuryManager:
                         "counterparty",
                         "operator",
                         "payment_method",
+                        "payment_account",
+                        "payment_account_name",
                         "notes",
                     )
                 ).lower()
                 if q not in haystack:
                     continue
 
-            # Show method running balance when filtered to one payment method,
-            # otherwise global treasury running balance.
-            mov["display_balance_after"] = (
-                mov["running_balance_method"]
-                if pm_filter != "ALL"
-                else mov["running_balance_global"]
-            )
+            if pm_filter == "ALL":
+                mov["display_balance_after"] = mov["running_balance_global"]
+            elif is_type_filter:
+                mov["display_balance_after"] = mov["running_balance_method"]
+            else:
+                mov["display_balance_after"] = mov.get("running_balance_account", mov["running_balance_method"])
             filtered.append(mov)
 
             if not mov.get("is_transfer") or pm_filter != "ALL":
@@ -950,10 +1362,22 @@ class TreasuryManager:
                 else:
                     period_out = round(period_out + float(mov["amount"] or 0.0), 2)
 
+        ordered_acct_summaries = [
+            account_stats[a["Account_Code"]]
+            for a in accounts_list
+            if a["Account_Code"] in account_stats and (int(a.get("Is_Active") if a.get("Is_Active") is not None else 1) or account_stats[a["Account_Code"]]["count"] > 0 or abs(account_stats[a["Account_Code"]]["balance"]) > 0.001)
+        ]
+        for k, row in account_stats.items():
+            if k not in accounts_map:
+                ordered_acct_summaries.append(row)
+
         return {
             "total_balance": total_balance,
             "balances_by_method": balances_by_method,
+            "balances_by_account": balances_by_account,
+            "accounts": accounts_list,
             "method_summaries": [method_stats[m] for m in CANONICAL_PAYMENT_METHODS],
+            "account_summaries": ordered_acct_summaries,
             "movements": filtered,
             "total_count": len(all_movs),
             "filtered_count": len(filtered),

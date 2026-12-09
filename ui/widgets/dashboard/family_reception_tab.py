@@ -19,14 +19,29 @@ from reportlab.lib import colors
 from reportlab.platypus import Table, TableStyle, SimpleDocTemplate, Paragraph, Spacer
 from reportlab.lib.styles import getSampleStyleSheet
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_quantity
+from ui.widgets.settings.pdf.pdf_document_service import (
+    doc_tr,
+    get_doc_metrics,
+    make_doc_styles,
+    make_paragraph,
+    resolve_pdf_preferences,
+    rtl_row,
+    rtl_widths,
+    scale_widths,
+)
 
 class FamilyReceptionTab(QWidget):
     def __init__(self, data_manager):
         super().__init__()
         self.first_load_done = False
+        self._has_loaded_summary = False
+        self.grand_total_all = 0.0
         self.data_manager = data_manager
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -43,7 +58,7 @@ class FamilyReceptionTab(QWidget):
         filter_layout = QHBoxLayout(filter_frame)
         
         self.combo_family = QComboBox()
-        self.combo_family.addItem("Toutes les familles", None)
+        self.combo_family.addItem(tr("dashboard.family_reception.all_families"), None)
         self.populate_families()
         
         # التاريخ: السنة الحالية
@@ -56,52 +71,52 @@ class FamilyReceptionTab(QWidget):
             d.setDisplayFormat("yyyy-MM-dd")
             
         self.combo_unit = QComboBox()
-        self.combo_unit.addItems([
-            "Unité de Stockage (Défaut)", 
-            "Unité de Commande (Achat)", 
-            "Unité d'Usage (Test/Unitaire)"
-        ])
-        self.combo_unit.setItemData(0, "stock")
-        self.combo_unit.setItemData(1, "order")
-        self.combo_unit.setItemData(2, "usage")
+        self.combo_unit.addItem(tr("dashboard.family_reception.unit_stock"), "stock")
+        self.combo_unit.addItem(tr("dashboard.family_reception.unit_order"), "order")
+        self.combo_unit.addItem(tr("dashboard.family_reception.unit_usage"), "usage")
         self.combo_unit.setFixedWidth(220)
 
-        btn_refresh = QPushButton("Afficher Rapport")
-        btn_refresh.setCursor(Qt.PointingHandCursor)
-        btn_refresh.setMinimumHeight(34)
-        btn_refresh.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_refresh.clicked.connect(self.load_data)
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setCursor(Qt.PointingHandCursor)
+        self.btn_refresh.setMinimumHeight(34)
+        self.btn_refresh.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_refresh.clicked.connect(self.load_data)
         
         # أزرار التصدير
-        btn_excel = QPushButton("Excel")
-        btn_excel.setMinimumHeight(34)
-        btn_excel.setIcon(qta.icon('fa5s.file-excel', color='#047857'))
-        btn_excel.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_excel.clicked.connect(self.export_to_excel)
+        self.btn_excel = QPushButton()
+        self.btn_excel.setMinimumHeight(34)
+        self.btn_excel.setIcon(qta.icon('fa5s.file-excel', color='#047857'))
+        self.btn_excel.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_excel.clicked.connect(self.export_to_excel)
 
-        btn_pdf = QPushButton("PDF")
-        btn_pdf.setMinimumHeight(34)
-        btn_pdf.setIcon(qta.icon('fa5s.file-pdf', color='#DC2626'))
-        btn_pdf.setStyleSheet(DANGER_OUTLINE_QSS)
-        btn_pdf.clicked.connect(self.export_to_pdf)
+        self.btn_pdf = QPushButton()
+        self.btn_pdf.setMinimumHeight(34)
+        self.btn_pdf.setIcon(qta.icon('fa5s.file-pdf', color='#DC2626'))
+        self.btn_pdf.setStyleSheet(DANGER_OUTLINE_QSS)
+        self.btn_pdf.clicked.connect(self.export_to_pdf)
 
-        filter_layout.addWidget(QLabel("Famille:"))
+        self.lbl_family = QLabel()
+        self.lbl_unit = QLabel()
+        self.lbl_from = QLabel()
+        self.lbl_to = QLabel()
+
+        filter_layout.addWidget(self.lbl_family)
         filter_layout.addWidget(self.combo_family, 1)
-        filter_layout.addWidget(QLabel("Afficher en:"))
+        filter_layout.addWidget(self.lbl_unit)
         filter_layout.addWidget(self.combo_unit)
-        filter_layout.addWidget(QLabel("Du:"))
+        filter_layout.addWidget(self.lbl_from)
         filter_layout.addWidget(self.date_from)
-        filter_layout.addWidget(QLabel("Au:"))
+        filter_layout.addWidget(self.lbl_to)
         filter_layout.addWidget(self.date_to)
-        filter_layout.addWidget(btn_refresh)
+        filter_layout.addWidget(self.btn_refresh)
         filter_layout.addSpacing(10)
-        filter_layout.addWidget(btn_excel)
-        filter_layout.addWidget(btn_pdf)
+        filter_layout.addWidget(self.btn_excel)
+        filter_layout.addWidget(self.btn_pdf)
         
         layout.addWidget(filter_frame)
         
         # --- 2. ملخص إجمالي ---
-        self.lbl_summary = QLabel("Total Reçu : 0")
+        self.lbl_summary = QLabel()
         self.lbl_summary.setStyleSheet(f"font-size: 15px; font-weight: 700; color: {STATUS_SUCCESS}; margin: 8px 0;")
         self.lbl_summary.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.lbl_summary)
@@ -117,6 +132,55 @@ class FamilyReceptionTab(QWidget):
         
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
         layout.addWidget(self.table)
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        self.lbl_family.setText(tr("dashboard.family_reception.family_label"))
+        self.lbl_unit.setText(tr("dashboard.family_reception.unit_label"))
+        self.lbl_from.setText(tr("dashboard.family_reception.from_label"))
+        self.lbl_to.setText(tr("dashboard.family_reception.to_label"))
+        self.btn_refresh.setText(tr("dashboard.family_reception.btn_show"))
+        self.btn_excel.setText(tr("dashboard.family_reception.btn_excel"))
+        self.btn_pdf.setText(tr("dashboard.family_reception.btn_pdf"))
+
+        if self.combo_family.count() > 0:
+            self.combo_family.setItemText(0, tr("dashboard.family_reception.all_families"))
+
+        self.combo_unit.blockSignals(True)
+        for idx, key in enumerate((
+            "dashboard.family_reception.unit_stock",
+            "dashboard.family_reception.unit_order",
+            "dashboard.family_reception.unit_usage",
+        )):
+            if idx < self.combo_unit.count():
+                self.combo_unit.setItemText(idx, tr(key))
+        self.combo_unit.blockSignals(False)
+
+        if self._has_loaded_summary:
+            self.lbl_summary.setText(tr(
+                "dashboard.family_reception.summary_loaded",
+                unit=self.combo_unit.currentText(),
+                qty=format_quantity(self.grand_total_all),
+            ))
+        else:
+            self.lbl_summary.setText(tr("dashboard.family_reception.summary_initial"))
+
+        col_count = self.table.columnCount()
+        if col_count >= 3:
+            if self.table.horizontalHeaderItem(0):
+                self.table.horizontalHeaderItem(0).setText(tr("dashboard.family_reception.col_product"))
+            if self.table.horizontalHeaderItem(1):
+                self.table.horizontalHeaderItem(1).setText(tr("dashboard.family_reception.col_unit"))
+            if self.table.horizontalHeaderItem(col_count - 1):
+                self.table.horizontalHeaderItem(col_count - 1).setText(tr("dashboard.family_reception.col_total"))
+
+        if self.table.rowCount() > 0:
+            last_row = self.table.rowCount() - 1
+            tot_item = self.table.item(last_row, 0)
+            if tot_item is not None:
+                tot_item.setText(tr("dashboard.family_reception.total_period"))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -159,7 +223,7 @@ class FamilyReceptionTab(QWidget):
 
             for row in raw_data:
                 p_id = row.get('Product_ID')
-                original_name = row.get('Product_Name', 'Inconnu')
+                original_name = row.get('Product_Name', tr("dashboard.common.unknown"))
                 # مفتاح فريد خفي للفصل بين المنتجات المكررة في قاعدة البيانات
                 p_unique_key = f"{p_id}_{original_name}" 
                 products_display[p_unique_key] = original_name
@@ -195,9 +259,18 @@ class FamilyReceptionTab(QWidget):
             months_list = self.get_month_list(dt_start, dt_end)
             
             # 4. رسم الجدول
-            self.lbl_summary.setText(f"📦 Total Reçu ({self.combo_unit.currentText()}) : {format_quantity(self.grand_total_all)}")
+            self._has_loaded_summary = True
+            self.lbl_summary.setText(tr(
+                "dashboard.family_reception.summary_loaded",
+                unit=self.combo_unit.currentText(),
+                qty=format_quantity(self.grand_total_all),
+            ))
             self.table.setColumnCount(len(months_list) + 3)
-            self.table.setHorizontalHeaderLabels(["Produit", "Unité"] + months_list + ["TOTAL"])
+            self.table.setHorizontalHeaderLabels(
+                [tr("dashboard.family_reception.col_product"), tr("dashboard.family_reception.col_unit")]
+                + months_list
+                + [tr("dashboard.family_reception.col_total")]
+            )
             
             # عدد الصفوف = المنتجات + سطر المجموع
             self.table.setRowCount(len(products_set) + 1)
@@ -245,7 +318,7 @@ class FamilyReceptionTab(QWidget):
             self.table.setRowHeight(last_row, 40)
             
             # تسمية السطر ودمج أول خليتين
-            item_tot_label = QTableWidgetItem(" TOTAL PÉRIODE")
+            item_tot_label = QTableWidgetItem(tr("dashboard.family_reception.total_period"))
             item_tot_label.setFont(QFont("Arial", 10, QFont.Bold))
             item_tot_label.setBackground(QColor("#2c3e50"))
             item_tot_label.setForeground(QColor("white"))
@@ -275,17 +348,22 @@ class FamilyReceptionTab(QWidget):
             
         except Exception as e:
             logging.error(f"Error in load_data: {e}", exc_info=True)
-            QMessageBox.critical(self, "Erreur", f"Erreur lors du chargement: {str(e)}")
+            QMessageBox.critical(self, tr("common.error"), tr("dashboard.family_reception.load_error", error=str(e)))
 
     def _format_qty(self, qty):
         return format_quantity(qty, dash_zero=True)
 
     def export_to_excel(self):
         if self.table.rowCount() == 0:
-            QMessageBox.warning(self, "Attention", "Aucune donnée à exporter.")
+            QMessageBox.warning(self, tr("common.warning"), tr("dashboard.family_reception.no_data_export"))
             return
 
-        path, _ = QFileDialog.getSaveFileName(self, "Exporter Excel", "Rapport_Reception.xlsx", "Excel Files (*.xlsx)")
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            tr("dashboard.family_reception.excel_dialog_title"),
+            "Rapport_Reception.xlsx",
+            tr("dashboard.family_reception.excel_filter"),
+        )
         if not path: return
 
         try:
@@ -316,98 +394,120 @@ class FamilyReceptionTab(QWidget):
 
             df = pd.DataFrame(data, columns=columns)
             
+            sheet_name = tr("dashboard.family_reception.excel_sheet")
             with pd.ExcelWriter(path, engine='openpyxl') as writer:
-                df.to_excel(writer, index=False, sheet_name='Rapport')
+                df.to_excel(writer, index=False, sheet_name=sheet_name)
                 workbook = writer.book
-                worksheet = writer.sheets['Rapport']
+                worksheet = writer.sheets[sheet_name]
                 
                 last_row = len(data) + 1 
                 worksheet.merge_cells(start_row=last_row, start_column=1, end_row=last_row, end_column=2)
                 worksheet.column_dimensions['A'].width = 30
 
-            QMessageBox.information(self, "Succès", "Export Excel réussi !")
+            QMessageBox.information(self, tr("common.success"), tr("dashboard.family_reception.excel_success"))
             
         except Exception as e:
             logging.error(f"Excel Export Error: {e}", exc_info=True)
-            QMessageBox.critical(self, "Erreur", f"Erreur export Excel: {e}")
+            QMessageBox.critical(self, tr("common.error"), tr("dashboard.family_reception.excel_error", error=e))
 
     def export_to_pdf(self):
         if self.table.rowCount() == 0:
-            QMessageBox.warning(self, "Attention", "Aucune donnée à exporter.")
+            QMessageBox.warning(self, tr("common.warning"), tr("dashboard.family_reception.no_data_export"))
             return
 
-        path, _ = QFileDialog.getSaveFileName(self, "Exporter PDF", "Rapport_Reception.pdf", "PDF Files (*.pdf)")
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            tr("dashboard.family_reception.pdf_dialog_title"),
+            "Rapport_Reception.pdf",
+            tr("dashboard.family_reception.pdf_filter"),
+        )
         if not path: return
 
         try:
-            doc = SimpleDocTemplate(path, pagesize=landscape(A4), rightMargin=20, leftMargin=20, topMargin=20, bottomMargin=20)
-            elements = []
-            styles = getSampleStyleSheet()
+            prefs = resolve_pdf_preferences(self.data_manager)
+            doc_lang = prefs["doc_lang"]
+            metrics = get_doc_metrics(prefs["paper_size"], landscape_mode=True)
+            styles = make_doc_styles(doc_lang, metrics, accent_hex=prefs["theme_color"])
+            pad = max(2.0, metrics["cell_pad"] * 0.65)
+            m_pt = max(14.0, metrics["margin_pt"] * 0.65)
+            avail_w = metrics["page_w"] - 2 * m_pt
 
-            title = Paragraph(f"Rapport de Réception - {self.combo_unit.currentText()}", styles['Title'])
-            elements.append(title)
-            
+            doc = SimpleDocTemplate(
+                path,
+                pagesize=metrics["pagesize"],
+                rightMargin=m_pt,
+                leftMargin=m_pt,
+                topMargin=m_pt,
+                bottomMargin=m_pt,
+            )
+            elements = []
+
+            elements.append(
+                make_paragraph(
+                    doc_tr("pdf_docs.family_rec_title", doc_lang, unit=self.combo_unit.currentText()),
+                    styles["title"],
+                    max_width_pt=avail_w,
+                    bold=True,
+                )
+            )
             d_from = self.date_from.text()
             d_to = self.date_to.text()
-            info_text = f"<b>Période:</b> {d_from} au {d_to} | <b>Famille:</b> {self.combo_family.currentText()}"
-            elements.append(Paragraph(info_text, styles['Normal']))
-            elements.append(Spacer(1, 15))
+            elements.append(
+                make_paragraph(
+                    doc_tr("pdf_docs.family_rec_info", doc_lang, start=d_from, end=d_to, family=self.combo_family.currentText()),
+                    styles["body"],
+                    max_width_pt=avail_w,
+                )
+            )
+            elements.append(Spacer(1, metrics["spacer_sm"]))
 
             headers = [self.table.horizontalHeaderItem(i).text() for i in range(self.table.columnCount())]
-            data = [headers]
+            num_dynamic_cols = max(0, len(headers) - 2)
+            raw_widths = scale_widths([140.0, 60.0] + [45.0] * num_dynamic_cols, avail_w)
+            col_widths = rtl_widths(raw_widths, doc_lang)
+
+            data = [
+                rtl_row(
+                    [
+                        make_paragraph(h, styles["tbl_header_center"], max_width_pt=max(20.0, raw_widths[i] - 2 * pad), bold=True)
+                        for i, h in enumerate(headers)
+                    ],
+                    doc_lang,
+                )
+            ]
 
             for r in range(self.table.rowCount()):
                 row_data = []
+                is_tot = (r == self.table.rowCount() - 1)
                 for c in range(self.table.columnCount()):
-                    if r == self.table.rowCount() - 1:
-                        if c == 0:
-                            item = self.table.item(r, c)
-                            row_data.append(item.text() if item else "")
-                            continue
-                        if c == 1:
-                            row_data.append("")
-                            continue
-                    
+                    if is_tot and c == 1:
+                        row_data.append("")
+                        continue
                     item = self.table.item(r, c)
                     text = item.text() if item else ""
-                    if c == 0: 
-                        text = Paragraph(text, styles['Normal'])
-                    row_data.append(text)
-                data.append(row_data)
-
-            total_page_width = 800
-            fixed_cols_width = 200 
-            num_dynamic_cols = len(headers) - 2 
-            
-            if num_dynamic_cols > 0:
-                month_col_width = (total_page_width - fixed_cols_width) / num_dynamic_cols
-                if month_col_width < 35: month_col_width = 35 
-            else:
-                month_col_width = 50
-
-            col_widths = [140, 60] + [month_col_width] * (num_dynamic_cols)
+                    st_cell = styles["tbl_cell"] if c == 0 else styles["tbl_cell_center"]
+                    row_data.append(make_paragraph(text, st_cell, max_width_pt=max(20.0, raw_widths[c] - 2 * pad), bold=is_tot))
+                data.append(rtl_row(row_data, doc_lang))
 
             pdf_table = Table(data, colWidths=col_widths, repeatRows=1)
-            
+            span_tot = ('SPAN', (len(headers) - 2, -1), (len(headers) - 1, -1)) if doc_lang == "ar" else ('SPAN', (0, -1), (1, -1))
             style = TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
-                ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
-                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor(prefs["theme_color"])),
                 ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-                ('FONTSIZE', (0, 0), (-1, 0), 8),
-                ('GRID', (0, 0), (-1, -1), 0.5, colors.black),
-                ('ALIGN', (0, 1), (0, -1), 'LEFT'),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+                ('LEFTPADDING', (0, 0), (-1, -1), pad),
+                ('RIGHTPADDING', (0, 0), (-1, -1), pad),
+                ('TOPPADDING', (0, 0), (-1, -1), pad),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), pad),
                 ('BACKGROUND', (0, -1), (-1, -1), colors.beige),
-                ('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'),
-                ('SPAN', (0, -1), (1, -1)), 
+                span_tot,
             ])
             pdf_table.setStyle(style)
             elements.append(pdf_table)
-            
+
             doc.build(elements)
-            QMessageBox.information(self, "Succès", "Export PDF réussi !")
+            QMessageBox.information(self, tr("common.success"), tr("dashboard.family_reception.pdf_success"))
 
         except Exception as e:
             logging.error(f"PDF Export Error: {e}", exc_info=True)
-            QMessageBox.critical(self, "Erreur", f"Erreur export PDF: {str(e)}")
+            QMessageBox.critical(self, tr("common.error"), tr("dashboard.family_reception.pdf_error", error=str(e)))

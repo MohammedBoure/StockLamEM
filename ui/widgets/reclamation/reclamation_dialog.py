@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QBrush, QFont
 import qtawesome as qta
 from ui.formatting import format_quantity
+from i18n import get_translator, is_rtl, tr
 
 class ReclamationDialog(QDialog):
     """
@@ -30,9 +31,11 @@ class ReclamationDialog(QDialog):
             scoped_dialog_qss, PRIMARY_CTA_QSS, AMBER_OUTLINE_QSS, DANGER_OUTLINE_QSS, CLEAN_TABLE_QSS,
         )
         self.setStyleSheet(scoped_dialog_qss("ReclamationDialog"))
-        self.setWindowTitle(f"Gestion Réclamation - BR #{self.br_id}")
         self.resize(1000, 750)
+        self._label_bindings = []
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         from ui.theme_tokens import (
@@ -43,27 +46,31 @@ class ReclamationDialog(QDialog):
         layout.setContentsMargins(20, 20, 20, 20)
 
         # --- 1. Header Info ---
-        info_group = QGroupBox("Informations Générales")
-        info_layout = QHBoxLayout(info_group)
+        self.info_group = QGroupBox()
+        info_layout = QHBoxLayout(self.info_group)
+
+        def add_info_row(form, key, val):
+            lbl = QLabel()
+            form.addRow(lbl, QLabel(str(val)))
+            self._label_bindings.append((lbl, key))
 
         form1 = QFormLayout()
-        form1.addRow("Fournisseur:", QLabel(str(self.header.get('Supplier_Name', '---'))))
-        form1.addRow("Date Réception:", QLabel(str(self.header.get('Reception_Date', '---'))))
+        add_info_row(form1, "reclamation.dialog.lbl_supplier", self.header.get('Supplier_Name', '---'))
+        add_info_row(form1, "reclamation.dialog.lbl_reception_date", self.header.get('Reception_Date', '---'))
 
         form2 = QFormLayout()
-        form2.addRow("Réf. Facture:", QLabel(str(self.header.get('Supplier_Invoice_Ref', '---'))))
-        form2.addRow("Réf. BL:", QLabel(str(self.header.get('Supplier_BL_Ref', '---'))))
+        add_info_row(form2, "reclamation.dialog.lbl_invoice_ref", self.header.get('Supplier_Invoice_Ref', '---'))
+        add_info_row(form2, "reclamation.dialog.lbl_bl_ref", self.header.get('Supplier_BL_Ref', '---'))
 
         info_layout.addLayout(form1)
         info_layout.addLayout(form2)
-        layout.addWidget(info_group)
+        layout.addWidget(self.info_group)
 
         # --- 2. Edit Note Section (General) ---
-        note_group = QGroupBox("Note Générale (Facture / BL)")
-        note_layout = QVBoxLayout(note_group)
+        self.note_group = QGroupBox()
+        note_layout = QVBoxLayout(self.note_group)
 
         self.txt_note = QTextEdit()
-        self.txt_note.setPlaceholderText("Note générale sur la réception...")
 
         gen_note = str(self.header.get('Variance_Notes') or '').strip()
         if gen_note.lower() in ('none', 'null'):
@@ -71,46 +78,44 @@ class ReclamationDialog(QDialog):
         self.txt_note.setPlainText(gen_note)
         self.txt_note.setMaximumHeight(60)
 
-        btn_save_note = QPushButton("Enregistrer Note Générale")
-        btn_save_note.setMinimumHeight(34)
-        btn_save_note.setFixedWidth(210)
-        btn_save_note.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_save_note.clicked.connect(self.save_general_note)
+        self.btn_save_note = QPushButton()
+        self.btn_save_note.setMinimumHeight(34)
+        self.btn_save_note.setFixedWidth(210)
+        self.btn_save_note.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_save_note.clicked.connect(self.save_general_note)
 
         note_layout.addWidget(self.txt_note)
-        note_layout.addWidget(btn_save_note, alignment=Qt.AlignRight)
+        note_layout.addWidget(self.btn_save_note, alignment=Qt.AlignRight)
 
-        layout.addWidget(note_group)
+        layout.addWidget(self.note_group)
 
         # --- 3. Products Table ---
         prod_layout = QHBoxLayout()
-        lbl_table = QLabel("Produits Non-Conformes :")
-        lbl_table.setStyleSheet("font-weight: 700; font-size: 14px; margin-top: 8px;")
-        prod_layout.addWidget(lbl_table)
+        self.lbl_table = QLabel()
+        self.lbl_table.setStyleSheet("font-weight: 700; font-size: 14px; margin-top: 8px;")
+        prod_layout.addWidget(self.lbl_table)
         prod_layout.addStretch()
 
         # زر تعديل ملاحظة المنتج
-        btn_edit_prod_note = QPushButton("Modifier Note")
-        btn_edit_prod_note.setMinimumHeight(34)
-        btn_edit_prod_note.setStyleSheet(AMBER_OUTLINE_QSS)
-        btn_edit_prod_note.clicked.connect(self.edit_product_note)
+        self.btn_edit_prod_note = QPushButton()
+        self.btn_edit_prod_note.setMinimumHeight(34)
+        self.btn_edit_prod_note.setStyleSheet(AMBER_OUTLINE_QSS)
+        self.btn_edit_prod_note.clicked.connect(self.edit_product_note)
 
         # زر حذف الملاحظة (جديد)
-        btn_remove_note = QPushButton("Supprimer Note(s)")
-        btn_remove_note.setMinimumHeight(34)
-        btn_remove_note.setStyleSheet(DANGER_OUTLINE_QSS)
-        btn_remove_note.clicked.connect(self.remove_selected_notes)
+        self.btn_remove_note = QPushButton()
+        self.btn_remove_note.setMinimumHeight(34)
+        self.btn_remove_note.setStyleSheet(DANGER_OUTLINE_QSS)
+        self.btn_remove_note.clicked.connect(self.remove_selected_notes)
 
-        prod_layout.addWidget(btn_edit_prod_note)
-        prod_layout.addWidget(btn_remove_note)
+        prod_layout.addWidget(self.btn_edit_prod_note)
+        prod_layout.addWidget(self.btn_remove_note)
 
         layout.addLayout(prod_layout)
 
         self.table = QTableWidget()
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
-        cols = ["ID", "Produit", "Lot", "Qté", "Note / Réclamation"]
-        self.table.setColumnCount(len(cols))
-        self.table.setHorizontalHeaderLabels(cols)
+        self.table.setColumnCount(5)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents) # Product Name
         self.table.setAlternatingRowColors(True)
@@ -127,10 +132,31 @@ class ReclamationDialog(QDialog):
         layout.addWidget(self.table)
 
         # --- 4. Close Button ---
-        btn_close = QPushButton("Fermer")
-        btn_close.setFixedWidth(120)
-        btn_close.clicked.connect(self.accept)
-        layout.addWidget(btn_close, alignment=Qt.AlignRight)
+        self.btn_close = QPushButton()
+        self.btn_close.setFixedWidth(120)
+        self.btn_close.clicked.connect(self.accept)
+        layout.addWidget(self.btn_close, alignment=Qt.AlignRight)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("reclamation.dialog.title", br_id=self.br_id))
+        self.info_group.setTitle(tr("reclamation.dialog.group_general"))
+        for lbl, key in self._label_bindings:
+            lbl.setText(tr(key))
+        self.note_group.setTitle(tr("reclamation.dialog.group_note"))
+        self.txt_note.setPlaceholderText(tr("reclamation.dialog.note_placeholder"))
+        self.btn_save_note.setText(tr("reclamation.dialog.btn_save_note"))
+        self.lbl_table.setText(tr("reclamation.dialog.lbl_products_non_conforming"))
+        self.btn_edit_prod_note.setText(tr("reclamation.dialog.btn_edit_note"))
+        self.btn_remove_note.setText(tr("reclamation.dialog.btn_remove_note"))
+        self.btn_close.setText(tr("reclamation.dialog.btn_close"))
+
+        headers = get_translator().t("reclamation.dialog.headers")
+        if isinstance(headers, list) and len(headers) == 5:
+            self.table.setHorizontalHeaderLabels(headers)
+        else:
+            self.table.setHorizontalHeaderLabels(["ID", "Produit", "Lot", "Qté", "Note / Réclamation"])
+        self.populate_table()
 
     def populate_table(self):
         self.table.setRowCount(0)
@@ -148,16 +174,16 @@ class ReclamationDialog(QDialog):
 
             batch_id = item.get('Batch_ID')
 
-            prod_name_val = item.get('Product_Name') or 'Produit Inconnu'
+            prod_name_val = item.get('Product_Name') or tr("reclamation.dialog.unknown_product")
             if str(prod_name_val).strip().lower() in ('none', 'null'):
-                prod_name_val = 'Produit Inconnu'
+                prod_name_val = tr("reclamation.dialog.unknown_product")
 
             barcode_val = item.get('Internal_Barcode') or ''
             if str(barcode_val).strip().lower() in ('none', 'null'):
                 barcode_val = ''
 
             if barcode_val:
-                prod_name = f"{prod_name_val} (Code: {barcode_val})"
+                prod_name = tr("reclamation.dialog.product_with_code", name=prod_name_val, code=barcode_val)
             else:
                 prod_name = f"{prod_name_val}"
 
@@ -186,15 +212,15 @@ class ReclamationDialog(QDialog):
         new_note = self.txt_note.toPlainText().strip()
         if hasattr(self.manager.reception, 'update_variance_note'):
             if self.manager.reception.update_variance_note(self.br_id, new_note):
-                QMessageBox.information(self, "Succès", "Note générale mise à jour.")
+                QMessageBox.information(self, tr("common.success"), tr("reclamation.dialog.msg_general_updated"))
             else:
-                QMessageBox.critical(self, "Erreur", "Échec de la mise à jour.")
+                QMessageBox.critical(self, tr("common.error"), tr("reclamation.dialog.msg_update_failed"))
 
     def edit_product_note(self):
         """فتح نافذة لتعديل ملاحظة المنتج المحدد"""
         rows = self.table.selectionModel().selectedRows()
         if not rows:
-            QMessageBox.warning(self, "Sélection", "Veuillez sélectionner une ligne.")
+            QMessageBox.warning(self, tr("reclamation.dialog.msg_select_title"), tr("reclamation.dialog.msg_select_row"))
             return
 
         # نأخذ أول سطر محدد فقط للتعديل النصي
@@ -206,8 +232,8 @@ class ReclamationDialog(QDialog):
 
         text, ok = QInputDialog.getMultiLineText(
             self,
-            "Modifier Note Produit",
-            f"Note pour : {prod_name}",
+            tr("reclamation.dialog.edit_note_title"),
+            tr("reclamation.dialog.edit_note_prompt", product=prod_name),
             current_note
         )
 
@@ -225,22 +251,21 @@ class ReclamationDialog(QDialog):
                         b['Reception_Note'] = text
                         break
                 self.populate_table() # إعادة تحميل الجدول
-                QMessageBox.information(self, "Succès", "Note mise à jour.")
+                QMessageBox.information(self, tr("common.success"), tr("reclamation.dialog.msg_note_updated"))
             else:
-                QMessageBox.critical(self, "Erreur", "Échec de la mise à jour.")
+                QMessageBox.critical(self, tr("common.error"), tr("reclamation.dialog.msg_update_failed"))
 
     def remove_selected_notes(self):
         """حذف الملاحظات للمنتجات المحددة (تحديد متعدد)"""
         rows = self.table.selectionModel().selectedRows()
         if not rows:
-            QMessageBox.warning(self, "Sélection", "Veuillez sélectionner un ou plusieurs produits.")
+            QMessageBox.warning(self, tr("reclamation.dialog.msg_select_title"), tr("reclamation.dialog.msg_select_rows"))
             return
 
         count = len(rows)
         confirm = QMessageBox.question(
-            self, "Confirmation",
-            f"Voulez-vous supprimer la réclamation pour {count} produit(s) ?\n"
-            "Ils seront retirés de cette liste.",
+            self, tr("common.confirm"),
+            tr("reclamation.dialog.msg_confirm_remove", count=count),
             QMessageBox.Yes | QMessageBox.No
         )
 
@@ -261,7 +286,7 @@ class ReclamationDialog(QDialog):
 
             if success_count > 0:
                 self.populate_table() # إعادة تحميل الجدول لإخفاء المنتجات التي تم إصلاحها
-                QMessageBox.information(self, "Succès", f"{success_count} réclamation(s) supprimée(s).")
+                QMessageBox.information(self, tr("common.success"), tr("reclamation.dialog.msg_removed_count", count=success_count))
 
     def remove_note_by_id(self, batch_id):
         """دالة مساعدة لحذف ملاحظة واحدة"""
@@ -271,4 +296,4 @@ class ReclamationDialog(QDialog):
                     b['Reception_Note'] = ""
                     break
             self.populate_table()
-            QMessageBox.information(self, "Succès", "Réclamation supprimée.")
+            QMessageBox.information(self, tr("common.success"), tr("reclamation.dialog.msg_removed_one"))

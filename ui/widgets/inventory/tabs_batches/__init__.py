@@ -23,8 +23,9 @@ import time
 from PySide6.QtWidgets import QWidget
 from PySide6.QtCore import Signal
 
+from i18n import get_translator
 # استيراد كل الوحدات الداخلية
-from ._ui           import build_ui
+from ._ui           import build_ui, retranslate_ui
 from ._filters      import (
     load_data, apply_filters_local,
     toggle_date_filter, toggle_entry_filter, reset_filters,
@@ -37,9 +38,9 @@ from ._actions      import (
     get_current_user_id, check_fefo_compliance,
     direct_use_process, adjust_stock, waste_batch, create_direct_bon_retour,
     show_batch_details, open_quick_transfer, open_quick_consume, unpack_and_transfer_batch,
-    go_to_history, open_history_via_barcode, go_to_reception,
+    go_to_history, open_history_via_barcode, go_to_reception, go_to_product_receptions,
     handle_barcode_scan, open_quick_add, open_quick_edit,
-    open_modify_sales_prices, open_price_history, open_assign_pos_group,
+    open_modify_sales_prices, open_price_history,
     edit_reclamation, on_vertical_header_clicked, on_cell_clicked
 )
 from ._export       import (
@@ -47,7 +48,7 @@ from ._export       import (
 )
 from ._combos       import (
     populate_families, populate_manufacturers, populate_automates,
-    populate_suppliers, populate_priority_groups
+    populate_suppliers,
 )
 from ._context_menu import show_context_menu
 from ._permissions  import apply_role_permissions
@@ -56,9 +57,10 @@ from ._permissions  import apply_role_permissions
 class BatchesTab(QWidget):
     """تبويب إدارة اللوطات (Batches) في مخزن المستلزمات الطبية"""
 
-    data_changed           = Signal()
-    request_open_reception = Signal(int)
-    request_product_history = Signal(str)
+    data_changed              = Signal()
+    request_open_reception    = Signal(int)
+    request_product_history   = Signal(str)
+    request_product_receptions = Signal(int, str)
 
     def __init__(self, manager):
         super().__init__()
@@ -79,6 +81,8 @@ class BatchesTab(QWidget):
         self._auto_reload_interval_seconds = 15.0
 
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     # ------------------------------------------------------------------
     # تهيئة الواجهة
@@ -87,13 +91,12 @@ class BatchesTab(QWidget):
     def init_ui(self):
         build_ui(self)
 
+    retranslate_ui = retranslate_ui
+
     def showEvent(self, event):
         super().showEvent(event)
         try:
-            main_win = self.window()
-            if hasattr(main_win, 'current_user'):
-                role = main_win.current_user.get('Role', 'Technician')
-                self.apply_role_permissions(role)
+            self.apply_role_permissions()
         except Exception as e:
             logging.error(f"Error applying permissions in showEvent: {e}")
         now = time.monotonic()
@@ -133,12 +136,12 @@ class BatchesTab(QWidget):
     go_to_history           = go_to_history
     open_history_via_barcode = open_history_via_barcode
     go_to_reception         = go_to_reception
+    go_to_product_receptions = go_to_product_receptions
     handle_barcode_scan     = handle_barcode_scan
     open_quick_add          = open_quick_add
     open_quick_edit         = open_quick_edit
     open_modify_sales_prices = open_modify_sales_prices
     open_price_history      = open_price_history
-    open_assign_pos_group   = open_assign_pos_group
     edit_reclamation        = edit_reclamation
     on_vertical_header_clicked = on_vertical_header_clicked
     on_cell_clicked         = on_cell_clicked
@@ -154,7 +157,6 @@ class BatchesTab(QWidget):
     populate_manufacturers = populate_manufacturers
     populate_automates     = populate_automates
     populate_suppliers     = populate_suppliers
-    populate_priority_groups = populate_priority_groups
 
     # قائمة السياق
     show_context_menu = show_context_menu

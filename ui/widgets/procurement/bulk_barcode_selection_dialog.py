@@ -11,12 +11,12 @@ from ui.widgets.master_data.dialogs import BaseDialog
 import qtawesome as qta
 
 from PySide6.QtCore import Qt
+from i18n import get_translator, is_rtl, tr
 
 
 class BulkBarcodeSelectionDialog(QDialog):
     def __init__(self, items_data, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Sélection pour impression en masse")
         self.resize(600, 400)
         self.items_data = items_data
         self.selected_items = []
@@ -24,11 +24,11 @@ class BulkBarcodeSelectionDialog(QDialog):
         layout = QVBoxLayout(self)
 
         # Instructions
-        layout.addWidget(QLabel("Décochez les produits que vous ne souhaitez pas imprimer :"))
+        self.lbl_instructions = QLabel()
+        layout.addWidget(self.lbl_instructions)
 
         # Tableau
         self.table = QTableWidget(len(items_data), 4)
-        self.table.setHorizontalHeaderLabels(["", "Produit", "Code à barre", "Qté Étiquettes"])
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -65,12 +65,12 @@ class BulkBarcodeSelectionDialog(QDialog):
         # Boutons
         from ui.theme_tokens import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS
         btn_box = QHBoxLayout()
-        self.btn_print = QPushButton(qta.icon('fa5s.print', color='white'), " Lancer l'impression")
+        self.btn_print = QPushButton(qta.icon('fa5s.print', color='white'), "")
         self.btn_print.setMinimumHeight(34)
         self.btn_print.setStyleSheet(PRIMARY_CTA_QSS)
         self.btn_print.clicked.connect(self.accept_selection)
         
-        self.btn_cancel = QPushButton("Annuler")
+        self.btn_cancel = QPushButton()
         self.btn_cancel.setMinimumHeight(34)
         self.btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_cancel.clicked.connect(self.reject)
@@ -79,6 +79,20 @@ class BulkBarcodeSelectionDialog(QDialog):
         btn_box.addWidget(self.btn_cancel)
         btn_box.addWidget(self.btn_print)
         layout.addLayout(btn_box)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("procurement.bulk_barcode.title"))
+        self.lbl_instructions.setText(tr("procurement.bulk_barcode.instructions"))
+        headers = get_translator().t("procurement.bulk_barcode.headers")
+        if isinstance(headers, list) and len(headers) == 4:
+            self.table.setHorizontalHeaderLabels(headers)
+        else:
+            self.table.setHorizontalHeaderLabels(["", "Produit", "Code à barre", "Qté Étiquettes"])
+        self.btn_print.setText(tr("procurement.bulk_barcode.btn_print"))
+        self.btn_cancel.setText(tr("procurement.bulk_barcode.btn_cancel"))
 
     def accept_selection(self):
         self.selected_items = []
@@ -91,7 +105,7 @@ class BulkBarcodeSelectionDialog(QDialog):
                 self.selected_items.append(self.items_data[row])
         
         if not self.selected_items:
-            QMessageBox.warning(self, "Attention", "Aucun produit sélectionné.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.bulk_barcode.msg_none_selected"))
             return
 
         self.accept()

@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QRect, QSize, QEvent
 from PySide6.QtGui import QColor, QFont, QIcon
 
+from i18n import tr
 from ui.formatting import format_money, format_quantity
 
 
@@ -126,42 +127,33 @@ def _make_item(val, align=Qt.AlignCenter, color=None, font=None, bg_color=None):
     return it
 
 
+def get_widget_user(widget):
+    """جلب كائن المستخدم الحالي من المكون أو النافذة الرئيسية أو الآباء."""
+    user = getattr(widget, 'current_user', None)
+    if user is not None:
+        return user
+
+    main_window = widget.window()
+    user = getattr(main_window, 'current_user', None)
+    if user is not None:
+        return user
+
+    parent = widget.parent()
+    while parent:
+        if hasattr(parent, 'current_user') and parent.current_user is not None:
+            return parent.current_user
+        parent = parent.parent()
+    return None
+
+
 def _can_view_financials(widget):
-    """دالة تتحقق مما إذا كان المستخدم يملك صلاحية رؤية القيم المالية بشكل آمن"""
+    """دالة تتحقق مما إذا كان المستخدم يملك صلاحية رؤية القيم المالية بشكل آمن."""
     try:
-        # 1. محاولة جلب المستخدم من النافذة الرئيسية مباشرة
-        main_window = widget.window()
-        user = getattr(main_window, 'current_user', None)
-
-        # 2. إذا لم يعثر عليه (الواجهة قيد البناء ولم تدمج بعد بالنافذة)
-        # نقوم بالبحث صعوداً في شجرة المكونات الآباء
-        if user is None:
-            parent = widget.parent()
-            while parent:
-                if hasattr(parent, 'current_user'):
-                    user = parent.current_user
-                    break
-                parent = parent.parent()
-
-        # 3. إذا لم نعثر على المستخدم في أي مكان
+        user = get_widget_user(widget)
         if not user:
             return False
-
-        perms = user.get('Permissions', {})
-
-        # معالجة الصلاحيات
-        if isinstance(perms, str):
-            try:
-                perms = json.loads(perms)
-            except json.JSONDecodeError:
-                perms = {}
-
-        if isinstance(perms, list):
-            return "tab_inv_financials" in perms
-        elif isinstance(perms, dict):
-            return perms.get("tab_inv_financials", False)
-
-        return False
+        from ui.navigation_permissions import has_permission
+        return has_permission(user, "tab_inv_financials")
     except Exception as e:
         logging.error(f"Error checking financial permissions: {e}")
         return False
@@ -192,7 +184,9 @@ def load_more_data(self):
     end   = min(start + self.batch_size, total)
     _append_rows(self, self.filtered_data[start:end])
     self.loaded_count = end
-    self.lbl_count_info.setText(f"Affichage: {self.loaded_count} / {total}")
+    self.lbl_count_info.setText(
+        tr("inventory.batches.bottom.showing_count", loaded=self.loaded_count, total=total)
+    )
 
 
 def _append_rows(self, chunk):
@@ -230,12 +224,15 @@ def populate_table(self, data):
     if not hide_fin:
         for b in self.filtered_data:
             try:
-                qty = float(b.get('Quantity_Current', 0))
-                if qty > 0:
-                    p = float(b.get('Unit_Price_Received', 0))
-                    d = float(b.get('Discount_Percent', 0)) / 100.0
-                    t = float(b.get('Tax_Rate_Percent', 0)) / 100.0
-                    total_value += qty * p * (1 - d) * (1 + t)
+                if b.get('_Grouped_Total_Value_TTC') is not None:
+                    total_value += float(b['_Grouped_Total_Value_TTC'] or 0)
+                else:
+                    qty = float(b.get('Quantity_Current', 0))
+                    if qty > 0:
+                        p = float(b.get('Unit_Price_Received', 0))
+                        d = float(b.get('Discount_Percent', 0)) / 100.0
+                        t = float(b.get('Tax_Rate_Percent', 0)) / 100.0
+                        total_value += qty * p * (1 - d) * (1 + t)
             except Exception:
                 pass
 
@@ -251,7 +248,7 @@ def populate_table(self, data):
         self.lbl_total_value.hide()
     else:
         self.lbl_total_value.show()
-        self.lbl_total_value.setText(f"Total Filtré : {format_money(total_value, 'DA')}")
+        self.lbl_total_value.setText(tr("inventory.batches.bottom.total_value", val=format_money(total_value, 'DA')))
 
 
 def _fill_row(table, r, b, hide_fin):
@@ -295,11 +292,11 @@ def _fill_row(table, r, b, hide_fin):
     unit_item.setFont(QFont("", -1, QFont.Bold))
     usage_u = b.get('Usage_Unit')
     order_u = b.get('Ordering_Unit')
-    tip_parts = [f"Unité de stock : {unit_str}"]
+    tip_parts = [tr("inventory.batches.table.tip_stock_unit", unit=unit_str)]
     if usage_u and usage_u != unit_str:
-        tip_parts.append(f"Unité d'usage : {usage_u}")
+        tip_parts.append(tr("inventory.batches.table.tip_usage_unit", unit=usage_u))
     if order_u and order_u != unit_str:
-        tip_parts.append(f"Unité de commande : {order_u}")
+        tip_parts.append(tr("inventory.batches.table.tip_order_unit", unit=order_u))
     unit_item.setToolTip("\n".join(tip_parts))
     table.setItem(r, 2, unit_item)
 
@@ -308,8 +305,8 @@ def _fill_row(table, r, b, hide_fin):
         p  = float(b.get('Unit_Price_Received', 0) or 0)
         d  = float(b.get('Discount_Percent', 0) or 0) / 100.0
         t  = float(b.get('Tax_Rate_Percent', 0) or 0) / 100.0
-        p_ttc = p * (1 - d) * (1 + t)
-        lv = qty * p_ttc
+        p_ttc = float(b['_Grouped_Unit_Price_TTC']) if b.get('_Grouped_Unit_Price_TTC') is not None else p * (1 - d) * (1 + t)
+        lv = float(b['_Grouped_Total_Value_TTC']) if b.get('_Grouped_Total_Value_TTC') is not None else (qty * p_ttc)
         sv1 = float(b.get('Selling_Price_HT') or 0)
 
         # 3. Prix U. HT
@@ -332,7 +329,7 @@ def _fill_row(table, r, b, hide_fin):
     table.setItem(r, 9,  _make_item(format_quantity(b.get('Quantity_Initial', 0)), bg_color=bg_color))
     # 10. Code-Barres
     table.setItem(r, 10,  _make_item(
-        b.get('Internal_Barcode') or b.get('Barcode'),
+        b.get('Barcode') or b.get('Internal_Barcode'),
         bg_color=bg_color
     ))
     # 11. Code Ext
@@ -374,14 +371,8 @@ def _fill_row(table, r, b, hide_fin):
         rec_item.setIcon(get_reclamation_icon())
     table.setItem(r, 22, rec_item)
 
-    # 23. Groupe Vente (Priorité Caisse)
-    pos_grp = b.get('POS_Priority_Group')
-    grp_str = f"⭐ {pos_grp}" if pos_grp else "---"
-    grp_item = _make_item(grp_str, align=Qt.AlignCenter, bg_color=bg_color)
-    if pos_grp:
-        grp_item.setForeground(QColor("#007572"))
-        grp_item.setFont(QFont("", -1, QFont.Bold))
-    table.setItem(r, 23, grp_item)
+    # 23. Colonne masquée (anciennement Groupe Vente)
+    table.setItem(r, 23, _make_item("---", align=Qt.AlignCenter, bg_color=bg_color))
 
     # 24. Réf (Référence Produit / Lot)
     ref_display = (
@@ -394,7 +385,7 @@ def _fill_row(table, r, b, hide_fin):
     ref_item = _make_item(str(ref_display), align=Qt.AlignCenter, bg_color=bg_color)
     all_refs = b.get('All_Refs')
     if all_refs:
-        ref_item.setToolTip(f"Références : {all_refs}")
+        ref_item.setToolTip(tr("inventory.batches.table.tip_refs", refs=all_refs))
     table.setItem(r, 24, ref_item)
 
     # 25. Qté Dispo (Disponible à la vente = Physique - Réservé théorique)
@@ -414,9 +405,9 @@ def _fill_row(table, r, b, hide_fin):
         bg_color=bg_color,
     )
     dispo_item.setToolTip(
-        f"Qté Disponible : {dispo_text}"
+        tr("inventory.batches.table.tip_avail_qty", qty=dispo_text)
         + (f" {stock_unit}" if stock_unit else "")
-        + f"\nStock Physique : {stock_text} | Réservé commandes : {format_quantity(reserved)}"
+        + tr("inventory.batches.table.tip_phys_reserved", phys=stock_text, reserved=format_quantity(reserved))
     )
     table.setItem(r, 25, dispo_item)
 
@@ -425,7 +416,7 @@ def _fill_row(table, r, b, hide_fin):
     v_header_item.setTextAlignment(Qt.AlignCenter)
     if reclamation:
         v_header_item.setIcon(get_reclamation_icon())
-        v_header_item.setToolTip(f"Réclamation: {reclamation}")
+        v_header_item.setToolTip(tr("inventory.batches.table.tip_reclamation", rec=reclamation))
     table.setVerticalHeaderItem(r, v_header_item)
 
 
@@ -463,6 +454,8 @@ def _sort_key(col_index, item):
             return 0.0
     if col_index == 5:
         try:
+            if item.get('_Grouped_Total_Value_TTC') is not None:
+                return float(item['_Grouped_Total_Value_TTC'] or 0)
             qty = float(item.get('Quantity_Current', 0))
             p  = float(item.get('Unit_Price_Received', 0))
             d  = float(item.get('Discount_Percent', 0)) / 100.0
@@ -472,6 +465,8 @@ def _sort_key(col_index, item):
             return 0.0
     elif col_index == 4:
         try:
+            if item.get('_Grouped_Unit_Price_TTC') is not None:
+                return float(item['_Grouped_Unit_Price_TTC'] or 0)
             p  = float(item.get('Unit_Price_Received', 0))
             d  = float(item.get('Discount_Percent', 0)) / 100.0
             t  = float(item.get('Tax_Rate_Percent', 0)) / 100.0

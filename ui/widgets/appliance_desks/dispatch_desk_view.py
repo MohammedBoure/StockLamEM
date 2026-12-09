@@ -23,12 +23,15 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
+from ui.widgets.flow_layout import FlowLayout
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.hardware.raw_input_filter import MultiScannerHIDManager
 from ui.icons import get_duotone_icon
@@ -76,6 +79,8 @@ class DispatchDeskWidget(QWidget):
         self._dispatch_orders: List[Dict[str, Any]] = []
         self._active_dialog: Optional[DispatchBonScanDialog] = None
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_dispatch_queue()
 
     def showEvent(self, event) -> None:
@@ -122,38 +127,39 @@ class DispatchDeskWidget(QWidget):
         header_v.setContentsMargins(4, 4, 4, 10)
         header_v.setSpacing(8)
 
-        # Row 1: Title + Status Filter Chips + Refresh
-        top_row = QHBoxLayout()
-        top_row.setSpacing(10)
+        # Row 1: Title + Status Filter Chips + Refresh (responsive FlowLayout on narrow screens)
+        top_row = FlowLayout(margin=0, h_spacing=8, v_spacing=6)
 
+        title_wrap = QWidget()
+        title_wrap.setStyleSheet("background: transparent;")
+        tw_lay = QHBoxLayout(title_wrap)
+        tw_lay.setContentsMargins(0, 0, 0, 0)
+        tw_lay.setSpacing(8)
         ic = QLabel()
         ic.setPixmap(get_duotone_icon("barcode_scan", 18).pixmap(18, 18))
-        top_row.addWidget(ic)
-
-        lbl_title = QLabel("Sortie Magasin — Bons Confirmés")
-        lbl_title.setStyleSheet(f"font-size: 14.5px; font-weight: 800; color: {TEXT_PRIMARY};")
-        top_row.addWidget(lbl_title)
-
-        top_row.addSpacing(8)
+        tw_lay.addWidget(ic)
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet(f"font-size: 14.5px; font-weight: 800; color: {TEXT_PRIMARY};")
+        tw_lay.addWidget(self.lbl_title)
+        top_row.addWidget(title_wrap)
 
         # Status Filter Group: Tous / Non complétés (En attente) / Complétés
         self._status_filter_group = QButtonGroup(self)
         self._status_filter_group.setExclusive(True)
 
-        self.btn_status_pending = QPushButton("En attente (0)")
-        self.btn_status_completed = QPushButton("Complétés (0)")
-        self.btn_status_all = QPushButton("Tous (0)")
+        self.btn_status_pending = QPushButton()
+        self.btn_status_completed = QPushButton()
+        self.btn_status_all = QPushButton()
 
-        for btn, code, tip in [
-            (self.btn_status_pending, "PENDING", "Bons confirmés en Caisse en attente de scan et sortie"),
-            (self.btn_status_completed, "COMPLETED", "Bons déjà scannés et sortis (Bon de Sortie / Bon Rouge)"),
-            (self.btn_status_all, "ALL", "Afficher tous les bons (en attente et complétés)"),
+        for btn, code in [
+            (self.btn_status_pending, "PENDING"),
+            (self.btn_status_completed, "COMPLETED"),
+            (self.btn_status_all, "ALL"),
         ]:
             btn.setCheckable(True)
             btn.setFixedHeight(32)
             btn.setCursor(Qt.PointingHandCursor)
             btn.setStyleSheet(FILTER_CHIP_QSS)
-            btn.setToolTip(tip)
             btn.setProperty("status_code", code)
             self._status_filter_group.addButton(btn)
             top_row.addWidget(btn)
@@ -161,49 +167,44 @@ class DispatchDeskWidget(QWidget):
         self.btn_status_pending.setChecked(True)
         self._status_filter_group.buttonClicked.connect(lambda _b: self._apply_order_filters())
 
-        top_row.addStretch(1)
-
-        self.lbl_status = QLabel("Double-cliquez sur un bon pour scanner")
+        self.lbl_status = QLabel()
         self.lbl_status.setStyleSheet(
             f"font-size: 11.5px; font-weight: 700; color: {BRAND_TEAL}; background-color: {BRAND_TEAL_TINT}; "
             f"border: none; border-radius: 6px; padding: 5px 10px;"
         )
         top_row.addWidget(self.lbl_status)
 
-        btn_refresh = QPushButton("Actualiser")
-        btn_refresh.setIcon(get_duotone_icon("refresh", 16))
-        btn_refresh.setIconSize(QSize(16, 16))
-        btn_refresh.setCursor(Qt.PointingHandCursor)
-        btn_refresh.setFixedHeight(34)
-        btn_refresh.setToolTip("Actualiser la liste des bons (F5 / Ctrl+R)")
-        btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_refresh.clicked.connect(self.refresh_dispatch_queue)
-        top_row.addWidget(btn_refresh)
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setIcon(get_duotone_icon("refresh", 16))
+        self.btn_refresh.setIconSize(QSize(16, 16))
+        self.btn_refresh.setCursor(Qt.PointingHandCursor)
+        self.btn_refresh.setFixedHeight(34)
+        self.btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_refresh.clicked.connect(self.refresh_dispatch_queue)
+        top_row.addWidget(self.btn_refresh)
         header_v.addLayout(top_row)
 
-        # Row 2: Type Filter Chips (Tous / PC / PL / CR) + Search Input
-        f_layout = QHBoxLayout()
-        f_layout.setSpacing(8)
+        # Row 2: Type Filter Chips (Tous / PC / PL / CR) + Search Input (wraps gracefully on narrow screens)
+        f_layout = FlowLayout(margin=0, h_spacing=8, v_spacing=6)
 
         self._type_filter_group = QButtonGroup(self)
         self._type_filter_group.setExclusive(True)
 
-        self.btn_filter_all = QPushButton("Tous types (0)")
-        self.btn_filter_pc = QPushButton("PC (0)")
-        self.btn_filter_pl = QPushButton("PL (0)")
-        self.btn_filter_cr = QPushButton("CR (0)")
+        self.btn_filter_all = QPushButton()
+        self.btn_filter_pc = QPushButton()
+        self.btn_filter_pl = QPushButton()
+        self.btn_filter_cr = QPushButton()
 
-        for btn, code, tip in [
-            (self.btn_filter_all, "ALL", "Afficher tous les types de bons"),
-            (self.btn_filter_pc, "PC", "Paiement Complet / Versement (PC)"),
-            (self.btn_filter_pl, "PL", "Paiement à la Livraison (PL)"),
-            (self.btn_filter_cr, "CR", "Paiement à Crédit (CR)"),
+        for btn, code in [
+            (self.btn_filter_all, "ALL"),
+            (self.btn_filter_pc, "PC"),
+            (self.btn_filter_pl, "PL"),
+            (self.btn_filter_cr, "CR"),
         ]:
             btn.setCheckable(True)
             btn.setFixedHeight(32)
             btn.setCursor(Qt.PointingHandCursor)
             btn.setStyleSheet(FILTER_CHIP_QSS)
-            btn.setToolTip(tip)
             btn.setProperty("filter_code", code)
             self._type_filter_group.addButton(btn)
             f_layout.addWidget(btn)
@@ -213,6 +214,8 @@ class DispatchDeskWidget(QWidget):
 
         self.txt_order_search = QLineEdit()
         self.txt_order_search.setFixedHeight(34)
+        self.txt_order_search.setMinimumWidth(240)
+        self.txt_order_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.txt_order_search.setClearButtonEnabled(True)
         self.txt_order_search.setStyleSheet(INPUT_QSS)
         self.txt_order_search.setPlaceholderText(
@@ -220,7 +223,7 @@ class DispatchDeskWidget(QWidget):
         )
         self.txt_order_search.textChanged.connect(self._apply_order_filters)
         self.txt_order_search.returnPressed.connect(self._on_search_enter)
-        f_layout.addWidget(self.txt_order_search, stretch=1)
+        f_layout.addWidget(self.txt_order_search)
         header_v.addLayout(f_layout)
         layout.addWidget(header)
 
@@ -311,6 +314,39 @@ class DispatchDeskWidget(QWidget):
         self._shortcut_esc.setContext(Qt.WidgetWithChildrenShortcut)
         self._shortcut_esc.activated.connect(self._reset_order_filters)
 
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.lbl_title.setText(tr("desks.dispatch.title"))
+        self.btn_status_pending.setToolTip(tr("desks.dispatch.chip_pending_tip"))
+        self.btn_status_completed.setToolTip(tr("desks.dispatch.chip_completed_tip"))
+        self.btn_status_all.setToolTip(tr("desks.dispatch.chip_all_tip"))
+        self.lbl_status.setText(tr("desks.dispatch.lbl_hint"))
+        self.btn_refresh.setText(tr("desks.dispatch.btn_refresh"))
+        self.btn_refresh.setToolTip(tr("desks.dispatch.btn_refresh_tip"))
+
+        self.btn_filter_all.setToolTip(tr("desks.dispatch.type_all_tip"))
+        self.btn_filter_pc.setToolTip(tr("desks.dispatch.type_pc_tip"))
+        self.btn_filter_pl.setToolTip(tr("desks.dispatch.type_pl_tip"))
+        self.btn_filter_cr.setToolTip(tr("desks.dispatch.type_cr_tip"))
+        self.txt_order_search.setPlaceholderText(tr("desks.dispatch.search_placeholder"))
+
+        self.table.setHorizontalHeaderLabels([
+            tr("desks.dispatch.col_bon_num"),
+            tr("desks.dispatch.col_type"),
+            tr("desks.dispatch.col_client"),
+            tr("desks.dispatch.col_date"),
+            tr("desks.dispatch.col_items"),
+            tr("desks.dispatch.col_total_ttc"),
+            tr("desks.dispatch.col_status"),
+            tr("desks.dispatch.col_action"),
+        ])
+        self.lbl_dispatch_empty_title.setText(tr("desks.dispatch.empty_title"))
+        self.lbl_dispatch_empty_desc.setText(tr("desks.dispatch.empty_desc"))
+        self.btn_empty_reset.setText(tr("desks.dispatch.btn_empty_reset"))
+
+        self._update_filter_counts()
+        self._populate_bons_table()
+
     def refresh_dispatch_queue(self) -> None:
         orders: List[Dict[str, Any]] = []
         if self.data_manager and hasattr(self.data_manager, "bonds"):
@@ -346,17 +382,17 @@ class DispatchDeskWidget(QWidget):
         pending_cnt = sum(1 for o in orders if not self._is_order_completed(o))
         completed_cnt = len(orders) - pending_cnt
 
-        self.btn_status_pending.setText(f"En attente ({pending_cnt})")
-        self.btn_status_completed.setText(f"Complétés ({completed_cnt})")
-        self.btn_status_all.setText(f"Tous ({len(orders)})")
+        self.btn_status_pending.setText(tr("desks.dispatch.chip_pending", count=pending_cnt))
+        self.btn_status_completed.setText(tr("desks.dispatch.chip_completed", count=completed_cnt))
+        self.btn_status_all.setText(tr("desks.dispatch.chip_all", count=len(orders)))
 
         pc_cnt = sum(1 for o in orders if self._order_short_type(o) == "PC")
         pl_cnt = sum(1 for o in orders if self._order_short_type(o) == "PL")
         cr_cnt = sum(1 for o in orders if self._order_short_type(o) == "CR")
-        self.btn_filter_all.setText(f"Tous types ({len(orders)})")
-        self.btn_filter_pc.setText(f"PC ({pc_cnt})")
-        self.btn_filter_pl.setText(f"PL ({pl_cnt})")
-        self.btn_filter_cr.setText(f"CR ({cr_cnt})")
+        self.btn_filter_all.setText(tr("desks.dispatch.type_all", count=len(orders)))
+        self.btn_filter_pc.setText(tr("desks.dispatch.type_pc", count=pc_cnt))
+        self.btn_filter_pl.setText(tr("desks.dispatch.type_pl", count=pl_cnt))
+        self.btn_filter_cr.setText(tr("desks.dispatch.type_cr", count=cr_cnt))
 
     def _apply_order_filters(self) -> None:
         orders = self._all_dispatch_orders
@@ -390,6 +426,10 @@ class DispatchDeskWidget(QWidget):
                 client_name = str(o.get("Client_Name") or "").lower()
                 phone = str(o.get("Client_Phone") or o.get("Phone") or "").lower()
                 phone_norm = phone.replace("-", "").replace(" ", "")
+                line_codes = " ".join(
+                    f"{ln.get('Barcode', '')} {ln.get('Manuf_Cat_No', '')} {ln.get('Batch_Barcodes', '')}"
+                    for ln in (o.get("lines") or [])
+                ).lower()
                 if not (
                     q in ord_num
                     or (q_norm and q_norm in ord_norm)
@@ -397,6 +437,7 @@ class DispatchDeskWidget(QWidget):
                     or q in client_name
                     or q in phone
                     or (q_norm and q_norm in phone_norm)
+                    or q in line_codes
                 ):
                     continue
             filtered.append(o)
@@ -416,7 +457,7 @@ class DispatchDeskWidget(QWidget):
             is_comp = self._is_order_completed(order)
             short_t = self._order_short_type(order)
             ord_num = str(order.get("Order_Number") or f"#{order.get('Order_ID', '')}")
-            client_name = str(order.get("Client_Name") or "Client Comptoir")
+            client_name = str(order.get("Client_Name") or tr("desks.dispatch.client_walkin"))
             phone = str(order.get("Client_Phone") or "").strip()
             client_disp = f"{client_name} ({phone})" if phone else client_name
             date_disp = str(order.get("Order_Date") or "")[:16]
@@ -424,7 +465,7 @@ class DispatchDeskWidget(QWidget):
             lines = order.get("lines") or []
             total_units = sum(int(l.get("Quantity_Ordered") or 0) for l in lines)
             disp_units = sum(int(l.get("Quantity_Dispatched") or 0) for l in lines)
-            articles_disp = f"{disp_units}/{total_units} unité(s) ({len(lines)} réf)"
+            articles_disp = tr("desks.dispatch.articles_fmt", disp=disp_units, total=total_units, refs=len(lines))
             total_ttc = float(order.get("Total_Amount_TTC") or 0.0)
 
             it_num = QTableWidgetItem(ord_num)
@@ -448,6 +489,14 @@ class DispatchDeskWidget(QWidget):
 
             it_art = QTableWidgetItem(articles_disp)
             it_art.setTextAlignment(Qt.AlignCenter)
+            if lines:
+                tip_lines = []
+                for ln in lines:
+                    bc = str(ln.get("Barcode") or ln.get("Manuf_Cat_No") or "").strip()
+                    pname = str(ln.get("Product_Name") or "").strip()
+                    q_ord = int(ln.get("Quantity_Ordered") or 0)
+                    tip_lines.append(f"[{bc}] {pname} × {q_ord}" if bc else f"{pname} × {q_ord}")
+                it_art.setToolTip("\n".join(tip_lines))
             self.table.setItem(row_idx, 4, it_art)
 
             it_tot = QTableWidgetItem(f"{format_money(total_ttc)} DA")
@@ -457,11 +506,12 @@ class DispatchDeskWidget(QWidget):
 
             if is_comp:
                 exit_no = str(order.get("Exit_Bond_Number") or "")
-                doc_tag = "Bon Rouge" if order.get("Exit_Doc_Type") == "BON_ROUGE" else "Bon de Sortie"
-                st_text = f"Complété • {doc_tag}" + (f" ({exit_no})" if exit_no else "")
+                doc_tag = tr("desks.dispatch.doc_bon_rouge") if order.get("Exit_Doc_Type") == "BON_ROUGE" else tr("desks.dispatch.doc_bon_sortie")
+                exit_part = f" ({exit_no})" if exit_no else ""
+                st_text = tr("desks.dispatch.status_completed_fmt", doc_tag=doc_tag, exit_part=exit_part)
                 st_color = "#B91C1C" if order.get("Exit_Doc_Type") == "BON_ROUGE" else "#15803D"
             else:
-                st_text = "En attente de scan"
+                st_text = tr("desks.dispatch.status_pending")
                 st_color = "#D97706"
 
             it_st = QTableWidgetItem(st_text)
@@ -476,7 +526,7 @@ class DispatchDeskWidget(QWidget):
             cell_lay.setContentsMargins(6, 4, 6, 4)
             cell_lay.setAlignment(Qt.AlignCenter)
 
-            btn_open = QPushButton("Voir / PDF" if is_comp else "Scanner Bon")
+            btn_open = QPushButton(tr("desks.dispatch.btn_view_pdf") if is_comp else tr("desks.dispatch.btn_scan_bon"))
             btn_open.setIcon(get_duotone_icon("print" if is_comp else "barcode_scan_white", 15))
             btn_open.setIconSize(QSize(15, 15))
             btn_open.setFixedHeight(32)

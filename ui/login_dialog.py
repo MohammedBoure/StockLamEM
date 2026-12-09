@@ -1,10 +1,12 @@
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QLineEdit, QPushButton, 
                                QMessageBox, QCheckBox)
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
 import qtawesome as qta
 import json
 import os
 from branding import get_login_window_title, get_logo_path
+from i18n import get_translator, is_rtl, tr
 
 class SessionManager:
     SESSION_FILE = "user_session.json"
@@ -42,6 +44,8 @@ class LoginDialog(QDialog):
         self.setWindowTitle(get_login_window_title())
         self.setFixedSize(380, 250)
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -55,21 +59,19 @@ class LoginDialog(QDialog):
             self.setWindowIcon(qta.icon('fa5s.heartbeat', color='#007572'))
 
         self.username_input = QLineEdit()
-        self.username_input.setPlaceholderText("Nom d'utilisateur")
         self.username_input.setFixedHeight(40)
         layout.addWidget(self.username_input)
 
         self.password_input = QLineEdit()
-        self.password_input.setPlaceholderText("Mot de passe")
         self.password_input.setEchoMode(QLineEdit.Password)
         self.password_input.setFixedHeight(40)
         layout.addWidget(self.password_input)
 
-        self.remember_me = QCheckBox("Rester connecté")
+        self.remember_me = QCheckBox()
         self.remember_me.setChecked(True)
         layout.addWidget(self.remember_me)
 
-        self.btn_login = QPushButton("SE CONNECTER")
+        self.btn_login = QPushButton()
         self.btn_login.setFixedHeight(45)
         self.btn_login.setStyleSheet("""
             QPushButton { background-color: #007572; color: white; font-weight: bold; border-radius: 5px; }
@@ -78,15 +80,17 @@ class LoginDialog(QDialog):
         self.btn_login.clicked.connect(self.handle_login)
         layout.addWidget(self.btn_login)
 
-        # --- التعديلات المطلوبة ---
-
         self.username_input.returnPressed.connect(self.password_input.setFocus)
-        
-        # 2. عند الضغط على Enter في كلمة المرور -> يحاول تسجيل الدخول (سيتم التحقق من الخانات داخل الدالة)
         self.password_input.returnPressed.connect(self.handle_login)
-        
-        # 3. وضع المؤشر في الخانة الأولى عند البدء
         self.username_input.setFocus()
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(get_login_window_title())
+        self.username_input.setPlaceholderText(tr("login.username_placeholder"))
+        self.password_input.setPlaceholderText(tr("login.password_placeholder"))
+        self.remember_me.setText(tr("login.remember_me"))
+        self.btn_login.setText(tr("login.btn_login"))
 
     def handle_login(self):
         user = self.username_input.text().strip()
@@ -115,6 +119,6 @@ class LoginDialog(QDialog):
                 
             self.accept()
         else:
-            QMessageBox.warning(self, "Échec", "Nom d'utilisateur ou mot de passe incorrect.")
+            QMessageBox.warning(self, tr("common.failed"), tr("login.failed_msg"))
             self.password_input.clear()
             self.password_input.setFocus()

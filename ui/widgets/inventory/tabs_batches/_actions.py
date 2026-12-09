@@ -10,6 +10,7 @@ from decimal import Decimal
 from PySide6.QtWidgets import QMessageBox, QInputDialog, QDialog
 from PySide6.QtCore import Qt
 
+from i18n import tr
 from ..dialogs import (
     AdjustmentDialog, WasteDialog, BatchDetailsDialog,
     UnpackTransferDialog, AdminStockAuthDialog, DirectBonRetourDialog
@@ -65,12 +66,16 @@ def check_fefo_compliance(self, current_batch):
         return True
 
     older_batches.sort(key=lambda x: str(x.get('Expiry_Date', '')))
-    msg = "⚠️ <b>Attention : Non-Respect du FEFO</b><br><br>Des lots plus anciens existent :"
+    msg = tr("inventory.batches.actions.fefo_msg_header")
     for b in older_batches[:3]:
-        msg += f"<br>• Lot: {b.get('Lot_Number', 'N/A')} | Exp: {str(b.get('Expiry_Date'))[:10]}"
+        msg += tr(
+            "inventory.batches.actions.fefo_msg_item",
+            lot=b.get('Lot_Number', 'N/A'),
+            exp=str(b.get('Expiry_Date'))[:10],
+        )
 
     reply = QMessageBox.question(
-        self, "Alerte FEFO", msg,
+        self, tr("inventory.batches.actions.fefo_title"), msg,
         QMessageBox.Yes | QMessageBox.No, QMessageBox.No
     )
     return reply == QMessageBox.Yes
@@ -127,8 +132,8 @@ def edit_reclamation(self, batch_data):
 
     new_note, ok = QInputDialog.getMultiLineText(
         self,
-        "Modifier la Réclamation",
-        "Texte de la réclamation (laissez vide pour supprimer):",
+        tr("inventory.batches.actions.edit_rec_title"),
+        tr("inventory.batches.actions.edit_rec_prompt"),
         current_note
     )
     if ok:
@@ -137,9 +142,9 @@ def edit_reclamation(self, batch_data):
         if self.manager.batches.update_batch_reception_note(batch_id, new_note):
             self.load_data()
             self.data_changed.emit()
-            QMessageBox.information(self, "Succès", "La réclamation a été mise à jour.")
+            QMessageBox.information(self, tr("common.success"), tr("inventory.batches.actions.edit_rec_success"))
         else:
-            QMessageBox.warning(self, "Erreur", "Impossible de mettre à jour la réclamation.")
+            QMessageBox.warning(self, tr("common.error"), tr("inventory.batches.actions.edit_rec_error"))
 
 def _require_admin_auth(self, action_label: str, batch_data: dict):
     """التحقق من صلاحية حساب المسؤول (Admin) قبل تنفيذ السحب أو التعديل."""
@@ -159,7 +164,7 @@ def direct_use_process(self):
     """سحب مباشر من اللوط المحدد (يتطلب مصادقة حساب Admin)"""
     row_idx = self.table.currentRow()
     if row_idx < 0:
-        QMessageBox.warning(self, "Sélection", "Veuillez sélectionner un lot.")
+        QMessageBox.warning(self, tr("inventory.common.selection_title"), tr("inventory.batches.actions.select_batch"))
         return
 
     batch_data = self.table.item(row_idx, 0).data(Qt.UserRole)
@@ -170,13 +175,13 @@ def direct_use_process(self):
     if max_qty <= 0:
         return
 
-    admin_user_id = _require_admin_auth(self, "Sortie de Stock", batch_data)
+    admin_user_id = _require_admin_auth(self, tr("inventory.batches.actions.stock_out_title"), batch_data)
     if admin_user_id is None:
         return
 
     qty, ok = QInputDialog.getInt(
-        self, "Sortie",
-        f"Quantite (Max: {format_quantity(max_qty)}):", 1, 1, max_qty, 1
+        self, tr("inventory.batches.actions.sortie_title"),
+        tr("inventory.batches.actions.sortie_qty_prompt", max_qty=format_quantity(max_qty)), 1, 1, max_qty, 1
     )
     if ok:
         if self.manager.batches.direct_consume_batch_unit(
@@ -192,7 +197,7 @@ def adjust_stock(self):
     if row < 0:
         return
     data = self.table.item(row, 0).data(Qt.UserRole)
-    admin_user_id = _require_admin_auth(self, "Ajustement de Stock", data)
+    admin_user_id = _require_admin_auth(self, tr("inventory.batches.actions.adjust_stock_title"), data)
     if admin_user_id is None:
         return
 
@@ -212,12 +217,12 @@ def create_direct_bon_retour(self, batch_data: dict):
     if not batch_data:
         return
     if not batch_data.get('Supplier_ID'):
-        QMessageBox.warning(self, "Fournisseur Manquant", "Ce lot n'est associé à aucun fournisseur.")
+        QMessageBox.warning(self, tr("inventory.batches.actions.missing_supplier_title"), tr("inventory.batches.actions.missing_supplier_msg"))
         return
 
     max_qty = quantity_to_int(batch_data.get('Quantity_Current', 0))
     if max_qty <= 0:
-        QMessageBox.warning(self, "Stock Insuffisant", "La quantité disponible de ce lot est nulle.")
+        QMessageBox.warning(self, tr("inventory.batches.actions.insufficient_stock_title"), tr("inventory.batches.actions.zero_stock_msg"))
         return
 
     dlg = DirectBonRetourDialog(batch_data, parent=self)
@@ -239,7 +244,7 @@ def create_direct_bon_retour(self, batch_data: dict):
         "Total_Amount_HT": total_amount,
         "Total_TVA": 0.0,
         "Total_Amount_TTC": total_amount,
-        "Notes": f"Bon de Retour direct depuis Stock Actuel (Lot: {batch_data.get('Lot_Number', '---')})",
+        "Notes": tr("inventory.batches.actions.bon_retour_note", lot=batch_data.get('Lot_Number', '---')),
         "BR_ID": batch_data.get("BR_ID"),
     }
     items = [{
@@ -253,20 +258,20 @@ def create_direct_bon_retour(self, batch_data: dict):
 
     credit_mgr = getattr(self.manager, "credit_notes", None)
     if not credit_mgr:
-        QMessageBox.critical(self, "Erreur", "Gestionnaire des Avoirs (credit_notes) introuvable.")
+        QMessageBox.critical(self, tr("common.error"), tr("inventory.batches.actions.credit_mgr_missing"))
         return
 
     success, msg = credit_mgr.create_credit_note(header_data, items, user_id=get_current_user_id(self))
     if success:
         QMessageBox.information(
             self,
-            "Bon de Retour Créé",
-            f"Le Bon de Retour / Avoir ({cn_ref}) a été créé avec succès.",
+            tr("inventory.batches.actions.bon_retour_created_title"),
+            tr("inventory.batches.actions.bon_retour_created_msg", ref=cn_ref),
         )
         self.load_data()
         self.data_changed.emit()
     else:
-        QMessageBox.warning(self, "Erreur", f"Impossible de créer le Bon de Retour :\n{msg}")
+        QMessageBox.warning(self, tr("common.error"), tr("inventory.batches.actions.bon_retour_error", msg=msg))
 
 
 def waste_batch(self):
@@ -287,18 +292,12 @@ def waste_batch(self):
 
 
 def show_batch_details(self):
-    """عرض نافذة تفاصيل اللوط أو تعديل مجموعة البيع عند النقر المزدوج على عمود المجموعة"""
+    """عرض نافذة تفاصيل اللوط"""
     row = self.table.currentRow()
-    col = self.table.currentColumn()
     if row < 0:
         return
     batch_data = self.table.item(row, 0).data(Qt.UserRole)
     if not batch_data:
-        return
-
-    header_text = self.table.horizontalHeaderItem(col).text() if self.table.horizontalHeaderItem(col) else ""
-    if col == 23 or header_text == "Groupe Vente":
-        self.open_assign_pos_group(batch_data)
         return
 
     dialog = BatchDetailsDialog(batch_data, self)
@@ -321,10 +320,10 @@ def open_quick_transfer(self, batch_data):
     qty     = data['qty']
 
     if not dest_id:
-        QMessageBox.warning(self, "Erreur", "Veuillez sélectionner une destination.")
+        QMessageBox.warning(self, tr("common.error"), tr("inventory.batches.actions.select_dest"))
         return
     if str(dest_id) == str(batch_data.get('Location_ID')):
-        QMessageBox.warning(self, "Erreur", "La destination est la même que l'emplacement actuel.")
+        QMessageBox.warning(self, tr("common.error"), tr("inventory.batches.actions.same_dest"))
         return
 
     try:
@@ -336,21 +335,21 @@ def open_quick_transfer(self, batch_data):
             self.load_data()
             self.data_changed.emit()
         else:
-            QMessageBox.critical(self, "Erreur", "Échec de l'opération dans la base de données.")
+            QMessageBox.critical(self, tr("common.error"), tr("inventory.common.db_fail"))
     except Exception as e:
         logging.error(f"Quick Transfer Error: {e}")
-        QMessageBox.critical(self, "Erreur", f"Erreur technique : {e}")
+        QMessageBox.critical(self, tr("common.error"), tr("inventory.common.tech_error_short", error=e))
 
 
 def unpack_and_transfer_batch(self, batch_data):
     """فتح نافذة Déconditionner / Transférer en unité détail وتنفيذ العملية"""
     if not batch_data:
-        QMessageBox.warning(self, "Sélection", "Veuillez sélectionner un lot.")
+        QMessageBox.warning(self, tr("inventory.common.selection_title"), tr("inventory.batches.actions.select_batch"))
         return
 
     curr_qty = quantity_to_int(batch_data.get('Quantity_Current', 0))
     if curr_qty <= 0:
-        QMessageBox.warning(self, "Stock Épuisé", "Ce lot est épuisé et ne peut pas être déconditionné.")
+        QMessageBox.warning(self, tr("inventory.batches.actions.stock_exhausted_title"), tr("inventory.batches.actions.stock_exhausted_msg"))
         return
 
     prod_mgr = getattr(self.manager, 'products', None)
@@ -398,18 +397,19 @@ def unpack_and_transfer_batch(self, batch_data):
             self.data_changed.emit()
 
             selling_str = format_money(float(res_data.get('selling_price_ht', 0)), 'DA')
-            info_msg = (
-                f"✅ <b>Déconditionnement réussi !</b><br><br>"
-                f"• Nouveau stock créé : <b>{res_data['qty']} {res_data['unit']}</b><br>"
-                f"• Code-barres assigné : <code>{res_data['barcode']}</code><br>"
-                f"• Prix de vente unitaire HT : <b>{selling_str}</b>"
+            info_msg = tr(
+                "inventory.batches.actions.unpack_success_html",
+                qty=res_data['qty'],
+                unit=res_data['unit'],
+                barcode=res_data['barcode'],
+                price=selling_str,
             )
-            QMessageBox.information(self, "Succès", info_msg)
+            QMessageBox.information(self, tr("common.success"), info_msg)
         else:
-            QMessageBox.critical(self, "Erreur", err_msg or "Échec de l'opération de déconditionnement.")
+            QMessageBox.critical(self, tr("common.error"), err_msg or tr("inventory.batches.actions.unpack_failed"))
     except Exception as e:
         logging.error(f"Unpack & Transfer Error: {e}")
-        QMessageBox.critical(self, "Erreur", f"Erreur technique : {e}")
+        QMessageBox.critical(self, tr("common.error"), tr("inventory.common.tech_error_short", error=e))
 
 
 def open_quick_consume(self, batch_data):
@@ -431,10 +431,10 @@ def open_quick_consume(self, batch_data):
             self.load_data()
             self.data_changed.emit()
         else:
-            QMessageBox.critical(self, "Erreur", "Échec de l'opération.")
+            QMessageBox.critical(self, tr("common.error"), tr("inventory.batches.actions.op_failed"))
     except Exception as e:
         logging.error(f"Quick Consume Error: {e}")
-        QMessageBox.critical(self, "Erreur", f"Erreur technique : {e}")
+        QMessageBox.critical(self, tr("common.error"), tr("inventory.common.tech_error_short", error=e))
 
 
 # ---------------------------------------------------------------------------
@@ -446,10 +446,16 @@ def go_to_history(self, product_name):
         self.request_product_history.emit(str(product_name))
 
 
+def go_to_product_receptions(self, product_id, product_name=""):
+    """الانتقال إلى قائمة وصول الاستلام مفلترة لعرض الوصولات التي تحتوي على هذا المنتوج."""
+    if product_id:
+        self.request_product_receptions.emit(int(product_id), str(product_name or ""))
+
+
 def open_history_via_barcode(self):
     row = self.table.currentRow()
     if row < 0:
-        QMessageBox.warning(self, "Sélection", "Veuillez sélectionner un produit.")
+        QMessageBox.warning(self, tr("inventory.common.selection_title"), tr("inventory.batches.actions.select_product"))
         return
 
     item = self.table.item(row, 0)
@@ -467,7 +473,7 @@ def open_history_via_barcode(self):
     if search_term:
         self.request_product_history.emit(str(search_term))
     else:
-        QMessageBox.warning(self, "Erreur", "Aucune donnée (Code/Nom) trouvée pour la recherche.")
+        QMessageBox.warning(self, tr("common.error"), tr("inventory.batches.actions.no_search_data"))
 
 
 def go_to_reception(self, br_id, target_batch_id=None):
@@ -475,7 +481,7 @@ def go_to_reception(self, br_id, target_batch_id=None):
     try:
         reception_data = self.manager.reception.get_reception_full_details(br_id)
         if not reception_data or not reception_data.get('Header'):
-            QMessageBox.warning(self, "Erreur", "Données de réception introuvables.")
+            QMessageBox.warning(self, tr("common.error"), tr("inventory.batches.actions.reception_not_found"))
             return
 
         # --- بداية التعديل الذكي للبحث عن السطر الأصلي ---
@@ -516,7 +522,7 @@ def go_to_reception(self, br_id, target_batch_id=None):
         po_data = {
             'PO_ID':        header.get('PO_ID'),
             'Supplier_ID':  header.get('Supplier_ID'),
-            'Supplier_Name': header.get('Supplier_Name', 'Fournisseur Inconnu'),
+            'Supplier_Name': header.get('Supplier_Name') or tr("inventory.batches.actions.unknown_supplier"),
         }
 
         dialog = ReceptionDialog(
@@ -542,7 +548,7 @@ def go_to_reception(self, br_id, target_batch_id=None):
 
     except Exception as e:
         logging.error(f"Erreur go_to_reception: {e}")
-        QMessageBox.critical(self, "Erreur", f"Technique: {str(e)}")
+        QMessageBox.critical(self, tr("common.error"), tr("inventory.batches.actions.tech_err", error=str(e)))
 
 # ---------------------------------------------------------------------------
 # مسح الباركود
@@ -591,14 +597,14 @@ def open_quick_add(self):
             self.load_data()
             self.data_changed.emit()
         else:
-            QMessageBox.critical(self, "Erreur", "Échec de l'ajout rapide du stock.")
+            QMessageBox.critical(self, tr("common.error"), tr("inventory.batches.actions.quick_add_failed"))
 
 
 def open_quick_edit(self):
     """يفتح نافذة التعديل السريع للحصة المحددة (مع قفل القيم الابتدائية للدفعات المرتبطة بـ Bon de Réception)"""
     selected_rows = set(item.row() for item in self.table.selectedItems())
     if not selected_rows or len(selected_rows) != 1:
-        QMessageBox.warning(self, "Sélection", "Veuillez sélectionner un (1) seul lot à modifier.")
+        QMessageBox.warning(self, tr("inventory.common.selection_title"), tr("inventory.batches.actions.select_one_edit"))
         return
 
     row = list(selected_rows)[0]
@@ -619,7 +625,7 @@ def open_quick_edit(self):
             self.load_data()
             self.data_changed.emit()
         else:
-            QMessageBox.critical(self, "Erreur", "Échec de la modification du stock.")
+            QMessageBox.critical(self, tr("common.error"), tr("inventory.batches.actions.quick_edit_failed"))
 
 
 def open_modify_sales_prices(self, batch_data=None):
@@ -627,7 +633,7 @@ def open_modify_sales_prices(self, batch_data=None):
     if not batch_data:
         selected_rows = set(item.row() for item in self.table.selectedItems())
         if not selected_rows or len(selected_rows) != 1:
-            QMessageBox.warning(self, "Sélection", "Veuillez sélectionner un (1) seul lot pour modifier ses prix de vente.")
+            QMessageBox.warning(self, tr("inventory.common.selection_title"), tr("inventory.batches.actions.select_one_price"))
             return
         row = list(selected_rows)[0]
         batch_data = self.table.item(row, 0).data(Qt.UserRole)
@@ -647,7 +653,7 @@ def open_price_history(self, batch_data=None):
     if not batch_data:
         selected_rows = set(item.row() for item in self.table.selectedItems())
         if not selected_rows or len(selected_rows) != 1:
-            QMessageBox.warning(self, "Sélection", "Veuillez sélectionner un (1) lot pour consulter son historique des prix.")
+            QMessageBox.warning(self, tr("inventory.common.selection_title"), tr("inventory.batches.actions.select_one_price_hist"))
             return
         row = list(selected_rows)[0]
         batch_data = self.table.item(row, 0).data(Qt.UserRole)
@@ -664,61 +670,4 @@ def open_price_history(self, batch_data=None):
         product_name=batch_data.get('Product_Name', '')
     )
     dialog.exec()
-
-
-def open_assign_pos_group(self, batch_data=None):
-    """Permet à l'utilisateur d'assigner un numéro de groupe prioritaire (Liste N°) au produit pour la caisse."""
-    if not batch_data:
-        selected_rows = set(item.row() for item in self.table.selectedItems())
-        if not selected_rows or len(selected_rows) != 1:
-            QMessageBox.warning(self, "Sélection", "Veuillez sélectionner un (1) lot pour assigner son groupe prioritaire.")
-            return
-        row = list(selected_rows)[0]
-        batch_data = self.table.item(row, 0).data(Qt.UserRole)
-
-    if not batch_data:
-        return
-
-    product_id = batch_data.get('Product_ID')
-    product_name = batch_data.get('Product_Name', 'Produit')
-    current_group = batch_data.get('POS_Priority_Group')
-
-    from PySide6.QtWidgets import QInputDialog, QLineEdit
-    curr_str = str(current_group) if current_group is not None else ""
-    text, ok = QInputDialog.getText(
-        self,
-        "Groupe Prioritaire de Vente",
-        f"Produit : {product_name}\n\n"
-        "Entrez le numéro de liste prioritaire (1, 2, 3... sans limite) pour la caisse :\n"
-        "(Laissez vide ou entrez 0 pour retirer de toute liste prioritaire)",
-        QLineEdit.Normal,
-        curr_str
-    )
-    if not ok:
-        return
-
-    text = text.strip()
-    new_group = None
-    if text and text != "0":
-        try:
-            new_group = int(text)
-            if new_group <= 0:
-                new_group = None
-        except ValueError:
-            QMessageBox.warning(self, "Valeur Invalide", "Veuillez entrer un nombre entier positif (ex: 1, 2, 3...).")
-            return
-
-    mgr = getattr(self, 'manager', None) or getattr(self, 'data_manager', None)
-    if mgr and hasattr(mgr, 'products'):
-        success = mgr.products.set_product_pos_priority_group(product_id, new_group)
-        if success:
-            batch_data['POS_Priority_Group'] = new_group
-            msg = f"Le produit '{product_name}' est désormais affecté à la Liste N° {new_group} dans l'interface de vente !" if new_group else f"Le produit '{product_name}' n'est plus assigné à une liste prioritaire."
-            QMessageBox.information(self, "Groupe Prioritaire Mis à Jour", msg)
-            if hasattr(self, 'load_data'):
-                self.load_data()
-            if hasattr(self, 'data_changed'):
-                self.data_changed.emit()
-        else:
-            QMessageBox.critical(self, "Erreur", "Impossible d'enregistrer le groupe prioritaire.")
 

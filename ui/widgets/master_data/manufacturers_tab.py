@@ -3,6 +3,7 @@
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, 
                                QTableWidgetItem, QHeaderView, QPushButton, QLineEdit, QMessageBox)
 from PySide6.QtCore import Qt
+from i18n import get_translator, is_rtl, tr
 from .dialogs import ManufacturerDialog
 
 class ManufacturersTab(QWidget):
@@ -14,6 +15,9 @@ class ManufacturersTab(QWidget):
         super().__init__()
         self.manager = manager
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+        self.load_data()
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -27,21 +31,21 @@ class ManufacturersTab(QWidget):
         
         from ui.theme_tokens import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, DANGER_OUTLINE_QSS, CLEAN_TABLE_QSS
         from ui.icons import apply_button_icon
-        btn_add = QPushButton("Ajouter Marque")
-        apply_button_icon(btn_add, "plus_white", 15)
-        btn_add.setMinimumHeight(35)
-        btn_add.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_add.clicked.connect(self.open_add_dialog)
+        self.btn_add = QPushButton()
+        apply_button_icon(self.btn_add, "plus_white", 15)
+        self.btn_add.setMinimumHeight(35)
+        self.btn_add.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_add.clicked.connect(self.open_add_dialog)
         
-        btn_refresh = QPushButton("Actualiser")
-        apply_button_icon(btn_refresh, "refresh", 15)
-        btn_refresh.setMinimumHeight(35)
-        btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_refresh.clicked.connect(self.load_data)
+        self.btn_refresh = QPushButton()
+        apply_button_icon(self.btn_refresh, "refresh", 15)
+        self.btn_refresh.setMinimumHeight(35)
+        self.btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_refresh.clicked.connect(self.load_data)
 
         toolbar.addWidget(self.search_input, 1)
-        toolbar.addWidget(btn_add)
-        toolbar.addWidget(btn_refresh)
+        toolbar.addWidget(self.btn_add)
+        toolbar.addWidget(self.btn_refresh)
         layout.addLayout(toolbar)
 
         # --- Tableau (Table) ---
@@ -88,7 +92,19 @@ class ManufacturersTab(QWidget):
         actions.addWidget(self.btn_delete)
         layout.addLayout(actions)
 
-        self.load_data()
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.search_input.setPlaceholderText(tr("master_data.manufacturers.search_placeholder"))
+        self.btn_add.setText(tr("master_data.manufacturers.btn_add"))
+        self.btn_refresh.setText(tr("master_data.manufacturers.btn_refresh"))
+        self.table.setHorizontalHeaderLabels([
+            tr("master_data.manufacturers.headers.id"),
+            tr("master_data.manufacturers.headers.name"),
+            tr("master_data.manufacturers.headers.country"),
+            tr("master_data.manufacturers.headers.website"),
+        ])
+        self.btn_edit.setText(tr("master_data.manufacturers.btn_edit"))
+        self.btn_delete.setText(tr("master_data.manufacturers.btn_delete"))
 
     def _create_centered_item(self, text, is_numeric=False):
         """دالة مساعدة لإنشاء عنصر جدول محاذى للمركز مع دعم الترتيب الرقمي."""
@@ -160,7 +176,7 @@ class ManufacturersTab(QWidget):
                 )
                 self.load_data()
             except Exception as e:
-                QMessageBox.critical(self, "Erreur", str(e))
+                QMessageBox.critical(self, tr("master_data.manufacturers.title_error"), str(e))
 
     def open_edit_dialog(self):
         """تعديل الشركة المختارة عند النقر المزدوج أو ضغط الزر."""
@@ -184,17 +200,17 @@ class ManufacturersTab(QWidget):
                 )
                 self.load_data()
             except Exception as e:
-                QMessageBox.critical(self, "Erreur", str(e))
+                QMessageBox.critical(self, tr("master_data.manufacturers.title_error"), str(e))
 
     def delete_item(self):
         """حذف الشركة المختارة (الحذف المنطقي)."""
         row = self.table.currentRow()
         if row < 0:
-            QMessageBox.warning(self, "Avertissement", "Veuillez sélectionner un élément à supprimer")
+            QMessageBox.warning(self, tr("master_data.manufacturers.title_warning"), tr("master_data.manufacturers.msg_select_delete"))
             return
             
         data = self.table.item(row, 0).data(Qt.UserRole)
-        ans = QMessageBox.question(self, "Confirmation", f"Supprimer le fabricant : {data['Manuf_Name']}?")
+        ans = QMessageBox.question(self, tr("master_data.manufacturers.title_confirm"), tr("master_data.manufacturers.msg_delete_confirm", name=data['Manuf_Name']))
         
         if ans == QMessageBox.Yes:
             try:
@@ -203,6 +219,6 @@ class ManufacturersTab(QWidget):
                 if success:
                     self.load_data()
                 else:
-                    QMessageBox.warning(self, "Erreur", "Impossible de supprimer (lié à des produits actifs).")
+                    QMessageBox.warning(self, tr("master_data.manufacturers.title_error"), tr("master_data.manufacturers.msg_delete_blocked"))
             except Exception as e:
-                QMessageBox.critical(self, "Erreur", f"Échec : {e}")
+                QMessageBox.critical(self, tr("master_data.manufacturers.title_error"), tr("master_data.manufacturers.msg_delete_fail", error=e))

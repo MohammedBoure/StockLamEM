@@ -358,7 +358,11 @@ class SerialTrackingManager:
                 c_term = (category_name or "").strip().lower()
                 col_term = (color_finish or "").strip().lower()
 
-                WILDCARD_TERMS = {"tous", "all", "toutes", "none", "marques", "familles", "toutes les marques", "toutes les familles", ""}
+                WILDCARD_TERMS = {
+                    "tous", "all", "toutes", "none", "marques", "familles", "catégories",
+                    "toutes les marques", "toutes les familles",
+                    "الكل", "جميع", "جميع العلامات", "جميع الفئات", "جميع الألوان", "",
+                }
                 for r in rows:
                     mark_val = str(r.get("Brand_Mark") or "")
                     cat_val = str(r.get("Category_Name") or "")
@@ -439,7 +443,7 @@ class SerialTrackingManager:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
 
-                # 2. Check Products_Master directly
+                # 2. Check Products_Master directly (exact Barcode match prioritized over Ref/ID)
                 cursor.execute(
                     """
                     SELECT Product_ID FROM Products_Master
@@ -447,11 +451,25 @@ class SerialTrackingManager:
                       AND (
                           Barcode = %s
                           OR FIND_IN_SET(%s, REPLACE(Barcode, ' ', '')) > 0
+                          OR Manuf_Cat_No = %s
                           OR (Product_ID = %s AND %s REGEXP '^[0-9]+$')
                       )
+                    ORDER BY
+                        (Barcode = %s) DESC,
+                        (FIND_IN_SET(%s, REPLACE(Barcode, ' ', '')) > 0) DESC,
+                        (Manuf_Cat_No = %s) DESC
                     LIMIT 1
                     """,
-                    (clean_bc, clean_bc, clean_bc if clean_bc.isdigit() else 0, clean_bc),
+                    (
+                        clean_bc,
+                        clean_bc,
+                        clean_bc,
+                        clean_bc if clean_bc.isdigit() else 0,
+                        clean_bc,
+                        clean_bc,
+                        clean_bc,
+                        clean_bc,
+                    ),
                 )
                 row = cursor.fetchone()
                 if row:
@@ -466,10 +484,10 @@ class SerialTrackingManager:
                     WHERE Internal_Barcode = %s
                        OR External_Barcode = %s
                        OR Lot_Number = %s
-                    ORDER BY Batch_ID DESC
+                    ORDER BY (Internal_Barcode = %s) DESC, Batch_ID DESC
                     LIMIT 1
                     """,
-                    (clean_bc, clean_bc, clean_bc),
+                    (clean_bc, clean_bc, clean_bc, clean_bc),
                 )
                 row = cursor.fetchone()
                 if row:

@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QColor, QFont
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_quantity
 from ai.ai_service import AIService
 
@@ -49,7 +50,10 @@ class AiAnalyticsTab(QWidget):
     def __init__(self, db_instance=None):
         super().__init__()
         self.db = db_instance
+        self._last_ai_data = None
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def set_db(self, db_instance):
         self.db = db_instance
@@ -73,13 +77,13 @@ class AiAnalyticsTab(QWidget):
         """)
         header_layout = QHBoxLayout(header_frame)
 
-        title_label = QLabel("Analyses Prédictives (IA)")
-        title_label.setFont(QFont("Segoe UI", 13, QFont.Bold))
-        header_layout.addWidget(title_label)
+        self.title_label = QLabel()
+        self.title_label.setFont(QFont("Segoe UI", 13, QFont.Bold))
+        header_layout.addWidget(self.title_label)
 
         header_layout.addStretch()
 
-        self.btn_refresh = QPushButton("Actualiser")
+        self.btn_refresh = QPushButton()
         self.btn_refresh.setStyleSheet("""
             QPushButton {
                 background-color: #007572;
@@ -98,9 +102,9 @@ class AiAnalyticsTab(QWidget):
 
         # --- KPI Cards Row ---
         kpi_layout = QHBoxLayout()
-        self.card_reorder = self._create_kpi_card("Produits à réapprovisionner", "0", "#e67e22")
-        self.card_risks = self._create_kpi_card("Lots à risque d'expiration", "0", "#e74c3c")
-        self.card_anomalies = self._create_kpi_card("Anomalies détectées", "0", "#8e44ad")
+        self.card_reorder = self._create_kpi_card("", "0", "#e67e22")
+        self.card_risks = self._create_kpi_card("", "0", "#e74c3c")
+        self.card_anomalies = self._create_kpi_card("", "0", "#8e44ad")
         
         kpi_layout.addWidget(self.card_reorder)
         kpi_layout.addWidget(self.card_risks)
@@ -122,17 +126,17 @@ class AiAnalyticsTab(QWidget):
         # Tab 1: Demand Forecasting & Auto-Reorder
         self.tab_reorder = QWidget()
         self._setup_reorder_tab()
-        self.tabs.addTab(self.tab_reorder, "Prévision Demande")
+        self.tabs.addTab(self.tab_reorder, "")
 
         # Tab 2: Expiry Risk Analyzer
         self.tab_risks = QWidget()
         self._setup_risks_tab()
-        self.tabs.addTab(self.tab_risks, "Risques d'Expiration")
+        self.tabs.addTab(self.tab_risks, "")
 
         # Tab 3: Anomaly Detection
         self.tab_anomalies = QWidget()
         self._setup_anomalies_tab()
-        self.tabs.addTab(self.tab_anomalies, "Détection Anomalies")
+        self.tabs.addTab(self.tab_anomalies, "")
 
         main_layout.addWidget(self.tabs)
 
@@ -152,6 +156,7 @@ class AiAnalyticsTab(QWidget):
         """)
         layout = QVBoxLayout(card)
         lbl_title = QLabel(title)
+        lbl_title.setObjectName("title_label")
         lbl_title.setStyleSheet("color: #7f8c8d; font-weight: bold;")
         lbl_val = QLabel(value)
         lbl_val.setFont(QFont("Segoe UI", 16, QFont.Bold))
@@ -165,36 +170,89 @@ class AiAnalyticsTab(QWidget):
     def _setup_reorder_tab(self):
         layout = QVBoxLayout(self.tab_reorder)
         self.table_reorder = QTableWidget()
-        cols = ["المنتج", "المخزون الحالي", "معدل الاستهلاك اليومي (EMA)", "الأيام المتبقية للنفاذ", "الكمية الموصى بشرائها (علبة)", "مستوى الثقة"]
-        self.table_reorder.setColumnCount(len(cols))
-        self.table_reorder.setHorizontalHeaderLabels(cols)
+        self.table_reorder.setColumnCount(6)
         self.table_reorder.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         layout.addWidget(self.table_reorder)
 
     def _setup_risks_tab(self):
         layout = QVBoxLayout(self.tab_risks)
         self.table_risks = QTableWidget()
-        cols = ["رقم الدفعة", "المنتج", "تاريخ الانتهاء", "الأيام المتبقية", "درجة الخطر (Risk Score)", "مستوى الخطر", "التوصية الذكية"]
-        self.table_risks.setColumnCount(len(cols))
-        self.table_risks.setHorizontalHeaderLabels(cols)
+        self.table_risks.setColumnCount(7)
         self.table_risks.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         layout.addWidget(self.table_risks)
 
     def _setup_anomalies_tab(self):
         layout = QVBoxLayout(self.tab_anomalies)
         self.table_anomalies = QTableWidget()
-        cols = ["التاريخ", "المنتج", "نوع الحركة", "الكمية المهدورة", "المعدل الطبيعي للمنتج", "معامل الشذوذ (Z-Score)", "المشغل", "السبب"]
-        self.table_anomalies.setColumnCount(len(cols))
-        self.table_anomalies.setHorizontalHeaderLabels(cols)
+        self.table_anomalies.setColumnCount(8)
         self.table_anomalies.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         layout.addWidget(self.table_anomalies)
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        self.title_label.setText(tr("dashboard.ai.title"))
+        self.btn_refresh.setText(tr("dashboard.ai.refresh"))
+        self.btn_refresh.setToolTip(
+            tr("dashboard.ai.ready_tip") if self.btn_refresh.isEnabled() else tr("dashboard.ai.loading_tip")
+        )
+
+        for card, key in (
+            (self.card_reorder, "dashboard.ai.kpi_reorder"),
+            (self.card_risks, "dashboard.ai.kpi_risks"),
+            (self.card_anomalies, "dashboard.ai.kpi_anomalies"),
+        ):
+            lbl = card.findChild(QLabel, "title_label")
+            if lbl is not None:
+                lbl.setText(tr(key))
+
+        for sub_tab, key in (
+            (self.tab_reorder, "dashboard.ai.tab_reorder"),
+            (self.tab_risks, "dashboard.ai.tab_risks"),
+            (self.tab_anomalies, "dashboard.ai.tab_anomalies"),
+        ):
+            idx = self.tabs.indexOf(sub_tab)
+            if idx != -1:
+                self.tabs.setTabText(idx, tr(key))
+
+        self.table_reorder.setHorizontalHeaderLabels([
+            tr("dashboard.ai.reorder_cols.product"),
+            tr("dashboard.ai.reorder_cols.current_stock"),
+            tr("dashboard.ai.reorder_cols.daily_avg"),
+            tr("dashboard.ai.reorder_cols.days_left"),
+            tr("dashboard.ai.reorder_cols.recommended_qty"),
+            tr("dashboard.ai.reorder_cols.confidence"),
+        ])
+        self.table_risks.setHorizontalHeaderLabels([
+            tr("dashboard.ai.risks_cols.batch"),
+            tr("dashboard.ai.risks_cols.product"),
+            tr("dashboard.ai.risks_cols.expiry_date"),
+            tr("dashboard.ai.risks_cols.days_left"),
+            tr("dashboard.ai.risks_cols.risk_score"),
+            tr("dashboard.ai.risks_cols.risk_level"),
+            tr("dashboard.ai.risks_cols.recommendation"),
+        ])
+        self.table_anomalies.setHorizontalHeaderLabels([
+            tr("dashboard.ai.anomalies_cols.date"),
+            tr("dashboard.ai.anomalies_cols.product"),
+            tr("dashboard.ai.anomalies_cols.movement_type"),
+            tr("dashboard.ai.anomalies_cols.qty_wasted"),
+            tr("dashboard.ai.anomalies_cols.mean_waste"),
+            tr("dashboard.ai.anomalies_cols.z_score"),
+            tr("dashboard.ai.anomalies_cols.operator"),
+            tr("dashboard.ai.anomalies_cols.reason"),
+        ])
+
+        if self._last_ai_data is not None:
+            self._populate_ai_tables(self._last_ai_data)
 
     def refresh_ai_data(self):
         if not self.db:
             return
 
         self.btn_refresh.setEnabled(False)
-        self.btn_refresh.setToolTip("Analyse IA en cours de calcul...")
+        self.btn_refresh.setToolTip(tr("dashboard.ai.loading_tip"))
         self.progress_bar.setVisible(True)
 
         self.worker = AIWorkerThread(self.db)
@@ -203,9 +261,12 @@ class AiAnalyticsTab(QWidget):
 
     def _on_ai_data_loaded(self, data: dict):
         self.btn_refresh.setEnabled(True)
-        self.btn_refresh.setToolTip("Actualiser les prédictions IA")
+        self.btn_refresh.setToolTip(tr("dashboard.ai.ready_tip"))
         self.progress_bar.setVisible(False)
+        self._last_ai_data = data
+        self._populate_ai_tables(data)
 
+    def _populate_ai_tables(self, data: dict):
         kpis = data.get('kpis', {})
         self.card_reorder.findChild(QLabel, "value_label").setText(str(kpis.get('products_needing_reorder', 0)))
         self.card_risks.findChild(QLabel, "value_label").setText(str(kpis.get('batches_high_expiry_risk', 0)))
@@ -217,16 +278,16 @@ class AiAnalyticsTab(QWidget):
         for row, item in enumerate(reorder_list):
             self.table_reorder.insertRow(row)
             self.table_reorder.setItem(row, 0, QTableWidgetItem(str(item.get('product_name'))))
-            self.table_reorder.setItem(row, 1, QTableWidgetItem(f"{item.get('current_stock_boxes', 0)} U"))
-            self.table_reorder.setItem(row, 2, QTableWidgetItem(f"{item.get('daily_demand_avg', 0)} / يوم"))
+            self.table_reorder.setItem(row, 1, QTableWidgetItem(tr("dashboard.ai.unit_u", val=item.get('current_stock_boxes', 0))))
+            self.table_reorder.setItem(row, 2, QTableWidgetItem(tr("dashboard.ai.per_day", val=item.get('daily_demand_avg', 0))))
             
-            days_item = QTableWidgetItem(f"{item.get('days_until_depletion', 0)} يوم")
+            days_item = QTableWidgetItem(tr("dashboard.ai.days_suffix", val=item.get('days_until_depletion', 0)))
             if item.get('days_until_depletion', 99) <= 7:
                 days_item.setForeground(QColor("#e74c3c"))
                 days_item.setFont(QFont("Segoe UI", 9, QFont.Bold))
             self.table_reorder.setItem(row, 3, days_item)
 
-            rec_item = QTableWidgetItem(f"{item.get('recommended_reorder_qty_boxes', 0)} علبة")
+            rec_item = QTableWidgetItem(tr("dashboard.ai.boxes_suffix", val=item.get('recommended_reorder_qty_boxes', 0)))
             rec_item.setForeground(QColor("#27ae60"))
             rec_item.setFont(QFont("Segoe UI", 9, QFont.Bold))
             self.table_reorder.setItem(row, 4, rec_item)
@@ -241,7 +302,7 @@ class AiAnalyticsTab(QWidget):
             self.table_risks.setItem(row, 0, QTableWidgetItem(str(item.get('batch_number'))))
             self.table_risks.setItem(row, 1, QTableWidgetItem(str(item.get('product_name'))))
             self.table_risks.setItem(row, 2, QTableWidgetItem(str(item.get('expiry_date'))))
-            self.table_risks.setItem(row, 3, QTableWidgetItem(f"{item.get('days_left')} يوم"))
+            self.table_risks.setItem(row, 3, QTableWidgetItem(tr("dashboard.ai.days_suffix", val=item.get('days_left'))))
             
             score_item = QTableWidgetItem(f"{item.get('risk_score')}%")
             if item.get('risk_score', 0) >= 70:

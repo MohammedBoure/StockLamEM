@@ -18,7 +18,8 @@ from PySide6.QtGui import (
     QPainter, QColor, QFont, QCursor, QBrush, QPen
 )
 
-from ui.formatting import format_money, format_quantity
+from i18n import get_translator, is_rtl, tr
+from ui.formatting import format_money, format_money_ltr, format_quantity
 
 
 class ChartHoverCard(QFrame):
@@ -67,7 +68,7 @@ class ChartHoverCard(QFrame):
 
         # Ligne Entrées (Achats)
         self.row_in = QHBoxLayout()
-        self.lbl_in_title = QLabel("Entrées (Achats) :", self)
+        self.lbl_in_title = QLabel("", self)
         self.lbl_in_title.setStyleSheet("font-size: 11px; font-weight: 600; color: #64748b;")
         self.lbl_in_val = QLabel("0,00 DA", self)
         self.lbl_in_val.setStyleSheet("font-size: 11px; font-weight: 800; color: #047857;")
@@ -78,7 +79,7 @@ class ChartHoverCard(QFrame):
 
         # Ligne Sorties (Consommation)
         self.row_out = QHBoxLayout()
-        self.lbl_out_title = QLabel("Sorties (Consommation) :", self)
+        self.lbl_out_title = QLabel("", self)
         self.lbl_out_title.setStyleSheet("font-size: 11px; font-weight: 600; color: #64748b;")
         self.lbl_out_val = QLabel("0,00 DA", self)
         self.lbl_out_val.setStyleSheet("font-size: 11px; font-weight: 800; color: #DC2626;")
@@ -89,7 +90,7 @@ class ChartHoverCard(QFrame):
 
         # Ligne Solde Net
         self.row_net = QHBoxLayout()
-        self.lbl_net_title = QLabel("Solde Net (Flux) :", self)
+        self.lbl_net_title = QLabel("", self)
         self.lbl_net_title.setStyleSheet("font-size: 11px; font-weight: 700; color: #334155;")
         self.lbl_net_val = QLabel("0,00 DA", self)
         self.lbl_net_val.setStyleSheet("font-size: 11px; font-weight: 800; color: #007572;")
@@ -110,7 +111,14 @@ class ChartHoverCard(QFrame):
         """)
         layout.addWidget(self.lbl_tx)
 
+        self.retranslate_ui()
         self.hide()
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.lbl_in_title.setText(tr("dashboard.charts.in_label"))
+        self.lbl_out_title.setText(tr("dashboard.charts.out_label"))
+        self.lbl_net_title.setText(tr("dashboard.charts.net_label"))
 
     def update_and_show(self, data: Dict[str, Any], mouse_pos: QPoint, bounds: QRect):
         """Met à jour les informations et positionne la carte sans collision"""
@@ -128,7 +136,7 @@ class ChartHoverCard(QFrame):
         self.lbl_out_val.setText(format_money(val_out, 'DA'))
 
         net_prefix = "+" if net_val > 0 else ""
-        self.lbl_net_val.setText(f"{net_prefix}{format_money(net_val, 'DA')}")
+        self.lbl_net_val.setText(format_money_ltr(net_val, 'DA', prefix=net_prefix))
         if net_val > 0:
             self.lbl_net_val.setStyleSheet("font-size: 11px; font-weight: 800; color: #1e824c;")
         elif net_val < 0:
@@ -138,7 +146,7 @@ class ChartHoverCard(QFrame):
 
         # 3. Détail des transactions
         if cnt_in > 0 or cnt_out > 0:
-            self.lbl_tx.setText(f"{cnt_in} réception(s) / {cnt_out} sortie(s)")
+            self.lbl_tx.setText(tr("dashboard.charts.tx_summary", count_in=cnt_in, count_out=cnt_out))
             self.lbl_tx.setVisible(True)
         else:
             self.lbl_tx.setVisible(False)
@@ -232,6 +240,8 @@ class ChartsSection(QWidget):
         self._pinned_index: Optional[int] = None
 
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def set_stats_manager(self, stats_manager):
         """Affecte le gestionnaire de statistiques pour les requêtes dynamiques"""
@@ -288,7 +298,7 @@ class ChartsSection(QWidget):
         self.hover_card = ChartHoverCard(parent=self.chart_view)
 
         # Message d'état vide
-        self.empty_state_label = QLabel("Aucune transaction enregistrée pour la période sélectionnée.")
+        self.empty_state_label = QLabel()
         self.empty_state_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_state_label.setStyleSheet(f"""
             color: {self.COLOR_TEXT_MUTED};
@@ -330,9 +340,9 @@ class ChartsSection(QWidget):
         self.btn_group_granularity = QButtonGroup(self)
         self.btn_group_granularity.setExclusive(True)
 
-        self.btn_day = self._create_toggle_btn("Jour", self.GRANULARITY_DAY)
-        self.btn_week = self._create_toggle_btn("Semaine", self.GRANULARITY_WEEK)
-        self.btn_month = self._create_toggle_btn("Mois", self.GRANULARITY_MONTH, checked=True)
+        self.btn_day = self._create_toggle_btn(tr("dashboard.charts.granularity_day"), self.GRANULARITY_DAY)
+        self.btn_week = self._create_toggle_btn(tr("dashboard.charts.granularity_week"), self.GRANULARITY_WEEK)
+        self.btn_month = self._create_toggle_btn(tr("dashboard.charts.granularity_month"), self.GRANULARITY_MONTH, checked=True)
 
         for btn in [self.btn_day, self.btn_week, self.btn_month]:
             self.btn_group_granularity.addButton(btn)
@@ -365,9 +375,9 @@ class ChartsSection(QWidget):
                 padding: 4px;
             }}
         """)
-        self.combo_view_mode.addItem("Groupées", self.VIEW_GROUPED)
-        self.combo_view_mode.addItem("Empilées", self.VIEW_STACKED)
-        self.combo_view_mode.addItem("Solde Net", self.VIEW_NET_FLOW)
+        self.combo_view_mode.addItem(tr("dashboard.charts.view_grouped"), self.VIEW_GROUPED)
+        self.combo_view_mode.addItem(tr("dashboard.charts.view_stacked"), self.VIEW_STACKED)
+        self.combo_view_mode.addItem(tr("dashboard.charts.view_net_flow"), self.VIEW_NET_FLOW)
         self.combo_view_mode.currentIndexChanged.connect(self._on_view_mode_changed)
         layout.addWidget(self.combo_view_mode)
 
@@ -395,16 +405,16 @@ class ChartsSection(QWidget):
                 padding: 4px;
             }}
         """)
-        self.combo_preset.addItem("Synchronisé", "SYNC")
-        self.combo_preset.addItem("7 Jours", "7D")
-        self.combo_preset.addItem("14 Jours", "14D")
-        self.combo_preset.addItem("30 Jours", "30D")
-        self.combo_preset.addItem("Ce Mois-ci", "THIS_MONTH")
-        self.combo_preset.addItem("3 Mois", "3M")
-        self.combo_preset.addItem("6 Mois", "6M")
-        self.combo_preset.addItem("Année (YTD)", "YTD")
-        self.combo_preset.addItem("12 Mois", "12M")
-        self.combo_preset.addItem("Personnalisé...", "CUSTOM")
+        self.combo_preset.addItem(tr("dashboard.charts.preset_sync"), "SYNC")
+        self.combo_preset.addItem(tr("dashboard.charts.preset_7d"), "7D")
+        self.combo_preset.addItem(tr("dashboard.charts.preset_14d"), "14D")
+        self.combo_preset.addItem(tr("dashboard.charts.preset_30d"), "30D")
+        self.combo_preset.addItem(tr("dashboard.charts.preset_this_month"), "THIS_MONTH")
+        self.combo_preset.addItem(tr("dashboard.charts.preset_3m"), "3M")
+        self.combo_preset.addItem(tr("dashboard.charts.preset_6m"), "6M")
+        self.combo_preset.addItem(tr("dashboard.charts.preset_ytd"), "YTD")
+        self.combo_preset.addItem(tr("dashboard.charts.preset_12m"), "12M")
+        self.combo_preset.addItem(tr("dashboard.charts.preset_custom"), "CUSTOM")
         
         # Par défaut : 12 Mois (Dernière Année)
         idx_12m = self.combo_preset.findData("12M")
@@ -420,23 +430,23 @@ class ChartsSection(QWidget):
         custom_layout.setContentsMargins(0, 0, 0, 0)
         custom_layout.setSpacing(3)
 
-        lbl_from = QLabel("Du:")
-        lbl_from.setStyleSheet("font-size: 10px; font-weight: 600; color: #64748b;")
+        self.lbl_from = QLabel()
+        self.lbl_from.setStyleSheet("font-size: 10px; font-weight: 600; color: #64748b;")
         self.date_from = QDateEdit(QDate.currentDate().addDays(-30))
         self.date_from.setCalendarPopup(True)
         self.date_from.setFixedHeight(28)
-        self.date_from.setFixedWidth(95)
+        self.date_from.setFixedWidth(120)
         self.date_from.setStyleSheet(self._date_edit_style())
 
-        lbl_to = QLabel("Au:")
-        lbl_to.setStyleSheet("font-size: 10px; font-weight: 600; color: #64748b;")
+        self.lbl_to = QLabel()
+        self.lbl_to.setStyleSheet("font-size: 10px; font-weight: 600; color: #64748b;")
         self.date_to = QDateEdit(QDate.currentDate())
         self.date_to.setCalendarPopup(True)
         self.date_to.setFixedHeight(28)
-        self.date_to.setFixedWidth(95)
+        self.date_to.setFixedWidth(120)
         self.date_to.setStyleSheet(self._date_edit_style())
 
-        self.btn_apply_dates = QPushButton("OK")
+        self.btn_apply_dates = QPushButton()
         self.btn_apply_dates.setFixedHeight(28)
         self.btn_apply_dates.setFixedWidth(32)
         self.btn_apply_dates.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -452,9 +462,9 @@ class ChartsSection(QWidget):
         """)
         self.btn_apply_dates.clicked.connect(self._on_custom_dates_applied)
 
-        custom_layout.addWidget(lbl_from)
+        custom_layout.addWidget(self.lbl_from)
         custom_layout.addWidget(self.date_from)
-        custom_layout.addWidget(lbl_to)
+        custom_layout.addWidget(self.lbl_to)
         custom_layout.addWidget(self.date_to)
         custom_layout.addWidget(self.btn_apply_dates)
         
@@ -465,7 +475,7 @@ class ChartsSection(QWidget):
 
         # --- 5. Badges KPI Compacts (sur la droite) ---
         self.badge_in = self._create_compact_metric_pill(
-            title="Entrées :", 
+            title=tr("dashboard.charts.badge_in"), 
             value="0,00 DA", 
             icon="", 
             bg_color=self.COLOR_IN_LIGHT, 
@@ -473,7 +483,7 @@ class ChartsSection(QWidget):
             border_color="#a7f3d0"
         )
         self.badge_out = self._create_compact_metric_pill(
-            title="Sorties :", 
+            title=tr("dashboard.charts.badge_out"), 
             value="0,00 DA", 
             icon="", 
             bg_color=self.COLOR_OUT_LIGHT, 
@@ -481,7 +491,7 @@ class ChartsSection(QWidget):
             border_color="#fecaca"
         )
         self.badge_net = self._create_compact_metric_pill(
-            title="Solde :", 
+            title=tr("dashboard.charts.badge_net"), 
             value="0,00 DA", 
             icon="", 
             bg_color="#f8fafc", 
@@ -494,6 +504,59 @@ class ChartsSection(QWidget):
         layout.addWidget(self.badge_net)
 
         return toolbar
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        self.hover_card.retranslate_ui()
+        self.empty_state_label.setText(tr("dashboard.charts.empty_state"))
+        self.btn_day.setText(tr("dashboard.charts.granularity_day"))
+        self.btn_week.setText(tr("dashboard.charts.granularity_week"))
+        self.btn_month.setText(tr("dashboard.charts.granularity_month"))
+
+        self.combo_view_mode.blockSignals(True)
+        for idx, key in enumerate((
+            "dashboard.charts.view_grouped",
+            "dashboard.charts.view_stacked",
+            "dashboard.charts.view_net_flow",
+        )):
+            if idx < self.combo_view_mode.count():
+                self.combo_view_mode.setItemText(idx, tr(key))
+        self.combo_view_mode.blockSignals(False)
+
+        self.combo_preset.blockSignals(True)
+        for idx, key in enumerate((
+            "dashboard.charts.preset_sync",
+            "dashboard.charts.preset_7d",
+            "dashboard.charts.preset_14d",
+            "dashboard.charts.preset_30d",
+            "dashboard.charts.preset_this_month",
+            "dashboard.charts.preset_3m",
+            "dashboard.charts.preset_6m",
+            "dashboard.charts.preset_ytd",
+            "dashboard.charts.preset_12m",
+            "dashboard.charts.preset_custom",
+        )):
+            if idx < self.combo_preset.count():
+                self.combo_preset.setItemText(idx, tr(key))
+        self.combo_preset.blockSignals(False)
+
+        self.lbl_from.setText(tr("dashboard.toolbar.from_label"))
+        self.lbl_to.setText(tr("dashboard.toolbar.to_label"))
+        self.btn_apply_dates.setText(tr("dashboard.charts.apply_ok"))
+
+        for badge, key in (
+            (self.badge_in, "dashboard.charts.badge_in"),
+            (self.badge_out, "dashboard.charts.badge_out"),
+            (self.badge_net, "dashboard.charts.badge_net"),
+        ):
+            lbl_t = badge.findChild(QLabel, "title_label")
+            if lbl_t is not None:
+                lbl_t.setText(tr(key))
+
+        if self._raw_consumption or self._raw_reception or self._aggregated_data:
+            self.render_chart()
 
     def _create_toggle_btn(self, text: str, mode: str, checked: bool = False) -> QPushButton:
         btn = QPushButton(text)
@@ -563,6 +626,7 @@ class ChartsSection(QWidget):
             lbl_icon.setStyleSheet("font-size: 12px; border: none; background: transparent;")
 
         lbl_title = QLabel(title)
+        lbl_title.setObjectName("title_label")
         lbl_title.setStyleSheet("font-size: 10px; font-weight: 700; color: #64748b; border: none; background: transparent;")
 
         lbl_val = QLabel(value)
@@ -591,7 +655,7 @@ class ChartsSection(QWidget):
         lbl_net = self.badge_net.findChild(QLabel, "val_label")
         if lbl_net:
             prefix = "+" if net_val > 0 else ""
-            lbl_net.setText(f"{prefix}{format_money(net_val, 'DA')}")
+            lbl_net.setText(format_money_ltr(net_val, 'DA', prefix=prefix))
             if net_val > 0:
                 lbl_net.setStyleSheet(f"font-size: 11px; font-weight: 800; color: {self.COLOR_IN_BORDER}; border: none; background: transparent;")
             elif net_val < 0:
@@ -659,8 +723,8 @@ class ChartsSection(QWidget):
 
     def _generate_period_buckets(self, start_date: date, end_date: date, granularity: str) -> List[Dict[str, Any]]:
         """Génère la liste ordonnée des périodes (Jours, Semaines, Mois)"""
-        month_fr_short = ['', 'Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc']
-        month_fr_full = ['', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre']
+        month_short = [''] + [tr(f"dashboard.months_short.m{i}") for i in range(1, 13)]
+        month_full = [''] + [tr(f"dashboard.months_full.m{i}") for i in range(1, 13)]
 
         periods: List[Dict[str, Any]] = []
 
@@ -669,7 +733,7 @@ class ChartsSection(QWidget):
             while curr <= end_date:
                 key = curr.strftime("%Y-%m-%d")
                 label = curr.strftime("%d/%m")
-                detail = f"{curr.day:02d} {month_fr_full[curr.month]} {curr.year}"
+                detail = f"{curr.day:02d} {month_full[curr.month]} {curr.year}"
                 periods.append({
                     'key': key,
                     'label': label,
@@ -697,8 +761,8 @@ class ChartsSection(QWidget):
                     w_end = curr + timedelta(days=6)
                     s_str = w_start.strftime("%d/%m")
                     e_str = w_end.strftime("%d/%m/%Y")
-                    label = f"S{iso_week:02d}"
-                    detail = f"Semaine {iso_week} ({s_str} au {e_str})"
+                    label = tr("dashboard.charts.week_short", week=f"{iso_week:02d}")
+                    detail = tr("dashboard.charts.week_detail", week=iso_week, start=s_str, end=e_str)
                     periods.append({
                         'key': week_key,
                         'label': label,
@@ -717,8 +781,8 @@ class ChartsSection(QWidget):
             ey, em = end_date.year, end_date.month
             while (y < ey) or (y == ey and m <= em):
                 month_key = f"{y}-{m:02d}"
-                label = f"{month_fr_short[m]} {str(y)[2:]}"
-                detail = f"{month_fr_full[m]} {y}"
+                label = f"{month_short[m]} {str(y)[2:]}"
+                detail = f"{month_full[m]} {y}"
                 periods.append({
                     'key': month_key,
                     'label': label,
@@ -847,13 +911,13 @@ class ChartsSection(QWidget):
     def _render_in_out_bars(self, buckets: List[Dict[str, Any]], categories: List[str], max_val: float):
         """Construit les colonnes d'entrées (Vert) et sorties (Rouge) groupées ou empilées"""
         # Colonnes Entrées (Vert)
-        set_in = QBarSet("Entrées (Achats)")
+        set_in = QBarSet(tr("dashboard.charts.series_in"))
         set_in.setColor(QColor(self.COLOR_IN))
         set_in.setBorderColor(QColor(self.COLOR_IN_BORDER))
         set_in.setBrush(QBrush(QColor(self.COLOR_IN)))
 
         # Colonnes Sorties (Rouge)
-        set_out = QBarSet("Sorties (Consommation)")
+        set_out = QBarSet(tr("dashboard.charts.series_out"))
         set_out.setColor(QColor(self.COLOR_OUT))
         set_out.setBorderColor(QColor(self.COLOR_OUT_BORDER))
         set_out.setBrush(QBrush(QColor(self.COLOR_OUT)))
@@ -893,7 +957,7 @@ class ChartsSection(QWidget):
 
         # --- Axe Y (Valeurs en DA) ---
         axis_y = QCategoryAxis()
-        self._setup_y_axis(axis_y, max_val, "Montant (DA)")
+        self._setup_y_axis(axis_y, max_val, tr("dashboard.charts.y_amount"))
         self.chart.addAxis(axis_y, Qt.AlignmentFlag.AlignLeft)
         series.attachAxis(axis_y)
 
@@ -931,12 +995,12 @@ class ChartsSection(QWidget):
 
     def _render_net_flow_chart(self, buckets: List[Dict[str, Any]], categories: List[str], max_val: float):
         """Construit le graphique de solde net (Vert si positif, Rouge si négatif)"""
-        set_pos = QBarSet("Solde Positif (Entrées > Sorties)")
+        set_pos = QBarSet(tr("dashboard.charts.series_net_pos"))
         set_pos.setColor(QColor(self.COLOR_IN))
         set_pos.setBorderColor(QColor(self.COLOR_IN_BORDER))
         set_pos.setBrush(QBrush(QColor(self.COLOR_IN)))
 
-        set_neg = QBarSet("Solde Négatif (Sorties > Entrées)")
+        set_neg = QBarSet(tr("dashboard.charts.series_net_neg"))
         set_neg.setColor(QColor(self.COLOR_OUT))
         set_neg.setBorderColor(QColor(self.COLOR_OUT_BORDER))
         set_neg.setBrush(QBrush(QColor(self.COLOR_OUT)))
@@ -965,7 +1029,7 @@ class ChartsSection(QWidget):
         series.attachAxis(axis_x)
 
         axis_y = QCategoryAxis()
-        self._setup_y_axis(axis_y, max_val, "Solde Net (DA)")
+        self._setup_y_axis(axis_y, max_val, tr("dashboard.charts.y_net"))
         self.chart.addAxis(axis_y, Qt.AlignmentFlag.AlignLeft)
         series.attachAxis(axis_y)
 

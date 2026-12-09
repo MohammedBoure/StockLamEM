@@ -1,6 +1,8 @@
 # ui/widgets/dashboard/overview_tab.py
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QFrame
+from i18n import get_translator, is_rtl
 from .kpi_cards import KPICardsSection
 from .charts_section import ChartsSection
 
@@ -9,6 +11,8 @@ class OverviewTab(QWidget):
         super().__init__()
         self.stats_manager = stats_manager
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         # تخطيط عمودي: البطاقات فوق، المبيان تحت
@@ -32,3 +36,7 @@ class OverviewTab(QWidget):
         self.charts_section = ChartsSection(stats_manager=self.stats_manager)
         # الرقم 1 يعني أن المبيان سيأخذ كل المساحة المتبقية
         layout.addWidget(self.charts_section, 1)
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)

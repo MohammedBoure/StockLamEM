@@ -12,19 +12,51 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, QDate, QSize
 from PySide6.QtGui import QFont, QColor, QBrush
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from branding import get_logo_path
+from ui.widgets.settings.pdf.pdf_document_service import (
+    HAS_REPORTLAB,
+    currency_unit,
+    doc_tr,
+    format_doc_money,
+    get_doc_metrics,
+    make_doc_styles,
+    make_paragraph,
+    make_paragraphs_block,
+    make_stamp_header_drawer,
+    resolve_pdf_preferences,
+    rtl_row,
+    rtl_widths,
+    scale_widths,
+)
 
-try:
+if HAS_REPORTLAB:
     from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import cm
-    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
-    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-    HAS_REPORTLAB = True
-except ImportError:
-    HAS_REPORTLAB = False
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Spacer
+
+
+def _format_statement_op_label(raw_type: Any, doc_lang: str) -> str:
+    """Normalize and localize statement operation labels (PC, CR, PL, Versement) into doc_lang."""
+    txt = str(raw_type or "").strip()
+    is_ar = doc_lang == "ar"
+    low = txt.lower()
+    if "bon comptant" in low or "paiement complet" in low:
+        return doc_tr("pdf_docs.bon_c", doc_lang)
+    if "bon crédit" in low or "paiement à crédit" in low:
+        return doc_tr("pdf_docs.bon_credit", doc_lang)
+    if "bon de livraison" in low or "paiement à la livraison" in low:
+        return doc_tr("pdf_docs.bon_livraison", doc_lang)
+    if "versement" in low:
+        return doc_tr("pdf_docs.bon_versement", doc_lang)
+    if is_ar:
+        if "règlement caisse" in low or "paiement caisse" in low:
+            return "تحصيل في الصندوق"
+        if low.startswith("règlement"):
+            return txt.replace("Règlement", "تسوية دفعة", 1)
+    return txt
 
 
 class TransactionDetailsDialog(QDialog):
@@ -40,9 +72,9 @@ class TransactionDetailsDialog(QDialog):
         self.data_manager = data_manager
         self.transaction = transaction or {}
         self.client_info = client_info or {}
+        self._label_bindings = []
 
-        self.ref = self.transaction.get('reference') or 'Détail Opération'
-        self.setWindowTitle(f"Détails de l'opération - {self.ref}")
+        self.ref = self.transaction.get('reference') or tr("clients.statement.tx_default_ref")
 
         # Modalless (Non-modal): does NOT block parent, supports multiple simultaneous instances
         self.setModal(False)
@@ -68,8 +100,10 @@ class TransactionDetailsDialog(QDialog):
             }
         """)
         self.resize(800, 520)
-        self.setMinimumSize(720, 420)
+        self.setMinimumSize(520, 360)
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _init_ui(self):
         root_layout = QVBoxLayout(self)
@@ -97,18 +131,16 @@ class TransactionDetailsDialog(QDialog):
 
         v_head = QVBoxLayout()
         v_head.setSpacing(2)
-        lbl_title = QLabel(f"Pièce : {self.ref}")
-        lbl_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #0E7471;")
-        client_name = self.client_info.get('Client_Name') or "Client"
-        op_date = self.transaction.get('date', '-')
-        lbl_sub = QLabel(f"Client : {client_name}   |   Date : {op_date}")
-        lbl_sub.setStyleSheet("font-size: 12px; color: #64748B; font-weight: 600;")
-        v_head.addWidget(lbl_title)
-        v_head.addWidget(lbl_sub)
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #0E7471;")
+        self.lbl_sub = QLabel()
+        self.lbl_sub.setStyleSheet("font-size: 12px; color: #64748B; font-weight: 600;")
+        v_head.addWidget(self.lbl_title)
+        v_head.addWidget(self.lbl_sub)
         h_layout.addLayout(v_head, 1)
 
         # Type Badge
-        op_type = self.transaction.get('type', 'Opération')
+        op_type = self.transaction.get('type') or tr("clients.statement.tx_default_type")
         lbl_badge = QLabel(f"  {op_type}  ")
         lbl_badge.setFixedHeight(28)
         lbl_badge.setStyleSheet("""
@@ -146,29 +178,35 @@ class TransactionDetailsDialog(QDialog):
         raw_amt = self.transaction.get('raw_amount') or (debit if debit > 0 else credit)
         is_nb = self.transaction.get('is_non_binding', False)
 
-        def make_sum_metric(title, val_str, val_color):
+        currency = tr("clients.statement.currency")
+
+        def make_sum_metric(title_key, val_str, val_color):
             v = QVBoxLayout()
             v.setSpacing(2)
-            lbl_t = QLabel(title.upper())
+            lbl_t = QLabel(tr(title_key).upper())
             lbl_t.setStyleSheet("font-size: 10px; font-weight: 700; color: #64748B; letter-spacing: 0.5px;")
+            self._label_bindings.append((lbl_t, title_key, True))
             lbl_val = QLabel(val_str)
             lbl_val.setStyleSheet(f"font-size: 15px; font-weight: 800; color: {val_color};")
             v.addWidget(lbl_t)
             v.addWidget(lbl_val)
             return v
 
+        self._lbl_off_balance_val = None
         if is_nb:
-            sum_layout.addLayout(make_sum_metric("Montant Indicatif", f"{format_money(raw_amt)} DA", "#64748B"))
-            sum_layout.addLayout(make_sum_metric("Statut Comptable", "Hors Bilan (Proforma)", "#D97706"))
+            sum_layout.addLayout(make_sum_metric("clients.statement.tx_metric_indicative", f"{format_money(raw_amt)} {currency}", "#64748B"))
+            v_ob = make_sum_metric("clients.statement.tx_metric_accounting_status", tr("clients.statement.tx_off_balance"), "#D97706")
+            self._lbl_off_balance_val = v_ob.itemAt(1).widget()
+            sum_layout.addLayout(v_ob)
         elif debit > 0:
-            sum_layout.addLayout(make_sum_metric("Montant Facturé (TTC)", f"{format_money(debit)} DA", "#0284C7"))
-            sum_layout.addLayout(make_sum_metric("Solde après pièce", f"{format_money(self.transaction.get('balance', 0.0))} DA", "#DC2626"))
+            sum_layout.addLayout(make_sum_metric("clients.statement.tx_metric_billed", f"{format_money(debit)} {currency}", "#0284C7"))
+            sum_layout.addLayout(make_sum_metric("clients.statement.tx_metric_balance_after", f"{format_money(self.transaction.get('balance', 0.0))} {currency}", "#DC2626"))
         elif credit > 0:
-            sum_layout.addLayout(make_sum_metric("Montant Encaissé", f"{format_money(credit)} DA", "#16A34A"))
-            sum_layout.addLayout(make_sum_metric("Solde après pièce", f"{format_money(self.transaction.get('balance', 0.0))} DA", "#16A34A"))
+            sum_layout.addLayout(make_sum_metric("clients.statement.tx_metric_collected", f"{format_money(credit)} {currency}", "#16A34A"))
+            sum_layout.addLayout(make_sum_metric("clients.statement.tx_metric_balance_after", f"{format_money(self.transaction.get('balance', 0.0))} {currency}", "#16A34A"))
 
         note_txt = self.transaction.get('notes', '-')
-        sum_layout.addLayout(make_sum_metric("Observations / Réf", note_txt if note_txt else "-", "#334155"))
+        sum_layout.addLayout(make_sum_metric("clients.statement.tx_metric_notes", note_txt if note_txt else "-", "#334155"))
         sum_layout.addStretch(1)
 
         root_layout.addWidget(summary_frame)
@@ -180,16 +218,17 @@ class TransactionDetailsDialog(QDialog):
         if doc_cat == 'invoice' or ref.startswith(('FAC-', 'BL-', 'DEV-', 'BC-')):
             invoice_data = self._fetch_invoice()
 
+        self.lbl_items_title = None
+        self.table_items = None
         if invoice_data and invoice_data.get('details'):
             # Articles Table
-            lbl_items_title = QLabel("LIGNES D'ARTICLES ET PRODUITS DE LA PIÈCE")
-            lbl_items_title.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748B; letter-spacing: 0.5px; border: none; background: transparent; margin-top: 4px;")
-            root_layout.addWidget(lbl_items_title)
+            self.lbl_items_title = QLabel()
+            self.lbl_items_title.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748B; letter-spacing: 0.5px; border: none; background: transparent; margin-top: 4px;")
+            root_layout.addWidget(self.lbl_items_title)
 
             table_items = QTableWidget()
-            i_cols = ["N°", "Désignation Produit", "N° Lot", "Péremption", "Qté", "Prix Unit. HT", "Remise %", "Total TTC"]
-            table_items.setColumnCount(len(i_cols))
-            table_items.setHorizontalHeaderLabels(i_cols)
+            self.table_items = table_items
+            table_items.setColumnCount(8)
             table_items.setAlternatingRowColors(True)
             table_items.setSelectionBehavior(QTableWidget.SelectRows)
             table_items.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -226,7 +265,7 @@ class TransactionDetailsDialog(QDialog):
             details = invoice_data.get('details', [])
             table_items.setRowCount(len(details))
             for idx, item in enumerate(details):
-                p_name = item.get('Product_Name') or "Produit"
+                p_name = item.get('Product_Name') or tr("clients.statement.tx_default_product")
                 lot = item.get('Lot_Number') or "-"
                 exp = str(item.get('Expiry_Date') or "-")[:10]
                 qty = float(item.get('Quantity') or 0.0)
@@ -290,34 +329,36 @@ class TransactionDetailsDialog(QDialog):
             d_lay.setContentsMargins(18, 14, 18, 14)
             d_lay.setSpacing(10)
 
-            def make_dtag(t):
-                lbl = QLabel(t)
+            def make_dtag(key):
+                lbl = QLabel(tr(key))
                 lbl.setStyleSheet("font-size: 12px; font-weight: 600; color: #64748B;")
+                self._label_bindings.append((lbl, key, False))
                 return lbl
 
-            d_lay.addRow(make_dtag("Type d'opération :"), QLabel(f"<b>{self.transaction.get('type', '-')}</b>"))
-            d_lay.addRow(make_dtag("Référence comptable :"), QLabel(f"<b>{self.ref}</b>"))
-            d_lay.addRow(make_dtag("Date d'enregistrement :"), QLabel(str(self.transaction.get('date', '-'))))
+            d_lay.addRow(make_dtag("clients.statement.tx_lbl_op_type"), QLabel(f"<b>{self.transaction.get('type', '-')}</b>"))
+            d_lay.addRow(make_dtag("clients.statement.tx_lbl_ref"), QLabel(f"<b>{self.ref}</b>"))
+            d_lay.addRow(make_dtag("clients.statement.tx_lbl_date"), QLabel(str(self.transaction.get('date', '-'))))
 
             amt_val = credit if credit > 0 else debit
-            lbl_amt = QLabel(f"{format_money(amt_val)} DA")
+            lbl_amt = QLabel(f"{format_money(amt_val)} {currency}")
             lbl_amt.setStyleSheet("font-size: 15px; font-weight: 800; color: #16A34A;" if credit > 0 else "font-size: 15px; font-weight: 800; color: #0284C7;")
-            d_lay.addRow(make_dtag("Montant de la transaction :"), lbl_amt)
+            d_lay.addRow(make_dtag("clients.statement.tx_lbl_amount"), lbl_amt)
 
-            d_lay.addRow(make_dtag("Détails / Notes :"), QLabel(str(self.transaction.get('notes') or '-')))
+            d_lay.addRow(make_dtag("clients.statement.tx_lbl_notes"), QLabel(str(self.transaction.get('notes') or '-')))
             root_layout.addWidget(detail_box, 1)
 
         # 4. Action Buttons
         btn_layout = QHBoxLayout()
         btn_layout.setSpacing(10)
 
+        self.btn_print_inv = None
         if invoice_data:
-            btn_print_inv = QPushButton("Imprimer la Facture")
-            btn_print_inv.setIcon(get_duotone_icon("print", 14))
-            btn_print_inv.setIconSize(QSize(14, 14))
-            btn_print_inv.setCursor(Qt.PointingHandCursor)
-            btn_print_inv.setFixedHeight(36)
-            btn_print_inv.setStyleSheet("""
+            self.btn_print_inv = QPushButton()
+            self.btn_print_inv.setIcon(get_duotone_icon("print", 14))
+            self.btn_print_inv.setIconSize(QSize(14, 14))
+            self.btn_print_inv.setCursor(Qt.PointingHandCursor)
+            self.btn_print_inv.setFixedHeight(36)
+            self.btn_print_inv.setStyleSheet("""
                 QPushButton {
                     background-color: #0E7471;
                     color: #FFFFFF;
@@ -330,16 +371,16 @@ class TransactionDetailsDialog(QDialog):
                 QPushButton:hover { background-color: #0A5C59; }
                 QPushButton:pressed { background-color: #084846; }
             """)
-            btn_print_inv.clicked.connect(lambda: self._print_invoice(invoice_data))
-            btn_layout.addWidget(btn_print_inv)
+            self.btn_print_inv.clicked.connect(lambda: self._print_invoice(invoice_data))
+            btn_layout.addWidget(self.btn_print_inv)
 
         btn_layout.addStretch(1)
 
-        btn_close = QPushButton("Fermer")
-        btn_close.setCursor(Qt.PointingHandCursor)
-        btn_close.setFixedHeight(36)
-        btn_close.setMinimumWidth(100)
-        btn_close.setStyleSheet("""
+        self.btn_close = QPushButton()
+        self.btn_close.setCursor(Qt.PointingHandCursor)
+        self.btn_close.setFixedHeight(36)
+        self.btn_close.setMinimumWidth(100)
+        self.btn_close.setStyleSheet("""
             QPushButton {
                 background-color: #FFFFFF;
                 color: #475569;
@@ -352,10 +393,39 @@ class TransactionDetailsDialog(QDialog):
             QPushButton:hover { background-color: #F8FAFC; border-color: #CBD5E1; color: #1E293B; }
             QPushButton:pressed { background-color: #F1F5F9; }
         """)
-        btn_close.clicked.connect(self.close)
-        btn_layout.addWidget(btn_close)
+        self.btn_close.clicked.connect(self.close)
+        btn_layout.addWidget(self.btn_close)
 
         root_layout.addLayout(btn_layout)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("clients.statement.tx_detail_title", ref=self.ref))
+        self.lbl_title.setText(tr("clients.statement.tx_piece_label", ref=self.ref))
+        client_name = self.client_info.get('Client_Name') or tr("clients.statement.tx_default_client")
+        op_date = self.transaction.get('date', '-')
+        self.lbl_sub.setText(tr("clients.statement.tx_sub_label", client=client_name, date=op_date))
+        for lbl, key, upper in self._label_bindings:
+            txt = tr(key)
+            lbl.setText(txt.upper() if upper else txt)
+        if self._lbl_off_balance_val is not None:
+            self._lbl_off_balance_val.setText(tr("clients.statement.tx_off_balance"))
+        if self.lbl_items_title is not None:
+            self.lbl_items_title.setText(tr("clients.statement.tx_items_title"))
+        if self.table_items is not None:
+            self.table_items.setHorizontalHeaderLabels([
+                tr("clients.statement.tx_items_headers.no"),
+                tr("clients.statement.tx_items_headers.product"),
+                tr("clients.statement.tx_items_headers.lot"),
+                tr("clients.statement.tx_items_headers.expiry"),
+                tr("clients.statement.tx_items_headers.qty"),
+                tr("clients.statement.tx_items_headers.pu_ht"),
+                tr("clients.statement.tx_items_headers.discount"),
+                tr("clients.statement.tx_items_headers.total_ttc"),
+            ])
+        if self.btn_print_inv is not None:
+            self.btn_print_inv.setText(tr("clients.statement.tx_btn_print"))
+        self.btn_close.setText(tr("clients.statement.tx_btn_close"))
 
     def _fetch_invoice(self):
         doc_id = self.transaction.get('doc_id')
@@ -376,47 +446,89 @@ class TransactionDetailsDialog(QDialog):
     def _print_invoice(self, inv_data):
         try:
             if not HAS_REPORTLAB:
-                QMessageBox.warning(self, "Erreur", "La bibliothèque 'reportlab' est manquante.")
+                QMessageBox.warning(self, tr("clients.tab.title_error"), tr("clients.statement.tx_err_reportlab"))
                 return
             invoice_id = inv_data.get('Invoice_ID')
             details_data = self.data_manager.sales.get_invoice_details_with_profit(invoice_id) if invoice_id else []
-            client_name = inv_data.get('Client_Name') or self.client_info.get('Client_Name') or 'Client'
+            prefs = resolve_pdf_preferences(self.data_manager)
+            doc_lang = prefs["doc_lang"]
+            metrics = get_doc_metrics(prefs["paper_size"])
+            accent_hex = prefs["theme_color"]
+            styles = make_doc_styles(doc_lang, metrics, accent_hex=accent_hex)
+
+            client_name = inv_data.get('Client_Name') or self.client_info.get('Client_Name') or doc_tr("pdf_docs.default_client", doc_lang)
             raw_date = str(inv_data.get('Invoice_Date', ''))
             formatted_ref = inv_data.get('Invoice_No') or f"#{invoice_id}"
             safe_ref = "".join(c for c in str(formatted_ref) if c.isalnum() or c in ('-', '_'))
             default_name = f"Facture_{safe_ref}.pdf"
-            path, _ = QFileDialog.getSaveFileName(self, "Enregistrer PDF", default_name, "PDF Files (*.pdf)")
+            path, _ = QFileDialog.getSaveFileName(self, tr("clients.statement.tx_save_pdf_title"), default_name, tr("clients.statement.tx_pdf_filter"))
             if not path:
                 return
-            doc = SimpleDocTemplate(path, pagesize=A4, rightMargin=40, leftMargin=40, topMargin=40, bottomMargin=40)
-            styles = getSampleStyleSheet()
+
+            m_pt = metrics["margin_pt"]
+            doc = SimpleDocTemplate(
+                path,
+                pagesize=metrics["pagesize"],
+                rightMargin=m_pt,
+                leftMargin=m_pt,
+                topMargin=m_pt,
+                bottomMargin=m_pt,
+            )
+            pad = metrics["cell_pad"]
             elements = [
-                Paragraph(f"<b>FACTURE N°: {formatted_ref}</b>", styles["Title"]),
-                Paragraph(f"<b>Client :</b> {client_name} &nbsp;&nbsp;&nbsp; <b>Date :</b> {raw_date}", styles["Normal"]),
-                Spacer(1, 0.5 * cm),
+                make_paragraph(doc_tr("pdf_docs.invoice_no", doc_lang, ref=formatted_ref), styles["title"], max_width_pt=metrics["avail_w"], bold=True),
+                Spacer(1, metrics["spacer_sm"] * 0.5),
+                make_paragraph(doc_tr("pdf_docs.client_date", doc_lang, client=client_name, date=raw_date), styles["body"], max_width_pt=metrics["avail_w"]),
+                Spacer(1, metrics["spacer_md"]),
             ]
-            table_data = [["Désignation", "Qté", "Prix U. HT", "Total TTC"]]
+
+            col_widths = rtl_widths(scale_widths([9.5, 2.0, 3.0, 3.5], metrics["avail_w"]), doc_lang)
+            w_ltr = scale_widths([9.5, 2.0, 3.0, 3.5], metrics["avail_w"])
+            raw_headers = [
+                doc_tr("pdf_docs.col_designation", doc_lang),
+                doc_tr("pdf_docs.col_qty", doc_lang),
+                doc_tr("pdf_docs.col_pu_ht", doc_lang),
+                doc_tr("pdf_docs.col_total_ttc", doc_lang),
+            ]
+            table_data = [
+                rtl_row(
+                    [
+                        make_paragraph(h, styles["tbl_header"] if i == 0 else styles["tbl_header_center"], bold=True)
+                        for i, h in enumerate(raw_headers)
+                    ],
+                    doc_lang,
+                )
+            ]
             for item in details_data:
-                table_data.append([
-                    str(item.get('Product_Name', '-')),
-                    str(item.get('Qty_Sold', 0)),
-                    f"{float(item.get('Unit_Price_HT', 0)):,.2f}",
-                    f"{float(item.get('Line_Total_TTC', 0)):,.2f}",
-                ])
-            t = Table(table_data, colWidths=[9.5 * cm, 2.0 * cm, 3.0 * cm, 3.5 * cm])
+                table_data.append(
+                    rtl_row(
+                        [
+                            make_paragraph(str(item.get('Product_Name', '-')), styles["tbl_cell"], max_width_pt=max(40.0, w_ltr[0] - 2 * pad)),
+                            make_paragraph(str(item.get('Qty_Sold', 0)), styles["tbl_cell_center"]),
+                            make_paragraph(format_doc_money(item.get('Unit_Price_HT', 0), doc_lang, include_currency=False), styles["tbl_cell_num"]),
+                            make_paragraph(format_doc_money(item.get('Line_Total_TTC', 0), doc_lang, include_currency=False), styles["tbl_cell_num"], bold=True),
+                        ],
+                        doc_lang,
+                    )
+                )
+            t = Table(table_data, colWidths=col_widths, repeatRows=1)
             t.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#0E7471")),
-                ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-                ('GRID', (0, 0), (-1, -1), 0.5, colors.lightgrey),
-                ('PADDING', (0, 0), (-1, -1), 6),
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor(accent_hex)),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+                ('LEFTPADDING', (0, 0), (-1, -1), pad),
+                ('RIGHTPADDING', (0, 0), (-1, -1), pad),
+                ('TOPPADDING', (0, 0), (-1, -1), pad),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), pad),
             ]))
             elements.append(t)
-            elements.append(Spacer(1, 0.4 * cm))
+            elements.append(Spacer(1, metrics["spacer_sm"]))
             tot_ttc = float(inv_data.get('Total_Amount_TTC', 0))
-            elements.append(Paragraph(f"<b>TOTAL TTC : {tot_ttc:,.2f} DA</b>", styles["Heading3"]))
+            tot_str = doc_tr("pdf_docs.total_ttc_fmt", doc_lang, total=format_money(tot_ttc), cur=currency_unit(doc_lang))
+            elements.append(make_paragraph(tot_str, styles["total_label"], max_width_pt=metrics["avail_w"], bold=True))
             doc.build(elements)
-            if os.name == 'nt':
+            if os.name == 'nt' and not os.environ.get("PYTEST_CURRENT_TEST"):
                 os.startfile(path)
         except Exception as e:
             logging.error(f"Error printing invoice from details: {e}")
@@ -437,13 +549,16 @@ class ClientStatementDialog(QDialog):
         self.client_manager = data_manager.clients
         self.ledger_data = {}
         self._open_detail_dialogs = []
+        self._initialized = False
 
-        self.setWindowTitle("Relevé de Compte Client — Grand Livre")
         self.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
-        self.resize(1200, 780)
-        self.setMinimumSize(950, 600)
+        self.resize(1100, 700)
+        self.setMinimumSize(680, 440)
 
         self.init_ui()
+        self.retranslate_ui()
+        self._initialized = True
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.apply_preset("this_month")
 
     def showEvent(self, event):
@@ -472,7 +587,7 @@ class ClientStatementDialog(QDialog):
         header_layout = QHBoxLayout(self.header_frame)
         header_layout.setContentsMargins(14, 10, 14, 10)
 
-        self.lbl_client_title = QLabel("Chargement du client...")
+        self.lbl_client_title = QLabel()
         self.lbl_client_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #0E7471;")
         header_layout.addWidget(self.lbl_client_title, 1)
 
@@ -486,20 +601,13 @@ class ClientStatementDialog(QDialog):
         filter_layout = QHBoxLayout()
         filter_layout.setSpacing(8)
 
-        lbl_p = QLabel("Période :")
-        lbl_p.setStyleSheet("font-weight: 600; font-size: 12px; color: #475569; border: none; background: transparent;")
-        filter_layout.addWidget(lbl_p)
+        self.lbl_p = QLabel()
+        self.lbl_p.setStyleSheet("font-weight: 600; font-size: 12px; color: #475569; border: none; background: transparent;")
+        filter_layout.addWidget(self.lbl_p)
 
         self.preset_combo = QComboBox()
-        self.preset_combo.addItems([
-            "Ce mois",
-            "Mois précédent",
-            "Dernier trimestre",
-            "30 derniers jours",
-            "Cette année",
-            "Tout l'historique",
-            "Personnalisé"
-        ])
+        for preset_key in ("this_month", "last_month", "last_quarter", "last_30_days", "this_year", "all", "custom"):
+            self.preset_combo.addItem("", preset_key)
         self.preset_combo.setFixedHeight(36)
         self.preset_combo.setStyleSheet("""
             QComboBox {
@@ -525,9 +633,9 @@ class ClientStatementDialog(QDialog):
         self.preset_combo.currentIndexChanged.connect(self._on_preset_changed)
         filter_layout.addWidget(self.preset_combo)
 
-        lbl_du = QLabel("Du :")
-        lbl_du.setStyleSheet("font-weight: 600; font-size: 12px; color: #475569; border: none; background: transparent;")
-        filter_layout.addWidget(lbl_du)
+        self.lbl_du = QLabel()
+        self.lbl_du.setStyleSheet("font-weight: 600; font-size: 12px; color: #475569; border: none; background: transparent;")
+        filter_layout.addWidget(self.lbl_du)
 
         self.date_start = QDateEdit()
         self.date_start.setCalendarPopup(True)
@@ -548,9 +656,9 @@ class ClientStatementDialog(QDialog):
         self.date_start.dateChanged.connect(self._on_date_changed)
         filter_layout.addWidget(self.date_start)
 
-        lbl_au = QLabel("Au :")
-        lbl_au.setStyleSheet("font-weight: 600; font-size: 12px; color: #475569; border: none; background: transparent;")
-        filter_layout.addWidget(lbl_au)
+        self.lbl_au = QLabel()
+        self.lbl_au.setStyleSheet("font-weight: 600; font-size: 12px; color: #475569; border: none; background: transparent;")
+        filter_layout.addWidget(self.lbl_au)
 
         self.date_end = QDateEdit()
         self.date_end.setCalendarPopup(True)
@@ -571,7 +679,7 @@ class ClientStatementDialog(QDialog):
         self.date_end.dateChanged.connect(self._on_date_changed)
         filter_layout.addWidget(self.date_end)
 
-        self.btn_refresh = QPushButton("Actualiser")
+        self.btn_refresh = QPushButton()
         self.btn_refresh.setIcon(get_duotone_icon("refresh", 14))
         self.btn_refresh.setIconSize(QSize(14, 14))
         self.btn_refresh.setCursor(Qt.PointingHandCursor)
@@ -594,7 +702,7 @@ class ClientStatementDialog(QDialog):
 
         filter_layout.addStretch(1)
 
-        self.btn_print = QPushButton("Imprimer")
+        self.btn_print = QPushButton()
         self.btn_print.setIcon(get_duotone_icon("print", 14))
         self.btn_print.setIconSize(QSize(14, 14))
         self.btn_print.setCursor(Qt.PointingHandCursor)
@@ -615,7 +723,7 @@ class ClientStatementDialog(QDialog):
         self.btn_print.clicked.connect(self.print_statement)
         filter_layout.addWidget(self.btn_print)
 
-        self.btn_export_pdf = QPushButton("Exporter en PDF (A4)")
+        self.btn_export_pdf = QPushButton()
         self.btn_export_pdf.setIcon(get_duotone_icon("pdf", 14))
         self.btn_export_pdf.setIconSize(QSize(14, 14))
         self.btn_export_pdf.setCursor(Qt.PointingHandCursor)
@@ -636,7 +744,7 @@ class ClientStatementDialog(QDialog):
         self.btn_export_pdf.clicked.connect(self.export_pdf)
         filter_layout.addWidget(self.btn_export_pdf)
 
-        self.btn_top_close = QPushButton("✕ Fermer")
+        self.btn_top_close = QPushButton()
         self.btn_top_close.setCursor(Qt.PointingHandCursor)
         self.btn_top_close.setFixedHeight(36)
         self.btn_top_close.setStyleSheet("""
@@ -661,10 +769,11 @@ class ClientStatementDialog(QDialog):
         kpi_layout = QHBoxLayout()
         kpi_layout.setSpacing(10)
 
-        self.card_initial = self._create_kpi_card("Solde Antérieur", "0.00 DA", "#1E293B")
-        self.card_debit = self._create_kpi_card("Total Débit (Factures & BL)", "0.00 DA", "#0284C7")
-        self.card_credit = self._create_kpi_card("Total Crédit (Règlements)", "0.00 DA", "#16A34A")
-        self.card_final = self._create_kpi_card("Nouveau Solde Dû", "0.00 DA", "#DC2626")
+        cur = tr("clients.statement.currency")
+        self.card_initial = self._create_kpi_card("", f"0.00 {cur}", "#1E293B")
+        self.card_debit = self._create_kpi_card("", f"0.00 {cur}", "#0284C7")
+        self.card_credit = self._create_kpi_card("", f"0.00 {cur}", "#16A34A")
+        self.card_final = self._create_kpi_card("", f"0.00 {cur}", "#DC2626")
 
         kpi_layout.addWidget(self.card_initial)
         kpi_layout.addWidget(self.card_debit)
@@ -674,12 +783,7 @@ class ClientStatementDialog(QDialog):
 
         # 4. Table du Grand Livre (Dense Data Table Spreadsheet)
         self.table = QTableWidget()
-        cols = [
-            "Date", "Type de Document", "Référence",
-            "Débit (+)", "Crédit (-)", "Solde Progressif", "Notes", "Actions"
-        ]
-        self.table.setColumnCount(len(cols))
-        self.table.setHorizontalHeaderLabels(cols)
+        self.table.setColumnCount(8)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
@@ -724,6 +828,49 @@ class ClientStatementDialog(QDialog):
         header.setSectionResizeMode(7, QHeaderView.Fixed)
         self.table.setColumnWidth(7, 95)
 
+        # Interactive double click row preview
+        self.table.cellDoubleClicked.connect(lambda row, col: self.open_transaction_details(row))
+
+        layout.addWidget(self.table, 1)
+
+        # 5. Bottom Status and Legend (Single Unified Bar, duplicate bottom close button removed)
+        bottom_layout = QHBoxLayout()
+        self.lbl_legend = QLabel()
+        self.lbl_legend.setStyleSheet("font-size: 11px; color: #64748B; font-style: italic; border: none; background: transparent;")
+        bottom_layout.addWidget(self.lbl_legend)
+        bottom_layout.addStretch(1)
+        layout.addLayout(bottom_layout)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("clients.statement.title"))
+        self.lbl_p.setText(tr("clients.statement.lbl_period"))
+        self.preset_combo.blockSignals(True)
+        for i in range(self.preset_combo.count()):
+            pkey = self.preset_combo.itemData(i)
+            if pkey:
+                self.preset_combo.setItemText(i, tr(f"clients.statement.presets.{pkey}"))
+        self.preset_combo.blockSignals(False)
+        self.lbl_du.setText(tr("clients.statement.lbl_from"))
+        self.lbl_au.setText(tr("clients.statement.lbl_to"))
+        self.btn_refresh.setText(tr("clients.statement.btn_refresh"))
+        self.btn_print.setText(tr("clients.statement.btn_print"))
+        self.btn_export_pdf.setText(tr("clients.statement.btn_export_pdf"))
+        self.btn_top_close.setText(tr("clients.statement.btn_close"))
+        self._update_card_title(self.card_initial, tr("clients.statement.kpi_initial").upper())
+        self._update_card_title(self.card_debit, tr("clients.statement.kpi_debit").upper())
+        self._update_card_title(self.card_credit, tr("clients.statement.kpi_credit").upper())
+        self._update_card_title(self.card_final, tr("clients.statement.kpi_final").upper())
+        self.table.setHorizontalHeaderLabels([
+            tr("clients.statement.headers.date"),
+            tr("clients.statement.headers.type"),
+            tr("clients.statement.headers.ref"),
+            tr("clients.statement.headers.debit"),
+            tr("clients.statement.headers.credit"),
+            tr("clients.statement.headers.balance"),
+            tr("clients.statement.headers.notes"),
+            tr("clients.statement.headers.actions"),
+        ])
         self.table.horizontalHeaderItem(0).setTextAlignment(Qt.AlignCenter)
         self.table.horizontalHeaderItem(1).setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.table.horizontalHeaderItem(2).setTextAlignment(Qt.AlignCenter)
@@ -732,19 +879,11 @@ class ClientStatementDialog(QDialog):
         self.table.horizontalHeaderItem(5).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.table.horizontalHeaderItem(6).setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.table.horizontalHeaderItem(7).setTextAlignment(Qt.AlignCenter)
-
-        # Interactive double click row preview
-        self.table.cellDoubleClicked.connect(lambda row, col: self.open_transaction_details(row))
-
-        layout.addWidget(self.table, 1)
-
-        # 5. Bottom Status and Legend (Single Unified Bar, duplicate bottom close button removed)
-        bottom_layout = QHBoxLayout()
-        lbl_legend = QLabel("Double-cliquez sur une ligne pour consulter sa fiche. Les Devis et BC brouillon sont [Hors bilan].")
-        lbl_legend.setStyleSheet("font-size: 11px; color: #64748B; font-style: italic; border: none; background: transparent;")
-        bottom_layout.addWidget(lbl_legend)
-        bottom_layout.addStretch(1)
-        layout.addLayout(bottom_layout)
+        self.lbl_legend.setText(tr("clients.statement.legend"))
+        if self._initialized:
+            self.load_ledger()
+        else:
+            self.lbl_client_title.setText(tr("clients.statement.loading_client"))
 
     def _create_kpi_card(self, title, default_val, text_color):
         frame = QFrame()
@@ -765,6 +904,7 @@ class ClientStatementDialog(QDialog):
         l.setSpacing(4)
 
         lbl_t = QLabel(title.upper())
+        lbl_t.setObjectName("title")
         lbl_t.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748B; letter-spacing: 0.5px;")
         lbl_v = QLabel(default_val)
         lbl_v.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {text_color};")
@@ -774,13 +914,18 @@ class ClientStatementDialog(QDialog):
         l.addWidget(lbl_v)
         return frame
 
+    def _update_card_title(self, frame, text):
+        title_lbl = frame.findChild(QLabel, "title")
+        if title_lbl:
+            title_lbl.setText(text)
+
     def _update_card_val(self, frame, text):
         val_lbl = frame.findChild(QLabel, "val")
         if val_lbl:
             val_lbl.setText(text)
 
     def _on_date_changed(self):
-        idx = self.preset_combo.findText("Personnalisé")
+        idx = self.preset_combo.findData("custom")
         if idx >= 0 and self.preset_combo.currentIndex() != idx:
             self.preset_combo.blockSignals(True)
             self.preset_combo.setCurrentIndex(idx)
@@ -887,15 +1032,16 @@ class ClientStatementDialog(QDialog):
         )
 
         client = self.ledger_data.get('client', {})
-        name = client.get('Client_Name') or "Client inconnu"
+        name = client.get('Client_Name') or tr("clients.statement.unknown_client")
         contact = client.get('Phone') or client.get('Contact_Person') or ""
         city = client.get('City') or ""
         tier = client.get('Price_Tier') or "Prix_1"
         limit = float(client.get('Credit_Limit') or 0.0)
+        currency = tr("clients.statement.currency")
 
         self.lbl_client_title.setText(name)
         self.lbl_client_meta.setText(
-            f"Tél: {contact} | Ville: {city} | Catégorie: {tier} | Plafond Crédit: {format_money(limit)} DA"
+            tr("clients.statement.client_meta", contact=contact, city=city, tier=tier, limit=format_money(limit))
         )
 
         initial = float(self.ledger_data.get('initial_balance', 0.0))
@@ -905,10 +1051,10 @@ class ClientStatementDialog(QDialog):
         total_debit = sum(t.get('debit', 0.0) for t in txs)
         total_credit = sum(t.get('credit', 0.0) for t in txs)
 
-        self._update_card_val(self.card_initial, f"{format_money(initial)} DA")
-        self._update_card_val(self.card_debit, f"{format_money(total_debit)} DA")
-        self._update_card_val(self.card_credit, f"{format_money(total_credit)} DA")
-        self._update_card_val(self.card_final, f"{format_money(final)} DA")
+        self._update_card_val(self.card_initial, f"{format_money(initial)} {currency}")
+        self._update_card_val(self.card_debit, f"{format_money(total_debit)} {currency}")
+        self._update_card_val(self.card_credit, f"{format_money(total_credit)} {currency}")
+        self._update_card_val(self.card_final, f"{format_money(final)} {currency}")
 
         # Color final balance
         val_lbl = self.card_final.findChild(QLabel, "val")
@@ -933,8 +1079,9 @@ class ClientStatementDialog(QDialog):
             # 1. Type with colored badge
             type_label = t['type']
             is_non_binding = t.get('is_non_binding', False)
-            if is_non_binding and "[Hors bilan]" not in type_label:
-                type_label += " [Hors bilan]"
+            off_tag = tr("clients.statement.off_balance_tag")
+            if is_non_binding and "[Hors bilan]" not in type_label and off_tag not in type_label:
+                type_label += f" {off_tag}"
 
             badge_widget = self._create_type_badge(type_label, is_non_binding)
             self.table.setCellWidget(row_idx, 1, badge_widget)
@@ -953,14 +1100,14 @@ class ClientStatementDialog(QDialog):
             debit_val = t['debit']
             if is_non_binding:
                 raw_amt = t.get('raw_amount', 0.0)
-                debit_item = QTableWidgetItem("0,00 DA")
-                debit_item.setToolTip(f"Montant indicatif : {format_money(raw_amt)} DA\nDevis / Commande proforma (Aucun impact financier sur le compte).")
+                debit_item = QTableWidgetItem(f"0,00 {currency}")
+                debit_item.setToolTip(tr("clients.statement.off_balance_tooltip", amount=format_money(raw_amt)))
                 debit_item.setForeground(QColor("#94A3B8"))
                 font = debit_item.font()
                 font.setItalic(True)
                 debit_item.setFont(font)
             else:
-                debit_item = QTableWidgetItem(f"{format_money(debit_val)} DA" if debit_val > 0 else "-")
+                debit_item = QTableWidgetItem(f"{format_money(debit_val)} {currency}" if debit_val > 0 else "-")
                 if debit_val > 0:
                     debit_item.setForeground(QColor("#0284C7"))
                     debit_item.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
@@ -969,7 +1116,7 @@ class ClientStatementDialog(QDialog):
 
             # 4. Crédit (-)
             credit_val = t['credit']
-            credit_item = QTableWidgetItem(f"{format_money(credit_val)} DA" if credit_val > 0 else "-")
+            credit_item = QTableWidgetItem(f"{format_money(credit_val)} {currency}" if credit_val > 0 else "-")
             credit_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             if credit_val > 0:
                 credit_item.setForeground(QColor("#16A34A"))
@@ -978,7 +1125,7 @@ class ClientStatementDialog(QDialog):
 
             # 5. Solde Progressif
             bal_val = t['balance']
-            bal_item = QTableWidgetItem(f"{format_money(bal_val)} DA")
+            bal_item = QTableWidgetItem(f"{format_money(bal_val)} {currency}")
             bal_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             bal_item.setFont(QFont("Segoe UI", 9, QFont.Bold))
             if bal_val > 0:
@@ -992,7 +1139,7 @@ class ClientStatementDialog(QDialog):
             # 6. Notes
             note_str = t.get('notes') or ""
             if is_non_binding and "Hors bilan" not in note_str:
-                note_str = f"Document proforma (Non exigible) | {note_str}".strip(" |")
+                note_str = f"{tr('clients.statement.off_balance_note')} | {note_str}".strip(" |")
             note_item = QTableWidgetItem(note_str)
             note_item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
             if is_non_binding:
@@ -1006,7 +1153,7 @@ class ClientStatementDialog(QDialog):
             act_layout.setContentsMargins(4, 2, 4, 2)
             act_layout.setAlignment(Qt.AlignCenter)
 
-            btn_view = QPushButton("Détails")
+            btn_view = QPushButton(tr("clients.statement.btn_details"))
             btn_view.setIcon(get_duotone_icon("statement", 12))
             btn_view.setIconSize(QSize(12, 12))
             btn_view.setCursor(Qt.PointingHandCursor)
@@ -1073,7 +1220,7 @@ class ClientStatementDialog(QDialog):
         default_filename = f"Releve_Compte_{safe_name}_{datetime.now().strftime('%Y%m%d')}.pdf"
 
         file_path, _ = QFileDialog.getSaveFileName(
-            self, "Enregistrer le relevé de compte PDF", default_filename, "Fichiers PDF (*.pdf)"
+            self, tr("clients.statement.save_pdf_title"), default_filename, tr("clients.statement.save_pdf_filter")
         )
         if not file_path:
             return
@@ -1081,8 +1228,8 @@ class ClientStatementDialog(QDialog):
         if self._generate_pdf_file(file_path):
             reply = QMessageBox.information(
                 self,
-                "Export Réussi",
-                f"Le relevé de compte a été exporté avec succès :\n{file_path}\n\nSouhaitez-vous l'ouvrir maintenant ?",
+                tr("clients.statement.title_export_success"),
+                tr("clients.statement.msg_export_success", path=file_path),
                 QMessageBox.Yes | QMessageBox.No
             )
             if reply == QMessageBox.Yes:
@@ -1091,167 +1238,229 @@ class ClientStatementDialog(QDialog):
                 except Exception as e:
                     logging.error(f"Error opening exported statement PDF: {e}")
 
-    def _generate_pdf_file(self, file_path: str) -> bool:
+    def _generate_pdf_file(self, file_path: str, paper_size: str = None, doc_language: str = None) -> bool:
         if not HAS_REPORTLAB:
-            QMessageBox.warning(self, "Bibliothèque manquante", "La bibliothèque ReportLab n'est pas installée.")
+            QMessageBox.warning(self, tr("clients.statement.title_missing_lib"), tr("clients.statement.msg_missing_reportlab"))
             return False
 
         try:
-            client = self.ledger_data.get('client', {})
-            client_name = client.get('Client_Name') or "Client"
+            prefs = resolve_pdf_preferences(self.data_manager, paper_override=paper_size, lang_override=doc_language)
+            doc_lang = prefs["doc_lang"]
+            metrics = get_doc_metrics(prefs["paper_size"])
+            accent_hex = prefs["theme_color"]
+            styles = make_doc_styles(doc_lang, metrics, accent_hex=accent_hex)
+            company = prefs["company"]
+            cur = currency_unit(doc_lang)
+            pad = metrics["cell_pad"]
 
+            client = self.ledger_data.get('client', {})
+            client_name = client.get('Client_Name') or doc_tr("pdf_docs.default_client", doc_lang)
+
+            m_pt = metrics["margin_pt"]
+            has_banner = bool(prefs["local_store"].load_banner_bytes(prefs["settings"]))
+            top_margin = (
+                max(m_pt, float(prefs["settings"].get("banner_height_cm", 4.8)) * cm * metrics["scale"] + 8)
+                if has_banner
+                else m_pt
+            )
             doc = SimpleDocTemplate(
                 file_path,
-                pagesize=A4,
-                leftMargin=1.5 * cm,
-                rightMargin=1.5 * cm,
-                topMargin=1.5 * cm,
-                bottomMargin=1.5 * cm
-            )
-
-            styles = getSampleStyleSheet()
-            title_style = ParagraphStyle(
-                'DocTitle',
-                parent=styles['Heading1'],
-                fontSize=18,
-                textColor=colors.HexColor('#0E7471'),
-                spaceAfter=6,
-                alignment=1
-            )
-            normal_style = styles['Normal']
-            header_meta_style = ParagraphStyle(
-                'HeaderMeta',
-                parent=normal_style,
-                fontSize=9,
-                textColor=colors.HexColor('#475569')
+                pagesize=metrics["pagesize"],
+                leftMargin=m_pt,
+                rightMargin=m_pt,
+                topMargin=top_margin,
+                bottomMargin=m_pt,
             )
 
             story = []
 
             # 1. En-tête de l'entreprise
-            company_settings = {}
-            if hasattr(self.data_manager, 'company_settings'):
-                company_settings = self.data_manager.company_settings.get_settings()
-
-            company_name = company_settings.get('Company_Name') or "ENTREPRISE COMMERCIALE"
-            company_phone = company_settings.get('Phone') or ""
-            company_email = company_settings.get('Email') or ""
-            company_address = company_settings.get('Address') or ""
-
-            header_text = f"<b>{company_name}</b><br/>{company_address}<br/>Tél: {company_phone} | Email: {company_email}"
-
-            story.append(Paragraph(header_text, header_meta_style))
-            story.append(Spacer(1, 10))
+            hdr_lines = [(company["name"], True)]
+            if company["address"]:
+                hdr_lines.append((company["address"], False))
+            contact_parts = []
+            if company["phone"]:
+                contact_parts.append(f"{doc_tr('pdf_docs.tel', doc_lang)} {company['phone']}")
+            if company["email"]:
+                contact_parts.append(f"{doc_tr('pdf_docs.email', doc_lang)} {company['email']}")
+            if contact_parts:
+                hdr_lines.append((" | ".join(contact_parts), False))
+            for para in make_paragraphs_block(hdr_lines, styles["meta"], max_width_pt=metrics["avail_w"]):
+                story.append(para)
+            story.append(Spacer(1, metrics["spacer_sm"]))
 
             # 2. Titre du Relevé
-            story.append(Paragraph("RELEVÉ DE COMPTE CLIENT (GRAND LIVRE AUXILIAIRE)", title_style))
-            period_str = f"Période du <b>{self.date_start.date().toString('dd/MM/yyyy')}</b> au <b>{self.date_end.date().toString('dd/MM/yyyy')}</b>"
-            story.append(Paragraph(period_str, ParagraphStyle('Center', parent=normal_style, alignment=1, fontSize=10)))
-            story.append(Spacer(1, 12))
+            story.append(make_paragraph(doc_tr("pdf_docs.statement_title", doc_lang), styles["title_center"], max_width_pt=metrics["avail_w"], bold=True))
+            period_str = doc_tr(
+                "pdf_docs.statement_period",
+                doc_lang,
+                start=self.date_start.date().toString('dd/MM/yyyy'),
+                end=self.date_end.date().toString('dd/MM/yyyy'),
+            )
+            story.append(make_paragraph(period_str, styles["subtitle_center"], max_width_pt=metrics["avail_w"]))
+            story.append(Spacer(1, metrics["spacer_sm"]))
 
-            # 3. Informations Client
+            # 3. Informations Client (2 balanced columns, mirrored in RTL)
             tax_id = client.get('Tax_ID_Number') or client.get('Tax_ID') or '-'
             rc = client.get('Commercial_Reg_No') or client.get('Commercial_Register') or '-'
-            client_info = [
-                [Paragraph(f"<b>Client :</b> {client_name}", normal_style),
-                 Paragraph(f"<b>Catégorie Tarifaire :</b> {client.get('Price_Tier', 'Prix_1')}", normal_style)],
-                [Paragraph(f"<b>Contact :</b> {client.get('Contact_Person', '-')}", normal_style),
-                 Paragraph(f"<b>Téléphone :</b> {client.get('Phone', '-')}", normal_style)],
-                [Paragraph(f"<b>NIF :</b> {tax_id}", normal_style),
-                 Paragraph(f"<b>RC :</b> {rc}", normal_style)],
-                [Paragraph(f"<b>Ville / Adresse :</b> {client.get('City') or client.get('Address') or '-'}", normal_style),
-                 Paragraph(f"<b>Plafond de Crédit :</b> {format_money(float(client.get('Credit_Limit') or 0.0))} DA", normal_style)]
+            c_widths = rtl_widths(scale_widths([9.5, 8.5], metrics["avail_w"]), doc_lang)
+            c_col0_w = max(40.0, (metrics["avail_w"] * (9.5 / 18.0)) - 2 * pad)
+            c_col1_w = max(40.0, (metrics["avail_w"] * (8.5 / 18.0)) - 2 * pad)
+
+            client_rows_raw = [
+                [
+                    make_paragraph(f"{doc_tr('pdf_docs.client', doc_lang)} {client_name}", styles["body"], max_width_pt=c_col0_w, bold=True),
+                    make_paragraph(f"{doc_tr('pdf_docs.tier', doc_lang)} {client.get('Price_Tier', 'Prix_1')}", styles["body"], max_width_pt=c_col1_w),
+                ],
+                [
+                    make_paragraph(f"{doc_tr('pdf_docs.contact', doc_lang)} {client.get('Contact_Person', '-')}", styles["body"], max_width_pt=c_col0_w),
+                    make_paragraph(f"{doc_tr('pdf_docs.tel', doc_lang)} {client.get('Phone', '-')}", styles["body"], max_width_pt=c_col1_w),
+                ],
+                [
+                    make_paragraph(f"{doc_tr('pdf_docs.nif', doc_lang)} {tax_id}", styles["body"], max_width_pt=c_col0_w),
+                    make_paragraph(f"{doc_tr('pdf_docs.rc', doc_lang)} {rc}", styles["body"], max_width_pt=c_col1_w),
+                ],
+                [
+                    make_paragraph(f"{doc_tr('pdf_docs.address', doc_lang)} {client.get('City') or client.get('Address') or '-'}", styles["body"], max_width_pt=c_col0_w),
+                    make_paragraph(
+                        f"{doc_tr('pdf_docs.credit_limit', doc_lang)} {format_doc_money(float(client.get('Credit_Limit') or 0.0), doc_lang)}",
+                        styles["body"],
+                        max_width_pt=c_col1_w,
+                    ),
+                ],
             ]
-            t_client = Table(client_info, colWidths=[9.5 * cm, 8.5 * cm])
+            t_client = Table([rtl_row(r, doc_lang) for r in client_rows_raw], colWidths=c_widths)
             t_client.setStyle(TableStyle([
                 ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#F8FAFC')),
                 ('BOX', (0, 0), (-1, -1), 0.5, colors.HexColor('#DDE3EA')),
-                ('PADDING', (0, 0), (-1, -1), 6),
-                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE')
+                ('LEFTPADDING', (0, 0), (-1, -1), pad),
+                ('RIGHTPADDING', (0, 0), (-1, -1), pad),
+                ('TOPPADDING', (0, 0), (-1, -1), pad * 0.8),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), pad * 0.8),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
             ]))
             story.append(t_client)
-            story.append(Spacer(1, 12))
+            story.append(Spacer(1, metrics["spacer_sm"]))
 
-            # 4. Tableau Récapitulatif KPI
+            # 4. Tableau Récapitulatif KPI (wrapped Paragraphs -> zero horizontal header clipping/overlap!)
             initial = float(self.ledger_data.get('initial_balance', 0.0))
             final = float(self.ledger_data.get('final_balance', 0.0))
             txs = self.ledger_data.get('transactions', [])
             total_debit = sum(t.get('debit', 0.0) for t in txs)
             total_credit = sum(t.get('credit', 0.0) for t in txs)
 
-            kpi_data = [
-                ["Solde Antérieur", "Total Débit (Factures & BL)", "Total Crédit (Règlements & Avoirs)", "Nouveau Solde Dû"],
-                [f"{format_money(initial)} DA", f"{format_money(total_debit)} DA", f"{format_money(total_credit)} DA", f"{format_money(final)} DA"]
+            kpi_w = metrics["avail_w"] / 4.0
+            kpi_cell_w = max(30.0, kpi_w - 2 * pad)
+            kpi_headers = [
+                make_paragraph(doc_tr("pdf_docs.kpi_initial", doc_lang), styles["tbl_header_center"], max_width_pt=kpi_cell_w, bold=True),
+                make_paragraph(doc_tr("pdf_docs.kpi_debit", doc_lang), styles["tbl_header_center"], max_width_pt=kpi_cell_w, bold=True),
+                make_paragraph(doc_tr("pdf_docs.kpi_credit", doc_lang), styles["tbl_header_center"], max_width_pt=kpi_cell_w, bold=True),
+                make_paragraph(doc_tr("pdf_docs.kpi_final", doc_lang), styles["tbl_header_center"], max_width_pt=kpi_cell_w, bold=True),
             ]
-            t_kpi = Table(kpi_data, colWidths=[4.5 * cm, 4.5 * cm, 4.5 * cm, 4.5 * cm])
+            kpi_vals = [
+                make_paragraph(format_doc_money(initial, doc_lang), styles["tbl_cell_center"], bold=True),
+                make_paragraph(format_doc_money(total_debit, doc_lang), styles["tbl_cell_center"], bold=True),
+                make_paragraph(format_doc_money(total_credit, doc_lang), styles["tbl_cell_center"], bold=True),
+                make_paragraph(format_doc_money(final, doc_lang), styles["tbl_cell_center"], bold=True),
+            ]
+            t_kpi = Table([rtl_row(kpi_headers, doc_lang), rtl_row(kpi_vals, doc_lang)], colWidths=[kpi_w] * 4)
             t_kpi.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#0E7471')),
-                ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-                ('FONTNAME', (0, 0), (-1, -1), 'Helvetica-Bold'),
-                ('FONTSIZE', (0, 0), (-1, 0), 9),
-                ('FONTSIZE', (0, 1), (-1, 1), 10),
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor(accent_hex)),
                 ('BACKGROUND', (0, 1), (-1, 1), colors.HexColor('#F1F5F9')),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
                 ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#DDE3EA')),
-                ('PADDING', (0, 0), (-1, -1), 5)
+                ('LEFTPADDING', (0, 0), (-1, -1), pad),
+                ('RIGHTPADDING', (0, 0), (-1, -1), pad),
+                ('TOPPADDING', (0, 0), (-1, -1), pad * 0.9),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), pad * 0.9),
             ]))
             story.append(t_kpi)
-            story.append(Spacer(1, 14))
+            story.append(Spacer(1, metrics["spacer_sm"]))
 
-            # 5. Détail des Écritures (Ledger Grid)
-            ledger_header = ["Date", "Type Document", "Réf.", "Débit (DA)", "Crédit (DA)", "Solde Progressif (DA)"]
-            ledger_table_data = [ledger_header]
+            # 5. Détail des Écritures (Ledger Grid - proportional for A4 & A5, mirrored RTL for Arabic)
+            l_base_widths = scale_widths([2.3, 4.7, 2.8, 2.7, 2.7, 2.8], metrics["avail_w"])
+            l_col_widths = rtl_widths(l_base_widths, doc_lang)
+            ledger_headers = [
+                doc_tr("pdf_docs.date", doc_lang).rstrip(" :"),
+                doc_tr("pdf_docs.col_type", doc_lang),
+                doc_tr("pdf_docs.col_ref", doc_lang),
+                doc_tr("pdf_docs.col_debit", doc_lang, cur=cur),
+                doc_tr("pdf_docs.col_credit", doc_lang, cur=cur),
+                doc_tr("pdf_docs.col_balance", doc_lang, cur=cur),
+            ]
+            ledger_table_data = [
+                rtl_row(
+                    [
+                        make_paragraph(
+                            h,
+                            styles["tbl_header_center"] if i <= 2 else styles["tbl_header"],
+                            max_width_pt=max(24.0, l_base_widths[i] - 2 * pad),
+                            bold=True,
+                        )
+                        for i, h in enumerate(ledger_headers)
+                    ],
+                    doc_lang,
+                )
+            ]
 
+            off_tag = doc_tr("pdf_docs.off_balance", doc_lang)
             for t in txs:
                 is_nb = t.get('is_non_binding', False)
-                type_display = t['type'] + (" [Hors bilan]" if is_nb and "[Hors bilan]" not in t['type'] else "")
-                d_str = "0.00" if is_nb else (format_money(t['debit']) if t['debit'] > 0 else "-")
-                c_str = format_money(t['credit']) if t['credit'] > 0 else "-"
+                type_display = _format_statement_op_label(t.get('type'), doc_lang)
+                if is_nb and "[Hors bilan]" not in type_display and off_tag not in type_display:
+                    type_display = f"{type_display} {off_tag}"
+                d_str = "0.00" if is_nb else (format_money(t['debit']) if float(t.get('debit') or 0) > 0 else "-")
+                c_str = format_money(t['credit']) if float(t.get('credit') or 0) > 0 else "-"
                 b_str = format_money(t['balance'])
-                ledger_table_data.append([
-                    t['date'],
-                    type_display,
-                    t['reference'],
-                    d_str,
-                    c_str,
-                    b_str
-                ])
 
-            t_ledger = Table(
-                ledger_table_data,
-                colWidths=[2.3 * cm, 4.7 * cm, 2.8 * cm, 2.7 * cm, 2.7 * cm, 2.8 * cm],
-                repeatRows=1
-            )
+                row_cells = [
+                    make_paragraph(str(t.get('date') or ''), styles["tbl_cell_center"]),
+                    make_paragraph(type_display, styles["tbl_cell"], max_width_pt=max(36.0, l_base_widths[1] - 2 * pad)),
+                    make_paragraph(str(t.get('reference') or ''), styles["tbl_cell_center"], max_width_pt=max(24.0, l_base_widths[2] - 2 * pad)),
+                    make_paragraph(d_str, styles["tbl_cell_num"]),
+                    make_paragraph(c_str, styles["tbl_cell_num"]),
+                    make_paragraph(b_str, styles["tbl_cell_num"], bold=True),
+                ]
+                ledger_table_data.append(rtl_row(row_cells, doc_lang))
+
+            t_ledger = Table(ledger_table_data, colWidths=l_col_widths, repeatRows=1)
             t_ledger.setStyle(TableStyle([
                 ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1E293B')),
-                ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-                ('ALIGN', (0, 0), (2, -1), 'CENTER'),
-                ('ALIGN', (3, 0), (-1, -1), 'RIGHT'),
-                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-                ('FONTSIZE', (0, 0), (-1, -1), 8),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
                 ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#E2E8F0')),
-                ('PADDING', (0, 0), (-1, -1), 4),
-                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#F8FAFC')])
+                ('LEFTPADDING', (0, 0), (-1, -1), pad * 0.75),
+                ('RIGHTPADDING', (0, 0), (-1, -1), pad * 0.75),
+                ('TOPPADDING', (0, 0), (-1, -1), pad * 0.75),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), pad * 0.75),
+                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#F8FAFC')]),
             ]))
             story.append(t_ledger)
-            story.append(Spacer(1, 20))
+            story.append(Spacer(1, metrics["spacer_md"]))
 
             # 6. Mentions de clôture & Signatures
-            sign_data = [
-                [Paragraph("<b>Visa & Cachet de l'Entreprise :</b>", normal_style),
-                 Paragraph("<b>Accusé de Réception Client :</b>", normal_style)]
-            ]
-            t_sign = Table(sign_data, colWidths=[9 * cm, 9 * cm])
+            sign_w = metrics["avail_w"] / 2.0
+            sign_row = rtl_row(
+                [
+                    make_paragraph(doc_tr("pdf_docs.sign_company", doc_lang), styles["body"], bold=True),
+                    make_paragraph(doc_tr("pdf_docs.sign_client_rec", doc_lang), styles["body"], bold=True),
+                ],
+                doc_lang,
+            )
+            t_sign = Table([sign_row], colWidths=[sign_w, sign_w])
             t_sign.setStyle(TableStyle([
                 ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-                ('PADDING', (0, 0), (-1, -1), 0)
+                ('TOPPADDING', (0, 0), (-1, -1), 2),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
+                ('LEFTPADDING', (0, 0), (-1, -1), 0),
+                ('RIGHTPADDING', (0, 0), (-1, -1), 0),
             ]))
             story.append(t_sign)
 
-            doc.build(story)
+            banner_drawer = make_stamp_header_drawer(prefs, metrics)
+            doc.build(story, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
             return True
 
         except Exception as e:
             logging.error(f"Error generating statement PDF: {e}", exc_info=True)
-            QMessageBox.critical(self, "Erreur PDF", f"Impossible de générer le document PDF :\n{str(e)}")
+            QMessageBox.critical(self, tr("clients.statement.title_pdf_error"), tr("clients.statement.msg_pdf_error", error=str(e)))
             return False

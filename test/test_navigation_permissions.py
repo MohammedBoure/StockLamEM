@@ -22,14 +22,14 @@ class NavigationPermissionTests(unittest.TestCase):
     def test_missing_navigation_and_feature_permissions_stays_hidden(self):
         self.assertFalse(has_navigation_permission({"Permissions": {}}, "nav_sales"))
 
-    def test_legacy_admin_receives_new_missing_permissions(self):
+    def test_admin_role_does_not_grant_missing_permissions(self):
         user = {"Role": "Admin", "Permissions": {"nav_dashboard": True}}
 
-        self.assertTrue(has_navigation_permission(user, "nav_sales"))
-        self.assertTrue(has_permission(user, "tab_sales_invoices"))
+        self.assertFalse(has_navigation_permission(user, "nav_sales"))
+        self.assertFalse(has_permission(user, "tab_sales_invoices"))
 
-    def test_legacy_admin_direct_feature_navigation_is_visible(self):
-        user = {"Role": "Admin", "Permissions": {"nav_dashboard": True}}
+    def test_technician_role_with_explicit_permission_is_visible(self):
+        user = {"Role": "Technician", "Permissions": {"tab_proc_reclamation": True}}
 
         self.assertTrue(has_navigation_permission(user, "tab_proc_reclamation"))
 

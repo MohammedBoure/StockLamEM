@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt, QMargins
 from PySide6.QtGui import QColor, QFont, QPainter, QBrush
 from PySide6.QtCharts import QChart, QChartView, QPieSeries, QPieSlice
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money, format_quantity
 
 # =============================================================================
@@ -50,17 +51,17 @@ class NumericTableWidgetItem(QTableWidgetItem):
 class StockValuationTab(QWidget):
     def __init__(self):
         super().__init__()
+        self._last_total_value = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
 
         from ui.theme_tokens import CLEAN_TABLE_QSS, INPUT_QSS, STATUS_SUCCESS
         # Header with Search
         top_layout = QHBoxLayout()
-        self.lbl_summary = QLabel("Valeur Totale : 0,00 DA")
+        self.lbl_summary = QLabel()
         self.lbl_summary.setStyleSheet(f"font-size: 15px; font-weight: 700; color: {STATUS_SUCCESS};")
         
         self.txt_search = QLineEdit()
-        self.txt_search.setPlaceholderText("Rechercher un produit / code...")
         self.txt_search.setFixedWidth(300)
         self.txt_search.setMinimumHeight(32)
         self.txt_search.setStyleSheet(INPUT_QSS)
@@ -73,9 +74,7 @@ class StockValuationTab(QWidget):
 
         # Table
         self.table = QTableWidget()
-        cols = ["Produit", "Stock (Boîtes)", "Unités (Tests)", "Valeur HT (DA)"]
-        self.table.setColumnCount(len(cols))
-        self.table.setHorizontalHeaderLabels(cols)
+        self.table.setColumnCount(4)
         
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
@@ -85,6 +84,24 @@ class StockValuationTab(QWidget):
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
         
         layout.addWidget(self.table)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        if self._last_total_value is None:
+            self.lbl_summary.setText(tr("dashboard.valuation.summary_initial"))
+        else:
+            self.lbl_summary.setText(tr("dashboard.valuation.summary_loaded", amount=format_money(self._last_total_value, 'DA')))
+        self.txt_search.setPlaceholderText(tr("dashboard.valuation.search_placeholder"))
+        self.table.setHorizontalHeaderLabels([
+            tr("dashboard.valuation.col_product"),
+            tr("dashboard.valuation.col_stock_boxes"),
+            tr("dashboard.valuation.col_usage_units"),
+            tr("dashboard.valuation.col_value_ht"),
+        ])
 
     def refresh(self, stats_manager):
         try:
@@ -100,12 +117,12 @@ class StockValuationTab(QWidget):
                 self.table.setItem(row, 0, QTableWidgetItem(str(item['Product_Name'])))
                 
                 # Stock (Boxes)
-                box_unit = item['Stock_Unit'] or "U"
+                box_unit = item['Stock_Unit'] or tr("dashboard.valuation.default_stock_unit")
                 boxes = item['total_boxes']
                 self.table.setItem(row, 1, QTableWidgetItem(format_quantity(boxes, box_unit)))
                 
                 # Usage Units (Tests)
-                usage_unit = item['Usage_Unit'] or "Tests"
+                usage_unit = item['Usage_Unit'] or tr("dashboard.valuation.default_usage_unit")
                 tests = item['total_tests']
                 item_tests = QTableWidgetItem(format_quantity(tests, usage_unit))
                 item_tests.setForeground(QColor("#2980b9"))
@@ -119,7 +136,8 @@ class StockValuationTab(QWidget):
                 item_val.setForeground(QColor("#27ae60"))
                 self.table.setItem(row, 3, item_val)
 
-            self.lbl_summary.setText(f"Valeur Totale : {format_money(total_value, 'DA')}")
+            self._last_total_value = total_value
+            self.lbl_summary.setText(tr("dashboard.valuation.summary_loaded", amount=format_money(total_value, 'DA')))
             self.table.setSortingEnabled(True)
             
             if self.txt_search.text():
@@ -142,7 +160,6 @@ class FullConsumptionTab(QWidget):
         search_layout.addStretch()
         from ui.theme_tokens import CLEAN_TABLE_QSS, INPUT_QSS
         self.txt_search = QLineEdit()
-        self.txt_search.setPlaceholderText("Filtrer les résultats...")
         self.txt_search.setFixedWidth(300)
         self.txt_search.setMinimumHeight(32)
         self.txt_search.setStyleSheet(INPUT_QSS)
@@ -152,9 +169,7 @@ class FullConsumptionTab(QWidget):
 
         # Table
         self.table = QTableWidget()
-        cols = ["Produit", "Unité Usage", "Qté Consommée", "Coût Total TTC (DA)"]
-        self.table.setColumnCount(len(cols))
-        self.table.setHorizontalHeaderLabels(cols)
+        self.table.setColumnCount(4)
         self.table.setSortingEnabled(True)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -162,6 +177,20 @@ class FullConsumptionTab(QWidget):
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
         
         layout.addWidget(self.table)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        self.txt_search.setPlaceholderText(tr("dashboard.full_consumption.search_placeholder"))
+        self.table.setHorizontalHeaderLabels([
+            tr("dashboard.full_consumption.col_product"),
+            tr("dashboard.full_consumption.col_usage_unit"),
+            tr("dashboard.full_consumption.col_qty_consumed"),
+            tr("dashboard.full_consumption.col_cost_ttc"),
+        ])
 
     def refresh(self, stats_manager, d_from, d_to):
         try:
@@ -201,13 +230,12 @@ class DeletedProductsAuditTab(QWidget):
         
         from ui.theme_tokens import STATUS_DANGER, TEXT_MUTED, INPUT_QSS
         # --- Section 1: Stock Fantôme (Zombie Stock) ---
-        lbl_zombie = QLabel("STOCK FANTÔME (Produits supprimés avec stock positif)")
-        lbl_zombie.setStyleSheet(f"color: {STATUS_DANGER}; font-weight: 700; font-size: 13.5px;")
-        layout.addWidget(lbl_zombie)
+        self.lbl_zombie = QLabel()
+        self.lbl_zombie.setStyleSheet(f"color: {STATUS_DANGER}; font-weight: 700; font-size: 13.5px;")
+        layout.addWidget(self.lbl_zombie)
         
         self.table_zombie = QTableWidget()
         self.table_zombie.setColumnCount(5)
-        self.table_zombie.setHorizontalHeaderLabels(["Produit", "Lot", "Qté Restante", "Emplacement", "Action Requise"])
         self.table_zombie.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table_zombie.setFixedHeight(180) 
         self.table_zombie.setStyleSheet(f"border: 1.5px solid {STATUS_DANGER};")
@@ -215,27 +243,54 @@ class DeletedProductsAuditTab(QWidget):
 
         # --- Section 2: Consommation des produits supprimés ---
         header_hist = QHBoxLayout()
-        lbl_hist = QLabel("Historique de consommation des produits supprimés")
-        lbl_hist.setStyleSheet(f"color: {TEXT_MUTED}; font-weight: 700; font-size: 13.5px;")
+        self.lbl_hist = QLabel()
+        self.lbl_hist.setStyleSheet(f"color: {TEXT_MUTED}; font-weight: 700; font-size: 13.5px;")
         
         self.txt_search_audit = QLineEdit()
-        self.txt_search_audit.setPlaceholderText("Filtrer l'historique...")
         self.txt_search_audit.setFixedWidth(250)
         self.txt_search_audit.setMinimumHeight(32)
         self.txt_search_audit.setStyleSheet(INPUT_QSS)
         self.txt_search_audit.textChanged.connect(lambda text: filter_table_rows(self.table_hist, text))
         
-        header_hist.addWidget(lbl_hist)
+        header_hist.addWidget(self.lbl_hist)
         header_hist.addStretch()
         header_hist.addWidget(self.txt_search_audit)
         layout.addLayout(header_hist)
 
         self.table_hist = QTableWidget()
         self.table_hist.setColumnCount(4)
-        self.table_hist.setHorizontalHeaderLabels(["Produit Supprimé", "Date Suppression", "Qté Consommée", "Valeur (DA)"])
         self.table_hist.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table_hist.setAlternatingRowColors(True)
         layout.addWidget(self.table_hist)
+
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        self.lbl_zombie.setText(tr("dashboard.audit.zombie_title"))
+        self.table_zombie.setHorizontalHeaderLabels([
+            tr("dashboard.audit.zombie_col_product"),
+            tr("dashboard.audit.zombie_col_lot"),
+            tr("dashboard.audit.zombie_col_qty"),
+            tr("dashboard.audit.zombie_col_location"),
+            tr("dashboard.audit.zombie_col_action"),
+        ])
+        for r in range(self.table_zombie.rowCount()):
+            act_item = self.table_zombie.item(r, 4)
+            if act_item is not None:
+                act_item.setText(tr("dashboard.audit.zombie_action_waste"))
+
+        self.lbl_hist.setText(tr("dashboard.audit.hist_title"))
+        self.txt_search_audit.setPlaceholderText(tr("dashboard.audit.search_placeholder"))
+        self.table_hist.setHorizontalHeaderLabels([
+            tr("dashboard.audit.hist_col_product"),
+            tr("dashboard.audit.hist_col_deleted_at"),
+            tr("dashboard.audit.hist_col_qty"),
+            tr("dashboard.audit.hist_col_value"),
+        ])
 
     def refresh(self, stats_manager, d_from, d_to):
         try:
@@ -249,7 +304,7 @@ class DeletedProductsAuditTab(QWidget):
                 self.table_zombie.setItem(row, 2, QTableWidgetItem(format_quantity(z['Quantity_Current'])))
                 self.table_zombie.setItem(row, 3, QTableWidgetItem(str(z['Location_Name'])))
                 
-                item_action = QTableWidgetItem("VIDER LE STOCK (Waste)")
+                item_action = QTableWidgetItem(tr("dashboard.audit.zombie_action_waste"))
                 item_action.setForeground(QColor("red"))
                 item_action.setFont(QFont("Segoe UI", 9, QFont.Bold))
                 self.table_zombie.setItem(row, 4, item_action)
@@ -289,6 +344,7 @@ class WasteAnalysisTab(QWidget):
     """
     def __init__(self):
         super().__init__()
+        self._last_waste_stats = None
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(10, 10, 10, 10)
         main_layout.setSpacing(10)
@@ -310,11 +366,11 @@ class WasteAnalysisTab(QWidget):
         top_layout.setSpacing(15)
 
         # Mini KPI 1: Perte Totale
-        self.kpi_total_loss = self._create_mini_kpi("PERTE TOTALE (TTC)", "0,00 DA", "", "#c0392b", "#fef2f2", "#fecaca")
+        self.kpi_total_loss = self._create_mini_kpi("", "0,00 DA", "", "#c0392b", "#fef2f2", "#fecaca")
         # Mini KPI 2: Produits Distincts
-        self.kpi_products_count = self._create_mini_kpi("PRODUITS AU REBUT", "0 Produit(s)", "", "#2c3e50", "#f8fafc", "#e2e8f0")
+        self.kpi_products_count = self._create_mini_kpi("", "", "", "#2c3e50", "#f8fafc", "#e2e8f0")
         # Mini KPI 3: Événements
-        self.kpi_events_count = self._create_mini_kpi("DÉCLARATIONS REBUT", "0 Événement(s)", "", "#007572", "#e6f4f3", "#b2dfdb")
+        self.kpi_events_count = self._create_mini_kpi("", "", "", "#007572", "#e6f4f3", "#b2dfdb")
 
         top_layout.addWidget(self.kpi_total_loss)
         top_layout.addWidget(self.kpi_products_count)
@@ -323,7 +379,6 @@ class WasteAnalysisTab(QWidget):
 
         # Barre de recherche de produits
         self.txt_search = QLineEdit()
-        self.txt_search.setPlaceholderText("Rechercher produit, famille, motif...")
         self.txt_search.setFixedWidth(280)
         self.txt_search.setStyleSheet("""
             QLineEdit {
@@ -354,9 +409,9 @@ class WasteAnalysisTab(QWidget):
         left_layout.setContentsMargins(10, 10, 10, 10)
         left_layout.setSpacing(8)
 
-        lbl_left_title = QLabel("Répartition par Motif de Perte")
-        lbl_left_title.setStyleSheet("font-size: 13px; font-weight: 800; color: #2c3e50;")
-        left_layout.addWidget(lbl_left_title)
+        self.lbl_left_title = QLabel()
+        self.lbl_left_title.setStyleSheet("font-size: 13px; font-weight: 800; color: #2c3e50;")
+        left_layout.addWidget(self.lbl_left_title)
 
         self.chart = QChart()
         self.chart.setAnimationOptions(QChart.AnimationOption.SeriesAnimations)
@@ -374,7 +429,6 @@ class WasteAnalysisTab(QWidget):
         # Table des Motifs
         self.table_reasons = QTableWidget()
         self.table_reasons.setColumnCount(3)
-        self.table_reasons.setHorizontalHeaderLabels(["Motif de Perte", "Fréq.", "Coût (DA)"])
         self.table_reasons.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table_reasons.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table_reasons.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
@@ -402,21 +456,19 @@ class WasteAnalysisTab(QWidget):
         right_layout.setSpacing(8)
 
         right_header = QHBoxLayout()
-        lbl_right_title = QLabel("Détail des Produits Mis au Rebut (Unicité par Produit)")
-        lbl_right_title.setStyleSheet("font-size: 13px; font-weight: 800; color: #2c3e50;")
+        self.lbl_right_title = QLabel()
+        self.lbl_right_title.setStyleSheet("font-size: 13px; font-weight: 800; color: #2c3e50;")
         
-        self.lbl_products_summary = QLabel("0 produit(s)")
+        self.lbl_products_summary = QLabel()
         self.lbl_products_summary.setStyleSheet("font-size: 11px; font-weight: 600; color: #64748b;")
 
-        right_header.addWidget(lbl_right_title)
+        right_header.addWidget(self.lbl_right_title)
         right_header.addStretch()
         right_header.addWidget(self.lbl_products_summary)
         right_layout.addLayout(right_header)
 
         self.table_products = QTableWidget()
-        cols = ["Produit", "Famille", "Quantité Perdue", "Événements", "Motifs de Rebut", "Perte Totale TTC (DA)"]
-        self.table_products.setColumnCount(len(cols))
-        self.table_products.setHorizontalHeaderLabels(cols)
+        self.table_products.setColumnCount(6)
 
         p_header = self.table_products.horizontalHeader()
         p_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -439,6 +491,9 @@ class WasteAnalysisTab(QWidget):
         splitter.setSizes([380, 620])
 
         main_layout.addWidget(splitter, 1)
+
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _create_mini_kpi(self, title: str, value: str, icon: str, text_color: str, bg_color: str, border_color: str) -> QFrame:
         card = QFrame()
@@ -465,6 +520,7 @@ class WasteAnalysisTab(QWidget):
         vbox.setSpacing(1)
 
         lbl_title = QLabel(title)
+        lbl_title.setObjectName("kpi_title")
         lbl_title.setStyleSheet("font-size: 9px; font-weight: 700; color: #64748b; border: none; background: transparent;")
 
         lbl_val = QLabel(value)
@@ -476,6 +532,56 @@ class WasteAnalysisTab(QWidget):
 
         layout.addLayout(vbox)
         return card
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        for card, key in (
+            (self.kpi_total_loss, "dashboard.waste.kpi_total_loss"),
+            (self.kpi_products_count, "dashboard.waste.kpi_products_count"),
+            (self.kpi_events_count, "dashboard.waste.kpi_events_count"),
+        ):
+            lbl_t = card.findChild(QLabel, "kpi_title")
+            if lbl_t is not None:
+                lbl_t.setText(tr(key))
+
+        self.txt_search.setPlaceholderText(tr("dashboard.waste.search_placeholder"))
+        self.lbl_left_title.setText(tr("dashboard.waste.left_title"))
+        self.table_reasons.setHorizontalHeaderLabels([
+            tr("dashboard.waste.reasons_col_reason"),
+            tr("dashboard.waste.reasons_col_freq"),
+            tr("dashboard.waste.reasons_col_cost"),
+        ])
+        self.lbl_right_title.setText(tr("dashboard.waste.right_title"))
+        self.table_products.setHorizontalHeaderLabels([
+            tr("dashboard.waste.prod_col_product"),
+            tr("dashboard.waste.prod_col_family"),
+            tr("dashboard.waste.prod_col_qty"),
+            tr("dashboard.waste.prod_col_events"),
+            tr("dashboard.waste.prod_col_reasons"),
+            tr("dashboard.waste.prod_col_loss"),
+        ])
+
+        if self._last_waste_stats is None:
+            self.kpi_products_count.findChild(QLabel, "kpi_val").setText(tr("dashboard.waste.products_count_val", count=0))
+            self.kpi_events_count.findChild(QLabel, "kpi_val").setText(tr("dashboard.waste.events_count_val", count=0))
+            self.lbl_products_summary.setText(tr("dashboard.waste.products_summary_init"))
+        else:
+            total_loss, distinct_products, total_events, empty_chart = self._last_waste_stats
+            self.kpi_products_count.findChild(QLabel, "kpi_val").setText(
+                tr("dashboard.waste.products_count_val", count=distinct_products)
+            )
+            self.kpi_events_count.findChild(QLabel, "kpi_val").setText(
+                tr("dashboard.waste.events_count_val", count=total_events)
+            )
+            self.lbl_products_summary.setText(
+                tr("dashboard.waste.products_summary", count=distinct_products)
+            )
+            if empty_chart:
+                self.chart.setTitle(tr("dashboard.waste.chart_empty_title"))
+            else:
+                self.chart.setTitle(tr("dashboard.waste.chart_total_title", amount=format_money(total_loss, 'DA')))
 
     def _on_search_text_changed(self, text: str):
         filter_table_rows(self.table_products, text)
@@ -492,6 +598,8 @@ class WasteAnalysisTab(QWidget):
             total_loss = sum(float(item.get('total_loss_ttc', 0) or 0) for item in products_data)
             total_events = sum(int(item.get('frequency', 0) or 0) for item in products_data)
             distinct_products = len(products_data)
+            empty_chart = (not reasons_data or total_loss == 0)
+            self._last_waste_stats = (total_loss, distinct_products, total_events, empty_chart)
 
             # Mise à jour des mini-KPIs
             lbl_loss = self.kpi_total_loss.findChild(QLabel, "kpi_val")
@@ -500,13 +608,13 @@ class WasteAnalysisTab(QWidget):
 
             lbl_prods = self.kpi_products_count.findChild(QLabel, "kpi_val")
             if lbl_prods:
-                lbl_prods.setText(f"{distinct_products} Produit(s)")
+                lbl_prods.setText(tr("dashboard.waste.products_count_val", count=distinct_products))
 
             lbl_evts = self.kpi_events_count.findChild(QLabel, "kpi_val")
             if lbl_evts:
-                lbl_evts.setText(f"{total_events} Événement(s)")
+                lbl_evts.setText(tr("dashboard.waste.events_count_val", count=total_events))
 
-            self.lbl_products_summary.setText(f"{distinct_products} produit(s) impacté(s)")
+            self.lbl_products_summary.setText(tr("dashboard.waste.products_summary", count=distinct_products))
 
             # --- Remplissage de la table des motifs & graphique ---
             self.table_reasons.setSortingEnabled(False)
@@ -516,7 +624,7 @@ class WasteAnalysisTab(QWidget):
 
             for row, item in enumerate(reasons_data):
                 self.table_reasons.insertRow(row)
-                r_name = str(item.get('Reason_Name') or "Autre / Non spécifié")
+                r_name = str(item.get('Reason_Name') or tr("dashboard.waste.other_unspecified"))
                 freq = int(item.get('frequency', 0) or 0)
                 loss_val = float(item.get('estimated_loss', 0) or 0)
 
@@ -538,13 +646,13 @@ class WasteAnalysisTab(QWidget):
                         slice_obj.setExploded(True)
                         slice_obj.setLabelVisible(True)
 
-            if not reasons_data or total_loss == 0:
-                series.append("Aucune Perte", 1)
+            if empty_chart:
+                series.append(tr("dashboard.waste.no_loss_slice"), 1)
                 sl = series.slices()[0]
                 sl.setBrush(QColor("#E2E8F0"))
-                self.chart.setTitle("Aucun rebut sur cette période")
+                self.chart.setTitle(tr("dashboard.waste.chart_empty_title"))
             else:
-                self.chart.setTitle(f"Total Pertes : {format_money(total_loss, 'DA')}")
+                self.chart.setTitle(tr("dashboard.waste.chart_total_title", amount=format_money(total_loss, 'DA')))
 
             self.chart.addSeries(series)
             self.table_reasons.setSortingEnabled(True)
@@ -557,14 +665,14 @@ class WasteAnalysisTab(QWidget):
                 self.table_products.insertRow(row)
 
                 prod_name = str(item.get('Product_Name') or "")
-                fam_name = str(item.get('Family_Name') or "Non définie")
-                stock_unit = str(item.get('Stock_Unit') or "U")
-                usage_unit = str(item.get('Usage_Unit') or "Tests")
+                fam_name = str(item.get('Family_Name') or tr("dashboard.waste.family_undefined"))
+                stock_unit = str(item.get('Stock_Unit') or tr("dashboard.valuation.default_stock_unit"))
+                usage_unit = str(item.get('Usage_Unit') or tr("dashboard.valuation.default_usage_unit"))
                 
                 qty_stock = float(item.get('total_qty_stock', 0) or 0)
                 qty_usage = float(item.get('total_qty_usage', 0) or 0)
                 frequency = int(item.get('frequency', 0) or 0)
-                reasons_str = str(item.get('reasons') or "Non spécifié")
+                reasons_str = str(item.get('reasons') or tr("dashboard.waste.reason_unspecified"))
                 loss_ttc = float(item.get('total_loss_ttc', 0) or 0)
 
                 # Formatage quantité perdue

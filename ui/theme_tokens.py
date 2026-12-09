@@ -454,3 +454,75 @@ def set_enabled_with_reason(
             widget.setToolTip(enabled_tooltip)
     elif disabled_reason:
         widget.setToolTip(disabled_reason)
+
+
+def fit_dialog_to_screen(dialog, margin: int = 24, center: bool = False) -> None:
+    """Clamp a QDialog's minimum, maximum, and current size to the active screen geometry."""
+    from PySide6.QtGui import QGuiApplication
+
+    if dialog is None:
+        return
+    screen = None
+    try:
+        screen = dialog.screen()
+    except Exception:
+        screen = None
+    if screen is None:
+        screen = QGuiApplication.primaryScreen()
+    if screen is None:
+        return
+
+    avail = screen.availableGeometry()
+    max_w = max(300, avail.width() - margin)
+    max_h = max(220, avail.height() - margin)
+
+    if dialog.minimumWidth() > max_w or dialog.minimumHeight() > max_h:
+        dialog.setMinimumSize(
+            min(dialog.minimumWidth(), max_w),
+            min(dialog.minimumHeight(), max_h),
+        )
+
+    cur_max_w = dialog.maximumWidth()
+    cur_max_h = dialog.maximumHeight()
+    if (cur_max_w < 16777215 and cur_max_w > max_w) or (cur_max_h < 16777215 and cur_max_h > max_h):
+        dialog.setMaximumSize(min(cur_max_w, max_w), min(cur_max_h, max_h))
+
+    if dialog.width() > max_w or dialog.height() > max_h:
+        dialog.resize(min(dialog.width(), max_w), min(dialog.height(), max_h))
+
+    if center:
+        geo = dialog.frameGeometry()
+        geo.moveCenter(avail.center())
+        x = max(avail.left(), min(geo.left(), avail.right() - geo.width() + 1))
+        y = max(avail.top(), min(geo.top(), avail.bottom() - geo.height() + 1))
+        dialog.move(x, y)
+    elif dialog.isVisible():
+        geo = dialog.frameGeometry()
+        x = max(avail.left(), min(geo.left(), avail.right() - geo.width() + 1))
+        y = max(avail.top(), min(geo.top(), avail.bottom() - geo.height() + 1))
+        if x != geo.left() or y != geo.top():
+            dialog.move(x, y)
+
+
+def install_dialog_screen_fit_filter(app=None):
+    """Install a global QApplication event filter keeping every QDialog inside small screens."""
+    from PySide6.QtCore import QEvent, QObject
+    from PySide6.QtWidgets import QApplication, QColorDialog, QDialog, QFileDialog, QFontDialog
+
+    target_app = app or QApplication.instance()
+    if target_app is None:
+        return None
+    if getattr(target_app, "_stocklam_dialog_fit_filter", None) is not None:
+        return target_app._stocklam_dialog_fit_filter
+
+    class _DialogScreenFitFilter(QObject):
+        def eventFilter(self, obj, event):
+            if event.type() == QEvent.Show and isinstance(obj, QDialog):
+                if not isinstance(obj, (QFileDialog, QColorDialog, QFontDialog)):
+                    fit_dialog_to_screen(obj)
+            return False
+
+    flt = _DialogScreenFitFilter(target_app)
+    target_app.installEventFilter(flt)
+    target_app._stocklam_dialog_fit_filter = flt
+    return flt

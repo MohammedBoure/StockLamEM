@@ -11,7 +11,9 @@ And implements the Irreparable Defect Mechanism (آلية عدم إمكانية 
 """
 
 from decimal import Decimal
+import logging
 from typing import Any, Dict, List, Optional
+from ui.formatting import format_money
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QFont, QGuiApplication
@@ -37,7 +39,10 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from i18n import get_translator, is_rtl, tr
 from ui.icons import get_duotone_icon
+
+logger = logging.getLogger("StockLamPlus.SAVKanban")
 
 INPUT_STYLE = """
     QLineEdit, QComboBox, QDoubleSpinBox {
@@ -70,8 +75,8 @@ class IrreparableDefectModal(QDialog):
         parent=None,
     ):
         super().__init__(parent)
-        self.setWindowTitle("Appareil Irréparable — Avoir Client")
-        self.setFixedSize(460, 320)
+        self.resize(460, 320)
+        self.setMinimumSize(360, 280)
         self.setStyleSheet(
             "QDialog { background-color: #FFFFFF; color: #0F172A; }"
             "QLabel { border: none; background: transparent; color: #334155; font-size: 12px; }"
@@ -80,41 +85,42 @@ class IrreparableDefectModal(QDialog):
         self.compensation_confirmed = False
         self.compensation_amount = purchase_price
         self._base_price = purchase_price
+        self._ticket_id = ticket_id
+        self._client_name = client_name
+        self._appliance_model = appliance_model
         self._init_ui(ticket_id, client_name, appliance_model, purchase_price)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _init_ui(self, ticket_id: str, client_name: str, model: str, price: float) -> None:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
 
-        lbl_header = QLabel("Avoir Portefeuille (Sans impact caisse)")
-        lbl_header.setFont(QFont("Segoe UI", 11, QFont.Bold))
-        lbl_header.setStyleSheet("color: #DC2626;")
-        layout.addWidget(lbl_header)
+        self.lbl_header = QLabel()
+        self.lbl_header.setFont(QFont("Segoe UI", 11, QFont.Bold))
+        self.lbl_header.setStyleSheet("color: #DC2626;")
+        layout.addWidget(self.lbl_header)
 
-        details = QLabel(
-            f"<b>{ticket_id}</b>  |  {client_name}  |  {model}<br>"
-            f"Prix d'achat : <b>{price:,.2f} DA</b>"
-        )
-        details.setStyleSheet("color: #0F172A; padding: 4px 0;")
-        layout.addWidget(details)
+        self.details = QLabel()
+        self.details.setStyleSheet("color: #0F172A; padding: 4px 0;")
+        layout.addWidget(self.details)
 
-        layout.addWidget(QLabel("Barème :"))
+        self.lbl_policy = QLabel()
+        layout.addWidget(self.lbl_policy)
         self.cbo_policy = QComboBox()
         self.cbo_policy.setFixedHeight(36)
-        self.cbo_policy.addItems([
-            "100% — Sous garantie",
-            "80% — Décote vétusté",
-            "50% — Geste commercial",
-        ])
+        self.cbo_policy.addItem("", 1.0)
+        self.cbo_policy.addItem("", 0.8)
+        self.cbo_policy.addItem("", 0.5)
         self.cbo_policy.currentIndexChanged.connect(self._update_policy_amount)
         layout.addWidget(self.cbo_policy)
 
-        n_desc = QLabel("Crédité sur le portefeuille client (0.00 DA décaissé en caisse).")
-        n_desc.setStyleSheet("color: #64748B; font-size: 11.5px;")
-        layout.addWidget(n_desc)
+        self.n_desc = QLabel()
+        self.n_desc.setStyleSheet("color: #64748B; font-size: 11.5px;")
+        layout.addWidget(self.n_desc)
 
-        self.lbl_credit_amt = QLabel(f"Avoir : {price:,.2f} DA")
+        self.lbl_credit_amt = QLabel()
         self.lbl_credit_amt.setFont(QFont("Segoe UI", 12, QFont.Bold))
         self.lbl_credit_amt.setStyleSheet("color: #0E7471;")
         layout.addWidget(self.lbl_credit_amt)
@@ -123,34 +129,65 @@ class IrreparableDefectModal(QDialog):
 
         btn_box = QHBoxLayout()
         btn_box.addStretch()
-        btn_cancel = QPushButton("Annuler")
-        btn_cancel.setFixedHeight(36)
-        btn_cancel.setCursor(Qt.PointingHandCursor)
-        btn_cancel.setStyleSheet(
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setFixedHeight(36)
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setStyleSheet(
             "QPushButton { background: #FFFFFF; color: #334155; font-weight: 600; padding: 0 16px; border: 1px solid #CBD5E1; border-radius: 6px; }"
             "QPushButton:hover { background: #F1F5F9; }"
         )
-        btn_cancel.clicked.connect(self.reject)
-        btn_box.addWidget(btn_cancel)
+        self.btn_cancel.clicked.connect(self.reject)
+        btn_box.addWidget(self.btn_cancel)
 
-        btn_confirm = QPushButton("Valider Avoir")
-        btn_confirm.setFixedHeight(36)
-        btn_confirm.setIcon(get_duotone_icon("payment_white", 16))
-        btn_confirm.setCursor(Qt.PointingHandCursor)
-        btn_confirm.setStyleSheet(
+        self.btn_confirm = QPushButton()
+        self.btn_confirm.setFixedHeight(36)
+        self.btn_confirm.setIcon(get_duotone_icon("payment_white", 16))
+        self.btn_confirm.setCursor(Qt.PointingHandCursor)
+        self.btn_confirm.setStyleSheet(
             "QPushButton { background: #0E7471; color: #FFFFFF; font-weight: 700; padding: 0 18px; border: none; border-radius: 6px; }"
             "QPushButton:hover { background: #0A5C59; }"
         )
-        btn_confirm.clicked.connect(self._confirm_credit)
-        btn_box.addWidget(btn_confirm)
+        self.btn_confirm.clicked.connect(self._confirm_credit)
+        btn_box.addWidget(self.btn_confirm)
 
         layout.addLayout(btn_box)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("sav.irreparable_dialog.title"))
+        self.lbl_header.setText(tr("sav.irreparable_dialog.header"))
+        self.details.setText(
+            tr(
+                "sav.irreparable_dialog.details_html",
+                ticket=self._ticket_id,
+                client=self._client_name,
+                model=self._appliance_model,
+                price=format_money(self._base_price),
+            )
+        )
+        self.lbl_policy.setText(tr("sav.irreparable_dialog.lbl_policy"))
+        policy_keys = (
+            "sav.irreparable_dialog.policy_100",
+            "sav.irreparable_dialog.policy_80",
+            "sav.irreparable_dialog.policy_50",
+        )
+        for idx, key in enumerate(policy_keys):
+            if idx < self.cbo_policy.count():
+                self.cbo_policy.setItemText(idx, tr(key))
+        self.n_desc.setText(tr("sav.irreparable_dialog.desc"))
+        self.lbl_credit_amt.setText(
+            tr("sav.irreparable_dialog.avoir_fmt", amount=format_money(self.compensation_amount))
+        )
+        self.btn_cancel.setText(tr("common.cancel"))
+        self.btn_confirm.setText(tr("sav.irreparable_dialog.btn_confirm"))
 
     def _update_policy_amount(self, idx: int) -> None:
         factors = [1.0, 0.8, 0.5]
         factor = factors[idx] if 0 <= idx < len(factors) else 1.0
         self.compensation_amount = round(self._base_price * factor, 2)
-        self.lbl_credit_amt.setText(f"Avoir : {self.compensation_amount:,.2f} DA")
+        self.lbl_credit_amt.setText(
+            tr("sav.irreparable_dialog.avoir_fmt", amount=format_money(self.compensation_amount))
+        )
 
     def _confirm_credit(self) -> None:
         self.compensation_confirmed = True
@@ -167,10 +204,9 @@ class SAVReceptionDialog(QDialog):
     def __init__(self, data_manager=None, parent=None):
         super().__init__(parent)
         self.setObjectName("SAVReceptionDialog")
-        self.setWindowTitle("Réception SAV")
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint)
-        self.resize(940, 620)
-        self.setMinimumSize(780, 540)
+        self.resize(900, 580)
+        self.setMinimumSize(600, 420)
         self.setStyleSheet(
             """
             QDialog#SAVReceptionDialog {
@@ -215,6 +251,8 @@ class SAVReceptionDialog(QDialog):
         self._selected_bon_items: List[Dict[str, Any]] = []
         self._filtered_bon_items: List[Dict[str, Any]] = []
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     @staticmethod
     def _configure_lookup_table(
@@ -293,35 +331,30 @@ class SAVReceptionDialog(QDialog):
         self.txt_bon_rouge = QLineEdit()
         self.txt_bon_rouge.setFixedHeight(36)
         self.txt_bon_rouge.setClearButtonEnabled(True)
-        self.txt_bon_rouge.setPlaceholderText("Scanner Bon Rouge, Facture ou N° Série...")
         self.txt_bon_rouge.returnPressed.connect(self._lookup_bon_rouge)
         br_bar.addWidget(self.txt_bon_rouge, 1)
 
-        btn_br_search = QPushButton("Rechercher")
-        btn_br_search.setFixedHeight(36)
-        btn_br_search.setCursor(Qt.PointingHandCursor)
-        btn_br_search.setStyleSheet(primary_btn_qss)
-        btn_br_search.clicked.connect(self._lookup_bon_rouge)
-        br_bar.addWidget(btn_br_search)
+        self.btn_br_search = QPushButton()
+        self.btn_br_search.setFixedHeight(36)
+        self.btn_br_search.setCursor(Qt.PointingHandCursor)
+        self.btn_br_search.setStyleSheet(primary_btn_qss)
+        self.btn_br_search.clicked.connect(self._lookup_bon_rouge)
+        br_bar.addWidget(self.btn_br_search)
         br_layout.addLayout(br_bar)
 
-        self.lbl_br_summary = QLabel("Scannez un Bon Rouge ou sélectionnez un appareil ci-dessous.")
+        self.lbl_br_summary = QLabel()
         self.lbl_br_summary.setStyleSheet(
             "color: #64748B; font-size: 11.5px; font-weight: 500; border: none; background: transparent;"
         )
         br_layout.addWidget(self.lbl_br_summary)
 
         self.tbl_br_items = QTableWidget(0, 5)
-        self._configure_lookup_table(
-            self.tbl_br_items,
-            ["Marque", "Produit", "Référence", "N° de Série", "Statut"],
-            stretch_col=1,
-        )
+        self._configure_lookup_table(self.tbl_br_items, ["", "", "", "", ""], stretch_col=1)
         self.tbl_br_items.cellClicked.connect(lambda r, _c: self._select_br_item(silent=True, row_idx=r))
         self.tbl_br_items.cellDoubleClicked.connect(lambda r, _c: self._select_br_item(silent=False, row_idx=r))
         br_layout.addWidget(self.tbl_br_items, 1)
 
-        self.lookup_tabs.addTab(tab_br, "Bon Rouge")
+        self.lookup_tabs.addTab(tab_br, "")
 
         # --- Tab 2: Client Search ---
         tab_cl = QWidget()
@@ -334,41 +367,34 @@ class SAVReceptionDialog(QDialog):
         self.txt_client_phone = QLineEdit()
         self.txt_client_phone.setFixedHeight(36)
         self.txt_client_phone.setClearButtonEnabled(True)
-        self.txt_client_phone.setPlaceholderText("Téléphone...")
         self.txt_client_phone.returnPressed.connect(self._search_client_bons)
         cl_search_row.addWidget(self.txt_client_phone, 1)
 
         self.txt_client_fname = QLineEdit()
         self.txt_client_fname.setFixedHeight(36)
         self.txt_client_fname.setClearButtonEnabled(True)
-        self.txt_client_fname.setPlaceholderText("Nom...")
         self.txt_client_fname.returnPressed.connect(self._search_client_bons)
         cl_search_row.addWidget(self.txt_client_fname, 1)
 
         self.txt_client_lname = QLineEdit()
         self.txt_client_lname.setFixedHeight(36)
         self.txt_client_lname.setClearButtonEnabled(True)
-        self.txt_client_lname.setPlaceholderText("Prénom...")
         self.txt_client_lname.returnPressed.connect(self._search_client_bons)
         cl_search_row.addWidget(self.txt_client_lname, 1)
 
-        btn_cl_search = QPushButton("Rechercher")
-        btn_cl_search.setFixedHeight(36)
-        btn_cl_search.setCursor(Qt.PointingHandCursor)
-        btn_cl_search.setStyleSheet(primary_btn_qss)
-        btn_cl_search.clicked.connect(self._search_client_bons)
-        cl_search_row.addWidget(btn_cl_search)
+        self.btn_cl_search = QPushButton()
+        self.btn_cl_search.setFixedHeight(36)
+        self.btn_cl_search.setCursor(Qt.PointingHandCursor)
+        self.btn_cl_search.setStyleSheet(primary_btn_qss)
+        self.btn_cl_search.clicked.connect(self._search_client_bons)
+        cl_search_row.addWidget(self.btn_cl_search)
         cl_layout.addLayout(cl_search_row)
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.setHandleWidth(8)
 
         self.tbl_client_bons = QTableWidget(0, 5)
-        self._configure_lookup_table(
-            self.tbl_client_bons,
-            ["N° Bon", "Facture", "Client", "Téléphone", "Date"],
-            stretch_col=2,
-        )
+        self._configure_lookup_table(self.tbl_client_bons, ["", "", "", "", ""], stretch_col=2)
         self.tbl_client_bons.itemSelectionChanged.connect(self._on_client_bon_selected)
         splitter.addWidget(self.tbl_client_bons)
 
@@ -380,16 +406,11 @@ class SAVReceptionDialog(QDialog):
         self.txt_bon_item_filter = QLineEdit()
         self.txt_bon_item_filter.setFixedHeight(32)
         self.txt_bon_item_filter.setClearButtonEnabled(True)
-        self.txt_bon_item_filter.setPlaceholderText("Filtrer produit ou N° de Série...")
         self.txt_bon_item_filter.textChanged.connect(self._filter_client_bon_items)
         right_v.addWidget(self.txt_bon_item_filter)
 
         self.tbl_client_bon_items = QTableWidget(0, 5)
-        self._configure_lookup_table(
-            self.tbl_client_bon_items,
-            ["Marque", "Produit", "Référence", "N° de Série", "Statut"],
-            stretch_col=1,
-        )
+        self._configure_lookup_table(self.tbl_client_bon_items, ["", "", "", "", ""], stretch_col=1)
         self.tbl_client_bon_items.cellClicked.connect(
             lambda r, _c: self._select_client_bon_item(silent=True, row_idx=r)
         )
@@ -402,7 +423,7 @@ class SAVReceptionDialog(QDialog):
         splitter.setSizes([410, 470])
         cl_layout.addWidget(splitter, 1)
 
-        self.lookup_tabs.addTab(tab_cl, "Recherche Client")
+        self.lookup_tabs.addTab(tab_cl, "")
         lookup_v.addWidget(self.lookup_tabs, 1)
         layout.addWidget(lookup_wrap, 1)
 
@@ -434,53 +455,54 @@ class SAVReceptionDialog(QDialog):
         form.setColumnStretch(1, 1)
         form.setColumnStretch(3, 1)
 
-        form.addWidget(QLabel("N° de Série *"), 0, 0)
+        self.lbl_serial = QLabel()
+        form.addWidget(self.lbl_serial, 0, 0)
         self.txt_serial = QLineEdit()
         self.txt_serial.setFixedHeight(36)
         self.txt_serial.setClearButtonEnabled(True)
-        self.txt_serial.setPlaceholderText("Scanner ou saisir le N° de Série...")
         self.txt_serial.textChanged.connect(self._on_serial_changed)
         form.addWidget(self.txt_serial, 0, 1)
 
-        form.addWidget(QLabel("Client"), 0, 2)
+        self.lbl_client = QLabel()
+        form.addWidget(self.lbl_client, 0, 2)
         self.cbo_client = QComboBox()
         self.cbo_client.setFixedHeight(36)
-        self.cbo_client.addItem("Auto-détecté depuis N° de Série", None)
+        self.cbo_client.addItem("", None)
         if self.data_manager and hasattr(self.data_manager, "clients"):
             try:
                 clients = self.data_manager.clients.get_all_clients() or []
                 for c in clients:
                     cid = c.get("Client_ID")
-                    cname = c.get("Client_Name") or f"Client #{cid}"
+                    cname = c.get("Client_Name") or tr("sav.reception_dialog.client_prefix", id=cid)
                     if cid:
-                        self.cbo_client.addItem(f"{cname} (ID: {cid})", int(cid))
+                        self.cbo_client.addItem(tr("sav.reception_dialog.client_id_fmt", name=cname, id=cid), int(cid))
             except Exception:
                 pass
         form.addWidget(self.cbo_client, 0, 3)
 
-        self.lbl_serial_info = QLabel("Sélectionnez une ligne ci-dessus ou scannez un N° de Série.")
+        self.lbl_serial_info = QLabel()
         self.lbl_serial_info.setWordWrap(True)
         self.lbl_serial_info.setStyleSheet(
             "font-size: 11.5px; font-weight: 500; color: #64748B; border: none; background: transparent;"
         )
         form.addWidget(self.lbl_serial_info, 1, 1, 1, 3)
 
-        form.addWidget(QLabel("Panne déclarée"), 2, 0)
+        self.lbl_symptom = QLabel()
+        form.addWidget(self.lbl_symptom, 2, 0)
         self.txt_symptom = QLineEdit()
         self.txt_symptom.setFixedHeight(36)
-        self.txt_symptom.setPlaceholderText("Ex : Ne démarre pas, défaut refroidissement...")
         form.addWidget(self.txt_symptom, 2, 1)
 
-        form.addWidget(QLabel("État cosmétique"), 2, 2)
+        self.lbl_cosmetic = QLabel()
+        form.addWidget(self.lbl_cosmetic, 2, 2)
         self.txt_cosmetic = QLineEdit()
         self.txt_cosmetic.setFixedHeight(36)
-        self.txt_cosmetic.setPlaceholderText("Ex : Bon état, rayure latérale...")
         form.addWidget(self.txt_cosmetic, 2, 3)
 
-        form.addWidget(QLabel("Accessoires"), 3, 0)
+        self.lbl_acc = QLabel()
+        form.addWidget(self.lbl_acc, 3, 0)
         self.txt_acc = QLineEdit()
         self.txt_acc.setFixedHeight(36)
-        self.txt_acc.setPlaceholderText("Ex : Câble d'alimentation, télécommande, garantie...")
         form.addWidget(self.txt_acc, 3, 1, 1, 3)
 
         intake_v.addLayout(form)
@@ -490,31 +512,80 @@ class SAVReceptionDialog(QDialog):
         btn_row.setSpacing(8)
         btn_row.addStretch()
 
-        btn_cancel = QPushButton("Annuler")
-        btn_cancel.setFixedHeight(36)
-        btn_cancel.setCursor(Qt.PointingHandCursor)
-        btn_cancel.setStyleSheet(
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setFixedHeight(36)
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setStyleSheet(
             "QPushButton { background: #FFFFFF; color: #334155; font-weight: 600; "
             "padding: 0 18px; border: 1px solid #CBD5E1; border-radius: 6px; }"
             "QPushButton:hover { background: #F1F5F9; }"
         )
-        btn_cancel.clicked.connect(self.reject)
-        btn_row.addWidget(btn_cancel)
+        self.btn_cancel.clicked.connect(self.reject)
+        btn_row.addWidget(self.btn_cancel)
 
-        btn_ok = QPushButton("Confirmer Réception")
-        btn_ok.setFixedHeight(36)
-        btn_ok.setIcon(get_duotone_icon("wrench_sav", 16))
-        btn_ok.setCursor(Qt.PointingHandCursor)
-        btn_ok.setStyleSheet(
+        self.btn_ok = QPushButton()
+        self.btn_ok.setFixedHeight(36)
+        self.btn_ok.setIcon(get_duotone_icon("wrench_sav", 16))
+        self.btn_ok.setCursor(Qt.PointingHandCursor)
+        self.btn_ok.setStyleSheet(
             "QPushButton { background: #0E7471; color: #FFFFFF; font-weight: 700; "
             "padding: 0 18px; border: none; border-radius: 6px; }"
             "QPushButton:hover { background: #0A5C59; }"
         )
-        btn_ok.clicked.connect(self._submit)
-        btn_row.addWidget(btn_ok)
+        self.btn_ok.clicked.connect(self._submit)
+        btn_row.addWidget(self.btn_ok)
         intake_v.addLayout(btn_row)
 
         layout.addWidget(intake_section)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("sav.reception_dialog.title"))
+        self.lookup_tabs.setTabText(0, tr("sav.reception_dialog.tab_bon_rouge"))
+        self.lookup_tabs.setTabText(1, tr("sav.reception_dialog.tab_client_search"))
+        self.txt_bon_rouge.setPlaceholderText(tr("sav.reception_dialog.br_placeholder"))
+        self.btn_br_search.setText(tr("sav.reception_dialog.btn_search"))
+        if not self._br_items and self.txt_bon_rouge.text().strip() == "":
+            self.lbl_br_summary.setText(tr("sav.reception_dialog.br_summary_default"))
+
+        item_headers = [
+            tr("sav.reception_dialog.headers_items.brand"),
+            tr("sav.reception_dialog.headers_items.product"),
+            tr("sav.reception_dialog.headers_items.reference"),
+            tr("sav.reception_dialog.headers_items.serial"),
+            tr("sav.reception_dialog.headers_items.status"),
+        ]
+        self.tbl_br_items.setHorizontalHeaderLabels(item_headers)
+        self.tbl_client_bon_items.setHorizontalHeaderLabels(item_headers)
+        self.tbl_client_bons.setHorizontalHeaderLabels([
+            tr("sav.reception_dialog.headers_bons.bon_no"),
+            tr("sav.reception_dialog.headers_bons.invoice"),
+            tr("sav.reception_dialog.headers_bons.client"),
+            tr("sav.reception_dialog.headers_bons.phone"),
+            tr("sav.reception_dialog.headers_bons.date"),
+        ])
+
+        self.txt_client_phone.setPlaceholderText(tr("sav.reception_dialog.phone_placeholder"))
+        self.txt_client_fname.setPlaceholderText(tr("sav.reception_dialog.fname_placeholder"))
+        self.txt_client_lname.setPlaceholderText(tr("sav.reception_dialog.lname_placeholder"))
+        self.btn_cl_search.setText(tr("sav.reception_dialog.btn_search"))
+        self.txt_bon_item_filter.setPlaceholderText(tr("sav.reception_dialog.item_filter_placeholder"))
+
+        self.lbl_serial.setText(tr("sav.reception_dialog.lbl_serial"))
+        self.txt_serial.setPlaceholderText(tr("sav.reception_dialog.serial_placeholder"))
+        self.lbl_client.setText(tr("sav.reception_dialog.lbl_client"))
+        if self.cbo_client.count() > 0 and self.cbo_client.itemData(0) is None:
+            self.cbo_client.setItemText(0, tr("sav.reception_dialog.client_auto"))
+        if not self.txt_serial.text().strip():
+            self.lbl_serial_info.setText(tr("sav.reception_dialog.serial_info_default"))
+        self.lbl_symptom.setText(tr("sav.reception_dialog.lbl_symptom"))
+        self.txt_symptom.setPlaceholderText(tr("sav.reception_dialog.symptom_placeholder"))
+        self.lbl_cosmetic.setText(tr("sav.reception_dialog.lbl_cosmetic"))
+        self.txt_cosmetic.setPlaceholderText(tr("sav.reception_dialog.cosmetic_placeholder"))
+        self.lbl_acc.setText(tr("sav.reception_dialog.lbl_accessories"))
+        self.txt_acc.setPlaceholderText(tr("sav.reception_dialog.accessories_placeholder"))
+        self.btn_cancel.setText(tr("common.cancel"))
+        self.btn_ok.setText(tr("sav.reception_dialog.btn_confirm"))
 
     def _populate_items_table(self, table: QTableWidget, items: List[Dict[str, Any]]) -> None:
         table.setRowCount(0)
@@ -538,8 +609,8 @@ class SAVReceptionDialog(QDialog):
             if not silent:
                 QMessageBox.warning(
                     self,
-                    "N° de Série Manquant",
-                    "Ce produit ne possède pas de N° de Série physique enregistré.",
+                    tr("sav.reception_dialog.warn_missing_serial_title"),
+                    tr("sav.reception_dialog.warn_missing_serial_msg"),
                 )
             return
         if client_id and hasattr(self, "cbo_client"):
@@ -548,8 +619,12 @@ class SAVReceptionDialog(QDialog):
                 self.cbo_client.setCurrentIndex(idx)
         self.txt_serial.setText(sn)
         self.lbl_serial_info.setText(
-            f"<span style='color:#0E7471; font-weight:700;'>{item.get('Brand_Mark', '')} {item.get('Product_Name', '')}</span> "
-            f"(N° Série : <b>{sn}</b>) prêt pour réception."
+            tr(
+                "sav.reception_dialog.serial_ready_html",
+                brand=item.get('Brand_Mark', ''),
+                product=item.get('Product_Name', ''),
+                serial=sn,
+            )
         )
 
     def _lookup_bon_rouge(self) -> None:
@@ -564,7 +639,7 @@ class SAVReceptionDialog(QDialog):
             self.lbl_br_summary.setStyleSheet(
                 "color: #DC2626; font-size: 11.5px; font-weight: 600; border: none; background: transparent;"
             )
-            self.lbl_br_summary.setText(f"Aucun Bon Rouge trouvé pour « {code} ».")
+            self.lbl_br_summary.setText(tr("sav.reception_dialog.br_not_found", code=code))
             return
         self._br_items = bon.get("items") or []
         self._br_client_id = bon.get("Client_ID")
@@ -572,10 +647,13 @@ class SAVReceptionDialog(QDialog):
             "color: #0E7471; font-size: 12px; font-weight: 600; border: none; background: transparent;"
         )
         self.lbl_br_summary.setText(
-            f"Bon {bon.get('Order_Number') or bon.get('Invoice_No')}  |  "
-            f"Client : {bon.get('Client_Name', 'Client')}  |  "
-            f"Tél : {bon.get('Client_Phone', '-')}  |  "
-            f"Date : {str(bon.get('Order_Date') or '')[:10]}"
+            tr(
+                "sav.reception_dialog.br_found_fmt",
+                bon_no=bon.get('Order_Number') or bon.get('Invoice_No'),
+                client=bon.get('Client_Name') or tr("sav.workspace.dialogs.client_fallback"),
+                phone=bon.get('Client_Phone', '-'),
+                date=str(bon.get('Order_Date') or '')[:10],
+            )
         )
         self._populate_items_table(self.tbl_br_items, self._br_items)
         if len(self._br_items) == 1:
@@ -586,7 +664,11 @@ class SAVReceptionDialog(QDialog):
         row = self.tbl_br_items.currentRow() if row_idx is None else row_idx
         if row < 0 or row >= len(self._br_items):
             if not silent:
-                QMessageBox.information(self, "Sélection requise", "Veuillez sélectionner un produit dans le tableau.")
+                QMessageBox.information(
+                    self,
+                    tr("sav.reception_dialog.warn_select_title"),
+                    tr("sav.reception_dialog.warn_select_br_item"),
+                )
             return
         self._apply_selected_product_to_intake(self._br_items[row], self._br_client_id, silent=silent)
 
@@ -640,7 +722,11 @@ class SAVReceptionDialog(QDialog):
         items = getattr(self, "_filtered_bon_items", self._selected_bon_items)
         if row < 0 or row >= len(items):
             if not silent:
-                QMessageBox.information(self, "Sélection requise", "Veuillez sélectionner un produit physique.")
+                QMessageBox.information(
+                    self,
+                    tr("sav.reception_dialog.warn_select_title"),
+                    tr("sav.reception_dialog.warn_select_client_item"),
+                )
             return
         bon_row = self.tbl_client_bons.currentRow()
         cid = self._client_bons[bon_row].get("Client_ID") if 0 <= bon_row < len(self._client_bons) else None
@@ -653,13 +739,14 @@ class SAVReceptionDialog(QDialog):
         try:
             details = self.data_manager.serials.get_serial_details(sn)
             if details and isinstance(details, dict):
-                p_name = details.get("Product_Name") or "Appareil"
+                p_name = details.get("Product_Name") or tr("sav.reception_dialog.appliance_fallback")
                 brand = details.get("Brand_Mark") or ""
                 cid = details.get("Resolved_Client_ID") or details.get("Original_Client_ID")
-                c_name = details.get("Original_Client_Name") or (f"Client #{cid}" if cid else "Client Comptoir")
+                c_name = details.get("Original_Client_Name") or (
+                    tr("sav.reception_dialog.client_prefix", id=cid) if cid else tr("sav.reception_dialog.counter_client")
+                )
                 self.lbl_serial_info.setText(
-                    f"<span style='color:#0E7471; font-weight:700;'>✔ {brand} {p_name}</span> — "
-                    f"Client détecté : <b>{c_name}</b>"
+                    tr("sav.reception_dialog.serial_detected_html", brand=brand, product=p_name, client=c_name)
                 )
                 if cid and hasattr(self, "cbo_client"):
                     idx = self.cbo_client.findData(int(cid))
@@ -671,7 +758,7 @@ class SAVReceptionDialog(QDialog):
     def _submit(self) -> None:
         sn = self.txt_serial.text().strip()
         if not sn:
-            QMessageBox.warning(self, "Champ requis", "Veuillez saisir le N° de Série de l'appareil.")
+            QMessageBox.warning(self, tr("common.required_field"), tr("sav.reception_dialog.warn_enter_serial"))
             return
         try:
             if self.data_manager and hasattr(self.data_manager, "sav"):
@@ -697,7 +784,7 @@ class SAVReceptionDialog(QDialog):
                 }
             self.accept()
         except Exception as err:
-            QMessageBox.critical(self, "Erreur Bon de Réparation", str(err))
+            QMessageBox.critical(self, tr("sav.reception_dialog.err_bon_title"), str(err))
 
 
 class SAVKanbanWidget(QWidget):
@@ -707,6 +794,7 @@ class SAVKanbanWidget(QWidget):
         super().__init__(parent)
         self.data_manager = data_manager
         self._columns: Dict[str, QWidget] = {}
+        self._column_headers: Dict[str, tuple] = {}
         self.setStyleSheet(
             """
             QFrame#SAVTopBar, QFrame#KanbanCol {
@@ -722,6 +810,8 @@ class SAVKanbanWidget(QWidget):
             """
         )
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_tickets()
 
     def _init_ui(self) -> None:
@@ -741,42 +831,42 @@ class SAVKanbanWidget(QWidget):
         icon_lbl.setPixmap(get_duotone_icon("wrench_sav", 20).pixmap(QSize(20, 20)))
         tb_layout.addWidget(icon_lbl)
 
-        lbl_title = QLabel("SAV")
-        lbl_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #0F172A;")
-        tb_layout.addWidget(lbl_title)
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #0F172A;")
+        tb_layout.addWidget(self.lbl_title)
         tb_layout.addStretch()
 
-        btn_new_sav = QPushButton("+ Réceptionner")
-        btn_new_sav.setCursor(Qt.PointingHandCursor)
-        btn_new_sav.setFixedHeight(34)
-        btn_new_sav.setStyleSheet(
+        self.btn_new_sav = QPushButton()
+        self.btn_new_sav.setCursor(Qt.PointingHandCursor)
+        self.btn_new_sav.setFixedHeight(34)
+        self.btn_new_sav.setStyleSheet(
             "QPushButton { background: #0E7471; color: white; font-weight: 700; font-size: 12px; min-height: 0px; padding: 4px 14px; border: none; border-radius: 6px; }"
             "QPushButton:hover { background: #0A5E5C; }"
         )
-        btn_new_sav.clicked.connect(self._open_reception_dialog)
-        tb_layout.addWidget(btn_new_sav)
+        self.btn_new_sav.clicked.connect(self._open_reception_dialog)
+        tb_layout.addWidget(self.btn_new_sav)
 
-        btn_refresh = QPushButton("Actualiser")
-        btn_refresh.setIcon(get_duotone_icon("refresh", 14))
-        btn_refresh.setIconSize(QSize(14, 14))
-        btn_refresh.setCursor(Qt.PointingHandCursor)
-        btn_refresh.setFixedHeight(34)
-        btn_refresh.setStyleSheet(
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setIcon(get_duotone_icon("refresh", 14))
+        self.btn_refresh.setIconSize(QSize(14, 14))
+        self.btn_refresh.setCursor(Qt.PointingHandCursor)
+        self.btn_refresh.setFixedHeight(34)
+        self.btn_refresh.setStyleSheet(
             "QPushButton { background: #FFFFFF; color: #334155; font-weight: 600; font-size: 12px; min-height: 0px; padding: 4px 12px; border: 1px solid #CBD5E1; border-radius: 6px; }"
             "QPushButton:hover { background: #F1F5F9; color: #0E7471; border-color: #0E7471; }"
         )
-        btn_refresh.clicked.connect(self.refresh_tickets)
-        tb_layout.addWidget(btn_refresh)
+        self.btn_refresh.clicked.connect(self.refresh_tickets)
+        tb_layout.addWidget(self.btn_refresh)
         root_layout.addWidget(top_bar)
 
         # 4-Column Kanban Board
         board_layout = QHBoxLayout()
         board_layout.setSpacing(10)
 
-        col1 = self._create_kanban_column("1. Réception", "#0E7471")
-        col2 = self._create_kanban_column("2. Atelier", "#D97706")
-        col3 = self._create_kanban_column("3. Retour", "#0284C7")
-        col4 = self._create_kanban_column("4. Clôturés", "#16A34A")
+        col1 = self._create_kanban_column("SAV_RECEIVED", "sav.kanban.col_received", "#0E7471")
+        col2 = self._create_kanban_column("SAV_SENT_TO_TECH", "sav.kanban.col_atelier", "#D97706")
+        col3 = self._create_kanban_column("SAV_RETURNED_FROM_TECH", "sav.kanban.col_returned", "#0284C7")
+        col4 = self._create_kanban_column("SAV_CLOSED_DELIVERED", "sav.kanban.col_closed", "#16A34A")
 
         self._columns = {
             "SAV_RECEIVED": col1,
@@ -791,7 +881,7 @@ class SAVKanbanWidget(QWidget):
         board_layout.addWidget(col4)
         root_layout.addLayout(board_layout, stretch=1)
 
-    def _create_kanban_column(self, title: str, accent_color: str) -> QWidget:
+    def _create_kanban_column(self, stage_key: str, title_key: str, accent_color: str) -> QWidget:
         col = QFrame()
         col.setObjectName("KanbanCol")
         col.setProperty("accentColor", accent_color)
@@ -799,12 +889,13 @@ class SAVKanbanWidget(QWidget):
         c_layout.setContentsMargins(12, 12, 12, 12)
         c_layout.setSpacing(10)
 
-        header = QLabel(title)
+        header = QLabel(tr(title_key))
         header.setStyleSheet(
             f"font-size: 12px; font-weight: 800; color: {accent_color}; "
             f"padding-bottom: 8px; border-bottom: 2px solid {accent_color};"
         )
         c_layout.addWidget(header)
+        self._column_headers[stage_key] = (header, title_key)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -821,6 +912,16 @@ class SAVKanbanWidget(QWidget):
         scroll.setWidget(scroll_content)
         c_layout.addWidget(scroll)
         return col
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.lbl_title.setText(tr("sav.kanban.title"))
+        self.btn_new_sav.setText(tr("sav.kanban.btn_intake"))
+        self.btn_refresh.setText(tr("sav.kanban.btn_refresh"))
+        for hdr_lbl, key in self._column_headers.values():
+            hdr_lbl.setText(tr(key))
+        if hasattr(self, "_columns") and self._columns:
+            self.refresh_tickets()
 
     def _clear_column_cards(self, col: QWidget) -> None:
         scroll = col.findChild(QScrollArea)
@@ -855,6 +956,7 @@ class SAVKanbanWidget(QWidget):
         layout = container.layout()
         accent = column.property("accentColor") or "#0E7471"
 
+        border_side = "border-right" if is_rtl() else "border-left"
         card = QFrame()
         card.setObjectName("SAVTicketCard")
         card.setStyleSheet(
@@ -862,7 +964,7 @@ class SAVKanbanWidget(QWidget):
             QFrame#SAVTicketCard {{
                 background-color: #F8FAFC;
                 border: 1px solid #E2E8F0;
-                border-left: 3px solid {accent};
+                {border_side}: 3px solid {accent};
                 border-radius: 6px;
             }}
             QLabel {{
@@ -897,18 +999,18 @@ class SAVKanbanWidget(QWidget):
         top_row.addWidget(sn_badge)
         c_layout.addLayout(top_row)
 
-        prod_lbl = QLabel(f"Appareil : <b>{model}</b>")
+        prod_lbl = QLabel(tr("sav.kanban.card_appliance", model=model))
         prod_lbl.setWordWrap(True)
         prod_lbl.setStyleSheet("color: #334155; font-size: 11.5px;")
         c_layout.addWidget(prod_lbl)
 
-        sym_lbl = QLabel(f"Diagnostic / Panne : {symptom}")
+        sym_lbl = QLabel(tr("sav.kanban.card_symptom", symptom=symptom))
         sym_lbl.setWordWrap(True)
         sym_lbl.setStyleSheet("color: #64748B; font-size: 11px;")
         c_layout.addWidget(sym_lbl)
 
         if stage == "SAV_RECEIVED":
-            btn_send = QPushButton("Transférer vers Technicien (Étape 2)")
+            btn_send = QPushButton(tr("sav.kanban.btn_to_tech"))
             btn_send.setCursor(Qt.PointingHandCursor)
             btn_send.setFixedHeight(30)
             btn_send.setStyleSheet(
@@ -918,7 +1020,7 @@ class SAVKanbanWidget(QWidget):
             btn_send.clicked.connect(lambda checked=False, x=tid: self._advance_to_tech(x))
             c_layout.addWidget(btn_send)
         elif stage == "SAV_SENT_TO_TECH":
-            btn_ret = QPushButton("Enregistrer Retour Technicien (Étape 3)")
+            btn_ret = QPushButton(tr("sav.kanban.btn_from_tech"))
             btn_ret.setCursor(Qt.PointingHandCursor)
             btn_ret.setFixedHeight(30)
             btn_ret.setStyleSheet(
@@ -928,7 +1030,7 @@ class SAVKanbanWidget(QWidget):
             btn_ret.clicked.connect(lambda checked=False, x=tid: self._advance_from_tech(x))
             c_layout.addWidget(btn_ret)
         elif stage == "SAV_RETURNED_FROM_TECH":
-            btn_deliver = QPushButton("Remettre au Client && Clôturer (Étape 4)")
+            btn_deliver = QPushButton(tr("sav.kanban.btn_deliver"))
             btn_deliver.setCursor(Qt.PointingHandCursor)
             btn_deliver.setFixedHeight(30)
             btn_deliver.setStyleSheet(
@@ -938,7 +1040,7 @@ class SAVKanbanWidget(QWidget):
             btn_deliver.clicked.connect(lambda checked=False, x=tid: self._deliver_to_client(x))
             c_layout.addWidget(btn_deliver)
 
-            btn_irrep = QPushButton("Irréparable -> Émettre Versement Virtuel")
+            btn_irrep = QPushButton(tr("sav.kanban.btn_irreparable"))
             btn_irrep.setCursor(Qt.PointingHandCursor)
             btn_irrep.setFixedHeight(28)
             btn_irrep.setStyleSheet(
@@ -958,8 +1060,8 @@ class SAVKanbanWidget(QWidget):
             bon = dlg.created_ticket.get("bon_reparation_barcode", "")
             QMessageBox.information(
                 self,
-                "Bon de Réparation",
-                f"تم استلام المنتج من الزبون وإصدار وصل الاستلام ({bon}).",
+                tr("sav.kanban.bon_title"),
+                tr("sav.kanban.bon_msg", bon=bon),
             )
             self.refresh_tickets()
 
@@ -970,14 +1072,14 @@ class SAVKanbanWidget(QWidget):
                 self.data_manager.sav.dispatch_to_technician(ticket_id, None, uid)
             self.refresh_tickets()
         except Exception as err:
-            QMessageBox.critical(self, "خطأ", str(err))
+            QMessageBox.critical(self, tr("common.error"), str(err))
 
     def _advance_from_tech(self, ticket_id: int) -> None:
         diag, ok = QInputDialog.getText(
             self,
-            "العودة من المصلح",
-            "أدخل تقرير الفحص وحالة الإصلاح:",
-            text="تم استبدال القطعة وفحص الجهاز بنجاح",
+            tr("sav.kanban.return_title"),
+            tr("sav.kanban.return_prompt"),
+            text=tr("sav.kanban.return_default"),
         )
         if not ok:
             return
@@ -987,17 +1089,17 @@ class SAVKanbanWidget(QWidget):
                 self.data_manager.sav.record_technician_return(ticket_id, "REPAIRED", diag, uid)
             self.refresh_tickets()
         except Exception as err:
-            QMessageBox.critical(self, "خطأ", str(err))
+            QMessageBox.critical(self, tr("common.error"), str(err))
 
     def _deliver_to_client(self, ticket_id: int) -> None:
         try:
             if self.data_manager and hasattr(self.data_manager, "sav") and ticket_id:
                 uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
                 self.data_manager.sav.deliver_repaired_to_client(ticket_id, uid)
-            QMessageBox.information(self, "تسليم المنتج", "تم تسليم المنتج للزبون وإغلاق تذكرة الصيانة.")
+            QMessageBox.information(self, tr("sav.kanban.deliver_title"), tr("sav.kanban.deliver_msg"))
             self.refresh_tickets()
         except Exception as err:
-            QMessageBox.critical(self, "خطأ", str(err))
+            QMessageBox.critical(self, tr("common.error"), str(err))
 
     def _trigger_irreparable_modal(self, ticket_id: int, ticket_no: str, client: str, model: str) -> None:
         modal = IrreparableDefectModal(ticket_no, client, model, 88000.0, self)
@@ -1009,14 +1111,17 @@ class SAVKanbanWidget(QWidget):
                         sav_ticket_id=ticket_id,
                         admin_user_id=uid,
                         compensation_amount=Decimal(str(modal.compensation_amount)),
-                        notes="تعويض آلي بسبب عدم إمكانية الإصلاح",
+                        notes=tr("sav.kanban.irrep_note"),
                     )
                 QMessageBox.information(
                     self,
-                    "تم تعويض الزبون (Versement Virtuel)",
-                    f"تم إضافة {modal.compensation_amount:,.2f} DA كرصيد افتراضي (Versement Virtuel) لحساب {client}.\n"
-                    "تم تحويل حالة الرقم التسلسلي إلى SCRAPPED وإغلاق التذكرة دون التأثير على سيولة الـ Caisse.",
+                    tr("sav.kanban.irrep_title"),
+                    tr(
+                        "sav.kanban.irrep_msg",
+                        amount=format_money(modal.compensation_amount),
+                        client=client,
+                    ),
                 )
                 self.refresh_tickets()
             except Exception as err:
-                QMessageBox.critical(self, "خطأ في التعويض", str(err))
+                QMessageBox.critical(self, tr("common.error"), str(err))

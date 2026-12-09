@@ -20,6 +20,11 @@ from typing import Any, Dict, List, Optional
 
 import mysql.connector
 
+from .document_code_generator import (
+    format_invoice_number,
+    format_sequential_code,
+    next_sequential_code,
+)
 from .serial_tracking_manager import SerialTrackingManager
 
 logger = logging.getLogger("StockLam.Backend.BondLifecycle")
@@ -227,7 +232,12 @@ class BondLifecycleManager:
                 "BON_VERSEMENT": "4-VRS",
             }
             prefix = prefix_map.get(normalized_bond, "1-BC")
-            order_num = f"{prefix}-{datetime.now().strftime('%Y%m%d')}-{int(datetime.now().timestamp() * 1000) % 100000:05d}"
+            order_num, order_seq, order_yy = next_sequential_code(
+                cursor,
+                "Sales_Orders_Theoretical",
+                "Order_Number",
+                prefix,
+            )
 
             total_ttc = sum(
                 (Decimal(str(item["unit_price_ttc"])) * int(item["quantity"])).quantize(Decimal("0.01"))
@@ -235,29 +245,38 @@ class BondLifecycleManager:
             )
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
 
-            cursor.execute(
-                """
-                INSERT INTO Sales_Orders_Theoretical (
-                    Order_Number, Client_ID, Order_Desk_User_ID, Scanner_Session_ID,
-                    Bond_Type, Total_Amount_HT, Total_Amount_TTC,
-                    Status, Payment_Method_Requested,
-                    Delivery_Address, Delivery_Phone, Delivery_Notes
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'CONFIRMED_PENDING_PAYMENT', %s, %s, %s, %s)
-                """,
-                (
-                    order_num,
-                    int(client_id),
-                    int(order_desk_user_id),
-                    scanner_session_id,
-                    normalized_bond,
-                    total_ht,
-                    total_ttc,
-                    norm_pay_req,
-                    delivery_address,
-                    delivery_phone,
-                    delivery_notes,
-                ),
-            )
+            for _attempt in range(10):
+                try:
+                    cursor.execute(
+                        """
+                        INSERT INTO Sales_Orders_Theoretical (
+                            Order_Number, Client_ID, Order_Desk_User_ID, Scanner_Session_ID,
+                            Bond_Type, Total_Amount_HT, Total_Amount_TTC,
+                            Status, Payment_Method_Requested,
+                            Delivery_Address, Delivery_Phone, Delivery_Notes
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'CONFIRMED_PENDING_PAYMENT', %s, %s, %s, %s)
+                        """,
+                        (
+                            order_num,
+                            int(client_id),
+                            int(order_desk_user_id),
+                            scanner_session_id,
+                            normalized_bond,
+                            total_ht,
+                            total_ttc,
+                            norm_pay_req,
+                            delivery_address,
+                            delivery_phone,
+                            delivery_notes,
+                        ),
+                    )
+                    break
+                except mysql.connector.Error as err:
+                    if getattr(err, "errno", None) == 1062:
+                        order_seq += 1
+                        order_num = format_sequential_code(prefix, order_seq, year_2d=order_yy)
+                        continue
+                    raise
             order_id = cursor.lastrowid
 
             line_sql = """
@@ -1101,11 +1120,11 @@ class BondLifecycleManager:
             change_due = max(Decimal("0.00"), (total_tendered - total_ttc).quantize(Decimal("0.01")))
             net_cash_retained = max(Decimal("0.00"), (cash_dec - change_due).quantize(Decimal("0.01")))
 
-            invoice_num = f"FAC-C-{datetime.now().strftime('%Y%m%d')}-{order_id}"
+            invoice_num = format_invoice_number("FAC-C", order_id)
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
             total_tva = (total_ttc - total_ht).quantize(Decimal("0.01"))
 
-            norm_method = payment_method if payment_method in ("Cash", "BaridiMob", "TPE", "CCP") else "Cash"
+            norm_method = self._normalize_bon_payment_method(payment_method, cursor)
             cursor.execute(
                 """
                 INSERT INTO Sales_Invoices (
@@ -1236,11 +1255,11 @@ class BondLifecycleManager:
             remaining_credit = max(Decimal("0.00"), (total_ttc - applied_total).quantize(Decimal("0.01")))
 
             inv_status = "Paid" if remaining_credit <= Decimal("0.00") else "Partial"
-            invoice_num = f"FAC-VRS-{datetime.now().strftime('%Y%m%d')}-{order_id}"
+            invoice_num = format_invoice_number("FAC-VRS", order_id)
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
             total_tva = (total_ttc - total_ht).quantize(Decimal("0.01"))
 
-            norm_method = payment_method if payment_method in ("Cash", "BaridiMob", "TPE", "CCP") else "Cash"
+            norm_method = self._normalize_bon_payment_method(payment_method, cursor)
             paid_cash_col = net_cash_retained if norm_method == "Cash" else Decimal("0.00")
             paid_card_col = net_cash_retained if norm_method != "Cash" else Decimal("0.00")
             cursor.execute(
@@ -1372,7 +1391,6 @@ class BondLifecycleManager:
             if not admin:
                 raise SecurityViolationException("Provided user is not an active Administrator.")
 
-            role_str = str(admin.get("Role") or "").strip().lower()
             perms_raw = admin.get("Permissions") or {}
             if isinstance(perms_raw, str):
                 import json
@@ -1381,12 +1399,13 @@ class BondLifecycleManager:
                 except Exception:
                     perms_raw = {}
 
-            has_credit_auth_perm = role_str == "admin" or bool(
-                isinstance(perms_raw, dict) and perms_raw.get("CREDIT_ADMIN_AUTHORIZE")
+            has_credit_auth_perm = bool(
+                isinstance(perms_raw, dict)
+                and (perms_raw.get("tab_desk_credit_auth") or perms_raw.get("CREDIT_ADMIN_AUTHORIZE"))
             )
             if not has_credit_auth_perm:
                 raise SecurityViolationException(
-                    "Frontline cashiers are denied Bon Crédit authorization authority. Admin role required."
+                    "Frontline cashiers are denied Bon Crédit authorization authority. Permission required."
                 )
 
             stored_pwd = admin.get("Password") or admin.get("Password_Hash") or ""
@@ -1430,10 +1449,10 @@ class BondLifecycleManager:
 
             # 3. Create Bon Crédit Invoice
             cash_session_id = self._resolve_cash_session_id(cursor, cash_session_id)
-            inv_num = f"FAC-CR-{datetime.now().strftime('%Y%m%d')}-{order_id}"
+            inv_num = format_invoice_number("FAC-CR", order_id)
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
             total_tva = (total_ttc - total_ht).quantize(Decimal("0.01"))
-            norm_method = payment_method if payment_method in ("Cash", "BaridiMob", "TPE", "CCP") else "Cash"
+            norm_method = self._normalize_bon_payment_method(payment_method, cursor)
             if dp_cash > Decimal("0.00") and norm_method != "Cash":
                 cursor.execute(
                     """
@@ -1641,11 +1660,11 @@ class BondLifecycleManager:
             total_advance = (adv_cash + adv_wallet).quantize(Decimal("0.01"))
 
             remaining_cod = max(Decimal("0.00"), (total_ttc - total_advance).quantize(Decimal("0.01")))
-            inv_num = f"BL-LIV-{datetime.now().strftime('%Y%m%d')}-{order_id}"
+            inv_num = format_invoice_number("BL-LIV", order_id)
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
             total_tva = (total_ttc - total_ht).quantize(Decimal("0.01"))
             inv_status = "Paid" if remaining_cod == Decimal("0.00") else "Validated"
-            norm_method = payment_method if payment_method in ("Cash", "BaridiMob", "TPE", "CCP") else "Cash"
+            norm_method = self._normalize_bon_payment_method(payment_method, cursor)
             if adv_cash > Decimal("0.00") and norm_method != "Cash":
                 cursor.execute(
                     """
@@ -1785,7 +1804,7 @@ class BondLifecycleManager:
             if cash_in < rem_due:
                 raise ValueError(f"Collected COD cash ({cash_in}) is less than remaining balance ({rem_due}).")
 
-            norm_method = payment_method if payment_method in ("Cash", "BaridiMob", "TPE", "CCP") else "Cash"
+            norm_method = self._normalize_bon_payment_method(payment_method, cursor)
             if norm_method == "Cash":
                 cursor.execute(
                     """
@@ -2003,18 +2022,33 @@ class BondLifecycleManager:
                             f"Sortie physique non autorisée : La commande #{order_id} est annulée/rejetée ({st})."
                         )
 
-                exit_num = f"BS-{datetime.now().strftime('%Y%m%d')}-{order_id}-{int(datetime.now().timestamp() * 1000) % 10000:04d}"
-                gate_pass = f"GATE-{hashlib.sha1(exit_num.encode('utf-8')).hexdigest()[:12].upper()}"
-
-                cursor.execute(
-                    """
-                    INSERT INTO Delivery_Exit_Bonds (
-                        Exit_Bond_Number, Order_ID, Invoice_ID, Storekeeper_User_ID,
-                        Security_Gate_Pass_Barcode, Exit_Status
-                    ) VALUES (%s, %s, %s, %s, %s, 'VALIDATED_EXIT')
-                    """,
-                    (exit_num, int(order_id), int(invoice_id), int(storekeeper_user_id), gate_pass),
+                exit_num, exit_seq, exit_yy = next_sequential_code(
+                    cursor,
+                    "Delivery_Exit_Bonds",
+                    "Exit_Bond_Number",
+                    "BS",
                 )
+                gate_pass = format_sequential_code("GATE", exit_seq, year_2d=exit_yy)
+
+                for _attempt in range(10):
+                    try:
+                        cursor.execute(
+                            """
+                            INSERT INTO Delivery_Exit_Bonds (
+                                Exit_Bond_Number, Order_ID, Invoice_ID, Storekeeper_User_ID,
+                                Security_Gate_Pass_Barcode, Exit_Status
+                            ) VALUES (%s, %s, %s, %s, %s, 'VALIDATED_EXIT')
+                            """,
+                            (exit_num, int(order_id), int(invoice_id), int(storekeeper_user_id), gate_pass),
+                        )
+                        break
+                    except mysql.connector.Error as err:
+                        if getattr(err, "errno", None) == 1062:
+                            exit_seq += 1
+                            exit_num = format_sequential_code("BS", exit_seq, year_2d=exit_yy)
+                            gate_pass = format_sequential_code("GATE", exit_seq, year_2d=exit_yy)
+                            continue
+                        raise
                 exit_bond_id = cursor.lastrowid
 
                 seen_serials = set()
@@ -2209,6 +2243,10 @@ class BondLifecycleManager:
         storekeeper_user_id: int,
         scanned_items: List[Dict[str, Any]],
         exit_doc_type: str = "BON_SORTIE",
+        force_admin_exit: bool = False,
+        admin_user_id: Optional[int] = None,
+        admin_pin_or_pwd: str = "",
+        force_reason: str = "",
     ) -> Dict[str, Any]:
         """
         Dispatches physical items for a confirmed order at Sortie Magasin and issues either
@@ -2216,8 +2254,10 @@ class BondLifecycleManager:
         Supports BOTH:
           - Product / Réf barcode tracking (decrements Inventory_Batches FIFO for Product_ID)
           - Unique Serial Number tracking (when scanned_code matches an IN_STOCK Product_Serials row)
+          - Admin-authorized forced physical exit (`force_admin_exit=True`) requiring valid
+            Administrator credentials and explicit authorization permission.
         """
-        if not scanned_items:
+        if not force_admin_exit and not scanned_items:
             raise ValueError("Au moins un article scanné est requis pour valider la sortie.")
 
         norm_doc_type = str(exit_doc_type or "BON_SORTIE").strip().upper()
@@ -2230,6 +2270,51 @@ class BondLifecycleManager:
             cursor = conn.cursor(dictionary=True)
             try:
                 self._safe_start_transaction(conn)
+
+                admin_username = None
+                if force_admin_exit:
+                    if not admin_user_id or not str(admin_pin_or_pwd or "").strip():
+                        raise SecurityViolationException(
+                            "Authentification Administrateur requise pour forcer la sortie physique."
+                        )
+                    cursor.execute(
+                        """
+                        SELECT User_ID, Username, Password, Role, Permissions
+                        FROM Users
+                        WHERE User_ID = %s AND Is_Active = 1
+                        """,
+                        (int(admin_user_id),),
+                    )
+                    admin = cursor.fetchone()
+                    if not admin:
+                        raise SecurityViolationException("Compte Administrateur introuvable ou inactif.")
+
+                    perms_raw = admin.get("Permissions") or {}
+                    if isinstance(perms_raw, str):
+                        import json
+                        try:
+                            perms_raw = json.loads(perms_raw)
+                        except Exception:
+                            perms_raw = {}
+
+                    allowed_keys = (
+                        "tab_desk_dispatch_force_auth",
+                        "tab_inv_stock_auth",
+                        "tab_desk_credit_auth",
+                        "CREDIT_ADMIN_AUTHORIZE",
+                    )
+                    has_force_perm = bool(
+                        isinstance(perms_raw, dict) and any(bool(perms_raw.get(k)) for k in allowed_keys)
+                    )
+                    if not has_force_perm:
+                        raise SecurityViolationException(
+                            "Sortie forcée refusée : ce compte ne dispose pas de la permission Administrateur requise."
+                        )
+
+                    stored_pwd = admin.get("Password") or admin.get("Password_Hash") or ""
+                    if not _verify_password_secret(str(admin_pin_or_pwd), stored_pwd):
+                        raise SecurityViolationException("Mot de passe / PIN Administrateur invalide.")
+                    admin_username = str(admin.get("Username") or f"User#{admin_user_id}")
 
                 cursor.execute(
                     """
@@ -2249,6 +2334,30 @@ class BondLifecycleManager:
                         f"Sortie physique non autorisée : La commande #{order_id} est annulée/rejetée ({st})."
                     )
 
+                items_to_dispatch = list(scanned_items or [])
+                if force_admin_exit and not items_to_dispatch:
+                    cursor.execute(
+                        """
+                        SELECT Line_ID, Product_ID, Quantity_Ordered, Quantity_Dispatched
+                        FROM Sales_Order_Lines_Theoretical
+                        WHERE Order_ID = %s
+                        FOR UPDATE
+                        """,
+                        (int(order_id),),
+                    )
+                    for l_row in cursor.fetchall() or []:
+                        rem_q = max(0, int(l_row.get("Quantity_Ordered") or 0) - int(l_row.get("Quantity_Dispatched") or 0))
+                        for _ in range(rem_q):
+                            items_to_dispatch.append(
+                                {
+                                    "order_line_id": int(l_row["Line_ID"]),
+                                    "product_id": int(l_row["Product_ID"]),
+                                    "scanned_code": "FORCE_ADMIN_EXIT",
+                                }
+                            )
+                if not items_to_dispatch:
+                    raise ValueError("Aucun article restant à sortir pour ce bon.")
+
                 # Resolve valid Invoice_ID if not provided
                 resolved_inv_id = int(invoice_id or 0)
                 if resolved_inv_id <= 0:
@@ -2263,6 +2372,10 @@ class BondLifecycleManager:
                 exit_num = f"{prefix}-{datetime.now().strftime('%Y%m%d')}-{order_id}-{int(datetime.now().timestamp() * 1000) % 10000:04d}"
                 gate_pass = f"GATE-{hashlib.sha1(exit_num.encode('utf-8')).hexdigest()[:12].upper()}"
                 doc_label = "Bon Rouge" if norm_doc_type == "BON_ROUGE" else "Bon de Sortie"
+                clean_reason = str(force_reason or "").strip() or "Sortie physique forcée par Administrateur"
+                logistics_note = f"Type: {norm_doc_type} ({doc_label})"
+                if force_admin_exit:
+                    logistics_note += f" | SORTIE FORCÉE ADMIN ({admin_username}, ID:{admin_user_id}) : {clean_reason}"
 
                 cursor.execute(
                     """
@@ -2277,16 +2390,17 @@ class BondLifecycleManager:
                         resolved_inv_id,
                         int(storekeeper_user_id),
                         gate_pass,
-                        f"Type: {norm_doc_type} ({doc_label})",
+                        logistics_note,
                     ),
                 )
                 exit_bond_id = cursor.lastrowid
 
                 seen_serials = set()
-                for scan in scanned_items:
+                for scan in items_to_dispatch:
                     line_id = int(scan["order_line_id"])
                     code_raw = str(scan.get("scanned_code") or scan.get("serial_number") or "").strip()
-                    sn_clean = SerialTrackingManager.sanitize_serial_number(code_raw) if code_raw else ""
+                    is_forced_item = force_admin_exit and code_raw.upper() in ("", "FORCE_ADMIN_EXIT")
+                    sn_clean = "" if is_forced_item else (SerialTrackingManager.sanitize_serial_number(code_raw) if code_raw else "")
 
                     cursor.execute(
                         """
@@ -2398,7 +2512,13 @@ class BondLifecycleManager:
                                 """,
                                 (batch_id,),
                             )
-                        note_detail = f"{doc_label} {exit_num} - Code: {code_raw or 'REF'} (Réf Commande #{order_id} | Prix: {unit_sale_ttc} DA)"
+                        if is_forced_item:
+                            note_detail = (
+                                f"{doc_label} {exit_num} - [SORTIE FORCÉE ADMIN: {admin_username}] "
+                                f"{clean_reason} (Réf Commande #{order_id} | Prix: {unit_sale_ttc} DA)"
+                            )
+                        else:
+                            note_detail = f"{doc_label} {exit_num} - Code: {code_raw or 'REF'} (Réf Commande #{order_id} | Prix: {unit_sale_ttc} DA)"
 
                     cursor.execute(
                         """
@@ -2531,24 +2651,38 @@ class BondLifecycleManager:
                 Decimal(str(item["unit_credit_value"])).quantize(Decimal("0.01"))
                 for item in returned_serials
             )
-            ret_num = f"BR-RET-{datetime.now().strftime('%Y%m%d')}-{int(datetime.now().timestamp() * 1000) % 100000:05d}"
-
-            cursor.execute(
-                """
-                INSERT INTO Return_Bonds (
-                    Return_Bond_Number, Original_Invoice_ID, Client_ID,
-                    Received_By_User_ID, Return_Reason, Total_Return_Value, Return_Status
-                ) VALUES (%s, %s, %s, %s, %s, %s, 'APPROVED_VIRTUAL_CREDITED')
-                """,
-                (
-                    ret_num,
-                    int(original_invoice_id),
-                    int(client_id),
-                    int(received_by_user_id),
-                    return_reason,
-                    total_return_val,
-                ),
+            ret_num, ret_seq, ret_yy = next_sequential_code(
+                cursor,
+                "Return_Bonds",
+                "Return_Bond_Number",
+                "BR-RET",
             )
+
+            for _attempt in range(10):
+                try:
+                    cursor.execute(
+                        """
+                        INSERT INTO Return_Bonds (
+                            Return_Bond_Number, Original_Invoice_ID, Client_ID,
+                            Received_By_User_ID, Return_Reason, Total_Return_Value, Return_Status
+                        ) VALUES (%s, %s, %s, %s, %s, %s, 'APPROVED_VIRTUAL_CREDITED')
+                        """,
+                        (
+                            ret_num,
+                            int(original_invoice_id),
+                            int(client_id),
+                            int(received_by_user_id),
+                            return_reason,
+                            total_return_val,
+                        ),
+                    )
+                    break
+                except mysql.connector.Error as err:
+                    if getattr(err, "errno", None) == 1062:
+                        ret_seq += 1
+                        ret_num = format_sequential_code("BR-RET", ret_seq, year_2d=ret_yy)
+                        continue
+                    raise
             return_bond_id = cursor.lastrowid
 
             for item in returned_serials:
@@ -2770,7 +2904,20 @@ class BondLifecycleManager:
                             COALESCE(p.Product_Name, CONCAT('Produit #', l.Product_ID)) AS Product_Name,
                             COALESCE(p.Brand_Mark, '') AS Brand_Mark,
                             COALESCE(l.Requested_Color, p.Color_Finish, '') AS Color_Finish,
-                            COALESCE(p.Barcode, '') AS Barcode,
+                            COALESCE(
+                                NULLIF(TRIM(p.Barcode), ''),
+                                (
+                                    SELECT NULLIF(TRIM(b.Internal_Barcode), '')
+                                    FROM Inventory_Batches b
+                                    WHERE b.Product_ID = l.Product_ID
+                                      AND NULLIF(TRIM(b.Internal_Barcode), '') IS NOT NULL
+                                    ORDER BY b.Batch_ID DESC
+                                    LIMIT 1
+                                ),
+                                ''
+                            ) AS Barcode,
+                            COALESCE(p.Manuf_Cat_No, '') AS Manuf_Cat_No,
+                            NULLIF(TRIM(p.Manuf_Cat_No), '') AS Primary_Ref,
                             l.Quantity_Ordered, l.Quantity_Dispatched, l.Unit_Price_TTC,
                             l.Line_Total_TTC
                         FROM Sales_Order_Lines_Theoretical l
@@ -2798,7 +2945,20 @@ class BondLifecycleManager:
                         COALESCE(p.Product_Name, CONCAT('Produit #', l.Product_ID)) AS Product_Name,
                         COALESCE(p.Brand_Mark, '') AS Brand_Mark,
                         COALESCE(l.Requested_Color, p.Color_Finish, '') AS Color_Finish,
-                        COALESCE(p.Barcode, '') AS Barcode,
+                        COALESCE(
+                            NULLIF(TRIM(p.Barcode), ''),
+                            (
+                                SELECT NULLIF(TRIM(b.Internal_Barcode), '')
+                                FROM Inventory_Batches b
+                                WHERE b.Product_ID = l.Product_ID
+                                  AND NULLIF(TRIM(b.Internal_Barcode), '') IS NOT NULL
+                                ORDER BY b.Batch_ID DESC
+                                LIMIT 1
+                            ),
+                            ''
+                        ) AS Barcode,
+                        COALESCE(p.Manuf_Cat_No, '') AS Manuf_Cat_No,
+                        NULLIF(TRIM(p.Manuf_Cat_No), '') AS Primary_Ref,
                         l.Quantity_Ordered, l.Quantity_Dispatched, l.Unit_Price_TTC,
                         l.Line_Total_TTC
                     FROM Sales_Order_Lines_Theoretical l
@@ -2898,7 +3058,18 @@ class BondLifecycleManager:
                             l.Line_ID, l.Product_ID, p.Product_Name,
                             COALESCE(p.Brand_Mark, '') AS Brand_Mark,
                             COALESCE(l.Requested_Color, p.Color_Finish, '') AS Color_Finish,
-                            COALESCE(p.Barcode, '') AS Barcode,
+                            COALESCE(
+                                NULLIF(TRIM(p.Barcode), ''),
+                                (
+                                    SELECT NULLIF(TRIM(b.Internal_Barcode), '')
+                                    FROM Inventory_Batches b
+                                    WHERE b.Product_ID = l.Product_ID
+                                      AND NULLIF(TRIM(b.Internal_Barcode), '') IS NOT NULL
+                                    ORDER BY b.Batch_ID DESC
+                                    LIMIT 1
+                                ),
+                                ''
+                            ) AS Barcode,
                             COALESCE(p.Manuf_Cat_No, '') AS Manuf_Cat_No,
                             COALESCE(
                                 (
@@ -3148,10 +3319,27 @@ class BondLifecycleManager:
             logger.error(f"Error fetching payments for order #{order_id}: {err}")
             return None
 
-    def _normalize_bon_payment_method(self, payment_method: str) -> str:
-        allowed = {"Cash", "BaridiMob", "TPE", "CCP", "Espèce"}
+    def _normalize_bon_payment_method(self, payment_method: str, cursor=None) -> str:
         pm = (payment_method or "Cash").strip()
-        return pm if pm in allowed else "Cash"
+        if not pm:
+            return "Cash"
+        if pm in ("Cash", "BaridiMob", "TPE", "CCP", "Espèce"):
+            return pm
+        low = pm.lower()
+        if low.startswith("ccp_") or low.startswith("tpe_") or low.startswith("ccp ") or low.startswith("tpe "):
+            return pm[:64]
+        if cursor is not None:
+            try:
+                cursor.execute(
+                    "SELECT Account_Code FROM Treasury_Accounts WHERE Account_Code = %s LIMIT 1",
+                    (pm[:64],),
+                )
+                row = cursor.fetchone()
+                if row:
+                    return str(row.get("Account_Code") or pm)[:64]
+            except Exception:
+                pass
+        return "Cash"
 
     def add_payment_to_bon(
         self,
@@ -3229,7 +3417,7 @@ class BondLifecycleManager:
                 inv_status = "Paid" if rem <= Decimal("0.00") else "Partial"
 
                 prefix_inv = "BL-LIV" if bond_type == "BON_LIVRAISON" else "FAC-VRS"
-                inv_no = f"{prefix_inv}-{datetime.now().strftime('%Y%m%d')}-{order_id}"
+                inv_no = format_invoice_number(prefix_inv, order_id)
                 paid_cash_col = applied if norm_method in ("Cash", "Espèce") else Decimal("0.00")
                 paid_card_col = applied if norm_method not in ("Cash", "Espèce") else Decimal("0.00")
                 deliv_status = "PENDING_DISPATCH" if bond_type == "BON_LIVRAISON" else "NONE"

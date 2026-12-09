@@ -16,22 +16,27 @@ from PySide6.QtWidgets import (
     QFrame,
     QGroupBox,
     QAbstractItemView,
+    QSizePolicy,
 )
 from PySide6.QtCore import Qt, QDate, QSize, QTimer
 from PySide6.QtGui import QColor, QBrush, QFont
 
 from ui.icons import get_duotone_icon
+from ui.widgets.flow_layout import FlowLayout
 from ui.widgets.inventory.dialogs import BarcodeLineEdit
 from ui.formatting import format_money, format_quantity
+from i18n import get_translator, is_rtl, tr
 
 
 class MovementDetailsDialog(QDialog):
     def __init__(self, data, parent=None):
         super().__init__(parent)
         self.data = data
-        self.setWindowTitle("Détails de l'Opération")
         self.resize(550, 600)
+        self._label_bindings = []
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         self._build_details_view()
@@ -48,73 +53,87 @@ class MovementDetailsDialog(QDialog):
                     return str(val)
             return default
 
-        def add_row(form, label, text):
-            label_widget = QLabel(f"<b>{label}</b>")
+        def add_row(form, label_key, text):
+            label_widget = QLabel()
             value_widget = QLabel(text)
             value_widget.setWordWrap(True)
             value_widget.setTextInteractionFlags(Qt.TextSelectableByMouse)
             form.addRow(label_widget, value_widget)
+            self._label_bindings.append((label_widget, label_key))
+            return value_widget
 
-        type_map = {
-            "Purchase_Receive": "Réception (Achat)",
-            "Patient_Test": "Consommation",
-            "QC_Run": "QC",
-            "Calibration": "Calibration",
-            "Open_Pack": "Ouverture",
-            "Adjustment": "Ajustement",
-            "Waste": "Perte",
-            "Transfer": "Transfert",
-            "External_Transfer": "Vente/Externe",
-            "Transfer_Return": "Retour Sous-traitant",
-            "Return_To_Supplier": "Retour Fournisseur",
-            "Sale": "Vente (POS)",
-            "Sale_Return": "Retour Vente",
+        self._type_keys = {
+            "Purchase_Receive": "history.tab.type_purchase_receive",
+            "Patient_Test": "history.tab.type_patient_test",
+            "QC_Run": "history.tab.type_qc_run",
+            "Calibration": "history.tab.type_calibration",
+            "Open_Pack": "history.tab.type_open_pack",
+            "Adjustment": "history.tab.type_adjustment",
+            "Waste": "history.tab.type_waste",
+            "Transfer": "history.tab.type_transfer",
+            "External_Transfer": "history.tab.type_external_transfer",
+            "Transfer_Return": "history.tab.type_transfer_return",
+            "Return_To_Supplier": "history.tab.type_return_to_supplier",
+            "Sale": "history.tab.type_sale",
+            "Sale_Return": "history.tab.type_sale_return",
         }
 
-        movement_type = value("Movement_Type")
+        self._movement_type = value("Movement_Type")
         qty_raw = self.data.get("Qty_Change")
         try:
             qty_text = format_quantity(qty_raw, value("Unit_Used", default=""))
         except (TypeError, ValueError):
             qty_text = value("Qty_Change")
 
-        main_group = QGroupBox("Operation")
-        main_form = QFormLayout(main_group)
-        add_row(main_form, "Date :", value("Transaction_Date")[:19])
-        add_row(main_form, "Type :", type_map.get(movement_type, movement_type))
-        add_row(main_form, "Quantite :", qty_text)
+        self.main_group = QGroupBox()
+        main_form = QFormLayout(self.main_group)
+        add_row(main_form, "history.details_dialog.lbl_date", value("Transaction_Date")[:19])
+        self._lbl_type_val = add_row(main_form, "history.details_dialog.lbl_type", self._movement_type)
+        add_row(main_form, "history.details_dialog.lbl_qty", qty_text)
         add_row(
             main_form,
-            "Stock apres mouvement :",
+            "history.details_dialog.lbl_stock_after",
             value("Stock_After", "Batch_Historical_Stock", "Historical_Stock"),
         )
-        add_row(main_form, "Utilisateur :", value("Operator_Name"))
-        layout.addWidget(main_group)
+        add_row(main_form, "history.details_dialog.lbl_user", value("Operator_Name"))
+        layout.addWidget(self.main_group)
 
-        product_group = QGroupBox("Produit et lot")
-        product_form = QFormLayout(product_group)
-        add_row(product_form, "Produit :", value("Product_Name"))
-        add_row(product_form, "Code-barres :", value("Batch_Barcode", "Product_Barcode"))
-        add_row(product_form, "Lot :", value("Lot_Number"))
-        add_row(product_form, "Emplacement :", value("Location_Name"))
-        add_row(product_form, "Batch ID :", value("Batch_ID"))
-        layout.addWidget(product_group)
+        self.product_group = QGroupBox()
+        product_form = QFormLayout(self.product_group)
+        add_row(product_form, "history.details_dialog.lbl_product", value("Product_Name"))
+        add_row(product_form, "history.details_dialog.lbl_barcode", value("Batch_Barcode", "Product_Barcode"))
+        add_row(product_form, "history.details_dialog.lbl_lot", value("Lot_Number"))
+        add_row(product_form, "history.details_dialog.lbl_location", value("Location_Name"))
+        add_row(product_form, "history.details_dialog.lbl_batch_id", value("Batch_ID"))
+        layout.addWidget(self.product_group)
 
-        notes_group = QGroupBox("Notes")
-        notes_form = QFormLayout(notes_group)
-        add_row(notes_form, "Raison :", value("Reason_Name"))
-        add_row(notes_form, "Notes :", value("Notes"))
-        add_row(notes_form, "Mouvement ID :", value("Movement_ID", "Log_ID"))
-        layout.addWidget(notes_group)
+        self.notes_group = QGroupBox()
+        notes_form = QFormLayout(self.notes_group)
+        add_row(notes_form, "history.details_dialog.lbl_reason", value("Reason_Name"))
+        add_row(notes_form, "history.details_dialog.lbl_notes", value("Notes"))
+        add_row(notes_form, "history.details_dialog.lbl_movement_id", value("Movement_ID", "Log_ID"))
+        layout.addWidget(self.notes_group)
 
-        btn_close = QPushButton("Fermer")
-        btn_close.setIcon(get_duotone_icon("close_slate", 15))
-        btn_close.setIconSize(QSize(15, 15))
-        btn_close.clicked.connect(self.accept)
+        self.btn_close = QPushButton()
+        self.btn_close.setIcon(get_duotone_icon("close_slate", 15))
+        self.btn_close.setIconSize(QSize(15, 15))
+        self.btn_close.clicked.connect(self.accept)
         btn_row = QHBoxLayout()
         btn_row.addStretch()
-        btn_row.addWidget(btn_close)
+        btn_row.addWidget(self.btn_close)
         layout.addLayout(btn_row)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("history.details_dialog.title"))
+        self.main_group.setTitle(tr("history.details_dialog.group_operation"))
+        self.product_group.setTitle(tr("history.details_dialog.group_product"))
+        self.notes_group.setTitle(tr("history.details_dialog.group_notes"))
+        for lbl, key in self._label_bindings:
+            lbl.setText(f"<b>{tr(key)}</b>")
+        type_key = self._type_keys.get(self._movement_type)
+        self._lbl_type_val.setText(tr(type_key) if type_key else self._movement_type)
+        self.btn_close.setText(tr("history.details_dialog.btn_close"))
 
 
 class MovementHistoryTab(QWidget):
@@ -135,15 +154,16 @@ class MovementHistoryTab(QWidget):
         self.search_timer.setInterval(300)
         self.search_timer.timeout.connect(self._on_debounced_search)
 
+        self._last_serial_show_not_found = False
         self.init_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QVBoxLayout(self)
         layout.setSpacing(8)
         layout.setContentsMargins(10, 10, 10, 10)
 
-        filter_layout = QHBoxLayout()
-        filter_layout.setSpacing(8)
+        filter_layout = FlowLayout(margin=0, h_spacing=8, v_spacing=8)
 
         self.date_from = QDateEdit(QDate.currentDate().addYears(-1))
         self.date_from.setCalendarPopup(True)
@@ -164,26 +184,28 @@ class MovementHistoryTab(QWidget):
         self.combo_type = QComboBox()
         self.combo_type.setFixedHeight(36)
         self.combo_type.setIconSize(QSize(15, 15))
-        movement_filter_items = [
-            ("Tous les mouvements", None, "filter"),
-            ("Réceptions (Achats)", "Purchase_Receive", "receipt_in"),
-            ("Consommations (Patients)", "Patient_Test", "consumption"),
-            ("Contrôles Qualité (QC)", "QC_Run", "shield_admin"),
-            ("Calibrations", "Calibration", "settings"),
-            ("Ouvertures Boîtes", "Open_Pack", "box_product"),
-            ("Ajustements Manuels", "Adjustment", "edit"),
-            ("Rebuts / Pertes", "Waste", "waste_bin"),
-            ("Transferts Internes", "Transfer", "transfer_arrows"),
-            ("Ventes / Transf. Externes", "External_Transfer", "truck_delivery"),
-            ("Retours Sous-traitants (BR)", "Transfer_Return", "return_arrow"),
-            ("Retours Fournisseurs (Avoirs)", "Return_To_Supplier", "return_arrow"),
-            ("Ventes / Sorties (POS & Bon de Sortie)", "Sale", "pos"),
-            ("Retours Ventes (Bon de Retour)", "Sale_Return", "return_arrow"),
+        self._movement_filter_items = [
+            ("history.tab.filter_all", None, "filter"),
+            ("history.tab.filter_purchase_receive", "Purchase_Receive", "receipt_in"),
+            ("history.tab.filter_patient_test", "Patient_Test", "consumption"),
+            ("history.tab.filter_qc_run", "QC_Run", "shield_admin"),
+            ("history.tab.filter_calibration", "Calibration", "settings"),
+            ("history.tab.filter_open_pack", "Open_Pack", "box_product"),
+            ("history.tab.filter_adjustment", "Adjustment", "edit"),
+            ("history.tab.filter_waste", "Waste", "waste_bin"),
+            ("history.tab.filter_transfer", "Transfer", "transfer_arrows"),
+            ("history.tab.filter_external_transfer", "External_Transfer", "truck_delivery"),
+            ("history.tab.filter_transfer_return", "Transfer_Return", "return_arrow"),
+            ("history.tab.filter_return_to_supplier", "Return_To_Supplier", "return_arrow"),
+            ("history.tab.filter_sale", "Sale", "pos"),
+            ("history.tab.filter_sale_return", "Sale_Return", "return_arrow"),
         ]
-        for label, movement_type, icon_name in movement_filter_items:
-            self.combo_type.addItem(get_duotone_icon(icon_name, 15), label, movement_type)
+        for key, movement_type, icon_name in self._movement_filter_items:
+            self.combo_type.addItem(get_duotone_icon(icon_name, 15), tr(key), movement_type)
 
-        self.combo_type.setMinimumWidth(220)
+        self.combo_type.setMinimumWidth(180)
+        self.combo_type.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.combo_type.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.combo_type.setStyleSheet("QComboBox { padding: 4px 8px; font-size: 13px; }")
         self.combo_type.currentIndexChanged.connect(self.reset_and_reload)
 
@@ -191,10 +213,9 @@ class MovementHistoryTab(QWidget):
         self.search_input = BarcodeLineEdit()
         self.search_input.setObjectName("UnifiedTraceSearchInput")
         self.search_input.setFixedHeight(36)
+        self.search_input.setMinimumWidth(180)
+        self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.search_input.setClearButtonEnabled(True)
-        self.search_input.setPlaceholderText(
-            "Rechercher ou scanner (N° Série, Code-barres, Produit, Lot, Utilisateur)..."
-        )
         self.search_input.setStyleSheet(
             "QLineEdit#UnifiedTraceSearchInput {"
             "  background-color: #FFFFFF;"
@@ -210,27 +231,43 @@ class MovementHistoryTab(QWidget):
         self.search_input.textChanged.connect(self.on_search_text_changed)
         self.search_input.returnPressed.connect(self.verify_serial_number)
 
-        btn_refresh = QPushButton()
-        btn_refresh.setIcon(get_duotone_icon("refresh", 16))
-        btn_refresh.setIconSize(QSize(16, 16))
-        btn_refresh.setFixedSize(36, 36)
-        btn_refresh.setCursor(Qt.PointingHandCursor)
-        btn_refresh.setToolTip("Recharger")
-        btn_refresh.clicked.connect(self.reset_and_reload)
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setIcon(get_duotone_icon("refresh", 16))
+        self.btn_refresh.setIconSize(QSize(16, 16))
+        self.btn_refresh.setFixedSize(36, 36)
+        self.btn_refresh.setCursor(Qt.PointingHandCursor)
+        self.btn_refresh.clicked.connect(self.reset_and_reload)
 
         ic_cal = QLabel()
         ic_cal.setPixmap(get_duotone_icon("calendar", 16).pixmap(16, 16))
-        filter_layout.addWidget(ic_cal)
-        filter_layout.addWidget(QLabel("Du:"))
-        filter_layout.addWidget(self.date_from)
-        filter_layout.addWidget(QLabel("Au:"))
-        filter_layout.addWidget(self.date_to)
+        self.lbl_from = QLabel()
+        self.lbl_to = QLabel()
+
+        date_wrap = QWidget()
+        date_wrap.setStyleSheet("background: transparent;")
+        dw_lay = QHBoxLayout(date_wrap)
+        dw_lay.setContentsMargins(0, 0, 0, 0)
+        dw_lay.setSpacing(6)
+        dw_lay.addWidget(ic_cal)
+        dw_lay.addWidget(self.lbl_from)
+        dw_lay.addWidget(self.date_from)
+        dw_lay.addWidget(self.lbl_to)
+        dw_lay.addWidget(self.date_to)
+
         ic_flt = QLabel()
         ic_flt.setPixmap(get_duotone_icon("filter", 15).pixmap(15, 15))
-        filter_layout.addWidget(ic_flt)
-        filter_layout.addWidget(self.combo_type)
-        filter_layout.addWidget(self.search_input, stretch=1)
-        filter_layout.addWidget(btn_refresh)
+        type_wrap = QWidget()
+        type_wrap.setStyleSheet("background: transparent;")
+        tw_lay = QHBoxLayout(type_wrap)
+        tw_lay.setContentsMargins(0, 0, 0, 0)
+        tw_lay.setSpacing(6)
+        tw_lay.addWidget(ic_flt)
+        tw_lay.addWidget(self.combo_type)
+
+        filter_layout.addWidget(date_wrap)
+        filter_layout.addWidget(type_wrap)
+        filter_layout.addWidget(self.search_input)
+        filter_layout.addWidget(self.btn_refresh)
         layout.addLayout(filter_layout)
 
         # Compact inline audit banner updated automatically when a serial number is scanned/searched
@@ -256,21 +293,7 @@ class MovementHistoryTab(QWidget):
 
         self.PROFIT_COL = 10
         self.table = QTableWidget()
-        columns = [
-            "Date",
-            "Produit",
-            "Code-Barres",
-            "Lot",
-            "Type",
-            "Mvt",
-            "Stock",
-            "Emplacement",
-            "Utilisateur",
-            "Notes",
-            "Bénéfice",
-        ]
-        self.table.setColumnCount(len(columns))
-        self.table.setHorizontalHeaderLabels(columns)
+        self.table.setColumnCount(11)
 
         font = self.table.font()
         font.setPointSize(9)
@@ -301,7 +324,39 @@ class MovementHistoryTab(QWidget):
         status_layout.addWidget(self.lbl_status, stretch=1)
         layout.addLayout(status_layout)
 
+        self.retranslate_ui()
         self.reset_and_reload()
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.lbl_from.setText(tr("history.tab.lbl_from"))
+        self.lbl_to.setText(tr("history.tab.lbl_to"))
+        self.search_input.setPlaceholderText(tr("history.tab.search_placeholder"))
+        self.btn_refresh.setToolTip(tr("history.tab.btn_refresh_tip"))
+
+        self.combo_type.blockSignals(True)
+        for idx, (key, _mtype, _icon) in enumerate(self._movement_filter_items):
+            if idx < self.combo_type.count():
+                self.combo_type.setItemText(idx, tr(key))
+        self.combo_type.blockSignals(False)
+
+        headers = get_translator().t("history.tab.headers")
+        if isinstance(headers, list) and len(headers) == 11:
+            self.table.setHorizontalHeaderLabels(headers)
+        else:
+            self.table.setHorizontalHeaderLabels([
+                "Date", "Produit", "Code-Barres", "Lot", "Type", "Mvt",
+                "Stock", "Emplacement", "Utilisateur", "Notes", "Bénéfice",
+            ])
+
+        if self.raw_data:
+            self.table.setRowCount(0)
+            self._append_rows_to_table(self.raw_data)
+
+        if self.serial_audit_banner.isVisible():
+            query = self.search_input.text().strip()
+            if query:
+                self._lookup_serial_badge(query, show_not_found=self._last_serial_show_not_found)
 
     def on_search_text_changed(self):
         if not self.search_input.text().strip():
@@ -356,7 +411,7 @@ class MovementHistoryTab(QWidget):
             return
 
         self.is_loading = True
-        self.lbl_status.setText("Chargement du lot suivant...")
+        self.lbl_status.setText(tr("history.tab.status_loading"))
 
         try:
             filters = self.get_active_filters()
@@ -381,7 +436,7 @@ class MovementHistoryTab(QWidget):
             self.update_status_ui()
         except Exception as error:
             logging.error("Error fetching lazy movement batch: %s", error)
-            self.lbl_status.setText("Erreur lors du chargement des données")
+            self.lbl_status.setText(tr("history.tab.status_error"))
         finally:
             self.is_loading = False
 
@@ -393,19 +448,19 @@ class MovementHistoryTab(QWidget):
         start_row = self.table.rowCount()
 
         type_map = {
-            "Purchase_Receive": "Réception (Achat)",
-            "Patient_Test": "Consommation",
-            "QC_Run": "QC",
-            "Calibration": "Calibration",
-            "Open_Pack": "Ouverture",
-            "Adjustment": "Ajustement",
-            "Waste": "Perte",
-            "Transfer": "Transfert",
-            "External_Transfer": "Vente/Externe",
-            "Transfer_Return": "Retour Sous-traitant",
-            "Return_To_Supplier": "Retour Fourn.",
-            "Sale": "Vente (POS)",
-            "Sale_Return": "Retour Vente",
+            "Purchase_Receive": tr("history.tab.type_purchase_receive"),
+            "Patient_Test": tr("history.tab.type_patient_test"),
+            "QC_Run": tr("history.tab.type_qc_run"),
+            "Calibration": tr("history.tab.type_calibration"),
+            "Open_Pack": tr("history.tab.type_open_pack"),
+            "Adjustment": tr("history.tab.type_adjustment"),
+            "Waste": tr("history.tab.type_waste"),
+            "Transfer": tr("history.tab.type_transfer"),
+            "External_Transfer": tr("history.tab.type_external_transfer"),
+            "Transfer_Return": tr("history.tab.type_transfer_return"),
+            "Return_To_Supplier": tr("history.tab.type_return_to_supplier_short"),
+            "Sale": tr("history.tab.type_sale"),
+            "Sale_Return": tr("history.tab.type_sale_return"),
         }
 
         for index, mov in enumerate(data):
@@ -438,9 +493,9 @@ class MovementHistoryTab(QWidget):
             notes_str = str(mov.get("Notes", "") or "")
             display_type = type_map.get(raw_type, raw_type)
             if raw_type == "Sale" and "Bon de Sortie" in notes_str:
-                display_type = "Sortie Magasin (Bon de Sortie)"
+                display_type = tr("history.tab.type_sale_dispatch")
             elif raw_type == "Sale_Return" and "Bon de Retour" in notes_str:
-                display_type = "Bon de Retour (Avoir Virtuel)"
+                display_type = tr("history.tab.type_sale_return_credit")
             type_item = item(display_type)
             if raw_type == "Purchase_Receive":
                 type_item.setBackground(QBrush(QColor("#e8f5e9")))
@@ -493,7 +548,7 @@ class MovementHistoryTab(QWidget):
             self.table.setItem(
                 row,
                 8,
-                item(mov.get("Operator_Name") or "Système", Qt.AlignCenter, "#7f8c8d"),
+                item(mov.get("Operator_Name") or tr("history.tab.default_operator"), Qt.AlignCenter, "#7f8c8d"),
             )
             note = f'{mov.get("Reason_Name", "") or ""} {mov.get("Notes", "") or ""}'.strip()
             self.table.setItem(row, 9, item(note, Qt.AlignLeft | Qt.AlignVCenter))
@@ -513,9 +568,12 @@ class MovementHistoryTab(QWidget):
                     u_sale = float(mov.get("Unit_Sale_Price") or 0.0)
                     u_avg = float(mov.get("Avg_Purchase_Price") or 0.0)
                     p_item.setToolTip(
-                        f"Prix Vente : {format_money(u_sale)} DA\n"
-                        f"Prix Moyen d'Achat (PMP) : {format_money(u_avg)} DA\n"
-                        f"Quantité : {abs(qty):g}"
+                        tr(
+                            "history.tab.profit_tooltip",
+                            sale=format_money(u_sale),
+                            avg=format_money(u_avg),
+                            qty=f"{abs(qty):g}",
+                        )
                     )
                 except (TypeError, ValueError):
                     p_item = item("—", Qt.AlignRight | Qt.AlignVCenter, "#64748B")
@@ -550,6 +608,7 @@ class MovementHistoryTab(QWidget):
         self._append_rows_to_table(filtered)
 
     def _lookup_serial_badge(self, query: str, show_not_found: bool = True) -> None:
+        self._last_serial_show_not_found = show_not_found
         serial_mgr = getattr(self.manager, "serials", None)
         if not (serial_mgr and hasattr(serial_mgr, "get_serial_details")):
             return
@@ -558,29 +617,36 @@ class MovementHistoryTab(QWidget):
             if isinstance(res, dict) and res:
                 st = str(res.get("Status") or "UNKNOWN")
                 status_labels = {
-                    "IN_STOCK": ("En Stock Magasin", "#16A34A"),
-                    "DISPATCHED": ("Sorti / Vendu (Bon de Sortie)", "#007572"),
-                    "SOLD": ("Sorti / Vendu", "#007572"),
-                    "IN_SAV": ("En Réparation SAV", "#D97706"),
-                    "SCRAPPED": ("Irréparable / Rebut (SAV)", "#DC2626"),
+                    "IN_STOCK": (tr("history.tab.serial_status_in_stock"), "#16A34A"),
+                    "DISPATCHED": (tr("history.tab.serial_status_dispatched"), "#007572"),
+                    "SOLD": (tr("history.tab.serial_status_sold"), "#007572"),
+                    "IN_SAV": (tr("history.tab.serial_status_in_sav"), "#D97706"),
+                    "SCRAPPED": (tr("history.tab.serial_status_scrapped"), "#DC2626"),
                 }
                 st_lbl, st_col = status_labels.get(st, (st, "#334155"))
                 prod = res.get("Product_Name") or "-"
                 brand = res.get("Brand_Mark") or ""
                 color = res.get("Color_Finish") or ""
-                lot = res.get("Lot_Number") or f"Lot #{res.get('Batch_ID', '-')}"
+                lot = res.get("Lot_Number") or tr("history.tab.serial_lot_fallback", batch_id=res.get("Batch_ID", "-"))
                 client = res.get("Original_Client_Name") or "-"
                 inv_no = res.get("Original_Invoice_No") or "-"
                 self.lbl_serial_audit_result.setText(
-                    f"<b>Produit :</b> {brand} {prod} ({color}) | "
-                    f"<b>Lot :</b> {lot} | "
-                    f"<b>Statut :</b> <span style='color:{st_col}; font-weight:bold;'>{st_lbl}</span> | "
-                    f"<b>Client :</b> {client} | <b>Facture :</b> {inv_no}"
+                    tr(
+                        "history.tab.serial_banner_found",
+                        brand=brand,
+                        prod=prod,
+                        color=color,
+                        lot=lot,
+                        st_col=st_col,
+                        st_lbl=st_lbl,
+                        client=client,
+                        inv_no=inv_no,
+                    )
                 )
                 self.serial_audit_banner.setVisible(True)
             elif show_not_found:
                 self.lbl_serial_audit_result.setText(
-                    f"<span style='color:#64748B;'>Filtre appliqué sur « {query} » (aucun N° de Série exact correspondant).</span>"
+                    tr("history.tab.serial_banner_not_found", query=query)
                 )
                 self.serial_audit_banner.setVisible(True)
             else:

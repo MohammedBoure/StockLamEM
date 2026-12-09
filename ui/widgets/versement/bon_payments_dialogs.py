@@ -31,8 +31,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ui.formatting import format_money
+from i18n import get_translator, is_rtl, tr
+from ui.formatting import format_money, format_money_ltr
 from ui.icons import get_duotone_icon
+from ui.theme_tokens import fit_dialog_to_screen
+from ui.widgets.flow_layout import FlowLayout
+from ui.widgets.payment_account_selector import (
+    SubAccountPickerRow,
+    fetch_treasury_accounts,
+    format_account_label,
+    resolve_account_display_name,
+)
 
 logger = logging.getLogger("StockLam.UI.BonPaymentsDialogs")
 
@@ -69,7 +78,7 @@ class BonPaymentAddDialog(QDialog):
         data_manager: Any,
         bon_data: Dict[str, Any],
         current_user: Optional[Dict[str, Any]] = None,
-        dialog_title: str = "Ajouter un Versement",
+        dialog_title: Optional[str] = None,
         parent: Optional[QWidget] = None,
     ):
         super().__init__(parent)
@@ -78,12 +87,18 @@ class BonPaymentAddDialog(QDialog):
         self.bon_data = dict(bon_data or {})
         self.current_user = current_user or {}
         self.result_data: Optional[Dict[str, Any]] = None
+        self._custom_dialog_title = dialog_title
 
-        self.setWindowTitle(dialog_title)
         self.setModal(True)
-        self.resize(480, 410)
+        self.resize(480, 420)
         self._init_ui()
-        self._center_on_screen()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+        fit_dialog_to_screen(self, center=True)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        fit_dialog_to_screen(self, center=True)
 
     def _center_on_screen(self) -> None:
         parent = self.parentWidget()
@@ -112,16 +127,21 @@ class BonPaymentAddDialog(QDialog):
                 border: 1px solid #E2E8F0;
                 border-radius: 8px;
             }
-            QDoubleSpinBox, QLineEdit, QDateEdit {
+            QDialog#BonPaymentAddDialog QDoubleSpinBox,
+            QDialog#BonPaymentAddDialog QLineEdit,
+            QDialog#BonPaymentAddDialog QDateEdit {
                 background-color: #FFFFFF;
                 border: 1.5px solid #CBD5E1;
                 border-radius: 6px;
                 padding: 4px 10px;
+                min-height: 28px;
                 color: #0F172A;
                 font-size: 13px;
                 font-weight: 600;
             }
-            QDoubleSpinBox:focus, QLineEdit:focus, QDateEdit:focus {
+            QDialog#BonPaymentAddDialog QDoubleSpinBox:focus,
+            QDialog#BonPaymentAddDialog QLineEdit:focus,
+            QDialog#BonPaymentAddDialog QDateEdit:focus {
                 border-color: #0E7471;
             }
             """
@@ -163,15 +183,17 @@ class BonPaymentAddDialog(QDialog):
         strip_lay.setContentsMargins(12, 10, 12, 10)
         strip_lay.setSpacing(12)
 
-        for title_txt, val_txt, color_hex in (
-            ("Total Bon", format_money(total_ttc), "#0F172A"),
-            ("Déjà Versé", format_money(total_paid), "#0E7471"),
-            ("Reste à Payer", format_money(remaining), "#D97706" if remaining > 0.01 else "#16A34A"),
+        self._summary_title_labels: List[tuple[QLabel, str]] = []
+        for title_key, val_txt, color_hex in (
+            ("versement.add_dialog.lbl_total_bon", format_money_ltr(total_ttc), "#0F172A"),
+            ("versement.add_dialog.lbl_already_paid", format_money_ltr(total_paid), "#0E7471"),
+            ("versement.add_dialog.lbl_remaining", format_money_ltr(remaining), "#D97706" if remaining > 0.01 else "#16A34A"),
         ):
             col = QVBoxLayout()
             col.setSpacing(2)
-            t = QLabel(title_txt)
+            t = QLabel()
             t.setStyleSheet("font-size: 11px; font-weight: 600; color: #64748B;")
+            self._summary_title_labels.append((t, title_key))
             v = QLabel(val_txt)
             v.setStyleSheet(f"font-size: 13px; font-weight: 700; color: {color_hex};")
             col.addWidget(t)
@@ -181,9 +203,9 @@ class BonPaymentAddDialog(QDialog):
         root.addWidget(strip)
 
         # Amount row
-        amt_label = QLabel("Montant du versement (DA)")
-        amt_label.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
-        root.addWidget(amt_label)
+        self.lbl_amt_label = QLabel()
+        self.lbl_amt_label.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        root.addWidget(self.lbl_amt_label)
 
         amt_row = QHBoxLayout()
         amt_row.setSpacing(8)
@@ -197,7 +219,7 @@ class BonPaymentAddDialog(QDialog):
         self.txt_amount.valueChanged.connect(self._validate_live)
         amt_row.addWidget(self.txt_amount, 1)
 
-        self.btn_fill_remaining = QPushButton("Tout Solder")
+        self.btn_fill_remaining = QPushButton()
         self.btn_fill_remaining.setFixedHeight(38)
         self.btn_fill_remaining.setCursor(Qt.PointingHandCursor)
         self.btn_fill_remaining.setStyleSheet(
@@ -219,9 +241,9 @@ class BonPaymentAddDialog(QDialog):
         root.addLayout(amt_row)
 
         # Payment method visual strip
-        method_lbl = QLabel("Mode de paiement")
-        method_lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
-        root.addWidget(method_lbl)
+        self.lbl_method_lbl = QLabel()
+        self.lbl_method_lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        root.addWidget(self.lbl_method_lbl)
 
         method_row = QHBoxLayout()
         method_row.setSpacing(8)
@@ -259,7 +281,12 @@ class BonPaymentAddDialog(QDialog):
             self.method_group.addButton(btn)
             self.method_buttons[code] = btn
             method_row.addWidget(btn, 1)
+        self.method_group.buttonClicked.connect(self._on_method_button_clicked)
         root.addLayout(method_row)
+
+        self.sub_account_picker = SubAccountPickerRow(data_manager=self.data_manager, parent=self)
+        self.sub_account_picker.sync_for_type("Cash")
+        root.addWidget(self.sub_account_picker)
 
         # Date & Notes row
         dn_row = QHBoxLayout()
@@ -267,25 +294,24 @@ class BonPaymentAddDialog(QDialog):
 
         date_col = QVBoxLayout()
         date_col.setSpacing(4)
-        dl = QLabel("Date")
-        dl.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        self.lbl_date_lbl = QLabel()
+        self.lbl_date_lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
         self.date_edit = QDateEdit()
         self.date_edit.setCalendarPopup(True)
         self.date_edit.setDisplayFormat("yyyy-MM-dd")
         self.date_edit.setDate(QDate.currentDate())
         self.date_edit.setFixedHeight(36)
-        date_col.addWidget(dl)
+        date_col.addWidget(self.lbl_date_lbl)
         date_col.addWidget(self.date_edit)
         dn_row.addLayout(date_col, 1)
 
         notes_col = QVBoxLayout()
         notes_col.setSpacing(4)
-        nl = QLabel("Notes / Référence")
-        nl.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        self.lbl_notes_lbl = QLabel()
+        self.lbl_notes_lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
         self.txt_notes = QLineEdit()
         self.txt_notes.setFixedHeight(36)
-        self.txt_notes.setPlaceholderText("Observation optionnelle...")
-        notes_col.addWidget(nl)
+        notes_col.addWidget(self.lbl_notes_lbl)
         notes_col.addWidget(self.txt_notes)
         dn_row.addLayout(notes_col, 2)
         root.addLayout(dn_row)
@@ -300,7 +326,7 @@ class BonPaymentAddDialog(QDialog):
         footer.setSpacing(10)
         footer.addStretch()
 
-        self.btn_cancel = QPushButton("Annuler")
+        self.btn_cancel = QPushButton()
         self.btn_cancel.setFixedHeight(36)
         self.btn_cancel.setCursor(Qt.PointingHandCursor)
         self.btn_cancel.setStyleSheet(
@@ -346,39 +372,74 @@ class BonPaymentAddDialog(QDialog):
 
         self._validate_live()
 
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(self._custom_dialog_title or tr("versement.add_dialog.default_title"))
+        for lbl, key in self._summary_title_labels:
+            lbl.setText(tr(key))
+        self.lbl_amt_label.setText(tr("versement.add_dialog.lbl_amount"))
+        self.btn_fill_remaining.setText(tr("versement.add_dialog.btn_fill_remaining"))
+        fit_dialog_to_screen(self, center=True)
+        self.lbl_method_lbl.setText(tr("versement.add_dialog.lbl_method"))
+        for code, _label, _icon in PAYMENT_METHODS:
+            if code in self.method_buttons:
+                self.method_buttons[code].setText(tr(f"versement.add_dialog.method_{code}"))
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            self.sub_account_picker.retranslate_ui()
+        self.lbl_date_lbl.setText(tr("versement.add_dialog.lbl_date"))
+        self.lbl_notes_lbl.setText(tr("versement.add_dialog.lbl_notes"))
+        self.txt_notes.setPlaceholderText(tr("versement.add_dialog.notes_placeholder"))
+        self.btn_cancel.setText(tr("versement.add_dialog.btn_cancel"))
+        self.btn_save.setText(tr("versement.add_dialog.btn_save"))
+        self._validate_live()
+
+    def _on_method_button_clicked(self, btn: QPushButton) -> None:
+        base_code = "Cash"
+        for code, b in self.method_buttons.items():
+            if b is btn:
+                base_code = code
+                break
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            self.sub_account_picker.sync_for_type(base_code)
+
     def _selected_payment_method(self) -> str:
+        base_code = "Cash"
         for code, btn in self.method_buttons.items():
             if btn.isChecked():
-                return code
-        return "Cash"
+                base_code = code
+                break
+        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            return self.sub_account_picker.selected_code(base_code)
+        return base_code
 
     def _validate_live(self) -> None:
         val = float(self.txt_amount.value())
         if val <= 0.0:
-            self.lbl_error.setText("Le montant doit être supérieur à 0 DA.")
+            self.lbl_error.setText(tr("versement.add_dialog.err_zero"))
             self.lbl_error.setVisible(True)
             self.btn_save.setEnabled(False)
-            self.btn_save.setToolTip("Saisissez un montant valide supérieur à 0,00 DA")
+            self.btn_save.setToolTip(tr("versement.add_dialog.err_zero_tip"))
             return
         if self._remaining > 0.0 and val > self._remaining + 0.01:
-            self.lbl_error.setText(f"Le montant dépasse le reste à payer ({format_money(self._remaining)}).")
+            rem_txt = format_money_ltr(self._remaining)
+            self.lbl_error.setText(tr("versement.add_dialog.err_exceeds", amount=rem_txt))
             self.lbl_error.setVisible(True)
             self.btn_save.setEnabled(False)
-            self.btn_save.setToolTip(f"Le montant saisi dépasse le reste à payer ({format_money(self._remaining)})")
+            self.btn_save.setToolTip(tr("versement.add_dialog.err_exceeds_tip", amount=rem_txt))
             return
         if self._remaining <= 0.01:
-            self.lbl_error.setText("Ce bon est déjà intégralement soldé.")
+            self.lbl_error.setText(tr("versement.add_dialog.err_already_paid"))
             self.lbl_error.setVisible(True)
             self.btn_save.setEnabled(False)
-            self.btn_save.setToolTip("Ce bon est déjà intégralement soldé")
+            self.btn_save.setToolTip(tr("versement.add_dialog.err_already_paid"))
             return
         self.lbl_error.setVisible(False)
         self.btn_save.setEnabled(True)
-        self.btn_save.setToolTip("Enregistrer cette tranche de paiement")
+        self.btn_save.setToolTip(tr("versement.add_dialog.save_tip"))
 
     def _on_save(self) -> None:
         if self._bonds_mgr is None:
-            QMessageBox.critical(self, "Erreur", "Gestionnaire de bons indisponible.")
+            QMessageBox.critical(self, tr("versement.add_dialog.msg_err_title"), tr("versement.add_dialog.msg_no_mgr"))
             return
         order_id = int(self.bon_data.get("Order_ID") or 0)
         amount = Decimal(str(self.txt_amount.value())).quantize(Decimal("0.01"))
@@ -398,7 +459,7 @@ class BonPaymentAddDialog(QDialog):
             )
             self.accept()
         except Exception as err:
-            QMessageBox.warning(self, "Validation Versement", str(err))
+            QMessageBox.warning(self, tr("versement.add_dialog.msg_val_title"), str(err))
 
 
 class BonPaymentsManageDialog(QDialog):
@@ -412,7 +473,7 @@ class BonPaymentsManageDialog(QDialog):
         data_manager: Any,
         order_id: int,
         current_user: Optional[Dict[str, Any]] = None,
-        dialog_title: str = "Gérer les Versements du Bon",
+        dialog_title: Optional[str] = None,
         parent: Optional[QWidget] = None,
     ):
         super().__init__(parent)
@@ -424,13 +485,19 @@ class BonPaymentsManageDialog(QDialog):
         self._bon_summary: Dict[str, Any] = {}
         self._payments: List[Dict[str, Any]] = []
         self._editing_entry: Optional[Dict[str, Any]] = None
+        self._custom_dialog_title = dialog_title
 
-        self.setWindowTitle(dialog_title)
         self.setModal(True)
-        self.resize(760, 520)
+        self.resize(800, 540)
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_data()
-        self._center_on_screen()
+        fit_dialog_to_screen(self, center=True)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        fit_dialog_to_screen(self, center=True)
 
     def _center_on_screen(self) -> None:
         parent = self.parentWidget()
@@ -459,16 +526,24 @@ class BonPaymentsManageDialog(QDialog):
                 border: 1px solid #E2E8F0;
                 border-radius: 8px;
             }
-            QDoubleSpinBox, QComboBox, QDateEdit, QLineEdit {
+            QDialog#BonPaymentsManageDialog QDoubleSpinBox,
+            QDialog#BonPaymentsManageDialog QComboBox,
+            QDialog#BonPaymentsManageDialog QDateEdit,
+            QDialog#BonPaymentsManageDialog QLineEdit {
                 background-color: #FFFFFF;
                 border: 1px solid #CBD5E1;
                 border-radius: 6px;
-                padding: 4px 8px;
+                padding: 4px 10px;
+                min-height: 26px;
+                max-height: 36px;
                 color: #0F172A;
                 font-size: 12px;
                 font-weight: 600;
             }
-            QDoubleSpinBox:focus, QComboBox:focus, QDateEdit:focus, QLineEdit:focus {
+            QDialog#BonPaymentsManageDialog QDoubleSpinBox:focus,
+            QDialog#BonPaymentsManageDialog QComboBox:focus,
+            QDialog#BonPaymentsManageDialog QDateEdit:focus,
+            QDialog#BonPaymentsManageDialog QLineEdit:focus {
                 border: 1.5px solid #0E7471;
             }
             QTableWidget#BonPaymentsTable {
@@ -537,12 +612,12 @@ class BonPaymentsManageDialog(QDialog):
         top_row.addWidget(self.btn_add_payment)
         root.addLayout(top_row)
 
-        # Summary card
+        # Summary card (wrapping FlowLayout keeps metrics unclipped on narrow screens)
         summary_card = QFrame()
         summary_card.setObjectName("ManageSummaryCard")
-        s_lay = QHBoxLayout(summary_card)
-        s_lay.setContentsMargins(14, 10, 14, 10)
-        s_lay.setSpacing(16)
+        s_outer = QVBoxLayout(summary_card)
+        s_outer.setContentsMargins(14, 10, 14, 10)
+        s_lay = FlowLayout(margin=0, h_spacing=18, v_spacing=6)
 
         self.lbl_sum_total = QLabel("Total : 0.00 DA")
         self.lbl_sum_total.setStyleSheet("font-size: 13px; font-weight: 700; color: #0F172A;")
@@ -554,7 +629,7 @@ class BonPaymentsManageDialog(QDialog):
         s_lay.addWidget(self.lbl_sum_total)
         s_lay.addWidget(self.lbl_sum_paid)
         s_lay.addWidget(self.lbl_sum_rem)
-        s_lay.addStretch()
+        s_outer.addLayout(s_lay)
         root.addWidget(summary_card)
 
         # Payments Table
@@ -584,7 +659,7 @@ class BonPaymentsManageDialog(QDialog):
         hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(4, QHeaderView.Stretch)
         hdr.setSectionResizeMode(5, QHeaderView.Fixed)
-        self.table.setColumnWidth(5, 165)
+        self.table.setColumnWidth(5, 185)
         self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
         root.addWidget(self.table, 1)
 
@@ -600,8 +675,7 @@ class BonPaymentsManageDialog(QDialog):
         self.lbl_edit_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #0E7471;")
         e_lay.addWidget(self.lbl_edit_title)
 
-        fields_row = QHBoxLayout()
-        fields_row.setSpacing(8)
+        fields_row = FlowLayout(margin=0, h_spacing=8, v_spacing=8)
 
         self.edit_amount = QDoubleSpinBox()
         self.edit_amount.setButtonSymbols(QAbstractSpinBox.NoButtons)
@@ -612,18 +686,19 @@ class BonPaymentsManageDialog(QDialog):
         self.edit_amount.setMinimumWidth(140)
 
         self.edit_method = QComboBox()
-        self.edit_method.addItems(["Cash", "BaridiMob", "TPE", "CCP"])
+        self._populate_edit_methods()
         self.edit_method.setFixedHeight(36)
-        self.edit_method.setMinimumWidth(115)
+        self.edit_method.setMinimumWidth(145)
 
         self.edit_date = QDateEdit()
         self.edit_date.setCalendarPopup(True)
         self.edit_date.setDisplayFormat("yyyy-MM-dd")
         self.edit_date.setFixedHeight(36)
-        self.edit_date.setMinimumWidth(120)
+        self.edit_date.setMinimumWidth(125)
 
         self.edit_notes = QLineEdit()
         self.edit_notes.setFixedHeight(36)
+        self.edit_notes.setMinimumWidth(180)
         self.edit_notes.setPlaceholderText("Notes...")
 
         self.btn_save_edit = QPushButton("Enregistrer")
@@ -667,7 +742,7 @@ class BonPaymentsManageDialog(QDialog):
         fields_row.addWidget(self.edit_amount)
         fields_row.addWidget(self.edit_method)
         fields_row.addWidget(self.edit_date)
-        fields_row.addWidget(self.edit_notes, 1)
+        fields_row.addWidget(self.edit_notes)
         fields_row.addWidget(self.btn_save_edit)
         fields_row.addWidget(self.btn_cancel_edit)
         e_lay.addLayout(fields_row)
@@ -701,39 +776,80 @@ class BonPaymentsManageDialog(QDialog):
         footer.addWidget(self.btn_close)
         root.addLayout(footer)
 
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(self._custom_dialog_title or tr("versement.manage_dialog.default_title"))
+        self.btn_add_payment.setText(tr("versement.manage_dialog.btn_add_payment"))
+        self.table.setHorizontalHeaderLabels([
+            tr("versement.manage_dialog.col_date"),
+            tr("versement.manage_dialog.col_source"),
+            tr("versement.manage_dialog.col_mode"),
+            tr("versement.manage_dialog.col_amount"),
+            tr("versement.manage_dialog.col_notes"),
+            tr("versement.manage_dialog.col_actions"),
+        ])
+        self.lbl_edit_title.setText(tr("versement.manage_dialog.lbl_edit_title"))
+        self._populate_edit_methods()
+        self.edit_notes.setPlaceholderText(tr("versement.manage_dialog.edit_notes_placeholder"))
+        self.btn_save_edit.setText(tr("versement.manage_dialog.btn_save_edit"))
+        self.btn_cancel_edit.setText(tr("versement.manage_dialog.btn_cancel_edit"))
+        self.btn_close.setText(tr("versement.manage_dialog.btn_close"))
+        if self._bon_summary:
+            self._render_summary_and_table()
+
+    def _populate_edit_methods(self) -> None:
+        if not hasattr(self, "edit_method"):
+            return
+        cur_val = self.edit_method.currentData()
+        self.edit_method.clear()
+        accounts = fetch_treasury_accounts(self.data_manager, active_only=True)
+        defaults_tr = {c: tr(f"versement.add_dialog.method_{c}") for c, _, _ in PAYMENT_METHODS}
+        for acc in accounts:
+            acode = str(acc.get("Account_Code") or "Cash")
+            aname = str(acc.get("Account_Name") or acode)
+            disp = defaults_tr[acode] if acode in defaults_tr and aname == acode else format_account_label(acc, show_number=False)
+            self.edit_method.addItem(disp, acode)
+        if cur_val:
+            idx = self.edit_method.findData(str(cur_val))
+            if idx >= 0:
+                self.edit_method.setCurrentIndex(idx)
+
     def refresh_data(self) -> None:
         if self._bonds_mgr is None:
             return
+        self._populate_edit_methods()
         data = self._bonds_mgr.get_bon_payments(self.order_id)
         if not isinstance(data, dict):
             return
 
         self._bon_summary = dict(data.get("bon") or {})
         self._payments = list(data.get("payments") or [])
+        self._render_summary_and_table()
 
+    def _render_summary_and_table(self) -> None:
         ord_num = str(self._bon_summary.get("Order_Number") or f"Bon #{self.order_id}")
         client_name = str(self._bon_summary.get("Client_Name") or "Client")
-        inv_no = str(self._bon_summary.get("Invoice_No") or "Non facturé")
+        inv_no = str(self._bon_summary.get("Invoice_No") or tr("versement.manage_dialog.unbilled"))
         self.lbl_title.setText(f"{ord_num} — {client_name}")
-        self.lbl_sub.setText(f"Facture : {inv_no}")
+        self.lbl_sub.setText(tr("versement.manage_dialog.lbl_sub_invoice", invoice=inv_no))
 
         total_ttc = float(self._bon_summary.get("Total_Amount_TTC") or 0.0)
         total_paid = float(self._bon_summary.get("Total_Paid") or 0.0)
         remaining = float(self._bon_summary.get("Remaining_Amount") or 0.0)
 
-        self.lbl_sum_total.setText(f"Total : {format_money(total_ttc)}")
-        self.lbl_sum_paid.setText(f"Payé : {format_money(total_paid)}")
+        self.lbl_sum_total.setText(tr("versement.manage_dialog.lbl_total_fmt", amount=format_money_ltr(total_ttc)))
+        self.lbl_sum_paid.setText(tr("versement.manage_dialog.lbl_paid_fmt", amount=format_money_ltr(total_paid)))
         rem_color = "#D97706" if remaining > 0.01 else "#16A34A"
-        self.lbl_sum_rem.setText(f"Reste : {format_money(remaining)}")
+        self.lbl_sum_rem.setText(tr("versement.manage_dialog.lbl_rem_fmt", amount=format_money_ltr(remaining)))
         self.lbl_sum_rem.setStyleSheet(f"font-size: 13px; font-weight: 700; color: {rem_color};")
 
         self.btn_add_payment.setEnabled(remaining > 0.01)
         self.btn_add_payment.setToolTip(
-            "Ajouter une nouvelle tranche de paiement"
+            tr("versement.manage_dialog.add_tip_open")
             if remaining > 0.01
-            else "Ce bon est déjà soldé (aucun reste à payer)"
+            else tr("versement.manage_dialog.add_tip_closed")
         )
-        self.lbl_count.setText(f"{len(self._payments)} paiement(s) enregistré(s)")
+        self.lbl_count.setText(tr("versement.manage_dialog.lbl_count_fmt", count=len(self._payments)))
 
         self._populate_table()
 
@@ -744,18 +860,22 @@ class BonPaymentsManageDialog(QDialog):
             self.table.setRowHeight(row_idx, 48)
 
             src_map = {
-                "INVOICE_INITIAL": "Initial Caisse",
-                "INVOICE_WALLET": "Portefeuille",
-                "CLIENT_PAYMENT": "Versement",
+                "INVOICE_INITIAL": tr("versement.manage_dialog.src_INVOICE_INITIAL"),
+                "INVOICE_WALLET": tr("versement.manage_dialog.src_INVOICE_WALLET"),
+                "CLIENT_PAYMENT": tr("versement.manage_dialog.src_CLIENT_PAYMENT"),
             }
             etype = str(entry.get("entry_type") or "")
 
             it_date = QTableWidgetItem(str(entry.get("payment_date") or ""))
             it_src = QTableWidgetItem(src_map.get(etype, etype))
-            it_mode = QTableWidgetItem(str(entry.get("payment_method") or "Cash"))
+            pm_code = str(entry.get("payment_method") or "Cash")
+            defaults_tr = {c: tr(f"versement.add_dialog.method_{c}") for c, _, _ in PAYMENT_METHODS}
+            accounts = fetch_treasury_accounts(self.data_manager, active_only=False)
+            pm_disp = resolve_account_display_name(accounts, pm_code, translated_defaults=defaults_tr)
+            it_mode = QTableWidgetItem(pm_disp)
 
-            it_amt = QTableWidgetItem(format_money(float(entry.get("amount") or 0.0)))
-            it_amt.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_amt = QTableWidgetItem(format_money_ltr(float(entry.get("amount") or 0.0)))
+            it_amt.setTextAlignment((Qt.AlignLeft if is_rtl() else Qt.AlignRight) | Qt.AlignVCenter)
             f_bold = QFont()
             f_bold.setBold(True)
             it_amt.setFont(f_bold)
@@ -777,7 +897,7 @@ class BonPaymentsManageDialog(QDialog):
             a_lay.setAlignment(Qt.AlignVCenter)
 
             if entry.get("editable"):
-                btn_edit = QPushButton("Modifier")
+                btn_edit = QPushButton(tr("versement.manage_dialog.btn_row_edit"))
                 btn_edit.setObjectName("BtnDialogPaymentEdit")
                 btn_edit.setFixedHeight(28)
                 btn_edit.setCursor(Qt.PointingHandCursor)
@@ -811,7 +931,7 @@ class BonPaymentsManageDialog(QDialog):
                 btn_del.setObjectName("BtnDialogPaymentDelete")
                 btn_del.setFixedSize(28, 28)
                 btn_del.setCursor(Qt.PointingHandCursor)
-                btn_del.setToolTip("Supprimer ce paiement")
+                btn_del.setToolTip(tr("versement.manage_dialog.btn_row_del_tip"))
                 btn_del.setIcon(get_duotone_icon("trash", 14))
                 btn_del.setIconSize(QSize(14, 14))
                 btn_del.setStyleSheet(
@@ -846,7 +966,9 @@ class BonPaymentsManageDialog(QDialog):
         self.edit_amount.setValue(float(entry.get("amount") or 0.0))
 
         method = str(entry.get("payment_method") or "Cash")
-        idx = self.edit_method.findText(method)
+        idx = self.edit_method.findData(method)
+        if idx < 0:
+            idx = self.edit_method.findText(method)
         self.edit_method.setCurrentIndex(idx if idx >= 0 else 0)
 
         date_str = str(entry.get("payment_date") or "")[:10]
@@ -864,7 +986,7 @@ class BonPaymentsManageDialog(QDialog):
         if not self._editing_entry or self._bonds_mgr is None:
             return
         new_amt = Decimal(str(self.edit_amount.value())).quantize(Decimal("0.01"))
-        new_method = self.edit_method.currentText()
+        new_method = str(self.edit_method.currentData() or self.edit_method.currentText() or "Cash")
         new_date = self.edit_date.date().toString("yyyy-MM-dd")
         new_notes = self.edit_notes.text().strip()
 
@@ -882,15 +1004,15 @@ class BonPaymentsManageDialog(QDialog):
             self._hide_inline_edit()
             self.refresh_data()
         except Exception as err:
-            QMessageBox.warning(self, "Modification Paiement", str(err))
+            QMessageBox.warning(self, tr("versement.manage_dialog.msg_edit_err_title"), str(err))
 
     def _delete_payment(self, payment_id: int) -> None:
         if self._bonds_mgr is None:
             return
         confirm = QMessageBox.question(
             self,
-            "Confirmation",
-            "Voulez-vous supprimer ce paiement ?",
+            tr("versement.manage_dialog.msg_confirm_title"),
+            tr("versement.manage_dialog.msg_confirm_delete"),
             QMessageBox.Yes | QMessageBox.No,
         )
         if confirm != QMessageBox.Yes:
@@ -901,7 +1023,7 @@ class BonPaymentsManageDialog(QDialog):
             self._hide_inline_edit()
             self.refresh_data()
         except Exception as err:
-            QMessageBox.warning(self, "Suppression Paiement", str(err))
+            QMessageBox.warning(self, tr("versement.manage_dialog.msg_del_err_title"), str(err))
 
     def _open_add_dialog(self) -> None:
         dlg = BonPaymentAddDialog(

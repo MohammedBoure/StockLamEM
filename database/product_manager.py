@@ -2,12 +2,43 @@
 
 import mysql.connector
 import logging
+import secrets
 from typing import List, Dict, Optional, Tuple
 from decimal import Decimal
 from .system_logger import log_methods
 
 _SINGLE_PRIMARY_REF_SQL = "NULLIF(TRIM(p.Manuf_Cat_No), '') AS Primary_Ref"
 _SINGLE_ALL_REFS_SQL = "NULLIF(TRIM(p.Manuf_Cat_No), '') AS All_Refs"
+_RANDOM = secrets.SystemRandom()
+_NON_UNIQUE_BARCODE_INDEX_CHECKED = False
+
+
+def generate_random_barcode_candidate(length: int = 6) -> str:
+    """Return a short, random-looking numeric barcode candidate of `length` digits."""
+    low = 10 ** (length - 1)
+    high = (10 ** length) - 1
+    return str(_RANDOM.randint(low, high))
+
+
+def ensure_non_unique_barcode_location_index(cursor) -> None:
+    """Drop the legacy unique constraint on Inventory_Batches(Internal_Barcode, Location_ID) if present."""
+    global _NON_UNIQUE_BARCODE_INDEX_CHECKED
+    if _NON_UNIQUE_BARCODE_INDEX_CHECKED:
+        return
+    try:
+        cursor.execute(
+            "SHOW INDEX FROM Inventory_Batches WHERE Key_name = 'idx_barcode_location' AND Non_unique = 0"
+        )
+        rows = cursor.fetchall()
+        if rows:
+            cursor.execute("ALTER TABLE Inventory_Batches DROP INDEX idx_barcode_location")
+            cursor.execute(
+                "CREATE INDEX idx_barcode_location ON Inventory_Batches(Internal_Barcode, Location_ID)"
+            )
+    except Exception as exc:
+        logging.debug(f"Could not relax idx_barcode_location index: {exc}")
+    finally:
+        _NON_UNIQUE_BARCODE_INDEX_CHECKED = True
 
 
 @log_methods()
@@ -59,6 +90,82 @@ class ProductManager:
             conn.commit()
         return clean_ref
 
+    @staticmethod
+    def normalize_barcode(barcode_val: Optional[str]) -> Optional[str]:
+        clean = str(barcode_val or "").strip()
+        if not clean:
+            return None
+        if len(clean) > 100:
+            raise ValueError("Le code-barres ne doit pas dépasser 100 caractères.")
+        return clean
+
+    @staticmethod
+    def _is_barcode_taken(cursor, candidate: str, exclude_product_id: Optional[int] = None) -> bool:
+        if exclude_product_id is not None:
+            cursor.execute(
+                "SELECT Product_ID FROM Products_Master WHERE Barcode = %s AND Product_ID <> %s AND Deleted_At IS NULL LIMIT 1",
+                (candidate, int(exclude_product_id)),
+            )
+        else:
+            cursor.execute(
+                "SELECT Product_ID FROM Products_Master WHERE Barcode = %s LIMIT 1",
+                (candidate,),
+            )
+        if cursor.fetchone():
+            return True
+        if exclude_product_id is None:
+            cursor.execute(
+                "SELECT Batch_ID FROM Inventory_Batches WHERE Internal_Barcode = %s LIMIT 1",
+                (candidate,),
+            )
+            if cursor.fetchone():
+                return True
+        return False
+
+    @classmethod
+    def generate_unique_product_barcode(cls, cursor, length: int = 6) -> str:
+        """Generate a short, random, unique numeric barcode for Products_Master."""
+        cur_len = max(4, int(length))
+        for _ in range(8):
+            for _ in range(50):
+                candidate = generate_random_barcode_candidate(cur_len)
+                if not cls._is_barcode_taken(cursor, candidate):
+                    return candidate
+            cur_len += 1
+        raise RuntimeError("Impossible de générer un code-barres produit unique.")
+
+    def generate_new_barcode(self, length: int = 6) -> str:
+        """Return a fresh unique random barcode checked against the database."""
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor()
+                return self.generate_unique_product_barcode(cursor, length=length)
+        except Exception:
+            return generate_random_barcode_candidate(length)
+
+    @classmethod
+    def ensure_product_barcode(cls, cursor, product_id: int) -> str:
+        """Return the product's Master Data barcode, generating and saving one if missing."""
+        cursor.execute("SELECT Barcode FROM Products_Master WHERE Product_ID = %s", (int(product_id),))
+        row = cursor.fetchone()
+        raw_bc = None
+        if row is not None:
+            raw_bc = row.get("Barcode") if isinstance(row, dict) else row[0]
+        clean_bc = str(raw_bc or "").strip()
+        if clean_bc:
+            if "," in clean_bc:
+                first_part = clean_bc.split(",")[0].strip()
+                if first_part:
+                    return first_part
+            return clean_bc
+
+        new_bc = cls.generate_unique_product_barcode(cursor)
+        cursor.execute(
+            "UPDATE Products_Master SET Barcode = %s WHERE Product_ID = %s",
+            (new_bc, int(product_id)),
+        )
+        return new_bc
+
     def add_product(self, product_data: Dict) -> bool:
         """
         Ajout d'un nouveau produit.
@@ -67,6 +174,7 @@ class ProductManager:
 
         try:
             ref_code = self.normalize_ref_code(product_data.get('Manuf_Cat_No'), allow_empty=True)
+            barcode_val = self.normalize_barcode(product_data.get('Barcode'))
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor()
                 if ref_code:
@@ -78,6 +186,19 @@ class ProductManager:
                     if dup:
                         dup_name = dup[1] if isinstance(dup, (tuple, list)) else dup.get('Product_Name')
                         raise ValueError(f"La référence '{ref_code}' est déjà associée au produit « {dup_name} ».")
+                if barcode_val:
+                    cursor.execute(
+                        "SELECT Product_ID, Product_Name FROM Products_Master WHERE Barcode = %s AND Deleted_At IS NULL LIMIT 1",
+                        (barcode_val,),
+                    )
+                    dup_bc = cursor.fetchone()
+                    if dup_bc:
+                        dup_name = dup_bc[1] if isinstance(dup_bc, (tuple, list)) else dup_bc.get('Product_Name')
+                        raise ValueError(f"Le code-barres '{barcode_val}' est déjà associé au produit « {dup_name} ».")
+                else:
+                    barcode_val = self.generate_unique_product_barcode(cursor)
+                    if isinstance(product_data, dict):
+                        product_data['Barcode'] = barcode_val
                 # إضافة Is_Billable إلى الاستعلام
                 query = """
                     INSERT INTO Products_Master 
@@ -98,7 +219,7 @@ class ProductManager:
                 params = (
                     product_data['Product_Name'],
                     product_data['Family_ID'],
-                    product_data.get('Barcode'),
+                    barcode_val,
                     ref_code,
                     product_data.get('Ordering_Unit', 'Carton'),
                     product_data.get('Stock_Unit', 'Box'),
@@ -161,6 +282,26 @@ class ProductManager:
                 # 3. [تعديل] السماح بالتغيير مع تسجيل تحذير فقط
                 if stock_exists and is_critical_change_attempt:
                     logging.warning(f"⚠️ AVERTISSEMENT: Modification forcée des unités pour le produit {product_id} alors que du stock existe.")
+
+                if 'Barcode' in product_data:
+                    clean_bc = self.normalize_barcode(product_data.get('Barcode'))
+                    product_data = dict(product_data)
+                    if clean_bc:
+                        cursor.execute(
+                            """
+                            SELECT Product_ID, Product_Name
+                            FROM Products_Master
+                            WHERE Barcode = %s AND Product_ID <> %s AND Deleted_At IS NULL
+                            LIMIT 1
+                            """,
+                            (clean_bc, product_id),
+                        )
+                        dup_bc = cursor.fetchone()
+                        if dup_bc:
+                            return False, f"Le code-barres '{clean_bc}' est déjà associé au produit « {dup_bc.get('Product_Name')} »."
+                    else:
+                        clean_bc = self.generate_unique_product_barcode(cursor)
+                    product_data['Barcode'] = clean_bc
 
                 # 4. التحديث
                 if 'Manuf_Cat_No' in product_data:

@@ -16,6 +16,7 @@ from PySide6.QtGui import QGuiApplication
 from ui.widgets.master_data.dialogs import BaseDialog
 from .reception_dialog_ui    import ReceptionDialogUIMixin
 from .reception_dialog_logic import ReceptionDialogLogicMixin
+from i18n import get_translator, is_rtl, tr
 
 
 class ReceptionDialog(ReceptionDialogUIMixin, ReceptionDialogLogicMixin, BaseDialog):
@@ -33,6 +34,7 @@ class ReceptionDialog(ReceptionDialogUIMixin, ReceptionDialogLogicMixin, BaseDia
         self.reception_data   = reception_data
         self.target_batch_id  = target_batch_id
         self.current_editing_row = -1
+        self._header_state = "initial"
 
         # متغيرات الحساب
         self.total_ht_val     = 0.0
@@ -46,15 +48,18 @@ class ReceptionDialog(ReceptionDialogUIMixin, ReceptionDialogLogicMixin, BaseDia
             self.br_id = self.reception_data.get('Header', {}).get('BR_ID')
 
         po_id = po_data.get('PO_ID')
-        sup_name = po_data.get('Supplier_Name') or 'Fournisseur'
+        sup_name = po_data.get('Supplier_Name') or tr("procurement.reception_dialog.default_supplier")
         if po_id:
-            title = f"Réception #{po_id} - {sup_name}"
+            title = tr("procurement.reception_dialog.title_po", po_id=po_id, supplier=sup_name)
         else:
-            title = f"Nouveau BL Direct (Sans BC) - {sup_name}"
+            title = tr("procurement.reception_dialog.title_direct", supplier=sup_name)
         super().__init__(title, parent)
 
         if hasattr(self, 'buttons'):
             self.buttons.hide()
+
+        if hasattr(self, 'scroll_area') and self.scroll_area:
+            self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
         self.adjust_screen_size()
 
@@ -74,7 +79,8 @@ class ReceptionDialog(ReceptionDialogUIMixin, ReceptionDialogLogicMixin, BaseDia
             if self.target_batch_id:
                 QTimer.singleShot(100, self.highlight_target_row)
 
-        self.showMaximized()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     # ------------------------------------------------------------------ #
     #  حجم النافذة                                                         #
@@ -82,8 +88,12 @@ class ReceptionDialog(ReceptionDialogUIMixin, ReceptionDialogLogicMixin, BaseDia
     def adjust_screen_size(self):
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
         screen_geo = QGuiApplication.primaryScreen().availableGeometry()
-        self.resize(screen_geo.width(), screen_geo.height())
-        self.move(screen_geo.topLeft())
+        target_w = min(1360, max(920, int(screen_geo.width() * 0.92)))
+        target_h = min(860, max(640, int(screen_geo.height() * 0.88)))
+        self.resize(target_w, target_h)
+        x = screen_geo.x() + max(0, (screen_geo.width() - target_w) // 2)
+        y = screen_geo.y() + max(0, (screen_geo.height() - target_h) // 2)
+        self.move(x, y)
 
     # ------------------------------------------------------------------ #
     #  إغلاق النافذة                                                       #
@@ -96,8 +106,8 @@ class ReceptionDialog(ReceptionDialogUIMixin, ReceptionDialogLogicMixin, BaseDia
         """عند Cancel / ESC: تحقق من بيانات غير محفوظة."""
         if self.is_input_dirty():
             reply = QMessageBox.question(
-                self, "Quitter",
-                "Il y a des informations saisies non ajoutées à la liste. Voulez-vous vraiment quitter ?",
+                self, tr("procurement.reception_dialog.msg_quit_title"),
+                tr("procurement.reception_dialog.msg_quit_dirty"),
                 QMessageBox.Yes | QMessageBox.No
             )
             if reply == QMessageBox.No:
@@ -108,8 +118,8 @@ class ReceptionDialog(ReceptionDialogUIMixin, ReceptionDialogLogicMixin, BaseDia
         """تأكيد الخروج عند الضغط على X."""
         if self.is_input_dirty():
             reply = QMessageBox.question(
-                self, "Données non ajoutées",
-                "Vous avez saisi des informations sans les ajouter.\nVoulez-vous vraiment quitter ?",
+                self, tr("procurement.reception_dialog.msg_unsaved_title"),
+                tr("procurement.reception_dialog.msg_unsaved_dirty"),
                 QMessageBox.Yes | QMessageBox.No
             )
             if reply == QMessageBox.Yes:

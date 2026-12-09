@@ -54,7 +54,8 @@ class TestStockActuelSimplified(unittest.TestCase):
         self.assertTrue(tab.table.isColumnHidden(8))   # Date Exp.
         self.assertTrue(tab.table.isColumnHidden(15))  # Automate
 
-        # Re-applying Admin permissions must NOT unhide Prix U. HT
+        # Re-applying permissions with tab_inv_financials must NOT unhide Prix U. HT
+        tab.current_user = {"Permissions": {"tab_inv_financials": True}}
         tab.apply_role_permissions("Admin")
         self.assertTrue(tab.table.isColumnHidden(3))
         self.assertFalse(tab.table.isColumnHidden(4))
@@ -66,6 +67,8 @@ class TestStockActuelSimplified(unittest.TestCase):
         mgr = self._make_mock_manager()
         dlg = QuickAddDialog(mgr)
 
+        self.assertTrue(dlg.lbl_location.isHidden())
+        self.assertTrue(dlg.cb_location.isHidden())
         self.assertTrue(dlg.inp_expiry.isHidden())
         self.assertTrue(dlg.chk_tva.isHidden())
         self.assertTrue(dlg.chk_sell_tva.isHidden())
@@ -106,6 +109,58 @@ class TestStockActuelSimplified(unittest.TestCase):
 
         dlg.deleteLater()
         self.app.processEvents()
+
+    def test_ensure_non_unique_index_drains_rows_and_add_direct_batch_uses_buffered_cursor(self):
+        from unittest.mock import patch
+        import database.product_manager as pm_mod
+        from database.inventory_batch_manager import InventoryBatchManager
+
+        # Reset one-shot flag for test isolation
+        prev_checked = pm_mod._NON_UNIQUE_BARCODE_INDEX_CHECKED
+        pm_mod._NON_UNIQUE_BARCODE_INDEX_CHECKED = False
+        try:
+            idx_cursor = MagicMock()
+            idx_cursor.fetchall.return_value = [
+                ("Inventory_Batches", 0, "idx_barcode_location", 1, "Internal_Barcode"),
+                ("Inventory_Batches", 0, "idx_barcode_location", 2, "Location_ID"),
+            ]
+            pm_mod.ensure_non_unique_barcode_location_index(idx_cursor)
+            idx_cursor.fetchall.assert_called_once()
+            idx_cursor.fetchone.assert_not_called()
+            executed_sqls = [c[0][0] for c in idx_cursor.execute.call_args_list]
+            self.assertTrue(any("DROP INDEX idx_barcode_location" in s for s in executed_sqls))
+            self.assertTrue(any("CREATE INDEX idx_barcode_location" in s for s in executed_sqls))
+        finally:
+            pm_mod._NON_UNIQUE_BARCODE_INDEX_CHECKED = prev_checked
+
+        # Verify add_direct_batch opens a buffered cursor
+        conn = MagicMock()
+        cur = MagicMock()
+        conn.cursor.return_value = cur
+        cur.lastrowid = 123
+        db = MagicMock()
+        db.get_raw_connection.return_value = conn
+
+        mgr = InventoryBatchManager(db)
+        mgr._get_or_create_virtual_po_for_supplier = MagicMock(return_value=10)
+        mgr._get_or_create_quick_reception = MagicMock(return_value=20)
+        mgr._ensure_bl_number_column = MagicMock(return_value=False)
+        mgr._ensure_ref_code_column = MagicMock(return_value=False)
+
+        with patch.object(pm_mod.ProductManager, "ensure_product_barcode", return_value="938836"):
+            ok = mgr.add_direct_batch(
+                {
+                    "Product_ID": 10,
+                    "Supplier_ID": 1,
+                    "Location_ID": 1,
+                    "Quantity": 2,
+                    "Unit_Price_HT": 1000.0,
+                    "Expiry_Date": None,
+                },
+                user_id=1,
+            )
+        self.assertTrue(ok)
+        conn.cursor.assert_called_once_with(buffered=True)
 
 
 if __name__ == "__main__":

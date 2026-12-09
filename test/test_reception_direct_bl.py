@@ -83,10 +83,11 @@ class TestReceptionDirectBL(unittest.TestCase):
         self.assertEqual(header_arg["Supplier_ID"], 9)
         self.assertEqual(header_arg["Supplier_BL_Ref"], "BL-DIRECT-001")
 
-        # Barcode generation works with PO_ID=None (normalized to 0)
+        # Barcode is resolved from the selected product's Master Data (not generated per-BR/PO)
+        dlg.cb_product.setCurrentIndex(1)
         bc = dlg.generate_internal_barcode()
-        self.assertEqual(bc, "0001")
-        mgr.batches.get_next_reception_barcode.assert_called_with(88, po_id=0)
+        self.assertEqual(bc, "REF-400")
+        mgr.batches.get_next_reception_barcode.assert_not_called()
 
         dlg.deleteLater()
         self.app.processEvents()

@@ -3,7 +3,7 @@
 import datetime
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QFormLayout, QLineEdit, QTextEdit, QComboBox, 
-    QSpinBox, QHBoxLayout, QPushButton, QLabel, 
+    QSpinBox, QHBoxLayout, QPushButton, QLabel, QDialogButtonBox,
     QWidget, QMessageBox, QFrame, QTableWidget, QTableWidgetItem, 
     QHeaderView, QGroupBox, QAbstractItemView, QCheckBox, QDoubleSpinBox,
     QScrollArea, QGridLayout
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QDate, Qt, QTimer, QSize
 from PySide6.QtGui import QColor, QFont
 
+from i18n import get_translator, is_rtl, tr
 # استيراد BaseDialog
 from ui.widgets.master_data.dialogs import BaseDialog
 from ui.formatting import format_money, format_quantity, quantity_to_int
@@ -55,19 +56,31 @@ class NumericSpinBox(QSpinBox):
         super().focusInEvent(event)
         QTimer.singleShot(0, self.selectAll)
 
+def _retranslate_base_dialog_buttons(dlg: BaseDialog) -> None:
+    if hasattr(dlg, "buttons") and isinstance(dlg.buttons, QDialogButtonBox):
+        save_btn = dlg.buttons.button(QDialogButtonBox.Save)
+        if save_btn:
+            save_btn.setText(tr("common.save"))
+        cancel_btn = dlg.buttons.button(QDialogButtonBox.Cancel)
+        if cancel_btn:
+            cancel_btn.setText(tr("common.cancel"))
+
+
 # ==============================================================================
 # 1. Open Pack Dialog
 # ==============================================================================
 class OpenPackDialog(BaseDialog):
     def __init__(self, batch_data, location_manager, parent=None):
-        super().__init__(f"Ouvrir un Nouveau Paquet - {batch_data.get('Product_Name')}", parent)
+        super().__init__("", parent)
         self.batch = batch_data
         self.location_manager = location_manager
         
         self.selected_location_id = self.batch.get('Location_ID') 
-        self.selected_location_name = self.batch.get('Location_Name', 'Inconnu')
+        self.selected_location_name = self.batch.get('Location_Name') or tr("inventory.common.unknown")
         
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QFormLayout(self.form_widget)
@@ -75,8 +88,8 @@ class OpenPackDialog(BaseDialog):
         self.lbl_batch = QLabel(str(self.batch.get('Lot_Number')))
         self.lbl_expiry = QLabel(str(self.batch.get('Expiry_Date')))
         
-        stability_days = self.batch.get('Open_Vial_Stability_Days') or 30
-        self.lbl_stability = QLabel(f"{stability_days} jours")
+        self.stability_days = self.batch.get('Open_Vial_Stability_Days') or 30
+        self.lbl_stability = QLabel()
         
         expiry_raw = self.batch.get('Expiry_Date')
         original_expiry = QDate()
@@ -87,7 +100,7 @@ class OpenPackDialog(BaseDialog):
                 try: original_expiry = QDate.fromString(expiry_raw[:10], "yyyy-MM-dd")
                 except: pass
 
-        calc_open_expiry = QDate.currentDate().addDays(int(stability_days))
+        calc_open_expiry = QDate.currentDate().addDays(int(self.stability_days))
         if original_expiry.isValid() and original_expiry < calc_open_expiry:
             calc_open_expiry = original_expiry
             
@@ -95,9 +108,9 @@ class OpenPackDialog(BaseDialog):
         self.lbl_open_expiry.setStyleSheet(f"color: {STATUS_INFO}; font-weight: 700; font-size: 14px;")
 
         self.qty_spin = QSpinBox()
-        max_qty = quantity_to_int(self.batch.get('Quantity_Current', 0))
-        if max_qty == 0: max_qty = 1 
-        self.qty_spin.setRange(1, max_qty)
+        self.max_qty = quantity_to_int(self.batch.get('Quantity_Current', 0))
+        if self.max_qty == 0: self.max_qty = 1 
+        self.qty_spin.setRange(1, self.max_qty)
         self.qty_spin.setValue(1)
         
         loc_container = QWidget()
@@ -107,22 +120,43 @@ class OpenPackDialog(BaseDialog):
         self.loc_display = QLineEdit()
         self.loc_display.setReadOnly(True)
         self.loc_display.setText(self.selected_location_name) 
-        self.loc_display.setPlaceholderText("Aucun emplacement sélectionné")
         
-        self.btn_select_loc = QPushButton("Choisir...")
+        self.btn_select_loc = QPushButton()
         self.btn_select_loc.setFixedWidth(80)
         self.btn_select_loc.clicked.connect(self.open_location_picker)
         
         loc_layout.addWidget(self.loc_display)
         loc_layout.addWidget(self.btn_select_loc)
 
-        layout.addRow("N° de Lot (Lot):", self.lbl_batch)
-        layout.addRow("Date d'Expiration Originale:", self.lbl_expiry)
-        layout.addRow("Période de Stabilité:", self.lbl_stability)
-        layout.addRow("Date d'Expiration Calculée:", self.lbl_open_expiry)
-        layout.addRow("----------", QLabel())
-        layout.addRow(f"Nombre à ouvrir (Max: {max_qty}):", self.qty_spin)
-        layout.addRow("Emplacement d'Utilisation:", loc_container)
+        self.lbl_row_lot = QLabel()
+        self.lbl_row_orig_exp = QLabel()
+        self.lbl_row_stability = QLabel()
+        self.lbl_row_calc_exp = QLabel()
+        self.lbl_row_sep = QLabel("----------")
+        self.lbl_row_qty = QLabel()
+        self.lbl_row_loc = QLabel()
+
+        layout.addRow(self.lbl_row_lot, self.lbl_batch)
+        layout.addRow(self.lbl_row_orig_exp, self.lbl_expiry)
+        layout.addRow(self.lbl_row_stability, self.lbl_stability)
+        layout.addRow(self.lbl_row_calc_exp, self.lbl_open_expiry)
+        layout.addRow(self.lbl_row_sep, QLabel())
+        layout.addRow(self.lbl_row_qty, self.qty_spin)
+        layout.addRow(self.lbl_row_loc, loc_container)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("inventory.dialogs.open_pack.title", product=self.batch.get('Product_Name')))
+        self.lbl_stability.setText(tr("inventory.dialogs.open_pack.days_suffix", days=self.stability_days))
+        self.loc_display.setPlaceholderText(tr("inventory.dialogs.open_pack.loc_placeholder"))
+        self.btn_select_loc.setText(tr("inventory.dialogs.open_pack.btn_choose"))
+        self.lbl_row_lot.setText(tr("inventory.dialogs.open_pack.lbl_lot"))
+        self.lbl_row_orig_exp.setText(tr("inventory.dialogs.open_pack.lbl_orig_exp"))
+        self.lbl_row_stability.setText(tr("inventory.dialogs.open_pack.lbl_stability"))
+        self.lbl_row_calc_exp.setText(tr("inventory.dialogs.open_pack.lbl_calc_exp"))
+        self.lbl_row_qty.setText(tr("inventory.dialogs.open_pack.lbl_qty_open", max_qty=self.max_qty))
+        self.lbl_row_loc.setText(tr("inventory.dialogs.open_pack.lbl_loc_use"))
+        _retranslate_base_dialog_buttons(self)
 
     def open_location_picker(self):
         dlg = LocationTreeComboBox(self.location_manager, self)
@@ -147,25 +181,36 @@ class OpenPackDialog(BaseDialog):
 # ==============================================================================
 class ConsumptionDialog(BaseDialog):
     def __init__(self, container_data, parent=None):
-        super().__init__("Enregistrement de Consommation (Test/QC)", parent)
+        super().__init__("", parent)
         self.container = container_data
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QFormLayout(self.form_widget)
         
-        current_rem = quantity_to_int(self.container.get('Remaining_Usage_Qty', 0))
-        unit = self.container.get('Usage_Unit', 'Test')
+        self.current_rem = quantity_to_int(self.container.get('Remaining_Usage_Qty', 0))
+        self.unit = self.container.get('Usage_Unit') or tr("inventory.dialogs.consumption.default_unit")
         
         self.lbl_info = QLabel(f"{self.container.get('Product_Name')} (Lot: {self.container.get('Lot_Number')})")
         
         self.usage_spin = QSpinBox()
-        self.usage_spin.setRange(1, max(1, current_rem))
-        self.usage_spin.setSuffix(f" {unit}")
+        self.usage_spin.setRange(1, max(1, self.current_rem))
+        self.usage_spin.setSuffix(f" {self.unit}")
         self.usage_spin.setValue(1)
         
-        layout.addRow("Produit:", self.lbl_info)
-        layout.addRow(f"Quantité Restante ({current_rem} {unit}):", self.usage_spin)
+        self.lbl_row_prod = QLabel()
+        self.lbl_row_rem = QLabel()
+        layout.addRow(self.lbl_row_prod, self.lbl_info)
+        layout.addRow(self.lbl_row_rem, self.usage_spin)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("inventory.dialogs.consumption.title"))
+        self.lbl_row_prod.setText(tr("inventory.dialogs.consumption.lbl_product"))
+        self.lbl_row_rem.setText(tr("inventory.dialogs.consumption.lbl_remaining", qty=self.current_rem, unit=self.unit))
+        _retranslate_base_dialog_buttons(self)
 
     def get_data(self):
         return {
@@ -178,39 +223,54 @@ class ConsumptionDialog(BaseDialog):
 # ==============================================================================
 class WasteDialog(BaseDialog):
     def __init__(self, item_data, reasons_list, source_type='Batch', parent=None):
-        super().__init__("Enregistrement de Mise au Rebut (Waste Report)", parent)
+        super().__init__("", parent)
         self.item = item_data
         self.reasons = reasons_list
         self.source_type = source_type
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QFormLayout(self.form_widget)
         
         if self.source_type == 'Batch':
-            max_qty = quantity_to_int(self.item.get('Quantity_Current', 0))
-            if max_qty == 0: max_qty = quantity_to_int(self.item.get('Current_Stock_Qty', 0))
-            unit = "Boîte/Kit"
+            self.max_qty = quantity_to_int(self.item.get('Quantity_Current', 0))
+            if self.max_qty == 0: self.max_qty = quantity_to_int(self.item.get('Current_Stock_Qty', 0))
+            unit = tr("inventory.dialogs.waste.unit_box")
         else:
-            max_qty = quantity_to_int(self.item.get('Remaining_Usage_Qty', 0))
-            unit = self.item.get('Usage_Unit', 'Test')
+            self.max_qty = quantity_to_int(self.item.get('Remaining_Usage_Qty', 0))
+            unit = self.item.get('Usage_Unit') or tr("inventory.dialogs.consumption.default_unit")
 
         self.qty_spin = QSpinBox()
-        self.qty_spin.setRange(1, max(1, max_qty))
+        self.qty_spin.setRange(1, max(1, self.max_qty))
         self.qty_spin.setSuffix(f" {unit}")
-        self.qty_spin.setValue(max_qty)
+        self.qty_spin.setValue(self.max_qty)
         
         self.reason_combo = QComboBox()
         for r in self.reasons:
             self.reason_combo.addItem(r.get('Reason_Name'), r.get('Reason_ID'))
             
         self.notes = QLineEdit()
-        self.notes.setPlaceholderText("Notes additionnelles...")
         
-        layout.addRow(f"Produit: {self.item.get('Product_Name')}", QLabel())
-        layout.addRow(f"Quantité disponible ({max_qty}):", self.qty_spin)
-        layout.addRow("Raison de la Mise au Rebut:", self.reason_combo)
-        layout.addRow("Notes:", self.notes)
+        self.lbl_row_prod = QLabel()
+        self.lbl_row_avail = QLabel()
+        self.lbl_row_reason = QLabel()
+        self.lbl_row_notes = QLabel()
+        layout.addRow(self.lbl_row_prod, QLabel())
+        layout.addRow(self.lbl_row_avail, self.qty_spin)
+        layout.addRow(self.lbl_row_reason, self.reason_combo)
+        layout.addRow(self.lbl_row_notes, self.notes)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("inventory.dialogs.waste.title"))
+        self.notes.setPlaceholderText(tr("inventory.dialogs.waste.notes_placeholder"))
+        self.lbl_row_prod.setText(tr("inventory.dialogs.waste.lbl_product", product=self.item.get('Product_Name')))
+        self.lbl_row_avail.setText(tr("inventory.dialogs.waste.lbl_avail_qty", max_qty=self.max_qty))
+        self.lbl_row_reason.setText(tr("inventory.dialogs.waste.lbl_reason"))
+        self.lbl_row_notes.setText(tr("inventory.dialogs.waste.lbl_notes"))
+        _retranslate_base_dialog_buttons(self)
 
     def get_data(self):
         return {
@@ -226,10 +286,12 @@ class WasteDialog(BaseDialog):
 # ==============================================================================
 class AdjustmentDialog(BaseDialog):
     def __init__(self, batch_data, reasons_list, parent=None):
-        super().__init__(f"Ajustement d'Inventaire (Correction) - {batch_data.get('Product_Name')}", parent)
+        super().__init__("", parent)
         self.batch = batch_data
         self.reasons = reasons_list
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QFormLayout(self.form_widget)
@@ -247,12 +309,25 @@ class AdjustmentDialog(BaseDialog):
             self.reason_combo.addItem(r.get('Reason_Name'), r.get('Reason_ID'))
             
         self.notes = QLineEdit()
-        self.notes.setPlaceholderText("Raison de la correction...")
         
-        layout.addRow("Quantité Actuelle dans le Système:", self.lbl_current)
-        layout.addRow("Quantité Physique (Nouvelle):", self.spin_new_qty)
-        layout.addRow("Raison de la Correction:", self.reason_combo)
-        layout.addRow("Notes:", self.notes)
+        self.lbl_row_curr = QLabel()
+        self.lbl_row_new = QLabel()
+        self.lbl_row_reason = QLabel()
+        self.lbl_row_notes = QLabel()
+        layout.addRow(self.lbl_row_curr, self.lbl_current)
+        layout.addRow(self.lbl_row_new, self.spin_new_qty)
+        layout.addRow(self.lbl_row_reason, self.reason_combo)
+        layout.addRow(self.lbl_row_notes, self.notes)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("inventory.dialogs.adjustment.title", product=self.batch.get('Product_Name')))
+        self.notes.setPlaceholderText(tr("inventory.dialogs.adjustment.notes_placeholder"))
+        self.lbl_row_curr.setText(tr("inventory.dialogs.adjustment.lbl_current_qty"))
+        self.lbl_row_new.setText(tr("inventory.dialogs.adjustment.lbl_new_qty"))
+        self.lbl_row_reason.setText(tr("inventory.dialogs.adjustment.lbl_reason"))
+        self.lbl_row_notes.setText(tr("inventory.dialogs.adjustment.lbl_notes"))
+        _retranslate_base_dialog_buttons(self)
 
     def get_data(self):
         current = quantity_to_int(self.lbl_current.text())
@@ -272,18 +347,27 @@ class AdjustmentDialog(BaseDialog):
 class BatchDetailsDialog(BaseDialog):
     """نافذة عرض تفاصيل المنتج والموقع (للقراءة فقط)"""
     def __init__(self, batch_data, parent=None):
-        title = f"Détails du Lot : {batch_data.get('Lot_Number', '---')}"
-        super().__init__(title, parent)
+        super().__init__("", parent)
         self.batch = batch_data
         self.resize(750, 600)
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def _groupbox_qss(self, obj_name, title_color, border_color):
+        side = "right: 10px;" if is_rtl() else "left: 10px;"
+        return (
+            f"QGroupBox#{obj_name} {{ font-weight: 700; color: {title_color}; border: 1px solid {border_color}; border-radius: 8px; margin-top: 10px; background: {CARD_BG}; }} "
+            f"QGroupBox#{obj_name}::title {{ subcontrol-origin: margin; {side} padding: 0 6px; }}"
+        )
 
     def init_ui(self):
         main_layout = QVBoxLayout(self.form_widget)
         main_layout.setSpacing(15)
+        self._label_bindings = []
 
-        def add_row(layout, label_text, value_text, is_bold=False, color=None):
-            lbl_key = QLabel(f"<b>{label_text} :</b>")
+        def add_row(layout, key, value_text, is_bold=False, color=None):
+            lbl_key = QLabel()
             lbl_val = QLabel(str(value_text))
             style = "font-size: 14px;"
             if is_bold: style += " font-weight: bold;"
@@ -291,73 +375,77 @@ class BatchDetailsDialog(BaseDialog):
             lbl_val.setStyleSheet(style)
             lbl_val.setTextInteractionFlags(Qt.TextSelectableByMouse)
             layout.addRow(lbl_key, lbl_val)
+            self._label_bindings.append((lbl_key, key))
 
         # 1. قسم المعلومات الأساسية
-        grp_basic = QGroupBox("Informations Produit")
-        grp_basic.setObjectName("BatchDetailBasicGroup")
-        grp_basic.setStyleSheet(f"QGroupBox#BatchDetailBasicGroup {{ font-weight: 700; color: {TEXT_PRIMARY}; border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px; margin-top: 10px; background: {CARD_BG}; }} QGroupBox#BatchDetailBasicGroup::title {{ subcontrol-origin: margin; left: 10px; padding: 0 6px; }}")
-        layout_basic = QFormLayout(grp_basic)
+        self.grp_basic = QGroupBox()
+        self.grp_basic.setObjectName("BatchDetailBasicGroup")
+        layout_basic = QFormLayout(self.grp_basic)
         
-        add_row(layout_basic, "Produit", self.batch.get('Product_Name', '---'), True, TEXT_PRIMARY)
-        add_row(layout_basic, "Marque", self.batch.get('Manuf_Name') or self.batch.get('Brand_Name', '---'))
-        add_row(layout_basic, "Code-Barres", self.batch.get('Internal_Barcode') or self.batch.get('Barcode', '---'))
-        main_layout.addWidget(grp_basic)
+        add_row(layout_basic, "inventory.dialogs.batch_details.lbl_product", self.batch.get('Product_Name', '---'), True, TEXT_PRIMARY)
+        add_row(layout_basic, "inventory.dialogs.batch_details.lbl_brand", self.batch.get('Manuf_Name') or self.batch.get('Brand_Name', '---'))
+        add_row(layout_basic, "inventory.dialogs.batch_details.lbl_barcode", self.batch.get('Internal_Barcode') or self.batch.get('Barcode', '---'))
+        main_layout.addWidget(self.grp_basic)
 
         # 2. قسم المخزون والموقع
-        grp_stock = QGroupBox("Stock & Emplacement")
-        grp_stock.setObjectName("BatchDetailStockGroup")
-        grp_stock.setStyleSheet(f"QGroupBox#BatchDetailStockGroup {{ font-weight: 700; color: {BRAND_TEAL}; border: 1px solid {BRAND_TEAL_BORDER}; border-radius: 8px; margin-top: 10px; background: {CARD_BG}; }} QGroupBox#BatchDetailStockGroup::title {{ subcontrol-origin: margin; left: 10px; padding: 0 6px; }}")
-        layout_stock = QFormLayout(grp_stock)
+        self.grp_stock = QGroupBox()
+        self.grp_stock.setObjectName("BatchDetailStockGroup")
+        layout_stock = QFormLayout(self.grp_stock)
 
-        lbl_loc = QLabel(str(self.batch.get('Location_Name', 'Non défini')))
-        lbl_loc.setStyleSheet(f"font-size: 15px; font-weight: 700; color: {BRAND_TEAL}; background-color: {BRAND_TEAL_TINT}; padding: 5px 8px; border-radius: 6px;")
-        layout_stock.addRow(QLabel("<b>EMPLACEMENT :</b>"), lbl_loc)
+        self.lbl_loc_key = QLabel()
+        self.lbl_loc = QLabel(str(self.batch.get('Location_Name') or tr("inventory.common.undefined")))
+        self.lbl_loc.setStyleSheet(f"font-size: 15px; font-weight: 700; color: {BRAND_TEAL}; background-color: {BRAND_TEAL_TINT}; padding: 5px 8px; border-radius: 6px;")
+        layout_stock.addRow(self.lbl_loc_key, self.lbl_loc)
 
-        add_row(layout_stock, "Quantite Actuelle", format_quantity(self.batch.get('Quantity_Current', 0)), True, STATUS_SUCCESS)
-        add_row(layout_stock, "Quantite Initiale", format_quantity(self.batch.get('Quantity_Initial', 0)))
-        add_row(layout_stock, "N° Lot", self.batch.get('Lot_Number', '---'), True)
-        
-        exp_date = str(self.batch.get('Expiry_Date', '---'))
-        color_exp = None
-        if self.batch.get('Expiry_Date'):
-            try:
-                ed = datetime.datetime.strptime(exp_date[:10], "%Y-%m-%d").date()
-                today = datetime.date.today()
-                if ed < today: color_exp = STATUS_DANGER
-                elif (ed - today).days <= 30: color_exp = STATUS_WARN
-            except: pass
-            
-        add_row(layout_stock, "Date Entrée (Système)", str(self.batch.get('Created_At', '---'))[:16])
-        main_layout.addWidget(grp_stock)
+        add_row(layout_stock, "inventory.dialogs.batch_details.lbl_qty_current", format_quantity(self.batch.get('Quantity_Current', 0)), True, STATUS_SUCCESS)
+        add_row(layout_stock, "inventory.dialogs.batch_details.lbl_qty_initial", format_quantity(self.batch.get('Quantity_Initial', 0)))
+        add_row(layout_stock, "inventory.dialogs.batch_details.lbl_lot", self.batch.get('Lot_Number', '---'), True)
+        add_row(layout_stock, "inventory.dialogs.batch_details.lbl_entry_date", str(self.batch.get('Created_At', '---'))[:16])
+        main_layout.addWidget(self.grp_stock)
 
         # 3. قسم المعلومات المالية والمراجع
-        grp_financial = QGroupBox("Données Financières & Références")
-        grp_financial.setObjectName("BatchDetailFinGroup")
-        grp_financial.setStyleSheet(f"QGroupBox#BatchDetailFinGroup {{ font-weight: 700; color: {TEXT_MUTED}; border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px; margin-top: 10px; background: {CARD_BG}; }} QGroupBox#BatchDetailFinGroup::title {{ subcontrol-origin: margin; left: 10px; padding: 0 6px; }}")
-        layout_fin = QFormLayout(grp_financial)
+        self.grp_financial = QGroupBox()
+        self.grp_financial.setObjectName("BatchDetailFinGroup")
+        layout_fin = QFormLayout(self.grp_financial)
         
         price_u = float(self.batch.get('Unit_Price_Received', 0))
         qty_curr = quantity_to_int(self.batch.get('Quantity_Current', 0))
         total_val = price_u * qty_curr
 
-        add_row(layout_fin, "Prix d'Achat", format_money(price_u, 'DA'))
-        add_row(layout_fin, "Valeur Totale (Stock Actuel)", format_money(total_val, 'DA'), True, TEXT_PRIMARY)
+        add_row(layout_fin, "inventory.dialogs.batch_details.lbl_buy_price", format_money(price_u, 'DA'))
+        add_row(layout_fin, "inventory.dialogs.batch_details.lbl_total_val", format_money(total_val, 'DA'), True, TEXT_PRIMARY)
 
         layout_fin.addRow(QLabel("----------"), QLabel(""))
-        add_row(layout_fin, "Réf. Bon de Commande (PO)", self.batch.get('PO_ID', '---'))
-        add_row(layout_fin, "Réf. Bon de Réception (BR)", self.batch.get('BR_ID', '---'))
-        main_layout.addWidget(grp_financial)
+        add_row(layout_fin, "inventory.dialogs.batch_details.lbl_ref_po", self.batch.get('PO_ID', '---'))
+        add_row(layout_fin, "inventory.dialogs.batch_details.lbl_ref_br", self.batch.get('BR_ID', '---'))
+        main_layout.addWidget(self.grp_financial)
 
         hbox = QHBoxLayout()
         hbox.addStretch()
         main_layout.addLayout(hbox)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("inventory.dialogs.batch_details.title", lot=self.batch.get('Lot_Number', '---')))
+        self.grp_basic.setTitle(tr("inventory.dialogs.batch_details.grp_basic"))
+        self.grp_basic.setStyleSheet(self._groupbox_qss("BatchDetailBasicGroup", TEXT_PRIMARY, BORDER_HAIRLINE))
+        self.grp_stock.setTitle(tr("inventory.dialogs.batch_details.grp_stock"))
+        self.grp_stock.setStyleSheet(self._groupbox_qss("BatchDetailStockGroup", BRAND_TEAL, BRAND_TEAL_BORDER))
+        self.grp_financial.setTitle(tr("inventory.dialogs.batch_details.grp_financial"))
+        self.grp_financial.setStyleSheet(self._groupbox_qss("BatchDetailFinGroup", TEXT_MUTED, BORDER_HAIRLINE))
+        self.lbl_loc_key.setText(f"<b>{tr('inventory.dialogs.batch_details.lbl_location_upper')}</b>")
+        if not self.batch.get('Location_Name'):
+            self.lbl_loc.setText(tr("inventory.common.undefined"))
+        for lbl_key, key in self._label_bindings:
+            lbl_key.setText(f"<b>{tr(key)} :</b>")
+        _retranslate_base_dialog_buttons(self)
 
 # ==============================================================================
 # 6. Inventory Dispatch Dialog (الحل النهائي لمشكلة المسح الضوئي)
 # ==============================================================================
 class InventoryDispatchDialog(BaseDialog):
     def __init__(self, products_in_stock, location_manager, parent=None):
-        super().__init__("Distributeur de Stock (Scan Rapide Auto)", parent)
+        super().__init__("", parent)
         self.products = products_in_stock  
         self.location_manager = location_manager
         self.dispatch_data = [] 
@@ -369,6 +457,8 @@ class InventoryDispatchDialog(BaseDialog):
 
         self.resize(1200, 700)
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QVBoxLayout(self.form_widget)
@@ -382,7 +472,6 @@ class InventoryDispatchDialog(BaseDialog):
         search_layout.setContentsMargins(12, 10, 12, 10)
         
         self.item_search = BarcodeLineEdit()
-        self.item_search.setPlaceholderText("Scannez le code-barres ici (Entrée Auto)...")
         self.item_search.setMinimumHeight(48)
         self._item_search_base_qss = f"""
             QLineEdit {{
@@ -395,22 +484,21 @@ class InventoryDispatchDialog(BaseDialog):
         
         self.item_search.textChanged.connect(self.on_text_changed)
         
-        btn_manual = QPushButton("Chercher")
-        btn_manual.setMinimumHeight(48)
-        btn_manual.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_manual.clicked.connect(self.process_scan_buffer)
+        self.btn_manual = QPushButton()
+        self.btn_manual.setMinimumHeight(48)
+        self.btn_manual.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_manual.clicked.connect(self.process_scan_buffer)
 
-        search_layout.addWidget(QLabel("<b>SCANNER :</b>"))
+        self.lbl_scanner = QLabel()
+        search_layout.addWidget(self.lbl_scanner)
         search_layout.addWidget(self.item_search, 1)
-        search_layout.addWidget(btn_manual)
+        search_layout.addWidget(self.btn_manual)
         
         layout.addWidget(search_frame)
 
         # 2. الجدول
         self.stack_table = QTableWidget()
-        cols = ["Produit", "Code-Barres", "Lot", "Emplacement", "Action", "Destination", "Qté", "Suppr."]
-        self.stack_table.setColumnCount(len(cols))
-        self.stack_table.setHorizontalHeaderLabels(cols)
+        self.stack_table.setColumnCount(8)
         
         header = self.stack_table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.Stretch)
@@ -425,7 +513,7 @@ class InventoryDispatchDialog(BaseDialog):
 
         # 3. الأزرار السفلية
         btn_layout = QHBoxLayout()
-        self.btn_process = QPushButton("Exécuter les opérations")
+        self.btn_process = QPushButton()
         self.btn_process.setMinimumHeight(42)
         self.btn_process.setStyleSheet(PRIMARY_CTA_QSS)
         self.btn_process.clicked.connect(self.process_all)
@@ -435,6 +523,45 @@ class InventoryDispatchDialog(BaseDialog):
         layout.addLayout(btn_layout)
 
         QTimer.singleShot(100, self.item_search.setFocus)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("inventory.dialogs.inventory_dispatch.title"))
+        self.item_search.setPlaceholderText(tr("inventory.dialogs.inventory_dispatch.search_placeholder"))
+        self.btn_manual.setText(tr("inventory.dialogs.inventory_dispatch.btn_search"))
+        self.lbl_scanner.setText(tr("inventory.dialogs.inventory_dispatch.lbl_scanner"))
+        self.stack_table.setHorizontalHeaderLabels([
+            tr("inventory.dialogs.inventory_dispatch.headers.product"),
+            tr("inventory.dialogs.inventory_dispatch.headers.barcode"),
+            tr("inventory.dialogs.inventory_dispatch.headers.lot"),
+            tr("inventory.dialogs.inventory_dispatch.headers.location"),
+            tr("inventory.dialogs.inventory_dispatch.headers.action"),
+            tr("inventory.dialogs.inventory_dispatch.headers.destination"),
+            tr("inventory.dialogs.inventory_dispatch.headers.qty"),
+            tr("inventory.dialogs.inventory_dispatch.headers.delete"),
+        ])
+        self.btn_process.setText(tr("inventory.dialogs.inventory_dispatch.btn_execute"))
+        for r in range(self.stack_table.rowCount()):
+            combo = self.stack_table.cellWidget(r, 4)
+            loc_picker = self.stack_table.cellWidget(r, 5)
+            btn_del = self.stack_table.cellWidget(r, 7)
+            if isinstance(combo, QComboBox):
+                for idx in range(combo.count()):
+                    code = combo.itemData(idx)
+                    if code == "Consume":
+                        combo.setItemText(idx, tr("inventory.dialogs.inventory_dispatch.action_consume"))
+                    elif code == "Transfer":
+                        combo.setItemText(idx, tr("inventory.dialogs.inventory_dispatch.action_transfer"))
+                if loc_picker is not None:
+                    is_tr = combo.currentData() == "Transfer"
+                    set_enabled_with_reason(
+                        loc_picker, is_tr,
+                        tr("inventory.dialogs.inventory_dispatch.loc_disabled_tip"),
+                        tr("inventory.dialogs.inventory_dispatch.loc_enabled_tip"),
+                    )
+            if btn_del is not None:
+                btn_del.setToolTip(tr("inventory.common.remove_row"))
+        _retranslate_base_dialog_buttons(self)
 
     def on_text_changed(self, text):
         if not text: return
@@ -492,23 +619,24 @@ class InventoryDispatchDialog(BaseDialog):
         self.stack_table.setItem(row, 3, QTableWidgetItem(batch.get('Location_Name', '---')))
 
         combo_action = QComboBox()
-        combo_action.addItems(["Consommation", "Transfert"])
+        combo_action.addItem(tr("inventory.dialogs.inventory_dispatch.action_consume"), "Consume")
+        combo_action.addItem(tr("inventory.dialogs.inventory_dispatch.action_transfer"), "Transfer")
         self.stack_table.setCellWidget(row, 4, combo_action)
 
         loc_picker = LocationTreeComboBox(self.location_manager)
         set_enabled_with_reason(
             loc_picker, False,
-            "Sélectionnez « Transfert » dans Action pour choisir un emplacement de destination."
+            tr("inventory.dialogs.inventory_dispatch.loc_disabled_tip"),
         )
         loc_picker.setStyleSheet("border: none; background: transparent; color: transparent;")
         self.stack_table.setCellWidget(row, 5, loc_picker)
 
         def toggle_loc(idx):
-            is_transfer = (idx == 1)
+            is_transfer = (combo_action.itemData(idx) == "Transfer")
             set_enabled_with_reason(
                 loc_picker, is_transfer,
-                "Sélectionnez « Transfert » dans Action pour choisir un emplacement de destination.",
-                "Choisir l'emplacement de destination"
+                tr("inventory.dialogs.inventory_dispatch.loc_disabled_tip"),
+                tr("inventory.dialogs.inventory_dispatch.loc_enabled_tip"),
             )
             loc_picker.setStyleSheet("" if is_transfer else "border: none; background: transparent; color: transparent;")
         
@@ -521,7 +649,7 @@ class InventoryDispatchDialog(BaseDialog):
         self.stack_table.setCellWidget(row, 6, spin_qty)
 
         btn_del = QPushButton("✕")
-        btn_del.setToolTip("Retirer cette ligne")
+        btn_del.setToolTip(tr("inventory.common.remove_row"))
         btn_del.setStyleSheet(f"color: {STATUS_DANGER}; border: none; font-weight: 700; font-size: 15px; background: transparent;")
         btn_del.clicked.connect(lambda: self.stack_table.removeRow(self.stack_table.currentRow()))
         self.stack_table.setCellWidget(row, 7, btn_del)
@@ -543,25 +671,25 @@ class InventoryDispatchDialog(BaseDialog):
 
         for r in range(self.stack_table.rowCount()):
             meta = self.stack_table.item(r, 0).data(Qt.UserRole)
-            action = self.stack_table.cellWidget(r, 4).currentText()
+            action_code = self.stack_table.cellWidget(r, 4).currentData()
             qty = self.stack_table.cellWidget(r, 6).value()
             
             dest_id = None
-            if action == "Transfert":
+            if action_code == "Transfer":
                 dest_id = self.stack_table.cellWidget(r, 5).get_current_location_id()
                 if not dest_id:
-                    errors.append(f"{meta['Product_Name']}: Destination manquante")
+                    errors.append(tr("inventory.dialogs.inventory_dispatch.err_missing_dest", product=meta['Product_Name']))
                     continue
             
             self.dispatch_data.append({
                 "Batch_ID": meta['Batch_ID'],
-                "Action": "Consume" if action == "Consommation" else "Transfer",
+                "Action": "Consume" if action_code == "Consume" else "Transfer",
                 "Qty": qty,
                 "Dest_ID": dest_id
             })
 
         if errors:
-            QMessageBox.warning(self, "Erreur", "\n".join(errors))
+            QMessageBox.warning(self, tr("common.error"), "\n".join(errors))
             return
 
         self.accept()
@@ -578,8 +706,7 @@ class UnpackTransferDialog(BaseDialog):
     Mise en page optimisée en 2 colonnes (largeur) pour une parfaite lisibilité sur tous types d'écrans (y compris HD 1280x720).
     """
     def __init__(self, batch_data, location_manager, product_manager=None, batch_manager=None, parent=None):
-        prod_name = batch_data.get('Product_Name', 'Produit')
-        super().__init__(f"Déconditionnement et Transfert - {prod_name}", parent)
+        super().__init__("", parent)
         self.batch = batch_data
         self.location_manager = location_manager
         self.product_manager = product_manager
@@ -588,9 +715,11 @@ class UnpackTransferDialog(BaseDialog):
         # Charger la hiérarchie des unités et facteurs depuis Données de Base
         self.prod_units = self._load_product_units()
 
-        self.resize(860, 520)
-        self.setMinimumSize(780, 460)
+        self.resize(840, 520)
+        self.setMinimumSize(580, 380)
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _load_product_units(self):
         prod_id = self.batch.get('Product_ID')
@@ -604,8 +733,8 @@ class UnpackTransferDialog(BaseDialog):
         if not p:
             p = self.batch
 
-        ordering_unit = str(p.get('Ordering_Unit') or 'Carton').strip()
-        stock_unit = str(p.get('Stock_Unit') or 'Boîte').strip()
+        ordering_unit = str(p.get('Ordering_Unit') or tr("inventory.dialogs.unpack_transfer.unit_carton")).strip()
+        stock_unit = str(p.get('Stock_Unit') or tr("inventory.dialogs.unpack_transfer.unit_box")).strip()
 
         try:
             stock_qty_per_order = float(p.get('Stock_Qty_Per_Order_Unit') or 1.0)
@@ -614,9 +743,9 @@ class UnpackTransferDialog(BaseDialog):
         except Exception:
             stock_qty_per_order = 1.0
 
-        usage_unit = str(p.get('Usage_Unit') or 'Pièce').strip()
+        usage_unit = str(p.get('Usage_Unit') or tr("inventory.dialogs.unpack_transfer.unit_piece")).strip()
         if not usage_unit or usage_unit.lower() in ('none', 'null'):
-            usage_unit = 'Pièce'
+            usage_unit = tr("inventory.dialogs.unpack_transfer.unit_piece")
 
         try:
             usage_qty_per_stock = float(p.get('Usage_Qty_Per_Stock_Unit') or 1.0)
@@ -632,6 +761,22 @@ class UnpackTransferDialog(BaseDialog):
             'Usage_Unit': usage_unit,
             'Usage_Qty_Per_Stock_Unit': usage_qty_per_stock
         }
+
+    def _preview_frame_qss(self):
+        border_side = "border-right" if is_rtl() else "border-left"
+        return f"""
+            QFrame#UnpackPreviewFrame {{
+                background-color: #eef9f6;
+                border: none;
+                {border_side}: 3px solid #007572;
+                border-radius: 4px;
+                padding: 8px;
+            }}
+            QFrame#UnpackPreviewFrame QLabel {{
+                border: none;
+                background: transparent;
+            }}
+        """
 
     def init_ui(self):
         self.setObjectName("UnpackTransferDialog")
@@ -685,41 +830,36 @@ class UnpackTransferDialog(BaseDialog):
         left_layout.setSpacing(10)
 
         # 1. Lot Source & Référentiel Produit
-        src_group = QGroupBox("Informations du Lot Source")
-        src_layout = QFormLayout(src_group)
+        self.src_group = QGroupBox()
+        src_layout = QFormLayout(self.src_group)
         src_layout.setVerticalSpacing(8)
         src_layout.setHorizontalSpacing(10)
 
         self.lbl_prod = QLabel(f"<b>{self.batch.get('Product_Name', '---')}</b>")
-        self.lbl_lot = QLabel(f"{self.batch.get('Lot_Number', '---')} (Exp: {str(self.batch.get('Expiry_Date', '---'))[:10]})")
-        self.lbl_curr_loc = QLabel(f"{self.batch.get('Location_Name', 'Inconnu')}")
+        self.lbl_lot = QLabel()
+        self.lbl_curr_loc = QLabel(f"{self.batch.get('Location_Name') or tr('inventory.common.unknown')}")
 
-        self.current_source_unit = self.batch.get('Stock_Unit') or self.prod_units['Stock_Unit'] or 'Boîte'
+        self.current_source_unit = self.batch.get('Stock_Unit') or self.prod_units['Stock_Unit'] or tr("inventory.dialogs.unpack_transfer.unit_box")
         curr_stock = quantity_to_int(self.batch.get('Quantity_Current', 0))
         self.lbl_stock_avail = QLabel(f"<b style='color: {STATUS_SUCCESS}; font-size: 13px;'>{format_quantity(curr_stock)} {self.current_source_unit}</b>")
 
-        src_layout.addRow("Produit :", self.lbl_prod)
-        src_layout.addRow("N° de Lot :", self.lbl_lot)
-        src_layout.addRow("Emplacement Actuel :", self.lbl_curr_loc)
-        src_layout.addRow("Stock Disponible :", self.lbl_stock_avail)
+        self.lbl_src_prod_key = QLabel()
+        self.lbl_src_lot_key = QLabel()
+        self.lbl_src_loc_key = QLabel()
+        self.lbl_src_stock_key = QLabel()
+        src_layout.addRow(self.lbl_src_prod_key, self.lbl_prod)
+        src_layout.addRow(self.lbl_src_lot_key, self.lbl_lot)
+        src_layout.addRow(self.lbl_src_loc_key, self.lbl_curr_loc)
+        src_layout.addRow(self.lbl_src_stock_key, self.lbl_stock_avail)
 
-        # Référentiel Données de Base (Badge compact)
-        ou = self.prod_units['Ordering_Unit']
-        su = self.prod_units['Stock_Unit']
-        sq = self.prod_units['Stock_Qty_Per_Order_Unit']
-        uu = self.prod_units['Usage_Unit']
-        uq = self.prod_units['Usage_Qty_Per_Stock_Unit']
-
-        ref_badge = QLabel(
-            f"<b>Référentiel :</b> 1 {ou} = {sq:g} {su} &nbsp;|&nbsp; 1 {su} = {uq:g} {uu}"
-        )
-        ref_badge.setStyleSheet(f"background-color: {STATUS_INFO_BG}; border: 1px solid {STATUS_INFO_BORDER}; border-radius: 6px; padding: 5px 8px; color: {STATUS_INFO}; font-size: 11px;")
-        src_layout.addRow("", ref_badge)
-        left_layout.addWidget(src_group)
+        self.ref_badge = QLabel()
+        self.ref_badge.setStyleSheet(f"background-color: {STATUS_INFO_BG}; border: 1px solid {STATUS_INFO_BORDER}; border-radius: 6px; padding: 5px 8px; color: {STATUS_INFO}; font-size: 11px;")
+        src_layout.addRow(QLabel(), self.ref_badge)
+        left_layout.addWidget(self.src_group)
 
         # 2. Emplacement Destination & Traçabilité
-        dest_group = QGroupBox("Destination et Traçabilité")
-        dest_layout = QFormLayout(dest_group)
+        self.dest_group = QGroupBox()
+        dest_layout = QFormLayout(self.dest_group)
         dest_layout.setVerticalSpacing(8)
         dest_layout.setHorizontalSpacing(10)
 
@@ -732,12 +872,10 @@ class UnpackTransferDialog(BaseDialog):
         bc_layout.setSpacing(6)
 
         self.inp_barcode = QLineEdit()
-        self.inp_barcode.setPlaceholderText("Laisser vide pour auto-générer (EAN-13) ou saisir")
         self.inp_barcode.textChanged.connect(self._on_barcode_text_changed)
 
-        self.btn_gen_barcode = QPushButton("Générer")
+        self.btn_gen_barcode = QPushButton()
         self.btn_gen_barcode.setCursor(Qt.PointingHandCursor)
-        self.btn_gen_barcode.setToolTip("Générer un code-barres EAN-13 interne unique")
         self.btn_gen_barcode.setMinimumHeight(34)
         self.btn_gen_barcode.setStyleSheet(PRIMARY_CTA_QSS)
         self.btn_gen_barcode.clicked.connect(self._on_generate_barcode)
@@ -745,7 +883,7 @@ class UnpackTransferDialog(BaseDialog):
         bc_layout.addWidget(self.inp_barcode, 1)
         bc_layout.addWidget(self.btn_gen_barcode)
 
-        self.lbl_barcode_status = QLabel("Un code EAN-13 unique sera généré automatiquement si vide.")
+        self.lbl_barcode_status = QLabel()
         self.lbl_barcode_status.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11px;")
 
         # Options d'impression
@@ -754,31 +892,26 @@ class UnpackTransferDialog(BaseDialog):
         print_layout.setContentsMargins(0, 0, 0, 0)
         print_layout.setSpacing(8)
 
-        self.cb_print = QCheckBox("Imprimer l'étiquette")
+        self.cb_print = QCheckBox()
         self.cb_print.setChecked(True)
 
         self.spin_copies = QSpinBox()
         self.spin_copies.setRange(1, 100)
         self.spin_copies.setValue(1)
-        self.spin_copies.setSuffix(" copie(s)")
-        set_enabled_with_reason(self.spin_copies, self.cb_print.isChecked(), "Cochez « Imprimer l'étiquette » pour définir le nombre de copies.")
-        self.cb_print.toggled.connect(
-            lambda checked: set_enabled_with_reason(
-                self.spin_copies, checked,
-                "Cochez « Imprimer l'étiquette » pour définir le nombre de copies.",
-                "Nombre d'étiquettes à imprimer",
-            )
-        )
+        self.cb_print.toggled.connect(self._update_print_copies_state)
 
         print_layout.addWidget(self.cb_print)
         print_layout.addWidget(self.spin_copies)
         print_layout.addStretch()
 
-        dest_layout.addRow("Emplacement Destination * :", self.dest_combo)
-        dest_layout.addRow("Code-Barres Spécifique :", bc_container)
-        dest_layout.addRow("", self.lbl_barcode_status)
-        dest_layout.addRow("Impression :", print_container)
-        left_layout.addWidget(dest_group)
+        self.lbl_dest_key = QLabel()
+        self.lbl_bc_key = QLabel()
+        self.lbl_print_key = QLabel()
+        dest_layout.addRow(self.lbl_dest_key, self.dest_combo)
+        dest_layout.addRow(self.lbl_bc_key, bc_container)
+        dest_layout.addRow(QLabel(), self.lbl_barcode_status)
+        dest_layout.addRow(self.lbl_print_key, print_container)
+        left_layout.addWidget(self.dest_group)
         left_layout.addStretch()
 
         cols_layout.addWidget(left_widget, 1)
@@ -793,36 +926,20 @@ class UnpackTransferDialog(BaseDialog):
         right_layout.setSpacing(10)
 
         # 3. Paramètres de Déconditionnement
-        decond_group = QGroupBox("Ordre de Déconditionnement")
-        decond_layout = QVBoxLayout(decond_group)
+        self.decond_group = QGroupBox()
+        decond_layout = QVBoxLayout(self.decond_group)
         decond_layout.setSpacing(8)
 
         # Modèle préconfiguré
         preset_row = QHBoxLayout()
         preset_row.setSpacing(8)
-        lbl_preset = QLabel("Modèle Préconfiguré :")
-        lbl_preset.setMinimumWidth(130)
+        self.lbl_preset = QLabel()
+        self.lbl_preset.setMinimumWidth(130)
         self.combo_preset = QComboBox()
-
-        self.combo_preset.addItem(
-            f"Vers Unité Détail ({uu}) — Ratio : 1 {su} = {uq:g} {uu}",
-            {"target_unit": uu, "factor": uq, "source_unit": su}
-        )
-        if sq > 1 and su.lower() != ou.lower():
-            self.combo_preset.addItem(
-                f"Vers Unité Stockage ({su}) — Ratio : 1 {ou} = {sq:g} {su}",
-                {"target_unit": su, "factor": sq, "source_unit": ou}
-            )
-        if sq > 1 and uq > 1:
-            direct_ratio = sq * uq
-            self.combo_preset.addItem(
-                f"Direct Commande -> Détail ({uu}) — Ratio : 1 {ou} = {direct_ratio:g} {uu}",
-                {"target_unit": uu, "factor": direct_ratio, "source_unit": ou}
-            )
-        self.combo_preset.addItem("Saisie Personnalisée (Libre)", None)
+        self._populate_presets()
         self.combo_preset.currentIndexChanged.connect(self._on_preset_changed)
 
-        preset_row.addWidget(lbl_preset)
+        preset_row.addWidget(self.lbl_preset)
         preset_row.addWidget(self.combo_preset, 1)
         decond_layout.addLayout(preset_row)
 
@@ -831,7 +948,7 @@ class UnpackTransferDialog(BaseDialog):
         grid_params.setHorizontalSpacing(12)
         grid_params.setVerticalSpacing(4)
 
-        self.lbl_qty_to_unpack = QLabel(f"Quantité à Sortir ({self.current_source_unit}) * :")
+        self.lbl_qty_to_unpack = QLabel()
         self.lbl_qty_to_unpack.setStyleSheet("font-weight: 500; font-size: 12px; color: #2c3e50;")
 
         self.spin_qty = QSpinBox()
@@ -841,18 +958,17 @@ class UnpackTransferDialog(BaseDialog):
         self.spin_qty.setSuffix(f" {self.current_source_unit}")
         self.spin_qty.valueChanged.connect(self._recalculate_preview)
 
-        lbl_factor = QLabel("Facteur de Conversion (x) * :")
-        lbl_factor.setStyleSheet("font-weight: 500; font-size: 12px; color: #2c3e50;")
+        self.lbl_factor = QLabel()
+        self.lbl_factor.setStyleSheet("font-weight: 500; font-size: 12px; color: #2c3e50;")
 
         self.spin_factor = QDoubleSpinBox()
         self.spin_factor.setRange(0.01, 1000000.0)
         self.spin_factor.setDecimals(2)
-        self.spin_factor.setValue(uq)
-        self.spin_factor.setToolTip("Facteur pré-rempli modifiable manuellement.")
+        self.spin_factor.setValue(self.prod_units['Usage_Qty_Per_Stock_Unit'])
         self.spin_factor.valueChanged.connect(self._recalculate_preview)
 
         grid_params.addWidget(self.lbl_qty_to_unpack, 0, 0)
-        grid_params.addWidget(lbl_factor, 0, 1)
+        grid_params.addWidget(self.lbl_factor, 0, 1)
         grid_params.addWidget(self.spin_qty, 1, 0)
         grid_params.addWidget(self.spin_factor, 1, 1)
         decond_layout.addLayout(grid_params)
@@ -860,38 +976,25 @@ class UnpackTransferDialog(BaseDialog):
         # Nom Unité Détail
         unit_row = QHBoxLayout()
         unit_row.setSpacing(8)
-        lbl_target_unit = QLabel("Nom Unité Détail * :")
-        lbl_target_unit.setMinimumWidth(130)
-        self.inp_target_unit = QLineEdit(uu)
-        self.inp_target_unit.setPlaceholderText("Ex: Pièce, Flacon, Sachet, Test...")
+        self.lbl_target_unit = QLabel()
+        self.lbl_target_unit.setMinimumWidth(130)
+        self.inp_target_unit = QLineEdit(self.prod_units['Usage_Unit'])
         self.inp_target_unit.textChanged.connect(self._recalculate_preview)
-        unit_row.addWidget(lbl_target_unit)
+        unit_row.addWidget(self.lbl_target_unit)
         unit_row.addWidget(self.inp_target_unit, 1)
         decond_layout.addLayout(unit_row)
 
-        right_layout.addWidget(decond_group)
+        right_layout.addWidget(self.decond_group)
 
         # 4. Aperçu du Résultat
-        prev_group = QGroupBox("Aperçu du Résultat")
-        prev_layout = QVBoxLayout(prev_group)
+        self.prev_group = QGroupBox()
+        prev_layout = QVBoxLayout(self.prev_group)
         prev_layout.setSpacing(6)
 
-        prev_frame = QFrame()
-        prev_frame.setObjectName("UnpackPreviewFrame")
-        prev_frame.setStyleSheet("""
-            QFrame#UnpackPreviewFrame {
-                background-color: #eef9f6;
-                border: none;
-                border-left: 3px solid #007572;
-                border-radius: 4px;
-                padding: 8px;
-            }
-            QFrame#UnpackPreviewFrame QLabel {
-                border: none;
-                background: transparent;
-            }
-        """)
-        pf_layout = QVBoxLayout(prev_frame)
+        self.prev_frame = QFrame()
+        self.prev_frame.setObjectName("UnpackPreviewFrame")
+        self.prev_frame.setStyleSheet(self._preview_frame_qss())
+        pf_layout = QVBoxLayout(self.prev_frame)
         pf_layout.setSpacing(6)
         pf_layout.setContentsMargins(6, 6, 6, 6)
 
@@ -905,14 +1008,14 @@ class UnpackTransferDialog(BaseDialog):
         pf_layout.addWidget(self.lbl_result_qty)
         pf_layout.addWidget(self.lbl_result_cost)
         pf_layout.addWidget(self.lbl_result_remain)
-        prev_layout.addWidget(prev_frame)
+        prev_layout.addWidget(self.prev_frame)
 
-        lbl_note = QLabel("<i>Le coût et le prix de vente unitaire sont automatiquement calculés et rattachés au nouveau lot magasin.</i>")
-        lbl_note.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11px;")
-        lbl_note.setWordWrap(True)
-        prev_layout.addWidget(lbl_note)
+        self.lbl_note = QLabel()
+        self.lbl_note.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11px;")
+        self.lbl_note.setWordWrap(True)
+        prev_layout.addWidget(self.lbl_note)
 
-        right_layout.addWidget(prev_group)
+        right_layout.addWidget(self.prev_group)
         right_layout.addStretch()
 
         cols_layout.addWidget(right_widget, 1)
@@ -921,6 +1024,98 @@ class UnpackTransferDialog(BaseDialog):
         outer_layout.addWidget(scroll)
 
         self._recalculate_preview()
+
+    def _populate_presets(self):
+        curr_idx = self.combo_preset.currentIndex() if self.combo_preset.count() > 0 else 0
+        self.combo_preset.blockSignals(True)
+        self.combo_preset.clear()
+        ou = self.prod_units['Ordering_Unit']
+        su = self.prod_units['Stock_Unit']
+        sq = self.prod_units['Stock_Qty_Per_Order_Unit']
+        uu = self.prod_units['Usage_Unit']
+        uq = self.prod_units['Usage_Qty_Per_Stock_Unit']
+        self.combo_preset.addItem(
+            tr("inventory.dialogs.unpack_transfer.preset_detail", uu=uu, su=su, uq=f"{uq:g}"),
+            {"target_unit": uu, "factor": uq, "source_unit": su},
+        )
+        if sq > 1 and su.lower() != ou.lower():
+            self.combo_preset.addItem(
+                tr("inventory.dialogs.unpack_transfer.preset_stock", su=su, ou=ou, sq=f"{sq:g}"),
+                {"target_unit": su, "factor": sq, "source_unit": ou},
+            )
+        if sq > 1 and uq > 1:
+            direct_ratio = sq * uq
+            self.combo_preset.addItem(
+                tr("inventory.dialogs.unpack_transfer.preset_direct", uu=uu, ou=ou, ratio=f"{direct_ratio:g}"),
+                {"target_unit": uu, "factor": direct_ratio, "source_unit": ou},
+            )
+        self.combo_preset.addItem(tr("inventory.dialogs.unpack_transfer.preset_custom"), None)
+        if 0 <= curr_idx < self.combo_preset.count():
+            self.combo_preset.setCurrentIndex(curr_idx)
+        self.combo_preset.blockSignals(False)
+
+    def _update_print_copies_state(self, checked=None):
+        is_checked = self.cb_print.isChecked() if checked is None else bool(checked)
+        set_enabled_with_reason(
+            self.spin_copies,
+            is_checked,
+            tr("inventory.dialogs.unpack_transfer.copies_disabled_tip"),
+            tr("inventory.dialogs.unpack_transfer.copies_enabled_tip"),
+        )
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        prod_name = self.batch.get('Product_Name') or tr("inventory.common.product")
+        self.setWindowTitle(tr("inventory.dialogs.unpack_transfer.title", product=prod_name))
+        self.src_group.setTitle(tr("inventory.dialogs.unpack_transfer.grp_source"))
+        self.lbl_src_prod_key.setText(tr("inventory.dialogs.unpack_transfer.lbl_product"))
+        self.lbl_src_lot_key.setText(tr("inventory.dialogs.unpack_transfer.lbl_lot"))
+        self.lbl_src_loc_key.setText(tr("inventory.dialogs.unpack_transfer.lbl_curr_loc"))
+        self.lbl_src_stock_key.setText(tr("inventory.dialogs.unpack_transfer.lbl_stock_avail"))
+        self.lbl_lot.setText(
+            tr(
+                "inventory.dialogs.unpack_transfer.lot_exp_fmt",
+                lot=self.batch.get('Lot_Number', '---'),
+                exp=str(self.batch.get('Expiry_Date', '---'))[:10],
+            )
+        )
+        if not self.batch.get('Location_Name'):
+            self.lbl_curr_loc.setText(tr("inventory.common.unknown"))
+        ou = self.prod_units['Ordering_Unit']
+        su = self.prod_units['Stock_Unit']
+        sq = self.prod_units['Stock_Qty_Per_Order_Unit']
+        uu = self.prod_units['Usage_Unit']
+        uq = self.prod_units['Usage_Qty_Per_Stock_Unit']
+        self.ref_badge.setText(
+            tr("inventory.dialogs.unpack_transfer.ref_badge_html", ou=ou, sq=f"{sq:g}", su=su, uq=f"{uq:g}", uu=uu)
+        )
+
+        self.dest_group.setTitle(tr("inventory.dialogs.unpack_transfer.grp_dest"))
+        self.lbl_dest_key.setText(tr("inventory.dialogs.unpack_transfer.lbl_dest"))
+        self.lbl_bc_key.setText(tr("inventory.dialogs.unpack_transfer.lbl_barcode"))
+        self.lbl_print_key.setText(tr("inventory.dialogs.unpack_transfer.lbl_print"))
+        self.inp_barcode.setPlaceholderText(tr("inventory.dialogs.unpack_transfer.barcode_placeholder"))
+        self.btn_gen_barcode.setText(tr("inventory.dialogs.unpack_transfer.btn_gen_barcode"))
+        self.btn_gen_barcode.setToolTip(tr("inventory.dialogs.unpack_transfer.btn_gen_barcode_tip"))
+        self._on_barcode_text_changed(self.inp_barcode.text())
+        self.cb_print.setText(tr("inventory.dialogs.unpack_transfer.chk_print"))
+        self.spin_copies.setSuffix(tr("inventory.dialogs.unpack_transfer.copies_suffix"))
+        self._update_print_copies_state()
+
+        self.decond_group.setTitle(tr("inventory.dialogs.unpack_transfer.grp_order"))
+        self.lbl_preset.setText(tr("inventory.dialogs.unpack_transfer.lbl_preset"))
+        self._populate_presets()
+        self.lbl_qty_to_unpack.setText(tr("inventory.dialogs.unpack_transfer.lbl_qty_to_unpack", unit=self.current_source_unit))
+        self.lbl_factor.setText(tr("inventory.dialogs.unpack_transfer.lbl_factor"))
+        self.spin_factor.setToolTip(tr("inventory.dialogs.unpack_transfer.factor_tip"))
+        self.lbl_target_unit.setText(tr("inventory.dialogs.unpack_transfer.lbl_target_unit"))
+        self.inp_target_unit.setPlaceholderText(tr("inventory.dialogs.unpack_transfer.target_unit_placeholder"))
+
+        self.prev_group.setTitle(tr("inventory.dialogs.unpack_transfer.grp_preview"))
+        self.prev_frame.setStyleSheet(self._preview_frame_qss())
+        self.lbl_note.setText(tr("inventory.dialogs.unpack_transfer.preview_note_html"))
+        self._recalculate_preview()
+        _retranslate_base_dialog_buttons(self)
 
     def _on_generate_barcode(self):
         new_bc = None
@@ -943,7 +1138,7 @@ class UnpackTransferDialog(BaseDialog):
     def _on_barcode_text_changed(self, text):
         clean_code = text.strip()
         if not clean_code:
-            self.lbl_barcode_status.setText("Un code EAN-13 unique sera généré automatiquement si vide.")
+            self.lbl_barcode_status.setText(tr("inventory.dialogs.unpack_transfer.barcode_auto_status"))
             self.lbl_barcode_status.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11px;")
             return
 
@@ -951,24 +1146,24 @@ class UnpackTransferDialog(BaseDialog):
             try:
                 is_avail, err = self.batch_manager.is_barcode_available(clean_code)
                 if is_avail:
-                    self.lbl_barcode_status.setText("Code-barres valide et disponible.")
+                    self.lbl_barcode_status.setText(tr("inventory.dialogs.unpack_transfer.barcode_valid_status"))
                     self.lbl_barcode_status.setStyleSheet(f"color: {STATUS_SUCCESS}; font-size: 11px; font-weight: 700;")
                 else:
                     self.lbl_barcode_status.setText(f"{err}")
                     self.lbl_barcode_status.setStyleSheet(f"color: {STATUS_DANGER}; font-size: 11px; font-weight: 700;")
             except Exception as e:
-                self.lbl_barcode_status.setText(f"Erreur de validation : {e}")
+                self.lbl_barcode_status.setText(tr("inventory.dialogs.unpack_transfer.barcode_err_status", error=e))
                 self.lbl_barcode_status.setStyleSheet(f"color: {STATUS_WARN}; font-size: 11px;")
 
     def _on_preset_changed(self, index):
         data = self.combo_preset.currentData()
         if data:
-            target_unit = data.get('target_unit', 'Pièce')
+            target_unit = data.get('target_unit') or tr("inventory.dialogs.unpack_transfer.unit_piece")
             factor = float(data.get('factor', 1.0))
             source_unit = data.get('source_unit', self.current_source_unit)
 
             self.current_source_unit = source_unit
-            self.lbl_qty_to_unpack.setText(f"Quantité à Sortir ({source_unit}) * :")
+            self.lbl_qty_to_unpack.setText(tr("inventory.dialogs.unpack_transfer.lbl_qty_to_unpack", unit=source_unit))
             self.inp_target_unit.setText(target_unit)
             self.spin_factor.setValue(factor)
             self.spin_qty.setSuffix(f" {source_unit}")
@@ -978,7 +1173,7 @@ class UnpackTransferDialog(BaseDialog):
     def _recalculate_preview(self):
         qty_src = self.spin_qty.value()
         factor = self.spin_factor.value()
-        unit_tgt = self.inp_target_unit.text().strip() or "Unité"
+        unit_tgt = self.inp_target_unit.text().strip() or tr("inventory.dialogs.unpack_transfer.unit_generic")
         src_unit = self.current_source_unit
 
         target_total_qty = int(qty_src * factor)
@@ -989,37 +1184,61 @@ class UnpackTransferDialog(BaseDialog):
         curr_stock = quantity_to_int(self.batch.get('Quantity_Current', 0))
         remaining = max(0, curr_stock - qty_src)
 
-        self.lbl_result_qty.setText(f"<b>Nouveau Stock Détail :</b> {format_quantity(target_total_qty)} {unit_tgt} <i>(depuis {format_quantity(qty_src)} {src_unit})</i>")
-        self.lbl_result_cost.setText(f"<b>Coût Unitaire Déconditionné :</b> {format_money(target_unit_cost, 'DA')} / {unit_tgt}")
-        self.lbl_result_remain.setText(f"<b>Stock Restant Lot Parent :</b> {format_quantity(remaining)} {src_unit}")
+        self.lbl_result_qty.setText(
+            tr(
+                "inventory.dialogs.unpack_transfer.preview_qty_html",
+                total_qty=format_quantity(target_total_qty),
+                unit_tgt=unit_tgt,
+                qty_src=format_quantity(qty_src),
+                src_unit=src_unit,
+            )
+        )
+        self.lbl_result_cost.setText(
+            tr(
+                "inventory.dialogs.unpack_transfer.preview_cost_html",
+                cost=format_money(target_unit_cost, 'DA'),
+                unit_tgt=unit_tgt,
+            )
+        )
+        self.lbl_result_remain.setText(
+            tr(
+                "inventory.dialogs.unpack_transfer.preview_remain_html",
+                remaining=format_quantity(remaining),
+                src_unit=src_unit,
+            )
+        )
 
     def accept(self):
         # 1. Validation de la quantité
         qty_to_unpack = self.spin_qty.value()
         curr_stock = quantity_to_int(self.batch.get('Quantity_Current', 0))
         if qty_to_unpack <= 0:
-            QMessageBox.warning(self, "Validation", "La quantité à déconditionner doit être supérieure à zéro.")
+            QMessageBox.warning(self, tr("inventory.common.validation_title"), tr("inventory.dialogs.unpack_transfer.val_qty_positive"))
             return
         if qty_to_unpack > curr_stock:
-            QMessageBox.warning(self, "Validation", f"Stock insuffisant : {curr_stock} {self.current_source_unit} disponible(s).")
+            QMessageBox.warning(
+                self,
+                tr("inventory.common.validation_title"),
+                tr("inventory.dialogs.unpack_transfer.val_qty_insufficient", curr_stock=curr_stock, unit=self.current_source_unit),
+            )
             return
 
         # 2. Validation du facteur de conversion
         if self.spin_factor.value() <= 0:
-            QMessageBox.warning(self, "Validation", "Le facteur de conversion doit être strictement supérieur à zéro.")
+            QMessageBox.warning(self, tr("inventory.common.validation_title"), tr("inventory.dialogs.unpack_transfer.val_factor_positive"))
             return
 
         # 3. Validation de l'unité cible
         unit_tgt = self.inp_target_unit.text().strip()
         if not unit_tgt:
-            QMessageBox.warning(self, "Validation", "Veuillez renseigner le nom de l'unité de détail.")
+            QMessageBox.warning(self, tr("inventory.common.validation_title"), tr("inventory.dialogs.unpack_transfer.val_unit_required"))
             self.inp_target_unit.setFocus()
             return
 
         # 4. Validation de la destination
         dest_id = self.dest_combo.get_current_location_id()
         if not dest_id:
-            QMessageBox.warning(self, "Validation", "Veuillez sélectionner un emplacement de destination valide.")
+            QMessageBox.warning(self, tr("inventory.common.validation_title"), tr("inventory.dialogs.unpack_transfer.val_dest_required"))
             return
 
         # 5. Validation du code-barres spécifique
@@ -1027,7 +1246,11 @@ class UnpackTransferDialog(BaseDialog):
         if custom_bc and self.batch_manager and hasattr(self.batch_manager, 'is_barcode_available'):
             is_avail, err = self.batch_manager.is_barcode_available(custom_bc)
             if not is_avail:
-                QMessageBox.warning(self, "Code-Barres Indisponible", f"Impossible d'utiliser ce code-barres :<br><br>{err}")
+                QMessageBox.warning(
+                    self,
+                    tr("inventory.dialogs.unpack_transfer.val_barcode_title"),
+                    tr("inventory.dialogs.unpack_transfer.val_barcode_msg", err=err),
+                )
                 self.inp_barcode.setFocus()
                 return
 
@@ -1038,7 +1261,7 @@ class UnpackTransferDialog(BaseDialog):
             'qty_to_unpack': self.spin_qty.value(),
             'conversion_factor': float(self.spin_factor.value()),
             'source_unit': self.current_source_unit,
-            'target_unit': self.inp_target_unit.text().strip() or "Unité",
+            'target_unit': self.inp_target_unit.text().strip() or tr("inventory.dialogs.unpack_transfer.unit_generic"),
             'selling_price_ht': None,  # Automatiquement calculé et hérité depuis le produit d'origine
             'dest_id': self.dest_combo.get_current_location_id(),
             'custom_barcode': self.inp_barcode.text().strip() or None,
@@ -1059,15 +1282,16 @@ class PriceHistoryDialog(QDialog):
         self.manager = manager
         self.batch_id = batch_id
         self.product_id = product_id
-        self.product_name = product_name or "Produit"
+        self.product_name = product_name or tr("inventory.common.product")
 
         self.setObjectName("PriceHistoryDialog")
-        self.setWindowTitle(f"Historique des Prix - {self.product_name}")
         self.setModal(True)
         self.resize(880, 500)
         self.setStyleSheet(scoped_dialog_qss("PriceHistoryDialog", bg=CARD_BG))
 
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.load_history()
 
     def init_ui(self):
@@ -1075,16 +1299,12 @@ class PriceHistoryDialog(QDialog):
         layout.setContentsMargins(15, 15, 15, 15)
         layout.setSpacing(10)
 
-        lbl_title = QLabel(f"Historique des modifications de prix : <b>{self.product_name}</b>")
-        lbl_title.setStyleSheet(f"font-size: 14px; color: {BRAND_TEAL}; padding: 4px 0;")
-        layout.addWidget(lbl_title)
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet(f"font-size: 14px; color: {BRAND_TEAL}; padding: 4px 0;")
+        layout.addWidget(self.lbl_title)
 
         self.table = QTableWidget()
         self.table.setColumnCount(8)
-        self.table.setHorizontalHeaderLabels([
-            "Date / Heure", "Utilisateur", "N° Lot", "Type de Prix",
-            "Ancien Prix (DA)", "Nouveau Prix (DA)", "Écart (DA)", "Motif de Modification"
-        ])
         header = self.table.horizontalHeader()
         for c in range(8):
             header.setSectionResizeMode(c, QHeaderView.ResizeToContents)
@@ -1098,13 +1318,29 @@ class PriceHistoryDialog(QDialog):
 
         btn_box = QHBoxLayout()
         btn_box.addStretch()
-        btn_close = QPushButton("Fermer")
-        btn_close.setCursor(Qt.PointingHandCursor)
-        btn_close.setMinimumHeight(34)
-        btn_close.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_close.clicked.connect(self.accept)
-        btn_box.addWidget(btn_close)
+        self.btn_close = QPushButton()
+        self.btn_close.setCursor(Qt.PointingHandCursor)
+        self.btn_close.setMinimumHeight(34)
+        self.btn_close.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_close.clicked.connect(self.accept)
+        btn_box.addWidget(self.btn_close)
         layout.addLayout(btn_box)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("inventory.dialogs.price_history.title", product=self.product_name))
+        self.lbl_title.setText(tr("inventory.dialogs.price_history.header_html", product=self.product_name))
+        self.table.setHorizontalHeaderLabels([
+            tr("inventory.dialogs.price_history.headers.datetime"),
+            tr("inventory.dialogs.price_history.headers.user"),
+            tr("inventory.dialogs.price_history.headers.lot"),
+            tr("inventory.dialogs.price_history.headers.price_type"),
+            tr("inventory.dialogs.price_history.headers.old_price"),
+            tr("inventory.dialogs.price_history.headers.new_price"),
+            tr("inventory.dialogs.price_history.headers.diff"),
+            tr("inventory.dialogs.price_history.headers.reason"),
+        ])
+        self.btn_close.setText(tr("common.close"))
 
     def load_history(self):
         try:
@@ -1116,7 +1352,7 @@ class PriceHistoryDialog(QDialog):
             self.table.setRowCount(0)
             if not logs:
                 self.table.insertRow(0)
-                item = QTableWidgetItem("Aucune modification de prix enregistrée pour ce produit / lot.")
+                item = QTableWidgetItem(tr("inventory.dialogs.price_history.empty_msg"))
                 item.setTextAlignment(Qt.AlignCenter)
                 item.setForeground(QColor("#7f8c8d"))
                 self.table.setItem(0, 0, item)
@@ -1126,9 +1362,9 @@ class PriceHistoryDialog(QDialog):
             for r, log in enumerate(logs):
                 self.table.insertRow(r)
                 dt_str = str(log.get('Changed_At', ''))[:19]
-                user_str = log.get('Changed_By_Name') or "Système"
+                user_str = log.get('Changed_By_Name') or tr("inventory.dialogs.price_history.system_user")
                 lot_str = log.get('Lot_Number') or "---"
-                price_type = log.get('Price_Type') or "Prix Vente"
+                price_type = log.get('Price_Type') or tr("inventory.dialogs.price_history.default_price_type")
                 old_p = float(log.get('Old_Price') or 0.0)
                 new_p = float(log.get('New_Price') or 0.0)
                 diff = new_p - old_p
@@ -1159,7 +1395,7 @@ class PriceHistoryDialog(QDialog):
                 self.table.setItem(r, 7, _item(reason))
 
         except Exception as e:
-            QMessageBox.critical(self, "Erreur", f"Échec du chargement de l'historique : {e}")
+            QMessageBox.critical(self, tr("common.error"), tr("inventory.dialogs.price_history.load_error", error=e))
 
 
 # ==============================================================================
@@ -1175,14 +1411,70 @@ class ModifySalesPricesDialog(QDialog):
         self.manager = manager
         self.current_user = getattr(parent, 'current_user', None) if parent else None
 
-        prod_name = batch_data.get('Product_Name', 'Produit')
         self.setObjectName("ModifySalesPricesDialog")
-        self.setWindowTitle(f"Ajustement des Prix de Vente - {prod_name}")
         self.setModal(True)
         self.resize(650, 520)
         self.setStyleSheet(scoped_dialog_qss("ModifySalesPricesDialog", bg=CARD_BG))
 
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def _prices_group_qss(self):
+        side = "right: 10px;" if is_rtl() else "left: 10px;"
+        return f"""
+            QGroupBox#ModifyPricesGroup {{
+                font-weight: 700;
+                color: {BRAND_TEAL};
+                border: 1px solid {BORDER_HAIRLINE};
+                border-radius: 8px;
+                margin-top: 6px;
+                padding-top: 14px;
+                background-color: {CARD_BG};
+            }}
+            QGroupBox#ModifyPricesGroup::title {{
+                subcontrol-origin: margin;
+                {side}
+                padding: 0 6px;
+                background-color: {CARD_BG};
+            }}
+            QGroupBox#ModifyPricesGroup QDoubleSpinBox,
+            QGroupBox#ModifyPricesGroup QComboBox,
+            QGroupBox#ModifyPricesGroup QLineEdit {{
+                background-color: {CARD_BG};
+                border: 1px solid {BORDER_CONTROL};
+                border-radius: 6px;
+                padding: 4px 8px;
+                min-height: 28px;
+                font-size: 12px;
+                color: {TEXT_PRIMARY};
+            }}
+            QGroupBox#ModifyPricesGroup QDoubleSpinBox:focus,
+            QGroupBox#ModifyPricesGroup QComboBox:focus,
+            QGroupBox#ModifyPricesGroup QLineEdit:focus {{
+                border: 1.5px solid {BRAND_TEAL};
+            }}
+        """
+
+    def _audit_group_qss(self):
+        side = "right: 10px;" if is_rtl() else "left: 10px;"
+        return f"""
+            QGroupBox#ModifyAuditGroup {{
+                font-weight: 700;
+                color: {TEXT_PRIMARY};
+                border: 1px solid {BORDER_HAIRLINE};
+                border-radius: 8px;
+                margin-top: 6px;
+                padding-top: 14px;
+                background-color: {CARD_BG};
+            }}
+            QGroupBox#ModifyAuditGroup::title {{
+                subcontrol-origin: margin;
+                {side}
+                padding: 0 6px;
+                background-color: {CARD_BG};
+            }}
+        """
 
     def init_ui(self):
         main_layout = QVBoxLayout(self)
@@ -1214,7 +1506,7 @@ class ModifySalesPricesDialog(QDialog):
         prod_name = self.batch_data.get('Product_Name', '---')
         lot_no = self.batch_data.get('Lot_Number', '---')
         stock_qty = format_quantity(self.batch_data.get('Quantity_Current', 0))
-        unit_str = self.batch_data.get('Stock_Unit') or "Unité"
+        unit_str = self.batch_data.get('Stock_Unit') or tr("inventory.dialogs.unpack_transfer.unit_generic")
 
         # Coût d'achat pour calcul de marge
         self.unit_cost_ht = float(self.batch_data.get('Unit_Price_Received', 0.0) or 0.0)
@@ -1222,66 +1514,41 @@ class ModifySalesPricesDialog(QDialog):
         tax = float(self.batch_data.get('Tax_Rate_Percent', 0.0) or 0.0) / 100.0
         self.unit_cost_ttc = self.unit_cost_ht * (1 - disc) * (1 + tax)
 
-        card_layout.addWidget(QLabel("<b>Produit :</b>"), 0, 0)
+        self.lbl_card_prod = QLabel()
+        self.lbl_card_lot = QLabel()
+        self.lbl_card_stock = QLabel()
+        self.lbl_card_cost_ht = QLabel()
+        self.lbl_card_cost_ttc = QLabel()
+
+        card_layout.addWidget(self.lbl_card_prod, 0, 0)
         card_layout.addWidget(QLabel(f"<b>{prod_name}</b>"), 0, 1, 1, 3)
 
-        card_layout.addWidget(QLabel("<b>Lot :</b>"), 1, 0)
+        card_layout.addWidget(self.lbl_card_lot, 1, 0)
         card_layout.addWidget(QLabel(lot_no), 1, 1)
 
-        card_layout.addWidget(QLabel("<b>Stock en cours :</b>"), 1, 2)
+        card_layout.addWidget(self.lbl_card_stock, 1, 2)
         card_layout.addWidget(QLabel(f"<b>{stock_qty} {unit_str}</b>"), 1, 3)
 
-        card_layout.addWidget(QLabel("<b>Coût Achat HT :</b>"), 2, 0)
+        card_layout.addWidget(self.lbl_card_cost_ht, 2, 0)
         card_layout.addWidget(QLabel(f"{format_money(self.unit_cost_ht)} DA"), 2, 1)
 
-        card_layout.addWidget(QLabel("<b>Coût Achat TTC :</b>"), 2, 2)
+        card_layout.addWidget(self.lbl_card_cost_ttc, 2, 2)
         card_layout.addWidget(QLabel(f"{format_money(self.unit_cost_ttc)} DA"), 2, 3)
 
         main_layout.addWidget(card)
 
         # 2. Formulaire des Prix de Vente
-        group_prices = QGroupBox("Tarification et Prix de Vente (DA)")
-        group_prices.setObjectName("ModifyPricesGroup")
-        group_prices.setStyleSheet(f"""
-            QGroupBox#ModifyPricesGroup {{
-                font-weight: 700;
-                color: {BRAND_TEAL};
-                border: 1px solid {BORDER_HAIRLINE};
-                border-radius: 8px;
-                margin-top: 6px;
-                padding-top: 14px;
-                background-color: {CARD_BG};
-            }}
-            QGroupBox#ModifyPricesGroup::title {{
-                subcontrol-origin: margin;
-                left: 10px;
-                padding: 0 6px;
-                background-color: {CARD_BG};
-            }}
-            QGroupBox#ModifyPricesGroup QDoubleSpinBox,
-            QGroupBox#ModifyPricesGroup QComboBox,
-            QGroupBox#ModifyPricesGroup QLineEdit {{
-                background-color: {CARD_BG};
-                border: 1px solid {BORDER_CONTROL};
-                border-radius: 6px;
-                padding: 4px 8px;
-                min-height: 28px;
-                font-size: 12px;
-                color: {TEXT_PRIMARY};
-            }}
-            QGroupBox#ModifyPricesGroup QDoubleSpinBox:focus,
-            QGroupBox#ModifyPricesGroup QComboBox:focus,
-            QGroupBox#ModifyPricesGroup QLineEdit:focus {{
-                border: 1.5px solid {BRAND_TEAL};
-            }}
-        """)
+        self.group_prices = QGroupBox()
+        self.group_prices.setObjectName("ModifyPricesGroup")
+        self.group_prices.setStyleSheet(self._prices_group_qss())
 
-        form_layout = QGridLayout(group_prices)
+        form_layout = QGridLayout(self.group_prices)
         form_layout.setContentsMargins(12, 12, 12, 12)
         form_layout.setSpacing(10)
 
         # Prix Vente 1 (Principal)
-        form_layout.addWidget(QLabel("<b>Prix Vente 1 :</b>"), 0, 0)
+        self.lbl_p1 = QLabel()
+        form_layout.addWidget(self.lbl_p1, 0, 0)
         self.spin_p1 = QDoubleSpinBox()
         self.spin_p1.setRange(0.0, 99999999.99)
         self.spin_p1.setDecimals(2)
@@ -1295,9 +1562,9 @@ class ModifySalesPricesDialog(QDialog):
         form_layout.addWidget(self.lbl_margin, 0, 2)
 
         # TVA Vente (masquée — 0%)
-        lbl_tva_v = QLabel("<b>TVA Vente :</b>")
-        lbl_tva_v.setVisible(False)
-        form_layout.addWidget(lbl_tva_v, 1, 0)
+        self.lbl_tva_v = QLabel()
+        self.lbl_tva_v.setVisible(False)
+        form_layout.addWidget(self.lbl_tva_v, 1, 0)
         self.spin_tva = QDoubleSpinBox()
         self.spin_tva.setRange(0.0, 100.0)
         self.spin_tva.setDecimals(2)
@@ -1307,7 +1574,8 @@ class ModifySalesPricesDialog(QDialog):
         form_layout.addWidget(self.spin_tva, 1, 1)
 
         # Prix Vente 2
-        form_layout.addWidget(QLabel("Prix Vente 2 :"), 2, 0)
+        self.lbl_p2 = QLabel()
+        form_layout.addWidget(self.lbl_p2, 2, 0)
         self.spin_p2 = QDoubleSpinBox()
         self.spin_p2.setRange(0.0, 99999999.99)
         self.spin_p2.setDecimals(2)
@@ -1316,7 +1584,8 @@ class ModifySalesPricesDialog(QDialog):
         form_layout.addWidget(self.spin_p2, 2, 1)
 
         # Prix Vente 3
-        form_layout.addWidget(QLabel("Prix Vente 3 (HT) :"), 3, 0)
+        self.lbl_p3 = QLabel()
+        form_layout.addWidget(self.lbl_p3, 3, 0)
         self.spin_p3 = QDoubleSpinBox()
         self.spin_p3.setRange(0.0, 99999999.99)
         self.spin_p3.setDecimals(2)
@@ -1325,7 +1594,8 @@ class ModifySalesPricesDialog(QDialog):
         form_layout.addWidget(self.spin_p3, 3, 1)
 
         # Prix Vente 4
-        form_layout.addWidget(QLabel("Prix Vente 4 (HT) :"), 4, 0)
+        self.lbl_p4 = QLabel()
+        form_layout.addWidget(self.lbl_p4, 4, 0)
         self.spin_p4 = QDoubleSpinBox()
         self.spin_p4.setRange(0.0, 99999999.99)
         self.spin_p4.setDecimals(2)
@@ -1333,82 +1603,91 @@ class ModifySalesPricesDialog(QDialog):
         self.spin_p4.setSuffix(" DA")
         form_layout.addWidget(self.spin_p4, 4, 1)
 
-        main_layout.addWidget(group_prices)
+        main_layout.addWidget(self.group_prices)
 
         # 3. Scope & Audit Reason
-        group_audit = QGroupBox("Audit & Portée de la Modification")
-        group_audit.setObjectName("ModifyAuditGroup")
-        group_audit.setStyleSheet(f"""
-            QGroupBox#ModifyAuditGroup {{
-                font-weight: 700;
-                color: {TEXT_PRIMARY};
-                border: 1px solid {BORDER_HAIRLINE};
-                border-radius: 8px;
-                margin-top: 6px;
-                padding-top: 14px;
-                background-color: {CARD_BG};
-            }}
-            QGroupBox#ModifyAuditGroup::title {{
-                subcontrol-origin: margin;
-                left: 10px;
-                padding: 0 6px;
-                background-color: {CARD_BG};
-            }}
-        """)
-        audit_layout = QVBoxLayout(group_audit)
+        self.group_audit = QGroupBox()
+        self.group_audit.setObjectName("ModifyAuditGroup")
+        self.group_audit.setStyleSheet(self._audit_group_qss())
+        audit_layout = QVBoxLayout(self.group_audit)
         audit_layout.setContentsMargins(12, 12, 12, 12)
         audit_layout.setSpacing(8)
 
         reason_layout = QHBoxLayout()
-        reason_layout.addWidget(QLabel("<b>Motif :</b>"))
+        self.lbl_reason = QLabel()
+        reason_layout.addWidget(self.lbl_reason)
         self.combo_reason = QComboBox()
         self.combo_reason.setEditable(True)
-        self.combo_reason.addItems([
-            "Ajustement tarifaire périodique",
-            "Hausse des tarifs fournisseur",
-            "Réalignement sur le marché",
-            "Offre promotionnelle",
-            "Correction d'erreur de saisie",
-            "Autre motif"
-        ])
+        for reason_key in ("periodic", "supplier_hike", "market", "promo", "typo", "other"):
+            self.combo_reason.addItem("", reason_key)
         reason_layout.addWidget(self.combo_reason, 1)
         audit_layout.addLayout(reason_layout)
 
-        self.cb_all_batches = QCheckBox("Appliquer également ces nouveaux prix à TOUS les lots actifs de ce produit")
+        self.cb_all_batches = QCheckBox()
         self.cb_all_batches.setStyleSheet(f"font-weight: 700; color: {STATUS_WARN}; padding-top: 4px;")
         audit_layout.addWidget(self.cb_all_batches)
 
-        main_layout.addWidget(group_audit)
-
-        self._update_margin_label()
+        main_layout.addWidget(self.group_audit)
 
         # 4. Action Buttons
         btn_bar = QHBoxLayout()
 
-        btn_history = QPushButton("Historique des prix")
-        btn_history.setCursor(Qt.PointingHandCursor)
-        btn_history.setMinimumHeight(34)
-        btn_history.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_history.clicked.connect(self.open_history_view)
-        btn_bar.addWidget(btn_history)
+        self.btn_history = QPushButton()
+        self.btn_history.setCursor(Qt.PointingHandCursor)
+        self.btn_history.setMinimumHeight(34)
+        self.btn_history.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_history.clicked.connect(self.open_history_view)
+        btn_bar.addWidget(self.btn_history)
 
         btn_bar.addStretch()
 
-        btn_cancel = QPushButton("Annuler")
-        btn_cancel.setCursor(Qt.PointingHandCursor)
-        btn_cancel.setMinimumHeight(34)
-        btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_cancel.clicked.connect(self.reject)
-        btn_bar.addWidget(btn_cancel)
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setMinimumHeight(34)
+        self.btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_cancel.clicked.connect(self.reject)
+        btn_bar.addWidget(self.btn_cancel)
 
-        btn_save = QPushButton("Enregistrer les prix")
-        btn_save.setCursor(Qt.PointingHandCursor)
-        btn_save.setMinimumHeight(36)
-        btn_save.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_save.clicked.connect(self.save_prices)
-        btn_bar.addWidget(btn_save)
+        self.btn_save = QPushButton()
+        self.btn_save.setCursor(Qt.PointingHandCursor)
+        self.btn_save.setMinimumHeight(36)
+        self.btn_save.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_save.clicked.connect(self.save_prices)
+        btn_bar.addWidget(self.btn_save)
 
         main_layout.addLayout(btn_bar)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        prod_name = self.batch_data.get('Product_Name') or tr("inventory.common.product")
+        self.setWindowTitle(tr("inventory.dialogs.modify_prices.title", product=prod_name))
+        self.lbl_card_prod.setText(tr("inventory.dialogs.modify_prices.lbl_product"))
+        self.lbl_card_lot.setText(tr("inventory.dialogs.modify_prices.lbl_lot"))
+        self.lbl_card_stock.setText(tr("inventory.dialogs.modify_prices.lbl_stock"))
+        self.lbl_card_cost_ht.setText(tr("inventory.dialogs.modify_prices.lbl_cost_ht"))
+        self.lbl_card_cost_ttc.setText(tr("inventory.dialogs.modify_prices.lbl_cost_ttc"))
+        self.group_prices.setTitle(tr("inventory.dialogs.modify_prices.grp_prices"))
+        self.group_prices.setStyleSheet(self._prices_group_qss())
+        self.lbl_p1.setText(tr("inventory.dialogs.modify_prices.lbl_p1"))
+        self.lbl_tva_v.setText(tr("inventory.dialogs.modify_prices.lbl_tva"))
+        self.lbl_p2.setText(tr("inventory.dialogs.modify_prices.lbl_p2"))
+        self.lbl_p3.setText(tr("inventory.dialogs.modify_prices.lbl_p3"))
+        self.lbl_p4.setText(tr("inventory.dialogs.modify_prices.lbl_p4"))
+        self.group_audit.setTitle(tr("inventory.dialogs.modify_prices.grp_audit"))
+        self.group_audit.setStyleSheet(self._audit_group_qss())
+        self.lbl_reason.setText(tr("inventory.dialogs.modify_prices.lbl_reason"))
+        curr_idx = self.combo_reason.currentIndex()
+        for idx in range(self.combo_reason.count()):
+            rk = self.combo_reason.itemData(idx)
+            if rk:
+                self.combo_reason.setItemText(idx, tr(f"inventory.dialogs.modify_prices.reasons.{rk}"))
+        if 0 <= curr_idx < self.combo_reason.count():
+            self.combo_reason.setCurrentIndex(curr_idx)
+        self.cb_all_batches.setText(tr("inventory.dialogs.modify_prices.chk_all_batches"))
+        self.btn_history.setText(tr("inventory.dialogs.modify_prices.btn_history"))
+        self.btn_cancel.setText(tr("common.cancel"))
+        self.btn_save.setText(tr("inventory.dialogs.modify_prices.btn_save"))
+        self._update_margin_label()
 
     def _update_margin_label(self):
         p1 = self.spin_p1.value()
@@ -1417,7 +1696,14 @@ class ModifySalesPricesDialog(QDialog):
             margin_pct = (margin_da / self.unit_cost_ht) * 100.0
             color = "#27ae60" if margin_da >= 0 else "#c0392b"
             sign = "+" if margin_da >= 0 else ""
-            self.lbl_margin.setText(f"Marge: {sign}{format_money(margin_da)} DA ({sign}{margin_pct:.1f}%)")
+            self.lbl_margin.setText(
+                tr(
+                    "inventory.dialogs.modify_prices.margin_fmt",
+                    sign=sign,
+                    amount=format_money(margin_da),
+                    pct=f"{margin_pct:.1f}",
+                )
+            )
             self.lbl_margin.setStyleSheet(f"font-size: 11px; font-weight: bold; color: {color};")
         else:
             self.lbl_margin.setText("")
@@ -1459,13 +1745,13 @@ class ModifySalesPricesDialog(QDialog):
         )
 
         if success:
-            msg = f"Prix de vente mis à jour avec succès pour {count} lot(s)."
+            msg = tr("inventory.dialogs.modify_prices.save_success", count=count)
             if update_all:
-                msg += "\nLes tarifs du produit dans les Données de Base ont également été synchronisés."
-            QMessageBox.information(self, "Succès", msg)
+                msg += tr("inventory.dialogs.modify_prices.save_success_sync")
+            QMessageBox.information(self, tr("common.success"), msg)
             super().accept()
         else:
-            QMessageBox.critical(self, "Erreur", f"Échec de l'enregistrement des prix :\n{err}")
+            QMessageBox.critical(self, tr("common.error"), tr("inventory.dialogs.modify_prices.save_error", err=err))
 
 
 class AdminStockAuthDialog(QDialog):
@@ -1474,22 +1760,26 @@ class AdminStockAuthDialog(QDialog):
     def __init__(self, action_label: str, item_summary: str, data_manager=None, parent=None):
         super().__init__(parent)
         self.setObjectName("AdminStockAuthDialog")
-        self.setWindowTitle(f"Autorisation Administrateur — {action_label}")
-        self.setFixedSize(440, 320)
+        self.action_label = action_label
+        self.item_summary = item_summary
+        self.resize(440, 320)
+        self.setMinimumSize(340, 260)
         self.setStyleSheet(scoped_dialog_qss("AdminStockAuthDialog", bg=CARD_BG))
         self.data_manager = data_manager
         self.approved = False
         self.admin_user_id = None
         self._init_ui(action_label, item_summary)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _init_ui(self, action_label: str, item_summary: str) -> None:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(10)
 
-        lbl_title = QLabel(f"Validation Administrateur Requise ({action_label})")
-        lbl_title.setStyleSheet("font-size: 14px; font-weight: bold; color: #007572;")
-        layout.addWidget(lbl_title)
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet("font-size: 14px; font-weight: bold; color: #007572;")
+        layout.addWidget(self.lbl_title)
 
         card = QFrame()
         card.setObjectName("AdminAuthSummaryCard")
@@ -1500,24 +1790,25 @@ class AdminStockAuthDialog(QDialog):
         card_form = QFormLayout(card)
         card_form.setContentsMargins(12, 8, 12, 8)
         card_form.setSpacing(4)
-        card_form.addRow(QLabel("Action :"), QLabel(f"<b>{action_label}</b>"))
-        card_form.addRow(QLabel("Article :"), QLabel(f"<b>{item_summary}</b>"))
+        self.lbl_card_action = QLabel()
+        self.lbl_card_item = QLabel()
+        card_form.addRow(self.lbl_card_action, QLabel(f"<b>{action_label}</b>"))
+        card_form.addRow(self.lbl_card_item, QLabel(f"<b>{item_summary}</b>"))
         layout.addWidget(card)
 
-        lbl_u = QLabel("Identifiant Administrateur :")
-        lbl_u.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
-        layout.addWidget(lbl_u)
+        self.lbl_u = QLabel()
+        self.lbl_u.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
+        layout.addWidget(self.lbl_u)
         self.txt_admin_user = QLineEdit("admin")
         self.txt_admin_user.setFixedHeight(34)
         layout.addWidget(self.txt_admin_user)
 
-        lbl_p = QLabel("Mot de passe Administrateur :")
-        lbl_p.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
-        layout.addWidget(lbl_p)
+        self.lbl_p = QLabel()
+        self.lbl_p.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
+        layout.addWidget(self.lbl_p)
         self.txt_password = QLineEdit()
         self.txt_password.setFixedHeight(34)
         self.txt_password.setEchoMode(QLineEdit.Password)
-        self.txt_password.setPlaceholderText("Saisissez le mot de passe administrateur...")
         self.txt_password.returnPressed.connect(self._verify_credentials)
         layout.addWidget(self.txt_password)
 
@@ -1525,35 +1816,48 @@ class AdminStockAuthDialog(QDialog):
 
         btn_box = QHBoxLayout()
         btn_box.addStretch()
-        btn_cancel = QPushButton("Annuler")
-        btn_cancel.setFixedHeight(36)
-        btn_cancel.setCursor(Qt.PointingHandCursor)
-        btn_cancel.clicked.connect(self.reject)
-        btn_box.addWidget(btn_cancel)
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setFixedHeight(36)
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.clicked.connect(self.reject)
+        btn_box.addWidget(self.btn_cancel)
 
-        btn_auth = QPushButton("Autoriser")
-        btn_auth.setFixedHeight(36)
-        btn_auth.setCursor(Qt.PointingHandCursor)
-        btn_auth.setStyleSheet(
+        self.btn_auth = QPushButton()
+        self.btn_auth.setFixedHeight(36)
+        self.btn_auth.setCursor(Qt.PointingHandCursor)
+        self.btn_auth.setStyleSheet(
             "QPushButton { background-color: #007572; color: white; font-weight: bold; "
             "padding: 0 16px; border-radius: 5px; border: none; }"
             "QPushButton:hover { background-color: #005A57; }"
         )
-        btn_auth.clicked.connect(self._verify_credentials)
-        btn_box.addWidget(btn_auth)
+        self.btn_auth.clicked.connect(self._verify_credentials)
+        btn_box.addWidget(self.btn_auth)
         layout.addLayout(btn_box)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("inventory.dialogs.admin_auth.title", action=self.action_label))
+        self.lbl_title.setText(tr("inventory.dialogs.admin_auth.header", action=self.action_label))
+        self.lbl_card_action.setText(tr("inventory.dialogs.admin_auth.lbl_action"))
+        self.lbl_card_item.setText(tr("inventory.dialogs.admin_auth.lbl_item"))
+        self.lbl_u.setText(tr("inventory.dialogs.admin_auth.lbl_user"))
+        self.lbl_p.setText(tr("inventory.dialogs.admin_auth.lbl_password"))
+        self.txt_password.setPlaceholderText(tr("inventory.dialogs.admin_auth.password_placeholder"))
+        self.btn_cancel.setText(tr("common.cancel"))
+        self.btn_auth.setText(tr("inventory.dialogs.admin_auth.btn_authorize"))
 
     def _verify_credentials(self) -> None:
         username = self.txt_admin_user.text().strip() or "admin"
         secret = self.txt_password.text().strip()
         if not secret:
-            QMessageBox.warning(self, "Champ requis", "Veuillez saisir le mot de passe Administrateur.")
+            QMessageBox.warning(self, tr("common.required_field"), tr("inventory.dialogs.admin_auth.err_empty_password"))
             self.txt_password.setFocus()
             return
 
         if self.data_manager and hasattr(self.data_manager, "users"):
             user = self.data_manager.users.authenticate(username, secret)
-            if user and str(user.get("Role", "")).strip().lower() in ("admin", "administrateur"):
+            from ui.navigation_permissions import has_permission
+            if user and has_permission(user, "tab_inv_stock_auth"):
                 self.approved = True
                 self.admin_user_id = int(user.get("User_ID") or 1)
                 self.accept()
@@ -1561,8 +1865,8 @@ class AdminStockAuthDialog(QDialog):
 
         QMessageBox.warning(
             self,
-            "Accès Refusé",
-            "Identifiant ou mot de passe administrateur invalide, ou compte sans privilèges Admin.",
+            tr("inventory.dialogs.admin_auth.err_denied_title"),
+            tr("inventory.dialogs.admin_auth.err_denied_msg"),
         )
         self.txt_password.clear()
         self.txt_password.setFocus()
@@ -1575,19 +1879,21 @@ class DirectBonRetourDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("DirectBonRetourDialog")
         self.batch_data = batch_data or {}
-        self.setWindowTitle("Créer un Bon de Retour / Avoir")
-        self.setFixedSize(430, 260)
+        self.resize(430, 260)
+        self.setMinimumSize(340, 220)
         self.setStyleSheet(scoped_dialog_qss("DirectBonRetourDialog", bg=CARD_BG))
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
 
-        lbl_title = QLabel("Bon de Retour Fournisseur (Avoir)")
-        lbl_title.setStyleSheet("font-size: 14px; font-weight: bold; color: #007572;")
-        layout.addWidget(lbl_title)
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet("font-size: 14px; font-weight: bold; color: #007572;")
+        layout.addWidget(self.lbl_title)
 
         card = QFrame()
         card.setObjectName("AdminAuthSummaryCard")
@@ -1608,17 +1914,21 @@ class DirectBonRetourDialog(QDialog):
             or self.batch_data.get("Supplier_Invoice_Ref")
             or (f"BR #{br_id}" if br_id else "---")
         )
-        max_qty = max(1, quantity_to_int(self.batch_data.get("Quantity_Current", 1)))
+        self.max_qty = max(1, quantity_to_int(self.batch_data.get("Quantity_Current", 1)))
 
-        form.addRow(QLabel("Produit :"), QLabel(f"<b>{prod_name}</b>"))
-        form.addRow(QLabel("Fournisseur :"), QLabel(f"<b>{sup_name}</b>"))
-        form.addRow(QLabel("BL / Réception :"), QLabel(f"<b>{bl_ref}</b>"))
+        self.lbl_prod_key = QLabel()
+        self.lbl_sup_key = QLabel()
+        self.lbl_bl_key = QLabel()
+        form.addRow(self.lbl_prod_key, QLabel(f"<b>{prod_name}</b>"))
+        form.addRow(self.lbl_sup_key, QLabel(f"<b>{sup_name}</b>"))
+        form.addRow(self.lbl_bl_key, QLabel(f"<b>{bl_ref}</b>"))
         layout.addWidget(card)
 
         qty_row = QHBoxLayout()
-        qty_row.addWidget(QLabel(f"<b>Quantité à retourner (Max: {max_qty}) :</b>"))
+        self.lbl_qty = QLabel()
+        qty_row.addWidget(self.lbl_qty)
         self.spin_qty_return = QSpinBox()
-        self.spin_qty_return.setRange(1, max_qty)
+        self.spin_qty_return.setRange(1, self.max_qty)
         self.spin_qty_return.setValue(1)
         self.spin_qty_return.setFixedHeight(34)
         self.spin_qty_return.setMinimumWidth(110)
@@ -1629,23 +1939,34 @@ class DirectBonRetourDialog(QDialog):
 
         btn_box = QHBoxLayout()
         btn_box.addStretch()
-        btn_cancel = QPushButton("Annuler")
-        btn_cancel.setFixedHeight(36)
-        btn_cancel.setCursor(Qt.PointingHandCursor)
-        btn_cancel.clicked.connect(self.reject)
-        btn_box.addWidget(btn_cancel)
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setFixedHeight(36)
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.clicked.connect(self.reject)
+        btn_box.addWidget(self.btn_cancel)
 
-        btn_confirm = QPushButton("Confirmer le Retour")
-        btn_confirm.setFixedHeight(36)
-        btn_confirm.setCursor(Qt.PointingHandCursor)
-        btn_confirm.setStyleSheet(
+        self.btn_confirm = QPushButton()
+        self.btn_confirm.setFixedHeight(36)
+        self.btn_confirm.setCursor(Qt.PointingHandCursor)
+        self.btn_confirm.setStyleSheet(
             "QPushButton { background-color: #007572; color: white; font-weight: bold; "
             "padding: 0 16px; border-radius: 5px; border: none; }"
             "QPushButton:hover { background-color: #005A57; }"
         )
-        btn_confirm.clicked.connect(self.accept)
-        btn_box.addWidget(btn_confirm)
+        self.btn_confirm.clicked.connect(self.accept)
+        btn_box.addWidget(self.btn_confirm)
         layout.addLayout(btn_box)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("inventory.dialogs.direct_bon_retour.title"))
+        self.lbl_title.setText(tr("inventory.dialogs.direct_bon_retour.header"))
+        self.lbl_prod_key.setText(tr("inventory.dialogs.direct_bon_retour.lbl_product"))
+        self.lbl_sup_key.setText(tr("inventory.dialogs.direct_bon_retour.lbl_supplier"))
+        self.lbl_bl_key.setText(tr("inventory.dialogs.direct_bon_retour.lbl_bl"))
+        self.lbl_qty.setText(tr("inventory.dialogs.direct_bon_retour.lbl_qty", max_qty=self.max_qty))
+        self.btn_cancel.setText(tr("common.cancel"))
+        self.btn_confirm.setText(tr("inventory.dialogs.direct_bon_retour.btn_confirm"))
 
     def get_qty(self) -> int:
         return int(self.spin_qty_return.value())

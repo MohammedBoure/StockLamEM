@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, date
 from typing import List, Dict, Optional, Any
 from .system_logger import log_methods 
-from ui.formatting import format_money 
+from ui.formatting import format_money, format_money_ltr 
 
 @log_methods()
 class PurchaseOrderManager:
@@ -388,8 +388,8 @@ class PurchaseOrderManager:
                     elif known_items < total_items:
                         po['Total_Amount_TTC'] = amt_ttc
                         po['Estimated_Amount_TTC'] = amt_ttc
-                        po['Estimated_Amount_Display'] = f"> {format_money(amt_ttc, 'DA')}"
-                        po['Total_Amount_Display'] = f"> {format_money(amt_ttc, 'DA')}"
+                        po['Estimated_Amount_Display'] = format_money_ltr(amt_ttc, 'DA', prefix="> ")
+                        po['Total_Amount_Display'] = format_money_ltr(amt_ttc, 'DA', prefix="> ")
                         po['Has_Estimated_Price'] = True
                         po['Is_Partial_Estimate'] = True
                     else:
@@ -506,8 +506,8 @@ class PurchaseOrderManager:
                     header['Is_Partial_Estimate'] = False
                 elif known_items < total_items:
                     header['Estimated_Amount_TTC'] = total_estimated_ttc
-                    header['Estimated_Amount_Display'] = f"> {format_money(total_estimated_ttc, 'DA')}"
-                    header['Total_Amount_Display'] = f"> {format_money(total_estimated_ttc, 'DA')}"
+                    header['Estimated_Amount_Display'] = format_money_ltr(total_estimated_ttc, 'DA', prefix="> ")
+                    header['Total_Amount_Display'] = format_money_ltr(total_estimated_ttc, 'DA', prefix="> ")
                     header['Has_Estimated_Price'] = True
                     header['Is_Partial_Estimate'] = True
                 else:

@@ -16,14 +16,11 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QPushButton, QTableWidget
-from database.product_color_manager import ProductColorManager
-from ui.widgets.master_data.product_colors_tab import ProductColorsTab, ColorDialog
+from PySide6.QtWidgets import QApplication, QPushButton
 from ui.widgets.master_data.master_data_tabs import MasterDataTabs
 from ui.widgets.appliance_desks.order_desk_view import OrderDeskWidget
 from ui.widgets.appliance_desks.cashier_desk_view import CashierDeskWidget
 from ui.hardware.raw_input_filter import MultiScannerHIDManager
-from test.test_serial_uniqueness_and_concurrency import StatefulMockDB
 
 
 @pytest.fixture(scope="module")
@@ -67,82 +64,18 @@ def test_bon_comptant_ui_renaming(qapp):
     assert "Bon Comptant" in type_col_text
 
 
-def test_product_color_manager_crud(mock_db):
-    """
-    Requirement 2: إدارة الألوان المتاحة للمنتجات (ProductColorManager).
-    Verifies that:
-    - Default standard colors are seeded (Inox, Blanc, Noir, Silver, etc.).
-    - Adding, updating, fetching, and active color filtering work properly.
-    """
-    mgr = ProductColorManager(mock_db)
-
-    # 1. Verify default colors available
-    colors = mgr.get_all_colors()
-    assert len(colors) >= 5
-    color_names = [c["Color_Name"] for c in colors]
-    assert "Inox" in color_names
-    assert "Blanc" in color_names
-    assert "Noir" in color_names
-
-    # 2. Add custom color
-    add_res = mgr.add_color("Bleu Nuit", "#0A192F", "Finition bleu métallisé foncé")
-    assert add_res["success"] is True
-    assert add_res["color_name"] == "Bleu Nuit"
-    assert add_res["color_code"] == "#0A192F"
-
-    # Verify search
-    search_res = mgr.get_all_colors(search="Bleu")
-    assert len(search_res) == 1
-    assert search_res[0]["Color_Name"] == "Bleu Nuit"
-
-    # Active color names for dropdowns
-    active_names = mgr.get_active_color_names()
-    assert "Bleu Nuit" in active_names
-
-
-def test_master_data_product_colors_tab_ui(qapp):
-    """
-    Requirement 2 UI:
-    Verifies that MasterDataTabs contains a dedicated tab for product colors,
-    and ProductColorsTab provides color badges, search filtering, and addition dialog.
-    """
-    tab = ProductColorsTab(data_manager=None)
-
-    # 1. Table structure
-    assert hasattr(tab, "table")
-    assert isinstance(tab.table, QTableWidget)
-    assert tab.table.columnCount() == 6
-    assert tab.table.rowCount() >= 5
-
-    headers = [tab.table.horizontalHeaderItem(i).text() for i in range(tab.table.columnCount())]
-    assert "Aperçu" in headers[1]
-    assert "Nom de la Couleur" in headers[2]
-    assert "Code Hexadécimal" in headers[3]
-
-    # 2. Search filtering
-    tab.txt_search.setText("Inox")
-    assert tab.table.rowCount() == 1
-    assert tab.table.item(0, 2).text() == "Inox"
-
-    tab.txt_search.clear()
-    assert tab.table.rowCount() >= 5
-
-    # 3. MasterDataTabs container has tab_colors
+def test_master_data_removed_tabs_absent(qapp):
+    """Verifies removed tabs (colors, caisses, automates, units) are absent from MasterDataTabs."""
     from unittest.mock import MagicMock
     mock_dm = MagicMock()
     mock_dm.products.search_products.return_value = []
     mock_dm.families.get_all_families.return_value = []
-    mock_dm.packaging_units.get_all_units.return_value = []
     mock_dm.suppliers.get_all_suppliers.return_value = []
     mock_dm.manufacturers.get_all_manufacturers.return_value = []
     mock_dm.locations.get_all_locations.return_value = []
-    mock_dm.automates.get_all_automates.return_value = []
     mock_dm.waste_reasons.get_all_reasons.return_value = []
     mock_dm.partners.get_all_partners.return_value = []
-    mock_dm.clients.get_all_clients.return_value = []
-    mock_dm.pos_terminals.get_all_terminals.return_value = []
-    mock_dm.colors.get_all_colors.return_value = []
 
     master_tabs = MasterDataTabs(data_manager=mock_dm)
-    assert hasattr(master_tabs, "tab_colors")
-    assert isinstance(master_tabs.tab_colors, ProductColorsTab)
+    for attr in ("tab_colors", "tab_caisses", "tab_automates", "tab_units"):
+        assert not hasattr(master_tabs, attr)

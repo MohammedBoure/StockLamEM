@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 
+from i18n import get_translator, is_rtl, tr
 from .dialogs import PartnerDialog
 
 
@@ -17,7 +18,12 @@ class ExternalPartnersTab(QWidget):
         super().__init__()
         self.manager = partners_manager
         self.all_data = []
+        self._initialized = False
         self.init_ui()
+        self.retranslate_ui()
+        self._initialized = True
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+        self.load_data()
 
     # ------------------------------------------------------------------
     # UI
@@ -32,44 +38,41 @@ class ExternalPartnersTab(QWidget):
             PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, DANGER_OUTLINE_QSS,
             CLEAN_TABLE_QSS, set_enabled_with_reason,
         )
-        filter_group = QGroupBox("Recherche & Filtres")
-        filter_layout = QHBoxLayout(filter_group)
+        self.filter_group = QGroupBox()
+        filter_layout = QHBoxLayout(self.filter_group)
 
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Rechercher par nom, agrément, ville...")
         self.search_input.setClearButtonEnabled(True)
         self.search_input.textChanged.connect(self.apply_filters_local)
 
         self.combo_type = QComboBox()
-        self.combo_type.addItem("Tous les Types", None)
-        self.combo_type.addItem("Laboratoire", "Laboratory")
-        self.combo_type.addItem("Médecin", "Doctor")
-        self.combo_type.addItem("Hôpital", "Hospital")
-        self.combo_type.addItem("Pharmacie", "Pharmacy")
-        self.combo_type.addItem("Salle de Soins", "CareRoom")
-        self.combo_type.addItem("Clinique", "Clinic")
-        self.combo_type.addItem("Autre", "Other")
+        self.combo_type.addItem("", None)
+        self.combo_type.addItem("", "Laboratory")
+        self.combo_type.addItem("", "Doctor")
+        self.combo_type.addItem("", "Hospital")
+        self.combo_type.addItem("", "Pharmacy")
+        self.combo_type.addItem("", "CareRoom")
+        self.combo_type.addItem("", "Clinic")
+        self.combo_type.addItem("", "Other")
         self.combo_type.currentIndexChanged.connect(self.apply_filters_local)
 
-        btn_refresh = QPushButton()
-        btn_refresh.setIcon(self.style().standardIcon(QStyle.SP_BrowserReload))
-        btn_refresh.clicked.connect(self.load_data)
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setIcon(self.style().standardIcon(QStyle.SP_BrowserReload))
+        self.btn_refresh.clicked.connect(self.load_data)
 
         filter_layout.addWidget(self.search_input, 3)
         filter_layout.addWidget(self.combo_type)
-        filter_layout.addWidget(btn_refresh)
-        layout.addWidget(filter_group)
+        filter_layout.addWidget(self.btn_refresh)
+        layout.addWidget(self.filter_group)
 
         # --- Table ---
         self.table = QTableWidget()
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
-        headers = ["Nom Partenaire", "Type", "Agrément", "Contact", "Téléphone", "Email", "Ville", "Adresse"]
-        self.table.setColumnCount(len(headers))
-        self.table.setHorizontalHeaderLabels(headers)
+        self.table.setColumnCount(8)
 
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.Stretch)
-        for i in range(1, len(headers)):
+        for i in range(1, 8):
             header.setSectionResizeMode(i, QHeaderView.ResizeToContents)
 
         self.table.setSortingEnabled(True)
@@ -83,22 +86,20 @@ class ExternalPartnersTab(QWidget):
         # --- Actions ---
         actions = QHBoxLayout()
 
-        self.btn_add = QPushButton("+ Nouveau Partenaire")
+        self.btn_add = QPushButton()
         self.btn_add.setMinimumHeight(34)
         self.btn_add.setStyleSheet(PRIMARY_CTA_QSS)
         self.btn_add.clicked.connect(self.add_partner)
 
-        self.btn_edit = QPushButton("Modifier")
+        self.btn_edit = QPushButton()
         self.btn_edit.setMinimumHeight(34)
         self.btn_edit.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_edit.clicked.connect(self.edit_partner)
-        set_enabled_with_reason(self.btn_edit, False, "Sélectionnez un partenaire dans le tableau pour modifier.")
 
-        self.btn_delete = QPushButton("Supprimer")
+        self.btn_delete = QPushButton()
         self.btn_delete.setMinimumHeight(34)
         self.btn_delete.setStyleSheet(DANGER_OUTLINE_QSS)
         self.btn_delete.clicked.connect(self.delete_partner)
-        set_enabled_with_reason(self.btn_delete, False, "Sélectionnez un partenaire dans le tableau pour supprimer.")
 
         actions.addWidget(self.btn_add)
         actions.addWidget(self.btn_edit)
@@ -109,7 +110,43 @@ class ExternalPartnersTab(QWidget):
 
         self.table.selectionModel().selectionChanged.connect(self.update_action_buttons_state)
 
-        self.load_data()
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.filter_group.setTitle(tr("master_data.partners.filter_group"))
+        self.search_input.setPlaceholderText(tr("master_data.partners.search_placeholder"))
+        type_labels = {
+            None: tr("master_data.partners.type_all"),
+            "Laboratory": tr("master_data.partners.types.Laboratory"),
+            "Doctor": tr("master_data.partners.types.Doctor"),
+            "Hospital": tr("master_data.partners.types.Hospital"),
+            "Pharmacy": tr("master_data.partners.types.Pharmacy"),
+            "CareRoom": tr("master_data.partners.types.CareRoom"),
+            "Clinic": tr("master_data.partners.types.Clinic"),
+            "Other": tr("master_data.partners.types.Other"),
+        }
+        self.combo_type.blockSignals(True)
+        for i in range(self.combo_type.count()):
+            code = self.combo_type.itemData(i)
+            if code in type_labels:
+                self.combo_type.setItemText(i, type_labels[code])
+        self.combo_type.blockSignals(False)
+
+        self.table.setHorizontalHeaderLabels([
+            tr("master_data.partners.headers.name"),
+            tr("master_data.partners.headers.type"),
+            tr("master_data.partners.headers.agrement"),
+            tr("master_data.partners.headers.contact"),
+            tr("master_data.partners.headers.phone"),
+            tr("master_data.partners.headers.email"),
+            tr("master_data.partners.headers.city"),
+            tr("master_data.partners.headers.address"),
+        ])
+        self.btn_add.setText(tr("master_data.partners.btn_add"))
+        self.btn_edit.setText(tr("master_data.partners.btn_edit"))
+        self.btn_delete.setText(tr("master_data.partners.btn_delete"))
+        self.update_action_buttons_state()
+        if self._initialized:
+            self.apply_filters_local()
 
     # ------------------------------------------------------------------
     # Data
@@ -120,7 +157,7 @@ class ExternalPartnersTab(QWidget):
             self.apply_filters_local()
         except Exception as e:
             logging.error(e)
-            QMessageBox.critical(self, "Erreur", "Impossible de charger les partenaires.")
+            QMessageBox.critical(self, tr("master_data.partners.title_error"), tr("master_data.partners.msg_load_error"))
 
     def apply_filters_local(self):
         search = self.search_input.text().lower().strip()
@@ -151,13 +188,13 @@ class ExternalPartnersTab(QWidget):
             self.table.setItem(row, 0, item_name)
 
             type_map = {
-                "Laboratory": "Laboratoire",
-                "Doctor": "Médecin",
-                "Hospital": "Hôpital",
-                "Pharmacy": "Pharmacie",
-                "CareRoom": "Salle de Soins",
-                "Clinic": "Clinique",
-                "Other": "Autre"
+                "Laboratory": tr("master_data.partners.types.Laboratory"),
+                "Doctor": tr("master_data.partners.types.Doctor"),
+                "Hospital": tr("master_data.partners.types.Hospital"),
+                "Pharmacy": tr("master_data.partners.types.Pharmacy"),
+                "CareRoom": tr("master_data.partners.types.CareRoom"),
+                "Clinic": tr("master_data.partners.types.Clinic"),
+                "Other": tr("master_data.partners.types.Other"),
             }
             self.table.setItem(row, 1, QTableWidgetItem(type_map.get(partner.get('Partner_Type'), '---')))
             self.table.setItem(row, 2, QTableWidgetItem(partner.get('Agrement_Number', '---')))
@@ -176,8 +213,16 @@ class ExternalPartnersTab(QWidget):
     def update_action_buttons_state(self):
         from ui.theme_tokens import set_enabled_with_reason
         selected = self.table.currentRow() >= 0
-        set_enabled_with_reason(self.btn_edit, selected, "Sélectionnez un partenaire dans le tableau pour modifier.", "Modifier le partenaire sélectionné")
-        set_enabled_with_reason(self.btn_delete, selected, "Sélectionnez un partenaire dans le tableau pour supprimer.", "Supprimer le partenaire sélectionné")
+        set_enabled_with_reason(
+            self.btn_edit, selected,
+            tr("master_data.partners.tooltip_edit_disabled"),
+            tr("master_data.partners.tooltip_edit_enabled"),
+        )
+        set_enabled_with_reason(
+            self.btn_delete, selected,
+            tr("master_data.partners.tooltip_delete_disabled"),
+            tr("master_data.partners.tooltip_delete_enabled"),
+        )
 
     def add_partner(self):
         dialog = PartnerDialog(self)
@@ -213,8 +258,8 @@ class ExternalPartnersTab(QWidget):
 
         reply = QMessageBox.question(
             self,
-            "Confirmation",
-            f"Supprimer '{partner.get('Partner_Name')}' ?",
+            tr("master_data.partners.title_confirm"),
+            tr("master_data.partners.msg_delete_confirm", name=partner.get('Partner_Name')),
             QMessageBox.Yes | QMessageBox.No
         )
 

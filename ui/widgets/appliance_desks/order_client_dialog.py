@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from i18n import get_translator, is_rtl, tr
 from ui.icons import get_duotone_icon
 from .quick_client_dialog import QuickClientDialog
 
@@ -54,12 +55,14 @@ class OrderClientDialog(QDialog):
             and not self.session_data.get("edit_order")
         )
 
-        self.setWindowTitle("Identification du Client")
-        self.setFixedWidth(500)
+        self.setMinimumWidth(360)
+        self.resize(500, 480)
         self.setModal(True)
         self._ensure_clients_cache()
         self._init_ui()
         self._populate_initial_state()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _ensure_clients_cache(self) -> None:
         if self.clients_cache:
@@ -85,7 +88,7 @@ class OrderClientDialog(QDialog):
             loaded = [
                 {
                     "Client_ID": 1,
-                    "Client_Name": "Client Comptoir (Standard)",
+                    "Client_Name": tr("desks.order_client.client_walkin_standard"),
                     "Phone": "",
                     "Address": "",
                     "Price_Tier": "Prix_1",
@@ -187,25 +190,19 @@ class OrderClientDialog(QDialog):
         icon_lbl.setPixmap(get_duotone_icon("users", 20).pixmap(20, 20))
         header_row.addWidget(icon_lbl)
 
-        title_lbl = QLabel("Client & Livraison")
-        title_lbl.setStyleSheet("font-size: 14px; font-weight: 800; color: #007572;")
-        header_row.addWidget(title_lbl)
+        self.title_lbl = QLabel()
+        self.title_lbl.setStyleSheet("font-size: 14px; font-weight: 800; color: #007572;")
+        header_row.addWidget(self.title_lbl)
 
-        mode_labels = {
-            "BON_C": "Paiement complet",
-            "BON_CREDIT": "Paiement à crédit",
-            "BON_LIVRAISON": "Paiement à la livraison",
-            "BON_VERSEMENT": "Versement",
-        }
-        mode_lbl = QLabel(mode_labels.get(self.bond_type, "Commande"))
-        mode_lbl.setStyleSheet(
+        self.mode_lbl = QLabel()
+        self.mode_lbl.setStyleSheet(
             "font-size: 11px; font-weight: 700; color: #0E7471; background-color: #E6F4F1; "
             "border: 1px solid #99F6E4; border-radius: 10px; padding: 2px 9px;"
         )
-        header_row.addWidget(mode_lbl)
+        header_row.addWidget(self.mode_lbl)
         header_row.addStretch()
 
-        self.btn_quick_client = QPushButton("+ Nouveau Client")
+        self.btn_quick_client = QPushButton()
         self.btn_quick_client.setObjectName("OutlineBtn")
         self.btn_quick_client.setCursor(Qt.PointingHandCursor)
         self.btn_quick_client.clicked.connect(self._open_quick_client_dialog)
@@ -232,9 +229,9 @@ class OrderClientDialog(QDialog):
         """)
         b_lay = QHBoxLayout(self.mobile_banner)
         b_lay.setContentsMargins(10, 6, 10, 6)
-        b_lbl = QLabel("Données client reçues depuis l'application — vérifiez, modifiez ou changez de client.")
-        b_lbl.setWordWrap(True)
-        b_lay.addWidget(b_lbl)
+        self.b_lbl = QLabel()
+        self.b_lbl.setWordWrap(True)
+        b_lay.addWidget(self.b_lbl)
         self.mobile_banner.setVisible(self._has_incoming_data)
         layout.addWidget(self.mobile_banner)
 
@@ -258,9 +255,9 @@ class OrderClientDialog(QDialog):
         """)
         v_lay = QHBoxLayout(self.versement_banner)
         v_lay.setContentsMargins(10, 6, 10, 6)
-        v_lbl = QLabel("Versement : sélectionnez le client — la saisie du montant s'effectue uniquement en Caisse.")
-        v_lbl.setWordWrap(True)
-        v_lay.addWidget(v_lbl)
+        self.v_lbl = QLabel()
+        self.v_lbl.setWordWrap(True)
+        v_lay.addWidget(self.v_lbl)
         self.versement_banner.setVisible(self.bond_type == "BON_VERSEMENT")
         layout.addWidget(self.versement_banner)
 
@@ -269,14 +266,15 @@ class OrderClientDialog(QDialog):
         search_grid.setVerticalSpacing(8)
         search_grid.setHorizontalSpacing(10)
 
-        search_grid.addWidget(QLabel("Rechercher client :"), 0, 0)
+        self.lbl_search_client = QLabel()
+        search_grid.addWidget(self.lbl_search_client, 0, 0)
         self.txt_client_search = QLineEdit()
         self.txt_client_search.setClearButtonEnabled(True)
-        self.txt_client_search.setPlaceholderText("Nom ou n° téléphone...")
         self.txt_client_search.textChanged.connect(self._on_search_changed)
         search_grid.addWidget(self.txt_client_search, 0, 1)
 
-        search_grid.addWidget(QLabel("Client enregistré :"), 1, 0)
+        self.lbl_registered_client = QLabel()
+        search_grid.addWidget(self.lbl_registered_client, 1, 0)
         self.cbo_client = QComboBox()
         self.cbo_client.currentIndexChanged.connect(self._on_combo_client_changed)
         search_grid.addWidget(self.cbo_client, 1, 1)
@@ -288,19 +286,19 @@ class OrderClientDialog(QDialog):
         search_grid.addWidget(div, 2, 0, 1, 2)
 
         # Editable Customer Fields
-        search_grid.addWidget(QLabel("Nom complet :"), 3, 0)
+        self.lbl_full_name = QLabel()
+        search_grid.addWidget(self.lbl_full_name, 3, 0)
         self.txt_client_name = QLineEdit()
-        self.txt_client_name.setPlaceholderText("Nom du client (optionnel pour Comptoir)...")
         search_grid.addWidget(self.txt_client_name, 3, 1)
 
-        search_grid.addWidget(QLabel("Téléphone :"), 4, 0)
+        self.lbl_phone = QLabel()
+        search_grid.addWidget(self.lbl_phone, 4, 0)
         self.txt_client_phone = QLineEdit()
-        self.txt_client_phone.setPlaceholderText("N° de téléphone...")
         search_grid.addWidget(self.txt_client_phone, 4, 1)
 
-        search_grid.addWidget(QLabel("Lieu / Livraison :"), 5, 0)
+        self.lbl_delivery_loc = QLabel()
+        search_grid.addWidget(self.lbl_delivery_loc, 5, 0)
         self.txt_delivery_addr = QLineEdit()
-        self.txt_delivery_addr.setPlaceholderText("Adresse de livraison ou lieu de retrait préféré...")
         search_grid.addWidget(self.txt_delivery_addr, 5, 1)
 
         layout.addLayout(search_grid)
@@ -309,13 +307,13 @@ class OrderClientDialog(QDialog):
         btn_row = QHBoxLayout()
         btn_row.addStretch()
 
-        self.btn_cancel = QPushButton("Annuler")
+        self.btn_cancel = QPushButton()
         self.btn_cancel.setObjectName("CancelBtn")
         self.btn_cancel.setCursor(Qt.PointingHandCursor)
         self.btn_cancel.clicked.connect(self.reject)
         btn_row.addWidget(self.btn_cancel)
 
-        self.btn_confirm = QPushButton("Confirmer")
+        self.btn_confirm = QPushButton()
         self.btn_confirm.setObjectName("ConfirmBtn")
         self.btn_confirm.setDefault(True)
         self.btn_confirm.setCursor(Qt.PointingHandCursor)
@@ -324,6 +322,34 @@ class OrderClientDialog(QDialog):
 
         layout.addLayout(btn_row)
 
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.order_client.window_title"))
+        self.title_lbl.setText(tr("desks.order_client.header_title"))
+        mode_keys = {
+            "BON_C": "desks.order_client.mode_BON_C",
+            "BON_CREDIT": "desks.order_client.mode_BON_CREDIT",
+            "BON_LIVRAISON": "desks.order_client.mode_BON_LIVRAISON",
+            "BON_VERSEMENT": "desks.order_client.mode_BON_VERSEMENT",
+        }
+        self.mode_lbl.setText(tr(mode_keys.get(self.bond_type, "desks.order_client.mode_default")))
+        self.btn_quick_client.setText(tr("desks.order_client.btn_quick_client"))
+        self.b_lbl.setText(tr("desks.order_client.mobile_banner"))
+        self.v_lbl.setText(tr("desks.order_client.versement_banner"))
+        self.lbl_search_client.setText(tr("desks.order_client.lbl_search_client"))
+        self.txt_client_search.setPlaceholderText(tr("desks.order_client.search_placeholder"))
+        self.lbl_registered_client.setText(tr("desks.order_client.lbl_registered_client"))
+        self.lbl_full_name.setText(tr("desks.order_client.lbl_full_name"))
+        self.txt_client_name.setPlaceholderText(tr("desks.order_client.name_placeholder"))
+        self.lbl_phone.setText(tr("desks.order_client.lbl_phone"))
+        self.txt_client_phone.setPlaceholderText(tr("desks.order_client.phone_placeholder"))
+        self.lbl_delivery_loc.setText(tr("desks.order_client.lbl_delivery_loc"))
+        self.txt_delivery_addr.setPlaceholderText(tr("desks.order_client.delivery_placeholder"))
+        self.btn_cancel.setText(tr("desks.order_client.btn_cancel"))
+        self.btn_confirm.setText(tr("desks.order_client.btn_confirm"))
+        curr_id = self.cbo_client.currentData()
+        self._reload_client_combo(search_filter=self.txt_client_search.text(), selected_id=curr_id)
+
     def _reload_client_combo(self, search_filter: str = "", selected_id: Optional[int] = None) -> None:
         q = search_filter.strip().lower()
         self.cbo_client.blockSignals(True)
@@ -331,9 +357,9 @@ class OrderClientDialog(QDialog):
 
         if self._has_incoming_data or (self._incoming_cid is None and not q):
             manual_label = (
-                f"Client de l'application ({self._incoming_name})"
+                tr("desks.order_client.manual_mobile_client", name=self._incoming_name)
                 if self._incoming_name
-                else "Saisie libre / Client ponctuel"
+                else tr("desks.order_client.manual_free_entry")
             )
             self.cbo_client.addItem(manual_label, None)
 
@@ -343,12 +369,12 @@ class OrderClientDialog(QDialog):
             cphone = str(c.get("Phone") or "").strip()
             if q and q not in cname.lower() and q not in cphone.lower():
                 continue
-            disp = cname if not cphone else f"{cname}  —  Tél: {cphone}"
+            disp = cname if not cphone else tr("desks.order_client.client_tel_fmt", name=cname, phone=cphone)
             self.cbo_client.addItem(disp, int(c["Client_ID"]))
             matched_count += 1
 
         if self.cbo_client.count() == 0:
-            self.cbo_client.addItem("Aucun client correspondant — Saisie libre", None)
+            self.cbo_client.addItem(tr("desks.order_client.no_matching_client"), None)
 
         target_idx = 0
         if selected_id is not None:
@@ -453,7 +479,7 @@ class OrderClientDialog(QDialog):
         selected_rec = self._find_client_record(selected_cid)
 
         final_cid: int = 1
-        final_name: str = name or "Client Comptoir"
+        final_name: str = name or tr("desks.order_client.client_walkin")
 
         if selected_rec is not None and (
             not name or name.lower() == selected_rec["Client_Name"].strip().lower()
@@ -499,7 +525,7 @@ class OrderClientDialog(QDialog):
                 final_name = name
         elif selected_cid is not None:
             final_cid = int(selected_cid)
-            final_name = selected_rec["Client_Name"] if selected_rec else "Client Comptoir"
+            final_name = selected_rec["Client_Name"] if selected_rec else tr("desks.order_client.client_walkin")
 
         self.selected_client_info = {
             "client_id": final_cid,

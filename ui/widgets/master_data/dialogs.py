@@ -6,15 +6,20 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QFormLayout, QGroupBox, QSc
 from PySide6.QtCore import QDate, Qt, QEvent, QTimer
 from PySide6.QtGui import QGuiApplication
 import logging
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
+from ui.icons import get_duotone_icon
 from database.client_manager import generate_unique_client_code
+from database.product_manager import generate_random_barcode_candidate
 
 class BaseDialog(QDialog):
     """Fenêtre de dialogue de base unifiée avec thème blanc épuré"""
-    def __init__(self, title, parent=None):
+    def __init__(self, title_key, parent=None, title_kwargs=None):
         super().__init__(parent)
+        self._title_key = title_key
+        self._title_kwargs = title_kwargs or {}
+        self._form_label_bindings = []
         self.setObjectName("MasterBaseDialog")
-        self.setWindowTitle(title)
         self.setModal(True)
         from ui.theme_tokens import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, CARD_BG, TEXT_PRIMARY
         self.setStyleSheet(f"""
@@ -30,9 +35,14 @@ class BaseDialog(QDialog):
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(12, 12, 12, 12)
         self.layout.setSpacing(10)
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.NoFrame)
+        self.scroll_area.setStyleSheet("QScrollArea { background-color: #ffffff; border: none; }")
         self.form_widget = QWidget()
         self.form_widget.setStyleSheet("background-color: #ffffff;")
-        self.layout.addWidget(self.form_widget)
+        self.scroll_area.setWidget(self.form_widget)
+        self.layout.addWidget(self.scroll_area, 1)
         
         # Boutons Enregistrer et Annuler (traduits et stylisés au thème de l'application)
         self.buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
@@ -41,21 +51,57 @@ class BaseDialog(QDialog):
         self.buttons.rejected.connect(self.reject)
         self.layout.addWidget(self.buttons)
 
-        save_btn = self.buttons.button(QDialogButtonBox.Save)
-        if save_btn:
-            save_btn.setText("Enregistrer")
-            save_btn.setCursor(Qt.PointingHandCursor)
-            save_btn.setMinimumHeight(34)
-            save_btn.setMinimumWidth(100)
-            save_btn.setStyleSheet(PRIMARY_CTA_QSS)
+        self.save_btn = self.buttons.button(QDialogButtonBox.Save)
+        if self.save_btn:
+            self.save_btn.setCursor(Qt.PointingHandCursor)
+            self.save_btn.setMinimumHeight(34)
+            self.save_btn.setMinimumWidth(100)
+            self.save_btn.setStyleSheet(PRIMARY_CTA_QSS)
 
-        cancel_btn = self.buttons.button(QDialogButtonBox.Cancel)
-        if cancel_btn:
-            cancel_btn.setText("Annuler")
-            cancel_btn.setCursor(Qt.PointingHandCursor)
-            cancel_btn.setMinimumHeight(34)
-            cancel_btn.setMinimumWidth(100)
-            cancel_btn.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.cancel_btn = self.buttons.button(QDialogButtonBox.Cancel)
+        if self.cancel_btn:
+            self.cancel_btn.setCursor(Qt.PointingHandCursor)
+            self.cancel_btn.setMinimumHeight(34)
+            self.cancel_btn.setMinimumWidth(100)
+            self.cancel_btn.setStyleSheet(SLATE_OUTLINE_QSS)
+
+    def _add_form_row(self, layout: QFormLayout, key: str, field) -> QLabel:
+        lbl = QLabel(tr(key) if key else "")
+        layout.addRow(lbl, field)
+        if key:
+            self._form_label_bindings.append((lbl, key))
+        return lbl
+
+    def _bind_label(self, key: str) -> QLabel:
+        lbl = QLabel(tr(key))
+        self._form_label_bindings.append((lbl, key))
+        return lbl
+
+    def _groupbox_qss(self, color: str) -> str:
+        side = "right: 10px;" if is_rtl() else "left: 10px;"
+        return f"""
+            QGroupBox {{
+                font-weight: 700; border: 1px solid #E2E8F0;
+                border-radius: 8px; margin-top: 10px; padding-top: 12px;
+            }}
+            QGroupBox::title {{
+                subcontrol-origin: margin; {side} padding: 0 6px; color: {color};
+            }}
+        """
+
+    def retranslate_base_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        if self._title_key:
+            self.setWindowTitle(tr(self._title_key, **self._title_kwargs))
+        if self.save_btn:
+            self.save_btn.setText(tr("master_data.dialogs.btn_save"))
+        if self.cancel_btn:
+            self.cancel_btn.setText(tr("master_data.dialogs.btn_cancel"))
+        for lbl, key in self._form_label_bindings:
+            lbl.setText(tr(key))
+
+    def retranslate_ui(self):
+        self.retranslate_base_ui()
 
     def make_combo_searchable(self, combo):
         """Rendre un QComboBox filtrable par recherche"""
@@ -70,162 +116,148 @@ class BaseDialog(QDialog):
 # ---------------------------------------------------------
 class LocationTypeInputDialog(BaseDialog):
     def __init__(self, parent=None, data=None):
-        super().__init__("Type d'Emplacement", parent)
+        super().__init__("master_data.dialogs.location_type.title", parent)
         self.resize(350, 150)
         self.data = data
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QFormLayout(self.form_widget)
         self.name_input = QLineEdit()
-        self.name_input.setPlaceholderText("Ex : Étage, Armoire, Tiroir...")
-        
-        layout.addRow("Nom du Type * :", self.name_input)
+        self._add_form_row(layout, "master_data.dialogs.location_type.lbl_name", self.name_input)
 
         if self.data:
             self.name_input.setText(self.data.get('Type_Name', ''))
 
+    def retranslate_ui(self):
+        self.retranslate_base_ui()
+        self.name_input.setPlaceholderText(tr("master_data.dialogs.location_type.placeholder"))
+
     def get_data(self):
         name = self.name_input.text().strip()
         if not name:
-            QMessageBox.warning(self, "Erreur", "Le nom du type est obligatoire.")
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.location_type.err_required"))
             return None
         return {"Type_Name": name}
 
 
 
 class ProductDialog(BaseDialog):
-    def __init__(self, manufacturers, automates, families, packaging_units, parent=None, data=None):
-        super().__init__("Données du Produit (Product Master)", parent)
-        
-        self.manufacturers = manufacturers
-        self.automates = automates
-        self.families = families
-        self.packaging_units = packaging_units
+    def __init__(
+        self,
+        manufacturers,
+        automates,
+        families,
+        packaging_units,
+        parent=None,
+        data=None,
+        barcode_generator=None,
+        data_manager=None,
+        family_creator=None,
+        manufacturer_creator=None,
+    ):
+        super().__init__("master_data.dialogs.product.title", parent)
+
+        self.manufacturers = list(manufacturers or [])
+        self.automates = list(automates or [])
+        self.families = list(families or [])
+        self.packaging_units = list(packaging_units or [])
         self.data = data
+        self._barcode_generator = barcode_generator
+        self.data_manager = data_manager
+        self._family_creator = family_creator
+        self._manufacturer_creator = manufacturer_creator
 
         self.adjust_dialog_size()
         self.init_ui()
         self._apply_auto_select_to_all_inputs()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def adjust_dialog_size(self):
-        screen_geo = QGuiApplication.primaryScreen().availableGeometry()
-        width = min(1100, int(screen_geo.width() * 0.7))
-        height = min(950, int(screen_geo.height() * 0.85))
-        self.setMinimumSize(900, 700)
-        self.resize(width, height)
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        if screen is not None:
+            screen_geo = screen.availableGeometry()
+            width = min(900, max(540, int(screen_geo.width() * 0.72)))
+            height = min(560, max(380, int(screen_geo.height() * 0.75)))
+            self.setMinimumSize(min(600, screen_geo.width() - 32), min(380, screen_geo.height() - 32))
+            self.resize(width, height)
+        else:
+            self.setMinimumSize(600, 380)
+            self.resize(820, 520)
 
     def init_ui(self):
-        # استخدام تخطيط BaseDialog الموجود
-        outer_layout = QVBoxLayout(self.form_widget)
-        outer_layout.setContentsMargins(5, 5, 5, 5)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        
-        container = QWidget()
-        main_grid = QGridLayout(container)
-        main_grid.setSpacing(25)
-        main_grid.setContentsMargins(25, 25, 25, 25)
+        # استخدام تخطيط BaseDialog الموجود داخل QScrollArea
+        main_grid = QGridLayout(self.form_widget)
+        main_grid.setSpacing(16)
+        main_grid.setContentsMargins(16, 16, 16, 16)
 
         # ---------------------------------------------------------
         # Groupe 1 : Informations de Base
         # ---------------------------------------------------------
-        basic_group = QGroupBox("Informations de Base")
-        basic_layout = QFormLayout(basic_group)
+        self.basic_group = QGroupBox()
+        basic_layout = QFormLayout(self.basic_group)
         basic_layout.setSpacing(15)
         
         self.name_input = QLineEdit()
-        self.name_input.setPlaceholderText("Nom du produit (obligatoire)")
 
         self.ref_input = QLineEdit()
-        self.ref_input.setPlaceholderText("Référence unique (Réf) du produit")
         self.ref_input.setMaxLength(100)
+
+        self.barcode_input = QLineEdit()
+        self.barcode_input.setMaxLength(50)
+        self.btn_regen_barcode = QPushButton()
+        self.btn_regen_barcode.setIcon(get_duotone_icon("refresh", 14))
+        self.btn_regen_barcode.setFixedSize(40, 40)
+        self.btn_regen_barcode.setCursor(Qt.PointingHandCursor)
+        self.btn_regen_barcode.clicked.connect(self._regenerate_barcode)
+        barcode_row = QWidget()
+        barcode_row_lay = QHBoxLayout(barcode_row)
+        barcode_row_lay.setContentsMargins(0, 0, 0, 0)
+        barcode_row_lay.setSpacing(6)
+        barcode_row_lay.addWidget(self.barcode_input, 1)
+        barcode_row_lay.addWidget(self.btn_regen_barcode)
         
         self.family_combo = QComboBox()
+        self.btn_add_family = self._make_inline_plus_button(
+            "BtnAddProductFamilyInline",
+            self._on_add_family_clicked,
+        )
+        family_row = self._wrap_field_with_action(self.family_combo, self.btn_add_family)
+
         self.manuf_combo = QComboBox()
-        
-        # --- إضافة Checkbox لـ Is_Billable ---
-        self.is_billable_cb = QCheckBox("Ce produit est facturable ?")
-        self.is_billable_cb.setToolTip("Cochez si ce produit est facturé au patient/client.")
+        self.btn_add_manuf = self._make_inline_plus_button(
+            "BtnAddProductBrandInline",
+            self._on_add_manufacturer_clicked,
+        )
+        manuf_row = self._wrap_field_with_action(self.manuf_combo, self.btn_add_manuf)
 
-        # --- Groupe Prioritaire de Vente (Caisse) ---
-        self.pos_priority_group_spin = QSpinBox()
-        self.pos_priority_group_spin.setRange(0, 999999)
-        self.pos_priority_group_spin.setSpecialValueText("Aucun (Par défaut)")
-        self.pos_priority_group_spin.setPrefix("Liste N° ")
-        self.pos_priority_group_spin.setToolTip("Groupe / Liste de priorité pour l'interface de vente (1, 2, 3... sans limite. Laissez 0 pour aucun).")
-        
-        basic_layout.addRow("Nom du Produit * :", self.name_input)
-        basic_layout.addRow("Référence (Réf) :", self.ref_input)
-        basic_layout.addRow("Famille * :", self.family_combo)
-        basic_layout.addRow("Marque * :", self.manuf_combo)
-        basic_layout.addRow("Facturation :", self.is_billable_cb)
-        basic_layout.addRow("Groupe Vente (Liste) :", self.pos_priority_group_spin)
+        self._add_form_row(basic_layout, "master_data.dialogs.product.lbl_name", self.name_input)
+        self._add_form_row(basic_layout, "master_data.dialogs.product.lbl_ref", self.ref_input)
+        self._add_form_row(basic_layout, "master_data.dialogs.product.lbl_barcode", barcode_row)
+        self._add_form_row(basic_layout, "master_data.dialogs.product.lbl_family", family_row)
+        self._add_form_row(basic_layout, "master_data.dialogs.product.lbl_brand", manuf_row)
 
         # ---------------------------------------------------------
-        # Groupe 2 : Gestion des Unités & Conversion
+        # Groupe 2 : Stockage & Alertes
         # ---------------------------------------------------------
-        units_group = QGroupBox("Gestion des Unités & Conversion")
-        units_layout = QFormLayout(units_group)
-        units_layout.setSpacing(15)
-
-        self.order_unit_combo = QComboBox()
-        self.stock_unit_combo = QComboBox()
-        
-        self.stock_qty_spin = QSpinBox()
-        self.stock_qty_spin.setRange(1, 100000)
-        
-        self.usage_unit_combo = QComboBox()
-        
-        # --- تعديل: استخدام QSpinBox (Int) بدلاً من QDoubleSpinBox ---
-        self.usage_qty_spin = QSpinBox() 
-        self.usage_qty_spin.setRange(1, 100000) # منع الصفر
-        self.usage_qty_spin.setSuffix(" (Tests/Unités)")
-
-        units_layout.addRow("Unité de Commande :", self.order_unit_combo)
-        units_layout.addRow("Unité de Stockage :", self.stock_unit_combo)
-        units_layout.addRow("→ Qté Stock / Commande :", self.stock_qty_spin)
-        units_layout.addRow("Unité d'Usage :", self.usage_unit_combo)
-        units_layout.addRow("→ Qté Usage / Stockage :", self.usage_qty_spin)
-
-        # ---------------------------------------------------------
-        # Groupe 3 : Stockage & Alertes
-        # ---------------------------------------------------------
-        storage_group = QGroupBox("Stockage & Alertes")
-        storage_layout = QFormLayout(storage_group)
+        self.storage_group = QGroupBox()
+        storage_layout = QFormLayout(self.storage_group)
         storage_layout.setSpacing(15)
 
         self.min_stock_spin = QSpinBox()
         self.min_stock_spin.setRange(0, 10000)
-        
-        self.alert_days_spin = QSpinBox()
-        self.alert_days_spin.setRange(1, 3650)
-        
-        # --- تعديل: استخدام ComboBox لدرجة الحرارة ---
-        self.temp_req_combo = QComboBox()
-        self.temp_req_combo.addItems(["Sec", "Frigo", "Congélateur"])
-        
-        self.auto_combo = QComboBox()
-        
-        # --- إضافة Checkbox لـ Show_In_Alerts ---
-        self.show_alerts_cb = QCheckBox("Afficher dans les alertes")
-        self.show_alerts_cb.setToolTip("Cochez pour afficher les alertes de péremption et de rupture pour ce produit.")
 
-        storage_layout.addRow("Stock Minimum :", self.min_stock_spin)
-        storage_layout.addRow("Alerte Expiration (Jours) :", self.alert_days_spin)
-        storage_layout.addRow("Conditions Température :", self.temp_req_combo)
-        storage_layout.addRow("Automate Préféré :", self.auto_combo)
-        storage_layout.addRow("Alertes :", self.show_alerts_cb)
+        self._add_form_row(storage_layout, "master_data.dialogs.product.lbl_min_stock", self.min_stock_spin)
 
         # إضافة المجموعات للشبكة الرئيسية
-        main_grid.addWidget(basic_group, 0, 0)
-        main_grid.addWidget(units_group, 1, 0)
-        main_grid.addWidget(storage_group, 0, 1, 2, 1)
+        main_grid.addWidget(self.basic_group, 0, 0)
+        main_grid.addWidget(self.storage_group, 0, 1)
 
         # Uniformisation de la hauteur des champs
-        for widget in container.findChildren(QWidget):
+        for widget in self.form_widget.findChildren(QWidget):
             if isinstance(widget, (QLineEdit, QSpinBox)):
                 widget.setMinimumHeight(40)
                 # محاذاة النص والـ SpinBox
@@ -247,11 +279,33 @@ class ProductDialog(BaseDialog):
                     widget.lineEdit().setStyleSheet("padding-top: 0px; padding-bottom: 0px;")
 
         self._initialize_combos_data()
-        scroll.setWidget(container)
-        outer_layout.addWidget(scroll)
 
         if self.data:
             self.populate_data()
+        else:
+            self._regenerate_barcode()
+
+    def _regenerate_barcode(self):
+        code = None
+        if callable(self._barcode_generator):
+            try:
+                code = self._barcode_generator()
+            except Exception:
+                code = None
+        if not code:
+            code = generate_random_barcode_candidate(6)
+        self.barcode_input.setText(str(code).strip())
+
+    def retranslate_ui(self):
+        self.retranslate_base_ui()
+        self.basic_group.setTitle(tr("master_data.dialogs.product.grp_basic"))
+        self.storage_group.setTitle(tr("master_data.dialogs.product.grp_storage"))
+        self.name_input.setPlaceholderText(tr("master_data.dialogs.product.name_placeholder"))
+        self.ref_input.setPlaceholderText(tr("master_data.dialogs.product.ref_placeholder"))
+        self.barcode_input.setPlaceholderText(tr("master_data.dialogs.product.barcode_placeholder"))
+        self.btn_regen_barcode.setToolTip(tr("master_data.dialogs.product.btn_regen_barcode_tip"))
+        self.btn_add_family.setToolTip(tr("master_data.dialogs.product.btn_add_family_tip"))
+        self.btn_add_manuf.setToolTip(tr("master_data.dialogs.product.btn_add_brand_tip"))
 
     def _apply_auto_select_to_all_inputs(self):
         for widget in self.findChildren(QWidget):
@@ -269,24 +323,57 @@ class ProductDialog(BaseDialog):
             QTimer.singleShot(0, obj.selectAll)
         return super().eventFilter(obj, event)
 
+    @staticmethod
+    def _wrap_field_with_action(field: QWidget, action_btn: QPushButton) -> QWidget:
+        row = QWidget()
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        lay.addWidget(field, 1)
+        lay.addWidget(action_btn)
+        return row
+
+    @staticmethod
+    def _make_inline_plus_button(object_name: str, callback) -> QPushButton:
+        btn = QPushButton("+")
+        btn.setObjectName(object_name)
+        btn.setFixedSize(40, 40)
+        btn.setCursor(Qt.PointingHandCursor)
+        btn.setStyleSheet(
+            f"QPushButton#{object_name} {{"
+            " background-color: #FFFFFF; color: #007572; border: 1.5px solid #007572;"
+            " border-radius: 6px; padding: 0px; font-size: 18px; font-weight: 800; }"
+            f"QPushButton#{object_name}:hover {{ background-color: #E6F4F1; }}"
+            f"QPushButton#{object_name}:pressed {{ background-color: #CCFBF1; }}"
+        )
+        btn.clicked.connect(callback)
+        return btn
+
     def _initialize_combos_data(self):
-        self._setup_filterable_combo(self.family_combo, self.families, 'Family_Name', 'Family_ID')
-        self._setup_filterable_combo(self.manuf_combo, self.manufacturers, 'Manuf_Name', 'Manuf_ID')
-        self._setup_filterable_combo(self.auto_combo, self.automates, 'Automate_Name', 'Automate_ID')
+        self._setup_filterable_combo(self.family_combo, "families", 'Family_Name', 'Family_ID')
+        self._setup_filterable_combo(self.manuf_combo, "manufacturers", 'Manuf_Name', 'Manuf_ID')
 
-        unit_names = [u.get('Unit_Name') for u in self.packaging_units] or ["Carton", "Boîte", "Kit", "Test", "Flacon"]
-        for combo in [self.order_unit_combo, self.stock_unit_combo, self.usage_unit_combo]:
-            combo.addItems(unit_names)
-            combo.setEditable(True)
-
-    def _setup_filterable_combo(self, combo, items_list, name_key, id_key):
+    def _populate_combo_items(self, combo, items_list, name_key, id_key, select_id=None):
+        combo.blockSignals(True)
         combo.clear()
         combo.addItem("", None)
         for item in items_list:
             combo.addItem(item.get(name_key), item.get(id_key))
+        if select_id is not None:
+            idx = combo.findData(select_id)
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
+        combo.blockSignals(False)
+
+    def _setup_filterable_combo(self, combo, items_attr, name_key, id_key):
+        self._populate_combo_items(combo, getattr(self, items_attr, []), name_key, id_key)
         combo.setEditable(True)
         combo.setInsertPolicy(QComboBox.NoInsert)
-        combo.lineEdit().textEdited.connect(lambda text: self._filter_combo(combo, items_list, name_key, id_key, text))
+        combo.lineEdit().textEdited.connect(
+            lambda text, c=combo, attr=items_attr, nk=name_key, ik=id_key: self._filter_combo(
+                c, getattr(self, attr, []), nk, ik, text
+            )
+        )
 
     def _filter_combo(self, combo, items_list, name_key, id_key, text):
         combo.blockSignals(True)
@@ -295,95 +382,167 @@ class ProductDialog(BaseDialog):
         combo.addItem("", None)
         text_lower = text.lower()
         for item in items_list:
-            if text_lower in item.get(name_key, '').lower():
+            if text_lower in str(item.get(name_key) or '').lower():
                 combo.addItem(item.get(name_key), item.get(id_key))
         combo.lineEdit().setText(current_text)
         combo.blockSignals(False)
+
+    def _quick_add_lookup_entity(
+        self,
+        *,
+        combo: QComboBox,
+        items_attr: str,
+        id_key: str,
+        name_key: str,
+        dialog_cls,
+        creator_fn,
+        manager_attr: str,
+        add_fn,
+        fetch_fn,
+        fail_msg_key: str,
+    ) -> None:
+        dlg = dialog_cls(parent=self)
+        if combo.currentData() is None:
+            typed_name = (combo.currentText() or "").strip()
+            if typed_name and hasattr(dlg, "name_input"):
+                dlg.name_input.setText(typed_name)
+        if not dlg.exec():
+            return
+        payload = dlg.get_data()
+        if not payload:
+            return
+        new_name = str(payload.get(name_key) or "").strip()
+        if not new_name:
+            return
+
+        current_items = list(getattr(self, items_attr, []) or [])
+        for existing in current_items:
+            if str(existing.get(name_key) or "").strip().lower() == new_name.lower():
+                self._populate_combo_items(combo, current_items, name_key, id_key, select_id=existing.get(id_key))
+                return
+
+        new_id = None
+        mgr = getattr(self.data_manager, manager_attr, None) if self.data_manager is not None else None
+        try:
+            if callable(creator_fn):
+                new_id = creator_fn(payload)
+            elif mgr is not None:
+                new_id = add_fn(mgr, payload)
+            else:
+                # Fallback in-memory entry when dialog is tested without a DB manager
+                existing_ids = [int(it.get(id_key) or 0) for it in current_items if str(it.get(id_key) or "").isdigit()]
+                new_id = (max(existing_ids) + 1) if existing_ids else 1
+        except Exception as err:
+            QMessageBox.critical(self, tr("master_data.dialogs.title_error"), str(err))
+            return
+
+        if not new_id:
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr(fail_msg_key, name=new_name))
+            return
+
+        refreshed_items = None
+        if mgr is not None and callable(fetch_fn):
+            try:
+                refreshed_items = fetch_fn(mgr)
+            except Exception:
+                refreshed_items = None
+        if isinstance(refreshed_items, list) and refreshed_items:
+            updated_items = refreshed_items
+        else:
+            updated_items = current_items + [{id_key: new_id, name_key: new_name}]
+            updated_items.sort(key=lambda r: str(r.get(name_key) or "").lower())
+
+        setattr(self, items_attr, updated_items)
+        self._populate_combo_items(combo, updated_items, name_key, id_key, select_id=new_id)
+
+    def _on_add_family_clicked(self) -> None:
+        self._quick_add_lookup_entity(
+            combo=self.family_combo,
+            items_attr="families",
+            id_key="Family_ID",
+            name_key="Family_Name",
+            dialog_cls=ProductFamilyDialog,
+            creator_fn=self._family_creator,
+            manager_attr="families",
+            add_fn=lambda mgr, data: mgr.add_family(data["Family_Name"]),
+            fetch_fn=lambda mgr: mgr.get_all_families(),
+            fail_msg_key="master_data.dialogs.product.err_family_add_fail",
+        )
+
+    def _on_add_manufacturer_clicked(self) -> None:
+        self._quick_add_lookup_entity(
+            combo=self.manuf_combo,
+            items_attr="manufacturers",
+            id_key="Manuf_ID",
+            name_key="Manuf_Name",
+            dialog_cls=ManufacturerDialog,
+            creator_fn=self._manufacturer_creator,
+            manager_attr="manufacturers",
+            add_fn=lambda mgr, data: mgr.add_manufacturer(
+                name=data["Manuf_Name"],
+                country_of_origin=data.get("Country_of_Origin"),
+                website=data.get("Website"),
+            ),
+            fetch_fn=lambda mgr: mgr.get_all_manufacturers(),
+            fail_msg_key="master_data.dialogs.product.err_brand_add_fail",
+        )
 
     def populate_data(self):
         """تعبئة البيانات عند التعديل"""
         d = self.data
         self.name_input.setText(d.get('Product_Name', ''))
         self.ref_input.setText(str(d.get('Manuf_Cat_No') or d.get('Primary_Ref') or '').strip())
+        self.barcode_input.setText(str(d.get('Barcode') or '').strip())
         
         # تعبئة القوائم المنسدلة المرتبطة بـ ID
-        for combo, key in [(self.family_combo, 'Family_ID'), (self.manuf_combo, 'Manuf_ID'), (self.auto_combo, 'Preferred_Automate_ID')]:
+        for combo, key in [(self.family_combo, 'Family_ID'), (self.manuf_combo, 'Manuf_ID')]:
             idx = combo.findData(d.get(key))
             if idx >= 0:
                 combo.setCurrentIndex(idx)
 
-        # تعيين حالة Checkbox (Is_Billable)
-        self.is_billable_cb.setChecked(bool(d.get('Is_Billable', False)))
-
-        # تعيين Groupe Vente
-        pos_grp = d.get('POS_Priority_Group')
-        self.pos_priority_group_spin.setValue(int(pos_grp) if pos_grp is not None else 0)
-
-        # تعيين الوحدات
-        self.order_unit_combo.setCurrentText(str(d.get('Ordering_Unit', '')))
-        self.stock_unit_combo.setCurrentText(str(d.get('Stock_Unit', '')))
-        self.stock_qty_spin.setValue(int(d.get('Stock_Qty_Per_Order_Unit', 1)))
-        
-        self.usage_unit_combo.setCurrentText(str(d.get('Usage_Unit', '')))
-        
-        # --- تعديل: تعيين القيمة كعدد صحيح ---
-        # حتى لو كانت القيمة في الداتابيس decimal، نحولها لـ float ثم int للعرض في SpinBox
-        try:
-            val = int(float(d.get('Usage_Qty_Per_Stock_Unit', 1)))
-            self.usage_qty_spin.setValue(val)
-        except (ValueError, TypeError):
-            self.usage_qty_spin.setValue(1)
-        
         self.min_stock_spin.setValue(int(d.get('Minimum_Stock_Level', 5)))
-        self.alert_days_spin.setValue(int(d.get('Alert_Before_Expiry_Days', 30)))
-        
-        self.show_alerts_cb.setChecked(bool(d.get('Show_In_Alerts', False)))
-        
-        # --- تعديل: اختيار النص المطابق لدرجة الحرارة ---
-        temp_val = str(d.get('Storage_Temp_Req', 'Sec'))
-        idx = self.temp_req_combo.findText(temp_val, Qt.MatchContains)
-        if idx >= 0:
-            self.temp_req_combo.setCurrentIndex(idx)
-        else:
-            self.temp_req_combo.setCurrentIndex(0) # الافتراضي Sec
 
     def get_data(self):
         """استرجاع البيانات من الواجهة لإرسالها للداتابيس"""
         product_name = self.name_input.text().strip()
         if not product_name:
-            QMessageBox.warning(self, "Erreur", "Le nom du produit est obligatoire.")
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.product.err_name_required"))
             return None
-            
+
+        d = self.data or {}
+        try:
+            usage_qty = int(float(d.get('Usage_Qty_Per_Stock_Unit') or 1))
+        except (ValueError, TypeError):
+            usage_qty = 1
+
         return {
             "Product_Name": product_name,
+            "Barcode": self.barcode_input.text().strip() or None,
             "Manuf_Cat_No": self.ref_input.text().strip() or None,
             "Family_ID": self.family_combo.currentData(),
             "Manuf_ID": self.manuf_combo.currentData(),
-            "Is_Billable": self.is_billable_cb.isChecked(),  # الحقل الجديد
-            "POS_Priority_Group": self.pos_priority_group_spin.value() if self.pos_priority_group_spin.value() > 0 else None,
-            "Show_In_Alerts": self.show_alerts_cb.isChecked(),
-            
-            "Ordering_Unit": self.order_unit_combo.currentText().strip(),
-            "Stock_Unit": self.stock_unit_combo.currentText().strip(),
-            "Stock_Qty_Per_Order_Unit": self.stock_qty_spin.value(),
-            
-            "Usage_Unit": self.usage_unit_combo.currentText().strip(),
-            "Usage_Qty_Per_Stock_Unit": self.usage_qty_spin.value(), # يعود كـ int
-            
+            "Is_Billable": bool(d.get('Is_Billable', False)),
+            "Show_In_Alerts": bool(d.get('Show_In_Alerts', False)),
+            "Ordering_Unit": str(d.get('Ordering_Unit') or 'U').strip() or 'U',
+            "Stock_Unit": str(d.get('Stock_Unit') or 'U').strip() or 'U',
+            "Stock_Qty_Per_Order_Unit": int(d.get('Stock_Qty_Per_Order_Unit') or 1),
+            "Usage_Unit": str(d.get('Usage_Unit') or 'U').strip() or 'U',
+            "Usage_Qty_Per_Stock_Unit": usage_qty,
             "Minimum_Stock_Level": self.min_stock_spin.value(),
-            "Alert_Before_Expiry_Days": self.alert_days_spin.value(),
-            
-            "Storage_Temp_Req": self.temp_req_combo.currentText(), # يعود كنص (Sec, Frigo...)
-            "Preferred_Automate_ID": self.auto_combo.currentData()
+            "Alert_Before_Expiry_Days": int(d.get('Alert_Before_Expiry_Days') or 30),
+            "Storage_Temp_Req": str(d.get('Storage_Temp_Req') or 'Sec'),
+            "Preferred_Automate_ID": d.get('Preferred_Automate_ID', None),
         }
 # ---------------------------------------------------------
 # 2. Manufacturer Dialog
 # ---------------------------------------------------------
 class ManufacturerDialog(BaseDialog):
     def __init__(self, parent=None, data=None):
-        super().__init__("Données de la Marque", parent)
+        super().__init__("master_data.dialogs.manufacturer.title", parent)
         self.data = data
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         outer_layout = QVBoxLayout(self.form_widget)
@@ -399,20 +558,19 @@ class ManufacturerDialog(BaseDialog):
         main_grid.setContentsMargins(20, 20, 20, 20)
 
         # Informations de Base
-        basic_group = QGroupBox("Informations de Base")
-        basic_layout = QFormLayout(basic_group)
+        self.basic_group = QGroupBox()
+        basic_layout = QFormLayout(self.basic_group)
         basic_layout.setSpacing(12)
         
         self.name_input = QLineEdit()
-        self.name_input.setPlaceholderText("Nom de la marque (obligatoire)")
         self.country_input = QLineEdit()
         self.website_input = QLineEdit()
         
-        basic_layout.addRow("Nom de la Marque * :", self.name_input)
-        basic_layout.addRow("Pays d'Origine :", self.country_input)
-        basic_layout.addRow("Site Web :", self.website_input)
+        self._add_form_row(basic_layout, "master_data.dialogs.manufacturer.lbl_name", self.name_input)
+        self._add_form_row(basic_layout, "master_data.dialogs.manufacturer.lbl_country", self.country_input)
+        self._add_form_row(basic_layout, "master_data.dialogs.manufacturer.lbl_website", self.website_input)
 
-        main_grid.addWidget(basic_group, 0, 0, 1, 2)
+        main_grid.addWidget(self.basic_group, 0, 0, 1, 2)
 
         # Uniformisation de la hauteur
         for widget in container.findChildren(QWidget):
@@ -427,10 +585,15 @@ class ManufacturerDialog(BaseDialog):
             self.country_input.setText(self.data.get('Country_of_Origin', ''))
             self.website_input.setText(self.data.get('Website', ''))
 
+    def retranslate_ui(self):
+        self.retranslate_base_ui()
+        self.basic_group.setTitle(tr("master_data.dialogs.manufacturer.grp_basic"))
+        self.name_input.setPlaceholderText(tr("master_data.dialogs.manufacturer.name_placeholder"))
+
     def get_data(self):
         name = self.name_input.text().strip()
         if not name:
-            QMessageBox.warning(self, "Erreur", "Le nom de la marque est obligatoire.")
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.manufacturer.err_name_required"))
             return None
         return {
             "Manuf_Name": name,
@@ -449,15 +612,24 @@ class SupplierDialog(BaseDialog):
     """
     def __init__(self, parent=None, data=None):
         self.data = data
-        title = "Modifier le Fournisseur" if self.data else "Nouveau Fournisseur"
-        super().__init__(title, parent)
+        self._group_bindings = []
+        title_key = "master_data.dialogs.supplier.title_edit" if self.data else "master_data.dialogs.supplier.title_add"
+        super().__init__(title_key, parent)
         
-        # حجم مناسب لاستيعاب كافة الحقول براحة
-        self.resize(1000, 600) 
+        # حجم مناسب لاستيعاب كافة الحقول براحة مع التكيف مع الشاشات الصغيرة
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            self.resize(min(960, max(540, avail.width() - 40)), min(580, max(400, avail.height() - 40)))
+        else:
+            self.resize(900, 560)
         self.init_ui()
         
         if self.data:
             self.populate_form()
+
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         main_layout = QVBoxLayout(self.form_widget)
@@ -470,29 +642,29 @@ class SupplierDialog(BaseDialog):
         row1_layout = QHBoxLayout()
         
         # --- Groupe: Général ---
-        grp_gen = self._create_group("Informations Générales", "#2c3e50")
+        grp_gen = self._create_group("master_data.dialogs.supplier.grp_general", "#2c3e50")
         grid_gen = QGridLayout(grp_gen)
         
         self.inp_name = QLineEdit()
         self.inp_contact = QLineEdit()
         
-        grid_gen.addWidget(QLabel("Nom Fournisseur * :"), 0, 0)
+        grid_gen.addWidget(self._bind_label("master_data.dialogs.supplier.lbl_name"), 0, 0)
         grid_gen.addWidget(self.inp_name, 0, 1)
-        grid_gen.addWidget(QLabel("Responsable :"), 1, 0)
+        grid_gen.addWidget(self._bind_label("master_data.dialogs.supplier.lbl_contact"), 1, 0)
         grid_gen.addWidget(self.inp_contact, 1, 1)
         
         row1_layout.addWidget(grp_gen, stretch=1)
 
         # --- Groupe: Fiscalité ---
-        grp_fisc = self._create_group("Fiscalité", "#8e44ad")
+        grp_fisc = self._create_group("master_data.dialogs.supplier.grp_fiscal", "#8e44ad")
         grid_fisc = QGridLayout(grp_fisc)
         
         self.inp_tax_id = QLineEdit()
         self.inp_rc = QLineEdit()
         
-        grid_fisc.addWidget(QLabel("NIF (Matricule) :"), 0, 0)
+        grid_fisc.addWidget(self._bind_label("master_data.dialogs.supplier.lbl_tax_id"), 0, 0)
         grid_fisc.addWidget(self.inp_tax_id, 0, 1)
-        grid_fisc.addWidget(QLabel("Reg. Commerce :"), 1, 0)
+        grid_fisc.addWidget(self._bind_label("master_data.dialogs.supplier.lbl_rc"), 1, 0)
         grid_fisc.addWidget(self.inp_rc, 1, 1)
         
         row1_layout.addWidget(grp_fisc, stretch=1)
@@ -504,24 +676,24 @@ class SupplierDialog(BaseDialog):
         row2_layout = QHBoxLayout()
 
         # --- Groupe: Contact ---
-        grp_contact = self._create_group("Coordonnées", "#2980b9")
+        grp_contact = self._create_group("master_data.dialogs.supplier.grp_contact", "#2980b9")
         grid_contact = QGridLayout(grp_contact)
         
         self.inp_phone = QLineEdit()
         self.inp_email = QLineEdit()
         self.inp_website = QLineEdit()
 
-        grid_contact.addWidget(QLabel("Téléphone :"), 0, 0)
+        grid_contact.addWidget(self._bind_label("master_data.dialogs.supplier.lbl_phone"), 0, 0)
         grid_contact.addWidget(self.inp_phone, 0, 1)
-        grid_contact.addWidget(QLabel("Email :"), 1, 0)
+        grid_contact.addWidget(self._bind_label("master_data.dialogs.supplier.lbl_email"), 1, 0)
         grid_contact.addWidget(self.inp_email, 1, 1)
-        grid_contact.addWidget(QLabel("Site Web :"), 2, 0)
+        grid_contact.addWidget(self._bind_label("master_data.dialogs.supplier.lbl_website"), 2, 0)
         grid_contact.addWidget(self.inp_website, 2, 1)
 
         row2_layout.addWidget(grp_contact, stretch=1)
 
         # --- Groupe: Adresse ---
-        grp_address = self._create_group("Localisation", "#27ae60")
+        grp_address = self._create_group("master_data.dialogs.supplier.grp_address", "#27ae60")
         grid_addr = QGridLayout(grp_address)
         
         self.inp_addr1 = QLineEdit()
@@ -529,13 +701,13 @@ class SupplierDialog(BaseDialog):
         self.inp_city = QLineEdit()
         self.inp_postal = QLineEdit()
 
-        grid_addr.addWidget(QLabel("Adresse (Ligne 1) :"), 0, 0)
+        grid_addr.addWidget(self._bind_label("master_data.dialogs.supplier.lbl_addr1"), 0, 0)
         grid_addr.addWidget(self.inp_addr1, 0, 1, 1, 3)
-        grid_addr.addWidget(QLabel("Adresse (Ligne 2) :"), 1, 0)
+        grid_addr.addWidget(self._bind_label("master_data.dialogs.supplier.lbl_addr2"), 1, 0)
         grid_addr.addWidget(self.inp_addr2, 1, 1, 1, 3)
-        grid_addr.addWidget(QLabel("Ville :"), 2, 0)
+        grid_addr.addWidget(self._bind_label("master_data.dialogs.supplier.lbl_city"), 2, 0)
         grid_addr.addWidget(self.inp_city, 2, 1)
-        grid_addr.addWidget(QLabel("Code Postal :"), 2, 2)
+        grid_addr.addWidget(self._bind_label("master_data.dialogs.supplier.lbl_postal"), 2, 2)
         grid_addr.addWidget(self.inp_postal, 2, 3)
 
         row2_layout.addWidget(grp_address, stretch=1)
@@ -544,15 +716,15 @@ class SupplierDialog(BaseDialog):
         # ---------------------------------------------------------
         # ZONE 3: Banque (المنطقة السفلية)
         # ---------------------------------------------------------
-        grp_bank = self._create_group("Informations Bancaires", "#c0392b")
+        grp_bank = self._create_group("master_data.dialogs.supplier.grp_bank", "#c0392b")
         hbox_bank = QHBoxLayout(grp_bank)
         
         self.inp_bank_name = QLineEdit()
         self.inp_iban = QLineEdit()
         
-        hbox_bank.addWidget(QLabel("Nom Banque :"))
+        hbox_bank.addWidget(self._bind_label("master_data.dialogs.supplier.lbl_bank_name"))
         hbox_bank.addWidget(self.inp_bank_name, 1)
-        hbox_bank.addWidget(QLabel("RIB / IBAN :"))
+        hbox_bank.addWidget(self._bind_label("master_data.dialogs.supplier.lbl_iban"))
         hbox_bank.addWidget(self.inp_iban, 2)
         
         main_layout.addWidget(grp_bank)
@@ -560,19 +732,18 @@ class SupplierDialog(BaseDialog):
         # دفع جميع العناصر للأعلى لتجنب التمدد العشوائي
         main_layout.addStretch()
 
-    def _create_group(self, title, color):
+    def _create_group(self, title_key, color):
         """دالة مساعدة لإنشاء QGroupBox بتنسيق موحد"""
-        gb = QGroupBox(title)
-        gb.setStyleSheet(f"""
-            QGroupBox {{ 
-                font-weight: 700; border: 1px solid #E2E8F0; 
-                border-radius: 8px; margin-top: 10px; padding-top: 12px; 
-            }}
-            QGroupBox::title {{ 
-                subcontrol-origin: margin; left: 10px; padding: 0 6px; color: {color}; 
-            }}
-        """)
+        gb = QGroupBox(tr(title_key))
+        gb.setStyleSheet(self._groupbox_qss(color))
+        self._group_bindings.append((gb, title_key, color))
         return gb
+
+    def retranslate_ui(self):
+        self.retranslate_base_ui()
+        for gb, key, color in self._group_bindings:
+            gb.setTitle(tr(key))
+            gb.setStyleSheet(self._groupbox_qss(color))
 
     def populate_form(self):
         """تعبئة الحقول بالبيانات في حالة التعديل"""
@@ -600,7 +771,7 @@ class SupplierDialog(BaseDialog):
         """تجهيز البيانات للإرسال إلى قاعدة البيانات"""
         name = self.inp_name.text().strip()
         if not name:
-            QMessageBox.warning(self, "Erreur", "Le nom du fournisseur est obligatoire.")
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.supplier.err_name_required"))
             return None
 
         # تحويل النصوص الفارغة إلى None
@@ -630,10 +801,12 @@ class SupplierDialog(BaseDialog):
 # ---------------------------------------------------------
 class AutomateDialog(BaseDialog):
     def __init__(self, locations_list, parent=None, data=None):
-        super().__init__("Données de l'Automate", parent)
+        super().__init__("master_data.dialogs.automate.title", parent)
         self.locations_list = locations_list
         self.data = data
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QFormLayout(self.form_widget)
@@ -649,15 +822,15 @@ class AutomateDialog(BaseDialog):
         self.location_combo = QComboBox()
         self.make_combo_searchable(self.location_combo)
         
-        self.location_combo.addItem("--- Sans Emplacement ---", None)
+        self.location_combo.addItem(tr("master_data.dialogs.automate.no_location"), None)
         for loc in self.locations_list:
-            self.location_combo.addItem(loc.get('Location_Name', 'Inconnu'), loc.get('Location_ID'))
+            self.location_combo.addItem(loc.get('Location_Name', tr("master_data.dialogs.automate.unknown_location")), loc.get('Location_ID'))
 
-        layout.addRow("Nom de l'Automate * :", self.name_input)
-        layout.addRow("Modèle :", self.model_input)
-        layout.addRow("Numéro de Série :", self.serial_input)
-        layout.addRow("Date d'Achat :", self.purchase_date)
-        layout.addRow("Emplacement Actuel (recherche) :", self.location_combo)
+        self._add_form_row(layout, "master_data.dialogs.automate.lbl_name", self.name_input)
+        self._add_form_row(layout, "master_data.dialogs.automate.lbl_model", self.model_input)
+        self._add_form_row(layout, "master_data.dialogs.automate.lbl_serial", self.serial_input)
+        self._add_form_row(layout, "master_data.dialogs.automate.lbl_purchase_date", self.purchase_date)
+        self._add_form_row(layout, "master_data.dialogs.automate.lbl_location", self.location_combo)
 
         if self.data:
             self.name_input.setText(self.data.get('Automate_Name', ''))
@@ -678,10 +851,15 @@ class AutomateDialog(BaseDialog):
                 if idx >= 0:
                     self.location_combo.setCurrentIndex(idx)
 
+    def retranslate_ui(self):
+        self.retranslate_base_ui()
+        if self.location_combo.count() > 0 and self.location_combo.itemData(0) is None:
+            self.location_combo.setItemText(0, tr("master_data.dialogs.automate.no_location"))
+
     def get_data(self):
         name = self.name_input.text().strip()
         if not name:
-            QMessageBox.warning(self, "Erreur", "Le nom de l'automate est obligatoire.")
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.automate.err_name_required"))
             return None
         return {
             "Automate_Name": name,
@@ -697,58 +875,59 @@ class AutomateDialog(BaseDialog):
 # ---------------------------------------------------------
 class LocationDialog(BaseDialog):
     def __init__(self, location_types, parent=None, data=None, parent_name=None):
-        title = "Nouvel Emplacement"
+        title_key = "master_data.dialogs.location.title_new"
+        title_kwargs = {}
         if data:
-            title = "Modifier l'Emplacement"
+            title_key = "master_data.dialogs.location.title_edit"
         elif parent_name:
-            title = f"Ajouter sous : {parent_name}"
+            title_key = "master_data.dialogs.location.title_add_under"
+            title_kwargs = {"parent_name": parent_name}
             
-        super().__init__(title, parent)
+        super().__init__(title_key, parent, title_kwargs=title_kwargs)
         self.resize(450, 250)
         self.data = data
         self.location_types = location_types
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QFormLayout(self.form_widget)
         
         self.name_input = QLineEdit()
-        self.name_input.setPlaceholderText("Ex : Labo Chimie, Étagère A...")
         
         self.type_combo = QComboBox()
-        self.type_combo.addItem("--- Sélectionner Type ---", None)
+        self.type_combo.addItem("", None)
         for t in self.location_types:
             self.type_combo.addItem(t['Type_Name'], t['Type_ID'])
             
-        # الحل: ربط النص الفرنسي بالقيمة الإنجليزية التي تقبلها قاعدة البيانات
+        # الحل: ربط النص بالقيمة الإنجليزية التي تقبلها قاعدة البيانات
         self.zone_combo = QComboBox()
-        self.zone_combo.addItem("Température Ambiante", "Room Temp")
-        self.zone_combo.addItem("Réfrigéré (2-8°C)", "Refrigerated 2-8")
-        self.zone_combo.addItem("Congelé (-20°C)", "Frozen -20")
-        self.zone_combo.addItem("Congélation Profonde (-80°C)", "Deep Freeze -80")
+        self.zone_combo.addItem("", "Room Temp")
+        self.zone_combo.addItem("", "Refrigerated 2-8")
+        self.zone_combo.addItem("", "Frozen -20")
+        self.zone_combo.addItem("", "Deep Freeze -80")
         
         # Visibilité (Privé vs Public)
         self.visibility_combo = QComboBox()
-        self.visibility_combo.addItem("Privé (Dépôt / Réserve / Gros)", "Private")
-        self.visibility_combo.addItem("Public (Magasin / Rayon / Détail)", "Public")
+        self.visibility_combo.addItem("", "Private")
+        self.visibility_combo.addItem("", "Public")
 
         # Autorisation POS
-        self.allow_pos_cb = QCheckBox("Autoriser la vente en caisse (POS)")
+        self.allow_pos_cb = QCheckBox()
         self.allow_pos_cb.setEnabled(False)
-        self.allow_pos_cb.setToolTip("Disponible uniquement lorsque la visibilité est « Public ».")
 
         self.visibility_combo.currentIndexChanged.connect(self._on_visibility_changed)
 
-        layout.addRow("Nom de l'Emplacement * :", self.name_input)
-        layout.addRow("Type d'Emplacement * :", self.type_combo)
-        layout.addRow("Condition de Température :", self.zone_combo)
-        layout.addRow("Visibilité * :", self.visibility_combo)
-        layout.addRow("Vente Caisse (POS) :", self.allow_pos_cb)
+        self._add_form_row(layout, "master_data.dialogs.location.lbl_name", self.name_input)
+        self._add_form_row(layout, "master_data.dialogs.location.lbl_type", self.type_combo)
+        self._add_form_row(layout, "master_data.dialogs.location.lbl_zone", self.zone_combo)
+        self._add_form_row(layout, "master_data.dialogs.location.lbl_visibility", self.visibility_combo)
+        self._add_form_row(layout, "master_data.dialogs.location.lbl_pos", self.allow_pos_cb)
 
         if self.data:
             self.name_input.setText(self.data.get('Location_Name', ''))
             
-            # البحث عن القيمة الإنجليزية المخزنة وتحديد النص الفرنسي المقابل لها
             current_zone = self.data.get('Temperature_Zone', 'Room Temp')
             idx_zone = self.zone_combo.findData(current_zone)
             if idx_zone >= 0:
@@ -768,6 +947,32 @@ class LocationDialog(BaseDialog):
             if self.allow_pos_cb.isEnabled():
                 self.allow_pos_cb.setChecked(bool(self.data.get('Allow_POS_Sales', False)))
 
+    def retranslate_ui(self):
+        self.retranslate_base_ui()
+        self.name_input.setPlaceholderText(tr("master_data.dialogs.location.name_placeholder"))
+        if self.type_combo.count() > 0 and self.type_combo.itemData(0) is None:
+            self.type_combo.setItemText(0, tr("master_data.dialogs.location.select_type"))
+        zone_labels = {
+            "Room Temp": tr("master_data.dialogs.location.zone_room"),
+            "Refrigerated 2-8": tr("master_data.dialogs.location.zone_fridge"),
+            "Frozen -20": tr("master_data.dialogs.location.zone_frozen"),
+            "Deep Freeze -80": tr("master_data.dialogs.location.zone_deep"),
+        }
+        for i in range(self.zone_combo.count()):
+            code = self.zone_combo.itemData(i)
+            if code in zone_labels:
+                self.zone_combo.setItemText(i, zone_labels[code])
+        vis_labels = {
+            "Private": tr("master_data.dialogs.location.vis_private"),
+            "Public": tr("master_data.dialogs.location.vis_public"),
+        }
+        for i in range(self.visibility_combo.count()):
+            code = self.visibility_combo.itemData(i)
+            if code in vis_labels:
+                self.visibility_combo.setItemText(i, vis_labels[code])
+        self.allow_pos_cb.setText(tr("master_data.dialogs.location.chk_allow_pos"))
+        self.allow_pos_cb.setToolTip(tr("master_data.dialogs.location.chk_allow_pos_tip"))
+
     def _on_visibility_changed(self):
         is_public = self.visibility_combo.currentData() == "Public"
         self.allow_pos_cb.setEnabled(is_public)
@@ -777,25 +982,24 @@ class LocationDialog(BaseDialog):
     def get_data(self):
         name = self.name_input.text().strip()
         type_id = self.type_combo.currentData()
-        # سحب القيمة الإنجليزية (Data) وليس النص الفرنسي (Text)
         zone_db_value = self.zone_combo.currentData()
         visibility = self.visibility_combo.currentData() or "Private"
         allow_pos = self.allow_pos_cb.isChecked()
         
         if not name:
-            QMessageBox.warning(self, "Erreur", "Le nom de l'emplacement est obligatoire.")
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.location.err_name_required"))
             return None
         
         if not type_id:
-            QMessageBox.warning(self, "Erreur", "Le type d'emplacement est obligatoire.")
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.location.err_type_required"))
             return None
 
         # Validation Rule: Allow_POS_Sales cannot be checked if Visibility is 'Private'
         if visibility == "Private" and allow_pos:
             QMessageBox.warning(
                 self, 
-                "Règle de Gestion", 
-                "Un emplacement privé ne peut pas être autorisé à la vente POS."
+                tr("master_data.dialogs.location.title_business_rule"), 
+                tr("master_data.dialogs.location.err_private_pos")
             )
             return None
 
@@ -813,27 +1017,33 @@ class LocationDialog(BaseDialog):
 # ---------------------------------------------------------
 class WasteReasonDialog(BaseDialog):
     def __init__(self, parent=None, data=None):
-        super().__init__("Raison de Mise au Rebut", parent)
+        super().__init__("master_data.dialogs.waste_reason.title", parent)
         self.data = data
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QFormLayout(self.form_widget)
         self.reason_input = QLineEdit()
-        self.is_active_chk = QCheckBox("Actif")
+        self.is_active_chk = QCheckBox()
         self.is_active_chk.setChecked(True)
 
-        layout.addRow("Raison * :", self.reason_input)
-        layout.addRow("", self.is_active_chk)
+        self._add_form_row(layout, "master_data.dialogs.waste_reason.lbl_reason", self.reason_input)
+        self._add_form_row(layout, "", self.is_active_chk)
 
         if self.data:
             self.reason_input.setText(self.data.get('Reason_Name', ''))
             self.is_active_chk.setChecked(bool(self.data.get('Is_Active', True)))
 
+    def retranslate_ui(self):
+        self.retranslate_base_ui()
+        self.is_active_chk.setText(tr("master_data.dialogs.waste_reason.chk_active"))
+
     def get_data(self):
         reason = self.reason_input.text().strip()
         if not reason:
-            QMessageBox.warning(self, "Erreur", "La raison est obligatoire.")
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.waste_reason.err_reason_required"))
             return None
         return {
             "Reason_Name": reason,
@@ -846,17 +1056,19 @@ class WasteReasonDialog(BaseDialog):
 # ---------------------------------------------------------
 class ProductFamilyDialog(BaseDialog):
     def __init__(self, parent=None, data=None):
-        super().__init__("Famille de Produit", parent)
+        super().__init__("master_data.dialogs.family.title", parent)
         self.data = data
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QFormLayout(self.form_widget)
         self.name_input = QLineEdit()
         self.desc_input = QLineEdit()
         
-        layout.addRow("Nom de la Famille * :", self.name_input)
-        layout.addRow("Description :", self.desc_input)
+        self._add_form_row(layout, "master_data.dialogs.family.lbl_name", self.name_input)
+        self._add_form_row(layout, "master_data.dialogs.family.lbl_desc", self.desc_input)
 
         if self.data:
             self.name_input.setText(self.data.get('Family_Name', ''))
@@ -865,7 +1077,7 @@ class ProductFamilyDialog(BaseDialog):
     def get_data(self):
         name = self.name_input.text().strip()
         if not name:
-            QMessageBox.warning(self, "Erreur", "Le nom de la famille est obligatoire.")
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.family.err_name_required"))
             return None
         return {
             "Family_Name": name,
@@ -878,27 +1090,32 @@ class ProductFamilyDialog(BaseDialog):
 # ---------------------------------------------------------
 class PackagingUnitDialog(BaseDialog):
     def __init__(self, parent=None, data=None):
-        super().__init__("Unité de Conditionnement", parent)
+        super().__init__("master_data.dialogs.unit.title", parent)
         self.data = data
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QFormLayout(self.form_widget)
         self.name_input = QLineEdit()
-        self.name_input.setPlaceholderText("Ex : Carton, Boîte, Kit...")
         self.desc_input = QLineEdit()
         
-        layout.addRow("Nom de l'Unité * :", self.name_input)
-        layout.addRow("Description :", self.desc_input)
+        self._add_form_row(layout, "master_data.dialogs.unit.lbl_name", self.name_input)
+        self._add_form_row(layout, "master_data.dialogs.unit.lbl_desc", self.desc_input)
 
         if self.data:
             self.name_input.setText(self.data.get('Unit_Name', ''))
             self.desc_input.setText(self.data.get('Description', ''))
 
+    def retranslate_ui(self):
+        self.retranslate_base_ui()
+        self.name_input.setPlaceholderText(tr("master_data.dialogs.unit.name_placeholder"))
+
     def get_data(self):
         name = self.name_input.text().strip()
         if not name:
-            QMessageBox.warning(self, "Erreur", "Le nom de l'unité est obligatoire.")
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.unit.err_name_required"))
             return None
         return {
             "Unit_Name": name,
@@ -912,16 +1129,25 @@ class PartnerDialog(BaseDialog):
     """
     def __init__(self, parent=None, data=None):
         self.data = data # البيانات القادمة من الجدول (Dictionary)
+        self._group_bindings = []
         
-        title = "Modifier le Partenaire" if self.data else "Nouveau Partenaire"
-        super().__init__(title, parent)
+        title_key = "master_data.dialogs.partner.title_edit" if self.data else "master_data.dialogs.partner.title_add"
+        super().__init__(title_key, parent)
         
-        self.resize(1100, 650) # حجم كبير لاستيعاب كل البيانات
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            self.resize(min(980, max(560, avail.width() - 40)), min(620, max(420, avail.height() - 40)))
+        else:
+            self.resize(960, 600)
         self.init_ui()
         
         # تعبئة البيانات إذا كنا في وضع التعديل
         if self.data:
             self.populate_form()
+
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         main_layout = QVBoxLayout(self.form_widget)
@@ -942,12 +1168,12 @@ class PartnerDialog(BaseDialog):
         row1_layout = QHBoxLayout()
         
         # --- Groupe: Identité ---
-        grp_identity = self._create_group("Identité & Classification", "#2c3e50")
+        grp_identity = self._create_group("master_data.dialogs.partner.grp_identity", "#2c3e50")
         grid_id = QGridLayout(grp_identity)
         
         self.inp_name = QLineEdit()
         self.cb_type = QComboBox()
-        self.cb_type.addItems(["Laboratoire", "Médecin", "Hôpital", "Pharmacie", "Salle de Soins", "Clinique", "Autre"])
+        self.cb_type.addItems(["", "", "", "", "", "", ""])
         self.cb_type.setItemData(0, "Laboratory")
         self.cb_type.setItemData(1, "Doctor")
         self.cb_type.setItemData(2, "Hospital")
@@ -957,27 +1183,26 @@ class PartnerDialog(BaseDialog):
         self.cb_type.setItemData(6, "Other")
         
         self.inp_agrement = QLineEdit()
-        self.inp_agrement.setPlaceholderText("Numéro d'agrément officiel")
 
-        grid_id.addWidget(QLabel("Nom Partenaire * :"), 0, 0)
+        grid_id.addWidget(self._bind_label("master_data.dialogs.partner.lbl_name"), 0, 0)
         grid_id.addWidget(self.inp_name, 0, 1, 1, 3)
-        grid_id.addWidget(QLabel("Type :"), 1, 0)
+        grid_id.addWidget(self._bind_label("master_data.dialogs.partner.lbl_type"), 1, 0)
         grid_id.addWidget(self.cb_type, 1, 1)
-        grid_id.addWidget(QLabel("N° Agrément :"), 1, 2)
+        grid_id.addWidget(self._bind_label("master_data.dialogs.partner.lbl_agrement"), 1, 2)
         grid_id.addWidget(self.inp_agrement, 1, 3)
         
         row1_layout.addWidget(grp_identity, stretch=3)
 
         # --- Groupe: Fiscalité ---
-        grp_fiscal = self._create_group("Fiscalité", "#8e44ad")
+        grp_fiscal = self._create_group("master_data.dialogs.partner.grp_fiscal", "#8e44ad")
         grid_fiscal = QGridLayout(grp_fiscal)
         
         self.inp_tax_id = QLineEdit() # NIF
         self.inp_rc = QLineEdit()     # RC
         
-        grid_fiscal.addWidget(QLabel("NIF (Matricule) :"), 0, 0)
+        grid_fiscal.addWidget(self._bind_label("master_data.dialogs.partner.lbl_tax_id"), 0, 0)
         grid_fiscal.addWidget(self.inp_tax_id, 0, 1)
-        grid_fiscal.addWidget(QLabel("Reg. Commerce :"), 1, 0)
+        grid_fiscal.addWidget(self._bind_label("master_data.dialogs.partner.lbl_rc"), 1, 0)
         grid_fiscal.addWidget(self.inp_rc, 1, 1)
         
         row1_layout.addWidget(grp_fiscal, stretch=2)
@@ -989,7 +1214,7 @@ class PartnerDialog(BaseDialog):
         row2_layout = QHBoxLayout()
 
         # --- Groupe: Contact ---
-        grp_contact = self._create_group("Coordonnées", "#2980b9")
+        grp_contact = self._create_group("master_data.dialogs.partner.grp_contact", "#2980b9")
         grid_contact = QGridLayout(grp_contact)
         
         self.inp_contact_person = QLineEdit()
@@ -997,19 +1222,19 @@ class PartnerDialog(BaseDialog):
         self.inp_email = QLineEdit()
         self.inp_website = QLineEdit()
 
-        grid_contact.addWidget(QLabel("Responsable :"), 0, 0)
+        grid_contact.addWidget(self._bind_label("master_data.dialogs.partner.lbl_contact"), 0, 0)
         grid_contact.addWidget(self.inp_contact_person, 0, 1)
-        grid_contact.addWidget(QLabel("Téléphone :"), 1, 0)
+        grid_contact.addWidget(self._bind_label("master_data.dialogs.partner.lbl_phone"), 1, 0)
         grid_contact.addWidget(self.inp_phone, 1, 1)
-        grid_contact.addWidget(QLabel("Email :"), 2, 0)
+        grid_contact.addWidget(self._bind_label("master_data.dialogs.partner.lbl_email"), 2, 0)
         grid_contact.addWidget(self.inp_email, 2, 1)
-        grid_contact.addWidget(QLabel("Site Web :"), 3, 0)
+        grid_contact.addWidget(self._bind_label("master_data.dialogs.partner.lbl_website"), 3, 0)
         grid_contact.addWidget(self.inp_website, 3, 1)
 
         row2_layout.addWidget(grp_contact, stretch=1)
 
         # --- Groupe: Adresse ---
-        grp_address = self._create_group("Localisation", "#27ae60")
+        grp_address = self._create_group("master_data.dialogs.partner.grp_address", "#27ae60")
         grid_addr = QGridLayout(grp_address)
         
         self.inp_address1 = QLineEdit()
@@ -1017,13 +1242,13 @@ class PartnerDialog(BaseDialog):
         self.inp_city = QLineEdit()
         self.inp_postal_code = QLineEdit()
 
-        grid_addr.addWidget(QLabel("Adresse (Ligne 1) :"), 0, 0)
+        grid_addr.addWidget(self._bind_label("master_data.dialogs.partner.lbl_addr1"), 0, 0)
         grid_addr.addWidget(self.inp_address1, 0, 1, 1, 3)
-        grid_addr.addWidget(QLabel("Adresse (Ligne 2) :"), 1, 0)
+        grid_addr.addWidget(self._bind_label("master_data.dialogs.partner.lbl_addr2"), 1, 0)
         grid_addr.addWidget(self.inp_address2, 1, 1, 1, 3)
-        grid_addr.addWidget(QLabel("Ville :"), 2, 0)
+        grid_addr.addWidget(self._bind_label("master_data.dialogs.partner.lbl_city"), 2, 0)
         grid_addr.addWidget(self.inp_city, 2, 1)
-        grid_addr.addWidget(QLabel("Code Postal :"), 2, 2)
+        grid_addr.addWidget(self._bind_label("master_data.dialogs.partner.lbl_postal"), 2, 2)
         grid_addr.addWidget(self.inp_postal_code, 2, 3)
 
         row2_layout.addWidget(grp_address, stretch=2)
@@ -1032,27 +1257,27 @@ class PartnerDialog(BaseDialog):
         # ---------------------------------------------------------
         # ZONE 3: Banque (أسفل)
         # ---------------------------------------------------------
-        grp_bank = self._create_group("Informations Bancaires", "#c0392b")
+        grp_bank = self._create_group("master_data.dialogs.partner.grp_bank", "#c0392b")
         hbox_bank = QHBoxLayout(grp_bank)
         
         self.inp_bank_name = QLineEdit()
         self.inp_iban = QLineEdit()
         
-        hbox_bank.addWidget(QLabel("Nom Banque :"))
+        hbox_bank.addWidget(self._bind_label("master_data.dialogs.partner.lbl_bank_name"))
         hbox_bank.addWidget(self.inp_bank_name, 1)
-        hbox_bank.addWidget(QLabel("RIB / IBAN :"))
+        hbox_bank.addWidget(self._bind_label("master_data.dialogs.partner.lbl_iban"))
         hbox_bank.addWidget(self.inp_iban, 2)
         
         main_layout.addWidget(grp_bank)
         main_layout.addStretch()
         
-        self.tabs.addTab(self.tab_info, "Informations Générales")
+        self.tabs.addTab(self.tab_info, tr("master_data.dialogs.partner.tab_info"))
         
         if self.data:
             self.tab_bl = QWidget()
             self.tab_br = QWidget()
-            self.tabs.addTab(self.tab_bl, "Bons de Livraison (Sortie)")
-            self.tabs.addTab(self.tab_br, "Bons de Retour")
+            self.tabs.addTab(self.tab_bl, tr("master_data.dialogs.partner.tab_bl"))
+            self.tabs.addTab(self.tab_br, tr("master_data.dialogs.partner.tab_br"))
             self.init_transfers_tabs()
 
     def init_transfers_tabs(self):
@@ -1062,7 +1287,6 @@ class PartnerDialog(BaseDialog):
         # BL
         bl_layout = QVBoxLayout(self.tab_bl)
         self.table_bl = QTableWidget(0, 3)
-        self.table_bl.setHorizontalHeaderLabels(["Date & Heure", "Total (DA)", "Statut"])
         self.table_bl.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.table_bl.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.table_bl.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
@@ -1072,7 +1296,6 @@ class PartnerDialog(BaseDialog):
         # BR
         br_layout = QVBoxLayout(self.tab_br)
         self.table_br = QTableWidget(0, 3)
-        self.table_br.setHorizontalHeaderLabels(["Date & Heure", "Total (DA)", "Statut"])
         self.table_br.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.table_br.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.table_br.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
@@ -1110,18 +1333,49 @@ class PartnerDialog(BaseDialog):
             import logging
             logging.error(f"Error loading transfers in dialog: {e}")
 
-    def _create_group(self, title, color):
-        gb = QGroupBox(title)
-        gb.setStyleSheet(f"""
-            QGroupBox {{ 
-                font-weight: 700; border: 1px solid #E2E8F0; 
-                border-radius: 8px; margin-top: 10px; padding-top: 12px; 
-            }}
-            QGroupBox::title {{ 
-                subcontrol-origin: margin; left: 10px; padding: 0 6px; color: {color}; 
-            }}
-        """)
+    def _create_group(self, title_key, color):
+        gb = QGroupBox(tr(title_key))
+        gb.setStyleSheet(self._groupbox_qss(color))
+        self._group_bindings.append((gb, title_key, color))
         return gb
+
+    def retranslate_ui(self):
+        self.retranslate_base_ui()
+        for gb, key, color in self._group_bindings:
+            gb.setTitle(tr(key))
+            gb.setStyleSheet(self._groupbox_qss(color))
+        type_labels = {
+            "Laboratory": tr("master_data.partners.types.Laboratory"),
+            "Doctor": tr("master_data.partners.types.Doctor"),
+            "Hospital": tr("master_data.partners.types.Hospital"),
+            "Pharmacy": tr("master_data.partners.types.Pharmacy"),
+            "CareRoom": tr("master_data.partners.types.CareRoom"),
+            "Clinic": tr("master_data.partners.types.Clinic"),
+            "Other": tr("master_data.partners.types.Other"),
+        }
+        for i in range(self.cb_type.count()):
+            code = self.cb_type.itemData(i)
+            if code in type_labels:
+                self.cb_type.setItemText(i, type_labels[code])
+        self.inp_agrement.setPlaceholderText(tr("master_data.dialogs.partner.agrement_placeholder"))
+        self.tabs.setTabText(0, tr("master_data.dialogs.partner.tab_info"))
+        if hasattr(self, "tab_bl"):
+            idx_bl = self.tabs.indexOf(self.tab_bl)
+            if idx_bl >= 0:
+                self.tabs.setTabText(idx_bl, tr("master_data.dialogs.partner.tab_bl"))
+        if hasattr(self, "tab_br"):
+            idx_br = self.tabs.indexOf(self.tab_br)
+            if idx_br >= 0:
+                self.tabs.setTabText(idx_br, tr("master_data.dialogs.partner.tab_br"))
+        transfer_headers = [
+            tr("master_data.dialogs.partner.transfer_headers.date"),
+            tr("master_data.dialogs.partner.transfer_headers.total"),
+            tr("master_data.dialogs.partner.transfer_headers.status"),
+        ]
+        if hasattr(self, "table_bl"):
+            self.table_bl.setHorizontalHeaderLabels(transfer_headers)
+        if hasattr(self, "table_br"):
+            self.table_br.setHorizontalHeaderLabels(transfer_headers)
 
     def populate_form(self):
         """
@@ -1168,7 +1422,7 @@ class PartnerDialog(BaseDialog):
         """تجهيز البيانات للإرسال إلى قاعدة البيانات"""
         name = self.inp_name.text().strip()
         if not name:
-            QMessageBox.warning(self, "Erreur", "Le nom du partenaire est obligatoire.")
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.partner.err_name_required"))
             return None
 
         # دالة مساعدة لتحويل النصوص الفارغة إلى None (اختياري، حسب تصميم الـ DB)
@@ -1200,11 +1454,13 @@ class PartnerDialog(BaseDialog):
 class ClientDialog(BaseDialog):
     """Fenêtre pour ajouter ou modifier un client."""
     def __init__(self, parent=None, data=None):
-        title = "Modifier le Client" if data else "Ajouter un Client"
-        super().__init__(title, parent)
+        title_key = "master_data.dialogs.client.title_edit" if data else "master_data.dialogs.client.title_add"
+        super().__init__(title_key, parent)
         self.resize(500, 480)
         self.data = data
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QFormLayout(self.form_widget)
@@ -1217,6 +1473,7 @@ class ClientDialog(BaseDialog):
 
         self.lbl_client_code = QLabel()
         self.lbl_client_code.setFixedHeight(30)
+        self.btn_copy_code = None
         if self.data:
             cid_val = self.data.get('Client_ID')
             c_code = self.data.get('Client_Code') or (
@@ -1237,10 +1494,10 @@ class ClientDialog(BaseDialog):
             """)
             code_row_layout.addWidget(self.lbl_client_code)
 
-            btn_copy_code = QPushButton("Copier")
-            btn_copy_code.setFixedHeight(30)
-            btn_copy_code.setCursor(Qt.PointingHandCursor)
-            btn_copy_code.setStyleSheet("""
+            self.btn_copy_code = QPushButton()
+            self.btn_copy_code.setFixedHeight(30)
+            self.btn_copy_code.setCursor(Qt.PointingHandCursor)
+            self.btn_copy_code.setStyleSheet("""
                 QPushButton {
                     background-color: #F8FAFC;
                     color: #334155;
@@ -1252,13 +1509,12 @@ class ClientDialog(BaseDialog):
                 }
                 QPushButton:hover { background-color: #E2E8F0; }
             """)
-            btn_copy_code.clicked.connect(
+            self.btn_copy_code.clicked.connect(
                 lambda: QGuiApplication.clipboard().setText(self.lbl_client_code.text())
             )
-            code_row_layout.addWidget(btn_copy_code)
+            code_row_layout.addWidget(self.btn_copy_code)
             code_row_layout.addStretch()
         else:
-            self.lbl_client_code.setText("Généré automatiquement (≥ 4 chiffres, unique)")
             self.lbl_client_code.setStyleSheet("""
                 QLabel {
                     background-color: #F8FAFC;
@@ -1272,54 +1528,38 @@ class ClientDialog(BaseDialog):
             """)
             code_row_layout.addWidget(self.lbl_client_code, 1)
 
-        layout.addRow("N° Client :", code_row_widget)
+        self._add_form_row(layout, "master_data.dialogs.client.lbl_client_code", code_row_widget)
 
         self.name_input = QLineEdit()
-        self.name_input.setPlaceholderText("Nom de l'entreprise ou du client *")
-        
         self.contact_input = QLineEdit()
-        self.contact_input.setPlaceholderText("Personne à contacter")
-        
         self.phone_input = QLineEdit()
-        self.phone_input.setPlaceholderText("Numéro de téléphone")
-        
         self.email_input = QLineEdit()
-        self.email_input.setPlaceholderText("Adresse Email")
-        
         self.address_input = QLineEdit()
-        self.address_input.setPlaceholderText("Adresse")
-        
         self.city_input = QLineEdit()
-        self.city_input.setPlaceholderText("Ville")
-        
         self.tax_id_input = QLineEdit()
-        self.tax_id_input.setPlaceholderText("NIF / N° d'identification fiscale")
-        
         self.commercial_reg_input = QLineEdit()
-        self.commercial_reg_input.setPlaceholderText("RC / Registre de Commerce")
 
         self.price_tier_combo = QComboBox()
-        self.price_tier_combo.addItem("Prix 1 (Détail / Standard)", "Prix_1")
-        self.price_tier_combo.addItem("Prix 2 (Demi-Gros)", "Prix_2")
-        self.price_tier_combo.addItem("Prix 3 (Gros)", "Prix_3")
-        self.price_tier_combo.addItem("Prix 4 (Super-Gros / Revendeur)", "Prix_4")
+        self.price_tier_combo.addItem("", "Prix_1")
+        self.price_tier_combo.addItem("", "Prix_2")
+        self.price_tier_combo.addItem("", "Prix_3")
+        self.price_tier_combo.addItem("", "Prix_4")
 
         self.credit_limit_spin = QDoubleSpinBox()
         self.credit_limit_spin.setRange(0.0, 999999999.0)
         self.credit_limit_spin.setDecimals(2)
         self.credit_limit_spin.setSingleStep(1000.0)
-        self.credit_limit_spin.setSuffix(" DA")
 
-        layout.addRow("Nom du Client * :", self.name_input)
-        layout.addRow("Contact :", self.contact_input)
-        layout.addRow("Téléphone :", self.phone_input)
-        layout.addRow("Email :", self.email_input)
-        layout.addRow("Adresse :", self.address_input)
-        layout.addRow("Ville :", self.city_input)
-        layout.addRow("NIF :", self.tax_id_input)
-        layout.addRow("RC :", self.commercial_reg_input)
-        layout.addRow("Catégorie Tarifaire :", self.price_tier_combo)
-        layout.addRow("Plafond de Crédit :", self.credit_limit_spin)
+        self._add_form_row(layout, "master_data.dialogs.client.lbl_name", self.name_input)
+        self._add_form_row(layout, "master_data.dialogs.client.lbl_contact", self.contact_input)
+        self._add_form_row(layout, "master_data.dialogs.client.lbl_phone", self.phone_input)
+        self._add_form_row(layout, "master_data.dialogs.client.lbl_email", self.email_input)
+        self._add_form_row(layout, "master_data.dialogs.client.lbl_address", self.address_input)
+        self._add_form_row(layout, "master_data.dialogs.client.lbl_city", self.city_input)
+        self._add_form_row(layout, "master_data.dialogs.client.lbl_tax_id", self.tax_id_input)
+        self._add_form_row(layout, "master_data.dialogs.client.lbl_rc", self.commercial_reg_input)
+        self._add_form_row(layout, "master_data.dialogs.client.lbl_price_tier", self.price_tier_combo)
+        self._add_form_row(layout, "master_data.dialogs.client.lbl_credit_limit", self.credit_limit_spin)
 
         if self.data:
             self.name_input.setText(self.data.get('Client_Name', ''))
@@ -1336,10 +1576,36 @@ class ClientDialog(BaseDialog):
                 self.price_tier_combo.setCurrentIndex(idx_pt)
             self.credit_limit_spin.setValue(float(self.data.get('Credit_Limit') or 0.0))
 
+    def retranslate_ui(self):
+        self.retranslate_base_ui()
+        if self.btn_copy_code is not None:
+            self.btn_copy_code.setText(tr("master_data.dialogs.client.btn_copy"))
+        else:
+            self.lbl_client_code.setText(tr("master_data.dialogs.client.auto_code_hint"))
+        self.name_input.setPlaceholderText(tr("master_data.dialogs.client.name_placeholder"))
+        self.contact_input.setPlaceholderText(tr("master_data.dialogs.client.contact_placeholder"))
+        self.phone_input.setPlaceholderText(tr("master_data.dialogs.client.phone_placeholder"))
+        self.email_input.setPlaceholderText(tr("master_data.dialogs.client.email_placeholder"))
+        self.address_input.setPlaceholderText(tr("master_data.dialogs.client.address_placeholder"))
+        self.city_input.setPlaceholderText(tr("master_data.dialogs.client.city_placeholder"))
+        self.tax_id_input.setPlaceholderText(tr("master_data.dialogs.client.tax_id_placeholder"))
+        self.commercial_reg_input.setPlaceholderText(tr("master_data.dialogs.client.rc_placeholder"))
+        tier_labels = {
+            "Prix_1": tr("master_data.dialogs.client.tier_1"),
+            "Prix_2": tr("master_data.dialogs.client.tier_2"),
+            "Prix_3": tr("master_data.dialogs.client.tier_3"),
+            "Prix_4": tr("master_data.dialogs.client.tier_4"),
+        }
+        for i in range(self.price_tier_combo.count()):
+            code = self.price_tier_combo.itemData(i)
+            if code in tier_labels:
+                self.price_tier_combo.setItemText(i, tier_labels[code])
+        self.credit_limit_spin.setSuffix(tr("master_data.dialogs.client.currency_suffix"))
+
     def get_data(self):
         name = self.name_input.text().strip()
         if not name:
-            QMessageBox.warning(self, "Erreur", "Le nom du client est obligatoire.")
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.client.err_name_required"))
             return None
             
         return {
@@ -1360,41 +1626,47 @@ class CaisseDialog(BaseDialog):
     """Fenêtre pour ajouter ou modifier une caisse / terminal de vente."""
 
     def __init__(self, parent=None, data=None):
-        title = "Modifier la Caisse" if data else "Ajouter une Caisse"
-        super().__init__(title, parent)
+        title_key = "master_data.dialogs.caisse.title_edit" if data else "master_data.dialogs.caisse.title_add"
+        super().__init__(title_key, parent)
         self.resize(460, 260)
         self.data = data
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QFormLayout(self.form_widget)
         layout.setSpacing(12)
 
         self.code_input = QLineEdit()
-        self.code_input.setPlaceholderText("Ex: CAISSE-01, CAISSE-ETAGE...")
         self.code_input.setMinimumHeight(35)
 
         self.name_input = QLineEdit()
-        self.name_input.setPlaceholderText("Ex: Caisse Principale, Caisse Secondaire...")
         self.name_input.setMinimumHeight(35)
 
-        self.active_cb = QCheckBox("Caisse active pour les ventes")
+        self.active_cb = QCheckBox()
         self.active_cb.setChecked(True)
 
-        layout.addRow("Code Caisse * :", self.code_input)
-        layout.addRow("Nom / Désignation * :", self.name_input)
-        layout.addRow("Statut :", self.active_cb)
+        self._add_form_row(layout, "master_data.dialogs.caisse.lbl_code", self.code_input)
+        self._add_form_row(layout, "master_data.dialogs.caisse.lbl_name", self.name_input)
+        self._add_form_row(layout, "master_data.dialogs.caisse.lbl_status", self.active_cb)
 
         if self.data:
             self.code_input.setText(str(self.data.get('Terminal_Code', '')))
             self.name_input.setText(str(self.data.get('Terminal_Name', '')))
             self.active_cb.setChecked(bool(self.data.get('Is_Active', True)))
 
+    def retranslate_ui(self):
+        self.retranslate_base_ui()
+        self.code_input.setPlaceholderText(tr("master_data.dialogs.caisse.code_placeholder"))
+        self.name_input.setPlaceholderText(tr("master_data.dialogs.caisse.name_placeholder"))
+        self.active_cb.setText(tr("master_data.dialogs.caisse.chk_active"))
+
     def get_data(self):
         code = self.code_input.text().strip().upper()
         name = self.name_input.text().strip()
         if not code or not name:
-            QMessageBox.warning(self, "Champs obligatoires", "Le code et le nom de la caisse sont obligatoires.")
+            QMessageBox.warning(self, tr("master_data.dialogs.caisse.title_required"), tr("master_data.dialogs.caisse.err_required"))
             return None
 
         return {
@@ -1402,4 +1674,4 @@ class CaisseDialog(BaseDialog):
             'terminal_name': name,
             'is_active': self.active_cb.isChecked()
         }
-
+

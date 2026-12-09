@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, Signal, QRectF
 from PySide6.QtGui import QColor, QPen, QBrush, QFont, QPainter
+from i18n import get_translator, is_rtl, tr
 
 # 1 CM = 30 Pixels for our canvas rendering
 CM_TO_PX = 30.0
@@ -47,7 +48,7 @@ class DraggableElement(QGraphicsRectItem):
     def itemChange(self, change, value):
         if change == QGraphicsItem.ItemPositionChange:
             new_pos = value
-            # Restrict movement bounds (A4 = 21x29.7)
+            # Restrict movement bounds cleanly within active paper dimensions
             x = new_pos.x()
             y = new_pos.y()
 
@@ -56,11 +57,14 @@ class DraggableElement(QGraphicsRectItem):
             if not self.allow_y:
                 y = self.pos().y()
 
-            x = max(0, min(x, 21.0 * CM_TO_PX - self.rect().width()))
-            y = max(0, min(y, 29.7 * CM_TO_PX - self.rect().height()))
+            scene = self.scene()
+            max_w = scene.sceneRect().width() if scene else 21.0 * CM_TO_PX
+            max_h = scene.sceneRect().height() if scene else 29.7 * CM_TO_PX
+            x = max(0, min(x, max(0, max_w - self.rect().width())))
+            y = max(0, min(y, max(0, max_h - self.rect().height())))
 
-            if self.scene():
-                self.scene().element_moved.emit(self.key_x, self.key_y, x / CM_TO_PX, y / CM_TO_PX)
+            if scene:
+                scene.element_moved.emit(self.key_x, self.key_y, x / CM_TO_PX, y / CM_TO_PX)
 
             return super().itemChange(change, new_pos)
         return super().itemChange(change, value)
@@ -69,22 +73,22 @@ class DraggableElement(QGraphicsRectItem):
 class A4Scene(QGraphicsScene):
     element_moved = Signal(str, str, float, float)
 
-    def __init__(self):
+    def __init__(self, width_cm=21.0, height_cm=29.7):
         super().__init__()
-        self.setSceneRect(0, 0, 21.0 * CM_TO_PX, 29.7 * CM_TO_PX)
+        self.width_cm = float(width_cm)
+        self.height_cm = float(height_cm)
+        self.setSceneRect(0, 0, self.width_cm * CM_TO_PX, self.height_cm * CM_TO_PX)
 
     def drawBackground(self, painter, rect):
         painter.fillRect(self.sceneRect(), Qt.white)
-        # Draw some subtle grid lines every CM
+        # Draw subtle grid lines every CM
         pen = QPen(QColor(240, 240, 240))
         painter.setPen(pen)
 
-        # Vertical lines
-        for i in range(1, 21):
-            painter.drawLine(int(i * CM_TO_PX), 0, int(i * CM_TO_PX), int(29.7 * CM_TO_PX))
-        # Horizontal lines
-        for i in range(1, 30):
-            painter.drawLine(0, int(i * CM_TO_PX), int(21.0 * CM_TO_PX), int(i * CM_TO_PX))
+        for i in range(1, int(self.width_cm) + 1):
+            painter.drawLine(int(i * CM_TO_PX), 0, int(i * CM_TO_PX), int(self.height_cm * CM_TO_PX))
+        for i in range(1, int(self.height_cm) + 1):
+            painter.drawLine(0, int(i * CM_TO_PX), int(self.width_cm * CM_TO_PX), int(i * CM_TO_PX))
 
         # Draw border
         painter.setPen(QPen(Qt.black, 1))
@@ -96,19 +100,30 @@ class VisualPdfEditorDialog(QDialog):
 
     def __init__(self, settings, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Éditeur Visuel PDF (WYSIWYG)")
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("settings.pdf.visual.title"))
         self.resize(1000, 800) # Big window
         self.settings = settings.copy()
         self.elements = {}
         self.init_ui()
         self.load_from_settings()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("settings.pdf.visual.title"))
+        if hasattr(self, "btn_close"):
+            self.btn_close.setText(tr("settings.pdf.visual.btn_validate_close"))
 
     def init_ui(self):
         main_layout = QVBoxLayout(self)
         layout = QHBoxLayout()
 
         # --- LEFT: Visual Canvas ---
-        self.scene = A4Scene()
+        from .pdf_document_service import PAPER_DIMENSIONS_CM, normalize_paper_size
+        paper = normalize_paper_size(self.settings.get("document_paper_size"))
+        w_cm, h_cm = PAPER_DIMENSIONS_CM[paper]
+        self.scene = A4Scene(w_cm, h_cm)
         self.scene.element_moved.connect(self.on_element_moved)
 
         self.view = QGraphicsView(self.scene)
@@ -119,21 +134,21 @@ class VisualPdfEditorDialog(QDialog):
         self.el_header = DraggableElement(
             'header_info_x_cm', 'header_info_y_cm',
             width_cm=self.settings.get('header_info_w_cm', 9.5), height_cm=2.8,
-            label="Informations / Adresse", color="#16a085"
+            label=tr("settings.pdf.visual.el_header"), color="#16a085"
         )
         self.scene.addItem(self.el_header)
 
         self.el_date = DraggableElement(
             'creation_date_x_cm', 'creation_date_y_cm',
             width_cm=9.5, height_cm=0.8,
-            label="Date de création", color="#34495e"
+            label=tr("settings.pdf.visual.el_date"), color="#34495e"
         )
         self.scene.addItem(self.el_date)
 
         self.el_table = DraggableElement(
             'table_start_x_cm', 'table_start_y_cm',
             width_cm=19.0, height_cm=5.0,
-            label="Zone du Tableau", color="#f1c40f"
+            label=tr("settings.pdf.visual.el_table"), color="#f1c40f"
         )
         self.scene.addItem(self.el_table)
 
@@ -142,7 +157,7 @@ class VisualPdfEditorDialog(QDialog):
             'dest_box_x_cm', 'dest_box_y_cm',
             width_cm=self.settings.get('dest_box_w_cm', 8.0),
             height_cm=self.settings.get('dest_box_h_cm', 6.5),
-            label="Boîte Correspondant", color="#9b59b6"
+            label=tr("settings.pdf.visual.el_dest"), color="#9b59b6"
         )
         self.scene.addItem(self.el_dest)
 
@@ -150,7 +165,7 @@ class VisualPdfEditorDialog(QDialog):
         self.el_sig_l = DraggableElement(
             'footer_left_x_cm', None,
             width_cm=4.0, height_cm=self.settings.get('footer_height_cm', 2.5),
-            label="Sig. Gauche", color="#e74c3c", allow_y=False
+            label=tr("settings.pdf.visual.el_sig_l"), color="#e74c3c", allow_y=False
         )
         self.scene.addItem(self.el_sig_l)
 
@@ -158,13 +173,12 @@ class VisualPdfEditorDialog(QDialog):
         self.el_sig_r = DraggableElement(
             'footer_right_x_cm', None,
             width_cm=4.0, height_cm=self.settings.get('footer_height_cm', 2.5),
-            label="Sig. Droite", color="#2ecc71", allow_y=False
+            label=tr("settings.pdf.visual.el_sig_r"), color="#2ecc71", allow_y=False
         )
         self.scene.addItem(self.el_sig_r)
 
         # --- RIGHT: Live Property Panel ---
         self.panel = QWidget()
-        self.panel.setMaximumWidth(300)
         form = QFormLayout(self.panel)
 
         self.lbl_header_x = QLabel("0.0 cm")
@@ -178,37 +192,39 @@ class VisualPdfEditorDialog(QDialog):
         self.lbl_sig_l_x = QLabel("0.0 cm")
         self.lbl_sig_r_x = QLabel("0.0 cm")
 
-        form.addRow(QLabel("<b>Informations / Adresse</b>"))
-        form.addRow("Position X:", self.lbl_header_x)
-        form.addRow("Position Y (depuis le haut):", self.lbl_header_y)
-        form.addRow(QLabel("<hr>"))
-        form.addRow(QLabel("<b>Date de création</b>"))
-        form.addRow("Position X:", self.lbl_date_x)
-        form.addRow("Position Y (depuis le haut):", self.lbl_date_y)
-        form.addRow(QLabel("<hr>"))
-        form.addRow(QLabel("<b>Tableau</b>"))
-        form.addRow("Position X:", self.lbl_table_x)
-        form.addRow("Position Y (depuis le haut):", self.lbl_table_y)
-        form.addRow(QLabel("<hr>"))
-        form.addRow(QLabel("<b>Boîte Correspondant</b>"))
-        form.addRow("Position X:", self.lbl_dest_x)
-        form.addRow("Position Y (depuis le haut):", self.lbl_dest_y)
-        form.addRow(QLabel("<hr>"))
-        form.addRow(QLabel("<b>Signatures (X uniquement)</b>"))
-        form.addRow("Sig. Gauche X:", self.lbl_sig_l_x)
-        form.addRow("Sig. Droite X:", self.lbl_sig_r_x)
-        form.addRow(QLabel("<br><i>Note : La position Y des signatures dépend de la taille du tableau (dynamique).</i>"))
+        form.addRow(QLabel(tr("settings.pdf.visual.sec_header")))
+        form.addRow(tr("settings.pdf.visual.pos_x"), self.lbl_header_x)
+        form.addRow(tr("settings.pdf.visual.pos_y"), self.lbl_header_y)
+        form.addRow(QLabel(tr("settings.pdf.visual.sec_date")))
+        form.addRow(tr("settings.pdf.visual.pos_x"), self.lbl_date_x)
+        form.addRow(tr("settings.pdf.visual.pos_y"), self.lbl_date_y)
+        form.addRow(QLabel(tr("settings.pdf.visual.sec_table")))
+        form.addRow(tr("settings.pdf.visual.pos_x"), self.lbl_table_x)
+        form.addRow(tr("settings.pdf.visual.pos_y"), self.lbl_table_y)
+        form.addRow(QLabel(tr("settings.pdf.visual.sec_dest")))
+        form.addRow(tr("settings.pdf.visual.pos_x"), self.lbl_dest_x)
+        form.addRow(tr("settings.pdf.visual.pos_y"), self.lbl_dest_y)
+        form.addRow(QLabel(tr("settings.pdf.visual.sec_sigs")))
+        form.addRow(tr("settings.pdf.visual.sig_l_x"), self.lbl_sig_l_x)
+        form.addRow(tr("settings.pdf.visual.sig_r_x"), self.lbl_sig_r_x)
+        note_lbl = QLabel(tr("settings.pdf.visual.note"))
+        note_lbl.setWordWrap(True)
+        form.addRow(note_lbl)
 
         from ui.theme_tokens import PRIMARY_CTA_QSS
-        btn_close = QPushButton("Valider et Fermer")
-        btn_close.setMinimumHeight(38)
-        btn_close.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_close.clicked.connect(self.accept)
-        form.addRow(QLabel("<br>"))
-        form.addRow(btn_close)
+        self.btn_close = QPushButton(tr("settings.pdf.visual.btn_validate_close"))
+        self.btn_close.setMinimumHeight(38)
+        self.btn_close.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_close.clicked.connect(self.accept)
+        form.addRow(self.btn_close)
+
+        panel_scroll = QScrollArea()
+        panel_scroll.setWidgetResizable(True)
+        panel_scroll.setMaximumWidth(310)
+        panel_scroll.setWidget(self.panel)
 
         layout.addWidget(self.view, stretch=1)
-        layout.addWidget(self.panel)
+        layout.addWidget(panel_scroll)
         main_layout.addLayout(layout)
 
     def load_from_settings(self):

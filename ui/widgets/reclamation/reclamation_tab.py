@@ -9,12 +9,15 @@ from PySide6.QtGui import QColor, QBrush, QFont
 import qtawesome as qta
 
 from .reclamation_dialog import ReclamationDialog
+from i18n import get_translator, is_rtl, tr
 
 class ReclamationTab(QWidget):
     def __init__(self, manager):
         super().__init__()
         self.manager = manager
+        self._ui_ready = False
         self.init_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -43,27 +46,27 @@ class ReclamationTab(QWidget):
         self.date_to.dateChanged.connect(self.load_data)
         # -----------------------------------------
 
-        btn_refresh = QPushButton("Actualiser")
-        btn_refresh.setIcon(qta.icon("fa5s.sync-alt"))
-        btn_refresh.clicked.connect(self.load_data)
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setIcon(qta.icon("fa5s.sync-alt"))
+        self.btn_refresh.clicked.connect(self.load_data)
         
         top_layout.addStretch()
         
         # إضافة الفلاتر للتخطيط
-        top_layout.addWidget(QLabel("Du:"))
+        self.lbl_from = QLabel()
+        self.lbl_to = QLabel()
+        top_layout.addWidget(self.lbl_from)
         top_layout.addWidget(self.date_from)
-        top_layout.addWidget(QLabel("Au:"))
+        top_layout.addWidget(self.lbl_to)
         top_layout.addWidget(self.date_to)
         top_layout.addSpacing(10)
         
-        top_layout.addWidget(btn_refresh)
+        top_layout.addWidget(self.btn_refresh)
         layout.addWidget(top_frame)
 
         # Table
         self.table = QTableWidget()
-        columns = ["ID (BR)", "Fournisseur", "Date", "Type Problème", "Statut"]
-        self.table.setColumnCount(len(columns))
-        self.table.setHorizontalHeaderLabels(columns)
+        self.table.setColumnCount(5)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setAlternatingRowColors(True)
@@ -74,7 +77,24 @@ class ReclamationTab(QWidget):
         self.table.doubleClicked.connect(self.open_details)
         
         layout.addWidget(self.table)
+        self.retranslate_ui()
         self.load_data()
+        self._ui_ready = True
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.lbl_from.setText(tr("reclamation.tab.lbl_from"))
+        self.lbl_to.setText(tr("reclamation.tab.lbl_to"))
+        self.btn_refresh.setText(tr("reclamation.tab.btn_refresh"))
+
+        headers = get_translator().t("reclamation.tab.headers")
+        if isinstance(headers, list) and len(headers) == 5:
+            self.table.setHorizontalHeaderLabels(headers)
+        else:
+            self.table.setHorizontalHeaderLabels(["ID (BR)", "Fournisseur", "Date", "Type Problème", "Statut"])
+
+        if self._ui_ready:
+            self.load_data()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -112,8 +132,8 @@ class ReclamationTab(QWidget):
                 
                 # تصنيف المشكلة
                 issue_desc = []
-                if header_note: issue_desc.append("Facture/BL")
-                if prod_issues > 0: issue_desc.append(f"{prod_issues} Produit(s)")
+                if header_note: issue_desc.append(tr("reclamation.tab.issue_invoice_bl"))
+                if prod_issues > 0: issue_desc.append(tr("reclamation.tab.issue_products_count", count=prod_issues))
                 
                 # إذا لم تكن هناك أي مشكلة حقيقية، نتخطى هذا السجل
                 if not issue_desc:
@@ -155,7 +175,7 @@ class ReclamationTab(QWidget):
         try:
             full_data = self.manager.reception.get_reception_details(br_id)
             if not full_data:
-                raise ValueError("Données introuvables")
+                raise ValueError(tr("reclamation.tab.error_data_not_found"))
 
             # تمرير المدير (manager) للنافذة لتمكين الحفظ
             dialog = ReclamationDialog(full_data, self.manager, self)
@@ -165,4 +185,4 @@ class ReclamationTab(QWidget):
             self.load_data()
             
         except Exception as e:
-            QMessageBox.critical(self, "Erreur", f"Impossible d'ouvrir les détails: {e}")
+            QMessageBox.critical(self, tr("common.error"), tr("reclamation.tab.error_open_details", error=e))

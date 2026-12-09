@@ -5,7 +5,7 @@ Ce dossier regroupe les interfaces de gestion des référentiels de données du 
 ## Fichiers et Rôles
 
 - `master_data_tabs.py` : Onglet principal organisant les sous-onglets de données de base.
-- `products_tab.py` : Gestion du catalogue des produits et réactifs, avec affichage de la `Réf` unique et du groupe prioritaire de caisse (Liste N°).
+- `products_tab.py` : Gestion du catalogue des produits et réactifs, affichant les colonnes essentielles (`Nom du Produit`, `Réf`, `Famille`, `Marque`, `Seuil Min`, `Alertes`) avec barre d'outils adaptative `FlowLayout` et redimensionnement lisible sur petits écrans.
 - `suppliers_tab.py` : Gestion des fournisseurs et contacts.
 - `manufacturers_tab.py` : Gestion des marques (`Marque`).
 - `automates_tab.py` : Gestion des automates de laboratoire.

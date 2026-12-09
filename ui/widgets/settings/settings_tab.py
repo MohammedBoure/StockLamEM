@@ -11,12 +11,23 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
                                QLineEdit, QPushButton, QGroupBox, QFormLayout,
                                QSpinBox, QMessageBox, QFileDialog, QTabWidget,
                                QComboBox, QInputDialog, QCheckBox, QDoubleSpinBox,
-                               QListWidget, QTextEdit)
+                               QListWidget, QTextEdit, QFrame)
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
 import mysql.connector
 import sys
 from dotenv import dotenv_values
+
+from i18n import (
+    DEFAULT_LANGUAGE,
+    get_available_languages,
+    get_language,
+    get_translator,
+    is_rtl,
+    save_startup_language,
+    set_language,
+    tr,
+)
 
 from .barcode_visual_editor import BarcodeVisualEditor
 from .receipt_visual_editor import ReceiptVisualEditor
@@ -58,6 +69,7 @@ class SettingsTab(QWidget):
 
         # Paramètres par défaut
         self.settings = {
+            "language": get_language(),
             "lab_name": "Laboratoire Algérie",
             "lab_address": "Alger, Algérie",
             "expiry_warning_days": 30,
@@ -89,9 +101,37 @@ class SettingsTab(QWidget):
         self.load_settings()
         self.load_database_settings_from_env()
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         main_layout = QVBoxLayout(self)
+
+        # --- Barre supérieure de sélection de langue (accessible à tout utilisateur Paramètres) ---
+        self.lang_bar = QFrame()
+        self.lang_bar.setObjectName("LanguageSelectorBar")
+        self.lang_bar.setStyleSheet(
+            "QFrame#LanguageSelectorBar { background-color: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; }"
+            "QFrame#LanguageSelectorBar QLabel { border: none; background: transparent; }"
+        )
+        lang_layout = QHBoxLayout(self.lang_bar)
+        lang_layout.setContentsMargins(14, 8, 14, 8)
+        lang_layout.setSpacing(10)
+
+        self.lbl_language_bar = QLabel()
+        self.lbl_language_bar.setStyleSheet("font-weight: 700; color: #0F172A;")
+        self.combo_language = QComboBox()
+        self.combo_language.setMinimumWidth(180)
+        self.combo_language.setMinimumHeight(34)
+
+        self.lbl_language_hint = QLabel()
+        self.lbl_language_hint.setStyleSheet("color: #64748B; font-size: 12px;")
+
+        lang_layout.addWidget(self.lbl_language_bar)
+        lang_layout.addWidget(self.combo_language)
+        lang_layout.addWidget(self.lbl_language_hint)
+        lang_layout.addStretch()
+        main_layout.addWidget(self.lang_bar)
 
         self.tabs = QTabWidget()
 
@@ -117,27 +157,67 @@ class SettingsTab(QWidget):
 
         self.tab_system_logs = SystemLogsTab(self.data_manager) if self.data_manager else QWidget()
 
+        self._populate_language_combos()
+        self.combo_language.currentIndexChanged.connect(self._on_top_language_changed)
+
         main_layout.addWidget(self.tabs)
 
         # Bottom buttons setup
         btn_layout = QHBoxLayout()
-        btn_save = QPushButton("Enregistrer les paramètres du programme")
-        btn_save.setToolTip(
-            "Enregistre uniquement les réglages généraux locaux. "
-            "Les réglages PDF se gèrent dans la fenêtre Configuration PDF."
-        )
-        btn_save.setStyleSheet("background-color: #007572; color: white; padding: 8px 16px; border: none; border-radius: 4px; font-weight: bold;")
-        btn_save.clicked.connect(self.save_settings)
+        self.btn_save = QPushButton()
+        self.btn_save.setMinimumHeight(38)
+        self.btn_save.setStyleSheet("background-color: #007572; color: white; padding: 8px 16px; border: none; border-radius: 6px; font-weight: bold;")
+        self.btn_save.clicked.connect(self.save_settings)
 
-        btn_export_env = QPushButton("Exporter .env")
-        btn_export_env.setStyleSheet("background-color: #FFFFFF; color: #334155; border: 1px solid #CBD5E1; border-radius: 4px; padding: 8px 14px;")
-        btn_export_env.clicked.connect(self.export_to_env_file)
+        self.btn_export_env = QPushButton()
+        self.btn_export_env.setMinimumHeight(38)
+        self.btn_export_env.setStyleSheet("background-color: #FFFFFF; color: #334155; border: 1px solid #CBD5E1; border-radius: 6px; padding: 8px 14px;")
+        self.btn_export_env.clicked.connect(self.export_to_env_file)
 
         btn_layout.addStretch()
-        btn_layout.addWidget(btn_export_env)
-        btn_layout.addWidget(btn_save)
+        btn_layout.addWidget(self.btn_export_env)
+        btn_layout.addWidget(self.btn_save)
 
         main_layout.addLayout(btn_layout)
+
+    def _populate_language_combos(self):
+        active_lang = str(self.settings.get("language") or get_language() or DEFAULT_LANGUAGE).strip().lower()
+        langs = get_available_languages()
+        for combo in (self.combo_language, getattr(self, "combo_sys_language", None)):
+            if combo is None:
+                continue
+            combo.blockSignals(True)
+            combo.clear()
+            for lang in langs:
+                combo.addItem(f"{lang['name']} ({lang['code'].upper()})", lang["code"])
+            idx = combo.findData(active_lang)
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
+            combo.blockSignals(False)
+
+    def _on_top_language_changed(self):
+        code = self.combo_language.currentData()
+        if code:
+            self._apply_language_selection(code)
+
+    def _on_sys_language_changed(self):
+        if hasattr(self, "combo_sys_language"):
+            code = self.combo_sys_language.currentData()
+            if code:
+                self._apply_language_selection(code)
+
+    def _apply_language_selection(self, lang_code: str):
+        code = str(lang_code or DEFAULT_LANGUAGE).strip().lower()
+        self.settings["language"] = code
+        for combo in (self.combo_language, getattr(self, "combo_sys_language", None)):
+            if combo is not None:
+                combo.blockSignals(True)
+                idx = combo.findData(code)
+                if idx >= 0:
+                    combo.setCurrentIndex(idx)
+                combo.blockSignals(False)
+        save_startup_language(code, self.local_store)
+        set_language(code, apply_qt=True)
 
     def _setup_general_tab(self):
         pass
@@ -182,8 +262,8 @@ class SettingsTab(QWidget):
 
     def _setup_database_tab(self):
         layout = QVBoxLayout(self.tab_db)
-        grp_conn = QGroupBox("Connexion MySQL")
-        form_conn = QFormLayout()
+        self.grp_conn = QGroupBox()
+        self.form_conn = QFormLayout()
 
         self.txt_db_host = QLineEdit(str(self.settings.get("db_host", "")))
         self.spin_db_port = QSpinBox()
@@ -194,19 +274,25 @@ class SettingsTab(QWidget):
         self.txt_db_pass.setEchoMode(QLineEdit.EchoMode.Password)
         self.txt_db_name = QLineEdit(str(self.settings.get("db_name", "")))
 
-        form_conn.addRow("Hôte :", self.txt_db_host)
-        form_conn.addRow("Port :", self.spin_db_port)
-        form_conn.addRow("Utilisateur :", self.txt_db_user)
-        form_conn.addRow("Mot de passe :", self.txt_db_pass)
-        form_conn.addRow("Base de données :", self.txt_db_name)
-        grp_conn.setLayout(form_conn)
-        layout.addWidget(grp_conn)
+        self._form_label_bindings = []
+        for field, key in (
+            (self.txt_db_host, "settings.database.host_label"),
+            (self.spin_db_port, "settings.database.port_label"),
+            (self.txt_db_user, "settings.database.user_label"),
+            (self.txt_db_pass, "settings.database.password_label"),
+            (self.txt_db_name, "settings.database.db_name_label"),
+        ):
+            lbl = QLabel()
+            self.form_conn.addRow(lbl, field)
+            self._form_label_bindings.append((lbl, key))
+        self.grp_conn.setLayout(self.form_conn)
+        layout.addWidget(self.grp_conn)
 
-        btn_test = QPushButton("Tester la connexion")
-        btn_test.clicked.connect(self.test_db_connection)
-        layout.addWidget(btn_test)
+        self.btn_test_db = QPushButton()
+        self.btn_test_db.clicked.connect(self.test_db_connection)
+        layout.addWidget(self.btn_test_db)
 
-        self.grp_connection_error = QGroupBox("Derniere erreur de connexion")
+        self.grp_connection_error = QGroupBox()
         error_layout = QVBoxLayout(self.grp_connection_error)
         self.txt_connection_error = QTextEdit()
         self.txt_connection_error.setReadOnly(True)
@@ -221,17 +307,19 @@ class SettingsTab(QWidget):
         layout = QVBoxLayout(self.tab_printer)
 
         # === 1. Section: Imprimante Code-Barres ===
-        grp_barcode = QGroupBox("Imprimante Code-Barres")
-        form_barcode = QFormLayout()
+        self.grp_barcode = QGroupBox()
+        self.form_barcode = QFormLayout()
 
         self.combo_printers = QComboBox()
         printer_names = []
+        self._printer_enum_failed = False
         try:
             printers = win32print.EnumPrinters(win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS)
             printer_names = [p[2] for p in printers]
             self.combo_printers.addItems(printer_names)
-        except:
-            self.combo_printers.addItem("Erreur lors de la liste des imprimantes")
+        except Exception:
+            self._printer_enum_failed = True
+            self.combo_printers.addItem(tr("settings.printer.list_error"))
 
         current_p = self.settings.get("selected_printer", "")
         if current_p:
@@ -250,72 +338,183 @@ class SettingsTab(QWidget):
         self.spin_gap.setRange(0, 10)
         self.spin_gap.setValue(int(self.settings.get("gap", 2)))
 
-        form_barcode.addRow("Imprimante :", self.combo_printers)
-        form_barcode.addRow("Largeur étiquette (mm) :", self.spin_width)
-        form_barcode.addRow("Hauteur étiquette (mm) :", self.spin_height)
-        form_barcode.addRow("Espacement (gap) (mm) :", self.spin_gap)
-        grp_barcode.setLayout(form_barcode)
-        layout.addWidget(grp_barcode)
+        for field, key in (
+            (self.combo_printers, "settings.printer.printer_label"),
+            (self.spin_width, "settings.printer.width_label"),
+            (self.spin_height, "settings.printer.height_label"),
+            (self.spin_gap, "settings.printer.gap_label"),
+        ):
+            lbl = QLabel()
+            self.form_barcode.addRow(lbl, field)
+            self._form_label_bindings.append((lbl, key))
+        self.grp_barcode.setLayout(self.form_barcode)
+        layout.addWidget(self.grp_barcode)
 
         # === 2. Section: Imprimante Fiches/Tickets ===
-        grp_receipt = QGroupBox("Imprimante Tickets")
-        form_receipt = QFormLayout()
+        self.grp_receipt = QGroupBox()
+        self.form_receipt = QFormLayout()
 
         self.combo_receipt_printers = QComboBox()
         try:
+            if self._printer_enum_failed:
+                raise RuntimeError("Printer enum unavailable")
             self.combo_receipt_printers.addItems(printer_names)
-        except:
-            self.combo_receipt_printers.addItem("Erreur lors de la liste des imprimantes")
+        except Exception:
+            self.combo_receipt_printers.addItem(tr("settings.printer.list_error"))
 
         current_rp = self.settings.get("selected_receipt_printer", "")
         if current_rp:
             idx_r = self.combo_receipt_printers.findText(current_rp)
             if idx_r >= 0: self.combo_receipt_printers.setCurrentIndex(idx_r)
 
-        form_receipt.addRow("Imprimante :", self.combo_receipt_printers)
-        grp_receipt.setLayout(form_receipt)
-        layout.addWidget(grp_receipt)
+        lbl_rp = QLabel()
+        self.form_receipt.addRow(lbl_rp, self.combo_receipt_printers)
+        self._form_label_bindings.append((lbl_rp, "settings.printer.printer_label"))
+        self.grp_receipt.setLayout(self.form_receipt)
+        layout.addWidget(self.grp_receipt)
 
-        btn_test_print = QPushButton("Imprimer une étiquette test")
-        btn_test_print.clicked.connect(self.test_print_label)
-        layout.addWidget(btn_test_print)
+        self.btn_test_print = QPushButton()
+        self.btn_test_print.clicked.connect(self.test_print_label)
+        layout.addWidget(self.btn_test_print)
         layout.addStretch()
 
     def _setup_pdf_launcher(self):
         layout = QVBoxLayout(self.tab_pdf_config)
-        layout.setContentsMargins(30, 30, 30, 30)
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(14)
 
-        title = QLabel("<h2>Configuration PDF</h2>")
-        description = QLabel(
-            "Les reglages de mise en page restent propres a chaque utilisateur, "
-            "mais la bibliotheque des cachets est partagee dans la base de donnees. "
-            "Tout utilisateur qui a acces a cette interface peut ajouter, choisir, "
-            "activer ou desactiver le cachet utilise dans les PDF."
+        self.lbl_pdf_title = QLabel()
+        self.lbl_pdf_desc = QLabel()
+        self.lbl_pdf_desc.setWordWrap(True)
+        self.lbl_pdf_desc.setStyleSheet("color: #475569; font-size: 12.5px;")
+
+        # Dedicated independent Document Paper Size & Language Card
+        self.card_pdf_doc_prefs = QFrame()
+        self.card_pdf_doc_prefs.setObjectName("PdfDocPrefsCard")
+        self.card_pdf_doc_prefs.setStyleSheet(
+            """
+            QFrame#PdfDocPrefsCard {
+                background-color: #FFFFFF;
+                border: 1px solid #E2E8F0;
+                border-radius: 10px;
+            }
+            QFrame#PdfDocPrefsCard QLabel { border: none; background: transparent; }
+            """
         )
-        description.setWordWrap(True)
+        pref_lay = QVBoxLayout(self.card_pdf_doc_prefs)
+        pref_lay.setContentsMargins(18, 14, 18, 14)
+        pref_lay.setSpacing(10)
 
-        open_button = QPushButton("Ouvrir la configuration PDF")
-        open_button.setMinimumHeight(48)
-        open_button.setStyleSheet(
-            "background-color: #9b59b6; color: white; font-weight: bold; "
-            "font-size: 15px; padding: 10px;"
+        self.lbl_pdf_prefs_title = QLabel()
+        self.lbl_pdf_prefs_title.setStyleSheet("font-size: 14px; font-weight: 800; color: #0F172A;")
+        self.lbl_pdf_prefs_desc = QLabel()
+        self.lbl_pdf_prefs_desc.setWordWrap(True)
+        self.lbl_pdf_prefs_desc.setStyleSheet("font-size: 12px; color: #64748B;")
+        pref_lay.addWidget(self.lbl_pdf_prefs_title)
+        pref_lay.addWidget(self.lbl_pdf_prefs_desc)
+
+        self.form_pdf_doc_prefs = QFormLayout()
+        self.form_pdf_doc_prefs.setSpacing(10)
+
+        self.combo_pdf_paper_size = QComboBox()
+        self.combo_pdf_paper_size.setMinimumWidth(220)
+        self.combo_pdf_paper_size.setMinimumHeight(36)
+        self.combo_pdf_paper_size.addItem("A4", "A4")
+        self.combo_pdf_paper_size.addItem("A5", "A5")
+
+        self.combo_pdf_doc_language = QComboBox()
+        self.combo_pdf_doc_language.setMinimumWidth(220)
+        self.combo_pdf_doc_language.setMinimumHeight(36)
+        self.combo_pdf_doc_language.addItem("FR", "fr")
+        self.combo_pdf_doc_language.addItem("AR", "ar")
+
+        lbl_ps = QLabel()
+        self.form_pdf_doc_prefs.addRow(lbl_ps, self.combo_pdf_paper_size)
+        self._form_label_bindings.append((lbl_ps, "settings.pdf.paper_size_label"))
+
+        lbl_dl = QLabel()
+        self.form_pdf_doc_prefs.addRow(lbl_dl, self.combo_pdf_doc_language)
+        self._form_label_bindings.append((lbl_dl, "settings.pdf.doc_lang_label"))
+        pref_lay.addLayout(self.form_pdf_doc_prefs)
+
+        self.lbl_pdf_doc_lang_hint = QLabel()
+        self.lbl_pdf_doc_lang_hint.setWordWrap(True)
+        self.lbl_pdf_doc_lang_hint.setStyleSheet("font-size: 11.5px; color: #0E7471; font-weight: 600;")
+        pref_lay.addWidget(self.lbl_pdf_doc_lang_hint)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
+        self.btn_save_pdf_prefs = QPushButton()
+        self.btn_save_pdf_prefs.setMinimumHeight(40)
+        self.btn_save_pdf_prefs.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_save_pdf_prefs.setStyleSheet(
+            "QPushButton { background-color: #0E7471; color: #FFFFFF; border: none; border-radius: 6px; font-size: 13px; font-weight: 700; padding: 6px 18px; }"
+            "QPushButton:hover { background-color: #0A5C59; }"
         )
-        open_button.clicked.connect(self.open_pdf_config_dialog)
+        self.btn_save_pdf_prefs.clicked.connect(self.save_pdf_doc_preferences)
 
-        load_hint = QLabel(
-            "Les cachets disponibles sont charges depuis la bibliotheque partagee. "
-            "Le bouton de sauvegarde dans la base conserve les reglages communs du modele PDF."
+        self.btn_open_pdf_config = QPushButton()
+        self.btn_open_pdf_config.setMinimumHeight(40)
+        self.btn_open_pdf_config.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_open_pdf_config.setStyleSheet(
+            "QPushButton { background-color: #FFFFFF; color: #0E7471; border: 1.5px solid #0E7471; border-radius: 6px; font-size: 13px; font-weight: 700; padding: 6px 18px; }"
+            "QPushButton:hover { background-color: #F0FDFA; }"
         )
-        load_hint.setWordWrap(True)
-        load_hint.setStyleSheet("color: #566573;")
+        self.btn_open_pdf_config.clicked.connect(self.open_pdf_config_dialog)
 
-        layout.addWidget(title)
-        layout.addWidget(description)
-        layout.addWidget(open_button)
-        layout.addWidget(load_hint)
+        btn_row.addWidget(self.btn_save_pdf_prefs)
+        btn_row.addWidget(self.btn_open_pdf_config)
+        btn_row.addStretch()
+        pref_lay.addLayout(btn_row)
+
+        self.lbl_pdf_hint = QLabel()
+        self.lbl_pdf_hint.setWordWrap(True)
+        self.lbl_pdf_hint.setStyleSheet("color: #64748B; font-size: 12px;")
+
+        layout.addWidget(self.lbl_pdf_title)
+        layout.addWidget(self.lbl_pdf_desc)
+        layout.addWidget(self.card_pdf_doc_prefs)
+        layout.addWidget(self.lbl_pdf_hint)
         layout.addStretch()
+        self._load_pdf_doc_prefs()
+
+    def _load_pdf_doc_prefs(self):
+        pdf_cfg = self.local_store.load_pdf() or {}
+        paper = str(pdf_cfg.get("document_paper_size") or "A4").strip().upper()
+        if paper not in ("A4", "A5"):
+            paper = "A4"
+        doc_lang = str(pdf_cfg.get("document_language") or "fr").strip().lower()
+        if doc_lang not in ("fr", "ar"):
+            doc_lang = "fr"
+        idx_p = self.combo_pdf_paper_size.findData(paper)
+        if idx_p >= 0:
+            self.combo_pdf_paper_size.setCurrentIndex(idx_p)
+        idx_l = self.combo_pdf_doc_language.findData(doc_lang)
+        if idx_l >= 0:
+            self.combo_pdf_doc_language.setCurrentIndex(idx_l)
+
+    def save_pdf_doc_preferences(self):
+        paper = self.combo_pdf_paper_size.currentData() or "A4"
+        doc_lang = self.combo_pdf_doc_language.currentData() or "fr"
+        pdf_cfg = self.local_store.load_pdf() or {}
+        pdf_cfg["document_paper_size"] = paper
+        pdf_cfg["document_language"] = doc_lang
+        self.local_store.save_pdf(pdf_cfg)
+        QMessageBox.information(
+            self,
+            tr("common.success"),
+            tr("settings.pdf.doc_prefs_saved", paper=paper, lang=doc_lang.upper()),
+        )
 
     def open_pdf_config_dialog(self):
+        # Flush unsaved dropdown selections into local store before opening visual editor
+        paper = self.combo_pdf_paper_size.currentData() or "A4"
+        doc_lang = self.combo_pdf_doc_language.currentData() or "fr"
+        pdf_cfg = self.local_store.load_pdf() or {}
+        if pdf_cfg.get("document_paper_size") != paper or pdf_cfg.get("document_language") != doc_lang:
+            pdf_cfg["document_paper_size"] = paper
+            pdf_cfg["document_language"] = doc_lang
+            self.local_store.save_pdf(pdf_cfg)
         dialog = PdfConfigDialog(
             self.data_manager,
             current_user=self.current_user,
@@ -324,11 +523,27 @@ class SettingsTab(QWidget):
             parent=self,
         )
         dialog.exec()
+        self._load_pdf_doc_prefs()
 
     def _setup_system_tab(self):
         layout = QVBoxLayout(self.tab_system)
-        grp_sys = QGroupBox("Variables d'environnement")
-        form_sys = QFormLayout()
+
+        self.grp_sys_lang = QGroupBox()
+        self.form_sys_lang = QFormLayout()
+        self.combo_sys_language = QComboBox()
+        self.combo_sys_language.setMinimumWidth(200)
+        self.combo_sys_language.currentIndexChanged.connect(self._on_sys_language_changed)
+        self.lbl_sys_lang_hint = QLabel()
+        self.lbl_sys_lang_hint.setStyleSheet("color: #64748B; font-size: 12px;")
+        lbl_sys_lang = QLabel()
+        self.form_sys_lang.addRow(lbl_sys_lang, self.combo_sys_language)
+        self._form_label_bindings.append((lbl_sys_lang, "settings.system.language_label"))
+        self.form_sys_lang.addRow("", self.lbl_sys_lang_hint)
+        self.grp_sys_lang.setLayout(self.form_sys_lang)
+        layout.addWidget(self.grp_sys_lang)
+
+        self.grp_sys = QGroupBox()
+        self.form_sys = QFormLayout()
 
         self.combo_env = QComboBox()
         self.combo_env.addItems(["development", "production"])
@@ -338,12 +553,80 @@ class SettingsTab(QWidget):
         self.spin_max_len.setRange(1024, 99999999)
         self.spin_max_len.setValue(int(self.settings.get("max_content_length", 16777216)))
 
-        form_sys.addRow("FLASK_ENV :", self.combo_env)
-        form_sys.addRow("SECRET_KEY :", self.txt_secret)
-        form_sys.addRow("MAX_CONTENT_LENGTH :", self.spin_max_len)
-        grp_sys.setLayout(form_sys)
-        layout.addWidget(grp_sys)
+        for field, key in (
+            (self.combo_env, "settings.system.flask_env_label"),
+            (self.txt_secret, "settings.system.secret_key_label"),
+            (self.spin_max_len, "settings.system.max_len_label"),
+        ):
+            lbl = QLabel()
+            self.form_sys.addRow(lbl, field)
+            self._form_label_bindings.append((lbl, key))
+        self.grp_sys.setLayout(self.form_sys)
+        layout.addWidget(self.grp_sys)
         layout.addStretch()
+
+    def retranslate_tab_titles(self):
+        tab_keys = (
+            (getattr(self, "tab_lab_info", None), "settings.tabs.lab_info"),
+            (getattr(self, "tab_auto_backup", None), "settings.tabs.auto_backup"),
+            (getattr(self, "tab_db", None), "settings.tabs.database"),
+            (getattr(self, "tab_printer", None), "settings.tabs.printer"),
+            (getattr(self, "tab_barcode_config", None), "settings.tabs.barcode_editor"),
+            (getattr(self, "tab_receipt_config", None), "settings.tabs.receipt_editor"),
+            (getattr(self, "tab_system", None), "settings.tabs.system"),
+            (getattr(self, "tab_system_logs", None), "settings.tabs.system_logs"),
+            (getattr(self, "tab_pdf_config", None), "settings.tabs.pdf_config"),
+        )
+        for widget, key in tab_keys:
+            if widget is not None:
+                idx = self.tabs.indexOf(widget)
+                if idx != -1:
+                    self.tabs.setTabText(idx, tr(key))
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        self.lbl_language_bar.setText(tr("settings.language.bar_label"))
+        self.lbl_language_hint.setText(tr("settings.language.bar_hint"))
+
+        self.btn_save.setText(tr("settings.buttons.save_program"))
+        self.btn_save.setToolTip(tr("settings.buttons.save_program_tooltip"))
+        self.btn_export_env.setText(tr("settings.buttons.export_env"))
+
+        # Database tab
+        self.grp_conn.setTitle(tr("settings.database.group_conn"))
+        self.grp_connection_error.setTitle(tr("settings.database.group_error"))
+        self.btn_test_db.setText(tr("settings.database.btn_test"))
+
+        # Printer tab
+        self.grp_barcode.setTitle(tr("settings.printer.group_barcode"))
+        self.grp_receipt.setTitle(tr("settings.printer.group_receipt"))
+        self.btn_test_print.setText(tr("settings.printer.btn_test_print"))
+
+        # PDF Launcher tab
+        self.lbl_pdf_title.setText(tr("settings.pdf.launcher_title"))
+        self.lbl_pdf_desc.setText(tr("settings.pdf.launcher_desc"))
+        self.lbl_pdf_prefs_title.setText(tr("settings.pdf.doc_prefs_card_title"))
+        self.lbl_pdf_prefs_desc.setText(tr("settings.pdf.doc_prefs_card_desc"))
+        self.lbl_pdf_doc_lang_hint.setText(tr("settings.pdf.doc_lang_hint"))
+        self.combo_pdf_paper_size.setItemText(0, tr("settings.pdf.paper_a4"))
+        self.combo_pdf_paper_size.setItemText(1, tr("settings.pdf.paper_a5"))
+        self.combo_pdf_doc_language.setItemText(0, tr("settings.pdf.doc_lang_fr"))
+        self.combo_pdf_doc_language.setItemText(1, tr("settings.pdf.doc_lang_ar"))
+        self.btn_save_pdf_prefs.setText(tr("settings.pdf.btn_save_doc_prefs"))
+        self.btn_open_pdf_config.setText(tr("settings.pdf.launcher_btn"))
+        self.lbl_pdf_hint.setText(tr("settings.pdf.launcher_hint"))
+
+        # System tab
+        self.grp_sys_lang.setTitle(tr("settings.system.group_lang"))
+        self.lbl_sys_lang_hint.setText(tr("settings.system.language_hint"))
+        self.grp_sys.setTitle(tr("settings.system.group_env"))
+
+        for lbl, key in self._form_label_bindings:
+            lbl.setText(tr(key))
+
+        self.retranslate_tab_titles()
 
     # --- Fonctions Auto-Backup (Délégation) ---
     def add_backup_path(self):
@@ -407,6 +690,7 @@ class SettingsTab(QWidget):
         self.settings["label_height"] = self.spin_height.value()
         self.settings["gap"] = self.spin_gap.value()
 
+        self.settings["language"] = self.combo_language.currentData() or get_language()
         self.settings["flask_env"] = self.combo_env.currentText()
         self.settings["secret_key"] = self.txt_secret.text()
         self.settings["max_content_length"] = self.spin_max_len.value()
@@ -415,9 +699,17 @@ class SettingsTab(QWidget):
         if hasattr(self, 'tab_auto_backup'):
             self.settings.update(self.tab_auto_backup.get_settings())
 
+        # Persist independent document paper size & print language into pdf.json as well
+        if hasattr(self, "combo_pdf_paper_size") and hasattr(self, "combo_pdf_doc_language"):
+            pdf_cfg = self.local_store.load_pdf() or {}
+            pdf_cfg["document_paper_size"] = self.combo_pdf_paper_size.currentData() or "A4"
+            pdf_cfg["document_language"] = self.combo_pdf_doc_language.currentData() or "fr"
+            self.local_store.save_pdf(pdf_cfg)
+
         try:
             logging.info(f"💾 Sauvegarde vers : {self.config_file}")
             self.local_store.save_general(self.settings)
+            save_startup_language(self.settings["language"], self.local_store)
 
             if hasattr(self.data_manager, 'printer'):
                 if hasattr(self.data_manager.printer, "set_local_settings"):
@@ -436,18 +728,19 @@ class SettingsTab(QWidget):
             except Exception as thread_err:
                 logging.error(f"Erreur thread: {thread_err}")
 
-            # رسالة تشخيصية: ستظهر لك بالضبط ما تم كتابته داخل الملف لتكون مطمئناً
-            msg = (
-                f"Paramètres généraux enregistrés localement dans :\n{self.config_file}\n\n"
-                f"Auto-Backup Actif : {self.settings['auto_backup_enabled']}\n"
-                f"Intervalle : {self.settings['auto_backup_interval']} min\n"
-                f"Dossiers : {len(self.settings['backup_paths'])}"
+            msg = tr(
+                "settings.messages.save_success",
+                config_file=self.config_file,
+                language=self.settings.get("language", "fr"),
+                auto_backup_enabled=self.settings.get("auto_backup_enabled", False),
+                auto_backup_interval=self.settings.get("auto_backup_interval", 60.0),
+                backup_count=len(self.settings.get("backup_paths", [])),
             )
-            QMessageBox.information(self, "Succès", msg)
+            QMessageBox.information(self, tr("common.success"), msg)
 
         except Exception as e:
             logging.error(f"❌ Échec de la sauvegarde: {e}")
-            QMessageBox.critical(self, "Erreur", f"Échec de l'enregistrement :\n{e}")
+            QMessageBox.critical(self, tr("common.error"), tr("settings.messages.save_error", error=e))
 
     # Rest of the functions remain the same
     def export_to_env_file(self):
@@ -470,9 +763,9 @@ class SettingsTab(QWidget):
                 f.write(f"DB_PASSWORD={self.txt_db_pass.text()}\n")
                 f.write(f"DB_NAME={self.txt_db_name.text()}\n")
                 f.write(f"DB_SCHEMA_CHECK_ON_STARTUP={schema_check}\n")
-            QMessageBox.information(self, "Succès", "Fichier .env exporté avec succès.")
+            QMessageBox.information(self, tr("common.success"), tr("settings.messages.env_export_success"))
         except Exception as e:
-            QMessageBox.critical(self, "Erreur", str(e))
+            QMessageBox.critical(self, tr("common.error"), str(e))
 
     def set_connection_error(self, error_text):
         if not hasattr(self, 'grp_connection_error'):
@@ -497,21 +790,20 @@ class SettingsTab(QWidget):
                 cursor = conn.cursor()
                 cursor.execute("SELECT VERSION()")
                 version = cursor.fetchone()[0]
-                msg = "Connexion réussie ! Authentification validée."
-                msg = f"{msg}\nVersion MySQL: {version}"
+                msg = tr("settings.database.test_success", version=version)
                 logging.info(msg)
-                QMessageBox.information(self, "Succès", msg)
+                QMessageBox.information(self, tr("common.success"), msg)
                 conn.close()
         except mysql.connector.Error as err:
-            error_msg = f"❌ Erreur base de données : {err.msg} (Code : {err.errno})"
+            error_msg = tr("settings.database.test_db_error", msg=err.msg, errno=err.errno)
             logging.error(error_msg)
             self.set_connection_error(error_msg)
-            QMessageBox.critical(self, "Échec", error_msg)
+            QMessageBox.critical(self, tr("common.failed"), error_msg)
         except Exception as e:
-            error_msg = f"Erreur inattendue : {str(e)}"
+            error_msg = tr("settings.database.test_unexpected_error", error=str(e))
             logging.error(error_msg)
             self.set_connection_error(error_msg)
-            QMessageBox.critical(self, "Échec", error_msg)
+            QMessageBox.critical(self, tr("common.failed"), error_msg)
 
     def perform_backup(self):
         if hasattr(self, 'tab_auto_backup'):
@@ -525,7 +817,7 @@ class SettingsTab(QWidget):
         self.save_settings()
         if hasattr(self.data_manager, 'printer'):
             success, msg = self.data_manager.printer.print_label(
-                "Réactif Test", "1234567890", "LOT-01", "2025-12-31"
+                tr("settings.printer.test_item_name"), "1234567890", "LOT-01", "2025-12-31"
             )
-            if success: QMessageBox.information(self, "Succès", msg)
-            else: QMessageBox.warning(self, "Erreur", msg)
+            if success: QMessageBox.information(self, tr("common.success"), msg)
+            else: QMessageBox.warning(self, tr("common.error"), msg)

@@ -23,19 +23,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 
 logger = logging.getLogger(__name__)
 
 
-TX_TYPE_LABELS = {
-    "REAL_CASH_VERSEMENT": "Versement Espèces",
-    "RETURN_VIRTUAL_CREDIT": "Avoir Bon de Retour",
-    "SAV_IRREPARABLE_COMPENSATION": "Compensation SAV",
-    "SALES_PURCHASE_DEBIT": "Déduction sur Achat",
-    "ADMIN_ADJUSTMENT": "Ajustement",
-    "CASH_DISBURSEMENT_REFUND": "Remboursement",
-}
+TX_TYPE_KEYS = (
+    "REAL_CASH_VERSEMENT",
+    "RETURN_VIRTUAL_CREDIT",
+    "SAV_IRREPARABLE_COMPENSATION",
+    "SALES_PURCHASE_DEBIT",
+    "ADMIN_ADJUSTMENT",
+    "CASH_DISBURSEMENT_REFUND",
+)
 
 
 class ClientVersementsDialog(QDialog):
@@ -59,9 +60,12 @@ class ClientVersementsDialog(QDialog):
             except Exception:
                 self._bonds_mgr = None
 
-        self.setWindowTitle("Versements & Solde Client")
+        self._initialized = False
         self.resize(680, 440)
         self._init_ui()
+        self.retranslate_ui()
+        self._initialized = True
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self._load_clients()
 
     def _init_ui(self) -> None:
@@ -91,12 +95,10 @@ class ClientVersementsDialog(QDialog):
         self.cbo_client.setEditable(True)
         self.cbo_client.setFixedHeight(36)
         self.cbo_client.setMinimumWidth(230)
-        if self.cbo_client.lineEdit():
-            self.cbo_client.lineEdit().setPlaceholderText("Sélectionner un client...")
         self.cbo_client.currentIndexChanged.connect(self.refresh_wallet_data)
         top_row.addWidget(self.cbo_client, 1)
 
-        self.lbl_balance_summary = QLabel("Solde : <b>0.00 DA</b>")
+        self.lbl_balance_summary = QLabel()
         self.lbl_balance_summary.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.lbl_balance_summary.setStyleSheet("font-size: 13px; color: #334155;")
         top_row.addWidget(self.lbl_balance_summary)
@@ -105,7 +107,6 @@ class ClientVersementsDialog(QDialog):
 
         # Clean single Table for Versements history
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Date", "Opération", "Montant", "Solde Après"])
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(38)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -140,15 +141,15 @@ class ClientVersementsDialog(QDialog):
 
         # Clean minimal footer
         footer = QHBoxLayout()
-        self.lbl_count = QLabel("0 opération(s)")
+        self.lbl_count = QLabel()
         self.lbl_count.setStyleSheet("font-size: 11px; color: #64748B;")
         footer.addWidget(self.lbl_count)
         footer.addStretch()
 
-        btn_close = QPushButton("Fermer")
-        btn_close.setFixedHeight(36)
-        btn_close.setCursor(Qt.PointingHandCursor)
-        btn_close.setStyleSheet("""
+        self.btn_close = QPushButton()
+        self.btn_close.setFixedHeight(36)
+        self.btn_close.setCursor(Qt.PointingHandCursor)
+        self.btn_close.setStyleSheet("""
             QPushButton {
                 background-color: #007572;
                 color: #FFFFFF;
@@ -160,9 +161,27 @@ class ClientVersementsDialog(QDialog):
             }
             QPushButton:hover { background-color: #005A57; }
         """)
-        btn_close.clicked.connect(self.accept)
-        footer.addWidget(btn_close)
+        self.btn_close.clicked.connect(self.accept)
+        footer.addWidget(self.btn_close)
         layout.addLayout(footer)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("clients.versements.title"))
+        if self.cbo_client.lineEdit():
+            self.cbo_client.lineEdit().setPlaceholderText(tr("clients.versements.select_placeholder"))
+        self.table.setHorizontalHeaderLabels([
+            tr("clients.versements.headers.date"),
+            tr("clients.versements.headers.operation"),
+            tr("clients.versements.headers.amount"),
+            tr("clients.versements.headers.balance_after"),
+        ])
+        self.btn_close.setText(tr("clients.versements.btn_close"))
+        if self._initialized:
+            self.refresh_wallet_data()
+        else:
+            self.lbl_balance_summary.setText(tr("clients.versements.balance_empty"))
+            self.lbl_count.setText(tr("clients.versements.count_label", count=0))
 
     def _load_clients(self) -> None:
         self.cbo_client.blockSignals(True)
@@ -179,7 +198,7 @@ class ClientVersementsDialog(QDialog):
         sel_idx = 0
         for idx, c in enumerate(clients):
             cid = int(c.get("Client_ID") or 0)
-            cname = str(c.get("Client_Name") or f"Client #{cid}").strip()
+            cname = str(c.get("Client_Name") or tr("clients.versements.client_fallback", id=cid)).strip()
             phone = str(c.get("Phone") or "").strip()
             label = f"{cname} — {phone}" if phone else cname
             self.cbo_client.addItem(label, cid)
@@ -199,9 +218,9 @@ class ClientVersementsDialog(QDialog):
     def refresh_wallet_data(self) -> None:
         cid = self.cbo_client.currentData()
         if not cid or not self._bonds_mgr:
-            self.lbl_balance_summary.setText("Solde : <b>0.00 DA</b>")
+            self.lbl_balance_summary.setText(tr("clients.versements.balance_empty"))
             self.table.setRowCount(0)
-            self.lbl_count.setText("0 opération(s)")
+            self.lbl_count.setText(tr("clients.versements.count_label", count=0))
             return
 
         wallet = self._bonds_mgr.get_client_wallet(int(cid)) or {}
@@ -210,12 +229,15 @@ class ClientVersementsDialog(QDialog):
         cur_bal = float(wallet.get("current_balance") or 0.0)
         real_bal = float(wallet.get("real_deposit_balance") or 0.0)
         virt_bal = float(wallet.get("virtual_credit_balance") or 0.0)
+        currency = tr("clients.tab.currency")
 
         self.lbl_balance_summary.setText(
-            f"Solde Disponible : <b style='color:#007572; font-size:14px;'>{format_money(cur_bal)} DA</b>"
-            f"  <span style='color:#94A3B8;'>•</span>  "
-            f"<span style='font-size:12px; color:#475569;'>Espèces : <b>{format_money(real_bal)} DA</b>  |  "
-            f"Avoir : <b>{format_money(virt_bal)} DA</b></span>"
+            tr(
+                "clients.versements.balance_summary",
+                current=format_money(cur_bal),
+                real=format_money(real_bal),
+                virtual=format_money(virt_bal),
+            )
         )
 
         self.table.setRowCount(0)
@@ -225,7 +247,7 @@ class ClientVersementsDialog(QDialog):
             self.table.setItem(row, 0, QTableWidgetItem(dt_str))
 
             raw_type = str(tx.get("Transaction_Type") or "")
-            label = TX_TYPE_LABELS.get(raw_type, raw_type)
+            label = tr(f"clients.versements.tx_types.{raw_type}") if raw_type in TX_TYPE_KEYS else raw_type
             notes = str(tx.get("Transaction_Notes") or "").strip()
             op_txt = f"{label} — {notes}" if notes and notes.lower() != label.lower() else label
             self.table.setItem(row, 1, QTableWidgetItem(op_txt))
@@ -233,16 +255,16 @@ class ClientVersementsDialog(QDialog):
             amt = float(tx.get("Amount") or 0.0)
             is_debit = raw_type in ("SALES_PURCHASE_DEBIT", "CASH_DISBURSEMENT_REFUND")
             sign = "-" if is_debit else "+"
-            it_amt = QTableWidgetItem(f"{sign} {format_money(amt)} DA")
+            it_amt = QTableWidgetItem(f"{sign} {format_money(amt)} {currency}")
             it_amt.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_amt.setFont(QFont("Segoe UI", 9, QFont.Bold))
             it_amt.setForeground(QColor("#DC2626" if is_debit else "#16A34A"))
             self.table.setItem(row, 2, it_amt)
 
             bal_after = float(tx.get("Balance_After") or 0.0)
-            it_after = QTableWidgetItem(f"{format_money(bal_after)} DA")
+            it_after = QTableWidgetItem(f"{format_money(bal_after)} {currency}")
             it_after.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_after.setFont(QFont("Segoe UI", 9, QFont.Bold))
             self.table.setItem(row, 3, it_after)
 
-        self.lbl_count.setText(f"{len(txs)} opération(s)")
+        self.lbl_count.setText(tr("clients.versements.count_label", count=len(txs)))

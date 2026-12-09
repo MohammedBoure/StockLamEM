@@ -17,7 +17,7 @@ import mysql.connector
 
 
 MONEY_QUANTUM = Decimal("0.01")
-PAYMENT_METHODS = ("Cash", "Card", "Transfer", "Versement", "Other", "Credit")
+PAYMENT_METHODS = ("Cash", "Card", "Transfer", "Versement", "Other", "Credit", "BaridiMob", "TPE", "CCP")
 
 
 def money(value):
@@ -39,7 +39,7 @@ class POSFeatureManager:
                 Payment_ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
                 Invoice_ID BIGINT UNSIGNED NOT NULL,
                 Payment_Line_No INT UNSIGNED NOT NULL,
-                Payment_Method ENUM('Cash', 'Card', 'Transfer', 'Versement', 'Other', 'Credit') NOT NULL,
+                Payment_Method VARCHAR(64) NOT NULL DEFAULT 'Cash',
                 Amount DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
                 Tendered_Amount DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
                 Change_Amount DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
@@ -82,7 +82,7 @@ class POSFeatureManager:
                 Return_Date DATE NOT NULL,
                 Return_Type ENUM('Return', 'Exchange') NOT NULL DEFAULT 'Return',
                 Status ENUM('Draft', 'Validated', 'Cancelled') NOT NULL DEFAULT 'Draft',
-                Refund_Method ENUM('Cash', 'Card', 'Transfer', 'Versement', 'Other', 'Credit') NULL,
+                Refund_Method VARCHAR(64) NULL,
                 Refund_Amount DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
                 Reason VARCHAR(255) NULL,
                 Exchange_Invoice_ID BIGINT UNSIGNED NULL,
@@ -196,7 +196,6 @@ class POSFeatureManager:
                 FOREIGN KEY (Created_By) REFERENCES Users(User_ID) ON DELETE SET NULL
             )
             """,
-            "ALTER TABLE Sales_Invoices MODIFY COLUMN Payment_Method ENUM('Cash', 'Card', 'Transfer', 'Versement', 'Other', 'Credit') DEFAULT 'Cash';",
             "ALTER TABLE Clients ADD COLUMN Credit_Limit DECIMAL(15, 2) NOT NULL DEFAULT 0.00;",
             "ALTER TABLE POS_Cash_Sessions ADD COLUMN Expected_Versement DECIMAL(15, 2) NOT NULL DEFAULT 0.00;",
             "ALTER TABLE POS_Cash_Sessions ADD COLUMN Expected_Other DECIMAL(15, 2) NOT NULL DEFAULT 0.00;",
@@ -221,6 +220,21 @@ class POSFeatureManager:
                     except mysql.connector.Error as err:
                         if err.errno not in (1050, 1060, 1061, 1091, 1826, 1831):
                             logging.warning("POS schema warning: %s", err)
+
+                for tbl, col_def in (
+                    ("Sales_Invoices", "VARCHAR(64) NOT NULL DEFAULT 'Cash'"),
+                    ("POS_Sale_Payments", "VARCHAR(64) NOT NULL DEFAULT 'Cash'"),
+                    ("POS_Sale_Returns", "VARCHAR(64) NULL"),
+                ):
+                    col_name = "Refund_Method" if tbl == "POS_Sale_Returns" else "Payment_Method"
+                    try:
+                        cursor.execute(f"SHOW COLUMNS FROM {tbl} LIKE %s", (col_name,))
+                        col = cursor.fetchone()
+                        ctype = str((col.get("Type") if isinstance(col, dict) else col[1]) or "").lower() if col else ""
+                        if ctype and not ctype.startswith("varchar(64"):
+                            cursor.execute(f"ALTER TABLE {tbl} MODIFY COLUMN {col_name} {col_def}")
+                    except mysql.connector.Error as err:
+                        logging.warning("POS schema warning: %s", err)
 
                 indexes = [
                     "CREATE INDEX idx_pos_payment_invoice ON POS_Sale_Payments(Invoice_ID);",
@@ -247,7 +261,9 @@ class POSFeatureManager:
                     INSERT INTO POS_Sale_Payments
                         (Invoice_ID, Payment_Line_No, Payment_Method, Amount,
                          Tendered_Amount, Change_Amount, Reference, Payment_UUID)
-                    SELECT i.Invoice_ID, 1, i.Payment_Method, i.Total_Amount_TTC,
+                    SELECT i.Invoice_ID, 1,
+                           COALESCE(NULLIF(TRIM(i.Payment_Method), ''), 'Cash'),
+                           i.Total_Amount_TTC,
                            i.Total_Amount_TTC, 0, 'LEGACY_BACKFILL',
                            CONCAT('legacy:', i.Invoice_ID)
                     FROM Sales_Invoices i

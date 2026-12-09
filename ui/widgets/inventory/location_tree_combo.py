@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QComboBox, QTreeView, QFrame
 from PySide6.QtGui import QStandardItemModel, QStandardItem, QIcon
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtWidgets import QStyle
+from i18n import get_translator, is_rtl, tr
 
 class LocationTreeComboBox(QComboBox):
     """
@@ -30,6 +31,18 @@ class LocationTreeComboBox(QComboBox):
         
         # تحميل البيانات
         self.refresh_locations()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+        self.tree_view.setLayoutDirection(direction)
+        model = self.model()
+        if model and model.rowCount() > 0:
+            root_item = model.item(0)
+            if root_item is not None and root_item.data(Qt.UserRole) is None:
+                root_item.setText(f" {tr('inventory.location_tree.all_locations')}")
         
     def refresh_locations(self):
         self.clear()
@@ -37,7 +50,7 @@ class LocationTreeComboBox(QComboBox):
         model.clear()
         
         # 1. خيار "الكل" مع أيقونة خريطة احترافية بلون Teal
-        root_item = QStandardItem(" Tous les Emplacements")
+        root_item = QStandardItem(f" {tr('inventory.location_tree.all_locations')}")
         root_item.setData(None, Qt.UserRole)
         root_item.setIcon(qta.icon('fa5s.map-marked-alt', color='#007572'))
         model.appendRow(root_item)

@@ -1,14 +1,16 @@
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QTableWidget, QDateEdit,
                                QHeaderView, QPushButton, QHBoxLayout, QMessageBox, 
-                               QTableWidgetItem, QLabel, QFrame, QLineEdit, QComboBox)
+                               QTableWidgetItem, QLabel, QFrame, QLineEdit, QComboBox, QSizePolicy)
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtGui import QColor, QFont
+from ui.widgets.flow_layout import FlowLayout
 import logging
 from .reception_dialog import ReceptionDialog
 from ui.theme_tokens import (
     CLEAN_TABLE_QSS, INPUT_QSS, COMBO_QSS,
     PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, TEXT_PRIMARY, CARD_BG, BORDER_HAIRLINE,
 )
+from i18n import get_translator, is_rtl, tr
 
 class ReceptionTab(QWidget):
     """
@@ -18,6 +20,8 @@ class ReceptionTab(QWidget):
         super().__init__()
         self.manager = manager
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.load_pending_pos()
 
     def init_ui(self):
@@ -31,54 +35,50 @@ class ReceptionTab(QWidget):
             f"QFrame#ReceptionTopToolbar {{ background-color: {CARD_BG}; border: none; border-bottom: 1px solid {BORDER_HAIRLINE}; }}"
             "QFrame#ReceptionTopToolbar QLabel { border: none; background: transparent; }"
         )
-        top_layout = QHBoxLayout(top_frame)
-        top_layout.setContentsMargins(10, 10, 10, 10)
+        top_layout = FlowLayout(top_frame, margin=10, h_spacing=8, v_spacing=8)
         
-        lbl_title = QLabel("Réception des Commandes")
-        lbl_title.setStyleSheet(f"border: none; font-size: 14px; font-weight: 700; color: {TEXT_PRIMARY};")
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet(f"border: none; font-size: 14px; font-weight: 700; color: {TEXT_PRIMARY};")
         
         # مربع البحث
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Rechercher (ID)...")
         self.search_input.setStyleSheet(INPUT_QSS)
-        self.search_input.setFixedWidth(160)
+        self.search_input.setMinimumWidth(160)
+        self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.search_input.setMinimumHeight(34)
         self.search_input.textChanged.connect(self.load_pending_pos)
 
         # فلتر الموردين (موجود ومفعل)
         self.supplier_filter = QComboBox()
         self.supplier_filter.setStyleSheet(COMBO_QSS)
-        self.supplier_filter.setFixedWidth(210)
+        self.supplier_filter.setMinimumWidth(180)
+        self.supplier_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.supplier_filter.setMinimumHeight(34)
-        self.supplier_filter.addItem("Tous les fournisseurs")
+        self.supplier_filter.addItem("", None)
         self.load_suppliers() # تعبئة القائمة
         self.supplier_filter.currentTextChanged.connect(self.load_pending_pos)
 
-        btn_refresh = QPushButton("Actualiser")
-        btn_refresh.setMinimumHeight(34)
-        btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_refresh.clicked.connect(self.load_pending_pos)
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setMinimumHeight(34)
+        self.btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_refresh.clicked.connect(self.load_pending_pos)
         
-        btn_receive = QPushButton("Réceptionner")
-        btn_receive.setMinimumHeight(34)
-        btn_receive.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_receive.clicked.connect(self.open_receive_dialog)
+        self.btn_receive = QPushButton()
+        self.btn_receive.setMinimumHeight(34)
+        self.btn_receive.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_receive.clicked.connect(self.open_receive_dialog)
 
-        top_layout.addWidget(lbl_title)
-        top_layout.addSpacing(20)
+        top_layout.addWidget(self.lbl_title)
         top_layout.addWidget(self.search_input)
         top_layout.addWidget(self.supplier_filter) # الفلتر مضاف هنا
-        top_layout.addStretch()
-        top_layout.addWidget(btn_refresh)
-        top_layout.addWidget(btn_receive)
+        top_layout.addWidget(self.btn_refresh)
+        top_layout.addWidget(self.btn_receive)
         
         layout.addWidget(top_frame)
 
         # --- Tableau ---
         self.table = QTableWidget()
-        columns = ["ID BC", "Fournisseur", "Date Commande", "Date Prévue"]
-        self.table.setColumnCount(len(columns))
-        self.table.setHorizontalHeaderLabels(columns)
+        self.table.setColumnCount(4)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().setDefaultAlignment(Qt.AlignCenter)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
@@ -87,6 +87,23 @@ class ReceptionTab(QWidget):
         self.table.doubleClicked.connect(self.open_receive_dialog)
         
         layout.addWidget(self.table)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.lbl_title.setText(tr("procurement.reception_tab.title"))
+        self.search_input.setPlaceholderText(tr("procurement.reception_tab.search_placeholder"))
+        self.supplier_filter.blockSignals(True)
+        if self.supplier_filter.count() > 0:
+            self.supplier_filter.setItemText(0, tr("procurement.reception_tab.all_suppliers"))
+        self.supplier_filter.blockSignals(False)
+        self.btn_refresh.setText(tr("procurement.reception_tab.btn_refresh"))
+        self.btn_receive.setText(tr("procurement.reception_tab.btn_receive"))
+
+        headers = get_translator().t("procurement.reception_tab.headers")
+        if isinstance(headers, list) and len(headers) == 4:
+            self.table.setHorizontalHeaderLabels(headers)
+        else:
+            self.table.setHorizontalHeaderLabels(["ID BC", "Fournisseur", "Date Commande", "Date Prévue"])
 
     def load_suppliers(self):
         """تحميل الموردين من المدير وتعبئة القائمة المنسدلة."""
@@ -102,19 +119,17 @@ class ReceptionTab(QWidget):
         """إغلاق الطلب يدوياً"""
         row = self.table.currentRow()
         if row < 0:
-            QMessageBox.warning(self, "Attention", "Veuillez sélectionner une commande à clôturer.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.reception_tab.msg_select_close"))
             return
 
         po_header = self.table.item(row, 0).data(Qt.UserRole)
         po_id = po_header['PO_ID']
-        supplier = po_header.get('Supplier_Name', 'Inconnu')
+        supplier = po_header.get('Supplier_Name', tr("procurement.reception_tab.unknown_supplier"))
 
         reply = QMessageBox.question(
             self, 
-            "Confirmation de clôture",
-            f"Êtes-vous sûr de vouloir marquer le BC #{po_id} ({supplier}) comme <b>COMPLÉTÉ</b> ?\n\n"
-            "Cela signifie que vous ne recevrez plus d'articles pour cette commande.\n"
-            "Elle disparaîtra de cette liste.",
+            tr("procurement.reception_tab.msg_confirm_close_title"),
+            tr("procurement.reception_tab.msg_confirm_close", po_id=po_id, supplier=supplier),
             QMessageBox.Yes | QMessageBox.No
         )
 
@@ -126,10 +141,10 @@ class ReceptionTab(QWidget):
                     if hasattr(self.parent(), 'on_tab_change'):
                         self.parent().on_tab_change(2)
                 else:
-                    QMessageBox.critical(self, "Erreur", "Échec de la mise à jour du statut.")
+                    QMessageBox.critical(self, tr("common.error"), tr("procurement.reception_tab.msg_status_update_failed"))
             except Exception as e:
                 logging.error(f"Erreur lors de la clôture manuelle du BC {po_id}: {e}")
-                QMessageBox.critical(self, "Erreur", f"Une erreur s'est produite: {e}")
+                QMessageBox.critical(self, tr("common.error"), tr("procurement.reception_tab.msg_error_occurred", error=e))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -172,7 +187,7 @@ class ReceptionTab(QWidget):
                 supp_name = str(po.get('Supplier_Name', '')).lower()
                 
                 # 1. فلتر المورد
-                if supplier_sel != "Tous les fournisseurs" and po.get('Supplier_Name') != supplier_sel:
+                if self.supplier_filter.currentIndex() > 0 and po.get('Supplier_Name') != supplier_sel:
                     continue
 
                 # 2. البحث النصي (ID فقط)
@@ -216,7 +231,7 @@ class ReceptionTab(QWidget):
     def open_receive_dialog(self):
         row = self.table.currentRow()
         if row < 0:
-            QMessageBox.warning(self, "Attention", "Veuillez sélectionner une commande dans le tableau.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.reception_tab.msg_select_order_table"))
             return
             
         po_header = self.table.item(row, 0).data(Qt.UserRole)
@@ -225,7 +240,7 @@ class ReceptionTab(QWidget):
         try:
             full_po_data = self.manager.po.get_full_order_details(po_id)
             if not full_po_data:
-                QMessageBox.warning(self, "Erreur", f"Impossible de charger les détails de la commande #{po_id}.")
+                QMessageBox.warning(self, tr("common.error"), tr("procurement.reception_tab.msg_load_order_error", po_id=po_id))
                 return
                 
             locations = self.manager.locations.get_all_locations_flat()
@@ -247,4 +262,4 @@ class ReceptionTab(QWidget):
 
         except Exception as e:
             logging.error(f"Erreur inattendue : {e}", exc_info=True)
-            QMessageBox.critical(self, "Erreur Système", "Une erreur s'est produite.")
+            QMessageBox.critical(self, tr("procurement.reception_tab.msg_system_error_title"), tr("procurement.reception_tab.msg_system_error"))

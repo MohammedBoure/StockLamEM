@@ -122,6 +122,7 @@ class CompanySettingsManager:
                             (settings_json,)
                         )
 
+                conn.commit()
                 return True
         except Exception as e:
             logging.error(f"Error updating company settings: {e}")

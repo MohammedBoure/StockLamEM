@@ -67,7 +67,6 @@ def test_theme_tokens_and_scoped_helpers(qapp):
 def test_modernized_views_emoji_free_and_disabled_tooltips(qapp):
     from ui.widgets.inventory.tabs_consumption import ConsumptionTab
     from ui.widgets.inventory.tabs_dispatch import DispatchTab
-    from ui.widgets.master_data.caisses_tab import CaissesTab
     from ui.widgets.procurement.procurement_tabs import PurchaseOrdersTab
     from ui.widgets.procurement.reception_tab import ReceptionTab
     from ui.widgets.dashboard.family_reception_tab import FamilyReceptionTab
@@ -92,12 +91,6 @@ def test_modernized_views_emoji_free_and_disabled_tooltips(qapp):
     disp = DispatchTab(dm)
     assert "📉" not in disp.btn_consume.text()
     assert "🚚" not in disp.btn_transfer.text()
-
-    caisses = CaissesTab(dm)
-    assert not caisses.btn_edit.isEnabled()
-    assert bool(caisses.btn_edit.toolTip().strip())
-    assert bool(caisses.btn_toggle_active.toolTip().strip())
-    assert bool(caisses.btn_delete.toolTip().strip())
 
     po_tab = PurchaseOrdersTab(dm)
     assert po_tab is not None

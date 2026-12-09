@@ -7,6 +7,7 @@ import logging
 import time
 from datetime import datetime, date
 
+from i18n import tr
 from ui.formatting import format_money, format_quantity, quantity_to_int
 
 
@@ -17,9 +18,10 @@ from ui.formatting import format_money, format_quantity, quantity_to_int
 def load_data(self):
     """جلب كامل البيانات من قاعدة البيانات ثم تطبيق الفلاتر"""
     try:
+        status_code = self.combo_status.currentData()
         status_txt  = self.combo_status.currentText()
         search_text = self.search_input.text().strip()
-        fetch_zero  = ("Épuisé" in status_txt or "Rebuts" in status_txt) or (len(search_text) > 0)
+        fetch_zero  = (status_code in ("zero", "waste") or "Épuisé" in status_txt or "Rebuts" in status_txt) or (len(search_text) > 0)
 
         # حفظ الصف المحدد حالياً للعودة إليه بعد التحديث
         selected_batch_id = None
@@ -33,8 +35,6 @@ def load_data(self):
         self.all_data = self.manager.batches.get_all_batches_with_details(
             include_zero_stock=fetch_zero
         )
-        if hasattr(self, 'populate_priority_groups'):
-            self.populate_priority_groups()
         apply_filters_local(self)
         self._last_load_monotonic = time.monotonic()
 
@@ -57,22 +57,143 @@ def load_data(self):
 # الفلترة المحلية (في الذاكرة)
 # ---------------------------------------------------------------------------
 
+def _batch_row_value_ttc(row) -> float:
+    if row.get('_Grouped_Total_Value_TTC') is not None:
+        return float(row['_Grouped_Total_Value_TTC'] or 0.0)
+    qty = float(row.get('Quantity_Current', 0) or 0)
+    if qty <= 0:
+        return 0.0
+    p = float(row.get('Unit_Price_Received', 0) or 0)
+    d = float(row.get('Discount_Percent', 0) or 0) / 100.0
+    t = float(row.get('Tax_Rate_Percent', 0) or 0) / 100.0
+    return qty * p * (1 - d) * (1 + t)
+
+
+def _group_batches_by_product_supplier(rows: list) -> list:
+    """تجميع الدفعات التي تخص نفس المنتوج ونفس المورد في سطر واحد منسق."""
+    buckets = {}
+    order = []
+    for row in rows:
+        pid = row.get('Product_ID')
+        sid = row.get('Supplier_ID')
+        key = (
+            pid if pid is not None else f"name:{row.get('Product_Name', '')}",
+            sid if sid is not None else f"sup:{row.get('Supplier_Name', '')}",
+        )
+        if key not in buckets:
+            buckets[key] = []
+            order.append(key)
+        buckets[key].append(row)
+
+    grouped = []
+    for key in order:
+        group = buckets[key]
+        if len(group) == 1:
+            single = dict(group[0])
+            single['_Grouped_Batches'] = list(group)
+            single['_Grouped_Batch_Count'] = 1
+            grouped.append(single)
+            continue
+
+        sorted_group = sorted(
+            group,
+            key=lambda b: (
+                1 if float(b.get('Quantity_Current', 0) or 0) > 0 else 0,
+                str(b.get('Date_Received') or b.get('Created_At') or '')[:19],
+                int(b.get('Batch_ID') or 0),
+            ),
+            reverse=True,
+        )
+        rep = dict(sorted_group[0])
+
+        total_qty = sum(float(b.get('Quantity_Current', 0) or 0) for b in sorted_group)
+        total_reserved = sum(float(b.get('Theoretical_Reserved_Qty', 0) or 0) for b in sorted_group)
+        total_avail = 0.0
+        for b in sorted_group:
+            if b.get('Available_Qty') is not None:
+                total_avail += max(0.0, float(b['Available_Qty'] or 0))
+            elif b.get('Available_Theoretical_Qty') is not None:
+                total_avail += max(0.0, float(b['Available_Theoretical_Qty'] or 0))
+            else:
+                b_q = float(b.get('Quantity_Current', 0) or 0)
+                b_res = float(b.get('Theoretical_Reserved_Qty', 0) or 0)
+                total_avail += max(0.0, b_q - b_res)
+
+        total_wasted = sum(float(b.get('Quantity_Wasted', 0) or 0) for b in sorted_group)
+        has_waste = any(bool(b.get('Has_Waste')) or float(b.get('Quantity_Wasted', 0) or 0) > 0 for b in sorted_group)
+
+        total_val_ttc = 0.0
+        weighted_ht_sum = 0.0
+        for b in sorted_group:
+            b_q = float(b.get('Quantity_Current', 0) or 0)
+            if b_q > 0:
+                b_p = float(b.get('Unit_Price_Received', 0) or 0)
+                b_d = float(b.get('Discount_Percent', 0) or 0) / 100.0
+                b_t = float(b.get('Tax_Rate_Percent', 0) or 0) / 100.0
+                weighted_ht_sum += b_q * b_p
+                total_val_ttc += b_q * b_p * (1 - b_d) * (1 + b_t)
+
+        rep['Quantity_Current'] = total_qty
+        rep['Theoretical_Reserved_Qty'] = total_reserved
+        rep['Available_Qty'] = total_avail
+        rep['Available_Theoretical_Qty'] = total_avail
+        rep['Quantity_Wasted'] = total_wasted
+        rep['Has_Waste'] = has_waste
+        rep['_Grouped_Total_Value_TTC'] = total_val_ttc
+        if total_qty > 0:
+            rep['Unit_Price_Received'] = weighted_ht_sum / total_qty
+            rep['Discount_Percent'] = 0.0
+            rep['Tax_Rate_Percent'] = 0.0
+            rep['_Grouped_Unit_Price_TTC'] = total_val_ttc / total_qty
+
+        for sp_key in ('Selling_Price_HT', 'Selling_Price_HT_2', 'Selling_Price_HT_3', 'Selling_Price_HT_4'):
+            for b in sorted_group:
+                val = float(b.get(sp_key) or 0)
+                if val > 0:
+                    rep[sp_key] = val
+                    break
+
+        po_ids = []
+        notes = []
+        for b in sorted_group:
+            po_val = b.get('PO_ID')
+            if po_val is not None and str(po_val).strip() and str(po_val).strip() not in po_ids:
+                po_ids.append(str(po_val).strip())
+            raw_note = b.get('Reception_Note')
+            note = str(raw_note).strip() if raw_note is not None else ""
+            if note and note.lower() not in ("none", "null") and note not in notes:
+                notes.append(note)
+
+        if len(po_ids) > 1:
+            rep['PO_ID'] = ", ".join(po_ids)
+        elif len(po_ids) == 1:
+            rep['PO_ID'] = po_ids[0]
+
+        rep['Reception_Note'] = " | ".join(notes) if notes else ""
+        rep['_Grouped_Batches'] = list(sorted_group)
+        rep['_Grouped_Batch_Count'] = len(sorted_group)
+        grouped.append(rep)
+
+    return grouped
+
+
 def apply_filters_local(self):
     """تطبيق كل الفلاتر على self.all_data وتحديث الجدول"""
     try:
         search_txt   = self.search_input.text().lower().strip()
-        loc_id       = self.loc_filter.get_current_location_id()
+        loc_filter_w = getattr(self, 'loc_filter', None)
+        loc_id       = loc_filter_w.get_current_location_id() if (loc_filter_w is not None and not loc_filter_w.isHidden()) else None
         family_id    = self.combo_family.currentData()
         manuf_id     = self.combo_manuf.currentData()
         automate_id  = self.combo_automate.currentData()
         supplier_id  = self.combo_supplier.currentData() if hasattr(self, 'combo_supplier') else None
+        status_code  = self.combo_status.currentData()
         status_txt   = self.combo_status.currentText()
-        is_low_stock = "Faible" in status_txt
+        is_low_stock = (status_code == "low") or ("Faible" in status_txt)
         is_expired   = "Périmés" in status_txt
         is_soon_exp  = "Bientôt" in status_txt
-        is_zero_st   = "Épuisé" in status_txt
-        is_waste_st  = "Rebuts" in status_txt
-        priority_group = self.combo_priority_group.currentData() if hasattr(self, 'combo_priority_group') else None
+        is_zero_st   = (status_code == "zero") or ("Épuisé" in status_txt)
+        is_waste_st  = (status_code == "waste") or ("Rebuts" in status_txt)
 
         use_exp_date  = self.chk_date_filter.isChecked()
         exp_from      = self.date_from.date().toPython()
@@ -125,35 +246,13 @@ def apply_filters_local(self):
             if automate_id and row.get('Preferred_Automate_ID')  != automate_id: continue
             if supplier_id and row.get('Supplier_ID')            != supplier_id: continue
 
-            # --- فلتر المنتجات المفضلة / المجموعات ذات الأولوية ---
-            if priority_group == "ALL_PRIORITY":
-                grp_val = row.get('POS_Priority_Group')
-                if grp_val is None:
-                    continue
-                try:
-                    if int(grp_val) <= 0:
-                        continue
-                except (ValueError, TypeError):
-                    continue
-            elif priority_group is not None:
-                grp_val = row.get('POS_Priority_Group')
-                try:
-                    if grp_val is None or int(grp_val) != int(priority_group):
-                        continue
-                except (ValueError, TypeError):
-                    continue
-
-            # --- فلتر الحالة المتقدمة (Seuil / Périmés / Bientôt Exp.) ---
-            min_threshold = float(row.get('Minimum_Stock_Level') or 5)
-            alert_days    = int(row.get('Alert_Before_Expiry_Days') or 30)
-
+            # --- فلتر الحالة المتقدمة (Périmés / Bientôt Exp.) ---
             exp_date_obj = _parse_date(row.get('Expiry_Date'))
 
-            if is_low_stock and qty > min_threshold:
-                continue
-            elif is_expired and (not exp_date_obj or exp_date_obj >= current_date):
+            if is_expired and (not exp_date_obj or exp_date_obj >= current_date):
                 continue
             elif is_soon_exp:
+                alert_days = int(row.get('Alert_Before_Expiry_Days') or 30)
                 if not exp_date_obj:
                     continue
                 days_left = (exp_date_obj - current_date).days
@@ -183,7 +282,14 @@ def apply_filters_local(self):
 
             temp_filtered.append(row)
 
-        self.filtered_data = temp_filtered
+        grouped_rows = _group_batches_by_product_supplier(temp_filtered)
+        if is_low_stock:
+            grouped_rows = [
+                r for r in grouped_rows
+                if float(r.get('Quantity_Current', 0) or 0) <= float(r.get('Minimum_Stock_Level') or 5)
+            ]
+
+        self.filtered_data = grouped_rows
 
         # --- حساب المجموع الكلي ---
         _update_total_label(self)
@@ -233,7 +339,7 @@ def _update_total_label(self):
             pass
 
     self.lbl_total_quantity.setText(
-        f"Stock disponible affich\u00e9 : {format_quantity(total_quantity)}"
+        tr("inventory.batches.bottom.total_qty", qty=format_quantity(total_quantity))
     )
     try:
         role = self.window().current_user.get('Role', 'Technician')
@@ -247,16 +353,11 @@ def _update_total_label(self):
     total = 0.0
     for b in self.filtered_data:
         try:
-            q = float(b.get('Quantity_Current', 0))
-            if q > 0:
-                p = float(b.get('Unit_Price_Received', 0))
-                d = float(b.get('Discount_Percent', 0)) / 100.0
-                t = float(b.get('Tax_Rate_Percent', 0)) / 100.0
-                total += q * p * (1 - d) * (1 + t)
+            total += _batch_row_value_ttc(b)
         except Exception:
             pass
 
-    self.lbl_total_value.setText(f"Total Filtré : {format_money(total, 'DA')}")
+    self.lbl_total_value.setText(tr("inventory.batches.bottom.total_value", val=format_money(total, 'DA')))
     self.lbl_total_value.show()
 
 
@@ -293,6 +394,4 @@ def reset_filters(self):
     toggle_entry_filter(self, 0)
     if hasattr(self, 'chk_reclamation'):
         self.chk_reclamation.setChecked(False)
-    if hasattr(self, 'combo_priority_group'):
-        self.combo_priority_group.setCurrentIndex(0)
     load_data(self)

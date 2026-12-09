@@ -34,15 +34,26 @@ class ReceptionLogManager:
             return row.get('Internal_Barcode')
         return row[0] if row else None
 
+    def _get_cursor(self, conn, dictionary: bool = False):
+        """Open a buffered cursor with graceful fallback for mock connections in tests."""
+        try:
+            return conn.cursor(dictionary=dictionary, buffered=True) if dictionary else conn.cursor(buffered=True)
+        except TypeError:
+            return conn.cursor(dictionary=dictionary) if dictionary else conn.cursor()
+
     def _acquire_barcode_generation_lock(self, cursor, timeout=10):
         cursor.execute("SELECT GET_LOCK(%s, %s)", ("stocklam_inventory_barcode", timeout))
-        if self._first_value(cursor.fetchone()) != 1:
+        rows = cursor.fetchall()
+        row = rows[0] if isinstance(rows, (list, tuple)) and rows else cursor.fetchone()
+        if self._first_value(row) != 1:
             raise RuntimeError("Impossible de verrouiller la génération du code-barres.")
 
     def _release_barcode_generation_lock(self, cursor):
         try:
             cursor.execute("SELECT RELEASE_LOCK(%s)", ("stocklam_inventory_barcode",))
-            cursor.fetchone()
+            rows = cursor.fetchall()
+            if not (isinstance(rows, (list, tuple)) and rows):
+                cursor.fetchone()
         except Exception as e:
             logging.warning(f"Unable to release barcode generation lock: {e}")
 
@@ -72,48 +83,20 @@ class ReceptionLogManager:
             return row.get('PO_ID')
         return row[0] if row else None
 
-    def _generate_next_reception_barcode(self, cursor, br_id, exclude_batch_id=None, po_id=None):
-        po_id = self._get_reception_po_id(cursor, br_id, po_id)
-        prefix = InventoryBatchManager.get_barcode_prefix_for_po(po_id) if po_id else f"BR{br_id}-"
-        query = """
-            SELECT Internal_Barcode
-            FROM Inventory_Batches
-            WHERE BR_ID = %s AND Internal_Barcode LIKE %s
-        """
-        params = [br_id, f"{prefix}%"]
-        if exclude_batch_id:
-            query += " AND Batch_ID <> %s"
-            params.append(exclude_batch_id)
+    def _resolve_product_barcode(self, cursor, product_id: int) -> str:
+        """Resolve the product's unique Master Data barcode, creating it once if missing."""
+        from .product_manager import ProductManager, ensure_non_unique_barcode_location_index
 
-        cursor.execute(query, tuple(params))
+        ensure_non_unique_barcode_location_index(cursor)
+        return ProductManager.ensure_product_barcode(cursor, product_id)
 
-        max_serial = 0
-        for row in cursor.fetchall():
-            barcode = self._row_barcode(row)
-            serial = InventoryBatchManager.extract_smart_barcode_serial(barcode, prefix)
-            if serial is not None:
-                max_serial = max(max_serial, serial)
-
-        serial = max_serial + 1
-        barcode = InventoryBatchManager.generate_smart_barcode(prefix, serial)
-        while self._barcode_exists(cursor, barcode, exclude_batch_id):
-            serial += 1
-            barcode = InventoryBatchManager.generate_smart_barcode(prefix, serial)
-        return barcode
-
-    def _allocate_reception_barcode(self, cursor, br_id, preferred_barcode=None, exclude_batch_id=None, po_id=None):
-        po_id = self._get_reception_po_id(cursor, br_id, po_id)
-        expected_prefix = (
-            InventoryBatchManager.get_barcode_prefix_for_po(po_id)
-            if po_id else f"BR{br_id}-"
-        )
+    def _allocate_reception_barcode(self, cursor, br_id, preferred_barcode=None, exclude_batch_id=None, po_id=None, product_id=None):
+        if product_id is not None:
+            return self._resolve_product_barcode(cursor, product_id)
         preferred_barcode = str(preferred_barcode).strip() if preferred_barcode else None
         if preferred_barcode and preferred_barcode != '---':
-            # Accept any preferred barcode directly without prefix or uniqueness enforcement
-            # since Internal_Barcode is no longer strictly unique per batch (manufacturer barcodes)
             return preferred_barcode
-
-        return self._generate_next_reception_barcode(cursor, br_id, exclude_batch_id, po_id)
+        return ""
 
     @staticmethod
     def _is_duplicate_key_error(error):
@@ -125,15 +108,11 @@ class ReceptionLogManager:
         """
         try:
             with self.db.get_db_connection() as conn:
-                cursor = conn.cursor()
+                cursor = self._get_cursor(conn)
                 
                 # التعامل مع القيم الفارغة كنصوص فارغة أو NULL حسب تصميم قاعدة البيانات
-                inv_ref = header_data.get('Supplier_Invoice_Ref')
-                bl_ref = header_data.get('Supplier_BL_Ref')
-                
-                # إذا كانت فارغة تماماً، نحولها لـ None لتفادي مشكلة السلاسل الفارغة مع القيد الفريد (Unique Key)
-                if not inv_ref: inv_ref = None
-                if not bl_ref: bl_ref = None
+                inv_ref = (header_data.get('Supplier_Invoice_Ref') or '').strip() or None
+                bl_ref = (header_data.get('Supplier_BL_Ref') or '').strip() or None
 
                 query = """
                     INSERT INTO Reception_Log 
@@ -168,7 +147,7 @@ class ReceptionLogManager:
         """تحديث المعلومات الوصفية للفاتورة (الرقم، التاريخ...)."""
         try:
             with self.db.get_db_connection() as conn:
-                cursor = conn.cursor()
+                cursor = self._get_cursor(conn)
                 updates = []
                 params = []
                 
@@ -177,12 +156,14 @@ class ReceptionLogManager:
                     params.append(data['Supplier_ID'])
 
                 if 'Supplier_Invoice_Ref' in data:
+                    inv_val = (data['Supplier_Invoice_Ref'] or '').strip() or None
                     updates.append("Supplier_Invoice_Ref = %s")
-                    params.append(data['Supplier_Invoice_Ref'])
+                    params.append(inv_val)
                 
                 if 'Supplier_BL_Ref' in data:
+                    bl_val = (data['Supplier_BL_Ref'] or '').strip() or None
                     updates.append("Supplier_BL_Ref = %s")
-                    params.append(data['Supplier_BL_Ref'])
+                    params.append(bl_val)
                     
                 if 'Reception_Date' in data:
                     updates.append("Reception_Date = %s")
@@ -203,10 +184,10 @@ class ReceptionLogManager:
         """التأكد من وجود أعمدة الخصم الإجمالي للبون في جدول Reception_Log."""
         try:
             cursor.execute("SHOW COLUMNS FROM Reception_Log LIKE 'Bon_Discount_Value'")
-            if not cursor.fetchone():
+            if not cursor.fetchall():
                 cursor.execute("ALTER TABLE Reception_Log ADD COLUMN Bon_Discount_Value DECIMAL(15, 2) DEFAULT 0.00")
             cursor.execute("SHOW COLUMNS FROM Reception_Log LIKE 'Bon_Discount_Type'")
-            if not cursor.fetchone():
+            if not cursor.fetchall():
                 cursor.execute("ALTER TABLE Reception_Log ADD COLUMN Bon_Discount_Type VARCHAR(10) DEFAULT '%'")
             return True
         except Exception as e:
@@ -219,7 +200,7 @@ class ReceptionLogManager:
             clean_type = '%' if str(discount_type).strip() == '%' else 'DZD'
             clean_val = max(0.0, float(discount_value or 0.0))
             with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
+                cursor = self._get_cursor(conn, dictionary=True)
                 self._ensure_bon_discount_columns(cursor)
                 cursor.execute(
                     "UPDATE Reception_Log SET Bon_Discount_Value = %s, Bon_Discount_Type = %s WHERE BR_ID = %s",
@@ -239,7 +220,7 @@ class ReceptionLogManager:
         """
         try:
             with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
+                cursor = self._get_cursor(conn, dictionary=True)
                 self._ensure_bon_discount_columns(cursor)
                 
                 # 1. جلب PO_ID وخصم البون المرتبط بهذا الاستلام
@@ -346,6 +327,12 @@ class ReceptionLogManager:
             logging.error(f"Error recalculating totals: {e}")
             
 
+    def _resolve_default_location_id(self, cursor) -> int:
+        """Retourne le premier emplacement disponible ou crée un emplacement par défaut."""
+        from .location_manager import LocationManager
+
+        return LocationManager.resolve_default_location_id(cursor)
+
     def add_reception_line(self, line_data: Dict) -> Tuple[bool, str]:
         """إضافة سطر جديد (Batch) مع تسجيل PO_ID وحركة مخزنية."""
         conn = None
@@ -354,7 +341,9 @@ class ReceptionLogManager:
         try:
             conn = self.db.get_raw_connection()
             conn.start_transaction()
-            cursor = conn.cursor()
+            cursor = self._get_cursor(conn)
+            if not line_data.get('Location_ID'):
+                line_data['Location_ID'] = self._resolve_default_location_id(cursor)
             self._acquire_barcode_generation_lock(cursor)
             barcode_lock_acquired = True
 
@@ -371,53 +360,32 @@ class ReceptionLogManager:
             
             # التأكد من وجود قيمة لـ PO_ID (حتى لو كانت None)
             po_id_val = line_data.get('PO_ID')
-            preferred_barcode = line_data.get('Internal_Barcode')
-            batch_id = None
+            barcode_to_save = self._resolve_product_barcode(cursor, line_data['Product_ID'])
 
-            for _ in range(10):
-                barcode_to_save = self._allocate_reception_barcode(
-                    cursor,
-                    line_data['BR_ID'],
-                    preferred_barcode,
-                    po_id=po_id_val
-                )
-
-                params = (
-                    line_data['BR_ID'], 
-                    po_id_val,  # <--- تمرير القيمة هنا
-                    line_data['Product_ID'], 
-                    line_data['Location_ID'],
-                    line_data['Quantity_Initial'], 
-                    line_data['Quantity_Current'],
-                    line_data['Unit_Price_Received'], 
-                    line_data.get('Tax_Rate_Percent', 0),
-                    line_data.get('Discount_Percent', 0), 
-                    line_data.get('Selling_Price_HT', 0),
-                    line_data.get('Selling_Price_HT_2', 0),
-                    line_data.get('Selling_Price_HT_3', 0),
-                    line_data.get('Selling_Price_HT_4', 0),
-                    line_data.get('Selling_TVA_Percent', 0),
-                    line_data.get('Lot_Number'),
-                    line_data.get('Expiry_Date'), 
-                    line_data.get('Batch_Note', ''),
-                    barcode_to_save,
-                    line_data.get('External_Barcode', '')
-                )
-
-                try:
-                    cursor.execute(query, params)
-                    line_data['Internal_Barcode'] = barcode_to_save
-                    batch_id = cursor.lastrowid
-                    break
-                except mysql.connector.Error as err:
-                    if self._is_duplicate_key_error(err):
-                        logging.warning("Barcode collision while adding reception line. Retrying.")
-                        preferred_barcode = None
-                        continue
-                    raise
-
-            if batch_id is None:
-                raise RuntimeError("Impossible de générer un code-barres unique pour cette ligne.")
+            params = (
+                line_data['BR_ID'],
+                po_id_val,
+                line_data['Product_ID'],
+                line_data['Location_ID'],
+                line_data['Quantity_Initial'],
+                line_data['Quantity_Current'],
+                line_data['Unit_Price_Received'],
+                line_data.get('Tax_Rate_Percent', 0),
+                line_data.get('Discount_Percent', 0),
+                line_data.get('Selling_Price_HT', 0),
+                line_data.get('Selling_Price_HT_2', 0),
+                line_data.get('Selling_Price_HT_3', 0),
+                line_data.get('Selling_Price_HT_4', 0),
+                line_data.get('Selling_TVA_Percent', 0),
+                line_data.get('Lot_Number'),
+                line_data.get('Expiry_Date'),
+                line_data.get('Batch_Note', ''),
+                barcode_to_save,
+                line_data.get('External_Barcode', ''),
+            )
+            cursor.execute(query, params)
+            line_data['Internal_Barcode'] = barcode_to_save
+            batch_id = cursor.lastrowid
 
             ref_code = str(line_data.get('Ref_Code') or '').strip()
             if ref_code and self._ensure_ref_code_column(cursor):
@@ -436,6 +404,13 @@ class ReceptionLogManager:
                     )
                 except Exception:
                     pass
+
+            sell_price_val = float(line_data.get('Selling_Price_HT') or 0.0)
+            if sell_price_val > 0:
+                cursor.execute(
+                    "UPDATE Products_Master SET Default_Selling_Price_HT = %s WHERE Product_ID = %s",
+                    (Decimal(str(sell_price_val)), line_data['Product_ID'])
+                )
 
             # 2. تسجيل الحركة
             self.stock_movement_log.create_movement_log(
@@ -470,13 +445,13 @@ class ReceptionLogManager:
         try:
             conn = self.db.get_raw_connection()
             conn.start_transaction()
-            cursor = conn.cursor(dictionary=True)
+            cursor = self._get_cursor(conn, dictionary=True)
             self._acquire_barcode_generation_lock(cursor)
             barcode_lock_acquired = True
 
             # 1. جلب البيانات القديمة لحساب الفرق
             cursor.execute("""
-                SELECT Quantity_Initial, Quantity_Current, Internal_Barcode
+                SELECT Quantity_Initial, Quantity_Current, Internal_Barcode, Location_ID
                 FROM Inventory_Batches
                 WHERE Batch_ID = %s
                 """, (batch_id,))
@@ -493,15 +468,17 @@ class ReceptionLogManager:
             if new_current < 0:
                 return False, "Impossible: Stock consommé."
 
-            barcode_to_save = old_data.get('Internal_Barcode')
+            barcode_to_save = self._resolve_product_barcode(cursor, line_data['Product_ID'])
 
             # 2. تحديث الباتش
+            if not line_data.get('Location_ID'):
+                line_data['Location_ID'] = old_data.get('Location_ID') or self._resolve_default_location_id(cursor)
             query = """
                 UPDATE Inventory_Batches 
                 SET Product_ID=%s, Location_ID=%s, Quantity_Initial=%s, Quantity_Current=%s,
                     Unit_Price_Received=%s, Tax_Rate_Percent=%s, Discount_Percent=%s,
                     Selling_Price_HT=%s, Selling_Price_HT_2=%s, Selling_Price_HT_3=%s, Selling_Price_HT_4=%s, Selling_TVA_Percent=%s,
-                    Lot_Number=%s, Expiry_Date=%s, Reception_Note=%s, External_Barcode=%s
+                    Lot_Number=%s, Expiry_Date=%s, Reception_Note=%s, External_Barcode=%s, Internal_Barcode=%s
                 WHERE Batch_ID=%s
             """
             params = (
@@ -516,6 +493,7 @@ class ReceptionLogManager:
                 line_data.get('Lot_Number'),
                 line_data.get('Expiry_Date'), line_data.get('Batch_Note', ''),
                 line_data.get('External_Barcode', ''),
+                barcode_to_save,
                 batch_id
             )
             cursor.execute(query, params)
@@ -541,6 +519,13 @@ class ReceptionLogManager:
                     )
                 except Exception:
                     pass
+
+            sell_price_val = float(line_data.get('Selling_Price_HT') or 0.0)
+            if sell_price_val > 0:
+                cursor.execute(
+                    "UPDATE Products_Master SET Default_Selling_Price_HT = %s WHERE Product_ID = %s",
+                    (Decimal(str(sell_price_val)), line_data['Product_ID'])
+                )
 
             # 3. تسجيل حركة التعديل (إذا تغيرت الكمية)
             if abs(diff) > 0.0001:
@@ -574,14 +559,17 @@ class ReceptionLogManager:
         try:
             conn = self.db.get_raw_connection()
             conn.start_transaction()
-            cursor = conn.cursor()
+            cursor = self._get_cursor(conn)
             # التحقق من الاستهلاك
             cursor.execute("SELECT Quantity_Initial, Quantity_Current FROM Inventory_Batches WHERE Batch_ID = %s", (batch_id,))
             row = cursor.fetchone() # returns tuple in raw cursor
-            if not row: return False, "Introuvable"
+            if not row:
+                conn.rollback()
+                return False, "Introuvable"
             
             # row[0] -> Initial, row[1] -> Current
             if row[1] < row[0]:
+                conn.rollback()
                 return False, "Impossible de supprimer : Article déjà consommé."
 
             # الحذف
@@ -723,8 +711,10 @@ class ReceptionLogManager:
                     cursor,
                     br_id,
                     b.get('Internal_Barcode'),
-                    po_id=po_id
+                    po_id=po_id,
+                    product_id=b.get('Product_ID'),
                 )
+                loc_id = b.get('Location_ID') or self._resolve_default_location_id(cursor)
                 
                 # إذا لم ترسل الواجهة باركود، نقوم بتوليده هنا كخطة بديلة
 
@@ -739,7 +729,7 @@ class ReceptionLogManager:
                 disc_pct = f.get('Discount_Val', 0) / (f.get('Unit_Price_HT', 1) * b.get('Received_Qty', 1)) if f.get('Unit_Price_HT', 1) > 0 else 0
                 
                 cursor.execute(batch_query, (
-                    b.get('Product_ID'), b.get('Location_ID'), b.get('Lot_Number'), b.get('Expiry_Date'),
+                    b.get('Product_ID'), loc_id, b.get('Lot_Number'), b.get('Expiry_Date'),
                     b.get('Received_Qty'), b.get('Received_Qty'), po_id, br_id, 
                     b.get('Reception_Note', ''), f.get('Unit_Price_HT', 0), f.get('Tax_Percent', 0), 
                     disc_pct, smart_barcode
@@ -763,7 +753,14 @@ class ReceptionLogManager:
     def get_reception_summary(self, br_id):
         try:
             with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
+                cursor = self._get_cursor(conn, dictionary=True)
+                has_ref_col = self._ensure_ref_code_column(cursor)
+                ref_select = "b.Ref_Code," if has_ref_col else "NULL AS Ref_Code,"
+                primary_ref_expr = (
+                    "COALESCE(NULLIF(TRIM(b.Ref_Code), ''), NULLIF(TRIM(p.Manuf_Cat_No), ''), NULLIF(TRIM(p.Barcode), ''))"
+                    if has_ref_col else
+                    "COALESCE(NULLIF(TRIM(p.Manuf_Cat_No), ''), NULLIF(TRIM(p.Barcode), ''))"
+                )
                 cursor.execute("""
                     SELECT rl.*, s.Supplier_Name 
                     FROM Reception_Log rl 
@@ -776,9 +773,11 @@ class ReceptionLogManager:
                     logging.error(f"No reception header found for BR_ID: {br_id}")
                     return {"Header": {}, "Batches": []}
 
-                query_batches = """
+                query_batches = f"""
                     SELECT 
-                        b.*, p.Product_Name, p.Stock_Unit, p.Ordering_Unit,
+                        b.*, p.Product_Name, p.Barcode, p.Manuf_Cat_No, p.Color_Finish,
+                        {ref_select} {primary_ref_expr} AS Primary_Ref,
+                        p.Stock_Unit, p.Ordering_Unit,
                         l.Location_Name, m.Manuf_Name AS Brand_Name, b.Reception_Note
                     FROM Inventory_Batches b
                     JOIN Products_Master p ON b.Product_ID = p.Product_ID
@@ -847,7 +846,7 @@ class ReceptionLogManager:
         """التأكد من وجود عمود المرجع المختار (Ref_Code) في جدول Inventory_Batches."""
         try:
             cursor.execute("SHOW COLUMNS FROM Inventory_Batches LIKE 'Ref_Code'")
-            if not cursor.fetchone():
+            if not cursor.fetchall():
                 cursor.execute("ALTER TABLE Inventory_Batches ADD COLUMN Ref_Code VARCHAR(100) NULL")
             return True
         except Exception:
@@ -857,13 +856,13 @@ class ReceptionLogManager:
         # نفس الكود الموجود في رسالتك السابقة (هو صحيح)
         try:
             with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
+                cursor = self._get_cursor(conn, dictionary=True)
                 has_ref_col = self._ensure_ref_code_column(cursor)
                 ref_select = "b.Ref_Code" if has_ref_col else "NULL AS Ref_Code"
                 primary_ref_expr = (
-                    "COALESCE(NULLIF(TRIM(b.Ref_Code), ''), NULLIF(TRIM(p.Manuf_Cat_No), ''))"
+                    "COALESCE(NULLIF(TRIM(b.Ref_Code), ''), NULLIF(TRIM(p.Manuf_Cat_No), ''), NULLIF(TRIM(p.Barcode), ''))"
                     if has_ref_col else
-                    "NULLIF(TRIM(p.Manuf_Cat_No), '')"
+                    "COALESCE(NULLIF(TRIM(p.Manuf_Cat_No), ''), NULLIF(TRIM(p.Barcode), ''))"
                 )
                 query_header = "SELECT rl.*, s.Supplier_Name FROM Reception_Log rl LEFT JOIN Suppliers s ON rl.Supplier_ID = s.Supplier_ID WHERE rl.BR_ID = %s"
                 cursor.execute(query_header, (br_id,))
@@ -876,7 +875,7 @@ class ReceptionLogManager:
                            b.Discount_Percent, b.Reception_Note, 
                            b.Selling_Price_HT, b.Selling_Price_HT_2, b.Selling_Price_HT_3, b.Selling_Price_HT_4, b.Selling_TVA_Percent,
                            {ref_select}, {primary_ref_expr} AS Primary_Ref,
-                           p.Product_Name, p.Stock_Unit, p.Color_Finish, l.Location_Name
+                           p.Product_Name, p.Barcode, p.Manuf_Cat_No, p.Stock_Unit, p.Color_Finish, l.Location_Name
                     FROM Inventory_Batches b
                     JOIN Products_Master p ON b.Product_ID = p.Product_ID
                     LEFT JOIN Locations l ON b.Location_ID = l.Location_ID
@@ -909,13 +908,7 @@ class ReceptionLogManager:
             br_id = cursor.lastrowid 
 
             for i, b in enumerate(data.get('Batches', [])):
-                # توليد الباركود الذكي لكل منتج في الوصل
-                smart_barcode = self._allocate_reception_barcode(
-                    cursor,
-                    br_id,
-                    b.get('Internal_Barcode'),
-                    po_id=data.get('PO_ID')
-                )
+                smart_barcode = self._resolve_product_barcode(cursor, b['Product_ID'])
 
                 batch_query = """
                     INSERT INTO Inventory_Batches 
@@ -982,29 +975,25 @@ class ReceptionLogManager:
             receipt_id = cursor.lastrowid
 
             # 2. إدخال المنتجات (Batches)
-            po_id = header_data.get('PO_ID') or receipt_id
+            po_id = header_data.get('PO_ID')
 
             for i, item in enumerate(items):
-                smart_barcode = self._allocate_reception_barcode(
-                    cursor,
-                    receipt_id,
-                    item.get('Internal_Barcode'),
-                    po_id=po_id
-                )
+                smart_barcode = self._resolve_product_barcode(cursor, item['Product_ID'])
+                loc_id = item.get('Location_ID') or self._resolve_default_location_id(cursor)
 
                 query_batch = """
                     INSERT INTO Inventory_Batches 
                     (Product_ID, Location_ID, Lot_Number, Expiry_Date, Quantity_Initial, 
                     Quantity_Current, PO_ID, BR_ID, Status, Internal_Barcode,
-                    Unit_Price_Received, Tax_Rate_Percent, Discount_Percent, Reception_Note, Created_At) 
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'Available', %s, %s, %s, %s, %s, NOW())
+                    Unit_Price_Received, Tax_Rate_Percent, Discount_Percent, Selling_Price_HT, Reception_Note, Created_At) 
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'Available', %s, %s, %s, %s, %s, %s, NOW())
                 """
                 cursor.execute(query_batch, (
-                    item['Product_ID'], item['Location_ID'], item.get('Lot_Number'),
+                    item['Product_ID'], loc_id, item.get('Lot_Number'),
                     item.get('Expiry_Date'), item['Qty_Received'], item['Qty_Received'],
                     header_data.get('PO_ID'), receipt_id, smart_barcode,
                     item.get('Unit_Price_Received', 0), item.get('Tax_Rate_Percent', 0),
-                    item.get('Discount_Percent', 0), item.get('Line_Note', '')
+                    item.get('Discount_Percent', 0), item.get('Selling_Price_HT', 0), item.get('Line_Note', '')
                 ))
                 
                 batch_id = cursor.lastrowid
@@ -1053,30 +1042,57 @@ class ReceptionLogManager:
     def get_all_receptions(self):
         try:
             with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
+                cursor = self._get_cursor(conn, dictionary=True)
                 query = """
                     SELECT rl.BR_ID, rl.Supplier_Invoice_Ref, rl.Supplier_BL_Ref, 
-                           s.Supplier_Name, rl.Reception_Date,
+                           s.Supplier_Name, rl.Supplier_ID, rl.Reception_Date,
                            rl.Invoice_Total_HT, rl.Invoice_Total_TVA, rl.Invoice_Total_TTC, 
                            rl.Status, rl.PO_ID, rl.Total_Discount, rl.Variance_Notes
                     FROM Reception_Log rl
                     JOIN Suppliers s ON rl.Supplier_ID = s.Supplier_ID
                     WHERE rl.Status IN ('Completed', 'Variance Detected', 'Pending Audit') 
-                    ORDER BY rl.Reception_Date DESC
+                    ORDER BY rl.Reception_Date DESC, rl.BR_ID DESC
                 """
                 cursor.execute(query)
                 return cursor.fetchall()
         except Exception as e:
             logging.error(f"Error fetching receptions: {e}")
             return []
+
+    def get_receptions_for_product(self, product_id: int) -> List[Dict]:
+        """جلب قائمة وصول الاستلام التي تحتوي على منتج محدد."""
+        if not product_id:
+            return self.get_all_receptions()
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = self._get_cursor(conn, dictionary=True)
+                query = """
+                    SELECT DISTINCT
+                           rl.BR_ID, rl.Supplier_Invoice_Ref, rl.Supplier_BL_Ref,
+                           s.Supplier_Name, rl.Supplier_ID, rl.Reception_Date,
+                           rl.Invoice_Total_HT, rl.Invoice_Total_TVA, rl.Invoice_Total_TTC,
+                           rl.Status, rl.PO_ID, rl.Total_Discount, rl.Variance_Notes
+                    FROM Reception_Log rl
+                    JOIN Suppliers s ON rl.Supplier_ID = s.Supplier_ID
+                    JOIN Inventory_Batches ib ON ib.BR_ID = rl.BR_ID
+                    WHERE rl.Status IN ('Completed', 'Variance Detected', 'Pending Audit')
+                      AND ib.Product_ID = %s
+                      AND ib.Quantity_Initial > 0
+                    ORDER BY rl.Reception_Date DESC, rl.BR_ID DESC
+                """
+                cursor.execute(query, (int(product_id),))
+                return cursor.fetchall()
+        except Exception as e:
+            logging.error(f"Error fetching receptions for product {product_id}: {e}")
+            return []
         
     def get_reception_details(self, br_id: int) -> Dict:
         try:
             with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
+                cursor = self._get_cursor(conn, dictionary=True)
                 header_query = """
                     SELECT rl.*, s.Supplier_Name 
-                    FROM Reception_Log rl JOIN Suppliers s ON rl.Supplier_ID = s.Supplier_ID 
+                    FROM Reception_Log rl LEFT JOIN Suppliers s ON rl.Supplier_ID = s.Supplier_ID 
                     WHERE rl.BR_ID = %s
                 """
                 cursor.execute(header_query, (br_id,))
@@ -1084,7 +1100,7 @@ class ReceptionLogManager:
                 if not header: return None
                 
                 batches_query = """
-                    SELECT ib.*, pm.Product_Name, pm.Stock_Unit, l.Location_Name
+                    SELECT ib.*, pm.Product_Name, pm.Barcode, pm.Manuf_Cat_No, pm.Stock_Unit, l.Location_Name
                     FROM Inventory_Batches ib
                     JOIN Products_Master pm ON ib.Product_ID = pm.Product_ID
                     LEFT JOIN Locations l ON ib.Location_ID = l.Location_ID
@@ -1228,8 +1244,10 @@ class ReceptionLogManager:
                         cursor,
                         br_id,
                         item.get('Internal_Barcode'),
-                        po_id=po_id
+                        po_id=po_id,
+                        product_id=item.get('Product_ID'),
                     )
+                    loc_id = item.get('Location_ID') or self._resolve_default_location_id(cursor)
 
                     batch_query = """
                         INSERT INTO Inventory_Batches 
@@ -1239,7 +1257,7 @@ class ReceptionLogManager:
                         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'Available', %s, %s, %s, %s, %s, NOW())
                     """
                     cursor.execute(batch_query, (
-                        item['Product_ID'], item['Location_ID'], item.get('Lot_Number'), item['Expiry_Date'],
+                        item['Product_ID'], loc_id, item.get('Lot_Number'), item['Expiry_Date'],
                         item['Qty_Received'], item['Qty_Received'], header_data.get('PO_ID'), br_id, 
                         item.get('Line_Note', ''), item['Unit_Price_Received'], item['Tax_Rate_Percent'], 
                         item.get('Discount_Percent', 0), smart_barcode

@@ -5,6 +5,8 @@ from PySide6.QtWidgets import (QFrame, QVBoxLayout, QTableWidget, QTableWidgetIt
 from PySide6.QtGui import QColor, QFont, QBrush, QIcon, QCursor
 from PySide6.QtCore import Qt
 
+from i18n import get_translator, is_rtl, tr
+
 def is_stock_alert(alert_data):
     """Return True when an alert represents a low-stock condition."""
     return (
@@ -18,8 +20,9 @@ def is_stock_alert(alert_data):
 class AlertDetailDialog(QDialog):
     def __init__(self, alert_data, math_explanation, parent=None):
         super().__init__(parent)
+        self.alert_data = alert_data or {}
+        self.math_explanation = math_explanation
         self.setObjectName("AlertDetailDialog")
-        self.setWindowTitle(f"Détails de l'alerte : {alert_data.get('Product', 'Inconnu')}")
         self.setMinimumSize(500, 400)
         from ui.theme_tokens import CARD_BG, SUBTLE_BG, BORDER_HAIRLINE, TEXT_PRIMARY, TEXT_BODY, PRIMARY_CTA_QSS
         self.setStyleSheet(f"""
@@ -41,21 +44,23 @@ class AlertDetailDialog(QDialog):
 
         # --- معلومات المنتج الأساسية ---
         info_layout = QVBoxLayout()
-        lbl_title = QLabel(f"<b>Produit :</b> {alert_data.get('Product')}")
-        lbl_title.setFont(QFont("Segoe UI", 12))
-        info_layout.addWidget(lbl_title)
+        self.lbl_title = QLabel()
+        self.lbl_title.setFont(QFont("Segoe UI", 12))
+        info_layout.addWidget(self.lbl_title)
         
-        info_layout.addWidget(QLabel(f"<b>Famille :</b> {alert_data.get('Family')} | <b>Marque :</b> {alert_data.get('Brand')}"))
+        self.lbl_meta = QLabel()
+        info_layout.addWidget(self.lbl_meta)
         
-        type_lbl = QLabel(f"<b>Type d'Alerte :</b> {alert_data.get('Type')}")
-        crit_color = "#c0392b" if alert_data.get('Criticality') == 'High' else "#d35400"
-        type_lbl.setStyleSheet(f"color: {crit_color}; font-size: 14px;")
-        info_layout.addWidget(type_lbl)
+        self.type_lbl = QLabel()
+        crit_color = "#c0392b" if self.alert_data.get('Criticality') == 'High' else "#d35400"
+        self.type_lbl.setStyleSheet(f"color: {crit_color}; font-size: 14px;")
+        info_layout.addWidget(self.type_lbl)
         
         layout.addLayout(info_layout)
 
         # --- قسم الشرح الرياضي ---
-        layout.addWidget(QLabel("<b>Logique Mathématique et Détails :</b>"))
+        self.lbl_math_hdr = QLabel()
+        layout.addWidget(self.lbl_math_hdr)
         
         txt_details = QTextEdit()
         txt_details.setReadOnly(True)
@@ -65,13 +70,29 @@ class AlertDetailDialog(QDialog):
         # --- زر الإغلاق ---
         btn_box = QDialogButtonBox(QDialogButtonBox.Close)
         btn_box.rejected.connect(self.reject)
-        close_btn = btn_box.button(QDialogButtonBox.Close)
-        close_btn.setText("Fermer")
-        from ui.theme_tokens import PRIMARY_CTA_QSS
-        close_btn.setMinimumHeight(34)
-        close_btn.setStyleSheet(PRIMARY_CTA_QSS)
-        close_btn.setCursor(QCursor(Qt.PointingHandCursor))
+        self.close_btn = btn_box.button(QDialogButtonBox.Close)
+        self.close_btn.setMinimumHeight(34)
+        self.close_btn.setStyleSheet(PRIMARY_CTA_QSS)
+        self.close_btn.setCursor(QCursor(Qt.PointingHandCursor))
         layout.addWidget(btn_box)
+
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        prod_name = self.alert_data.get('Product') or tr("dashboard.common.unknown")
+        self.setWindowTitle(tr("dashboard.alerts.detail_title", product=prod_name))
+        self.lbl_title.setText(f"<b>{tr('dashboard.alerts.product_label')}</b> {self.alert_data.get('Product')}")
+        self.lbl_meta.setText(
+            f"<b>{tr('dashboard.alerts.family_label')}</b> {self.alert_data.get('Family')} | "
+            f"<b>{tr('dashboard.alerts.brand_label')}</b> {self.alert_data.get('Brand')}"
+        )
+        self.type_lbl.setText(f"<b>{tr('dashboard.alerts.type_label')}</b> {self.alert_data.get('Type')}")
+        self.lbl_math_hdr.setText(f"<b>{tr('dashboard.alerts.math_header')}</b>")
+        self.close_btn.setText(tr("common.close"))
 
 
 # =====================================================================
@@ -82,6 +103,8 @@ class AlertsSection(QFrame):
         super().__init__()
         self.all_data = [] 
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def init_ui(self):
         self.setObjectName("AlertsSection")
@@ -99,30 +122,31 @@ class AlertsSection(QFrame):
 
         filters_layout = QHBoxLayout()
         self.search_box = QLineEdit()
-        self.search_box.setPlaceholderText("Rechercher par nom...")
         self.search_box.setFixedWidth(210)
         self.search_box.setMinimumHeight(34)
         self.search_box.setStyleSheet(INPUT_QSS)
         self.search_box.textChanged.connect(self.refresh_table_view)
         
         self.combo_fam = QComboBox()
-        self.combo_fam.addItem("Toutes Familles")
+        self.combo_fam.addItem(tr("dashboard.alerts.all_families"), None)
         self.combo_fam.setFixedWidth(180)
         self.combo_fam.setMinimumHeight(34)
         self.combo_fam.setStyleSheet(COMBO_QSS)
-        self.combo_fam.currentTextChanged.connect(self.refresh_table_view)
+        self.combo_fam.currentIndexChanged.connect(self.refresh_table_view)
         
         self.combo_brand = QComboBox()
-        self.combo_brand.addItem("Toutes Marques")
+        self.combo_brand.addItem(tr("dashboard.alerts.all_brands"), None)
         self.combo_brand.setFixedWidth(180)
         self.combo_brand.setMinimumHeight(34)
         self.combo_brand.setStyleSheet(COMBO_QSS)
-        self.combo_brand.currentTextChanged.connect(self.refresh_table_view)
+        self.combo_brand.currentIndexChanged.connect(self.refresh_table_view)
 
+        self.lbl_fam = QLabel()
+        self.lbl_brand = QLabel()
         filters_layout.addWidget(self.search_box)
-        filters_layout.addWidget(QLabel("Famille:"))
+        filters_layout.addWidget(self.lbl_fam)
         filters_layout.addWidget(self.combo_fam)
-        filters_layout.addWidget(QLabel("Marque:"))
+        filters_layout.addWidget(self.lbl_brand)
         filters_layout.addWidget(self.combo_brand)
         filters_layout.addStretch()
         layout.addLayout(filters_layout)
@@ -130,7 +154,6 @@ class AlertsSection(QFrame):
         # --- الجدول ---
         self.table = QTableWidget()
         self.table.setColumnCount(4) 
-        self.table.setHorizontalHeaderLabels(["PRODUIT", "FAMILLE", "MARQUE", "QUANTITÉ"])
         self.table.setAlternatingRowColors(False) 
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.verticalHeader().setVisible(False)
@@ -147,27 +170,43 @@ class AlertsSection(QFrame):
         
         layout.addWidget(self.table)
 
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        self.search_box.setPlaceholderText(tr("dashboard.alerts.search_placeholder"))
+        self.lbl_fam.setText(tr("dashboard.alerts.filter_family"))
+        self.lbl_brand.setText(tr("dashboard.alerts.filter_brand"))
+
+        if self.combo_fam.count() > 0:
+            self.combo_fam.setItemText(0, tr("dashboard.alerts.all_families"))
+        if self.combo_brand.count() > 0:
+            self.combo_brand.setItemText(0, tr("dashboard.alerts.all_brands"))
+
+        self.table.setHorizontalHeaderLabels([
+            tr("dashboard.alerts.col_product"),
+            tr("dashboard.alerts.col_family"),
+            tr("dashboard.alerts.col_brand"),
+            tr("dashboard.alerts.col_qty"),
+        ])
+
+        if self.all_data:
+            self.refresh_table_view()
+
     # =====================================================================
     # مولد الشرح الرياضي للتلميحات (ToolTips) والنافذة (Dialog)
     # =====================================================================
     def generate_math_explanation(self, alert_data):
         details = alert_data.get('Details', '')
         total_qty = alert_data.get('TotalQty', 0)
-        explanation = f'--- DONN\u00c9ES BRUTES ---\n{details}\n\n'
-        explanation += '--- CALCUL MATH\u00c9MATIQUE ---\n'
-        explanation += (
-            f'Quantit\u00e9 Totale = {total_qty} unit\u00e9s.\n\n'
-            'Alerte d\u00e9clench\u00e9e si : [Quantit\u00e9 Totale] <= [Niveau de Stock Minimum Configur\u00e9]\n\n'
-            'Conclusion :\nLa quantit\u00e9 disponible est inf\u00e9rieure ou \u00e9gale au seuil de s\u00e9curit\u00e9.'
-        )
-        return explanation
+        return tr("dashboard.alerts.math_explanation", details=details, total_qty=total_qty)
 
     # =====================================================================
     # وظائف التحكم والجدول
     # =====================================================================
     def update_filters_lists(self):
-        current_fam = self.combo_fam.currentText()
-        current_brand = self.combo_brand.currentText()
+        current_fam = self.combo_fam.currentData()
+        current_brand = self.combo_brand.currentData()
         
         self.combo_fam.blockSignals(True)
         self.combo_brand.blockSignals(True)
@@ -175,8 +214,8 @@ class AlertsSection(QFrame):
         self.combo_fam.clear()
         self.combo_brand.clear()
         
-        self.combo_fam.addItem("Toutes Familles")
-        self.combo_brand.addItem("Toutes Marques")
+        self.combo_fam.addItem(tr("dashboard.alerts.all_families"), None)
+        self.combo_brand.addItem(tr("dashboard.alerts.all_brands"), None)
         
         fams = sorted(list(set(a.get('Family') for a in self.all_data if a.get('Family'))))
         brands = set()
@@ -187,11 +226,19 @@ class AlertsSection(QFrame):
                 if b: brands.add(b)
         brands = sorted(list(brands))
         
-        self.combo_fam.addItems(fams)
-        self.combo_brand.addItems(brands)
+        for f in fams:
+            self.combo_fam.addItem(f, f)
+        for b in brands:
+            self.combo_brand.addItem(b, b)
         
-        if current_fam in fams: self.combo_fam.setCurrentText(current_fam)
-        if current_brand in brands: self.combo_brand.setCurrentText(current_brand)
+        if current_fam is not None:
+            idx_f = self.combo_fam.findData(current_fam)
+            if idx_f >= 0:
+                self.combo_fam.setCurrentIndex(idx_f)
+        if current_brand is not None:
+            idx_b = self.combo_brand.findData(current_brand)
+            if idx_b >= 0:
+                self.combo_brand.setCurrentIndex(idx_b)
         
         self.combo_fam.blockSignals(False)
         self.combo_brand.blockSignals(False)
@@ -210,17 +257,17 @@ class AlertsSection(QFrame):
         self.table.setRowCount(0)
         
         txt = self.search_box.text().strip().lower()
-        fam = self.combo_fam.currentText()
-        brand = self.combo_brand.currentText()
+        fam = self.combo_fam.currentData()
+        brand = self.combo_brand.currentData()
         
         filtered = []
         for a in self.all_data:
             if txt and txt not in a['Product'].lower(): continue
-            if fam != "Toutes Familles" and a.get('Family') != fam: continue
+            if fam is not None and a.get('Family') != fam: continue
             
             # Since brand can be a comma separated list now (grouped by product)
             b_list = [x.strip() for x in a.get('Brand', '').split(',')]
-            if brand != "Toutes Marques" and brand not in b_list: continue
+            if brand is not None and brand not in b_list: continue
             
             filtered.append(a)
         

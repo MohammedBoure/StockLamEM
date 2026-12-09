@@ -12,25 +12,15 @@ import json
 NAVIGATION_PERMISSION_FALLBACKS = {
     "nav_dashboard": (
         "tab_dash_overview",
-        "tab_dash_reception",
-        "tab_dash_consumption",
-        "tab_dash_valuation",
-        "tab_dash_waste",
         "tab_dash_alerts",
     ),
     "nav_data": (
         "tab_data_products",
         "tab_data_families",
-        "tab_data_units",
         "tab_data_suppliers",
         "tab_data_manufacturers",
         "tab_data_partners",
-        "tab_data_automates",
-        "tab_data_locations",
-        "tab_data_waste_reasons",
         "tab_clients",
-        "tab_data_caisses",
-        "tab_data_colors",
     ),
     "nav_clients": (
         "tab_clients",
@@ -39,7 +29,6 @@ NAVIGATION_PERMISSION_FALLBACKS = {
         "act_delete_client",
     ),
     "nav_procurement": (
-        "tab_proc_po",
         "tab_proc_reception",
         "tab_proc_credit",
         "tab_proc_reclamation",
@@ -191,18 +180,16 @@ def _permission_state(user, permission):
 
 
 def has_permission(user, permission):
-    """Return a permission while preserving legacy Admin access.
+    """Return an explicit permission strictly from the user's Permissions data.
 
-    Older databases can contain Admin users created before a newer permission
-    key was introduced. A missing key must not remove an existing Admin
-    feature, while an explicitly stored ``false`` value remains a deliberate
-    deny and is therefore respected.
+    Role names (Admin, Manager, Technician) do not grant implicit permissions;
+    every permission must be explicitly enabled in ``user["Permissions"]``.
     """
     present, granted = _permission_state(user, permission)
     if present:
         return granted
 
-    return isinstance(user, dict) and str(user.get("Role", "")).strip().lower() == "admin"
+    return False
 
 
 def has_navigation_permission(user, permission):

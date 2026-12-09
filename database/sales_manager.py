@@ -66,7 +66,7 @@ class SalesManager:
                 Payment_ID BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
                 Invoice_ID BIGINT UNSIGNED NOT NULL,
                 Payment_Line_No INT UNSIGNED NOT NULL,
-                Payment_Method ENUM('Cash', 'Card', 'Transfer', 'Versement', 'Other', 'Credit') NOT NULL,
+                Payment_Method VARCHAR(64) NOT NULL DEFAULT 'Cash',
                 Amount DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
                 Tendered_Amount DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
                 Change_Amount DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
@@ -83,13 +83,7 @@ class SalesManager:
             "ALTER TABLE Sales_Invoices ADD COLUMN Terminal_ID INT UNSIGNED NULL;",
             "ALTER TABLE Sales_Invoices ADD COLUMN Cash_Session_ID BIGINT UNSIGNED NULL;",
             "ALTER TABLE Sales_Invoices ADD COLUMN Sale_UUID VARCHAR(64) NULL;",
-            "ALTER TABLE Sales_Invoices ADD COLUMN Payment_Method ENUM('Cash', 'Card', 'Transfer', 'Versement', 'Other', 'Credit') DEFAULT 'Cash';",
-            "ALTER TABLE Sales_Invoices MODIFY COLUMN Payment_Method ENUM('Cash', 'Card', 'Transfer', 'Versement', 'Other', 'Credit') DEFAULT 'Cash';",
-            "CREATE UNIQUE INDEX uq_sales_invoice_no ON Sales_Invoices(Invoice_No);",
-            "CREATE UNIQUE INDEX uq_sales_sale_uuid ON Sales_Invoices(Sale_UUID);",
-            "CREATE INDEX idx_sales_terminal ON Sales_Invoices(Terminal_ID);",
-            "CREATE INDEX idx_sales_cash_session ON Sales_Invoices(Cash_Session_ID);",
-            "CREATE INDEX idx_sales_invoice_sequences_updated ON Sales_Invoice_Sequences(Updated_At);",
+            "ALTER TABLE Sales_Invoices ADD COLUMN Payment_Method VARCHAR(64) NOT NULL DEFAULT 'Cash';",
             "ALTER TABLE Sales_Invoices ADD CONSTRAINT fk_sales_terminal FOREIGN KEY (Terminal_ID) REFERENCES POS_Terminals(Terminal_ID) ON DELETE SET NULL;",
             "ALTER TABLE Sales_Invoices ADD CONSTRAINT fk_sales_cash_session FOREIGN KEY (Cash_Session_ID) REFERENCES POS_Cash_Sessions(Cash_Session_ID) ON DELETE SET NULL;",
         ]
@@ -100,7 +94,37 @@ class SalesManager:
                     try:
                         cursor.execute(query)
                     except mysql.connector.Error as err:
-                        if err.errno in (1060, 1061, 1826):
+                        if err.errno in (1060, 1061, 1022, 1826):
+                            continue
+                        logging.warning(f"Sales POS schema warning: {err}")
+
+                for tbl in ("Sales_Invoices", "POS_Sale_Payments"):
+                    try:
+                        cursor.execute(f"SHOW COLUMNS FROM {tbl} LIKE 'Payment_Method'")
+                        col = cursor.fetchone()
+                        ctype = str((col.get("Type") if isinstance(col, dict) else col[1]) or "").lower() if col else ""
+                        if ctype and not ctype.startswith("varchar(64"):
+                            cursor.execute(
+                                f"ALTER TABLE {tbl} MODIFY COLUMN Payment_Method VARCHAR(64) NOT NULL DEFAULT 'Cash'"
+                            )
+                    except mysql.connector.Error as err:
+                        logging.warning(f"Sales POS Payment_Method migration warning on {tbl}: {err}")
+
+                index_queries = [
+                    ("Sales_Invoices", "uq_sales_invoice_no", "CREATE UNIQUE INDEX uq_sales_invoice_no ON Sales_Invoices(Invoice_No);"),
+                    ("Sales_Invoices", "uq_sales_sale_uuid", "CREATE UNIQUE INDEX uq_sales_sale_uuid ON Sales_Invoices(Sale_UUID);"),
+                    ("Sales_Invoices", "idx_sales_terminal", "CREATE INDEX idx_sales_terminal ON Sales_Invoices(Terminal_ID);"),
+                    ("Sales_Invoices", "idx_sales_cash_session", "CREATE INDEX idx_sales_cash_session ON Sales_Invoices(Cash_Session_ID);"),
+                    ("Sales_Invoice_Sequences", "idx_sales_invoice_sequences_updated", "CREATE INDEX idx_sales_invoice_sequences_updated ON Sales_Invoice_Sequences(Updated_At);"),
+                ]
+                for tbl, idx_name, idx_sql in index_queries:
+                    try:
+                        cursor.execute(f"SHOW INDEX FROM {tbl} WHERE Key_name = %s", (idx_name,))
+                        if cursor.fetchone():
+                            continue
+                        cursor.execute(idx_sql)
+                    except mysql.connector.Error as err:
+                        if err.errno in (1061, 1022):
                             continue
                         logging.warning(f"Sales POS schema warning: {err}")
         except Exception as e:
@@ -1426,11 +1450,13 @@ class SalesManager:
             bond_type = str(inv.get('Bond_Settlement_Type') or '').upper()
             inv_no = str(inv.get('Invoice_No') or '').upper()
             if bond_type == 'BON_C_CASH' or inv_no.startswith('FAC-BC-'):
-                inv['Operation_Label'] = 'Bon Comptant'
+                inv['Operation_Label'] = 'Paiement Complet (PC)'
             elif bond_type == 'BON_CREDIT' or inv_no.startswith('FAC-BCR-'):
-                inv['Operation_Label'] = 'Bon Crédit'
+                inv['Operation_Label'] = 'Paiement à Crédit (CR)'
             elif bond_type == 'BON_LIVRAISON' or inv_no.startswith('FAC-BL-'):
-                inv['Operation_Label'] = 'Bon de Livraison'
+                inv['Operation_Label'] = 'Paiement à la Livraison (PL)'
+            elif bond_type == 'BON_VERSEMENT' or inv_no.startswith('FAC-VRS-'):
+                inv['Operation_Label'] = 'Versement'
             elif sale_type == 'Wholesale':
                 inv['Operation_Label'] = 'Vente en Gros'
             elif sale_type == 'Retail_POS':

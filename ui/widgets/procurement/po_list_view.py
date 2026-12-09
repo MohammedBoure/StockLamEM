@@ -3,13 +3,16 @@
 import logging
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, 
                                QTableWidgetItem, QPushButton, QLabel, QLineEdit, 
-                               QComboBox, QHeaderView, QMessageBox, QFrame, QMenu)
+                               QComboBox, QHeaderView, QMessageBox, QFrame, QMenu, QSizePolicy)
 from PySide6.QtGui import QAction, QColor, QFont
 from PySide6.QtCore import Qt, Signal # [إضافة Signal]
+
+from ui.widgets.flow_layout import FlowLayout
 
 from ui.widgets.procurement.dialogs import PurchaseOrderDialog
 from ui.widgets.procurement.reception_dialog import ReceptionDialog
 from ui.formatting import format_money
+from i18n import get_translator, is_rtl, tr
 
 class NumericTableWidgetItem(QTableWidgetItem):
     def __lt__(self, other):
@@ -30,55 +33,76 @@ class PurchaseOrderListView(QWidget):
     def __init__(self, manager, parent=None):
         super().__init__(parent)
         self.manager = manager
+        self._ui_ready = False
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_data()
+        self._ui_ready = True
 
     def init_ui(self):
         layout = QVBoxLayout(self)
 
-        filter_layout = QHBoxLayout()
+        filter_layout = FlowLayout(margin=0, h_spacing=8, v_spacing=6)
         
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Rechercher (ID)...")
+        self.search_input.setMinimumWidth(160)
+        self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.search_input.textChanged.connect(self.refresh_data)
         
-        filter_layout.addWidget(QLabel("Fournisseur:"))
+        self.lbl_supplier = QLabel()
         from ui.icons import get_duotone_icon
         self.supplier_filter = QComboBox()
         self.supplier_filter.setMinimumWidth(150)
-        self.supplier_filter.addItem(get_duotone_icon("supplier", 15), "Tous")
+        self.supplier_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.supplier_filter.addItem(get_duotone_icon("supplier", 15), "", None)
         self.load_suppliers() 
         self.supplier_filter.currentTextChanged.connect(self.refresh_data)
 
         self.status_filter = QComboBox()
-        for st_lbl, st_ic in [
-            ("Tous", "filter"),
-            ("Brouillon", "edit"),
-            ("Envoyée", "truck_delivery"),
-            ("Partielle", "kpi_overdue"),
-            ("Complétée", "kpi_recovered"),
-        ]:
-            self.status_filter.addItem(get_duotone_icon(st_ic, 15), st_lbl)
+        self.status_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self._status_filter_items = [
+            ("procurement.po_list.filter_all", None, "filter"),
+            ("procurement.po_list.status_draft", "Draft", "edit"),
+            ("procurement.po_list.status_sent", "Sent", "truck_delivery"),
+            ("procurement.po_list.status_partial", "Partial", "kpi_overdue"),
+            ("procurement.po_list.status_completed", "Completed", "kpi_recovered"),
+        ]
+        for key, code, st_ic in self._status_filter_items:
+            self.status_filter.addItem(get_duotone_icon(st_ic, 15), tr(key), code)
         self.status_filter.currentTextChanged.connect(self.refresh_data)
         
+        sup_wrap = QWidget()
+        sup_wrap.setStyleSheet("background: transparent;")
+        sw_lay = QHBoxLayout(sup_wrap)
+        sw_lay.setContentsMargins(0, 0, 0, 0)
+        sw_lay.setSpacing(6)
+        sw_lay.addWidget(self.lbl_supplier)
+        sw_lay.addWidget(self.supplier_filter)
+
+        st_wrap = QWidget()
+        st_wrap.setStyleSheet("background: transparent;")
+        stw_lay = QHBoxLayout(st_wrap)
+        stw_lay.setContentsMargins(0, 0, 0, 0)
+        stw_lay.setSpacing(6)
+        self.lbl_status = QLabel()
+        stw_lay.addWidget(self.lbl_status)
+        stw_lay.addWidget(self.status_filter)
+
         filter_layout.addWidget(self.search_input)
-        filter_layout.addWidget(self.supplier_filter) 
-        filter_layout.addWidget(QLabel("Statut:"))
-        filter_layout.addWidget(self.status_filter)
+        filter_layout.addWidget(sup_wrap)
+        filter_layout.addWidget(st_wrap)
         
         layout.addLayout(filter_layout)
 
         self.table = QTableWidget()
-        
-        columns = ["N°", "Fournisseur", "Date Commande", "Livraison Prévue", "Statut", "Montant TTC"]
-        self.table.setColumnCount(len(columns))
-        self.table.setHorizontalHeaderLabels(columns)
+        self.table.setColumnCount(6)
         
         header = self.table.horizontalHeader()
         self.table.setColumnWidth(0, 120) 
 
         header.setSectionResizeMode(1, QHeaderView.Stretch)
-        for i in range(2, len(columns)):
+        for i in range(2, 6):
             header.setSectionResizeMode(i, QHeaderView.ResizeToContents)
 
         self.table.setSortingEnabled(True)
@@ -98,26 +122,26 @@ class PurchaseOrderListView(QWidget):
         from ui.icons import apply_button_icon
         actions_layout = QHBoxLayout()
         
-        self.btn_receive = QPushButton("Réceptionner")
+        self.btn_receive = QPushButton()
         apply_button_icon(self.btn_receive, "check_white", 15)
         self.btn_receive.setMinimumHeight(34)
         self.btn_receive.setStyleSheet(PRIMARY_CTA_QSS)
         self.btn_receive.clicked.connect(self.create_reception_for_selected)
 
         # [جديد] زر عرض الأرشيف
-        self.btn_history = QPushButton("Voir Historique")
+        self.btn_history = QPushButton()
         apply_button_icon(self.btn_history, "history", 15)
         self.btn_history.setMinimumHeight(34)
         self.btn_history.setStyleSheet(SECONDARY_OUTLINE_QSS)
         self.btn_history.clicked.connect(self.trigger_view_history)
 
-        self.btn_edit = QPushButton("Modifier la Commande")
+        self.btn_edit = QPushButton()
         apply_button_icon(self.btn_edit, "edit", 15)
         self.btn_edit.setMinimumHeight(34)
         self.btn_edit.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_edit.clicked.connect(self.edit_selected_po)
         
-        self.btn_delete = QPushButton("Supprimer la Commande")
+        self.btn_delete = QPushButton()
         apply_button_icon(self.btn_delete, "trash", 15)
         self.btn_delete.setMinimumHeight(34)
         self.btn_delete.setStyleSheet(DANGER_OUTLINE_QSS)
@@ -129,6 +153,37 @@ class PurchaseOrderListView(QWidget):
         actions_layout.addWidget(self.btn_edit)
         actions_layout.addWidget(self.btn_delete)
         layout.addLayout(actions_layout)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.search_input.setPlaceholderText(tr("procurement.po_list.search_placeholder"))
+        self.lbl_supplier.setText(tr("procurement.po_list.lbl_supplier"))
+        self.lbl_status.setText(tr("procurement.po_list.lbl_status"))
+
+        self.supplier_filter.blockSignals(True)
+        if self.supplier_filter.count() > 0:
+            self.supplier_filter.setItemText(0, tr("procurement.po_list.filter_all"))
+        self.supplier_filter.blockSignals(False)
+
+        self.status_filter.blockSignals(True)
+        for idx, (key, _code, _ic) in enumerate(self._status_filter_items):
+            if idx < self.status_filter.count():
+                self.status_filter.setItemText(idx, tr(key))
+        self.status_filter.blockSignals(False)
+
+        headers = get_translator().t("procurement.po_list.headers")
+        if isinstance(headers, list) and len(headers) == 6:
+            self.table.setHorizontalHeaderLabels(headers)
+        else:
+            self.table.setHorizontalHeaderLabels(["N°", "Fournisseur", "Date Commande", "Livraison Prévue", "Statut", "Montant TTC"])
+
+        self.btn_receive.setText(tr("procurement.po_list.btn_receive"))
+        self.btn_history.setText(tr("procurement.po_list.btn_history"))
+        self.btn_edit.setText(tr("procurement.po_list.btn_edit"))
+        self.btn_delete.setText(tr("procurement.po_list.btn_delete"))
+
+        if self._ui_ready:
+            self.refresh_data()
 
     def load_suppliers(self):
         """تحميل قائمة الموردين في القائمة المنسدلة"""
@@ -149,24 +204,24 @@ class PurchaseOrderListView(QWidget):
         menu = QMenu(self)
         
         # 1. خيار إنشاء استلام
-        action_receive = QAction(get_duotone_icon("receipt_in", 16), "Créer Bon de Réception", self)
+        action_receive = QAction(get_duotone_icon("receipt_in", 16), tr("procurement.po_list.ctx_create_reception"), self)
         action_receive.triggered.connect(self.create_reception_for_selected)
         menu.addAction(action_receive)
         
         # [جديد] خيار عرض الأرشيف في القائمة
-        action_history = QAction(get_duotone_icon("history", 16), "Voir les Réceptions associées", self)
+        action_history = QAction(get_duotone_icon("history", 16), tr("procurement.po_list.ctx_view_receptions"), self)
         action_history.triggered.connect(self.trigger_view_history)
         menu.addAction(action_history)
 
         menu.addSeparator()
 
         # 2. خيار التعديل
-        action_edit = QAction(get_duotone_icon("edit", 16), "Modifier", self)
+        action_edit = QAction(get_duotone_icon("edit", 16), tr("procurement.po_list.ctx_edit"), self)
         action_edit.triggered.connect(self.edit_selected_po)
         menu.addAction(action_edit)
 
         # 3. خيار الحذف
-        action_delete = QAction(get_duotone_icon("trash", 16), "Supprimer", self)
+        action_delete = QAction(get_duotone_icon("trash", 16), tr("procurement.po_list.ctx_delete"), self)
         action_delete.triggered.connect(self.delete_selected_po)
         menu.addAction(action_delete)
 
@@ -176,7 +231,7 @@ class PurchaseOrderListView(QWidget):
         """[جديد] دالة إرسال الإشارة لفتح الأرشيف"""
         po_data = self.get_selected_order()
         if not po_data:
-            QMessageBox.warning(self, "Attention", "Veuillez sélectionner une commande.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.po_list.msg_select_order"))
             return
         
         # إرسال ID الطلب ليتم التقاطه في procurement_tabs.py
@@ -186,7 +241,7 @@ class PurchaseOrderListView(QWidget):
         """فتح نافذة الاستلام للطلب المحدد"""
         po_data = self.get_selected_order()
         if not po_data:
-            QMessageBox.warning(self, "Attention", "Veuillez sélectionner une commande.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.po_list.msg_select_order"))
             return
         
         po_id = po_data['PO_ID']
@@ -196,21 +251,20 @@ class PurchaseOrderListView(QWidget):
         # [تعديل] منع إنشاء استلام إذا كانت الحالة Draft أو Cancelled
         # ---------------------------------------------------------
         if status == 'Draft':
-            QMessageBox.warning(self, "Action impossible", 
-                                "Impossible de créer une réception pour une commande 'Brouillon'.\n"
-                                "Veuillez d'abord valider la commande (Statut: Envoyée).")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_impossible_title"), 
+                                tr("procurement.po_list.msg_draft_reception"))
             return
 
         if status == 'Cancelled':
-            QMessageBox.warning(self, "Action impossible", 
-                                "Impossible de créer une réception pour une commande 'Annulée'.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_impossible_title"), 
+                                tr("procurement.po_list.msg_cancelled_reception"))
             return
         # ---------------------------------------------------------
 
         try:
             full_po_data = self.manager.po.get_full_order_details(po_id)
             if not full_po_data:
-                QMessageBox.warning(self, "Erreur", f"Impossible de charger les détails de la commande #{po_id}.")
+                QMessageBox.warning(self, tr("common.error"), tr("procurement.po_list.msg_load_error", po_id=po_id))
                 return
 
             locations = self.manager.locations.get_all_locations_flat()
@@ -229,7 +283,7 @@ class PurchaseOrderListView(QWidget):
 
         except Exception as e:
             logging.error(f"Erreur lors de l'ouverture de la réception: {e}")
-            QMessageBox.critical(self, "Erreur", f"Une erreur s'est produite: {e}")
+            QMessageBox.critical(self, tr("common.error"), tr("procurement.po_list.msg_unexpected_error", error=e))
 
     def refresh_data(self, start_date=None, end_date=None):
         """تحديث البيانات مع دعم فلترة التاريخ والموردين."""
@@ -243,12 +297,12 @@ class PurchaseOrderListView(QWidget):
             )
             
             status_map = {
-                'Draft': 'Brouillon',
-                'Sent': 'Envoyée',
-                'Partial_Received': 'Partielle',
-                'Partial': 'Partielle',
-                'Completed': 'Complétée',
-                'Cancelled': 'Annulée'
+                'Draft': tr("procurement.po_list.status_draft"),
+                'Sent': tr("procurement.po_list.status_sent"),
+                'Partial_Received': tr("procurement.po_list.status_partial"),
+                'Partial': tr("procurement.po_list.status_partial"),
+                'Completed': tr("procurement.po_list.status_completed"),
+                'Cancelled': tr("procurement.po_list.status_cancelled"),
             }
             
             colors_map = {
@@ -257,8 +311,9 @@ class PurchaseOrderListView(QWidget):
             }
             
             search_txt = self.search_input.text().lower()
-            status_sel = self.status_filter.currentText()
-            supplier_sel = self.supplier_filter.currentText() 
+            status_code = self.status_filter.currentData()
+            supplier_idx = self.supplier_filter.currentIndex()
+            supplier_sel = self.supplier_filter.currentText()
             
             filtered = []
             for po in all_pos:
@@ -266,10 +321,14 @@ class PurchaseOrderListView(QWidget):
                 display_status = status_map.get(raw_status, raw_status)
                 po_supplier = po.get('Supplier_Name', '')
 
-                if status_sel != "Tous" and display_status != status_sel:
-                    continue
+                if status_code is not None:
+                    if status_code == "Partial":
+                        if raw_status not in ("Partial", "Partial_Received"):
+                            continue
+                    elif raw_status != status_code:
+                        continue
                 
-                if supplier_sel != "Tous" and po_supplier != supplier_sel:
+                if supplier_idx > 0 and po_supplier != supplier_sel:
                     continue
                     
                 po_id = str(po.get('PO_ID', ''))
@@ -319,13 +378,13 @@ class PurchaseOrderListView(QWidget):
                 amt_item = create_numeric_item(amt_display, amt_val)
                 if po.get('Is_Partial_Estimate'):
                     amt_item.setForeground(QColor("#d35400"))
-                    amt_item.setToolTip("Estimation partielle : certains produits n'ont pas encore d'historique de prix en stock.")
+                    amt_item.setToolTip(tr("procurement.po_list.tooltip_partial_estimate"))
                 elif po.get('Has_Estimated_Price'):
                     amt_item.setForeground(QColor("#27ae60"))
-                    amt_item.setToolTip("Montant estimé calculé d'après les derniers prix d'achat enregistrés dans le stock.")
+                    amt_item.setToolTip(tr("procurement.po_list.tooltip_full_estimate"))
                 else:
                     amt_item.setForeground(QColor("#7f8c8d"))
-                    amt_item.setToolTip("Aucun prix d'achat enregistré dans le stock pour ces articles.")
+                    amt_item.setToolTip(tr("procurement.po_list.tooltip_no_estimate"))
 
                 self.table.setItem(row, 5, amt_item)
 
@@ -347,7 +406,7 @@ class PurchaseOrderListView(QWidget):
     def edit_selected_po(self):
         po_data = self.get_selected_order()
         if not po_data:
-            QMessageBox.warning(self, "Attention", "Veuillez sélectionner une commande.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.po_list.msg_select_order"))
             return
             
         po_id = po_data['PO_ID']
@@ -369,13 +428,13 @@ class PurchaseOrderListView(QWidget):
     def delete_selected_po(self):
         po_data = self.get_selected_order()
         if not po_data:
-            QMessageBox.warning(self, "Attention", "Veuillez sélectionner une commande.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.po_list.msg_select_order"))
             return
         po_id = po_data['PO_ID']
         if po_data.get('Status') not in ['Draft', 'Cancelled']:
-            QMessageBox.warning(self, "Interdit", "Seules les commandes 'Draft' ou 'Cancelled' peuvent être supprimées.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_forbidden_title"), tr("procurement.po_list.msg_only_draft_cancelled_delete"))
             return
-        confirm = QMessageBox.question(self, "Confirmation", f"Voulez-vous supprimer la commande #{po_id} ?",
+        confirm = QMessageBox.question(self, tr("common.confirm"), tr("procurement.po_list.msg_confirm_delete", po_id=po_id),
                                        QMessageBox.Yes | QMessageBox.No)
         if confirm == QMessageBox.Yes:
             try:

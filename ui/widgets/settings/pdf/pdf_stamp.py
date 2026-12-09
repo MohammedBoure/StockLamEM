@@ -40,8 +40,8 @@ def fit_stamp_size_cm(stamp, max_width_cm, max_height_cm):
 
 def draw_stamp_image(canvas, stamp, x, y, width, height):
     """Draw one stamp at an explicit ReportLab position."""
-    image_bytes = stamp.get("Image_Data") if stamp else None
-    if not image_bytes:
+    image_bytes = stamp.get("Image_Data") if isinstance(stamp, dict) else None
+    if not isinstance(image_bytes, (bytes, bytearray)) or not image_bytes:
         return False
 
     try:
@@ -81,26 +81,72 @@ try:
     from reportlab.lib.units import cm
 
     class SignatureFooter(Flowable):
-        def __init__(self, t_left, t_right, x_l, x_r, h, stamp, stamp_gap, stamp_area_w, stamp_area_h):
+        def __init__(
+            self,
+            t_left,
+            t_right,
+            x_l,
+            x_r,
+            h,
+            stamp,
+            stamp_gap,
+            stamp_area_w,
+            stamp_area_h,
+            doc_lang="fr",
+            paper_size="A4",
+        ):
             Flowable.__init__(self)
-            self.t_left = t_left
-            self.t_right = t_right
-            self.x_l = x_l * cm
-            self.x_r = x_r * cm
-            self.h = max(h, FOOTER_TITLE_HEIGHT_CM + stamp_gap + stamp_area_h) * cm
+            from .pdf_document_service import (
+                normalize_doc_language,
+                normalize_paper_size,
+                register_pdf_fonts,
+                shape_line,
+            )
+
+            self.doc_lang = normalize_doc_language(doc_lang)
+            self.paper_size = normalize_paper_size(paper_size)
+            is_a5 = self.paper_size == "A5"
+            scale = 0.70 if is_a5 else 1.0
+            scale_x = (14.8 / 21.0) if is_a5 else 1.0
+
+            _, bold_font = register_pdf_fonts()
+            self.font_name = bold_font
+            self.font_size = 8.5 if is_a5 else 10.0
+
+            left_txt = shape_line(t_left or "")
+            right_txt = shape_line(t_right or "")
+            if self.doc_lang == "ar":
+                self.t_left, self.t_right = right_txt, left_txt
+            else:
+                self.t_left, self.t_right = left_txt, right_txt
+
+            self.x_l = float(x_l) * cm * scale_x
+            self.x_r = float(x_r) * cm * scale_x
+            self.stamp_gap = float(stamp_gap) * cm * scale
+            self.stamp_area_w = float(stamp_area_w) * cm * scale_x
+            self.stamp_area_h = float(stamp_area_h) * cm * scale
+            self.h = max(float(h) * scale, FOOTER_TITLE_HEIGHT_CM + (self.stamp_gap / cm) + (self.stamp_area_h / cm)) * cm
             self.stamp = stamp
-            self.stamp_gap = float(stamp_gap) * cm
-            self.stamp_area_w = float(stamp_area_w) * cm
-            self.stamp_area_h = float(stamp_area_h) * cm
 
         def wrap(self, availW, availH):
+            self.width = availW
+            self.height = self.h
             return availW, self.h
 
         def draw(self):
             self.canv.saveState()
-            self.canv.setFont("Helvetica-Bold", 10)
-            self.canv.drawString(self.x_l, self.h - 15, self.t_left)
-            self.canv.drawString(self.x_r, self.h - 15, self.t_right)
+            self.canv.setFont(self.font_name, self.font_size)
+            lw = self.canv.stringWidth(self.t_left, self.font_name, self.font_size) if self.t_left else 0.0
+            rw = self.canv.stringWidth(self.t_right, self.font_name, self.font_size) if self.t_right else 0.0
+            max_left = max(0.0, self.width * 0.48 - lw)
+            left_x = max(0.0, min(self.x_l, max_left)) if self.width > 0 else self.x_l
+            if self.width > 0:
+                right_x = max(left_x + lw + 12.0, min(self.x_r, max(0.0, self.width - rw - 4.0)))
+                right_x = min(right_x, max(0.0, self.width - rw))
+            else:
+                right_x = self.x_r
+            self.canv.drawString(left_x, self.h - 15, self.t_left)
+            self.canv.drawString(right_x, self.h - 15, self.t_right)
             if self.stamp:
                 stamp_w_cm, stamp_h_cm = fit_stamp_size_cm(
                     self.stamp,
@@ -109,7 +155,7 @@ try:
                 )
                 stamp_w = stamp_w_cm * cm
                 stamp_h = stamp_h_cm * cm
-                stamp_x = self.x_l + max(0, (self.stamp_area_w - stamp_w) / 2)
+                stamp_x = min(self.x_l, max(0, self.width - stamp_w)) + max(0, (self.stamp_area_w - stamp_w) / 2)
                 stamp_top = self.h - 15 - FOOTER_TITLE_HEIGHT_CM * cm - self.stamp_gap
                 stamp_y = max(0, stamp_top - stamp_h)
                 draw_stamp_image(

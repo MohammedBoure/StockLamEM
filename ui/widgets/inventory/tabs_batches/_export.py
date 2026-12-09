@@ -9,7 +9,18 @@ from datetime import date
 
 from PySide6.QtWidgets import QMessageBox, QInputDialog, QFileDialog
 from PySide6.QtCore import Qt
+from i18n import tr
 from ui.formatting import format_money, format_quantity, quantity_to_int
+from ui.widgets.settings.pdf.pdf_document_service import (
+    doc_tr,
+    get_doc_metrics,
+    make_doc_styles,
+    make_paragraph,
+    resolve_pdf_preferences,
+    rtl_row,
+    rtl_widths,
+    scale_widths,
+)
 
 try:
     from reportlab.lib.pagesizes import A4, landscape
@@ -71,7 +82,9 @@ def _export_column_indices(self):
     is_tech = _is_technician(self)
     return [
         c for c in range(self.table.columnCount())
-        if not (is_tech and c in (3, 4, 5, 6, 19, 20, 21))
+        if c != 23
+        and not self.table.isColumnHidden(c)
+        and not (is_tech and c in (3, 4, 5, 6, 19, 20, 21))
     ]
 
 
@@ -113,7 +126,7 @@ def _format_export_cell(row, column_index):
     if column_index == 9:
         return format_quantity(row.get('Quantity_Initial', 0))
     if column_index == 10:
-        return row.get('Internal_Barcode') or row.get('Barcode') or ''
+        return row.get('Barcode') or row.get('Internal_Barcode') or ''
     if column_index == 11:
         return row.get('External_Barcode') or ''
     if column_index == 12:
@@ -159,7 +172,7 @@ def print_batch_label(self):
         if current_idx.isValid():
             selected_rows = [current_idx]
         else:
-            QMessageBox.warning(self, "Attention", "Veuillez sélectionner au moins un lot.")
+            QMessageBox.warning(self, tr("common.warning"), tr("inventory.batches.export.select_one_label"))
             return
 
     for index in selected_rows:
@@ -171,21 +184,21 @@ def print_batch_label(self):
         if not data:
             continue
 
-        product_name  = data.get('Product_Name', 'Produit')
+        product_name  = data.get('Product_Name') or tr("inventory.common.product")
         lot_number    = data.get('Lot_Number', '')
         current_qty   = quantity_to_int(data.get('Quantity_Current', 0))
         default_copies = max(1, current_qty)
 
         qty, ok = QInputDialog.getInt(
             self,
-            f"Étiquette : {product_name}",
-            f"Nombre de copies pour le lot {lot_number}:",
+            tr("inventory.batches.export.label_title", product=product_name),
+            tr("inventory.batches.export.label_copies_prompt", lot=lot_number),
             default_copies, 1, 9999
         )
         if ok:
             self.manager.printer.print_label(
                 product_name,
-                data.get('Internal_Barcode'),
+                data.get('Barcode') or data.get('Internal_Barcode'),
                 lot_number,
                 data.get('Expiry_Date'),
                 qty
@@ -202,13 +215,13 @@ def export_to_excel(self):
     """تصدير بيانات الجدول إلى Excel أو CSV"""
     cols, rows = get_table_data(self)
     if not rows:
-        QMessageBox.warning(self, "Export", "Aucune donnée à exporter.")
+        QMessageBox.warning(self, tr("inventory.batches.export.export_title"), tr("inventory.batches.export.no_data"))
         return
 
     filename, _ = QFileDialog.getSaveFileName(
-        self, "Exporter Excel",
+        self, tr("inventory.batches.export.excel_dialog_title"),
         f"Stock_Lots_{date.today()}.xlsx",
-        "Fichiers Excel (*.xlsx);;Fichiers CSV (*.csv)"
+        tr("inventory.batches.export.excel_filter")
     )
     if not filename:
         return
@@ -216,7 +229,11 @@ def export_to_excel(self):
     try:
         if filename.endswith('.xlsx') and HAS_PANDAS:
             df = pd.DataFrame(rows, columns=cols)
-            for col_name in ['Stock (Actuel)', 'Qté Init.', 'Prix U.', 'Valeur (DA)']:
+            numeric_headers = {
+                'Stock (Actuel)', 'Qté Init.', 'Prix U.', 'Valeur (DA)',
+                _header_text(self, 1), _header_text(self, 4), _header_text(self, 5), _header_text(self, 9),
+            }
+            for col_name in numeric_headers:
                 if col_name in df.columns:
                     df[col_name] = (
                         df[col_name]
@@ -225,12 +242,25 @@ def export_to_excel(self):
                     )
                     df[col_name] = pd.to_numeric(df[col_name], errors='coerce').fillna(0)
 
-            with pd.ExcelWriter(filename, engine='xlsxwriter') as writer:
-                df.to_excel(writer, sheet_name='Stock', index=False)
-                ws = writer.sheets['Stock']
-                for idx, col in enumerate(df.columns):
-                    max_len = max(df[col].astype(str).map(len).max(), len(col)) + 2
-                    ws.set_column(idx, idx, max_len)
+            import importlib.util
+            sheet_name = tr("inventory.batches.export.excel_sheet_name")[:31]
+            if importlib.util.find_spec("xlsxwriter"):
+                with pd.ExcelWriter(filename, engine='xlsxwriter') as writer:
+                    df.to_excel(writer, sheet_name=sheet_name, index=False)
+                    ws = writer.sheets[sheet_name]
+                    for idx, col in enumerate(df.columns):
+                        max_len = max(df[col].astype(str).map(len).max(), len(col)) + 2
+                        ws.set_column(idx, idx, max_len)
+            elif importlib.util.find_spec("openpyxl"):
+                from openpyxl.utils import get_column_letter
+                with pd.ExcelWriter(filename, engine='openpyxl') as writer:
+                    df.to_excel(writer, sheet_name=sheet_name, index=False)
+                    ws = writer.sheets[sheet_name]
+                    for idx, col in enumerate(df.columns):
+                        max_len = max(df[col].astype(str).map(len).max(), len(col)) + 2
+                        ws.column_dimensions[get_column_letter(idx + 1)].width = max_len
+            else:
+                raise ImportError("No Excel engine found (install openpyxl or xlsxwriter).")
         else:
             if not filename.endswith('.csv'):
                 filename += ".csv"
@@ -241,7 +271,7 @@ def export_to_excel(self):
 
     except Exception as e:
         logging.error(f"Erreur Export Excel: {e}")
-        QMessageBox.critical(self, "Erreur", f"Échec: {str(e)}")
+        QMessageBox.critical(self, tr("common.error"), tr("inventory.batches.export.excel_fail", error=str(e)))
 
 
 # ---------------------------------------------------------------------------
@@ -252,101 +282,121 @@ def export_to_pdf(self):
     """Export the full currently filtered batch list to PDF."""
     cols, rows = get_table_data(self)
     if not rows:
-        QMessageBox.warning(self, "Attention", "Aucune donnÃ©e Ã  exporter.")
+        QMessageBox.warning(self, tr("common.warning"), tr("inventory.batches.export.no_data"))
         return
 
     filename, _ = QFileDialog.getSaveFileName(
-        self, "Exporter PDF",
+        self, tr("inventory.batches.export.pdf_dialog_title"),
         f"Etat_Stock_{date.today().strftime('%Y-%m-%d')}.pdf",
-        "PDF Files (*.pdf)"
+        tr("inventory.batches.export.pdf_filter")
     )
     if not filename:
         return
 
     try:
+        prefs = resolve_pdf_preferences(getattr(self, "manager", None))
+        doc_lang = prefs["doc_lang"]
+        metrics = get_doc_metrics(prefs["paper_size"], landscape_mode=True)
+        styles = make_doc_styles(doc_lang, metrics, accent_hex=prefs["theme_color"])
+        m_pt = max(10.0, metrics["margin_pt"] * 0.45)
+        avail_w = metrics["page_w"] - 2 * m_pt
+
         doc = SimpleDocTemplate(
             filename,
-            pagesize=landscape(A4),
-            rightMargin=10, leftMargin=10,
-            topMargin=10,  bottomMargin=10
+            pagesize=metrics["pagesize"],
+            rightMargin=m_pt,
+            leftMargin=m_pt,
+            topMargin=m_pt,
+            bottomMargin=m_pt,
         )
 
-        styles = getSampleStyleSheet()
+        f_sz = 5.0 if metrics["is_a5"] else 6.0
         style_left = ParagraphStyle(
-            'CellText', parent=styles['Normal'],
-            fontName='Helvetica', fontSize=6, leading=7,
-            alignment=TA_LEFT, splitLongWords=1, wordWrap='CJK'
+            'CellText',
+            parent=styles["tbl_cell"],
+            fontSize=f_sz,
+            leading=f_sz + 1.5,
+            alignment=styles["align_text"],
         )
         style_center = ParagraphStyle(
-            'CellCenter', parent=styles['Normal'],
-            fontName='Helvetica', fontSize=6, leading=7,
-            alignment=TA_CENTER
+            'CellCenter',
+            parent=styles["tbl_cell_center"],
+            fontSize=f_sz,
+            leading=f_sz + 1.5,
+            alignment=TA_CENTER,
+        )
+        style_hdr = ParagraphStyle(
+            'CellHdr',
+            parent=styles["tbl_header_center"],
+            fontSize=f_sz,
+            leading=f_sz + 1.5,
+            alignment=TA_CENTER,
         )
 
-        elements = []
-        elements.append(
-            Paragraph(
-                f"Etat du Stock par Lot - {date.today().strftime('%d/%m/%Y')}",
-                styles['Title']
-            )
-        )
-        elements.append(
-            Paragraph(
-                f"<b>{self.lbl_total_value.text()}</b> | Famille: "
-                f"{self.combo_family.currentText()}",
-                styles['Normal']
-            )
-        )
-        elements.append(Spacer(1, 10))
-
-        header_row = [Paragraph(f"<b>{h}</b>", style_center) for h in cols]
-        data = [header_row]
+        elements = [
+            make_paragraph(
+                doc_tr("pdf_docs.batches_title", doc_lang, date=date.today().strftime('%d/%m/%Y')),
+                styles["title"],
+                max_width_pt=avail_w,
+                bold=True,
+            ),
+            make_paragraph(
+                doc_tr(
+                    "pdf_docs.batches_subtitle",
+                    doc_lang,
+                    total=self.lbl_total_value.text(),
+                    family=self.combo_family.currentText(),
+                ),
+                styles["body"],
+                max_width_pt=avail_w,
+            ),
+            Spacer(1, 8),
+        ]
 
         text_headers = {
             'Produit', 'Famille', 'Fabricant', 'Automate', 'Fournisseur',
-            'Lot', 'Code-Barres', 'PO', 'Emplacement'
+            'Lot', 'Code-Barres', 'PO', 'Emplacement',
+            _header_text(self, 0), _header_text(self, 13), _header_text(self, 14),
+            _header_text(self, 15), _header_text(self, 16), _header_text(self, 7),
+            _header_text(self, 10), _header_text(self, 17), _header_text(self, 12),
         }
+        base_widths = {
+            'Produit': 140, 'Famille': 45, 'Fabricant': 45, 'Automate': 40,
+            'Fournisseur': 45, 'Stock (Actuel)': 35, 'Date EntrÃ©e': 45, 'Lot': 40,
+            'Expiration': 45, 'QtÃ© Init.': 32, 'Code-Barres': 50, 'Prix U.': 35,
+            'Valeur (DA)': 45, 'PO': 35, 'Emplacement': 45,
+        }
+        raw_widths = scale_widths([base_widths.get(col, 45) for col in cols], avail_w)
+        col_widths = rtl_widths(raw_widths, doc_lang)
+
+        header_row = rtl_row([make_paragraph(h, style_hdr, bold=True) for h in cols], doc_lang)
+        data = [header_row]
+
         for row in rows:
             row_data = []
-            for header, value in zip(cols, row):
-                style = style_left if header in text_headers else style_center
-                row_data.append(Paragraph(str(value), style))
-            data.append(row_data)
+            for idx_c, (header, value) in enumerate(zip(cols, row)):
+                st_cell = style_left if header in text_headers else style_center
+                row_data.append(make_paragraph(str(value), st_cell, max_width_pt=max(18.0, raw_widths[idx_c] - 4)))
+            data.append(rtl_row(row_data, doc_lang))
 
-        data.append([Paragraph("<b>TOTAL</b>", style_left)] + [""] * (len(cols) - 1))
-
-        base_widths = {
-            'Produit': 140,
-            'Famille': 45,
-            'Fabricant': 45,
-            'Automate': 40,
-            'Fournisseur': 45,
-            'Stock (Actuel)': 35,
-            'Date EntrÃ©e': 45,
-            'Lot': 40,
-            'Expiration': 45,
-            'QtÃ© Init.': 32,
-            'Code-Barres': 50,
-            'Prix U.': 35,
-            'Valeur (DA)': 45,
-            'PO': 35,
-            'Emplacement': 45,
-        }
-        col_widths = [base_widths.get(col, 45) for col in cols]
+        total_lbl = make_paragraph(doc_tr("pdf_docs.total_row", doc_lang), style_left, bold=True)
+        tot_row_raw = [total_lbl] + [""] * (len(cols) - 1)
+        data.append(rtl_row(tot_row_raw, doc_lang))
 
         pdf_table = Table(data, colWidths=col_widths, repeatRows=1)
         span_end = min(4, len(cols) - 1)
+        span_cmd = ('SPAN', (len(cols) - 1 - span_end, -1), (-1, -1)) if doc_lang == "ar" else ('SPAN', (0, -1), (span_end, -1))
         style = TableStyle([
-            ('BACKGROUND',   (0, 0),  (-1, 0),  colors.grey),
-            ('VALIGN',       (0, 0),  (-1, -1), 'TOP'),
-            ('GRID',         (0, 0),  (-1, -1), 0.25, colors.black),
-            ('BOX',          (0, 0),  (-1, -1), 0.5,  colors.black),
-            ('LEFTPADDING',  (0, 0),  (-1, -1), 2),
-            ('RIGHTPADDING', (0, 0),  (-1, -1), 2),
-            ('TOPPADDING',   (0, 0),  (-1, -1), 2),
-            ('BOTTOMPADDING',(0, 0),  (-1, -1), 2),
-            ('BACKGROUND',   (0, -1), (-1, -1), colors.beige),
-            ('SPAN',         (0, -1), (span_end, -1)),
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor(prefs["theme_color"])),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('GRID', (0, 0), (-1, -1), 0.25, colors.black),
+            ('BOX', (0, 0), (-1, -1), 0.5, colors.black),
+            ('LEFTPADDING', (0, 0), (-1, -1), 2),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 2),
+            ('TOPPADDING', (0, 0), (-1, -1), 2),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
+            ('BACKGROUND', (0, -1), (-1, -1), colors.beige),
+            span_cmd,
         ])
 
         for i in range(1, len(data) - 1):
@@ -359,4 +409,4 @@ def export_to_pdf(self):
 
     except Exception as e:
         logging.error(f"PDF Export Error: {e}", exc_info=True)
-        QMessageBox.critical(self, "Erreur", f"Erreur export PDF: {str(e)}")
+        QMessageBox.critical(self, tr("common.error"), tr("inventory.batches.export.pdf_fail", error=str(e)))

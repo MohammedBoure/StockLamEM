@@ -2,7 +2,7 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, Q
                                QLineEdit, QComboBox, QDialogButtonBox, QDateEdit, 
                                QTableWidget, QTableWidgetItem, QWidget, QLabel, 
                                QSpinBox, QPushButton, QHeaderView, QTextEdit, QFrame, 
-                               QMessageBox, QCompleter, QGridLayout) 
+                               QMessageBox, QCompleter, QGridLayout, QSizePolicy) 
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtGui import QFont, QBrush, QColor
 
@@ -12,30 +12,30 @@ from ui.theme_tokens import (
     BRAND_TEAL, CARD_BG, SUBTLE_BG, BORDER_HAIRLINE, TEXT_PRIMARY, TEXT_MUTED,
     STATUS_SUCCESS, STATUS_WARN, STATUS_WARN_BG, STATUS_WARN_BORDER,
     CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, AMBER_OUTLINE_QSS, DANGER_OUTLINE_QSS, SLATE_OUTLINE_QSS,
-    set_enabled_with_reason,
+    fit_dialog_to_screen, set_enabled_with_reason,
 )
+from i18n import get_translator, is_rtl, tr
 
 class StockAlertDialog(QDialog):
     def __init__(self, parent=None, alerts_data=None):
         super().__init__(parent)
-        self.setWindowTitle("Alertes de Stock")
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint)
         self.resize(500, 700)
         self.alerts_data = alerts_data or []
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         
     def init_ui(self):
         layout = QVBoxLayout(self)
         
-        lbl_info = QLabel("Double-cliquez pour ajouter au formulaire de commande")
-        lbl_info.setStyleSheet("color: #7f8c8d; font-style: italic; font-size: 12px;")
-        lbl_info.setAlignment(Qt.AlignCenter)
-        layout.addWidget(lbl_info)
+        self.lbl_info = QLabel()
+        self.lbl_info.setStyleSheet("color: #7f8c8d; font-style: italic; font-size: 12px;")
+        self.lbl_info.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.lbl_info)
         
         self.alerts_table = QTableWidget()
-        acols = ["Produit", "Marque", "Qté", "Seuil"]
-        self.alerts_table.setColumnCount(len(acols))
-        self.alerts_table.setHorizontalHeaderLabels(acols)
+        self.alerts_table.setColumnCount(4)
         
         aheader = self.alerts_table.horizontalHeader()
         aheader.setSectionResizeMode(0, QHeaderView.Stretch)      
@@ -56,9 +56,20 @@ class StockAlertDialog(QDialog):
         
         self.load_stock_alerts()
         
-        btn_close = QPushButton("Fermer")
-        btn_close.clicked.connect(self.accept)
-        layout.addWidget(btn_close, alignment=Qt.AlignRight)
+        self.btn_close = QPushButton()
+        self.btn_close.clicked.connect(self.accept)
+        layout.addWidget(self.btn_close, alignment=Qt.AlignRight)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("procurement.stock_alert_dialog.title"))
+        self.lbl_info.setText(tr("procurement.stock_alert_dialog.info"))
+        headers = get_translator().t("procurement.stock_alert_dialog.headers")
+        if isinstance(headers, list) and len(headers) == 4:
+            self.alerts_table.setHorizontalHeaderLabels(headers)
+        else:
+            self.alerts_table.setHorizontalHeaderLabels(["Produit", "Marque", "Qté", "Seuil"])
+        self.btn_close.setText(tr("procurement.stock_alert_dialog.btn_close"))
 
     def load_stock_alerts(self):
         self.alerts_table.setRowCount(len(self.alerts_data))
@@ -113,21 +124,32 @@ class PurchaseOrderDialog(BaseDialog):
                 logging.error(f"Error loading latest stock prices in PurchaseOrderDialog: {e}")
 
         if self.read_only:
-            title = f"Détails de la Commande #{self.po_id or '---'} (Lecture seule)"
+            title = tr("procurement.po_dialog.title_readonly", po_id=self.po_id or '---')
         elif self.po_id:
-            title = f"Modifier la Commande #{self.po_id}"
+            title = tr("procurement.po_dialog.title_edit", po_id=self.po_id)
         else:
-            title = "Nouvelle Commande d'Achat"
+            title = tr("procurement.po_dialog.title_new")
 
         super().__init__(title, parent)
-        
-        # التأكد من ظهور النافذة بحجم الشاشة بالكامل
+
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowCloseButtonHint)
-        self.setWindowState(Qt.WindowMaximized)
-        self.showMaximized() 
-        self.setMinimumSize(1200, 800)
-        
+        from PySide6.QtGui import QGuiApplication
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            target_w = min(1060, max(680, int(avail.width() * 0.90)))
+            target_h = min(720, max(480, int(avail.height() * 0.88)))
+            self.setMinimumSize(min(640, max(460, avail.width() - 32)), min(460, max(360, avail.height() - 32)))
+            self.resize(target_w, target_h)
+        else:
+            self.setMinimumSize(660, 460)
+            self.resize(980, 680)
+
+        self.editing_row = -1
         self.init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+        fit_dialog_to_screen(self, center=True)
         
         if self.data:
             self.populate_form()
@@ -140,184 +162,222 @@ class PurchaseOrderDialog(BaseDialog):
         if self.read_only:
             self.set_read_only_mode()
 
-        self.editing_row = -1
-
     def init_ui(self):
-        # استخدام التخطيط الرئيسي للنموذج الموجود في BaseDialog
+        if hasattr(self, "scroll_area") and self.scroll_area is not None:
+            self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
         h_layout = QHBoxLayout(self.form_widget)
-        h_layout.setSpacing(15)
+        h_layout.setSpacing(12)
         h_layout.setContentsMargins(10, 10, 10, 10)
-        
-        # --- الجانب الأيسر (النموذج الأصلي) ---
+
         left_widget = QWidget()
         main_layout = QVBoxLayout(left_widget)
         main_layout.setSpacing(10)
         main_layout.setContentsMargins(0, 0, 0, 0)
-        h_layout.addWidget(left_widget) # 100% since no right group anymore
+        h_layout.addWidget(left_widget, 1)
 
         # === 1. Informations Générales (En-tête) ===
-        top_section = QGroupBox("Informations Générales")
-        top_section.setObjectName("PODialogHeaderGroup")
-        top_section.setStyleSheet(f"""
-            QGroupBox#PODialogHeaderGroup {{ font-weight: 700; font-size: 13px; background: {CARD_BG}; border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px; margin-top: 10px; padding-top: 8px; }}
-            QGroupBox#PODialogHeaderGroup::title {{ subcontrol-origin: margin; left: 15px; padding: 0 5px; color: {BRAND_TEAL}; }}
-        """)
-        top_grid = QGridLayout(top_section)
-        top_grid.setContentsMargins(15, 10, 15, 10)
-        top_grid.setHorizontalSpacing(20)
-        top_grid.setVerticalSpacing(8)
+        self.top_section = QGroupBox()
+        self.top_section.setObjectName("PODialogHeaderGroup")
+        top_grid = QGridLayout(self.top_section)
+        top_grid.setContentsMargins(14, 16, 14, 12)
+        top_grid.setHorizontalSpacing(14)
+        top_grid.setVerticalSpacing(10)
+        top_grid.setColumnStretch(0, 0)
+        top_grid.setColumnStretch(1, 1)
+        top_grid.setColumnStretch(2, 0)
+        top_grid.setColumnStretch(3, 1)
 
         # السطر الأول: Fournisseur + Notes
-        top_grid.addWidget(QLabel("Fournisseur * :"), 0, 0)
+        self.lbl_supplier_hdr = QLabel()
+        self.lbl_supplier_hdr.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        top_grid.addWidget(self.lbl_supplier_hdr, 0, 0)
         self.supplier_combo = QComboBox()
-        self.supplier_combo.setMinimumHeight(38)
+        self.supplier_combo.setMinimumHeight(36)
+        self.supplier_combo.setMinimumWidth(150)
+        self.supplier_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         for s in self.suppliers:
             self.supplier_combo.addItem(s['Supplier_Name'], s['Supplier_ID'])
         top_grid.addWidget(self.supplier_combo, 0, 1)
 
-        top_grid.addWidget(QLabel("Notes :"), 0, 2)
+        self.lbl_notes_hdr = QLabel()
+        self.lbl_notes_hdr.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        top_grid.addWidget(self.lbl_notes_hdr, 0, 2)
         self.notes_input = QLineEdit()
-        self.notes_input.setPlaceholderText("Notes générales...")
-        self.notes_input.setMinimumHeight(38)
+        self.notes_input.setMinimumHeight(36)
+        self.notes_input.setMinimumWidth(150)
+        self.notes_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         top_grid.addWidget(self.notes_input, 0, 3)
 
         # السطر الثاني: التواريخ
-        top_grid.addWidget(QLabel("Date Commande :"), 1, 0)
+        self.lbl_order_date_hdr = QLabel()
+        self.lbl_order_date_hdr.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        top_grid.addWidget(self.lbl_order_date_hdr, 1, 0)
         self.order_date = QDateEdit(QDate.currentDate())
         self.order_date.setCalendarPopup(True)
-        self.order_date.setMinimumHeight(38)
+        self.order_date.setMinimumHeight(36)
+        self.order_date.setMinimumWidth(135)
+        self.order_date.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         top_grid.addWidget(self.order_date, 1, 1)
 
-        top_grid.addWidget(QLabel("Livraison Prévue :"), 1, 2)
+        self.lbl_delivery_date_hdr = QLabel()
+        self.lbl_delivery_date_hdr.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        top_grid.addWidget(self.lbl_delivery_date_hdr, 1, 2)
         self.delivery_date = QDateEdit(QDate.currentDate().addDays(7))
         self.delivery_date.setCalendarPopup(True)
-        self.delivery_date.setMinimumHeight(38)
+        self.delivery_date.setMinimumHeight(36)
+        self.delivery_date.setMinimumWidth(135)
+        self.delivery_date.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         top_grid.addWidget(self.delivery_date, 1, 3)
 
         # السطر الثالث: أزرار التحكم في الرأس (Validation / Unlock)
         btn_layout = QHBoxLayout()
-        btn_layout.setContentsMargins(0, 10, 0, 0)
-        
-        self.btn_validate_header = QPushButton("Valider & Verrouiller")
+        btn_layout.setContentsMargins(0, 4, 0, 0)
+        btn_layout.setSpacing(8)
+
+        self.btn_validate_header = QPushButton()
         self.btn_validate_header.setCursor(Qt.PointingHandCursor)
         self.btn_validate_header.setMinimumHeight(36)
+        self.btn_validate_header.setMinimumWidth(130)
         self.btn_validate_header.setStyleSheet(PRIMARY_CTA_QSS)
         self.btn_validate_header.clicked.connect(self.validate_header)
-        
-        self.btn_unlock_header = QPushButton("Modifier l'en-tête")
+
+        self.btn_unlock_header = QPushButton()
         self.btn_unlock_header.setCursor(Qt.PointingHandCursor)
         self.btn_unlock_header.setMinimumHeight(36)
+        self.btn_unlock_header.setMinimumWidth(130)
         self.btn_unlock_header.setStyleSheet(AMBER_OUTLINE_QSS)
         self.btn_unlock_header.setVisible(False)
         self.btn_unlock_header.clicked.connect(self.unlock_header)
 
         btn_layout.addWidget(self.btn_validate_header)
         btn_layout.addWidget(self.btn_unlock_header)
-        btn_layout.addStretch() # لدفع الأزرار لليسار
-        
+        btn_layout.addStretch()
+
         top_grid.addLayout(btn_layout, 2, 0, 1, 4)
 
-        main_layout.addWidget(top_section, stretch=0)
+        main_layout.addWidget(self.top_section, stretch=0)
 
-        # === 2. Section Ajout / Modification (Groupée) ===
-        self.add_group = QGroupBox("Ajout d'un Article")
+        # === 2. Section Ajout / Modification (2 rangées pour éviter tout débordement) ===
+        self.add_group = QGroupBox()
         self.add_group.setObjectName("PODialogAddGroup")
-        self.add_group.setStyleSheet(f"""
-            QGroupBox#PODialogAddGroup {{ font-weight: 700; font-size: 13px; background: {CARD_BG}; border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px; margin-top: 5px; padding-top: 8px; }}
-            QGroupBox#PODialogAddGroup::title {{ subcontrol-origin: margin; left: 15px; padding: 0 5px; color: {BRAND_TEAL}; }}
-        """)
         add_layout = QVBoxLayout(self.add_group)
-        
+        add_layout.setContentsMargins(14, 16, 14, 12)
+        add_layout.setSpacing(10)
+
         row1 = QHBoxLayout()
-        row1.addWidget(QLabel("Produit :"))
+        row1.setSpacing(8)
+        self.lbl_prod = QLabel()
+        self.lbl_prod.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        row1.addWidget(self.lbl_prod)
         self.product_search = QLineEdit()
-        self.product_search.setPlaceholderText("Rechercher un produit...")
-        self.product_search.setMinimumHeight(38)
+        self.product_search.setMinimumHeight(36)
+        self.product_search.setMinimumWidth(140)
+        self.product_search.returnPressed.connect(self.handle_enter_pressed)
         row1.addWidget(self.product_search, stretch=4)
 
-        row1.addWidget(QLabel("Unité :"))
+        self.lbl_unit = QLabel()
+        self.lbl_unit.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        row1.addWidget(self.lbl_unit)
         self.unit_combo = QComboBox()
-        self.unit_combo.setMinimumHeight(38)
-        self.unit_combo.setFixedWidth(120)
-        set_enabled_with_reason(self.unit_combo, False, "Sélectionnez d'abord un produit.")
+        self.unit_combo.setMinimumHeight(36)
+        self.unit_combo.setFixedWidth(95)
+        set_enabled_with_reason(self.unit_combo, False, tr("procurement.po_dialog.unit_disabled_reason"))
         row1.addWidget(self.unit_combo)
 
-        row1.addWidget(QLabel("Qté :"))
+        self.lbl_qty = QLabel()
+        self.lbl_qty.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        row1.addWidget(self.lbl_qty)
         self.qty_spin = QSpinBox()
         self.qty_spin.setRange(1, 99999)
-        self.qty_spin.setMinimumHeight(38)
-        self.qty_spin.setFixedWidth(100)
+        self.qty_spin.setMinimumHeight(36)
+        self.qty_spin.setFixedWidth(75)
         row1.addWidget(self.qty_spin)
 
-        row1.addWidget(QLabel("Note :"))
+        self.lbl_item_note = QLabel()
+        self.lbl_item_note.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        row1.addWidget(self.lbl_item_note)
         self.item_note_input = QLineEdit()
-        self.item_note_input.setMinimumHeight(38)
+        self.item_note_input.setMinimumHeight(36)
+        self.item_note_input.setMinimumWidth(95)
         row1.addWidget(self.item_note_input, stretch=2)
-
-        # أزرار الإضافة والتحكم
-        self.btn_show_alerts = QPushButton("Alertes")
-        self.btn_show_alerts.setStyleSheet(DANGER_OUTLINE_QSS)
-        self.btn_show_alerts.setMinimumHeight(38)
-        self.btn_show_alerts.setFixedWidth(100)
-        row1.addWidget(self.btn_show_alerts)
-        
-        self.add_or_save_btn = QPushButton("+ Ajouter")
-        self.add_or_save_btn.setStyleSheet(PRIMARY_CTA_QSS)
-        self.btn_edit_line = QPushButton("Modifier")
-        self.btn_edit_line.setStyleSheet(SLATE_OUTLINE_QSS)
-        self.btn_delete_line = QPushButton("Supprimer")
-        self.btn_delete_line.setStyleSheet(DANGER_OUTLINE_QSS)
-        
-        for btn in [self.add_or_save_btn, self.btn_edit_line, self.btn_delete_line]:
-            btn.setMinimumHeight(38)
-            btn.setFixedWidth(120)
-            row1.addWidget(btn)
-
         add_layout.addLayout(row1)
+
+        row2 = QHBoxLayout()
+        row2.setSpacing(8)
+        self.btn_show_alerts = QPushButton()
+        self.btn_show_alerts.setCursor(Qt.PointingHandCursor)
+        self.btn_show_alerts.setStyleSheet(DANGER_OUTLINE_QSS)
+        self.btn_show_alerts.setMinimumHeight(36)
+        self.btn_show_alerts.setMinimumWidth(105)
+        row2.addWidget(self.btn_show_alerts)
+
+        row2.addStretch(1)
+
+        self.add_or_save_btn = QPushButton()
+        self.add_or_save_btn.setCursor(Qt.PointingHandCursor)
+        self.add_or_save_btn.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_edit_line = QPushButton()
+        self.btn_edit_line.setCursor(Qt.PointingHandCursor)
+        self.btn_edit_line.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_delete_line = QPushButton()
+        self.btn_delete_line.setCursor(Qt.PointingHandCursor)
+        self.btn_delete_line.setStyleSheet(DANGER_OUTLINE_QSS)
+
+        for btn in [self.add_or_save_btn, self.btn_edit_line, self.btn_delete_line]:
+            btn.setMinimumHeight(36)
+            btn.setMinimumWidth(105)
+            row2.addWidget(btn)
+
+        add_layout.addLayout(row2)
         main_layout.addWidget(self.add_group, stretch=0)
 
         # === 3. Tableau des Articles (Groupé) ===
-        self.table_group = QGroupBox("Liste des Articles Commandés")
+        self.table_group = QGroupBox()
         self.table_group.setObjectName("PODialogTableGroup")
-        self.table_group.setStyleSheet(f"QGroupBox#PODialogTableGroup {{ font-weight: 700; background: {CARD_BG}; border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px; padding-top: 8px; }}")
+        self.table_group.setStyleSheet(
+            f"QGroupBox#PODialogTableGroup {{ font-weight: 700; background: {CARD_BG}; "
+            f"border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px; padding-top: 14px; }}"
+        )
         table_layout = QVBoxLayout(self.table_group)
+        table_layout.setContentsMargins(12, 16, 12, 12)
+        table_layout.setSpacing(8)
 
         self.lines_table = QTableWidget()
         self.lines_table.setStyleSheet(CLEAN_TABLE_QSS)
-        cols = ["Désignation", "Marque", "Unité", "Qté", "P.U Estimé (TTC)", "Total Estimé (TTC)", "Observation"]
-        self.lines_table.setColumnCount(len(cols))
-        self.lines_table.setHorizontalHeaderLabels(cols)
+        self.lines_table.setColumnCount(7)
+        self.lines_table.setMinimumHeight(200)
+        self.lines_table.verticalHeader().setVisible(False)
+        self.lines_table.verticalHeader().setDefaultSectionSize(36)
+        self.lines_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
 
         header = self.lines_table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.Stretch)      
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.Fixed)       
-        header.setSectionResizeMode(3, QHeaderView.Fixed)       
-        header.setSectionResizeMode(4, QHeaderView.Fixed)       
-        header.setSectionResizeMode(5, QHeaderView.Fixed)       
-        header.setSectionResizeMode(6, QHeaderView.Stretch)     
-        
-        self.lines_table.setColumnWidth(2, 100)
-        self.lines_table.setColumnWidth(3, 80)
-        self.lines_table.setColumnWidth(4, 130)
-        self.lines_table.setColumnWidth(5, 140)
+        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(6, QHeaderView.Interactive)
+        self.lines_table.setColumnWidth(6, 130)
 
         self.lines_table.setAlternatingRowColors(True)
         self.lines_table.setSelectionBehavior(QTableWidget.SelectRows)
         self.lines_table.setSelectionMode(QTableWidget.SingleSelection)
-        
-        table_layout.addWidget(self.lines_table)
 
-        self.lbl_estimated_total = QLabel("Montant Total Estimé (TTC) : ---")
+        table_layout.addWidget(self.lines_table, 1)
+
+        self.lbl_estimated_total = QLabel()
         self.lbl_estimated_total.setStyleSheet(
             f"font-weight: 700; font-size: 13px; color: {TEXT_MUTED}; "
             f"background-color: {SUBTLE_BG}; border: 1px solid {BORDER_HAIRLINE}; "
             "border-radius: 6px; padding: 8px 15px;"
         )
-        self.lbl_estimated_total.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.lbl_estimated_total.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
         table_layout.addWidget(self.lbl_estimated_total)
-        
-        main_layout.addWidget(self.table_group, stretch=10) 
+
+        main_layout.addWidget(self.table_group, stretch=10)
 
         self.completer = QCompleter()
         self.completer.setCaseSensitivity(Qt.CaseInsensitive)
@@ -325,21 +385,90 @@ class PurchaseOrderDialog(BaseDialog):
         self.product_search.setCompleter(self.completer)
         self.update_search_data(self.products)
         self.completer.activated.connect(self.on_completer_activated)
-        
+
         self.btn_show_alerts.clicked.connect(self.open_alerts_dialog)
         self.add_or_save_btn.clicked.connect(self.handle_add_or_save)
         self.btn_edit_line.clicked.connect(self.edit_selected_line)
         self.btn_delete_line.clicked.connect(self.delete_selected_line)
         self.lines_table.selectionModel().selectionChanged.connect(self.update_action_buttons_state)
-        
+
         self.update_action_buttons_state()
-        
+
         # Modifier les boutons du bas: enlever Enregistrer/Annuler, garder seulement Fermer
+        self.btn_close = None
         if hasattr(self, 'buttons'):
             self.buttons.clear()
-            self.btn_close = QPushButton("Fermer")
+            self.btn_close = QPushButton()
+            self.btn_close.setCursor(Qt.PointingHandCursor)
+            self.btn_close.setMinimumHeight(36)
+            self.btn_close.setMinimumWidth(110)
+            self.btn_close.setStyleSheet(SLATE_OUTLINE_QSS)
             self.btn_close.clicked.connect(self.accept)
             self.buttons.addButton(self.btn_close, QDialogButtonBox.AcceptRole)
+
+    def retranslate_ui(self):
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        if self.read_only:
+            self.setWindowTitle(tr("procurement.po_dialog.title_readonly", po_id=self.po_id or '---'))
+        elif self.po_id:
+            self.setWindowTitle(tr("procurement.po_dialog.title_edit", po_id=self.po_id))
+        else:
+            self.setWindowTitle(tr("procurement.po_dialog.title_new"))
+
+        side = "right: 15px;" if is_rtl() else "left: 15px;"
+        self.top_section.setTitle(tr("procurement.po_dialog.group_general"))
+        self.top_section.setStyleSheet(f"""
+            QGroupBox#PODialogHeaderGroup {{ font-weight: 700; font-size: 13px; background: {CARD_BG}; border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px; margin-top: 10px; padding-top: 8px; }}
+            QGroupBox#PODialogHeaderGroup::title {{ subcontrol-origin: margin; {side} padding: 0 5px; color: {BRAND_TEAL}; }}
+        """)
+        self.lbl_supplier_hdr.setText(tr("procurement.po_dialog.lbl_supplier"))
+        self.lbl_notes_hdr.setText(tr("procurement.po_dialog.lbl_notes"))
+        self.notes_input.setPlaceholderText(tr("procurement.po_dialog.notes_placeholder"))
+        self.lbl_order_date_hdr.setText(tr("procurement.po_dialog.lbl_order_date"))
+        self.lbl_delivery_date_hdr.setText(tr("procurement.po_dialog.lbl_delivery_date"))
+        self.btn_validate_header.setText(tr("procurement.po_dialog.btn_validate_header"))
+        self.btn_unlock_header.setText(tr("procurement.po_dialog.btn_unlock_header"))
+
+        self.add_group.setTitle(tr("procurement.po_dialog.group_add_item"))
+        self.add_group.setStyleSheet(f"""
+            QGroupBox#PODialogAddGroup {{ font-weight: 700; font-size: 13px; background: {CARD_BG}; border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px; margin-top: 5px; padding-top: 8px; }}
+            QGroupBox#PODialogAddGroup::title {{ subcontrol-origin: margin; {side} padding: 0 5px; color: {BRAND_TEAL}; }}
+        """)
+        self.lbl_prod.setText(tr("procurement.po_dialog.lbl_product"))
+        self.product_search.setPlaceholderText(tr("procurement.po_dialog.product_placeholder"))
+        self.lbl_unit.setText(tr("procurement.po_dialog.lbl_unit"))
+        if self.unit_combo.isEnabled():
+            set_enabled_with_reason(self.unit_combo, True, "", tr("procurement.po_dialog.unit_enabled_tooltip"))
+        else:
+            set_enabled_with_reason(self.unit_combo, False, tr("procurement.po_dialog.unit_disabled_reason"))
+        self.lbl_qty.setText(tr("procurement.po_dialog.lbl_qty"))
+        self.lbl_item_note.setText(tr("procurement.po_dialog.lbl_item_note"))
+        self.btn_show_alerts.setText(tr("procurement.po_dialog.btn_alerts"))
+        self.add_or_save_btn.setText(
+            tr("procurement.po_dialog.btn_save_line") if self.editing_row != -1 else tr("procurement.po_dialog.btn_add")
+        )
+        self.btn_edit_line.setText(tr("procurement.po_dialog.btn_edit_line"))
+        self.btn_delete_line.setText(tr("procurement.po_dialog.btn_delete_line"))
+
+        self.table_group.setTitle(tr("procurement.po_dialog.group_items"))
+        self.table_group.setStyleSheet(
+            f"QGroupBox#PODialogTableGroup {{ font-weight: 700; font-size: 13px; background: {CARD_BG}; "
+            f"border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px; margin-top: 5px; padding-top: 12px; }}"
+            f"QGroupBox#PODialogTableGroup::title {{ subcontrol-origin: margin; {side} padding: 0 5px; color: {BRAND_TEAL}; }}"
+        )
+        headers = get_translator().t("procurement.po_dialog.headers")
+        if isinstance(headers, list) and len(headers) == 7:
+            self.lines_table.setHorizontalHeaderLabels(headers)
+        else:
+            self.lines_table.setHorizontalHeaderLabels(["Désignation", "Marque", "Unité", "Qté", "P.U Estimé (TTC)", "Total Estimé (TTC)", "Observation"])
+        self.recalculate_dialog_totals()
+
+        if self.btn_close is not None:
+            self.btn_close.setText(tr("procurement.po_dialog.btn_close"))
+        if hasattr(self, 'buttons'):
+            cancel_btn = self.buttons.button(QDialogButtonBox.Cancel)
+            if cancel_btn:
+                cancel_btn.setText(tr("procurement.po_dialog.btn_close"))
 
     def open_alerts_dialog(self):
         try:
@@ -356,7 +485,7 @@ class PurchaseOrderDialog(BaseDialog):
         """When an alert is double clicked in the dialog, pre-fill the product search box"""
         # التأكد من أن الإدخال مسموح به حالياً
         if not self.add_group.isEnabled():
-            QMessageBox.information(self, "Attention", "Veuillez d'abord valider l'en-tête de la commande.")
+            QMessageBox.information(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.po_dialog.msg_validate_header_first"))
             return
             
         product_name = alert_data.get('Product', '')
@@ -417,7 +546,7 @@ class PurchaseOrderDialog(BaseDialog):
         """When an alert is double clicked, pre-fill the product search box"""
         # التأكد من أن الإدخال مسموح به حالياً
         if not self.add_group.isEnabled():
-            QMessageBox.information(self, "Attention", "Veuillez d'abord valider l'en-tête de la commande.")
+            QMessageBox.information(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.po_dialog.msg_validate_header_first"))
             return
             
         p_item = self.alerts_table.item(row, 0)
@@ -448,7 +577,7 @@ class PurchaseOrderDialog(BaseDialog):
         """Valide les informations de l'en-tête et déverrouille la saisie des produits"""
         if not self.supplier_combo.currentData():
             if not initial_load:
-                QMessageBox.warning(self, "Attention", "Veuillez sélectionner un fournisseur.")
+                QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.po_dialog.msg_select_supplier"))
             return
 
         header_data = {
@@ -469,14 +598,14 @@ class PurchaseOrderDialog(BaseDialog):
                 
                 new_id = po_manager.create_po_header(header_data)
                 if not new_id:
-                    QMessageBox.critical(self, "Erreur", "Impossible de créer la commande.")
+                    QMessageBox.critical(self, tr("common.error"), tr("procurement.po_dialog.msg_create_failed"))
                     return
                 self.po_id = new_id
-                self.setWindowTitle(f"Modifier la Commande #{self.po_id}")
+                self.setWindowTitle(tr("procurement.po_dialog.title_edit", po_id=self.po_id))
             else:
                 success = po_manager.update_po_header(self.po_id, header_data)
                 if not success:
-                    QMessageBox.critical(self, "Erreur", "Impossible de mettre à jour l'en-tête.")
+                    QMessageBox.critical(self, tr("common.error"), tr("procurement.po_dialog.msg_update_header_failed"))
                     return
 
         # Verrouiller l'en-tête
@@ -509,19 +638,32 @@ class PurchaseOrderDialog(BaseDialog):
 
     def update_search_data(self, products_list):
         self.product_data_map = {}
+        self.product_barcode_map = {}
         suggestions = []
         for p in products_list:
             brand = p.get('Manuf_Name') or "---"
-            display_name = f"{p['Product_Name']} ({brand})"
+            bc = str(p.get('Barcode') or "").strip()
+            display_name = f"{p['Product_Name']} ({brand}) [{bc}]" if bc else f"{p['Product_Name']} ({brand})"
             self.product_data_map[display_name] = p
+            self.product_data_map[f"{p['Product_Name']} ({brand})"] = p
+            if bc:
+                for tok in bc.split(","):
+                    clean_tok = tok.strip()
+                    if clean_tok:
+                        self.product_barcode_map[clean_tok] = (display_name, p)
             suggestions.append(display_name)
-        
+
         from PySide6.QtCore import QStringListModel
         self.completer.setModel(QStringListModel(suggestions))
 
     def handle_enter_pressed(self):
         text = self.product_search.text().strip()
         if not text:
+            return
+        if text in self.product_barcode_map:
+            disp, _ = self.product_barcode_map[text]
+            self.product_search.setText(disp)
+            self.on_completer_activated(disp)
             return
         if text in self.product_data_map:
             self.on_completer_activated(text)
@@ -541,25 +683,25 @@ class PurchaseOrderDialog(BaseDialog):
                 
             self.unit_combo.addItems(units)
             self.unit_combo.setCurrentIndex(0)
-            set_enabled_with_reason(self.unit_combo, True, "", "Choisir l'unité de commande")
+            set_enabled_with_reason(self.unit_combo, True, "", tr("procurement.po_dialog.unit_enabled_tooltip"))
             self.qty_spin.setValue(1)
             self.item_note_input.clear()
-            self.add_or_save_btn.setText("+ Ajouter")
+            self.add_or_save_btn.setText(tr("procurement.po_dialog.btn_add"))
             self.editing_row = -1
 
     def handle_add_or_save(self):
         product_text = self.product_search.text().strip()
         if not product_text:
-            QMessageBox.warning(self, "Attention", "Veuillez sélectionner un produit.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.po_dialog.msg_select_product"))
             return
 
         product_data = self.product_data_map.get(product_text)
         if not product_data:
-            QMessageBox.warning(self, "Attention", "Produit non reconnu.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.po_dialog.msg_unknown_product"))
             return
 
         if not self.unit_combo.isEnabled() or self.unit_combo.count() == 0:
-            QMessageBox.warning(self, "Attention", "Aucune unité disponible.")
+            QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.po_dialog.msg_no_unit"))
             return
 
         qty = self.qty_spin.value()
@@ -578,10 +720,10 @@ class PurchaseOrderDialog(BaseDialog):
     def reset_input_fields(self):
         self.product_search.clear()
         self.unit_combo.clear()
-        set_enabled_with_reason(self.unit_combo, False, "Sélectionnez d'abord un produit.")
+        set_enabled_with_reason(self.unit_combo, False, tr("procurement.po_dialog.unit_disabled_reason"))
         self.qty_spin.setValue(1)
         self.item_note_input.clear()
-        self.add_or_save_btn.setText("+ Ajouter")
+        self.add_or_save_btn.setText(tr("procurement.po_dialog.btn_add"))
         self.editing_row = -1
 
     def reload_details_from_db(self):
@@ -598,7 +740,7 @@ class PurchaseOrderDialog(BaseDialog):
         # التحقق من التكرار
         for r in range(self.lines_table.rowCount()):
             if self.lines_table.item(r, 0) and self.lines_table.item(r, 0).data(Qt.UserRole) == product_data['Product_ID']:
-                QMessageBox.information(self, "Information", "Cet article est déjà ajouté.")
+                QMessageBox.information(self, tr("procurement.po_dialog.msg_info_title"), tr("procurement.po_dialog.msg_already_added"))
                 return
 
         final_unit_text = "U" 
@@ -616,7 +758,7 @@ class PurchaseOrderDialog(BaseDialog):
                 'Item_Note': item_note
             }
             if not po_manager.add_po_line(self.po_id, item_data):
-                QMessageBox.critical(self, "Erreur", "Erreur lors de l'ajout de l'article.")
+                QMessageBox.critical(self, tr("common.error"), tr("procurement.po_dialog.msg_add_line_error"))
                 return
             self.reload_details_from_db()
         else:
@@ -638,29 +780,29 @@ class PurchaseOrderDialog(BaseDialog):
                 total_amount += line_total
                 
         if total_rows == 0 or known_count == 0:
-            self.lbl_estimated_total.setText("Montant Total Estimé (TTC) : ---")
+            self.lbl_estimated_total.setText(tr("procurement.po_dialog.total_none"))
             self.lbl_estimated_total.setStyleSheet(
                 f"font-weight: 700; font-size: 13px; color: {TEXT_MUTED}; "
                 f"background-color: {SUBTLE_BG}; border: 1px solid {BORDER_HAIRLINE}; "
                 "border-radius: 6px; padding: 8px 15px;"
             )
-            self.lbl_estimated_total.setToolTip("Aucun prix d'achat enregistré dans le stock pour les articles actuels.")
+            self.lbl_estimated_total.setToolTip(tr("procurement.po_dialog.tooltip_total_none"))
         elif known_count < total_rows:
-            self.lbl_estimated_total.setText(f"Montant Total Estimé (TTC) : > {format_money(total_amount, 'DA')}")
+            self.lbl_estimated_total.setText(tr("procurement.po_dialog.total_partial", amount=format_money(total_amount, 'DA')))
             self.lbl_estimated_total.setStyleSheet(
                 f"font-weight: 700; font-size: 13px; color: {STATUS_WARN}; "
                 f"background-color: {STATUS_WARN_BG}; border: 1px solid {STATUS_WARN_BORDER}; "
                 "border-radius: 6px; padding: 8px 15px;"
             )
-            self.lbl_estimated_total.setToolTip(f"Estimation partielle ({known_count}/{total_rows} articles ont un prix en stock). Le montant final sera supérieur.")
+            self.lbl_estimated_total.setToolTip(tr("procurement.po_dialog.tooltip_total_partial", known=known_count, total=total_rows))
         else:
-            self.lbl_estimated_total.setText(f"Montant Total Estimé (TTC) : {format_money(total_amount, 'DA')}")
+            self.lbl_estimated_total.setText(tr("procurement.po_dialog.total_exact", amount=format_money(total_amount, 'DA')))
             self.lbl_estimated_total.setStyleSheet(
                 f"font-weight: 700; font-size: 13px; color: {STATUS_SUCCESS}; "
                 "background-color: #ECFDF5; border: 1px solid #A7F3D0; "
                 "border-radius: 6px; padding: 8px 15px;"
             )
-            self.lbl_estimated_total.setToolTip("Montant estimé calculé d'après les derniers prix d'achat enregistrés dans le stock (TVA et remises incluses).")
+            self.lbl_estimated_total.setToolTip(tr("procurement.po_dialog.tooltip_total_exact"))
 
     def _add_line_to_ui(self, product_data, qty, final_unit_text, item_note, detail_id=None):
         row = self.lines_table.rowCount()
@@ -732,24 +874,24 @@ class PurchaseOrderDialog(BaseDialog):
     def edit_selected_line(self):
         row = self.lines_table.currentRow()
         if row < 0:
-            QMessageBox.information(self, "Information", "Veuillez sélectionner un article.")
+            QMessageBox.information(self, tr("procurement.po_dialog.msg_info_title"), tr("procurement.po_dialog.msg_select_line"))
             return
         self.edit_line(row)
 
     def delete_selected_line(self):
         row = self.lines_table.currentRow()
         if row < 0:
-            QMessageBox.information(self, "Information", "Veuillez sélectionner un article.")
+            QMessageBox.information(self, tr("procurement.po_dialog.msg_info_title"), tr("procurement.po_dialog.msg_select_line"))
             return
 
-        reply = QMessageBox.question(self, "Confirmation", "Supprimer cet article ?")
+        reply = QMessageBox.question(self, tr("common.confirm"), tr("procurement.po_dialog.msg_confirm_delete_line"))
         if reply == QMessageBox.Yes:
             product_item = self.lines_table.item(row, 0)
             detail_id = product_item.data(Qt.UserRole + 1) if product_item else None
             
             if hasattr(self.parent(), 'manager') and detail_id:
                 if not self.parent().manager.po.delete_po_line(detail_id):
-                    QMessageBox.critical(self, "Erreur", "Erreur lors de la suppression.")
+                    QMessageBox.critical(self, tr("common.error"), tr("procurement.po_dialog.msg_delete_line_error"))
                     return
                 self.reload_details_from_db()
             else:
@@ -791,7 +933,7 @@ class PurchaseOrderDialog(BaseDialog):
         self.qty_spin.setValue(int(self.lines_table.item(row, 3).text() or 1))
         self.item_note_input.setText(self.lines_table.item(row, 6).text() or "")
 
-        self.add_or_save_btn.setText("Enregistrer")
+        self.add_or_save_btn.setText(tr("procurement.po_dialog.btn_save_line"))
         self.editing_row = row
 
     def update_line(self, row, qty, unit, note):
@@ -806,7 +948,7 @@ class PurchaseOrderDialog(BaseDialog):
                 'Item_Note': note
             }
             if not po_manager.update_po_line(detail_id, item_data):
-                QMessageBox.critical(self, "Erreur", "Erreur lors de la mise à jour.")
+                QMessageBox.critical(self, tr("common.error"), tr("procurement.po_dialog.msg_update_line_error"))
                 return
             self.reload_details_from_db()
         else:
@@ -877,7 +1019,7 @@ class PurchaseOrderDialog(BaseDialog):
         save_btn = self.buttons.button(QDialogButtonBox.Save)
         if save_btn: save_btn.setVisible(False)
         cancel_btn = self.buttons.button(QDialogButtonBox.Cancel)
-        if cancel_btn: cancel_btn.setText("Fermer")
+        if cancel_btn: cancel_btn.setText(tr("procurement.po_dialog.btn_close"))
 
     def populate_form(self, details_only=False):
         if not self.data: return

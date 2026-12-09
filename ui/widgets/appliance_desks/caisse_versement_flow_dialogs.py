@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from ui.widgets.appliance_desks._theme import (
@@ -78,10 +79,12 @@ class VersementTypeChoiceDialog(QDialog):
         self.virtual_balance = max(0.0, float(virtual_balance or 0.0))
         self.selected_type: Optional[str] = None
 
-        self.setWindowTitle("Utiliser Versement — Type de Solde")
-        self.setFixedWidth(460)
+        self.setMinimumWidth(340)
+        self.resize(460, 350)
         self.setModal(True)
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         _center_dialog_on_screen(self)
 
     def showEvent(self, event) -> None:
@@ -105,19 +108,19 @@ class VersementTypeChoiceDialog(QDialog):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(14)
 
-        hdr = QLabel("Choisir le type de Versement")
-        hdr.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {TEXT_PRIMARY};")
-        layout.addWidget(hdr)
+        self.hdr_lbl = QLabel()
+        self.hdr_lbl.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {TEXT_PRIMARY};")
+        layout.addWidget(self.hdr_lbl)
 
-        sub = QLabel(f"Client : <b>{self.client_name}</b> — Sélectionnez le solde à utiliser :")
-        sub.setWordWrap(True)
-        sub.setStyleSheet(f"font-size: 12.5px; color: {TEXT_BODY};")
-        layout.addWidget(sub)
+        self.sub_lbl = QLabel()
+        self.sub_lbl.setWordWrap(True)
+        self.sub_lbl.setStyleSheet(f"font-size: 12.5px; color: {TEXT_BODY};")
+        layout.addWidget(self.sub_lbl)
 
         cards_row = QHBoxLayout()
         cards_row.setSpacing(12)
 
-        self.btn_real = QPushButton(f"Versement Réel\n{format_money(self.real_balance)} DA")
+        self.btn_real = QPushButton()
         self.btn_real.setObjectName("BtnChooseVersementReal")
         self.btn_real.setIcon(get_duotone_icon("pay_cash", 24))
         self.btn_real.setIconSize(QSize(24, 24))
@@ -142,7 +145,7 @@ class VersementTypeChoiceDialog(QDialog):
         self.btn_real.clicked.connect(lambda: self._select_type("REAL"))
         cards_row.addWidget(self.btn_real, 1)
 
-        self.btn_virtual = QPushButton(f"Versement Virtuel\n{format_money(self.virtual_balance)} DA")
+        self.btn_virtual = QPushButton()
         self.btn_virtual.setObjectName("BtnChooseVersementVirtual")
         self.btn_virtual.setIcon(get_duotone_icon("return_arrow", 24))
         self.btn_virtual.setIconSize(QSize(24, 24))
@@ -171,13 +174,22 @@ class VersementTypeChoiceDialog(QDialog):
 
         footer = QHBoxLayout()
         footer.addStretch()
-        self.btn_cancel = QPushButton("Annuler")
+        self.btn_cancel = QPushButton()
         self.btn_cancel.setCursor(Qt.PointingHandCursor)
         self.btn_cancel.setFixedHeight(38)
         self.btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_cancel.clicked.connect(self.reject)
         footer.addWidget(self.btn_cancel)
         layout.addLayout(footer)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.versement_flow.choice_title"))
+        self.hdr_lbl.setText(tr("desks.versement_flow.choice_header"))
+        self.sub_lbl.setText(tr("desks.versement_flow.choice_sub", client=self.client_name))
+        self.btn_real.setText(tr("desks.versement_flow.btn_real", amount=format_money(self.real_balance)))
+        self.btn_virtual.setText(tr("desks.versement_flow.btn_virtual", amount=format_money(self.virtual_balance)))
+        self.btn_cancel.setText(tr("desks.versement_flow.btn_cancel"))
 
     def _select_type(self, versement_type: str) -> None:
         self.selected_type = versement_type
@@ -199,16 +211,22 @@ class VersementAmountApplyDialog(QDialog):
         super().__init__(parent)
         self.client_name = str(client_name or "").strip() or "Client"
         self.versement_type = "VIRTUAL" if str(versement_type).upper() == "VIRTUAL" else "REAL"
-        self.type_label = "Versement Virtuel" if self.versement_type == "VIRTUAL" else "Versement Réel"
         self.available_balance = max(0.0, float(available_balance or 0.0))
         self.order_due = max(0.0, float(order_due or 0.0))
         self.applied_amount: float = 0.0
 
-        self.setWindowTitle(f"Montant à déduire — {self.type_label}")
-        self.setFixedWidth(460)
+        self.setMinimumWidth(340)
+        self.resize(460, 350)
         self.setModal(True)
         self._init_ui(initial_amount)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         _center_dialog_on_screen(self)
+
+    @property
+    def type_label(self) -> str:
+        key = "desks.versement_flow.type_virtual" if self.versement_type == "VIRTUAL" else "desks.versement_flow.type_real"
+        return tr(key)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -231,9 +249,9 @@ class VersementAmountApplyDialog(QDialog):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
 
-        title = QLabel(f"Utiliser : {self.type_label}")
-        title.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {BRAND_TEAL};")
-        layout.addWidget(title)
+        self.title_lbl = QLabel()
+        self.title_lbl.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {BRAND_TEAL};")
+        layout.addWidget(self.title_lbl)
 
         summary_card = QFrame()
         summary_card.setObjectName("VersementApplySummaryCard")
@@ -252,18 +270,14 @@ class VersementAmountApplyDialog(QDialog):
         s_layout.setContentsMargins(12, 10, 12, 10)
         s_layout.setSpacing(4)
 
-        lbl_info = QLabel(
-            f"Client : <b>{self.client_name}</b><br>"
-            f"Solde {self.type_label} disponible : <b style='color:{BRAND_TEAL};'>{format_money(self.available_balance)} DA</b><br>"
-            f"Montant à payer sur le bon : <b>{format_money(self.order_due)} DA</b>"
-        )
-        lbl_info.setStyleSheet(f"font-size: 12.5px; color: {TEXT_BODY}; line-height: 1.4;")
-        s_layout.addWidget(lbl_info)
+        self.lbl_info = QLabel()
+        self.lbl_info.setStyleSheet(f"font-size: 12.5px; color: {TEXT_BODY}; line-height: 1.4;")
+        s_layout.addWidget(self.lbl_info)
         layout.addWidget(summary_card)
 
-        lbl_input = QLabel("Montant à déduire pour ce paiement (DA) :")
-        lbl_input.setStyleSheet(f"font-size: 12.5px; font-weight: 700; color: {TEXT_BODY};")
-        layout.addWidget(lbl_input)
+        self.lbl_input = QLabel()
+        self.lbl_input.setStyleSheet(f"font-size: 12.5px; font-weight: 700; color: {TEXT_BODY};")
+        layout.addWidget(self.lbl_input)
 
         amt_row = QHBoxLayout()
         amt_row.setSpacing(8)
@@ -284,7 +298,7 @@ class VersementAmountApplyDialog(QDialog):
         self.txt_amount.selectAll()
         amt_row.addWidget(self.txt_amount, 1)
 
-        self.btn_max = QPushButton("Max")
+        self.btn_max = QPushButton()
         self.btn_max.setCursor(Qt.PointingHandCursor)
         self.btn_max.setFixedHeight(44)
         self.btn_max.setStyleSheet(SLATE_OUTLINE_QSS)
@@ -336,14 +350,14 @@ class VersementAmountApplyDialog(QDialog):
         btn_row.setSpacing(10)
         btn_row.addStretch()
 
-        self.btn_cancel = QPushButton("Annuler")
+        self.btn_cancel = QPushButton()
         self.btn_cancel.setCursor(Qt.PointingHandCursor)
         self.btn_cancel.setFixedHeight(40)
         self.btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_cancel.clicked.connect(self.reject)
         btn_row.addWidget(self.btn_cancel)
 
-        self.btn_confirm = QPushButton("Appliquer ce montant")
+        self.btn_confirm = QPushButton()
         self.btn_confirm.setObjectName("BtnConfirmVersementApply")
         self.btn_confirm.setCursor(Qt.PointingHandCursor)
         self.btn_confirm.setFixedHeight(40)
@@ -352,6 +366,27 @@ class VersementAmountApplyDialog(QDialog):
         btn_row.addWidget(self.btn_confirm)
         layout.addLayout(btn_row)
 
+        self._recalculate_preview()
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        tl = self.type_label
+        self.setWindowTitle(tr("desks.versement_flow.apply_title", type_label=tl))
+        self.title_lbl.setText(tr("desks.versement_flow.apply_header", type_label=tl))
+        self.lbl_info.setText(
+            tr(
+                "desks.versement_flow.apply_summary",
+                client=self.client_name,
+                type_label=tl,
+                color=BRAND_TEAL,
+                avail=format_money(self.available_balance),
+                due=format_money(self.order_due),
+            )
+        )
+        self.lbl_input.setText(tr("desks.versement_flow.apply_lbl_input"))
+        self.btn_max.setText(tr("desks.versement_flow.btn_max"))
+        self.btn_cancel.setText(tr("desks.versement_flow.btn_cancel"))
+        self.btn_confirm.setText(tr("desks.versement_flow.btn_confirm"))
         self._recalculate_preview()
 
     def _fill_max(self) -> None:
@@ -364,28 +399,30 @@ class VersementAmountApplyDialog(QDialog):
         amt = _parse_decimal_input(self.txt_amount.text())
         rem_client = max(0.0, self.available_balance - amt)
         rem_order = max(0.0, self.order_due - amt)
+        tl = self.type_label
 
         self.lbl_client_remaining.setText(
-            f"Solde client restant (الباقي) : {format_money(rem_client)} DA"
+            tr("desks.versement_flow.lbl_client_remaining", amount=format_money(rem_client))
         )
         self.lbl_order_remaining.setText(
-            f"Reste à payer sur la commande : {format_money(rem_order)} DA"
+            tr("desks.versement_flow.lbl_order_remaining", amount=format_money(rem_order))
         )
 
         err_msg = ""
         if self.available_balance <= 0.0:
-            err_msg = f"Le solde {self.type_label} du client est à 0,00 DA."
+            err_msg = tr("desks.versement_flow.err_zero_balance", type_label=tl)
         elif amt <= 0.0:
-            err_msg = "Veuillez saisir un montant strictement supérieur à 0 DA."
+            err_msg = tr("desks.versement_flow.err_amount_zero")
         elif amt > self.available_balance + 0.01:
-            err_msg = (
-                f"Le montant dépasse le solde {self.type_label} disponible "
-                f"({format_money(self.available_balance)} DA)."
+            err_msg = tr(
+                "desks.versement_flow.err_exceeds_balance",
+                type_label=tl,
+                avail=format_money(self.available_balance),
             )
         elif amt > self.order_due + 0.01:
-            err_msg = (
-                f"Le montant dépasse le montant de la commande "
-                f"({format_money(self.order_due)} DA)."
+            err_msg = tr(
+                "desks.versement_flow.err_exceeds_order",
+                due=format_money(self.order_due),
             )
 
         if err_msg:
@@ -402,7 +439,7 @@ class VersementAmountApplyDialog(QDialog):
             )
             self.lbl_error.setVisible(False)
             self.btn_confirm.setEnabled(True)
-            self.btn_confirm.setToolTip("Valider et encaisser le versement")
+            self.btn_confirm.setToolTip(tr("desks.versement_flow.confirm_tooltip"))
 
     def _confirm(self) -> None:
         self._recalculate_preview()
