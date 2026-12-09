@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from i18n import get_translator, is_rtl, tr
 from ui.icons import get_duotone_icon
-from .jijel_locations import attach_jijel_location_completer
+from .jijel_locations import JijelLocationPicker
 from .quick_client_dialog import QuickClientDialog
 
 
@@ -298,11 +298,10 @@ class OrderClientDialog(QDialog):
         search_grid.addWidget(self.txt_client_phone, 4, 1)
 
         self.lbl_delivery_loc = QLabel()
-        search_grid.addWidget(self.lbl_delivery_loc, 5, 0)
-        self.txt_delivery_addr = QLineEdit()
-        self.txt_delivery_addr.setClearButtonEnabled(True)
-        attach_jijel_location_completer(self.txt_delivery_addr)
-        search_grid.addWidget(self.txt_delivery_addr, 5, 1)
+        search_grid.addWidget(self.lbl_delivery_loc, 5, 0, Qt.AlignTop)
+        self.location_picker = JijelLocationPicker(self)
+        self.txt_delivery_addr = self.location_picker.line_edit
+        search_grid.addWidget(self.location_picker, 5, 1)
 
         layout.addLayout(search_grid)
 

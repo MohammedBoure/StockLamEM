@@ -33,7 +33,7 @@ from ui.widgets.appliance_desks._theme import (
     BRAND_TEAL,
     CANVAS_BG,
     CARD_BG,
-    PRIMARY_CTA_QSS,
+    SLATE_OUTLINE_QSS,
     SUBTLE_BG,
     TEXT_BODY,
     TEXT_PRIMARY,
@@ -86,38 +86,39 @@ class ApplianceWorkflowTab(QWidget):
         layout.setContentsMargins(10, 8, 10, 8)
         layout.setSpacing(0)
 
-        # Flat underline sub-desk tabs matching global/SAV clean aesthetic
+        # Minimalist underline sub-desk tabs with generous touch-friendly hit area
         self.desk_tabs = QTabWidget(self)
         self.desk_tabs.setDocumentMode(True)
         self.desk_tabs.setIconSize(QSize(16, 16))
         self.desk_tabs.setStyleSheet(f"""
             QTabWidget::pane {{
                 border: none;
-                border-top: 1px solid #DCDFE6;
-                background: {CARD_BG};
+                border-top: 1px solid {BORDER_SUBTLE};
+                background: {CANVAS_BG};
                 top: -1px;
-                padding-top: 6px;
+                padding-top: 8px;
             }}
             QTabBar::tab {{
                 background: transparent;
                 color: {TEXT_BODY};
                 border: none;
                 border-bottom: 2px solid transparent;
-                padding: 8px 16px;
-                margin-right: 6px;
-                font-size: 12.5px;
-                font-weight: 700;
-                min-height: 20px;
+                padding: 10px 18px;
+                margin-right: 4px;
+                font-size: 13px;
+                font-weight: 600;
+                min-height: 22px;
             }}
             QTabBar::tab:selected {{
                 background: transparent;
                 color: {BRAND_TEAL};
-                border-bottom: 2px solid {BRAND_TEAL};
+                font-weight: 700;
+                border-bottom: 2.5px solid {BRAND_TEAL};
             }}
             QTabBar::tab:hover:!selected {{
                 background: {SUBTLE_BG};
                 color: {TEXT_PRIMARY};
-                border-bottom: 2px solid #CED4DA;
+                border-radius: 6px 6px 0 0;
             }}
         """)
 
@@ -126,28 +127,16 @@ class ApplianceWorkflowTab(QWidget):
         corner_frame.setObjectName("WorkflowCornerWidget")
         corner_frame.setStyleSheet("QWidget#WorkflowCornerWidget { background: transparent; border: none; }")
         corner_layout = QHBoxLayout(corner_frame)
-        corner_layout.setContentsMargins(0, 0, 2, 5)
+        corner_layout.setContentsMargins(0, 0, 2, 6)
         corner_layout.setSpacing(6)
 
         self.refresh_all_btn = QPushButton("Actualiser")
-        self.refresh_all_btn.setIcon(get_duotone_icon("refresh_white", 16))
+        self.refresh_all_btn.setIcon(get_duotone_icon("refresh", 16))
         self.refresh_all_btn.setIconSize(QSize(16, 16))
         self.refresh_all_btn.setCursor(Qt.PointingHandCursor)
-        self.refresh_all_btn.setFixedHeight(30)
+        self.refresh_all_btn.setFixedHeight(34)
         self.refresh_all_btn.setToolTip("Actualiser tous les bureaux (Commandes, Caisse, Sortie Magasin)")
-        self.refresh_all_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {BRAND_TEAL};
-                color: #FFFFFF;
-                font-weight: 700;
-                border: none;
-                border-radius: 4px;
-                padding: 0 14px;
-                font-size: 11.5px;
-            }}
-            QPushButton:hover {{ background-color: #005A57; }}
-            QPushButton:pressed {{ background-color: #003D3A; }}
-        """)
+        self.refresh_all_btn.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { padding: 0 14px; font-size: 12px; }")
         self.refresh_all_btn.clicked.connect(self.refresh_all_desks)
         corner_layout.addWidget(self.refresh_all_btn)
         self.desk_tabs.setCornerWidget(corner_frame, Qt.TopRightCorner)

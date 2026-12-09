@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
-from .jijel_locations import attach_jijel_location_completer
+from .jijel_locations import JijelLocationPicker
 
 
 _METHOD_OPTIONS = [
@@ -228,11 +228,10 @@ class OrderPaymentConfirmationDialog(QDialog):
         self.lbl_loc = QLabel()
         layout.addWidget(self.lbl_loc)
 
-        self.txt_shipping_location = QLineEdit()
-        self.txt_shipping_location.setClearButtonEnabled(True)
-        attach_jijel_location_completer(self.txt_shipping_location)
+        self.location_picker = JijelLocationPicker(self)
+        self.txt_shipping_location = self.location_picker.line_edit
         self.txt_shipping_location.setText(self._initial_address)
-        layout.addWidget(self.txt_shipping_location)
+        layout.addWidget(self.location_picker)
 
         self.lbl_mobile_loc_hint = QLabel()
         self.lbl_mobile_loc_hint.setStyleSheet("font-size: 11px; font-weight: 600; color: #007572;")

@@ -91,3 +91,88 @@ DIALOG_BASE_QSS = f"""
     }}
     {CHECKBOX_QSS}
 """
+
+# ---------------------------------------------------------------------------
+# Minimalist Calm Surface & Touch-Ready POS Tokens (Caisse / Bureaux)
+# ---------------------------------------------------------------------------
+CLEAN_PANEL_QSS = f"""
+    background-color: {CARD_BG};
+    border: 1px solid {BORDER_SUBTLE};
+    border-radius: 8px;
+"""
+
+TOUCH_FILTER_CHIP_QSS = f"""
+    QPushButton {{
+        background-color: {CARD_BG};
+        color: {TEXT_BODY};
+        border: 1px solid {BORDER_SUBTLE};
+        border-radius: 8px;
+        padding: 0 12px;
+        font-size: 12px;
+        font-weight: 600;
+        min-height: 38px;
+    }}
+    QPushButton:hover {{
+        background-color: {SUBTLE_BG};
+        border-color: {BORDER_CONTROL};
+        color: {TEXT_PRIMARY};
+    }}
+    QPushButton:checked {{
+        background-color: {BRAND_TEAL_TINT};
+        color: {BRAND_TEAL};
+        border: 1.5px solid {BRAND_TEAL};
+        font-weight: 700;
+    }}
+"""
+
+TOUCH_NUMPAD_BTN_QSS = f"""
+    QPushButton {{
+        background-color: {CARD_BG};
+        color: {TEXT_PRIMARY};
+        border: 1px solid {BORDER_SUBTLE};
+        border-radius: 8px;
+        font-size: 17px;
+        font-weight: 700;
+        min-height: 46px;
+    }}
+    QPushButton:hover {{
+        background-color: {SUBTLE_BG};
+        border-color: {BORDER_CONTROL};
+    }}
+    QPushButton:pressed {{
+        background-color: {BRAND_TEAL_TINT};
+        border-color: {BRAND_TEAL};
+        color: {BRAND_TEAL};
+    }}
+    QPushButton:disabled {{
+        background-color: {SUBTLE_BG};
+        color: {TEXT_MUTED};
+        border-color: {BORDER_SUBTLE};
+    }}
+"""
+
+TOUCH_NUMPAD_ACCENT_BTN_QSS = f"""
+    QPushButton {{
+        background-color: {SUBTLE_BG};
+        color: {TEXT_BODY};
+        border: 1px solid {BORDER_CONTROL};
+        border-radius: 8px;
+        font-size: 14px;
+        font-weight: 700;
+        min-height: 46px;
+    }}
+    QPushButton:hover {{
+        background-color: {BRAND_TEAL_TINT};
+        color: {BRAND_TEAL};
+        border-color: {BRAND_TEAL};
+    }}
+    QPushButton:pressed {{
+        background-color: {BRAND_TEAL};
+        color: #FFFFFF;
+    }}
+    QPushButton:disabled {{
+        background-color: {SUBTLE_BG};
+        color: {TEXT_MUTED};
+        border-color: {BORDER_SUBTLE};
+    }}
+"""
