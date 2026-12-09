@@ -2168,6 +2168,17 @@ class OrderDeskWidget(QWidget):
         header_row.addWidget(btn_clear)
         layout.addLayout(header_row)
 
+        # Compact delivery / client badge shown when mobile or session specifies a delivery location
+        self.lbl_cart_delivery_badge = QLabel()
+        self.lbl_cart_delivery_badge.setObjectName("OrderCartDeliveryBadge")
+        self.lbl_cart_delivery_badge.setWordWrap(True)
+        self.lbl_cart_delivery_badge.setStyleSheet(
+            "background-color: #E8F8F5; color: #005A57; border: 1px solid #99F6E4; "
+            "border-radius: 6px; padding: 4px 10px; font-size: 11px; font-weight: 700;"
+        )
+        self.lbl_cart_delivery_badge.setVisible(False)
+        layout.addWidget(self.lbl_cart_delivery_badge)
+
         # Cart Items Table (7 columns: Désignation, Réf, Code-barres, Qté, Prix U., Total TTC, Suppr.)
         self.cart_table = QTableWidget(0, 7)
         self.cart_table.setObjectName("OrderCartTable")
@@ -2988,6 +2999,7 @@ class OrderDeskWidget(QWidget):
             self._update_tab_label(sid)
             if sid == self._active_session_id:
                 self.lbl_cart_header.setText(tr("desks.order.cart_header", label=sdata["label"]))
+                self._refresh_session_delivery_badge(sid)
                 self._refresh_cart_ui()
 
     def _on_session_tab_context_menu(self, pos) -> None:
@@ -3050,6 +3062,7 @@ class OrderDeskWidget(QWidget):
         sdata["has_event"] = False
         self._apply_session_tab_visuals(idx, sid)
         self.lbl_cart_header.setText(tr("desks.order.cart_header", label=sdata["label"]))
+        self._refresh_session_delivery_badge(sid)
         if hasattr(self, "lbl_scanner_status"):
             edit_meta = sdata.get("edit_order")
             if edit_meta:
@@ -3757,6 +3770,139 @@ class OrderDeskWidget(QWidget):
         return {
             "success": True,
             "message": msg,
+            "session": self._serialize_session_snapshot(session_id),
+        }
+
+    def _refresh_session_delivery_badge(self, sid: Optional[str] = None) -> None:
+        """Displays client phone & delivery location directly on the Order Desk cart header."""
+        if not hasattr(self, "lbl_cart_delivery_badge") or self.lbl_cart_delivery_badge is None:
+            return
+        target_sid = sid or getattr(self, "_active_session_id", None)
+        sdata = self._sessions.get(target_sid) if target_sid else None
+        if not sdata:
+            self.lbl_cart_delivery_badge.setVisible(False)
+            return
+        cname = str(sdata.get("client_name") or "").strip()
+        cphone = str(sdata.get("client_phone") or "").strip()
+        addr = str(sdata.get("delivery_address") or "").strip()
+        parts = []
+        if cname:
+            parts.append(f"👤 {cname}")
+        if cphone:
+            parts.append(f"📞 {cphone}")
+        if addr:
+            parts.append(f"📍 {addr}")
+        if parts:
+            self.lbl_cart_delivery_badge.setText("   •   ".join(parts))
+            self.lbl_cart_delivery_badge.setVisible(True)
+        else:
+            self.lbl_cart_delivery_badge.clear()
+            self.lbl_cart_delivery_badge.setVisible(False)
+
+    def delete_mobile_session(
+        self,
+        session_id: str,
+        actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Supprime réellement une session Commandes depuis l'app mobile."""
+        if session_id not in self._sessions:
+            return {
+                "success": False,
+                "message": tr("desks.order.mobile_session_not_found", session_id=session_id),
+            }
+
+        label = str(self._sessions[session_id].get("label") or session_id)
+        was_only_session = len(self._sessions) <= 1
+
+        if hasattr(self, "session_tab_bar"):
+            self._close_session_by_id(session_id, force=True)
+        else:
+            if was_only_session:
+                self._clear_session_cart(session_id)
+            else:
+                del self._sessions[session_id]
+                if getattr(self, "_active_session_id", None) == session_id:
+                    self._active_session_id = next(iter(self._sessions.keys()), None)
+
+        if hasattr(self, "lbl_scanner_status"):
+            who = f" ({actor})" if actor else ""
+            detail = (
+                f"Session « {label} » réinitialisée"
+                if was_only_session
+                else f"Session « {label} » supprimée"
+            )
+            self.lbl_scanner_status.setText(f"Mobile{who} : {detail}")
+
+        return {
+            "success": True,
+            "message": f"Session « {label} » supprimée.",
+            "sessions": self.get_mobile_sessions_snapshot(),
+        }
+
+    def update_mobile_session_client(
+        self,
+        session_id: str,
+        client_id: Optional[int] = None,
+        client_name: Optional[str] = None,
+        client_phone: Optional[str] = None,
+        delivery_address: Optional[str] = None,
+        actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Assigne ou met à jour le client et le lieu de livraison d'une session depuis le mobile."""
+        if session_id not in self._sessions:
+            return {
+                "success": False,
+                "message": tr("desks.order.mobile_session_not_found", session_id=session_id),
+            }
+
+        sdata = self._sessions[session_id]
+        parsed_cid = int(client_id) if client_id else None
+        clean_cname = str(client_name or "").strip()
+        clean_cphone = str(client_phone or "").strip()
+        clean_addr = str(delivery_address or "").strip()
+
+        if not clean_cname and parsed_cid is not None:
+            resolved_name = self._resolve_session_client_name(parsed_cid)
+            if resolved_name and resolved_name.lower() not in ("client divers", "client comptoir", "client standard"):
+                clean_cname = resolved_name
+
+        sdata["client_id"] = parsed_cid
+        sdata["client_name"] = clean_cname
+        sdata["client_phone"] = clean_cphone
+        sdata["delivery_address"] = clean_addr
+        sdata["source"] = "mobile"
+
+        if clean_cname and not sdata.get("has_custom_label"):
+            sdata["label"] = clean_cname
+        elif not clean_cname and not sdata.get("has_custom_label"):
+            sdata["label"] = sdata.get("default_label") or session_id
+
+        # Refresh clients cache in case a new client was just created from mobile
+        if parsed_cid is not None and hasattr(self, "_load_clients_cache"):
+            try:
+                self._load_clients_cache()
+            except Exception:
+                pass
+
+        self._update_tab_label(session_id)
+        if session_id == getattr(self, "_active_session_id", None):
+            if hasattr(self, "lbl_cart_header"):
+                self.lbl_cart_header.setText(tr("desks.order.cart_header", label=sdata["label"]))
+            self._refresh_session_delivery_badge(session_id)
+            self._refresh_cart_ui()
+        else:
+            self._mark_session_event(session_id)
+
+        if hasattr(self, "lbl_scanner_status"):
+            who = f" ({actor})" if actor else ""
+            loc_suffix = f" • 📍 {clean_addr}" if clean_addr else ""
+            self.lbl_scanner_status.setText(
+                f"Mobile{who} : Client mis à jour sur « {sdata['label']} »{loc_suffix}"
+            )
+
+        return {
+            "success": True,
+            "message": f"Client / lieu mis à jour pour « {sdata['label']} ».",
             "session": self._serialize_session_snapshot(session_id),
         }
 

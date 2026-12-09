@@ -185,6 +185,8 @@ class OrderClient {
     required this.clientId,
     required this.fullName,
     required this.phone,
+    this.address = '',
+    this.city = '',
     required this.priceTier,
   });
 
@@ -193,6 +195,8 @@ class OrderClient {
       clientId: (json['client_id'] as num?)?.toInt() ?? 1,
       fullName: json['full_name'] as String? ?? 'Client Divers',
       phone: json['phone'] as String? ?? '',
+      address: json['address'] as String? ?? '',
+      city: json['city'] as String? ?? '',
       priceTier: json['price_tier'] as String? ?? 'Prix_1',
     );
   }
@@ -200,6 +204,8 @@ class OrderClient {
   final int clientId;
   final String fullName;
   final String phone;
+  final String address;
+  final String city;
   final String priceTier;
 }
 

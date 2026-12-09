@@ -15,19 +15,80 @@ def list_clients(data_manager: Any, search: str = "", limit: int = 50) -> List[D
     q = str(search or "").strip().lower()
     results: List[Dict[str, Any]] = []
     for c in raw:
-        name = str(c.get("Full_Name") or "")
-        phone = str(c.get("Phone") or "")
-        if q and q not in name.lower() and q not in phone.lower():
+        name = str(c.get("Client_Name") or c.get("Full_Name") or "").strip()
+        phone = str(c.get("Phone") or "").strip()
+        address = str(c.get("Address") or "").strip()
+        city = str(c.get("City") or "").strip()
+        if q and q not in name.lower() and q not in phone.lower() and q not in address.lower():
             continue
         results.append({
             "client_id": int(c.get("Client_ID") or 0),
             "full_name": name,
             "phone": phone,
+            "address": address,
+            "city": city,
             "price_tier": str(c.get("Price_Tier") or "Prix_1"),
         })
         if len(results) >= max(1, int(limit or 50)):
             break
     return results
+
+
+def create_client(
+    data_manager: Any,
+    name: str,
+    phone: str = "",
+    address: str = "",
+    city: str = "Jijel",
+    price_tier: str = "Prix_1",
+) -> Dict[str, Any]:
+    """Crée rapidement un client en base depuis l'application mobile."""
+    clean_name = str(name or "").strip()
+    if not clean_name:
+        return {"success": False, "message": "Le nom du client est obligatoire."}
+
+    clients_mgr = getattr(data_manager, "clients", None)
+    if clients_mgr is None or not hasattr(clients_mgr, "add_client"):
+        return {"success": False, "message": "Gestionnaire clients indisponible."}
+
+    clean_phone = str(phone or "").strip() or None
+    clean_addr = str(address or "").strip() or None
+    clean_city = str(city or "").strip() or "Jijel"
+    clean_tier = str(price_tier or "Prix_1").strip() or "Prix_1"
+
+    new_id = clients_mgr.add_client(
+        name=clean_name,
+        phone=clean_phone,
+        address=clean_addr,
+        city=clean_city,
+        price_tier=clean_tier,
+    )
+    if not new_id:
+        # Check if client already exists by exact name
+        existing = list_clients(data_manager, search=clean_name, limit=10)
+        for c in existing:
+            if c["full_name"].strip().lower() == clean_name.lower():
+                return {
+                    "success": True,
+                    "created": False,
+                    "message": f"Client « {clean_name} » déjà existant, sélectionné.",
+                    "client": c,
+                }
+        return {"success": False, "message": "Impossible d'enregistrer le client."}
+
+    return {
+        "success": True,
+        "created": True,
+        "message": f"Client « {clean_name} » créé avec succès.",
+        "client": {
+            "client_id": int(new_id),
+            "full_name": clean_name,
+            "phone": clean_phone or "",
+            "address": clean_addr or "",
+            "city": clean_city,
+            "price_tier": clean_tier,
+        },
+    }
 
 
 def search_catalog(data_manager: Any, search: str = "", limit: int = 30) -> List[Dict[str, Any]]:

@@ -35,7 +35,11 @@ from .services.inventory_count_service import (
     update_session_line_quantity,
 )
 from .services.location_service import get_locations
-from .services.order_session_service import list_clients as list_order_clients, search_catalog as search_order_catalog
+from .services.order_session_service import (
+    create_client as create_order_client,
+    list_clients as list_order_clients,
+    search_catalog as search_order_catalog,
+)
 
 
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):
@@ -351,7 +355,27 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                 self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
             return
 
-        # 2b. Sessions de Commandes (Créer une session / Ajouter un produit à une session)
+        # 2b. Sessions de Commandes (Créer une session / Clients / Supprimer / Ajouter produit)
+        if path == "/api/order-sessions/clients":
+            try:
+                data = self._read_body()
+                result = create_order_client(
+                    data_manager=self.data_manager,
+                    name=data.get("full_name") or data.get("name") or data.get("client_name") or "",
+                    phone=data.get("phone") or data.get("client_phone") or "",
+                    address=data.get("address") or data.get("delivery_address") or "",
+                    city=data.get("city") or "Jijel",
+                    price_tier=data.get("price_tier") or "Prix_1",
+                )
+                http_status = HTTPStatus.CREATED if result.get("success") else HTTPStatus.BAD_REQUEST
+                self._send_json(http_status, result)
+            except json.JSONDecodeError:
+                self._send_error(HTTPStatus.BAD_REQUEST, "Corps JSON invalide.")
+            except Exception as exc:
+                logging.exception("Erreur création client mobile API")
+                self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+            return
+
         if path == "/api/order-sessions":
             bridge = getattr(self.server, "order_session_bridge", None)
             if bridge is None:
@@ -442,6 +466,54 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                     self._send_error(HTTPStatus.BAD_REQUEST, "Corps JSON invalide.")
                 except Exception as exc:
                     logging.exception("Erreur ajout produit session Commandes API")
+                    self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+                return
+
+        if path.startswith("/api/order-sessions/") and path.endswith("/client"):
+            bridge = getattr(self.server, "order_session_bridge", None)
+            if bridge is None:
+                self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Pont de sessions Commandes indisponible.")
+                return
+            parts = [p for p in path.split("/") if p]
+            if len(parts) == 4 and parts[1] == "order-sessions" and parts[3] == "client":
+                target_sid = parts[2]
+                try:
+                    data = self._read_body()
+                    result = bridge.update_session_client(
+                        session_id=target_sid,
+                        client_id=data.get("client_id"),
+                        client_name=data.get("client_name") or data.get("full_name") or "",
+                        client_phone=data.get("client_phone") or data.get("phone") or "",
+                        delivery_address=data.get("delivery_address") or data.get("location") or "",
+                        actor=data.get("actor"),
+                    )
+                    http_status = HTTPStatus.OK if result.get("success") else HTTPStatus.BAD_REQUEST
+                    self._send_json(http_status, result)
+                except json.JSONDecodeError:
+                    self._send_error(HTTPStatus.BAD_REQUEST, "Corps JSON invalide.")
+                except Exception as exc:
+                    logging.exception("Erreur mise à jour client session Commandes API")
+                    self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+                return
+
+        if path.startswith("/api/order-sessions/") and path.endswith("/delete"):
+            bridge = getattr(self.server, "order_session_bridge", None)
+            if bridge is None:
+                self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Pont de sessions Commandes indisponible.")
+                return
+            parts = [p for p in path.split("/") if p]
+            if len(parts) == 4 and parts[1] == "order-sessions" and parts[3] == "delete":
+                target_sid = parts[2]
+                try:
+                    data = self._read_body()
+                    result = bridge.delete_session(
+                        session_id=target_sid,
+                        actor=data.get("actor"),
+                    )
+                    http_status = HTTPStatus.OK if result.get("success") else HTTPStatus.BAD_REQUEST
+                    self._send_json(http_status, result)
+                except Exception as exc:
+                    logging.exception("Erreur suppression session Commandes API")
                     self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
                 return
 
@@ -693,6 +765,35 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
             self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Gestionnaire de données StockLam indisponible.")
             return
 
+        if path.startswith("/api/order-sessions/") and path.endswith("/client"):
+            bridge = getattr(self.server, "order_session_bridge", None)
+            if bridge is None:
+                self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Pont de sessions Commandes indisponible.")
+                return
+            parts = [p for p in path.split("/") if p]
+            if len(parts) == 4 and parts[1] == "order-sessions" and parts[3] == "client":
+                target_sid = parts[2]
+                try:
+                    data = self._read_body()
+                    result = bridge.update_session_client(
+                        session_id=target_sid,
+                        client_id=data.get("client_id"),
+                        client_name=data.get("client_name") or data.get("full_name") or "",
+                        client_phone=data.get("client_phone") or data.get("phone") or "",
+                        delivery_address=data.get("delivery_address") or data.get("location") or "",
+                        actor=data.get("actor"),
+                    )
+                    http_status = HTTPStatus.OK if result.get("success") else HTTPStatus.BAD_REQUEST
+                    self._send_json(http_status, result)
+                    return
+                except json.JSONDecodeError:
+                    self._send_error(HTTPStatus.BAD_REQUEST, "Corps JSON invalide.")
+                    return
+                except Exception as exc:
+                    logging.exception("Erreur mise à jour client session Commandes API")
+                    self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+                    return
+
         session_id, action, sub_id = self._parse_session_route(path)
         if session_id and action == "lines" and sub_id:
             try:
@@ -731,6 +832,23 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
         if not self.data_manager:
             self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Gestionnaire de données StockLam indisponible.")
             return
+
+        if path.startswith("/api/order-sessions/"):
+            parts = [p for p in path.split("/") if p]
+            if len(parts) == 3 and parts[1] == "order-sessions":
+                bridge = getattr(self.server, "order_session_bridge", None)
+                if bridge is None:
+                    self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Pont de sessions Commandes indisponible.")
+                    return
+                try:
+                    result = bridge.delete_session(session_id=parts[2])
+                    http_status = HTTPStatus.OK if result.get("success") else HTTPStatus.BAD_REQUEST
+                    self._send_json(http_status, result)
+                    return
+                except Exception as exc:
+                    logging.exception("Erreur suppression session Commandes API")
+                    self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+                    return
 
         session_id, action, sub_id = self._parse_session_route(path)
         if session_id and action is None:

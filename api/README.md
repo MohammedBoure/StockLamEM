@@ -48,6 +48,9 @@ Le serveur API s'exécute sur le réseau local (LAN/WiFi).
 | `GET` | `/api/order-sessions` | Liste des sessions `Bureaux -> Commandes` actives sur le poste serveur |
 | `POST` | `/api/order-sessions` | Création d'une nouvelle session `Commandes` avec données client optionnelles (`client_name`, `client_phone`, `delivery_address`, `client_id`) |
 | `GET` | `/api/order-sessions/clients` | Liste filtrée des clients pour attribution de session |
+| `POST` | `/api/order-sessions/clients` | Création rapide d'un nouveau client depuis l'application mobile |
 | `GET` | `/api/order-sessions/catalog` | Recherche de produits disponibles en stock (nom, `Réf`, code-barres) |
 | `POST` | `/api/order-sessions/<id>/items` | Ajout d'un produit (par `product_id` ou `barcode`) au panier d'une session |
 | `POST` | `/api/order-sessions/<id>/items/qty` | Ajustement rapide de quantité (`+1` / `-1` / suppression) d'un article de session |
+| `POST`/`PUT` | `/api/order-sessions/<id>/client` | Assignation ou mise à jour du client et du lieu de livraison d'une session |
+| `DELETE`/`POST` | `/api/order-sessions/<id>` (`/delete`) | Suppression synchronisée d'une session `Commandes` (mobile + PC bureau) |

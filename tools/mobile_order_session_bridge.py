@@ -95,6 +95,20 @@ class MobileOrderSessionBridge(QObject):
                     delta=int(payload.get("delta") or 0),
                     actor=payload.get("actor"),
                 )
+            if action == "delete_session":
+                return desk.delete_mobile_session(
+                    session_id=str(payload.get("session_id") or ""),
+                    actor=payload.get("actor"),
+                )
+            if action == "update_session_client":
+                return desk.update_mobile_session_client(
+                    session_id=str(payload.get("session_id") or ""),
+                    client_id=payload.get("client_id"),
+                    client_name=payload.get("client_name"),
+                    client_phone=payload.get("client_phone"),
+                    delivery_address=payload.get("delivery_address"),
+                    actor=payload.get("actor"),
+                )
         except Exception as exc:
             logging.exception("Order session mobile bridge action '%s' failed.", action)
             return {"success": False, "message": str(exc)}
@@ -159,6 +173,40 @@ class MobileOrderSessionBridge(QObject):
                 "session_id": session_id,
                 "product_id": product_id,
                 "delta": delta,
+                "actor": actor,
+            },
+        )
+
+    def delete_session(
+        self,
+        session_id: str,
+        actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return self._call(
+            "delete_session",
+            {
+                "session_id": session_id,
+                "actor": actor,
+            },
+        )
+
+    def update_session_client(
+        self,
+        session_id: str,
+        client_id: Optional[int] = None,
+        client_name: Optional[str] = None,
+        client_phone: Optional[str] = None,
+        delivery_address: Optional[str] = None,
+        actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return self._call(
+            "update_session_client",
+            {
+                "session_id": session_id,
+                "client_id": client_id,
+                "client_name": client_name,
+                "client_phone": client_phone,
+                "delivery_address": delivery_address,
                 "actor": actor,
             },
         )

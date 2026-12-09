@@ -204,6 +204,75 @@ class ApiClient {
     return OrderSession.fromJson(data['session'] as Map<String, dynamic>);
   }
 
+  Future<List<OrderSession>> deleteOrderSession(
+    String sessionId, {
+    String? actor,
+  }) async {
+    final response = await http
+        .post(
+          uri('/api/order-sessions/$sessionId/delete'),
+          headers: headers,
+          body: jsonEncode({
+            if (actor != null && actor.trim().isNotEmpty) 'actor': actor.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 6));
+    final data = _decode(response);
+    final raw = data['sessions'] as List<dynamic>? ?? [];
+    return raw
+        .map((e) => OrderSession.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<OrderClient> createOrderClient({
+    required String name,
+    String? phone,
+    String? address,
+    String city = 'Jijel',
+  }) async {
+    final response = await http
+        .post(
+          uri('/api/order-sessions/clients'),
+          headers: headers,
+          body: jsonEncode({
+            'full_name': name.trim(),
+            if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+            if (address != null && address.trim().isNotEmpty)
+              'address': address.trim(),
+            'city': city,
+          }),
+        )
+        .timeout(const Duration(seconds: 6));
+    final data = _decode(response);
+    return OrderClient.fromJson(data['client'] as Map<String, dynamic>);
+  }
+
+  Future<OrderSession> updateOrderSessionClient(
+    String sessionId, {
+    int? clientId,
+    String? clientName,
+    String? clientPhone,
+    String? deliveryAddress,
+    String? actor,
+  }) async {
+    final response = await http
+        .post(
+          uri('/api/order-sessions/$sessionId/client'),
+          headers: headers,
+          body: jsonEncode({
+            if (clientId != null) 'client_id': clientId,
+            if (clientName != null) 'client_name': clientName.trim(),
+            if (clientPhone != null) 'client_phone': clientPhone.trim(),
+            if (deliveryAddress != null)
+              'delivery_address': deliveryAddress.trim(),
+            if (actor != null && actor.trim().isNotEmpty) 'actor': actor.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 6));
+    final data = _decode(response);
+    return OrderSession.fromJson(data['session'] as Map<String, dynamic>);
+  }
+
   Map<String, dynamic> _decode(http.Response response) {
     final decoded =
         jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;

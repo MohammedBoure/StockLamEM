@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../api_client.dart';
+import '../jijel_locations.dart';
 import '../models.dart';
 import 'scanner_camera_widget.dart';
 
@@ -30,6 +31,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
   Timer? _searchDebounce;
   List<OrderSession> _sessions = const [];
   String? _selectedSessionId;
+  String? _deleteTargetSessionId;
   List<OrderCatalogProduct> _searchResults = const [];
 
   bool _loadingSessions = false;
@@ -106,6 +108,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
 
   /// Création de session avec informations client optionnelles (nom, tél, lieu).
   Future<void> _createSession({
+    int? clientId,
     String? clientName,
     String? clientPhone,
     String? deliveryAddress,
@@ -117,6 +120,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
     setState(() => _submitting = true);
     try {
       final session = await widget.api.createOrderSession(
+        clientId: clientId,
         createdBy: _actorName,
         clientName: clientName,
         clientPhone: clientPhone,
@@ -135,15 +139,60 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
     }
   }
 
-  /// Affiche une feuille optionnelle permettant de saisir client, tél et lieu ou de créer sans nom.
-  Future<void> _promptCreateSession() async {
+  Future<void> _deleteSession(OrderSession target) async {
+    if (!widget.connected || _submitting) return;
+    setState(() {
+      _submitting = true;
+      _deleteTargetSessionId = null;
+    });
+    try {
+      final updatedList = await widget.api.deleteOrderSession(
+        target.sessionId,
+        actor: _actorName,
+      );
+      if (!mounted) return;
+      HapticFeedback.mediumImpact();
+      String? nextId = _selectedSessionId;
+      if (nextId == target.sessionId ||
+          !updatedList.any((s) => s.sessionId == nextId)) {
+        nextId = updatedList.isNotEmpty ? updatedList.first.sessionId : null;
+      }
+      setState(() {
+        _sessions = updatedList;
+        _selectedSessionId = nextId;
+      });
+      _setFeedback('Session « ${target.label} » supprimée.');
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString().replaceFirst('Exception: ', ''), isError: true);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  /// Feuille légère partagée pour créer une session ou assigner/ajouter un client + lieu (Jijel).
+  Future<void> _promptSessionClientSheet({OrderSession? existingSession}) async {
     if (!widget.connected) {
       _setFeedback('Connectez d’abord le téléphone au serveur PC.', isError: true);
       return;
     }
-    final nameCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    final addrCtrl = TextEditingController();
+    final isEdit = existingSession != null;
+    final nameCtrl = TextEditingController(
+      text: existingSession?.clientName ?? '',
+    );
+    final phoneCtrl = TextEditingController(
+      text: existingSession?.clientPhone ?? '',
+    );
+    final addrCtrl = TextEditingController(
+      text: existingSession?.deliveryAddress ?? '',
+    );
+    final clientSearchCtrl = TextEditingController();
+
+    int? pickedClientId = existingSession?.clientId;
+    bool saveAsNewClient = false;
+    List<OrderClient> clientMatches = const [];
+    bool loadingClients = false;
+    Timer? clientDebounce;
 
     final confirmed = await showModalBottomSheet<bool>(
       context: context,
@@ -153,99 +202,312 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            16,
-            16,
-            MediaQuery.of(ctx).viewInsets.bottom + 16,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Nouvelle Session Commandes',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF007572),
-                ),
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            void runClientSearch(String query) {
+              clientDebounce?.cancel();
+              final q = query.trim();
+              if (q.isEmpty) {
+                setSheetState(() => clientMatches = const []);
+                return;
+              }
+              clientDebounce = Timer(const Duration(milliseconds: 220), () async {
+                setSheetState(() => loadingClients = true);
+                try {
+                  final list = await widget.api.fetchOrderClients(search: q);
+                  if (!ctx.mounted) return;
+                  setSheetState(() => clientMatches = list.take(6).toList());
+                } catch (_) {
+                } finally {
+                  if (ctx.mounted) {
+                    setSheetState(() => loadingClients = false);
+                  }
+                }
+              });
+            }
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                14,
+                16,
+                MediaQuery.of(ctx).viewInsets.bottom + 14,
               ),
-              const SizedBox(height: 4),
-              const Text(
-                'Tous les champs ci-dessous sont optionnels.',
-                style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nom du client (optionnel)',
-                  prefixIcon: Icon(Icons.person_outline, size: 18),
-                  isDense: true,
-                ),
-                textInputAction: TextInputAction.next,
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: phoneCtrl,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'N° Téléphone (optionnel)',
-                  prefixIcon: Icon(Icons.phone_outlined, size: 18),
-                  isDense: true,
-                ),
-                textInputAction: TextInputAction.next,
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: addrCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Lieu de livraison / retrait préféré (optionnel)',
-                  prefixIcon: Icon(Icons.location_on_outlined, size: 18),
-                  isDense: true,
-                ),
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => Navigator.of(ctx).pop(true),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.of(ctx).pop(false),
-                      child: const Text('Annuler'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton(
-                      onPressed: () => Navigator.of(ctx).pop(true),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF007572),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      isEdit
+                          ? 'Client & Lieu — ${existingSession.label}'
+                          : 'Nouvelle Session Commandes',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF007572),
                       ),
-                      child: const Text('Créer la session'),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    Text(
+                      isEdit
+                          ? 'Sélectionnez un client existant, créez-en un ou saisissez le lieu.'
+                          : 'Tous les champs sont optionnels (création rapide possible).',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    // Recherche rapide d'un client existant
+                    TextField(
+                      controller: clientSearchCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Rechercher un client existant...',
+                        prefixIcon: const Icon(Icons.person_search, size: 18),
+                        suffixIcon: loadingClients
+                            ? const Padding(
+                                padding: EdgeInsets.all(10),
+                                child: SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                              )
+                            : (clientSearchCtrl.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear, size: 16),
+                                    onPressed: () {
+                                      clientSearchCtrl.clear();
+                                      setSheetState(() => clientMatches = const []);
+                                    },
+                                  )
+                                : null),
+                        isDense: true,
+                      ),
+                      onChanged: runClientSearch,
+                    ),
+                    if (clientMatches.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        constraints: const BoxConstraints(maxHeight: 140),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          border: Border.all(color: const Color(0xFFCBD5E1)),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          padding: EdgeInsets.zero,
+                          itemCount: clientMatches.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1),
+                          itemBuilder: (_, idx) {
+                            final c = clientMatches[idx];
+                            return InkWell(
+                              onTap: () {
+                                setSheetState(() {
+                                  pickedClientId = c.clientId;
+                                  nameCtrl.text = c.fullName;
+                                  phoneCtrl.text = c.phone;
+                                  if (addrCtrl.text.trim().isEmpty &&
+                                      c.address.isNotEmpty) {
+                                    addrCtrl.text = c.address;
+                                  }
+                                  saveAsNewClient = false;
+                                  clientMatches = const [];
+                                  clientSearchCtrl.clear();
+                                });
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 7,
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.person,
+                                      size: 15,
+                                      color: Color(0xFF007572),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        c.phone.isNotEmpty
+                                            ? '${c.fullName}  •  ${c.phone}'
+                                            : c.fullName,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Nom du client (optionnel)',
+                        prefixIcon: const Icon(Icons.person_outline, size: 18),
+                        suffixIcon: pickedClientId != null
+                            ? const Tooltip(
+                                message: 'Client enregistré',
+                                child: Icon(
+                                  Icons.verified,
+                                  size: 16,
+                                  color: Color(0xFF007572),
+                                ),
+                              )
+                            : null,
+                        isDense: true,
+                      ),
+                      textInputAction: TextInputAction.next,
+                      onChanged: (_) {
+                        if (pickedClientId != null) {
+                          setSheetState(() => pickedClientId = null);
+                        } else {
+                          setSheetState(() {});
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'N° Téléphone (optionnel)',
+                        prefixIcon: Icon(Icons.phone_outlined, size: 18),
+                        isDense: true,
+                      ),
+                      textInputAction: TextInputAction.next,
+                    ),
+                    if (pickedClientId == null &&
+                        nameCtrl.text.trim().isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        activeColor: const Color(0xFF007572),
+                        value: saveAsNewClient,
+                        onChanged: (v) =>
+                            setSheetState(() => saveAsNewClient = v ?? false),
+                        title: const Text(
+                          'Ajouter ce client dans la base PC',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    JijelLocationField(
+                      controller: addrCtrl,
+                      onSubmitted: (_) => Navigator.of(ctx).pop(true),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => Navigator.of(ctx).pop(false),
+                            child: const Text('Annuler'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
+                          child: FilledButton(
+                            onPressed: () => Navigator.of(ctx).pop(true),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF007572),
+                            ),
+                            child: Text(
+                              isEdit ? 'Enregistrer' : 'Créer la session',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
 
+    clientDebounce?.cancel();
     final cName = nameCtrl.text.trim();
     final cPhone = phoneCtrl.text.trim();
     final cAddr = addrCtrl.text.trim();
     nameCtrl.dispose();
     phoneCtrl.dispose();
     addrCtrl.dispose();
+    clientSearchCtrl.dispose();
 
-    if (confirmed == true) {
+    if (confirmed != true) return;
+
+    int? finalClientId = pickedClientId;
+    if (finalClientId == null && saveAsNewClient && cName.isNotEmpty) {
+      setState(() => _submitting = true);
+      try {
+        final created = await widget.api.createOrderClient(
+          name: cName,
+          phone: cPhone,
+          address: cAddr,
+        );
+        finalClientId = created.clientId;
+      } catch (e) {
+        if (mounted) {
+          _setFeedback(
+            e.toString().replaceFirst('Exception: ', ''),
+            isError: true,
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _submitting = false);
+      }
+    }
+
+    if (isEdit) {
+      setState(() => _submitting = true);
+      try {
+        final updated = await widget.api.updateOrderSessionClient(
+          existingSession.sessionId,
+          clientId: finalClientId,
+          clientName: cName,
+          clientPhone: cPhone,
+          deliveryAddress: cAddr,
+          actor: _actorName,
+        );
+        if (!mounted) return;
+        HapticFeedback.mediumImpact();
+        setState(() {
+          _sessions = _sessions
+              .map((s) => s.sessionId == updated.sessionId ? updated : s)
+              .toList();
+        });
+        _setFeedback('Client / lieu mis à jour pour ${updated.label}.');
+      } catch (e) {
+        if (!mounted) return;
+        _setFeedback(e.toString().replaceFirst('Exception: ', ''), isError: true);
+      } finally {
+        if (mounted) setState(() => _submitting = false);
+      }
+    } else {
       await _createSession(
+        clientId: finalClientId,
         clientName: cName,
         clientPhone: cPhone,
         deliveryAddress: cAddr,
@@ -366,7 +628,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
               FilledButton.icon(
                 onPressed: (!widget.connected || _submitting)
                     ? null
-                    : _promptCreateSession,
+                    : () => _promptSessionClientSheet(),
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFF007572),
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -404,59 +666,94 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                           itemBuilder: (_, idx) {
                             final s = _sessions[idx];
                             final selected = s.sessionId == _selectedSessionId;
-                            return ChoiceChip(
-                              selected: selected,
-                              onSelected: (_) {
-                                setState(() {
-                                  _selectedSessionId = s.sessionId;
-                                  _feedback = null;
-                                });
-                              },
-                              showCheckmark: false,
-                              selectedColor: const Color(0xFF007572),
-                              backgroundColor: const Color(0xFFF1F5F9),
-                              side: BorderSide(
-                                color: selected
-                                    ? const Color(0xFF007572)
-                                    : const Color(0xFFCBD5E1),
-                              ),
-                              label: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    s.label,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: selected
-                                          ? Colors.white
-                                          : const Color(0xFF1E293B),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 1,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: selected
-                                          ? Colors.white.withValues(alpha: 0.25)
-                                          : const Color(0xFFE2E8F0),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      '${s.itemCount}',
+                            final markedForDelete =
+                                s.sessionId == _deleteTargetSessionId;
+                            return GestureDetector(
+                              onLongPress: _submitting
+                                  ? null
+                                  : () {
+                                      HapticFeedback.heavyImpact();
+                                      setState(() {
+                                        _deleteTargetSessionId =
+                                            markedForDelete ? null : s.sessionId;
+                                      });
+                                    },
+                              child: ChoiceChip(
+                                selected: selected && !markedForDelete,
+                                onSelected: (_) {
+                                  setState(() {
+                                    _selectedSessionId = s.sessionId;
+                                    _deleteTargetSessionId = null;
+                                    _feedback = null;
+                                  });
+                                },
+                                showCheckmark: false,
+                                selectedColor: const Color(0xFF007572),
+                                backgroundColor: markedForDelete
+                                    ? const Color(0xFFFEE2E2)
+                                    : const Color(0xFFF1F5F9),
+                                side: BorderSide(
+                                  color: markedForDelete
+                                      ? const Color(0xFFDC2626)
+                                      : (selected
+                                          ? const Color(0xFF007572)
+                                          : const Color(0xFFCBD5E1)),
+                                  width: markedForDelete ? 1.5 : 1,
+                                ),
+                                label: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      s.label,
                                       style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: selected
-                                            ? Colors.white
-                                            : const Color(0xFF334155),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: markedForDelete
+                                            ? const Color(0xFFB91C1C)
+                                            : (selected
+                                                ? Colors.white
+                                                : const Color(0xFF1E293B)),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(width: 6),
+                                    if (markedForDelete)
+                                      InkWell(
+                                        onTap: _submitting
+                                            ? null
+                                            : () => _deleteSession(s),
+                                        child: const Icon(
+                                          Icons.delete_forever,
+                                          size: 18,
+                                          color: Color(0xFFDC2626),
+                                        ),
+                                      )
+                                    else
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: selected
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.25)
+                                              : const Color(0xFFE2E8F0),
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: Text(
+                                          '${s.itemCount}',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: selected
+                                                ? Colors.white
+                                                : const Color(0xFF334155),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
                             );
                           },
@@ -480,6 +777,65 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
           ),
         ),
         const Divider(height: 1),
+
+        // Barre de confirmation de suppression affichée lors d'un appui long sur une session
+        if (_deleteTargetSessionId != null &&
+            _sessions.any((s) => s.sessionId == _deleteTargetSessionId))
+          Builder(
+            builder: (_) {
+              final target = _sessions
+                  .firstWhere((s) => s.sessionId == _deleteTargetSessionId);
+              return Container(
+                color: const Color(0xFFFEF2F2),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.delete_outline,
+                      size: 18,
+                      color: Color(0xFFDC2626),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Supprimer « ${target.label} » (PC + Mobile) ?',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF991B1B),
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () =>
+                          setState(() => _deleteTargetSessionId = null),
+                      child: const Text('Annuler'),
+                    ),
+                    const SizedBox(width: 4),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFDC2626),
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      onPressed:
+                          _submitting ? null : () => _deleteSession(target),
+                      icon: const Icon(Icons.delete_forever, size: 16),
+                      label: const Text(
+                        'Supprimer',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
 
         // 2. Zone principale : Scan / Recherche rapide + Panier de la session active
         Expanded(
@@ -739,6 +1095,33 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                                 color: Color(0xFF007572),
                               ),
                             ),
+                            const SizedBox(width: 6),
+                            OutlinedButton.icon(
+                              onPressed: (!widget.connected || _submitting)
+                                  ? null
+                                  : () => _promptSessionClientSheet(
+                                        existingSession: active,
+                                      ),
+                              style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                side: const BorderSide(
+                                  color: Color(0xFF007572),
+                                ),
+                                foregroundColor: const Color(0xFF007572),
+                              ),
+                              icon: const Icon(Icons.person_add_alt_1, size: 15),
+                              label: const Text(
+                                'Client / Lieu',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                         if (active.clientPhone.isNotEmpty || active.deliveryAddress.isNotEmpty) ...[
@@ -799,28 +1182,33 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                                   ),
                                   IconButton(
                                     visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(),
+                                    padding: const EdgeInsets.all(4),
                                     onPressed: _submitting
                                         ? null
                                         : () => _changeCartQty(it, -1),
-                                    icon: Icon(
-                                      it.quantity <= 1
-                                          ? Icons.delete_outline
-                                          : Icons.remove_circle_outline,
+                                    icon: const Icon(
+                                      Icons.remove_circle_outline,
                                       size: 20,
-                                      color: it.quantity <= 1
-                                          ? const Color(0xFFDC2626)
-                                          : const Color(0xFF475569),
+                                      color: Color(0xFF475569),
                                     ),
                                   ),
-                                  Text(
-                                    '${it.quantity}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 14,
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                    child: Text(
+                                      '${it.quantity}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14,
+                                      ),
                                     ),
                                   ),
                                   IconButton(
                                     visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(),
+                                    padding: const EdgeInsets.all(4),
                                     onPressed: _submitting
                                         ? null
                                         : () => _changeCartQty(it, 1),
@@ -828,6 +1216,22 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                                       Icons.add_circle_outline,
                                       size: 20,
                                       color: Color(0xFF007572),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(),
+                                    padding: const EdgeInsets.all(4),
+                                    tooltip: 'Supprimer du panier',
+                                    onPressed: _submitting
+                                        ? null
+                                        : () =>
+                                            _changeCartQty(it, -it.quantity),
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      size: 20,
+                                      color: Color(0xFFDC2626),
                                     ),
                                   ),
                                 ],

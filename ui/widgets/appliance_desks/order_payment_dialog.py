@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
+from .jijel_locations import attach_jijel_location_completer
 
 
 _METHOD_OPTIONS = [
@@ -229,6 +230,7 @@ class OrderPaymentConfirmationDialog(QDialog):
 
         self.txt_shipping_location = QLineEdit()
         self.txt_shipping_location.setClearButtonEnabled(True)
+        attach_jijel_location_completer(self.txt_shipping_location)
         self.txt_shipping_location.setText(self._initial_address)
         layout.addWidget(self.txt_shipping_location)
 
