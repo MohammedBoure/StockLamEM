@@ -5,7 +5,7 @@ This directory contains the PySide6 UI desk modules implementing the 4-desk Elec
 ## Files in this Directory
 
 - **`__init__.py`**: Package initializer exporting all desk widgets, modal dialogs, and the standalone `SAVWorkspaceTab`.
-- **`jijel_locations.py`**: Predefined Wilaya de Jijel (18) 28 communes and major city neighborhoods (`JIJEL_LOCATIONS`, `JIJEL_QUICK_CHIPS`) with `attach_jijel_location_completer` and interactive `JijelLocationPicker` widget (autocomplete + one-click quick chips + free manual entry) used in `OrderClientDialog` and `OrderPaymentConfirmationDialog`.
+- **`jijel_locations.py`**: Optional 2-step Wilaya de Jijel (18) cascading selector (`JIJEL_COMMUNES_MAP`, `JIJEL_LOCATIONS`, `JijelLocationPicker`: Commune dropdown → Quartier dropdown + free manual `QLineEdit` with autocomplete) used in `OrderClientDialog` and `OrderPaymentConfirmationDialog`.
 - **`_theme.py`**: Shared Enterprise UI & UX Design System tokens and calm, minimalist, touch-ready QSS styles (`CLEAN_PANEL_QSS`, `TOUCH_FILTER_CHIP_QSS`, `TOUCH_NUMPAD_BTN_QSS`, `TOUCH_NUMPAD_ACCENT_BTN_QSS`, `BUREAUX_TABLE_QSS`, `PRIMARY_CTA_QSS`, `SLATE_OUTLINE_QSS`, etc.) shared across `ApplianceWorkflowTab`, `CashierDeskWidget`, `DispatchDeskWidget`, and modal dialogs.
 - **User Permissions System & RBAC Integration (Task #5)**:
   - **Bureaux Opérationnels (`10. BUREAUX_WORKFLOW`)**: Granular permission matrix integrated into `UserDialog` under `SYSTEM_PERMISSIONS`:

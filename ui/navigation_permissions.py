@@ -33,7 +33,7 @@ NAVIGATION_PERMISSION_FALLBACKS = {
         "tab_proc_credit",
         "tab_proc_reclamation",
     ),
-    "nav_inventory": ("tab_inv_list", "tab_inv_dispatch"),
+    "nav_inventory": ("tab_inv_list",),
     "nav_inventaire": (
         "act_inventory_create",
         "act_inventory_scan",

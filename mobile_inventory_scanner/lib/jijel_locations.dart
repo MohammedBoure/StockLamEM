@@ -2,77 +2,198 @@
 
 import 'package:flutter/material.dart';
 
-/// All 28 official communes of Wilaya de Jijel (18) + major Jijel city areas.
-/// Bilingual labels allow searching in either French or Arabic.
-const List<String> kJijelLocations = [
-  // Jijel Centre & Quartiers
-  'Jijel - Centre Ville (جيجل وسط المدينة)',
-  'Jijel - Cité Moussa (حي موسى)',
-  'Jijel - Cité 5 Juillet (حي 5 جويلية)',
-  'Jijel - 40 Hectares (40 هكتار)',
-  'Jijel - 300 Logements (300 مسكن)',
-  'Jijel - 1000 Logements (1000 مسكن)',
-  'Jijel - Ouled Aissa (أولاد عيسى)',
-  'Jijel - El Akabi (العقيبة)',
-  'Jijel - El Kantara (القنطرة)',
-  'Jijel - Rabta (الرابطة)',
-  'Jijel - Ayouf (أيوف)',
-  'Jijel - Tassift (تاسيفت)',
-  'Jijel - Harratene (حراثن)',
-  'Jijel - Mezghitane (مزغيطان)',
-  'Jijel - Beaumarchais / Corniche (الكورنيش)',
-  'Jijel - Camp Chevalier (كامب شوفاليي)',
-  'Jijel - Kissir (كيسير)',
-  // Les 28 Communes de la Wilaya de Jijel
-  'Jijel (جيجل)',
-  'El Aouana (العوانة)',
-  'Ziama Mansouriah (زيامة منصورية)',
-  'Erraguene (إيراقن سويسي)',
-  'Selma Benziada (سلمى بن زيادة)',
-  'Texenna (تاكسنة)',
-  'Kaous (قاوس)',
-  'Emir Abdelkader (الأمير عبد القادر)',
-  'Taher (الطاهير)',
-  'Chekfa (الشقفة)',
-  'Chahna (الشحنة)',
-  'Oudjana (وجانة)',
-  'Sidi Abdelaziz (سيدي عبد العزيز)',
-  'El Kennar Nouchfi (القنار نشفي)',
-  'Bordj T\'har (برج الطهر)',
-  'El Ancer (العنصر)',
-  'Kheiri Oued Adjoul (خيري واد عجول)',
-  'Djemaa Beni Habibi (الجمعة بني حبيبي)',
-  'El Milia (الميلية)',
-  'Ouled Yahia Khadrouch (أولاد يحيى خدروش)',
-  'Settara (السطارة)',
-  'Ghebala (غبالة)',
-  'Sidi Maarouf (سيدي معروف)',
-  'Ouled Rabah (أولاد رابح)',
-  'Bouraoui Belhadef (بوراوي بلهادف)',
-  'Boudriaa Ben Yadjis (بودريعة بن ياجيس)',
-  'Djimla (جيملة)',
-  'Boucif Ouled Askeur (بوسيف أولاد عسكر)',
-];
+/// Structured map of all 28 official communes of Wilaya de Jijel (18)
+/// to their neighborhoods / villages (الأحياء والقرى).
+const Map<String, List<String>> kJijelCommunesMap = {
+  'Jijel (جيجل)': [
+    'Centre Ville (وسط المدينة)',
+    'Cité Moussa (حي موسى)',
+    'Cité 5 Juillet (حي 5 جويلية)',
+    '40 Hectares (40 هكتار)',
+    '300 Logements (300 مسكن)',
+    '1000 Logements (1000 مسكن)',
+    'Ouled Aissa (أولاد عيسى)',
+    'El Akabi (العقيبة)',
+    'El Kantara (القنطرة)',
+    'Rabta (الرابطة)',
+    'Ayouf (أيوف)',
+    'Tassift (تاسيفت)',
+    'Harratene (حراثن)',
+    'Mezghitane (مزغيطان)',
+    'Beaumarchais / Corniche (الكورنيش)',
+    'Camp Chevalier (كامب شوفاليي)',
+    'Kissir (كيسير)',
+    'El Haddada (الحدادة)',
+    'Ouled Bounar (أولاد بوالنار)',
+  ],
+  'Taher (الطاهير)': [
+    'Centre Ville (وسط المدينة)',
+    'Bazoul (بازول)',
+    'Boukhartoum (بوخرتوم)',
+    'Tanafdour (تانفدور)',
+    'Dekara (الدكارة)',
+    'Cité 1er Novembre (حي 1 نوفمبر)',
+    'Cité 8 Mai (حي 8 ماي)',
+    'Zouitna (الزويتنة)',
+    'Achmi (أشمي)',
+    'Aéroport (المطار)',
+  ],
+  'El Milia (الميلية)': [
+    'Centre Ville (وسط المدينة)',
+    'Cité 20 Août (حي 20 أوت)',
+    'Bouhadid (بوحديد)',
+    'Ouled Ali (أولاد علي)',
+    'Tamendjar (تامندجر)',
+    'Bellara (بلارة)',
+    'Cité 5 Juillet (حي 5 جويلية)',
+    'Sedaria (السدارية)',
+  ],
+  'El Aouana (العوانة)': [
+    'Centre Ville (وسط المدينة)',
+    'Aftis (أفتيس)',
+    'Timizert (تيمزريت)',
+    'El Aouana Plage (العوانة الساحل)',
+    'Dar El Oued (دار الواد)',
+    'Boukrich (بوقريش)',
+  ],
+  'Emir Abdelkader (الأمير عبد القادر)': [
+    'Centre Ville (وسط المدينة)',
+    'Oued Kissir (واد الكيسير)',
+    'Tassift (تاسيفت)',
+    'Meharka (المحارقة)',
+    'Taher Ouest (الطاهير الغربي)',
+  ],
+  'Kaous (قاوس)': [
+    'Centre Ville (وسط المدينة)',
+    'Beni Ahmed (بني أحمد)',
+    'Tamezguida (تامزغيدة)',
+    'Cheria (الشريعة)',
+    'El Merdj (المرج)',
+    'Bouassem (بوعاصم)',
+  ],
+  'Texenna (تاكسنة)': [
+    'Centre Ville (وسط المدينة)',
+    'Tamentout (تامنتوت)',
+    'Bouafroun (بوعفرون)',
+    'Tizi (تيزي)',
+    'Ouled Askeur (أولاد عسكر)',
+  ],
+  'Chekfa (الشقفة)': [
+    'Centre Ville (وسط المدينة)',
+    'Zouitna (الزويتنة)',
+    'Ouled Salah (أولاد صالح)',
+    'Tamezguida (تامزغيدة)',
+    'Bouachir (بوعشير)',
+  ],
+  'Ziama Mansouriah (زيامة منصورية)': [
+    'Centre Ville (وسط المدينة)',
+    'Mansouriah (المنصورية)',
+    'Taza (تاذة)',
+    'Aftis (أفتيس)',
+    'El Ghar El Baz (الغار الباز)',
+  ],
+  'El Ancer (العنصر)': [
+    'Centre Ville (وسط المدينة)',
+    'Sidi Ali (سيدي علي)',
+    'Oued Zhour (واد زهور)',
+    'Bellara (بلارة)',
+  ],
+  'Sidi Abdelaziz (سيدي عبد العزيز)': [
+    'Centre Ville (وسط المدينة)',
+    'Sidi Abdelaziz Plage (الساحل)',
+    'Ouled Aissa (أولاد عيسى)',
+  ],
+  'Sidi Maarouf (سيدي معروف)': [
+    'Centre Ville (وسط المدينة)',
+    'Ouled Ali (أولاد علي)',
+    'Bouafia (بوعافية)',
+  ],
+  'Settara (السطارة)': [
+    'Centre Ville (وسط المدينة)',
+    'Beni Meslem (بني مسلم)',
+    'Dar El Oued (دار الواد)',
+  ],
+  'Ghebala (غبالة)': [
+    'Centre Ville (وسط المدينة)',
+    'Ouled Rabah (أولاد رابح)',
+    'Beni Fetah (بني فتح)',
+  ],
+  'Chahna (الشحنة)': [
+    'Centre Ville (وسط المدينة)',
+    'Beni Yadjis (بني ياجيس)',
+    'Ouled Bounar (أولاد بوالنار)',
+  ],
+  'Oudjana (وجانة)': [
+    'Centre Ville (وسط المدينة)',
+    'Tassift (تاسيفت)',
+    'Dar Ben Yadjis (دار بن ياجيس)',
+  ],
+  'El Kennar Nouchfi (القنار نشفي)': [
+    'Centre Ville (وسط المدينة)',
+    'El Kennar (القنار)',
+    'Nouchfi (نشفي)',
+    'Plage (الساحل)',
+  ],
+  'Bordj T\'har (برج الطهر)': [
+    'Centre Ville (وسط المدينة)',
+    'Ouled Aissa (أولاد عيسى)',
+    'Tassift (تاسيفت)',
+  ],
+  'Kheiri Oued Adjoul (خيري واد عجول)': [
+    'Centre Ville (وسط المدينة)',
+    'Oued Adjoul (واد عجول)',
+    'Plage (الساحل)',
+  ],
+  'Djemaa Beni Habibi (الجمعة بني حبيبي)': [
+    'Centre Ville (وسط المدينة)',
+    'Beni Habibi (بني حبيبي)',
+    'Ouled Salah (أولاد صالح)',
+  ],
+  'Ouled Yahia Khadrouch (أولاد يحيى خدروش)': [
+    'Centre Ville (وسط المدينة)',
+    'Khadrouch (خدروش)',
+    'Ouled Yahia (أولاد يحيى)',
+  ],
+  'Ouled Rabah (أولاد رابح)': [
+    'Centre Ville (وسط المدينة)',
+    'Beni Khattab (بني خطاب)',
+  ],
+  'Bouraoui Belhadef (بوراوي بلهادف)': [
+    'Centre Ville (وسط المدينة)',
+    'Belhadef (بلهادف)',
+  ],
+  'Boudriaa Ben Yadjis (بودريعة بن ياجيس)': [
+    'Centre Ville (وسط المدينة)',
+    'Ben Yadjis (بن ياجيس)',
+  ],
+  'Djimla (جيملة)': [
+    'Centre Ville (وسط المدينة)',
+    'Tamentout (تامنتوت)',
+    'Beni Fetah (بني فتح)',
+  ],
+  'Selma Benziada (سلمى بن زيادة)': [
+    'Centre Ville (وسط المدينة)',
+    'Benziada (بن زيادة)',
+  ],
+  'Erraguene (إيراقن سويسي)': [
+    'Centre Ville (وسط المدينة)',
+    'Souissi (سويسي)',
+  ],
+  'Boucif Ouled Askeur (بوسيف أولاد عسكر)': [
+    'Centre Ville (وسط المدينة)',
+    'Ouled Askeur (أولاد عسكر)',
+  ],
+};
 
-/// Most frequently used Jijel destinations for one-tap selection.
-const List<String> kJijelQuickChips = [
-  'Jijel - Centre Ville (جيجل وسط المدينة)',
-  'Taher (الطاهير)',
-  'El Milia (الميلية)',
-  'El Aouana (العوانة)',
-  'Emir Abdelkader (الأمير عبد القادر)',
-  'Kaous (قاوس)',
-  'Texenna (تاكسنة)',
-  'Chekfa (الشقفة)',
-  'Ziama Mansouriah (زيامة منصورية)',
-];
-
-/// Lightweight location input with Jijel autocomplete, quick chips, and free manual entry.
+/// Optional 2-step Jijel location picker:
+/// 1) Select a Commune (البلدية - اختياري)
+/// 2) When a commune is selected, choose a Quartier (الحي)
+/// 3) Optional manual text field for custom details or full manual entry.
 class JijelLocationField extends StatefulWidget {
   const JijelLocationField({
     super.key,
     required this.controller,
-    this.labelText = 'Lieu de livraison (Jijel ou saisie libre)',
+    this.labelText = 'Lieu de livraison (optionnel)',
     this.onSubmitted,
   });
 
@@ -85,129 +206,193 @@ class JijelLocationField extends StatefulWidget {
 }
 
 class _JijelLocationFieldState extends State<JijelLocationField> {
-  List<String> _matches = const [];
+  String? _selectedCommune;
+  String? _selectedQuartier;
+  bool _manualMode = false;
 
-  void _updateMatches(String raw) {
-    final q = raw.trim().toLowerCase();
-    if (q.isEmpty) {
-      setState(() => _matches = const []);
-      return;
-    }
-    final filtered = kJijelLocations
-        .where((loc) => loc.toLowerCase().contains(q))
-        .take(6)
-        .toList();
-    setState(() => _matches = filtered);
+  @override
+  void initState() {
+    super.initState();
+    _syncFromController(widget.controller.text);
   }
 
-  void _pickLocation(String value) {
-    widget.controller.text = value;
-    widget.controller.selection = TextSelection.collapsed(offset: value.length);
-    setState(() => _matches = const []);
+  void _syncFromController(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) return;
+    for (final entry in kJijelCommunesMap.entries) {
+      if (text == entry.key) {
+        _selectedCommune = entry.key;
+        _selectedQuartier = null;
+        return;
+      }
+      final prefix = '${entry.key} - ';
+      if (text.startsWith(prefix)) {
+        final rest = text.substring(prefix.length).trim();
+        _selectedCommune = entry.key;
+        if (entry.value.contains(rest)) {
+          _selectedQuartier = rest;
+        } else {
+          _selectedQuartier = null;
+          _manualMode = true;
+        }
+        return;
+      }
+    }
+    _manualMode = true;
+  }
+
+  void _writeFormattedLocation() {
+    if (_selectedCommune == null) {
+      widget.controller.clear();
+      return;
+    }
+    if (_selectedQuartier != null && _selectedQuartier!.isNotEmpty) {
+      widget.controller.text = '$_selectedCommune - $_selectedQuartier';
+    } else {
+      widget.controller.text = _selectedCommune!;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final quartiers = _selectedCommune != null
+        ? (kJijelCommunesMap[_selectedCommune!] ?? const <String>[])
+        : const <String>[];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        TextField(
-          controller: widget.controller,
+        // Step 1: Optional Commune dropdown
+        DropdownButtonFormField<String?>(
+          initialValue: _selectedCommune,
+          isExpanded: true,
           decoration: InputDecoration(
-            labelText: widget.labelText,
-            hintText: 'Ex: Taher, Cité Moussa, El Milia...',
-            prefixIcon: const Icon(Icons.location_on_outlined, size: 18),
-            suffixIcon: widget.controller.text.isNotEmpty
-                ? IconButton(
-                    icon: const Icon(Icons.clear, size: 16),
-                    onPressed: () {
-                      widget.controller.clear();
-                      setState(() => _matches = const []);
-                    },
-                  )
-                : null,
+            labelText: 'Commune / البلدية (optionnel)',
+            prefixIcon: const Icon(Icons.location_city_outlined, size: 18),
             isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 10,
+            ),
           ),
-          textInputAction: TextInputAction.done,
-          onChanged: _updateMatches,
-          onSubmitted: widget.onSubmitted,
+          items: [
+            const DropdownMenuItem<String?>(
+              value: null,
+              child: Text(
+                '— Aucune / بدون تحديد —',
+                style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+              ),
+            ),
+            ...kJijelCommunesMap.keys.map(
+              (c) => DropdownMenuItem<String?>(
+                value: c,
+                child: Text(
+                  c,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+              ),
+            ),
+          ],
+          onChanged: (val) {
+            setState(() {
+              _selectedCommune = val;
+              _selectedQuartier = null;
+              _manualMode = false;
+              _writeFormattedLocation();
+            });
+          },
         ),
-        if (_matches.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Container(
-            constraints: const BoxConstraints(maxHeight: 150),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              border: Border.all(color: const Color(0xFFCBD5E1)),
-              borderRadius: BorderRadius.circular(8),
+
+        // Step 2: Quartier dropdown appears automatically once a Commune is selected
+        if (_selectedCommune != null) ...[
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String?>(
+            key: ValueKey(_selectedCommune),
+            initialValue: _selectedQuartier,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Quartier / الحي (optionnel)',
+              prefixIcon: Icon(Icons.place_outlined, size: 18),
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 10,
+              ),
             ),
-            child: ListView.separated(
-              shrinkWrap: true,
-              padding: EdgeInsets.zero,
-              itemCount: _matches.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (_, idx) {
-                final loc = _matches[idx];
-                return InkWell(
-                  onTap: () => _pickLocation(loc),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.place_outlined,
-                          size: 15,
-                          color: Color(0xFF007572),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            loc,
-                            style: const TextStyle(fontSize: 12),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
+            items: [
+              const DropdownMenuItem<String?>(
+                value: null,
+                child: Text(
+                  '— Choisir un quartier / اختر الحي —',
+                  style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                ),
+              ),
+              ...quartiers.map(
+                (q) => DropdownMenuItem<String?>(
+                  value: q,
+                  child: Text(
+                    q,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12.5),
                   ),
-                );
-              },
-            ),
-          ),
-        ] else ...[
-          const SizedBox(height: 6),
-          SizedBox(
-            height: 30,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: kJijelQuickChips.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
-              itemBuilder: (_, idx) {
-                final loc = kJijelQuickChips[idx];
-                final shortLabel = loc.split(' (').first;
-                return ActionChip(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  backgroundColor: const Color(0xFFE6F4F1),
-                  side: const BorderSide(color: Color(0xFF99F6E4)),
-                  label: Text(
-                    shortLabel,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF005A57),
-                    ),
-                  ),
-                  onPressed: () => _pickLocation(loc),
-                );
-              },
-            ),
+                ),
+              ),
+            ],
+            onChanged: (val) {
+              setState(() {
+                _selectedQuartier = val;
+                _writeFormattedLocation();
+              });
+            },
           ),
         ],
+
+        // Step 3: Toggle or direct manual free-text location input
+        const SizedBox(height: 6),
+        if (!_manualMode && _selectedCommune == null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                foregroundColor: const Color(0xFF007572),
+              ),
+              onPressed: () => setState(() => _manualMode = true),
+              icon: const Icon(Icons.edit_location_alt_outlined, size: 15),
+              label: const Text(
+                'Saisir l’adresse manuellement / كتابة الموقع يدوياً',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+              ),
+            ),
+          )
+        else
+          TextField(
+            controller: widget.controller,
+            decoration: InputDecoration(
+              labelText: 'Adresse / précision manuelle (optionnel)',
+              hintText: 'Ex: Rue, repère ou adresse libre...',
+              prefixIcon: const Icon(Icons.edit_location_alt_outlined, size: 18),
+              suffixIcon: widget.controller.text.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear, size: 16),
+                      onPressed: () {
+                        setState(() {
+                          widget.controller.clear();
+                          _selectedCommune = null;
+                          _selectedQuartier = null;
+                        });
+                      },
+                    )
+                  : null,
+              isDense: true,
+            ),
+            textInputAction: TextInputAction.done,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: widget.onSubmitted,
+          ),
       ],
     );
   }

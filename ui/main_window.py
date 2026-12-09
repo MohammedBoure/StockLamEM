@@ -474,7 +474,6 @@ class MainWindow(QMainWindow):
             ),
             3: (
                 ("batches_tab", "tabs_main.inventory.batches"),
-                ("dispatch_tab", "tabs_main.inventory.dispatch"),
             ),
         }
 
@@ -684,8 +683,6 @@ class MainWindow(QMainWindow):
                     widget.batches_tab.request_product_receptions.connect(self.open_product_receptions)
             if self.has_permission("tab_inv_list"):
                 widget.tabs.addTab(widget.batches_tab, get_duotone_icon("inventory", 16), tr("tabs_main.inventory.batches"))
-            if self.has_permission("tab_inv_dispatch"):
-                widget.tabs.addTab(widget.dispatch_tab, get_duotone_icon("transfer_arrows", 16), tr("tabs_main.inventory.dispatch"))
 
         # --- 4. Settings (Paramètres) ---
         elif page_id == 4:

@@ -2,97 +2,217 @@
 """
 ui/widgets/appliance_desks/jijel_locations.py
 =============================================
-Predefined Wilaya de Jijel (18) communes and well-known city neighborhoods
-for fast autocomplete + one-click quick chips in delivery location fields
-while allowing free-text manual entry at any time.
+Optional 2-step Wilaya de Jijel (18) location selector:
+1. Choose a Commune (البلدية - optionnel)
+2. Once a Commune is chosen, choose a Quartier / Village (الحي)
+3. Editable QLineEdit with substring autocomplete for free manual entry at any time.
 """
 
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from PySide6.QtCore import Qt, QStringListModel
 from PySide6.QtWidgets import (
+    QComboBox,
     QCompleter,
+    QHBoxLayout,
     QLineEdit,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from ui.widgets.flow_layout import FlowLayout
 
+# Structured map of all 28 official communes of Wilaya de Jijel (18) -> neighborhoods/areas.
+JIJEL_COMMUNES_MAP: Dict[str, List[str]] = {
+    "Jijel (جيجل)": [
+        "Centre Ville (وسط المدينة)",
+        "Cité Moussa (حي موسى)",
+        "Cité 5 Juillet (حي 5 جويلية)",
+        "40 Hectares (40 هكتار)",
+        "300 Logements (300 مسكن)",
+        "1000 Logements (1000 مسكن)",
+        "Ouled Aissa (أولاد عيسى)",
+        "El Akabi (العقيبة)",
+        "El Kantara (القنطرة)",
+        "Rabta (الرابطة)",
+        "Ayouf (أيوف)",
+        "Tassift (تاسيفت)",
+        "Harratene (حراثن)",
+        "Mezghitane (مزغيطان)",
+        "Beaumarchais / Corniche (الكورنيش)",
+        "Camp Chevalier (كامب شوفاليي)",
+        "Kissir (كيسير)",
+        "El Haddada (الحدادة)",
+        "Ouled Bounar (أولاد بوالنار)",
+    ],
+    "Taher (الطاهير)": [
+        "Centre Ville (وسط المدينة)",
+        "Bazoul (بازول)",
+        "Boukhartoum (بوخرتوم)",
+        "Tanafdour (تانفدور)",
+        "Dekara (الدكارة)",
+        "Cité 1er Novembre (حي 1 نوفمبر)",
+        "Cité 8 Mai (حي 8 ماي)",
+        "Zouitna (الزويتنة)",
+        "Achmi (أشمي)",
+        "Aéroport (المطار)",
+    ],
+    "El Milia (الميلية)": [
+        "Centre Ville (وسط المدينة)",
+        "Cité 20 Août (حي 20 أوت)",
+        "Bouhadid (بوحديد)",
+        "Ouled Ali (أولاد علي)",
+        "Tamendjar (تامندجر)",
+        "Bellara (بلارة)",
+        "Cité 5 Juillet (حي 5 جويلية)",
+        "Sedaria (السدارية)",
+    ],
+    "El Aouana (العوانة)": [
+        "Centre Ville (وسط المدينة)",
+        "Aftis (أفتيس)",
+        "Timizert (تيمزريت)",
+        "El Aouana Plage (العوانة الساحل)",
+        "Dar El Oued (دار الواد)",
+        "Boukrich (بوقريش)",
+    ],
+    "Emir Abdelkader (الأمير عبد القادر)": [
+        "Centre Ville (وسط المدينة)",
+        "Oued Kissir (واد الكيسير)",
+        "Tassift (تاسيفت)",
+        "Meharka (المحارقة)",
+        "Taher Ouest (الطاهير الغربي)",
+    ],
+    "Kaous (قاوس)": [
+        "Centre Ville (وسط المدينة)",
+        "Beni Ahmed (بني أحمد)",
+        "Tamezguida (تامزغيدة)",
+        "Cheria (الشريعة)",
+        "El Merdj (المرج)",
+        "Bouassem (بوعاصم)",
+    ],
+    "Texenna (تاكسنة)": [
+        "Centre Ville (وسط المدينة)",
+        "Tamentout (تامنتوت)",
+        "Bouafroun (بوعفرون)",
+        "Tizi (تيزي)",
+        "Ouled Askeur (أولاد عسكر)",
+    ],
+    "Chekfa (الشقفة)": [
+        "Centre Ville (وسط المدينة)",
+        "Zouitna (الزويتنة)",
+        "Ouled Salah (أولاد صالح)",
+        "Tamezguida (تامزغيدة)",
+        "Bouachir (بوعشير)",
+    ],
+    "Ziama Mansouriah (زيامة منصورية)": [
+        "Centre Ville (وسط المدينة)",
+        "Mansouriah (المنصورية)",
+        "Taza (تاذة)",
+        "Aftis (أفتيس)",
+        "El Ghar El Baz (الغار الباز)",
+    ],
+    "El Ancer (العنصر)": [
+        "Centre Ville (وسط المدينة)",
+        "Sidi Ali (سيدي علي)",
+        "Oued Zhour (واد زهور)",
+        "Bellara (بلارة)",
+    ],
+    "Sidi Abdelaziz (سيدي عبد العزيز)": [
+        "Centre Ville (وسط المدينة)",
+        "Sidi Abdelaziz Plage (الساحل)",
+        "Ouled Aissa (أولاد عيسى)",
+    ],
+    "Sidi Maarouf (سيدي معروف)": [
+        "Centre Ville (وسط المدينة)",
+        "Ouled Ali (أولاد علي)",
+        "Bouafia (بوعافية)",
+    ],
+    "Settara (السطارة)": [
+        "Centre Ville (وسط المدينة)",
+        "Beni Meslem (بني مسلم)",
+        "Dar El Oued (دار الواد)",
+    ],
+    "Ghebala (غبالة)": [
+        "Centre Ville (وسط المدينة)",
+        "Ouled Rabah (أولاد رابح)",
+        "Beni Fetah (بني فتح)",
+    ],
+    "Chahna (الشحنة)": [
+        "Centre Ville (وسط المدينة)",
+        "Beni Yadjis (بني ياجيس)",
+        "Ouled Bounar (أولاد بوالنار)",
+    ],
+    "Oudjana (وجانة)": [
+        "Centre Ville (وسط المدينة)",
+        "Tassift (تاسيفت)",
+        "Dar Ben Yadjis (دار بن ياجيس)",
+    ],
+    "El Kennar Nouchfi (القنار نشفي)": [
+        "Centre Ville (وسط المدينة)",
+        "El Kennar (القنار)",
+        "Nouchfi (نشفي)",
+        "Plage (الساحل)",
+    ],
+    "Bordj T'har (برج الطهر)": [
+        "Centre Ville (وسط المدينة)",
+        "Ouled Aissa (أولاد عيسى)",
+        "Tassift (تاسيفت)",
+    ],
+    "Kheiri Oued Adjoul (خيري واد عجول)": [
+        "Centre Ville (وسط المدينة)",
+        "Oued Adjoul (واد عجول)",
+        "Plage (الساحل)",
+    ],
+    "Djemaa Beni Habibi (الجمعة بني حبيبي)": [
+        "Centre Ville (وسط المدينة)",
+        "Beni Habibi (بني حبيبي)",
+        "Ouled Salah (أولاد صالح)",
+    ],
+    "Ouled Yahia Khadrouch (أولاد يحيى خدروش)": [
+        "Centre Ville (وسط المدينة)",
+        "Khadrouch (خدروش)",
+        "Ouled Yahia (أولاد يحيى)",
+    ],
+    "Ouled Rabah (أولاد رابح)": [
+        "Centre Ville (وسط المدينة)",
+        "Beni Khattab (بني خطاب)",
+    ],
+    "Bouraoui Belhadef (بوراوي بلهادف)": [
+        "Centre Ville (وسط المدينة)",
+        "Belhadef (بلهادف)",
+    ],
+    "Boudriaa Ben Yadjis (بودريعة بن ياجيس)": [
+        "Centre Ville (وسط المدينة)",
+        "Ben Yadjis (بن ياجيس)",
+    ],
+    "Djimla (جيملة)": [
+        "Centre Ville (وسط المدينة)",
+        "Tamentout (تامنتوت)",
+        "Beni Fetah (بني فتح)",
+    ],
+    "Selma Benziada (سلمى بن زيادة)": [
+        "Centre Ville (وسط المدينة)",
+        "Benziada (بن زيادة)",
+    ],
+    "Erraguene (إيراقن سويسي)": [
+        "Centre Ville (وسط المدينة)",
+        "Souissi (سويسي)",
+    ],
+    "Boucif Ouled Askeur (بوسيف أولاد عسكر)": [
+        "Centre Ville (وسط المدينة)",
+        "Ouled Askeur (أولاد عسكر)",
+    ],
+}
 
-# All 28 official communes of Wilaya de Jijel (18) + major Jijel city areas.
-# Bilingual labels allow searching in either French or Arabic.
+# Flat list derived from the structured map for QCompleter substring search
 JIJEL_LOCATIONS: List[str] = [
-    # Jijel Centre & Quartiers
-    "Jijel - Centre Ville (جيجل وسط المدينة)",
-    "Jijel - Cité Moussa (حي موسى)",
-    "Jijel - Cité 5 Juillet (حي 5 جويلية)",
-    "Jijel - 40 Hectares (40 هكتار)",
-    "Jijel - 300 Logements (300 مسكن)",
-    "Jijel - 1000 Logements (1000 مسكن)",
-    "Jijel - Ouled Aissa (أولاد عيسى)",
-    "Jijel - El Akabi (العقيبة)",
-    "Jijel - El Kantara (القنطرة)",
-    "Jijel - Rabta (الرابطة)",
-    "Jijel - Ayouf (أيوف)",
-    "Jijel - Tassift (تاسيفت)",
-    "Jijel - Harratene (حراثن)",
-    "Jijel - Mezghitane (مزغيطان)",
-    "Jijel - Beaumarchais / Corniche (الكورنيش)",
-    "Jijel - Camp Chevalier (كامب شوفاليي)",
-    "Jijel - Kissir (كيسير)",
-    # Les 28 Communes de la Wilaya de Jijel
-    "Jijel (جيجل)",
-    "El Aouana (العوانة)",
-    "Ziama Mansouriah (زيامة منصورية)",
-    "Erraguene (إيراقن سويسي)",
-    "Selma Benziada (سلمى بن زيادة)",
-    "Texenna (تاكسنة)",
-    "Kaous (قاوس)",
-    "Emir Abdelkader (الأمير عبد القادر)",
-    "Taher (الطاهير)",
-    "Chekfa (الشقفة)",
-    "Chahna (الشحنة)",
-    "Oudjana (وجانة)",
-    "Sidi Abdelaziz (سيدي عبد العزيز)",
-    "El Kennar Nouchfi (القنار نشفي)",
-    "Bordj T'har (برج الطهر)",
-    "El Ancer (العنصر)",
-    "Kheiri Oued Adjoul (خيري واد عجول)",
-    "Djemaa Beni Habibi (الجمعة بني حبيبي)",
-    "El Milia (الميلية)",
-    "Ouled Yahia Khadrouch (أولاد يحيى خدروش)",
-    "Settara (السطارة)",
-    "Ghebala (غبالة)",
-    "Sidi Maarouf (سيدي معروف)",
-    "Ouled Rabah (أولاد رابح)",
-    "Bouraoui Belhadef (بوراوي بلهادف)",
-    "Boudriaa Ben Yadjis (بودريعة بن ياجيس)",
-    "Djimla (جيملة)",
-    "Boucif Ouled Askeur (بوسيف أولاد عسكر)",
-]
-
-# Most frequently selected Jijel communes/areas for one-click quick chips
-JIJEL_QUICK_CHIPS: List[str] = [
-    "Jijel - Centre Ville (جيجل وسط المدينة)",
-    "Taher (الطاهير)",
-    "El Milia (الميلية)",
-    "El Aouana (العوانة)",
-    "Emir Abdelkader (الأمير عبد القادر)",
-    "Kaous (قاوس)",
-    "Texenna (تاكسنة)",
-    "Chekfa (الشقفة)",
-    "Ziama Mansouriah (زيامة منصورية)",
-]
+    f"{commune} - {quartier}"
+    for commune, quartiers in JIJEL_COMMUNES_MAP.items()
+    for quartier in quartiers
+] + list(JIJEL_COMMUNES_MAP.keys())
 
 
 def attach_jijel_location_completer(line_edit: QLineEdit) -> QCompleter:
-    """Attach a non-restrictive substring QCompleter with Jijel locations.
-
-    Users can pick any suggested commune/neighborhood or type any custom
-    delivery address manually without restriction.
-    """
+    """Attach a non-restrictive substring QCompleter with all Jijel communes & neighborhoods."""
     model = QStringListModel(JIJEL_LOCATIONS, line_edit)
     completer = QCompleter(model, line_edit)
     completer.setCaseSensitivity(Qt.CaseInsensitive)
@@ -104,29 +224,10 @@ def attach_jijel_location_completer(line_edit: QLineEdit) -> QCompleter:
 
 
 class JijelLocationPicker(QWidget):
-    """Desktop equivalent of mobile JijelLocationField: editable input with
-    live Jijel commune/neighborhood autocomplete + one-click quick-pick chips.
-    """
-
-    _CHIP_QSS = """
-        QPushButton#JijelQuickChip {
-            background-color: #F8FAFC;
-            color: #334155;
-            border: 1px solid #CBD5E1;
-            border-radius: 12px;
-            padding: 3px 10px;
-            font-size: 11px;
-            font-weight: 600;
-            min-height: 24px;
-        }
-        QPushButton#JijelQuickChip:hover {
-            background-color: #E6F4F1;
-            color: #007572;
-            border-color: #007572;
-        }
-        QPushButton#JijelQuickChip:pressed {
-            background-color: #CCFBF1;
-        }
+    """Desktop optional 2-step Jijel location selector:
+    1) Commune dropdown (البلدية - optionnel)
+    2) Quartier dropdown (الحي) revealed dynamically once a Commune is chosen
+    3) Free-text QLineEdit (with autocomplete) so the user can always type manually.
     """
 
     def __init__(self, parent: Optional[QWidget] = None):
@@ -135,35 +236,93 @@ class JijelLocationPicker(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
 
+        # Row 1: Optional Commune -> Quartier cascading dropdowns
+        combos_row = QHBoxLayout()
+        combos_row.setContentsMargins(0, 0, 0, 0)
+        combos_row.setSpacing(6)
+
+        self.cbo_commune = QComboBox(self)
+        self.cbo_commune.addItem("— Commune / البلدية (optionnel) —", None)
+        for commune in JIJEL_COMMUNES_MAP.keys():
+            self.cbo_commune.addItem(commune, commune)
+        self.cbo_commune.currentIndexChanged.connect(self._on_commune_changed)
+        combos_row.addWidget(self.cbo_commune, 1)
+
+        self.cbo_quartier = QComboBox(self)
+        self.cbo_quartier.addItem("— Quartier / الحي —", None)
+        self.cbo_quartier.setVisible(False)
+        self.cbo_quartier.currentIndexChanged.connect(self._on_quartier_changed)
+        combos_row.addWidget(self.cbo_quartier, 1)
+
+        layout.addLayout(combos_row)
+
+        # Row 2: Free-text editable field (optional manual entry or override)
         self.line_edit = QLineEdit(self)
         self.line_edit.setClearButtonEnabled(True)
         self.completer = attach_jijel_location_completer(self.line_edit)
         layout.addWidget(self.line_edit)
 
-        self.chips_layout = FlowLayout(margin=0, h_spacing=5, v_spacing=5)
-        self.quick_buttons: List[QPushButton] = []
-        for full_loc in JIJEL_QUICK_CHIPS:
-            short_label = full_loc.split(" (")[0]
-            btn = QPushButton(short_label, self)
-            btn.setObjectName("JijelQuickChip")
-            btn.setCursor(Qt.PointingHandCursor)
-            btn.setToolTip(full_loc)
-            btn.setStyleSheet(self._CHIP_QSS)
-            btn.setFocusPolicy(Qt.NoFocus)
-            btn.clicked.connect(lambda _checked=False, loc=full_loc: self._select_location(loc))
-            self.chips_layout.addWidget(btn)
-            self.quick_buttons.append(btn)
-        layout.addLayout(self.chips_layout)
+    def _on_commune_changed(self, _index: int) -> None:
+        commune = self.cbo_commune.currentData()
+        self.cbo_quartier.blockSignals(True)
+        self.cbo_quartier.clear()
+        self.cbo_quartier.addItem("— Quartier / الحي —", None)
+        if commune and commune in JIJEL_COMMUNES_MAP:
+            for q in JIJEL_COMMUNES_MAP[commune]:
+                self.cbo_quartier.addItem(q, q)
+            self.cbo_quartier.setVisible(True)
+            self.line_edit.setText(commune)
+        else:
+            self.cbo_quartier.setVisible(False)
+        self.cbo_quartier.blockSignals(False)
 
-    def _select_location(self, location: str) -> None:
-        self.line_edit.setText(location)
-        self.line_edit.setFocus()
+    def _on_quartier_changed(self, _index: int) -> None:
+        commune = self.cbo_commune.currentData()
+        quartier = self.cbo_quartier.currentData()
+        if commune and quartier:
+            self.line_edit.setText(f"{commune} - {quartier}")
+        elif commune:
+            self.line_edit.setText(commune)
 
     def text(self) -> str:
         return self.line_edit.text()
 
     def setText(self, value: str) -> None:
-        self.line_edit.setText(value)
+        clean = str(value or "").strip()
+        self.line_edit.setText(clean)
+        self.cbo_commune.blockSignals(True)
+        self.cbo_quartier.blockSignals(True)
+        matched_commune = None
+        matched_quartier = None
+        for commune, quartiers in JIJEL_COMMUNES_MAP.items():
+            if clean == commune:
+                matched_commune = commune
+                break
+            prefix = f"{commune} - "
+            if clean.startswith(prefix):
+                matched_commune = commune
+                rest = clean[len(prefix):].strip()
+                if rest in quartiers:
+                    matched_quartier = rest
+                break
+        if matched_commune:
+            idx = self.cbo_commune.findData(matched_commune)
+            if idx >= 0:
+                self.cbo_commune.setCurrentIndex(idx)
+            self.cbo_quartier.clear()
+            self.cbo_quartier.addItem("— Quartier / الحي —", None)
+            for q in JIJEL_COMMUNES_MAP[matched_commune]:
+                self.cbo_quartier.addItem(q, q)
+            self.cbo_quartier.setVisible(True)
+            if matched_quartier:
+                q_idx = self.cbo_quartier.findData(matched_quartier)
+                if q_idx >= 0:
+                    self.cbo_quartier.setCurrentIndex(q_idx)
+        else:
+            self.cbo_commune.setCurrentIndex(0)
+            self.cbo_quartier.setVisible(False)
+        self.cbo_commune.blockSignals(False)
+        self.cbo_quartier.blockSignals(False)
 
     def setPlaceholderText(self, text: str) -> None:
         self.line_edit.setPlaceholderText(text)

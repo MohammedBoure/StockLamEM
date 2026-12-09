@@ -65,7 +65,6 @@ SYSTEM_PERMISSIONS = {
         "perms": {
             "nav_inventory": "Accès au Stock",
             "tab_inv_list": "1. Stock Actuel",
-            "tab_inv_dispatch": "2. Transfert & Consommation",
             "tab_inv_financials": "Voir les valeurs financières (Prix/Total)",
             "tab_inv_stock_auth": "Autoriser Sortie / Ajustement Stock"
         }
@@ -309,7 +308,7 @@ class UserDialog(BaseDialog):
         else:
             tech_perms = {
                 "nav_clients": True,
-                "nav_inventory": True, "tab_inv_list": True, "tab_inv_dispatch": True,
+                "nav_inventory": True, "tab_inv_list": True,
                 "nav_procurement": True, "tab_proc_reception": True, "tab_proc_credit": True,
                 # Bureaux & SAV pour profil Technicien
                 "nav_appliance_workflow": True,

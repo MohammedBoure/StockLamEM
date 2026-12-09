@@ -4,8 +4,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QTabWidget)
 from i18n import get_translator, is_rtl, tr
 from .tabs_batches import BatchesTab
-from ..history import MovementHistoryTab
-from .tabs_dispatch import DispatchTab
 import logging
 
 class InventoryTab(QWidget):
@@ -19,17 +17,10 @@ class InventoryTab(QWidget):
     def init_ui(self):
         layout = QVBoxLayout(self)
         self.tabs = QTabWidget()
-        
-        # تهيئة الواجهتين الخاصتين بالمخزون فقط
+
+        # واجهة Stock Actuel فقط (تمت إزالة تبويب الاستهلاك والتحويل)
         self.batches_tab = BatchesTab(self.data_manager)
-        self.dispatch_tab = DispatchTab(self.data_manager)
-        
-        # ❌ حذفنا self.history_tab من هنا
-        
-        # ربط الإشارات الضرورية
-        self.dispatch_tab.data_changed.connect(self.batches_tab.load_data)
-        self.batches_tab.data_changed.connect(self.dispatch_tab.load_inventory_data)
-        
+
         layout.addWidget(self.tabs)
 
     def retranslate_tab_titles(self):
@@ -37,7 +28,6 @@ class InventoryTab(QWidget):
             return
         for widget, key in (
             (getattr(self, "batches_tab", None), "inventory.tabs.stock_actuel"),
-            (getattr(self, "dispatch_tab", None), "inventory.tabs.transfer_consumption"),
         ):
             if widget is not None:
                 idx = self.tabs.indexOf(widget)
