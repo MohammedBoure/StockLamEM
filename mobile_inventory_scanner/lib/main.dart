@@ -10,10 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api_client.dart';
 import 'models.dart';
 import 'views/auth_dialog.dart';
-import 'views/direct_inventory_view.dart';
-import 'views/fast_dispatch_view.dart';
 import 'views/order_sessions_view.dart';
-import 'views/physical_inventory_view.dart';
 import 'views/remote_scanner_view.dart';
 
 void main() {
@@ -448,21 +445,6 @@ class _ScannerHomePageState extends State<ScannerHomePage> {
                         connected: connected,
                         currentUser: currentUser,
                       ),
-                      DirectInventoryView(
-                        api: api,
-                        connected: connected,
-                        currentUser: currentUser,
-                      ),
-                      FastDispatchView(
-                        api: api,
-                        connected: connected,
-                        currentUser: currentUser,
-                      ),
-                      PhysicalInventoryView(
-                        api: api,
-                        connected: connected,
-                        currentUser: currentUser,
-                      ),
                       RemoteScannerView(
                         api: api,
                         connected: connected,
@@ -652,21 +634,6 @@ class _SleekBottomNavBar extends StatelessWidget {
       icon: Icons.shopping_bag_outlined,
       activeIcon: Icons.shopping_bag_rounded,
       label: 'Commandes',
-    ),
-    (
-      icon: Icons.inventory_2_outlined,
-      activeIcon: Icons.inventory_2_rounded,
-      label: 'Stock',
-    ),
-    (
-      icon: Icons.flash_on_outlined,
-      activeIcon: Icons.flash_on_rounded,
-      label: 'Rapide',
-    ),
-    (
-      icon: Icons.checklist_rtl_outlined,
-      activeIcon: Icons.checklist_rtl_rounded,
-      label: 'Inventaire',
     ),
     (
       icon: Icons.qr_code_scanner_outlined,
