@@ -168,7 +168,7 @@ class TestBureauxCaisseUXRedesign(unittest.TestCase):
         try:
             c_idx = wf.desk_tabs.indexOf(wf.cashier_desk)
             self.assertEqual(wf.desk_tabs.tabText(c_idx), "2. Caisse (3)")
-            self.assertEqual(wf.order_desk.btn_bind_scanner.text(), "Scanner")
+            self.assertFalse(hasattr(wf.order_desk, "btn_bind_scanner"))
             self.assertNotIn("Impact Caisse", wf.dispatch_desk.btn_emit_sortie.text())
             self.assertNotIn("محفظة", wf.cashier_desk.btn_wallet_balance.toolTip())
         finally:

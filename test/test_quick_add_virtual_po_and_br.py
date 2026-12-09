@@ -104,13 +104,13 @@ class FakeQuickAddCursor:
             }
             self.lastrowid = br_id
 
-        elif sql_clean.startswith("SELECT Internal_Barcode FROM Inventory_Batches WHERE PO_ID = %s"):
-            po_id = params[0]
+        elif sql_clean.startswith("SELECT Internal_Barcode FROM Inventory_Batches WHERE BR_ID = %s"):
+            br_id = params[0]
             prefix = params[1].rstrip("%")
             self._last_result = [
                 (b["Internal_Barcode"],)
                 for b in self.batches.values()
-                if b["PO_ID"] == po_id and str(b["Internal_Barcode"]).startswith(prefix)
+                if b["BR_ID"] == br_id and str(b["Internal_Barcode"]).startswith(prefix)
             ]
 
         elif sql_clean.startswith("SELECT Batch_ID FROM Inventory_Batches WHERE Internal_Barcode = %s"):
@@ -155,11 +155,11 @@ class FakeQuickAddCursor:
         elif sql_clean.startswith("SHOW COLUMNS FROM Inventory_Batches"):
             self._last_result = [("ok",)]
 
-        elif sql_clean.startswith("SELECT BR_ID, Product_ID FROM Inventory_Batches WHERE Batch_ID = %s"):
+        elif sql_clean.startswith("SELECT BR_ID, Product_ID"):
             bid = params[0]
             b = self.batches.get(bid)
             if b:
-                self._last_result = [(b["BR_ID"], b["Product_ID"])]
+                self._last_result = [(b["BR_ID"], b["Product_ID"], b["Location_ID"])]
 
     def fetchone(self):
         return self._last_result[0] if self._last_result else None
@@ -192,10 +192,10 @@ def test_add_direct_batch_requires_supplier():
         })
 
 
-def test_quick_add_creates_virtual_po_merges_br_by_bl_or_same_day_and_keeps_po_barcodes():
+def test_quick_add_creates_virtual_po_merges_br_by_bl_or_same_day_and_keeps_br_barcodes():
     mgr, cur = _make_manager()
 
-    # 1. Supplier 10, BL-001 -> creates PO + BR #1 + barcode <PO>001
+    # 1. Supplier 10, BL-001 -> creates PO + BR #1 + barcode BR<BR_ID>-001
     d1 = {
         "Product_ID": 1, "Location_ID": 1, "Supplier_ID": 10,
         "Quantity": 2, "Unit_Price_HT": 5000.0, "Selling_Price_HT": 6500.0,
@@ -204,11 +204,11 @@ def test_quick_add_creates_virtual_po_merges_br_by_bl_or_same_day_and_keeps_po_b
     assert mgr.add_direct_batch(d1, user_id=1) is True
     po_id = d1["PO_ID"]
     br_1 = d1["BR_ID"]
-    assert d1["Generated_Barcode"] == f"{po_id}001"
+    assert d1["Generated_Barcode"] == f"BR{br_1}-001"
     assert cur.receptions[br_1]["Document_Type"] == "BL"
     assert cur.receptions[br_1]["Supplier_BL_Ref"] == "BL-001"
 
-    # 2. Same supplier 10, SAME BL-001 -> merges into BR #1, barcode <PO>002
+    # 2. Same supplier 10, SAME BL-001 -> merges into BR #1, barcode BR<BR_ID>-002
     d2 = {
         "Product_ID": 2, "Location_ID": 1, "Supplier_ID": 10,
         "Quantity": 3, "Unit_Price_HT": 2000.0, "Selling_Price_HT": 3000.0,
@@ -217,10 +217,10 @@ def test_quick_add_creates_virtual_po_merges_br_by_bl_or_same_day_and_keeps_po_b
     assert mgr.add_direct_batch(d2, user_id=1) is True
     assert d2["PO_ID"] == po_id
     assert d2["BR_ID"] == br_1
-    assert d2["Generated_Barcode"] == f"{po_id}002"
+    assert d2["Generated_Barcode"] == f"BR{br_1}-002"
     assert cur.receptions[br_1]["Invoice_Total_HT"] == 16000.0
 
-    # 3. Same supplier 10, same day, DIFFERENT BL-002 -> creates NEW BR #2, barcode <PO>003
+    # 3. Same supplier 10, same day, DIFFERENT BL-002 -> creates NEW BR #2, barcode BR<BR_2>-001
     d3 = {
         "Product_ID": 3, "Location_ID": 1, "Supplier_ID": 10,
         "Quantity": 1, "Unit_Price_HT": 4000.0, "Selling_Price_HT": 5000.0,
@@ -229,7 +229,7 @@ def test_quick_add_creates_virtual_po_merges_br_by_bl_or_same_day_and_keeps_po_b
     assert mgr.add_direct_batch(d3, user_id=1) is True
     assert d3["PO_ID"] == po_id
     assert d3["BR_ID"] != br_1
-    assert d3["Generated_Barcode"] == f"{po_id}003"
+    assert d3["Generated_Barcode"] == f"BR{d3['BR_ID']}-001"
 
     # 4. Same supplier 10, same day, EMPTY BL -> creates BR #3 (Document_Type='None')
     d4 = {
@@ -241,7 +241,7 @@ def test_quick_add_creates_virtual_po_merges_br_by_bl_or_same_day_and_keeps_po_b
     br_empty = d4["BR_ID"]
     assert br_empty not in (br_1, d3["BR_ID"])
     assert cur.receptions[br_empty]["Document_Type"] == "None"
-    assert d4["Generated_Barcode"] == f"{po_id}004"
+    assert d4["Generated_Barcode"] == f"BR{br_empty}-001"
 
     # 5. Same supplier 10, same day, EMPTY BL again -> merges into BR #3
     d5 = {
@@ -251,7 +251,7 @@ def test_quick_add_creates_virtual_po_merges_br_by_bl_or_same_day_and_keeps_po_b
     }
     assert mgr.add_direct_batch(d5, user_id=1) is True
     assert d5["BR_ID"] == br_empty
-    assert d5["Generated_Barcode"] == f"{po_id}005"
+    assert d5["Generated_Barcode"] == f"BR{br_empty}-002"
 
 
 def test_update_direct_batch_preserves_initial_values_when_linked_to_br():

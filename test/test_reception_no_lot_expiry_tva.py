@@ -78,6 +78,7 @@ class TestReceptionNoLotExpiryTVA(unittest.TestCase):
         dlg.cb_product.setCurrentIndex(dlg.cb_product.count() - 1)
         dlg.inp_qty.setValue(3)
         dlg.inp_price.setValue(45000.0)
+        dlg.inp_sell_price.setValue(55000.0)
         dlg.inp_lot.setText("")  # Explicitly empty
 
         with patch.object(dlg.cb_location, "get_current_location_id", return_value=2):

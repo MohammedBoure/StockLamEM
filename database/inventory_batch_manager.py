@@ -1195,6 +1195,9 @@ class InventoryBatchManager:
             if not data.get('Location_ID'):
                 data['Location_ID'] = self._resolve_default_location_id(cursor)
 
+            if not data.get('Location_ID'):
+                data['Location_ID'] = self._resolve_default_location_id(cursor)
+
             supplier_id = int(data['Supplier_ID'])
             bl_number = str(data.get('BL_Number') or '').strip()
 
