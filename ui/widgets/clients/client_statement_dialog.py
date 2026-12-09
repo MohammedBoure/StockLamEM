@@ -4,6 +4,7 @@ import os
 import json
 import logging
 from datetime import datetime, date, timedelta
+from typing import Any
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QDateEdit,
