@@ -699,6 +699,19 @@ class SettingsTab(QWidget):
         if hasattr(self, 'tab_auto_backup'):
             self.settings.update(self.tab_auto_backup.get_settings())
 
+        # --- Synchroniser l'éditeur visuel de code-barres (modèle actif + réglages) ---
+        if hasattr(self, 'tab_barcode_config') and hasattr(self.tab_barcode_config, 'label_config'):
+            import copy
+            bc_ed = self.tab_barcode_config
+            active_tpl = bc_ed.cmb_template.currentText() if hasattr(bc_ed, 'cmb_template') and bc_ed.cmb_template.currentText() else self.settings.get("active_label_template", "Standard")
+            self.settings["active_label_template"] = active_tpl
+            self.settings["label_settings"] = copy.deepcopy(bc_ed.label_config)
+            if hasattr(bc_ed, 'tpl_mgr') and active_tpl:
+                try:
+                    bc_ed.tpl_mgr.save_template('label', active_tpl, bc_ed.label_config)
+                except Exception as tpl_err:
+                    logging.warning(f"Could not sync barcode template to DB on save: {tpl_err}")
+
         # Persist independent document paper size & print language into pdf.json as well
         if hasattr(self, "combo_pdf_paper_size") and hasattr(self, "combo_pdf_doc_language"):
             pdf_cfg = self.local_store.load_pdf() or {}

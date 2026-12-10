@@ -1,6 +1,7 @@
 # ui/widgets/settings/barcode_visual_editor.py
 
 import os
+import copy
 import json
 import io
 import logging
@@ -52,22 +53,53 @@ class BarcodeVisualEditor(QWidget):
             }
         }
         
-        # Load from config.json
-        if self.data_manager and hasattr(self.data_manager, 'config'):
-            saved = self.data_manager.config.get("label_settings", {})
-            if saved:
-                for k, v in saved.items():
-                    if k == "elements" and isinstance(v, dict):
-                        for ek, ev in v.items():
-                            if ek in self.label_config["elements"]:
-                                self.label_config["elements"][ek].update(ev)
-                    else:
-                        self.label_config[k] = v
+        # Load from printer.config (or legacy data_manager.config)
+        printer_cfg = getattr(getattr(self.data_manager, 'printer', None), 'config', None)
+        saved = (
+            (printer_cfg or {}).get("label_settings")
+            or (getattr(self.data_manager, 'config', {}) or {}).get("label_settings")
+            or {}
+        )
+        if isinstance(saved, dict) and saved:
+            for k, v in saved.items():
+                if k == "elements" and isinstance(v, dict):
+                    for ek, ev in v.items():
+                        if ek in self.label_config["elements"] and isinstance(ev, dict):
+                            self.label_config["elements"][ek].update(ev)
+                else:
+                    self.label_config[k] = v
+
+    def _sync_printer_config(self, persist: bool = False):
+        """Sync current label_config & active template to PrinterManager (and optionally LocalSettingsStore)."""
+        if not self.data_manager:
+            return
+        printer = getattr(self.data_manager, 'printer', None)
+        active_name = self.cmb_template.currentText() if hasattr(self, 'cmb_template') else ""
+        if not active_name and printer is not None:
+            active_name = printer.config.get("active_label_template", "Standard")
+        cfg_copy = copy.deepcopy(self.label_config)
+
+        if printer is not None:
+            printer.config["label_settings"] = cfg_copy
+            if active_name:
+                printer.config["active_label_template"] = active_name
+
+        if persist:
+            store = getattr(self.data_manager, 'local_settings', None) or (
+                getattr(printer, 'local_settings', None) if printer is not None else None
+            )
+            if store is not None:
+                try:
+                    general = store.load_general({}) or {}
+                    if active_name:
+                        general["active_label_template"] = active_name
+                    general["label_settings"] = cfg_copy
+                    store.save_general(general)
+                except Exception as exc:
+                    logging.warning(f"Failed to persist barcode settings to local store: {exc}")
 
     def save_config(self):
-        if self.data_manager and hasattr(self.data_manager, 'config'):
-            self.data_manager.config["label_settings"] = self.label_config
-            # Not saving to disk here, it will be saved when user clicks global "Save" in settings tab
+        self._sync_printer_config(persist=False)
 
     def trigger_preview(self, *args):
         self.preview_timer.start()
@@ -425,8 +457,10 @@ class BarcodeVisualEditor(QWidget):
                 except:
                     f_bc = ImageFont.load_default()
                 
+                bbox = draw.textbbox((0, 0), "123456789012", font=f_bc)
+                txt_w = bbox[2] - bbox[0]
                 text_y = int(b_el["y"] * px_per_mm) + target_h + 2
-                text_x = int(b_el["x"] * px_per_mm) + (target_w // 4)
+                text_x = int(b_el["x"] * px_per_mm) + max(0, (target_w - txt_w) // 2)
                 draw.text((text_x, text_y), "123456789012", font=f_bc, fill=0)
             except Exception as e:
                 logging.error(f"Error drawing barcode preview: {e}")
@@ -448,49 +482,51 @@ class BarcodeVisualEditor(QWidget):
 
 
     def load_templates(self):
-        from database.template_manager import TemplateManager
-        if not hasattr(self, 'tpl_mgr'):
-            self.tpl_mgr = TemplateManager(self.data_manager.db)
-        
         self.cmb_template.blockSignals(True)
         self.cmb_template.clear()
-        
-        templates = self.tpl_mgr.get_templates('label')
-        if not templates:
-            # Create a default if DB is empty
-            self.tpl_mgr.save_template('label', 'Standard', self.label_config)
+
+        db = getattr(self.data_manager, 'db', None) if self.data_manager else None
+        templates = []
+        if db is not None:
+            from database.template_manager import TemplateManager
+            if not hasattr(self, 'tpl_mgr'):
+                self.tpl_mgr = TemplateManager(db)
             templates = self.tpl_mgr.get_templates('label')
-            
+            if not templates:
+                self.tpl_mgr.save_template('label', 'Standard', self.label_config)
+                templates = self.tpl_mgr.get_templates('label')
+
         for t in templates:
             self.cmb_template.addItem(t['name'], t['settings'])
-            
-        # Select active template from local config
-        active_name = self.data_manager.printer.config.get("active_label_template", "Standard")
+
+        printer = getattr(self.data_manager, 'printer', None) if self.data_manager else None
+        active_name = printer.config.get("active_label_template", "Standard") if printer is not None else "Standard"
         idx = self.cmb_template.findText(active_name)
         if idx >= 0:
             self.cmb_template.setCurrentIndex(idx)
-            self.label_config = self.cmb_template.itemData(idx)
-        else:
-            if self.cmb_template.count() > 0:
-                self.cmb_template.setCurrentIndex(0)
-                self.label_config = self.cmb_template.itemData(0)
-                self.data_manager.printer.config["active_label_template"] = self.cmb_template.currentText()
-            else:
-                pass # keep self.label_config as loaded in load_config()
-            
+            self.label_config = copy.deepcopy(self.cmb_template.itemData(idx))
+        elif self.cmb_template.count() > 0:
+            self.cmb_template.setCurrentIndex(0)
+            self.label_config = copy.deepcopy(self.cmb_template.itemData(0))
+            if printer is not None:
+                printer.config["active_label_template"] = self.cmb_template.currentText()
+
         self.cmb_template.blockSignals(False)
+        self._sync_printer_config(persist=False)
         self.update_ui_from_config()
 
     def on_template_changed(self, text):
         idx = self.cmb_template.findText(text)
         if idx >= 0:
-            self.label_config = self.cmb_template.itemData(idx)
-            self.data_manager.printer.config["active_label_template"] = text
+            self.label_config = copy.deepcopy(self.cmb_template.itemData(idx))
+            self._sync_printer_config(persist=True)
             self.update_ui_from_config()
             self.trigger_preview()
 
     def new_template(self):
         from PySide6.QtWidgets import QInputDialog, QMessageBox
+        if not hasattr(self, 'tpl_mgr'):
+            return
         name, ok = QInputDialog.getText(
             self, tr("settings.barcode_editor.new_tpl_title"), tr("settings.barcode_editor.new_tpl_prompt")
         )
@@ -499,19 +535,25 @@ class BarcodeVisualEditor(QWidget):
                 QMessageBox.warning(self, tr("common.error"), tr("settings.barcode_editor.tpl_exists"))
                 return
             self.tpl_mgr.save_template('label', name, self.label_config)
-            self.data_manager.printer.config["active_label_template"] = name
+            if self.data_manager and getattr(self.data_manager, 'printer', None):
+                self.data_manager.printer.config["active_label_template"] = name
             self.load_templates()
+            self._sync_printer_config(persist=True)
 
     def save_template(self):
         from PySide6.QtWidgets import QMessageBox
-        name = self.cmb_template.currentText()
-        if name:
+        name = self.cmb_template.currentText() or "Standard"
+        if hasattr(self, 'tpl_mgr'):
             self.tpl_mgr.save_template('label', name, self.label_config)
-            QMessageBox.information(self, tr("common.success"), tr("settings.barcode_editor.tpl_saved"))
+        self._sync_printer_config(persist=True)
+        QMessageBox.information(self, tr("common.success"), tr("settings.barcode_editor.tpl_saved"))
+        if hasattr(self, 'tpl_mgr'):
             self.load_templates()
 
     def rename_template(self):
         from PySide6.QtWidgets import QInputDialog, QMessageBox
+        if not hasattr(self, 'tpl_mgr'):
+            return
         old_name = self.cmb_template.currentText()
         if not old_name: return
         new_name, ok = QInputDialog.getText(
@@ -523,13 +565,17 @@ class BarcodeVisualEditor(QWidget):
         if ok and new_name and new_name != old_name:
             success, msg = self.tpl_mgr.rename_template('label', old_name, new_name)
             if success:
-                self.data_manager.printer.config["active_label_template"] = new_name
+                if self.data_manager and getattr(self.data_manager, 'printer', None):
+                    self.data_manager.printer.config["active_label_template"] = new_name
                 self.load_templates()
+                self._sync_printer_config(persist=True)
             else:
                 QMessageBox.warning(self, tr("common.error"), msg)
 
     def delete_template(self):
         from PySide6.QtWidgets import QMessageBox
+        if not hasattr(self, 'tpl_mgr'):
+            return
         name = self.cmb_template.currentText()
         if not name: return
         if self.cmb_template.count() <= 1:
@@ -545,6 +591,7 @@ class BarcodeVisualEditor(QWidget):
         if reply == QMessageBox.Yes:
             self.tpl_mgr.delete_template('label', name)
             self.load_templates()
+            self._sync_printer_config(persist=True)
 
     def update_ui_from_config(self):
         self.sp_w.blockSignals(True); self.sp_w.setValue(self.label_config["label_width_mm"]); self.sp_w.blockSignals(False)

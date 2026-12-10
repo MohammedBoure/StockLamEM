@@ -192,6 +192,15 @@ def print_batch_label(self):
         current_qty   = quantity_to_int(data.get('Quantity_Current', 0))
         default_copies = max(1, current_qty)
 
+        barcode_val = str(data.get('Barcode') or data.get('Internal_Barcode') or '').strip()
+        if not barcode_val:
+            QMessageBox.warning(
+                self,
+                tr("common.warning"),
+                f"Aucun code-barres défini pour « {product_name} ».",
+            )
+            continue
+
         qty, ok = QInputDialog.getInt(
             self,
             tr("inventory.batches.export.label_title", product=product_name),
@@ -199,13 +208,16 @@ def print_batch_label(self):
             default_copies, 1, 9999
         )
         if ok:
-            self.manager.printer.print_label(
+            success, msg = self.manager.printer.print_label(
                 product_name,
-                data.get('Barcode') or data.get('Internal_Barcode'),
+                barcode_val,
                 lot_number,
                 data.get('Expiry_Date'),
                 qty
             )
+            if not success:
+                QMessageBox.warning(self, tr("common.error"), msg)
+                break
         else:
             break  # إيقاف الحلقة إذا ألغى المستخدم
 
