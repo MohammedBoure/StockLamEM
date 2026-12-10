@@ -25,6 +25,7 @@ from ui.widgets.settings.pdf.pdf_document_service import (
     doc_tr,
     format_doc_money,
     get_doc_metrics,
+    has_top_banner,
     make_doc_styles,
     make_modern_table_style,
     make_paragraph,
@@ -471,7 +472,7 @@ class TransactionDetailsDialog(QDialog):
                 return
 
             m_pt = metrics["margin_pt"]
-            has_banner = bool(prefs["local_store"].load_banner_bytes(prefs["settings"]))
+            has_banner = has_top_banner(prefs)
             top_m = (
                 max(m_pt, float(prefs["settings"].get("banner_height_cm", 4.8)) * cm * metrics["scale"] + 8)
                 if has_banner
@@ -1348,7 +1349,7 @@ class ClientStatementDialog(QDialog):
             client_name = client.get('Client_Name') or doc_tr("pdf_docs.default_client", doc_lang)
 
             m_pt = metrics["margin_pt"]
-            has_banner = bool(prefs["local_store"].load_banner_bytes(prefs["settings"]))
+            has_banner = has_top_banner(prefs)
             top_margin = (
                 max(m_pt, float(prefs["settings"].get("banner_height_cm", 4.8)) * cm * metrics["scale"] + 8)
                 if has_banner

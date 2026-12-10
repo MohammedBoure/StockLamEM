@@ -53,6 +53,7 @@ def default_doc_type_config(doc_type_key: str) -> Dict[str, Any]:
     spec = PDF_DOC_TYPE_SPECS.get(key, PDF_DOC_TYPE_SPECS["BON_C"])
     return {
         "title": "",
+        "title_font_size": 12,
         "badge_code": spec["badge"],
         "badge_font_size": 23,
         "reste_font_size": 21,
@@ -600,17 +601,30 @@ def resolve_pdf_preferences(
     }
 
 
+def has_top_banner(prefs: Dict[str, Any]) -> bool:
+    """Return True only when an uploaded banner is configured to render as a full-width top banner."""
+    settings = (prefs or {}).get("settings") or {}
+    placement = str(settings.get("banner_placement") or "header_opposite").strip().lower()
+    if placement != "top":
+        return False
+    local_store = (prefs or {}).get("local_store")
+    if local_store is None:
+        return False
+    return bool(local_store.load_banner_bytes(settings))
+
+
 def make_stamp_header_drawer(
     prefs: Dict[str, Any],
     metrics: Dict[str, Any],
     accent_hex: Optional[str] = None,
 ):
-    """Build an `onFirstPage`/`onLaterPages` callback that draws optional banner or accent strip + unified page footer."""
+    """Build an `onFirstPage`/`onLaterPages` callback that draws optional top banner or accent strip + unified page footer."""
     settings = prefs.get("settings") or {}
     local_store = prefs.get("local_store")
     doc_lang = normalize_doc_language(prefs.get("doc_lang"))
     company_name = str((prefs.get("company") or {}).get("name") or "").strip()
     bar_hex = accent_hex or prefs.get("theme_color") or "#007572"
+    banner_placement = str(settings.get("banner_placement") or "header_opposite").strip().lower()
     page_w = metrics["page_w"]
     page_h = metrics["page_h"]
     margin_pt = float(metrics.get("margin_pt", 28.0))
@@ -626,8 +640,12 @@ def make_stamp_header_drawer(
         ch = float(ch or page_h)
         canvas.saveState()
 
-        # 1. Top Banner or Sleek Accent Bar
-        img_bytes = local_store.load_banner_bytes(settings) if local_store is not None else None
+        # 1. Top Banner (only when placement == 'top') or Sleek Accent Bar
+        img_bytes = (
+            local_store.load_banner_bytes(settings)
+            if (local_store is not None and banner_placement == "top")
+            else None
+        )
         drew_banner = False
         if isinstance(img_bytes, (bytes, bytearray)) and img_bytes:
             try:
@@ -800,6 +818,7 @@ def build_document_header(
     avail_w_override: Optional[float] = None,
     type_badge: Optional[str] = None,
     badge_font_size: Optional[float] = None,
+    title_font_size: Optional[float] = None,
     show_barcode: bool = True,
     show_barcode_text: bool = False,
 ) -> Any:
@@ -819,14 +838,39 @@ def build_document_header(
     inner_company_w = max(60.0, w_left_col - 2 * pad)
     inner_doc_w = max(60.0, w_right_col - 2 * pad)
 
-    # 1. Company Identity Column (optional compact logo when no full banner is configured)
+    # 1. Company Identity Column (with uploaded header image opposite bon title, or compact logo fallback)
     company = prefs.get("company") or {}
+    settings = prefs.get("settings") or {}
+    banner_placement = str(settings.get("banner_placement") or "header_opposite").strip().lower()
     local_store = prefs.get("local_store")
-    raw_banner = local_store.load_banner_bytes(prefs.get("settings") or {}) if local_store else None
+    raw_banner = local_store.load_banner_bytes(settings) if local_store else None
     has_banner = isinstance(raw_banner, (bytes, bytearray)) and bool(raw_banner)
     company_flow: List[Any] = []
 
-    if not has_banner:
+    if has_banner and banner_placement != "top":
+        try:
+            import io
+
+            img_buf = io.BytesIO(bytes(raw_banner))
+            ir = ImageReader(img_buf)
+            iw, ih = ir.getSize()
+            if iw > 0 and ih > 0:
+                req_w_cm = float(settings.get("banner_img_w_cm") or 4.5)
+                req_h_cm = float(settings.get("banner_img_h_cm") or 2.2)
+                img_w_pt = max(18.0, req_w_cm * cm * float(metrics.get("scale", 1.0)))
+                img_h_pt = max(14.0, req_h_cm * cm * float(metrics.get("scale", 1.0)))
+                if img_w_pt > inner_company_w:
+                    ratio = inner_company_w / img_w_pt
+                    img_w_pt = inner_company_w
+                    img_h_pt = max(14.0, img_h_pt * ratio)
+                img_buf.seek(0)
+                img_flow = Image(img_buf, width=img_w_pt, height=img_h_pt)
+                img_flow.hAlign = "RIGHT" if is_ar else "LEFT"
+                company_flow.append(img_flow)
+                company_flow.append(Spacer(1, 4.0))
+        except Exception as exc:
+            logger.warning("Failed to embed header opposite image: %s", exc)
+    elif not has_banner:
         logo_path = _resolve_optional_logo_path(data_manager)
         if logo_path:
             try:
@@ -879,11 +923,13 @@ def build_document_header(
 
     # 2. Document Identity + Big Type Badge + Vector Barcode Column
     doc_flow: List[Any] = []
+    base_title_sz = float(title_font_size or (float(metrics.get("title_size", 14.0)) - (1.5 if is_a5 else 2.5)))
+    eff_title_sz = max(7.0, base_title_sz * (0.82 if is_a5 else 1.0))
     badge_style = ParagraphStyle(
         "SLHeaderDocBadge",
         fontName=styles["bold_font"],
-        fontSize=float(metrics.get("title_size", 14.0)) - (1.5 if is_a5 else 2.5),
-        leading=float(metrics.get("title_size", 14.0)) + 1.0,
+        fontSize=eff_title_sz,
+        leading=eff_title_sz + 3.0,
         textColor=colors.white,
         alignment=TA_CENTER,
     )

@@ -86,10 +86,11 @@ class PdfConfigWidget(QWidget):
             "theme_color": "#007572",
             "banner_height_cm": 3.5,
             "banner_path": "",
+            "banner_placement": "header_opposite",
             "banner_img_x_cm": 0.0,
             "banner_img_y_cm": 0.0,
-            "banner_img_w_cm": 21.0,
-            "banner_img_h_cm": 3.5,
+            "banner_img_w_cm": 4.5,
+            "banner_img_h_cm": 2.2,
             "footer_y_offset_cm": 1.2,
             "footer_height_cm": 2.2,
             "footer_left_x_cm": 1.0,
@@ -244,19 +245,26 @@ class PdfConfigWidget(QWidget):
         self.lbl_path = QLabel()
         self.lbl_path.setStyleSheet("color: #475569; font-weight: 600; font-size: 11px;")
 
+        self.cbo_banner_placement = QComboBox()
+        self.cbo_banner_placement.setMinimumHeight(32)
+        self.cbo_banner_placement.addItem("", "header_opposite")
+        self.cbo_banner_placement.addItem("", "top")
+        self.cbo_banner_placement.currentIndexChanged.connect(self.sync_settings)
+
         self.sp_banner_total_h = self._create_spin(1.0, 12.0, self.settings.get("banner_height_cm", 3.5))
         self.sp_img_x = self._create_spin(-5.0, 21.0, self.settings.get("banner_img_x_cm", 0.0))
         self.sp_img_y = self._create_spin(-5.0, 10.0, self.settings.get("banner_img_y_cm", 0.0))
-        self.sp_img_w = self._create_spin(1.0, 30.0, self.settings.get("banner_img_w_cm", 21.0))
-        self.sp_img_h = self._create_spin(1.0, 12.0, self.settings.get("banner_img_h_cm", 3.5))
+        self.sp_img_w = self._create_spin(0.5, 21.0, self.settings.get("banner_img_w_cm", 4.5), step=0.2)
+        self.sp_img_h = self._create_spin(0.5, 12.0, self.settings.get("banner_img_h_cm", 2.2), step=0.2)
 
         self._add_i18n_row(self._branding_form, banner_btns, "settings.pdf.identity.banner_image_label")
         self._branding_form.addRow("", self.lbl_path)
+        self._add_i18n_row(self._branding_form, self.cbo_banner_placement, "settings.pdf.identity.banner_placement_label")
+        self._add_i18n_row(self._branding_form, self.sp_img_w, "settings.pdf.identity.img_w_label")
+        self._add_i18n_row(self._branding_form, self.sp_img_h, "settings.pdf.identity.img_h_label")
         self._add_i18n_row(self._branding_form, self.sp_banner_total_h, "settings.pdf.identity.banner_height_label")
         self._add_i18n_row(self._branding_form, self.sp_img_x, "settings.pdf.identity.img_x_label")
         self._add_i18n_row(self._branding_form, self.sp_img_y, "settings.pdf.identity.img_y_label")
-        self._add_i18n_row(self._branding_form, self.sp_img_w, "settings.pdf.identity.img_w_label")
-        self._add_i18n_row(self._branding_form, self.sp_img_h, "settings.pdf.identity.img_h_label")
 
         # Cachet magasin
         self.cbo_stamps = QComboBox()
@@ -296,6 +304,11 @@ class PdfConfigWidget(QWidget):
         self.cbo_doc_type.currentIndexChanged.connect(self._on_doc_type_changed)
 
         self.edit_type_title = QLineEdit()
+        self.sp_type_title_size = QSpinBox()
+        self.sp_type_title_size.setRange(7, 36)
+        self.sp_type_title_size.setValue(12)
+        self.sp_type_title_size.setSuffix(" pt")
+
         self.edit_type_badge = QLineEdit()
         self.edit_type_badge.setMaxLength(8)
 
@@ -340,6 +353,7 @@ class PdfConfigWidget(QWidget):
         self._add_i18n_row(self._types_form, self.edit_type_badge, "settings.pdf.types.badge_code")
         self._add_i18n_row(self._types_form, self.sp_type_badge_size, "settings.pdf.types.badge_font_size")
         self._add_i18n_row(self._types_form, self.edit_type_title, "settings.pdf.types.custom_title")
+        self._add_i18n_row(self._types_form, self.sp_type_title_size, "settings.pdf.types.title_font_size")
         self._add_i18n_row(self._types_form, type_color_row, "settings.pdf.types.accent_color")
         self._add_i18n_row(self._types_form, self.cbo_type_paper, "settings.pdf.types.paper_override")
         self._add_i18n_row(self._types_form, self.cbo_type_lang, "settings.pdf.types.lang_override")
@@ -355,7 +369,7 @@ class PdfConfigWidget(QWidget):
 
         for w in (self.edit_type_title, self.edit_type_badge, self.edit_type_store_sig):
             w.textChanged.connect(self._on_type_field_changed)
-        for sp in (self.sp_type_badge_size, self.sp_type_reste_size):
+        for sp in (self.sp_type_badge_size, self.sp_type_title_size, self.sp_type_reste_size):
             sp.valueChanged.connect(self._on_type_field_changed)
         for cbo in (self.cbo_type_paper, self.cbo_type_lang):
             cbo.currentIndexChanged.connect(self._on_type_field_changed)
@@ -433,6 +447,8 @@ class PdfConfigWidget(QWidget):
             if not self.banner_pixmap.isNull()
             else tr("settings.pdf.identity.no_image")
         )
+        self.cbo_banner_placement.setItemText(0, tr("settings.pdf.identity.banner_placement_header_opposite"))
+        self.cbo_banner_placement.setItemText(1, tr("settings.pdf.identity.banner_placement_top"))
 
         self.btn_add_stamp.setText(tr("settings.pdf.stamps.btn_add"))
         self.btn_activate_stamp.setText(tr("settings.pdf.stamps.btn_activate"))
@@ -473,6 +489,12 @@ class PdfConfigWidget(QWidget):
             self.cbo_doc_lang.setCurrentIndex(idx_d)
             self.cbo_doc_lang.blockSignals(False)
 
+        idx_bp = self.cbo_banner_placement.findData(str(self.settings.get("banner_placement") or "header_opposite"))
+        if idx_bp >= 0:
+            self.cbo_banner_placement.blockSignals(True)
+            self.cbo_banner_placement.setCurrentIndex(idx_bp)
+            self.cbo_banner_placement.blockSignals(False)
+
         t_col = str(self.settings.get("theme_color") or "#007572")
         self.color_preview.setStyleSheet(f"background-color: {t_col}; border: 1px solid #94A3B8;")
 
@@ -501,6 +523,7 @@ class PdfConfigWidget(QWidget):
         try:
             cfg = self.settings.get("doc_types", {}).get(dt_key) or default_doc_type_config(dt_key)
             self.edit_type_title.setText(str(cfg.get("title") or ""))
+            self.sp_type_title_size.setValue(int(cfg.get("title_font_size") or 12))
             self.edit_type_badge.setText(str(cfg.get("badge_code") or PDF_DOC_TYPE_SPECS.get(dt_key, {}).get("badge", "")))
             self.sp_type_badge_size.setValue(int(cfg.get("badge_font_size") or 23))
             self.sp_type_reste_size.setValue(int(cfg.get("reste_font_size") or 21))
@@ -530,6 +553,7 @@ class PdfConfigWidget(QWidget):
         dt_map = self.settings.setdefault("doc_types", {})
         cur = dt_map.setdefault(dt_key, default_doc_type_config(dt_key))
         cur["title"] = self.edit_type_title.text().strip()
+        cur["title_font_size"] = self.sp_type_title_size.value()
         cur["badge_code"] = self.edit_type_badge.text().strip().upper() or PDF_DOC_TYPE_SPECS.get(dt_key, {}).get(
             "badge", ""
         )
@@ -643,6 +667,7 @@ class PdfConfigWidget(QWidget):
     def sync_settings(self):
         self.settings["document_paper_size"] = normalize_paper_size(self.cbo_paper_size.currentData())
         self.settings["document_language"] = normalize_doc_language(self.cbo_doc_lang.currentData())
+        self.settings["banner_placement"] = str(self.cbo_banner_placement.currentData() or "header_opposite")
         self.settings["banner_height_cm"] = self.sp_banner_total_h.value()
         self.settings["banner_img_x_cm"] = self.sp_img_x.value()
         self.settings["banner_img_y_cm"] = self.sp_img_y.value()
@@ -722,36 +747,46 @@ class PdfPreviewWidget(QWidget):
         cy = py0 + inner_pad
         cw = pw - 2 * inner_pad
 
-        # Optional banner
-        if not self.parent_tab.banner_pixmap.isNull():
+        # Optional banner placement: "top" above header vs "header_opposite" inside header opposite title
+        banner_placement = str(s.get("banner_placement") or "header_opposite").strip().lower()
+        has_img = not self.parent_tab.banner_pixmap.isNull()
+        if has_img and banner_placement == "top":
             bh = min(float(s.get("banner_height_cm", 3.5)) * scale, ph * 0.22)
             painter.drawPixmap(QRectF(px0, py0, pw, bh).toRect(), self.parent_tab.banner_pixmap)
             cy = py0 + bh + 0.3 * scale
 
-        # Full-width top header box
-        hdr_h = 3.2 * scale
-        painter.setPen(QPen(QColor("#CBD5E1"), 1))
-        painter.drawRect(QRectF(cx, cy, cw, hdr_h))
-        painter.fillRect(QRectF(cx, cy, cw, 3), accent)
-
-        # Big Type Badge (PC / PL / CR / VER / BS / BRG) - expand frame to fit font size
+        # Big Type Badge & Title sizes (measure before drawing header so frame grows cleanly)
         badge = str(dt_cfg.get("badge_code") or PDF_DOC_TYPE_SPECS.get(dt_key, {}).get("badge", "PC")).upper()
         badge_pt = int(dt_cfg.get("badge_font_size") or 23)
         badge_font = QFont("Arial", max(8, int(badge_pt * 0.48 * (scale / 25.0))), QFont.Bold)
         badge_fm = QFontMetricsF(badge_font)
         badge_w = max(cw * 0.16, min(cw * 0.40, badge_fm.horizontalAdvance(badge) + 14))
-        badge_h = max(1.15 * scale, badge_fm.height() + 8)
 
-        # Ensure header box grows if badge_h + barcode exceed default height
+        title_pt = int(dt_cfg.get("title_font_size") or 12)
+        title_font = QFont("Arial", max(6, int(title_pt * 0.55 * (scale / 25.0))), QFont.Bold)
+        title_fm = QFontMetricsF(title_font)
+        badge_h = max(1.15 * scale, badge_fm.height() + 8, title_fm.height() + 8)
+
+        opp_w = min(cw * 0.44, max(0.8 * scale, float(s.get("banner_img_w_cm", 4.5) or 4.5) * scale))
+        opp_h = min(ph * 0.22, max(0.6 * scale, float(s.get("banner_img_h_cm", 2.2) or 2.2) * scale))
+
         bc_h = 1.1 * scale
         min_hdr_h = (badge_h + 12 + bc_h + 6) if dt_cfg.get("show_barcode", True) else (badge_h + 16)
+        if has_img and banner_placement != "top":
+            min_hdr_h = max(min_hdr_h, opp_h + 14)
         hdr_h = max(3.2 * scale, min_hdr_h)
-        # Re-draw header box if taller than initial 3.2 * scale
-        if hdr_h > 3.2 * scale:
-            painter.fillRect(QRectF(cx, cy, cw, hdr_h), Qt.white)
-            painter.setPen(QPen(QColor("#CBD5E1"), 1))
-            painter.drawRect(QRectF(cx, cy, cw, hdr_h))
-            painter.fillRect(QRectF(cx, cy, cw, 3), accent)
+
+        # Full-width top header box
+        painter.fillRect(QRectF(cx, cy, cw, hdr_h), Qt.white)
+        painter.setPen(QPen(QColor("#CBD5E1"), 1))
+        painter.drawRect(QRectF(cx, cy, cw, hdr_h))
+        painter.fillRect(QRectF(cx, cy, cw, 3), accent)
+
+        # Opposite-side bon image inside header (when placement != 'top')
+        if has_img and banner_placement != "top":
+            ox = (cx + cw - opp_w - 6) if lang == "ar" else (cx + 6)
+            oy = cy + 8
+            painter.drawPixmap(QRectF(ox, oy, opp_w, opp_h).toRect(), self.parent_tab.banner_pixmap)
 
         bx = cx + 4 if lang == "ar" else cx + cw - badge_w - 4
         painter.fillRect(QRectF(bx, cy + 6, badge_w, badge_h), QColor("#F8FAFC"))
@@ -766,7 +801,7 @@ class PdfPreviewWidget(QWidget):
         title_txt = str(dt_cfg.get("title") or "").strip() or badge
         painter.fillRect(QRectF(tx, cy + 6, title_w, badge_h), accent)
         painter.setPen(Qt.white)
-        painter.setFont(QFont("Arial", max(7, int(0.6 * scale * 0.5)), QFont.Bold))
+        painter.setFont(title_font)
         painter.drawText(QRectF(tx + 3, cy + 6, title_w - 6, badge_h), Qt.AlignCenter | Qt.TextWordWrap, title_txt)
 
         # Clean Barcode (no N° bon under barcode unless show_barcode_text)

@@ -20,6 +20,7 @@ from ui.widgets.settings.pdf.pdf_document_service import (
     doc_tr,
     format_doc_money,
     get_doc_metrics,
+    has_top_banner,
     make_doc_styles,
     make_modern_table_style,
     make_paragraph,
@@ -201,7 +202,7 @@ def export_order_bon_to_pdf(
 
     try:
         margin_pt = metrics["margin_pt"]
-        has_banner = bool(prefs["local_store"].load_banner_bytes(prefs["settings"]))
+        has_banner = has_top_banner(prefs)
         top_margin = (
             max(margin_pt, float(prefs["settings"].get("banner_height_cm", 4.8)) * cm * metrics["scale"] + 8)
             if has_banner
@@ -236,6 +237,7 @@ def export_order_bon_to_pdf(
                 data_manager=data_manager,
                 type_badge=badge_code,
                 badge_font_size=type_cfg.get("badge_font_size"),
+                title_font_size=type_cfg.get("title_font_size"),
                 show_barcode=bool(type_cfg.get("show_barcode", True)),
                 show_barcode_text=bool(type_cfg.get("show_barcode_text", False)),
             )
@@ -494,7 +496,7 @@ def export_exit_bon_to_pdf(
 
     try:
         margin_pt = metrics["margin_pt"]
-        has_banner = bool(prefs["local_store"].load_banner_bytes(prefs["settings"]))
+        has_banner = has_top_banner(prefs)
         top_margin = (
             max(margin_pt, float(prefs["settings"].get("banner_height_cm", 4.8)) * cm * metrics["scale"] + 8)
             if has_banner
@@ -533,6 +535,7 @@ def export_exit_bon_to_pdf(
                 data_manager=data_manager,
                 type_badge=badge_code,
                 badge_font_size=type_cfg.get("badge_font_size"),
+                title_font_size=type_cfg.get("title_font_size"),
                 show_barcode=bool(type_cfg.get("show_barcode", True)),
                 show_barcode_text=bool(type_cfg.get("show_barcode_text", False)),
             )
@@ -705,7 +708,7 @@ def export_sav_bon_to_pdf(
 
     try:
         margin_pt = metrics["margin_pt"]
-        has_banner = bool(prefs["local_store"].load_banner_bytes(prefs["settings"]))
+        has_banner = has_top_banner(prefs)
         top_margin = (
             max(margin_pt, float(prefs["settings"].get("banner_height_cm", 4.8)) * cm * metrics["scale"] + 8)
             if has_banner
@@ -733,6 +736,8 @@ def export_sav_bon_to_pdf(
                 accent_hex=str(sav_cfg.get("accent_color") or accent_hex),
                 data_manager=data_manager,
                 type_badge=str(sav_cfg.get("badge_code") or "SAV").strip().upper(),
+                badge_font_size=sav_cfg.get("badge_font_size"),
+                title_font_size=sav_cfg.get("title_font_size"),
                 show_barcode=bool(sav_cfg.get("show_barcode", True)),
                 show_barcode_text=bool(sav_cfg.get("show_barcode_text", False)),
             ),

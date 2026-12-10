@@ -33,6 +33,7 @@ from ui.widgets.settings.pdf.pdf_document_service import (
     doc_tr,
     format_doc_money,
     get_doc_metrics,
+    has_top_banner,
     make_doc_styles,
     make_modern_table_style,
     make_paragraph,
@@ -664,7 +665,7 @@ class ReceptionHistoryTab(QWidget):
             pad = metrics["cell_pad"]
             m_pt = metrics["margin_pt"]
 
-            has_banner = bool(local_store.load_banner_bytes(settings))
+            has_banner = has_top_banner(prefs)
             banner_h_cm = float(settings.get('banner_height_cm', 4.8))
             top_m = max(m_pt, (banner_h_cm + 0.4) * cm * metrics["scale"]) if has_banner else m_pt
 
