@@ -304,9 +304,14 @@ class ClientsTab(QWidget):
         """)
 
         self.clients_table.setSortingEnabled(True)
-        self.clients_table.horizontalHeader().setSectionsClickable(True)
-        self.clients_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.clients_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.clients_table.resizeColumnToContents(1)
+        if self.clients_table.columnWidth(1) < 220:
+            self.clients_table.setColumnWidth(1, 220)
+        hdr = self.clients_table.horizontalHeader()
+        hdr.setSectionsClickable(True)
+        hdr.setMinimumSectionSize(90)
+        hdr.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setStretchLastSection(False)
         self.clients_table.setSelectionBehavior(QTableWidget.SelectRows)
         self.clients_table.setAlternatingRowColors(True)
         self.clients_table.verticalHeader().setDefaultSectionSize(38)
@@ -697,6 +702,9 @@ class ClientsTab(QWidget):
             self.clients_table.setItem(row_idx, 11, self._create_centered_item(c.get('Commercial_Reg_No', '')))
 
         self.clients_table.setSortingEnabled(True)
+        self.clients_table.resizeColumnToContents(1)
+        if self.clients_table.columnWidth(1) < 220:
+            self.clients_table.setColumnWidth(1, 220)
 
     def open_add_dialog(self):
         dialog = ClientDialog(self)
