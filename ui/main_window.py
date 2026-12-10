@@ -590,6 +590,14 @@ class MainWindow(QMainWindow):
             current_idx = self.content_area.currentIndex()
             for pid in list(self.loaded_pages.keys()):
                 if pid != current_idx:
+                    if pid == 14:
+                        od = getattr(self.loaded_pages.get(pid), "order_desk", None)
+                        sessions = getattr(od, "_sessions", {}) if od is not None else {}
+                        if len(sessions) > 1 or any(
+                            s.get("cart") or s.get("source") == "mobile" or s.get("client_id") or s.get("client_name")
+                            for s in sessions.values()
+                        ):
+                            continue
                     old_w = self.loaded_pages.pop(pid, None)
                     if old_w is not None:
                         self.content_area.removeWidget(old_w)
@@ -792,12 +800,22 @@ class MainWindow(QMainWindow):
             widget = DechargesTab(self.data_manager, current_user=self.current_user)
 
         if widget:
+            prev_widget = self.content_area.currentWidget()
             old_widget = self.content_area.widget(page_id)
             self.content_area.removeWidget(old_widget)
             self.content_area.insertWidget(page_id, widget)
+            if prev_widget is not None and prev_widget is not old_widget:
+                self.content_area.setCurrentWidget(prev_widget)
             self.loaded_pages[page_id] = widget
             return widget
         return None
+
+    def ensure_order_desk_loaded(self):
+        """Silently initialize Bureaux -> Commandes in background without switching view."""
+        if getattr(self, "connection_error", None) or getattr(self, "data_manager", None) is None:
+            return None
+        workflow = self.loaded_pages.get(14) or self._load_page(14)
+        return getattr(workflow, "order_desk", None) if workflow is not None else None
 
     def switch_page(self, page_id):
         if self.connection_error and page_id != 4:

@@ -2,6 +2,7 @@
 
 import sys
 import os
+import socket
 import logging
 from logging.handlers import RotatingFileHandler
 import traceback
@@ -197,6 +198,26 @@ def connect_to_database_with_retry(app):
     return None, detailed_error
 
 
+def _detect_local_lan_ips():
+    ips = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("8.8.8.8", 80))
+            primary_ip = probe.getsockname()[0]
+            if primary_ip and not primary_ip.startswith("127."):
+                ips.append(primary_ip)
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip and not ip.startswith("127.") and ip not in ips:
+                ips.append(ip)
+    except OSError:
+        pass
+    return ips
+
+
 def start_inventory_mobile_api(data_manager, window):
     global _mobile_api_server, _mobile_api_thread
     global _mobile_discovery_server, _mobile_discovery_thread, _mobile_barcode_bridge, _mobile_order_session_bridge
@@ -238,6 +259,12 @@ def start_inventory_mobile_api(data_manager, window):
         )
         _mobile_api_thread.start()
         logger.info("Inventory mobile API started on http://%s:%s", host, port)
+        lan_ips = _detect_local_lan_ips()
+        if lan_ips:
+            logger.info(
+                "Inventory mobile API LAN addresses: %s",
+                ", ".join(f"http://{ip}:{port}" for ip in lan_ips),
+            )
     except Exception as error:
         _mobile_api_server = None
         _mobile_api_thread = None
@@ -279,7 +306,7 @@ def _serve_mobile_api():
 
 def stop_inventory_mobile_api():
     global _mobile_api_server, _mobile_api_thread
-    global _mobile_discovery_server, _mobile_discovery_thread, _mobile_barcode_bridge
+    global _mobile_discovery_server, _mobile_discovery_thread, _mobile_barcode_bridge, _mobile_order_session_bridge
 
     try:
         if _mobile_discovery_server is not None:
@@ -298,7 +325,7 @@ def stop_inventory_mobile_api():
         _mobile_discovery_server = None
         _mobile_discovery_thread = None
         _mobile_barcode_bridge = None
-_mobile_order_session_bridge = None
+        _mobile_order_session_bridge = None
 
 
 # =========================================================================

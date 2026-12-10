@@ -14,8 +14,8 @@ Application mobile Flutter compagne pour **stocklamEM** permettant de gérer les
 
 ## Connexion Réseau et Découverte
 
-- **Découverte automatique (UDP)** : L'application détecte automatiquement les ordinateurs StockLam sur le réseau local (WiFi).
-- **Configuration manuelle** : Saisie possible de l'adresse IP (`http://IP_DU_PC:8787`).
+- **Découverte automatique (UDP + Repli TCP LAN)** : L'application découvre automatiquement les ordinateurs StockLam via UDP (`8788`), avec bascule automatique vers un scan parallèle rapide TCP (`8787`) + `/api/health` sur le sous-réseau Wi-Fi si le broadcast UDP est bloqué par le routeur ou le pare-feu.
+- **Configuration manuelle** : Saisie simplifiée de l'adresse IP seule (`192.168.1.12`) ou de l'URL complète (`http://IP_DU_PC:8787`).
 
 ## Build et Développement
 

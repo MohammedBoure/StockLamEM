@@ -146,6 +146,7 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                         "location_catalog",
                         "remote_scans",
                         "inventory_sessions",
+                        "order_sessions",
                     ],
                 })
                 return

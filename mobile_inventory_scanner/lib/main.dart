@@ -68,7 +68,7 @@ class _ScannerHomePageState extends State<ScannerHomePage> {
   SavedAccount? activeSavedAccount;
   List<SavedAccount> savedAccounts = const [];
 
-  String status = 'Recherchez ou sélectionnez un ordinateur ModernStock.';
+  String status = 'Recherchez ou sélectionnez un ordinateur StockLam.';
   bool loading = false;
   bool discovering = false;
   bool connected = false;
@@ -120,11 +120,83 @@ class _ScannerHomePageState extends State<ScannerHomePage> {
     );
   }
 
+  bool _isPrivateIpv4(String ip) {
+    final parts = ip.split('.');
+    if (parts.length != 4) return false;
+    final a = int.tryParse(parts[0]) ?? -1;
+    final b = int.tryParse(parts[1]) ?? -1;
+    if (a == 192 && b == 168) return true;
+    if (a == 10) return true;
+    if (a == 172 && b >= 16 && b <= 31) return true;
+    return false;
+  }
+
+  Future<void> _probeHealthAt(
+    String baseUrl,
+    Map<String, DesktopDevice> found, {
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    final clean = cleanBaseUrl(baseUrl);
+    if (clean.isEmpty) return;
+    try {
+      final health = await ApiClient(baseUrl: clean).health(timeout: timeout);
+      if (health['app'] != 'StockLam') return;
+      final host = Uri.tryParse(clean)?.host ?? clean;
+      final id = '${health['device_id'] ?? clean}';
+      found[id] = DesktopDevice(
+        name: '${health['device_name'] ?? host}',
+        id: id,
+        baseUrl: clean,
+      );
+      if (mounted) {
+        setState(() {
+          discoveredDevices = _sortedDevices(found.values);
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _scanSubnetTcp(
+    String prefix,
+    String? ownIp,
+    Map<String, DesktopDevice> found,
+  ) async {
+    final candidates = <String>[];
+    for (var i = 1; i <= 254; i++) {
+      final ip = '$prefix.$i';
+      if (ip != ownIp) candidates.add(ip);
+    }
+    const batchSize = 32;
+    for (var offset = 0; offset < candidates.length; offset += batchSize) {
+      if (!mounted) return;
+      final end = (offset + batchSize < candidates.length)
+          ? offset + batchSize
+          : candidates.length;
+      final batch = candidates.sublist(offset, end);
+      await Future.wait(
+        batch.map((ip) async {
+          Socket? sock;
+          try {
+            sock = await Socket.connect(
+              ip,
+              8787,
+              timeout: const Duration(milliseconds: 350),
+            );
+            sock.destroy();
+            await _probeHealthAt('http://$ip:8787', found);
+          } catch (_) {
+            sock?.destroy();
+          }
+        }),
+      );
+    }
+  }
+
   Future<void> discoverDevices() async {
     if (discovering) return;
     setState(() {
       discovering = true;
-      status = 'Recherche des ordinateurs ModernStock sur le réseau...';
+      status = 'Recherche des ordinateurs StockLam sur le réseau...';
       settingsOpen = true;
     });
 
@@ -132,58 +204,131 @@ class _ScannerHomePageState extends State<ScannerHomePage> {
     StreamSubscription<RawSocketEvent>? subscription;
     final found = <String, DesktopDevice>{};
     try {
-      socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
-      socket.broadcastEnabled = true;
-      subscription = socket.listen((event) {
-        if (event != RawSocketEvent.read) return;
-        Datagram? datagram;
-        while ((datagram = socket?.receive()) != null) {
-          try {
-            final data = jsonDecode(utf8.decode(datagram!.data)) as Map<String, dynamic>;
-            if (data['app'] != 'StockLam') continue;
-            final address = datagram.address.address;
-            final port = int.tryParse('${data['api_port'] ?? 8787}') ?? 8787;
-            final id = '${data['device_id'] ?? '$address:$port'}';
-            found[id] = DesktopDevice(
-              name: '${data['device_name'] ?? address}',
-              id: id,
-              baseUrl: 'http://$address:$port',
-            );
-            if (mounted) {
-              setState(() {
-                discoveredDevices = _sortedDevices(found.values);
-              });
-            }
-          } catch (_) {}
-        }
-      });
+      final savedClean = cleanBaseUrl(serverController.text);
+      final savedHost = Uri.tryParse(savedClean)?.host ?? '';
 
-      final destinations = <String>{'255.255.255.255'};
-      final interfaces = await NetworkInterface.list(
-        type: InternetAddressType.IPv4,
-        includeLoopback: false,
-      );
-      for (final networkInterface in interfaces) {
-        for (final address in networkInterface.addresses) {
-          final parts = address.address.split('.');
+      // 1. Collect local IPv4 interfaces prioritizing Wi-Fi and 192.168.x.x
+      List<NetworkInterface> interfaces = const [];
+      try {
+        interfaces = await NetworkInterface.list(
+          type: InternetAddressType.IPv4,
+          includeLoopback: false,
+        );
+      } catch (_) {}
+
+      final orderedInterfaces = [...interfaces]..sort((a, b) {
+          int score(NetworkInterface ni) {
+            final n = ni.name.toLowerCase();
+            if (n.contains('wlan') || n.contains('wifi') || n.contains('wl')) {
+              return 0;
+            }
+            if (ni.addresses.any((addr) => addr.address.startsWith('192.168.'))) {
+              return 1;
+            }
+            return 2;
+          }
+          return score(a).compareTo(score(b));
+        });
+
+      final ownIpsByPrefix = <String, String>{};
+      final udpTargets = <String>{};
+
+      for (final ni in orderedInterfaces) {
+        for (final address in ni.addresses) {
+          final ip = address.address;
+          final parts = ip.split('.');
           if (parts.length == 4) {
-            destinations.add('${parts[0]}.${parts[1]}.${parts[2]}.255');
+            final prefix = '${parts[0]}.${parts[1]}.${parts[2]}';
+            udpTargets.add('$prefix.255');
+            if (_isPrivateIpv4(ip)) {
+              ownIpsByPrefix.putIfAbsent(prefix, () => ip);
+            }
           }
         }
       }
 
-      final request = utf8.encode('STOCKLAM_DISCOVER_V1');
-      for (final destination in destinations) {
-        socket.send(request, InternetAddress(destination), 8788);
+      if (_isPrivateIpv4(savedHost)) {
+        final parts = savedHost.split('.');
+        udpTargets.add('${parts[0]}.${parts[1]}.${parts[2]}.255');
+        udpTargets.add(savedHost);
       }
-      await Future<void>.delayed(const Duration(milliseconds: 2200));
+      udpTargets.add('255.255.255.255');
+
+      // Immediately check saved server URL if configured
+      final initialProbe = savedClean.isNotEmpty
+          ? _probeHealthAt(savedClean, found, timeout: const Duration(milliseconds: 900))
+          : Future<void>.value();
+
+      // 2. UDP discovery with 3 bursts + resilient per-destination error handling
+      try {
+        socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+        socket.broadcastEnabled = true;
+        subscription = socket.listen((event) {
+          if (event != RawSocketEvent.read) return;
+          Datagram? datagram;
+          while ((datagram = socket?.receive()) != null) {
+            try {
+              final data = jsonDecode(utf8.decode(datagram!.data)) as Map<String, dynamic>;
+              if (data['app'] != 'StockLam') continue;
+              final address = datagram.address.address;
+              final port = int.tryParse('${data['api_port'] ?? 8787}') ?? 8787;
+              final id = '${data['device_id'] ?? '$address:$port'}';
+              found[id] = DesktopDevice(
+                name: '${data['device_name'] ?? address}',
+                id: id,
+                baseUrl: 'http://$address:$port',
+              );
+              if (mounted) {
+                setState(() {
+                  discoveredDevices = _sortedDevices(found.values);
+                });
+              }
+            } catch (_) {}
+          }
+        });
+
+        final request = utf8.encode('STOCKLAM_DISCOVER_V1');
+        for (var burst = 0; burst < 3; burst++) {
+          for (final destination in udpTargets) {
+            try {
+              socket.send(request, InternetAddress(destination), 8788);
+            } catch (_) {}
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+      } catch (_) {}
+
+      await initialProbe;
+
+      // 3. Fast parallel TCP:8787 + /api/health LAN fallback when UDP broadcast is dropped
+      if (found.isEmpty && mounted) {
+        setState(() {
+          status = 'Recherche directe sur le réseau local (TCP 8787)...';
+        });
+        final subnets = <String>[];
+        if (_isPrivateIpv4(savedHost)) {
+          final p = savedHost.split('.');
+          subnets.add('${p[0]}.${p[1]}.${p[2]}');
+        }
+        for (final prefix in ownIpsByPrefix.keys) {
+          if (!subnets.contains(prefix)) {
+            subnets.add(prefix);
+          }
+          if (subnets.length >= 2) break;
+        }
+        for (final prefix in subnets.take(2)) {
+          await _scanSubnetTcp(prefix, ownIpsByPrefix[prefix], found);
+          if (found.isNotEmpty) break;
+        }
+      }
 
       if (!mounted) return;
       setState(() {
         discoveredDevices = _sortedDevices(found.values);
         status = found.isEmpty
-            ? 'Aucun ordinateur trouvé. Vérifiez le Wi-Fi et le pare-feu Windows.'
-            : '${found.length} ordinateur(s) ModernStock trouvé(s).';
+            ? 'Aucun ordinateur trouvé. Vérifiez le Wi-Fi et le pare-feu (TCP 8787 / UDP 8788 sur Windows ou Linux).'
+            : '${found.length} ordinateur(s) trouvé(s).';
       });
     } catch (error) {
       if (mounted) setState(() => status = 'Erreur de découverte : $error');
@@ -572,7 +717,7 @@ class _ScannerHomePageState extends State<ScannerHomePage> {
                     child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                   )
                 : const Icon(Icons.radar),
-            label: Text(discovering ? 'Recherche en cours...' : 'Rechercher les ordinateurs ModernStock'),
+            label: Text(discovering ? 'Recherche en cours...' : 'Rechercher les ordinateurs StockLam'),
           ),
           if (discoveredDevices.isNotEmpty) ...[
             const SizedBox(height: 10),

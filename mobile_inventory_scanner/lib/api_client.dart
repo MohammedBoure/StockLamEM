@@ -6,8 +6,18 @@ import 'models.dart';
 
 const stockLamMobileApiKey = 'StockLam-Inventaire-Mobile-2026';
 
-String cleanBaseUrl(String value) =>
-    value.trim().replaceAll(RegExp(r'/+$'), '');
+String cleanBaseUrl(String value) {
+  var cleaned = value.trim().replaceAll(RegExp(r'/+$'), '');
+  if (cleaned.isEmpty) return '';
+  if (!cleaned.startsWith('http://') && !cleaned.startsWith('https://')) {
+    cleaned = 'http://$cleaned';
+  }
+  final parsed = Uri.tryParse(cleaned);
+  if (parsed != null && parsed.host.isNotEmpty && !parsed.hasPort) {
+    return parsed.replace(port: 8787).toString().replaceAll(RegExp(r'/+$'), '');
+  }
+  return cleaned;
+}
 
 class ApiClient {
   ApiClient({required this.baseUrl});
@@ -21,10 +31,12 @@ class ApiClient {
 
   Uri uri(String path) => Uri.parse('${cleanBaseUrl(baseUrl)}$path');
 
-  Future<Map<String, dynamic>> health() async {
+  Future<Map<String, dynamic>> health({
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
     final response = await http
         .get(uri('/api/health'), headers: headers)
-        .timeout(const Duration(seconds: 8));
+        .timeout(timeout);
     return _decode(response);
   }
 

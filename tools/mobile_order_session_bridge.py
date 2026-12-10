@@ -33,6 +33,10 @@ class MobileOrderSessionBridge(QObject):
         for child in self.window.findChildren(QObject):
             if hasattr(child, "get_mobile_sessions_snapshot"):
                 return child
+        if hasattr(self.window, "ensure_order_desk_loaded"):
+            desk = self.window.ensure_order_desk_loaded()
+            if desk is not None and hasattr(desk, "get_mobile_sessions_snapshot"):
+                return desk
         return None
 
     def _call(self, action: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

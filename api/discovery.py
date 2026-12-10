@@ -21,6 +21,10 @@ class InventoryDiscoveryServer:
         self.device_id = device_id
         self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        except OSError:
+            pass
         self._socket.bind((self.host, self.port))
         self._socket.settimeout(1.0)
         self._running = False
