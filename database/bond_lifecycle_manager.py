@@ -1450,7 +1450,7 @@ class BondLifecycleManager:
             credit_limit = Decimal(str(res["Credit_Limit"])).quantize(Decimal("0.01"))
             new_total_debt = (prior_debt + remaining_credit).quantize(Decimal("0.01"))
 
-            if new_total_debt > credit_limit:
+            if credit_limit > Decimal("0.00") and new_total_debt > credit_limit:
                 raise ValueError(
                     f"Credit ceiling exceeded. Limit: {credit_limit}, Prior Debt: {prior_debt}, "
                     f"Requested Credit: {remaining_credit}, New Total Debt: {new_total_debt}"
