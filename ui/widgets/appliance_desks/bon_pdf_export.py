@@ -235,6 +235,7 @@ def export_order_bon_to_pdf(
                 accent_hex=accent_hex,
                 data_manager=data_manager,
                 type_badge=badge_code,
+                badge_font_size=type_cfg.get("badge_font_size"),
                 show_barcode=bool(type_cfg.get("show_barcode", True)),
                 show_barcode_text=bool(type_cfg.get("show_barcode_text", False)),
             )
@@ -267,8 +268,8 @@ def export_order_bon_to_pdf(
         )
         elements.append(Spacer(1, metrics["spacer_md"]))
 
-        # Articles Table (scaled & ordered cleanly for A4/A5 and FR/AR)
-        base_weights = [0.8, 4.4, 2.2, 2.0, 1.7, 1.0, 2.5, 2.6]
+        # Articles Table (scaled & ordered cleanly for A4/A5 and FR/AR; without Marque & Couleur)
+        base_weights = [0.8, 6.2, 2.8, 1.1, 2.5, 2.6]
         col_widths = rtl_widths(scale_widths(base_weights, metrics["avail_w"]), doc_lang)
         w_ltr = scale_widths(base_weights, metrics["avail_w"])
 
@@ -276,14 +277,12 @@ def export_order_bon_to_pdf(
             doc_tr("pdf_docs.col_num", doc_lang),
             doc_tr("pdf_docs.col_designation", doc_lang),
             doc_tr("pdf_docs.col_ref_barcode", doc_lang),
-            doc_tr("pdf_docs.col_brand", doc_lang),
-            doc_tr("pdf_docs.col_color", doc_lang),
             doc_tr("pdf_docs.col_qty", doc_lang),
             doc_tr("pdf_docs.col_unit_ttc", doc_lang),
             doc_tr("pdf_docs.col_total_ttc", doc_lang),
         ]
         hdr_cells = [
-            make_paragraph(h, styles["tbl_header_center"] if i in (0, 2, 5) else styles["tbl_header"], bold=True)
+            make_paragraph(h, styles["tbl_header_center"] if i in (0, 2, 3) else styles["tbl_header"], bold=True)
             for i, h in enumerate(raw_headers)
         ]
         table_rows: List[List[Any]] = [rtl_row(hdr_cells, doc_lang)]
@@ -296,8 +295,6 @@ def export_order_bon_to_pdf(
                 code_str = f"{bc_str} | {ref_str}"
             else:
                 code_str = bc_str or ref_str or "—"
-            brand = str(ln.get("Brand_Mark") or ln.get("mark") or "-")
-            color = str(ln.get("Color_Finish") or ln.get("coloure") or ln.get("color") or "-")
             qty = int(ln.get("Quantity_Ordered") or ln.get("quantity") or 1)
             u_ttc = float(ln.get("Unit_Price_TTC") or ln.get("unit_price_ttc") or 0.0)
             l_ttc = float(ln.get("Line_Total_TTC") or (qty * u_ttc))
@@ -306,8 +303,6 @@ def export_order_bon_to_pdf(
                 make_paragraph(str(idx), styles["tbl_cell_center"]),
                 make_paragraph(p_name, styles["tbl_cell"], max_width_pt=max(40.0, w_ltr[1] - 2 * pad)),
                 make_paragraph(code_str, styles["tbl_cell_center"], max_width_pt=max(24.0, w_ltr[2] - 2 * pad)),
-                make_paragraph(brand, styles["tbl_cell_center"], max_width_pt=max(24.0, w_ltr[3] - 2 * pad)),
-                make_paragraph(color, styles["tbl_cell_center"], max_width_pt=max(24.0, w_ltr[4] - 2 * pad)),
                 make_paragraph(str(qty), styles["tbl_cell_center"]),
                 make_paragraph(format_doc_money(u_ttc, doc_lang), styles["tbl_cell_num"]),
                 make_paragraph(format_doc_money(l_ttc, doc_lang), styles["tbl_cell_num"], bold=True),
@@ -357,19 +352,22 @@ def export_order_bon_to_pdf(
         if show_reste:
             elements.append(Spacer(1, metrics["spacer_sm"]))
             is_a5 = bool(metrics.get("is_a5"))
+            base_reste_sz = float(type_cfg.get("reste_font_size") or 21.0)
+            eff_reste_val_sz = max(10.0, base_reste_sz * (0.78 if is_a5 else 1.0))
+            eff_reste_lbl_sz = max(9.0, eff_reste_val_sz - 4.0)
             reste_lbl_style = ParagraphStyle(
                 "SLResteLabelBig",
                 fontName=styles["bold_font"],
-                fontSize=13.0 if is_a5 else 16.0,
-                leading=16.0 if is_a5 else 20.0,
+                fontSize=eff_reste_lbl_sz,
+                leading=eff_reste_lbl_sz + 4.0,
                 textColor=colors.HexColor("#7C2D12"),
                 alignment=TA_RIGHT if doc_lang == "ar" else TA_LEFT,
             )
             reste_val_style = ParagraphStyle(
                 "SLResteValueBig",
                 fontName=styles["bold_font"],
-                fontSize=16.0 if is_a5 else 21.0,
-                leading=20.0 if is_a5 else 25.0,
+                fontSize=eff_reste_val_sz,
+                leading=eff_reste_val_sz + 4.0,
                 textColor=colors.HexColor("#B91C1C") if rem_credit > 0.009 else colors.HexColor("#15803D"),
                 alignment=TA_LEFT if doc_lang == "ar" else TA_RIGHT,
             )
@@ -533,6 +531,7 @@ def export_exit_bon_to_pdf(
                 extra_meta_lines=extra_meta,
                 data_manager=data_manager,
                 type_badge=badge_code,
+                badge_font_size=type_cfg.get("badge_font_size"),
                 show_barcode=bool(type_cfg.get("show_barcode", True)),
                 show_barcode_text=bool(type_cfg.get("show_barcode_text", False)),
             )
@@ -569,16 +568,15 @@ def export_exit_bon_to_pdf(
         )
         elements.append(Spacer(1, metrics["spacer_sm"]))
 
-        # Scanned Items Table
+        # Scanned Items Table (without Marque & Couleur)
         scanned_lines = exit_info.get("scanned_lines") or []
         raw_lines = order_data.get("lines") or []
-        col_widths = rtl_widths(scale_widths([0.9, 5.5, 2.8, 3.0, 1.3, 4.3], metrics["avail_w"]), doc_lang)
-        w_ltr = scale_widths([0.9, 5.5, 2.8, 3.0, 1.3, 4.3], metrics["avail_w"])
+        col_widths = rtl_widths(scale_widths([0.9, 6.9, 3.2, 1.3, 5.5], metrics["avail_w"]), doc_lang)
+        w_ltr = scale_widths([0.9, 6.9, 3.2, 1.3, 5.5], metrics["avail_w"])
 
         raw_headers = [
             doc_tr("pdf_docs.col_num", doc_lang),
             doc_tr("pdf_docs.col_product", doc_lang),
-            doc_tr("pdf_docs.col_brand_color", doc_lang),
             doc_tr("pdf_docs.col_ref_barcode", doc_lang),
             doc_tr("pdf_docs.col_qty", doc_lang),
             doc_tr("pdf_docs.col_scanned_codes", doc_lang),
@@ -586,7 +584,7 @@ def export_exit_bon_to_pdf(
         table_rows: List[List[Any]] = [
             rtl_row(
                 [
-                    make_paragraph(h, styles["tbl_header_center"] if i in (0, 4) else styles["tbl_header"], bold=True)
+                    make_paragraph(h, styles["tbl_header_center"] if i in (0, 3) else styles["tbl_header"], bold=True)
                     for i, h in enumerate(raw_headers)
                 ],
                 doc_lang,
@@ -600,13 +598,11 @@ def export_exit_bon_to_pdf(
             if scanned_lines:
                 qty = int(item.get("qty_required") or item.get("qty_ordered") or 1)
                 pname = str(item.get("product_name") or "")
-                meta = " / ".join(p for p in (item.get("brand", ""), item.get("color", "")) if p) or "—"
                 ref_code = str(item.get("code_display") or "—")
                 codes_str = ", ".join(item.get("scanned_codes") or []) or verified_txt
             else:
                 qty = int(item.get("Quantity_Ordered") or 1)
                 pname = str(item.get("Product_Name") or "")
-                meta = " / ".join(p for p in (item.get("Brand_Mark", ""), item.get("Color_Finish", "")) if p) or "—"
                 ref_code = str(item.get("Barcode") or item.get("Manuf_Cat_No") or "—")
                 codes_str = verified_txt
             total_units += qty
@@ -614,10 +610,9 @@ def export_exit_bon_to_pdf(
             row_cells = [
                 make_paragraph(str(idx), styles["tbl_cell_center"]),
                 make_paragraph(pname, styles["tbl_cell"], max_width_pt=max(36.0, w_ltr[1] - 2 * pad)),
-                make_paragraph(meta, styles["tbl_cell_center"], max_width_pt=max(24.0, w_ltr[2] - 2 * pad)),
-                make_paragraph(ref_code, styles["tbl_cell_center"], max_width_pt=max(24.0, w_ltr[3] - 2 * pad)),
+                make_paragraph(ref_code, styles["tbl_cell_center"], max_width_pt=max(24.0, w_ltr[2] - 2 * pad)),
                 make_paragraph(str(qty), styles["tbl_cell_center"]),
-                make_paragraph(codes_str, styles["tbl_cell"], max_width_pt=max(36.0, w_ltr[5] - 2 * pad)),
+                make_paragraph(codes_str, styles["tbl_cell"], max_width_pt=max(36.0, w_ltr[4] - 2 * pad)),
             ]
             table_rows.append(rtl_row(row_cells, doc_lang))
 

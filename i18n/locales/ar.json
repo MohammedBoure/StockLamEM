@@ -267,6 +267,8 @@
       "types": {
         "select_type": "نوع الوصل PDF :",
         "badge_code": "رمز النوع الكبير :",
+        "badge_font_size": "حجم رمز العملية :",
+        "reste_font_size": "حجم الباقي للدفع (Reste) :",
         "custom_title": "عنوان مخصص :",
         "title_placeholder": "اتركه فارغاً لاستخدام العنوان الافتراضي",
         "accent_color": "لون هذا النوع :",

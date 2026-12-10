@@ -54,6 +54,8 @@ def default_doc_type_config(doc_type_key: str) -> Dict[str, Any]:
     return {
         "title": "",
         "badge_code": spec["badge"],
+        "badge_font_size": 23,
+        "reste_font_size": 21,
         "accent_color": spec["accent"],
         "paper_size": "",
         "doc_language": "",
@@ -792,6 +794,7 @@ def build_document_header(
     data_manager: Any = None,
     avail_w_override: Optional[float] = None,
     type_badge: Optional[str] = None,
+    badge_font_size: Optional[float] = None,
     show_barcode: bool = True,
     show_barcode_text: bool = False,
 ) -> Any:
@@ -881,11 +884,13 @@ def build_document_header(
     )
     clean_badge = str(type_badge or "").strip().upper()
     if clean_badge:
+        base_badge_sz = float(badge_font_size or 23.0)
+        eff_badge_sz = max(10.0, base_badge_sz * (0.75 if is_a5 else 1.0))
         code_badge_style = ParagraphStyle(
             "SLHeaderTypeCode",
             fontName=styles["bold_font"],
-            fontSize=17.0 if is_a5 else 23.0,
-            leading=20.0 if is_a5 else 26.0,
+            fontSize=eff_badge_sz,
+            leading=eff_badge_sz + 3.0,
             textColor=colors.HexColor(use_accent),
             alignment=TA_CENTER,
         )

@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -298,6 +299,16 @@ class PdfConfigWidget(QWidget):
         self.edit_type_badge = QLineEdit()
         self.edit_type_badge.setMaxLength(8)
 
+        self.sp_type_badge_size = QSpinBox()
+        self.sp_type_badge_size.setRange(10, 48)
+        self.sp_type_badge_size.setValue(23)
+        self.sp_type_badge_size.setSuffix(" pt")
+
+        self.sp_type_reste_size = QSpinBox()
+        self.sp_type_reste_size.setRange(10, 40)
+        self.sp_type_reste_size.setValue(21)
+        self.sp_type_reste_size.setSuffix(" pt")
+
         self.btn_type_color = QPushButton()
         self.btn_type_color.clicked.connect(self._choose_type_color)
         self.type_color_preview = QFrame()
@@ -327,6 +338,7 @@ class PdfConfigWidget(QWidget):
 
         self._add_i18n_row(self._types_form, self.cbo_doc_type, "settings.pdf.types.select_type")
         self._add_i18n_row(self._types_form, self.edit_type_badge, "settings.pdf.types.badge_code")
+        self._add_i18n_row(self._types_form, self.sp_type_badge_size, "settings.pdf.types.badge_font_size")
         self._add_i18n_row(self._types_form, self.edit_type_title, "settings.pdf.types.custom_title")
         self._add_i18n_row(self._types_form, type_color_row, "settings.pdf.types.accent_color")
         self._add_i18n_row(self._types_form, self.cbo_type_paper, "settings.pdf.types.paper_override")
@@ -336,12 +348,15 @@ class PdfConfigWidget(QWidget):
         self._types_form.addRow(self.chk_type_phone)
         self._types_form.addRow(self.chk_type_addr)
         self._types_form.addRow(self.chk_type_reste)
+        self._add_i18n_row(self._types_form, self.sp_type_reste_size, "settings.pdf.types.reste_font_size")
         self._types_form.addRow(self.chk_type_store_stamp)
         self._types_form.addRow(self.chk_type_client_sig)
         self._add_i18n_row(self._types_form, self.edit_type_store_sig, "settings.pdf.types.store_sig_label")
 
         for w in (self.edit_type_title, self.edit_type_badge, self.edit_type_store_sig):
             w.textChanged.connect(self._on_type_field_changed)
+        for sp in (self.sp_type_badge_size, self.sp_type_reste_size):
+            sp.valueChanged.connect(self._on_type_field_changed)
         for cbo in (self.cbo_type_paper, self.cbo_type_lang):
             cbo.currentIndexChanged.connect(self._on_type_field_changed)
         for chk in (
@@ -487,6 +502,8 @@ class PdfConfigWidget(QWidget):
             cfg = self.settings.get("doc_types", {}).get(dt_key) or default_doc_type_config(dt_key)
             self.edit_type_title.setText(str(cfg.get("title") or ""))
             self.edit_type_badge.setText(str(cfg.get("badge_code") or PDF_DOC_TYPE_SPECS.get(dt_key, {}).get("badge", "")))
+            self.sp_type_badge_size.setValue(int(cfg.get("badge_font_size") or 23))
+            self.sp_type_reste_size.setValue(int(cfg.get("reste_font_size") or 21))
             col = str(cfg.get("accent_color") or self.settings.get("theme_color") or "#007572")
             self.type_color_preview.setStyleSheet(f"background-color: {col}; border: 1px solid #94A3B8;")
 
@@ -513,7 +530,11 @@ class PdfConfigWidget(QWidget):
         dt_map = self.settings.setdefault("doc_types", {})
         cur = dt_map.setdefault(dt_key, default_doc_type_config(dt_key))
         cur["title"] = self.edit_type_title.text().strip()
-        cur["badge_code"] = self.edit_type_badge.text().strip().upper() or PDF_DOC_TYPE_SPECS.get(dt_key, {}).get("badge", "")
+        cur["badge_code"] = self.edit_type_badge.text().strip().upper() or PDF_DOC_TYPE_SPECS.get(dt_key, {}).get(
+            "badge", ""
+        )
+        cur["badge_font_size"] = self.sp_type_badge_size.value()
+        cur["reste_font_size"] = self.sp_type_reste_size.value()
         cur["paper_size"] = str(self.cbo_type_paper.currentData() or "")
         cur["doc_language"] = str(self.cbo_type_lang.currentData() or "")
         cur["show_barcode"] = self.chk_type_barcode.isChecked()
@@ -708,7 +729,8 @@ class PdfPreviewWidget(QWidget):
         painter.fillRect(QRectF(bx, cy + 6, badge_w, badge_h), QColor("#F8FAFC"))
         painter.setPen(QPen(accent, 1.5))
         painter.drawRect(QRectF(bx, cy + 6, badge_w, badge_h))
-        painter.setFont(QFont("Arial", max(10, int(1.0 * scale * 0.45)), QFont.Bold))
+        badge_pt = int(dt_cfg.get("badge_font_size") or 23)
+        painter.setFont(QFont("Arial", max(8, int(badge_pt * 0.48 * (scale / 25.0))), QFont.Bold))
         painter.drawText(QRectF(bx, cy + 6, badge_w, badge_h), Qt.AlignCenter, badge)
 
         # Title bar
@@ -750,7 +772,8 @@ class PdfPreviewWidget(QWidget):
             painter.fillRect(QRectF(reste_x, cur_y, reste_w, reste_h), QColor("#FEF2F2"))
             painter.setPen(QPen(QColor("#DC2626"), 1.5))
             painter.drawRect(QRectF(reste_x, cur_y, reste_w, reste_h))
-            painter.setFont(QFont("Arial", max(9, int(0.8 * scale * 0.5)), QFont.Bold))
+            reste_pt = int(dt_cfg.get("reste_font_size") or 21)
+            painter.setFont(QFont("Arial", max(8, int(reste_pt * 0.45 * (scale / 25.0))), QFont.Bold))
             reste_lbl = "الباقي للدفع : 45 000,00 دج" if lang == "ar" else "RESTE À PAYER : 45 000,00 DA"
             painter.drawText(QRectF(reste_x + 6, cur_y, reste_w - 12, reste_h), Qt.AlignCenter, reste_lbl)
             cur_y += reste_h + 0.5 * scale

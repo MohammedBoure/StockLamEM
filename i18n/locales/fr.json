@@ -267,6 +267,8 @@
       "types": {
         "select_type": "Type de Bon PDF :",
         "badge_code": "Grand sigle (PC/PL/CR/VER) :",
+        "badge_font_size": "Taille du sigle (PC/PL/CR/VER) :",
+        "reste_font_size": "Taille du Reste à payer :",
         "custom_title": "Titre personnalisé :",
         "title_placeholder": "Laisser vide pour le titre par défaut",
         "accent_color": "Couleur de ce type :",
