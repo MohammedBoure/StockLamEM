@@ -621,7 +621,7 @@ class ClientManager:
                         label = "Paiement à Crédit (CR)"
                     elif bond_st == 'BON_LIVRAISON' or ref.startswith("FAC-BL-") or ref.startswith("BL-"):
                         label = "Paiement à la Livraison (PL)"
-                    elif bond_st == 'BON_VERSEMENT' or ref.startswith("FAC-VRS-") or ref.startswith("4-VRS"):
+                    elif bond_st == 'BON_VERSEMENT' or ref.startswith("FAC-VRS-") or ref.startswith("4-VER") or ref.startswith("4-VRS"):
                         label = "Versement"
                     elif ref.startswith("DEV-"):
                         label = "Devis"

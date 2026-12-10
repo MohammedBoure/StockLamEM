@@ -335,12 +335,12 @@ class BondLifecycleManager:
                 norm_pay_req = default_pay_map.get(normalized_bond, "CASH")
 
             prefix_map = {
-                "BON_C": "1-BC",
-                "BON_CREDIT": "2-BCR",
-                "BON_LIVRAISON": "3-BLV",
-                "BON_VERSEMENT": "4-VRS",
+                "BON_C": "1-PC",
+                "BON_CREDIT": "2-CR",
+                "BON_LIVRAISON": "3-PL",
+                "BON_VERSEMENT": "4-VER",
             }
-            prefix = prefix_map.get(normalized_bond, "1-BC")
+            prefix = prefix_map.get(normalized_bond, "1-PC")
             order_num, order_seq, order_yy = next_sequential_code(
                 cursor,
                 "Sales_Orders_Theoretical",

@@ -732,7 +732,7 @@ class PdfPreviewWidget(QWidget):
                 painter.drawLine(int(bar_x), int(bc_y), int(bar_x), int(bc_y + bc_h * 0.72))
             if dt_cfg.get("show_barcode_text", False):
                 painter.setFont(QFont("Arial", 7))
-                painter.drawText(QRectF(bc_x, bc_y + bc_h * 0.72, bc_w, 12), Qt.AlignCenter, "3-BLV-2600001")
+                painter.drawText(QRectF(bc_x, bc_y + bc_h * 0.72, bc_w, 12), Qt.AlignCenter, "3-PL-2600001")
 
         # Articles table placeholder
         tbl_y = cy + hdr_h + 0.5 * scale

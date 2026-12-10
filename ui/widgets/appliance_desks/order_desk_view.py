@@ -4402,12 +4402,12 @@ class OrderDeskWidget(QWidget):
             else:
                 total_val = sum(Decimal(str(i["unit_price_ttc"])) * int(i["quantity"]) for i in cart)
                 sim_prefixes = {
-                    "BON_C": "1-BC",
-                    "BON_CREDIT": "2-BCR",
-                    "BON_LIVRAISON": "3-BLV",
-                    "BON_VERSEMENT": "4-VRS",
+                    "BON_C": "1-PC",
+                    "BON_CREDIT": "2-CR",
+                    "BON_LIVRAISON": "3-PL",
+                    "BON_VERSEMENT": "4-VER",
                 }
-                pfx = sim_prefixes.get(bond_type, "1-BC")
+                pfx = sim_prefixes.get(bond_type, "1-PC")
                 res = {
                     "success": True,
                     "order_id": 900,

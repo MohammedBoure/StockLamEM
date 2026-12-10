@@ -2391,7 +2391,7 @@ class CashierDeskWidget(QWidget):
                 dummy_orders = [
                     {
                         "Order_ID": 42,
-                        "Order_Number": "1-BC-0042",
+                        "Order_Number": "1-PC-0042",
                         "Client_ID": 1,
                         "Client_Name": "Client Standard",
                         "Bond_Type": "BON_C",
@@ -2402,7 +2402,7 @@ class CashierDeskWidget(QWidget):
                     },
                     {
                         "Order_ID": 43,
-                        "Order_Number": "2-BCR-0043",
+                        "Order_Number": "2-CR-0043",
                         "Client_ID": 2,
                         "Client_Name": "Client Crédit",
                         "Bond_Type": "BON_CREDIT",
@@ -2413,7 +2413,7 @@ class CashierDeskWidget(QWidget):
                     },
                     {
                         "Order_ID": 44,
-                        "Order_Number": "3-BLV-0044",
+                        "Order_Number": "3-PL-0044",
                         "Client_ID": 3,
                         "Client_Name": "Client Livraison",
                         "Bond_Type": "BON_LIVRAISON",
@@ -2785,10 +2785,10 @@ class CashierDeskWidget(QWidget):
             return
 
         first_char = raw[0]
-        is_comptant = first_char == "1" or raw.upper().startswith("BC-") or raw.upper().startswith("1-BC")
-        is_credit = first_char == "2" or raw.upper().startswith("BCR-") or raw.upper().startswith("2-BCR")
-        is_livraison = first_char == "3" or raw.upper().startswith("BLV-") or raw.upper().startswith("3-BLV")
-        is_versement = first_char == "4" or raw.upper().startswith("VRS-") or raw.upper().startswith("4-VRS")
+        is_comptant = first_char == "1" or raw.upper().startswith(("PC-", "1-PC", "BC-", "1-BC"))
+        is_credit = first_char == "2" or raw.upper().startswith(("CR-", "2-CR", "BCR-", "2-BCR"))
+        is_livraison = first_char == "3" or raw.upper().startswith(("PL-", "3-PL", "BLV-", "3-BLV"))
+        is_versement = first_char == "4" or raw.upper().startswith(("VER-", "4-VER", "VRS-", "4-VRS"))
 
         if is_comptant:
             self.lbl_scan_type_badge.setText(tr("desks.caisse.desk.badge_type_1"))
