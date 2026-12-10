@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 
 from i18n import is_rtl, tr
-from ui.theme import BRAND_TEAL, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, scoped_dialog_qss
+from ui.theme_tokens import BRAND_TEAL, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, scoped_dialog_qss
 
 
 class LinkedCompanionDialog(QDialog):
