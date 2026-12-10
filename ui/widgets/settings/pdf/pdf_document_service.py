@@ -159,12 +159,18 @@ def shape_line(text: Any) -> str:
     if not s:
         return ""
     s_clean = s.replace("\u2066", "").replace("\u2069", "")
-    if HAS_ARABIC_BIDI and _has_arabic(s_clean):
+    if _has_arabic(s_clean):
+        import re
+        # Preserve thousands-grouped numbers (e.g. "120 582,42") as atomic BiDi runs
+        s_norm = re.sub(r"(?<=\d) (?=\d)", "\xa0", s_clean)
+        if HAS_ARABIC_BIDI:
+            try:
+                return get_display(arabic_reshaper.reshape(s_norm))
+            except Exception:
+                pass
         try:
-            import re
-            # Preserve thousands-grouped numbers (e.g. "120 582,42") as atomic BiDi runs
-            s_norm = re.sub(r"(?<=\d) (?=\d)", "\xa0", s_clean)
-            return get_display(arabic_reshaper.reshape(s_norm))
+            from database.label_text_utils import _reshape_arabic_builtin, _bidi_visual_rtl_builtin
+            return _bidi_visual_rtl_builtin(_reshape_arabic_builtin(s_norm))
         except Exception:
             return s_clean
     return s_clean

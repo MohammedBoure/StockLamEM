@@ -167,8 +167,8 @@ def _reshape_arabic_builtin(text: str) -> str:
 
 def _bidi_visual_rtl_builtin(shaped_text: str) -> str:
     """Reorder shaped RTL string to visual LTR order while keeping Latin/numeric runs intact."""
-    # Split into runs: LTR (ASCII letters, digits, and internal punctuation like -, /, :, .) vs everything else
-    tokens = re.findall(r"[A-Za-z0-9]+(?:[._:/\-+][A-Za-z0-9]+)*|[^A-Za-z0-9]+", shaped_text)
+    # Split into runs: LTR (ASCII letters, digits, and internal punctuation like -, /, :, ., NBSP) vs everything else
+    tokens = re.findall(r"[A-Za-z0-9]+(?:[._:/\-+\xa0,][A-Za-z0-9]+)*|[^A-Za-z0-9]+", shaped_text)
     visual_parts = []
     for tok in reversed(tokens):
         if re.match(r"^[A-Za-z0-9]", tok):
