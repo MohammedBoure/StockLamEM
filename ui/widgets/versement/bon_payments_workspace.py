@@ -599,27 +599,39 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self._adjust_table_columns()
 
     def _adjust_table_columns(self) -> None:
-        """Hides low-priority columns on small screens and stretches Client without crushing it."""
+        """Prioritizes full visibility of Client Name (col 2) by hiding secondary columns when space is tight."""
         if not hasattr(self, "bons_table") or self.bons_table is None:
             return
         vp_w = self.bons_table.viewport().width()
         if vp_w <= 0:
             return
 
-        # Progressive disclosure of secondary columns based on available table width
-        self.bons_table.setColumnHidden(3, vp_w < 1220)  # Facture
-        self.bons_table.setColumnHidden(8, vp_w < 1220)  # Paiements
-        self.bons_table.setColumnHidden(1, vp_w < 1120)  # Date
-        self.bons_table.setColumnHidden(5, vp_w < 1120)  # Payé
-        self.bons_table.setColumnHidden(4, vp_w < 840)   # Total TTC (Reste remains visible)
+        # Progressive disclosure of secondary columns so Client Name always has generous width
+        self.bons_table.setColumnHidden(3, vp_w < 1340)  # Facture
+        self.bons_table.setColumnHidden(8, vp_w < 1280)  # Paiements
+        self.bons_table.setColumnHidden(1, vp_w < 1180)  # Date
+        self.bons_table.setColumnHidden(5, vp_w < 1100)  # Payé
+        self.bons_table.setColumnHidden(4, vp_w < 920)   # Total TTC (Reste remains visible)
+
+        min_client_w = 220 if vp_w < 1080 else 260
+        for sec_col in (3, 8, 1, 5, 4):
+            other_w = sum(
+                self.bons_table.columnWidth(c)
+                for c in range(self.bons_table.columnCount())
+                if c != 2 and not self.bons_table.isColumnHidden(c)
+            )
+            if vp_w - other_w >= min_client_w:
+                break
+            self.bons_table.setColumnHidden(sec_col, True)
 
         other_w = sum(
             self.bons_table.columnWidth(c)
             for c in range(self.bons_table.columnCount())
             if c != 2 and not self.bons_table.isColumnHidden(c)
         )
-        min_client_w = 130 if vp_w < 1080 else 160
-        target_client_w = max(min_client_w, vp_w - other_w)
+        # Ensure Client column is at least as wide as its content or min_client_w
+        content_w = max(min_client_w, self.bons_table.sizeHintForColumn(2) + 16)
+        target_client_w = max(content_w, vp_w - other_w)
         if self.bons_table.columnWidth(2) != target_client_w:
             self.bons_table.setColumnWidth(2, target_client_w)
 
@@ -841,7 +853,9 @@ class BonPaymentsWorkspaceWidget(QWidget):
             it_date.setForeground(QColor("#475569"))
 
             it_client = QTableWidgetItem(client_display)
-            it_client.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            it_client.setFont(bold_font)
+            it_client.setToolTip(client_display)
+            it_client.setTextAlignment((Qt.AlignRight if is_rtl() else Qt.AlignLeft) | Qt.AlignVCenter)
 
             it_inv = QTableWidgetItem(inv_no)
             it_inv.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
