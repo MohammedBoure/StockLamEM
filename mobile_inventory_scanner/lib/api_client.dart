@@ -216,6 +216,27 @@ class ApiClient {
     return OrderSession.fromJson(data['session'] as Map<String, dynamic>);
   }
 
+  Future<OrderSession> updateOrderSessionItemPrice(
+    String sessionId, {
+    required int productId,
+    required double unitPrice,
+    String? actor,
+  }) async {
+    final response = await http
+        .post(
+          uri('/api/order-sessions/$sessionId/items/price'),
+          headers: headers,
+          body: jsonEncode({
+            'product_id': productId,
+            'unit_price': unitPrice,
+            if (actor != null && actor.trim().isNotEmpty) 'actor': actor.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 6));
+    final data = _decode(response);
+    return OrderSession.fromJson(data['session'] as Map<String, dynamic>);
+  }
+
   Future<List<OrderSession>> deleteOrderSession(
     String sessionId, {
     String? actor,

@@ -3838,6 +3838,70 @@ class OrderDeskWidget(QWidget):
             "session": self._serialize_session_snapshot(session_id),
         }
 
+    def update_mobile_item_price(
+        self,
+        session_id: str,
+        product_id: int,
+        unit_price: float,
+        actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Met à jour le prix unitaire TTC d'un article dans une session Commandes depuis le mobile."""
+        if session_id not in self._sessions:
+            return {"success": False, "message": tr("desks.order.mobile_session_not_found", session_id=session_id)}
+
+        pid = int(product_id)
+        cart = self._sessions[session_id]["cart"]
+        idx = next((i for i, it in enumerate(cart) if int(it.get("product_id") or 0) == pid), -1)
+        if idx < 0:
+            return {"success": False, "message": tr("desks.order.mobile_item_absent")}
+
+        item = cart[idx]
+        try:
+            price_val = round(float(unit_price), 2)
+        except (TypeError, ValueError):
+            return {"success": False, "message": "Prix invalide."}
+
+        is_companion = bool(item.get("linked_main_product_id"))
+        if price_val < 0 or (not is_companion and price_val <= 0):
+            return {"success": False, "message": tr("desks.order.err_price_zero")}
+
+        floor = float(item.get("purchase_price") or 0.0)
+        if floor > 0 and price_val + 1e-6 < floor:
+            return {
+                "success": False,
+                "message": tr(
+                    "desks.order.err_price_below_cost",
+                    attempted=format_money(price_val),
+                    floor=format_money(floor),
+                ),
+            }
+
+        item["unit_price_ttc"] = price_val
+        msg = f"{item.get('name')} : {format_money(price_val)} DA"
+
+        if session_id == getattr(self, "_active_session_id", None):
+            self._refresh_cart_ui()
+        else:
+            self._mark_session_event(session_id)
+        self._update_tab_label(session_id)
+
+        if hasattr(self, "lbl_scanner_status"):
+            who = f" ({actor})" if actor else ""
+            self.lbl_scanner_status.setText(
+                tr(
+                    "desks.order.status_mobile_action",
+                    actor=who,
+                    label=self._sessions[session_id]["label"],
+                    detail=msg,
+                )
+            )
+
+        return {
+            "success": True,
+            "message": msg,
+            "session": self._serialize_session_snapshot(session_id),
+        }
+
     def _refresh_session_delivery_badge(self, sid: Optional[str] = None) -> None:
         """Displays client phone & delivery location directly on the Order Desk cart header."""
         if not hasattr(self, "lbl_cart_delivery_badge") or self.lbl_cart_delivery_badge is None:

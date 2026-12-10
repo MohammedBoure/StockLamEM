@@ -52,5 +52,6 @@ Le serveur API s'exécute sur le réseau local (LAN/WiFi).
 | `GET` | `/api/order-sessions/catalog` | Recherche de produits disponibles en stock (nom, `Réf`, code-barres) |
 | `POST` | `/api/order-sessions/<id>/items` | Ajout d'un produit (par `product_id` ou `barcode`) au panier d'une session |
 | `POST` | `/api/order-sessions/<id>/items/qty` | Ajustement rapide de quantité (`+1` / `-1` / suppression) d'un article de session |
+| `POST` | `/api/order-sessions/<id>/items/price` | Mise à jour directe du prix unitaire TTC d'un article depuis l'application mobile (avec contrôle du prix d'achat plancher) |
 | `POST`/`PUT` | `/api/order-sessions/<id>/client` | Assignation ou mise à jour du client et du lieu de livraison d'une session |
 | `DELETE`/`POST` | `/api/order-sessions/<id>` (`/delete`) | Suppression synchronisée d'une session `Commandes` (mobile + PC bureau) |

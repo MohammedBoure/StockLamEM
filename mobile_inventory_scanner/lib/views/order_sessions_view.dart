@@ -613,6 +613,87 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
     }
   }
 
+  Future<void> _editCartItemPrice(OrderSessionItem item) async {
+    final sid = _selectedSessionId;
+    if (sid == null || _submitting) return;
+    final ctrl = TextEditingController(
+      text: item.unitPriceTtc == item.unitPriceTtc.roundToDouble()
+          ? item.unitPriceTtc.toStringAsFixed(0)
+          : item.unitPriceTtc.toStringAsFixed(2),
+    );
+    ctrl.selection = TextSelection(baseOffset: 0, extentOffset: ctrl.text.length);
+
+    final newPrice = await showDialog<double>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          item.name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+        ),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(
+            labelText: 'Prix unitaire (DA)',
+            suffixText: 'DA',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (val) {
+            final parsed = double.tryParse(val.trim().replaceAll(',', '.'));
+            if (parsed != null) Navigator.of(ctx).pop(parsed);
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF007572),
+            ),
+            onPressed: () {
+              final parsed =
+                  double.tryParse(ctrl.text.trim().replaceAll(',', '.'));
+              if (parsed != null) Navigator.of(ctx).pop(parsed);
+            },
+            child: const Text('Appliquer'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (newPrice == null || !mounted) return;
+
+    setState(() => _submitting = true);
+    try {
+      final updated = await widget.api.updateOrderSessionItemPrice(
+        sid,
+        productId: item.productId,
+        unitPrice: newPrice,
+        actor: _actorName,
+      );
+      if (!mounted) return;
+      HapticFeedback.selectionClick();
+      setState(() {
+        _sessions = _sessions
+            .map((s) => s.sessionId == updated.sessionId ? updated : s)
+            .toList();
+      });
+      _setFeedback(
+        'Prix mis à jour : ${item.name} → ${newPrice.toStringAsFixed(0)} DA',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString().replaceFirst('Exception: ', ''), isError: true);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final active = _activeSession;
@@ -1170,12 +1251,68 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                                             fontSize: 13,
                                           ),
                                         ),
-                                        Text(
-                                          'Réf: ${it.ref}  •  ${it.lineTotal.toStringAsFixed(0)} DA',
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: Color(0xFF64748B),
-                                          ),
+                                        const SizedBox(height: 2),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 2,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            Text(
+                                              'Réf: ${it.ref}',
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                color: Color(0xFF64748B),
+                                              ),
+                                            ),
+                                            InkWell(
+                                              onTap: _submitting
+                                                  ? null
+                                                  : () =>
+                                                      _editCartItemPrice(it),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 6,
+                                                  vertical: 2,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      const Color(0xFFF0FDFA),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  border: Border.all(
+                                                    color:
+                                                        const Color(0xFF99F6E4),
+                                                  ),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Text(
+                                                      '${it.unitPriceTtc.toStringAsFixed(0)} DA  (${it.lineTotal.toStringAsFixed(0)} DA)',
+                                                      style: const TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color:
+                                                            Color(0xFF0F766E),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    const Icon(
+                                                      Icons.edit_outlined,
+                                                      size: 12,
+                                                      color: Color(0xFF0F766E),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ],
                                     ),

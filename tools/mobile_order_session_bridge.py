@@ -99,6 +99,13 @@ class MobileOrderSessionBridge(QObject):
                     delta=int(payload.get("delta") or 0),
                     actor=payload.get("actor"),
                 )
+            if action == "update_item_price":
+                return desk.update_mobile_item_price(
+                    session_id=str(payload.get("session_id") or ""),
+                    product_id=int(payload.get("product_id") or 0),
+                    unit_price=float(payload.get("unit_price") or 0.0),
+                    actor=payload.get("actor"),
+                )
             if action == "delete_session":
                 return desk.delete_mobile_session(
                     session_id=str(payload.get("session_id") or ""),
@@ -177,6 +184,23 @@ class MobileOrderSessionBridge(QObject):
                 "session_id": session_id,
                 "product_id": product_id,
                 "delta": delta,
+                "actor": actor,
+            },
+        )
+
+    def update_item_price(
+        self,
+        session_id: str,
+        product_id: int,
+        unit_price: float,
+        actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return self._call(
+            "update_item_price",
+            {
+                "session_id": session_id,
+                "product_id": product_id,
+                "unit_price": unit_price,
                 "actor": actor,
             },
         )
