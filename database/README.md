@@ -38,6 +38,7 @@ Ce dossier regroupe tous les gestionnaires d'accès aux données (Managers), les
 - **`po_details_manager.py`** : Gestion des lignes de commandes d'achat et suivi de réception détaillée.
 - **`pos_feature_manager.py`** : Gestion des fonctionnalités avancées de point de vente (promotions, fidélité, retours sans facture).
 - **`pos_terminal_manager.py`** : Gestion des terminaux de point de vente.
+- **`label_text_utils.py`** : Utilitaires de rendu de texte arabe et latin pour les étiquettes codes-barres Pillow (résolution prioritaire de la police `assets/fonts/Cairo.ttf`, support natif `libraqm` avec repli de mise en forme contextuelle + BiDi RTL intégré).
 - **`printer_manager.py`** : Configuration des imprimantes d'étiquettes et paramètres d'impression code-barres.
 - **`product_document_manager.py`** : Gestion des pièces jointes et fiches techniques (FDS / Notice) associées aux produits.
 - **`product_family_manager.py`** : Gestion des familles et sous-familles de produits de laboratoire.

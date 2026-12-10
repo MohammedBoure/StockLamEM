@@ -376,7 +376,7 @@
       "width_mm": "العرض (مم):",
       "height_mm": "الارتفاع (مم):",
       "group_elements": "2. العناصر والمواضع (مم)",
-      "prefix_placeholder": "البادئة (مثال: LOT:)",
+      "prefix_placeholder": "البادئة (مثال: Réf: )",
       "free_text_placeholder": "نص حر",
       "x_label": "X:",
       "y_label": "Y:",

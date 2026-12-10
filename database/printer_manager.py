@@ -23,6 +23,7 @@ except ImportError:
 
 import sys
 from branding import get_app_name, get_logo_path
+from .label_text_utils import draw_label_text, load_label_font
 
 def get_external_path(filename):
     """ Récupère le chemin absolu du fichier, compatible avec PyInstaller """
@@ -143,24 +144,10 @@ class PrinterManager:
         img = Image.new('L', (w_px, h_px), 255) 
         draw = ImageDraw.Draw(img)
         
-        def draw_text(text, x_mm, y_mm, size_pt, angle, font_name="arial.ttf"):
-            try:
-                f = ImageFont.truetype(font_name, int(size_pt))
-            except Exception:
-                f = ImageFont.load_default()
-            
+        def draw_text(text, x_mm, y_mm, size_pt, angle, font_name=None):
             x_px = int(float(x_mm) * px_per_mm)
             y_px = int(float(y_mm) * px_per_mm)
-            
-            if angle == 0:
-                draw.text((x_px, y_px), text, font=f, fill=0)
-            else:
-                bbox = draw.textbbox((0, 0), text, font=f)
-                txt_img = Image.new('L', (max(1, bbox[2]-bbox[0]+10), max(1, bbox[3]-bbox[1]+10)), 255)
-                txt_draw = ImageDraw.Draw(txt_img)
-                txt_draw.text((5, 5), text, font=f, fill=0)
-                txt_img = txt_img.rotate(angle, expand=True, fillcolor=255)
-                img.paste(txt_img, (x_px, y_px))
+            draw_label_text(img, draw, text, x_px, y_px, size_pt, angle=angle, font_name=font_name, fill=0)
 
         # Company
         if els.get("company", {}).get("show"):
@@ -204,10 +191,7 @@ class PrinterManager:
                     by_px = int(float(b_el.get("y", 0)) * px_per_mm)
                     img.paste(bc_img, (bx_px, by_px))
                     
-                    try:
-                        f_bc = ImageFont.truetype("arial.ttf", int(b_el.get("text_size", 10)))
-                    except Exception:
-                        f_bc = ImageFont.load_default()
+                    f_bc = load_label_font(int(b_el.get("text_size", 10)))
                     
                     bbox = draw.textbbox((0, 0), bc_text, font=f_bc)
                     txt_w = bbox[2] - bbox[0]

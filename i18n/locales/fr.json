@@ -376,7 +376,7 @@
       "width_mm": "Largeur (mm):",
       "height_mm": "Hauteur (mm):",
       "group_elements": "2. Éléments et Positions (mm)",
-      "prefix_placeholder": "Préfixe (ex: LOT:)",
+      "prefix_placeholder": "Préfixe (ex: Réf: )",
       "free_text_placeholder": "Texte libre",
       "x_label": "X:",
       "y_label": "Y:",

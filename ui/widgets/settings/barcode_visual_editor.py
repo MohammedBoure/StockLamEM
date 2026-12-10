@@ -6,7 +6,7 @@ import json
 import io
 import logging
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGroupBox, QFormLayout, 
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox, QFormLayout, 
     QComboBox, QPushButton, QLineEdit, QLabel, QCheckBox,
     QScrollArea, QSpinBox, QMessageBox, QSplitter, QDoubleSpinBox
 )
@@ -15,6 +15,7 @@ from PySide6.QtGui import QPixmap, QImage, QPainter, QColor
 import barcode
 from barcode.writer import ImageWriter
 from i18n import get_translator, is_rtl, tr
+from database.label_text_utils import draw_label_text, load_label_font
 
 try:
     from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -173,9 +174,11 @@ class BarcodeVisualEditor(QWidget):
         self.f_gen = QFormLayout(self.grp_gen)
         
         self.sp_w = QDoubleSpinBox()
+        self.sp_w.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.sp_w.setRange(10, 200)
         self.sp_w.setValue(self.label_config["label_width_mm"])
         self.sp_h = QDoubleSpinBox()
+        self.sp_h.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.sp_h.setRange(10, 200)
         self.sp_h.setValue(self.label_config["label_height_mm"])
         
@@ -220,40 +223,42 @@ class BarcodeVisualEditor(QWidget):
                 
             row_main.addLayout(h_top)
             
-            h_bot = QHBoxLayout()
-            sx = QDoubleSpinBox(); sx.setRange(0, 300); sx.setValue(el["x"])
-            sy = QDoubleSpinBox(); sy.setRange(0, 300); sy.setValue(el["y"])
+            grid_bot = QGridLayout()
+            grid_bot.setHorizontalSpacing(6)
+            grid_bot.setVerticalSpacing(4)
+            sx = QDoubleSpinBox(); sx.setLayoutDirection(Qt.LayoutDirection.LeftToRight); sx.setRange(0, 300); sx.setValue(el["x"])
+            sy = QDoubleSpinBox(); sy.setLayoutDirection(Qt.LayoutDirection.LeftToRight); sy.setRange(0, 300); sy.setValue(el["y"])
             sx.valueChanged.connect(self.update_config_from_ui)
             sy.valueChanged.connect(self.update_config_from_ui)
             lbl_x = QLabel(); lbl_y = QLabel(); lbl_sz = QLabel()
-            h_bot.addWidget(lbl_x); h_bot.addWidget(sx)
-            h_bot.addWidget(lbl_y); h_bot.addWidget(sy)
+            grid_bot.addWidget(lbl_x, 0, 0); grid_bot.addWidget(sx, 0, 1)
+            grid_bot.addWidget(lbl_y, 0, 2); grid_bot.addWidget(sy, 0, 3)
             
-            sz = QSpinBox(); sz.setRange(4, 72)
+            sz = QSpinBox(); sz.setLayoutDirection(Qt.LayoutDirection.LeftToRight); sz.setRange(4, 72)
             sz.setValue(el.get("text_size" if is_barcode else "size", 10))
             sz.valueChanged.connect(self.update_config_from_ui)
-            h_bot.addWidget(lbl_sz); h_bot.addWidget(sz)
+            grid_bot.addWidget(lbl_sz, 0, 4); grid_bot.addWidget(sz, 0, 5)
             
             lbl_w = lbl_h = lbl_a = None
             if is_barcode:
-                sw = QDoubleSpinBox(); sw.setRange(5, 200); sw.setValue(el.get("width", 30))
-                sh = QDoubleSpinBox(); sh.setRange(2, 100); sh.setValue(el.get("height", 8))
+                sw = QDoubleSpinBox(); sw.setLayoutDirection(Qt.LayoutDirection.LeftToRight); sw.setRange(5, 200); sw.setValue(el.get("width", 30))
+                sh = QDoubleSpinBox(); sh.setLayoutDirection(Qt.LayoutDirection.LeftToRight); sh.setRange(2, 100); sh.setValue(el.get("height", 8))
                 sw.valueChanged.connect(self.update_config_from_ui)
                 sh.valueChanged.connect(self.update_config_from_ui)
                 lbl_w = QLabel(); lbl_h = QLabel()
-                h_bot.addWidget(lbl_w); h_bot.addWidget(sw)
-                h_bot.addWidget(lbl_h); h_bot.addWidget(sh)
+                grid_bot.addWidget(lbl_w, 1, 0); grid_bot.addWidget(sw, 1, 1)
+                grid_bot.addWidget(lbl_h, 1, 2); grid_bot.addWidget(sh, 1, 3)
                 setattr(self, f"sp_{key}_w", sw)
                 setattr(self, f"sp_{key}_h", sh)
             else:
-                cmb_a = QComboBox(); cmb_a.addItems(["0°", "90°", "270°"])
+                cmb_a = QComboBox(); cmb_a.setLayoutDirection(Qt.LayoutDirection.LeftToRight); cmb_a.addItems(["0°", "90°", "270°"])
                 cmb_a.setCurrentText(f"{el.get('angle', 0)}°")
                 cmb_a.currentTextChanged.connect(self.update_config_from_ui)
                 lbl_a = QLabel()
-                h_bot.addWidget(lbl_a); h_bot.addWidget(cmb_a)
+                grid_bot.addWidget(lbl_a, 1, 0); grid_bot.addWidget(cmb_a, 1, 1)
                 setattr(self, f"cmb_{key}_a", cmb_a)
 
-            row_main.addLayout(h_bot)
+            row_main.addLayout(grid_bot)
             
             # Divider
             line = QWidget()
@@ -316,7 +321,10 @@ class BarcodeVisualEditor(QWidget):
         self.load_templates()
 
     def retranslate_ui(self):
-        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+        if hasattr(self, "splitter"):
+            self.splitter.setLayoutDirection(direction)
         self.grp_tpl.setTitle(tr("settings.barcode_editor.group_templates"))
         self.lbl_current_tpl.setText(tr("settings.barcode_editor.current_template"))
         self.btn_tpl_new.setText(tr("common.new"))
@@ -349,6 +357,7 @@ class BarcodeVisualEditor(QWidget):
         self.btn_zout.setText(tr("settings.barcode_editor.zoom_out"))
         self.btn_zres.setText(tr("settings.barcode_editor.zoom_reset"))
         self.btn_zin.setText(tr("settings.barcode_editor.zoom_in"))
+        self.trigger_preview()
 
     def update_config_from_ui(self):
         # Prevent update loop
@@ -401,32 +410,19 @@ class BarcodeVisualEditor(QWidget):
         
         els = self.label_config["elements"]
         
-        def draw_text(text, x_mm, y_mm, size_pt, angle, font_name="arial.ttf"):
-            try:
-                f = ImageFont.truetype(font_name, size_pt)
-            except:
-                f = ImageFont.load_default()
-            
-            x_px = int(x_mm * px_per_mm)
-            y_px = int(y_mm * px_per_mm)
-            
-            if angle == 0:
-                draw.text((x_px, y_px), text, font=f, fill=0)
-            else:
-                bbox = draw.textbbox((0, 0), text, font=f)
-                txt_img = Image.new('L', (bbox[2]-bbox[0]+10, bbox[3]-bbox[1]+10), 255)
-                txt_draw = ImageDraw.Draw(txt_img)
-                txt_draw.text((5, 5), text, font=f, fill=0)
-                txt_img = txt_img.rotate(angle, expand=True, fillcolor=255)
-                img.paste(txt_img, (x_px, y_px))
+        def draw_text(text, x_mm, y_mm, size_pt, angle, font_name=None):
+            x_px = int(float(x_mm) * px_per_mm)
+            y_px = int(float(y_mm) * px_per_mm)
+            draw_label_text(img, draw, text, x_px, y_px, size_pt, angle=angle, font_name=font_name, fill=0)
 
         # Company
         if els["company"]["show"]:
-            draw_text(els["company"].get("text", "Labo"), els["company"]["x"], els["company"]["y"], els["company"]["size"], els["company"]["angle"])
+            draw_text(els["company"].get("text", "StockLam"), els["company"]["x"], els["company"]["y"], els["company"]["size"], els["company"]["angle"])
             
         # Product
         if els["product"]["show"]:
-            draw_text("PRODUIT TEST 123", els["product"]["x"], els["product"]["y"], els["product"]["size"], els["product"]["angle"])
+            sample_prod = "منتج تجريبي 123" if is_rtl() else "PRODUIT TEST 123"
+            draw_text(sample_prod, els["product"]["x"], els["product"]["y"], els["product"]["size"], els["product"]["angle"])
             
         # Réf
         if els["ref"]["show"]:
@@ -453,10 +449,7 @@ class BarcodeVisualEditor(QWidget):
                 img.paste(bc_img, (int(b_el["x"] * px_per_mm), int(b_el["y"] * px_per_mm)))
                 
                 # Barcode Text
-                try:
-                    f_bc = ImageFont.truetype("arial.ttf", b_el["text_size"])
-                except:
-                    f_bc = ImageFont.load_default()
+                f_bc = load_label_font(b_el["text_size"])
                 
                 bbox = draw.textbbox((0, 0), "123456789012", font=f_bc)
                 txt_w = bbox[2] - bbox[0]
@@ -630,7 +623,7 @@ class BarcodeVisualEditor(QWidget):
                     cmb_a.setCurrentText(f"{el.get('angle', 0)}°")
                     cmb_a.blockSignals(False)
                     
-            if key in ["lot", "expiry"]:
+            if key == "ref":
                 inp_pref = getattr(self, f"inp_{key}_pref", None)
                 if inp_pref:
                     inp_pref.blockSignals(True); inp_pref.setText(el.get("prefix", "")); inp_pref.blockSignals(False)
