@@ -300,14 +300,15 @@ class MovementHistoryTab(QWidget):
         self.table.setFont(font)
 
         header = self.table.horizontalHeader()
+        header.setMinimumSectionSize(80)
         header.setSectionResizeMode(QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.Stretch)
-        header.setSectionResizeMode(8, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(9, QHeaderView.Stretch)
-        header.setSectionResizeMode(self.PROFIT_COL, QHeaderView.ResizeToContents)
+        header.setStretchLastSection(False)
         self.table.setColumnHidden(self.PROFIT_COL, True)
 
-        self.table.verticalHeader().setDefaultSectionSize(28)
+        self.table.verticalHeader().setDefaultSectionSize(32)
+        self.table.setWordWrap(False)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setAlternatingRowColors(True)
@@ -582,6 +583,11 @@ class MovementHistoryTab(QWidget):
             self.table.setItem(row, self.PROFIT_COL, p_item)
 
         self.table.setSortingEnabled(True)
+        self.table.resizeColumnsToContents()
+        if self.table.columnWidth(1) < 200:
+            self.table.setColumnWidth(1, 200)
+        if self.table.columnWidth(9) < 220:
+            self.table.setColumnWidth(9, 220)
 
     def apply_filter_local(self):
         """Keep the legacy helper for callers outside this widget."""
