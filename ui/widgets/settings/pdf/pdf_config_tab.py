@@ -653,9 +653,22 @@ class PdfConfigWidget(QWidget):
 
     def save_settings(self):
         self.sync_settings()
+        banner_bytes = None
+        banner_path = self.settings.get("banner_path") or ""
+        if (
+            not self.clear_banner_on_save
+            and banner_path
+            and os.path.exists(banner_path)
+            and os.path.abspath(banner_path) != os.path.abspath(self.local_store.banner_path)
+        ):
+            try:
+                with open(banner_path, "rb") as handle:
+                    banner_bytes = handle.read()
+            except OSError:
+                banner_bytes = None
         self.local_store.save_pdf(
             self.settings,
-            banner_path=self.settings.get("banner_path") or None,
+            banner_bytes=banner_bytes,
             clear_banner=self.clear_banner_on_save,
         )
         self.clear_banner_on_save = False
