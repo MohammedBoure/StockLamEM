@@ -262,13 +262,27 @@ def _fill_row(table, r, b, hide_fin):
     bg_color = QColor("#ffe4cd") if reclamation else None
 
     prod_name = b.get('Product_Name', '---')
+    linked_comps = b.get('_Linked_Companions') or []
+    linked_mains = b.get('_Linked_Mains') or []
+    display_name = prod_name
+    link_tip = ""
+    if linked_comps:
+        display_name = f"{prod_name}  [+{len(linked_comps)} 🔗]"
+        comp_names = ", ".join(str(c.get("Product_Name") or "") for c in linked_comps)
+        link_tip = tr("inventory.batches.table.tip_linked_companions", names=comp_names)
+    elif linked_mains:
+        display_name = f"{prod_name}  [🔗 0 DA]"
+        main_names = ", ".join(str(m.get("Product_Name") or "") for m in linked_mains)
+        link_tip = tr("inventory.batches.table.tip_linked_main", names=main_names)
 
     # 0. Désignation Produit
     prod_item = _make_item(
-        prod_name,
+        display_name,
         Qt.AlignLeft | Qt.AlignVCenter,
         bg_color=bg_color
     )
+    if link_tip:
+        prod_item.setToolTip(link_tip)
     prod_item.setData(Qt.UserRole, b)
     table.setItem(r, 0, prod_item)
 

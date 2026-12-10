@@ -587,6 +587,15 @@ def open_quick_add(self):
         )
 
         if success:
+            linked_cid = data.get('Linked_Companion_Product_ID')
+            if linked_cid and hasattr(self.manager, 'products') and hasattr(self.manager.products, 'set_linked_companions'):
+                try:
+                    existing_cids = [int(c['Product_ID']) for c in (self.manager.products.get_linked_companions(data['Product_ID']) or [])]
+                    if int(linked_cid) not in existing_cids:
+                        existing_cids.append(int(linked_cid))
+                    self.manager.products.set_linked_companions(data['Product_ID'], existing_cids)
+                except Exception as link_err:
+                    logging.warning(f"Could not save linked companion on quick add: {link_err}")
             if data.get('Print_Label') and data.get('Generated_Barcode'):
                 self.manager.printer.print_label(
                     data['Product_Name'],
@@ -622,6 +631,16 @@ def open_quick_edit(self):
             data,
             user_id=get_current_user_id(self)
         )
+        if success and hasattr(self.manager, 'products') and hasattr(self.manager.products, 'set_linked_companions'):
+            linked_cid = data.get('Linked_Companion_Product_ID')
+            if linked_cid:
+                try:
+                    existing_cids = [int(c['Product_ID']) for c in (self.manager.products.get_linked_companions(data['Product_ID']) or [])]
+                    if int(linked_cid) not in existing_cids:
+                        existing_cids.append(int(linked_cid))
+                    self.manager.products.set_linked_companions(data['Product_ID'], existing_cids)
+                except Exception as link_err:
+                    logging.warning(f"Could not save linked companion on quick edit: {link_err}")
 
         if success:
             self.load_data()
@@ -672,4 +691,24 @@ def open_price_history(self, batch_data=None):
         product_name=batch_data.get('Product_Name', '')
     )
     dialog.exec()
+
+
+def open_link_companion(self, batch_data=None):
+    """Ouvre le dialogue pour lier/délier des produits compagnons à prix 0 au produit sélectionné."""
+    if not batch_data:
+        selected_rows = set(item.row() for item in self.table.selectedItems())
+        if not selected_rows or len(selected_rows) != 1:
+            return
+        row = list(selected_rows)[0]
+        batch_data = self.table.item(row, 0).data(Qt.UserRole)
+
+    if not batch_data:
+        return
+
+    from .linked_companion_dialog import LinkedCompanionDialog
+    dialog = LinkedCompanionDialog(self.manager, batch_data, parent=self)
+    if dialog.exec():
+        self.load_data()
+        self.data_changed.emit()
+
 

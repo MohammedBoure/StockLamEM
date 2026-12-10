@@ -90,6 +90,25 @@ class QuickAddDialog(QDialog):
         self.inp_sell_price_4.setValue(float(d.get('Selling_Price_HT_4') or 0))
         self.chk_sell_tva.setChecked(float(d.get('Selling_TVA_Percent') or 0) > 0)
 
+        is_zero = (float(d.get('Unit_Price_Received') or 0) <= 0.0 and float(d.get('Selling_Price_HT') or 0) <= 0.0)
+        if hasattr(self, 'chk_zero_companion'):
+            self.chk_zero_companion.blockSignals(True)
+            self.chk_zero_companion.setChecked(is_zero)
+            self.chk_zero_companion.blockSignals(False)
+            self._apply_zero_companion_ui(is_zero)
+
+        if hasattr(self, 'cb_linked_companion') and d.get('Product_ID'):
+            self._reload_linked_companions_combo(exclude_product_id=d.get('Product_ID'))
+            try:
+                existing_links = self.manager.products.get_linked_companions(d.get('Product_ID'))
+                if existing_links:
+                    first_cid = int(existing_links[0]['Product_ID'])
+                    idx = self.cb_linked_companion.findData(first_cid)
+                    if idx >= 0:
+                        self.cb_linked_companion.setCurrentIndex(idx)
+            except Exception:
+                pass
+
         self.inp_observation.setText(d.get('Reception_Note') or d.get('Batch_Note') or '')
         self.inp_barcode.setText(d.get('External_Barcode') or '')
         if hasattr(self, 'inp_bl_number'):
@@ -199,9 +218,29 @@ class QuickAddDialog(QDialog):
 
         lay_prod.addWidget(self.lbl_supplier, 1, 0)
         lay_prod.addWidget(self.cb_supplier, 1, 1, 1, 5)
+
+        self.lbl_linked_companion = QLabel()
+        self.cb_linked_companion = QComboBox()
+        self.cb_linked_companion.setEditable(True)
+        self.cb_linked_companion.setInsertPolicy(QComboBox.NoInsert)
+        self.cb_linked_companion.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cb_linked_companion.setMinimumContentsLength(10)
+        self.cb_linked_companion.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.cb_linked_companion.setLineEdit(AutoSelectLineEdit())
+        comp_completer = self.cb_linked_companion.completer()
+        comp_completer.setFilterMode(Qt.MatchContains)
+        comp_completer.setCaseSensitivity(Qt.CaseInsensitive)
+        lay_prod.addWidget(self.lbl_linked_companion, 2, 0)
+        lay_prod.addWidget(self.cb_linked_companion, 2, 1, 1, 5)
+
         lay_prod.setColumnStretch(1, 1)
 
         body_layout.addWidget(self.grp_prod)
+
+        # Companion zero-price toggle (0 DA purchase & 0 DA selling)
+        self.chk_zero_companion = QCheckBox()
+        self.chk_zero_companion.setStyleSheet("color: #0F766E; font-weight: 700; padding: 2px 4px;")
+        body_layout.addWidget(self.chk_zero_companion)
 
         # ---------------------------------------------------------
         # Quantities & Dates Group
@@ -410,11 +449,15 @@ class QuickAddDialog(QDialog):
         self.lbl_prod.setText(tr("inventory.batches.quick_add.lbl_product"))
         self.lbl_location.setText(tr("inventory.batches.quick_add.lbl_location"))
         self.lbl_supplier.setText(tr("inventory.batches.quick_add.lbl_supplier"))
+        self.lbl_linked_companion.setText(tr("inventory.batches.quick_add.lbl_linked_companion"))
+        self.chk_zero_companion.setText(tr("inventory.batches.quick_add.chk_zero_companion"))
 
         if self.cb_product.count() > 0 and self.cb_product.itemData(0) is None:
             self.cb_product.setItemText(0, tr("inventory.batches.quick_add.select_prod_item"))
         if self.cb_supplier.count() > 0 and self.cb_supplier.itemData(0) is None:
             self.cb_supplier.setItemText(0, tr("inventory.batches.quick_add.no_supplier_item"))
+        if self.cb_linked_companion.count() > 0 and self.cb_linked_companion.itemData(0) is None:
+            self.cb_linked_companion.setItemText(0, tr("inventory.batches.quick_add.no_linked_companion"))
 
         self.grp_qty.setTitle(tr("inventory.batches.quick_add.grp_qty"))
         self.lbl_qty.setText(tr("inventory.batches.quick_add.lbl_qty"))
@@ -472,6 +515,53 @@ class QuickAddDialog(QDialog):
         # Calculate TTC for sell
         self.inp_sell_price.valueChanged.connect(self.calculate_live_sell_ttc)
         self.chk_sell_tva.toggled.connect(self.calculate_live_sell_ttc)
+        self.chk_zero_companion.toggled.connect(self._on_zero_companion_toggled)
+
+    def _apply_zero_companion_ui(self, checked: bool):
+        is_br_locked = bool(self.batch_data and self.batch_data.get('BR_ID') is not None)
+        if checked:
+            for sp in (self.inp_price, self.inp_price_ttc, self.inp_sell_price, self.inp_sell_price_2, self.inp_sell_price_3, self.inp_sell_price_4):
+                sp.blockSignals(True)
+                sp.setValue(0.0)
+                sp.blockSignals(False)
+            self.cb_linked_companion.setCurrentIndex(0)
+            self.cb_linked_companion.setEnabled(False)
+        else:
+            self.cb_linked_companion.setEnabled(True)
+        if not is_br_locked:
+            self.inp_price.setEnabled(not checked)
+            self.inp_price_ttc.setEnabled(not checked)
+        self.inp_sell_price.setEnabled(not checked)
+        self.inp_sell_price_2.setEnabled(not checked)
+        self.inp_sell_price_3.setEnabled(not checked)
+        self.inp_sell_price_4.setEnabled(not checked)
+        self.calculate_live_item_ttc()
+        self.calculate_live_sell_ttc()
+
+    def _on_zero_companion_toggled(self, checked: bool):
+        self._apply_zero_companion_ui(checked)
+
+    def _reload_linked_companions_combo(self, exclude_product_id=None):
+        current_val = self.cb_linked_companion.currentData()
+        self.cb_linked_companion.blockSignals(True)
+        self.cb_linked_companion.clear()
+        self.cb_linked_companion.addItem(tr("inventory.batches.quick_add.no_linked_companion"), None)
+        try:
+            candidates = self.manager.products.get_zero_price_companion_candidates(exclude_product_id=exclude_product_id)
+            for c in candidates:
+                bc = c.get('Barcode') or '---'
+                stk = int(float(c.get('Stock_Qty') or 0))
+                self.cb_linked_companion.addItem(
+                    f"{c['Product_Name']}  |  BC: {bc}  (Stock: {stk})",
+                    int(c['Product_ID']),
+                )
+        except Exception:
+            pass
+        if current_val is not None:
+            idx = self.cb_linked_companion.findData(current_val)
+            if idx >= 0:
+                self.cb_linked_companion.setCurrentIndex(idx)
+        self.cb_linked_companion.blockSignals(False)
 
     def _load_products(self):
         all_products = self.manager.products.get_all_products()
@@ -493,6 +583,8 @@ class QuickAddDialog(QDialog):
         except:
             pass
 
+        self._reload_linked_companions_combo()
+
     def on_product_selected(self):
         p = self.cb_product.currentData()
 
@@ -505,6 +597,15 @@ class QuickAddDialog(QDialog):
         self.chk_sell_tva.setChecked(False)
 
         self.inp_sell_price.setValue(float(p.get('Default_Selling_Price_HT', 0)))
+        self._reload_linked_companions_combo(exclude_product_id=p.get('Product_ID'))
+        try:
+            existing_links = self.manager.products.get_linked_companions(p.get('Product_ID'))
+            if existing_links:
+                idx = self.cb_linked_companion.findData(int(existing_links[0]['Product_ID']))
+                if idx >= 0:
+                    self.cb_linked_companion.setCurrentIndex(idx)
+        except Exception:
+            pass
 
         self.calculate_live_item_ttc()
         self.calculate_live_sell_ttc()
@@ -575,12 +676,13 @@ class QuickAddDialog(QDialog):
             self.inp_qty.setFocus()
             return
 
-        if buy_price <= 0:
+        is_zero_companion = bool(self.chk_zero_companion.isChecked()) or (buy_price == 0.0 and sell_price == 0.0)
+        if not is_zero_companion and buy_price <= 0:
             QMessageBox.warning(self, tr("inventory.batches.quick_add.incomplete_title"), tr("inventory.batches.quick_add.val_buy_price"))
             self.inp_price.setFocus()
             return
 
-        if sell_price <= 0:
+        if not is_zero_companion and sell_price <= 0:
             QMessageBox.warning(self, tr("inventory.batches.quick_add.incomplete_title"), tr("inventory.batches.quick_add.val_sell_price"))
             self.inp_sell_price.setFocus()
             return
@@ -631,4 +733,10 @@ class QuickAddDialog(QDialog):
 
             'Supplier_ID': self.cb_supplier.currentData(),
             'Print_Label': self.chk_print.isChecked(),
+            'Is_Zero_Price_Companion': bool(self.chk_zero_companion.isChecked()) or (
+                self.inp_price.value() == 0.0 and self.inp_sell_price.value() == 0.0
+            ),
+            'Linked_Companion_Product_ID': (
+                None if self.chk_zero_companion.isChecked() else self.cb_linked_companion.currentData()
+            ),
         }

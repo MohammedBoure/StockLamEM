@@ -1179,8 +1179,13 @@ class InventoryBatchManager:
         data['Lot_Number'] = raw_lot
         if float(data.get('Quantity', 0)) <= 0:
             raise ValueError("La quantité doit être strictement positive.")
-        if float(data.get('Unit_Price_HT', 0)) <= 0:
-            raise ValueError("Le prix d'achat HT unitaire doit être supérieur à zéro.")
+        unit_ht_chk = float(data.get('Unit_Price_HT', 0) or 0)
+        sell_ht_chk = float(data.get('Selling_Price_HT', 0) or 0)
+        is_zero_companion = (unit_ht_chk == 0.0 and sell_ht_chk == 0.0)
+        if unit_ht_chk < 0 or sell_ht_chk < 0:
+            raise ValueError("Les prix ne peuvent pas être négatifs.")
+        if not is_zero_companion and unit_ht_chk <= 0:
+            raise ValueError("Le prix d'achat HT unitaire doit être supérieur à zéro (ou 0 achat + 0 vente pour une pièce liée).")
 
         conn = None
         cursor = None

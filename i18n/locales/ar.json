@@ -2797,7 +2797,9 @@
         "tip_refs": "المراجع : {refs}",
         "tip_avail_qty": "الكمية المتاحة : {qty}",
         "tip_phys_reserved": "\nالمخزون الفعلي : {phys} | المحجوز للطلبات : {reserved}",
-        "tip_reclamation": "شكوى: {rec}"
+        "tip_reclamation": "شكوى: {rec}",
+        "tip_linked_companions": "مرتبط بقطع مرافقة (سعر 0 دج): {names}",
+        "tip_linked_main": "قطعة مرافقة (0 دج) للمنتج: {names}"
       },
       "context": {
         "quick_consume": "استهلاك سريع",
@@ -2805,6 +2807,7 @@
         "unpack_transfer": "فك التغليف / التحويل لوحدة التجزئة",
         "view_history": "عرض السجل (الباركود)",
         "batch_details": "تفاصيل الدفعة",
+        "link_companion": "ربط بمنتج مرافق (سعر 0 دج)...",
         "edit_reclamation": "تعديل الشكوى",
         "modify_prices": "تعديل أسعار البيع...",
         "price_history": "سجل الأسعار...",
@@ -2880,6 +2883,15 @@
         "pdf_total_row": "الإجمالي",
         "pdf_fail": "خطأ تصدير PDF: {error}"
       },
+      "linked_dialog": {
+        "title": "ربط منتج مرافق (سعر 0 دج)",
+        "header": "المنتج الرئيسي : {name}",
+        "hint": "اختر قطعة أو أكثر بسعر شراء 0 دج وسعر بيع 0 دج لربطها بهذا المنتج. عند بيع أو مسح أحدهما يتم بيع وإخراج كليهما معاً تلقائياً.",
+        "search_placeholder": "بحث بالاسم، الباركود أو المرجع...",
+        "stock_badge": "المخزون: {qty}",
+        "no_candidates": "لا توجد منتجات بسعر 0 دج حالياً. أضف المنتج المرافق أولاً بسعر شراء 0 وبيع 0.",
+        "selected_count": "القطع المرافقة المحددة : {count}"
+      },
       "quick_add": {
         "title_edit": "تعديل سريع (مفصّل)",
         "title_add": "إضافة سريعة للمخزون (مفصّلة)",
@@ -2892,6 +2904,9 @@
         "lbl_unit": "الوحدة :",
         "lbl_location": "الموقع * :",
         "lbl_supplier": "المورد * :",
+        "lbl_linked_companion": "منتج مرافق (0 دج) :",
+        "no_linked_companion": "--- بدون منتج مرافق ---",
+        "chk_zero_companion": "قطعة مرافقة بسعر 0 دج (سعر الشراء 0 وسعر البيع 0)",
         "lbl_color": "اللون / التشطيب :",
         "color_placeholder": "اختر أو أدخل لوناً / تشطيباً",
         "color_swatch_tip": "معاينة اللون المحدد",

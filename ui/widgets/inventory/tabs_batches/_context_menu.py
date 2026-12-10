@@ -72,6 +72,7 @@ def show_context_menu(self, pos):
 
     # --- تفاصيل اللوط وتعديل الشكوى ---
     _add_action(menu, tr("inventory.batches.context.batch_details"), self.show_batch_details, "audit")
+    _add_action(menu, tr("inventory.batches.context.link_companion"), lambda: self.open_link_companion(batch_data), "package_unit")
     _add_action(menu, tr("inventory.batches.context.edit_reclamation"), lambda: self.edit_reclamation(batch_data), "reclamations")
 
     # --- تعديل أسعار البيع وسجل الأسعار حسب صلاحية القيم المالية (tab_inv_financials) ---

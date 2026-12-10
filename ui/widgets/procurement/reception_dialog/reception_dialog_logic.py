@@ -492,7 +492,9 @@ class ReceptionDialogLogicMixin:
                 lot_num = f"LOT-{datetime.now().strftime('%y%m%d%H%M%S')}"
 
             buy_price = float(self.inp_price.value())
-            if buy_price <= 0:
+            sell_price = float(self.inp_sell_price.value()) if hasattr(self, 'inp_sell_price') else 0.0
+            is_zero_companion = (buy_price == 0.0 and sell_price == 0.0)
+            if not is_zero_companion and buy_price <= 0:
                 QMessageBox.warning(
                     self, tr("procurement.reception_dialog.msg_incomplete_title"),
                     tr("procurement.reception_dialog.msg_price_gt_zero")
@@ -500,8 +502,7 @@ class ReceptionDialogLogicMixin:
                 self.inp_price.setFocus()
                 return
 
-            sell_price = float(self.inp_sell_price.value()) if hasattr(self, 'inp_sell_price') else 0.0
-            if sell_price <= 0:
+            if not is_zero_companion and sell_price <= 0:
                 QMessageBox.warning(
                     self, tr("procurement.reception_dialog.msg_incomplete_title"),
                     tr("procurement.reception_dialog.msg_sell_price_gt_zero")

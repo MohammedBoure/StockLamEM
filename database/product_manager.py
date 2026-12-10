@@ -3,7 +3,7 @@
 import mysql.connector
 import logging
 import secrets
-from typing import List, Dict, Optional, Tuple
+from typing import Any, List, Dict, Optional, Tuple
 from decimal import Decimal
 from .system_logger import log_methods
 
@@ -557,3 +557,333 @@ class ProductManager:
         except mysql.connector.Error as err:
             logging.error(f"Erreur search_products: {err}", exc_info=True)
             return []
+
+    # ------------------------------------------------------------------
+    # Produits compagnons liés (prix d'achat 0 & prix de vente 0)
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def ensure_linked_companions_table(cls, cursor) -> bool:
+        """Crée la table Product_Linked_Companions si elle n'existe pas encore."""
+        try:
+            cursor.execute(
+                """
+                CREATE TABLE IF NOT EXISTS Product_Linked_Companions (
+                    Main_Product_ID INT UNSIGNED NOT NULL,
+                    Companion_Product_ID INT UNSIGNED NOT NULL,
+                    Qty_Per_Unit INT UNSIGNED NOT NULL DEFAULT 1,
+                    Created_At DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (Main_Product_ID, Companion_Product_ID),
+                    INDEX idx_plc_companion (Companion_Product_ID),
+                    FOREIGN KEY (Main_Product_ID) REFERENCES Products_Master(Product_ID)
+                        ON DELETE CASCADE ON UPDATE CASCADE,
+                    FOREIGN KEY (Companion_Product_ID) REFERENCES Products_Master(Product_ID)
+                        ON DELETE CASCADE ON UPDATE CASCADE
+                )
+                """
+            )
+            return True
+        except Exception as err:
+            logging.warning(f"ensure_linked_companions_table failed: {err}")
+            return False
+
+    def is_zero_price_companion_product(self, product_id: int) -> bool:
+        """Retourne True si le produit a un prix d'achat = 0 et un prix de vente = 0."""
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+                cursor.execute(
+                    """
+                    SELECT
+                        COALESCE(p.Default_Selling_Price_HT, 0.00) AS Default_Sell,
+                        COALESCE(MAX(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN b.Unit_Price_Received ELSE 0 END), 0.00) AS Max_Buy,
+                        COALESCE(MAX(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN b.Selling_Price_HT ELSE 0 END), 0.00) AS Max_Sell
+                    FROM Products_Master p
+                    LEFT JOIN Inventory_Batches b ON p.Product_ID = b.Product_ID
+                    WHERE p.Product_ID = %s AND p.Deleted_At IS NULL
+                    GROUP BY p.Product_ID
+                    """,
+                    (int(product_id),),
+                )
+                row = cursor.fetchone()
+                if not row:
+                    return False
+                return (
+                    float(row.get("Default_Sell") or 0) <= 0.0
+                    and float(row.get("Max_Buy") or 0) <= 0.0
+                    and float(row.get("Max_Sell") or 0) <= 0.0
+                )
+        except Exception as err:
+            logging.error(f"is_zero_price_companion_product error: {err}")
+            return False
+
+    def get_zero_price_companion_candidates(self, exclude_product_id: Optional[int] = None) -> List[Dict]:
+        """
+        Retourne les produits éligibles comme pièce liée à prix 0
+        (prix d'achat = 0 et prix de vente = 0, ayant idéalement du stock ou existant au catalogue).
+        """
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+                self.ensure_linked_companions_table(cursor)
+                params = []
+                excl_sql = ""
+                if exclude_product_id is not None:
+                    excl_sql = "AND p.Product_ID <> %s"
+                    params.append(int(exclude_product_id))
+                cursor.execute(
+                    f"""
+                    SELECT
+                        p.Product_ID,
+                        p.Product_Name,
+                        COALESCE(p.Barcode, '') AS Barcode,
+                        COALESCE(p.Manuf_Cat_No, '') AS Manuf_Cat_No,
+                        COALESCE(m.Manuf_Name, '') AS Manuf_Name,
+                        COALESCE(SUM(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN b.Quantity_Current ELSE 0 END), 0) AS Stock_Qty,
+                        COALESCE(MAX(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN b.Unit_Price_Received ELSE 0 END), 0.00) AS Max_Buy,
+                        COALESCE(MAX(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN b.Selling_Price_HT ELSE 0 END), 0.00) AS Max_Sell,
+                        COALESCE(p.Default_Selling_Price_HT, 0.00) AS Default_Sell
+                    FROM Products_Master p
+                    LEFT JOIN Manufacturers m ON p.Manuf_ID = m.Manuf_ID
+                    LEFT JOIN Inventory_Batches b ON p.Product_ID = b.Product_ID
+                    WHERE p.Deleted_At IS NULL
+                      {excl_sql}
+                    GROUP BY p.Product_ID
+                    HAVING Max_Buy <= 0 AND Max_Sell <= 0 AND Default_Sell <= 0
+                    ORDER BY Stock_Qty DESC, p.Product_Name ASC
+                    """,
+                    tuple(params),
+                )
+                return cursor.fetchall() or []
+        except Exception as err:
+            logging.error(f"get_zero_price_companion_candidates error: {err}")
+            return []
+
+    def get_linked_companions(self, main_product_id: int) -> List[Dict]:
+        """Retourne la liste des produits compagnons liés à un produit principal."""
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+                self.ensure_linked_companions_table(cursor)
+                cursor.execute(
+                    """
+                    SELECT
+                        plc.Main_Product_ID,
+                        plc.Companion_Product_ID AS Product_ID,
+                        plc.Qty_Per_Unit,
+                        p.Product_Name,
+                        COALESCE(p.Barcode, '') AS Barcode,
+                        COALESCE(p.Manuf_Cat_No, '') AS Manuf_Cat_No,
+                        COALESCE(SUM(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN b.Quantity_Current ELSE 0 END), 0) AS Stock_Qty
+                    FROM Product_Linked_Companions plc
+                    JOIN Products_Master p ON p.Product_ID = plc.Companion_Product_ID AND p.Deleted_At IS NULL
+                    LEFT JOIN Inventory_Batches b ON b.Product_ID = p.Product_ID
+                    WHERE plc.Main_Product_ID = %s
+                    GROUP BY plc.Main_Product_ID, plc.Companion_Product_ID, plc.Qty_Per_Unit,
+                             p.Product_Name, p.Barcode, p.Manuf_Cat_No
+                    ORDER BY p.Product_Name ASC
+                    """,
+                    (int(main_product_id),),
+                )
+                return cursor.fetchall() or []
+        except Exception as err:
+            logging.error(f"get_linked_companions error: {err}")
+            return []
+
+    def set_linked_companions(self, main_product_id: int, companion_ids: List[int]) -> Tuple[bool, str]:
+        """
+        Remplace les produits compagnons (prix 0) associés à `main_product_id`.
+        Empêche l'auto-liaison, les boucles et les produits dont le prix achat/vente n'est pas 0.
+        """
+        main_pid = int(main_product_id)
+        clean_ids: List[int] = []
+        seen = set()
+        for raw_cid in companion_ids or []:
+            try:
+                cid = int(raw_cid)
+            except (TypeError, ValueError):
+                continue
+            if cid <= 0 or cid == main_pid or cid in seen:
+                continue
+            seen.add(cid)
+            clean_ids.append(cid)
+
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+                self.ensure_linked_companions_table(cursor)
+
+                for cid in clean_ids:
+                    # Vérifie que le compagnon est bien à prix 0 (achat = 0 et vente = 0)
+                    cursor.execute(
+                        """
+                        SELECT
+                            p.Product_Name,
+                            COALESCE(p.Default_Selling_Price_HT, 0.00) AS Default_Sell,
+                            COALESCE(MAX(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN b.Unit_Price_Received ELSE 0 END), 0.00) AS Max_Buy,
+                            COALESCE(MAX(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN b.Selling_Price_HT ELSE 0 END), 0.00) AS Max_Sell
+                        FROM Products_Master p
+                        LEFT JOIN Inventory_Batches b ON p.Product_ID = b.Product_ID
+                        WHERE p.Product_ID = %s AND p.Deleted_At IS NULL
+                        GROUP BY p.Product_ID
+                        """,
+                        (cid,),
+                    )
+                    c_row = cursor.fetchone()
+                    if not c_row:
+                        return False, f"Produit compagnon #{cid} introuvable."
+                    if (
+                        float(c_row.get("Default_Sell") or 0) > 0.0
+                        or float(c_row.get("Max_Buy") or 0) > 0.0
+                        or float(c_row.get("Max_Sell") or 0) > 0.0
+                    ):
+                        return (
+                            False,
+                            f"Le produit « {c_row.get('Product_Name')} » doit avoir un prix d'achat 0 et un prix de vente 0 pour être lié comme pièce compagnon.",
+                        )
+                    # Empêche les liaisons circulaires
+                    cursor.execute(
+                        "SELECT 1 FROM Product_Linked_Companions WHERE Main_Product_ID = %s AND Companion_Product_ID = %s LIMIT 1",
+                        (cid, main_pid),
+                    )
+                    if cursor.fetchone():
+                        return False, "Liaison circulaire interdite entre ces deux produits."
+
+                cursor.execute(
+                    "DELETE FROM Product_Linked_Companions WHERE Main_Product_ID = %s",
+                    (main_pid,),
+                )
+                for cid in clean_ids:
+                    cursor.execute(
+                        """
+                        INSERT INTO Product_Linked_Companions (Main_Product_ID, Companion_Product_ID, Qty_Per_Unit)
+                        VALUES (%s, %s, 1)
+                        """,
+                        (main_pid, cid),
+                    )
+                conn.commit()
+                return True, "Liaison enregistrée avec succès."
+        except Exception as err:
+            logging.error(f"set_linked_companions error: {err}", exc_info=True)
+            return False, str(err)
+
+    def get_linked_bundle_for_product(self, product_id: int) -> Dict[str, Any]:
+        """
+        Résolution bidirectionnelle d'un produit lié :
+        - Si `product_id` est un produit principal (A) -> retourne {main_product_id: A, companion_ids: [B1, ...], is_companion_triggered: False}.
+        - Si `product_id` est un produit compagnon à prix 0 (B) lié à (A) -> retourne {main_product_id: A, companion_ids: [B, ...], is_companion_triggered: True}.
+        - Sinon -> retourne {main_product_id: product_id, companion_ids: [], is_companion_triggered: False}.
+        """
+        pid = int(product_id)
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+                self.ensure_linked_companions_table(cursor)
+                cursor.execute(
+                    """
+                    SELECT plc.Companion_Product_ID, plc.Qty_Per_Unit
+                    FROM Product_Linked_Companions plc
+                    JOIN Products_Master p ON p.Product_ID = plc.Companion_Product_ID AND p.Deleted_At IS NULL
+                    WHERE plc.Main_Product_ID = %s
+                    ORDER BY plc.Companion_Product_ID ASC
+                    """,
+                    (pid,),
+                )
+                direct = cursor.fetchall() or []
+                if direct:
+                    return {
+                        "main_product_id": pid,
+                        "companion_ids": [int(r["Companion_Product_ID"]) for r in direct],
+                        "companion_qty_map": {int(r["Companion_Product_ID"]): max(1, int(r.get("Qty_Per_Unit") or 1)) for r in direct},
+                        "is_companion_triggered": False,
+                    }
+
+                # Recherche inverse : le produit scanné/vendu est-il le compagnon (prix 0) d'un produit principal ?
+                cursor.execute(
+                    """
+                    SELECT plc.Main_Product_ID
+                    FROM Product_Linked_Companions plc
+                    JOIN Products_Master p ON p.Product_ID = plc.Main_Product_ID AND p.Deleted_At IS NULL
+                    WHERE plc.Companion_Product_ID = %s
+                    ORDER BY plc.Created_At ASC
+                    LIMIT 1
+                    """,
+                    (pid,),
+                )
+                parent_row = cursor.fetchone()
+                if parent_row:
+                    main_pid = int(parent_row["Main_Product_ID"])
+                    cursor.execute(
+                        """
+                        SELECT plc.Companion_Product_ID, plc.Qty_Per_Unit
+                        FROM Product_Linked_Companions plc
+                        JOIN Products_Master p ON p.Product_ID = plc.Companion_Product_ID AND p.Deleted_At IS NULL
+                        WHERE plc.Main_Product_ID = %s
+                        ORDER BY plc.Companion_Product_ID ASC
+                        """,
+                        (main_pid,),
+                    )
+                    sibs = cursor.fetchall() or []
+                    return {
+                        "main_product_id": main_pid,
+                        "companion_ids": [int(r["Companion_Product_ID"]) for r in sibs],
+                        "companion_qty_map": {int(r["Companion_Product_ID"]): max(1, int(r.get("Qty_Per_Unit") or 1)) for r in sibs},
+                        "is_companion_triggered": True,
+                    }
+        except Exception as err:
+            logging.warning(f"get_linked_bundle_for_product error for #{pid}: {err}")
+
+        return {
+            "main_product_id": pid,
+            "companion_ids": [],
+            "companion_qty_map": {},
+            "is_companion_triggered": False,
+        }
+
+    def get_all_linked_companions_map(self) -> Dict[str, Dict[int, List[Dict]]]:
+        """
+        Retourne une carte groupée pour affichage rapide (sans requêtes N+1) :
+        {
+          "by_main": {main_pid: [{"Product_ID": ..., "Product_Name": ..., "Barcode": ...}, ...]},
+          "by_companion": {comp_pid: [{"Product_ID": main_pid, "Product_Name": ..., "Barcode": ...}, ...]},
+        }
+        """
+        result = {"by_main": {}, "by_companion": {}}
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+                self.ensure_linked_companions_table(cursor)
+                cursor.execute(
+                    """
+                    SELECT
+                        plc.Main_Product_ID,
+                        plc.Companion_Product_ID,
+                        plc.Qty_Per_Unit,
+                        pm.Product_Name AS Main_Name,
+                        COALESCE(pm.Barcode, '') AS Main_Barcode,
+                        pc.Product_Name AS Comp_Name,
+                        COALESCE(pc.Barcode, '') AS Comp_Barcode
+                    FROM Product_Linked_Companions plc
+                    JOIN Products_Master pm ON pm.Product_ID = plc.Main_Product_ID AND pm.Deleted_At IS NULL
+                    JOIN Products_Master pc ON pc.Product_ID = plc.Companion_Product_ID AND pc.Deleted_At IS NULL
+                    ORDER BY plc.Main_Product_ID ASC, pc.Product_Name ASC
+                    """
+                )
+                for row in cursor.fetchall() or []:
+                    mpid = int(row["Main_Product_ID"])
+                    cpid = int(row["Companion_Product_ID"])
+                    result["by_main"].setdefault(mpid, []).append({
+                        "Product_ID": cpid,
+                        "Product_Name": row.get("Comp_Name") or "",
+                        "Barcode": row.get("Comp_Barcode") or "",
+                        "Qty_Per_Unit": int(row.get("Qty_Per_Unit") or 1),
+                    })
+                    result["by_companion"].setdefault(cpid, []).append({
+                        "Product_ID": mpid,
+                        "Product_Name": row.get("Main_Name") or "",
+                        "Barcode": row.get("Main_Barcode") or "",
+                        "Qty_Per_Unit": int(row.get("Qty_Per_Unit") or 1),
+                    })
+        except Exception as err:
+            logging.warning(f"get_all_linked_companions_map error: {err}")
+        return result

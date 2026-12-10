@@ -2797,7 +2797,9 @@
         "tip_refs": "Références : {refs}",
         "tip_avail_qty": "Qté Disponible : {qty}",
         "tip_phys_reserved": "\nStock Physique : {phys} | Réservé commandes : {reserved}",
-        "tip_reclamation": "Réclamation: {rec}"
+        "tip_reclamation": "Réclamation: {rec}",
+        "tip_linked_companions": "Lié aux pièces compagnons (0 DA) : {names}",
+        "tip_linked_main": "Pièce compagnon (0 DA) liée au produit : {names}"
       },
       "context": {
         "quick_consume": "Consommation Rapide",
@@ -2805,6 +2807,7 @@
         "unpack_transfer": "Déconditionner / Transférer en unité détail",
         "view_history": "Voir Historique (Code-Barres)",
         "batch_details": "Détails du lot",
+        "link_companion": "Lier un produit compagnon (0 DA)...",
         "edit_reclamation": "Modifier la réclamation",
         "modify_prices": "Modifier les prix de vente...",
         "price_history": "Historique des prix...",
@@ -2880,6 +2883,15 @@
         "pdf_total_row": "TOTAL",
         "pdf_fail": "Erreur export PDF: {error}"
       },
+      "linked_dialog": {
+        "title": "Lier un produit compagnon (0 DA)",
+        "header": "Produit principal : {name}",
+        "hint": "Sélectionnez une ou plusieurs pièces à prix d'achat 0 DA et prix de vente 0 DA à associer. Lors de la vente ou du scan de l'un ou l'autre, les deux sont vendus et sortis ensemble.",
+        "search_placeholder": "Rechercher par nom, code-barres ou Réf...",
+        "stock_badge": "Stock : {qty}",
+        "no_candidates": "Aucun produit à prix 0 DA disponible. Ajoutez d'abord la pièce compagnon avec achat 0 et vente 0.",
+        "selected_count": "Pièces compagnons sélectionnées : {count}"
+      },
       "quick_add": {
         "title_edit": "Modification Rapide (Détaillée)",
         "title_add": "Ajout Rapide au Stock (Détaillé)",
@@ -2892,6 +2904,9 @@
         "lbl_unit": "Unité :",
         "lbl_location": "Emplacement * :",
         "lbl_supplier": "Fournisseur * :",
+        "lbl_linked_companion": "Produit lié (0 DA) :",
+        "no_linked_companion": "--- Aucun produit lié ---",
+        "chk_zero_companion": "Pièce compagnon à prix 0 DA (achat 0 et vente 0)",
         "lbl_color": "Couleur / Finition :",
         "color_placeholder": "Sélectionner ou saisir une couleur/finition",
         "color_swatch_tip": "Aperçu de la couleur sélectionnée",

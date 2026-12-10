@@ -192,6 +192,87 @@ class SalesManager:
             logging.error(f"Database error while creating sales invoice: {err}")
             return None
 
+    def _expand_sales_items_with_linked_companions(self, cursor, normalized_items: list, batch_totals: dict) -> None:
+        """Auto-include linked 0-price companion products (or main product if companion is sold)."""
+        try:
+            from .product_manager import ProductManager
+            ProductManager.ensure_linked_companions_table(cursor)
+            present_pids = {int(it["product_id"]) for it in normalized_items}
+            for it in list(normalized_items):
+                pid = int(it["product_id"])
+                qty = Decimal(str(it["qty_sold"]))
+                cursor.execute(
+                    """
+                    SELECT plc.Companion_Product_ID, plc.Qty_Per_Unit
+                    FROM Product_Linked_Companions plc
+                    JOIN Products_Master p ON p.Product_ID = plc.Companion_Product_ID AND p.Deleted_At IS NULL
+                    WHERE plc.Main_Product_ID = %s
+                    """,
+                    (pid,),
+                )
+                partner_specs = [
+                    (int(r["Companion_Product_ID"]), qty * Decimal(str(max(1, int(r.get("Qty_Per_Unit") or 1)))), True)
+                    for r in (cursor.fetchall() or [])
+                ]
+                if not partner_specs:
+                    cursor.execute(
+                        """
+                        SELECT plc.Main_Product_ID
+                        FROM Product_Linked_Companions plc
+                        JOIN Products_Master p ON p.Product_ID = plc.Main_Product_ID AND p.Deleted_At IS NULL
+                        WHERE plc.Companion_Product_ID = %s
+                        LIMIT 1
+                        """,
+                        (pid,),
+                    )
+                    pr = cursor.fetchone()
+                    if pr:
+                        main_pid = int(pr["Main_Product_ID"])
+                        partner_specs.append((main_pid, qty, False))
+                        cursor.execute(
+                            """
+                            SELECT plc.Companion_Product_ID, plc.Qty_Per_Unit
+                            FROM Product_Linked_Companions plc
+                            JOIN Products_Master p ON p.Product_ID = plc.Companion_Product_ID AND p.Deleted_At IS NULL
+                            WHERE plc.Main_Product_ID = %s
+                            """,
+                            (main_pid,),
+                        )
+                        for sib in cursor.fetchall() or []:
+                            partner_specs.append(
+                                (int(sib["Companion_Product_ID"]), qty * Decimal(str(max(1, int(sib.get("Qty_Per_Unit") or 1)))), True)
+                            )
+
+                for partner_pid, partner_qty, is_comp in partner_specs:
+                    if partner_pid in present_pids:
+                        continue
+                    cursor.execute(
+                        """
+                        SELECT Batch_ID, COALESCE(Selling_Price_HT, 0) AS Selling_Price_HT
+                        FROM Inventory_Batches
+                        WHERE Product_ID = %s AND Status IN ('Available', 'ACTIVE') AND Quantity_Current >= %s
+                        ORDER BY Batch_ID ASC
+                        LIMIT 1
+                        """,
+                        (partner_pid, partner_qty),
+                    )
+                    p_batch = cursor.fetchone()
+                    if p_batch:
+                        p_bid = int(p_batch["Batch_ID"])
+                        present_pids.add(partner_pid)
+                        p_price = Decimal("0.00") if is_comp else Decimal(str(p_batch.get("Selling_Price_HT") or 0))
+                        normalized_items.append({
+                            "product_id": partner_pid,
+                            "batch_id": p_bid,
+                            "qty_sold": partner_qty,
+                            "unit_price_ht": p_price,
+                            "discount_percent": Decimal("0"),
+                            "tva_percent": Decimal("0"),
+                        })
+                        batch_totals[p_bid] = batch_totals.get(p_bid, Decimal('0')) + partner_qty
+        except Exception as link_err:
+            logging.warning(f"Linked companion expansion skipped in sales_manager: {link_err}")
+
     def create_validated_sale(
         self, client_id, invoice_date, cart_items, terminal_id, cash_session_id,
         payment_method='Cash', user_id=None, request_id=None, notes=None,
@@ -236,6 +317,7 @@ class SalesManager:
             conn = self.db.get_raw_connection()
             conn.start_transaction()
             cursor = conn.cursor(dictionary=True)
+            self._expand_sales_items_with_linked_companions(cursor, normalized_items, batch_totals)
 
             cursor.execute(
                 """
@@ -507,6 +589,8 @@ class SalesManager:
                 }
                 normalized_items.append(item)
                 batch_totals[batch_id] = batch_totals.get(batch_id, Decimal('0')) + qty
+
+            self._expand_sales_items_with_linked_companions(cursor, normalized_items, batch_totals)
 
             locked_batches = {}
             if is_stock_deducting:

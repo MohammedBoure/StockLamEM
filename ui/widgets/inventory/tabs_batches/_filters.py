@@ -35,6 +35,17 @@ def load_data(self):
         self.all_data = self.manager.batches.get_all_batches_with_details(
             include_zero_stock=fetch_zero
         )
+        try:
+            if hasattr(self.manager, 'products') and hasattr(self.manager.products, 'get_all_linked_companions_map'):
+                link_map = self.manager.products.get_all_linked_companions_map() or {}
+                by_main = link_map.get("by_main") or {}
+                by_comp = link_map.get("by_companion") or {}
+                for row in self.all_data or []:
+                    pid = int(row.get('Product_ID') or 0)
+                    row['_Linked_Companions'] = by_main.get(pid) or []
+                    row['_Linked_Mains'] = by_comp.get(pid) or []
+        except Exception as link_err:
+            logging.warning(f"Could not attach linked companions map: {link_err}")
         apply_filters_local(self)
         self._last_load_monotonic = time.monotonic()
 

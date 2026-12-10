@@ -332,6 +332,16 @@ SCHEMA_QUERIES = [
         Upload_Date DATETIME DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (Product_ID) REFERENCES Products_Master(Product_ID) ON DELETE CASCADE ON UPDATE CASCADE
     );""",
+    """CREATE TABLE IF NOT EXISTS Product_Linked_Companions (
+        Main_Product_ID INT UNSIGNED NOT NULL,
+        Companion_Product_ID INT UNSIGNED NOT NULL,
+        Qty_Per_Unit INT UNSIGNED NOT NULL DEFAULT 1,
+        Created_At DATETIME DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (Main_Product_ID, Companion_Product_ID),
+        INDEX idx_plc_companion (Companion_Product_ID),
+        FOREIGN KEY (Main_Product_ID) REFERENCES Products_Master(Product_ID) ON DELETE CASCADE ON UPDATE CASCADE,
+        FOREIGN KEY (Companion_Product_ID) REFERENCES Products_Master(Product_ID) ON DELETE CASCADE ON UPDATE CASCADE
+    );""",
     # --- 3. Procurement Cycle ---
     """
     CREATE TABLE IF NOT EXISTS Purchase_Orders (

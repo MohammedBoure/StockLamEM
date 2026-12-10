@@ -3463,57 +3463,164 @@ class OrderDeskWidget(QWidget):
         except (TypeError, ValueError):
             return 0.0
 
-    def _add_product_to_session(self, session_id: str, prod: Dict[str, Any]) -> None:
-        if session_id not in self._sessions:
-            return
-        cart = self._sessions[session_id]["cart"]
-        pid = int(prod["Product_ID"])
-        avail = int(prod.get("Available_Theoretical_Qty") or 0)
+    def _resolve_catalog_product_by_id(self, product_id: int) -> Optional[Dict[str, Any]]:
+        pid_target = int(product_id)
+        for p in getattr(self, "_catalog_data", []) or []:
+            if int(p.get("Product_ID") or 0) == pid_target:
+                return p
+        if self.data_manager and hasattr(self.data_manager, "serials"):
+            try:
+                rows = self.data_manager.serials.get_catalog_with_theoretical_stock(
+                    product_id=pid_target, only_available=False
+                ) or []
+                if rows:
+                    return rows[0]
+            except Exception:
+                pass
+        return None
 
-        for item in cart:
-            if item["product_id"] == pid:
-                if item["quantity"] + 1 > avail:
+    def _resolve_linked_bundle_entries(
+        self, session_id: str, prod: Dict[str, Any], qty_to_add: int = 1, price_tier: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        Retourne la liste des produits à ajouter ensemble (produit principal + compagnons à prix 0).
+        Si l'utilisateur scanne/sélectionne le produit compagnon (0 DA), résout automatiquement
+        son produit principal (avec son prix) + tous ses compagnons liés.
+        """
+        pid = int(prod["Product_ID"])
+        bundle = None
+        if self.data_manager and hasattr(self.data_manager, "products") and hasattr(self.data_manager.products, "get_linked_bundle_for_product"):
+            try:
+                bundle = self.data_manager.products.get_linked_bundle_for_product(pid)
+            except Exception as err:
+                logger.warning(f"Linked bundle resolution failed for #{pid}: {err}")
+
+        if not bundle or not bundle.get("companion_ids"):
+            return [{"prod": prod, "qty": int(qty_to_add), "is_companion": False, "main_pid": None, "qpu": 1}]
+
+        main_pid = int(bundle["main_product_id"])
+        comp_ids = [int(c) for c in bundle.get("companion_ids") or []]
+        qty_map = bundle.get("companion_qty_map") or {}
+
+        main_prod = prod if main_pid == pid else self._resolve_catalog_product_by_id(main_pid)
+        entries: List[Dict[str, Any]] = []
+        if main_prod is not None:
+            entries.append({"prod": main_prod, "qty": int(qty_to_add), "is_companion": False, "main_pid": None, "qpu": 1})
+        else:
+            entries.append({"prod": prod, "qty": int(qty_to_add), "is_companion": False, "main_pid": None, "qpu": 1})
+
+        for cid in comp_ids:
+            c_prod = prod if cid == pid else self._resolve_catalog_product_by_id(cid)
+            if c_prod is None:
+                continue
+            qpu = max(1, int(qty_map.get(cid, 1)))
+            entries.append({
+                "prod": c_prod,
+                "qty": int(qty_to_add) * qpu,
+                "is_companion": True,
+                "main_pid": main_pid,
+                "qpu": qpu,
+            })
+        return entries
+
+    def _add_entries_to_session_cart(
+        self,
+        session_id: str,
+        entries: List[Dict[str, Any]],
+        price_tier: Optional[str] = None,
+        show_dialogs: bool = True,
+    ) -> Tuple[bool, str]:
+        cart = self._sessions[session_id]["cart"]
+
+        # 1. Atomic stock pre-check for all entries in the linked bundle
+        for ent in entries:
+            ep = ent["prod"]
+            epid = int(ep["Product_ID"])
+            eqty = int(ent["qty"])
+            avail = int(ep.get("Available_Theoretical_Qty") or 0)
+            existing = next((it for it in cart if int(it["product_id"]) == epid), None)
+            new_total = (int(existing["quantity"]) if existing else 0) + eqty
+            if avail <= 0:
+                msg = tr("desks.order.mobile_out_of_stock", name=ep.get("Product_Name"))
+                if show_dialogs:
+                    QMessageBox.warning(
+                        self,
+                        tr("desks.order.msg_out_of_stock_title"),
+                        f"{tr('desks.order.msg_out_of_stock_body')}\n({ep.get('Product_Name')})",
+                    )
+                return False, msg
+            if new_total > avail:
+                msg = tr("desks.order.mobile_insufficient_stock", avail=avail)
+                if show_dialogs:
                     QMessageBox.warning(
                         self,
                         tr("desks.order.msg_insufficient_stock_title"),
-                        tr("desks.order.msg_insufficient_stock_body", avail=avail),
+                        f"{tr('desks.order.msg_insufficient_stock_body', avail=avail)}\n({ep.get('Product_Name')})",
                     )
-                    return
-                item["quantity"] += 1
-                if session_id == self._active_session_id:
-                    self._refresh_cart_ui()
-                self._update_tab_label(session_id)
-                return
+                return False, msg
 
-        if avail <= 0:
-            QMessageBox.warning(
-                self,
-                tr("desks.order.msg_out_of_stock_title"),
-                tr("desks.order.msg_out_of_stock_body"),
-            )
+        # 2. Apply additions to cart
+        for ent in entries:
+            ep = ent["prod"]
+            epid = int(ep["Product_ID"])
+            eqty = int(ent["qty"])
+            avail = int(ep.get("Available_Theoretical_Qty") or 0)
+            is_comp = bool(ent.get("is_companion"))
+            existing = next((it for it in cart if int(it["product_id"]) == epid), None)
+            if existing:
+                existing["quantity"] += eqty
+                if is_comp and not existing.get("linked_main_product_id"):
+                    existing["linked_main_product_id"] = ent.get("main_pid")
+                    existing["linked_qty_per_unit"] = ent.get("qpu", 1)
+                continue
+
+            if is_comp:
+                unit_price = 0.0
+                purchase_price = 0.0
+            else:
+                if price_tier == "Prix_3":
+                    unit_price = float(ep.get("Price_3_TTC") or ep.get("Price_1_TTC") or ep.get("Unit_Price_TTC") or 0)
+                elif price_tier == "Prix_2":
+                    unit_price = float(ep.get("Price_2_TTC") or ep.get("Price_1_TTC") or ep.get("Unit_Price_TTC") or 0)
+                elif price_tier == "Prix_1":
+                    unit_price = float(ep.get("Price_1_TTC") or ep.get("Unit_Price_TTC") or 0)
+                else:
+                    unit_price = self._get_client_tiered_price(session_id, ep)
+                purchase_price = self._extract_purchase_price(ep)
+
+            cart_item = {
+                "product_id": epid,
+                "mark": str(ep.get("Brand_Mark") or ""),
+                "name": str(ep.get("Product_Name") or ""),
+                "ref": str(
+                    ep.get("Primary_Ref")
+                    or ep.get("Manuf_Cat_No")
+                    or ep.get("Reference")
+                    or ep.get("Product_Code")
+                    or ep.get("Barcode")
+                    or "---"
+                ),
+                "barcode": str(ep.get("Barcode") or "").strip(),
+                "coloure": str(ep.get("Color_Finish") or "Standard"),
+                "unit_price_ttc": unit_price,
+                "purchase_price": purchase_price,
+                "quantity": eqty,
+                "max_avail": avail,
+            }
+            if is_comp:
+                cart_item["linked_main_product_id"] = ent.get("main_pid")
+                cart_item["linked_qty_per_unit"] = ent.get("qpu", 1)
+            cart.append(cart_item)
+
+        return True, ""
+
+    def _add_product_to_session(self, session_id: str, prod: Dict[str, Any]) -> None:
+        if session_id not in self._sessions:
             return
-
-        unit_price = self._get_client_tiered_price(session_id, prod)
-        purchase_price = self._extract_purchase_price(prod)
-        cart.append({
-            "product_id": pid,
-            "mark": str(prod.get("Brand_Mark") or ""),
-            "name": str(prod.get("Product_Name") or ""),
-            "ref": str(
-                prod.get("Primary_Ref")
-                or prod.get("Manuf_Cat_No")
-                or prod.get("Reference")
-                or prod.get("Product_Code")
-                or prod.get("Barcode")
-                or "---"
-            ),
-            "barcode": str(prod.get("Barcode") or "").strip(),
-            "coloure": str(prod.get("Color_Finish") or "Standard"),
-            "unit_price_ttc": unit_price,
-            "purchase_price": purchase_price,
-            "quantity": 1,
-            "max_avail": avail,
-        })
+        entries = self._resolve_linked_bundle_entries(session_id, prod, qty_to_add=1)
+        ok, _ = self._add_entries_to_session_cart(session_id, entries, show_dialogs=True)
+        if not ok:
+            return
         if session_id == self._active_session_id:
             self._refresh_cart_ui()
         self._update_tab_label(session_id)
@@ -3646,54 +3753,12 @@ class OrderDeskWidget(QWidget):
         if not prod:
             return {"success": False, "message": tr("desks.order.mobile_product_not_found")}
 
-        pid = int(prod["Product_ID"])
-        avail = int(prod.get("Available_Theoretical_Qty") or 0)
-        if avail <= 0:
-            return {"success": False, "message": tr("desks.order.mobile_out_of_stock", name=prod.get("Product_Name"))}
-
-        cart = self._sessions[session_id]["cart"]
-        existing_item = next((it for it in cart if it["product_id"] == pid), None)
-        if existing_item:
-            if existing_item["quantity"] + qty_to_add > avail:
-                return {
-                    "success": False,
-                    "message": tr("desks.order.mobile_insufficient_stock", avail=avail),
-                }
-            existing_item["quantity"] += qty_to_add
-        else:
-            if qty_to_add > avail:
-                return {
-                    "success": False,
-                    "message": tr("desks.order.mobile_insufficient_stock", avail=avail),
-                }
-            if price_tier == "Prix_3":
-                unit_price = float(prod.get("Price_3_TTC") or prod.get("Price_1_TTC") or prod.get("Unit_Price_TTC") or 0)
-            elif price_tier == "Prix_2":
-                unit_price = float(prod.get("Price_2_TTC") or prod.get("Price_1_TTC") or prod.get("Unit_Price_TTC") or 0)
-            elif price_tier == "Prix_1":
-                unit_price = float(prod.get("Price_1_TTC") or prod.get("Unit_Price_TTC") or 0)
-            else:
-                unit_price = self._get_client_tiered_price(session_id, prod)
-
-            purchase_price = self._extract_purchase_price(prod)
-            cart.append({
-                "product_id": pid,
-                "mark": str(prod.get("Brand_Mark") or ""),
-                "name": str(prod.get("Product_Name") or ""),
-                "ref": str(
-                    prod.get("Primary_Ref")
-                    or prod.get("Manuf_Cat_No")
-                    or prod.get("Reference")
-                    or prod.get("Product_Code")
-                    or prod.get("Barcode")
-                    or "---"
-                ),
-                "coloure": str(prod.get("Color_Finish") or "Standard"),
-                "unit_price_ttc": unit_price,
-                "purchase_price": purchase_price,
-                "quantity": qty_to_add,
-                "max_avail": avail,
-            })
+        entries = self._resolve_linked_bundle_entries(session_id, prod, qty_to_add=qty_to_add, price_tier=price_tier)
+        ok, err_msg = self._add_entries_to_session_cart(
+            session_id, entries, price_tier=price_tier, show_dialogs=False
+        )
+        if not ok:
+            return {"success": False, "message": err_msg}
 
         if session_id == getattr(self, "_active_session_id", None):
             self._refresh_cart_ui()
@@ -4059,23 +4124,38 @@ class OrderDeskWidget(QWidget):
         self._adjust_cart_column_widths()
 
     def _remove_cart_line(self, index: int) -> None:
-        """Removes a specific line item from the active session cart."""
+        """Removes a specific line item (and any auto-linked companions) from the active session cart."""
         if self._active_session_id in self._sessions:
             cart = self._sessions[self._active_session_id]["cart"]
             if 0 <= index < len(cart):
+                removed_pid = int(cart[index].get("product_id") or 0)
                 del cart[index]
+                # Remove linked companion rows tied to this main product
+                cart[:] = [
+                    it for it in cart
+                    if int(it.get("linked_main_product_id") or 0) != removed_pid
+                ]
                 self._refresh_cart_ui()
                 self._update_tab_label(self._active_session_id)
 
     def _update_line_qty(self, index: int, new_qty: int) -> None:
         cart = self._sessions[self._active_session_id]["cart"]
         if 0 <= index < len(cart):
+            target_pid = int(cart[index].get("product_id") or 0)
             if new_qty <= 0:
-                del cart[index]
+                self._remove_cart_line(index)
+                return
+            cart[index]["quantity"] = int(new_qty)
+            synced_companion = False
+            for comp in cart:
+                if int(comp.get("linked_main_product_id") or 0) == target_pid:
+                    qpu = max(1, int(comp.get("linked_qty_per_unit") or 1))
+                    comp["quantity"] = min(int(comp.get("max_avail") or (int(new_qty) * qpu)), int(new_qty) * qpu)
+                    synced_companion = True
+            if synced_companion:
                 self._refresh_cart_ui()
                 self._update_tab_label(self._active_session_id)
                 return
-            cart[index]["quantity"] = int(new_qty)
             line_tot = cart[index]["unit_price_ttc"] * cart[index]["quantity"]
             it_tot = self.cart_table.item(index, 5)
             if it_tot:

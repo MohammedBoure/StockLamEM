@@ -184,6 +184,115 @@ class BondLifecycleManager:
     # 1. ORDER DESK (مكتب الطلبات - البيع النظري)
     # =========================================================================
 
+    def _expand_items_with_linked_companions(
+        self, cursor, items: List[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        """
+        Complète automatiquement les lignes de commande avec les produits liés
+        (table Product_Linked_Companions) :
+        - Si un produit principal (A) est vendu sans son compagnon à prix 0 (B), ajoute B (prix 0).
+        - Si un produit compagnon à prix 0 (B) est vendu sans son produit principal (A), ajoute A (au prix catalogue) + éventuels autres compagnons.
+        """
+        if not items:
+            return []
+        try:
+            from .product_manager import ProductManager
+            ProductManager.ensure_linked_companions_table(cursor)
+        except Exception:
+            return list(items)
+
+        expanded = [dict(it) for it in items]
+        present_pids = {int(it["product_id"]) for it in expanded if it.get("product_id") is not None}
+
+        to_add: List[Dict[str, Any]] = []
+        for it in list(expanded):
+            pid = int(it["product_id"])
+            qty = max(1, int(it.get("quantity") or 1))
+
+            # 1. Direct companions of this main product
+            cursor.execute(
+                """
+                SELECT plc.Companion_Product_ID, plc.Qty_Per_Unit
+                FROM Product_Linked_Companions plc
+                JOIN Products_Master p ON p.Product_ID = plc.Companion_Product_ID AND p.Deleted_At IS NULL
+                WHERE plc.Main_Product_ID = %s
+                """,
+                (pid,),
+            )
+            direct_comps = cursor.fetchall() or []
+            if direct_comps:
+                for comp in direct_comps:
+                    cid = int(comp["Companion_Product_ID"])
+                    if cid in present_pids:
+                        continue
+                    qpu = max(1, int(comp.get("Qty_Per_Unit") or 1))
+                    present_pids.add(cid)
+                    to_add.append({
+                        "product_id": cid,
+                        "quantity": qty * qpu,
+                        "unit_price_ttc": Decimal("0.00"),
+                        "purchase_price": Decimal("0.00"),
+                        "color": it.get("color") or it.get("coloure"),
+                    })
+                continue
+
+            # 2. Reverse lookup: scanned/sold item is a 0-price companion of a main product
+            cursor.execute(
+                """
+                SELECT plc.Main_Product_ID,
+                       COALESCE(MAX(b.Selling_Price_HT), pm.Default_Selling_Price_HT, 0.00) AS Main_Sell_HT,
+                       COALESCE(pm.Selling_TVA_Percent, 0.00) AS Main_TVA
+                FROM Product_Linked_Companions plc
+                JOIN Products_Master pm ON pm.Product_ID = plc.Main_Product_ID AND pm.Deleted_At IS NULL
+                LEFT JOIN Inventory_Batches b ON b.Product_ID = pm.Product_ID AND b.Status IN ('Available', 'ACTIVE')
+                WHERE plc.Companion_Product_ID = %s
+                GROUP BY plc.Main_Product_ID, pm.Default_Selling_Price_HT, pm.Selling_TVA_Percent
+                LIMIT 1
+                """,
+                (pid,),
+            )
+            parent = cursor.fetchone()
+            if parent:
+                main_pid = int(parent["Main_Product_ID"])
+                if main_pid not in present_pids:
+                    m_ht = Decimal(str(parent.get("Main_Sell_HT") or "0.00"))
+                    m_tva = Decimal(str(parent.get("Main_TVA") or "0.00"))
+                    m_ttc = (m_ht * (Decimal("1.00") + m_tva / Decimal("100.00"))).quantize(Decimal("0.01"))
+                    present_pids.add(main_pid)
+                    to_add.append({
+                        "product_id": main_pid,
+                        "quantity": qty,
+                        "unit_price_ttc": m_ttc,
+                        "purchase_price": Decimal("0.00"),
+                        "color": it.get("color") or it.get("coloure"),
+                    })
+                # Also include any sibling companions not yet present
+                cursor.execute(
+                    """
+                    SELECT plc.Companion_Product_ID, plc.Qty_Per_Unit
+                    FROM Product_Linked_Companions plc
+                    JOIN Products_Master p ON p.Product_ID = plc.Companion_Product_ID AND p.Deleted_At IS NULL
+                    WHERE plc.Main_Product_ID = %s
+                    """,
+                    (main_pid,),
+                )
+                for sib in cursor.fetchall() or []:
+                    sid = int(sib["Companion_Product_ID"])
+                    if sid in present_pids:
+                        continue
+                    qpu = max(1, int(sib.get("Qty_Per_Unit") or 1))
+                    present_pids.add(sid)
+                    to_add.append({
+                        "product_id": sid,
+                        "quantity": qty * qpu,
+                        "unit_price_ttc": Decimal("0.00"),
+                        "purchase_price": Decimal("0.00"),
+                        "color": it.get("color") or it.get("coloure"),
+                    })
+
+        expanded.extend(to_add)
+        return expanded
+
     def create_sales_order_draft(
         self,
         client_id: int,
@@ -238,6 +347,8 @@ class BondLifecycleManager:
                 "Order_Number",
                 prefix,
             )
+
+            items = self._expand_items_with_linked_companions(cursor, items)
 
             total_ttc = sum(
                 (Decimal(str(item["unit_price_ttc"])) * int(item["quantity"])).quantize(Decimal("0.01"))
@@ -574,6 +685,8 @@ class BondLifecycleManager:
                 normalized_bond = "BON_C"
             if existing_inv and normalized_bond != order.get("Bond_Type"):
                 normalized_bond = str(order.get("Bond_Type"))
+
+            items = self._expand_items_with_linked_companions(cursor, items)
 
             total_ttc = sum(
                 (Decimal(str(it["unit_price_ttc"])) * int(it["quantity"])).quantize(Decimal("0.01"))
