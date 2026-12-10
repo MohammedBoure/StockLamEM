@@ -158,7 +158,8 @@ def _reshape_arabic_builtin(text: str) -> str:
         elif connect_next and ini is not None:
             out.append(ini)
         else:
-            out.append(iso)
+            # Use base Unicode character for isolated form (fonts like Cairo.ttf omit U+FE80..U+FEF1 isolated glyphs)
+            out.append(ch)
         i += 1
 
     return "".join(out)
