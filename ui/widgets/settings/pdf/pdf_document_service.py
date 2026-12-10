@@ -899,7 +899,8 @@ def build_document_header(
             textColor=colors.HexColor(use_accent),
             alignment=TA_CENTER,
         )
-        code_w = max(44.0, inner_doc_w * 0.28)
+        est_badge_w = (len(clean_badge) * eff_badge_sz * 0.72) + 18.0
+        code_w = min(inner_doc_w * 0.48, max(44.0, inner_doc_w * 0.28, est_badge_w))
         title_w = max(50.0, inner_doc_w - code_w)
         code_cell = make_paragraph(clean_badge, code_badge_style, max_width_pt=code_w - 6.0, bold=True)
         title_cell = make_paragraph(doc_title, badge_style, max_width_pt=title_w - 10.0, bold=True)

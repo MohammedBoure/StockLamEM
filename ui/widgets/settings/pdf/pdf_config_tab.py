@@ -11,7 +11,7 @@ import copy
 import os
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -721,33 +721,46 @@ class PdfPreviewWidget(QWidget):
         painter.drawRect(QRectF(cx, cy, cw, hdr_h))
         painter.fillRect(QRectF(cx, cy, cw, 3), accent)
 
-        # Big Type Badge (PC / PL / CR / VER / BS / BRG)
+        # Big Type Badge (PC / PL / CR / VER / BS / BRG) - expand frame to fit font size
         badge = str(dt_cfg.get("badge_code") or PDF_DOC_TYPE_SPECS.get(dt_key, {}).get("badge", "PC")).upper()
-        badge_w = cw * 0.16
-        badge_h = 1.15 * scale
+        badge_pt = int(dt_cfg.get("badge_font_size") or 23)
+        badge_font = QFont("Arial", max(8, int(badge_pt * 0.48 * (scale / 25.0))), QFont.Bold)
+        badge_fm = QFontMetricsF(badge_font)
+        badge_w = max(cw * 0.16, min(cw * 0.40, badge_fm.horizontalAdvance(badge) + 14))
+        badge_h = max(1.15 * scale, badge_fm.height() + 8)
+
+        # Ensure header box grows if badge_h + barcode exceed default height
+        bc_h = 1.1 * scale
+        min_hdr_h = (badge_h + 12 + bc_h + 6) if dt_cfg.get("show_barcode", True) else (badge_h + 16)
+        hdr_h = max(3.2 * scale, min_hdr_h)
+        # Re-draw header box if taller than initial 3.2 * scale
+        if hdr_h > 3.2 * scale:
+            painter.fillRect(QRectF(cx, cy, cw, hdr_h), Qt.white)
+            painter.setPen(QPen(QColor("#CBD5E1"), 1))
+            painter.drawRect(QRectF(cx, cy, cw, hdr_h))
+            painter.fillRect(QRectF(cx, cy, cw, 3), accent)
+
         bx = cx + 4 if lang == "ar" else cx + cw - badge_w - 4
         painter.fillRect(QRectF(bx, cy + 6, badge_w, badge_h), QColor("#F8FAFC"))
         painter.setPen(QPen(accent, 1.5))
         painter.drawRect(QRectF(bx, cy + 6, badge_w, badge_h))
-        badge_pt = int(dt_cfg.get("badge_font_size") or 23)
-        painter.setFont(QFont("Arial", max(8, int(badge_pt * 0.48 * (scale / 25.0))), QFont.Bold))
-        painter.drawText(QRectF(bx, cy + 6, badge_w, badge_h), Qt.AlignCenter, badge)
+        painter.setFont(badge_font)
+        painter.drawText(QRectF(bx + 2, cy + 6, badge_w - 4, badge_h), Qt.AlignCenter, badge)
 
-        # Title bar
-        title_w = cw * 0.34
+        # Title bar (shrinks gracefully if badge_w grew)
+        title_w = max(cw * 0.16, cw * 0.50 - badge_w - 2)
         tx = bx + badge_w + 2 if lang == "ar" else bx - title_w - 2
         title_txt = str(dt_cfg.get("title") or "").strip() or badge
         painter.fillRect(QRectF(tx, cy + 6, title_w, badge_h), accent)
         painter.setPen(Qt.white)
-        painter.setFont(QFont("Arial", max(8, int(0.6 * scale * 0.5)), QFont.Bold))
-        painter.drawText(QRectF(tx, cy + 6, title_w, badge_h), Qt.AlignCenter, title_txt)
+        painter.setFont(QFont("Arial", max(7, int(0.6 * scale * 0.5)), QFont.Bold))
+        painter.drawText(QRectF(tx + 3, cy + 6, title_w - 6, badge_h), Qt.AlignCenter | Qt.TextWordWrap, title_txt)
 
         # Clean Barcode (no N° bon under barcode unless show_barcode_text)
         if dt_cfg.get("show_barcode", True):
             bc_x = cx + 8 if lang == "ar" else cx + cw * 0.54
             bc_y = cy + badge_h + 12
             bc_w = cw * 0.42
-            bc_h = 1.1 * scale
             painter.setPen(QPen(QColor("#0F172A"), 1.2))
             for i in range(18):
                 bar_x = bc_x + (i * (bc_w / 18.0))
@@ -763,19 +776,24 @@ class PdfPreviewWidget(QWidget):
         painter.setPen(QPen(QColor("#CBD5E1"), 1))
         painter.drawRect(QRectF(cx, tbl_y, cw, tbl_h))
 
-        # Big RESTE À PAYER box
+        # Big RESTE À PAYER box - expand frame to fit enlarged font cleanly
         cur_y = tbl_y + tbl_h + 0.5 * scale
         if dt_cfg.get("show_reste_prominent", True):
-            reste_w = cw * 0.68
+            reste_pt = int(dt_cfg.get("reste_font_size") or 21)
+            reste_font = QFont("Arial", max(8, int(reste_pt * 0.45 * (scale / 25.0))), QFont.Bold)
+            reste_fm = QFontMetricsF(reste_font)
+            reste_lbl = "الباقي للدفع : 45 000,00 دج" if lang == "ar" else "RESTE À PAYER : 45 000,00 DA"
+            needed_w = reste_fm.horizontalAdvance(reste_lbl) + 20
+            reste_w = min(cw, max(cw * 0.68, needed_w))
+            reste_flags = Qt.AlignCenter | (Qt.TextWordWrap if needed_w > cw else 0)
+            text_bounds = reste_fm.boundingRect(QRectF(0, 0, max(20.0, reste_w - 14), 1000), reste_flags, reste_lbl)
+            reste_h = max(1.45 * scale, text_bounds.height() + 14)
             reste_x = cx if lang == "ar" else cx + cw - reste_w
-            reste_h = 1.45 * scale
             painter.fillRect(QRectF(reste_x, cur_y, reste_w, reste_h), QColor("#FEF2F2"))
             painter.setPen(QPen(QColor("#DC2626"), 1.5))
             painter.drawRect(QRectF(reste_x, cur_y, reste_w, reste_h))
-            reste_pt = int(dt_cfg.get("reste_font_size") or 21)
-            painter.setFont(QFont("Arial", max(8, int(reste_pt * 0.45 * (scale / 25.0))), QFont.Bold))
-            reste_lbl = "الباقي للدفع : 45 000,00 دج" if lang == "ar" else "RESTE À PAYER : 45 000,00 DA"
-            painter.drawText(QRectF(reste_x + 6, cur_y, reste_w - 12, reste_h), Qt.AlignCenter, reste_lbl)
+            painter.setFont(reste_font)
+            painter.drawText(QRectF(reste_x + 7, cur_y + 4, reste_w - 14, reste_h - 8), reste_flags, reste_lbl)
             cur_y += reste_h + 0.5 * scale
 
         # Store signature ONLY (no client signature by default)

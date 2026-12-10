@@ -378,7 +378,8 @@ def export_order_bon_to_pdf(
                 ],
                 doc_lang,
             )
-            reste_widths = rtl_widths(scale_widths([4.4, 4.6], metrics["avail_w"] * 0.68), doc_lang)
+            reste_ratio = min(0.95, max(0.68, 0.68 + max(0.0, eff_reste_val_sz - 22.0) * 0.015))
+            reste_widths = rtl_widths(scale_widths([4.4, 4.6], metrics["avail_w"] * reste_ratio), doc_lang)
             reste_tbl = Table([reste_row], colWidths=reste_widths, hAlign="LEFT" if doc_lang == "ar" else "RIGHT")
             reste_tbl.setStyle(
                 TableStyle(
