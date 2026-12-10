@@ -358,16 +358,20 @@ class DispatchDeskWidget(QWidget):
                 logger.error(f"Error fetching dispatch queue: {err}")
                 orders = []
 
-        self._all_dispatch_orders = orders
+        self._all_dispatch_orders = [
+            o for o in orders
+            if str(o.get("Bond_Type") or "").upper() != "BON_VERSEMENT"
+        ]
         self._update_filter_counts()
         self._apply_order_filters()
 
     @staticmethod
     def _order_short_type(order: Dict[str, Any]) -> str:
         b_type = str(order.get("Bond_Type") or "BON_C").upper()
-        if b_type == "BON_LIVRAISON":
+        ord_num = str(order.get("Order_Number") or "").upper()
+        if b_type == "BON_LIVRAISON" or ord_num.startswith(("3-BLV", "BLV-")):
             return "PL"
-        if b_type == "BON_CREDIT":
+        if b_type == "BON_CREDIT" or ord_num.startswith(("2-BCR", "BCR-")):
             return "CR"
         return "PC"
 

@@ -1217,7 +1217,7 @@ class BondLifecycleManager:
         """
         Validates a Bon Versement created at Order Desk by recording the versement
         amount strictly entered at Caisse. Updates client debt if a remainder exists
-        and transitions the order to PAID_PENDING_DISPATCH.
+        and marks the order COMPLETED without forwarding it to Sortie Magasin (Dispatch).
         """
         conn = self._get_connection()
         cursor = conn.cursor(dictionary=True)
@@ -1325,7 +1325,7 @@ class BondLifecycleManager:
             cursor.execute(
                 """
                 UPDATE Sales_Orders_Theoretical
-                SET Status = 'PAID_PENDING_DISPATCH', Updated_At = NOW()
+                SET Status = 'COMPLETED', Updated_At = NOW()
                 WHERE Order_ID = %s
                 """,
                 (int(order_id),),
@@ -1340,7 +1340,7 @@ class BondLifecycleManager:
                 "wallet_debited": float(wallet_dec),
                 "remaining_credit": float(remaining_credit),
                 "change_due": float(change_due),
-                "status": "PAID_PENDING_DISPATCH",
+                "status": "COMPLETED",
             }
         except Exception as err:
             conn.rollback()
@@ -1399,9 +1399,18 @@ class BondLifecycleManager:
                 except Exception:
                     perms_raw = {}
 
+            role_low = str(admin.get("Role") or "").strip().lower()
             has_credit_auth_perm = bool(
-                isinstance(perms_raw, dict)
-                and (perms_raw.get("tab_desk_credit_auth") or perms_raw.get("CREDIT_ADMIN_AUTHORIZE"))
+                role_low in ("admin", "administrateur", "superadmin")
+                or (
+                    isinstance(perms_raw, dict)
+                    and (
+                        perms_raw.get("tab_desk_credit_auth")
+                        or perms_raw.get("CREDIT_ADMIN_AUTHORIZE")
+                        or perms_raw.get("admin")
+                        or perms_raw.get("*")
+                    )
+                )
             )
             if not has_credit_auth_perm:
                 raise SecurityViolationException(
@@ -2329,6 +2338,11 @@ class BondLifecycleManager:
                 if not order_row:
                     raise ValueError(f"Bon #{order_id} introuvable.")
                 st = str(order_row.get("Status") or "")
+                b_type_row = str(order_row.get("Bond_Type") or "").upper()
+                if b_type_row == "BON_VERSEMENT":
+                    raise SecurityViolationException(
+                        f"Sortie physique non autorisée : Un Bon Versement (#{order_id}) ne passe pas par la sortie magasin."
+                    )
                 if st in ("CANCELLED", "REJECTED"):
                     raise SecurityViolationException(
                         f"Sortie physique non autorisée : La commande #{order_id} est annulée/rejetée ({st})."
@@ -3033,6 +3047,7 @@ class BondLifecycleManager:
                     LEFT JOIN Clients c ON o.Client_ID = c.Client_ID
                     LEFT JOIN Sales_Invoices i ON o.Order_ID = i.Order_ID AND i.Status != 'Cancelled'
                     WHERE {status_filter}
+                      AND o.Bond_Type != 'BON_VERSEMENT'
                     ORDER BY
                         CASE WHEN o.Status IN ('COMPLETED', 'DISPATCHED_PENDING_COD') THEN 1 ELSE 0 END ASC,
                         o.Updated_At DESC
@@ -3416,12 +3431,19 @@ class BondLifecycleManager:
                 rem = max(Decimal("0.00"), (total_ttc - applied).quantize(Decimal("0.01")))
                 inv_status = "Paid" if rem <= Decimal("0.00") else "Partial"
 
-                prefix_inv = "BL-LIV" if bond_type == "BON_LIVRAISON" else "FAC-VRS"
+                if bond_type == "BON_LIVRAISON":
+                    prefix_inv = "BL-LIV"
+                    settlement_type = "BON_LIVRAISON"
+                elif bond_type == "BON_CREDIT":
+                    prefix_inv = "FAC-CR"
+                    settlement_type = "BON_CREDIT"
+                else:
+                    prefix_inv = "FAC-VRS"
+                    settlement_type = "BON_VERSEMENT"
                 inv_no = format_invoice_number(prefix_inv, order_id)
                 paid_cash_col = applied if norm_method in ("Cash", "Espèce") else Decimal("0.00")
                 paid_card_col = applied if norm_method not in ("Cash", "Espèce") else Decimal("0.00")
                 deliv_status = "PENDING_DISPATCH" if bond_type == "BON_LIVRAISON" else "NONE"
-                settlement_type = "BON_LIVRAISON" if bond_type == "BON_LIVRAISON" else "BON_VERSEMENT"
 
                 cursor.execute(
                     """
@@ -3455,11 +3477,14 @@ class BondLifecycleManager:
                 invoice_id = cursor.lastrowid
 
                 if order.get("Status") == "CONFIRMED_PENDING_PAYMENT":
-                    next_status = (
-                        "APPROVED_LIVRAISON_PENDING_DISPATCH"
-                        if bond_type == "BON_LIVRAISON"
-                        else "PAID_PENDING_DISPATCH"
-                    )
+                    if bond_type == "BON_LIVRAISON":
+                        next_status = "APPROVED_LIVRAISON_PENDING_DISPATCH"
+                    elif bond_type == "BON_CREDIT":
+                        next_status = "APPROVED_CREDIT_PENDING_DISPATCH"
+                    elif bond_type == "BON_VERSEMENT":
+                        next_status = "COMPLETED"
+                    else:
+                        next_status = "PAID_PENDING_DISPATCH"
                     cursor.execute(
                         "UPDATE Sales_Orders_Theoretical SET Status = %s, Updated_At = NOW() WHERE Order_ID = %s",
                         (next_status, int(order_id)),
@@ -3527,16 +3552,6 @@ class BondLifecycleManager:
                     new_deliv_status = "DELIVERED_PAID"
                     cursor.execute(
                         "UPDATE Sales_Orders_Theoretical SET Status = 'COMPLETED', Updated_At = NOW() WHERE Order_ID = %s",
-                        (int(order_id),),
-                    )
-                elif (
-                    bond_type == "BON_VERSEMENT"
-                    and rem <= Decimal("0.00")
-                    and order.get("Status") not in ("COMPLETED", "DISPATCHED_PENDING_COD", "CANCELLED")
-                ):
-                    # Auto-transition completed Versement to PAID_PENDING_DISPATCH so it appears in Sortie Magasin as PC
-                    cursor.execute(
-                        "UPDATE Sales_Orders_Theoretical SET Status = 'PAID_PENDING_DISPATCH', Updated_At = NOW() WHERE Order_ID = %s",
                         (int(order_id),),
                     )
 
