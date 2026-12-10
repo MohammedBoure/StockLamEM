@@ -4652,6 +4652,7 @@
     "warranty_no": "خارج الضمان",
     "symptom": "العطل المصرح به :",
     "sign_tech": "تأشيرة التقني / الصيانة",
-    "sign_client_sav": "توقيع الزبون"
+    "sign_client_sav": "توقيع الزبون",
+    "page_num": "صفحة {page}"
   }
 }

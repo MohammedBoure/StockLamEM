@@ -19,19 +19,23 @@ from ui.icons import get_duotone_icon
 from branding import get_logo_path
 from ui.widgets.settings.pdf.pdf_document_service import (
     HAS_REPORTLAB,
+    build_document_header,
+    build_info_card,
     currency_unit,
     doc_tr,
     format_doc_money,
     get_doc_metrics,
     make_doc_styles,
+    make_modern_table_style,
     make_paragraph,
-    make_paragraphs_block,
     make_stamp_header_drawer,
     resolve_pdf_preferences,
     rtl_row,
     rtl_widths,
+    sanitize_barcode_value,
     scale_widths,
 )
+from ui.widgets.settings.pdf.pdf_stamp import SignatureFooter, get_active_stamp
 
 if HAS_REPORTLAB:
     from reportlab.lib import colors
@@ -467,19 +471,45 @@ class TransactionDetailsDialog(QDialog):
                 return
 
             m_pt = metrics["margin_pt"]
+            has_banner = bool(prefs["local_store"].load_banner_bytes(prefs["settings"]))
+            top_m = (
+                max(m_pt, float(prefs["settings"].get("banner_height_cm", 4.8)) * cm * metrics["scale"] + 8)
+                if has_banner
+                else m_pt
+            )
             doc = SimpleDocTemplate(
                 path,
                 pagesize=metrics["pagesize"],
                 rightMargin=m_pt,
                 leftMargin=m_pt,
-                topMargin=m_pt,
+                topMargin=top_m,
                 bottomMargin=m_pt,
             )
             pad = metrics["cell_pad"]
+            bc_inv = sanitize_barcode_value(formatted_ref) or f"FAC-{invoice_id or 0}"
             elements = [
-                make_paragraph(doc_tr("pdf_docs.invoice_no", doc_lang, ref=formatted_ref), styles["title"], max_width_pt=metrics["avail_w"], bold=True),
-                Spacer(1, metrics["spacer_sm"] * 0.5),
-                make_paragraph(doc_tr("pdf_docs.client_date", doc_lang, client=client_name, date=raw_date), styles["body"], max_width_pt=metrics["avail_w"]),
+                build_document_header(
+                    doc_title=doc_tr("pdf_docs.invoice_no", doc_lang, ref=formatted_ref),
+                    doc_ref=str(formatted_ref),
+                    doc_date=f"{doc_tr('pdf_docs.date', doc_lang)} {raw_date}",
+                    barcode_value=bc_inv,
+                    prefs=prefs,
+                    metrics=metrics,
+                    styles=styles,
+                    accent_hex=accent_hex,
+                    data_manager=self.data_manager,
+                ),
+                Spacer(1, metrics["spacer_sm"]),
+                build_info_card(
+                    [[
+                        make_paragraph(f"{doc_tr('pdf_docs.client', doc_lang)} {client_name}", styles["body"], bold=True),
+                        make_paragraph(f"{doc_tr('pdf_docs.date', doc_lang)} {raw_date}", styles["body_opposite"]),
+                    ]],
+                    [10.0, 7.8],
+                    doc_lang,
+                    metrics,
+                    accent_hex=accent_hex,
+                ),
                 Spacer(1, metrics["spacer_md"]),
             ]
 
@@ -513,22 +543,52 @@ class TransactionDetailsDialog(QDialog):
                     )
                 )
             t = Table(table_data, colWidths=col_widths, repeatRows=1)
-            t.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor(accent_hex)),
-                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
-                ('LEFTPADDING', (0, 0), (-1, -1), pad),
-                ('RIGHTPADDING', (0, 0), (-1, -1), pad),
+            t.setStyle(TableStyle(make_modern_table_style(accent_hex, metrics)))
+            elements.append(t)
+            elements.append(Spacer(1, metrics["spacer_md"]))
+
+            tot_ttc = float(inv_data.get('Total_Amount_TTC', 0))
+            tot_row = rtl_row(
+                [
+                    make_paragraph(doc_tr("pdf_docs.total_ttc", doc_lang), styles["total_label"], bold=True),
+                    make_paragraph(format_doc_money(tot_ttc, doc_lang), styles["total_value"], bold=True),
+                ],
+                doc_lang,
+            )
+            tot_w = rtl_widths(scale_widths([4.4, 3.8], metrics["avail_w"] * 0.50), doc_lang)
+            tot_tbl = Table([tot_row], colWidths=tot_w, hAlign="LEFT" if doc_lang == "ar" else "RIGHT")
+            tot_tbl.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+                ('BOX', (0, 0), (-1, -1), 0.7, colors.HexColor(accent_hex)),
+                ('INNERGRID', (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                ('LEFTPADDING', (0, 0), (-1, -1), pad + 2),
+                ('RIGHTPADDING', (0, 0), (-1, -1), pad + 2),
                 ('TOPPADDING', (0, 0), (-1, -1), pad),
                 ('BOTTOMPADDING', (0, 0), (-1, -1), pad),
             ]))
-            elements.append(t)
-            elements.append(Spacer(1, metrics["spacer_sm"]))
-            tot_ttc = float(inv_data.get('Total_Amount_TTC', 0))
-            tot_str = doc_tr("pdf_docs.total_ttc_fmt", doc_lang, total=format_money(tot_ttc), cur=currency_unit(doc_lang))
-            elements.append(make_paragraph(tot_str, styles["total_label"], max_width_pt=metrics["avail_w"], bold=True))
-            doc.build(elements)
+            elements.append(tot_tbl)
+            elements.append(Spacer(1, metrics["spacer_md"]))
+
+            settings = prefs["settings"]
+            stamp_provider = getattr(self.data_manager, "company_settings", None) or prefs["local_store"]
+            active_stamp = get_active_stamp(stamp_provider)
+            elements.append(
+                SignatureFooter(
+                    doc_tr("pdf_docs.sign_store", doc_lang),
+                    doc_tr("pdf_docs.sign_client", doc_lang),
+                    float(settings.get("footer_left_x_cm", 1.0)),
+                    float(settings.get("footer_right_x_cm", 12.0)),
+                    float(settings.get("footer_height_cm", 2.2)),
+                    active_stamp,
+                    float(settings.get("footer_stamp_gap_cm", 0.3)),
+                    float(settings.get("footer_stamp_area_w_cm", 5.5)),
+                    float(settings.get("footer_stamp_area_h_cm", 3.0)),
+                    doc_lang=doc_lang,
+                    paper_size=prefs["paper_size"],
+                )
+            )
+            banner_drawer = make_stamp_header_drawer(prefs, metrics, accent_hex=accent_hex)
+            doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
             if os.name == 'nt' and not os.environ.get("PYTEST_CURRENT_TEST"):
                 os.startfile(path)
         except Exception as e:
@@ -1275,36 +1335,33 @@ class ClientStatementDialog(QDialog):
 
             story = []
 
-            # 1. En-tête de l'entreprise
-            hdr_lines = [(company["name"], True)]
-            if company["address"]:
-                hdr_lines.append((company["address"], False))
-            contact_parts = []
-            if company["phone"]:
-                contact_parts.append(f"{doc_tr('pdf_docs.tel', doc_lang)} {company['phone']}")
-            if company["email"]:
-                contact_parts.append(f"{doc_tr('pdf_docs.email', doc_lang)} {company['email']}")
-            if contact_parts:
-                hdr_lines.append((" | ".join(contact_parts), False))
-            for para in make_paragraphs_block(hdr_lines, styles["meta"], max_width_pt=metrics["avail_w"]):
-                story.append(para)
-            story.append(Spacer(1, metrics["spacer_sm"]))
-
-            # 2. Titre du Relevé
-            story.append(make_paragraph(doc_tr("pdf_docs.statement_title", doc_lang), styles["title_center"], max_width_pt=metrics["avail_w"], bold=True))
+            # 1 & 2. En-tête unifié + Titre du Relevé + Code-Barres Client
             period_str = doc_tr(
                 "pdf_docs.statement_period",
                 doc_lang,
                 start=self.date_start.date().toString('dd/MM/yyyy'),
                 end=self.date_end.date().toString('dd/MM/yyyy'),
             )
-            story.append(make_paragraph(period_str, styles["subtitle_center"], max_width_pt=metrics["avail_w"]))
+            bc_client = sanitize_barcode_value(client.get("Client_Code") or f"CL-{self.client_id:04d}") or f"CL-{self.client_id:04d}"
+            story.append(
+                build_document_header(
+                    doc_title=doc_tr("pdf_docs.statement_title", doc_lang),
+                    subtitle=period_str,
+                    doc_ref=f"{doc_tr('pdf_docs.client', doc_lang)} {client_name}",
+                    doc_date=f"{doc_tr('pdf_docs.date', doc_lang)} {datetime.now().strftime('%Y-%m-%d')}",
+                    barcode_value=bc_client,
+                    prefs=prefs,
+                    metrics=metrics,
+                    styles=styles,
+                    accent_hex=accent_hex,
+                    data_manager=self.data_manager,
+                )
+            )
             story.append(Spacer(1, metrics["spacer_sm"]))
 
             # 3. Informations Client (2 balanced columns, mirrored in RTL)
             tax_id = client.get('Tax_ID_Number') or client.get('Tax_ID') or '-'
             rc = client.get('Commercial_Reg_No') or client.get('Commercial_Register') or '-'
-            c_widths = rtl_widths(scale_widths([9.5, 8.5], metrics["avail_w"]), doc_lang)
             c_col0_w = max(40.0, (metrics["avail_w"] * (9.5 / 18.0)) - 2 * pad)
             c_col1_w = max(40.0, (metrics["avail_w"] * (8.5 / 18.0)) - 2 * pad)
 
@@ -1330,17 +1387,15 @@ class ClientStatementDialog(QDialog):
                     ),
                 ],
             ]
-            t_client = Table([rtl_row(r, doc_lang) for r in client_rows_raw], colWidths=c_widths)
-            t_client.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#F8FAFC')),
-                ('BOX', (0, 0), (-1, -1), 0.5, colors.HexColor('#DDE3EA')),
-                ('LEFTPADDING', (0, 0), (-1, -1), pad),
-                ('RIGHTPADDING', (0, 0), (-1, -1), pad),
-                ('TOPPADDING', (0, 0), (-1, -1), pad * 0.8),
-                ('BOTTOMPADDING', (0, 0), (-1, -1), pad * 0.8),
-                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ]))
-            story.append(t_client)
+            story.append(
+                build_info_card(
+                    client_rows_raw,
+                    [9.5, 8.5],
+                    doc_lang,
+                    metrics,
+                    accent_hex=accent_hex,
+                )
+            )
             story.append(Spacer(1, metrics["spacer_sm"]))
 
             # 4. Tableau Récapitulatif KPI (wrapped Paragraphs -> zero horizontal header clipping/overlap!)
@@ -1425,16 +1480,16 @@ class ClientStatementDialog(QDialog):
                 ledger_table_data.append(rtl_row(row_cells, doc_lang))
 
             t_ledger = Table(ledger_table_data, colWidths=l_col_widths, repeatRows=1)
-            t_ledger.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1E293B')),
-                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#E2E8F0')),
-                ('LEFTPADDING', (0, 0), (-1, -1), pad * 0.75),
-                ('RIGHTPADDING', (0, 0), (-1, -1), pad * 0.75),
-                ('TOPPADDING', (0, 0), (-1, -1), pad * 0.75),
-                ('BOTTOMPADDING', (0, 0), (-1, -1), pad * 0.75),
-                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#F8FAFC')]),
-            ]))
+            t_ledger.setStyle(
+                TableStyle(
+                    make_modern_table_style(
+                        accent_hex,
+                        metrics,
+                        header_dark=True,
+                        compact_pad=True,
+                    )
+                )
+            )
             story.append(t_ledger)
             story.append(Spacer(1, metrics["spacer_md"]))
 

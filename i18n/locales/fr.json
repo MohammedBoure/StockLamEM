@@ -4652,6 +4652,7 @@
     "warranty_no": "Hors Garantie",
     "symptom": "Panne déclarée :",
     "sign_tech": "Visa Technicien / SAV",
-    "sign_client_sav": "Signature Client"
+    "sign_client_sav": "Signature Client",
+    "page_num": "Page {page}"
   }
 }

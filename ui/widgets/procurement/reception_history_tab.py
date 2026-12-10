@@ -27,16 +27,20 @@ from .reception_dialog import ReceptionDialog
 from ui.formatting import format_money, _to_decimal
 from ui.widgets.settings.pdf.pdf_stamp import SignatureFooter, get_active_stamp
 from ui.widgets.settings.pdf.pdf_document_service import (
+    build_document_header,
+    build_info_card,
     currency_unit,
     doc_tr,
     format_doc_money,
     get_doc_metrics,
     make_doc_styles,
+    make_modern_table_style,
     make_paragraph,
     make_stamp_header_drawer,
     resolve_pdf_preferences,
     rtl_row,
     rtl_widths,
+    sanitize_barcode_value,
     scale_widths,
 )
 from ui.widgets.settings.local_settings import get_local_settings_store
@@ -674,38 +678,43 @@ class ReceptionHistoryTab(QWidget):
             )
             elements = []
 
-            elements.append(make_paragraph(company["name"], styles["body"], max_width_pt=metrics["avail_w"], bold=True))
-            elements.append(Spacer(1, metrics["spacer_sm"] * 0.6))
-            elements.append(make_paragraph(doc_tr("pdf_docs.rec_title", doc_lang), styles["title_center"], max_width_pt=metrics["avail_w"], bold=True))
+            bc_rec = sanitize_barcode_value(header.get("BR_Number") or f"BR-{br_id}") or f"BR-{br_id}"
+            elements.append(
+                build_document_header(
+                    doc_title=doc_tr("pdf_docs.rec_title", doc_lang),
+                    doc_ref=f"{doc_tr('pdf_docs.rec_no', doc_lang)} #{br_id}",
+                    doc_date=f"{doc_tr('pdf_docs.date', doc_lang)} {header.get('Reception_Date') or ''}",
+                    barcode_value=bc_rec,
+                    prefs=prefs,
+                    metrics=metrics,
+                    styles=styles,
+                    accent_hex=prefs["theme_color"],
+                    data_manager=self.manager,
+                )
+            )
             elements.append(Spacer(1, metrics["spacer_sm"]))
 
-            # Metadata Table (2 balanced columns, mirrored RTL)
-            info_w = rtl_widths(scale_widths([9.0, 9.0], metrics["avail_w"]), doc_lang)
+            # Metadata Card (2 balanced columns, mirrored RTL)
             col_inner = max(40.0, (metrics["avail_w"] * 0.5) - 2 * pad)
             info_rows_raw = [
                 [
-                    make_paragraph(f"{doc_tr('pdf_docs.rec_no', doc_lang)} #{br_id}", styles["body"], max_width_pt=col_inner, bold=True),
-                    make_paragraph(f"{doc_tr('pdf_docs.date', doc_lang)} {header.get('Reception_Date') or ''}", styles["body"], max_width_pt=col_inner, bold=True),
-                ],
-                [
-                    make_paragraph(f"{doc_tr('pdf_docs.supplier', doc_lang)} {header.get('Supplier_Name') or ''}", styles["body"], max_width_pt=col_inner),
+                    make_paragraph(f"{doc_tr('pdf_docs.supplier', doc_lang)} {header.get('Supplier_Name') or ''}", styles["body"], max_width_pt=col_inner, bold=True),
                     make_paragraph(f"{doc_tr('pdf_docs.po_no', doc_lang)} #{header.get('PO_ID') or '-'}", styles["body"], max_width_pt=col_inner),
                 ],
                 [
                     make_paragraph(f"{doc_tr('pdf_docs.invoice_ref', doc_lang)} {header.get('Supplier_Invoice_Ref') or '-'}", styles["body"], max_width_pt=col_inner),
-                    make_paragraph("", styles["body"]),
+                    make_paragraph(f"{doc_tr('pdf_docs.rec_no', doc_lang)} #{br_id}", styles["body"], max_width_pt=col_inner, bold=True),
                 ],
             ]
-            it = Table([rtl_row(r, doc_lang) for r in info_rows_raw], colWidths=info_w)
-            it.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
-                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-                ('LEFTPADDING', (0, 0), (-1, -1), pad),
-                ('RIGHTPADDING', (0, 0), (-1, -1), pad),
-                ('TOPPADDING', (0, 0), (-1, -1), pad * 0.8),
-                ('BOTTOMPADDING', (0, 0), (-1, -1), pad * 0.8),
-            ]))
-            elements.append(it)
+            elements.append(
+                build_info_card(
+                    info_rows_raw,
+                    [9.0, 9.0],
+                    doc_lang,
+                    metrics,
+                    accent_hex=prefs["theme_color"],
+                )
+            )
             elements.append(Spacer(1, metrics["spacer_md"]))
 
             # Products Table
@@ -760,22 +769,39 @@ class ReceptionHistoryTab(QWidget):
                 table_data.append(rtl_row(row_cells, doc_lang))
 
             main_t = Table(table_data, colWidths=c_widths, repeatRows=1)
-            main_t.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#1E293B")),
-                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
-                ('LEFTPADDING', (0, 0), (-1, -1), pad * 0.75),
-                ('RIGHTPADDING', (0, 0), (-1, -1), pad * 0.75),
-                ('TOPPADDING', (0, 0), (-1, -1), pad * 0.75),
-                ('BOTTOMPADDING', (0, 0), (-1, -1), pad * 0.75),
-            ]))
+            main_t.setStyle(
+                TableStyle(
+                    make_modern_table_style(
+                        prefs["theme_color"],
+                        metrics,
+                        header_dark=True,
+                        compact_pad=True,
+                    )
+                )
+            )
             elements.append(main_t)
             elements.append(Spacer(1, metrics["spacer_md"]))
 
             t_ttc = float(header.get('Invoice_Total_TTC') or 0)
-            tot_txt = doc_tr("pdf_docs.total_ttc_fmt", doc_lang, total=format_money(t_ttc), cur=currency_unit(doc_lang))
-            elements.append(make_paragraph(tot_txt, styles["total_label"], max_width_pt=metrics["avail_w"], bold=True))
+            tot_row = rtl_row(
+                [
+                    make_paragraph(doc_tr("pdf_docs.total_ttc", doc_lang), styles["total_label"], bold=True),
+                    make_paragraph(format_doc_money(t_ttc, doc_lang), styles["total_value"], bold=True),
+                ],
+                doc_lang,
+            )
+            tot_w = rtl_widths(scale_widths([4.4, 3.8], metrics["avail_w"] * 0.50), doc_lang)
+            tot_tbl = Table([tot_row], colWidths=tot_w, hAlign="LEFT" if doc_lang == "ar" else "RIGHT")
+            tot_tbl.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+                ('BOX', (0, 0), (-1, -1), 0.7, colors.HexColor(prefs["theme_color"])),
+                ('INNERGRID', (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                ('LEFTPADDING', (0, 0), (-1, -1), pad + 2),
+                ('RIGHTPADDING', (0, 0), (-1, -1), pad + 2),
+                ('TOPPADDING', (0, 0), (-1, -1), pad),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), pad),
+            ]))
+            elements.append(tot_tbl)
             elements.append(Spacer(1, metrics["spacer_md"] * 1.4))
 
             stamp_provider = getattr(self.manager, "company_settings", None) or local_store

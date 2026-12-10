@@ -27,14 +27,18 @@ from ui.widgets.procurement.po_list_view import PurchaseOrderListView
 from ui.formatting import format_quantity
 from ui.widgets.settings.pdf.pdf_stamp import SignatureFooter, get_active_stamp
 from ui.widgets.settings.pdf.pdf_document_service import (
+    build_document_header,
+    build_info_card,
     doc_tr,
     get_doc_metrics,
     make_doc_styles,
+    make_modern_table_style,
     make_paragraph,
     make_stamp_header_drawer,
     resolve_pdf_preferences,
     rtl_row,
     rtl_widths,
+    sanitize_barcode_value,
     scale_widths,
 )
 from ui.widgets.settings.local_settings import get_local_settings_store
@@ -331,32 +335,40 @@ class PurchaseOrdersTab(QWidget):
             )
 
             elements = []
-            elements.append(make_paragraph(doc_tr("pdf_docs.po_title", doc_lang), styles["title_center"], max_width_pt=metrics["avail_w"], bold=True))
+            bc_po = sanitize_barcode_value(f"BC-{raw_po_id}") or f"BC-{raw_po_id}"
+            elements.append(
+                build_document_header(
+                    doc_title=doc_tr("pdf_docs.po_title", doc_lang),
+                    doc_ref=f"{doc_tr('pdf_docs.po_no', doc_lang)} {formatted_po_id}",
+                    doc_date=f"{doc_tr('pdf_docs.date', doc_lang)} {full_data.get('Order_Date') or ''}",
+                    barcode_value=bc_po,
+                    prefs=prefs,
+                    metrics=metrics,
+                    styles=styles,
+                    accent_hex=prefs["theme_color"],
+                    data_manager=self.manager,
+                )
+            )
             elements.append(Spacer(1, metrics["spacer_sm"]))
 
-            s_w = rtl_widths(scale_widths([9.2, 9.2], metrics["avail_w"]), doc_lang)
             col_inner = max(40.0, (metrics["avail_w"] * 0.5) - 2 * pad)
             sup_p = [
                 make_paragraph(doc_tr("pdf_docs.supplier", doc_lang), styles["body"], max_width_pt=col_inner, bold=True),
                 make_paragraph(str(full_data.get('Supplier_Name') or '—'), styles["body"], max_width_pt=col_inner),
             ]
             meta_p = [
-                make_paragraph(f"{doc_tr('pdf_docs.po_no', doc_lang)} {formatted_po_id}", styles["body_opposite"], max_width_pt=col_inner, bold=True),
-                make_paragraph(f"{doc_tr('pdf_docs.date', doc_lang)} {full_data.get('Order_Date') or ''}", styles["body_opposite"], max_width_pt=col_inner),
-                make_paragraph(f"{doc_tr('pdf_docs.expected_delivery', doc_lang)} {full_data.get('Expected_Delivery_Date') or '---'}", styles["body_opposite"], max_width_pt=col_inner),
+                make_paragraph(f"{doc_tr('pdf_docs.expected_delivery', doc_lang)} {full_data.get('Expected_Delivery_Date') or '---'}", styles["body_opposite"], max_width_pt=col_inner, bold=True),
+                make_paragraph(f"{doc_tr('pdf_docs.po_no', doc_lang)} {formatted_po_id}", styles["body_opposite"], max_width_pt=col_inner),
             ]
-            summary_table = Table([rtl_row([sup_p, meta_p], doc_lang)], colWidths=s_w)
-            summary_table.setStyle(TableStyle([
-                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-                ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-                ('LEFTPADDING', (0, 0), (-1, -1), pad),
-                ('RIGHTPADDING', (0, 0), (-1, -1), pad),
-                ('TOPPADDING', (0, 0), (-1, -1), pad),
-                ('BOTTOMPADDING', (0, 0), (-1, -1), pad),
-                ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
-            ]))
-
-            elements.append(summary_table)
+            elements.append(
+                build_info_card(
+                    [[sup_p, meta_p]],
+                    [9.2, 9.2],
+                    doc_lang,
+                    metrics,
+                    accent_hex=prefs["theme_color"],
+                )
+            )
             elements.append(Spacer(1, metrics["spacer_md"]))
 
             w_ltr = scale_widths([7.5, 3.5, 1.5, 2.0, 4.0], metrics["avail_w"])
@@ -389,16 +401,7 @@ class PurchaseOrdersTab(QWidget):
                 table_data.append(rtl_row(row_cells, doc_lang))
 
             items_table = Table(table_data, colWidths=c_widths, repeatRows=1)
-            items_table.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), primary_color),
-                ('GRID', (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
-                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
-                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                ('LEFTPADDING', (0, 0), (-1, -1), pad),
-                ('RIGHTPADDING', (0, 0), (-1, -1), pad),
-                ('TOPPADDING', (0, 0), (-1, -1), pad),
-                ('BOTTOMPADDING', (0, 0), (-1, -1), pad),
-            ]))
+            items_table.setStyle(TableStyle(make_modern_table_style(prefs["theme_color"], metrics)))
 
             elements.append(items_table)
             elements.append(Spacer(1, metrics["spacer_md"] * 1.6))

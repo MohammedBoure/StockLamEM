@@ -22,10 +22,13 @@ from reportlab.lib.styles import getSampleStyleSheet
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_quantity
 from ui.widgets.settings.pdf.pdf_document_service import (
+    build_document_header,
     doc_tr,
     get_doc_metrics,
     make_doc_styles,
+    make_modern_table_style,
     make_paragraph,
+    make_stamp_header_drawer,
     resolve_pdf_preferences,
     rtl_row,
     rtl_widths,
@@ -442,21 +445,22 @@ class FamilyReceptionTab(QWidget):
             )
             elements = []
 
-            elements.append(
-                make_paragraph(
-                    doc_tr("pdf_docs.family_rec_title", doc_lang, unit=self.combo_unit.currentText()),
-                    styles["title"],
-                    max_width_pt=avail_w,
-                    bold=True,
-                )
-            )
             d_from = self.date_from.text()
             d_to = self.date_to.text()
+            rep_code = f"REC-{datetime.now().strftime('%Y%m%d')}"
             elements.append(
-                make_paragraph(
-                    doc_tr("pdf_docs.family_rec_info", doc_lang, start=d_from, end=d_to, family=self.combo_family.currentText()),
-                    styles["body"],
-                    max_width_pt=avail_w,
+                build_document_header(
+                    doc_title=doc_tr("pdf_docs.family_rec_title", doc_lang, unit=self.combo_unit.currentText()),
+                    subtitle=doc_tr("pdf_docs.family_rec_info", doc_lang, start=d_from, end=d_to, family=self.combo_family.currentText()),
+                    doc_ref=rep_code,
+                    doc_date="",
+                    barcode_value=rep_code,
+                    prefs=prefs,
+                    metrics=metrics,
+                    styles=styles,
+                    accent_hex=prefs["theme_color"],
+                    data_manager=self.data_manager,
+                    avail_w_override=avail_w,
                 )
             )
             elements.append(Spacer(1, metrics["spacer_sm"]))
@@ -491,21 +495,18 @@ class FamilyReceptionTab(QWidget):
 
             pdf_table = Table(data, colWidths=col_widths, repeatRows=1)
             span_tot = ('SPAN', (len(headers) - 2, -1), (len(headers) - 1, -1)) if doc_lang == "ar" else ('SPAN', (0, -1), (1, -1))
-            style = TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor(prefs["theme_color"])),
-                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-                ('LEFTPADDING', (0, 0), (-1, -1), pad),
-                ('RIGHTPADDING', (0, 0), (-1, -1), pad),
-                ('TOPPADDING', (0, 0), (-1, -1), pad),
-                ('BOTTOMPADDING', (0, 0), (-1, -1), pad),
-                ('BACKGROUND', (0, -1), (-1, -1), colors.beige),
-                span_tot,
-            ])
-            pdf_table.setStyle(style)
+            style_cmds = make_modern_table_style(
+                prefs["theme_color"],
+                metrics,
+                has_total_row=True,
+                compact_pad=True,
+            )
+            style_cmds.append(span_tot)
+            pdf_table.setStyle(TableStyle(style_cmds))
             elements.append(pdf_table)
 
-            doc.build(elements)
+            banner_drawer = make_stamp_header_drawer(prefs, metrics)
+            doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
             QMessageBox.information(self, tr("common.success"), tr("dashboard.family_reception.pdf_success"))
 
         except Exception as e:

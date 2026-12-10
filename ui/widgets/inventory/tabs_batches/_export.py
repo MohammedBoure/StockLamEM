@@ -12,10 +12,13 @@ from PySide6.QtCore import Qt
 from i18n import tr
 from ui.formatting import format_money, format_quantity, quantity_to_int
 from ui.widgets.settings.pdf.pdf_document_service import (
+    build_document_header,
     doc_tr,
     get_doc_metrics,
     make_doc_styles,
+    make_modern_table_style,
     make_paragraph,
+    make_stamp_header_drawer,
     resolve_pdf_preferences,
     rtl_row,
     rtl_widths,
@@ -333,22 +336,25 @@ def export_to_pdf(self):
             alignment=TA_CENTER,
         )
 
+        report_code = f"STK-{date.today().strftime('%Y%m%d')}"
         elements = [
-            make_paragraph(
-                doc_tr("pdf_docs.batches_title", doc_lang, date=date.today().strftime('%d/%m/%Y')),
-                styles["title"],
-                max_width_pt=avail_w,
-                bold=True,
-            ),
-            make_paragraph(
-                doc_tr(
+            build_document_header(
+                doc_title=doc_tr("pdf_docs.batches_title", doc_lang, date=date.today().strftime('%d/%m/%Y')),
+                subtitle=doc_tr(
                     "pdf_docs.batches_subtitle",
                     doc_lang,
                     total=self.lbl_total_value.text(),
                     family=self.combo_family.currentText(),
                 ),
-                styles["body"],
-                max_width_pt=avail_w,
+                doc_ref=report_code,
+                doc_date="",
+                barcode_value=report_code,
+                prefs=prefs,
+                metrics=metrics,
+                styles=styles,
+                accent_hex=prefs["theme_color"],
+                data_manager=getattr(self, "manager", None),
+                avail_w_override=avail_w,
             ),
             Spacer(1, 8),
         ]
@@ -362,8 +368,8 @@ def export_to_pdf(self):
         }
         base_widths = {
             'Produit': 140, 'Famille': 45, 'Fabricant': 45, 'Automate': 40,
-            'Fournisseur': 45, 'Stock (Actuel)': 35, 'Date EntrÃ©e': 45, 'Lot': 40,
-            'Expiration': 45, 'QtÃ© Init.': 32, 'Code-Barres': 50, 'Prix U.': 35,
+            'Fournisseur': 45, 'Stock (Actuel)': 35, 'Date Entrée': 45, 'Lot': 40,
+            'Expiration': 45, 'Qté Init.': 32, 'Code-Barres': 50, 'Prix U.': 35,
             'Valeur (DA)': 45, 'PO': 35, 'Emplacement': 45,
         }
         raw_widths = scale_widths([base_widths.get(col, 45) for col in cols], avail_w)
@@ -386,26 +392,23 @@ def export_to_pdf(self):
         pdf_table = Table(data, colWidths=col_widths, repeatRows=1)
         span_end = min(4, len(cols) - 1)
         span_cmd = ('SPAN', (len(cols) - 1 - span_end, -1), (-1, -1)) if doc_lang == "ar" else ('SPAN', (0, -1), (span_end, -1))
-        style = TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor(prefs["theme_color"])),
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-            ('GRID', (0, 0), (-1, -1), 0.25, colors.black),
-            ('BOX', (0, 0), (-1, -1), 0.5, colors.black),
+        style_cmds = make_modern_table_style(
+            prefs["theme_color"],
+            metrics,
+            has_total_row=True,
+            compact_pad=True,
+        )
+        style_cmds.extend([
             ('LEFTPADDING', (0, 0), (-1, -1), 2),
             ('RIGHTPADDING', (0, 0), (-1, -1), 2),
             ('TOPPADDING', (0, 0), (-1, -1), 2),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
-            ('BACKGROUND', (0, -1), (-1, -1), colors.beige),
             span_cmd,
         ])
-
-        for i in range(1, len(data) - 1):
-            if i % 2 == 0:
-                style.add('BACKGROUND', (0, i), (-1, i), colors.whitesmoke)
-
-        pdf_table.setStyle(style)
+        pdf_table.setStyle(TableStyle(style_cmds))
         elements.append(pdf_table)
-        doc.build(elements)
+        banner_drawer = make_stamp_header_drawer(prefs, metrics)
+        doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
 
     except Exception as e:
         logging.error(f"PDF Export Error: {e}", exc_info=True)

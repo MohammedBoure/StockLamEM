@@ -15,16 +15,19 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 from i18n import tr
 from ui.widgets.settings.pdf.pdf_document_service import (
     HAS_REPORTLAB,
+    build_document_header,
+    build_info_card,
     doc_tr,
     format_doc_money,
     get_doc_metrics,
     make_doc_styles,
+    make_modern_table_style,
     make_paragraph,
-    make_paragraphs_block,
     make_stamp_header_drawer,
     resolve_pdf_preferences,
     rtl_row,
     rtl_widths,
+    sanitize_barcode_value,
     scale_widths,
     shape_line,
 )
@@ -205,35 +208,52 @@ def export_order_bon_to_pdf(
         accent = colors.HexColor(accent_hex)
         border_gray = colors.HexColor("#CBD5E1")
         bg_light = colors.HexColor("#F8FAFC")
+        pad = metrics["cell_pad"]
         elements: List[Any] = []
 
-        elements.append(make_paragraph(doc_title, styles["title"], max_width_pt=metrics["avail_w"], bold=True))
+        bc_val = sanitize_barcode_value(order_num) or f"BON-{order_id or 0}"
+        elements.append(
+            build_document_header(
+                doc_title=doc_title,
+                doc_ref=f"{doc_tr('pdf_docs.bon_no', doc_lang)} {order_num}",
+                doc_date=f"{doc_tr('pdf_docs.date', doc_lang)} {raw_date}",
+                barcode_value=bc_val,
+                prefs=prefs,
+                metrics=metrics,
+                styles=styles,
+                accent_hex=accent_hex,
+                data_manager=data_manager,
+            )
+        )
         elements.append(Spacer(1, metrics["spacer_sm"]))
 
-        store_lines: List[Tuple[str, bool]] = [(company["name"], True)]
-        if company["address"]:
-            store_lines.append((company["address"], False))
-        if company["phone"]:
-            store_lines.append((f"{doc_tr('pdf_docs.tel', doc_lang)} {company['phone']}", False))
-        store_lines.append((f"{doc_tr('pdf_docs.date', doc_lang)} {raw_date}", False))
-
-        bon_lines: List[Tuple[str, bool]] = [
-            (f"{doc_tr('pdf_docs.bon_no', doc_lang)} {order_num}", True),
-            (f"{doc_tr('pdf_docs.client', doc_lang)} {client_name}", True),
+        c_col0 = max(40.0, metrics["avail_w"] * 0.56 - 2 * pad)
+        c_col1 = max(40.0, metrics["avail_w"] * 0.44 - 2 * pad)
+        client_card_rows = [
+            [
+                make_paragraph(f"{doc_tr('pdf_docs.client', doc_lang)} {client_name}", styles["body"], max_width_pt=c_col0, bold=True),
+                make_paragraph(f"{doc_tr('pdf_docs.tel', doc_lang)} {client_phone or '—'}", styles["body"], max_width_pt=c_col1),
+            ],
+            [
+                make_paragraph(f"{doc_tr('pdf_docs.delivery', doc_lang)} {delivery_addr or '—'}", styles["body"], max_width_pt=c_col0),
+                make_paragraph(doc_title, styles["body"], max_width_pt=c_col1, bold=True),
+            ],
         ]
-        if client_phone:
-            bon_lines.append((f"{doc_tr('pdf_docs.tel', doc_lang)} {client_phone}", False))
-        if delivery_addr:
-            bon_lines.append((f"{doc_tr('pdf_docs.delivery', doc_lang)} {delivery_addr}", False))
-
-        elements.append(_build_two_col_header(store_lines, bon_lines, doc_lang, metrics, styles, accent_hex))
+        elements.append(
+            build_info_card(
+                client_card_rows,
+                [10.0, 7.8],
+                doc_lang,
+                metrics,
+                accent_hex=accent_hex,
+            )
+        )
         elements.append(Spacer(1, metrics["spacer_md"]))
 
         # Articles Table (scaled & ordered cleanly for A4/A5 and FR/AR)
         base_weights = [0.8, 4.4, 2.2, 2.0, 1.7, 1.0, 2.5, 2.6]
         col_widths = rtl_widths(scale_widths(base_weights, metrics["avail_w"]), doc_lang)
         w_ltr = scale_widths(base_weights, metrics["avail_w"])
-        pad = metrics["cell_pad"]
 
         raw_headers = [
             doc_tr("pdf_docs.col_num", doc_lang),
@@ -278,20 +298,7 @@ def export_order_bon_to_pdf(
             table_rows.append(rtl_row(row_cells, doc_lang))
 
         items_table = Table(table_rows, colWidths=col_widths, repeatRows=1)
-        items_table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), accent),
-                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                    ("GRID", (0, 0), (-1, -1), 0.5, border_gray),
-                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, bg_light]),
-                    ("LEFTPADDING", (0, 0), (-1, -1), pad),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), pad),
-                    ("TOPPADDING", (0, 0), (-1, -1), pad),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), pad),
-                ]
-            )
-        )
+        items_table.setStyle(TableStyle(make_modern_table_style(accent_hex, metrics)))
         elements.append(items_table)
         elements.append(Spacer(1, metrics["spacer_md"]))
 
@@ -341,7 +348,7 @@ def export_order_bon_to_pdf(
             )
         )
 
-        banner_drawer = make_stamp_header_drawer(prefs, metrics)
+        banner_drawer = make_stamp_header_drawer(prefs, metrics, accent_hex=accent_hex)
         doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
         _open_pdf_if_interactive(path)
         return path
@@ -411,82 +418,75 @@ def export_exit_bon_to_pdf(
 
     try:
         margin_pt = metrics["margin_pt"]
+        has_banner = bool(prefs["local_store"].load_banner_bytes(prefs["settings"]))
+        top_margin = (
+            max(margin_pt, float(prefs["settings"].get("banner_height_cm", 4.8)) * cm * metrics["scale"] + 8)
+            if has_banner
+            else margin_pt
+        )
         doc = SimpleDocTemplate(
             path,
             pagesize=metrics["pagesize"],
             leftMargin=margin_pt,
             rightMargin=margin_pt,
-            topMargin=margin_pt,
+            topMargin=top_margin,
             bottomMargin=margin_pt,
         )
 
-        accent = colors.HexColor(accent_hex)
-        accent_bg = colors.HexColor(accent_bg_hex)
-        border_gray = colors.HexColor("#CBD5E1")
-        bg_light = colors.HexColor("#F8FAFC")
         pad = metrics["cell_pad"]
         elements: List[Any] = []
 
-        # Title + Metadata header
-        store_lines: List[Tuple[str, bool]] = [(company["name"], True)]
-        if company["address"]:
-            store_lines.append((company["address"], False))
-        if company["phone"]:
-            store_lines.append((f"{doc_tr('pdf_docs.tel', doc_lang)} {company['phone']}", False))
-
-        meta_lines: List[Tuple[str, bool]] = [
-            (doc_title, True),
-            (f"{doc_tr('pdf_docs.bon_no', doc_lang)} {exit_num}", True),
-            (f"{doc_tr('pdf_docs.order_bon_ref', doc_lang)} {order_num}", False),
-            (f"{doc_tr('pdf_docs.date', doc_lang)} {now_str}", False),
+        extra_meta: List[Tuple[str, bool]] = [
+            (f"{doc_tr('pdf_docs.order_bon_ref', doc_lang)} {order_num}", True),
         ]
         if gate_pass:
-            meta_lines.append((f"{doc_tr('pdf_docs.gate_pass', doc_lang)} {gate_pass}", False))
+            extra_meta.append((f"{doc_tr('pdf_docs.gate_pass', doc_lang)} {gate_pass}", False))
 
+        bc_exit = sanitize_barcode_value(exit_num) or f"BS-{order_data.get('Order_ID', 0)}"
         elements.append(
-            _build_two_col_header(
-                store_lines,
-                meta_lines,
-                doc_lang,
-                metrics,
-                styles,
-                accent_hex,
-                bg_hex="#FFFFFF",
-                border_hex=accent_hex,
+            build_document_header(
+                doc_title=doc_title,
+                doc_ref=f"{doc_tr('pdf_docs.bon_no', doc_lang)} {exit_num}",
+                doc_date=f"{doc_tr('pdf_docs.date', doc_lang)} {now_str}",
+                barcode_value=bc_exit,
+                prefs=prefs,
+                metrics=metrics,
+                styles=styles,
+                accent_hex=accent_hex,
+                extra_meta_lines=extra_meta,
+                data_manager=data_manager,
             )
         )
         elements.append(Spacer(1, metrics["spacer_sm"]))
 
         # Client Summary Card
-        c_widths = rtl_widths(scale_widths([10.5, 7.3], metrics["avail_w"]), doc_lang)
+        c_col0 = max(40.0, metrics["avail_w"] * 0.58 - 2 * pad)
+        c_col1 = max(40.0, metrics["avail_w"] * 0.42 - 2 * pad)
         client_rows_raw = [
             [
-                make_paragraph(f"{doc_tr('pdf_docs.client', doc_lang)} {client_name}", styles["body"], bold=True),
-                make_paragraph(f"{doc_tr('pdf_docs.tel', doc_lang)} {client_phone or '—'}", styles["body"]),
+                make_paragraph(f"{doc_tr('pdf_docs.client', doc_lang)} {client_name}", styles["body"], max_width_pt=c_col0, bold=True),
+                make_paragraph(f"{doc_tr('pdf_docs.tel', doc_lang)} {client_phone or '—'}", styles["body"], max_width_pt=c_col1),
             ],
             [
-                make_paragraph(f"{doc_tr('pdf_docs.delivery_address', doc_lang)} {delivery_addr or '—'}", styles["body"]),
+                make_paragraph(f"{doc_tr('pdf_docs.delivery_address', doc_lang)} {delivery_addr or '—'}", styles["body"], max_width_pt=c_col0),
                 make_paragraph(
                     f"{doc_tr('pdf_docs.status', doc_lang)} {doc_tr('pdf_docs.status_exit_validated', doc_lang)}",
                     styles["body"],
+                    max_width_pt=c_col1,
                     bold=True,
                 ),
             ],
         ]
-        c_tbl = Table([rtl_row(r, doc_lang) for r in client_rows_raw], colWidths=c_widths)
-        c_tbl.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, -1), accent_bg),
-                    ("BOX", (0, 0), (-1, -1), 0.7, border_gray),
-                    ("LEFTPADDING", (0, 0), (-1, -1), pad + 2),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), pad + 2),
-                    ("TOPPADDING", (0, 0), (-1, -1), pad),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), pad),
-                ]
+        elements.append(
+            build_info_card(
+                client_rows_raw,
+                [10.5, 7.3],
+                doc_lang,
+                metrics,
+                accent_hex=accent_hex,
+                bg_hex=accent_bg_hex,
             )
         )
-        elements.append(c_tbl)
         elements.append(Spacer(1, metrics["spacer_sm"]))
 
         # Scanned Items Table
@@ -542,20 +542,7 @@ def export_exit_bon_to_pdf(
             table_rows.append(rtl_row(row_cells, doc_lang))
 
         items_tbl = Table(table_rows, colWidths=col_widths, repeatRows=1)
-        items_tbl.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), accent),
-                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                    ("GRID", (0, 0), (-1, -1), 0.5, border_gray),
-                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, bg_light]),
-                    ("LEFTPADDING", (0, 0), (-1, -1), pad),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), pad),
-                    ("TOPPADDING", (0, 0), (-1, -1), pad),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), pad),
-                ]
-            )
-        )
+        items_tbl.setStyle(TableStyle(make_modern_table_style(accent_hex, metrics)))
         elements.append(items_tbl)
         elements.append(Spacer(1, metrics["spacer_sm"]))
 
@@ -575,7 +562,8 @@ def export_exit_bon_to_pdf(
         sig_tbl.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 1), (-1, 1), 16)]))
         elements.append(sig_tbl)
 
-        doc.build(elements)
+        banner_drawer = make_stamp_header_drawer(prefs, metrics, accent_hex=accent_hex)
+        doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
         _open_pdf_if_interactive(path)
         return path
     except Exception as err:
@@ -653,27 +641,33 @@ def export_sav_bon_to_pdf(
             topMargin=top_margin,
             bottomMargin=margin_pt,
         )
+        bc_sav = sanitize_barcode_value(bon_barcode) or sanitize_barcode_value(ticket_no) or f"SAV-{ticket.get('Ticket_ID', 0)}"
         elements: List[Any] = [
-            make_paragraph(doc_title, styles["title"], max_width_pt=metrics["avail_w"], bold=True),
+            build_document_header(
+                doc_title=doc_title,
+                doc_ref=f"{doc_tr('pdf_docs.ticket_no', doc_lang)} {ticket_no}",
+                doc_date=f"{doc_tr('pdf_docs.date', doc_lang)} {rec_date}",
+                barcode_value=bc_sav,
+                prefs=prefs,
+                metrics=metrics,
+                styles=styles,
+                accent_hex=accent_hex,
+                data_manager=data_manager,
+            ),
             Spacer(1, metrics["spacer_sm"]),
+            build_info_card(
+                [[
+                    make_paragraph(f"{doc_tr('pdf_docs.client', doc_lang)} {client_name}", styles["body"], bold=True),
+                    make_paragraph(f"{doc_tr('pdf_docs.barcode', doc_lang)} {bon_barcode}", styles["body"]),
+                ]],
+                [10.0, 7.8],
+                doc_lang,
+                metrics,
+                accent_hex=accent_hex,
+            ),
+            Spacer(1, metrics["spacer_md"]),
         ]
 
-        store_lines: List[Tuple[str, bool]] = [(company["name"], True)]
-        if company["address"]:
-            store_lines.append((company["address"], False))
-        if company["phone"]:
-            store_lines.append((f"{doc_tr('pdf_docs.tel', doc_lang)} {company['phone']}", False))
-        store_lines.append((f"{doc_tr('pdf_docs.date', doc_lang)} {rec_date}", False))
-
-        ticket_lines: List[Tuple[str, bool]] = [
-            (f"{doc_tr('pdf_docs.ticket_no', doc_lang)} {ticket_no}", True),
-            (f"{doc_tr('pdf_docs.barcode', doc_lang)} {bon_barcode}", False),
-            (f"{doc_tr('pdf_docs.client', doc_lang)} {client_name}", True),
-        ]
-        elements.append(_build_two_col_header(store_lines, ticket_lines, doc_lang, metrics, styles, accent_hex))
-        elements.append(Spacer(1, metrics["spacer_md"]))
-
-        col_w = rtl_widths(scale_widths([5.5, 12.3], metrics["avail_w"]), doc_lang)
         w_ltr = scale_widths([5.5, 12.3], metrics["avail_w"])
         details_rows = [
             [
@@ -693,22 +687,17 @@ def export_sav_bon_to_pdf(
                 make_paragraph(symptom, styles["body"], max_width_pt=w_ltr[1] - 2 * pad),
             ],
         ]
-        det_tbl = Table([rtl_row(r, doc_lang) for r in details_rows], colWidths=col_w)
-        det_tbl.setStyle(
-            TableStyle(
-                [
-                    ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-                    ("BACKGROUND", (0, 0), (-1, -1), colors.white),
-                    ("ROWBACKGROUNDS", (0, 0), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
-                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                    ("LEFTPADDING", (0, 0), (-1, -1), pad),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), pad),
-                    ("TOPPADDING", (0, 0), (-1, -1), pad),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), pad),
-                ]
+        elements.append(
+            build_info_card(
+                details_rows,
+                [5.5, 12.3],
+                doc_lang,
+                metrics,
+                accent_hex=accent_hex,
+                bg_hex="#FFFFFF",
+                border_hex="#CBD5E1",
             )
         )
-        elements.append(det_tbl)
         elements.append(Spacer(1, metrics["spacer_md"]))
 
         elements.append(
@@ -721,7 +710,7 @@ def export_sav_bon_to_pdf(
             )
         )
 
-        banner_drawer = make_stamp_header_drawer(prefs, metrics)
+        banner_drawer = make_stamp_header_drawer(prefs, metrics, accent_hex=accent_hex)
         doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
         _open_pdf_if_interactive(path)
         return path
