@@ -37,6 +37,49 @@ PAPER_DIMENSIONS_CM: Dict[str, Tuple[float, float]] = {
     "A5": (14.8, 21.0),
 }
 
+PDF_DOC_TYPE_SPECS: Dict[str, Dict[str, Any]] = {
+    "BON_C": {"badge": "PC", "title_key": "pdf_docs.bon_c", "accent": "#0F766E"},
+    "BON_LIVRAISON": {"badge": "PL", "title_key": "pdf_docs.bon_livraison", "accent": "#B45309"},
+    "BON_CREDIT": {"badge": "CR", "title_key": "pdf_docs.bon_credit", "accent": "#1D4ED8"},
+    "BON_VERSEMENT": {"badge": "VER", "title_key": "pdf_docs.bon_versement", "accent": "#0369A1"},
+    "BON_SORTIE": {"badge": "BS", "title_key": "pdf_docs.bon_sortie", "accent": "#007572"},
+    "BON_ROUGE": {"badge": "BRG", "title_key": "pdf_docs.bon_rouge", "accent": "#B91C1C"},
+    "SAV": {"badge": "SAV", "title_key": "pdf_docs.bon_sav", "accent": "#7C3AED"},
+}
+
+
+def default_doc_type_config(doc_type_key: str) -> Dict[str, Any]:
+    key = str(doc_type_key or "BON_C").strip().upper()
+    spec = PDF_DOC_TYPE_SPECS.get(key, PDF_DOC_TYPE_SPECS["BON_C"])
+    return {
+        "title": "",
+        "badge_code": spec["badge"],
+        "accent_color": spec["accent"],
+        "paper_size": "",
+        "doc_language": "",
+        "show_barcode": True,
+        "show_barcode_text": False,
+        "show_client_phone": True,
+        "show_delivery_address": True,
+        "show_reste_prominent": True,
+        "show_store_stamp": True,
+        "show_client_signature": False,
+        "store_sign_label": "",
+    }
+
+
+def resolve_doc_type_config(prefs: Dict[str, Any], doc_type_key: str) -> Dict[str, Any]:
+    """Return merged per-document-type PDF configuration with safe defaults."""
+    key = str(doc_type_key or "BON_C").strip().upper()
+    cfg = default_doc_type_config(key)
+    settings = prefs.get("settings") or {}
+    all_types = settings.get("doc_types") or {}
+    if isinstance(all_types, dict) and isinstance(all_types.get(key), dict):
+        for k, v in all_types[key].items():
+            if k in cfg and v is not None:
+                cfg[k] = v
+    return cfg
+
 try:
     import arabic_reshaper
     from bidi.algorithm import get_display
@@ -309,7 +352,7 @@ def get_doc_metrics(paper_size: str, landscape_mode: bool = False) -> Dict[str, 
     page_w, page_h = float(pagesize[0]), float(pagesize[1])
     is_a5 = ps == "A5"
     scale = 0.71 if is_a5 else 1.0
-    margin_cm = 0.9 if is_a5 else 1.5
+    margin_cm = 0.65 if is_a5 else 0.85
     margin_pt = margin_cm * (28.3464567 if not HAS_REPORTLAB else cm)
     avail_w = max(120.0, page_w - 2.0 * margin_pt)
     return {
@@ -654,6 +697,7 @@ def make_barcode_block(
     styles: Dict[str, Any],
     caption: Optional[str] = None,
     accent_hex: str = "#007572",
+    show_caption: bool = False,
 ) -> Optional[Any]:
     """Build a centered, auto-scaled vector Code128 barcode card safe for A4 and A5."""
     if not HAS_REPORTLAB:
@@ -663,50 +707,54 @@ def make_barcode_block(
         return None
 
     is_a5 = bool(metrics.get("is_a5"))
-    bar_h = 22.0 if is_a5 else 30.0
+    bar_h = 24.0 if is_a5 else 32.0
     inner_w = max(60.0, float(max_width_pt) - 8.0)
 
     try:
         probe = code128.Code128(clean_code, barHeight=bar_h, barWidth=1.0, quiet=True, lquiet=4, rquiet=4)
         nat_w = max(1.0, float(getattr(probe, "width", 100.0) or 100.0))
-        max_bw = 0.80 if is_a5 else 1.05
-        scaled_bw = max(0.45, min(max_bw, (inner_w / nat_w) * 0.94))
+        max_bw = 0.85 if is_a5 else 1.15
+        scaled_bw = max(0.45, min(max_bw, (inner_w / nat_w) * 0.96))
         bc_flow = code128.Code128(clean_code, barHeight=bar_h, barWidth=scaled_bw, quiet=True, lquiet=4, rquiet=4)
         bc_flow.hAlign = "CENTER"
     except Exception as exc:
         logger.warning("Failed to build Code128 barcode for '%s': %s", clean_code, exc)
         return None
 
-    caption_text = str(caption if caption is not None else clean_code)
-    cap_style = ParagraphStyle(
-        "SLBarcodeCaption",
-        fontName=styles["bold_font"],
-        fontSize=max(6.5, float(metrics.get("small_size", 8.0)) - 0.3),
-        leading=max(8.0, float(metrics.get("small_size", 8.0)) + 1.5),
-        textColor=colors.HexColor("#0F172A"),
-        alignment=TA_CENTER,
-    )
-    cap_para = make_paragraph(caption_text, cap_style, max_width_pt=inner_w, bold=True)
+    card_w = min(float(max_width_pt), max(96.0, float(getattr(bc_flow, "width", inner_w)) + 12.0))
+    rows: List[List[Any]] = [[bc_flow]]
+    style_cmds: List[Any] = [
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("BACKGROUND", (0, 0), (-1, -1), colors.white),
+        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
+        ("LINEABOVE", (0, 0), (-1, 0), 1.5, colors.HexColor(accent_hex)),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, 0), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, 0), 4 if not show_caption else 1),
+    ]
 
-    card_w = min(float(max_width_pt), max(90.0, float(getattr(bc_flow, "width", inner_w)) + 12.0))
-    tbl = Table([[bc_flow], [cap_para]], colWidths=[card_w], hAlign="CENTER")
-    tbl.setStyle(
-        TableStyle(
-            [
-                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("BACKGROUND", (0, 0), (-1, -1), colors.white),
-                ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
-                ("LINEABOVE", (0, 0), (-1, 0), 1.5, colors.HexColor(accent_hex)),
-                ("LEFTPADDING", (0, 0), (-1, -1), 4),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-                ("TOPPADDING", (0, 0), (-1, 0), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, 0), 1),
+    if show_caption:
+        caption_text = str(caption if caption is not None else clean_code).strip()
+        if caption_text:
+            cap_style = ParagraphStyle(
+                "SLBarcodeCaption",
+                fontName=styles["bold_font"],
+                fontSize=max(6.5, float(metrics.get("small_size", 8.0)) - 0.3),
+                leading=max(8.0, float(metrics.get("small_size", 8.0)) + 1.5),
+                textColor=colors.HexColor("#0F172A"),
+                alignment=TA_CENTER,
+            )
+            cap_para = make_paragraph(caption_text, cap_style, max_width_pt=inner_w, bold=True)
+            rows.append([cap_para])
+            style_cmds.extend([
                 ("TOPPADDING", (0, 1), (-1, 1), 1),
                 ("BOTTOMPADDING", (0, 1), (-1, 1), 3),
-            ]
-        )
-    )
+            ])
+
+    tbl = Table(rows, colWidths=[card_w], hAlign="CENTER")
+    tbl.setStyle(TableStyle(style_cmds))
     return tbl
 
 
@@ -743,8 +791,11 @@ def build_document_header(
     extra_meta_lines: Optional[List[Tuple[str, bool]]] = None,
     data_manager: Any = None,
     avail_w_override: Optional[float] = None,
+    type_badge: Optional[str] = None,
+    show_barcode: bool = True,
+    show_barcode_text: bool = False,
 ) -> Any:
-    """Build a unified, modern 2-column document header with vector Code128 barcode, mirrored for RTL."""
+    """Build a full-width 2-column document header with large type badge & Code128 barcode, mirrored for RTL."""
     if not HAS_REPORTLAB:
         return None
 
@@ -753,10 +804,10 @@ def build_document_header(
     is_a5 = bool(metrics.get("is_a5"))
     use_accent = accent_hex or prefs.get("theme_color") or "#007572"
     avail_w = float(avail_w_override if avail_w_override is not None else metrics["avail_w"])
-    pad = float(metrics.get("cell_pad", 5.0)) + 2.0
+    pad = 4.0 if is_a5 else 5.5
 
-    w_left_col = avail_w * 0.52
-    w_right_col = avail_w * 0.48
+    w_left_col = avail_w * 0.48
+    w_right_col = avail_w * 0.52
     inner_company_w = max(60.0, w_left_col - 2 * pad)
     inner_doc_w = max(60.0, w_right_col - 2 * pad)
 
@@ -818,7 +869,7 @@ def build_document_header(
             if line_txt:
                 company_flow.append(make_paragraph(line_txt, comp_meta_style, max_width_pt=inner_company_w, bold=is_b))
 
-    # 2. Document Identity + Vector Barcode Column
+    # 2. Document Identity + Big Type Badge + Vector Barcode Column
     doc_flow: List[Any] = []
     badge_style = ParagraphStyle(
         "SLHeaderDocBadge",
@@ -828,23 +879,60 @@ def build_document_header(
         textColor=colors.white,
         alignment=TA_CENTER,
     )
-    badge_tbl = Table(
-        [[make_paragraph(doc_title, badge_style, max_width_pt=max(40.0, inner_doc_w - 10.0), bold=True)]],
-        colWidths=[inner_doc_w],
-    )
-    badge_tbl.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(use_accent)),
-                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                ("TOPPADDING", (0, 0), (-1, -1), 3.5 if is_a5 else 5.0),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5 if is_a5 else 5.0),
-            ]
+    clean_badge = str(type_badge or "").strip().upper()
+    if clean_badge:
+        code_badge_style = ParagraphStyle(
+            "SLHeaderTypeCode",
+            fontName=styles["bold_font"],
+            fontSize=17.0 if is_a5 else 23.0,
+            leading=20.0 if is_a5 else 26.0,
+            textColor=colors.HexColor(use_accent),
+            alignment=TA_CENTER,
         )
-    )
+        code_w = max(44.0, inner_doc_w * 0.28)
+        title_w = max(50.0, inner_doc_w - code_w)
+        code_cell = make_paragraph(clean_badge, code_badge_style, max_width_pt=code_w - 6.0, bold=True)
+        title_cell = make_paragraph(doc_title, badge_style, max_width_pt=title_w - 10.0, bold=True)
+        banner_cells = rtl_row([title_cell, code_cell], doc_lang)
+        banner_widths = rtl_widths([title_w, code_w], doc_lang)
+        badge_tbl = Table([banner_cells], colWidths=banner_widths)
+        if is_ar:
+            code_col_idx, title_col_idx = 0, 1
+        else:
+            title_col_idx, code_col_idx = 0, 1
+        badge_tbl.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (title_col_idx, 0), (title_col_idx, 0), colors.HexColor(use_accent)),
+                    ("BACKGROUND", (code_col_idx, 0), (code_col_idx, 0), colors.HexColor("#F8FAFC")),
+                    ("BOX", (0, 0), (-1, -1), 1.2, colors.HexColor(use_accent)),
+                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                    ("TOPPADDING", (0, 0), (-1, -1), 4.0 if is_a5 else 6.0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4.0 if is_a5 else 6.0),
+                ]
+            )
+        )
+    else:
+        badge_tbl = Table(
+            [[make_paragraph(doc_title, badge_style, max_width_pt=max(40.0, inner_doc_w - 10.0), bold=True)]],
+            colWidths=[inner_doc_w],
+        )
+        badge_tbl.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(use_accent)),
+                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                    ("TOPPADDING", (0, 0), (-1, -1), 3.5 if is_a5 else 5.0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5 if is_a5 else 5.0),
+                ]
+            )
+        )
     doc_flow.append(badge_tbl)
     doc_flow.append(Spacer(1, 4.0))
 
@@ -863,12 +951,17 @@ def build_document_header(
     if doc_date:
         doc_flow.append(make_paragraph(doc_date, doc_meta_style, max_width_pt=inner_doc_w))
 
-    bc_block = make_barcode_block(
-        barcode_value,
-        max_width_pt=inner_doc_w,
-        metrics=metrics,
-        styles=styles,
-        accent_hex=use_accent,
+    bc_block = (
+        make_barcode_block(
+            barcode_value,
+            max_width_pt=inner_doc_w,
+            metrics=metrics,
+            styles=styles,
+            accent_hex=use_accent,
+            show_caption=show_barcode_text,
+        )
+        if show_barcode
+        else None
     )
     if bc_block is not None:
         doc_flow.append(Spacer(1, 4.0))

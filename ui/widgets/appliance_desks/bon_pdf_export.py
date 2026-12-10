@@ -24,6 +24,7 @@ from ui.widgets.settings.pdf.pdf_document_service import (
     make_modern_table_style,
     make_paragraph,
     make_stamp_header_drawer,
+    resolve_doc_type_config,
     resolve_pdf_preferences,
     rtl_row,
     rtl_widths,
@@ -37,6 +38,8 @@ logger = logging.getLogger("StockLam.UI.BonPDFExport")
 
 if HAS_REPORTLAB:
     from reportlab.lib import colors
+    from reportlab.lib.enums import TA_LEFT, TA_RIGHT
+    from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import cm
     from reportlab.platypus import SimpleDocTemplate, Spacer, Table, TableStyle
 
@@ -156,27 +159,35 @@ def export_order_bon_to_pdf(
                     merged["lines"] = fetched.get("lines") or []
                 full_order = merged
 
-    prefs = resolve_pdf_preferences(data_manager, paper_override=paper_size, lang_override=doc_language)
+    order_num = str(full_order.get("Order_Number") or full_order.get("order_number") or f"BON-{order_id or 0}")
+    bond_type = str(full_order.get("Bond_Type") or full_order.get("bond_type") or "BON_C").upper()
+
+    base_prefs = resolve_pdf_preferences(data_manager, paper_override=paper_size, lang_override=doc_language)
+    type_cfg = resolve_doc_type_config(base_prefs, bond_type)
+    eff_paper = paper_size or (type_cfg.get("paper_size") or None)
+    eff_lang = doc_language or (type_cfg.get("doc_language") or None)
+    prefs = resolve_pdf_preferences(data_manager, paper_override=eff_paper, lang_override=eff_lang)
     doc_lang = prefs["doc_lang"]
     metrics = get_doc_metrics(prefs["paper_size"])
-    accent_hex = prefs["theme_color"]
+    accent_hex = str(type_cfg.get("accent_color") or prefs["theme_color"] or "#007572")
     styles = make_doc_styles(doc_lang, metrics, accent_hex=accent_hex)
     company = prefs["company"]
 
-    order_num = str(full_order.get("Order_Number") or full_order.get("order_number") or f"BON-{order_id or 0}")
-    bond_type = str(full_order.get("Bond_Type") or full_order.get("bond_type") or "BON_C").upper()
-    doc_title = doc_tr(BOND_TITLE_KEYS.get(bond_type, "pdf_docs.bon_commande"), doc_lang)
+    custom_title = str(type_cfg.get("title") or "").strip()
+    doc_title = custom_title or doc_tr(BOND_TITLE_KEYS.get(bond_type, "pdf_docs.bon_commande"), doc_lang)
+    badge_code = str(type_cfg.get("badge_code") or "").strip().upper()
     client_name = str(full_order.get("Client_Name") or doc_tr("pdf_docs.default_client", doc_lang))
     client_phone = str(full_order.get("Client_Phone") or "")
     delivery_addr = str(full_order.get("Delivery_Address") or "")
     raw_date = str(full_order.get("Order_Date") or datetime.now().strftime("%Y-%m-%d %H:%M"))
     total_ttc = float(full_order.get("Total_Amount_TTC") or full_order.get("total_ttc") or 0.0)
     paid_so_far = float(full_order.get("Amount_Paid_So_Far") or 0.0)
-    rem_credit = float(
-        full_order.get("Amount_Remaining_Credit")
-        if full_order.get("Amount_Remaining_Credit") is not None
-        else total_ttc
-    )
+    if full_order.get("Amount_Remaining_Credit") is not None:
+        rem_credit = float(full_order.get("Amount_Remaining_Credit") or 0.0)
+    elif bond_type == "BON_C":
+        rem_credit = 0.0
+    else:
+        rem_credit = max(0.0, total_ttc - paid_so_far)
     lines = full_order.get("lines") or []
 
     path = output_path or _resolve_save_path(
@@ -223,22 +234,28 @@ def export_order_bon_to_pdf(
                 styles=styles,
                 accent_hex=accent_hex,
                 data_manager=data_manager,
+                type_badge=badge_code,
+                show_barcode=bool(type_cfg.get("show_barcode", True)),
+                show_barcode_text=bool(type_cfg.get("show_barcode_text", False)),
             )
         )
         elements.append(Spacer(1, metrics["spacer_sm"]))
 
         c_col0 = max(40.0, metrics["avail_w"] * 0.56 - 2 * pad)
         c_col1 = max(40.0, metrics["avail_w"] * 0.44 - 2 * pad)
+        phone_cell_txt = f"{doc_tr('pdf_docs.tel', doc_lang)} {client_phone or '—'}" if type_cfg.get("show_client_phone", True) else ""
+        addr_cell_txt = f"{doc_tr('pdf_docs.delivery', doc_lang)} {delivery_addr or '—'}" if type_cfg.get("show_delivery_address", True) else ""
         client_card_rows = [
             [
                 make_paragraph(f"{doc_tr('pdf_docs.client', doc_lang)} {client_name}", styles["body"], max_width_pt=c_col0, bold=True),
-                make_paragraph(f"{doc_tr('pdf_docs.tel', doc_lang)} {client_phone or '—'}", styles["body"], max_width_pt=c_col1),
-            ],
-            [
-                make_paragraph(f"{doc_tr('pdf_docs.delivery', doc_lang)} {delivery_addr or '—'}", styles["body"], max_width_pt=c_col0),
-                make_paragraph(doc_title, styles["body"], max_width_pt=c_col1, bold=True),
+                make_paragraph(phone_cell_txt, styles["body"], max_width_pt=c_col1),
             ],
         ]
+        if addr_cell_txt:
+            client_card_rows.append([
+                make_paragraph(addr_cell_txt, styles["body"], max_width_pt=c_col0),
+                make_paragraph(f"{badge_code}  •  {doc_title}" if badge_code else doc_title, styles["body"], max_width_pt=c_col1, bold=True),
+            ])
         elements.append(
             build_info_card(
                 client_card_rows,
@@ -309,18 +326,14 @@ def export_order_bon_to_pdf(
                 make_paragraph(format_doc_money(total_ttc, doc_lang), styles["total_value"], bold=True),
             ]
         ]
-        if bond_type == "BON_LIVRAISON" and (paid_so_far > 0 or rem_credit < total_ttc):
+        if paid_so_far > 0 or bond_type in ("BON_LIVRAISON", "BON_CREDIT", "BON_VERSEMENT"):
             tot_rows_raw.append([
                 make_paragraph(doc_tr("pdf_docs.advance_paid", doc_lang), styles["body"], bold=True),
                 make_paragraph(format_doc_money(paid_so_far, doc_lang), styles["tbl_cell_num"], bold=True),
             ])
-            tot_rows_raw.append([
-                make_paragraph(doc_tr("pdf_docs.remaining_due", doc_lang), styles["body"], bold=True),
-                make_paragraph(format_doc_money(rem_credit, doc_lang), styles["tbl_cell_num"], bold=True),
-            ])
 
         tot_rows = [rtl_row(r, doc_lang) for r in tot_rows_raw]
-        tot_widths = rtl_widths(scale_widths([4.4, 3.8], metrics["avail_w"] * 0.52), doc_lang)
+        tot_widths = rtl_widths(scale_widths([4.4, 3.8], metrics["avail_w"] * 0.54), doc_lang)
         tot_table = Table(tot_rows, colWidths=tot_widths, hAlign="LEFT" if doc_lang == "ar" else "RIGHT")
         tot_table.setStyle(
             TableStyle(
@@ -336,17 +349,75 @@ def export_order_bon_to_pdf(
             )
         )
         elements.append(tot_table)
+
+        # Prominent, large RESTE À PAYER block (user-requested emphasis)
+        show_reste = bool(type_cfg.get("show_reste_prominent", True)) and (
+            rem_credit > 0.009 or bond_type in ("BON_LIVRAISON", "BON_CREDIT", "BON_VERSEMENT")
+        )
+        if show_reste:
+            elements.append(Spacer(1, metrics["spacer_sm"]))
+            is_a5 = bool(metrics.get("is_a5"))
+            reste_lbl_style = ParagraphStyle(
+                "SLResteLabelBig",
+                fontName=styles["bold_font"],
+                fontSize=13.0 if is_a5 else 16.0,
+                leading=16.0 if is_a5 else 20.0,
+                textColor=colors.HexColor("#7C2D12"),
+                alignment=TA_RIGHT if doc_lang == "ar" else TA_LEFT,
+            )
+            reste_val_style = ParagraphStyle(
+                "SLResteValueBig",
+                fontName=styles["bold_font"],
+                fontSize=16.0 if is_a5 else 21.0,
+                leading=20.0 if is_a5 else 25.0,
+                textColor=colors.HexColor("#B91C1C") if rem_credit > 0.009 else colors.HexColor("#15803D"),
+                alignment=TA_LEFT if doc_lang == "ar" else TA_RIGHT,
+            )
+            reste_row = rtl_row(
+                [
+                    make_paragraph(doc_tr("pdf_docs.remaining_due", doc_lang), reste_lbl_style, bold=True),
+                    make_paragraph(format_doc_money(rem_credit, doc_lang), reste_val_style, bold=True),
+                ],
+                doc_lang,
+            )
+            reste_widths = rtl_widths(scale_widths([4.4, 4.6], metrics["avail_w"] * 0.68), doc_lang)
+            reste_tbl = Table([reste_row], colWidths=reste_widths, hAlign="LEFT" if doc_lang == "ar" else "RIGHT")
+            reste_tbl.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FEF2F2") if rem_credit > 0.009 else colors.HexColor("#F0FDF4")),
+                        ("BOX", (0, 0), (-1, -1), 1.6, colors.HexColor("#DC2626") if rem_credit > 0.009 else colors.HexColor("#16A34A")),
+                        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                        ("LEFTPADDING", (0, 0), (-1, -1), pad + 6),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), pad + 6),
+                        ("TOPPADDING", (0, 0), (-1, -1), pad + 3),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), pad + 3),
+                    ]
+                )
+            )
+            elements.append(reste_tbl)
+
         elements.append(Spacer(1, metrics["spacer_md"]))
 
-        elements.append(
-            _build_signature_block(
-                data_manager,
-                prefs,
-                metrics,
-                doc_tr("pdf_docs.sign_store", doc_lang),
-                doc_tr("pdf_docs.sign_client", doc_lang),
+        if type_cfg.get("show_store_stamp", True) or type_cfg.get("show_client_signature", False):
+            store_lbl = (
+                str(type_cfg.get("store_sign_label") or "").strip()
+                or doc_tr("pdf_docs.sign_store", doc_lang)
+            ) if type_cfg.get("show_store_stamp", True) else ""
+            client_lbl = (
+                doc_tr("pdf_docs.sign_client", doc_lang)
+                if type_cfg.get("show_client_signature", False)
+                else ""
             )
-        )
+            elements.append(
+                _build_signature_block(
+                    data_manager,
+                    prefs,
+                    metrics,
+                    store_lbl,
+                    client_lbl,
+                )
+            )
 
         banner_drawer = make_stamp_header_drawer(prefs, metrics, accent_hex=accent_hex)
         doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
@@ -386,15 +457,21 @@ def export_exit_bon_to_pdf(
     doc_type = str(exit_info.get("exit_doc_type") or "BON_SORTIE").strip().upper()
     is_rouge = doc_type == "BON_ROUGE"
 
-    prefs = resolve_pdf_preferences(data_manager, paper_override=paper_size, lang_override=doc_language)
+    base_prefs = resolve_pdf_preferences(data_manager, paper_override=paper_size, lang_override=doc_language)
+    type_cfg = resolve_doc_type_config(base_prefs, doc_type)
+    eff_paper = paper_size or (type_cfg.get("paper_size") or None)
+    eff_lang = doc_language or (type_cfg.get("doc_language") or None)
+    prefs = resolve_pdf_preferences(data_manager, paper_override=eff_paper, lang_override=eff_lang)
     doc_lang = prefs["doc_lang"]
     metrics = get_doc_metrics(prefs["paper_size"])
-    accent_hex = "#B91C1C" if is_rouge else prefs["theme_color"]
+    accent_hex = "#B91C1C" if is_rouge else str(type_cfg.get("accent_color") or prefs["theme_color"] or "#007572")
     accent_bg_hex = "#FEF2F2" if is_rouge else "#F0FDFA"
     styles = make_doc_styles(doc_lang, metrics, accent_hex=accent_hex)
     company = prefs["company"]
 
-    doc_title = doc_tr("pdf_docs.bon_rouge" if is_rouge else "pdf_docs.bon_sortie", doc_lang)
+    custom_title = str(type_cfg.get("title") or "").strip()
+    doc_title = custom_title or doc_tr("pdf_docs.bon_rouge" if is_rouge else "pdf_docs.bon_sortie", doc_lang)
+    badge_code = str(type_cfg.get("badge_code") or ("BRG" if is_rouge else "BS")).strip().upper()
     exit_num = str(
         exit_info.get("exit_bond_number")
         or order_data.get("Exit_Bond_Number")
@@ -455,6 +532,9 @@ def export_exit_bon_to_pdf(
                 accent_hex=accent_hex,
                 extra_meta_lines=extra_meta,
                 data_manager=data_manager,
+                type_badge=badge_code,
+                show_barcode=bool(type_cfg.get("show_barcode", True)),
+                show_barcode_text=bool(type_cfg.get("show_barcode_text", False)),
             )
         )
         elements.append(Spacer(1, metrics["spacer_sm"]))
@@ -550,14 +630,16 @@ def export_exit_bon_to_pdf(
         elements.append(make_paragraph(summary_txt, styles["body"], max_width_pt=metrics["avail_w"], bold=True))
         elements.append(Spacer(1, metrics["spacer_md"] * 1.4))
 
-        # 3-Column Signatures (mirrored for RTL)
-        sig_cols = scale_widths([5.9, 5.9, 6.0], metrics["avail_w"])
+        # Signatures (mirrored for RTL; omit client signature unless enabled)
+        sig_cols_w = [8.9, 8.9] if not type_cfg.get("show_client_signature", False) else [5.9, 5.9, 6.0]
+        sig_cols = scale_widths(sig_cols_w, metrics["avail_w"])
         sig_titles = [
             make_paragraph(doc_tr("pdf_docs.sign_warehouse", doc_lang), styles["sign"], bold=True),
             make_paragraph(doc_tr("pdf_docs.sign_security", doc_lang), styles["sign"], bold=True),
-            make_paragraph(doc_tr("pdf_docs.sign_client_driver", doc_lang), styles["sign"], bold=True),
         ]
-        sig_lines = [make_paragraph(shape_line("__________________"), styles["sign"]) for _ in range(3)]
+        if type_cfg.get("show_client_signature", False):
+            sig_titles.append(make_paragraph(doc_tr("pdf_docs.sign_client_driver", doc_lang), styles["sign"], bold=True))
+        sig_lines = [make_paragraph(shape_line("__________________"), styles["sign"]) for _ in sig_titles]
         sig_tbl = Table([rtl_row(sig_titles, doc_lang), rtl_row(sig_lines, doc_lang)], colWidths=rtl_widths(sig_cols, doc_lang))
         sig_tbl.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 1), (-1, 1), 16)]))
         elements.append(sig_tbl)
@@ -642,17 +724,22 @@ def export_sav_bon_to_pdf(
             bottomMargin=margin_pt,
         )
         bc_sav = sanitize_barcode_value(bon_barcode) or sanitize_barcode_value(ticket_no) or f"SAV-{ticket.get('Ticket_ID', 0)}"
+        sav_cfg = resolve_doc_type_config(prefs, "SAV")
         elements: List[Any] = [
             build_document_header(
-                doc_title=doc_title,
+                doc_title=str(sav_cfg.get("title") or "").strip() or doc_title,
                 doc_ref=f"{doc_tr('pdf_docs.ticket_no', doc_lang)} {ticket_no}",
                 doc_date=f"{doc_tr('pdf_docs.date', doc_lang)} {rec_date}",
                 barcode_value=bc_sav,
                 prefs=prefs,
                 metrics=metrics,
                 styles=styles,
-                accent_hex=accent_hex,
+                accent_hex=str(sav_cfg.get("accent_color") or accent_hex),
                 data_manager=data_manager,
+                type_badge=str(sav_cfg.get("badge_code") or "SAV").strip().upper(),
+                show_barcode=bool(sav_cfg.get("show_barcode", True)),
+                show_barcode_text=bool(sav_cfg.get("show_barcode_text", False)),
+            ),
             ),
             Spacer(1, metrics["spacer_sm"]),
             build_info_card(

@@ -1,46 +1,70 @@
+# ui/widgets/settings/pdf/pdf_config_tab.py
+"""
+Configuration PDF modulaire pour StockLamEM :
+- Paramètres généraux (format A4/A5, langue FR/AR, couleur thème, bannière, cachet magasin)
+- Programmation indépendante de chaque type de bon PDF :
+  PC (BON_C), PL (BON_LIVRAISON), CR (BON_CREDIT), VER (BON_VERSEMENT),
+  BS (BON_SORTIE), BRG (BON_ROUGE), SAV (SAV).
+"""
+
+import copy
 import os
-import logging
 
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QGroupBox, QFormLayout, QDoubleSpinBox,
-    QFileDialog, QColorDialog, QTabWidget, QScrollArea,
-    QFrame, QMessageBox, QSizePolicy, QRadioButton, QButtonGroup,
-    QCheckBox, QListWidget, QListWidgetItem, QComboBox
+    QCheckBox,
+    QColorDialog,
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QFrame,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
 )
-from PySide6.QtCore import Qt, Signal, QRectF, QRect, QByteArray, QBuffer, QIODevice
-from PySide6.QtGui import QColor, QPixmap, QFont, QPainter, QPen, QBrush, QImage
 
-from .pdf_visual_editor import VisualPdfEditorDialog
-from .pdf_document_service import PAPER_DIMENSIONS_CM, normalize_doc_language, normalize_paper_size
-from ..local_settings import LocalSettingsStore
-from .pdf_stamp import FOOTER_TITLE_HEIGHT_CM, fit_stamp_size_cm
 from i18n import get_translator, is_rtl, tr
+from ui.navigation_permissions import has_permission
+from ..local_settings import LocalSettingsStore
+from .pdf_document_service import (
+    PDF_DOC_TYPE_SPECS,
+    default_doc_type_config,
+    normalize_doc_language,
+    normalize_paper_size,
+)
+
 
 class PdfConfigWidget(QWidget):
-    settings_updated = Signal(dict)
+    """Panneau de configuration PDF sans champs obsolètes, avec personnalisation par type de document."""
 
-    def __init__(
-        self,
-        data_manager=None,
-        current_user=None,
-        can_manage_stamps=None,
-        local_store=None,
-    ):
-        super().__init__()
+    def __init__(self, data_manager, current_user=None, can_manage_stamps=None, local_store=None, parent=None):
+        super().__init__(parent)
         self.data_manager = data_manager
         self.current_user = current_user or getattr(data_manager, "current_user", None)
-        self.can_manage_stamps = (
-            bool(can_manage_stamps)
-            if can_manage_stamps is not None
-            else bool(getattr(data_manager, "can_manage_stamps", False))
-        )
         self.local_store = local_store or LocalSettingsStore(self.current_user)
-        self.new_image_bytes = None
+        if can_manage_stamps is None:
+            self.can_manage_stamps = has_permission(self.current_user, "tab_config") or has_permission(
+                self.current_user, "tab_set_pdf"
+            )
+        else:
+            self.can_manage_stamps = bool(can_manage_stamps)
+
         self.clear_banner_on_save = False
         self.banner_pixmap = QPixmap()
         self.stamps = []
         self.current_stamp_id = None
+        self._active_doc_type = "BON_C"
+        self._loading_type_fields = False
+
         self.settings = self.load_settings()
 
         img_bytes = self.local_store.load_banner_bytes(self.settings)
@@ -54,595 +78,136 @@ class PdfConfigWidget(QWidget):
         get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def get_default_settings(self):
+        doc_types = {k: default_doc_type_config(k) for k in PDF_DOC_TYPE_SPECS.keys()}
         return {
             "document_paper_size": "A4",
             "document_language": "fr",
-            "theme_color": "#0b666a",
-
-            # Textes BL
-            "doc_title_bl": "BON DE LIVRAISON",
-            "dest_label_bl": "Correspondant :",
-            "qty_header_bl": "Qté",
-            "total_label_bl": "MONTANT TOTAL À PAYER",
-            "footer_left_bl": "Responsable Stock",
-            "footer_right_bl": "Accusé de réception (Client)",
-
-            # Textes Retour
-            "doc_title_rt": "BON DE RETOUR",
-            "dest_label_rt": "Correspondant :",
-            "qty_header_rt": "Qté Rtr.",
-            "total_label_rt": "VALEUR TOTALE DU RETOUR",
-            "footer_left_rt": "Signature Magasin / Expéditeur",
-            "footer_right_rt": "Accusé de Réception (Fournisseur)",
-
-            "banner_height_cm": 4.8,
+            "theme_color": "#007572",
+            "banner_height_cm": 3.5,
             "banner_path": "",
             "banner_img_x_cm": 0.0,
             "banner_img_y_cm": 0.0,
             "banner_img_w_cm": 21.0,
-            "banner_img_h_cm": 4.8,
-            "bank_name": "SOCIETE GENERALE",
-            "bank_acc": "00475017000761081",
-            "bank_y_offset_cm": 6.6,
-            "dest_box_x_cm": 11.5,
-            "dest_box_y_cm": 5.4,
-            "dest_box_w_cm": 8.0,
-            "dest_box_h_cm": 6.5,
-            "partner_show_name": True,
-            "partner_show_contact_person": True,
-            "partner_show_phone": True,
-            "partner_show_email": True,
-            "partner_show_website": True,
-            "partner_show_address_line1": True,
-            "partner_show_address_line2": True,
-            "partner_show_postal_code": True,
-            "partner_show_city": True,
-            "partner_show_type": True,
-            "partner_show_agrement": True,
-            "partner_show_tax_id": True,
-            "partner_show_commercial_reg": True,
-            "partner_show_bank_name": True,
-            "partner_show_iban": True,
-            "header_info_x_cm": 1.0,
-            "header_info_y_cm": 5.4,
-            "header_info_w_cm": 9.5,
-            "creation_date_x_cm": 1.0,
-            "creation_date_y_cm": 9.3,
-            "table_start_x_cm": 1.0,
-            "table_start_y_cm": 10.5,
-
-            "footer_y_offset_cm": 1.5,
-            "footer_height_cm": 2.5,
+            "banner_img_h_cm": 3.5,
+            "footer_y_offset_cm": 1.2,
+            "footer_height_cm": 2.2,
             "footer_left_x_cm": 1.0,
             "footer_right_x_cm": 12.0,
             "footer_stamp_gap_cm": 0.3,
-            "footer_stamp_area_w_cm": 6.0,
-            "footer_stamp_area_h_cm": 3.5
+            "footer_stamp_area_w_cm": 5.5,
+            "footer_stamp_area_h_cm": 3.0,
+            "doc_types": doc_types,
         }
 
-    @staticmethod
-    def _normalize_correspondant_labels(settings):
-        legacy_labels = {
-            "destinataire :",
-            "destinataire:",
-            "retourné à (sous-traitant) :",
-            "retourne a (sous-traitant) :",
-        }
-        for key in ("dest_label_bl", "dest_label_rt"):
-            value = str(settings.get(key) or "").strip()
-            if not value or value.lower() in legacy_labels:
-                settings[key] = "Correspondant :"
-        return settings
-
-    @staticmethod
-    def _setting_enabled(settings, key, default=True):
-        value = settings.get(key, default)
-        if isinstance(value, str):
-            return value.strip().lower() not in {"0", "false", "no", "non", "off", ""}
-        return bool(value)
+    def _normalize_settings(self, raw):
+        cfg = self.get_default_settings()
+        if isinstance(raw, dict):
+            for k, v in raw.items():
+                if k == "doc_types" and isinstance(v, dict):
+                    for dt_key, dt_val in v.items():
+                        uk = str(dt_key or "").strip().upper()
+                        if uk in cfg["doc_types"] and isinstance(dt_val, dict):
+                            cfg["doc_types"][uk].update(dt_val)
+                elif k in cfg:
+                    cfg[k] = v
+        cfg["document_paper_size"] = normalize_paper_size(cfg.get("document_paper_size"))
+        cfg["document_language"] = normalize_doc_language(cfg.get("document_language"))
+        return cfg
 
     def load_settings(self):
-        defaults = self.get_default_settings()
-        return self._normalize_correspondant_labels(self.local_store.load_pdf(defaults))
-
-    def _shared_stamp_manager(self):
-        manager = getattr(self.data_manager, "company_settings", None)
-        required_methods = (
-            "get_stamps",
-            "add_stamp",
-            "update_stamp",
-            "set_active_stamp",
-            "delete_stamp",
-        )
-        if manager is None or not all(hasattr(manager, name) for name in required_methods):
-            return None
-        return manager
-
-    @staticmethod
-    def _stamp_is_active(stamp):
-        value = stamp.get("Is_Active") if isinstance(stamp, dict) else False
-        if isinstance(value, str):
-            return value.strip().lower() in {"1", "true", "yes", "on"}
-        return bool(value)
+        return self._normalize_settings(self.local_store.load_pdf(self.get_default_settings()))
 
     def load_stamps(self):
         manager = self._shared_stamp_manager()
-        if manager is None:
-            return self.local_store.load_stamps()
-
-        stamps = manager.get_stamps(include_image=True) or []
-        if stamps:
-            return stamps
-
-        # One-time compatibility migration for installations that still have
-        # stamps only in the old per-user JSON store.
-        legacy_stamps = self.local_store.load_stamps()
-        if legacy_stamps and self.can_manage_stamps:
-            for stamp in legacy_stamps:
-                manager.add_stamp(
-                    stamp.get("Stamp_Name") or "Cachet",
-                    stamp.get("Image_Data"),
-                    stamp.get("Position_X_CM") or 13.0,
-                    stamp.get("Position_Y_CM") or 22.0,
-                    stamp.get("Width_CM") or 4.0,
-                    stamp.get("Height_CM") or 4.0,
-                    is_active=bool(stamp.get("Is_Active")),
-                )
-            stamps = manager.get_stamps(include_image=True) or []
-        return stamps
-
-    def refresh_stamp_list(self, select_id=None, reload=True):
-        if not hasattr(self, "list_stamps"):
-            return
-
-        if reload:
-            self.stamps = self.load_stamps()
-        self.list_stamps.blockSignals(True)
-        self.list_stamps.clear()
-
-        active_id = next(
-            (str(stamp["Stamp_ID"]) for stamp in self.stamps if self._stamp_is_active(stamp)),
-            None,
-        )
-        row_to_select = None
-        for row, stamp in enumerate(self.stamps):
-            stamp_id = str(stamp["Stamp_ID"])
-            active_marker = tr("settings.pdf.stamp_active_tag") if stamp_id == active_id else ""
-            item = QListWidgetItem(f"{stamp.get('Stamp_Name') or tr('settings.pdf.stamp_label')}{active_marker}")
-            item.setData(Qt.UserRole, stamp_id)
-            self.list_stamps.addItem(item)
-            if select_id is not None and stamp_id == str(select_id):
-                row_to_select = row
-
-        if row_to_select is None and self.stamps:
-            row_to_select = next(
-                (row for row, stamp in enumerate(self.stamps) if self._stamp_is_active(stamp)),
-                0,
-            )
-        self.list_stamps.blockSignals(False)
-
-        if row_to_select is None:
-            self.on_stamp_selected(-1)
-        else:
-            self.list_stamps.setCurrentRow(row_to_select)
-
-    def on_stamp_selected(self, row):
-        if row < 0 or row >= len(self.stamps):
-            self.current_stamp_id = None
-            self.stamp_preview.setText(tr("settings.pdf.stamps.none_selected"))
-            self.stamp_preview.setPixmap(QPixmap())
-            self.preview_canvas.active_stamp = None
-            self.preview_canvas.active_stamp_pixmap = QPixmap()
-            self.preview_canvas.update()
-            return
-
-        stamp = self.stamps[row]
-        self.current_stamp_id = str(stamp["Stamp_ID"])
-        controls = (
-            self.edit_stamp_name,
-            self.sp_stamp_x,
-            self.sp_stamp_y,
-            self.sp_stamp_w,
-            self.sp_stamp_h,
-        )
-        for control in controls:
-            control.blockSignals(True)
-        self.edit_stamp_name.setText(str(stamp.get("Stamp_Name") or "Cachet"))
-        self.sp_stamp_x.setValue(float(stamp.get("Position_X_CM") or 0.0))
-        self.sp_stamp_y.setValue(float(stamp.get("Position_Y_CM") or 0.0))
-        self.sp_stamp_w.setValue(float(stamp.get("Width_CM") or 4.0))
-        self.sp_stamp_h.setValue(float(stamp.get("Height_CM") or 4.0))
-        for control in controls:
-            control.blockSignals(False)
-
-        image = QPixmap()
-        image_bytes = stamp.get("Image_Data")
-        if image_bytes:
-            image.loadFromData(bytes(image_bytes))
-        self.lbl_stamp_file.setText(tr("settings.pdf.stamp_available_in_db"))
-        self.stamp_preview.setText("" if not image.isNull() else tr("settings.pdf.stamp_invalid_png"))
-        self.stamp_preview.setPixmap(
-            image.scaled(180, 130, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            if not image.isNull() else QPixmap()
-        )
-        # The PDF preview must reflect the shared active stamp, not merely
-        # the stamp currently selected for editing.
-        active_stamp = stamp if self._stamp_is_active(stamp) else None
-        self.preview_canvas.active_stamp = active_stamp
-        self.preview_canvas.active_stamp_pixmap = image if active_stamp else QPixmap()
-        self.preview_canvas.update()
-
-    def update_stamp_preview(self):
-        if self.current_stamp_id is None:
-            return
-        stamp = next(
-            (entry for entry in self.stamps if str(entry["Stamp_ID"]) == self.current_stamp_id),
-            None,
-        )
-        if stamp is None:
-            return
-        stamp.update({
-            "Stamp_Name": self.edit_stamp_name.text(),
-            "Position_X_CM": self.sp_stamp_x.value(),
-            "Position_Y_CM": self.sp_stamp_y.value(),
-            "Width_CM": self.sp_stamp_w.value(),
-            "Height_CM": self.sp_stamp_h.value(),
-        })
-        active_stamp = stamp if self._stamp_is_active(stamp) else None
-        self.preview_canvas.active_stamp = active_stamp
-        if active_stamp is None:
-            self.preview_canvas.active_stamp_pixmap = QPixmap()
-        self.preview_canvas.update()
-
-    def add_stamp(self):
-        if not self.can_manage_stamps:
-            QMessageBox.warning(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.no_permission"))
-            return
-
-        path, _ = QFileDialog.getOpenFileName(
-            self,
-            tr("settings.pdf.stamps.choose_png"),
-            "",
-            "Images PNG (*.png)",
-        )
-        if not path:
-            return
-
-        try:
-            with open(path, "rb") as image_file:
-                image_bytes = image_file.read()
-            image = QPixmap()
-            if not image.loadFromData(image_bytes):
-                raise ValueError("Invalid PNG image.")
-
-            stamp_name = os.path.splitext(os.path.basename(path))[0][:150]
-            manager = self._shared_stamp_manager()
-            if manager is not None:
-                stamp_id = manager.add_stamp(
-                    stamp_name,
-                    image_bytes,
-                    position_x_cm=13.0,
-                    position_y_cm=22.0,
-                    width_cm=4.0,
-                    height_cm=4.0,
-                    is_active=False,
-                )
-            else:
-                stamp_id = self.local_store.add_stamp(
-                    stamp_name,
-                    image_bytes,
-                    13.0,
-                    22.0,
-                    4.0,
-                    4.0,
-                )
-            if not stamp_id:
-                raise RuntimeError("Could not save stamp to shared library.")
-
-            self.stamps = self.load_stamps()
-            self.refresh_stamp_list(select_id=stamp_id, reload=False)
-        except Exception as exc:
-            logging.error(f"Error adding PDF stamp: {exc}")
-            QMessageBox.critical(self, tr("settings.pdf.tabs.stamps"), f"{tr('settings.pdf.stamps.save_failed')}\n{exc}")
-
-    def save_current_stamp(self, show_message=True):
-        if self.current_stamp_id is None:
-            return False
-
-        stamp_name = self.edit_stamp_name.text().strip()
-        if not stamp_name:
-            QMessageBox.warning(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.name_required"))
-            return False
-
-        stamp = next(
-            (entry for entry in self.stamps if str(entry.get("Stamp_ID")) == self.current_stamp_id),
-            None,
-        )
-        if stamp is None:
-            QMessageBox.critical(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.not_found"))
-            return False
-
-        stamp.update({
-            "Stamp_Name": stamp_name,
-            "Position_X_CM": self.sp_stamp_x.value(),
-            "Position_Y_CM": self.sp_stamp_y.value(),
-            "Width_CM": self.sp_stamp_w.value(),
-            "Height_CM": self.sp_stamp_h.value(),
-        })
-
-        manager = self._shared_stamp_manager()
         if manager is not None:
-            success = manager.update_stamp(
-                int(self.current_stamp_id),
-                stamp_name,
-                self.sp_stamp_x.value(),
-                self.sp_stamp_y.value(),
-                self.sp_stamp_w.value(),
-                self.sp_stamp_h.value(),
-            )
-        else:
-            success = self.local_store.update_stamp(
-                self.current_stamp_id,
-                stamp_name,
-                self.sp_stamp_x.value(),
-                self.sp_stamp_y.value(),
-                self.sp_stamp_w.value(),
-                self.sp_stamp_h.value(),
-            )
+            try:
+                rows = manager.get_stamps() or []
+                if rows:
+                    self.local_store.save_stamps(rows)
+                    return rows
+            except Exception:
+                pass
+        return self.local_store.load_stamps()
 
-        if not success:
-            QMessageBox.critical(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.save_failed"))
-            return False
+    def _shared_stamp_manager(self):
+        manager = getattr(self.data_manager, "company_settings", None)
+        if manager is not None and hasattr(manager, "get_stamps"):
+            return manager
+        return None
 
-        self.stamps = self.load_stamps()
-        self.refresh_stamp_list(select_id=self.current_stamp_id, reload=False)
-        if show_message:
-            QMessageBox.information(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.saved_ok"))
-        return True
-
-    def activate_stamp(self):
-        if self.current_stamp_id is None:
-            return
-        if not self.save_current_stamp(show_message=False):
-            return
-
-        manager = self._shared_stamp_manager()
-        if manager is not None:
-            success = manager.set_active_stamp(int(self.current_stamp_id))
-        else:
-            success = self.local_store.set_active_stamp(self.current_stamp_id)
-        if not success:
-            QMessageBox.warning(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.activate_failed"))
-            return
-
-        self.stamps = self.load_stamps()
-        self.refresh_stamp_list(select_id=self.current_stamp_id, reload=False)
-
-    def deactivate_stamp(self):
-        manager = self._shared_stamp_manager()
-        if manager is not None:
-            success = manager.set_active_stamp(None)
-        else:
-            success = self.local_store.set_active_stamp(None)
-        if not success:
-            QMessageBox.warning(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.deactivate_failed"))
-            return
-
-        self.stamps = self.load_stamps()
-        self.refresh_stamp_list(select_id=self.current_stamp_id, reload=False)
-
-    def delete_stamp(self):
-        if not self.can_manage_stamps:
-            QMessageBox.warning(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.no_permission"))
-            return
-        if self.current_stamp_id is None:
-            return
-        reply = QMessageBox.question(
-            self,
-            tr("settings.pdf.stamps.btn_delete"),
-            tr("settings.pdf.stamps.delete_confirm", name=self.edit_stamp_name.text().strip()),
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if reply != QMessageBox.Yes:
-            return
-
-        manager = self._shared_stamp_manager()
-        if manager is not None:
-            success = manager.delete_stamp(int(self.current_stamp_id))
-        else:
-            success = self.local_store.delete_stamp(self.current_stamp_id)
-        if not success:
-            QMessageBox.warning(self, tr("settings.pdf.tabs.stamps"), tr("settings.pdf.stamps.delete_failed"))
-            return
-
-        self.current_stamp_id = None
-        self.stamps = self.load_stamps()
-        self.refresh_stamp_list(reload=False)
-
-    def get_updated_settings(self):
-        return self.settings
-
-    def load_settings_into_widgets(self):
-        """Apply an in-memory settings snapshot to the already-built editor."""
-        text_fields = {
-            "edit_bank": "bank_name",
-            "edit_rib": "bank_acc",
-            "edit_title_bl": "doc_title_bl",
-            "edit_dest_bl": "dest_label_bl",
-            "edit_qty_bl": "qty_header_bl",
-            "edit_tot_bl": "total_label_bl",
-            "edit_fl_bl": "footer_left_bl",
-            "edit_fr_bl": "footer_right_bl",
-            "edit_title_rt": "doc_title_rt",
-            "edit_dest_rt": "dest_label_rt",
-            "edit_qty_rt": "qty_header_rt",
-            "edit_tot_rt": "total_label_rt",
-            "edit_fl_rt": "footer_left_rt",
-            "edit_fr_rt": "footer_right_rt",
-        }
-        spin_fields = {
-            "sp_banner_total_h": "banner_height_cm",
-            "sp_img_x": "banner_img_x_cm",
-            "sp_img_y": "banner_img_y_cm",
-            "sp_img_w": "banner_img_w_cm",
-            "sp_img_h": "banner_img_h_cm",
-            "sp_bank_y": "bank_y_offset_cm",
-            "sp_header_x": "header_info_x_cm",
-            "sp_header_y": "header_info_y_cm",
-            "sp_header_w": "header_info_w_cm",
-            "sp_date_x": "creation_date_x_cm",
-            "sp_date_y": "creation_date_y_cm",
-            "sp_table_x": "table_start_x_cm",
-            "sp_dest_x": "dest_box_x_cm",
-            "sp_dest_y": "dest_box_y_cm",
-            "sp_dest_w": "dest_box_w_cm",
-            "sp_dest_h": "dest_box_h_cm",
-            "sp_table_y": "table_start_y_cm",
-            "sp_footer_y": "footer_y_offset_cm",
-            "sp_footer_h": "footer_height_cm",
-            "sp_footer_left_x": "footer_left_x_cm",
-            "sp_footer_right_x": "footer_right_x_cm",
-            "sp_footer_stamp_gap": "footer_stamp_gap_cm",
-            "sp_footer_stamp_w": "footer_stamp_area_w_cm",
-            "sp_footer_stamp_h": "footer_stamp_area_h_cm",
-        }
-
-        checkbox_fields = {
-            "chk_partner_name": "partner_show_name",
-            "chk_partner_contact_person": "partner_show_contact_person",
-            "chk_partner_phone": "partner_show_phone",
-            "chk_partner_email": "partner_show_email",
-            "chk_partner_website": "partner_show_website",
-            "chk_partner_address_line1": "partner_show_address_line1",
-            "chk_partner_address_line2": "partner_show_address_line2",
-            "chk_partner_postal_code": "partner_show_postal_code",
-            "chk_partner_city": "partner_show_city",
-            "chk_partner_type": "partner_show_type",
-            "chk_partner_agrement": "partner_show_agrement",
-            "chk_partner_tax_id": "partner_show_tax_id",
-            "chk_partner_commercial_reg": "partner_show_commercial_reg",
-            "chk_partner_bank_name": "partner_show_bank_name",
-            "chk_partner_iban": "partner_show_iban",
-        }
-        controls = [self.cbo_paper_size, self.cbo_doc_lang] + [getattr(self, name) for name in text_fields]
-        controls += [getattr(self, name) for name in spin_fields]
-        controls += [getattr(self, name) for name in checkbox_fields]
-        for control in controls:
-            control.blockSignals(True)
-        try:
-            ps = normalize_paper_size(self.settings.get("document_paper_size"))
-            dl = normalize_doc_language(self.settings.get("document_language"))
-            idx_ps = self.cbo_paper_size.findData(ps)
-            if idx_ps >= 0:
-                self.cbo_paper_size.setCurrentIndex(idx_ps)
-            idx_dl = self.cbo_doc_lang.findData(dl)
-            if idx_dl >= 0:
-                self.cbo_doc_lang.setCurrentIndex(idx_dl)
-            for widget_name, setting_name in text_fields.items():
-                getattr(self, widget_name).setText(str(self.settings.get(setting_name, "")))
-            for widget_name, setting_name in spin_fields.items():
-                getattr(self, widget_name).setValue(float(self.settings.get(setting_name, 0.0)))
-            for widget_name, setting_name in checkbox_fields.items():
-                getattr(self, widget_name).setChecked(self._setting_enabled(self.settings, setting_name, True))
-        finally:
-            for control in controls:
-                control.blockSignals(False)
-
-        self.color_preview.setStyleSheet(
-            f"background-color: {self.settings.get('theme_color', '#0b666a')}; border: 1px solid gray;"
-        )
-        self.preview_canvas.settings = self.settings
-        self.preview_canvas.banner_pixmap = self.banner_pixmap
-        self.preview_canvas.update()
-        self.sync_settings()
+    @staticmethod
+    def _stamp_is_active(stamp):
+        return bool(stamp.get("Is_Active") or stamp.get("is_active"))
 
     def load_from_database(self):
-        """Read DB settings into the dialog without persisting them locally."""
         manager = getattr(self.data_manager, "company_settings", None)
-        if manager is None:
-            QMessageBox.warning(self, tr("settings.pdf.dialog_title"), tr("settings.pdf.stamps.db_unavailable"))
+        if manager is None or not hasattr(manager, "get_settings"):
             return False
 
-        try:
-            db_settings = manager.get_settings() or {}
-            self.settings = self._normalize_correspondant_labels({**self.get_default_settings(), **db_settings})
-
-            banner_bytes = manager.get_banner_image()
-            self.new_image_bytes = bytes(banner_bytes) if banner_bytes else None
-            self.clear_banner_on_save = not bool(self.new_image_bytes)
-            self.banner_pixmap = QPixmap()
-            if self.new_image_bytes:
-                self.banner_pixmap.loadFromData(self.new_image_bytes)
-            self.lbl_path.setText(
-                tr("settings.pdf.identity.local_image_loaded") if not self.banner_pixmap.isNull() else tr("settings.pdf.identity.no_image")
-            )
-
-            self.stamps = self.load_stamps()
-            active_id = next(
-                (stamp["Stamp_ID"] for stamp in self.stamps if self._stamp_is_active(stamp)),
-                None,
-            )
-            self.current_stamp_id = None
-            self.load_settings_into_widgets()
-            self.refresh_stamp_list(select_id=active_id, reload=False)
-            return True
-        except Exception as exc:
-            logging.error(f"Error loading PDF settings from database: {exc}")
-            QMessageBox.critical(self, tr("settings.pdf.dialog_title"), tr("settings.pdf.stamps.load_db_failed", error=exc))
+        row = manager.get_settings()
+        if not row:
             return False
 
-    def save_settings(self):
-        """Save this user's local PDF layout without changing shared stamps."""
-        banner_bytes = self.new_image_bytes
-        if banner_bytes is None and not self.clear_banner_on_save:
-            banner_bytes = self.local_store.load_banner_bytes(self.settings)
-        self.local_store.save_pdf(
-            self.settings,
-            banner_bytes=banner_bytes,
-            clear_banner=self.clear_banner_on_save,
-        )
-        self.new_image_bytes = None
+        raw_cfg = row.get("PDF_Config_JSON")
+        parsed = {}
+        if isinstance(raw_cfg, dict):
+            parsed = raw_cfg
+        elif isinstance(raw_cfg, str) and raw_cfg.strip():
+            import json
+            try:
+                parsed = json.loads(raw_cfg)
+            except Exception:
+                parsed = {}
+
+        self.settings = self._normalize_settings(parsed)
         self.clear_banner_on_save = False
+        self.banner_pixmap = QPixmap()
+        raw_banner = row.get("PDF_Banner_Image")
+        if raw_banner:
+            banner_bytes = bytes(raw_banner)
+            self.banner_pixmap.loadFromData(banner_bytes)
+            self.local_store.save_banner_bytes(banner_bytes, self.settings)
+        else:
+            img_bytes = self.local_store.load_banner_bytes(self.settings)
+            if img_bytes:
+                self.banner_pixmap.loadFromData(img_bytes)
 
-    def save_to_database(self):
-        """Save the shared PDF layout and banner to the database on explicit request."""
+        self.stamps = self.load_stamps()
+        self.apply_settings_to_ui()
+        self.refresh_stamps_combo()
+        self.sync_settings()
+        return True
+
+    def save_settings_to_database(self):
         manager = getattr(self.data_manager, "company_settings", None)
         if manager is None or not hasattr(manager, "update_settings"):
-            raise Exception("Le gestionnaire des paramètres PDF de la base de données est indisponible.")
-
-        if self.current_stamp_id is not None and not self.save_current_stamp(show_message=False):
-            raise Exception("Echec de la sauvegarde du cachet selectionne.")
-
+            raise Exception("Enregistrement en base indisponible.")
         self.sync_settings()
-        banner_bytes = self.new_image_bytes
-        if banner_bytes is None and not self.clear_banner_on_save:
-            banner_bytes = self.local_store.load_banner_bytes(self.settings)
-
-        success = manager.update_settings(
-            dict(self.settings),
+        banner_bytes = None if self.clear_banner_on_save else self.local_store.load_banner_bytes(self.settings)
+        if not manager.update_settings(
+            copy.deepcopy(self.settings),
             bytes(banner_bytes) if banner_bytes else None,
             clear_banner=self.clear_banner_on_save,
-        )
-        if not success:
+        ):
             raise Exception("Échec de l'enregistrement des paramètres PDF dans la base de données.")
 
     def init_ui(self):
         main_layout = QHBoxLayout(self)
-        main_layout.setSpacing(15)
+        main_layout.setSpacing(14)
 
         control_panel = QWidget()
-        control_panel.setMinimumWidth(340)
+        control_panel.setMinimumWidth(360)
         vbox = QVBoxLayout(control_panel)
 
         self.tabs = QTabWidget()
-        tabs = self.tabs
-        tabs.tabBar().hide()
-
+        self.tabs.tabBar().hide()
         self._form_label_bindings = []
 
-        # TAB 1: IDENTITÉ, FORMAT & IMAGE
+        # ------------------------------------------------------------------
+        # TAB 1 : IDENTITÉ, FORMAT, BANNIÈRE & CACHET
+        # ------------------------------------------------------------------
         self._tab_branding = QScrollArea()
+        self._tab_branding.setWidgetResizable(True)
         branding_content = QWidget()
         self._branding_form = QFormLayout(branding_content)
 
@@ -650,47 +215,41 @@ class PdfConfigWidget(QWidget):
         self.cbo_paper_size.setMinimumHeight(34)
         self.cbo_paper_size.addItem("A4", "A4")
         self.cbo_paper_size.addItem("A5", "A5")
-        idx_p = self.cbo_paper_size.findData(normalize_paper_size(self.settings.get("document_paper_size")))
-        if idx_p >= 0:
-            self.cbo_paper_size.setCurrentIndex(idx_p)
         self.cbo_paper_size.currentIndexChanged.connect(self.sync_settings)
 
         self.cbo_doc_lang = QComboBox()
         self.cbo_doc_lang.setMinimumHeight(34)
         self.cbo_doc_lang.addItem("FR", "fr")
         self.cbo_doc_lang.addItem("AR", "ar")
-        idx_d = self.cbo_doc_lang.findData(normalize_doc_language(self.settings.get("document_language")))
-        if idx_d >= 0:
-            self.cbo_doc_lang.setCurrentIndex(idx_d)
         self.cbo_doc_lang.currentIndexChanged.connect(self.sync_settings)
 
         self._add_i18n_row(self._branding_form, self.cbo_paper_size, "settings.pdf.paper_size_label")
         self._add_i18n_row(self._branding_form, self.cbo_doc_lang, "settings.pdf.doc_lang_label")
-        self._branding_form.addRow(QLabel(""))
 
         self.btn_color = QPushButton()
+        self.btn_color.clicked.connect(self.choose_color)
         self.color_preview = QFrame()
-        self.color_preview.setFixedSize(50, 20)
-        self.color_preview.setStyleSheet(f"background-color: {self.settings.get('theme_color', '#0b666a')}; border: 1px solid gray;")
-
-        self.btn_banner = QPushButton()
-        self.lbl_path = QLabel(
-            tr("settings.pdf.identity.local_image_loaded")
-            if not self.banner_pixmap.isNull()
-            else tr("settings.pdf.identity.no_image")
-        )
-        self.lbl_path.setStyleSheet("color: #2c3e50; font-weight: bold; font-size: 10px;")
-
-        self.sp_banner_total_h = self._create_spin(1.0, 15.0, self.settings.get('banner_height_cm', 4.8))
-        self.sp_img_x = self._create_spin(-5.0, 21.0, self.settings.get('banner_img_x_cm', 0.0))
-        self.sp_img_y = self._create_spin(-5.0, 10.0, self.settings.get('banner_img_y_cm', 0.0))
-        self.sp_img_w = self._create_spin(1.0, 30.0, self.settings.get('banner_img_w_cm', 21.0))
-        self.sp_img_h = self._create_spin(1.0, 15.0, self.settings.get('banner_img_h_cm', 4.8))
-
+        self.color_preview.setFixedSize(56, 22)
         self._add_i18n_row(self._branding_form, self.btn_color, "settings.pdf.identity.color_label")
         self._add_i18n_row(self._branding_form, self.color_preview, "settings.pdf.identity.color_preview")
-        self._branding_form.addRow(QLabel(""))
-        self._add_i18n_row(self._branding_form, self.btn_banner, "settings.pdf.identity.banner_image_label")
+
+        self.btn_banner = QPushButton()
+        self.btn_banner.clicked.connect(self.upload_banner)
+        self.btn_clear_banner = QPushButton()
+        self.btn_clear_banner.clicked.connect(self.clear_banner)
+        banner_btns = QHBoxLayout()
+        banner_btns.addWidget(self.btn_banner, 1)
+        banner_btns.addWidget(self.btn_clear_banner)
+        self.lbl_path = QLabel()
+        self.lbl_path.setStyleSheet("color: #475569; font-weight: 600; font-size: 11px;")
+
+        self.sp_banner_total_h = self._create_spin(1.0, 12.0, self.settings.get("banner_height_cm", 3.5))
+        self.sp_img_x = self._create_spin(-5.0, 21.0, self.settings.get("banner_img_x_cm", 0.0))
+        self.sp_img_y = self._create_spin(-5.0, 10.0, self.settings.get("banner_img_y_cm", 0.0))
+        self.sp_img_w = self._create_spin(1.0, 30.0, self.settings.get("banner_img_w_cm", 21.0))
+        self.sp_img_h = self._create_spin(1.0, 12.0, self.settings.get("banner_img_h_cm", 3.5))
+
+        self._add_i18n_row(self._branding_form, banner_btns, "settings.pdf.identity.banner_image_label")
         self._branding_form.addRow("", self.lbl_path)
         self._add_i18n_row(self._branding_form, self.sp_banner_total_h, "settings.pdf.identity.banner_height_label")
         self._add_i18n_row(self._branding_form, self.sp_img_x, "settings.pdf.identity.img_x_label")
@@ -698,748 +257,510 @@ class PdfConfigWidget(QWidget):
         self._add_i18n_row(self._branding_form, self.sp_img_w, "settings.pdf.identity.img_w_label")
         self._add_i18n_row(self._branding_form, self.sp_img_h, "settings.pdf.identity.img_h_label")
 
-        self._tab_branding.setWidget(branding_content)
-        self._tab_branding.setWidgetResizable(True)
-        tabs.addTab(self._tab_branding, "")
-
-        # TAB 2: TEXTES BL
-        self._tab_bl = QScrollArea()
-        bl_content = QWidget()
-        self._bl_form = QFormLayout(bl_content)
-
-        self.edit_title_bl = QLineEdit(self.settings.get('doc_title_bl', ''))
-        self.edit_dest_bl = QLineEdit(self.settings.get('dest_label_bl', ''))
-        self.edit_qty_bl = QLineEdit(self.settings.get('qty_header_bl', ''))
-        self.edit_tot_bl = QLineEdit(self.settings.get('total_label_bl', ''))
-
-        for field, key in zip(
-            (self.edit_title_bl, self.edit_dest_bl, self.edit_qty_bl, self.edit_tot_bl),
-            ("settings.pdf.docs.title_label", "settings.pdf.docs.dest_label", "settings.pdf.docs.qty_label", "settings.pdf.docs.total_label"),
-        ):
-            self._add_i18n_row(self._bl_form, field, key)
-
-        self._tab_bl.setWidget(bl_content)
-        self._tab_bl.setWidgetResizable(True)
-        tabs.addTab(self._tab_bl, "")
-
-        # TAB 3: TEXTES RETOUR
-        self._tab_rt = QScrollArea()
-        rt_content = QWidget()
-        self._rt_form = QFormLayout(rt_content)
-
-        self.edit_title_rt = QLineEdit(self.settings.get('doc_title_rt', ''))
-        self.edit_dest_rt = QLineEdit(self.settings.get('dest_label_rt', ''))
-        self.edit_qty_rt = QLineEdit(self.settings.get('qty_header_rt', ''))
-        self.edit_tot_rt = QLineEdit(self.settings.get('total_label_rt', ''))
-
-        for field, key in zip(
-            (self.edit_title_rt, self.edit_dest_rt, self.edit_qty_rt, self.edit_tot_rt),
-            ("settings.pdf.docs.title_label", "settings.pdf.docs.dest_label", "settings.pdf.docs.qty_label", "settings.pdf.docs.total_label"),
-        ):
-            self._add_i18n_row(self._rt_form, field, key)
-
-        self._tab_rt.setWidget(rt_content)
-        self._tab_rt.setWidgetResizable(True)
-        tabs.addTab(self._tab_rt, "")
-
-        # TAB 4: POSITIONS
-        self._tab_pos = QScrollArea()
-        pos_content = QWidget()
-        self._pos_form = QFormLayout(pos_content)
-
-        self.edit_bank = QLineEdit(self.settings.get('bank_name', ''))
-        self.edit_rib = QLineEdit(self.settings.get('bank_acc', ''))
-        self.sp_bank_y = self._create_spin(0, 25, self.settings.get('bank_y_offset_cm', 6.6))
-        self.sp_header_x = self._create_spin(0, 21, self.settings.get('header_info_x_cm', 1.0))
-        self.sp_header_y = self._create_spin(0, 29, self.settings.get('header_info_y_cm', 5.4))
-        self.sp_header_w = self._create_spin(3, 15, self.settings.get('header_info_w_cm', 9.5))
-        self.sp_date_x = self._create_spin(0, 21, self.settings.get('creation_date_x_cm', 1.0))
-        self.sp_date_y = self._create_spin(0, 29, self.settings.get('creation_date_y_cm', 9.3))
-
-        self.sp_table_x = self._create_spin(0, 3, self.settings.get('table_start_x_cm', 1.0))
-        self.sp_dest_x = self._create_spin(0, 21, self.settings.get('dest_box_x_cm', 11.5))
-        self.sp_dest_y = self._create_spin(0, 29, self.settings.get('dest_box_y_cm', 5.4))
-        self.sp_dest_w = self._create_spin(1, 15, self.settings.get('dest_box_w_cm', 8.0))
-        self.sp_dest_h = self._create_spin(2.5, 12, self.settings.get('dest_box_h_cm', 6.5))
-        self.chk_partner_name = QCheckBox()
-        self.chk_partner_contact_person = QCheckBox()
-        self.chk_partner_phone = QCheckBox()
-        self.chk_partner_email = QCheckBox()
-        self.chk_partner_website = QCheckBox()
-        self.chk_partner_address_line1 = QCheckBox()
-        self.chk_partner_address_line2 = QCheckBox()
-        self.chk_partner_postal_code = QCheckBox()
-        self.chk_partner_city = QCheckBox()
-        self.chk_partner_type = QCheckBox()
-        self.chk_partner_agrement = QCheckBox()
-        self.chk_partner_tax_id = QCheckBox()
-        self.chk_partner_commercial_reg = QCheckBox()
-        self.chk_partner_bank_name = QCheckBox()
-        self.chk_partner_iban = QCheckBox()
-        self.partner_detail_checkboxes = (
-            ("partner_show_name", self.chk_partner_name),
-            ("partner_show_contact_person", self.chk_partner_contact_person),
-            ("partner_show_phone", self.chk_partner_phone),
-            ("partner_show_email", self.chk_partner_email),
-            ("partner_show_website", self.chk_partner_website),
-            ("partner_show_address_line1", self.chk_partner_address_line1),
-            ("partner_show_address_line2", self.chk_partner_address_line2),
-            ("partner_show_postal_code", self.chk_partner_postal_code),
-            ("partner_show_city", self.chk_partner_city),
-            ("partner_show_type", self.chk_partner_type),
-            ("partner_show_agrement", self.chk_partner_agrement),
-            ("partner_show_tax_id", self.chk_partner_tax_id),
-            ("partner_show_commercial_reg", self.chk_partner_commercial_reg),
-            ("partner_show_bank_name", self.chk_partner_bank_name),
-            ("partner_show_iban", self.chk_partner_iban),
-        )
-        for setting_name, checkbox in self.partner_detail_checkboxes:
-            checkbox.setChecked(self._setting_enabled(self.settings, setting_name, True))
-        self.sp_table_y = self._create_spin(5, 20, self.settings.get('table_start_y_cm', 10.5))
-        self.sp_footer_y = self._create_spin(0, 10, self.settings.get('footer_y_offset_cm', 1.5))
-        self.sp_footer_h = self._create_spin(1, 15, self.settings.get('footer_height_cm', 2.5))
-        self.sp_footer_left_x = self._create_spin(0, 21, self.settings.get('footer_left_x_cm', 1.0))
-        self.sp_footer_right_x = self._create_spin(0, 21, self.settings.get('footer_right_x_cm', 12.0))
-        self.sp_footer_stamp_gap = self._create_spin(0, 5, self.settings.get('footer_stamp_gap_cm', 0.3))
-        self.sp_footer_stamp_w = self._create_spin(1, 21, self.settings.get('footer_stamp_area_w_cm', 6.0))
-        self.sp_footer_stamp_h = self._create_spin(1, 15, self.settings.get('footer_stamp_area_h_cm', 3.5))
-
-        self._lbl_sec_header = QLabel()
-        self._lbl_sec_table = QLabel()
-        self._lbl_sec_dest = QLabel()
-        self._lbl_sec_dest_fields = QLabel()
-
-        self._add_i18n_row(self._pos_form, self.edit_bank, "settings.pdf.layout.bank_name")
-        self._add_i18n_row(self._pos_form, self.edit_rib, "settings.pdf.layout.bank_rib")
-        self._add_i18n_row(self._pos_form, self.sp_bank_y, "settings.pdf.layout.bank_y")
-        self._pos_form.addRow(self._lbl_sec_header)
-        self._add_i18n_row(self._pos_form, self.sp_header_x, "settings.pdf.layout.header_x")
-        self._add_i18n_row(self._pos_form, self.sp_header_y, "settings.pdf.layout.header_y")
-        self._add_i18n_row(self._pos_form, self.sp_header_w, "settings.pdf.layout.header_w")
-        self._add_i18n_row(self._pos_form, self.sp_date_x, "settings.pdf.layout.date_x")
-        self._add_i18n_row(self._pos_form, self.sp_date_y, "settings.pdf.layout.date_y")
-        self._pos_form.addRow(self._lbl_sec_table)
-        self._add_i18n_row(self._pos_form, self.sp_table_x, "settings.pdf.layout.table_x")
-        self._add_i18n_row(self._pos_form, self.sp_table_y, "settings.pdf.layout.table_y")
-        self._pos_form.addRow(self._lbl_sec_dest)
-        self._add_i18n_row(self._pos_form, self.sp_dest_x, "settings.pdf.layout.dest_x")
-        self._add_i18n_row(self._pos_form, self.sp_dest_y, "settings.pdf.layout.dest_y")
-        self._add_i18n_row(self._pos_form, self.sp_dest_w, "settings.pdf.layout.dest_w")
-        self._add_i18n_row(self._pos_form, self.sp_dest_h, "settings.pdf.layout.dest_h")
-        self._pos_form.addRow(self._lbl_sec_dest_fields)
-        for _sn, chk in self.partner_detail_checkboxes:
-            self._add_i18n_row(self._pos_form, chk, "settings.pdf.layout.show_prefix")
-
-        self._tab_pos.setWidget(pos_content)
-        self._tab_pos.setWidgetResizable(True)
-        tabs.addTab(self._tab_pos, "")
-
-        # TAB 5: SIGNATURES
-        self._tab_sig = QScrollArea()
-        sig_content = QWidget()
-        self._sig_form = QFormLayout(sig_content)
-
-        self.edit_fl_bl = QLineEdit(self.settings.get('footer_left_bl', ''))
-        self.edit_fr_bl = QLineEdit(self.settings.get('footer_right_bl', ''))
-        self.edit_fl_rt = QLineEdit(self.settings.get('footer_left_rt', ''))
-        self.edit_fr_rt = QLineEdit(self.settings.get('footer_right_rt', ''))
-
-        self._lbl_sig_sec_bl = QLabel()
-        self._lbl_sig_sec_rt = QLabel()
-        self._lbl_sig_sec_pos = QLabel()
-        self._lbl_sig_sec_stamp = QLabel()
-
-        self._sig_form.addRow(self._lbl_sig_sec_bl)
-        self._add_i18n_row(self._sig_form, self.edit_fl_bl, "settings.pdf.signatures.sig_left")
-        self._add_i18n_row(self._sig_form, self.edit_fr_bl, "settings.pdf.signatures.sig_right")
-        self._sig_form.addRow(self._lbl_sig_sec_rt)
-        self._add_i18n_row(self._sig_form, self.edit_fl_rt, "settings.pdf.signatures.sig_left")
-        self._add_i18n_row(self._sig_form, self.edit_fr_rt, "settings.pdf.signatures.sig_right")
-        self._sig_form.addRow(self._lbl_sig_sec_pos)
-        self._add_i18n_row(self._sig_form, self.sp_footer_left_x, "settings.pdf.signatures.sig_left_x")
-        self._add_i18n_row(self._sig_form, self.sp_footer_right_x, "settings.pdf.signatures.sig_right_x")
-        self._add_i18n_row(self._sig_form, self.sp_footer_y, "settings.pdf.signatures.sig_y_offset")
-        self._add_i18n_row(self._sig_form, self.sp_footer_h, "settings.pdf.signatures.sig_height")
-        self._sig_form.addRow(self._lbl_sig_sec_stamp)
-        self._add_i18n_row(self._sig_form, self.sp_footer_stamp_gap, "settings.pdf.signatures.stamp_gap")
-        self._add_i18n_row(self._sig_form, self.sp_footer_stamp_w, "settings.pdf.signatures.stamp_w")
-        self._add_i18n_row(self._sig_form, self.sp_footer_stamp_h, "settings.pdf.signatures.stamp_h")
-
-        self._tab_sig.setWidget(sig_content)
-        self._tab_sig.setWidgetResizable(True)
-        tabs.addTab(self._tab_sig, "")
-
-        # TAB 6: BIBLIOTHEQUE DES CACHETS PNG
-        self._tab_stamps = QWidget()
-        stamps_layout = QVBoxLayout(self._tab_stamps)
-        self._stamps_group = QGroupBox()
-        stamps_group_layout = QVBoxLayout(self._stamps_group)
-
-        stamps_top = QHBoxLayout()
-        self.list_stamps = QListWidget()
-        self.list_stamps.setMinimumHeight(135)
-
-        self.stamp_preview = QLabel()
-        self.stamp_preview.setAlignment(Qt.AlignCenter)
-        self.stamp_preview.setMinimumSize(180, 130)
-        self.stamp_preview.setStyleSheet(
-            "border: 1px dashed #95a5a6; background: #f8f9f9; padding: 8px;"
-        )
-        stamps_top.addWidget(self.list_stamps, stretch=1)
-        stamps_top.addWidget(self.stamp_preview)
-        stamps_group_layout.addLayout(stamps_top)
-
-        stamps_actions = QHBoxLayout()
+        # Cachet magasin
+        self.cbo_stamps = QComboBox()
+        self.cbo_stamps.setMinimumHeight(32)
         self.btn_add_stamp = QPushButton()
-        self.btn_delete_stamp = QPushButton()
-        self.btn_deactivate_stamp = QPushButton()
+        self.btn_add_stamp.clicked.connect(self.add_stamp_flow)
         self.btn_activate_stamp = QPushButton()
-        from ui.theme_tokens import PRIMARY_CTA_QSS, DANGER_OUTLINE_QSS
-        self.btn_delete_stamp.setMinimumHeight(32)
-        self.btn_delete_stamp.setStyleSheet(DANGER_OUTLINE_QSS)
-        self.btn_activate_stamp.setMinimumHeight(32)
-        self.btn_activate_stamp.setStyleSheet(PRIMARY_CTA_QSS)
-        stamps_actions.addWidget(self.btn_add_stamp)
-        stamps_actions.addWidget(self.btn_delete_stamp)
-        stamps_actions.addWidget(self.btn_activate_stamp)
-        stamps_actions.addWidget(self.btn_deactivate_stamp)
-        stamps_group_layout.addLayout(stamps_actions)
+        self.btn_activate_stamp.clicked.connect(self.activate_selected_stamp)
+        self.btn_del_stamp = QPushButton()
+        self.btn_del_stamp.clicked.connect(self.delete_selected_stamp)
 
-        self.edit_stamp_name = QLineEdit()
-        self.lbl_stamp_file = QLabel(tr("settings.pdf.stamps.no_file"))
-        self.lbl_stamp_file.setWordWrap(True)
-        self.sp_stamp_x = self._create_spin(0, 21, 13.0)
-        self.sp_stamp_y = self._create_spin(0, 29.7, 22.0)
-        self.sp_stamp_w = self._create_spin(0.5, 21, 4.0)
-        self.sp_stamp_h = self._create_spin(0.5, 29.7, 4.0)
-        self.btn_add_stamp.setEnabled(self.can_manage_stamps)
-        self.btn_delete_stamp.setEnabled(self.can_manage_stamps)
+        stamp_btns = QHBoxLayout()
+        stamp_btns.addWidget(self.btn_add_stamp)
+        stamp_btns.addWidget(self.btn_activate_stamp)
+        stamp_btns.addWidget(self.btn_del_stamp)
 
-        self._stamp_form = QFormLayout()
-        self._lbl_stamp_place_note = QLabel()
-        self._add_i18n_row(self._stamp_form, self.edit_stamp_name, "settings.pdf.stamps.name_label")
-        self._add_i18n_row(self._stamp_form, self.lbl_stamp_file, "settings.pdf.stamps.file_label")
-        self._stamp_form.addRow(self._lbl_stamp_place_note)
-        self._add_i18n_row(self._stamp_form, self.sp_stamp_w, "settings.pdf.stamps.width_label")
-        self._add_i18n_row(self._stamp_form, self.sp_stamp_h, "settings.pdf.stamps.height_label")
-        stamps_group_layout.addLayout(self._stamp_form)
+        self._add_i18n_row(self._branding_form, self.cbo_stamps, "settings.pdf.stamps.saved_label")
+        self._branding_form.addRow("", stamp_btns)
+        for btn in (self.btn_add_stamp, self.btn_activate_stamp, self.btn_del_stamp):
+            btn.setEnabled(self.can_manage_stamps)
 
-        stamps_layout.addWidget(self._stamps_group)
-        self._lbl_stamps_shared_hint = QLabel()
-        self._lbl_stamps_shared_hint.setWordWrap(True)
-        stamps_layout.addWidget(self._lbl_stamps_shared_hint)
-        stamps_layout.addStretch()
-        tabs.addTab(self._tab_stamps, "")
+        self._tab_branding.setWidget(branding_content)
+        self.tabs.addTab(self._tab_branding, "")
 
-        # TAB 7: ÉDITEUR VISUEL (WYSIWYG)
-        self._tab_wy = QWidget()
-        wy_layout = QVBoxLayout(self._tab_wy)
-        self._wy_lbl = QLabel()
-        self._wy_lbl.setWordWrap(True)
-        self._wy_lbl.setAlignment(Qt.AlignCenter)
+        # ------------------------------------------------------------------
+        # TAB 2 : PROGRAMMATION PAR TYPE DE BON (PC, PL, CR, VER, BS, BRG, SAV)
+        # ------------------------------------------------------------------
+        self._tab_types = QScrollArea()
+        self._tab_types.setWidgetResizable(True)
+        types_content = QWidget()
+        self._types_form = QFormLayout(types_content)
 
-        from ui.theme_tokens import PRIMARY_CTA_QSS
-        self.btn_open_visual = QPushButton()
-        self.btn_open_visual.setMinimumHeight(46)
-        self.btn_open_visual.setStyleSheet(PRIMARY_CTA_QSS)
-        self.btn_open_visual.setCursor(Qt.PointingHandCursor)
-        self.btn_open_visual.clicked.connect(self.open_visual_editor_dialog)
+        self.cbo_doc_type = QComboBox()
+        self.cbo_doc_type.setMinimumHeight(36)
+        for dt_key in PDF_DOC_TYPE_SPECS.keys():
+            self.cbo_doc_type.addItem(dt_key, dt_key)
+        self.cbo_doc_type.currentIndexChanged.connect(self._on_doc_type_changed)
 
-        wy_layout.addStretch()
-        wy_layout.addWidget(self._wy_lbl)
-        wy_layout.addWidget(self.btn_open_visual)
-        wy_layout.addStretch()
+        self.edit_type_title = QLineEdit()
+        self.edit_type_badge = QLineEdit()
+        self.edit_type_badge.setMaxLength(8)
 
-        tabs.addTab(self._tab_wy, "")
+        self.btn_type_color = QPushButton()
+        self.btn_type_color.clicked.connect(self._choose_type_color)
+        self.type_color_preview = QFrame()
+        self.type_color_preview.setFixedSize(56, 22)
+        type_color_row = QHBoxLayout()
+        type_color_row.addWidget(self.type_color_preview)
+        type_color_row.addWidget(self.btn_type_color, 1)
 
-        vbox.addWidget(tabs)
+        self.cbo_type_paper = QComboBox()
+        self.cbo_type_paper.addItem("", "")
+        self.cbo_type_paper.addItem("A4", "A4")
+        self.cbo_type_paper.addItem("A5", "A5")
 
-        # Aperçu en temps réel
-        self._preview_group = QGroupBox()
-        preview_layout = QVBoxLayout(self._preview_group)
+        self.cbo_type_lang = QComboBox()
+        self.cbo_type_lang.addItem("", "")
+        self.cbo_type_lang.addItem("FR", "fr")
+        self.cbo_type_lang.addItem("AR", "ar")
 
-        # Toggle BL / Retour
-        toggle_layout = QHBoxLayout()
-        self.rb_bl = QRadioButton()
-        self.rb_rt = QRadioButton()
-        self.rb_bl.setChecked(True)
-        toggle_group = QButtonGroup(self)
-        toggle_group.addButton(self.rb_bl)
-        toggle_group.addButton(self.rb_rt)
-        toggle_layout.addWidget(self.rb_bl)
-        toggle_layout.addWidget(self.rb_rt)
-        toggle_layout.addStretch()
+        self.chk_type_barcode = QCheckBox()
+        self.chk_type_barcode_text = QCheckBox()
+        self.chk_type_phone = QCheckBox()
+        self.chk_type_addr = QCheckBox()
+        self.chk_type_reste = QCheckBox()
+        self.chk_type_store_stamp = QCheckBox()
+        self.chk_type_client_sig = QCheckBox()
+        self.edit_type_store_sig = QLineEdit()
 
-        preview_layout.addLayout(toggle_layout)
+        self._add_i18n_row(self._types_form, self.cbo_doc_type, "settings.pdf.types.select_type")
+        self._add_i18n_row(self._types_form, self.edit_type_badge, "settings.pdf.types.badge_code")
+        self._add_i18n_row(self._types_form, self.edit_type_title, "settings.pdf.types.custom_title")
+        self._add_i18n_row(self._types_form, type_color_row, "settings.pdf.types.accent_color")
+        self._add_i18n_row(self._types_form, self.cbo_type_paper, "settings.pdf.types.paper_override")
+        self._add_i18n_row(self._types_form, self.cbo_type_lang, "settings.pdf.types.lang_override")
+        self._types_form.addRow(self.chk_type_barcode)
+        self._types_form.addRow(self.chk_type_barcode_text)
+        self._types_form.addRow(self.chk_type_phone)
+        self._types_form.addRow(self.chk_type_addr)
+        self._types_form.addRow(self.chk_type_reste)
+        self._types_form.addRow(self.chk_type_store_stamp)
+        self._types_form.addRow(self.chk_type_client_sig)
+        self._add_i18n_row(self._types_form, self.edit_type_store_sig, "settings.pdf.types.store_sig_label")
 
-        self.preview_canvas = LivePreviewCanvas(self.settings)
-        self.preview_canvas.banner_pixmap = self.banner_pixmap
-        preview_layout.addWidget(self.preview_canvas)
+        for w in (self.edit_type_title, self.edit_type_badge, self.edit_type_store_sig):
+            w.textChanged.connect(self._on_type_field_changed)
+        for cbo in (self.cbo_type_paper, self.cbo_type_lang):
+            cbo.currentIndexChanged.connect(self._on_type_field_changed)
+        for chk in (
+            self.chk_type_barcode,
+            self.chk_type_barcode_text,
+            self.chk_type_phone,
+            self.chk_type_addr,
+            self.chk_type_reste,
+            self.chk_type_store_stamp,
+            self.chk_type_client_sig,
+        ):
+            chk.stateChanged.connect(self._on_type_field_changed)
 
-        main_layout.addWidget(control_panel)
-        main_layout.addWidget(self._preview_group, stretch=1)
+        self._tab_types.setWidget(types_content)
+        self.tabs.addTab(self._tab_types, "")
 
-        self._connect_signals()
-        self.btn_color.clicked.connect(self.pick_color)
-        self.btn_banner.clicked.connect(self.pick_banner)
-        self.btn_add_stamp.clicked.connect(self.add_stamp)
-        self.btn_delete_stamp.clicked.connect(self.delete_stamp)
-        self.btn_activate_stamp.clicked.connect(self.activate_stamp)
-        self.btn_deactivate_stamp.clicked.connect(self.deactivate_stamp)
-        self.list_stamps.currentRowChanged.connect(self.on_stamp_selected)
-        for stamp_spin in (self.sp_stamp_x, self.sp_stamp_y, self.sp_stamp_w, self.sp_stamp_h):
-            stamp_spin.valueChanged.connect(self.update_stamp_preview)
-        self.rb_bl.toggled.connect(self.update_preview_mode)
+        vbox.addWidget(self.tabs)
 
-        self.sync_settings()
-        self.refresh_stamp_list()
+        # Save button (shown when embedded directly inside SettingsTab)
+        self.btn_save = QPushButton()
+        self.btn_save.setMinimumHeight(40)
+        self.btn_save.setStyleSheet(
+            "background-color: #007572; color: white; font-weight: bold; border-radius: 6px;"
+        )
+        self.btn_save.clicked.connect(self.save_settings)
+        vbox.addWidget(self.btn_save)
 
-    def _add_i18n_row(self, form, field, key):
+        # Live Preview
+        preview_panel = QWidget()
+        prev_layout = QVBoxLayout(preview_panel)
+        self.lbl_preview_title = QLabel()
+        self.lbl_preview_title.setAlignment(Qt.AlignCenter)
+        self.lbl_preview_title.setStyleSheet("font-weight: bold; font-size: 13px; color: #0F172A;")
+        self.preview_widget = PdfPreviewWidget(self)
+        prev_layout.addWidget(self.lbl_preview_title)
+        prev_layout.addWidget(self.preview_widget, 1)
+
+        main_layout.addWidget(control_panel, 2)
+        main_layout.addWidget(preview_panel, 3)
+
+        self.apply_settings_to_ui()
+        self.refresh_stamps_combo()
+        self._load_doc_type_fields(self._active_doc_type)
+
+    def _add_i18n_row(self, form_layout, field_or_layout, label_key):
         lbl = QLabel()
-        form.addRow(lbl, field)
-        self._form_label_bindings.append((lbl, key))
+        form_layout.addRow(lbl, field_or_layout)
+        self._form_label_bindings.append((lbl, label_key))
+        return lbl
+
+    def _create_spin(self, min_val, max_val, default_val):
+        sp = QDoubleSpinBox()
+        sp.setRange(min_val, max_val)
+        sp.setSingleStep(0.2)
+        sp.setValue(float(default_val))
+        sp.valueChanged.connect(self.sync_settings)
+        return sp
 
     def retranslate_ui(self):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
-
-        for tab_widget, key in (
-            (self._tab_branding, "settings.pdf.tabs.identity"),
-            (self._tab_bl, "settings.pdf.tabs.bl_texts"),
-            (self._tab_rt, "settings.pdf.tabs.rt_texts"),
-            (self._tab_pos, "settings.pdf.tabs.layout"),
-            (self._tab_sig, "settings.pdf.tabs.signatures"),
-            (self._tab_stamps, "settings.pdf.tabs.stamps"),
-            (self._tab_wy, "settings.pdf.tabs.visual_editor"),
-        ):
-            idx = self.tabs.indexOf(tab_widget)
-            if idx != -1:
-                self.tabs.setTabText(idx, tr(key))
-
-        # Tab 1: Identity & Format
-        self.cbo_paper_size.setItemText(0, tr("settings.pdf.paper_a4"))
-        self.cbo_paper_size.setItemText(1, tr("settings.pdf.paper_a5"))
-        self.cbo_doc_lang.setItemText(0, tr("settings.pdf.doc_lang_fr"))
-        self.cbo_doc_lang.setItemText(1, tr("settings.pdf.doc_lang_ar"))
-        self.btn_color.setText(tr("settings.pdf.identity.btn_color"))
-        self.btn_banner.setText(tr("settings.pdf.identity.btn_banner"))
-        if self.banner_pixmap.isNull():
-            self.lbl_path.setText(tr("settings.pdf.identity.no_image"))
-        elif self.lbl_path.text() in ("Image locale chargée", "تم تحميل صورة محلية"):
-            self.lbl_path.setText(tr("settings.pdf.identity.local_image_loaded"))
-
-        # Tab 4: Layout
-        self._lbl_sec_header.setText(tr("settings.pdf.layout.sec_header"))
-        self._lbl_sec_table.setText(tr("settings.pdf.layout.sec_table"))
-        self._lbl_sec_dest.setText(tr("settings.pdf.layout.sec_dest"))
-        self._lbl_sec_dest_fields.setText(tr("settings.pdf.layout.sec_dest_fields"))
-
-        partner_keys = (
-            (self.chk_partner_name, "settings.pdf.layout.partner_name"),
-            (self.chk_partner_contact_person, "settings.pdf.layout.partner_contact"),
-            (self.chk_partner_phone, "settings.pdf.layout.partner_phone"),
-            (self.chk_partner_email, "settings.pdf.layout.partner_email"),
-            (self.chk_partner_website, "settings.pdf.layout.partner_website"),
-            (self.chk_partner_address_line1, "settings.pdf.layout.partner_addr1"),
-            (self.chk_partner_address_line2, "settings.pdf.layout.partner_addr2"),
-            (self.chk_partner_postal_code, "settings.pdf.layout.partner_postal"),
-            (self.chk_partner_city, "settings.pdf.layout.partner_city"),
-            (self.chk_partner_type, "settings.pdf.layout.partner_type"),
-            (self.chk_partner_agrement, "settings.pdf.layout.partner_agrement"),
-            (self.chk_partner_tax_id, "settings.pdf.layout.partner_nif"),
-            (self.chk_partner_commercial_reg, "settings.pdf.layout.partner_rc"),
-            (self.chk_partner_bank_name, "settings.pdf.layout.partner_bank"),
-            (self.chk_partner_iban, "settings.pdf.layout.partner_iban"),
-        )
-        for chk, key in partner_keys:
-            chk.setText(tr(key))
-
-        # Tab 5: Signatures
-        self._lbl_sig_sec_bl.setText(tr("settings.pdf.signatures.sec_bl"))
-        self._lbl_sig_sec_rt.setText(tr("settings.pdf.signatures.sec_rt"))
-        self._lbl_sig_sec_pos.setText(tr("settings.pdf.signatures.sec_pos"))
-        self._lbl_sig_sec_stamp.setText(tr("settings.pdf.signatures.sec_stamp_zone"))
-
-        # Tab 6: Stamps
-        self._stamps_group.setTitle(tr("settings.pdf.stamps.group_title"))
-        self.list_stamps.setToolTip(tr("settings.pdf.stamps.list_tooltip"))
-        if self.current_stamp_id is None:
-            self.stamp_preview.setText(tr("settings.pdf.stamps.none_selected"))
-        self.btn_add_stamp.setText(tr("settings.pdf.stamps.btn_add"))
-        self.btn_delete_stamp.setText(tr("settings.pdf.stamps.btn_delete"))
-        self.btn_deactivate_stamp.setText(tr("settings.pdf.stamps.btn_deactivate"))
-        self.btn_activate_stamp.setText(tr("settings.pdf.stamps.btn_activate"))
-        if not self.can_manage_stamps:
-            permission_hint = tr("settings.pdf.stamps.permission_hint")
-            self.btn_add_stamp.setToolTip(permission_hint)
-            self.btn_delete_stamp.setToolTip(permission_hint)
-        self._lbl_stamp_place_note.setText(tr("settings.pdf.stamps.place_note"))
-        self._lbl_stamps_shared_hint.setText(tr("settings.pdf.stamps.shared_hint"))
+        self.tabs.setTabText(0, tr("settings.pdf.tabs.identity"))
+        self.tabs.setTabText(1, tr("settings.pdf.tabs.doc_types"))
+        self.btn_save.setText(tr("common.save"))
+        self.lbl_preview_title.setText(tr("settings.pdf.preview_title"))
 
         for lbl, key in self._form_label_bindings:
             lbl.setText(tr(key))
 
-        # Tab 7: WYSIWYG
-        self._wy_lbl.setText(tr("settings.pdf.visual.intro_html"))
-        self.btn_open_visual.setText(tr("settings.pdf.visual.btn_open"))
+        self.btn_color.setText(tr("settings.pdf.identity.btn_choose_color"))
+        self.btn_banner.setText(tr("settings.pdf.identity.btn_upload_banner"))
+        self.btn_clear_banner.setText(tr("settings.pdf.identity.btn_clear_banner"))
+        self.lbl_path.setText(
+            tr("settings.pdf.identity.local_image_loaded")
+            if not self.banner_pixmap.isNull()
+            else tr("settings.pdf.identity.no_image")
+        )
 
-        # Preview group
-        self._preview_group.setTitle(tr("settings.pdf.stamps.preview_title"))
-        self.rb_bl.setText(tr("settings.pdf.stamps.preview_bl"))
-        self.rb_rt.setText(tr("settings.pdf.stamps.preview_rt"))
+        self.btn_add_stamp.setText(tr("settings.pdf.stamps.btn_add"))
+        self.btn_activate_stamp.setText(tr("settings.pdf.stamps.btn_activate"))
+        self.btn_del_stamp.setText(tr("settings.pdf.stamps.btn_delete"))
 
-    def _create_spin(self, min_v, max_v, current_v):
-        sb = QDoubleSpinBox()
-        sb.setRange(min_v, max_v)
-        sb.setValue(float(current_v))
-        sb.setSingleStep(0.1)
-        sb.setSuffix(" cm")
-        return sb
+        # Translate document type selector labels
+        self.cbo_doc_type.blockSignals(True)
+        for i in range(self.cbo_doc_type.count()):
+            dt_key = self.cbo_doc_type.itemData(i)
+            badge = PDF_DOC_TYPE_SPECS.get(dt_key, {}).get("badge", dt_key)
+            self.cbo_doc_type.setItemText(i, f"[{badge}]  {tr(f'settings.pdf.types.name_{dt_key}')}")
+        self.cbo_doc_type.blockSignals(False)
 
-    def _connect_signals(self):
-        txt_widgets = [
-            self.edit_bank, self.edit_rib, self.edit_title_bl, self.edit_title_rt,
-            self.edit_dest_bl, self.edit_dest_rt, self.edit_qty_bl, self.edit_qty_rt,
-            self.edit_tot_bl, self.edit_tot_rt, self.edit_fl_bl, self.edit_fr_bl,
-            self.edit_fl_rt, self.edit_fr_rt
-        ]
-        for w in txt_widgets: w.textChanged.connect(self.sync_settings)
+        self.cbo_type_paper.setItemText(0, tr("settings.pdf.types.inherit_global"))
+        self.cbo_type_lang.setItemText(0, tr("settings.pdf.types.inherit_global"))
+        self.btn_type_color.setText(tr("settings.pdf.identity.btn_choose_color"))
 
-        spin_widgets = [
-            self.sp_banner_total_h, self.sp_img_x, self.sp_img_y, self.sp_img_w, self.sp_img_h,
-            self.sp_bank_y, self.sp_header_x, self.sp_header_y, self.sp_header_w,
-            self.sp_date_x, self.sp_date_y, self.sp_table_x,
-            self.sp_dest_x, self.sp_dest_y, self.sp_dest_w, self.sp_dest_h, self.sp_table_y,
-            self.sp_footer_y, self.sp_footer_h, self.sp_footer_left_x, self.sp_footer_right_x,
-            self.sp_footer_stamp_gap, self.sp_footer_stamp_w, self.sp_footer_stamp_h
-        ]
-        for s in spin_widgets: s.valueChanged.connect(self.sync_settings)
-        for setting_name, checkbox in self.partner_detail_checkboxes:
-            checkbox.stateChanged.connect(self.sync_settings)
+        self.chk_type_barcode.setText(tr("settings.pdf.types.chk_barcode"))
+        self.chk_type_barcode_text.setText(tr("settings.pdf.types.chk_barcode_text"))
+        self.chk_type_phone.setText(tr("settings.pdf.types.chk_phone"))
+        self.chk_type_addr.setText(tr("settings.pdf.types.chk_addr"))
+        self.chk_type_reste.setText(tr("settings.pdf.types.chk_reste"))
+        self.chk_type_store_stamp.setText(tr("settings.pdf.types.chk_store_stamp"))
+        self.chk_type_client_sig.setText(tr("settings.pdf.types.chk_client_sig"))
+        self.edit_type_title.setPlaceholderText(tr("settings.pdf.types.title_placeholder"))
+        self.edit_type_store_sig.setPlaceholderText(tr("settings.pdf.types.store_sig_placeholder"))
 
-    def open_visual_editor_dialog(self):
-        dialog = VisualPdfEditorDialog(self.settings, self)
-        dialog.settings_changed.connect(self.on_visual_editor_changed)
-        dialog.exec_()
+    def apply_settings_to_ui(self):
+        idx_p = self.cbo_paper_size.findData(normalize_paper_size(self.settings.get("document_paper_size")))
+        if idx_p >= 0:
+            self.cbo_paper_size.blockSignals(True)
+            self.cbo_paper_size.setCurrentIndex(idx_p)
+            self.cbo_paper_size.blockSignals(False)
 
-    def on_visual_editor_changed(self, new_settings):
-        # Update spinboxes from visual editor WITHOUT triggering a loop
-        self.settings.update(new_settings)
+        idx_d = self.cbo_doc_lang.findData(normalize_doc_language(self.settings.get("document_language")))
+        if idx_d >= 0:
+            self.cbo_doc_lang.blockSignals(True)
+            self.cbo_doc_lang.setCurrentIndex(idx_d)
+            self.cbo_doc_lang.blockSignals(False)
 
-        # Block signals temporarily
-        self.sp_header_x.blockSignals(True)
-        self.sp_header_y.blockSignals(True)
-        self.sp_header_w.blockSignals(True)
-        self.sp_date_x.blockSignals(True)
-        self.sp_date_y.blockSignals(True)
-        self.sp_table_x.blockSignals(True)
-        self.sp_dest_x.blockSignals(True)
-        self.sp_dest_y.blockSignals(True)
-        self.sp_dest_h.blockSignals(True)
-        self.sp_footer_left_x.blockSignals(True)
-        self.sp_footer_right_x.blockSignals(True)
+        t_col = str(self.settings.get("theme_color") or "#007572")
+        self.color_preview.setStyleSheet(f"background-color: {t_col}; border: 1px solid #94A3B8;")
 
-        self.sp_header_x.setValue(self.settings.get('header_info_x_cm', 1.0))
-        self.sp_header_y.setValue(self.settings.get('header_info_y_cm', 5.4))
-        self.sp_header_w.setValue(self.settings.get('header_info_w_cm', 9.5))
-        self.sp_date_x.setValue(self.settings.get('creation_date_x_cm', 1.0))
-        self.sp_date_y.setValue(self.settings.get('creation_date_y_cm', 9.3))
-        self.sp_table_x.setValue(self.settings.get('table_start_x_cm', 1.0))
-        self.sp_dest_x.setValue(self.settings.get('dest_box_x_cm', 11.5))
-        self.sp_dest_y.setValue(self.settings.get('dest_box_y_cm', 5.4))
-        self.sp_dest_h.setValue(self.settings.get('dest_box_h_cm', 6.5))
-        self.sp_footer_left_x.setValue(self.settings.get('footer_left_x_cm', 1.0))
-        self.sp_footer_right_x.setValue(self.settings.get('footer_right_x_cm', 12.0))
+        for sp, key in (
+            (self.sp_banner_total_h, "banner_height_cm"),
+            (self.sp_img_x, "banner_img_x_cm"),
+            (self.sp_img_y, "banner_img_y_cm"),
+            (self.sp_img_w, "banner_img_w_cm"),
+            (self.sp_img_h, "banner_img_h_cm"),
+        ):
+            sp.blockSignals(True)
+            sp.setValue(float(self.settings.get(key) or 0.0))
+            sp.blockSignals(False)
 
-        self.sp_header_x.blockSignals(False)
-        self.sp_header_y.blockSignals(False)
-        self.sp_header_w.blockSignals(False)
-        self.sp_date_x.blockSignals(False)
-        self.sp_date_y.blockSignals(False)
-        self.sp_table_x.blockSignals(False)
-        self.sp_dest_x.blockSignals(False)
-        self.sp_dest_y.blockSignals(False)
-        self.sp_dest_h.blockSignals(False)
-        self.sp_footer_left_x.blockSignals(False)
-        self.sp_footer_right_x.blockSignals(False)
+        self._load_doc_type_fields(self._active_doc_type)
 
-        # Update the live preview canvas
-        self.preview_canvas.settings = self.settings
-        self.preview_canvas.update()
-        self.settings_updated.emit(self.settings)
+    def _on_doc_type_changed(self):
+        dt_key = self.cbo_doc_type.currentData()
+        if dt_key:
+            self._active_doc_type = dt_key
+            self._load_doc_type_fields(dt_key)
+            self.preview_widget.update()
 
-    def pick_banner(self):
+    def _load_doc_type_fields(self, dt_key):
+        self._loading_type_fields = True
+        try:
+            cfg = self.settings.get("doc_types", {}).get(dt_key) or default_doc_type_config(dt_key)
+            self.edit_type_title.setText(str(cfg.get("title") or ""))
+            self.edit_type_badge.setText(str(cfg.get("badge_code") or PDF_DOC_TYPE_SPECS.get(dt_key, {}).get("badge", "")))
+            col = str(cfg.get("accent_color") or self.settings.get("theme_color") or "#007572")
+            self.type_color_preview.setStyleSheet(f"background-color: {col}; border: 1px solid #94A3B8;")
+
+            idx_p = self.cbo_type_paper.findData(str(cfg.get("paper_size") or ""))
+            self.cbo_type_paper.setCurrentIndex(max(0, idx_p))
+            idx_l = self.cbo_type_lang.findData(str(cfg.get("doc_language") or ""))
+            self.cbo_type_lang.setCurrentIndex(max(0, idx_l))
+
+            self.chk_type_barcode.setChecked(bool(cfg.get("show_barcode", True)))
+            self.chk_type_barcode_text.setChecked(bool(cfg.get("show_barcode_text", False)))
+            self.chk_type_phone.setChecked(bool(cfg.get("show_client_phone", True)))
+            self.chk_type_addr.setChecked(bool(cfg.get("show_delivery_address", True)))
+            self.chk_type_reste.setChecked(bool(cfg.get("show_reste_prominent", True)))
+            self.chk_type_store_stamp.setChecked(bool(cfg.get("show_store_stamp", True)))
+            self.chk_type_client_sig.setChecked(bool(cfg.get("show_client_signature", False)))
+            self.edit_type_store_sig.setText(str(cfg.get("store_sign_label") or ""))
+        finally:
+            self._loading_type_fields = False
+
+    def _on_type_field_changed(self):
+        if self._loading_type_fields:
+            return
+        dt_key = self._active_doc_type
+        dt_map = self.settings.setdefault("doc_types", {})
+        cur = dt_map.setdefault(dt_key, default_doc_type_config(dt_key))
+        cur["title"] = self.edit_type_title.text().strip()
+        cur["badge_code"] = self.edit_type_badge.text().strip().upper() or PDF_DOC_TYPE_SPECS.get(dt_key, {}).get("badge", "")
+        cur["paper_size"] = str(self.cbo_type_paper.currentData() or "")
+        cur["doc_language"] = str(self.cbo_type_lang.currentData() or "")
+        cur["show_barcode"] = self.chk_type_barcode.isChecked()
+        cur["show_barcode_text"] = self.chk_type_barcode_text.isChecked()
+        cur["show_client_phone"] = self.chk_type_phone.isChecked()
+        cur["show_delivery_address"] = self.chk_type_addr.isChecked()
+        cur["show_reste_prominent"] = self.chk_type_reste.isChecked()
+        cur["show_store_stamp"] = self.chk_type_store_stamp.isChecked()
+        cur["show_client_signature"] = self.chk_type_client_sig.isChecked()
+        cur["store_sign_label"] = self.edit_type_store_sig.text().strip()
+        self.preview_widget.update()
+
+    def _choose_type_color(self):
+        dt_key = self._active_doc_type
+        cur = self.settings.get("doc_types", {}).get(dt_key, {}).get("accent_color") or self.settings.get("theme_color", "#007572")
+        color = QColorDialog.getColor(QColor(cur), self)
+        if color.isValid():
+            hex_c = color.name()
+            self.settings.setdefault("doc_types", {}).setdefault(dt_key, default_doc_type_config(dt_key))["accent_color"] = hex_c
+            self.type_color_preview.setStyleSheet(f"background-color: {hex_c}; border: 1px solid #94A3B8;")
+            self.preview_widget.update()
+
+    def choose_color(self):
+        color = QColorDialog.getColor(QColor(self.settings.get("theme_color", "#007572")), self)
+        if color.isValid():
+            self.settings["theme_color"] = color.name()
+            self.color_preview.setStyleSheet(f"background-color: {color.name()}; border: 1px solid #94A3B8;")
+            self.preview_widget.update()
+
+    def upload_banner(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, tr("settings.pdf.identity.btn_banner"), "", "Images (*.png *.jpg *.jpeg)"
+            self, tr("settings.pdf.identity.choose_banner_title"), "", "Images (*.png *.jpg *.jpeg *.bmp)"
         )
         if path:
+            self.settings["banner_path"] = path
+            self.clear_banner_on_save = False
+            self.banner_pixmap.load(path)
             self.lbl_path.setText(os.path.basename(path))
-            try:
-                img = QImage(path)
-                if img.width() > 1500:
-                    img = img.scaledToWidth(1500, Qt.SmoothTransformation)
-                ba = QByteArray()
-                buffer = QBuffer(ba)
-                buffer.open(QIODevice.WriteOnly)
-                img.save(buffer, "JPEG", 85)
-                self.new_image_bytes = ba.data()
-                self.clear_banner_on_save = False
+            self.preview_widget.update()
 
-                self.banner_pixmap.loadFromData(self.new_image_bytes)
-                self.preview_canvas.banner_pixmap = self.banner_pixmap
-            except Exception as e:
-                logging.error(f"Error reading and compressing image: {e}")
-            self.sync_settings()
+    def clear_banner(self):
+        self.settings["banner_path"] = ""
+        self.clear_banner_on_save = True
+        self.banner_pixmap = QPixmap()
+        self.lbl_path.setText(tr("settings.pdf.identity.no_image"))
+        self.preview_widget.update()
 
-    def pick_color(self):
-        curr = self.settings.get('theme_color', "#0b666a")
-        c = QColorDialog.getColor(QColor(curr), self)
-        if c.isValid():
-            self.settings['theme_color'] = c.name()
-            self.color_preview.setStyleSheet(f"background-color: {c.name()}; border: 1px solid gray;")
-            self.sync_settings()
+    def refresh_stamps_combo(self):
+        self.cbo_stamps.clear()
+        for s in self.stamps:
+            sid = s.get("Stamp_ID") or s.get("id")
+            name = s.get("Stamp_Name") or s.get("name") or f"Cachet #{sid}"
+            active = " ✓" if self._stamp_is_active(s) else ""
+            self.cbo_stamps.addItem(f"{name}{active}", sid)
 
-    def update_preview_mode(self):
-        is_retour = self.rb_rt.isChecked()
-        self.preview_canvas.is_retour = is_retour
-        self.preview_canvas.update()
+    def add_stamp_flow(self):
+        if not self.can_manage_stamps:
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("settings.pdf.stamps.choose_title"), "", "Images (*.png *.jpg *.jpeg *.bmp)"
+        )
+        if not path:
+            return
+        name, ok = QInputDialog.getText(
+            self, tr("settings.pdf.stamps.name_title"), tr("settings.pdf.stamps.name_prompt"), text=os.path.splitext(os.path.basename(path))[0]
+        )
+        if not ok or not name.strip():
+            return
+        with open(path, "rb") as f:
+            raw = f.read()
+        manager = self._shared_stamp_manager()
+        if manager is not None and hasattr(manager, "add_stamp"):
+            manager.add_stamp(name.strip(), raw, make_active=True)
+        else:
+            self.local_store.add_stamp(name.strip(), raw, make_active=True)
+        self.stamps = self.load_stamps()
+        self.refresh_stamps_combo()
+        self.preview_widget.update()
+
+    def activate_selected_stamp(self):
+        sid = self.cbo_stamps.currentData()
+        if sid is None:
+            return
+        manager = self._shared_stamp_manager()
+        if manager is not None and hasattr(manager, "set_active_stamp"):
+            manager.set_active_stamp(sid)
+        else:
+            self.local_store.set_active_stamp(sid)
+        self.stamps = self.load_stamps()
+        self.refresh_stamps_combo()
+        self.preview_widget.update()
+
+    def delete_selected_stamp(self):
+        sid = self.cbo_stamps.currentData()
+        if sid is None:
+            return
+        manager = self._shared_stamp_manager()
+        if manager is not None and hasattr(manager, "delete_stamp"):
+            manager.delete_stamp(sid)
+        else:
+            self.local_store.delete_stamp(sid)
+        self.stamps = self.load_stamps()
+        self.refresh_stamps_combo()
+        self.preview_widget.update()
 
     def sync_settings(self):
-        self.settings.update({
-            "document_paper_size": self.cbo_paper_size.currentData() or "A4",
-            "document_language": self.cbo_doc_lang.currentData() or "fr",
-            "doc_title_bl": self.edit_title_bl.text(),
-            "dest_label_bl": self.edit_dest_bl.text(),
-            "qty_header_bl": self.edit_qty_bl.text(),
-            "total_label_bl": self.edit_tot_bl.text(),
-            "footer_left_bl": self.edit_fl_bl.text(),
-            "footer_right_bl": self.edit_fr_bl.text(),
+        self.settings["document_paper_size"] = normalize_paper_size(self.cbo_paper_size.currentData())
+        self.settings["document_language"] = normalize_doc_language(self.cbo_doc_lang.currentData())
+        self.settings["banner_height_cm"] = self.sp_banner_total_h.value()
+        self.settings["banner_img_x_cm"] = self.sp_img_x.value()
+        self.settings["banner_img_y_cm"] = self.sp_img_y.value()
+        self.settings["banner_img_w_cm"] = self.sp_img_w.value()
+        self.settings["banner_img_h_cm"] = self.sp_img_h.value()
+        self._on_type_field_changed()
+        self.preview_widget.update()
 
-            "doc_title_rt": self.edit_title_rt.text(),
-            "dest_label_rt": self.edit_dest_rt.text(),
-            "qty_header_rt": self.edit_qty_rt.text(),
-            "total_label_rt": self.edit_tot_rt.text(),
-            "footer_left_rt": self.edit_fl_rt.text(),
-            "footer_right_rt": self.edit_fr_rt.text(),
+    def save_settings(self):
+        self.sync_settings()
+        self.local_store.save_pdf(
+            self.settings,
+            banner_path=self.settings.get("banner_path") or None,
+            clear_banner=self.clear_banner_on_save,
+        )
+        self.clear_banner_on_save = False
+        try:
+            if getattr(self.data_manager, "company_settings", None) is not None:
+                self.save_settings_to_database()
+        except Exception:
+            pass
+        if isinstance(self.parent(), QWidget) and self.parent().__class__.__name__ == "SettingsTab":
+            QMessageBox.information(self, tr("common.success"), tr("settings.pdf.saved_ok"))
 
-            "banner_height_cm": self.sp_banner_total_h.value(),
-            "banner_img_x_cm": self.sp_img_x.value(),
-            "banner_img_y_cm": self.sp_img_y.value(),
-            "banner_img_w_cm": self.sp_img_w.value(),
-            "banner_img_h_cm": self.sp_img_h.value(),
-            "bank_name": self.edit_bank.text(),
-            "bank_acc": self.edit_rib.text(),
-            "bank_y_offset_cm": self.sp_bank_y.value(),
-            "header_info_x_cm": self.sp_header_x.value(),
-            "header_info_y_cm": self.sp_header_y.value(),
-            "header_info_w_cm": self.sp_header_w.value(),
-            "creation_date_x_cm": self.sp_date_x.value(),
-            "creation_date_y_cm": self.sp_date_y.value(),
-            "table_start_x_cm": self.sp_table_x.value(),
-            "dest_box_x_cm": self.sp_dest_x.value(),
-            "dest_box_y_cm": self.sp_dest_y.value(),
-            "dest_box_w_cm": self.sp_dest_w.value(),
-            "dest_box_h_cm": self.sp_dest_h.value(),
-            "partner_show_name": self.chk_partner_name.isChecked(),
-            "partner_show_contact_person": self.chk_partner_contact_person.isChecked(),
-            "partner_show_phone": self.chk_partner_phone.isChecked(),
-            "partner_show_email": self.chk_partner_email.isChecked(),
-            "partner_show_website": self.chk_partner_website.isChecked(),
-            "partner_show_address_line1": self.chk_partner_address_line1.isChecked(),
-            "partner_show_address_line2": self.chk_partner_address_line2.isChecked(),
-            "partner_show_postal_code": self.chk_partner_postal_code.isChecked(),
-            "partner_show_city": self.chk_partner_city.isChecked(),
-            "partner_show_type": self.chk_partner_type.isChecked(),
-            "partner_show_agrement": self.chk_partner_agrement.isChecked(),
-            "partner_show_tax_id": self.chk_partner_tax_id.isChecked(),
-            "partner_show_commercial_reg": self.chk_partner_commercial_reg.isChecked(),
-            "partner_show_bank_name": self.chk_partner_bank_name.isChecked(),
-            "partner_show_iban": self.chk_partner_iban.isChecked(),
-            "table_start_y_cm": self.sp_table_y.value(),
-            "footer_y_offset_cm": self.sp_footer_y.value(),
-            "footer_height_cm": self.sp_footer_h.value(),
-            "footer_left_x_cm": self.sp_footer_left_x.value(),
-            "footer_right_x_cm": self.sp_footer_right_x.value(),
-            "footer_stamp_gap_cm": self.sp_footer_stamp_gap.value(),
-            "footer_stamp_area_w_cm": self.sp_footer_stamp_w.value(),
-            "footer_stamp_area_h_cm": self.sp_footer_stamp_h.value()
-        })
-        self.preview_canvas.settings = self.settings
-        self.preview_canvas.update()
-        self.settings_updated.emit(self.settings)
 
-class LivePreviewCanvas(QWidget):
-    def __init__(self, settings):
-        super().__init__()
-        self.settings = settings
-        self.is_retour = False
-        self.active_stamp = None
-        self.active_stamp_pixmap = QPixmap()
-        self.setMinimumSize(320, 420)
+class PdfPreviewWidget(QWidget):
+    """Aperçu en direct du type de bon PDF sélectionné (bannière pleine largeur, grand badge type, Reste géant)."""
+
+    def __init__(self, parent_tab: PdfConfigWidget):
+        super().__init__(parent_tab)
+        self.parent_tab = parent_tab
+        self.setMinimumSize(420, 560)
 
     def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        s = self.settings
-        paper = normalize_paper_size(s.get("document_paper_size"))
-        doc_lang = normalize_doc_language(s.get("document_language"))
-        w_cm, h_cm = PAPER_DIMENSIONS_CM[paper]
-        page_w_mm = w_cm * 10.0
-        page_h_mm = h_cm * 10.0
-        sx = w_cm / 21.0
-        sy = h_cm / 29.7
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
 
-        scale = min(self.width() / page_w_mm, self.height() / page_h_mm) * 0.95
-        p.translate(self.width() / 2, self.height() / 2)
-        p.scale(scale, scale)
-        p.translate(-page_w_mm / 2, -page_h_mm / 2)
+        s = self.parent_tab.settings
+        dt_key = self.parent_tab._active_doc_type
+        dt_cfg = s.get("doc_types", {}).get(dt_key) or default_doc_type_config(dt_key)
+        paper = normalize_paper_size(dt_cfg.get("paper_size") or s.get("document_paper_size"))
+        lang = normalize_doc_language(dt_cfg.get("doc_language") or s.get("document_language"))
+        accent = QColor(str(dt_cfg.get("accent_color") or s.get("theme_color") or "#007572"))
 
-        # Draw paper
-        p.setBrush(Qt.white)
-        p.setPen(QPen(Qt.black, 0.2))
-        p.drawRect(0, 0, int(page_w_mm), int(page_h_mm))
+        page_w_cm, page_h_cm = (14.8, 21.0) if paper == "A5" else (21.0, 29.7)
+        margin_px = 18
+        avail_w = max(100, self.width() - 2 * margin_px)
+        avail_h = max(100, self.height() - 2 * margin_px)
+        scale = min(avail_w / page_w_cm, avail_h / page_h_cm)
 
-        color = QColor(s.get('theme_color', "#0b666a"))
-        total_h_mm = int(s.get('banner_height_cm', 4.8) * 10 * sy)
+        pw = page_w_cm * scale
+        ph = page_h_cm * scale
+        px0 = (self.width() - pw) / 2.0
+        py0 = (self.height() - ph) / 2.0
 
-        # Banner image
-        p.save()
-        p.setClipRect(0, 0, int(page_w_mm), total_h_mm)
-        pixmap = getattr(self, 'banner_pixmap', QPixmap())
-        if not pixmap.isNull():
-            img_x = int(s.get('banner_img_x_cm', 0.0) * 10 * sx)
-            img_y = int(s.get('banner_img_y_cm', 0.0) * 10 * sy)
-            img_w = int(s.get('banner_img_w_cm', 21.0) * 10 * sx)
-            img_h = int(s.get('banner_img_h_cm', 4.8) * 10 * sy)
-            p.drawPixmap(QRect(img_x, img_y, img_w, img_h), pixmap)
-        else:
-            p.setPen(QPen(Qt.lightGray, 0.5, Qt.DashLine))
-            p.drawRect(0, 0, int(page_w_mm), total_h_mm)
-            p.drawText(
-                QRect(0, 0, int(page_w_mm), total_h_mm),
-                Qt.AlignCenter,
-                f"{paper} ({doc_lang.upper()})",
+        # Page shadow & sheet
+        painter.fillRect(QRectF(px0 + 4, py0 + 4, pw, ph), QColor("#CBD5E1"))
+        painter.fillRect(QRectF(px0, py0, pw, ph), Qt.white)
+        painter.setPen(QPen(QColor("#94A3B8"), 1))
+        painter.drawRect(QRectF(px0, py0, pw, ph))
+
+        inner_pad = 0.7 * scale
+        cx = px0 + inner_pad
+        cy = py0 + inner_pad
+        cw = pw - 2 * inner_pad
+
+        # Optional banner
+        if not self.parent_tab.banner_pixmap.isNull():
+            bh = min(float(s.get("banner_height_cm", 3.5)) * scale, ph * 0.22)
+            painter.drawPixmap(QRectF(px0, py0, pw, bh).toRect(), self.parent_tab.banner_pixmap)
+            cy = py0 + bh + 0.3 * scale
+
+        # Full-width top header box
+        hdr_h = 3.2 * scale
+        painter.setPen(QPen(QColor("#CBD5E1"), 1))
+        painter.drawRect(QRectF(cx, cy, cw, hdr_h))
+        painter.fillRect(QRectF(cx, cy, cw, 3), accent)
+
+        # Big Type Badge (PC / PL / CR / VER / BS / BRG)
+        badge = str(dt_cfg.get("badge_code") or PDF_DOC_TYPE_SPECS.get(dt_key, {}).get("badge", "PC")).upper()
+        badge_w = cw * 0.16
+        badge_h = 1.15 * scale
+        bx = cx + 4 if lang == "ar" else cx + cw - badge_w - 4
+        painter.fillRect(QRectF(bx, cy + 6, badge_w, badge_h), QColor("#F8FAFC"))
+        painter.setPen(QPen(accent, 1.5))
+        painter.drawRect(QRectF(bx, cy + 6, badge_w, badge_h))
+        painter.setFont(QFont("Arial", max(10, int(1.0 * scale * 0.45)), QFont.Bold))
+        painter.drawText(QRectF(bx, cy + 6, badge_w, badge_h), Qt.AlignCenter, badge)
+
+        # Title bar
+        title_w = cw * 0.34
+        tx = bx + badge_w + 2 if lang == "ar" else bx - title_w - 2
+        title_txt = str(dt_cfg.get("title") or "").strip() or badge
+        painter.fillRect(QRectF(tx, cy + 6, title_w, badge_h), accent)
+        painter.setPen(Qt.white)
+        painter.setFont(QFont("Arial", max(8, int(0.6 * scale * 0.5)), QFont.Bold))
+        painter.drawText(QRectF(tx, cy + 6, title_w, badge_h), Qt.AlignCenter, title_txt)
+
+        # Clean Barcode (no N° bon under barcode unless show_barcode_text)
+        if dt_cfg.get("show_barcode", True):
+            bc_x = cx + 8 if lang == "ar" else cx + cw * 0.54
+            bc_y = cy + badge_h + 12
+            bc_w = cw * 0.42
+            bc_h = 1.1 * scale
+            painter.setPen(QPen(QColor("#0F172A"), 1.2))
+            for i in range(18):
+                bar_x = bc_x + (i * (bc_w / 18.0))
+                painter.drawLine(int(bar_x), int(bc_y), int(bar_x), int(bc_y + bc_h * 0.72))
+            if dt_cfg.get("show_barcode_text", False):
+                painter.setFont(QFont("Arial", 7))
+                painter.drawText(QRectF(bc_x, bc_y + bc_h * 0.72, bc_w, 12), Qt.AlignCenter, "3-BLV-2600001")
+
+        # Articles table placeholder
+        tbl_y = cy + hdr_h + 0.5 * scale
+        tbl_h = ph * 0.28
+        painter.fillRect(QRectF(cx, tbl_y, cw, 0.7 * scale), accent)
+        painter.setPen(QPen(QColor("#CBD5E1"), 1))
+        painter.drawRect(QRectF(cx, tbl_y, cw, tbl_h))
+
+        # Big RESTE À PAYER box
+        cur_y = tbl_y + tbl_h + 0.5 * scale
+        if dt_cfg.get("show_reste_prominent", True):
+            reste_w = cw * 0.68
+            reste_x = cx if lang == "ar" else cx + cw - reste_w
+            reste_h = 1.45 * scale
+            painter.fillRect(QRectF(reste_x, cur_y, reste_w, reste_h), QColor("#FEF2F2"))
+            painter.setPen(QPen(QColor("#DC2626"), 1.5))
+            painter.drawRect(QRectF(reste_x, cur_y, reste_w, reste_h))
+            painter.setFont(QFont("Arial", max(9, int(0.8 * scale * 0.5)), QFont.Bold))
+            reste_lbl = "الباقي للدفع : 45 000,00 دج" if lang == "ar" else "RESTE À PAYER : 45 000,00 DA"
+            painter.drawText(QRectF(reste_x + 6, cur_y, reste_w - 12, reste_h), Qt.AlignCenter, reste_lbl)
+            cur_y += reste_h + 0.5 * scale
+
+        # Store signature ONLY (no client signature by default)
+        if dt_cfg.get("show_store_stamp", True):
+            sig_lbl = str(dt_cfg.get("store_sign_label") or "").strip() or (
+                "ختم وتوقيع المحل" if lang == "ar" else "Cachet & Signature Magasin"
             )
-        p.restore()
-
-        # Get dynamic texts
-        title = s.get('doc_title_rt', 'BON DE RETOUR') if self.is_retour else s.get('doc_title_bl', 'BON DE LIVRAISON')
-        dest_label = s.get('dest_label_rt', 'Correspondant :') if self.is_retour else s.get('dest_label_bl', 'Correspondant :')
-        if str(dest_label).strip().lower() in {'destinataire :', 'destinataire:', 'retourné à (sous-traitant) :'}:
-            dest_label = 'Correspondant :'
-        f_left = s.get('footer_left_rt', 'Signature Magasin / Expéditeur') if self.is_retour else s.get('footer_left_bl', 'Responsable Stock')
-        f_right = s.get('footer_right_rt', 'Accusé de Réception (Fournisseur)') if self.is_retour else s.get('footer_right_bl', 'Accusé de réception (Client)')
-
-        # Title
-        p.setPen(color)
-        p.setFont(QFont("Arial", 6, QFont.Bold))
-        title_y = total_h_mm + 10
-        p.drawText(15, title_y, f"{title} N°: 2026/001")
-
-        # Bank
-        p.setPen(Qt.black)
-        p.setFont(QFont("Arial", 3.5))
-        bank_y = int(s.get('bank_y_offset_cm', 6.6) * 10)
-        p.drawText(15, bank_y, f"Banque : {s.get('bank_name', '')}")
-        p.drawText(15, bank_y + 4, f"N° Compte : {s.get('bank_acc', '')}")
-
-        # Correspondant Box
-        dx, dy, dw = int(s.get('dest_box_x_cm', 11.5) * 10), int(s.get('dest_box_y_cm', 5.4) * 10), int(s.get('dest_box_w_cm', 8.0) * 10)
-        p.setBrush(QColor(245, 245, 245))
-        p.setPen(QPen(Qt.lightGray, 0.2))
-        dest_h = int(s.get('dest_box_h_cm', 6.5) * 10)
-        p.drawRect(dx, dy, dw, dest_h)
-        p.setPen(Qt.black)
-        p.drawText(dx + 2, dy + 5, dest_label)
-
-        def show_partner_field(key):
-            value = s.get(key, True)
-            if isinstance(value, str):
-                return value.strip().lower() not in {"0", "false", "no", "non", "off", ""}
-            return bool(value)
-
-        detail_preview_lines = []
-        preview_fields = (
-            ("partner_show_name", "Nom du partenaire"),
-            ("partner_show_contact_person", "Personne de contact"),
-            ("partner_show_phone", "Téléphone"),
-            ("partner_show_email", "Email"),
-            ("partner_show_website", "Site web"),
-            ("partner_show_address_line1", "Adresse ligne 1"),
-            ("partner_show_address_line2", "Adresse ligne 2"),
-            ("partner_show_postal_code", "Code postal"),
-            ("partner_show_city", "Ville"),
-            ("partner_show_type", "Type de partenaire"),
-            ("partner_show_agrement", "Numéro d'agrément"),
-            ("partner_show_tax_id", "NIF"),
-            ("partner_show_commercial_reg", "Registre de commerce"),
-            ("partner_show_bank_name", "Nom de la banque"),
-            ("partner_show_iban", "RIB / IBAN"),
-        )
-        detail_preview_lines.extend(
-            label for key, label in preview_fields if show_partner_field(key)
-        )
-        for index, label in enumerate(detail_preview_lines):
-            p.drawText(dx + 2, dy + 10 + int(index * 3.8), label)
-
-        header_x = int(s.get('header_info_x_cm', 1.0) * 10)
-        header_y = int(s.get('header_info_y_cm', 5.4) * 10)
-        p.setPen(Qt.black)
-        p.drawText(header_x, header_y, "Adresse / informations de l'entreprise")
-        p.drawText(header_x, header_y + 5, "NIF / RC / Banque")
-
-        date_x = int(s.get('creation_date_x_cm', 1.0) * 10)
-        date_y = int(s.get('creation_date_y_cm', 9.3) * 10)
-        p.drawText(date_x, date_y, "Date de creation")
-
-        # Table
-        table_x = int(s.get('table_start_x_cm', 1.0) * 10)
-        table_y = int(s.get('table_start_y_cm', 10.5) * 10)
-        p.setBrush(color)
-        p.setPen(Qt.NoPen)
-        p.drawRect(table_x, table_y, 190, 8)
-        p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(Qt.lightGray, 0.5))
-        p.drawRect(table_x, table_y + 8, 190, 50) # fake table body
-
-        # Footer
-        table_end_y = table_y + 58
-        f_offset_y = int(s.get('footer_y_offset_cm', 1.5) * 10)
-        signature_y = table_end_y + f_offset_y
-
-        f_left_x = int(s.get('footer_left_x_cm', 1.0) * 10)
-        f_right_x = int(s.get('footer_right_x_cm', 12.0) * 10)
-        f_height = int(s.get('footer_height_cm', 2.5) * 10)
-        stamp_gap = float(s.get('footer_stamp_gap_cm', 0.3)) * 10
-        stamp_area_w = float(s.get('footer_stamp_area_w_cm', 6.0)) * 10
-        stamp_area_h = float(s.get('footer_stamp_area_h_cm', 3.5)) * 10
-        f_height = max(f_height, int(FOOTER_TITLE_HEIGHT_CM * 10 + stamp_gap + stamp_area_h))
-
-        p.setPen(Qt.black)
-        p.drawText(f_left_x, signature_y, f_left)
-        p.drawText(f_right_x, signature_y, f_right)
-
-        # Visualize signature height box
-        p.setPen(QPen(Qt.gray, 0.2, Qt.DashLine))
-        p.drawRect(f_left_x, signature_y, 60, f_height)
-        p.drawRect(f_right_x, signature_y, 60, f_height)
-
-        # The selected stamp is anchored under the first signature title.
-        stamp = getattr(self, "active_stamp", None)
-        stamp_pixmap = getattr(self, "active_stamp_pixmap", QPixmap())
-        area_x = f_left_x
-        area_y = signature_y + FOOTER_TITLE_HEIGHT_CM * 10 + stamp_gap
-        p.setPen(QPen(QColor("#95a5a6"), 0.4, Qt.DashLine))
-        p.drawRect(area_x, area_y, stamp_area_w, stamp_area_h)
-        if stamp and not stamp_pixmap.isNull():
-            stamp_w_cm, stamp_h_cm = fit_stamp_size_cm(
-                stamp,
-                float(s.get('footer_stamp_area_w_cm', 6.0)),
-                float(s.get('footer_stamp_area_h_cm', 3.5)),
-            )
-            stamp_w = int(stamp_w_cm * 10)
-            stamp_h = int(stamp_h_cm * 10)
-            stamp_x = int(area_x + (stamp_area_w - stamp_w) / 2)
-            stamp_y = int(area_y)
-            p.drawPixmap(QRect(stamp_x, stamp_y, stamp_w, stamp_h), stamp_pixmap)
-            p.setPen(QPen(QColor("#e67e22"), 0.6, Qt.DashLine))
-            p.drawRect(stamp_x, stamp_y, stamp_w, stamp_h)
+            painter.setPen(QColor("#0F172A"))
+            painter.setFont(QFont("Arial", 8, QFont.Bold))
+            sx = cx + cw * 0.55 if lang == "ar" else cx + 6
+            painter.drawText(QRectF(sx, cur_y, cw * 0.42, 18), Qt.AlignCenter, sig_lbl)
