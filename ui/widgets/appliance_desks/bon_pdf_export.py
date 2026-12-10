@@ -740,7 +740,6 @@ def export_sav_bon_to_pdf(
                 show_barcode=bool(sav_cfg.get("show_barcode", True)),
                 show_barcode_text=bool(sav_cfg.get("show_barcode_text", False)),
             ),
-            ),
             Spacer(1, metrics["spacer_sm"]),
             build_info_card(
                 [[
