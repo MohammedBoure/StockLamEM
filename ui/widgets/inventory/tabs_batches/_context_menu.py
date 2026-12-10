@@ -51,15 +51,6 @@ def show_context_menu(self, pos):
         }
     """)
 
-    # --- متاح للجميع ---
-    _add_action(menu, tr("inventory.batches.context.quick_consume"),
-                lambda: self.open_quick_consume(batch_data), "consumption")
-    _add_action(menu, tr("inventory.batches.context.quick_transfer"),
-                lambda: self.open_quick_transfer(batch_data), "transfer_arrows")
-    _add_action(menu, tr("inventory.batches.context.unpack_transfer"),
-                lambda: self.unpack_and_transfer_batch(batch_data), "package_unit")
-    menu.addSeparator()
-
     # --- سجل الباركود حسب صلاحية التتبع (nav_history) ---
     if has_permission(user, "nav_history"):
         search_term = (
@@ -70,8 +61,7 @@ def show_context_menu(self, pos):
         _add_action(menu, tr("inventory.batches.context.view_history"),
                     lambda: self.go_to_history(search_term), "barcode_scan")
 
-    # --- تفاصيل اللوط وتعديل الشكوى ---
-    _add_action(menu, tr("inventory.batches.context.batch_details"), self.show_batch_details, "audit")
+    # --- ربط منتج مرافق وتعديل الشكوى ---
     _add_action(menu, tr("inventory.batches.context.link_companion"), lambda: self.open_link_companion(batch_data), "package_unit")
     _add_action(menu, tr("inventory.batches.context.edit_reclamation"), lambda: self.edit_reclamation(batch_data), "reclamations")
 
@@ -80,13 +70,7 @@ def show_context_menu(self, pos):
         _add_action(menu, tr("inventory.batches.context.modify_prices"), lambda: self.open_modify_sales_prices(batch_data), "valuation")
         _add_action(menu, tr("inventory.batches.context.price_history"), lambda: self.open_price_history(batch_data), "history")
 
-    # --- وصل الاستلام وبون الإرجاع حسب صلاحيات المشتريات ---
-    if has_permission(user, "tab_proc_credit"):
-        _add_action(
-            menu, tr("inventory.batches.context.create_bon_retour"),
-            lambda: self.create_direct_bon_retour(batch_data),
-            "return_arrow",
-        )
+    # --- وصول الاستلام حسب صلاحيات المشتريات ---
     if batch_data.get('Product_ID') and has_permission(user, "tab_proc_reception"):
         _add_action(
             menu, tr("inventory.batches.context.view_product_receptions"),

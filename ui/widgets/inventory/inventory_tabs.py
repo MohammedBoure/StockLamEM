@@ -16,9 +16,12 @@ class InventoryTab(QWidget):
 
     def init_ui(self):
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
         self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setVisible(False)
 
-        # واجهة Stock Actuel فقط (تمت إزالة تبويب الاستهلاك والتحويل)
+        # واجهة Stock Actuel فقط (تمت إزالة تبويب الاستهلاك والتحويل وإخفاء شريط التبويب العلوي)
         self.batches_tab = BatchesTab(self.data_manager)
 
         layout.addWidget(self.tabs)

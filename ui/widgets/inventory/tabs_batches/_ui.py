@@ -113,8 +113,6 @@ def build_ui(self):
     self._shortcut_esc.setContext(Qt.WidgetWithChildrenShortcut)
     self._shortcut_esc.activated.connect(self.reset_filters)
 
-    self.table.doubleClicked.connect(self.show_batch_details)
-
 
 # ---------------------------------------------------------------------------
 # منطقة الفلاتر
