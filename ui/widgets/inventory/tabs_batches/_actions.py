@@ -388,7 +388,8 @@ def unpack_and_transfer_batch(self, batch_data):
                         res_data['barcode'],
                         res_data['lot_number'],
                         str(res_data['expiry_date'])[:10] if res_data.get('expiry_date') else '---',
-                        copies
+                        copies,
+                        ref_code=res_data.get('ref') or res_data.get('Manuf_Cat_No') or '',
                     )
                 except Exception as pe:
                     logging.warning(f"Erreur impression étiquette après déconditionnement : {pe}")
@@ -592,7 +593,8 @@ def open_quick_add(self):
                     data['Generated_Barcode'],
                     data['Lot_Number'],
                     str(data['Expiry_Date']),
-                    data['Quantity']
+                    data['Quantity'],
+                    ref_code=data.get('Manuf_Cat_No') or data.get('Reference') or '',
                 )
             self.load_data()
             self.data_changed.emit()

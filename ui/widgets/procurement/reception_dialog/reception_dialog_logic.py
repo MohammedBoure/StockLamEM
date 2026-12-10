@@ -677,10 +677,11 @@ class ReceptionDialogLogicMixin:
             barcode_val  = (meta.get('Internal_Barcode') if meta else None) or self.table_items.item(row, 2).text()
             lot          = (meta.get('Lot_Number') if meta else None) or self.table_items.item(row, 5).text()
             expiry       = (meta.get('Expiry_Date') if meta else None) or self.table_items.item(row, 6).text()
+            ref_code     = str((meta.get('Primary_Ref') or meta.get('Manuf_Cat_No') or meta.get('Reference') or '') if meta else '').strip()
             qty          = int(meta.get('Qty_Received', 1))
             copies, ok   = QInputDialog.getInt(self, tr("procurement.reception_dialog.print_title"), tr("procurement.reception_dialog.print_copies_prompt", product=product_name), qty, 1, 1000)
             if ok:
-                self.printer.print_label(product_name, barcode_val, lot, expiry, copies)
+                self.printer.print_label(product_name, barcode_val, lot, expiry, copies, ref_code=ref_code)
 
     def open_bulk_print_dialog(self):
         """فتح نافذة الطباعة الجماعية."""
@@ -708,8 +709,9 @@ class ReceptionDialogLogicMixin:
                 barcode= item.get('Internal_Barcode', '')
                 lot    = item.get('Lot_Number', '')
                 expiry = str(item.get('Expiry_Date', ''))
+                ref_code = str(item.get('Primary_Ref') or item.get('Manuf_Cat_No') or item.get('Reference') or '').strip()
                 if qty > 0:
-                    self.printer.print_label(name, barcode, lot, expiry, qty)
+                    self.printer.print_label(name, barcode, lot, expiry, qty, ref_code=ref_code)
                     total_labels += qty
                 if index < len(selected) - 1:
                     self.printer.print_label("----------------", "   ", "---", "---", 1)

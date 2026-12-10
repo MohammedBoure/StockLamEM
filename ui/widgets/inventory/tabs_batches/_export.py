@@ -189,6 +189,13 @@ def print_batch_label(self):
 
         product_name  = data.get('Product_Name') or tr("inventory.common.product")
         lot_number    = data.get('Lot_Number', '')
+        ref_code      = str(
+            data.get('Primary_Ref')
+            or data.get('Manuf_Cat_No')
+            or data.get('Reference')
+            or data.get('Product_Code')
+            or ''
+        ).strip()
         current_qty   = quantity_to_int(data.get('Quantity_Current', 0))
         default_copies = max(1, current_qty)
 
@@ -213,7 +220,8 @@ def print_batch_label(self):
                 barcode_val,
                 lot_number,
                 data.get('Expiry_Date'),
-                qty
+                qty,
+                ref_code=ref_code,
             )
             if not success:
                 QMessageBox.warning(self, tr("common.error"), msg)

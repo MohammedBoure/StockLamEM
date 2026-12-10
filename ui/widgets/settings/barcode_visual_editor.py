@@ -38,21 +38,34 @@ class BarcodeVisualEditor(QWidget):
         get_translator().connect_retranslate(self, self.retranslate_ui)
         self.trigger_preview()
 
-    def load_config(self):
-        # Default configuration
-        self.label_config = {
+    @staticmethod
+    def _default_label_config():
+        return {
             "label_width_mm": 40.0,
             "label_height_mm": 20.0,
-            "dpi": 203, # 8 px per mm
+            "dpi": 203,  # 8 px per mm
             "elements": {
                 "barcode": {"show": True, "x": 2.0, "y": 2.0, "width": 30.0, "height": 8.0, "text_size": 10},
-                "product": {"show": True, "x": 2.0, "y": 12.0, "size": 14, "font": "arial.ttf", "angle": 0},
-                "lot": {"show": True, "x": 35.0, "y": 2.0, "size": 10, "font": "arial.ttf", "angle": 90, "prefix": "LOT: "},
-                "expiry": {"show": True, "x": 35.0, "y": 10.0, "size": 10, "font": "arial.ttf", "angle": 90, "prefix": "EXP: "},
-                "company": {"show": False, "text": "Labo Algérie", "x": 2.0, "y": 0.5, "size": 10, "font": "arial.ttf", "angle": 0}
-            }
+                "product": {"show": True, "x": 2.0, "y": 11.5, "size": 12, "font": "arial.ttf", "angle": 0},
+                "ref": {"show": True, "x": 2.0, "y": 15.5, "size": 10, "font": "arial.ttf", "angle": 0, "prefix": "Réf: "},
+                "company": {"show": False, "text": "StockLam", "x": 2.0, "y": 0.5, "size": 10, "font": "arial.ttf", "angle": 0},
+            },
         }
-        
+
+    @classmethod
+    def _normalize_label_config(cls, raw_cfg):
+        cfg = cls._default_label_config()
+        if isinstance(raw_cfg, dict):
+            for k, v in raw_cfg.items():
+                if k == "elements" and isinstance(v, dict):
+                    for ek, ev in v.items():
+                        if ek in cfg["elements"] and isinstance(ev, dict):
+                            cfg["elements"][ek].update(ev)
+                else:
+                    cfg[k] = v
+        return cfg
+
+    def load_config(self):
         # Load from printer.config (or legacy data_manager.config)
         printer_cfg = getattr(getattr(self.data_manager, 'printer', None), 'config', None)
         saved = (
@@ -60,14 +73,7 @@ class BarcodeVisualEditor(QWidget):
             or (getattr(self.data_manager, 'config', {}) or {}).get("label_settings")
             or {}
         )
-        if isinstance(saved, dict) and saved:
-            for k, v in saved.items():
-                if k == "elements" and isinstance(v, dict):
-                    for ek, ev in v.items():
-                        if ek in self.label_config["elements"] and isinstance(ev, dict):
-                            self.label_config["elements"][ek].update(ev)
-                else:
-                    self.label_config[k] = v
+        self.label_config = self._normalize_label_config(saved)
 
     def _sync_printer_config(self, persist: bool = False):
         """Sync current label_config & active template to PrinterManager (and optionally LocalSettingsStore)."""
@@ -270,8 +276,7 @@ class BarcodeVisualEditor(QWidget):
 
         create_element_row("barcode", "settings.barcode_editor.el_barcode", is_barcode=True)
         create_element_row("product", "settings.barcode_editor.el_product")
-        create_element_row("lot", "settings.barcode_editor.el_lot", has_prefix=True)
-        create_element_row("expiry", "settings.barcode_editor.el_expiry", has_prefix=True)
+        create_element_row("ref", "settings.barcode_editor.el_ref", has_prefix=True)
         create_element_row("company", "settings.barcode_editor.el_company", has_text=True)
 
         form_layout.addWidget(self.grp_el)
@@ -352,7 +357,7 @@ class BarcodeVisualEditor(QWidget):
         self.label_config["label_width_mm"] = self.sp_w.value()
         self.label_config["label_height_mm"] = self.sp_h.value()
         
-        for key in ["barcode", "product", "lot", "expiry", "company"]:
+        for key in ["barcode", "product", "ref", "company"]:
             el = self.label_config["elements"][key]
             chk = getattr(self, f"chk_{key}")
             sx = getattr(self, f"sp_{key}_x")
@@ -372,7 +377,7 @@ class BarcodeVisualEditor(QWidget):
                 cmb_a = getattr(self, f"cmb_{key}_a")
                 el["angle"] = int(cmb_a.currentText().replace("°", ""))
                 
-            if key in ["lot", "expiry"]:
+            if key == "ref":
                 inp = getattr(self, f"inp_{key}_pref")
                 el["prefix"] = inp.text()
                 
@@ -423,13 +428,9 @@ class BarcodeVisualEditor(QWidget):
         if els["product"]["show"]:
             draw_text("PRODUIT TEST 123", els["product"]["x"], els["product"]["y"], els["product"]["size"], els["product"]["angle"])
             
-        # Lot
-        if els["lot"]["show"]:
-            draw_text(f"{els['lot'].get('prefix', '')}L-45879", els["lot"]["x"], els["lot"]["y"], els["lot"]["size"], els["lot"]["angle"])
-            
-        # Expiry
-        if els["expiry"]["show"]:
-            draw_text(f"{els['expiry'].get('prefix', '')}2028-12-31", els["expiry"]["x"], els["expiry"]["y"], els["expiry"]["size"], els["expiry"]["angle"])
+        # Réf
+        if els["ref"]["show"]:
+            draw_text(f"{els['ref'].get('prefix', 'Réf: ')}REF-2026", els["ref"]["x"], els["ref"]["y"], els["ref"]["size"], els["ref"]["angle"])
             
         # Barcode
         if els["barcode"]["show"]:
@@ -504,10 +505,10 @@ class BarcodeVisualEditor(QWidget):
         idx = self.cmb_template.findText(active_name)
         if idx >= 0:
             self.cmb_template.setCurrentIndex(idx)
-            self.label_config = copy.deepcopy(self.cmb_template.itemData(idx))
+            self.label_config = self._normalize_label_config(self.cmb_template.itemData(idx))
         elif self.cmb_template.count() > 0:
             self.cmb_template.setCurrentIndex(0)
-            self.label_config = copy.deepcopy(self.cmb_template.itemData(0))
+            self.label_config = self._normalize_label_config(self.cmb_template.itemData(0))
             if printer is not None:
                 printer.config["active_label_template"] = self.cmb_template.currentText()
 
@@ -518,7 +519,7 @@ class BarcodeVisualEditor(QWidget):
     def on_template_changed(self, text):
         idx = self.cmb_template.findText(text)
         if idx >= 0:
-            self.label_config = copy.deepcopy(self.cmb_template.itemData(idx))
+            self.label_config = self._normalize_label_config(self.cmb_template.itemData(idx))
             self._sync_printer_config(persist=True)
             self.update_ui_from_config()
             self.trigger_preview()
@@ -597,7 +598,7 @@ class BarcodeVisualEditor(QWidget):
         self.sp_w.blockSignals(True); self.sp_w.setValue(self.label_config["label_width_mm"]); self.sp_w.blockSignals(False)
         self.sp_h.blockSignals(True); self.sp_h.setValue(self.label_config["label_height_mm"]); self.sp_h.blockSignals(False)
         
-        for key in ["barcode", "product", "lot", "expiry", "company"]:
+        for key in ["barcode", "product", "ref", "company"]:
             el = self.label_config["elements"][key]
             chk = getattr(self, f"chk_{key}", None)
             if chk:

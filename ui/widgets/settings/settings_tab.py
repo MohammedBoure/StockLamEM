@@ -830,7 +830,7 @@ class SettingsTab(QWidget):
         self.save_settings()
         if hasattr(self.data_manager, 'printer'):
             success, msg = self.data_manager.printer.print_label(
-                tr("settings.printer.test_item_name"), "1234567890", "LOT-01", "2025-12-31"
+                tr("settings.printer.test_item_name"), "1234567890", copies=1, ref_code="REF-TEST-01"
             )
             if success: QMessageBox.information(self, tr("common.success"), msg)
             else: QMessageBox.warning(self, tr("common.error"), msg)

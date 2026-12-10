@@ -146,12 +146,21 @@ class BarcodeSummaryDialog(QDialog):
                 copies = copies_widget.value()
                 
                 if copies > 0:
+                    b_row = self.batches_data[row] if row < len(self.batches_data) else {}
+                    ref_code = str(
+                        b_row.get('Primary_Ref')
+                        or b_row.get('Manuf_Cat_No')
+                        or b_row.get('Reference')
+                        or b_row.get('Product_Code')
+                        or ''
+                    ).strip()
                     success, msg = printer.print_label(
                         product_name=p_name,
                         barcode_data=barcode,
                         lot_number=lot,
                         expiry_date=expiry,
-                        copies=copies
+                        copies=copies,
+                        ref_code=ref_code,
                     )
                     if success: success_count += 1
 

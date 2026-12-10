@@ -109,22 +109,28 @@ class PrinterManager:
         if not label_settings:
             label_settings = self.config.get("label_settings") or None
 
+        default_els = {
+            "barcode": {"show": True, "x": 2.0, "y": 2.0, "width": 30.0, "height": 8.0, "text_size": 10},
+            "product": {"show": True, "x": 2.0, "y": 11.5, "size": 12, "angle": 0},
+            "ref": {"show": True, "x": 2.0, "y": 15.5, "size": 10, "angle": 0, "prefix": "Réf: "},
+            "company": {"show": False, "text": "StockLam", "x": 2.0, "y": 0.5, "size": 10, "angle": 0},
+        }
         if isinstance(label_settings, dict) and label_settings.get("elements"):
-            return label_settings
+            merged = dict(label_settings)
+            merged_els = dict(default_els)
+            for k, v in label_settings["elements"].items():
+                if k in merged_els and isinstance(v, dict):
+                    merged_els[k] = {**merged_els[k], **v}
+            merged["elements"] = merged_els
+            return merged
 
         return {
             "label_width_mm": float(self.config.get("label_width", 40) or 40),
             "label_height_mm": float(self.config.get("label_height", 20) or 20),
-            "elements": {
-                "barcode": {"show": True, "x": 2.0, "y": 2.0, "width": 30.0, "height": 8.0, "text_size": 10},
-                "product": {"show": True, "x": 2.0, "y": 12.0, "size": 14, "angle": 0},
-                "lot": {"show": True, "x": 35.0, "y": 2.0, "size": 10, "angle": 90, "prefix": "LOT: "},
-                "expiry": {"show": True, "x": 35.0, "y": 10.0, "size": 10, "angle": 90, "prefix": "EXP: "},
-                "company": {"show": False, "text": "Labo Algérie", "x": 2.0, "y": 0.5, "size": 10, "angle": 0},
-            },
+            "elements": default_els,
         }
 
-    def _create_label_image(self, product_name, barcode_data, lot_number, expiry_date):
+    def _create_label_image(self, product_name, barcode_data, lot_number=None, expiry_date=None, ref_code=None):
         """ 
         تصميم الملصق بناءً على الإعدادات المرئية من القالب النشط أو config.json 
         """
@@ -165,19 +171,14 @@ class PrinterManager:
         if els.get("product", {}).get("show"):
             p_el = els["product"]
             prod_str = "" if product_name in (None, "None") else str(product_name).upper()
-            draw_text(prod_str, p_el.get("x", 0), p_el.get("y", 0), p_el.get("size", 14), p_el.get("angle", 0))
+            draw_text(prod_str, p_el.get("x", 0), p_el.get("y", 0), p_el.get("size", 12), p_el.get("angle", 0))
             
-        # Lot
-        if els.get("lot", {}).get("show"):
-            l_el = els["lot"]
-            lot_str = "" if lot_number in (None, "None") else str(lot_number)
-            draw_text(f"{l_el.get('prefix', '')}{lot_str}", l_el.get("x", 0), l_el.get("y", 0), l_el.get("size", 10), l_el.get("angle", 90))
-            
-        # Expiry
-        if els.get("expiry", {}).get("show"):
-            e_el = els["expiry"]
-            exp_str = str(expiry_date)[:10] if expiry_date and str(expiry_date) != "None" else ""
-            draw_text(f"{e_el.get('prefix', '')}{exp_str}", e_el.get("x", 0), e_el.get("y", 0), e_el.get("size", 10), e_el.get("angle", 90))
+        # Réf
+        if els.get("ref", {}).get("show"):
+            r_el = els["ref"]
+            ref_val = "" if ref_code in (None, "None") else str(ref_code).strip()
+            if ref_val:
+                draw_text(f"{r_el.get('prefix', 'Réf: ')}{ref_val}", r_el.get("x", 0), r_el.get("y", 0), r_el.get("size", 10), r_el.get("angle", 0))
             
         # Barcode
         if els.get("barcode", {}).get("show"):
@@ -250,7 +251,7 @@ class PrinterManager:
     # ----------------------------------------------------------------
     # 3. EXÉCUTION DE L'IMPRESSION
     # ----------------------------------------------------------------
-    def print_label(self, product_name, barcode_data, lot_number, expiry_date, copies=1):
+    def print_label(self, product_name, barcode_data, lot_number=None, expiry_date=None, copies=1, ref_code=None):
         """ Envoie le travail d'impression à l'imprimante sélectionnée """
         self.reload_settings()
         
@@ -262,7 +263,7 @@ class PrinterManager:
 
         try:
             label_settings = self._resolve_label_settings()
-            img = self._create_label_image(product_name, barcode_data, lot_number, expiry_date)
+            img = self._create_label_image(product_name, barcode_data, lot_number, expiry_date, ref_code=ref_code)
             if not img:
                 return False, "Échec de la création du design de l'étiquette."
 
