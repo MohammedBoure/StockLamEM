@@ -866,7 +866,7 @@ class ClientStatementDialog(QDialog):
         self.table.setSelectionMode(QTableWidget.SingleSelection)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(38)
+        self.table.verticalHeader().setDefaultSectionSize(44)
         self.table.setShowGrid(True)
         self.table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
@@ -903,7 +903,7 @@ class ClientStatementDialog(QDialog):
         header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(6, QHeaderView.Stretch)
         header.setSectionResizeMode(7, QHeaderView.Fixed)
-        self.table.setColumnWidth(7, 95)
+        self.table.setColumnWidth(7, 124)
 
         # Interactive double click row preview
         self.table.cellDoubleClicked.connect(lambda row, col: self.open_transaction_details(row))
@@ -1234,28 +1234,35 @@ class ClientStatementDialog(QDialog):
             act_container = QWidget()
             act_container.setStyleSheet("background: transparent;")
             act_layout = QHBoxLayout(act_container)
-            act_layout.setContentsMargins(4, 2, 4, 2)
+            act_layout.setContentsMargins(6, 4, 6, 4)
             act_layout.setAlignment(Qt.AlignCenter)
 
             btn_view = QPushButton(tr("clients.statement.btn_details"))
-            btn_view.setIcon(get_duotone_icon("statement", 12))
-            btn_view.setIconSize(QSize(12, 12))
+            btn_view.setObjectName("BtnStatementDetails")
+            btn_view.setIcon(get_duotone_icon("statement", 13))
+            btn_view.setIconSize(QSize(13, 13))
             btn_view.setCursor(Qt.PointingHandCursor)
-            btn_view.setFixedHeight(26)
-            btn_view.setFixedWidth(78)
+            btn_view.setFixedHeight(30)
+            btn_view.setMinimumWidth(98)
             btn_view.setStyleSheet("""
-                QPushButton {
+                QPushButton#BtnStatementDetails {
+                    background-color: #F0FDFA;
+                    color: #0F766E;
+                    font-size: 11.5px;
+                    font-weight: 700;
+                    border-radius: 6px;
+                    padding: 4px 12px;
+                    border: 1.5px solid #0E7471;
+                }
+                QPushButton#BtnStatementDetails:hover {
                     background-color: #0E7471;
                     color: #FFFFFF;
-                    font-size: 11px;
-                    font-weight: 700;
-                    border-radius: 4px;
-                    padding: 0 6px;
-                    border: none;
-                    white-space: nowrap;
+                    border-color: #0E7471;
                 }
-                QPushButton:hover { background-color: #0A5C59; }
-                QPushButton:pressed { background-color: #084846; }
+                QPushButton#BtnStatementDetails:pressed {
+                    background-color: #0A5C59;
+                    color: #FFFFFF;
+                }
             """)
             btn_view.clicked.connect(lambda _, r=row_idx: self.open_transaction_details(r))
             act_layout.addWidget(btn_view)
