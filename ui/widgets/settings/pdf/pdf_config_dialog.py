@@ -185,7 +185,7 @@ class PdfConfigDialog(QDialog):
 
     def save_to_database(self):
         try:
-            self.config_widget.save_to_database()
+            self.config_widget.save_settings_to_database()
             QMessageBox.information(
                 self,
                 tr("settings.pdf.dialog_title"),
