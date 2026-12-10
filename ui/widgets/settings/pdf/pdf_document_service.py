@@ -141,8 +141,11 @@ def _has_arabic(text: str) -> bool:
 
 def _candidate_font_pairs() -> List[Tuple[str, Optional[str]]]:
     """Return ordered `(regular_path, bold_path)` TTF candidates supporting Arabic Presentation Forms."""
+    import sys
     proj_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
+    meipass = getattr(sys, "_MEIPASS", None)
     assets_fonts = os.path.join(proj_root, "assets", "fonts")
+    meipass_fonts = os.path.join(meipass, "assets", "fonts") if meipass else None
     win_fonts = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
     candidates: List[Tuple[str, Optional[str]]] = [
         (os.path.join(assets_fonts, "arial.ttf"), os.path.join(assets_fonts, "arialbd.ttf")),
@@ -153,6 +156,8 @@ def _candidate_font_pairs() -> List[Tuple[str, Optional[str]]]:
         ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
         (os.path.join(assets_fonts, "Cairo.ttf"), os.path.join(assets_fonts, "Cairo.ttf")),
     ]
+    if meipass_fonts:
+        candidates.insert(0, (os.path.join(meipass_fonts, "Cairo.ttf"), os.path.join(meipass_fonts, "Cairo.ttf")))
     return candidates
 
 

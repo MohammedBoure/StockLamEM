@@ -61,6 +61,7 @@ def build_lims_production(brand_key=DEFAULT_BRAND_KEY):
     _clean_target(project_dir, exe_name)
 
     data_args = [
+        _data_arg(project_dir, "assets", "assets"),
         _data_arg(project_dir, "ui/styles.qss", "ui"),
         _data_arg(project_dir, "ui/assets", "ui/assets"),
         _data_arg(project_dir, "i18n/locales", "i18n/locales"),
@@ -69,6 +70,8 @@ def build_lims_production(brand_key=DEFAULT_BRAND_KEY):
         f"--add-data={plugins_src}{DATA_SEPARATOR}mysql/connector/plugins",
         f"--add-data={locales_src}{DATA_SEPARATOR}mysql/connector/locales",
     ]
+    if (project_dir / "database" / "migrations").exists():
+        data_args.append(_data_arg(project_dir, "database/migrations", "database/migrations"))
 
     if brand.get("banner"):
         data_args.append(_data_arg(project_dir, brand["banner"], f"brand_assets/{brand_key}"))
@@ -84,6 +87,8 @@ def build_lims_production(brand_key=DEFAULT_BRAND_KEY):
         "--collect-data=mysql.connector",
         "--collect-data=reportlab",
         "--collect-data=pandas",
+        "--collect-data=qtawesome",
+        "--collect-data=barcode",
         "--exclude-module=matplotlib",
         "--exclude-module=scipy",
         "--exclude-module=pytest",
@@ -95,6 +100,14 @@ def build_lims_production(brand_key=DEFAULT_BRAND_KEY):
         "--hidden-import=sqlalchemy",
         "--hidden-import=openpyxl",
         "--hidden-import=xlsxwriter",
+        "--hidden-import=barcode.codex",
+        "--hidden-import=barcode.writer",
+        "--hidden-import=PIL.Image",
+        "--hidden-import=PIL.ImageDraw",
+        "--hidden-import=PIL.ImageFont",
+        "--hidden-import=reportlab.graphics.barcode.code128",
+        "--hidden-import=reportlab.graphics.barcode.common",
+        *(["--hidden-import=win32print"] if os.name == "nt" else []),
         f"--icon={(project_dir / brand['logo']).resolve()}",
         main_script,
     ]
