@@ -432,10 +432,10 @@ class PdfConfigWidget(QWidget):
         self._form_label_bindings.append((lbl, label_key))
         return lbl
 
-    def _create_spin(self, min_val, max_val, default_val):
+    def _create_spin(self, min_val, max_val, default_val, step=0.2):
         sp = QDoubleSpinBox()
         sp.setRange(min_val, max_val)
-        sp.setSingleStep(0.2)
+        sp.setSingleStep(step)
         sp.setValue(float(default_val))
         sp.valueChanged.connect(self.sync_settings)
         return sp
