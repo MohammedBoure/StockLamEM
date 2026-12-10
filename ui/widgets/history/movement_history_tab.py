@@ -102,7 +102,7 @@ class MovementDetailsDialog(QDialog):
         product_form = QFormLayout(self.product_group)
         add_row(product_form, "history.details_dialog.lbl_product", value("Product_Name"))
         add_row(product_form, "history.details_dialog.lbl_barcode", value("Batch_Barcode", "Product_Barcode"))
-        add_row(product_form, "history.details_dialog.lbl_lot", value("Lot_Number"))
+        add_row(product_form, "history.details_dialog.lbl_lot", value("Ref_Code", "Manuf_Cat_No"))
         add_row(product_form, "history.details_dialog.lbl_location", value("Location_Name"))
         add_row(product_form, "history.details_dialog.lbl_batch_id", value("Batch_ID"))
         layout.addWidget(self.product_group)
@@ -488,7 +488,7 @@ class MovementHistoryTab(QWidget):
                 item(mov.get("Product_Name", "-"), font=QFont("Segoe UI", 9, QFont.Bold)),
             )
             self.table.setItem(row, 2, item(mov.get("Batch_Barcode") or "-"))
-            self.table.setItem(row, 3, item(mov.get("Lot_Number") or "-"))
+            self.table.setItem(row, 3, item(mov.get("Ref_Code") or "-"))
 
             raw_type = mov.get("Movement_Type", "")
             notes_str = str(mov.get("Notes", "") or "")
@@ -601,6 +601,7 @@ class MovementHistoryTab(QWidget):
                 continue
             full_text = (
                 f'{movement.get("Product_Name", "")} '
+                f'{movement.get("Ref_Code", "")} '
                 f'{movement.get("Lot_Number", "")} '
                 f'{movement.get("Batch_Barcode", "")} '
                 f'{movement.get("Product_Barcode", "")} '

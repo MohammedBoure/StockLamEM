@@ -269,6 +269,7 @@ class StockMovementLogManager:
 
                         p.Product_Name,
                         p.Barcode AS Product_Barcode,
+                        COALESCE(NULLIF(TRIM(p.Manuf_Cat_No), ''), '') AS Ref_Code,
                         COALESCE(p.Brand_Mark, '') AS Brand_Mark,
                         COALESCE(p.Color_Finish, '') AS Color_Finish,
                         b.Lot_Number,
@@ -355,13 +356,14 @@ class StockMovementLogManager:
                     term = f"%{search_text.lower()}%"
                     query += """ AND (
                         LOWER(p.Product_Name) LIKE %s OR
+                        LOWER(COALESCE(p.Manuf_Cat_No, '')) LIKE %s OR
                         LOWER(b.Lot_Number) LIKE %s OR
                         LOWER(b.Internal_Barcode) LIKE %s OR
                         LOWER(p.Barcode) LIKE %s OR
                         LOWER(COALESCE(u.Full_Name, '')) LIKE %s OR
                         LOWER(COALESCE(m.Notes, '')) LIKE %s
                     )"""
-                    params.extend([term, term, term, term, term, term])
+                    params.extend([term, term, term, term, term, term, term])
 
                 query += " ORDER BY m.Transaction_Date DESC, m.Movement_ID DESC LIMIT %s OFFSET %s"
                 params.extend([limit, offset])
@@ -427,13 +429,14 @@ class StockMovementLogManager:
                     term = f"%{search_text.lower()}%"
                     query += """ AND (
                         LOWER(p.Product_Name) LIKE %s OR
+                        LOWER(COALESCE(p.Manuf_Cat_No, '')) LIKE %s OR
                         LOWER(b.Lot_Number) LIKE %s OR
                         LOWER(b.Internal_Barcode) LIKE %s OR
                         LOWER(p.Barcode) LIKE %s OR
                         LOWER(COALESCE(u.Full_Name, '')) LIKE %s OR
                         LOWER(COALESCE(m.Notes, '')) LIKE %s
                     )"""
-                    params.extend([term, term, term, term, term, term])
+                    params.extend([term, term, term, term, term, term, term])
 
                 cursor.execute(query, tuple(params))
                 res = cursor.fetchone()
