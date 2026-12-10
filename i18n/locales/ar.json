@@ -1593,6 +1593,9 @@
   "clients": {
     "tab": {
       "title": "دليل العملاء",
+      "tab_list": "قائمة العملاء",
+      "tab_statement": "كشف الحساب",
+      "tab_versements": "الدفعات",
       "counter_initial": "0 عميل",
       "counter_paged": "{loaded} / {total} عميل",
       "search_placeholder": "بحث برقم العميل، الاسم، الهاتف، البريد، المدينة...",

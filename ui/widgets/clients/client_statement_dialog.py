@@ -603,28 +603,44 @@ class ClientStatementDialog(QDialog):
     et permet l'exportation PDF A4 formaté.
     """
 
-    def __init__(self, data_manager, client_id: int, parent=None):
+    def __init__(self, data_manager, client_id=None, parent=None, embedded: bool = False):
         super().__init__(parent)
         self.data_manager = data_manager
         self.client_id = client_id
+        self._embedded = bool(embedded)
         self.client_manager = data_manager.clients
         self.ledger_data = {}
         self._open_detail_dialogs = []
         self._initialized = False
 
-        self.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
-        self.resize(1100, 700)
-        self.setMinimumSize(680, 440)
+        if self._embedded:
+            self.setWindowFlags(Qt.Widget)
+        else:
+            self.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
+            self.resize(1100, 700)
+            self.setMinimumSize(680, 440)
 
         self.init_ui()
+        if self._embedded and hasattr(self, "btn_top_close"):
+            self.btn_top_close.setVisible(False)
         self.retranslate_ui()
         self._initialized = True
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self.apply_preset("this_month")
+        if self.client_id is not None:
+            self.apply_preset("this_month")
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.showMaximized()
+        if not getattr(self, "_embedded", False):
+            self.showMaximized()
+
+    def set_client(self, client_id) -> None:
+        """Switch the displayed ledger to `client_id` without opening a modal dialog."""
+        if client_id is None:
+            self.client_id = None
+            return
+        self.client_id = int(client_id)
+        self.load_ledger()
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -1085,6 +1101,13 @@ class ClientStatementDialog(QDialog):
         return w
 
     def load_ledger(self):
+        if self.client_id is None or not self.client_manager:
+            self.ledger_data = {}
+            self.lbl_client_title.setText(tr("clients.tab.msg_select_statement"))
+            self.lbl_client_meta.setText("")
+            if hasattr(self, "table"):
+                self.table.setRowCount(0)
+            return
         start_str = self.date_start.date().toString("yyyy-MM-dd")
         end_str = self.date_end.date().toString("yyyy-MM-dd")
 

@@ -47,10 +47,12 @@ class ClientVersementsDialog(QDialog):
         data_manager: Any,
         client_id: Optional[int] = None,
         parent: Optional[QWidget] = None,
+        embedded: bool = False,
     ):
         super().__init__(parent)
         self.data_manager = data_manager
         self.default_client_id = client_id
+        self._embedded = bool(embedded)
         self._bonds_mgr = getattr(data_manager, "bonds", None)
         if self._bonds_mgr is None and hasattr(data_manager, "db") and data_manager.db:
             try:
@@ -61,12 +63,32 @@ class ClientVersementsDialog(QDialog):
                 self._bonds_mgr = None
 
         self._initialized = False
-        self.resize(680, 440)
+        if self._embedded:
+            self.setWindowFlags(Qt.Widget)
+        else:
+            self.resize(680, 440)
         self._init_ui()
+        if self._embedded:
+            self.btn_close.setVisible(False)
         self.retranslate_ui()
         self._initialized = True
         get_translator().connect_retranslate(self, self.retranslate_ui)
         self._load_clients()
+
+    def set_client(self, client_id: Optional[int]) -> None:
+        """Select the given client in the embedded Versements tab and refresh wallet data."""
+        self.default_client_id = client_id
+        if client_id is None:
+            return
+        idx = self.cbo_client.findData(int(client_id))
+        if idx < 0:
+            self._load_clients()
+            idx = self.cbo_client.findData(int(client_id))
+        if idx >= 0:
+            self.cbo_client.blockSignals(True)
+            self.cbo_client.setCurrentIndex(idx)
+            self.cbo_client.blockSignals(False)
+            self.refresh_wallet_data()
 
     def _init_ui(self) -> None:
         self.setStyleSheet("""

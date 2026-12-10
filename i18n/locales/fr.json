@@ -1593,6 +1593,9 @@
   "clients": {
     "tab": {
       "title": "Répertoire des Clients",
+      "tab_list": "Liste des Clients",
+      "tab_statement": "Relevé de Compte",
+      "tab_versements": "Versements",
       "counter_initial": "0 client(s)",
       "counter_paged": "{loaded} / {total} client{plural}",
       "search_placeholder": "Rechercher par N° Client, nom, téléphone, email, ville...",

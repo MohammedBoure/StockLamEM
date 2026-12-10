@@ -5,7 +5,7 @@ import logging
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QTableWidget, QTableWidgetItem,
     QHeaderView, QPushButton, QHBoxLayout, QMessageBox, QLineEdit,
-    QMenu, QLabel, QFrame, QSizePolicy
+    QMenu, QLabel, QFrame, QSizePolicy, QTabWidget
 )
 from PySide6.QtCore import Qt, QSize, QTimer
 from PySide6.QtGui import QAction, QColor, QFont, QBrush
@@ -49,7 +49,41 @@ class ClientsTab(QWidget):
         self.load_clients_data(reset=True)
 
     def init_ui(self):
-        main_layout = QVBoxLayout(self)
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+
+        self.main_tabs = QTabWidget()
+        self.main_tabs.setStyleSheet("""
+            QTabWidget::pane {
+                border: none;
+                background: transparent;
+            }
+            QTabBar::tab {
+                background-color: #F1F5F9;
+                color: #475569;
+                font-weight: 700;
+                font-size: 12px;
+                padding: 8px 18px;
+                margin-right: 4px;
+                border-top-left-radius: 6px;
+                border-top-right-radius: 6px;
+                border: 1px solid #E2E8F0;
+                border-bottom: none;
+            }
+            QTabBar::tab:selected {
+                background-color: #FFFFFF;
+                color: #007572;
+                border-top: 2.5px solid #007572;
+            }
+            QTabBar::tab:hover:!selected {
+                background-color: #E2E8F0;
+            }
+        """)
+        root_layout.addWidget(self.main_tabs)
+
+        self.clients_list_page = QWidget()
+        main_layout = QVBoxLayout(self.clients_list_page)
         main_layout.setContentsMargins(12, 12, 12, 12)
         main_layout.setSpacing(10)
 
@@ -284,6 +318,7 @@ class ClientsTab(QWidget):
         self.clients_table.setColumnHidden(0, True)  # Hide ID
 
         self.clients_table.doubleClicked.connect(self.open_edit_dialog)
+        self.clients_table.itemSelectionChanged.connect(self._on_client_selection_changed)
         self.clients_table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.clients_table.customContextMenuRequested.connect(self.open_context_menu)
 
@@ -384,8 +419,50 @@ class ClientsTab(QWidget):
 
         main_layout.addLayout(actions_layout)
 
+        self.statement_tab = ClientStatementDialog(self.data_manager, client_id=None, parent=self, embedded=True)
+        self.versements_tab = ClientVersementsDialog(self.data_manager, client_id=None, parent=self, embedded=True)
+
+        self.main_tabs.addTab(self.clients_list_page, get_duotone_icon("clients", 15), "")
+        self.main_tabs.addTab(self.statement_tab, get_duotone_icon("statement", 15), "")
+        self.main_tabs.addTab(self.versements_tab, get_duotone_icon("kpi_wallet", 15), "")
+        self.main_tabs.currentChanged.connect(self._on_main_tab_changed)
+
+    def _selected_client_id(self):
+        row = self.clients_table.currentRow()
+        if row < 0:
+            return None
+        item = self.clients_table.item(row, 0)
+        if not item:
+            return None
+        try:
+            return int(item.text())
+        except (TypeError, ValueError):
+            return None
+
+    def _on_client_selection_changed(self):
+        cid = self._selected_client_id()
+        if cid is None:
+            return
+        cur = self.main_tabs.currentWidget()
+        if cur is self.statement_tab:
+            self.statement_tab.set_client(cid)
+        elif cur is self.versements_tab:
+            self.versements_tab.set_client(cid)
+
+    def _on_main_tab_changed(self, idx: int):
+        w = self.main_tabs.widget(idx)
+        cid = self._selected_client_id()
+        if w is self.statement_tab and cid is not None:
+            self.statement_tab.set_client(cid)
+        elif w is self.versements_tab and cid is not None:
+            self.versements_tab.set_client(cid)
+
     def retranslate_ui(self):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        if hasattr(self, "main_tabs"):
+            self.main_tabs.setTabText(0, tr("clients.tab.tab_list"))
+            self.main_tabs.setTabText(1, tr("clients.tab.tab_statement"))
+            self.main_tabs.setTabText(2, tr("clients.tab.tab_versements"))
         self.lbl_title.setText(tr("clients.tab.title"))
         self.search_input.setPlaceholderText(tr("clients.tab.search_placeholder"))
         self.add_button.setText(tr("clients.tab.btn_add"))
@@ -684,31 +761,19 @@ class ClientsTab(QWidget):
                 )
 
     def open_statement_dialog(self):
-        row = self.clients_table.currentRow()
-        if row < 0:
+        client_id = self._selected_client_id()
+        if client_id is None:
             QMessageBox.warning(self, tr("clients.tab.title_selection"), tr("clients.tab.msg_select_statement"))
             return
 
-        client_id_item = self.clients_table.item(row, 0)
-        if not client_id_item:
-            return
-        client_id = int(client_id_item.text())
-
-        dialog = ClientStatementDialog(self.data_manager, client_id, self)
-        dialog.exec()
+        self.statement_tab.set_client(client_id)
+        self.main_tabs.setCurrentWidget(self.statement_tab)
 
     def open_versements_dialog(self):
-        client_id = None
-        row = self.clients_table.currentRow()
-        if row >= 0:
-            client_id_item = self.clients_table.item(row, 0)
-            if client_id_item:
-                try:
-                    client_id = int(client_id_item.text())
-                except ValueError:
-                    client_id = None
-        dialog = ClientVersementsDialog(self.data_manager, client_id=client_id, parent=self)
-        dialog.exec()
+        client_id = self._selected_client_id()
+        if client_id is not None:
+            self.versements_tab.set_client(client_id)
+        self.main_tabs.setCurrentWidget(self.versements_tab)
 
     def open_context_menu(self, pos):
         item = self.clients_table.itemAt(pos)
