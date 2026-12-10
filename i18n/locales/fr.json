@@ -108,7 +108,14 @@
       "nif_label": "NIF :",
       "nif_placeholder": "Numéro d'identification fiscale...",
       "rc_label": "Reg Commerce (RC) :",
-      "rc_placeholder": "Registre du commerce..."
+      "rc_placeholder": "Registre du commerce...",
+      "nic_label": "NIC :",
+      "nic_placeholder": "Numéro NIC...",
+      "phone_1_label": "Téléphone 1 :",
+      "phone_2_label": "Téléphone 2 :",
+      "phone_3_label": "Téléphone 3 :",
+      "phone_4_label": "Téléphone 4 :",
+      "phone_placeholder": "Numéro de téléphone {n}..."
     },
     "auto_backup": {
       "group_auto": "Sauvegarde Automatique (Arrière-plan)",
@@ -287,6 +294,7 @@
         "chk_store_stamp": "Afficher le cachet & signature magasin",
         "chk_client_sig": "Afficher la signature client",
         "store_sig_label": "Libellé signature magasin :",
+        "company_phones_label": "Téléphones entreprise sur le bon :",
         "store_sig_placeholder": "ex: Cachet & Signature Magasin",
         "name_BON_C": "Paiement Complet",
         "name_BON_LIVRAISON": "Paiement à la Livraison",

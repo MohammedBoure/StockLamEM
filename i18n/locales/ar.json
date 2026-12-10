@@ -108,7 +108,14 @@
       "nif_label": "الرقم الجبائي (NIF) :",
       "nif_placeholder": "رقم التعريف الجبائي...",
       "rc_label": "السجل التجاري (RC) :",
-      "rc_placeholder": "رقم السجل التجاري..."
+      "rc_placeholder": "رقم السجل التجاري...",
+      "nic_label": "رقم التعريف الإحصائي / NIC :",
+      "nic_placeholder": "أدخل رقم NIC...",
+      "phone_1_label": "رقم الهاتف 1 :",
+      "phone_2_label": "رقم الهاتف 2 :",
+      "phone_3_label": "رقم الهاتف 3 :",
+      "phone_4_label": "رقم الهاتف 4 :",
+      "phone_placeholder": "أدخل رقم الهاتف {n}..."
     },
     "auto_backup": {
       "group_auto": "النسخ الاحتياطي التلقائي (في الخلفية)",
@@ -287,6 +294,7 @@
         "chk_store_stamp": "إظهار ختم وتوقيع المحل",
         "chk_client_sig": "إظهار إمضاء العميل",
         "store_sig_label": "تسمية ختم المحل :",
+        "company_phones_label": "أرقام هاتف المؤسسة في الوصل :",
         "store_sig_placeholder": "مثال: ختم وتوقيع المحل",
         "name_BON_C": "دفع كلي (Paiement Complet)",
         "name_BON_LIVRAISON": "دفع عند التوصيل (Paiement Livraison)",

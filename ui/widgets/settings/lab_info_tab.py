@@ -50,6 +50,11 @@ class LabInfoTab(QWidget):
         self.txt_lab_address = QLineEdit(str(self.settings.get("lab_address", "")))
         self.txt_lab_nif = QLineEdit(str(self.settings.get("lab_nif", "")))
         self.txt_lab_rc = QLineEdit(str(self.settings.get("lab_rc", "")))
+        self.txt_lab_nic = QLineEdit(str(self.settings.get("lab_nic", "")))
+        self.txt_lab_phone_1 = QLineEdit(str(self.settings.get("lab_phone_1") or self.settings.get("lab_phone", "")))
+        self.txt_lab_phone_2 = QLineEdit(str(self.settings.get("lab_phone_2", "")))
+        self.txt_lab_phone_3 = QLineEdit(str(self.settings.get("lab_phone_3", "")))
+        self.txt_lab_phone_4 = QLineEdit(str(self.settings.get("lab_phone_4", "")))
 
         self._label_bindings = []
         for field, key in (
@@ -57,6 +62,11 @@ class LabInfoTab(QWidget):
             (self.txt_lab_address, "settings.lab_info.address_label"),
             (self.txt_lab_nif, "settings.lab_info.nif_label"),
             (self.txt_lab_rc, "settings.lab_info.rc_label"),
+            (self.txt_lab_nic, "settings.lab_info.nic_label"),
+            (self.txt_lab_phone_1, "settings.lab_info.phone_1_label"),
+            (self.txt_lab_phone_2, "settings.lab_info.phone_2_label"),
+            (self.txt_lab_phone_3, "settings.lab_info.phone_3_label"),
+            (self.txt_lab_phone_4, "settings.lab_info.phone_4_label"),
         ):
             lbl = QLabel()
             self.form_info.addRow(lbl, field)
@@ -75,6 +85,12 @@ class LabInfoTab(QWidget):
         self.txt_lab_address.setPlaceholderText(tr("settings.lab_info.address_placeholder"))
         self.txt_lab_nif.setPlaceholderText(tr("settings.lab_info.nif_placeholder"))
         self.txt_lab_rc.setPlaceholderText(tr("settings.lab_info.rc_placeholder"))
+        self.txt_lab_nic.setPlaceholderText(tr("settings.lab_info.nic_placeholder"))
+        for i, txt in enumerate(
+            (self.txt_lab_phone_1, self.txt_lab_phone_2, self.txt_lab_phone_3, self.txt_lab_phone_4),
+            start=1,
+        ):
+            txt.setPlaceholderText(tr("settings.lab_info.phone_placeholder", n=i))
 
         for lbl, key in self._label_bindings:
             lbl.setText(tr(key))
@@ -86,12 +102,29 @@ class LabInfoTab(QWidget):
         self.txt_lab_address.setText(str(self.settings.get("lab_address", "")))
         self.txt_lab_nif.setText(str(self.settings.get("lab_nif", "")))
         self.txt_lab_rc.setText(str(self.settings.get("lab_rc", "")))
+        self.txt_lab_nic.setText(str(self.settings.get("lab_nic", "")))
+        self.txt_lab_phone_1.setText(str(self.settings.get("lab_phone_1") or self.settings.get("lab_phone", "")))
+        self.txt_lab_phone_2.setText(str(self.settings.get("lab_phone_2", "")))
+        self.txt_lab_phone_3.setText(str(self.settings.get("lab_phone_3", "")))
+        self.txt_lab_phone_4.setText(str(self.settings.get("lab_phone_4", "")))
 
     def get_settings(self):
         """Retourne les paramètres saisis sous forme de dictionnaire."""
+        p1 = self.txt_lab_phone_1.text().strip()
+        p2 = self.txt_lab_phone_2.text().strip()
+        p3 = self.txt_lab_phone_3.text().strip()
+        p4 = self.txt_lab_phone_4.text().strip()
+        phones = [p for p in (p1, p2, p3, p4) if p]
         return {
             "lab_name": self.txt_lab_name.text().strip(),
             "lab_address": self.txt_lab_address.text().strip(),
             "lab_nif": self.txt_lab_nif.text().strip(),
             "lab_rc": self.txt_lab_rc.text().strip(),
+            "lab_nic": self.txt_lab_nic.text().strip(),
+            "lab_phone_1": p1,
+            "lab_phone_2": p2,
+            "lab_phone_3": p3,
+            "lab_phone_4": p4,
+            "lab_phone": phones[0] if phones else "",
+            "lab_phones": phones,
         }

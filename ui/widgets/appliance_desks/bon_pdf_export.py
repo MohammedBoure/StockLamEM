@@ -240,6 +240,7 @@ def export_order_bon_to_pdf(
                 title_font_size=type_cfg.get("title_font_size"),
                 show_barcode=bool(type_cfg.get("show_barcode", True)),
                 show_barcode_text=bool(type_cfg.get("show_barcode_text", False)),
+                company_phone_slots=type_cfg.get("company_phone_slots"),
             )
         )
         elements.append(Spacer(1, metrics["spacer_sm"]))
@@ -538,6 +539,7 @@ def export_exit_bon_to_pdf(
                 title_font_size=type_cfg.get("title_font_size"),
                 show_barcode=bool(type_cfg.get("show_barcode", True)),
                 show_barcode_text=bool(type_cfg.get("show_barcode_text", False)),
+                company_phone_slots=type_cfg.get("company_phone_slots"),
             )
         )
         elements.append(Spacer(1, metrics["spacer_sm"]))
@@ -740,6 +742,7 @@ def export_sav_bon_to_pdf(
                 title_font_size=sav_cfg.get("title_font_size"),
                 show_barcode=bool(sav_cfg.get("show_barcode", True)),
                 show_barcode_text=bool(sav_cfg.get("show_barcode_text", False)),
+                company_phone_slots=sav_cfg.get("company_phone_slots"),
             ),
             Spacer(1, metrics["spacer_sm"]),
             build_info_card(

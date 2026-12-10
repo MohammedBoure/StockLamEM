@@ -349,6 +349,16 @@ class PdfConfigWidget(QWidget):
         self.chk_type_client_sig = QCheckBox()
         self.edit_type_store_sig = QLineEdit()
 
+        self.chk_phone_slots = []
+        phone_slots_row = QHBoxLayout()
+        for slot_idx in range(1, 5):
+            chk = QCheckBox(str(slot_idx))
+            chk.setChecked(True)
+            chk.stateChanged.connect(self._on_type_field_changed)
+            self.chk_phone_slots.append(chk)
+            phone_slots_row.addWidget(chk)
+        phone_slots_row.addStretch()
+
         self._add_i18n_row(self._types_form, self.cbo_doc_type, "settings.pdf.types.select_type")
         self._add_i18n_row(self._types_form, self.edit_type_badge, "settings.pdf.types.badge_code")
         self._add_i18n_row(self._types_form, self.sp_type_badge_size, "settings.pdf.types.badge_font_size")
@@ -366,6 +376,7 @@ class PdfConfigWidget(QWidget):
         self._types_form.addRow(self.chk_type_store_stamp)
         self._types_form.addRow(self.chk_type_client_sig)
         self._add_i18n_row(self._types_form, self.edit_type_store_sig, "settings.pdf.types.store_sig_label")
+        self._add_i18n_row(self._types_form, phone_slots_row, "settings.pdf.types.company_phones_label")
 
         for w in (self.edit_type_title, self.edit_type_badge, self.edit_type_store_sig):
             w.textChanged.connect(self._on_type_field_changed)
@@ -543,6 +554,14 @@ class PdfConfigWidget(QWidget):
             self.chk_type_store_stamp.setChecked(bool(cfg.get("show_store_stamp", True)))
             self.chk_type_client_sig.setChecked(bool(cfg.get("show_client_signature", False)))
             self.edit_type_store_sig.setText(str(cfg.get("store_sign_label") or ""))
+            slots = cfg.get("company_phone_slots")
+            if not isinstance(slots, list):
+                slots = [1, 2, 3, 4]
+            general_cfg = self.local_store.load_general() or {}
+            for idx, chk in enumerate(self.chk_phone_slots, start=1):
+                chk.setChecked(idx in slots)
+                p_val = str(general_cfg.get(f"lab_phone_{idx}") or (general_cfg.get("lab_phone") if idx == 1 else "") or "").strip()
+                chk.setText(f"{idx}" + (f" ({p_val})" if p_val else ""))
         finally:
             self._loading_type_fields = False
 
@@ -569,6 +588,9 @@ class PdfConfigWidget(QWidget):
         cur["show_store_stamp"] = self.chk_type_store_stamp.isChecked()
         cur["show_client_signature"] = self.chk_type_client_sig.isChecked()
         cur["store_sign_label"] = self.edit_type_store_sig.text().strip()
+        cur["company_phone_slots"] = [
+            idx for idx, chk in enumerate(self.chk_phone_slots, start=1) if chk.isChecked()
+        ]
         self.preview_widget.update()
 
     def _choose_type_color(self):

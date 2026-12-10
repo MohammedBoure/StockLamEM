@@ -68,6 +68,7 @@ def default_doc_type_config(doc_type_key: str) -> Dict[str, Any]:
         "show_store_stamp": True,
         "show_client_signature": False,
         "store_sign_label": "",
+        "company_phone_slots": [1, 2, 3, 4],
     }
 
 
@@ -535,19 +536,33 @@ def make_doc_styles(doc_lang: str, metrics: Dict[str, Any], accent_hex: str = "#
     }
 
 
-def resolve_company_info(data_manager: Any, settings: Dict[str, Any], doc_lang: str) -> Dict[str, str]:
+def resolve_company_info(data_manager: Any, settings: Dict[str, Any], doc_lang: str) -> Dict[str, Any]:
     """Resolve store/company identity consistently across company_settings & general settings."""
-    info = {
+    info: Dict[str, Any] = {
         "name": doc_tr("pdf_docs.default_company", doc_lang),
         "address": "",
         "phone": "",
+        "phones": [],
+        "phones_by_slot": {},
         "email": "",
+        "nic": "",
+        "nif": "",
+        "rc": "",
     }
+    slots: Dict[int, str] = {}
     if isinstance(settings, dict):
         info["name"] = settings.get("lab_name") or settings.get("company_name") or info["name"]
         info["address"] = settings.get("lab_address") or info["address"]
-        info["phone"] = settings.get("lab_phone") or info["phone"]
         info["email"] = settings.get("lab_email") or info["email"]
+        info["nic"] = str(settings.get("lab_nic") or settings.get("nic") or "").strip()
+        info["nif"] = str(settings.get("lab_nif") or settings.get("nif") or "").strip()
+        info["rc"] = str(settings.get("lab_rc") or settings.get("rc") or "").strip()
+        for idx in range(1, 5):
+            val = str(settings.get(f"lab_phone_{idx}") or "").strip()
+            if val:
+                slots[idx] = val
+        if not slots and settings.get("lab_phone"):
+            slots[1] = str(settings.get("lab_phone")).strip()
     if data_manager and hasattr(data_manager, "company_settings") and data_manager.company_settings is not None:
         try:
             st = data_manager.company_settings.get_settings() or {}
@@ -559,10 +574,22 @@ def resolve_company_info(data_manager: Any, settings: Dict[str, Any], doc_lang: 
                     or info["name"]
                 )
                 info["address"] = st.get("Address") or st.get("lab_address") or st.get("address") or info["address"]
-                info["phone"] = st.get("Phone") or st.get("lab_phone") or st.get("phone") or info["phone"]
                 info["email"] = st.get("Email") or st.get("lab_email") or st.get("email") or info["email"]
+                info["nic"] = str(st.get("NIC") or st.get("lab_nic") or st.get("nic") or info["nic"]).strip()
+                info["nif"] = str(st.get("NIF") or st.get("lab_nif") or st.get("nif") or info["nif"]).strip()
+                info["rc"] = str(st.get("RC") or st.get("lab_rc") or st.get("rc") or info["rc"]).strip()
+                for idx in range(1, 5):
+                    val = str(st.get(f"lab_phone_{idx}") or st.get(f"Phone_{idx}") or "").strip()
+                    if val and idx not in slots:
+                        slots[idx] = val
+                db_p = str(st.get("Phone") or st.get("lab_phone") or st.get("phone") or "").strip()
+                if db_p and not slots:
+                    slots[1] = db_p
         except Exception:
             pass
+    info["phones_by_slot"] = slots
+    info["phones"] = [slots[k] for k in sorted(slots.keys()) if slots[k]]
+    info["phone"] = " / ".join(info["phones"])
     return info
 
 
@@ -821,6 +848,7 @@ def build_document_header(
     title_font_size: Optional[float] = None,
     show_barcode: bool = True,
     show_barcode_text: bool = False,
+    company_phone_slots: Optional[List[int]] = None,
 ) -> Any:
     """Build a full-width 2-column document header with large type badge & Code128 barcode, mirrored for RTL."""
     if not HAS_REPORTLAB:
@@ -908,13 +936,29 @@ def build_document_header(
         company_flow.append(make_paragraph(company["name"], comp_name_style, max_width_pt=inner_company_w, bold=True))
     if company.get("address"):
         company_flow.append(make_paragraph(company["address"], comp_meta_style, max_width_pt=inner_company_w))
+    phones_by_slot = company.get("phones_by_slot") or {}
+    if company_phone_slots is not None and phones_by_slot:
+        active_phones = [phones_by_slot[int(s)] for s in company_phone_slots if int(s) in phones_by_slot]
+    else:
+        active_phones = list(company.get("phones") or ([company["phone"]] if company.get("phone") else []))
+
     contact_parts = []
-    if company.get("phone"):
-        contact_parts.append(f"{doc_tr('pdf_docs.tel', doc_lang)} {company['phone']}")
+    if active_phones:
+        contact_parts.append(f"{doc_tr('pdf_docs.tel', doc_lang)} {' / '.join(active_phones)}")
     if company.get("email"):
         contact_parts.append(f"{doc_tr('pdf_docs.email', doc_lang)} {company['email']}")
     if contact_parts:
         company_flow.append(make_paragraph("  |  ".join(contact_parts), comp_meta_style, max_width_pt=inner_company_w))
+
+    id_parts = []
+    if company.get("nic"):
+        id_parts.append(f"NIC: {company['nic']}")
+    if company.get("nif"):
+        id_parts.append(f"NIF: {company['nif']}")
+    if company.get("rc"):
+        id_parts.append(f"RC: {company['rc']}")
+    if id_parts:
+        company_flow.append(make_paragraph("  |  ".join(id_parts), comp_meta_style, max_width_pt=inner_company_w))
     if extra_meta_lines:
         company_flow.append(Spacer(1, 3.0))
         for line_txt, is_b in extra_meta_lines:
