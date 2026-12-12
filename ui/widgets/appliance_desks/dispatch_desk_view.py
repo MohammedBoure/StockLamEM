@@ -430,6 +430,8 @@ class DispatchDeskWidget(QWidget):
                 client_name = str(o.get("Client_Name") or "").lower()
                 phone = str(o.get("Client_Phone") or o.get("Phone") or "").lower()
                 phone_norm = phone.replace("-", "").replace(" ", "")
+                transporter_name = str(o.get("Transporter_Name") or "").lower()
+                transporter_phone = str(o.get("Transporter_Phone") or "").lower()
                 line_codes = " ".join(
                     f"{ln.get('Barcode', '')} {ln.get('Manuf_Cat_No', '')} {ln.get('Batch_Barcodes', '')}"
                     for ln in (o.get("lines") or [])
@@ -441,6 +443,8 @@ class DispatchDeskWidget(QWidget):
                     or q in client_name
                     or q in phone
                     or (q_norm and q_norm in phone_norm)
+                    or q in transporter_name
+                    or q in transporter_phone
                     or q in line_codes
                 ):
                     continue
@@ -508,20 +512,27 @@ class DispatchDeskWidget(QWidget):
             it_tot.setFont(bold_font)
             self.table.setItem(row_idx, 5, it_tot)
 
+            transporter_name = str(order.get("Transporter_Name") or "").strip()
+            transporter_phone = str(order.get("Transporter_Phone") or "").strip()
+            tr_suffix = f" • {transporter_name}" if transporter_name else ""
+
             if is_comp:
                 exit_no = str(order.get("Exit_Bond_Number") or "")
                 doc_tag = tr("desks.dispatch.doc_bon_rouge") if order.get("Exit_Doc_Type") == "BON_ROUGE" else tr("desks.dispatch.doc_bon_sortie")
                 exit_part = f" ({exit_no})" if exit_no else ""
-                st_text = tr("desks.dispatch.status_completed_fmt", doc_tag=doc_tag, exit_part=exit_part)
+                st_text = tr("desks.dispatch.status_completed_fmt", doc_tag=doc_tag, exit_part=exit_part) + tr_suffix
                 st_color = "#B91C1C" if order.get("Exit_Doc_Type") == "BON_ROUGE" else "#15803D"
             else:
-                st_text = tr("desks.dispatch.status_pending")
+                st_text = tr("desks.dispatch.status_pending") + tr_suffix
                 st_color = "#D97706"
 
             it_st = QTableWidgetItem(st_text)
             it_st.setTextAlignment(Qt.AlignCenter)
             it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
             it_st.setForeground(QColor(st_color))
+            if transporter_name:
+                tr_tip = f"{transporter_name} ({transporter_phone})" if transporter_phone else transporter_name
+                it_st.setToolTip(tr("desks.dispatch_scan.transporter_assigned_badge", name=tr_tip))
             self.table.setItem(row_idx, 6, it_st)
 
             # Action Button Cell
@@ -546,6 +557,11 @@ class DispatchDeskWidget(QWidget):
             self.open_bon_scan_dialog(self._dispatch_orders[row])
 
     def _on_search_enter(self) -> None:
+        if not self._dispatch_orders and self.txt_order_search.text().strip():
+            # Allow re-scanning a completed Bon Rouge / BL barcode even when "En attente" is selected
+            if hasattr(self, "btn_status_all") and not self.btn_status_all.isChecked():
+                self.btn_status_all.setChecked(True)
+                self._apply_order_filters()
         if len(self._dispatch_orders) == 1:
             self.open_bon_scan_dialog(self._dispatch_orders[0])
 
@@ -553,7 +569,8 @@ class DispatchDeskWidget(QWidget):
         dlg = DispatchBonScanDialog(self.data_manager, order_data, parent=self)
         self._active_dialog = dlg
         try:
-            if dlg.exec() == DispatchBonScanDialog.Accepted and dlg.dispatch_result:
+            accepted = dlg.exec() == DispatchBonScanDialog.Accepted
+            if accepted and dlg.dispatch_result:
                 ord_num = str(order_data.get("Order_Number") or "")
                 codes = [
                     c
@@ -561,6 +578,8 @@ class DispatchDeskWidget(QWidget):
                     for c in st.get("scanned_codes", [])
                 ]
                 self.stockDispatched.emit(ord_num, codes)
+                self.refresh_dispatch_queue()
+            elif getattr(dlg, "transporter_updated", False):
                 self.refresh_dispatch_queue()
         finally:
             self._active_dialog = None
@@ -575,5 +594,8 @@ class DispatchDeskWidget(QWidget):
             return
         self.txt_order_search.setText(clean)
         self._apply_order_filters()
+        if not self._dispatch_orders and hasattr(self, "btn_status_all") and not self.btn_status_all.isChecked():
+            self.btn_status_all.setChecked(True)
+            self._apply_order_filters()
         if len(self._dispatch_orders) == 1:
             self.open_bon_scan_dialog(self._dispatch_orders[0])

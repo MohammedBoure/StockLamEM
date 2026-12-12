@@ -72,6 +72,7 @@ class BondLifecycleManager:
     def __init__(self, db_instance):
         self.db = db_instance
         self._enum_schema_verified = False
+        self._transporter_schema_verified = False
 
     def _ensure_bond_enum_schema(self, cursor, conn=None) -> None:
         """
@@ -126,6 +127,58 @@ class BondLifecycleManager:
             self._enum_schema_verified = True
         except Exception as err:
             logger.debug(f"Skipping ENUM auto-migration check: {err}")
+            if conn is not None and getattr(conn, "in_transaction", False):
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+
+    def _ensure_transporter_schema(self, cursor, conn=None) -> None:
+        """
+        Ensures Transporters table and Transporter_* columns exist on
+        Sales_Orders_Theoretical and Delivery_Exit_Bonds.
+        Must be called outside an active transaction.
+        """
+        if self._transporter_schema_verified:
+            return
+        try:
+            cursor.execute("SHOW TABLES LIKE 'Transporters'")
+            tbl_row = cursor.fetchone()
+            if not tbl_row:
+                cursor.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS Transporters (
+                        Transporter_ID INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                        Full_Name VARCHAR(150) NOT NULL,
+                        Phone VARCHAR(50) NULL,
+                        Vehicle_Info VARCHAR(120) NULL,
+                        Notes VARCHAR(255) NULL,
+                        Is_Active BOOLEAN NOT NULL DEFAULT TRUE,
+                        Created_At DATETIME DEFAULT CURRENT_TIMESTAMP
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    """
+                )
+
+            col_checks = [
+                ("Sales_Orders_Theoretical", "Transporter_ID", "ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Transporter_ID INT UNSIGNED NULL"),
+                ("Sales_Orders_Theoretical", "Transporter_Name", "ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Transporter_Name VARCHAR(150) NULL"),
+                ("Sales_Orders_Theoretical", "Transporter_Phone", "ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Transporter_Phone VARCHAR(50) NULL"),
+                ("Delivery_Exit_Bonds", "Transporter_ID", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_ID INT UNSIGNED NULL"),
+                ("Delivery_Exit_Bonds", "Transporter_Name", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Name VARCHAR(150) NULL"),
+                ("Delivery_Exit_Bonds", "Transporter_Phone", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Phone VARCHAR(50) NULL"),
+                ("Delivery_Exit_Bonds", "Transporter_Assigned_At", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Assigned_At DATETIME NULL"),
+                ("Delivery_Exit_Bonds", "Transporter_Assigned_By_User_ID", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Assigned_By_User_ID INT UNSIGNED NULL"),
+            ]
+            for table_name, col_name, alter_sql in col_checks:
+                cursor.execute(f"SHOW COLUMNS FROM {table_name} LIKE %s", (col_name,))
+                if not cursor.fetchone():
+                    cursor.execute(alter_sql)
+
+            if conn is not None and getattr(conn, "in_transaction", False):
+                conn.commit()
+            self._transporter_schema_verified = True
+        except Exception as err:
+            logger.debug(f"Skipping Transporter auto-migration check: {err}")
             if conn is not None and getattr(conn, "in_transaction", False):
                 try:
                     conn.rollback()
@@ -493,6 +546,9 @@ class BondLifecycleManager:
                         o.Bond_Type, o.Total_Amount_HT, o.Total_Amount_TTC,
                         o.Status, o.Payment_Method_Requested, o.Order_Date,
                         o.Delivery_Address, o.Delivery_Phone, o.Delivery_Notes,
+                        o.Transporter_ID,
+                        COALESCE(o.Transporter_Name, '') AS Transporter_Name,
+                        COALESCE(o.Transporter_Phone, '') AS Transporter_Phone,
                         i.Invoice_ID, i.Invoice_No,
                         COALESCE(i.Amount_Paid_Cash, 0.00) + COALESCE(i.Amount_Paid_Wallet, 0.00) AS Amount_Paid_So_Far,
                         COALESCE(i.Amount_Remaining_Credit, o.Total_Amount_TTC) AS Amount_Remaining_Credit
@@ -1181,6 +1237,114 @@ class BondLifecycleManager:
     # 3. CAISSE DESK SETTLEMENTS (Bon C, Bon Crédit, Bon de Livraison, Bon de Retour)
     # =========================================================================
 
+    def _convert_order_bond_type_locked(
+        self,
+        cursor,
+        order_row: Dict[str, Any],
+        target_bond_type: Optional[str],
+        cashier_user_id: int,
+        reason: str = "",
+    ) -> Optional[str]:
+        """
+        Atomically converts an unpaid Caisse order's Bond_Type (e.g. BON_VERSEMENT -> BON_C,
+        BON_C -> BON_VERSEMENT, BON_C -> BON_LIVRAISON) without altering its products or
+        reserved theoretical stock. Returns the previous Bond_Type if converted, else None.
+        """
+        if not target_bond_type:
+            return None
+        norm_target = str(target_bond_type).strip().upper()
+        if norm_target not in ("BON_C", "BON_CREDIT", "BON_LIVRAISON", "BON_VERSEMENT"):
+            raise ValueError(f"Type de bon cible invalide : {target_bond_type}")
+
+        prev_type = str(order_row.get("Bond_Type") or "BON_C").strip().upper()
+        if prev_type == norm_target:
+            return None
+
+        status = str(order_row.get("Status") or "").strip().upper()
+        if status != "CONFIRMED_PENDING_PAYMENT":
+            raise ValueError(
+                f"Conversion impossible : ce bon est déjà validé ou clôturé ({status})."
+            )
+
+        pay_req_map = {
+            "BON_C": "CASH",
+            "BON_CREDIT": "CREDIT",
+            "BON_LIVRAISON": "LIVRAISON_COD",
+            "BON_VERSEMENT": "VERSEMENT",
+        }
+        new_pay_req = pay_req_map.get(norm_target, "CASH")
+        note_clean = str(reason or "").strip()
+        audit_tag = f"[Caisse Conversion {prev_type}->{norm_target} by User#{int(cashier_user_id)}]"
+        if note_clean:
+            audit_tag = f"{audit_tag} {note_clean}"
+
+        cursor.execute(
+            """
+            UPDATE Sales_Orders_Theoretical
+            SET Bond_Type = %s,
+                Payment_Method_Requested = %s,
+                Delivery_Notes = TRIM(CONCAT(COALESCE(Delivery_Notes, ''), %s)),
+                Updated_At = NOW()
+            WHERE Order_ID = %s
+            """,
+            (norm_target, new_pay_req, f" | {audit_tag}"[:250], int(order_row["Order_ID"])),
+        )
+        order_row["Bond_Type"] = norm_target
+        order_row["Payment_Method_Requested"] = new_pay_req
+        return prev_type
+
+    def convert_caisse_bon_type(
+        self,
+        order_id: int,
+        target_bond_type: str,
+        cashier_user_id: int,
+        reason: str = "",
+    ) -> Dict[str, Any]:
+        """Converts an unpaid Caisse order to another Bond_Type without touching its items."""
+        conn = self._get_connection()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            self._ensure_bond_enum_schema(cursor, conn)
+            self._safe_start_transaction(conn)
+
+            cursor.execute(
+                """
+                SELECT Order_ID, Order_Number, Client_ID, Bond_Type, Total_Amount_TTC, Status
+                FROM Sales_Orders_Theoretical
+                WHERE Order_ID = %s
+                FOR UPDATE
+                """,
+                (int(order_id),),
+            )
+            order = cursor.fetchone()
+            if not order:
+                raise ValueError("Order not found.")
+
+            prev_type = self._convert_order_bond_type_locked(
+                cursor,
+                order,
+                target_bond_type,
+                cashier_user_id,
+                reason=reason,
+            )
+            conn.commit()
+            return {
+                "success": True,
+                "order_id": int(order_id),
+                "order_number": order.get("Order_Number"),
+                "previous_bond_type": prev_type or order.get("Bond_Type"),
+                "bond_type": order.get("Bond_Type"),
+                "converted": bool(prev_type),
+            }
+        except Exception as err:
+            conn.rollback()
+            logger.error(f"Error converting bon #{order_id} to {target_bond_type}: {err}")
+            raise
+        finally:
+            cursor.close()
+            if hasattr(self.db, "get_raw_connection"):
+                conn.close()
+
     def validate_bon_c_cash(
         self,
         order_id: int,
@@ -1191,6 +1355,7 @@ class BondLifecycleManager:
         amount_paid_wallet: Decimal = Decimal("0.00"),
         payment_method: str = "Cash",
         wallet_source: str = "AUTO",
+        target_bond_type: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Validates a Bon C (بيع مباشر) at the Caisse Desk.
@@ -1205,7 +1370,7 @@ class BondLifecycleManager:
 
             cursor.execute(
                 """
-                SELECT Order_ID, Client_ID, Total_Amount_TTC, Status
+                SELECT Order_ID, Client_ID, Bond_Type, Total_Amount_TTC, Status
                 FROM Sales_Orders_Theoretical
                 WHERE Order_ID = %s
                 FOR UPDATE
@@ -1217,6 +1382,12 @@ class BondLifecycleManager:
                 raise ValueError("Order not found.")
             if order["Status"] != "CONFIRMED_PENDING_PAYMENT":
                 raise ValueError(f"Order cannot be paid in current status: {order['Status']}")
+
+            converted_from = None
+            if target_bond_type:
+                converted_from = self._convert_order_bond_type_locked(
+                    cursor, order, target_bond_type, cashier_user_id
+                )
 
             cash_session_id = self._resolve_cash_session_id(cursor, cash_session_id)
             total_ttc = Decimal(str(order["Total_Amount_TTC"])).quantize(Decimal("0.01"))
@@ -1306,6 +1477,8 @@ class BondLifecycleManager:
                 "net_cash_retained": float(net_cash_retained),
                 "wallet_debited": float(wallet_dec),
                 "change_due": float(change_due),
+                "bond_type": order.get("Bond_Type") or "BON_C",
+                "converted_from": converted_from,
                 "status": "PAID_PENDING_DISPATCH",
             }
         except Exception as err:
@@ -1326,6 +1499,7 @@ class BondLifecycleManager:
         amount_paid_wallet: Decimal = Decimal("0.00"),
         payment_method: str = "Cash",
         wallet_source: str = "AUTO",
+        target_bond_type: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Validates a Bon Versement created at Order Desk by recording the versement
@@ -1340,7 +1514,7 @@ class BondLifecycleManager:
 
             cursor.execute(
                 """
-                SELECT Order_ID, Client_ID, Total_Amount_TTC, Status
+                SELECT Order_ID, Client_ID, Bond_Type, Total_Amount_TTC, Status
                 FROM Sales_Orders_Theoretical
                 WHERE Order_ID = %s
                 FOR UPDATE
@@ -1352,6 +1526,12 @@ class BondLifecycleManager:
                 raise ValueError("Order not found.")
             if order["Status"] != "CONFIRMED_PENDING_PAYMENT":
                 raise ValueError(f"Order cannot be settled in current status: {order['Status']}")
+
+            converted_from = None
+            if target_bond_type:
+                converted_from = self._convert_order_bond_type_locked(
+                    cursor, order, target_bond_type, cashier_user_id
+                )
 
             cash_session_id = self._resolve_cash_session_id(cursor, cash_session_id)
             total_ttc = Decimal(str(order["Total_Amount_TTC"])).quantize(Decimal("0.01"))
@@ -1453,6 +1633,8 @@ class BondLifecycleManager:
                 "wallet_debited": float(wallet_dec),
                 "remaining_credit": float(remaining_credit),
                 "change_due": float(change_due),
+                "bond_type": order.get("Bond_Type") or "BON_VERSEMENT",
+                "converted_from": converted_from,
                 "status": "COMPLETED",
             }
         except Exception as err:
@@ -1478,6 +1660,7 @@ class BondLifecycleManager:
         installments_count: int = 1,
         wallet_source: str = "AUTO",
         payment_method: str = "Cash",
+        target_bond_type: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Authorizes a Bon Crédit (بيع بالأجل) at the Caisse Desk.
@@ -1489,6 +1672,7 @@ class BondLifecycleManager:
         conn = self._get_connection()
         cursor = conn.cursor(dictionary=True)
         try:
+            self._ensure_bond_enum_schema(cursor, conn)
             self._safe_start_transaction(conn)
 
             # 1. Verify Admin user & password/PIN
@@ -1537,7 +1721,7 @@ class BondLifecycleManager:
             # 2. Lock Order & Client Record (SELECT ... FOR UPDATE)
             cursor.execute(
                 """
-                SELECT o.Order_ID, o.Client_ID, o.Total_Amount_TTC, o.Status,
+                SELECT o.Order_ID, o.Client_ID, o.Bond_Type, o.Total_Amount_TTC, o.Status,
                        c.Credit_Limit, COALESCE(c.Current_Debt, 0.00) AS Current_Debt
                 FROM Sales_Orders_Theoretical o
                 JOIN Clients c ON o.Client_ID = c.Client_ID
@@ -1549,6 +1733,12 @@ class BondLifecycleManager:
             res = cursor.fetchone()
             if not res:
                 raise ValueError("Order or Client not found.")
+
+            converted_from = None
+            if target_bond_type:
+                converted_from = self._convert_order_bond_type_locked(
+                    cursor, res, target_bond_type, cashier_user_id
+                )
 
             total_ttc = Decimal(str(res["Total_Amount_TTC"])).quantize(Decimal("0.01"))
             dp_cash = Decimal(str(downpayment_cash or "0.00")).quantize(Decimal("0.01"))
@@ -1724,6 +1914,8 @@ class BondLifecycleManager:
                 "approved_credit_amount": float(remaining_credit),
                 "downpayment_paid": float(total_downpayment),
                 "new_client_debt": float(new_total_debt),
+                "bond_type": res.get("Bond_Type") or "BON_CREDIT",
+                "converted_from": converted_from,
                 "status": "APPROVED_CREDIT_PENDING_DISPATCH",
             }
         except Exception as err:
@@ -1744,6 +1936,7 @@ class BondLifecycleManager:
         advance_wallet: Decimal = Decimal("0.00"),
         wallet_source: str = "AUTO",
         payment_method: str = "Cash",
+        target_bond_type: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Validates a Bon de Livraison (سند توصيل مع الدفع عند الاستلام) at the Caisse before dispatch.
@@ -1758,7 +1951,7 @@ class BondLifecycleManager:
 
             cursor.execute(
                 """
-                SELECT Order_ID, Client_ID, Total_Amount_TTC, Status
+                SELECT Order_ID, Client_ID, Bond_Type, Total_Amount_TTC, Status
                 FROM Sales_Orders_Theoretical
                 WHERE Order_ID = %s
                 FOR UPDATE
@@ -1768,6 +1961,12 @@ class BondLifecycleManager:
             order = cursor.fetchone()
             if not order:
                 raise ValueError("Order not found.")
+
+            converted_from = None
+            if target_bond_type:
+                converted_from = self._convert_order_bond_type_locked(
+                    cursor, order, target_bond_type, cashier_user_id
+                )
 
             cash_session_id = self._resolve_cash_session_id(cursor, cash_session_id)
             total_ttc = Decimal(str(order["Total_Amount_TTC"])).quantize(Decimal("0.01"))
@@ -1880,6 +2079,8 @@ class BondLifecycleManager:
                 "advance_paid": float(total_advance),
                 "change_due": float(change_due),
                 "remaining_on_delivery": float(remaining_cod),
+                "bond_type": order.get("Bond_Type") or "BON_LIVRAISON",
+                "converted_from": converted_from,
                 "status": "APPROVED_LIVRAISON_PENDING_DISPATCH",
             }
         except Exception as err:
@@ -2125,6 +2326,7 @@ class BondLifecycleManager:
             conn = self._get_connection()
             cursor = conn.cursor(dictionary=True)
             try:
+                self._ensure_transporter_schema(cursor, conn)
                 self._safe_start_transaction(conn)
 
                 cursor.execute(
@@ -2358,6 +2560,238 @@ class BondLifecycleManager:
                 if hasattr(self.db, "get_raw_connection"):
                     conn.close()
 
+    # =========================================================================
+    # 4.1 TRANSPORTER / CHAUFFEUR MANAGEMENT & ASSIGNMENT ON BL / BON ROUGE
+    # =========================================================================
+
+    def _resolve_transporter_locked(
+        self,
+        cursor,
+        transporter_id: Optional[int] = None,
+        transporter_name: Optional[str] = None,
+        transporter_phone: Optional[str] = None,
+    ) -> tuple[Optional[int], Optional[str], Optional[str]]:
+        """Resolves transporter ID, name, and phone from DB or explicit inputs."""
+        t_id = int(transporter_id) if transporter_id else None
+        t_name = str(transporter_name or "").strip() or None
+        t_phone = str(transporter_phone or "").strip() or None
+
+        if t_id:
+            cursor.execute(
+                """
+                SELECT Transporter_ID, Full_Name, Phone
+                FROM Transporters
+                WHERE Transporter_ID = %s
+                LIMIT 1
+                """,
+                (t_id,),
+            )
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError(f"Transporteur #{t_id} introuvable.")
+            t_name = str(row.get("Full_Name") or t_name or "").strip() or None
+            if not t_phone:
+                t_phone = str(row.get("Phone") or "").strip() or None
+        return t_id, t_name, t_phone
+
+    def get_transporters(self, active_only: bool = True) -> List[Dict[str, Any]]:
+        """Returns registered transporters/drivers ordered alphabetically."""
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+                self._ensure_transporter_schema(cursor, conn)
+                where_sql = "WHERE Is_Active = 1" if active_only else ""
+                cursor.execute(
+                    f"""
+                    SELECT Transporter_ID, Full_Name, COALESCE(Phone, '') AS Phone,
+                           COALESCE(Vehicle_Info, '') AS Vehicle_Info,
+                           COALESCE(Notes, '') AS Notes, Is_Active, Created_At
+                    FROM Transporters
+                    {where_sql}
+                    ORDER BY Full_Name ASC, Transporter_ID ASC
+                    """
+                )
+                return [dict(r) for r in (cursor.fetchall() or [])]
+        except Exception as err:
+            logger.error(f"Error fetching transporters: {err}")
+            return []
+
+    def create_transporter(
+        self,
+        full_name: str,
+        phone: str = "",
+        vehicle_info: str = "",
+        notes: str = "",
+    ) -> Dict[str, Any]:
+        """Creates (or reuses by exact name) a transporter/driver record."""
+        clean_name = str(full_name or "").strip()
+        if not clean_name:
+            raise ValueError("Le nom du transporteur est obligatoire.")
+        clean_phone = str(phone or "").strip()
+        clean_vehicle = str(vehicle_info or "").strip()
+        clean_notes = str(notes or "").strip()
+
+        conn = self._get_connection()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            self._ensure_transporter_schema(cursor, conn)
+            self._safe_start_transaction(conn)
+
+            cursor.execute(
+                """
+                SELECT Transporter_ID, Full_Name, COALESCE(Phone, '') AS Phone,
+                       COALESCE(Vehicle_Info, '') AS Vehicle_Info
+                FROM Transporters
+                WHERE LOWER(TRIM(Full_Name)) = LOWER(%s)
+                LIMIT 1
+                """,
+                (clean_name,),
+            )
+            existing = cursor.fetchone()
+            if existing:
+                if clean_phone and not existing.get("Phone"):
+                    cursor.execute(
+                        "UPDATE Transporters SET Phone = %s, Is_Active = 1 WHERE Transporter_ID = %s",
+                        (clean_phone, existing["Transporter_ID"]),
+                    )
+                    existing["Phone"] = clean_phone
+                else:
+                    cursor.execute(
+                        "UPDATE Transporters SET Is_Active = 1 WHERE Transporter_ID = %s",
+                        (existing["Transporter_ID"],),
+                    )
+                conn.commit()
+                return dict(existing)
+
+            cursor.execute(
+                """
+                INSERT INTO Transporters (Full_Name, Phone, Vehicle_Info, Notes, Is_Active)
+                VALUES (%s, %s, %s, %s, 1)
+                """,
+                (clean_name, clean_phone or None, clean_vehicle or None, clean_notes or None),
+            )
+            new_id = cursor.lastrowid
+            conn.commit()
+            return {
+                "Transporter_ID": new_id,
+                "Full_Name": clean_name,
+                "Phone": clean_phone,
+                "Vehicle_Info": clean_vehicle,
+                "Notes": clean_notes,
+                "Is_Active": 1,
+            }
+        except Exception as err:
+            conn.rollback()
+            logger.error(f"Error creating transporter: {err}")
+            raise
+        finally:
+            cursor.close()
+            if hasattr(self.db, "get_raw_connection"):
+                conn.close()
+
+    def assign_transporter_to_bon(
+        self,
+        order_id: int,
+        transporter_id: Optional[int] = None,
+        transporter_name: Optional[str] = None,
+        transporter_phone: Optional[str] = None,
+        user_id: int = 1,
+        exit_bond_id: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Assigns or updates the transporter/driver on an order (BL / Bon) and its
+        associated exit bond (Bon Rouge / Bon de Sortie) without re-scanning items
+        or modifying stock.
+        """
+        conn = self._get_connection()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            self._ensure_transporter_schema(cursor, conn)
+            self._safe_start_transaction(conn)
+
+            cursor.execute(
+                """
+                SELECT Order_ID, Order_Number, Bond_Type, Status
+                FROM Sales_Orders_Theoretical
+                WHERE Order_ID = %s
+                FOR UPDATE
+                """,
+                (int(order_id),),
+            )
+            order_row = cursor.fetchone()
+            if not order_row:
+                raise ValueError(f"Bon #{order_id} introuvable.")
+
+            t_id, t_name, t_phone = self._resolve_transporter_locked(
+                cursor,
+                transporter_id=transporter_id,
+                transporter_name=transporter_name,
+                transporter_phone=transporter_phone,
+            )
+            if not t_id and not t_name:
+                raise ValueError("Veuillez sélectionner ou saisir un transporteur.")
+
+            cursor.execute(
+                """
+                UPDATE Sales_Orders_Theoretical
+                SET Transporter_ID = %s,
+                    Transporter_Name = %s,
+                    Transporter_Phone = %s,
+                    Updated_At = NOW()
+                WHERE Order_ID = %s
+                """,
+                (t_id, t_name, t_phone, int(order_id)),
+            )
+
+            target_exit_id = int(exit_bond_id) if exit_bond_id else None
+            if not target_exit_id:
+                cursor.execute(
+                    """
+                    SELECT Exit_Bond_ID
+                    FROM Delivery_Exit_Bonds
+                    WHERE Order_ID = %s AND Exit_Status = 'VALIDATED_EXIT'
+                    ORDER BY Exit_Bond_ID DESC
+                    LIMIT 1
+                    """,
+                    (int(order_id),),
+                )
+                deb_row = cursor.fetchone()
+                if deb_row:
+                    target_exit_id = int(deb_row["Exit_Bond_ID"])
+
+            if target_exit_id:
+                cursor.execute(
+                    """
+                    UPDATE Delivery_Exit_Bonds
+                    SET Transporter_ID = %s,
+                        Transporter_Name = %s,
+                        Transporter_Phone = %s,
+                        Transporter_Assigned_At = NOW(),
+                        Transporter_Assigned_By_User_ID = %s
+                    WHERE Exit_Bond_ID = %s
+                    """,
+                    (t_id, t_name, t_phone, int(user_id), target_exit_id),
+                )
+
+            conn.commit()
+            return {
+                "success": True,
+                "order_id": int(order_id),
+                "order_number": order_row.get("Order_Number"),
+                "exit_bond_id": target_exit_id,
+                "transporter_id": t_id,
+                "transporter_name": t_name or "",
+                "transporter_phone": t_phone or "",
+            }
+        except Exception as err:
+            conn.rollback()
+            logger.error(f"Error assigning transporter to bon #{order_id}: {err}")
+            raise
+        finally:
+            cursor.close()
+            if hasattr(self.db, "get_raw_connection"):
+                conn.close()
+
     def validate_and_dispatch_items(
         self,
         order_id: int,
@@ -2369,6 +2803,9 @@ class BondLifecycleManager:
         admin_user_id: Optional[int] = None,
         admin_pin_or_pwd: str = "",
         force_reason: str = "",
+        transporter_id: Optional[int] = None,
+        transporter_name: Optional[str] = None,
+        transporter_phone: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Dispatches physical items for a confirmed order at Sortie Magasin and issues either
@@ -2391,6 +2828,7 @@ class BondLifecycleManager:
             conn = self._get_connection()
             cursor = conn.cursor(dictionary=True)
             try:
+                self._ensure_transporter_schema(cursor, conn)
                 self._safe_start_transaction(conn)
 
                 admin_username = None
@@ -2504,12 +2942,22 @@ class BondLifecycleManager:
                 if force_admin_exit:
                     logistics_note += f" | SORTIE FORCÉE ADMIN ({admin_username}, ID:{admin_user_id}) : {clean_reason}"
 
+                t_id, t_name, t_phone = self._resolve_transporter_locked(
+                    cursor,
+                    transporter_id=transporter_id,
+                    transporter_name=transporter_name,
+                    transporter_phone=transporter_phone,
+                )
+
                 cursor.execute(
                     """
                     INSERT INTO Delivery_Exit_Bonds (
                         Exit_Bond_Number, Order_ID, Invoice_ID, Storekeeper_User_ID,
-                        Security_Gate_Pass_Barcode, Exit_Status, Logistics_Notes
-                    ) VALUES (%s, %s, %s, %s, %s, 'VALIDATED_EXIT', %s)
+                        Security_Gate_Pass_Barcode, Exit_Status,
+                        Transporter_ID, Transporter_Name, Transporter_Phone,
+                        Transporter_Assigned_At, Transporter_Assigned_By_User_ID,
+                        Logistics_Notes
+                    ) VALUES (%s, %s, %s, %s, %s, 'VALIDATED_EXIT', %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         exit_num,
@@ -2517,6 +2965,11 @@ class BondLifecycleManager:
                         resolved_inv_id,
                         int(storekeeper_user_id),
                         gate_pass,
+                        t_id,
+                        t_name,
+                        t_phone,
+                        datetime.now() if (t_id or t_name) else None,
+                        int(storekeeper_user_id) if (t_id or t_name) else None,
                         logistics_note,
                     ),
                 )
@@ -2710,14 +3163,28 @@ class BondLifecycleManager:
                         if inv_row and Decimal(str(inv_row.get("Amount_Remaining_Credit") or "0.00")) > Decimal("0.00"):
                             next_status = "DISPATCHED_PENDING_COD"
 
-                cursor.execute(
-                    """
-                    UPDATE Sales_Orders_Theoretical
-                    SET Status = %s, Updated_At = NOW()
-                    WHERE Order_ID = %s
-                    """,
-                    (next_status, int(order_id)),
-                )
+                if t_id or t_name:
+                    cursor.execute(
+                        """
+                        UPDATE Sales_Orders_Theoretical
+                        SET Status = %s,
+                            Transporter_ID = %s,
+                            Transporter_Name = %s,
+                            Transporter_Phone = %s,
+                            Updated_At = NOW()
+                        WHERE Order_ID = %s
+                        """,
+                        (next_status, t_id, t_name, t_phone, int(order_id)),
+                    )
+                else:
+                    cursor.execute(
+                        """
+                        UPDATE Sales_Orders_Theoretical
+                        SET Status = %s, Updated_At = NOW()
+                        WHERE Order_ID = %s
+                        """,
+                        (next_status, int(order_id)),
+                    )
 
                 conn.commit()
                 return {
@@ -2728,6 +3195,9 @@ class BondLifecycleManager:
                     "gate_pass": gate_pass,
                     "financial_impact": "NONE",
                     "order_status": next_status,
+                    "transporter_id": t_id,
+                    "transporter_name": t_name or "",
+                    "transporter_phone": t_phone or "",
                 }
             except mysql.connector.Error as db_err:
                 conn.rollback()
@@ -3060,6 +3530,101 @@ class BondLifecycleManager:
             logger.error(f"Error fetching Caisse order queue: {err}")
             return []
 
+    def get_caisse_recent_bons(self, limit: int = 200) -> List[Dict[str, Any]]:
+        """
+        Returns recent non-cancelled Bons across all 4 Bond_Types (BON_C, BON_CREDIT,
+        BON_LIVRAISON, BON_VERSEMENT) — both pending payment AND recently validated/completed —
+        with aggregated paid/remaining amounts and batch-loaded product lines for Caisse viewing & printing.
+        """
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+                cursor.execute(
+                    """
+                    SELECT
+                        o.Order_ID, o.Order_Number, o.Client_ID,
+                        COALESCE(c.Client_Name, 'Client Comptoir') AS Client_Name,
+                        COALESCE(c.Phone, '') AS Client_Phone,
+                        COALESCE(c.Credit_Limit, 0.00) AS Credit_Limit,
+                        COALESCE(c.Current_Debt, 0.00) AS Current_Debt,
+                        o.Bond_Type, o.Total_Amount_HT, o.Total_Amount_TTC,
+                        o.Status, o.Payment_Method_Requested, o.Order_Date,
+                        o.Delivery_Address, o.Delivery_Phone,
+                        i.Invoice_ID, i.Invoice_No, i.Invoice_Date, i.Payment_Method,
+                        COALESCE(i.Amount_Paid_Cash, 0.00) AS Amount_Paid_Cash,
+                        COALESCE(i.Amount_Paid_Card, 0.00) AS Amount_Paid_Card,
+                        COALESCE(i.Amount_Paid_Wallet, 0.00) AS Amount_Paid_Wallet,
+                        COALESCE((
+                            SELECT SUM(cp.Amount)
+                            FROM Client_Payments cp
+                            WHERE cp.Invoice_ID = i.Invoice_ID
+                        ), 0.00) AS Subsequent_Paid
+                    FROM Sales_Orders_Theoretical o
+                    LEFT JOIN Clients c ON o.Client_ID = c.Client_ID
+                    LEFT JOIN Sales_Invoices i
+                        ON i.Invoice_ID = (
+                            SELECT i2.Invoice_ID
+                            FROM Sales_Invoices i2
+                            WHERE i2.Order_ID = o.Order_ID AND i2.Status != 'Cancelled'
+                            ORDER BY i2.Invoice_ID DESC
+                            LIMIT 1
+                        )
+                    WHERE o.Status != 'CANCELLED'
+                    ORDER BY o.Order_Date DESC, o.Order_ID DESC
+                    LIMIT %s
+                    """,
+                    (int(limit),),
+                )
+                orders = [dict(r) for r in (cursor.fetchall() or [])]
+
+                if not orders:
+                    return []
+
+                order_ids = [int(o["Order_ID"]) for o in orders]
+                lines_by_order: Dict[int, List[Dict[str, Any]]] = {}
+                placeholders = ", ".join(["%s"] * len(order_ids))
+                cursor.execute(
+                    f"""
+                    SELECT
+                        l.Line_ID, l.Order_ID, l.Product_ID,
+                        COALESCE(p.Product_Name, CONCAT('Produit #', l.Product_ID)) AS Product_Name,
+                        COALESCE(p.Brand_Mark, '') AS Brand_Mark,
+                        COALESCE(l.Requested_Color, p.Color_Finish, '') AS Color_Finish,
+                        COALESCE(p.Barcode, '') AS Barcode,
+                        COALESCE(p.Manuf_Cat_No, '') AS Manuf_Cat_No,
+                        NULLIF(TRIM(p.Manuf_Cat_No), '') AS Primary_Ref,
+                        l.Quantity_Ordered, l.Quantity_Dispatched, l.Unit_Price_TTC,
+                        l.Line_Total_TTC
+                    FROM Sales_Order_Lines_Theoretical l
+                    LEFT JOIN Products_Master p ON l.Product_ID = p.Product_ID
+                    WHERE l.Order_ID IN ({placeholders})
+                    ORDER BY l.Order_ID ASC, l.Line_ID ASC
+                    """,
+                    tuple(order_ids),
+                )
+                for ln in cursor.fetchall() or []:
+                    lines_by_order.setdefault(int(ln["Order_ID"]), []).append(dict(ln))
+
+                for ord_item in orders:
+                    oid = int(ord_item["Order_ID"])
+                    total_ttc = round(float(ord_item.get("Total_Amount_TTC") or 0.0), 2)
+                    paid_init = (
+                        float(ord_item.get("Amount_Paid_Cash") or 0.0)
+                        + float(ord_item.get("Amount_Paid_Card") or 0.0)
+                        + float(ord_item.get("Amount_Paid_Wallet") or 0.0)
+                    )
+                    sub_paid = float(ord_item.get("Subsequent_Paid") or 0.0)
+                    total_paid = round(paid_init + sub_paid, 2)
+                    remaining = max(0.0, round(total_ttc - total_paid, 2))
+
+                    ord_item["Amount_Paid_So_Far"] = total_paid
+                    ord_item["Amount_Remaining_Credit"] = remaining
+                    ord_item["lines"] = lines_by_order.get(oid, [])
+                return orders
+        except Exception as err:
+            logger.error(f"Error fetching recent Caisse bons: {err}")
+            return []
+
     def get_order_lines(self, order_id: int) -> List[Dict[str, Any]]:
         """Fetch all theoretical product lines for a given order ID."""
         try:
@@ -3108,6 +3673,7 @@ class BondLifecycleManager:
         try:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
+                self._ensure_transporter_schema(cursor, conn)
                 status_filter = (
                     """
                     o.Status IN (
@@ -3137,7 +3703,16 @@ class BondLifecycleManager:
                         COALESCE(c.Phone, '') AS Client_Phone,
                         o.Delivery_Address,
                         o.Bond_Type, o.Total_Amount_TTC, o.Status, o.Order_Date, o.Updated_At,
+                        o.Transporter_ID,
+                        COALESCE(o.Transporter_Name, '') AS Transporter_Name,
+                        COALESCE(o.Transporter_Phone, '') AS Transporter_Phone,
                         i.Invoice_ID, i.Invoice_No,
+                        (
+                            SELECT deb.Exit_Bond_ID
+                            FROM Delivery_Exit_Bonds deb
+                            WHERE deb.Order_ID = o.Order_ID AND deb.Exit_Status = 'VALIDATED_EXIT'
+                            ORDER BY deb.Exit_Bond_ID DESC LIMIT 1
+                        ) AS Exit_Bond_ID,
                         (
                             SELECT deb.Exit_Bond_Number
                             FROM Delivery_Exit_Bonds deb

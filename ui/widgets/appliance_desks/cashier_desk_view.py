@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSpinBox,
     QSplitter,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -47,6 +48,7 @@ from PySide6.QtWidgets import (
 )
 from ui.widgets.flow_layout import FlowLayout
 from ui.widgets.payment_account_selector import SubAccountPickerRow
+from .caisse_recent_bons_hub import CaisseRecentBonsHub, print_bon_directly
 
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
@@ -1455,6 +1457,7 @@ class CashierDeskWidget(QWidget):
         self.data_manager = data_manager
         self._orders_queue: List[Dict[str, Any]] = []
         self._selected_order: Optional[Dict[str, Any]] = None
+        self._target_bond_type: Optional[str] = None
         self._active_type_filter: str = "ALL"
         self._current_remaining_due: float = 0.0
         self._remaining_after_payment: float = 0.0
@@ -1462,6 +1465,7 @@ class CashierDeskWidget(QWidget):
         self._custom_wallet_source: Optional[str] = None
         self._custom_wallet_amount: float = 0.0
         self.payment_method_buttons: Dict[str, QPushButton] = {}
+        self.bon_mode_buttons: Dict[str, QPushButton] = {}
         self._wallet_info: Dict[str, Any] = {
             "current_balance": 0.0,
             "real_deposit_balance": 0.0,
@@ -1501,7 +1505,80 @@ class CashierDeskWidget(QWidget):
 
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(6, 4, 6, 6)
-        root_layout.setSpacing(0)
+        root_layout.setSpacing(6)
+
+        # Top Mode Switcher: Encaissement & File (0) | Bons récents par type & Impression (1)
+        mode_row = QHBoxLayout()
+        mode_row.setContentsMargins(2, 0, 2, 0)
+        mode_row.setSpacing(8)
+
+        mode_track = QFrame()
+        mode_track.setObjectName("CaisseModeTrack")
+        mode_track.setStyleSheet("""
+            QFrame#CaisseModeTrack {
+                background-color: #F1F5F9;
+                border: 1px solid #E2E8F0;
+                border-radius: 8px;
+            }
+        """)
+        mt_lay = QHBoxLayout(mode_track)
+        mt_lay.setContentsMargins(3, 3, 3, 3)
+        mt_lay.setSpacing(4)
+
+        mode_btn_qss = """
+            QPushButton#CaisseModeBtn {
+                background-color: transparent;
+                color: #475569;
+                border: 1px solid transparent;
+                border-radius: 6px;
+                padding: 0 14px;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            QPushButton#CaisseModeBtn:hover:!checked {
+                background-color: #E2E8F0;
+                color: #0F172A;
+            }
+            QPushButton#CaisseModeBtn:checked {
+                background-color: #FFFFFF;
+                color: #0E7471;
+                border: 1px solid #CBD5E1;
+            }
+        """
+
+        self._caisse_mode_group = QButtonGroup(self)
+        self._caisse_mode_group.setExclusive(True)
+
+        self.btn_mode_queue = QPushButton()
+        self.btn_mode_queue.setObjectName("CaisseModeBtn")
+        self.btn_mode_queue.setIcon(get_duotone_icon("payment", 14))
+        self.btn_mode_queue.setIconSize(QSize(14, 14))
+        self.btn_mode_queue.setCheckable(True)
+        self.btn_mode_queue.setChecked(True)
+        self.btn_mode_queue.setCursor(Qt.PointingHandCursor)
+        self.btn_mode_queue.setFixedHeight(32)
+        self.btn_mode_queue.setStyleSheet(mode_btn_qss)
+
+        self.btn_mode_recent = QPushButton()
+        self.btn_mode_recent.setObjectName("CaisseModeBtn")
+        self.btn_mode_recent.setIcon(get_duotone_icon("print", 14))
+        self.btn_mode_recent.setIconSize(QSize(14, 14))
+        self.btn_mode_recent.setCheckable(True)
+        self.btn_mode_recent.setCursor(Qt.PointingHandCursor)
+        self.btn_mode_recent.setFixedHeight(32)
+        self.btn_mode_recent.setStyleSheet(mode_btn_qss)
+
+        self._caisse_mode_group.addButton(self.btn_mode_queue, 0)
+        self._caisse_mode_group.addButton(self.btn_mode_recent, 1)
+        self._caisse_mode_group.idClicked.connect(self._on_caisse_mode_changed)
+
+        mt_lay.addWidget(self.btn_mode_queue)
+        mt_lay.addWidget(self.btn_mode_recent)
+        mode_row.addWidget(mode_track)
+        mode_row.addStretch(1)
+        root_layout.addLayout(mode_row)
+
+        self.main_stack = QStackedWidget()
 
         self.splitter = QSplitter(Qt.Horizontal)
         self.splitter.setObjectName("CaisseMainSplitter")
@@ -1779,6 +1856,17 @@ class CashierDeskWidget(QWidget):
         self.btn_view_articles.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 11.5px; padding: 0 12px; }")
         self.btn_view_articles.clicked.connect(self._show_order_articles_dialog)
         s_hdr.addWidget(self.btn_view_articles)
+
+        self.btn_print_selected_bon = QPushButton()
+        self.btn_print_selected_bon.setObjectName("BtnCaissePrintSelectedBon")
+        self.btn_print_selected_bon.setIcon(get_duotone_icon("print", 15))
+        self.btn_print_selected_bon.setIconSize(QSize(15, 15))
+        self.btn_print_selected_bon.setCursor(Qt.PointingHandCursor)
+        self.btn_print_selected_bon.setFixedHeight(38)
+        self.btn_print_selected_bon.setEnabled(False)
+        self.btn_print_selected_bon.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 11.5px; padding: 0 12px; }")
+        self.btn_print_selected_bon.clicked.connect(self._print_selected_queue_bon)
+        s_hdr.addWidget(self.btn_print_selected_bon)
         r_layout.addLayout(s_hdr)
 
         # 2b. Flat Selected Order Band
@@ -2095,6 +2183,76 @@ class CashierDeskWidget(QWidget):
         # Quick cash increment chips removed per UX request; keep attribute for compatibility
         self.quick_cash_buttons = []
 
+        # 2e-bis. Dynamic Bon Mode Switcher (PC / PL / Versement / Crédit) without leaving Caisse
+        self.bon_mode_strip = QFrame()
+        self.bon_mode_strip.setObjectName("CaisseBonModeStrip")
+        self.bon_mode_strip.setStyleSheet(f"""
+            QFrame#CaisseBonModeStrip {{
+                background-color: {SUBTLE_BG};
+                border: 1px solid {BORDER_SUBTLE};
+                border-radius: 6px;
+            }}
+            QFrame#CaisseBonModeStrip QLabel {{
+                border: none;
+                background: transparent;
+            }}
+            QFrame#CaisseBonModeStrip QPushButton {{
+                background-color: {CARD_BG};
+                color: {TEXT_BODY};
+                border: 1px solid {BORDER_CONTROL};
+                border-radius: 5px;
+                padding: 4px 8px;
+                font-size: 11.5px;
+                font-weight: 700;
+            }}
+            QFrame#CaisseBonModeStrip QPushButton:hover:!checked {{
+                border-color: {BRAND_TEAL};
+                color: {BRAND_TEAL};
+                background-color: #F0FDFA;
+            }}
+            QFrame#CaisseBonModeStrip QPushButton:checked {{
+                background-color: {BRAND_TEAL_TINT};
+                color: {BRAND_TEAL};
+                border: 1.5px solid {BRAND_TEAL};
+                font-weight: 800;
+            }}
+        """)
+        bm_outer = QVBoxLayout(self.bon_mode_strip)
+        bm_outer.setContentsMargins(8, 6, 8, 6)
+        bm_outer.setSpacing(6)
+
+        bm_hdr = QHBoxLayout()
+        bm_hdr.setSpacing(8)
+        self.lbl_bon_mode = QLabel()
+        self.lbl_bon_mode.setStyleSheet(f"font-size: 11.5px; font-weight: 700; color: {TEXT_BODY};")
+        bm_hdr.addWidget(self.lbl_bon_mode, 1)
+
+        self.chk_print_after_validate = QCheckBox()
+        self.chk_print_after_validate.setObjectName("ChkCaisseAutoPrint")
+        self.chk_print_after_validate.setCursor(Qt.PointingHandCursor)
+        self.chk_print_after_validate.setStyleSheet(f"font-size: 11.5px; font-weight: 700; color: {BRAND_TEAL};")
+        bm_hdr.addWidget(self.chk_print_after_validate)
+        bm_outer.addLayout(bm_hdr)
+
+        bm_row = QHBoxLayout()
+        bm_row.setContentsMargins(0, 0, 0, 0)
+        bm_row.setSpacing(6)
+        self.bon_mode_group = QButtonGroup(self)
+        self.bon_mode_group.setExclusive(True)
+        for b_code in ("BON_C", "BON_LIVRAISON", "BON_VERSEMENT", "BON_CREDIT"):
+            m_btn = QPushButton()
+            m_btn.setObjectName(f"BtnBonMode_{b_code}")
+            m_btn.setCheckable(True)
+            m_btn.setFixedHeight(34)
+            m_btn.setCursor(Qt.PointingHandCursor)
+            m_btn.setProperty("bon_mode_code", b_code)
+            self.bon_mode_group.addButton(m_btn)
+            self.bon_mode_buttons[b_code] = m_btn
+            bm_row.addWidget(m_btn, 1)
+        self.bon_mode_group.buttonClicked.connect(self._on_bon_mode_clicked)
+        bm_outer.addLayout(bm_row)
+        r_layout.addWidget(self.bon_mode_strip)
+
         r_layout.addStretch(1)
 
         # 2f. Dynamic Primary Settlement CTA Buttons (Touch-Sized 52px)
@@ -2140,7 +2298,51 @@ class CashierDeskWidget(QWidget):
         self.splitter.setStretchFactor(1, 2)
         self._restore_caisse_splitter()
         self.splitter.splitterMoved.connect(self._save_caisse_splitter)
-        root_layout.addWidget(self.splitter, 1)
+
+        self.recent_bons_hub = CaisseRecentBonsHub(
+            data_manager=self.data_manager,
+            on_view_articles=self._show_articles_for_bon,
+            parent=self,
+        )
+        self.recent_bons_hub.bonsCountChanged.connect(self._update_mode_switcher_counts)
+
+        self.main_stack.addWidget(self.splitter)
+        self.main_stack.addWidget(self.recent_bons_hub)
+        root_layout.addWidget(self.main_stack, 1)
+
+    def _on_caisse_mode_changed(self, mode_idx: int) -> None:
+        if hasattr(self, "main_stack"):
+            self.main_stack.setCurrentIndex(mode_idx)
+        if mode_idx == 1 and hasattr(self, "recent_bons_hub"):
+            self.recent_bons_hub.refresh_bons(fallback_orders=self._orders_queue)
+
+    def _update_mode_switcher_counts(self, recent_count: Optional[int] = None) -> None:
+        if hasattr(self, "btn_mode_queue"):
+            q_cnt = len(self._orders_queue or [])
+            self.btn_mode_queue.setText(tr("desks.caisse.desk.mode_queue", count=q_cnt).replace("&", "&&"))
+        if hasattr(self, "btn_mode_recent"):
+            r_cnt = recent_count if recent_count is not None else len(getattr(self.recent_bons_hub, "_all_bons", []))
+            self.btn_mode_recent.setText(tr("desks.caisse.desk.mode_recent", count=r_cnt).replace("&", "&&"))
+
+    def _print_selected_queue_bon(self) -> None:
+        if not self._selected_order:
+            return
+        print_bon_directly(self.data_manager, self._selected_order, parent_widget=self)
+
+    def _show_articles_for_bon(self, bon: Dict[str, Any]) -> None:
+        if not bon:
+            return
+        order_id = bon.get("Order_ID")
+        lines = bon.get("lines")
+        if not lines and self.data_manager and hasattr(self.data_manager, "bonds") and order_id:
+            try:
+                lines = self.data_manager.bonds.get_order_lines(order_id)
+                bon["lines"] = lines
+            except Exception as err:
+                logger.error(f"Error loading order lines for articles dialog: {err}")
+                lines = []
+        dialog = OrderArticlesDialog(bon, parent=self, lines=lines)
+        dialog.exec()
 
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
@@ -2180,6 +2382,14 @@ class CashierDeskWidget(QWidget):
 
         self.lbl_settle.setText(tr("desks.caisse.desk.settle_title"))
         self.btn_view_articles.setToolTip(tr("desks.caisse.desk.btn_view_articles_tooltip"))
+        if hasattr(self, "btn_print_selected_bon"):
+            self.btn_print_selected_bon.setText(tr("desks.caisse.desk.btn_print_bon"))
+            self.btn_print_selected_bon.setToolTip(
+                tr("desks.caisse.desk.btn_print_bon_tooltip")
+                if self._selected_order
+                else tr("desks.caisse.desk.btn_print_bon_disabled_tip")
+            )
+        self._update_mode_switcher_counts()
         self.btn_inspect_wallet.setText(tr("desks.caisse.desk.btn_inspect_wallet"))
         self.btn_inspect_wallet.setToolTip(tr("desks.caisse.desk.btn_inspect_wallet_tooltip"))
         self.cb_wallet.setText(tr("desks.caisse.desk.cb_wallet"))
@@ -2216,6 +2426,15 @@ class CashierDeskWidget(QWidget):
         self.btn_val_livraison.setToolTip(tr("desks.caisse.desk.btn_val_livraison_tooltip"))
         self.btn_val_livraison_cod_later.setText(tr("desks.caisse.desk.btn_val_livraison_cod_later"))
         self.btn_val_livraison_cod_later.setToolTip(tr("desks.caisse.desk.btn_val_livraison_cod_later_tooltip"))
+
+        if hasattr(self, "lbl_bon_mode"):
+            self.lbl_bon_mode.setText(tr("desks.caisse.desk.lbl_bon_mode"))
+        if hasattr(self, "chk_print_after_validate"):
+            self.chk_print_after_validate.setText(tr("desks.caisse.desk.chk_auto_print"))
+            self.chk_print_after_validate.setToolTip(tr("desks.caisse.desk.chk_auto_print_tip"))
+        for b_code, m_btn in getattr(self, "bon_mode_buttons", {}).items():
+            m_btn.setText(tr(f"desks.caisse.desk.mode_chip_{b_code}"))
+            m_btn.setToolTip(tr(f"desks.caisse.desk.mode_chip_{b_code}_tip"))
 
         self._populate_queue_table()
         self._refresh_selected_order_labels()
@@ -2294,12 +2513,51 @@ class CashierDeskWidget(QWidget):
         self._active_type_filter = str(btn.property("filter_code") or "ALL")
         self._filter_queue_table(self.txt_scan_bon.text().strip() if hasattr(self, "txt_scan_bon") else "")
 
+    def _effective_bond_type(self) -> str:
+        if self._target_bond_type:
+            return str(self._target_bond_type).upper()
+        if self._selected_order:
+            return str(self._selected_order.get("Bond_Type") or "BON_C").upper()
+        return "BON_C"
+
+    def _on_bon_mode_clicked(self, btn: QPushButton) -> None:
+        if not self._selected_order:
+            return
+        code = str(btn.property("bon_mode_code") or "BON_C").upper()
+        self._target_bond_type = code
+        self._refresh_selected_order_labels()
+        self._update_action_buttons_for_order()
+        self._recalculate_amounts()
+
+    def _sync_bon_mode_strip(self) -> None:
+        if not hasattr(self, "bon_mode_strip"):
+            return
+        has_order = self._selected_order is not None
+        status = str((self._selected_order or {}).get("Status") or "").upper()
+        can_switch = has_order and status == "CONFIRMED_PENDING_PAYMENT"
+        self.bon_mode_strip.setVisible(can_switch)
+        eff_type = self._effective_bond_type()
+        for b_code, m_btn in self.bon_mode_buttons.items():
+            m_btn.setEnabled(can_switch)
+            m_btn.blockSignals(True)
+            m_btn.setChecked(can_switch and b_code == eff_type)
+            m_btn.blockSignals(False)
+
     def _fill_exact_amount(self) -> None:
         due = max(0.0, float(getattr(self, "_current_remaining_due", 0.0)))
         if due.is_integer():
             self.txt_cash.setText(str(int(due)))
         else:
             self.txt_cash.setText(f"{due:.2f}")
+        # Video 1 rule: clicking Exact on a pending Versement bon automatically switches it to PC (BON_C)
+        if self._selected_order is not None:
+            status = str(self._selected_order.get("Status") or "").upper()
+            if status == "CONFIRMED_PENDING_PAYMENT" and self._effective_bond_type() == "BON_VERSEMENT":
+                self._target_bond_type = "BON_C"
+                self._sync_bon_mode_strip()
+                self._refresh_selected_order_labels()
+                self._update_action_buttons_for_order()
+                self._recalculate_amounts()
         self.txt_cash.setFocus()
         self.txt_cash.selectAll()
 
@@ -2429,6 +2687,9 @@ class CashierDeskWidget(QWidget):
         self._orders_queue = orders
         self._update_queue_summary_and_chips()
         self._populate_queue_table()
+        if hasattr(self, "recent_bons_hub"):
+            self.recent_bons_hub.refresh_bons(fallback_orders=orders)
+        self._update_mode_switcher_counts()
 
         self.queueUpdated.emit()
         if hasattr(self, "txt_scan_bon") and (self.txt_scan_bon.text().strip() or self._active_type_filter != "ALL"):
@@ -2517,6 +2778,7 @@ class CashierDeskWidget(QWidget):
             return
 
         if not self._selected_order:
+            self._sync_bon_mode_strip()
             self.btn_val_bon_c.setVisible(False)
             self.btn_val_credit.setVisible(False)
             self.btn_val_livraison.setText(tr("desks.caisse.desk.btn_val_livraison"))
@@ -2526,8 +2788,9 @@ class CashierDeskWidget(QWidget):
                 self.btn_val_livraison_cod_later.setVisible(False)
             return
 
-        b_type = str(self._selected_order.get("Bond_Type") or "BON_C").upper()
+        b_type = self._effective_bond_type()
         status = str(self._selected_order.get("Status") or "").upper()
+        self._sync_bon_mode_strip()
 
         if b_type == "BON_C":
             self.btn_val_bon_c.setText(tr("desks.caisse.desk.btn_val_bon_c"))
@@ -2578,6 +2841,7 @@ class CashierDeskWidget(QWidget):
         row = self.queue_table.currentRow()
         if row < 0:
             self._selected_order = None
+            self._target_bond_type = None
             self._current_remaining_due = 0.0
             self._refresh_selected_order_labels()
             if hasattr(self, "lbl_change_due"):
@@ -2600,6 +2864,7 @@ class CashierDeskWidget(QWidget):
 
         if not ord_item:
             self._selected_order = None
+            self._target_bond_type = None
             self._current_remaining_due = 0.0
             self._refresh_selected_order_labels()
             if hasattr(self, "lbl_change_due"):
@@ -2609,6 +2874,7 @@ class CashierDeskWidget(QWidget):
             return
 
         self._selected_order = ord_item
+        self._target_bond_type = str(ord_item.get("Bond_Type") or "BON_C").upper()
         cid = int(ord_item.get("Client_ID") or 1)
 
         if self.data_manager and hasattr(self.data_manager, "bonds"):
@@ -2653,6 +2919,9 @@ class CashierDeskWidget(QWidget):
             if hasattr(self, "btn_view_articles"):
                 self.btn_view_articles.setEnabled(False)
                 self.btn_view_articles.setText(tr("desks.caisse.desk.btn_view_articles"))
+            if hasattr(self, "btn_print_selected_bon"):
+                self.btn_print_selected_bon.setEnabled(False)
+                self.btn_print_selected_bon.setToolTip(tr("desks.caisse.desk.btn_print_bon_disabled_tip"))
             if hasattr(self, "lbl_wallet_details"):
                 self.lbl_wallet_details.setText(
                     tr(
@@ -2665,10 +2934,15 @@ class CashierDeskWidget(QWidget):
             return
 
         ord_item = self._selected_order
-        b_type = str(ord_item.get("Bond_Type") or "BON_C").upper()
+        orig_type = str(ord_item.get("Bond_Type") or "BON_C").upper()
+        b_type = self._effective_bond_type()
         badge = BOND_TYPE_BADGES.get(b_type, BOND_TYPE_BADGES["BON_C"])
         if hasattr(self, "lbl_order_type_pill"):
-            self.lbl_order_type_pill.setText(tr(f"desks.caisse.bond_types.{b_type}", default=badge["label"]))
+            pill_lbl = tr(f"desks.caisse.bond_types.{b_type}", default=badge["label"])
+            if b_type != orig_type:
+                orig_short = BOND_TYPE_BADGES.get(orig_type, {}).get("short", orig_type)
+                pill_lbl = f"{pill_lbl} ({tr('desks.caisse.desk.converted_from_tag', orig=orig_short)})"
+            self.lbl_order_type_pill.setText(pill_lbl)
             self.lbl_order_type_pill.setStyleSheet(f"""
                 background-color: {badge['bg']};
                 color: {badge['fg']};
@@ -2715,6 +2989,9 @@ class CashierDeskWidget(QWidget):
                 if nb_lines > 0
                 else tr("desks.caisse.desk.btn_view_articles")
             )
+        if hasattr(self, "btn_print_selected_bon"):
+            self.btn_print_selected_bon.setEnabled(True)
+            self.btn_print_selected_bon.setToolTip(tr("desks.caisse.desk.btn_print_bon_tooltip"))
 
         self.lbl_wallet_details.setText(
             tr(
@@ -3291,7 +3568,7 @@ class CashierDeskWidget(QWidget):
 
         if hasattr(self, "lbl_change_due"):
             diff = cash_val - net_due
-            b_type = str(self._selected_order.get("Bond_Type") or "BON_C").upper()
+            b_type = self._effective_bond_type()
             if diff > 0.01 and b_type != "BON_VERSEMENT":
                 self.lbl_change_due.setText(tr("desks.caisse.desk.lbl_change_due", amount=format_money(diff)))
                 self.lbl_change_due.setStyleSheet(f"font-size: 12.5px; font-weight: 800; color: {STATUS_SUCCESS};")
@@ -3304,6 +3581,21 @@ class CashierDeskWidget(QWidget):
                 self.lbl_change_due.setVisible(False)
 
         self._sync_payment_controls_state(base_due, net_due)
+
+    def _maybe_print_settled_bon(
+        self,
+        order_snapshot: Dict[str, Any],
+        effective_bond_type: str,
+        paid_amount: float,
+        remaining_amount: float,
+    ) -> None:
+        if not (hasattr(self, "chk_print_after_validate") and self.chk_print_after_validate.isChecked()):
+            return
+        bon_copy = dict(order_snapshot)
+        bon_copy["Bond_Type"] = effective_bond_type
+        bon_copy["Amount_Paid_So_Far"] = round(float(paid_amount), 2)
+        bon_copy["Amount_Remaining_Credit"] = max(0.0, round(float(remaining_amount), 2))
+        print_bon_directly(self.data_manager, bon_copy, parent_widget=self)
 
     # =========================================================================
     # 1. BON C VALIDATION (بيع مباشر)
@@ -3318,10 +3610,12 @@ class CashierDeskWidget(QWidget):
             )
             return
 
-        order_id = int(self._selected_order["Order_ID"])
-        order_num = str(self._selected_order["Order_Number"])
-        b_type = str(self._selected_order.get("Bond_Type") or "BON_C").upper()
-        tot = float(self._selected_order["Total_Amount_TTC"])
+        order_snapshot = dict(self._selected_order)
+        order_id = int(order_snapshot["Order_ID"])
+        order_num = str(order_snapshot["Order_Number"])
+        orig_type = str(order_snapshot.get("Bond_Type") or "BON_C").upper()
+        b_type = self._effective_bond_type()
+        tot = float(order_snapshot["Total_Amount_TTC"])
         w_ded = self._get_wallet_deduction()
 
         raw_cash = self.txt_cash.text().strip().replace("\u00a0", "").replace(" ", "").replace(",", ".")
@@ -3358,8 +3652,12 @@ class CashierDeskWidget(QWidget):
                     }
                     if w_ded > 0 and self._custom_wallet_source in ("REAL", "VIRTUAL"):
                         vrs_kwargs["wallet_source"] = self._custom_wallet_source
+                    if b_type != orig_type:
+                        vrs_kwargs["target_bond_type"] = "BON_VERSEMENT"
                     self.data_manager.bonds.validate_bon_versement(**vrs_kwargs)
                 self.orderSettled.emit(order_num, "BON_VERSEMENT_PAID")
+                eff_paid = min(tot, cash_val + w_ded) if tot > 0 else (cash_val + w_ded)
+                self._maybe_print_settled_bon(order_snapshot, "BON_VERSEMENT", eff_paid, max(0.0, tot - eff_paid))
                 QMessageBox.information(
                     self,
                     tr("desks.caisse.desk.msg_versement_ok_title"),
@@ -3404,8 +3702,11 @@ class CashierDeskWidget(QWidget):
                 }
                 if w_ded > 0 and self._custom_wallet_source in ("REAL", "VIRTUAL"):
                     bon_c_kwargs["wallet_source"] = self._custom_wallet_source
+                if b_type != orig_type:
+                    bon_c_kwargs["target_bond_type"] = "BON_C"
                 self.data_manager.bonds.validate_bon_c_cash(**bon_c_kwargs)
             self.orderSettled.emit(order_num, "BON_C_PAID")
+            self._maybe_print_settled_bon(order_snapshot, "BON_C", tot, 0.0)
             QMessageBox.information(
                 self,
                 tr("desks.caisse.desk.msg_bon_c_ok_title"),
@@ -3429,12 +3730,14 @@ class CashierDeskWidget(QWidget):
             )
             return
 
-        order_id = int(self._selected_order["Order_ID"])
-        order_num = str(self._selected_order["Order_Number"])
-        client_name = str(self._selected_order.get("Client_Name") or "Client")
-        tot = float(self._selected_order.get("Total_Amount_TTC") or 0.0)
-        prior_debt = float(self._selected_order.get("Current_Debt") or 0.0)
-        credit_limit = float(self._selected_order.get("Credit_Limit") or 500000.0)
+        order_snapshot = dict(self._selected_order)
+        order_id = int(order_snapshot["Order_ID"])
+        order_num = str(order_snapshot["Order_Number"])
+        orig_type = str(order_snapshot.get("Bond_Type") or "BON_CREDIT").upper()
+        client_name = str(order_snapshot.get("Client_Name") or "Client")
+        tot = float(order_snapshot.get("Total_Amount_TTC") or 0.0)
+        prior_debt = float(order_snapshot.get("Current_Debt") or 0.0)
+        credit_limit = float(order_snapshot.get("Credit_Limit") or 500000.0)
 
         dp_cash = self._parse_cash_input()
         dp_wallet = self._get_wallet_deduction()
@@ -3465,8 +3768,11 @@ class CashierDeskWidget(QWidget):
                     }
                     if dp_wallet > 0 and self._custom_wallet_source in ("REAL", "VIRTUAL"):
                         cr_kwargs["wallet_source"] = self._custom_wallet_source
+                    if orig_type != "BON_CREDIT":
+                        cr_kwargs["target_bond_type"] = "BON_CREDIT"
                     self.data_manager.bonds.authorize_bon_credit(**cr_kwargs)
                 self.orderSettled.emit(order_num, "BON_CREDIT_APPROVED")
+                self._maybe_print_settled_bon(order_snapshot, "BON_CREDIT", dp_cash + dp_wallet, rem_credit)
                 QMessageBox.information(
                     self,
                     tr("desks.caisse.desk.msg_credit_ok_title"),
@@ -3495,9 +3801,11 @@ class CashierDeskWidget(QWidget):
             )
             return
 
-        order_id = int(self._selected_order["Order_ID"])
-        order_num = str(self._selected_order["Order_Number"])
-        status = str(self._selected_order.get("Status") or "")
+        order_snapshot = dict(self._selected_order)
+        order_id = int(order_snapshot["Order_ID"])
+        order_num = str(order_snapshot["Order_Number"])
+        orig_type = str(order_snapshot.get("Bond_Type") or "BON_LIVRAISON").upper()
+        status = str(order_snapshot.get("Status") or "")
         w_ded = self._get_wallet_deduction()
         cash_val = self._parse_cash_input()
         pay_method = self.selected_payment_method()
@@ -3506,7 +3814,7 @@ class CashierDeskWidget(QWidget):
             uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
             if status in ("DISPATCHED_PENDING_COD", "APPROVED_LIVRAISON_PENDING_DISPATCH", "PARTIALLY_DISPATCHED"):
                 if self.data_manager and hasattr(self.data_manager, "bonds"):
-                    inv_id = int(self._selected_order.get("Invoice_ID") or order_id)
+                    inv_id = int(order_snapshot.get("Invoice_ID") or order_id)
                     self.data_manager.bonds.settle_bon_livraison_cod(
                         invoice_id=inv_id,
                         cashier_user_id=uid,
@@ -3515,13 +3823,15 @@ class CashierDeskWidget(QWidget):
                         payment_method=pay_method,
                     )
                 self.orderSettled.emit(order_num, "BON_LIVRAISON_COD_SETTLED")
+                tot_ttc = float(order_snapshot.get("Total_Amount_TTC") or 0.0)
+                self._maybe_print_settled_bon(order_snapshot, "BON_LIVRAISON", tot_ttc, 0.0)
                 QMessageBox.information(
                     self,
                     tr("desks.caisse.desk.msg_bl_cod_settled_title"),
                     tr("desks.caisse.desk.msg_bl_cod_settled_body", order_num=order_num),
                 )
             else:
-                tot_ttc = float(self._selected_order.get("Total_Amount_TTC") or 0.0)
+                tot_ttc = float(order_snapshot.get("Total_Amount_TTC") or 0.0)
                 if tot_ttc > 0.0 and (cash_val + w_ded) <= 0:
                     QMessageBox.warning(
                         self,
@@ -3541,10 +3851,18 @@ class CashierDeskWidget(QWidget):
                     }
                     if w_ded > 0 and self._custom_wallet_source in ("REAL", "VIRTUAL"):
                         bl_kwargs["wallet_source"] = self._custom_wallet_source
+                    if orig_type != "BON_LIVRAISON":
+                        bl_kwargs["target_bond_type"] = "BON_LIVRAISON"
                     adv_res = self.data_manager.bonds.validate_bon_livraison_advance(**bl_kwargs) or {}
                 self.orderSettled.emit(order_num, "BON_LIVRAISON_ADVANCE")
                 paid_eff = float(adv_res.get("advance_paid", min(tot_ttc, cash_val + w_ded)))
                 change_due = float(adv_res.get("change_due", max(0.0, (cash_val + w_ded) - tot_ttc)))
+                self._maybe_print_settled_bon(
+                    order_snapshot,
+                    "BON_LIVRAISON",
+                    paid_eff,
+                    max(0.0, tot_ttc - paid_eff),
+                )
                 change_txt = (
                     tr("desks.caisse.desk.msg_bl_advance_ok_change", change=format_money(change_due))
                     if change_due > 0.01
@@ -3569,19 +3887,26 @@ class CashierDeskWidget(QWidget):
         """Validates a Paiement à la livraison with 0 DA upfront (100% payment upon home delivery)."""
         if not self._selected_order:
             return
-        order_id = int(self._selected_order["Order_ID"])
-        order_num = str(self._selected_order["Order_Number"])
+        order_snapshot = dict(self._selected_order)
+        order_id = int(order_snapshot["Order_ID"])
+        order_num = str(order_snapshot["Order_Number"])
+        orig_type = str(order_snapshot.get("Bond_Type") or "BON_LIVRAISON").upper()
         try:
             uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
             if self.data_manager and hasattr(self.data_manager, "bonds"):
-                self.data_manager.bonds.validate_bon_livraison_advance(
-                    order_id=order_id,
-                    cashier_user_id=uid,
-                    cash_session_id=_resolve_active_cash_session_id(self.data_manager, uid),
-                    advance_cash=Decimal("0.00"),
-                    advance_wallet=Decimal("0.00"),
-                )
+                bl_later_kwargs = {
+                    "order_id": order_id,
+                    "cashier_user_id": uid,
+                    "cash_session_id": _resolve_active_cash_session_id(self.data_manager, uid),
+                    "advance_cash": Decimal("0.00"),
+                    "advance_wallet": Decimal("0.00"),
+                }
+                if orig_type != "BON_LIVRAISON":
+                    bl_later_kwargs["target_bond_type"] = "BON_LIVRAISON"
+                self.data_manager.bonds.validate_bon_livraison_advance(**bl_later_kwargs)
             self.orderSettled.emit(order_num, "BON_LIVRAISON_COD_DEFERRED")
+            tot_ttc = float(order_snapshot.get("Total_Amount_TTC") or 0.0)
+            self._maybe_print_settled_bon(order_snapshot, "BON_LIVRAISON", 0.0, tot_ttc)
             QMessageBox.information(
                 self,
                 tr("desks.caisse.desk.msg_bl_cod_later_ok_title"),

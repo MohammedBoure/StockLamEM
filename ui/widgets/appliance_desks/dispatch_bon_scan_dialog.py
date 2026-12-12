@@ -13,6 +13,8 @@ from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
+    QComboBox,
+    QCompleter,
     QDialog,
     QFormLayout,
     QFrame,
@@ -335,6 +337,109 @@ class DispatchAdminForceModal(QDialog):
         self.txt_admin_pin.setFocus()
 
 
+class QuickTransporterDialog(QDialog):
+    """Compact modal dialog to quickly create a new Transporter / Driver from Sortie Magasin."""
+
+    def __init__(self, data_manager: Any = None, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.setObjectName("QuickTransporterDialog")
+        self.data_manager = data_manager
+        self.created_transporter: Optional[Dict[str, Any]] = None
+        self.resize(420, 260)
+        self.setMinimumSize(340, 220)
+        self.setModal(True)
+        self.setStyleSheet(
+            f"QDialog#QuickTransporterDialog {{ background-color: {CARD_BG}; color: {TEXT_PRIMARY}; }}"
+            "QDialog#QuickTransporterDialog QLabel { border: none; background: transparent; }"
+        )
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 16, 18, 16)
+        root.setSpacing(12)
+
+        lbl_title = QLabel(tr("desks.dispatch_scan.quick_transporter_title"))
+        lbl_title.setStyleSheet(f"font-size: 15px; font-weight: 800; color: {TEXT_PRIMARY};")
+        root.addWidget(lbl_title)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.txt_name = QLineEdit()
+        self.txt_name.setFixedHeight(36)
+        self.txt_name.setStyleSheet(INPUT_QSS)
+        self.txt_name.setPlaceholderText(tr("desks.dispatch_scan.transporter_name_ph"))
+        form.addRow(tr("desks.dispatch_scan.transporter_name_lbl"), self.txt_name)
+
+        self.txt_phone = QLineEdit()
+        self.txt_phone.setFixedHeight(36)
+        self.txt_phone.setStyleSheet(INPUT_QSS)
+        self.txt_phone.setPlaceholderText(tr("desks.dispatch_scan.transporter_phone_ph"))
+        form.addRow(tr("desks.dispatch_scan.transporter_phone_lbl"), self.txt_phone)
+
+        self.txt_vehicle = QLineEdit()
+        self.txt_vehicle.setFixedHeight(36)
+        self.txt_vehicle.setStyleSheet(INPUT_QSS)
+        self.txt_vehicle.setPlaceholderText(tr("desks.dispatch_scan.transporter_vehicle_ph"))
+        form.addRow(tr("desks.dispatch_scan.transporter_vehicle_lbl"), self.txt_vehicle)
+
+        root.addLayout(form)
+        root.addStretch(1)
+
+        btns = QHBoxLayout()
+        btns.setSpacing(8)
+        btn_cancel = QPushButton(tr("common.cancel"))
+        btn_cancel.setFixedHeight(38)
+        btn_cancel.setCursor(Qt.PointingHandCursor)
+        btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
+        btn_cancel.clicked.connect(self.reject)
+        btns.addWidget(btn_cancel)
+
+        btns.addStretch(1)
+
+        btn_save = QPushButton(tr("common.save"))
+        btn_save.setIcon(get_duotone_icon("check_white", 15))
+        btn_save.setIconSize(QSize(15, 15))
+        btn_save.setFixedHeight(38)
+        btn_save.setCursor(Qt.PointingHandCursor)
+        btn_save.setStyleSheet(PRIMARY_CTA_QSS)
+        btn_save.clicked.connect(self._save)
+        btns.addWidget(btn_save)
+        root.addLayout(btns)
+
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        fit_dialog_to_screen(self)
+
+    def _save(self) -> None:
+        name = self.txt_name.text().strip()
+        if not name:
+            QMessageBox.warning(
+                self,
+                tr("desks.dispatch_scan.quick_transporter_title"),
+                tr("desks.dispatch_scan.transporter_name_required"),
+            )
+            self.txt_name.setFocus()
+            return
+        phone = self.txt_phone.text().strip()
+        vehicle = self.txt_vehicle.text().strip()
+        try:
+            if self.data_manager and hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "create_transporter"):
+                self.created_transporter = self.data_manager.bonds.create_transporter(
+                    full_name=name,
+                    phone=phone,
+                    vehicle_info=vehicle,
+                )
+            else:
+                self.created_transporter = {
+                    "Transporter_ID": 0,
+                    "Full_Name": name,
+                    "Phone": phone,
+                    "Vehicle_Info": vehicle,
+                }
+            self.accept()
+        except Exception as err:
+            QMessageBox.critical(self, tr("desks.dispatch_scan.quick_transporter_title"), str(err))
+
+
 class DispatchBonScanDialog(QDialog):
     """
     Large verification dialog for a single Bon in Sortie Magasin.
@@ -356,6 +461,8 @@ class DispatchBonScanDialog(QDialog):
         self.order_data = dict(order_data or {})
         self.is_completed = bool(self.order_data.get("Is_Completed"))
         self.dispatch_result: Optional[Dict[str, Any]] = None
+        self.transporter_updated: bool = False
+        self._transporters_cache: List[Dict[str, Any]] = []
 
         self._line_states: List[Dict[str, Any]] = []
         self._used_serials: Set[str] = set()
@@ -367,6 +474,7 @@ class DispatchBonScanDialog(QDialog):
         self.setMinimumSize(620, 420)
 
         self._init_ui()
+        self._load_transporters()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
         self._refresh_table()
@@ -499,6 +607,55 @@ class DispatchBonScanDialog(QDialog):
                 "border-radius: 6px; padding: 6px 10px;"
             )
             hdr_lay.addWidget(self.done_banner)
+
+        # 1b. Transporter / Chauffeur Assignment Row (available both before and after Bon Rouge / Sortie)
+        tr_row = QHBoxLayout()
+        tr_row.setSpacing(8)
+        tr_icon = QLabel()
+        tr_icon.setPixmap(get_duotone_icon("truck_delivery", 18).pixmap(18, 18))
+        tr_row.addWidget(tr_icon)
+
+        self.lbl_transporter = QLabel()
+        self.lbl_transporter.setStyleSheet(f"font-size: 12.5px; font-weight: 700; color: {TEXT_PRIMARY};")
+        tr_row.addWidget(self.lbl_transporter)
+
+        self.cb_transporter = QComboBox()
+        self.cb_transporter.setObjectName("DispatchTransporterCombo")
+        self.cb_transporter.setEditable(True)
+        self.cb_transporter.setInsertPolicy(QComboBox.NoInsert)
+        self.cb_transporter.setFixedHeight(36)
+        self.cb_transporter.setMinimumWidth(240)
+        self.cb_transporter.setStyleSheet(INPUT_QSS)
+        if self.cb_transporter.completer():
+            self.cb_transporter.completer().setCompletionMode(QCompleter.PopupCompletion)
+            self.cb_transporter.completer().setFilterMode(Qt.MatchContains)
+        self.cb_transporter.currentIndexChanged.connect(self._on_transporter_selection_changed)
+        tr_row.addWidget(self.cb_transporter, 1)
+
+        self.btn_add_transporter = QPushButton("+")
+        self.btn_add_transporter.setObjectName("BtnAddTransporter")
+        self.btn_add_transporter.setFixedSize(36, 36)
+        self.btn_add_transporter.setCursor(Qt.PointingHandCursor)
+        self.btn_add_transporter.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 16px; font-weight: 800; padding: 0; }")
+        self.btn_add_transporter.clicked.connect(self._open_add_transporter_dialog)
+        tr_row.addWidget(self.btn_add_transporter)
+
+        self.btn_assign_transporter = QPushButton()
+        self.btn_assign_transporter.setObjectName("BtnAssignTransporter")
+        self.btn_assign_transporter.setIcon(get_duotone_icon("check_white", 15))
+        self.btn_assign_transporter.setIconSize(QSize(15, 15))
+        self.btn_assign_transporter.setFixedHeight(36)
+        self.btn_assign_transporter.setCursor(Qt.PointingHandCursor)
+        self.btn_assign_transporter.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { padding: 0 14px; font-size: 12px; }")
+        self.btn_assign_transporter.clicked.connect(self._save_transporter_assignment)
+        self.btn_assign_transporter.setVisible(self.is_completed)
+        tr_row.addWidget(self.btn_assign_transporter)
+
+        self.lbl_transporter_badge = QLabel("")
+        self.lbl_transporter_badge.setVisible(False)
+        tr_row.addWidget(self.lbl_transporter_badge)
+
+        hdr_lay.addLayout(tr_row)
 
         root.addWidget(hdr_card)
 
@@ -696,6 +853,13 @@ class DispatchBonScanDialog(QDialog):
             tr("desks.dispatch_scan.col_status"),
         ])
         self.btn_close.setText(tr("desks.dispatch_scan.btn_close"))
+        self.lbl_transporter.setText(tr("desks.dispatch_scan.lbl_transporter"))
+        self.btn_add_transporter.setToolTip(tr("desks.dispatch_scan.tip_add_transporter"))
+        self.btn_assign_transporter.setText(tr("desks.dispatch_scan.btn_assign_transporter"))
+        self.btn_assign_transporter.setToolTip(tr("desks.dispatch_scan.tip_assign_transporter"))
+        if self.cb_transporter.count() > 0 and self.cb_transporter.itemData(0) is None:
+            self.cb_transporter.setItemText(0, tr("desks.dispatch_scan.transporter_none"))
+        self._refresh_transporter_badge()
         if self.is_completed:
             self.btn_reprint_sortie.setText(tr("desks.dispatch_scan.btn_reprint_sortie"))
             self.btn_reprint_rouge.setText(tr("desks.dispatch_scan.btn_reprint_rouge"))
@@ -704,6 +868,159 @@ class DispatchBonScanDialog(QDialog):
             self.btn_confirm_sortie.setText(tr("desks.dispatch_scan.btn_confirm_sortie"))
             self.btn_confirm_rouge.setText(tr("desks.dispatch_scan.btn_confirm_rouge"))
         self._refresh_table()
+
+    def _load_transporters(self, select_id: Optional[int] = None, select_name: Optional[str] = None) -> None:
+        transporters: List[Dict[str, Any]] = []
+        if self.data_manager and hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "get_transporters"):
+            try:
+                res = self.data_manager.bonds.get_transporters(active_only=True)
+                if isinstance(res, list):
+                    transporters = res
+            except Exception:
+                transporters = []
+        self._transporters_cache = transporters
+
+        target_id = select_id if select_id is not None else self.order_data.get("Transporter_ID")
+        target_name = str(select_name or self.order_data.get("Transporter_Name") or "").strip()
+
+        self.cb_transporter.blockSignals(True)
+        self.cb_transporter.clear()
+        self.cb_transporter.addItem(tr("desks.dispatch_scan.transporter_none"), None)
+        matched_idx = 0
+        for row in transporters:
+            tid = row.get("Transporter_ID")
+            name = str(row.get("Full_Name") or "").strip()
+            phone = str(row.get("Phone") or "").strip()
+            vehicle = str(row.get("Vehicle_Info") or "").strip()
+            parts = [name]
+            if phone:
+                parts.append(phone)
+            if vehicle:
+                parts.append(vehicle)
+            label = " — ".join(parts)
+            self.cb_transporter.addItem(label, row)
+            idx = self.cb_transporter.count() - 1
+            if target_id and tid == target_id:
+                matched_idx = idx
+            elif not matched_idx and target_name and name.lower() == target_name.lower():
+                matched_idx = idx
+
+        if matched_idx == 0 and target_name:
+            fallback_row = {
+                "Transporter_ID": target_id,
+                "Full_Name": target_name,
+                "Phone": str(self.order_data.get("Transporter_Phone") or "").strip(),
+            }
+            lbl = f"{target_name} — {fallback_row['Phone']}" if fallback_row["Phone"] else target_name
+            self.cb_transporter.addItem(lbl, fallback_row)
+            matched_idx = self.cb_transporter.count() - 1
+
+        self.cb_transporter.setCurrentIndex(matched_idx)
+        self.cb_transporter.blockSignals(False)
+        self._on_transporter_selection_changed()
+
+    def _selected_transporter_payload(self) -> Dict[str, Any]:
+        idx = self.cb_transporter.currentIndex()
+        data = self.cb_transporter.itemData(idx) if idx >= 0 else None
+        if isinstance(data, dict):
+            return {
+                "transporter_id": data.get("Transporter_ID") or None,
+                "transporter_name": str(data.get("Full_Name") or "").strip() or None,
+                "transporter_phone": str(data.get("Phone") or "").strip() or None,
+            }
+        raw_txt = self.cb_transporter.currentText().strip()
+        none_lbl = tr("desks.dispatch_scan.transporter_none")
+        if raw_txt and raw_txt != none_lbl:
+            return {
+                "transporter_id": None,
+                "transporter_name": raw_txt,
+                "transporter_phone": None,
+            }
+        return {"transporter_id": None, "transporter_name": None, "transporter_phone": None}
+
+    def _refresh_transporter_badge(self) -> None:
+        if not hasattr(self, "lbl_transporter_badge"):
+            return
+        t_name = str(self.order_data.get("Transporter_Name") or "").strip()
+        t_phone = str(self.order_data.get("Transporter_Phone") or "").strip()
+        if t_name:
+            disp = f"{t_name} ({t_phone})" if t_phone else t_name
+            self.lbl_transporter_badge.setText(tr("desks.dispatch_scan.transporter_assigned_badge", name=disp))
+            self.lbl_transporter_badge.setStyleSheet(
+                "font-size: 11.5px; font-weight: 700; color: #15803D; background-color: #DCFCE7; "
+                "border: 1px solid #BBF7D0; border-radius: 6px; padding: 4px 10px;"
+            )
+            self.lbl_transporter_badge.setVisible(True)
+        else:
+            self.lbl_transporter_badge.setVisible(False)
+
+    def _on_transporter_selection_changed(self) -> None:
+        if hasattr(self, "btn_assign_transporter") and self.is_completed:
+            payload = self._selected_transporter_payload()
+            has_choice = bool(payload.get("transporter_id") or payload.get("transporter_name"))
+            self.btn_assign_transporter.setEnabled(has_choice)
+            self.btn_assign_transporter.setToolTip(
+                tr("desks.dispatch_scan.tip_assign_transporter")
+                if has_choice
+                else tr("desks.dispatch_scan.tip_select_transporter_first")
+            )
+
+    def _open_add_transporter_dialog(self) -> None:
+        dlg = QuickTransporterDialog(self.data_manager, parent=self)
+        if dlg.exec() == QDialog.Accepted and dlg.created_transporter:
+            created = dlg.created_transporter
+            self._load_transporters(
+                select_id=created.get("Transporter_ID"),
+                select_name=created.get("Full_Name"),
+            )
+
+    def _save_transporter_assignment(self) -> None:
+        payload = self._selected_transporter_payload()
+        if not (payload.get("transporter_id") or payload.get("transporter_name")):
+            QMessageBox.warning(
+                self,
+                tr("desks.dispatch_scan.lbl_transporter"),
+                tr("desks.dispatch_scan.tip_select_transporter_first"),
+            )
+            return
+
+        order_id = int(self.order_data["Order_ID"])
+        exit_bond_id = self.order_data.get("Exit_Bond_ID")
+        try:
+            uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+            if self.data_manager and hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "assign_transporter_to_bon"):
+                res = self.data_manager.bonds.assign_transporter_to_bon(
+                    order_id=order_id,
+                    transporter_id=payload.get("transporter_id"),
+                    transporter_name=payload.get("transporter_name"),
+                    transporter_phone=payload.get("transporter_phone"),
+                    user_id=uid,
+                    exit_bond_id=exit_bond_id,
+                )
+            else:
+                res = {
+                    "success": True,
+                    "transporter_id": payload.get("transporter_id"),
+                    "transporter_name": payload.get("transporter_name") or "",
+                    "transporter_phone": payload.get("transporter_phone") or "",
+                }
+
+            self.order_data["Transporter_ID"] = res.get("transporter_id")
+            self.order_data["Transporter_Name"] = res.get("transporter_name") or payload.get("transporter_name") or ""
+            self.order_data["Transporter_Phone"] = res.get("transporter_phone") or payload.get("transporter_phone") or ""
+            self.transporter_updated = True
+            self._refresh_transporter_badge()
+            QMessageBox.information(
+                self,
+                tr("desks.dispatch_scan.msg_transporter_ok_title"),
+                tr(
+                    "desks.dispatch_scan.msg_transporter_ok_body",
+                    order_num=self._ord_num,
+                    name=self.order_data["Transporter_Name"],
+                ),
+            )
+        except Exception as err:
+            QMessageBox.critical(self, tr("desks.dispatch_scan.msg_transporter_err_title"), str(err))
 
     def _set_feedback(self, text: str, kind: str = "info") -> None:
         if not hasattr(self, "lbl_scan_feedback"):
@@ -940,6 +1257,7 @@ class DispatchBonScanDialog(QDialog):
         doc_label = tr("desks.dispatch_scan.doc_bon_rouge" if exit_doc_type == "BON_ROUGE" else "desks.dispatch_scan.doc_bon_sortie")
 
         try:
+            tr_payload = self._selected_transporter_payload()
             if self.data_manager and hasattr(self.data_manager, "bonds"):
                 uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
                 kwargs: Dict[str, Any] = {
@@ -949,6 +1267,8 @@ class DispatchBonScanDialog(QDialog):
                     "scanned_items": scans_payload,
                     "exit_doc_type": exit_doc_type,
                 }
+                if tr_payload.get("transporter_id") or tr_payload.get("transporter_name"):
+                    kwargs.update(tr_payload)
                 if force_admin_exit:
                     kwargs.update(
                         {
@@ -967,7 +1287,14 @@ class DispatchBonScanDialog(QDialog):
                     "exit_doc_type": exit_doc_type,
                     "gate_pass": f"GATE-{order_id:04d}",
                     "order_status": "COMPLETED",
+                    **tr_payload,
                 }
+
+            if tr_payload.get("transporter_name") or res.get("transporter_name"):
+                self.order_data["Transporter_ID"] = res.get("transporter_id") or tr_payload.get("transporter_id")
+                self.order_data["Transporter_Name"] = res.get("transporter_name") or tr_payload.get("transporter_name") or ""
+                self.order_data["Transporter_Phone"] = res.get("transporter_phone") or tr_payload.get("transporter_phone") or ""
+                self.transporter_updated = True
 
             self.dispatch_result = res
             exit_num = res.get("exit_bond_number", "")

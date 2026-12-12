@@ -942,6 +942,18 @@ SCHEMA_QUERIES = [
         Settled_Date DATE NULL,
         Receipt_Voucher_Ref VARCHAR(64) NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;""",
+    """ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Transporter_ID INT UNSIGNED NULL;""",
+    """ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Transporter_Name VARCHAR(150) NULL;""",
+    """ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Transporter_Phone VARCHAR(50) NULL;""",
+    """CREATE TABLE IF NOT EXISTS Transporters (
+        Transporter_ID INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        Full_Name VARCHAR(150) NOT NULL,
+        Phone VARCHAR(50) NULL,
+        Vehicle_Info VARCHAR(120) NULL,
+        Notes VARCHAR(255) NULL,
+        Is_Active BOOLEAN NOT NULL DEFAULT TRUE,
+        Created_At DATETIME DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;""",
     """CREATE TABLE IF NOT EXISTS Delivery_Exit_Bonds (
         Exit_Bond_ID BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         Exit_Bond_Number VARCHAR(64) NOT NULL UNIQUE,
@@ -953,8 +965,18 @@ SCHEMA_QUERIES = [
         Security_Officer_Verified BOOLEAN DEFAULT FALSE,
         Security_Verification_Timestamp DATETIME NULL,
         Exit_Status ENUM('SCANNING_IN_PROGRESS', 'VALIDATED_EXIT', 'CANCELLED') NOT NULL DEFAULT 'SCANNING_IN_PROGRESS',
+        Transporter_ID INT UNSIGNED NULL,
+        Transporter_Name VARCHAR(150) NULL,
+        Transporter_Phone VARCHAR(50) NULL,
+        Transporter_Assigned_At DATETIME NULL,
+        Transporter_Assigned_By_User_ID INT UNSIGNED NULL,
         Logistics_Notes TEXT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;""",
+    """ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_ID INT UNSIGNED NULL;""",
+    """ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Name VARCHAR(150) NULL;""",
+    """ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Phone VARCHAR(50) NULL;""",
+    """ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Assigned_At DATETIME NULL;""",
+    """ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Assigned_By_User_ID INT UNSIGNED NULL;""",
     """CREATE TABLE IF NOT EXISTS Delivery_Exit_Serials (
         Exit_Serial_ID BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         Exit_Bond_ID BIGINT UNSIGNED NOT NULL,

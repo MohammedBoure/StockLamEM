@@ -260,6 +260,13 @@ def export_order_bon_to_pdf(
                 make_paragraph(addr_cell_txt, styles["body"], max_width_pt=c_col0),
                 make_paragraph(f"{badge_code}  •  {doc_title}" if badge_code else doc_title, styles["body"], max_width_pt=c_col1, bold=True),
             ])
+        tr_name_ord = str(full_order.get("Transporter_Name") or "").strip()
+        tr_phone_ord = str(full_order.get("Transporter_Phone") or "").strip()
+        if tr_name_ord:
+            client_card_rows.append([
+                make_paragraph(f"{doc_tr('pdf_docs.transporter', doc_lang)} {tr_name_ord}", styles["body"], max_width_pt=c_col0, bold=True),
+                make_paragraph(f"{doc_tr('pdf_docs.tel', doc_lang)} {tr_phone_ord or '—'}", styles["body"], max_width_pt=c_col1),
+            ])
         elements.append(
             build_info_card(
                 client_card_rows,
@@ -562,6 +569,13 @@ def export_exit_bon_to_pdf(
                 ),
             ],
         ]
+        tr_name_exit = str(exit_info.get("transporter_name") or order_data.get("Transporter_Name") or "").strip()
+        tr_phone_exit = str(exit_info.get("transporter_phone") or order_data.get("Transporter_Phone") or "").strip()
+        if tr_name_exit:
+            client_rows_raw.append([
+                make_paragraph(f"{doc_tr('pdf_docs.transporter', doc_lang)} {tr_name_exit}", styles["body"], max_width_pt=c_col0, bold=True),
+                make_paragraph(f"{doc_tr('pdf_docs.tel', doc_lang)} {tr_phone_exit or '—'}", styles["body"], max_width_pt=c_col1),
+            ])
         elements.append(
             build_info_card(
                 client_rows_raw,
