@@ -15,6 +15,7 @@ from ui.widgets.flow_layout import FlowLayout
 from ui.widgets.master_data.dialogs import ClientDialog
 from .client_statement_dialog import ClientStatementDialog
 from .client_versements_dialog import ClientVersementsDialog
+from .client_activity_workspace import ClientActivityWorkspace
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from database.client_manager import generate_unique_client_code
@@ -222,6 +223,27 @@ class ClientsTab(QWidget):
         self.btn_versements.clicked.connect(self.open_versements_dialog)
         t_layout.addWidget(self.btn_versements)
 
+        self.btn_activity = QPushButton()
+        self.btn_activity.setIcon(get_duotone_icon("sales_history", 14))
+        self.btn_activity.setIconSize(QSize(14, 14))
+        self.btn_activity.setCursor(Qt.PointingHandCursor)
+        self.btn_activity.setFixedHeight(36)
+        self.btn_activity.setStyleSheet("""
+            QPushButton {
+                background-color: #FFFFFF;
+                color: #007572;
+                border: 1.5px solid #007572;
+                font-weight: 700;
+                font-size: 12px;
+                padding: 0 14px;
+                border-radius: 5px;
+            }
+            QPushButton:hover { background-color: #E6F4F1; border-color: #005A57; color: #005A57; }
+            QPushButton:pressed { background-color: #CCEBE6; }
+        """)
+        self.btn_activity.clicked.connect(self.open_activity_tab)
+        t_layout.addWidget(self.btn_activity)
+
         self.refresh_button = QPushButton()
         self.refresh_button.setIcon(get_duotone_icon("refresh", 14))
         self.refresh_button.setIconSize(QSize(14, 14))
@@ -426,21 +448,29 @@ class ClientsTab(QWidget):
 
         self.statement_tab = ClientStatementDialog(self.data_manager, client_id=None, parent=self, embedded=True)
         self.versements_tab = ClientVersementsDialog(self.data_manager, client_id=None, parent=self, embedded=True)
+        self.activity_tab = ClientActivityWorkspace(self.data_manager, client_id=None, parent=self)
 
         self.main_tabs.addTab(self.clients_list_page, get_duotone_icon("clients", 15), "")
         self.main_tabs.addTab(self.statement_tab, get_duotone_icon("statement", 15), "")
         self.main_tabs.addTab(self.versements_tab, get_duotone_icon("kpi_wallet", 15), "")
+        self.main_tabs.addTab(self.activity_tab, get_duotone_icon("sales_history", 15), "")
         self.main_tabs.currentChanged.connect(self._on_main_tab_changed)
 
     def _selected_client_id(self):
         row = self.clients_table.currentRow()
+        if row < 0:
+            sel_model = self.clients_table.selectionModel()
+            selected_rows = sel_model.selectedRows() if sel_model else []
+            if selected_rows:
+                row = selected_rows[0].row()
         if row < 0:
             return None
         item = self.clients_table.item(row, 0)
         if not item:
             return None
         try:
-            return int(item.text())
+            raw = item.data(Qt.EditRole)
+            return int(float(raw if raw is not None else item.text()))
         except (TypeError, ValueError):
             return None
 
@@ -453,6 +483,8 @@ class ClientsTab(QWidget):
             self.statement_tab.set_client(cid)
         elif cur is self.versements_tab:
             self.versements_tab.set_client(cid)
+        elif cur is self.activity_tab:
+            self.activity_tab.set_client(cid)
 
     def _on_main_tab_changed(self, idx: int):
         w = self.main_tabs.widget(idx)
@@ -461,6 +493,8 @@ class ClientsTab(QWidget):
             self.statement_tab.set_client(cid)
         elif w is self.versements_tab and cid is not None:
             self.versements_tab.set_client(cid)
+        elif w is self.activity_tab and cid is not None:
+            self.activity_tab.set_client(cid)
 
     def retranslate_ui(self):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
@@ -468,12 +502,15 @@ class ClientsTab(QWidget):
             self.main_tabs.setTabText(0, tr("clients.tab.tab_list"))
             self.main_tabs.setTabText(1, tr("clients.tab.tab_statement"))
             self.main_tabs.setTabText(2, tr("clients.tab.tab_versements"))
+            self.main_tabs.setTabText(3, tr("clients.tab.tab_activity"))
         self.lbl_title.setText(tr("clients.tab.title"))
         self.search_input.setPlaceholderText(tr("clients.tab.search_placeholder"))
         self.add_button.setText(tr("clients.tab.btn_add"))
         self.btn_statement_top.setText(tr("clients.tab.btn_statement"))
         self.btn_versements.setText(tr("clients.tab.btn_versements"))
         self.btn_versements.setToolTip(tr("clients.tab.btn_versements_tip"))
+        self.btn_activity.setText(tr("clients.tab.btn_activity").replace("&", "&&"))
+        self.btn_activity.setToolTip(tr("clients.tab.btn_activity_tip"))
         self.refresh_button.setText(tr("clients.tab.btn_refresh"))
         self.clients_table.setHorizontalHeaderLabels([
             tr("clients.tab.headers.id"),
@@ -783,6 +820,12 @@ class ClientsTab(QWidget):
             self.versements_tab.set_client(client_id)
         self.main_tabs.setCurrentWidget(self.versements_tab)
 
+    def open_activity_tab(self):
+        client_id = self._selected_client_id()
+        if client_id is not None:
+            self.activity_tab.set_client(client_id)
+        self.main_tabs.setCurrentWidget(self.activity_tab)
+
     def open_context_menu(self, pos):
         item = self.clients_table.itemAt(pos)
         if not item:
@@ -818,6 +861,10 @@ class ClientsTab(QWidget):
         act_versements.setIcon(get_duotone_icon("kpi_wallet", 14))
         act_versements.triggered.connect(self.open_versements_dialog)
 
+        act_activity = QAction(tr("clients.tab.ctx_activity"), self)
+        act_activity.setIcon(get_duotone_icon("sales_history", 14))
+        act_activity.triggered.connect(self.open_activity_tab)
+
         act_edit = QAction(tr("clients.tab.ctx_edit"), self)
         act_edit.setIcon(get_duotone_icon("edit", 14))
         act_edit.triggered.connect(self.open_edit_dialog)
@@ -826,6 +873,7 @@ class ClientsTab(QWidget):
         act_delete.setIcon(get_duotone_icon("trash", 14))
         act_delete.triggered.connect(self.delete_client)
 
+        menu.addAction(act_activity)
         menu.addAction(act_statement)
         menu.addAction(act_versements)
         menu.addSeparator()

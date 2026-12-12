@@ -6,13 +6,13 @@ import logging
 from datetime import datetime, date, timedelta
 from typing import Any
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QApplication, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QDateEdit,
     QComboBox, QFrame, QMessageBox, QFileDialog, QSizePolicy,
-    QWidget, QFormLayout
+    QWidget, QFormLayout, QStyledItemDelegate, QStyleOptionViewItem, QStyle
 )
 from PySide6.QtCore import Qt, QDate, QSize
-from PySide6.QtGui import QFont, QColor, QBrush
+from PySide6.QtGui import QFont, QColor, QBrush, QIcon, QPalette
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
@@ -596,6 +596,47 @@ class TransactionDetailsDialog(QDialog):
             logging.error(f"Error printing invoice from details: {e}")
 
 
+class _StatementCellDelegate(QStyledItemDelegate):
+    """Paints full-bleed row backgrounds/selection while giving text cells crisp
+    horizontal padding so QTableWidget::item can keep padding: 0px without clipping
+    embedded cellWidgets (status badges & action buttons)."""
+
+    _H_PAD = 10
+
+    def paint(self, painter, option, index):
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        style = opt.widget.style() if opt.widget else QApplication.style()
+
+        bg_opt = QStyleOptionViewItem(opt)
+        bg_opt.text = ""
+        bg_opt.icon = QIcon()
+        style.drawControl(QStyle.CE_ItemViewItem, bg_opt, painter, opt.widget)
+
+        if opt.text:
+            painter.save()
+            text_rect = opt.rect.adjusted(self._H_PAD, 0, -self._H_PAD, 0)
+            painter.setFont(opt.font)
+            if opt.state & QStyle.State_Selected:
+                pen_color = opt.palette.color(QPalette.HighlightedText)
+            else:
+                fg_data = index.data(Qt.ForegroundRole)
+                if isinstance(fg_data, QBrush):
+                    pen_color = fg_data.color()
+                elif isinstance(fg_data, QColor):
+                    pen_color = fg_data
+                else:
+                    pen_color = opt.palette.color(QPalette.Text)
+            painter.setPen(pen_color)
+            elided = opt.fontMetrics.elidedText(opt.text, opt.textElideMode, max(0, text_rect.width()))
+            painter.drawText(text_rect, int(opt.displayAlignment), elided)
+            painter.restore()
+
+    def sizeHint(self, option, index):
+        sh = super().sizeHint(option, index)
+        return QSize(sh.width() + self._H_PAD * 2, sh.height())
+
+
 class ClientStatementDialog(QDialog):
     """
     Dialogue de Relevé de Compte Client (Customer Account Statement).
@@ -654,8 +695,8 @@ class ClientStatementDialog(QDialog):
         self.header_frame.setStyleSheet("""
             QFrame#ClientLedgerHeader {
                 background-color: #FFFFFF;
-                border: none;
-                border-bottom: 1px solid #E2E8F0;
+                border: 1px solid #E2E8F0;
+                border-radius: 8px;
             }
             QFrame#ClientLedgerHeader QLabel {
                 border: none;
@@ -663,14 +704,19 @@ class ClientStatementDialog(QDialog):
             }
         """)
         header_layout = QHBoxLayout(self.header_frame)
-        header_layout.setContentsMargins(14, 10, 14, 10)
+        header_layout.setContentsMargins(16, 10, 16, 10)
+        header_layout.setSpacing(12)
 
         self.lbl_client_title = QLabel()
         self.lbl_client_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #0E7471;")
-        header_layout.addWidget(self.lbl_client_title, 1)
+        self.lbl_client_title.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        header_layout.addWidget(self.lbl_client_title)
+
+        header_layout.addStretch(1)
 
         self.lbl_client_meta = QLabel("")
         self.lbl_client_meta.setStyleSheet("font-size: 12px; color: #475569; font-weight: 600;")
+        self.lbl_client_meta.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
         header_layout.addWidget(self.lbl_client_meta)
 
         layout.addWidget(self.header_frame)
@@ -684,29 +730,23 @@ class ClientStatementDialog(QDialog):
         filter_layout.addWidget(self.lbl_p)
 
         self.preset_combo = QComboBox()
+        self.preset_combo.setObjectName("StatementPresetCombo")
         for preset_key in ("this_month", "last_month", "last_quarter", "last_30_days", "this_year", "all", "custom"):
             self.preset_combo.addItem("", preset_key)
         self.preset_combo.setFixedHeight(36)
+        self.preset_combo.setMinimumWidth(122)
         self.preset_combo.setStyleSheet("""
-            QComboBox {
-                border: 1px solid #DDE3EA;
+            QComboBox#StatementPresetCombo {
+                border: 1px solid #CBD5E1;
                 border-radius: 6px;
-                padding: 4px 10px;
+                padding: 4px 12px;
                 font-size: 12px;
                 font-weight: 600;
                 color: #1F2937;
                 background-color: #FFFFFF;
             }
-            QComboBox:focus { border: 1.5px solid #0E7471; }
-            QComboBox::drop-down {
-                subcontrol-origin: padding;
-                subcontrol-position: top right;
-                width: 22px;
-                border-left: 1px solid #DDE3EA;
-                background-color: #F8FAFC;
-                border-top-right-radius: 5px;
-                border-bottom-right-radius: 5px;
-            }
+            QComboBox#StatementPresetCombo:hover { border-color: #0E7471; }
+            QComboBox#StatementPresetCombo:focus { border: 1.5px solid #0E7471; }
         """)
         self.preset_combo.currentIndexChanged.connect(self._on_preset_changed)
         filter_layout.addWidget(self.preset_combo)
@@ -719,9 +759,10 @@ class ClientStatementDialog(QDialog):
         self.date_start.setCalendarPopup(True)
         self.date_start.setDate(QDate.currentDate().addMonths(-1))
         self.date_start.setFixedHeight(36)
+        self.date_start.setMinimumWidth(132)
         self.date_start.setStyleSheet("""
             QDateEdit {
-                border: 1px solid #DDE3EA;
+                border: 1px solid #CBD5E1;
                 border-radius: 6px;
                 padding: 4px 10px;
                 font-size: 12px;
@@ -729,6 +770,7 @@ class ClientStatementDialog(QDialog):
                 color: #1F2937;
                 background-color: #FFFFFF;
             }
+            QDateEdit:hover { border-color: #0E7471; }
             QDateEdit:focus { border: 1.5px solid #0E7471; }
         """)
         self.date_start.dateChanged.connect(self._on_date_changed)
@@ -742,9 +784,10 @@ class ClientStatementDialog(QDialog):
         self.date_end.setCalendarPopup(True)
         self.date_end.setDate(QDate.currentDate())
         self.date_end.setFixedHeight(36)
+        self.date_end.setMinimumWidth(132)
         self.date_end.setStyleSheet("""
             QDateEdit {
-                border: 1px solid #DDE3EA;
+                border: 1px solid #CBD5E1;
                 border-radius: 6px;
                 padding: 4px 10px;
                 font-size: 12px;
@@ -752,28 +795,34 @@ class ClientStatementDialog(QDialog):
                 color: #1F2937;
                 background-color: #FFFFFF;
             }
+            QDateEdit:hover { border-color: #0E7471; }
             QDateEdit:focus { border: 1.5px solid #0E7471; }
         """)
         self.date_end.dateChanged.connect(self._on_date_changed)
         filter_layout.addWidget(self.date_end)
 
         self.btn_refresh = QPushButton()
+        self.btn_refresh.setObjectName("BtnStatementRefresh")
         self.btn_refresh.setIcon(get_duotone_icon("refresh", 14))
         self.btn_refresh.setIconSize(QSize(14, 14))
         self.btn_refresh.setCursor(Qt.PointingHandCursor)
         self.btn_refresh.setFixedHeight(36)
         self.btn_refresh.setStyleSheet("""
-            QPushButton {
-                background-color: #0E7471;
-                color: #FFFFFF;
-                border: none;
+            QPushButton#BtnStatementRefresh {
+                background-color: #FFFFFF;
+                color: #334155;
+                border: 1px solid #CBD5E1;
                 border-radius: 6px;
-                padding: 0 16px;
+                padding: 0 14px;
                 font-weight: 700;
                 font-size: 12px;
             }
-            QPushButton:hover { background-color: #0A5C59; }
-            QPushButton:pressed { background-color: #084846; }
+            QPushButton#BtnStatementRefresh:hover {
+                background-color: #F1F5F9;
+                border-color: #0E7471;
+                color: #0E7471;
+            }
+            QPushButton#BtnStatementRefresh:pressed { background-color: #E2E8F0; }
         """)
         self.btn_refresh.clicked.connect(self.load_ledger)
         filter_layout.addWidget(self.btn_refresh)
@@ -781,12 +830,13 @@ class ClientStatementDialog(QDialog):
         filter_layout.addStretch(1)
 
         self.btn_print = QPushButton()
+        self.btn_print.setObjectName("BtnStatementPrint")
         self.btn_print.setIcon(get_duotone_icon("print", 14))
         self.btn_print.setIconSize(QSize(14, 14))
         self.btn_print.setCursor(Qt.PointingHandCursor)
         self.btn_print.setFixedHeight(36)
         self.btn_print.setStyleSheet("""
-            QPushButton {
+            QPushButton#BtnStatementPrint {
                 background-color: #FFFFFF;
                 color: #0E7471;
                 border: 1.5px solid #0E7471;
@@ -795,19 +845,20 @@ class ClientStatementDialog(QDialog):
                 font-weight: 700;
                 font-size: 12px;
             }
-            QPushButton:hover { background-color: #E6F4F1; }
-            QPushButton:pressed { background-color: #CCEBE5; }
+            QPushButton#BtnStatementPrint:hover { background-color: #E6F4F1; }
+            QPushButton#BtnStatementPrint:pressed { background-color: #CCEBE5; }
         """)
         self.btn_print.clicked.connect(self.print_statement)
         filter_layout.addWidget(self.btn_print)
 
         self.btn_export_pdf = QPushButton()
-        self.btn_export_pdf.setIcon(get_duotone_icon("pdf", 14))
+        self.btn_export_pdf.setObjectName("BtnStatementExportPdf")
+        self.btn_export_pdf.setIcon(get_duotone_icon("pdf_white", 14))
         self.btn_export_pdf.setIconSize(QSize(14, 14))
         self.btn_export_pdf.setCursor(Qt.PointingHandCursor)
         self.btn_export_pdf.setFixedHeight(36)
         self.btn_export_pdf.setStyleSheet("""
-            QPushButton {
+            QPushButton#BtnStatementExportPdf {
                 background-color: #0E7471;
                 color: #FFFFFF;
                 font-weight: 700;
@@ -816,8 +867,8 @@ class ClientStatementDialog(QDialog):
                 border-radius: 6px;
                 font-size: 12px;
             }
-            QPushButton:hover { background-color: #0A5C59; }
-            QPushButton:pressed { background-color: #084846; }
+            QPushButton#BtnStatementExportPdf:hover { background-color: #0A5C59; }
+            QPushButton#BtnStatementExportPdf:pressed { background-color: #084846; }
         """)
         self.btn_export_pdf.clicked.connect(self.export_pdf)
         filter_layout.addWidget(self.btn_export_pdf)
@@ -853,26 +904,28 @@ class ClientStatementDialog(QDialog):
         self.card_credit = self._create_kpi_card("", f"0.00 {cur}", "#16A34A")
         self.card_final = self._create_kpi_card("", f"0.00 {cur}", "#DC2626")
 
-        kpi_layout.addWidget(self.card_initial)
-        kpi_layout.addWidget(self.card_debit)
-        kpi_layout.addWidget(self.card_credit)
-        kpi_layout.addWidget(self.card_final)
+        kpi_layout.addWidget(self.card_initial, 1)
+        kpi_layout.addWidget(self.card_debit, 1)
+        kpi_layout.addWidget(self.card_credit, 1)
+        kpi_layout.addWidget(self.card_final, 1)
         layout.addLayout(kpi_layout)
 
         # 4. Table du Grand Livre (Dense Data Table Spreadsheet)
         self.table = QTableWidget()
+        self.table.setObjectName("ClientStatementTable")
         self.table.setColumnCount(8)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(44)
+        self.table.verticalHeader().setDefaultSectionSize(46)
         self.table.setShowGrid(True)
         self.table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.table.setItemDelegate(_StatementCellDelegate(self.table))
 
         self.table.setStyleSheet("""
-            QTableWidget {
+            QTableWidget#ClientStatementTable {
                 background-color: #FFFFFF;
                 border: 1px solid #DDE3EA;
                 border-radius: 6px;
@@ -883,7 +936,15 @@ class ClientStatementDialog(QDialog):
                 selection-color: #1F2937;
                 alternate-background-color: #F8FAFC;
             }
-            QHeaderView::section {
+            QTableWidget#ClientStatementTable::item {
+                padding: 0px;
+                border-bottom: 1px solid #F1F5F9;
+            }
+            QTableWidget#ClientStatementTable::item:selected {
+                background-color: #E6F4F1;
+                color: #1F2937;
+            }
+            QTableWidget#ClientStatementTable QHeaderView::section {
                 background-color: #F8FAFC;
                 color: #1F2937;
                 font-weight: 700;
@@ -897,14 +958,15 @@ class ClientStatementDialog(QDialog):
 
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.Interactive)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(6, QHeaderView.Stretch)
         header.setSectionResizeMode(7, QHeaderView.Fixed)
-        self.table.setColumnWidth(7, 124)
+        self.table.setColumnWidth(1, 180)
+        self.table.setColumnWidth(7, 130)
 
         # Interactive double click row preview
         self.table.cellDoubleClicked.connect(lambda row, col: self.open_transaction_details(row))
@@ -920,7 +982,17 @@ class ClientStatementDialog(QDialog):
         layout.addLayout(bottom_layout)
 
     def retranslate_ui(self):
-        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        rtl = is_rtl()
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight)
+        start_align = (Qt.AlignRight if rtl else Qt.AlignLeft) | Qt.AlignAbsolute | Qt.AlignVCenter
+        end_align = (Qt.AlignLeft if rtl else Qt.AlignRight) | Qt.AlignAbsolute | Qt.AlignVCenter
+        self.lbl_client_title.setAlignment(start_align)
+        self.lbl_client_meta.setAlignment(end_align)
+        for card in (self.card_initial, self.card_debit, self.card_credit, self.card_final):
+            for child_name in ("title", "val"):
+                lbl = card.findChild(QLabel, child_name)
+                if lbl:
+                    lbl.setAlignment(start_align)
         self.setWindowTitle(tr("clients.statement.title"))
         self.lbl_p.setText(tr("clients.statement.lbl_period"))
         self.preset_combo.blockSignals(True)
@@ -966,11 +1038,12 @@ class ClientStatementDialog(QDialog):
     def _create_kpi_card(self, title, default_val, text_color):
         frame = QFrame()
         frame.setObjectName("ClientKpiStrip")
+        frame.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         frame.setStyleSheet("""
             QFrame#ClientKpiStrip {
                 background-color: #FFFFFF;
-                border: none;
-                border-bottom: 1px solid #E2E8F0;
+                border: 1px solid #E2E8F0;
+                border-radius: 8px;
             }
             QFrame#ClientKpiStrip QLabel {
                 border: none;
@@ -983,7 +1056,7 @@ class ClientStatementDialog(QDialog):
 
         lbl_t = QLabel(title.upper())
         lbl_t.setObjectName("title")
-        lbl_t.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748B; letter-spacing: 0.5px;")
+        lbl_t.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748B; letter-spacing: 0.3px;")
         lbl_v = QLabel(default_val)
         lbl_v.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {text_color};")
         lbl_v.setObjectName("val")
@@ -1067,12 +1140,23 @@ class ClientStatementDialog(QDialog):
         self.date_end.blockSignals(False)
         self.load_ledger()
 
+    def _fmt_money_display(self, amount: float, currency: str) -> str:
+        """Format monetary string safely for both RTL (keeps negative sign attached to number while preserving Arabic 'number + currency' order) and LTR."""
+        formatted = format_money(amount)
+        if is_rtl():
+            return f"\u200f\u2066{formatted}\u2069 {currency}"
+        return f"{formatted} {currency}"
+
     def _create_type_badge(self, type_label, is_non_binding):
         w = QWidget()
-        w.setStyleSheet("background: transparent;")
+        w.setObjectName("StatementTypeBadgeCell")
+        w.setStyleSheet("QWidget#StatementTypeBadgeCell { background: transparent; }")
         lay = QHBoxLayout(w)
-        lay.setContentsMargins(4, 2, 4, 2)
+        lay.setContentsMargins(8, 0, 8, 0)
+        lay.setAlignment(Qt.AlignVCenter)
         lbl = QLabel(type_label)
+        lbl.setObjectName("StatementTypeBadge")
+        lbl.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         if is_non_binding:
             bg, fg, bc = "#F1F5F9", "#64748B", "#CBD5E1"
         elif "Gros" in type_label or "Wholesale" in type_label:
@@ -1087,12 +1171,12 @@ class ClientStatementDialog(QDialog):
             bg, fg, bc = "#F0FDF4", "#0E7471", "#BCE3DC"
 
         lbl.setStyleSheet(f"""
-            QLabel {{
+            QLabel#StatementTypeBadge {{
                 background-color: {bg};
                 color: {fg};
                 border: 1px solid {bc};
-                border-radius: 4px;
-                padding: 2px 8px;
+                border-radius: 6px;
+                padding: 2px 10px;
                 font-size: 11px;
                 font-weight: 700;
             }}
@@ -1136,10 +1220,10 @@ class ClientStatementDialog(QDialog):
         total_debit = sum(t.get('debit', 0.0) for t in txs)
         total_credit = sum(t.get('credit', 0.0) for t in txs)
 
-        self._update_card_val(self.card_initial, f"{format_money(initial)} {currency}")
-        self._update_card_val(self.card_debit, f"{format_money(total_debit)} {currency}")
-        self._update_card_val(self.card_credit, f"{format_money(total_credit)} {currency}")
-        self._update_card_val(self.card_final, f"{format_money(final)} {currency}")
+        self._update_card_val(self.card_initial, self._fmt_money_display(initial, currency))
+        self._update_card_val(self.card_debit, self._fmt_money_display(total_debit, currency))
+        self._update_card_val(self.card_credit, self._fmt_money_display(total_credit, currency))
+        self._update_card_val(self.card_final, self._fmt_money_display(final, currency))
 
         # Color final balance
         val_lbl = self.card_final.findChild(QLabel, "val")
@@ -1153,6 +1237,7 @@ class ClientStatementDialog(QDialog):
 
         # Populate table
         self.table.setRowCount(0)
+        max_badge_w = 0
         for row_idx, t in enumerate(txs):
             self.table.insertRow(row_idx)
 
@@ -1170,6 +1255,11 @@ class ClientStatementDialog(QDialog):
 
             badge_widget = self._create_type_badge(type_label, is_non_binding)
             self.table.setCellWidget(row_idx, 1, badge_widget)
+            badge_lbl = badge_widget.findChild(QLabel, "StatementTypeBadge")
+            if badge_lbl is not None:
+                badge_lbl.ensurePolished()
+                badge_w = max(badge_widget.sizeHint().width(), badge_lbl.sizeHint().width() + 20)
+                max_badge_w = max(max_badge_w, badge_w)
 
             # 2. Reference
             ref_item = QTableWidgetItem(t['reference'])
@@ -1185,14 +1275,14 @@ class ClientStatementDialog(QDialog):
             debit_val = t['debit']
             if is_non_binding:
                 raw_amt = t.get('raw_amount', 0.0)
-                debit_item = QTableWidgetItem(f"0,00 {currency}")
+                debit_item = QTableWidgetItem(self._fmt_money_display(0.0, currency))
                 debit_item.setToolTip(tr("clients.statement.off_balance_tooltip", amount=format_money(raw_amt)))
                 debit_item.setForeground(QColor("#94A3B8"))
                 font = debit_item.font()
                 font.setItalic(True)
                 debit_item.setFont(font)
             else:
-                debit_item = QTableWidgetItem(f"{format_money(debit_val)} {currency}" if debit_val > 0 else "-")
+                debit_item = QTableWidgetItem(self._fmt_money_display(debit_val, currency) if debit_val > 0 else "-")
                 if debit_val > 0:
                     debit_item.setForeground(QColor("#0284C7"))
                     debit_item.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
@@ -1201,7 +1291,7 @@ class ClientStatementDialog(QDialog):
 
             # 4. Crédit (-)
             credit_val = t['credit']
-            credit_item = QTableWidgetItem(f"{format_money(credit_val)} {currency}" if credit_val > 0 else "-")
+            credit_item = QTableWidgetItem(self._fmt_money_display(credit_val, currency) if credit_val > 0 else "-")
             credit_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             if credit_val > 0:
                 credit_item.setForeground(QColor("#16A34A"))
@@ -1210,7 +1300,7 @@ class ClientStatementDialog(QDialog):
 
             # 5. Solde Progressif
             bal_val = t['balance']
-            bal_item = QTableWidgetItem(f"{format_money(bal_val)} {currency}")
+            bal_item = QTableWidgetItem(self._fmt_money_display(bal_val, currency))
             bal_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             bal_item.setFont(QFont("Segoe UI", 9, QFont.Bold))
             if bal_val > 0:
@@ -1233,9 +1323,10 @@ class ClientStatementDialog(QDialog):
 
             # 7. Actions Button (Modalless Preview)
             act_container = QWidget()
-            act_container.setStyleSheet("background: transparent;")
+            act_container.setObjectName("StatementActionCell")
+            act_container.setStyleSheet("QWidget#StatementActionCell { background: transparent; }")
             act_layout = QHBoxLayout(act_container)
-            act_layout.setContentsMargins(6, 4, 6, 4)
+            act_layout.setContentsMargins(8, 0, 8, 0)
             act_layout.setAlignment(Qt.AlignCenter)
 
             btn_view = QPushButton(tr("clients.statement.btn_details"))
@@ -1243,16 +1334,16 @@ class ClientStatementDialog(QDialog):
             btn_view.setIcon(get_duotone_icon("statement", 13))
             btn_view.setIconSize(QSize(13, 13))
             btn_view.setCursor(Qt.PointingHandCursor)
-            btn_view.setFixedHeight(30)
-            btn_view.setMinimumWidth(98)
+            btn_view.setFixedHeight(32)
+            btn_view.setMinimumWidth(104)
             btn_view.setStyleSheet("""
                 QPushButton#BtnStatementDetails {
                     background-color: #F0FDFA;
                     color: #0F766E;
-                    font-size: 11.5px;
+                    font-size: 12px;
                     font-weight: 700;
                     border-radius: 6px;
-                    padding: 4px 12px;
+                    padding: 0px 12px;
                     border: 1.5px solid #0E7471;
                 }
                 QPushButton#BtnStatementDetails:hover {
@@ -1268,6 +1359,9 @@ class ClientStatementDialog(QDialog):
             btn_view.clicked.connect(lambda _, r=row_idx: self.open_transaction_details(r))
             act_layout.addWidget(btn_view)
             self.table.setCellWidget(row_idx, 7, act_container)
+
+        header_col1_w = self.table.horizontalHeader().sectionSizeHint(1)
+        self.table.setColumnWidth(1, max(140, header_col1_w + 16, max_badge_w + 12))
 
     def open_transaction_details(self, row_idx: int):
         """
