@@ -17,10 +17,11 @@ import os
 from decimal import Decimal
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QSettings, QSize, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSettings, QSize, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QIcon, QPainter, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -38,6 +39,9 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QSplitter,
     QStackedWidget,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTabBar,
     QTableWidget,
     QTableWidgetItem,
@@ -413,30 +417,30 @@ class AddActionCellWidget(QWidget):
             self.btn_add.setCursor(Qt.PointingHandCursor)
             self.slot_frame.setStyleSheet("""
                 QFrame#AddActionSlot {
-                    background-color: #FFFFFF;
-                    border: 1.5px solid #CED4DA;
-                    border-radius: 4px;
+                    background-color: #F0FDFA;
+                    border: 1.5px solid #99F6E4;
+                    border-radius: 6px;
                 }
                 QFrame#AddActionSlot:hover {
-                    background-color: #E8F8F5;
-                    border-color: #007572;
+                    background-color: #0E7471;
+                    border-color: #0E7471;
                 }
             """)
             self.btn_add.setStyleSheet("""
                 QPushButton#BtnPlusOnly {
                     background: transparent;
                     border: none;
-                    color: #007572;
-                    font-size: 17px;
-                    font-weight: bold;
+                    color: #0E7471;
+                    font-size: 16px;
+                    font-weight: 800;
                     padding: 0;
                     margin: 0;
                 }
                 QPushButton#BtnPlusOnly:hover {
-                    color: #005A57;
+                    color: #FFFFFF;
                 }
                 QPushButton#BtnPlusOnly:pressed {
-                    color: #003D3A;
+                    color: #CCFBF1;
                 }
             """)
             self.btn_add.clicked.connect(self._trigger_add)
@@ -917,6 +921,152 @@ class CartPriceEditor(QWidget):
         return self.commit_edit()
 
 
+def _fmt_order_money(amount: float, suffix: str = "DA") -> str:
+    """Format currency string keeping sign & digits intact in RTL while preserving natural reading order."""
+    formatted = format_money(amount)
+    if is_rtl():
+        return f"\u200f\u2066{formatted}\u2069 {suffix}"
+    return f"{formatted} {suffix}"
+
+
+class _OrderCellTextDelegate(QStyledItemDelegate):
+    """Paints full-bleed row backgrounds/selection while giving text cells horizontal breathing room."""
+
+    _H_PAD = 8
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        style = opt.widget.style() if opt.widget else QApplication.style()
+
+        bg_opt = QStyleOptionViewItem(opt)
+        bg_opt.text = ""
+        bg_opt.icon = QIcon()
+        style.drawControl(QStyle.CE_ItemViewItem, bg_opt, painter, opt.widget)
+
+        if opt.text:
+            painter.save()
+            text_rect = opt.rect.adjusted(self._H_PAD, 0, -self._H_PAD, 0)
+            painter.setFont(opt.font)
+            if opt.state & QStyle.State_Selected:
+                pen_color = opt.palette.color(QPalette.HighlightedText)
+            else:
+                fg = index.data(Qt.ForegroundRole)
+                if isinstance(fg, QBrush):
+                    pen_color = fg.color()
+                elif isinstance(fg, QColor):
+                    pen_color = fg
+                else:
+                    pen_color = opt.palette.color(QPalette.Text)
+            painter.setPen(pen_color)
+            elided = opt.fontMetrics.elidedText(opt.text, opt.textElideMode, max(0, text_rect.width()))
+            painter.drawText(text_rect, int(opt.displayAlignment), elided)
+            painter.restore()
+
+    def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:
+        sh = super().sizeHint(option, index)
+        return QSize(sh.width() + self._H_PAD * 2, sh.height())
+
+
+class _OrderStockBadgeDelegate(QStyledItemDelegate):
+    """Compact semantic availability badge for catalog available stock."""
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+        text = str(index.data(Qt.DisplayRole) or "0").strip()
+        try:
+            qty = int(float(text))
+        except (TypeError, ValueError):
+            qty = 0
+
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        if option.state & QStyle.State_Selected:
+            row_bg = QColor("#E6F4F1")
+        elif index.row() % 2 == 1:
+            row_bg = QColor("#F8FAFC")
+        else:
+            row_bg = QColor("#FFFFFF")
+        painter.fillRect(option.rect, row_bg)
+        painter.setPen(QPen(QColor("#F1F5F9"), 1))
+        painter.drawLine(option.rect.bottomLeft(), option.rect.bottomRight())
+
+        if qty <= 0:
+            bg, fg, bc = QColor("#FEE2E2"), QColor("#B91C1C"), QColor("#FECACA")
+        elif qty <= 3:
+            bg, fg, bc = QColor("#FEF3C7"), QColor("#B45309"), QColor("#FDE68A")
+        else:
+            bg, fg, bc = QColor("#DCFCE7"), QColor("#15803D"), QColor("#BBF7D0")
+
+        font = QFont(option.font)
+        font.setPointSize(9)
+        font.setBold(True)
+        painter.setFont(font)
+        fm = QFontMetrics(font)
+        pill_w = min(max(34, option.rect.width() - 10), max(34, fm.horizontalAdvance(text) + 16))
+        pill_h = 22
+        pill_rect = QRect(
+            option.rect.x() + (option.rect.width() - pill_w) // 2,
+            option.rect.y() + (option.rect.height() - pill_h) // 2,
+            pill_w,
+            pill_h,
+        )
+        painter.setPen(QPen(bc, 1))
+        painter.setBrush(bg)
+        painter.drawRoundedRect(pill_rect, 11, 11)
+        painter.setPen(fg)
+        painter.drawText(pill_rect, Qt.AlignCenter, text)
+        painter.restore()
+
+
+class _CartProductCellDelegate(QStyledItemDelegate):
+    """Renders product designation cleanly with a subtle muted Ref/Barcode subtitle on line 2."""
+
+    _H_PAD = 8
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        painter.save()
+        if opt.state & QStyle.State_Selected:
+            bg = QColor("#E6F4F1")
+        elif index.row() % 2 == 1:
+            bg = QColor("#F8FAFC")
+        else:
+            bg = QColor("#FFFFFF")
+        painter.fillRect(opt.rect, bg)
+        painter.setPen(QPen(QColor("#F1F5F9"), 1))
+        painter.drawLine(opt.rect.bottomLeft(), opt.rect.bottomRight())
+
+        title = str(index.data(Qt.DisplayRole) or "").strip()
+        subtitle = str(index.data(Qt.UserRole + 2) or "").strip()
+        rect = opt.rect.adjusted(self._H_PAD, 4, -self._H_PAD, -4)
+        align = (Qt.AlignRight if is_rtl() else Qt.AlignLeft) | Qt.AlignAbsolute | Qt.AlignVCenter
+
+        title_font = QFont(opt.font)
+        title_font.setPointSize(9)
+        title_font.setBold(True)
+        painter.setFont(title_font)
+        painter.setPen(QColor("#0F172A"))
+
+        if subtitle:
+            top_rect = QRect(rect.x(), rect.y(), rect.width(), int(rect.height() * 0.56))
+            bot_rect = QRect(rect.x(), top_rect.bottom() + 1, rect.width(), rect.height() - top_rect.height() - 1)
+            elided_t = QFontMetrics(title_font).elidedText(title, Qt.ElideRight, max(0, top_rect.width()))
+            painter.drawText(top_rect, int(align), elided_t)
+
+            sub_font = QFont(opt.font)
+            sub_font.setPointSize(8)
+            sub_font.setBold(False)
+            painter.setFont(sub_font)
+            painter.setPen(QColor("#64748B"))
+            elided_s = QFontMetrics(sub_font).elidedText(subtitle, Qt.ElideRight, max(0, bot_rect.width()))
+            painter.drawText(bot_rect, int(align), elided_s)
+        else:
+            elided_t = QFontMetrics(title_font).elidedText(title, Qt.ElideRight, max(0, rect.width()))
+            painter.drawText(rect, int(align), elided_t)
+        painter.restore()
+
+
 class OrderDeskWidget(QWidget):
     """Order Desk workstation supporting Multi-Scanner / Multi-Session and Theoretical Orders."""
 
@@ -983,54 +1133,51 @@ class OrderDeskWidget(QWidget):
         self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.scroll_area.setStyleSheet("""
             QScrollArea#OrderDeskScrollArea {
-                background: #FFFFFF;
+                background: #F8FAFC;
                 border: none;
             }
             QWidget#OrderDeskContentWidget {
-                background-color: #FFFFFF;
+                background-color: #F8FAFC;
             }
         """)
 
         content_widget = QWidget()
         content_widget.setObjectName("OrderDeskContentWidget")
-        content_widget.setMinimumWidth(720)
+        content_widget.setMinimumWidth(760)
         content_layout = QVBoxLayout(content_widget)
-        content_layout.setContentsMargins(10, 6, 10, 8)
-        content_layout.setSpacing(6)
+        content_layout.setContentsMargins(10, 8, 10, 10)
+        content_layout.setSpacing(8)
 
-        # 1. Top Session Tabs Bar (Ultra-compact low profile)
+        # 1. Unified Top Session Bar (Session tabs + New Session + Today's Bons)
         session_bar = self._create_session_tabs_bar()
         content_layout.addWidget(session_bar)
 
-        # 2. Top Filter Bar (Relocated from the side panel to the top)
-        filter_bar = self._create_top_filter_bar()
-        content_layout.addWidget(filter_bar)
-
-        # 3. Main 2-Column Body: Catalog (Left) + Cart (Right) with Movable Splitter
+        # 2. Main 2-Column Workspace: Catalog Card (with its own pane-scoped filter bar) + Spacious Cart Card
         self.splitter = QSplitter(Qt.Horizontal)
         self.splitter.setObjectName("OrderDeskMainSplitter")
         self.splitter.setChildrenCollapsible(False)
+        self.splitter.setHandleWidth(8)
         self.splitter.setStyleSheet("""
             QSplitter#OrderDeskMainSplitter::handle {
-                background-color: #E2E8F0;
-                width: 6px;
-                margin: 4px 1px;
+                background-color: transparent;
+                width: 8px;
+                margin: 8px 1px;
                 border-radius: 3px;
             }
             QSplitter#OrderDeskMainSplitter::handle:hover {
-                background-color: #007572;
+                background-color: #CBD5E1;
             }
         """)
         self.catalog_panel = self._create_catalog_panel()
         self.cart_panel = self._create_cart_panel()
-        self.catalog_panel.setMinimumWidth(410)
-        self.cart_panel.setMinimumWidth(285)
+        self.catalog_panel.setMinimumWidth(480)
+        self.cart_panel.setMinimumWidth(430)
         self.splitter.addWidget(self.catalog_panel)
         self.splitter.addWidget(self.cart_panel)
         self.splitter.setCollapsible(0, False)
         self.splitter.setCollapsible(1, False)
-        self.splitter.setStretchFactor(0, 1)
-        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setStretchFactor(0, 64)
+        self.splitter.setStretchFactor(1, 36)
         self._restore_splitter_state()
         self.splitter.splitterMoved.connect(self._save_splitter_state)
         self.splitter.splitterMoved.connect(lambda: self._adjust_catalog_column_widths())
@@ -1133,6 +1280,32 @@ class OrderDeskWidget(QWidget):
 
         sb_layout.addStretch()
 
+        self.btn_daily_bons = QPushButton(tr("desks.order.btn_daily_bons"))
+        self.btn_daily_bons.setObjectName("BtnOrderDailyBons")
+        self.btn_daily_bons.setIcon(get_duotone_icon("statement", 14))
+        self.btn_daily_bons.setIconSize(QSize(14, 14))
+        self.btn_daily_bons.setCursor(Qt.PointingHandCursor)
+        self.btn_daily_bons.setFixedHeight(26)
+        self.btn_daily_bons.setStyleSheet("""
+            QPushButton#BtnOrderDailyBons {
+                background-color: #FFFFFF;
+                color: #334155;
+                border: 1px solid #CBD5E1;
+                border-radius: 5px;
+                padding: 0 12px;
+                font-size: 11.5px;
+                font-weight: 700;
+            }
+            QPushButton#BtnOrderDailyBons:hover {
+                background-color: #F0FDFA;
+                border-color: #0E7471;
+                color: #0E7471;
+            }
+        """)
+        self.btn_daily_bons.setToolTip(tr("desks.order.btn_daily_bons_tooltip"))
+        self.btn_daily_bons.clicked.connect(self._open_daily_bons_dialog)
+        sb_layout.addWidget(self.btn_daily_bons)
+
         # Invisible label placeholder to retain programmatic compatibility without displaying unwanted text
         self.lbl_scanner_status = QLabel("")
         self.lbl_scanner_status.setVisible(False)
@@ -1143,88 +1316,100 @@ class OrderDeskWidget(QWidget):
     def _create_top_filter_bar(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("OrderTopFilterBar")
-        panel.setMinimumHeight(46)
-        panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+        panel.setFixedHeight(52)
+        panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         panel.setStyleSheet("""
             QFrame#OrderTopFilterBar {
                 background-color: #FFFFFF;
-                border: 1px solid #DCDFE6;
-                border-radius: 6px;
+                border: none;
+                border-bottom: 1px solid #E2E8F0;
+                border-top-left-radius: 10px;
+                border-top-right-radius: 10px;
             }
-            QLabel {
+            QFrame#OrderTopFilterBar QLabel {
                 border: none;
                 background: transparent;
-                font-size: 12px;
-                color: #2C3E50;
+                font-size: 11.5px;
+                color: #475569;
             }
-            QComboBox {
-                background-color: #FFFFFF;
-                border: 1px solid #CED4DA;
-                border-radius: 4px;
+            QFrame#OrderTopFilterBar QComboBox {
+                background-color: #F8FAFC;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
                 padding: 2px 8px;
-                min-height: 28px;
-                height: 28px;
-                font-size: 12px;
-                color: #2C3E50;
+                min-height: 32px;
+                height: 32px;
+                font-size: 11.5px;
+                font-weight: 600;
+                color: #1E293B;
             }
-            QComboBox:hover {
-                border-color: #ADB5BD;
-            }
-            QComboBox:focus {
-                border: 1.5px solid #007572;
+            QFrame#OrderTopFilterBar QComboBox:hover {
+                border-color: #0E7471;
                 background-color: #FFFFFF;
             }
-            QComboBox::drop-down {
+            QFrame#OrderTopFilterBar QComboBox:focus {
+                border: 1.5px solid #0E7471;
+                background-color: #FFFFFF;
+            }
+            QFrame#OrderTopFilterBar QComboBox::drop-down {
                 border: none;
                 width: 18px;
             }
-            QComboBox QAbstractItemView {
+            QFrame#OrderTopFilterBar QComboBox QAbstractItemView {
                 background-color: #FFFFFF;
-                border: 1px solid #CED4DA;
-                border-radius: 4px;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
                 selection-background-color: #E6F4F1;
-                selection-color: #007572;
+                selection-color: #0E7471;
                 padding: 4px;
                 font-size: 12px;
-                color: #2C3E50;
+                color: #1E293B;
             }
-            QLineEdit {
-                background-color: #FFFFFF;
-                border: 1px solid #CED4DA;
-                border-radius: 4px;
-                padding: 2px 8px;
-                min-height: 28px;
-                height: 28px;
+            QFrame#OrderTopFilterBar QLineEdit {
+                background-color: #F8FAFC;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 2px 10px;
+                min-height: 32px;
+                height: 32px;
                 font-size: 12px;
-                color: #2C3E50;
+                color: #0F172A;
             }
-            QLineEdit:hover {
-                border-color: #ADB5BD;
+            QFrame#OrderTopFilterBar QLineEdit:hover {
+                border-color: #94A3B8;
+                background-color: #FFFFFF;
             }
-            QLineEdit:focus {
-                border: 1.5px solid #007572;
+            QFrame#OrderTopFilterBar QLineEdit:focus {
+                border: 1.5px solid #0E7471;
                 background-color: #FFFFFF;
             }
         """)
-        layout = FlowLayout(panel, margin=10, h_spacing=8, v_spacing=6)
+        layout = QHBoxLayout(panel)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(8)
 
-        # 1. Subtle Filter Icon (Compact - Task #6: no space-wasting text badge)
+        # Hidden filter_icon & filter_badge kept for compatibility
         self.lbl_filter_icon = QLabel()
-        f_icon = self.lbl_filter_icon
-        if qta:
-            f_icon.setPixmap(qta.icon("fa5s.filter", color="#007572").pixmap(14, 14))
-        else:
-            f_icon.setPixmap(get_duotone_icon("filter", 14).pixmap(14, 14))
-        f_icon.setToolTip(tr("desks.order.filter_tooltip"))
-        layout.addWidget(f_icon)
-
-        # Retain filter_badge for compatibility without adding it to the visible line layout
+        self.lbl_filter_icon.setVisible(False)
         self.filter_badge = QFrame()
         self.filter_badge.setVisible(False)
 
-        def make_filter_lbl(txt: str, icon_name: str = "", fallback_icon: str = "") -> QWidget:
+        # 1. Search Bar FIRST with generous expanding space (no truncated placeholder!)
+        self.txt_search = QLineEdit()
+        self.txt_search.setFixedHeight(34)
+        self.txt_search.setMinimumWidth(210)
+        self.txt_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.txt_search.setPlaceholderText(tr("desks.order.search_placeholder"))
+        self.txt_search.setClearButtonEnabled(True)
+        if qta:
+            self.txt_search.addAction(qta.icon("fa5s.search", color="#64748B"), QLineEdit.LeadingPosition)
+        self.txt_search.textChanged.connect(self.refresh_catalog)
+        self.txt_search.returnPressed.connect(self._on_search_return_pressed)
+        layout.addWidget(self.txt_search, 3)
+
+        def make_filter_lbl(txt: str) -> QWidget:
             lbl = QLabel(txt)
-            lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155; background: transparent; border: none;")
+            lbl.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #64748B; background: transparent; border: none;")
             return lbl
 
         def _pair_widget(lbl: QWidget, ctrl: QWidget) -> QWidget:
@@ -1232,35 +1417,37 @@ class OrderDeskWidget(QWidget):
             w.setStyleSheet("background: transparent;")
             hl = QHBoxLayout(w)
             hl.setContentsMargins(0, 0, 0, 0)
-            hl.setSpacing(6)
+            hl.setSpacing(4)
             hl.addWidget(lbl)
             hl.addWidget(ctrl)
             return w
 
-        # 2. Marque Filter
-        self.lbl_mark_filter = make_filter_lbl(tr("desks.order.lbl_mark"), "fa5s.tag", "filter")
+        # 2. Marque Filter (compact capped width)
+        self.lbl_mark_filter = make_filter_lbl(tr("desks.order.lbl_mark"))
         self.cbo_mark = QComboBox()
-        self.cbo_mark.setFixedHeight(32)
-        self.cbo_mark.setMinimumWidth(95)
+        self.cbo_mark.setFixedHeight(34)
+        self.cbo_mark.setMinimumWidth(92)
+        self.cbo_mark.setMaximumWidth(128)
         self.populate_manufacturers()
         self.cbo_mark.currentIndexChanged.connect(self.refresh_catalog)
         layout.addWidget(_pair_widget(self.lbl_mark_filter, self.cbo_mark))
 
-        # 3. Catégorie Filter
-        self.lbl_category_filter = make_filter_lbl(tr("desks.order.lbl_category"), "fa5s.th-large", "filter")
+        # 3. Catégorie Filter (compact capped width)
+        self.lbl_category_filter = make_filter_lbl(tr("desks.order.lbl_category"))
         self.cbo_category = QComboBox()
-        self.cbo_category.setFixedHeight(32)
-        self.cbo_category.setMinimumWidth(115)
+        self.cbo_category.setFixedHeight(34)
+        self.cbo_category.setMinimumWidth(98)
+        self.cbo_category.setMaximumWidth(138)
         self.populate_families()
         self.cbo_category.currentIndexChanged.connect(self.refresh_catalog)
         layout.addWidget(_pair_widget(self.lbl_category_filter, self.cbo_category))
 
-        # 4. Vibrant Couleur Filter with Swatches (Task #6: removed redundant 'Toutes' pill button)
-        self.lbl_color_filter = make_filter_lbl(tr("desks.order.lbl_color"), "fa5s.palette", "filter")
+        # 4. Couleur Filter (compact capped width)
+        self.lbl_color_filter = make_filter_lbl(tr("desks.order.lbl_color"))
         self.cbo_color = QComboBox()
-        self.cbo_color.setFixedHeight(32)
-        self.cbo_color.setFixedWidth(105)
-        self.cbo_color.setIconSize(QSize(14, 14))
+        self.cbo_color.setFixedHeight(34)
+        self.cbo_color.setFixedWidth(92)
+        self.cbo_color.setIconSize(QSize(13, 13))
         self._load_colors_into_combo()
         self.cbo_color.currentIndexChanged.connect(self._on_color_filter_changed)
         layout.addWidget(_pair_widget(self.lbl_color_filter, self.cbo_color))
@@ -1271,95 +1458,42 @@ class OrderDeskWidget(QWidget):
         self.color_preview_badge.clicked.connect(self._on_color_badge_clicked)
         self._update_color_filter_swatch()
 
-        # 5. Disponibles Uniquement Filter (Task #6: simplified and shortened text to 'En stock')
+        # Hidden available_only checkbox kept for compatibility
         self.chk_available_only = QCheckBox(tr("desks.order.chk_in_stock"))
         self.chk_available_only.setObjectName("ChkAvailableOnly")
         self.chk_available_only.setChecked(True)
-        self.chk_available_only.setFixedHeight(32)
-        self.chk_available_only.setCursor(Qt.PointingHandCursor)
-        self.chk_available_only.setToolTip(tr("desks.order.chk_in_stock_tooltip"))
-        self.chk_available_only.setStyleSheet("""
-            QCheckBox#ChkAvailableOnly {
-                color: #2C3E50;
-                font-size: 12px;
-                font-weight: bold;
-                spacing: 7px;
-                background-color: #FFFFFF;
-                border: 1px solid #CED4DA;
-                border-radius: 4px;
-                padding: 0 10px;
-            }
-            QCheckBox#ChkAvailableOnly:hover {
-                border-color: #ADB5BD;
-                background-color: #F8FAFC;
-            }
-            QCheckBox#ChkAvailableOnly:checked {
-                color: #007572;
-                background-color: #E8F8F5;
-                border: 1px solid #A3E4D7;
-            }
-            QCheckBox#ChkAvailableOnly::indicator {
-                width: 15px;
-                height: 15px;
-                border-radius: 3px;
-                border: 1.5px solid #CED4DA;
-                background-color: #FFFFFF;
-            }
-            QCheckBox#ChkAvailableOnly::indicator:hover {
-                border-color: #007572;
-            }
-            QCheckBox#ChkAvailableOnly::indicator:checked {
-                background-color: #007572;
-                border-color: #007572;
-            }
-        """)
-        self.chk_available_only.toggled.connect(self._on_available_only_toggled)
-        self.btn_available_only = self.chk_available_only  # Convenient alias
         self.chk_available_only.setVisible(False)
+        self.chk_available_only.toggled.connect(self._on_available_only_toggled)
+        self.btn_available_only = self.chk_available_only
         layout.addWidget(self.chk_available_only)
 
-        # 6. Search Bar with Instant Clear
-        self.txt_search = QLineEdit()
-        self.txt_search.setFixedHeight(32)
-        self.txt_search.setMinimumWidth(180)
-        self.txt_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.txt_search.setPlaceholderText(tr("desks.order.search_placeholder"))
-        self.txt_search.setClearButtonEnabled(True)
-        if qta:
-            self.txt_search.addAction(qta.icon("fa5s.search", color="#94A3B8"), QLineEdit.LeadingPosition)
-        self.txt_search.textChanged.connect(self.refresh_catalog)
-        self.txt_search.returnPressed.connect(self._on_search_return_pressed)
-        layout.addWidget(self.txt_search)
-
-        # Retain lbl_catalog_count_badge for testing and metrics without displaying it on the filter line (Task #6)
+        # Hidden lbl_catalog_count_badge kept for test compatibility
         self.lbl_catalog_count_badge = QLabel(tr("desks.order.badge_zero"))
         self.lbl_catalog_count_badge.setVisible(False)
 
-        # 7. Action Icon Buttons (Task #6: compact icon buttons saving maximum horizontal space)
+        # 5. Compact Reset & Refresh icon buttons
         btn_reset = QPushButton("")
         btn_reset.setObjectName("BtnResetFilter")
         if qta:
-            btn_reset.setIcon(qta.icon("fa5s.undo", color="#495057"))
+            btn_reset.setIcon(qta.icon("fa5s.undo", color="#475569"))
         else:
             btn_reset.setIcon(get_duotone_icon("return_arrow", 14))
-        btn_reset.setIconSize(QSize(14, 14))
+        btn_reset.setIconSize(QSize(13, 13))
         btn_reset.setCursor(Qt.PointingHandCursor)
-        btn_reset.setFixedSize(32, 32)
+        btn_reset.setFixedSize(34, 34)
         btn_reset.setStyleSheet("""
             QPushButton#BtnResetFilter {
                 background-color: #FFFFFF;
-                color: #495057;
-                border: 1px solid #CED4DA;
-                border-radius: 4px;
+                color: #475569;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
                 padding: 0px;
             }
             QPushButton#BtnResetFilter:hover {
-                background-color: #F8FAFC;
-                border-color: #ADB5BD;
+                background-color: #F1F5F9;
+                border-color: #94A3B8;
             }
-            QPushButton#BtnResetFilter:pressed {
-                background-color: #E2E8F0;
-            }
+            QPushButton#BtnResetFilter:pressed { background-color: #E2E8F0; }
         """)
         btn_reset.setToolTip(tr("desks.order.btn_reset_tooltip"))
         btn_reset.clicked.connect(self._reset_filters)
@@ -1372,24 +1506,22 @@ class OrderDeskWidget(QWidget):
             btn_refresh.setIcon(qta.icon("fa5s.sync-alt", color="#475569"))
         else:
             btn_refresh.setIcon(get_duotone_icon("refresh", 14))
-        btn_refresh.setIconSize(QSize(14, 14))
+        btn_refresh.setIconSize(QSize(13, 13))
         btn_refresh.setCursor(Qt.PointingHandCursor)
-        btn_refresh.setFixedSize(32, 32)
+        btn_refresh.setFixedSize(34, 34)
         btn_refresh.setStyleSheet("""
             QPushButton#BtnRefreshCatalog {
                 background-color: #FFFFFF;
                 color: #475569;
-                border: 1px solid #CED4DA;
-                border-radius: 4px;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
                 padding: 0px;
             }
             QPushButton#BtnRefreshCatalog:hover {
-                background-color: #F8FAFC;
+                background-color: #F1F5F9;
                 border-color: #94A3B8;
             }
-            QPushButton#BtnRefreshCatalog:pressed {
-                background-color: #E2E8F0;
-            }
+            QPushButton#BtnRefreshCatalog:pressed { background-color: #E2E8F0; }
         """)
         btn_refresh.setToolTip(tr("desks.order.btn_refresh_tooltip"))
         btn_refresh.clicked.connect(self.refresh_catalog)
@@ -1692,25 +1824,29 @@ class OrderDeskWidget(QWidget):
         panel.setStyleSheet("""
             QFrame#OrderCatalogPanel {
                 background-color: #FFFFFF;
-                border: 1px solid #DCDFE6;
-                border-radius: 6px;
+                border: 1px solid #E2E8F0;
+                border-radius: 10px;
             }
             QLabel {
                 border: none;
                 background: transparent;
-                color: #2C3E50;
+                color: #1E293B;
             }
         """)
-        # De-containerize: remove double-box nesting by eliminating outer margins and spacing (Task #7)
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        # Retain lbl_cat_title for backend metrics and test compatibility without wasting vertical space or clipping (Task #7)
+        # Pane-scoped Search & Filter Bar mounted strictly inside the Catalog card
+        self.filter_bar = self._create_top_filter_bar()
+        layout.addWidget(self.filter_bar)
+
+        # Retain lbl_cat_title for backend metrics and test compatibility
         self.lbl_cat_title = QLabel(tr("desks.order.cat_title_empty"))
         self.lbl_cat_title.setVisible(False)
 
         self.table = QTableWidget(0, 9)
+        self.table.setObjectName("OrderCatalogTable")
         self.table.setHorizontalHeaderLabels([
             tr("desks.order.col_mark"),
             tr("desks.order.col_designation"),
@@ -1724,13 +1860,29 @@ class OrderDeskWidget(QWidget):
         ])
         self.table.setStyleSheet(
             TABLE_STYLE
-            + "\nQTableWidget { border: none; border-bottom: 1px solid #E2E8F0; border-radius: 0px; }"
+            + """
+            QTableWidget#OrderCatalogTable {
+                border: none;
+                border-bottom: 1px solid #E2E8F0;
+                border-radius: 0px;
+            }
+            QTableWidget#OrderCatalogTable::item {
+                padding: 0px;
+                border-bottom: 1px solid #F1F5F9;
+            }
+            QTableWidget#OrderCatalogTable::item:selected {
+                background-color: #E6F4F1;
+                color: #0F172A;
+            }
+            """
         )
+        self.table.setItemDelegate(_OrderCellTextDelegate(self.table))
+        self.table.setItemDelegateForColumn(6, _OrderStockBadgeDelegate(self.table))
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(48)
+        self.table.verticalHeader().setDefaultSectionSize(44)
         self.table.horizontalHeader().setFixedHeight(38)
-        self.table.horizontalHeader().setMinimumSectionSize(45)
-        self.table.setShowGrid(True)
+        self.table.horizontalHeader().setMinimumSectionSize(46)
+        self.table.setShowGrid(False)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -1753,18 +1905,24 @@ class OrderDeskWidget(QWidget):
 
         h = self.table.horizontalHeader()
         h.setStretchLastSection(False)
-        h.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        h.setSectionResizeMode(0, QHeaderView.Interactive)
+        self.table.setColumnWidth(0, 96)
         h.setSectionResizeMode(1, QHeaderView.Stretch)
-        h.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        h.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        h.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        h.setSectionResizeMode(2, QHeaderView.Interactive)
+        self.table.setColumnWidth(2, 128)
+        h.setSectionResizeMode(3, QHeaderView.Interactive)
+        self.table.setColumnWidth(3, 108)
+        h.setSectionResizeMode(4, QHeaderView.Interactive)
+        self.table.setColumnWidth(4, 100)
+        # Hide duplicate Barcode column visually (barcode stays searchable, in col 4 data, and in col 3 fallback/tooltip)
+        self.table.setColumnHidden(4, True)
         h.setSectionResizeMode(5, QHeaderView.Fixed)
-        self.table.setColumnWidth(5, 54)
+        self.table.setColumnWidth(5, 50)
         h.setSectionResizeMode(6, QHeaderView.Fixed)
         self.table.setColumnWidth(6, 58)
         h.setSectionResizeMode(7, QHeaderView.ResizeToContents)
         h.setSectionResizeMode(8, QHeaderView.Fixed)
-        self.table.setColumnWidth(8, 62)
+        self.table.setColumnWidth(8, 54)
 
         self.table.cellClicked.connect(self._on_catalog_cell_clicked)
         self.table.cellDoubleClicked.connect(self._on_catalog_cell_double_clicked)
@@ -2056,31 +2214,25 @@ class OrderDeskWidget(QWidget):
             self._adjust_catalog_column_widths()
 
     def _adjust_cart_column_widths(self) -> None:
-        """
-        Dynamically adjusts 'Désignation' column (index 0) width in the cart table:
-        - When the cart panel viewport has surplus space, column 0 stretches smoothly to fill it.
-        - When the cart panel is narrowed, column 0 is clamped to a minimum of 180px,
-          activating the horizontal scrollbar so all items (Couleur badge, Qté stepper, Total TTC,
-          and Suppr. button) remain 100% complete, unclipped, and fully readable.
-        """
+        """Keeps Col 0 (Designation + Ref subtitle) stretching cleanly across all remaining width."""
         if getattr(self, "_is_adjusting_cart_columns", False):
             return
         if not hasattr(self, "cart_table") or self.cart_table is None:
             return
-
         self._is_adjusting_cart_columns = True
         try:
             viewport_w = self.cart_table.viewport().width()
             if viewport_w <= 0:
-                if self.cart_table.columnWidth(0) < 180:
-                    self.cart_table.setColumnWidth(0, 180)
+                if self.cart_table.columnWidth(0) < 130:
+                    self.cart_table.setColumnWidth(0, 130)
                 return
-
-            other_widths = sum(self.cart_table.columnWidth(c) for c in range(self.cart_table.columnCount()) if c != 0)
-            min_desig_width = 180
+            other_widths = sum(
+                self.cart_table.columnWidth(c)
+                for c in range(self.cart_table.columnCount())
+                if c != 0 and not self.cart_table.isColumnHidden(c)
+            )
             avail = viewport_w - other_widths
-            target = max(min_desig_width, avail)
-
+            target = max(112, avail)
             if self.cart_table.columnWidth(0) != target:
                 self.cart_table.setColumnWidth(0, target)
         finally:
@@ -2116,24 +2268,24 @@ class OrderDeskWidget(QWidget):
     def _create_cart_panel(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("OrderCartPanel")
-        panel.setMinimumWidth(285)
+        panel.setMinimumWidth(430)
         panel.setStyleSheet("""
             QFrame#OrderCartPanel {
                 background-color: #FFFFFF;
-                border: 1px solid #DCDFE6;
-                border-radius: 6px;
+                border: 1px solid #E2E8F0;
+                border-radius: 10px;
             }
             QLabel {
                 border: none;
                 background: transparent;
-                color: #2C3E50;
+                color: #1E293B;
             }
         """)
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(6)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(8)
 
-        # Cart Header + Clear Button
+        # 1. Cart Header Row: Title + Live Items Count Badge + Clear Button
         header_row = QHBoxLayout()
         header_row.setSpacing(8)
         c_icon = QLabel()
@@ -2143,30 +2295,99 @@ class OrderDeskWidget(QWidget):
         self.lbl_cart_header = QLabel(
             tr("desks.order.cart_header", label=self._sessions[self._active_session_id]["label"])
         )
-        self.lbl_cart_header.setStyleSheet("font-size: 13px; font-weight: bold; color: #007572;")
+        self.lbl_cart_header.setStyleSheet("font-size: 13.5px; font-weight: 800; color: #0F172A;")
         header_row.addWidget(self.lbl_cart_header)
-        header_row.addStretch()
 
-        self.btn_daily_bons = QPushButton(tr("desks.order.btn_daily_bons"))
-        self.btn_daily_bons.setIcon(get_duotone_icon("statement", 14))
-        self.btn_daily_bons.setIconSize(QSize(14, 14))
-        self.btn_daily_bons.setCursor(Qt.PointingHandCursor)
-        self.btn_daily_bons.setFixedHeight(28)
-        self.btn_daily_bons.setStyleSheet(SLATE_OUTLINE_BTN_STYLE)
-        self.btn_daily_bons.setToolTip(tr("desks.order.btn_daily_bons_tooltip"))
-        self.btn_daily_bons.clicked.connect(self._open_daily_bons_dialog)
-        header_row.addWidget(self.btn_daily_bons)
+        self.lbl_cart_count_pill = QLabel(tr("desks.order.cart_items_empty_badge"))
+        self.lbl_cart_count_pill.setObjectName("CartCountPill")
+        self.lbl_cart_count_pill.setStyleSheet("""
+            QLabel#CartCountPill {
+                background-color: #F0FDFA;
+                color: #0E7471;
+                border: 1px solid #99F6E4;
+                border-radius: 10px;
+                padding: 2px 9px;
+                font-size: 11px;
+                font-weight: 700;
+            }
+        """)
+        header_row.addWidget(self.lbl_cart_count_pill)
+        header_row.addStretch()
 
         self.btn_clear_cart = QPushButton(tr("desks.order.btn_clear_cart"))
         btn_clear = self.btn_clear_cart
+        btn_clear.setObjectName("BtnClearOrderCart")
         btn_clear.setIcon(get_trash_icon(14))
         btn_clear.setIconSize(QSize(14, 14))
         btn_clear.setCursor(Qt.PointingHandCursor)
-        btn_clear.setFixedHeight(28)
-        btn_clear.setStyleSheet(DANGER_BTN_STYLE)
+        btn_clear.setFixedHeight(30)
+        btn_clear.setStyleSheet("""
+            QPushButton#BtnClearOrderCart {
+                background-color: #FFFFFF;
+                color: #DC2626;
+                border: 1px solid #FECACA;
+                border-radius: 6px;
+                padding: 0 10px;
+                font-size: 11.5px;
+                font-weight: 700;
+            }
+            QPushButton#BtnClearOrderCart:hover {
+                background-color: #FEF2F2;
+                border-color: #DC2626;
+            }
+        """)
         btn_clear.clicked.connect(self._clear_current_cart)
         header_row.addWidget(btn_clear)
         layout.addLayout(header_row)
+
+        # 2. Inline Active Client Context Bar (visible before checkout!)
+        self.client_context_bar = QFrame()
+        self.client_context_bar.setObjectName("CartClientContextBar")
+        self.client_context_bar.setStyleSheet("""
+            QFrame#CartClientContextBar {
+                background-color: #F8FAFC;
+                border: 1px solid #E2E8F0;
+                border-radius: 7px;
+            }
+            QFrame#CartClientContextBar QLabel {
+                border: none;
+                background: transparent;
+            }
+        """)
+        cc_lay = QHBoxLayout(self.client_context_bar)
+        cc_lay.setContentsMargins(10, 6, 10, 6)
+        cc_lay.setSpacing(8)
+
+        cli_icon = QLabel()
+        cli_icon.setPixmap(get_duotone_icon("clients", 15).pixmap(15, 15))
+        cc_lay.addWidget(cli_icon)
+
+        self.lbl_cart_client = QLabel(tr("desks.order.cart_client_walkin"))
+        self.lbl_cart_client.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        cc_lay.addWidget(self.lbl_cart_client, 1)
+
+        self.btn_select_client = QPushButton(tr("desks.order.btn_select_client"))
+        self.btn_select_client.setObjectName("BtnCartSelectClient")
+        self.btn_select_client.setCursor(Qt.PointingHandCursor)
+        self.btn_select_client.setFixedHeight(26)
+        self.btn_select_client.setStyleSheet("""
+            QPushButton#BtnCartSelectClient {
+                background-color: #FFFFFF;
+                color: #0E7471;
+                border: 1px solid #99F6E4;
+                border-radius: 5px;
+                padding: 0 10px;
+                font-size: 11px;
+                font-weight: 700;
+            }
+            QPushButton#BtnCartSelectClient:hover {
+                background-color: #F0FDFA;
+                border-color: #0E7471;
+            }
+        """)
+        self.btn_select_client.clicked.connect(self._on_pick_session_client)
+        cc_lay.addWidget(self.btn_select_client)
+        layout.addWidget(self.client_context_bar)
 
         # Compact delivery / client badge shown when mobile or session specifies a delivery location
         self.lbl_cart_delivery_badge = QLabel()
@@ -2179,7 +2400,10 @@ class OrderDeskWidget(QWidget):
         self.lbl_cart_delivery_badge.setVisible(False)
         layout.addWidget(self.lbl_cart_delivery_badge)
 
-        # Cart Items Table (7 columns: Désignation, Réf, Code-barres, Qté, Prix U., Total TTC, Suppr.)
+        # 3. Cart Stack (Page 0: Clean Zero-Horizontal-Scroll Cart Table | Page 1: Empty State)
+        self.cart_stack = QStackedWidget()
+
+        # Cart Items Table (7 logical cols; cols 1 & 2 hidden visually and shown neatly as subtitle in col 0)
         self.cart_table = QTableWidget(0, 7)
         self.cart_table.setObjectName("OrderCartTable")
         self.cart_table.setHorizontalHeaderLabels([
@@ -2193,13 +2417,24 @@ class OrderDeskWidget(QWidget):
         ])
         self.cart_table.setStyleSheet(
             TABLE_STYLE
-            + "\nQTableWidget#OrderCartTable::item { padding: 4px 6px; }"
+            + """
+            QTableWidget#OrderCartTable {
+                border: 1px solid #E2E8F0;
+                border-radius: 7px;
+            }
+            QTableWidget#OrderCartTable::item {
+                padding: 0px;
+                border-bottom: 1px solid #F1F5F9;
+            }
+            """
         )
+        self.cart_table.setItemDelegate(_OrderCellTextDelegate(self.cart_table))
+        self.cart_table.setItemDelegateForColumn(0, _CartProductCellDelegate(self.cart_table))
         self.cart_table.verticalHeader().setVisible(False)
-        self.cart_table.verticalHeader().setDefaultSectionSize(48)
-        self.cart_table.horizontalHeader().setFixedHeight(38)
-        self.cart_table.horizontalHeader().setMinimumSectionSize(45)
-        self.cart_table.setShowGrid(True)
+        self.cart_table.verticalHeader().setDefaultSectionSize(50)
+        self.cart_table.horizontalHeader().setFixedHeight(36)
+        self.cart_table.horizontalHeader().setMinimumSectionSize(42)
+        self.cart_table.setShowGrid(False)
         self.cart_table.setAlternatingRowColors(True)
         self.cart_table.setWordWrap(False)
         self.cart_table.setSelectionBehavior(QTableWidget.SelectRows)
@@ -2209,23 +2444,26 @@ class OrderDeskWidget(QWidget):
         self.cart_table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.cart_table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.cart_table.installEventFilter(self)
-        self.cart_table.setMinimumHeight(110)
+        self.cart_table.setMinimumHeight(140)
 
         ch = self.cart_table.horizontalHeader()
         ch.setSectionResizeMode(0, QHeaderView.Interactive)
-        self.cart_table.setColumnWidth(0, 180)
+        self.cart_table.setColumnWidth(0, 150)
         ch.setSectionResizeMode(1, QHeaderView.Interactive)
-        self.cart_table.setColumnWidth(1, 85)
+        self.cart_table.setColumnWidth(1, 80)
         ch.setSectionResizeMode(2, QHeaderView.Interactive)
-        self.cart_table.setColumnWidth(2, 95)
+        self.cart_table.setColumnWidth(2, 90)
+        # Hide redundant Ref & Barcode columns visually (rendered neatly as muted line-2 subtitle in Col 0)
+        self.cart_table.setColumnHidden(1, True)
+        self.cart_table.setColumnHidden(2, True)
         ch.setSectionResizeMode(3, QHeaderView.Fixed)
-        self.cart_table.setColumnWidth(3, 112)
+        self.cart_table.setColumnWidth(3, 96)
         ch.setSectionResizeMode(4, QHeaderView.Fixed)
-        self.cart_table.setColumnWidth(4, 102)
+        self.cart_table.setColumnWidth(4, 82)
         ch.setSectionResizeMode(5, QHeaderView.Fixed)
-        self.cart_table.setColumnWidth(5, 138)
+        self.cart_table.setColumnWidth(5, 102)
         ch.setSectionResizeMode(6, QHeaderView.Fixed)
-        self.cart_table.setColumnWidth(6, 68)
+        self.cart_table.setColumnWidth(6, 46)
 
         self.cart_table.horizontalHeaderItem(0).setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.cart_table.horizontalHeaderItem(1).setTextAlignment(Qt.AlignCenter)
@@ -2237,7 +2475,43 @@ class OrderDeskWidget(QWidget):
         self.cart_table.horizontalHeaderItem(6).setTextAlignment(Qt.AlignCenter)
         self.cart_table.horizontalHeaderItem(6).setToolTip(tr("desks.order.cart_col_remove_tooltip"))
         ch.sectionResized.connect(self._on_cart_header_section_resized)
-        layout.addWidget(self.cart_table, 1)
+
+        # Clean Empty Cart State
+        self.cart_empty_state = QFrame()
+        self.cart_empty_state.setObjectName("CartEmptyState")
+        self.cart_empty_state.setStyleSheet("""
+            QFrame#CartEmptyState {
+                background-color: #F8FAFC;
+                border: 1px dashed #CBD5E1;
+                border-radius: 8px;
+            }
+            QFrame#CartEmptyState QLabel { border: none; background: transparent; }
+        """)
+        ce_lay = QVBoxLayout(self.cart_empty_state)
+        ce_lay.setAlignment(Qt.AlignCenter)
+        ce_lay.setSpacing(8)
+        ce_lay.setContentsMargins(20, 24, 20, 24)
+
+        ce_icon = QLabel()
+        ce_icon.setAlignment(Qt.AlignCenter)
+        ce_icon.setPixmap(get_duotone_icon("pos", 40).pixmap(40, 40))
+        ce_lay.addWidget(ce_icon)
+
+        self.lbl_cart_empty_title = QLabel(tr("desks.order.cart_empty_title"))
+        self.lbl_cart_empty_title.setAlignment(Qt.AlignCenter)
+        self.lbl_cart_empty_title.setStyleSheet("font-size: 13.5px; font-weight: 800; color: #334155;")
+        ce_lay.addWidget(self.lbl_cart_empty_title)
+
+        self.lbl_cart_empty_desc = QLabel(tr("desks.order.cart_empty_desc"))
+        self.lbl_cart_empty_desc.setAlignment(Qt.AlignCenter)
+        self.lbl_cart_empty_desc.setWordWrap(True)
+        self.lbl_cart_empty_desc.setStyleSheet("font-size: 11.5px; color: #64748B;")
+        ce_lay.addWidget(self.lbl_cart_empty_desc)
+
+        self.cart_stack.addWidget(self.cart_table)
+        self.cart_stack.addWidget(self.cart_empty_state)
+        self.cart_stack.setCurrentWidget(self.cart_empty_state)
+        layout.addWidget(self.cart_stack, 1)
 
         self.lbl_cart_price_error = QLabel("")
         self.lbl_cart_price_error.setWordWrap(True)
@@ -2247,7 +2521,7 @@ class OrderDeskWidget(QWidget):
                 background-color: #FEF2F2;
                 color: #B91C1C;
                 border: 1px solid #FCA5A5;
-                border-radius: 4px;
+                border-radius: 6px;
                 padding: 5px 8px;
                 font-size: 11px;
                 font-weight: 600;
@@ -2255,94 +2529,142 @@ class OrderDeskWidget(QWidget):
         """)
         layout.addWidget(self.lbl_cart_price_error)
 
-        # Summary Total Box (Styled matching Stock & Magasin KPI badges)
+        # 4. Hero Summary Total Card
         total_box = QFrame()
         total_box.setObjectName("CartTotalBox")
-        total_box.setFixedHeight(44)
+        total_box.setFixedHeight(48)
         total_box.setStyleSheet("""
             QFrame#CartTotalBox {
-                background-color: #E8F8F5;
-                border: 1px solid #A3E4D7;
-                border-radius: 4px;
+                background-color: #F0FDFA;
+                border: 1px solid #99F6E4;
+                border-radius: 8px;
             }
-            QLabel {
+            QFrame#CartTotalBox QLabel {
                 border: none;
                 background: transparent;
             }
         """)
         tot_layout = QHBoxLayout(total_box)
-        tot_layout.setContentsMargins(12, 0, 12, 0)
+        tot_layout.setContentsMargins(14, 0, 14, 0)
         self.lbl_tot_tag = QLabel(tr("desks.order.lbl_total_order_ttc"))
-        lbl_tot_tag = self.lbl_tot_tag
-        lbl_tot_tag.setStyleSheet("font-size: 11px; font-weight: bold; color: #007572;")
-        tot_layout.addWidget(lbl_tot_tag)
+        self.lbl_tot_tag.setStyleSheet("font-size: 12px; font-weight: 700; color: #0F766E;")
+        tot_layout.addWidget(self.lbl_tot_tag)
         tot_layout.addStretch()
-        self.lbl_total = QLabel("0.00 DA")
-        self.lbl_total.setStyleSheet("font-size: 16px; font-weight: bold; color: #007572;")
+        self.lbl_total = QLabel(_fmt_order_money(0.0, "DA"))
+        self.lbl_total.setStyleSheet("font-size: 18px; font-weight: 800; color: #0E7471;")
         tot_layout.addWidget(self.lbl_total)
         layout.addWidget(total_box)
 
-        # Primary CTA: Paiement complet (Bon Comptant)
+        # 5. Clean 2-Row Checkout Action Hierarchy (1 Primary CTA + 1 Balanced 3-Mode Secondary Row)
         self.btn_bon_c = QPushButton(tr("desks.order.btn_bon_c"))
+        self.btn_bon_c.setObjectName("BtnOrderPrimaryPay")
         self.btn_bon_c.setIcon(get_duotone_icon("payment_white", 16))
         self.btn_bon_c.setIconSize(QSize(16, 16))
         self.btn_bon_c.setCursor(Qt.PointingHandCursor)
-        self.btn_bon_c.setFixedHeight(44)
+        self.btn_bon_c.setFixedHeight(42)
         self.btn_bon_c.setStyleSheet("""
-            QPushButton {
-                background-color: #007572;
+            QPushButton#BtnOrderPrimaryPay {
+                background-color: #0E7471;
                 color: #FFFFFF;
-                font-weight: bold;
-                font-size: 12px;
+                font-weight: 800;
+                font-size: 13px;
                 border: none;
-                border-radius: 4px;
-                padding: 0 12px;
+                border-radius: 8px;
+                padding: 0 14px;
             }
-            QPushButton:hover {
-                background-color: #005A57;
-            }
-            QPushButton:pressed {
-                background-color: #003D3A;
-            }
+            QPushButton#BtnOrderPrimaryPay:hover { background-color: #0A5C59; }
+            QPushButton#BtnOrderPrimaryPay:pressed { background-color: #084846; }
         """)
         self.btn_bon_c.clicked.connect(lambda: self._submit_order("BON_C"))
         layout.addWidget(self.btn_bon_c)
 
-        # Secondary Row: Paiement à crédit & Paiement à la livraison side-by-side
         sec_row = QHBoxLayout()
-        sec_row.setSpacing(8)
+        sec_row.setSpacing(6)
+
+        sec_btn_qss = """
+            QPushButton {
+                background-color: #FFFFFF;
+                color: #334155;
+                border: 1px solid #CBD5E1;
+                border-radius: 7px;
+                padding: 0 8px;
+                font-size: 11.5px;
+                font-weight: 700;
+            }
+            QPushButton:hover {
+                background-color: #F0FDFA;
+                border-color: #0E7471;
+                color: #0E7471;
+            }
+            QPushButton:pressed { background-color: #CCFBF1; }
+        """
 
         self.btn_credit = QPushButton(tr("desks.order.btn_credit"))
-        self.btn_credit.setIcon(get_duotone_icon("shield_admin", 15))
-        self.btn_credit.setIconSize(QSize(15, 15))
+        self.btn_credit.setIcon(get_duotone_icon("shield_admin", 14))
+        self.btn_credit.setIconSize(QSize(14, 14))
         self.btn_credit.setCursor(Qt.PointingHandCursor)
-        self.btn_credit.setFixedHeight(40)
-        self.btn_credit.setStyleSheet(OUTLINE_BTN_STYLE)
+        self.btn_credit.setFixedHeight(36)
+        self.btn_credit.setStyleSheet(sec_btn_qss)
         self.btn_credit.clicked.connect(lambda: self._submit_order("BON_CREDIT"))
-        sec_row.addWidget(self.btn_credit)
+        sec_row.addWidget(self.btn_credit, 1)
 
         self.btn_livraison = QPushButton(tr("desks.order.btn_livraison"))
-        self.btn_livraison.setIcon(get_duotone_icon("truck_delivery", 15))
-        self.btn_livraison.setIconSize(QSize(15, 15))
+        self.btn_livraison.setIcon(get_duotone_icon("truck_delivery", 14))
+        self.btn_livraison.setIconSize(QSize(14, 14))
         self.btn_livraison.setCursor(Qt.PointingHandCursor)
-        self.btn_livraison.setFixedHeight(40)
-        self.btn_livraison.setStyleSheet(OUTLINE_BTN_STYLE)
+        self.btn_livraison.setFixedHeight(36)
+        self.btn_livraison.setStyleSheet(sec_btn_qss)
         self.btn_livraison.clicked.connect(lambda: self._submit_order("BON_LIVRAISON"))
-        sec_row.addWidget(self.btn_livraison)
+        sec_row.addWidget(self.btn_livraison, 1)
+
+        self.btn_versement = QPushButton(tr("desks.order.btn_versement"))
+        self.btn_versement.setIcon(get_duotone_icon("kpi_wallet", 14))
+        self.btn_versement.setIconSize(QSize(14, 14))
+        self.btn_versement.setCursor(Qt.PointingHandCursor)
+        self.btn_versement.setFixedHeight(36)
+        self.btn_versement.setToolTip(tr("desks.order.btn_versement_tooltip"))
+        self.btn_versement.setStyleSheet(sec_btn_qss)
+        self.btn_versement.clicked.connect(lambda: self._submit_order("BON_VERSEMENT"))
+        sec_row.addWidget(self.btn_versement, 1)
 
         layout.addLayout(sec_row)
-
-        # Versement Row: Client records products as Versement; amount is set strictly at Caisse
-        self.btn_versement = QPushButton(tr("desks.order.btn_versement"))
-        self.btn_versement.setIcon(get_duotone_icon("kpi_wallet", 15))
-        self.btn_versement.setIconSize(QSize(15, 15))
-        self.btn_versement.setCursor(Qt.PointingHandCursor)
-        self.btn_versement.setFixedHeight(40)
-        self.btn_versement.setToolTip(tr("desks.order.btn_versement_tooltip"))
-        self.btn_versement.setStyleSheet(SLATE_OUTLINE_BTN_STYLE)
-        self.btn_versement.clicked.connect(lambda: self._submit_order("BON_VERSEMENT"))
-        layout.addWidget(self.btn_versement)
         return panel
+
+    def _on_pick_session_client(self) -> None:
+        """Allows assigning or switching the active session's client directly from the Cart panel."""
+        sdata = self._sessions.get(self._active_session_id)
+        if not sdata:
+            return
+        client_info = self._prompt_order_client(sdata, bond_type="BON_C")
+        if not client_info:
+            return
+        sdata["client_id"] = client_info.get("client_id")
+        sdata["client_name"] = str(client_info.get("client_name") or "").strip()
+        sdata["client_phone"] = str(client_info.get("client_phone") or "").strip()
+        if client_info.get("delivery_address"):
+            sdata["delivery_address"] = str(client_info.get("delivery_address")).strip()
+        if sdata["client_name"] and not sdata.get("edit_order"):
+            sdata["label"] = sdata["client_name"]
+            if hasattr(self, "lbl_cart_header"):
+                self.lbl_cart_header.setText(tr("desks.order.cart_header", label=sdata["label"]))
+            self._update_tab_label(self._active_session_id)
+        self._refresh_session_client_strip()
+        self._refresh_session_delivery_badge(self._active_session_id)
+
+    def _refresh_session_client_strip(self) -> None:
+        """Updates the inline Client Context Strip inside the Cart panel."""
+        if not hasattr(self, "lbl_cart_client"):
+            return
+        sdata = self._sessions.get(self._active_session_id, {})
+        cname = str(sdata.get("client_name") or "").strip()
+        cphone = str(sdata.get("client_phone") or "").strip()
+        if cname:
+            display = f"{cname} ({cphone})" if cphone else cname
+            self.lbl_cart_client.setText(tr("desks.order.cart_client_assigned", name=display))
+            self.lbl_cart_client.setStyleSheet("font-size: 12px; font-weight: 800; color: #0E7471;")
+        else:
+            self.lbl_cart_client.setText(tr("desks.order.cart_client_walkin"))
+            self.lbl_cart_client.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
 
     def _load_clients_cache(self) -> None:
         """Loads client records into self._clients_cache for popup client dialogs and price tiers."""
@@ -2645,42 +2967,51 @@ class OrderDeskWidget(QWidget):
 
         it_mark = QTableWidgetItem(mark)
         it_mark.setFont(QFont("Segoe UI", 9, QFont.Bold))
+        it_mark.setForeground(QColor("#334155"))
         it_mark.setData(Qt.UserRole, prod)
         self.table.setItem(row, 0, it_mark)
 
         it_name = QTableWidgetItem(name)
+        it_name.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
+        it_name.setForeground(QColor("#0F172A"))
         it_name.setToolTip(name)
         self.table.setItem(row, 1, it_name)
 
         it_cat = QTableWidgetItem(cat)
+        it_cat.setForeground(QColor("#64748B"))
         it_cat.setToolTip(tr("desks.order.cat_tooltip", cat=cat))
         self.table.setItem(row, 2, it_cat)
 
-        ref_val = str(
+        raw_ref = str(
             prod.get("Primary_Ref")
             or prod.get("Manuf_Cat_No")
             or prod.get("Reference")
             or prod.get("Product_Code")
             or prod.get("Barcode")
-            or "---"
-        )
+            or ""
+        ).strip()
+        ref_val = raw_ref if raw_ref and raw_ref != "---" else "—"
         all_refs = str(prod.get("All_Refs") or ref_val)
         it_ref = QTableWidgetItem(ref_val)
         it_ref.setData(Qt.UserRole, ref_val)
         it_ref.setTextAlignment(Qt.AlignCenter)
+        it_ref.setForeground(QColor("#475569" if ref_val != "—" else "#CBD5E1"))
         it_ref.setToolTip(tr("desks.order.ref_tooltip", refs=all_refs))
         self.table.setItem(row, 3, it_ref)
 
-        bc_val = str(prod.get("Barcode") or "---").strip() or "---"
+        raw_bc = str(prod.get("Barcode") or "").strip()
+        bc_val = raw_bc if raw_bc and raw_bc != "---" else "—"
         it_bc = QTableWidgetItem(bc_val)
         it_bc.setData(Qt.UserRole, bc_val)
         it_bc.setTextAlignment(Qt.AlignCenter)
-        it_bc.setFont(QFont("Consolas", 9, QFont.Bold))
+        it_bc.setFont(QFont("Consolas", 9, QFont.Bold if bc_val != "—" else QFont.Normal))
+        it_bc.setForeground(QColor("#334155" if bc_val != "—" else "#CBD5E1"))
         it_bc.setToolTip(tr("desks.order.barcode_tooltip", barcode=bc_val))
         self.table.setItem(row, 4, it_bc)
 
         it_phys = QTableWidgetItem(str(phys))
         it_phys.setTextAlignment(Qt.AlignCenter)
+        it_phys.setForeground(QColor("#64748B"))
         self.table.setItem(row, 5, it_phys)
 
         it_avail = QTableWidgetItem(str(avail))
@@ -2706,9 +3037,10 @@ class OrderDeskWidget(QWidget):
             else (tr("desks.order.price_tier_g_short") if active_tier == "Prix_3" else "")
         )
 
-        it_price = QTableWidgetItem(f"{format_money(active_price)} DA{tier_suffix}")
+        price_str = _fmt_order_money(active_price, f"DA{tier_suffix}")
+        it_price = QTableWidgetItem(f"{price_str} ▾")
         it_price.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        it_price.setForeground(QColor("#007572" if active_price > 0 else "#64748B"))
+        it_price.setForeground(QColor("#0E7471" if active_price > 0 else "#94A3B8"))
         it_price.setFont(QFont("Segoe UI", 10, QFont.Bold))
         it_price.setData(Qt.UserRole, prod)
         it_price.setToolTip(
@@ -2889,37 +3221,28 @@ class OrderDeskWidget(QWidget):
         """Persists the movable separator state between catalog and cart across sessions."""
         try:
             settings = QSettings("StockLam", "OrderDesk")
-            settings.setValue("main_splitter_state", self.splitter.saveState())
+            settings.setValue("main_splitter_state_v2", self.splitter.saveState())
             settings.setValue("main_splitter_sizes", self.splitter.sizes())
         except Exception as err:
             logger.debug(f"Could not persist splitter state: {err}")
 
     def _restore_splitter_state(self) -> None:
-        """Restores the user's previously saved separator position with balanced catalog/cart proportions."""
+        """Restores the user's separator position while ensuring a comfortable 60/40 Catalog/Cart split."""
         try:
             settings = QSettings("StockLam", "OrderDesk")
-            saved_state = settings.value("main_splitter_state")
+            saved_state = settings.value("main_splitter_state_v2")
             if saved_state:
                 self.splitter.restoreState(saved_state)
                 sizes = self.splitter.sizes()
                 if len(sizes) == 2:
                     total = sum(sizes)
-                    if total > 0 and (sizes[0] / float(total)) < 0.69:
-                        cart_sz = max(430, min(465, int(total * 0.29)))
-                        self.splitter.setSizes([max(580, total - cart_sz), cart_sz])
-                    elif sizes[1] < 420 and total >= 1000:
-                        self.splitter.setSizes([max(560, total - 445), 445])
+                    if total >= 950 and sizes[1] < 440:
+                        self.splitter.setSizes([max(500, total - 465), 465])
             else:
-                saved_sizes = settings.value("main_splitter_sizes")
-                if saved_sizes and isinstance(saved_sizes, (list, tuple)) and len(saved_sizes) == 2:
-                    cat_sz = max(420, int(saved_sizes[0]))
-                    cart_sz = max(290, min(465, int(saved_sizes[1])))
-                    self.splitter.setSizes([cat_sz, cart_sz])
-                else:
-                    self.splitter.setSizes([680, 380])
+                self.splitter.setSizes([840, 470])
         except Exception as err:
             logger.debug(f"Could not restore splitter state: {err}")
-            self.splitter.setSizes([680, 380])
+            self.splitter.setSizes([840, 470])
 
     def _update_tab_close_buttons(self) -> None:
         """Attaches sleek, human-crafted close buttons to all tabs with proper color contrast."""
@@ -3062,6 +3385,7 @@ class OrderDeskWidget(QWidget):
         sdata["has_event"] = False
         self._apply_session_tab_visuals(idx, sid)
         self.lbl_cart_header.setText(tr("desks.order.cart_header", label=sdata["label"]))
+        self._refresh_session_client_strip()
         self._refresh_session_delivery_badge(sid)
         if hasattr(self, "lbl_scanner_status"):
             edit_meta = sdata.get("edit_order")
@@ -4113,20 +4437,16 @@ class OrderDeskWidget(QWidget):
         self.cart_table.setRowCount(0)
         self._clear_cart_price_error()
         total_ttc = 0.0
+        total_qty = 0
 
         for idx, item in enumerate(cart):
             row = self.cart_table.rowCount()
             self.cart_table.insertRow(row)
-            line_tot = item["unit_price_ttc"] * item["quantity"]
+            qty_i = int(item["quantity"])
+            total_qty += qty_i
+            line_tot = item["unit_price_ttc"] * qty_i
             total_ttc += line_tot
 
-            # Col 0: Désignation Produit (Full title + tooltip)
-            prod_title = f"{item.get('mark', '')} {item.get('name', '')}".strip()
-            it_name = QTableWidgetItem(prod_title)
-            it_name.setToolTip(prod_title)
-            self.cart_table.setItem(row, 0, it_name)
-
-            # Col 1: Réf du produit
             ref_val = str(
                 item.get("ref")
                 or item.get("Primary_Ref")
@@ -4135,13 +4455,27 @@ class OrderDeskWidget(QWidget):
                 or item.get("barcode")
                 or "---"
             )
+            bc_val = str(item.get("barcode") or item.get("Barcode") or "---").strip() or "---"
+
+            # Col 0: Désignation Produit + subtle Ref/Barcode subtitle on line 2
+            prod_title = f"{item.get('mark', '')} {item.get('name', '')}".strip()
+            sub_parts = []
+            if ref_val and ref_val not in ("---", "—"):
+                sub_parts.append(ref_val)
+            if bc_val and bc_val not in ("---", "—") and bc_val != ref_val:
+                sub_parts.append(bc_val)
+            it_name = QTableWidgetItem(prod_title)
+            it_name.setData(Qt.UserRole + 2, " • ".join(sub_parts))
+            it_name.setToolTip(f"{prod_title}\n{' • '.join(sub_parts)}" if sub_parts else prod_title)
+            self.cart_table.setItem(row, 0, it_name)
+
+            # Col 1: Réf du produit (kept in logical column for data/test access)
             it_ref = QTableWidgetItem(ref_val)
             it_ref.setTextAlignment(Qt.AlignCenter)
             it_ref.setToolTip(tr("desks.order.ref_tooltip", refs=ref_val))
             self.cart_table.setItem(row, 1, it_ref)
 
-            # Col 2: Code-barres
-            bc_val = str(item.get("barcode") or item.get("Barcode") or "---").strip() or "---"
+            # Col 2: Code-barres (kept in logical column for data/test access)
             it_bc = QTableWidgetItem(bc_val)
             it_bc.setTextAlignment(Qt.AlignCenter)
             it_bc.setFont(QFont("Consolas", 9, QFont.Bold))
@@ -4150,7 +4484,7 @@ class OrderDeskWidget(QWidget):
 
             # Col 3: Quantité (Stepper with - / qty / +)
             stepper = CartQtyStepper(
-                qty=int(item["quantity"]),
+                qty=qty_i,
                 max_qty=int(item.get("max_avail") or 99),
             )
             stepper.qtyChanged.connect(lambda val, i=idx: self._update_line_qty(i, val))
@@ -4167,10 +4501,11 @@ class OrderDeskWidget(QWidget):
             price_editor.priceCommitted.connect(lambda val, i=idx: self._update_line_price(i, val, clear_error=True))
             self.cart_table.setCellWidget(row, 4, price_editor)
 
-            # Col 5: Total TTC (Bold font, right aligned)
-            it_tot = QTableWidgetItem(f"{format_money(line_tot)} DA")
+            # Col 5: Total TTC (Bold teal font, right aligned, RTL-safe)
+            it_tot = QTableWidgetItem(_fmt_order_money(line_tot, "DA"))
             it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_tot.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            it_tot.setForeground(QColor("#0E7471"))
             it_tot.setToolTip(
                 tr(
                     "desks.order.line_total_tooltip",
@@ -4184,7 +4519,15 @@ class OrderDeskWidget(QWidget):
             del_widget = CartRemoveCellWidget(on_remove=lambda i=idx: self._remove_cart_line(i))
             self.cart_table.setCellWidget(row, 6, del_widget)
 
-        self.lbl_total.setText(f"{format_money(total_ttc)} DA")
+        self.lbl_total.setText(_fmt_order_money(total_ttc, "DA"))
+        if hasattr(self, "lbl_cart_count_pill"):
+            if cart:
+                self.lbl_cart_count_pill.setText(tr("desks.order.cart_items_badge", lines=len(cart), qty=total_qty))
+            else:
+                self.lbl_cart_count_pill.setText(tr("desks.order.cart_items_empty_badge"))
+        if hasattr(self, "cart_stack"):
+            self.cart_stack.setCurrentWidget(self.cart_table if cart else self.cart_empty_state)
+        self._refresh_session_client_strip()
         self._adjust_cart_column_widths()
 
     def _remove_cart_line(self, index: int) -> None:
@@ -4223,7 +4566,7 @@ class OrderDeskWidget(QWidget):
             line_tot = cart[index]["unit_price_ttc"] * cart[index]["quantity"]
             it_tot = self.cart_table.item(index, 5)
             if it_tot:
-                it_tot.setText(f"{format_money(line_tot)} DA")
+                it_tot.setText(_fmt_order_money(line_tot, "DA"))
                 it_tot.setToolTip(
                     tr(
                         "desks.order.line_total_tooltip",
@@ -4232,7 +4575,10 @@ class OrderDeskWidget(QWidget):
                     )
                 )
             total_ttc = sum(it["unit_price_ttc"] * it["quantity"] for it in cart)
-            self.lbl_total.setText(f"{format_money(total_ttc)} DA")
+            total_qty = sum(int(it["quantity"]) for it in cart)
+            self.lbl_total.setText(_fmt_order_money(total_ttc, "DA"))
+            if hasattr(self, "lbl_cart_count_pill"):
+                self.lbl_cart_count_pill.setText(tr("desks.order.cart_items_badge", lines=len(cart), qty=total_qty))
             self._update_tab_label(self._active_session_id)
 
     def _clear_current_cart(self) -> None:
@@ -4726,6 +5072,14 @@ class OrderDeskWidget(QWidget):
                 self.cart_table.horizontalHeaderItem(6).setToolTip(tr("desks.order.cart_col_remove_tooltip"))
             if self.cart_table.rowCount() > 0:
                 self._refresh_cart_ui()
+
+        if hasattr(self, "btn_select_client"):
+            self.btn_select_client.setText(tr("desks.order.btn_select_client"))
+        if hasattr(self, "lbl_cart_empty_title"):
+            self.lbl_cart_empty_title.setText(tr("desks.order.cart_empty_title"))
+        if hasattr(self, "lbl_cart_empty_desc"):
+            self.lbl_cart_empty_desc.setText(tr("desks.order.cart_empty_desc"))
+        self._refresh_session_client_strip()
 
         if hasattr(self, "lbl_tot_tag"):
             self.lbl_tot_tag.setText(tr("desks.order.lbl_total_order_ttc"))
