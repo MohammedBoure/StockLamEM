@@ -468,6 +468,7 @@ def _build_table(self):
     self.table.verticalScrollBar().valueChanged.connect(self.on_scroll_value_changed)
     self.table.verticalHeader().sectionClicked.connect(self.on_vertical_header_clicked)
     self.table.cellClicked.connect(self.on_cell_clicked)
+    self.table.doubleClicked.connect(self.show_batch_details)
 
     return self.table
 
@@ -612,6 +613,8 @@ def _build_bottom_bar(self):
         return b
 
     self.btn_quick_add = _bar_btn("", self.open_quick_add, icon_name="plus_white", primary=True)
+    self.btn_details = _bar_btn("", self.show_batch_details, icon_name="statement")
+    self.btn_details.setObjectName("BtnBatchesDetails")
     self.btn_quick_edit = _bar_btn("", self.open_quick_edit, icon_name="edit")
     self.btn_sales_price = _bar_btn("", self.open_modify_sales_prices, icon_name="payment")
     self.btn_direct_use = _bar_btn("", self.direct_use_process, icon_name="stock_out")
@@ -620,6 +623,7 @@ def _build_bottom_bar(self):
     self.btn_print_label = _bar_btn("", self.print_batch_label, icon_name="print")
 
     actions_row.addWidget(self.btn_quick_add)
+    actions_row.addWidget(self.btn_details)
     actions_row.addWidget(self.btn_quick_edit)
     actions_row.addWidget(self.btn_sales_price)
     actions_row.addWidget(self.btn_direct_use)
@@ -694,6 +698,9 @@ def retranslate_ui(self):
     self.btn_empty_reset.setText(tr("inventory.batches.empty.btn_reset"))
 
     self.btn_quick_add.setText(tr("inventory.batches.bottom.btn_quick_add"))
+    if hasattr(self, "btn_details"):
+        self.btn_details.setText(tr("inventory.batches.bottom.btn_details"))
+        self.btn_details.setToolTip(tr("inventory.batches.bottom.btn_details_tip"))
     self.btn_quick_edit.setText(tr("inventory.batches.bottom.btn_edit"))
     self.btn_sales_price.setText(tr("inventory.batches.bottom.btn_sales_price"))
     self.btn_direct_use.setText(tr("inventory.batches.bottom.btn_sortie"))

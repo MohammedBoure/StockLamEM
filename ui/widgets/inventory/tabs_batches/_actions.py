@@ -291,12 +291,22 @@ def waste_batch(self):
             self.data_changed.emit()
 
 
-def show_batch_details(self):
-    """عرض نافذة تفاصيل اللوط"""
-    row = self.table.currentRow()
+def show_batch_details(self, *args):
+    """عرض نافذة تفاصيل المنتوج والدفعة (عبر النقر المزدوج أو زر التفاصيل أو قائمة السياق)"""
+    row = -1
+    if args and hasattr(args[0], "row") and callable(args[0].row):
+        try:
+            if not hasattr(args[0], "isValid") or args[0].isValid():
+                row = int(args[0].row())
+        except Exception:
+            row = -1
     if row < 0:
+        row = self.table.currentRow()
+    if row < 0:
+        QMessageBox.information(self, tr("common.warning"), tr("inventory.batches.actions.select_batch"))
         return
-    batch_data = self.table.item(row, 0).data(Qt.UserRole)
+    item = self.table.item(row, 0)
+    batch_data = item.data(Qt.UserRole) if item else None
     if not batch_data:
         return
 

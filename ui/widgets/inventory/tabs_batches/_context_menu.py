@@ -51,6 +51,10 @@ def show_context_menu(self, pos):
         }
     """)
 
+    # --- عرض تفاصيل المنتوج والدفعة ---
+    _add_action(menu, tr("inventory.batches.context.batch_details"), lambda: self.show_batch_details(), "statement")
+    menu.addSeparator()
+
     # --- سجل الباركود حسب صلاحية التتبع (nav_history) ---
     if has_permission(user, "nav_history"):
         search_term = (

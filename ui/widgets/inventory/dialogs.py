@@ -345,14 +345,32 @@ class AdjustmentDialog(BaseDialog):
 # 5. Batch Details Dialog
 # ==============================================================================
 class BatchDetailsDialog(BaseDialog):
-    """نافذة عرض تفاصيل المنتج والموقع (للقراءة فقط)"""
+    """نافذة عرض تفاصيل المنتوج والدفعة والمخزون (للقراءة فقط)"""
+
     def __init__(self, batch_data, parent=None):
         super().__init__("", parent)
-        self.batch = batch_data
-        self.resize(750, 600)
+        self.batch = dict(batch_data or {})
+        self.resize(720, 620)
+        self._show_financials = self._resolve_financial_visibility(parent)
         self.init_ui()
+        if hasattr(self, "save_btn") and self.save_btn:
+            self.save_btn.setVisible(False)
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    @staticmethod
+    def _resolve_financial_visibility(parent_widget) -> bool:
+        if parent_widget is None:
+            return True
+        try:
+            from .tabs_batches._table import get_widget_user
+            user = get_widget_user(parent_widget)
+            if not user:
+                return True
+            from ui.navigation_permissions import has_permission
+            return has_permission(user, "tab_inv_financials")
+        except Exception:
+            return True
 
     def _groupbox_qss(self, obj_name, title_color, border_color):
         side = "right: 10px;" if is_rtl() else "left: 10px;"
@@ -363,70 +381,126 @@ class BatchDetailsDialog(BaseDialog):
 
     def init_ui(self):
         main_layout = QVBoxLayout(self.form_widget)
-        main_layout.setSpacing(15)
+        main_layout.setSpacing(14)
         self._label_bindings = []
 
         def add_row(layout, key, value_text, is_bold=False, color=None):
             lbl_key = QLabel()
-            lbl_val = QLabel(str(value_text))
-            style = "font-size: 14px;"
-            if is_bold: style += " font-weight: bold;"
-            if color: style += f" color: {color};"
+            val_str = str(value_text if value_text not in (None, "") else "—")
+            lbl_val = QLabel(val_str)
+            lbl_val.setWordWrap(True)
+            style = "font-size: 13.5px;"
+            if is_bold:
+                style += " font-weight: bold;"
+            if color:
+                style += f" color: {color};"
             lbl_val.setStyleSheet(style)
             lbl_val.setTextInteractionFlags(Qt.TextSelectableByMouse)
             layout.addRow(lbl_key, lbl_val)
             self._label_bindings.append((lbl_key, key))
 
-        # 1. قسم المعلومات الأساسية
+        # 1. Informations Produit
         self.grp_basic = QGroupBox()
         self.grp_basic.setObjectName("BatchDetailBasicGroup")
         layout_basic = QFormLayout(self.grp_basic)
-        
-        add_row(layout_basic, "inventory.dialogs.batch_details.lbl_product", self.batch.get('Product_Name', '---'), True, TEXT_PRIMARY)
-        add_row(layout_basic, "inventory.dialogs.batch_details.lbl_brand", self.batch.get('Manuf_Name') or self.batch.get('Brand_Name', '---'))
-        add_row(layout_basic, "inventory.dialogs.batch_details.lbl_barcode", self.batch.get('Internal_Barcode') or self.batch.get('Barcode', '---'))
+        layout_basic.setSpacing(8)
+
+        ref_val = (
+            self.batch.get("All_Refs")
+            or self.batch.get("Ref_Code")
+            or self.batch.get("Primary_Ref")
+            or self.batch.get("Manuf_Cat_No")
+            or "—"
+        )
+        bc_val = self.batch.get("Barcode") or self.batch.get("Internal_Barcode") or "—"
+        add_row(layout_basic, "inventory.dialogs.batch_details.lbl_product", self.batch.get("Product_Name") or "—", True, TEXT_PRIMARY)
+        add_row(layout_basic, "inventory.dialogs.batch_details.lbl_ref", ref_val, True, BRAND_TEAL)
+        add_row(layout_basic, "inventory.dialogs.batch_details.lbl_brand", self.batch.get("Manuf_Name") or self.batch.get("Brand_Name") or "—")
+        add_row(layout_basic, "inventory.dialogs.batch_details.lbl_family", self.batch.get("Family_Name") or self.batch.get("Category_Name") or "—")
+        add_row(layout_basic, "inventory.dialogs.batch_details.lbl_color", self.batch.get("Color_Finish") or "—")
+        add_row(layout_basic, "inventory.dialogs.batch_details.lbl_barcode", bc_val)
+        add_row(layout_basic, "inventory.dialogs.batch_details.lbl_unit", self.batch.get("Stock_Unit") or "—")
         main_layout.addWidget(self.grp_basic)
 
-        # 2. قسم المخزون والموقع
+        # 2. Stock & Logistique
         self.grp_stock = QGroupBox()
         self.grp_stock.setObjectName("BatchDetailStockGroup")
         layout_stock = QFormLayout(self.grp_stock)
+        layout_stock.setSpacing(8)
 
         self.lbl_loc_key = QLabel()
-        self.lbl_loc = QLabel(str(self.batch.get('Location_Name') or tr("inventory.common.undefined")))
-        self.lbl_loc.setStyleSheet(f"font-size: 15px; font-weight: 700; color: {BRAND_TEAL}; background-color: {BRAND_TEAL_TINT}; padding: 5px 8px; border-radius: 6px;")
+        self.lbl_loc = QLabel(str(self.batch.get("Location_Name") or tr("inventory.common.undefined")))
+        self.lbl_loc.setStyleSheet(
+            f"font-size: 13.5px; font-weight: 700; color: {BRAND_TEAL}; background-color: {BRAND_TEAL_TINT}; "
+            f"padding: 4px 10px; border-radius: 6px;"
+        )
         layout_stock.addRow(self.lbl_loc_key, self.lbl_loc)
 
-        add_row(layout_stock, "inventory.dialogs.batch_details.lbl_qty_current", format_quantity(self.batch.get('Quantity_Current', 0)), True, STATUS_SUCCESS)
-        add_row(layout_stock, "inventory.dialogs.batch_details.lbl_qty_initial", format_quantity(self.batch.get('Quantity_Initial', 0)))
-        add_row(layout_stock, "inventory.dialogs.batch_details.lbl_lot", self.batch.get('Lot_Number', '---'), True)
-        add_row(layout_stock, "inventory.dialogs.batch_details.lbl_entry_date", str(self.batch.get('Created_At', '---'))[:16])
+        qty_curr = float(self.batch.get("Quantity_Current") or 0)
+        reserved = float(self.batch.get("Theoretical_Reserved_Qty") or 0)
+        if self.batch.get("Available_Qty") is not None:
+            qty_dispo = max(0.0, float(self.batch["Available_Qty"]))
+        elif self.batch.get("Available_Theoretical_Qty") is not None:
+            qty_dispo = max(0.0, float(self.batch["Available_Theoretical_Qty"]))
+        else:
+            qty_dispo = max(0.0, qty_curr - reserved)
+
+        add_row(layout_stock, "inventory.dialogs.batch_details.lbl_qty_current", format_quantity(qty_curr), True, STATUS_SUCCESS)
+        add_row(
+            layout_stock,
+            "inventory.dialogs.batch_details.lbl_qty_dispo",
+            format_quantity(qty_dispo),
+            True,
+            BRAND_TEAL if qty_dispo > 0 else STATUS_DANGER,
+        )
+        add_row(layout_stock, "inventory.dialogs.batch_details.lbl_qty_reserved", format_quantity(reserved))
+        add_row(layout_stock, "inventory.dialogs.batch_details.lbl_supplier", self.batch.get("Supplier_Name") or "—")
+        add_row(layout_stock, "inventory.dialogs.batch_details.lbl_bl", self.batch.get("BL_Number") or "—")
+        add_row(layout_stock, "inventory.dialogs.batch_details.lbl_entry_date", str(self.batch.get("Date_Received") or self.batch.get("Created_At") or "—")[:16])
+
+        raw_note = self.batch.get("Reception_Note")
+        rec_note = str(raw_note).strip() if raw_note is not None else ""
+        if rec_note and rec_note.lower() not in ("none", "null"):
+            add_row(layout_stock, "inventory.dialogs.batch_details.lbl_reclamation", rec_note, True, STATUS_WARN)
+
         main_layout.addWidget(self.grp_stock)
 
-        # 3. قسم المعلومات المالية والمراجع
+        # 3. Données Financières & Prix de Vente
         self.grp_financial = QGroupBox()
         self.grp_financial.setObjectName("BatchDetailFinGroup")
         layout_fin = QFormLayout(self.grp_financial)
-        
-        price_u = float(self.batch.get('Unit_Price_Received', 0))
-        qty_curr = quantity_to_int(self.batch.get('Quantity_Current', 0))
-        total_val = price_u * qty_curr
+        layout_fin.setSpacing(8)
 
-        add_row(layout_fin, "inventory.dialogs.batch_details.lbl_buy_price", format_money(price_u, 'DA'))
-        add_row(layout_fin, "inventory.dialogs.batch_details.lbl_total_val", format_money(total_val, 'DA'), True, TEXT_PRIMARY)
+        p = float(self.batch.get("Unit_Price_Received") or 0)
+        d = float(self.batch.get("Discount_Percent") or 0) / 100.0
+        t = float(self.batch.get("Tax_Rate_Percent") or 0) / 100.0
+        p_ttc = (
+            float(self.batch["_Grouped_Unit_Price_TTC"])
+            if self.batch.get("_Grouped_Unit_Price_TTC") is not None
+            else p * (1 - d) * (1 + t)
+        )
+        total_val = (
+            float(self.batch["_Grouped_Total_Value_TTC"])
+            if self.batch.get("_Grouped_Total_Value_TTC") is not None
+            else (p_ttc * qty_curr)
+        )
 
-        layout_fin.addRow(QLabel("----------"), QLabel(""))
-        add_row(layout_fin, "inventory.dialogs.batch_details.lbl_ref_po", self.batch.get('PO_ID', '---'))
-        add_row(layout_fin, "inventory.dialogs.batch_details.lbl_ref_br", self.batch.get('BR_ID', '---'))
+        add_row(layout_fin, "inventory.dialogs.batch_details.lbl_buy_price", format_money(p_ttc, "DA"), True)
+        add_row(layout_fin, "inventory.dialogs.batch_details.lbl_total_val", format_money(total_val, "DA"), True, TEXT_PRIMARY)
+        add_row(layout_fin, "inventory.dialogs.batch_details.lbl_sell_price_1", format_money(float(self.batch.get("Selling_Price_HT") or 0), "DA"), True, BRAND_TEAL)
+        add_row(layout_fin, "inventory.dialogs.batch_details.lbl_sell_price_2", format_money(float(self.batch.get("Selling_Price_HT_2") or 0), "DA"))
+        add_row(layout_fin, "inventory.dialogs.batch_details.lbl_sell_price_3", format_money(float(self.batch.get("Selling_Price_HT_3") or 0), "DA"))
+        add_row(layout_fin, "inventory.dialogs.batch_details.lbl_sell_price_4", format_money(float(self.batch.get("Selling_Price_HT_4") or 0), "DA"))
+        if self.batch.get("BR_ID"):
+            add_row(layout_fin, "inventory.dialogs.batch_details.lbl_ref_br", self.batch.get("BR_ID"))
+
+        self.grp_financial.setVisible(self._show_financials)
         main_layout.addWidget(self.grp_financial)
-
-        hbox = QHBoxLayout()
-        hbox.addStretch()
-        main_layout.addLayout(hbox)
 
     def retranslate_ui(self):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
-        self.setWindowTitle(tr("inventory.dialogs.batch_details.title", lot=self.batch.get('Lot_Number', '---')))
+        prod_title = self.batch.get("Product_Name") or self.batch.get("Lot_Number") or "---"
+        self.setWindowTitle(tr("inventory.dialogs.batch_details.title", lot=prod_title))
         self.grp_basic.setTitle(tr("inventory.dialogs.batch_details.grp_basic"))
         self.grp_basic.setStyleSheet(self._groupbox_qss("BatchDetailBasicGroup", TEXT_PRIMARY, BORDER_HAIRLINE))
         self.grp_stock.setTitle(tr("inventory.dialogs.batch_details.grp_stock"))
@@ -434,11 +508,13 @@ class BatchDetailsDialog(BaseDialog):
         self.grp_financial.setTitle(tr("inventory.dialogs.batch_details.grp_financial"))
         self.grp_financial.setStyleSheet(self._groupbox_qss("BatchDetailFinGroup", TEXT_MUTED, BORDER_HAIRLINE))
         self.lbl_loc_key.setText(f"<b>{tr('inventory.dialogs.batch_details.lbl_location_upper')}</b>")
-        if not self.batch.get('Location_Name'):
+        if not self.batch.get("Location_Name"):
             self.lbl_loc.setText(tr("inventory.common.undefined"))
         for lbl_key, key in self._label_bindings:
             lbl_key.setText(f"<b>{tr(key)} :</b>")
         _retranslate_base_dialog_buttons(self)
+        if hasattr(self, "cancel_btn") and self.cancel_btn:
+            self.cancel_btn.setText(tr("common.close"))
 
 # ==============================================================================
 # 6. Inventory Dispatch Dialog (الحل النهائي لمشكلة المسح الضوئي)
