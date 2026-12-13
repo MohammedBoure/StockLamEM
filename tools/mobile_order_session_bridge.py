@@ -126,6 +126,12 @@ class MobileOrderSessionBridge(QObject):
                     delivery_details=payload.get("delivery_details"),
                     actor=payload.get("actor"),
                 )
+            if action == "update_session_bond_type":
+                return desk.update_mobile_session_bond_type(
+                    session_id=str(payload.get("session_id") or ""),
+                    bond_type=payload.get("bond_type"),
+                    actor=payload.get("actor"),
+                )
         except Exception as exc:
             logging.exception("Order session mobile bridge action '%s' failed.", action)
             return {"success": False, "message": str(exc)}
@@ -256,6 +262,21 @@ class MobileOrderSessionBridge(QObject):
             {
                 "session_id": session_id,
                 "delivery_details": delivery_details,
+                "actor": actor,
+            },
+        )
+
+    def update_session_bond_type(
+        self,
+        session_id: str,
+        bond_type: str,
+        actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return self._call(
+            "update_session_bond_type",
+            {
+                "session_id": session_id,
+                "bond_type": bond_type,
                 "actor": actor,
             },
         )

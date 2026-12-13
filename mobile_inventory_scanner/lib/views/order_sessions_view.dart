@@ -515,6 +515,28 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
     }
   }
 
+  Future<void> _setSessionBondType(OrderSession session, String bondType) async {
+    setState(() => _submitting = true);
+    try {
+      final updated = await widget.api.updateOrderSessionBondType(
+        session.sessionId,
+        bondType,
+        actor: _actorName,
+      );
+      if (!mounted) return;
+      setState(() {
+        _sessions = _sessions
+            .map((s) => s.sessionId == updated.sessionId ? updated : s)
+            .toList();
+      });
+      _setFeedback('Type de bon défini : $bondType');
+    } catch (e) {
+      _setFeedback('Erreur type de bon : $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
   Future<void> _setDeliveryMode(OrderSession session, bool withDelivery) async {
     if (!withDelivery) {
       setState(() => _submitting = true);
@@ -1265,6 +1287,26 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                                 onPressed: (!widget.connected || _submitting)
                                     ? null
                                     : () => _setDeliveryMode(active, true),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final opt in const [
+                              ('BON_C', 'Paiement complet'),
+                              ('BON_CREDIT', 'Crédit'),
+                              ('BON_LIVRAISON', 'Livraison'),
+                              ('BON_VERSEMENT', 'Versement'),
+                            ])
+                              ChoiceChip(
+                                label: Text(opt.$2, style: const TextStyle(fontSize: 11.5)),
+                                selected: active.selectedBondType == opt.$1,
+                                onSelected: (!widget.connected || _submitting)
+                                    ? null
+                                    : (_) => _setSessionBondType(active, opt.$1),
                               ),
                           ],
                         ),

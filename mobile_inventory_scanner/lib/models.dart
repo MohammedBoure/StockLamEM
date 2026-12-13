@@ -145,6 +145,7 @@ class OrderSession {
     required this.totalTtc,
     required this.isActive,
     required this.createdBy,
+    this.selectedBondType = 'BON_C',
     this.deliveryDetails,
     required this.items,
   });
@@ -163,6 +164,7 @@ class OrderSession {
       totalTtc: (json['total_ttc'] as num?)?.toDouble() ?? 0.0,
       isActive: json['is_active'] as bool? ?? false,
       createdBy: json['created_by'] as String? ?? '',
+      selectedBondType: (json['selected_bond_type'] as String?) ?? 'BON_C',
       deliveryDetails: rawDelivery is Map<String, dynamic> ? rawDelivery : null,
       items: rawItems
           .map((e) => OrderSessionItem.fromJson(e as Map<String, dynamic>))
@@ -195,6 +197,7 @@ class OrderSession {
   final double totalTtc;
   final bool isActive;
   final String createdBy;
+  final String selectedBondType;
   final Map<String, dynamic>? deliveryDetails;
   final List<OrderSessionItem> items;
 }

@@ -3530,6 +3530,7 @@
       "btn_credit": "دفع بالآجل",
       "btn_livraison": "دفع عند التوصيل",
       "btn_versement": "دفعة مالية",
+      "btn_confirm_order": "تأكيد وإرسال الطلب",
       "btn_versement_tooltip": "تسجيل المنتجات كدفعة مالية — يتم إدخال المبلغ المدفوع فقط في مكتب الصندوق",
       "delivery_bar_title": "التوصيل :",
       "btn_with_delivery": "بالتوصيل",

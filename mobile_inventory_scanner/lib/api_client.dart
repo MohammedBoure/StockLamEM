@@ -306,6 +306,25 @@ class ApiClient {
     return OrderSession.fromJson(data['session'] as Map<String, dynamic>);
   }
 
+  Future<OrderSession> updateOrderSessionBondType(
+    String sessionId,
+    String bondType, {
+    String? actor,
+  }) async {
+    final response = await http
+        .post(
+          uri('/api/order-sessions/$sessionId/bond-type'),
+          headers: headers,
+          body: jsonEncode({
+            'bond_type': bondType,
+            if (actor != null && actor.trim().isNotEmpty) 'actor': actor.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 6));
+    final data = _decode(response);
+    return OrderSession.fromJson(data['session'] as Map<String, dynamic>);
+  }
+
   Future<OrderSession> updateOrderSessionDelivery(
     String sessionId, {
     Map<String, dynamic>? deliveryDetails,

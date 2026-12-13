@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QDateEdit,
     QDialog,
     QFrame,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -2697,14 +2698,91 @@ class OrderDeskWidget(QWidget):
         tot_layout.addWidget(self.lbl_total)
         layout.addWidget(total_box)
 
-        # 5. Clean 2-Row Checkout Action Hierarchy (1 Primary CTA + 1 Balanced 3-Mode Secondary Row)
+        # 5. Two-Step Checkout: Selectable Bon Type + Primary Confirm CTA
+        mode_btn_qss = """
+            QPushButton {
+                background-color: #FFFFFF;
+                color: #334155;
+                border: 1.5px solid #CBD5E1;
+                border-radius: 7px;
+                padding: 0 8px;
+                font-size: 11.5px;
+                font-weight: 700;
+            }
+            QPushButton:hover {
+                background-color: #F0FDFA;
+                border-color: #0E7471;
+                color: #0E7471;
+            }
+            QPushButton:checked {
+                background-color: #CCFBF1;
+                border-color: #0E7471;
+                color: #065F5B;
+                font-weight: 800;
+            }
+        """
+
+        self.bond_type_group = QButtonGroup(self)
+        self.bond_type_group.setExclusive(True)
+
+        mode_grid = QGridLayout()
+        mode_grid.setSpacing(6)
+
         self.btn_bon_c = QPushButton(tr("desks.order.btn_bon_c"))
-        self.btn_bon_c.setObjectName("BtnOrderPrimaryPay")
-        self.btn_bon_c.setIcon(get_duotone_icon("payment_white", 16))
-        self.btn_bon_c.setIconSize(QSize(16, 16))
+        self.btn_bon_c.setIcon(get_duotone_icon("payment", 14))
+        self.btn_bon_c.setIconSize(QSize(14, 14))
         self.btn_bon_c.setCursor(Qt.PointingHandCursor)
-        self.btn_bon_c.setFixedHeight(42)
-        self.btn_bon_c.setStyleSheet("""
+        self.btn_bon_c.setFixedHeight(36)
+        self.btn_bon_c.setCheckable(True)
+        self.btn_bon_c.setChecked(True)
+        self.btn_bon_c.setStyleSheet(mode_btn_qss)
+        self.btn_bon_c.clicked.connect(lambda: self._on_bond_type_selected("BON_C"))
+        self.bond_type_group.addButton(self.btn_bon_c)
+        mode_grid.addWidget(self.btn_bon_c, 0, 0)
+
+        self.btn_credit = QPushButton(tr("desks.order.btn_credit"))
+        self.btn_credit.setIcon(get_duotone_icon("shield_admin", 14))
+        self.btn_credit.setIconSize(QSize(14, 14))
+        self.btn_credit.setCursor(Qt.PointingHandCursor)
+        self.btn_credit.setFixedHeight(36)
+        self.btn_credit.setCheckable(True)
+        self.btn_credit.setStyleSheet(mode_btn_qss)
+        self.btn_credit.clicked.connect(lambda: self._on_bond_type_selected("BON_CREDIT"))
+        self.bond_type_group.addButton(self.btn_credit)
+        mode_grid.addWidget(self.btn_credit, 0, 1)
+
+        self.btn_livraison = QPushButton(tr("desks.order.btn_livraison"))
+        self.btn_livraison.setIcon(get_duotone_icon("truck_delivery", 14))
+        self.btn_livraison.setIconSize(QSize(14, 14))
+        self.btn_livraison.setCursor(Qt.PointingHandCursor)
+        self.btn_livraison.setFixedHeight(36)
+        self.btn_livraison.setCheckable(True)
+        self.btn_livraison.setStyleSheet(mode_btn_qss)
+        self.btn_livraison.clicked.connect(lambda: self._on_bond_type_selected("BON_LIVRAISON"))
+        self.bond_type_group.addButton(self.btn_livraison)
+        mode_grid.addWidget(self.btn_livraison, 1, 0)
+
+        self.btn_versement = QPushButton(tr("desks.order.btn_versement"))
+        self.btn_versement.setIcon(get_duotone_icon("kpi_wallet", 14))
+        self.btn_versement.setIconSize(QSize(14, 14))
+        self.btn_versement.setCursor(Qt.PointingHandCursor)
+        self.btn_versement.setFixedHeight(36)
+        self.btn_versement.setCheckable(True)
+        self.btn_versement.setToolTip(tr("desks.order.btn_versement_tooltip"))
+        self.btn_versement.setStyleSheet(mode_btn_qss)
+        self.btn_versement.clicked.connect(lambda: self._on_bond_type_selected("BON_VERSEMENT"))
+        self.bond_type_group.addButton(self.btn_versement)
+        mode_grid.addWidget(self.btn_versement, 1, 1)
+
+        layout.addLayout(mode_grid)
+
+        self.btn_confirm_order = QPushButton(tr("desks.order.btn_confirm_order"))
+        self.btn_confirm_order.setObjectName("BtnOrderPrimaryPay")
+        self.btn_confirm_order.setIcon(get_duotone_icon("payment_white", 16))
+        self.btn_confirm_order.setIconSize(QSize(16, 16))
+        self.btn_confirm_order.setCursor(Qt.PointingHandCursor)
+        self.btn_confirm_order.setFixedHeight(42)
+        self.btn_confirm_order.setStyleSheet("""
             QPushButton#BtnOrderPrimaryPay {
                 background-color: #0E7471;
                 color: #FFFFFF;
@@ -2717,60 +2795,56 @@ class OrderDeskWidget(QWidget):
             QPushButton#BtnOrderPrimaryPay:hover { background-color: #0A5C59; }
             QPushButton#BtnOrderPrimaryPay:pressed { background-color: #084846; }
         """)
-        self.btn_bon_c.clicked.connect(lambda: self._submit_order("BON_C"))
-        layout.addWidget(self.btn_bon_c)
-
-        sec_row = QHBoxLayout()
-        sec_row.setSpacing(6)
-
-        sec_btn_qss = """
-            QPushButton {
-                background-color: #FFFFFF;
-                color: #334155;
-                border: 1px solid #CBD5E1;
-                border-radius: 7px;
-                padding: 0 8px;
-                font-size: 11.5px;
-                font-weight: 700;
-            }
-            QPushButton:hover {
-                background-color: #F0FDFA;
-                border-color: #0E7471;
-                color: #0E7471;
-            }
-            QPushButton:pressed { background-color: #CCFBF1; }
-        """
-
-        self.btn_credit = QPushButton(tr("desks.order.btn_credit"))
-        self.btn_credit.setIcon(get_duotone_icon("shield_admin", 14))
-        self.btn_credit.setIconSize(QSize(14, 14))
-        self.btn_credit.setCursor(Qt.PointingHandCursor)
-        self.btn_credit.setFixedHeight(36)
-        self.btn_credit.setStyleSheet(sec_btn_qss)
-        self.btn_credit.clicked.connect(lambda: self._submit_order("BON_CREDIT"))
-        sec_row.addWidget(self.btn_credit, 1)
-
-        self.btn_livraison = QPushButton(tr("desks.order.btn_livraison"))
-        self.btn_livraison.setIcon(get_duotone_icon("truck_delivery", 14))
-        self.btn_livraison.setIconSize(QSize(14, 14))
-        self.btn_livraison.setCursor(Qt.PointingHandCursor)
-        self.btn_livraison.setFixedHeight(36)
-        self.btn_livraison.setStyleSheet(sec_btn_qss)
-        self.btn_livraison.clicked.connect(lambda: self._submit_order("BON_LIVRAISON"))
-        sec_row.addWidget(self.btn_livraison, 1)
-
-        self.btn_versement = QPushButton(tr("desks.order.btn_versement"))
-        self.btn_versement.setIcon(get_duotone_icon("kpi_wallet", 14))
-        self.btn_versement.setIconSize(QSize(14, 14))
-        self.btn_versement.setCursor(Qt.PointingHandCursor)
-        self.btn_versement.setFixedHeight(36)
-        self.btn_versement.setToolTip(tr("desks.order.btn_versement_tooltip"))
-        self.btn_versement.setStyleSheet(sec_btn_qss)
-        self.btn_versement.clicked.connect(lambda: self._submit_order("BON_VERSEMENT"))
-        sec_row.addWidget(self.btn_versement, 1)
-
-        layout.addLayout(sec_row)
+        self.btn_confirm_order.clicked.connect(self._confirm_active_order)
+        layout.addWidget(self.btn_confirm_order)
         return panel
+
+    @staticmethod
+    def _normalize_bond_type(bond_type: Optional[str]) -> str:
+        val = str(bond_type or "BON_C").strip().upper()
+        if val in ("BON_C", "BON_CREDIT", "BON_LIVRAISON", "BON_VERSEMENT"):
+            return val
+        return "BON_C"
+
+    def _on_bond_type_selected(self, bond_type: str) -> None:
+        sid = getattr(self, "_active_session_id", None)
+        if sid and sid in self._sessions:
+            self._sessions[sid]["selected_bond_type"] = self._normalize_bond_type(bond_type)
+
+    def _sync_bond_type_from_session(self, sid: Optional[str] = None) -> None:
+        target_sid = sid or getattr(self, "_active_session_id", None)
+        sdata = self._sessions.get(target_sid, {}) if target_sid else {}
+        norm = self._normalize_bond_type(sdata.get("selected_bond_type"))
+        btn_map = {
+            "BON_C": getattr(self, "btn_bon_c", None),
+            "BON_CREDIT": getattr(self, "btn_credit", None),
+            "BON_LIVRAISON": getattr(self, "btn_livraison", None),
+            "BON_VERSEMENT": getattr(self, "btn_versement", None),
+        }
+        group = getattr(self, "bond_type_group", None)
+        if group is not None:
+            group.blockSignals(True)
+        for key, btn in btn_map.items():
+            if btn is not None:
+                btn.blockSignals(True)
+                btn.setChecked(key == norm)
+                btn.blockSignals(False)
+        if group is not None:
+            group.blockSignals(False)
+
+    def _confirm_active_order(self) -> None:
+        sid = getattr(self, "_active_session_id", None)
+        sdata = self._sessions.get(sid, {}) if sid else {}
+        bond_type = self._normalize_bond_type(sdata.get("selected_bond_type"))
+        if hasattr(self, "btn_credit") and self.btn_credit.isChecked():
+            bond_type = "BON_CREDIT"
+        elif hasattr(self, "btn_livraison") and self.btn_livraison.isChecked():
+            bond_type = "BON_LIVRAISON"
+        elif hasattr(self, "btn_versement") and self.btn_versement.isChecked():
+            bond_type = "BON_VERSEMENT"
+        elif hasattr(self, "btn_bon_c") and self.btn_bon_c.isChecked():
+            bond_type = "BON_C"
+        self._submit_order(bond_type)
 
     def _on_pick_session_client(self) -> None:
         """Allows assigning or switching the active session's client directly from the Cart panel."""
@@ -3536,6 +3610,7 @@ class OrderDeskWidget(QWidget):
         self._refresh_session_client_strip()
         self._refresh_session_delivery_badge(sid)
         self._sync_delivery_bar_from_session(sid)
+        self._sync_bond_type_from_session(sid)
         if hasattr(self, "lbl_scanner_status"):
             edit_meta = sdata.get("edit_order")
             if edit_meta:
@@ -4163,6 +4238,7 @@ class OrderDeskWidget(QWidget):
             "total_ttc": round(total_ttc, 2),
             "is_active": sid == getattr(self, "_active_session_id", None),
             "created_by": str(sdata.get("created_by") or ""),
+            "selected_bond_type": self._normalize_bond_type(sdata.get("selected_bond_type")),
             "delivery_details": sdata.get("delivery_details"),
             "items": items,
         }
@@ -4180,6 +4256,7 @@ class OrderDeskWidget(QWidget):
         client_phone: Optional[str] = None,
         delivery_address: Optional[str] = None,
         delivery_details: Optional[Dict[str, Any]] = None,
+        selected_bond_type: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Crée une nouvelle session Commandes depuis l'app mobile sans perturber la session active."""
         sid = self._create_new_session(
@@ -4192,6 +4269,8 @@ class OrderDeskWidget(QWidget):
             client_phone=client_phone,
             delivery_address=delivery_address,
         )
+        if selected_bond_type:
+            self._sessions[sid]["selected_bond_type"] = self._normalize_bond_type(selected_bond_type)
         if isinstance(delivery_details, dict) and delivery_details.get("delivery_mode") == "WITH_DELIVERY":
             self._sessions[sid]["delivery_details"] = dict(delivery_details)
         if sid != getattr(self, "_active_session_id", None):
@@ -4569,9 +4648,32 @@ class OrderDeskWidget(QWidget):
             "session": self._serialize_session_snapshot(session_id),
         }
 
+    def update_mobile_session_bond_type(
+        self,
+        session_id: str,
+        bond_type: Optional[str] = None,
+        actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Met à jour le type de Bon sélectionné sur une session depuis l'app mobile."""
+        if session_id not in self._sessions:
+            return {
+                "success": False,
+                "message": tr("desks.order.mobile_session_not_found", session_id=session_id),
+            }
+        norm = self._normalize_bond_type(bond_type)
+        sdata = self._sessions[session_id]
+        sdata["selected_bond_type"] = norm
+        if session_id == getattr(self, "_active_session_id", None):
+            self._sync_bond_type_from_session(session_id)
+        else:
+            self._mark_session_event(session_id)
+        if hasattr(self, "lbl_scanner_status"):
+            who = f" ({actor})" if actor else ""
+            self.lbl_scanner_status.setText(
+                f"Mobile{who} : Type de bon « {norm} » défini sur « {sdata['label']} »"
+            )
         return {
             "success": True,
-            "message": f"Client / lieu mis à jour pour « {sdata['label']} ».",
             "session": self._serialize_session_snapshot(session_id),
         }
 
@@ -4801,6 +4903,7 @@ class OrderDeskWidget(QWidget):
         if self._active_session_id in self._sessions:
             sdata = self._sessions[self._active_session_id]
             sdata["cart"] = []
+            sdata["selected_bond_type"] = "BON_C"
             if not sdata.get("edit_order"):
                 sdata["client_id"] = None
                 sdata["client_name"] = ""
@@ -4821,6 +4924,7 @@ class OrderDeskWidget(QWidget):
         self._update_tab_label(self._active_session_id)
         self._refresh_cart_ui()
         self._sync_delivery_bar_from_session(self._active_session_id)
+        self._sync_bond_type_from_session(self._active_session_id)
 
     def _prompt_order_client(self, sdata: Dict[str, Any], bond_type: str = "BON_C") -> Optional[Dict[str, Any]]:
         """Opens the popup OrderClientDialog so user can verify/edit mobile client info or choose a client."""
@@ -5350,6 +5454,9 @@ class OrderDeskWidget(QWidget):
         if hasattr(self, "btn_versement"):
             self.btn_versement.setText(tr("desks.order.btn_versement"))
             self.btn_versement.setToolTip(tr("desks.order.btn_versement_tooltip"))
+        if hasattr(self, "btn_confirm_order"):
+            self.btn_confirm_order.setText(tr("desks.order.btn_confirm_order"))
+        self._sync_bond_type_from_session(self._active_session_id)
         if hasattr(self, "lbl_delivery_bar_title"):
             self.lbl_delivery_bar_title.setText(tr("desks.order.delivery_bar_title"))
         if hasattr(self, "btn_with_delivery"):

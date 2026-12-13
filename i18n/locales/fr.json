@@ -3530,6 +3530,7 @@
       "btn_credit": "Paiement à crédit",
       "btn_livraison": "Paiement à la livraison",
       "btn_versement": "Versement",
+      "btn_confirm_order": "Confirmer la commande",
       "btn_versement_tooltip": "Enregistrer les produits comme Versement — le montant versé est saisi uniquement au Bureau Caisse",
       "delivery_bar_title": "Livraison :",
       "btn_with_delivery": "Avec livraison",
