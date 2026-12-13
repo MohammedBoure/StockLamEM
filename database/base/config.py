@@ -22,7 +22,7 @@ logger = logging.getLogger("MODERNLAM")
 
 TABLE_IMPORT_ORDER = [
     'Users', 'Company_Settings', 'Company_Stamps', 'Location_Types', 'Product_Families', 'Packaging_Units',
-    'Manufacturers', 'Suppliers', 'External_Partners', 'Locations', 'Automates', 'Waste_Reasons',
+    'Manufacturers', 'Suppliers', 'Transporters', 'Locations', 'Automates', 'Waste_Reasons',
     'Products_Master', 'Product_Documents', 'Purchase_Orders', 'PO_Details',
     'Reception_Log', 'Reception_Details', 'Inventory_Batches',
     'Inventory_Count_Sessions', 'Inventory_Count_Lines', 'Inventory_Count_Scans',

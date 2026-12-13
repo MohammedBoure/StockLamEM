@@ -21,7 +21,6 @@ from .widgets.settings.settings_tab import SettingsTab
 from .widgets.settings.local_settings import LocalSettingsStore
 from .widgets.master_data.product_families_tab import ProductFamiliesTab
 from .widgets.users import UserManagementTab
-from .widgets.master_data.external_partners_tab import ExternalPartnersTab
 from .widgets.history import MovementHistoryTab
 from .widgets.appliance_desks import ApplianceWorkflowTab
 from .hardware.raw_input_filter import MultiScannerHIDManager, WindowsRawInputFilter
@@ -464,8 +463,8 @@ class MainWindow(QMainWindow):
                 ("tab_families", "tabs_main.master_data.families"),
                 ("tab_suppliers", "tabs_main.master_data.suppliers"),
                 ("tab_manufacturers", "tabs_main.master_data.manufacturers"),
-                ("tab_partners", "tabs_main.master_data.partners"),
                 ("tab_decharge_types", "tabs_main.master_data.decharge_types"),
+                ("tab_transporters", "tabs_main.master_data.transporters"),
             ),
             2: (
                 ("history_tab", "tabs_main.procurement.reception"),
@@ -664,12 +663,14 @@ class MainWindow(QMainWindow):
                 widget.tabs.addTab(widget.tab_suppliers, get_duotone_icon("supplier", 16), tr("tabs_main.master_data.suppliers"))
             if hasattr(self.data_manager, 'manufacturers') and self.has_permission("tab_data_manufacturers"):
                 widget.tabs.addTab(widget.tab_manufacturers, get_duotone_icon("brand_badge", 16), tr("tabs_main.master_data.manufacturers"))
-            if hasattr(self.data_manager, 'partners') and self.has_permission("tab_data_partners"):
-                widget.tabs.addTab(widget.tab_partners, get_duotone_icon("services", 16), tr("tabs_main.master_data.partners"))
             if hasattr(widget, 'tab_decharge_types') and (
                 self.has_permission("tab_data_decharge_types") or self.has_permission("nav_data")
             ):
                 widget.tabs.addTab(widget.tab_decharge_types, get_duotone_icon("return_arrow", 16), tr("tabs_main.master_data.decharge_types"))
+            if hasattr(widget, 'tab_transporters') and (
+                self.has_permission("tab_data_transporters") or self.has_permission("nav_data")
+            ):
+                widget.tabs.addTab(widget.tab_transporters, get_duotone_icon("truck_delivery", 16), tr("tabs_main.master_data.transporters"))
 
         # --- 2. Procurement (Achats) ---
         elif page_id == 2:

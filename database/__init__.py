@@ -17,7 +17,6 @@ from .printer_manager import PrinterManager
 from .product_family_manager import ProductFamilyManager
 from .packaging_unit_manager import PackagingUnitManager
 from .user_manager import UserManager
-from .external_partners_manager import ExternalPartnersManager
 from .external_transfer_manager import ExternalTransferManager
 from .credit_note_manager import CreditNoteManager
 from .inventory_count_manager import InventoryCountManager
@@ -45,6 +44,7 @@ from .bond_lifecycle_manager import (
 from .sav_workflow_manager import SAVWorkflowManager, SAVWorkflowService
 from .treasury_manager import TreasuryManager
 from .decharge_manager import DechargeManager
+from .transporter_manager import TransporterManager
 class LabDataManager:
 
     def __init__(self, db_instance: Database):
@@ -78,7 +78,6 @@ class LabDataManager:
 
         self.users = UserManager(db_instance)
 
-        self.partners = ExternalPartnersManager(self.db)
         self.external_transfers = ExternalTransferManager(self.db)
 
         self.credit_notes = CreditNoteManager(self.db)
@@ -101,3 +100,4 @@ class LabDataManager:
         self.sav = SAVWorkflowManager(db_instance)
         self.treasury = TreasuryManager(db_instance)
         self.decharges = DechargeManager(db_instance)
+        self.transporters = TransporterManager(db_instance)

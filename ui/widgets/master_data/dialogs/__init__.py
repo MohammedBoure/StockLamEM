@@ -6,7 +6,7 @@ Organizes CRUD dialogs cleanly into base, product, catalog entities, commercial 
 
 from ._base import BaseDialog
 from ._catalog_entities import ManufacturerDialog, PackagingUnitDialog, ProductFamilyDialog
-from ._commercial import ClientDialog, PartnerDialog, SupplierDialog
+from ._commercial import ClientDialog, SupplierDialog
 from ._product import ProductDialog
 from ._warehouse import LocationDialog, LocationTypeInputDialog, WasteReasonDialog
 
@@ -20,6 +20,5 @@ __all__ = [
     "WasteReasonDialog",
     "ProductFamilyDialog",
     "PackagingUnitDialog",
-    "PartnerDialog",
     "ClientDialog",
 ]

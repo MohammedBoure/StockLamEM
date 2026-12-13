@@ -32,8 +32,8 @@ SYSTEM_PERMISSIONS = {
             "tab_data_families": "Familles",
             "tab_data_suppliers": "Fournisseurs",
             "tab_data_manufacturers": "Marque",
-            "tab_data_partners": "Partenaires",
-            "tab_data_decharge_types": "Types de Décharges"
+            "tab_data_decharge_types": "Types de Décharges",
+            "tab_data_transporters": "Transporteurs"
         }
     },
     "2b. CLIENTS": {

@@ -19,7 +19,7 @@ NAVIGATION_PERMISSION_FALLBACKS = {
         "tab_data_families",
         "tab_data_suppliers",
         "tab_data_manufacturers",
-        "tab_data_partners",
+        "tab_data_transporters",
         "tab_clients",
     ),
     "nav_clients": (
