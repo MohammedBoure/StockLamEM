@@ -27,6 +27,24 @@ from ._common import (
 class BondOrderDeskMixin:
     """Order Desk draft creation, edits, and listing."""
 
+    def _ensure_delivery_details_schema(self, cursor) -> None:
+        if getattr(self, "_delivery_schema_verified", False):
+            return
+        try:
+            checks = [
+                ("Delivery_Mode", "ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Delivery_Mode VARCHAR(24) NULL DEFAULT 'NONE'"),
+                ("Delivery_Cost_Payer", "ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Delivery_Cost_Payer VARCHAR(24) NULL"),
+                ("Delivery_Schedule_Type", "ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Delivery_Schedule_Type VARCHAR(24) NULL"),
+                ("Delivery_Requested_At", "ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Delivery_Requested_At DATETIME NULL"),
+            ]
+            for col_name, alter_sql in checks:
+                cursor.execute("SHOW COLUMNS FROM Sales_Orders_Theoretical LIKE %s", (col_name,))
+                if not cursor.fetchone():
+                    cursor.execute(alter_sql)
+            self._delivery_schema_verified = True
+        except Exception as err:
+            logger.debug(f"_ensure_delivery_details_schema skipped: {err}")
+
     def create_sales_order_draft(
         self,
         client_id: int,
@@ -38,6 +56,10 @@ class BondOrderDeskMixin:
         delivery_address: Optional[str] = None,
         delivery_phone: Optional[str] = None,
         delivery_notes: Optional[str] = None,
+        delivery_mode: Optional[str] = None,
+        delivery_cost_payer: Optional[str] = None,
+        delivery_schedule_type: Optional[str] = None,
+        delivery_requested_at: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
         Creates a theoretical order at the Order Desk (Bon C, Bon Crédit request, or Bon de Livraison).
@@ -51,6 +73,7 @@ class BondOrderDeskMixin:
         cursor = conn.cursor(dictionary=True)
         try:
             self._ensure_bond_enum_schema(cursor, conn)
+            self._ensure_delivery_details_schema(cursor)
             self._safe_start_transaction(conn)
 
             normalized_bond = (bond_type or "BON_C").strip().upper()
@@ -98,8 +121,9 @@ class BondOrderDeskMixin:
                             Order_Number, Client_ID, Order_Desk_User_ID, Scanner_Session_ID,
                             Bond_Type, Total_Amount_HT, Total_Amount_TTC,
                             Status, Payment_Method_Requested,
-                            Delivery_Address, Delivery_Phone, Delivery_Notes
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'CONFIRMED_PENDING_PAYMENT', %s, %s, %s, %s)
+                            Delivery_Address, Delivery_Phone, Delivery_Notes,
+                            Delivery_Mode, Delivery_Cost_Payer, Delivery_Schedule_Type, Delivery_Requested_At
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'CONFIRMED_PENDING_PAYMENT', %s, %s, %s, %s, %s, %s, %s, %s)
                         """,
                         (
                             order_num,
@@ -113,6 +137,10 @@ class BondOrderDeskMixin:
                             delivery_address,
                             delivery_phone,
                             delivery_notes,
+                            delivery_mode or "WITHOUT_DELIVERY",
+                            delivery_cost_payer,
+                            delivery_schedule_type,
+                            delivery_requested_at,
                         ),
                     )
                     break
@@ -322,6 +350,11 @@ class BondOrderDeskMixin:
         items: List[Dict[str, Any]],
         delivery_address: Optional[str] = None,
         user_id: int = 1,
+        delivery_mode: Optional[str] = None,
+        delivery_cost_payer: Optional[str] = None,
+        delivery_schedule_type: Optional[str] = None,
+        delivery_requested_at: Optional[Any] = None,
+        delivery_notes: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Atomically modifies an existing Order Desk bon (client, type, delivery address, and lines)
@@ -335,6 +368,7 @@ class BondOrderDeskMixin:
         cursor = conn.cursor(dictionary=True)
         try:
             self._ensure_bond_enum_schema(cursor, conn)
+            self._ensure_delivery_details_schema(cursor)
             self._safe_start_transaction(conn)
 
             cursor.execute(
@@ -511,7 +545,12 @@ class BondOrderDeskMixin:
                     Payment_Method_Requested = %s,
                     Total_Amount_HT = %s,
                     Total_Amount_TTC = %s,
-                    Delivery_Address = %s
+                    Delivery_Address = %s,
+                    Delivery_Mode = COALESCE(%s, Delivery_Mode),
+                    Delivery_Cost_Payer = %s,
+                    Delivery_Schedule_Type = %s,
+                    Delivery_Requested_At = %s,
+                    Delivery_Notes = COALESCE(%s, Delivery_Notes)
                 WHERE Order_ID = %s
                 """,
                 (
@@ -521,6 +560,11 @@ class BondOrderDeskMixin:
                     total_ht,
                     total_ttc,
                     delivery_address,
+                    delivery_mode,
+                    delivery_cost_payer,
+                    delivery_schedule_type,
+                    delivery_requested_at,
+                    delivery_notes,
                     int(order_id),
                 ),
             )
