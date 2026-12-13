@@ -278,20 +278,53 @@ def _json_safe_dispatch_value(val: Any) -> Any:
 
 
 def _serialize_dispatch_order(order: Dict[str, Any]) -> Dict[str, Any]:
+    raw_lines = order.get("lines") or order.get("Lines") or []
     lines_out = []
-    for ln in order.get("Lines") or []:
+    sum_ordered = 0
+    sum_dispatched = 0
+    for ln in raw_lines:
+        q_ord = int(float(ln.get("Quantity_Ordered") or 0))
+        q_disp = int(float(ln.get("Quantity_Dispatched") or 0))
+        sum_ordered += q_ord
+        sum_dispatched += q_disp
+        bc_val = str(ln.get("Barcode") or "").strip()
+        if not bc_val and ln.get("Batch_Barcodes"):
+            bc_val = str(ln.get("Batch_Barcodes")).split(",")[0].strip()
         lines_out.append({
-            "order_item_id": ln.get("Order_Item_ID"),
+            "order_item_id": ln.get("Order_Item_ID") if ln.get("Order_Item_ID") is not None else ln.get("Line_ID"),
             "product_id": int(ln.get("Product_ID") or 0),
             "product_name": str(ln.get("Product_Name") or ""),
-            "barcode": str(ln.get("Barcode") or ""),
-            "primary_ref": str(ln.get("Primary_Ref") or ""),
+            "barcode": bc_val,
+            "primary_ref": str(ln.get("Primary_Ref") or ln.get("Manuf_Cat_No") or ""),
             "brand_mark": str(ln.get("Brand_Mark") or ""),
             "color_finish": str(ln.get("Color_Finish") or ""),
-            "quantity_ordered": int(float(ln.get("Quantity_Ordered") or 0)),
-            "quantity_dispatched": int(float(ln.get("Quantity_Dispatched") or 0)),
+            "quantity_ordered": q_ord,
+            "quantity_dispatched": q_disp,
             "unit_price_ttc": float(ln.get("Unit_Price_TTC") or 0.0),
         })
+
+    raw_total = order.get("Total_Amount_TTC")
+    if raw_total is None:
+        raw_total = order.get("Total_TTC")
+    total_ttc_val = float(raw_total or 0.0)
+
+    total_ordered_val = (
+        int(float(order.get("Total_Ordered_Qty")))
+        if order.get("Total_Ordered_Qty") is not None
+        else sum_ordered
+    )
+    total_dispatched_val = (
+        int(float(order.get("Total_Dispatched_Qty")))
+        if order.get("Total_Dispatched_Qty") is not None
+        else sum_dispatched
+    )
+    is_comp = (
+        bool(order.get("Is_Completed"))
+        or str(order.get("Exit_Status") or "").upper() == "VALIDATED_EXIT"
+        or str(order.get("Status") or "").upper() in ("COMPLETED", "DISPATCHED_PENDING_COD")
+    )
+    exit_status_val = "VALIDATED_EXIT" if is_comp else str(order.get("Exit_Status") or "PENDING_EXIT")
+
     return {
         "order_id": int(order.get("Order_ID") or 0),
         "order_number": str(order.get("Order_Number") or ""),
@@ -307,10 +340,10 @@ def _serialize_dispatch_order(order: Dict[str, Any]) -> Dict[str, Any]:
         "delivery_schedule_type": order.get("Delivery_Schedule_Type"),
         "delivery_requested_at": _json_safe_dispatch_value(order.get("Delivery_Requested_At")),
         "order_date": _json_safe_dispatch_value(order.get("Order_Date")) or "",
-        "total_ttc": float(order.get("Total_TTC") or 0.0),
-        "total_ordered_qty": int(float(order.get("Total_Ordered_Qty") or 0)),
-        "total_dispatched_qty": int(float(order.get("Total_Dispatched_Qty") or 0)),
-        "exit_status": str(order.get("Exit_Status") or "PENDING_EXIT"),
+        "total_ttc": total_ttc_val,
+        "total_ordered_qty": total_ordered_val,
+        "total_dispatched_qty": total_dispatched_val,
+        "exit_status": exit_status_val,
         "exit_bond_id": order.get("Exit_Bond_ID"),
         "exit_bond_number": str(order.get("Exit_Bond_Number") or ""),
         "exit_doc_type": str(order.get("Exit_Doc_Type") or ""),
@@ -340,7 +373,11 @@ def list_mobile_dispatch_queue(
     for o in raw_orders:
         if str(o.get("Bond_Type") or "").upper() == "BON_VERSEMENT":
             continue
-        is_comp = str(o.get("Exit_Status") or "") == "VALIDATED_EXIT"
+        is_comp = (
+            bool(o.get("Is_Completed"))
+            or str(o.get("Exit_Status") or "").upper() == "VALIDATED_EXIT"
+            or str(o.get("Status") or "").upper() in ("COMPLETED", "DISPATCHED_PENDING_COD")
+        )
         if st_mode == "pending" and is_comp:
             continue
         if st_mode == "completed" and not is_comp:
@@ -351,7 +388,9 @@ def list_mobile_dispatch_queue(
                 str(o.get("Exit_Bond_Number") or ""),
                 str(o.get("Client_Name") or ""),
                 str(o.get("Client_Phone") or ""),
-                str(o.get("Delivery_Location") or ""),
+                str(o.get("Delivery_Location") or o.get("Delivery_Address") or ""),
+                str(o.get("Delivery_Phone") or ""),
+                str(o.get("Delivery_Notes") or ""),
                 str(o.get("Transporter_Name") or ""),
                 str(o.get("Transporter_Phone") or ""),
             ]).lower()
