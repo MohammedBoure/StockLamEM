@@ -256,8 +256,16 @@ class PrinterManager:
                 pid = None
                 if clean_bc and clean_bc not in ("---", "N/A"):
                     cursor.execute(
-                        "SELECT Product_ID FROM Products_Master WHERE Barcode = %s AND Deleted_At IS NULL LIMIT 1",
-                        (clean_bc,),
+                        """
+                        SELECT Product_ID FROM Products_Master
+                        WHERE Deleted_At IS NULL
+                          AND (
+                              Barcode = %s
+                              OR FIND_IN_SET(%s, REPLACE(Barcode, ' ', '')) > 0
+                          )
+                        LIMIT 1
+                        """,
+                        (clean_bc, clean_bc),
                     )
                     r = cursor.fetchone()
                     if not r:

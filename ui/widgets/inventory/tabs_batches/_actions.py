@@ -718,7 +718,7 @@ def open_quick_add(self):
                     data['Lot_Number'],
                     str(data['Expiry_Date']),
                     data['Quantity'],
-                    ref_code=data.get('Manuf_Cat_No') or data.get('Reference') or '',
+                    ref_code=data.get('Ref_Code') or data.get('Manuf_Cat_No') or data.get('Reference') or '',
                 )
             self.load_data()
             self.data_changed.emit()
