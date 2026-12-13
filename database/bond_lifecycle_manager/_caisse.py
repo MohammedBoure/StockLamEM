@@ -67,9 +67,23 @@ class BondCaisseMixin:
             "BON_LIVRAISON": "LIVRAISON_COD",
             "BON_VERSEMENT": "VERSEMENT",
         }
+        prefix_map = {
+            "BON_C": "1-PC",
+            "BON_CREDIT": "2-CR",
+            "BON_LIVRAISON": "3-PL",
+            "BON_VERSEMENT": "4-VR",
+        }
         new_pay_req = pay_req_map.get(norm_target, "CASH")
+        new_prefix = prefix_map.get(norm_target, "1-PC")
+        old_order_num = str(order_row.get("Order_Number") or "").strip()
+        new_order_num, _, _ = next_sequential_code(
+            cursor,
+            "Sales_Orders_Theoretical",
+            "Order_Number",
+            new_prefix,
+        )
         note_clean = str(reason or "").strip()
-        audit_tag = f"[Caisse Conversion {prev_type}->{norm_target} by User#{int(cashier_user_id)}]"
+        audit_tag = f"[Caisse Conversion {prev_type} ({old_order_num})->{norm_target} ({new_order_num}) by User#{int(cashier_user_id)}]"
         if note_clean:
             audit_tag = f"{audit_tag} {note_clean}"
 
@@ -77,14 +91,16 @@ class BondCaisseMixin:
             """
             UPDATE Sales_Orders_Theoretical
             SET Bond_Type = %s,
+                Order_Number = %s,
                 Payment_Method_Requested = %s,
                 Delivery_Notes = TRIM(CONCAT(COALESCE(Delivery_Notes, ''), %s)),
                 Updated_At = NOW()
             WHERE Order_ID = %s
             """,
-            (norm_target, new_pay_req, f" | {audit_tag}"[:250], int(order_row["Order_ID"])),
+            (norm_target, new_order_num, new_pay_req, f" | {audit_tag}"[:250], int(order_row["Order_ID"])),
         )
         order_row["Bond_Type"] = norm_target
+        order_row["Order_Number"] = new_order_num
         order_row["Payment_Method_Requested"] = new_pay_req
         return prev_type
 

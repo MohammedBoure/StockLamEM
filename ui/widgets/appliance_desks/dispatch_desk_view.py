@@ -380,11 +380,17 @@ class DispatchDeskWidget(QWidget):
 
     @staticmethod
     def _order_short_type(order: Dict[str, Any]) -> str:
-        b_type = str(order.get("Bond_Type") or "BON_C").upper()
-        ord_num = str(order.get("Order_Number") or "").upper()
-        if b_type == "BON_LIVRAISON" or ord_num.startswith(("3-PL", "PL-", "3-BLV", "BLV-")):
+        b_type = str(order.get("Bond_Type") or "").strip().upper()
+        if b_type == "BON_LIVRAISON":
             return "PL"
-        if b_type == "BON_CREDIT" or ord_num.startswith(("2-CR", "CR-", "2-BCR", "BCR-")):
+        if b_type == "BON_CREDIT":
+            return "CR"
+        if b_type == "BON_C":
+            return "PC"
+        ord_num = str(order.get("Order_Number") or "").upper()
+        if ord_num.startswith(("3-PL", "PL-", "3-BLV", "BLV-")):
+            return "PL"
+        if ord_num.startswith(("2-CR", "CR-", "2-BCR", "BCR-")):
             return "CR"
         return "PC"
 
