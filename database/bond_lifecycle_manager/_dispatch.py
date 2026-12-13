@@ -1,0 +1,1186 @@
+# database/bond_lifecycle_manager/_dispatch.py
+
+import logging
+import random
+import time
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import Any, Dict, List, Optional
+
+import mysql.connector
+
+from ..document_code_generator import (
+    format_invoice_number,
+    format_sequential_code,
+    next_sequential_code,
+)
+from ..serial_tracking_manager import SerialTrackingManager
+from ._common import (
+    SecurityViolationException,
+    SplitPaymentMismatchException,
+    StateCollisionException,
+    _verify_password_secret,
+    logger,
+)
+
+
+class BondDispatchMixin:
+    """Dispatch Exit Bonds, transporters, and product returns."""
+
+    # =========================================================================
+    # 4. DISPATCH DESK (مكتب إخراج السلع والمخزن - Bon de Sortie)
+    # =========================================================================
+
+    def validate_and_dispatch_serials(
+        self,
+        order_id: int,
+        invoice_id: int,
+        storekeeper_user_id: int,
+        scanned_serial_numbers: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """
+        Executes physical serial assignment and issues a Bon de Sortie (سند الخروج) at the Dispatch Desk.
+        - Uses pessimistic row-level locking (SELECT ... FOR UPDATE) on Product_Serials.
+        - Prevents double-dispatch race conditions across concurrent loading docks (StateCollisionException).
+        - Zero cash impact (strictly logistical).
+        - Activates customer warranty clock and decrements physical & theoretical batch stock.
+        """
+        if not scanned_serial_numbers:
+            raise ValueError("At least one scanned serial number is required to emit a Bon de Sortie.")
+
+        max_retries = 3
+        for attempt in range(max_retries):
+            conn = self._get_connection()
+            cursor = conn.cursor(dictionary=True)
+            try:
+                self._ensure_transporter_schema(cursor, conn)
+                self._safe_start_transaction(conn)
+
+                cursor.execute(
+                    """
+                    SELECT Order_ID, Status, Bond_Type, Client_ID
+                    FROM Sales_Orders_Theoretical
+                    WHERE Order_ID = %s
+                    FOR UPDATE
+                    """,
+                    (int(order_id),),
+                )
+                order_row = cursor.fetchone()
+                if order_row:
+                    st = order_row.get("Status")
+                    if st in ("CANCELLED", "REJECTED"):
+                        raise SecurityViolationException(
+                            f"Sortie physique non autorisée : La commande #{order_id} est annulée/rejetée ({st})."
+                        )
+
+                exit_num, exit_seq, exit_yy = next_sequential_code(
+                    cursor,
+                    "Delivery_Exit_Bonds",
+                    "Exit_Bond_Number",
+                    "BS",
+                )
+                gate_pass = format_sequential_code("GATE", exit_seq, year_2d=exit_yy)
+
+                for _attempt in range(10):
+                    try:
+                        cursor.execute(
+                            """
+                            INSERT INTO Delivery_Exit_Bonds (
+                                Exit_Bond_Number, Order_ID, Invoice_ID, Storekeeper_User_ID,
+                                Security_Gate_Pass_Barcode, Exit_Status
+                            ) VALUES (%s, %s, %s, %s, %s, 'VALIDATED_EXIT')
+                            """,
+                            (exit_num, int(order_id), int(invoice_id), int(storekeeper_user_id), gate_pass),
+                        )
+                        break
+                    except mysql.connector.Error as err:
+                        if getattr(err, "errno", None) == 1062:
+                            exit_seq += 1
+                            exit_num = format_sequential_code("BS", exit_seq, year_2d=exit_yy)
+                            gate_pass = format_sequential_code("GATE", exit_seq, year_2d=exit_yy)
+                            continue
+                        raise
+                exit_bond_id = cursor.lastrowid
+
+                seen_serials = set()
+                for scan in scanned_serial_numbers:
+                    line_id = int(scan["order_line_id"])
+                    sn_clean = SerialTrackingManager.sanitize_serial_number(scan["serial_number"])
+                    if sn_clean in seen_serials:
+                        raise StateCollisionException(f"Duplicate scan of serial '{sn_clean}' in the same exit voucher.")
+                    seen_serials.add(sn_clean)
+
+                    # Lock theoretical order line
+                    cursor.execute(
+                        """
+                        SELECT Product_ID, Quantity_Ordered, Quantity_Dispatched
+                        FROM Sales_Order_Lines_Theoretical
+                        WHERE Line_ID = %s
+                        FOR UPDATE
+                        """,
+                        (line_id,),
+                    )
+                    line = cursor.fetchone()
+                    if not line:
+                        raise ValueError(f"Order line {line_id} not found.")
+
+                    # Lock physical serial record with SELECT ... FOR UPDATE
+                    cursor.execute(
+                        """
+                        SELECT Serial_ID, Product_ID, Batch_ID, Status
+                        FROM Product_Serials
+                        WHERE Serial_Number = %s
+                        FOR UPDATE
+                        """,
+                        (sn_clean,),
+                    )
+                    serial_record = cursor.fetchone()
+
+                    if not serial_record:
+                        raise ValueError(f"Serial number '{sn_clean}' does not exist in master registry.")
+                    if serial_record["Status"] != "IN_STOCK":
+                        raise StateCollisionException(
+                            f"Serial '{sn_clean}' is not IN_STOCK (Current Status: {serial_record['Status']})."
+                        )
+                    if int(serial_record["Product_ID"]) != int(line["Product_ID"]):
+                        raise ValueError(
+                            f"Model mismatch: Serial '{sn_clean}' belongs to Product {serial_record['Product_ID']}, "
+                            f"expected Product {line['Product_ID']}."
+                        )
+
+                    serial_id = serial_record["Serial_ID"]
+                    batch_id = serial_record["Batch_ID"]
+
+                    # A. Bind serial to Delivery_Exit_Serials
+                    cursor.execute(
+                        """
+                        INSERT INTO Delivery_Exit_Serials (
+                            Exit_Bond_ID, Order_Line_ID, Product_ID, Serial_ID,
+                            Scanned_Barcode, Scanned_By_User_ID
+                        ) VALUES (%s, %s, %s, %s, %s, %s)
+                        """,
+                        (exit_bond_id, line_id, int(line["Product_ID"]), serial_id, sn_clean, int(storekeeper_user_id)),
+                    )
+
+                    # B. Update Serial Status to DISPATCHED and initiate warranty
+                    cursor.execute(
+                        """
+                        UPDATE Product_Serials
+                        SET Status = 'DISPATCHED',
+                            Customer_Warranty_Start = CURRENT_DATE(),
+                            Customer_Warranty_End = DATE_ADD(CURRENT_DATE(), INTERVAL 24 MONTH),
+                            Original_Sales_Invoice_ID = %s
+                        WHERE Serial_ID = %s
+                        """,
+                        (int(invoice_id), serial_id),
+                    )
+
+                    # C. Record Immutable Serial History
+                    cursor.execute(
+                        """
+                        INSERT INTO Product_Serial_History (
+                            Serial_ID, Previous_Status, New_Status, Voucher_Type,
+                            Voucher_ID, Changed_By_User_ID, Action_Notes
+                        ) VALUES (%s, 'IN_STOCK', 'DISPATCHED', 'BON_SORTIE', %s, %s, 'Exit Desk Physical Scan')
+                        """,
+                        (serial_id, exit_bond_id, int(storekeeper_user_id)),
+                    )
+
+                    # D. Decrement Physical & Theoretical Inventory on Batch
+                    cursor.execute(
+                        """
+                        UPDATE Inventory_Batches
+                        SET Quantity_Current = GREATEST(0, Quantity_Current - 1),
+                            Theoretical_Reserved_Qty = GREATEST(0, COALESCE(Theoretical_Reserved_Qty, 1) - 1)
+                        WHERE Batch_ID = %s
+                        """,
+                        (batch_id,),
+                    )
+
+                    # E. Increment line dispatched counter
+                    cursor.execute(
+                        """
+                        UPDATE Sales_Order_Lines_Theoretical
+                        SET Quantity_Dispatched = Quantity_Dispatched + 1
+                        WHERE Line_ID = %s
+                        """,
+                        (line_id,),
+                    )
+
+                    # F. Record Physical Exit in Stock_Movement_Log (Traçabilité)
+                    try:
+                        cursor.execute(
+                            "SELECT SUM(Quantity_Current) AS Total_Stock FROM Inventory_Batches WHERE Product_ID = %s",
+                            (int(line["Product_ID"]),),
+                        )
+                        stk_row = cursor.fetchone()
+                        stk_after = (stk_row.get("Total_Stock") if isinstance(stk_row, dict) else stk_row[0]) if stk_row else 0
+                        cursor.execute(
+                            """
+                            INSERT INTO Stock_Movement_Log (
+                                Product_ID, Batch_ID, Movement_Type, Qty_Change, Unit_Used,
+                                Notes, User_ID, Transaction_Date, Stock_After
+                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, NOW(), %s)
+                            """,
+                            (
+                                int(line["Product_ID"]),
+                                batch_id,
+                                'Sale',
+                                -1,
+                                'Pièce',
+                                f"Bon de Sortie {exit_num} - N° Série: {sn_clean} (Réf Commande #{order_id})",
+                                int(storekeeper_user_id),
+                                stk_after,
+                            ),
+                        )
+                    except Exception as log_err:
+                        logger.warning(f"Could not record Stock_Movement_Log for serial exit {sn_clean}: {log_err}")
+
+                # Update order status (if Bon de Livraison still has COD remaining, mark DISPATCHED_PENDING_COD)
+                cursor.execute(
+                    """
+                    SELECT Bond_Type FROM Sales_Orders_Theoretical WHERE Order_ID = %s
+                    """,
+                    (int(order_id),),
+                )
+                ord_row = cursor.fetchone()
+                next_status = "COMPLETED"
+                if ord_row and ord_row.get("Bond_Type") == "BON_LIVRAISON":
+                    cursor.execute(
+                        "SELECT Amount_Remaining_Credit FROM Sales_Invoices WHERE Invoice_ID = %s",
+                        (int(invoice_id),),
+                    )
+                    inv_row = cursor.fetchone()
+                    if inv_row and Decimal(str(inv_row.get("Amount_Remaining_Credit") or "0.00")) > Decimal("0.00"):
+                        next_status = "DISPATCHED_PENDING_COD"
+
+                cursor.execute(
+                    """
+                    UPDATE Sales_Orders_Theoretical
+                    SET Status = %s
+                    WHERE Order_ID = %s
+                    """,
+                    (next_status, int(order_id)),
+                )
+
+                conn.commit()
+                return {
+                    "success": True,
+                    "exit_bond_id": exit_bond_id,
+                    "exit_bond_number": exit_num,
+                    "gate_pass": gate_pass,
+                    "financial_impact": "NONE",
+                    "order_status": next_status,
+                }
+            except mysql.connector.Error as db_err:
+                conn.rollback()
+                if getattr(db_err, "errno", None) in (1213, 1205) and attempt < max_retries - 1:
+                    wait_sec = ((2 ** attempt) * 0.025) + random.uniform(0.0, 0.015)
+                    time.sleep(wait_sec)
+                    continue
+                raise
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                cursor.close()
+                if hasattr(self.db, "get_raw_connection"):
+                    conn.close()
+
+    # =========================================================================
+    # 4.1 TRANSPORTER / CHAUFFEUR MANAGEMENT & ASSIGNMENT ON BL / BON ROUGE
+    # =========================================================================
+
+    def _resolve_transporter_locked(
+        self,
+        cursor,
+        transporter_id: Optional[int] = None,
+        transporter_name: Optional[str] = None,
+        transporter_phone: Optional[str] = None,
+    ) -> tuple[Optional[int], Optional[str], Optional[str]]:
+        """Resolves transporter ID, name, and phone from DB or explicit inputs."""
+        t_id = int(transporter_id) if transporter_id else None
+        t_name = str(transporter_name or "").strip() or None
+        t_phone = str(transporter_phone or "").strip() or None
+
+        if t_id:
+            cursor.execute(
+                """
+                SELECT Transporter_ID, Full_Name, Phone
+                FROM Transporters
+                WHERE Transporter_ID = %s
+                LIMIT 1
+                """,
+                (t_id,),
+            )
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError(f"Transporteur #{t_id} introuvable.")
+            t_name = str(row.get("Full_Name") or t_name or "").strip() or None
+            if not t_phone:
+                t_phone = str(row.get("Phone") or "").strip() or None
+        return t_id, t_name, t_phone
+
+    def get_transporters(self, active_only: bool = True) -> List[Dict[str, Any]]:
+        """Returns registered transporters/drivers ordered alphabetically."""
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+                self._ensure_transporter_schema(cursor, conn)
+                where_sql = "WHERE Is_Active = 1" if active_only else ""
+                cursor.execute(
+                    f"""
+                    SELECT Transporter_ID, Full_Name, COALESCE(Phone, '') AS Phone,
+                           COALESCE(Vehicle_Info, '') AS Vehicle_Info,
+                           COALESCE(Notes, '') AS Notes, Is_Active, Created_At
+                    FROM Transporters
+                    {where_sql}
+                    ORDER BY Full_Name ASC, Transporter_ID ASC
+                    """
+                )
+                return [dict(r) for r in (cursor.fetchall() or [])]
+        except Exception as err:
+            logger.error(f"Error fetching transporters: {err}")
+            return []
+
+    def create_transporter(
+        self,
+        full_name: str,
+        phone: str = "",
+        vehicle_info: str = "",
+        notes: str = "",
+    ) -> Dict[str, Any]:
+        """Creates (or reuses by exact name) a transporter/driver record."""
+        clean_name = str(full_name or "").strip()
+        if not clean_name:
+            raise ValueError("Le nom du transporteur est obligatoire.")
+        clean_phone = str(phone or "").strip()
+        clean_vehicle = str(vehicle_info or "").strip()
+        clean_notes = str(notes or "").strip()
+
+        conn = self._get_connection()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            self._ensure_transporter_schema(cursor, conn)
+            self._safe_start_transaction(conn)
+
+            cursor.execute(
+                """
+                SELECT Transporter_ID, Full_Name, COALESCE(Phone, '') AS Phone,
+                       COALESCE(Vehicle_Info, '') AS Vehicle_Info
+                FROM Transporters
+                WHERE LOWER(TRIM(Full_Name)) = LOWER(%s)
+                LIMIT 1
+                """,
+                (clean_name,),
+            )
+            existing = cursor.fetchone()
+            if existing:
+                if clean_phone and not existing.get("Phone"):
+                    cursor.execute(
+                        "UPDATE Transporters SET Phone = %s, Is_Active = 1 WHERE Transporter_ID = %s",
+                        (clean_phone, existing["Transporter_ID"]),
+                    )
+                    existing["Phone"] = clean_phone
+                else:
+                    cursor.execute(
+                        "UPDATE Transporters SET Is_Active = 1 WHERE Transporter_ID = %s",
+                        (existing["Transporter_ID"],),
+                    )
+                conn.commit()
+                return dict(existing)
+
+            cursor.execute(
+                """
+                INSERT INTO Transporters (Full_Name, Phone, Vehicle_Info, Notes, Is_Active)
+                VALUES (%s, %s, %s, %s, 1)
+                """,
+                (clean_name, clean_phone or None, clean_vehicle or None, clean_notes or None),
+            )
+            new_id = cursor.lastrowid
+            conn.commit()
+            return {
+                "Transporter_ID": new_id,
+                "Full_Name": clean_name,
+                "Phone": clean_phone,
+                "Vehicle_Info": clean_vehicle,
+                "Notes": clean_notes,
+                "Is_Active": 1,
+            }
+        except Exception as err:
+            conn.rollback()
+            logger.error(f"Error creating transporter: {err}")
+            raise
+        finally:
+            cursor.close()
+            if hasattr(self.db, "get_raw_connection"):
+                conn.close()
+
+    def assign_transporter_to_bon(
+        self,
+        order_id: int,
+        transporter_id: Optional[int] = None,
+        transporter_name: Optional[str] = None,
+        transporter_phone: Optional[str] = None,
+        user_id: int = 1,
+        exit_bond_id: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Assigns or updates the transporter/driver on an order (BL / Bon) and its
+        associated exit bond (Bon Rouge / Bon de Sortie) without re-scanning items
+        or modifying stock.
+        """
+        conn = self._get_connection()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            self._ensure_transporter_schema(cursor, conn)
+            self._safe_start_transaction(conn)
+
+            cursor.execute(
+                """
+                SELECT Order_ID, Order_Number, Bond_Type, Status
+                FROM Sales_Orders_Theoretical
+                WHERE Order_ID = %s
+                FOR UPDATE
+                """,
+                (int(order_id),),
+            )
+            order_row = cursor.fetchone()
+            if not order_row:
+                raise ValueError(f"Bon #{order_id} introuvable.")
+
+            t_id, t_name, t_phone = self._resolve_transporter_locked(
+                cursor,
+                transporter_id=transporter_id,
+                transporter_name=transporter_name,
+                transporter_phone=transporter_phone,
+            )
+            if not t_id and not t_name:
+                raise ValueError("Veuillez sélectionner ou saisir un transporteur.")
+
+            cursor.execute(
+                """
+                UPDATE Sales_Orders_Theoretical
+                SET Transporter_ID = %s,
+                    Transporter_Name = %s,
+                    Transporter_Phone = %s,
+                    Updated_At = NOW()
+                WHERE Order_ID = %s
+                """,
+                (t_id, t_name, t_phone, int(order_id)),
+            )
+
+            target_exit_id = int(exit_bond_id) if exit_bond_id else None
+            if not target_exit_id:
+                cursor.execute(
+                    """
+                    SELECT Exit_Bond_ID
+                    FROM Delivery_Exit_Bonds
+                    WHERE Order_ID = %s AND Exit_Status = 'VALIDATED_EXIT'
+                    ORDER BY Exit_Bond_ID DESC
+                    LIMIT 1
+                    """,
+                    (int(order_id),),
+                )
+                deb_row = cursor.fetchone()
+                if deb_row:
+                    target_exit_id = int(deb_row["Exit_Bond_ID"])
+
+            if target_exit_id:
+                cursor.execute(
+                    """
+                    UPDATE Delivery_Exit_Bonds
+                    SET Transporter_ID = %s,
+                        Transporter_Name = %s,
+                        Transporter_Phone = %s,
+                        Transporter_Assigned_At = NOW(),
+                        Transporter_Assigned_By_User_ID = %s
+                    WHERE Exit_Bond_ID = %s
+                    """,
+                    (t_id, t_name, t_phone, int(user_id), target_exit_id),
+                )
+
+            conn.commit()
+            return {
+                "success": True,
+                "order_id": int(order_id),
+                "order_number": order_row.get("Order_Number"),
+                "exit_bond_id": target_exit_id,
+                "transporter_id": t_id,
+                "transporter_name": t_name or "",
+                "transporter_phone": t_phone or "",
+            }
+        except Exception as err:
+            conn.rollback()
+            logger.error(f"Error assigning transporter to bon #{order_id}: {err}")
+            raise
+        finally:
+            cursor.close()
+            if hasattr(self.db, "get_raw_connection"):
+                conn.close()
+
+    def validate_and_dispatch_items(
+        self,
+        order_id: int,
+        invoice_id: int,
+        storekeeper_user_id: int,
+        scanned_items: List[Dict[str, Any]],
+        exit_doc_type: str = "BON_SORTIE",
+        force_admin_exit: bool = False,
+        admin_user_id: Optional[int] = None,
+        admin_pin_or_pwd: str = "",
+        force_reason: str = "",
+        transporter_id: Optional[int] = None,
+        transporter_name: Optional[str] = None,
+        transporter_phone: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Dispatches physical items for a confirmed order at Sortie Magasin and issues either
+        a 'Bon de Sortie' (BON_SORTIE) or a 'Bon Rouge' (BON_ROUGE).
+        Supports BOTH:
+          - Product / Réf barcode tracking (decrements Inventory_Batches FIFO for Product_ID)
+          - Unique Serial Number tracking (when scanned_code matches an IN_STOCK Product_Serials row)
+          - Admin-authorized forced physical exit (`force_admin_exit=True`) requiring valid
+            Administrator credentials and explicit authorization permission.
+        """
+        if not force_admin_exit and not scanned_items:
+            raise ValueError("Au moins un article scanné est requis pour valider la sortie.")
+
+        norm_doc_type = str(exit_doc_type or "BON_SORTIE").strip().upper()
+        if norm_doc_type not in ("BON_SORTIE", "BON_ROUGE"):
+            norm_doc_type = "BON_SORTIE"
+
+        max_retries = 3
+        for attempt in range(max_retries):
+            conn = self._get_connection()
+            cursor = conn.cursor(dictionary=True)
+            try:
+                self._ensure_transporter_schema(cursor, conn)
+                self._safe_start_transaction(conn)
+
+                admin_username = None
+                if force_admin_exit:
+                    if not admin_user_id or not str(admin_pin_or_pwd or "").strip():
+                        raise SecurityViolationException(
+                            "Authentification Administrateur requise pour forcer la sortie physique."
+                        )
+                    cursor.execute(
+                        """
+                        SELECT User_ID, Username, Password, Role, Permissions
+                        FROM Users
+                        WHERE User_ID = %s AND Is_Active = 1
+                        """,
+                        (int(admin_user_id),),
+                    )
+                    admin = cursor.fetchone()
+                    if not admin:
+                        raise SecurityViolationException("Compte Administrateur introuvable ou inactif.")
+
+                    perms_raw = admin.get("Permissions") or {}
+                    if isinstance(perms_raw, str):
+                        import json
+                        try:
+                            perms_raw = json.loads(perms_raw)
+                        except Exception:
+                            perms_raw = {}
+
+                    allowed_keys = (
+                        "tab_desk_dispatch_force_auth",
+                        "tab_inv_stock_auth",
+                        "tab_desk_credit_auth",
+                        "CREDIT_ADMIN_AUTHORIZE",
+                    )
+                    has_force_perm = bool(
+                        isinstance(perms_raw, dict) and any(bool(perms_raw.get(k)) for k in allowed_keys)
+                    )
+                    if not has_force_perm:
+                        raise SecurityViolationException(
+                            "Sortie forcée refusée : ce compte ne dispose pas de la permission Administrateur requise."
+                        )
+
+                    stored_pwd = admin.get("Password") or admin.get("Password_Hash") or ""
+                    if not _verify_password_secret(str(admin_pin_or_pwd), stored_pwd):
+                        raise SecurityViolationException("Mot de passe / PIN Administrateur invalide.")
+                    admin_username = str(admin.get("Username") or f"User#{admin_user_id}")
+
+                cursor.execute(
+                    """
+                    SELECT Order_ID, Order_Number, Status, Bond_Type, Client_ID
+                    FROM Sales_Orders_Theoretical
+                    WHERE Order_ID = %s
+                    FOR UPDATE
+                    """,
+                    (int(order_id),),
+                )
+                order_row = cursor.fetchone()
+                if not order_row:
+                    raise ValueError(f"Bon #{order_id} introuvable.")
+                st = str(order_row.get("Status") or "")
+                b_type_row = str(order_row.get("Bond_Type") or "").upper()
+                if b_type_row == "BON_VERSEMENT":
+                    raise SecurityViolationException(
+                        f"Sortie physique non autorisée : Un Bon Versement (#{order_id}) ne passe pas par la sortie magasin."
+                    )
+                if st in ("CANCELLED", "REJECTED"):
+                    raise SecurityViolationException(
+                        f"Sortie physique non autorisée : La commande #{order_id} est annulée/rejetée ({st})."
+                    )
+
+                items_to_dispatch = list(scanned_items or [])
+                if force_admin_exit and not items_to_dispatch:
+                    cursor.execute(
+                        """
+                        SELECT Line_ID, Product_ID, Quantity_Ordered, Quantity_Dispatched
+                        FROM Sales_Order_Lines_Theoretical
+                        WHERE Order_ID = %s
+                        FOR UPDATE
+                        """,
+                        (int(order_id),),
+                    )
+                    for l_row in cursor.fetchall() or []:
+                        rem_q = max(0, int(l_row.get("Quantity_Ordered") or 0) - int(l_row.get("Quantity_Dispatched") or 0))
+                        for _ in range(rem_q):
+                            items_to_dispatch.append(
+                                {
+                                    "order_line_id": int(l_row["Line_ID"]),
+                                    "product_id": int(l_row["Product_ID"]),
+                                    "scanned_code": "FORCE_ADMIN_EXIT",
+                                }
+                            )
+                if not items_to_dispatch:
+                    raise ValueError("Aucun article restant à sortir pour ce bon.")
+
+                # Resolve valid Invoice_ID if not provided
+                resolved_inv_id = int(invoice_id or 0)
+                if resolved_inv_id <= 0:
+                    cursor.execute(
+                        "SELECT Invoice_ID FROM Sales_Invoices WHERE Order_ID = %s AND Status != 'Cancelled' ORDER BY Invoice_ID DESC LIMIT 1",
+                        (int(order_id),),
+                    )
+                    inv_lookup = cursor.fetchone()
+                    resolved_inv_id = int(inv_lookup["Invoice_ID"]) if inv_lookup else int(order_id)
+
+                prefix = "BRG" if norm_doc_type == "BON_ROUGE" else "BS"
+                exit_num = f"{prefix}-{datetime.now().strftime('%Y%m%d')}-{order_id}-{int(datetime.now().timestamp() * 1000) % 10000:04d}"
+                gate_pass = f"GATE-{hashlib.sha1(exit_num.encode('utf-8')).hexdigest()[:12].upper()}"
+                doc_label = "Bon Rouge" if norm_doc_type == "BON_ROUGE" else "Bon de Sortie"
+                clean_reason = str(force_reason or "").strip() or "Sortie physique forcée par Administrateur"
+                logistics_note = f"Type: {norm_doc_type} ({doc_label})"
+                if force_admin_exit:
+                    logistics_note += f" | SORTIE FORCÉE ADMIN ({admin_username}, ID:{admin_user_id}) : {clean_reason}"
+
+                t_id, t_name, t_phone = self._resolve_transporter_locked(
+                    cursor,
+                    transporter_id=transporter_id,
+                    transporter_name=transporter_name,
+                    transporter_phone=transporter_phone,
+                )
+
+                cursor.execute(
+                    """
+                    INSERT INTO Delivery_Exit_Bonds (
+                        Exit_Bond_Number, Order_ID, Invoice_ID, Storekeeper_User_ID,
+                        Security_Gate_Pass_Barcode, Exit_Status,
+                        Transporter_ID, Transporter_Name, Transporter_Phone,
+                        Transporter_Assigned_At, Transporter_Assigned_By_User_ID,
+                        Logistics_Notes
+                    ) VALUES (%s, %s, %s, %s, %s, 'VALIDATED_EXIT', %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        exit_num,
+                        int(order_id),
+                        resolved_inv_id,
+                        int(storekeeper_user_id),
+                        gate_pass,
+                        t_id,
+                        t_name,
+                        t_phone,
+                        datetime.now() if (t_id or t_name) else None,
+                        int(storekeeper_user_id) if (t_id or t_name) else None,
+                        logistics_note,
+                    ),
+                )
+                exit_bond_id = cursor.lastrowid
+
+                seen_serials = set()
+                for scan in items_to_dispatch:
+                    line_id = int(scan["order_line_id"])
+                    code_raw = str(scan.get("scanned_code") or scan.get("serial_number") or "").strip()
+                    is_forced_item = force_admin_exit and code_raw.upper() in ("", "FORCE_ADMIN_EXIT")
+                    sn_clean = "" if is_forced_item else (SerialTrackingManager.sanitize_serial_number(code_raw) if code_raw else "")
+
+                    cursor.execute(
+                        """
+                        SELECT Line_ID, Product_ID, Quantity_Ordered, Quantity_Dispatched, Unit_Price_TTC
+                        FROM Sales_Order_Lines_Theoretical
+                        WHERE Line_ID = %s
+                        FOR UPDATE
+                        """,
+                        (line_id,),
+                    )
+                    line = cursor.fetchone()
+                    if not line:
+                        raise ValueError(f"Ligne de commande #{line_id} introuvable.")
+
+                    prod_id = int(line["Product_ID"])
+                    unit_sale_ttc = Decimal(str(line.get("Unit_Price_TTC") or "0.00")).quantize(Decimal("0.01"))
+
+                    # Check if scanned code is a registered unique serial in Product_Serials
+                    serial_record = None
+                    if sn_clean:
+                        cursor.execute(
+                            """
+                            SELECT Serial_ID, Product_ID, Batch_ID, Status
+                            FROM Product_Serials
+                            WHERE Serial_Number = %s
+                            FOR UPDATE
+                            """,
+                            (sn_clean,),
+                        )
+                        serial_record = cursor.fetchone()
+
+                    if serial_record:
+                        if sn_clean in seen_serials:
+                            raise StateCollisionException(f"Double scan du N° de Série '{sn_clean}' sur le même bon.")
+                        seen_serials.add(sn_clean)
+                        if serial_record["Status"] != "IN_STOCK":
+                            raise StateCollisionException(
+                                f"N° de Série '{sn_clean}' non disponible en stock (Statut: {serial_record['Status']})."
+                            )
+                        if int(serial_record["Product_ID"]) != prod_id:
+                            raise ValueError(
+                                f"Incohérence modèle : le N° de Série '{sn_clean}' appartient au produit #{serial_record['Product_ID']}, attendu #{prod_id}."
+                            )
+
+                        serial_id = serial_record["Serial_ID"]
+                        batch_id = serial_record["Batch_ID"]
+
+                        cursor.execute(
+                            """
+                            INSERT INTO Delivery_Exit_Serials (
+                                Exit_Bond_ID, Order_Line_ID, Product_ID, Serial_ID,
+                                Scanned_Barcode, Scanned_By_User_ID
+                            ) VALUES (%s, %s, %s, %s, %s, %s)
+                            """,
+                            (exit_bond_id, line_id, prod_id, serial_id, sn_clean, int(storekeeper_user_id)),
+                        )
+                        cursor.execute(
+                            """
+                            UPDATE Product_Serials
+                            SET Status = 'DISPATCHED',
+                                Customer_Warranty_Start = CURRENT_DATE(),
+                                Customer_Warranty_End = DATE_ADD(CURRENT_DATE(), INTERVAL 24 MONTH),
+                                Original_Sales_Invoice_ID = %s
+                            WHERE Serial_ID = %s
+                            """,
+                            (resolved_inv_id, serial_id),
+                        )
+                        cursor.execute(
+                            """
+                            INSERT INTO Product_Serial_History (
+                                Serial_ID, Previous_Status, New_Status, Voucher_Type,
+                                Voucher_ID, Changed_By_User_ID, Action_Notes
+                            ) VALUES (%s, 'IN_STOCK', 'DISPATCHED', 'BON_SORTIE', %s, %s, %s)
+                            """,
+                            (serial_id, exit_bond_id, int(storekeeper_user_id), f"{doc_label} Scan"),
+                        )
+                        cursor.execute(
+                            """
+                            UPDATE Inventory_Batches
+                            SET Quantity_Current = GREATEST(0, Quantity_Current - 1),
+                                Theoretical_Reserved_Qty = GREATEST(0, COALESCE(Theoretical_Reserved_Qty, 1) - 1)
+                            WHERE Batch_ID = %s
+                            """,
+                            (batch_id,),
+                        )
+                        note_detail = f"{doc_label} {exit_num} - N° Série: {sn_clean} (Réf Commande #{order_id} | Prix: {unit_sale_ttc} DA)"
+                    else:
+                        # Product / Réf barcode tracking: decrement FIFO batch for Product_ID
+                        cursor.execute(
+                            """
+                            SELECT Batch_ID, Quantity_Current, COALESCE(Theoretical_Reserved_Qty, 0) AS Theoretical_Reserved_Qty
+                            FROM Inventory_Batches
+                            WHERE Product_ID = %s AND Quantity_Current > 0
+                            ORDER BY Batch_ID ASC
+                            LIMIT 1
+                            FOR UPDATE
+                            """,
+                            (prod_id,),
+                        )
+                        batch_row = cursor.fetchone()
+                        batch_id = int(batch_row["Batch_ID"]) if batch_row else None
+                        if batch_id is not None:
+                            cursor.execute(
+                                """
+                                UPDATE Inventory_Batches
+                                SET Quantity_Current = GREATEST(0, Quantity_Current - 1),
+                                    Theoretical_Reserved_Qty = GREATEST(0, COALESCE(Theoretical_Reserved_Qty, 1) - 1)
+                                WHERE Batch_ID = %s
+                                """,
+                                (batch_id,),
+                            )
+                        if is_forced_item:
+                            note_detail = (
+                                f"{doc_label} {exit_num} - [SORTIE FORCÉE ADMIN: {admin_username}] "
+                                f"{clean_reason} (Réf Commande #{order_id} | Prix: {unit_sale_ttc} DA)"
+                            )
+                        else:
+                            note_detail = f"{doc_label} {exit_num} - Code: {code_raw or 'REF'} (Réf Commande #{order_id} | Prix: {unit_sale_ttc} DA)"
+
+                    cursor.execute(
+                        """
+                        UPDATE Sales_Order_Lines_Theoretical
+                        SET Quantity_Dispatched = Quantity_Dispatched + 1
+                        WHERE Line_ID = %s
+                        """,
+                        (line_id,),
+                    )
+
+                    # Record Physical Exit in Stock_Movement_Log (Traçabilité)
+                    try:
+                        cursor.execute(
+                            "SELECT COALESCE(SUM(Quantity_Current), 0) AS Total_Stock FROM Inventory_Batches WHERE Product_ID = %s",
+                            (prod_id,),
+                        )
+                        stk_row = cursor.fetchone()
+                        stk_after = (stk_row.get("Total_Stock") if isinstance(stk_row, dict) else stk_row[0]) if stk_row else 0
+                        cursor.execute(
+                            """
+                            INSERT INTO Stock_Movement_Log (
+                                Product_ID, Batch_ID, Movement_Type, Qty_Change, Unit_Used,
+                                Notes, User_ID, Transaction_Date, Stock_After
+                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, NOW(), %s)
+                            """,
+                            (
+                                prod_id,
+                                batch_id,
+                                "Sale",
+                                -1,
+                                "Pièce",
+                                note_detail,
+                                int(storekeeper_user_id),
+                                stk_after,
+                            ),
+                        )
+                    except Exception as log_err:
+                        logger.warning(f"Could not record Stock_Movement_Log for item exit {code_raw}: {log_err}")
+
+                # Check if all order lines are fully dispatched
+                cursor.execute(
+                    """
+                    SELECT SUM(GREATEST(0, Quantity_Ordered - Quantity_Dispatched)) AS Remaining_Units
+                    FROM Sales_Order_Lines_Theoretical
+                    WHERE Order_ID = %s
+                    """,
+                    (int(order_id),),
+                )
+                rem_row = cursor.fetchone()
+                rem_units = int((rem_row.get("Remaining_Units") if isinstance(rem_row, dict) else rem_row[0]) or 0) if rem_row else 0
+
+                if rem_units > 0:
+                    next_status = "PARTIALLY_DISPATCHED"
+                else:
+                    next_status = "COMPLETED"
+                    if order_row.get("Bond_Type") == "BON_LIVRAISON":
+                        cursor.execute(
+                            "SELECT Amount_Remaining_Credit FROM Sales_Invoices WHERE Invoice_ID = %s",
+                            (resolved_inv_id,),
+                        )
+                        inv_row = cursor.fetchone()
+                        if inv_row and Decimal(str(inv_row.get("Amount_Remaining_Credit") or "0.00")) > Decimal("0.00"):
+                            next_status = "DISPATCHED_PENDING_COD"
+
+                if t_id or t_name:
+                    cursor.execute(
+                        """
+                        UPDATE Sales_Orders_Theoretical
+                        SET Status = %s,
+                            Transporter_ID = %s,
+                            Transporter_Name = %s,
+                            Transporter_Phone = %s,
+                            Updated_At = NOW()
+                        WHERE Order_ID = %s
+                        """,
+                        (next_status, t_id, t_name, t_phone, int(order_id)),
+                    )
+                else:
+                    cursor.execute(
+                        """
+                        UPDATE Sales_Orders_Theoretical
+                        SET Status = %s, Updated_At = NOW()
+                        WHERE Order_ID = %s
+                        """,
+                        (next_status, int(order_id)),
+                    )
+
+                conn.commit()
+                return {
+                    "success": True,
+                    "exit_bond_id": exit_bond_id,
+                    "exit_bond_number": exit_num,
+                    "exit_doc_type": norm_doc_type,
+                    "gate_pass": gate_pass,
+                    "financial_impact": "NONE",
+                    "order_status": next_status,
+                    "transporter_id": t_id,
+                    "transporter_name": t_name or "",
+                    "transporter_phone": t_phone or "",
+                }
+            except mysql.connector.Error as db_err:
+                conn.rollback()
+                if getattr(db_err, "errno", None) in (1213, 1205) and attempt < max_retries - 1:
+                    wait_sec = ((2 ** attempt) * 0.025) + random.uniform(0.0, 0.015)
+                    time.sleep(wait_sec)
+                    continue
+                raise
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                cursor.close()
+                if hasattr(self.db, "get_raw_connection"):
+                    conn.close()
+
+    # =========================================================================
+    # 5. BON DE RETOUR & VERSEMENT VIRTUEL (إرجاع السلع مع حماية سيولة الصندوق)
+    # =========================================================================
+
+    def process_bon_retour(
+        self,
+        original_invoice_id: int,
+        client_id: int,
+        received_by_user_id: int,
+        return_reason: str,
+        returned_serials: List[Dict[str, Any]],
+        verify_dispatched_on_invoice: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Processes a Bon de Retour (سند إرجاع) and issues a Versement Virtuel into the customer's wallet.
+        - Verifies that each returned serial was actually dispatched on the referenced invoice (prevents Serial Swap Fraud).
+        - Updates physical serial state based on inspection:
+          - LIKE_NEW_RESTOCK / MINOR_BLEMISH_RESTOCK -> IN_STOCK (and increments batch Quantity_Current)
+          - DEFECTIVE_NEEDS_SAV -> IN_SAV
+          - SCRAP_TOTAL_LOSS -> SCRAPPED
+        - Strictly credits Client_Wallets (RETURN_VIRTUAL_CREDIT) with ZERO impact on physical Caisse (Δ Till_Balance = 0.00 DA).
+        """
+        if not returned_serials:
+            raise ValueError("Bon de Retour requires at least one returned serial item.")
+
+        conn = self._get_connection()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            self._safe_start_transaction(conn)
+
+            total_return_val = sum(
+                Decimal(str(item["unit_credit_value"])).quantize(Decimal("0.01"))
+                for item in returned_serials
+            )
+            ret_num, ret_seq, ret_yy = next_sequential_code(
+                cursor,
+                "Return_Bonds",
+                "Return_Bond_Number",
+                "BR-RET",
+            )
+
+            for _attempt in range(10):
+                try:
+                    cursor.execute(
+                        """
+                        INSERT INTO Return_Bonds (
+                            Return_Bond_Number, Original_Invoice_ID, Client_ID,
+                            Received_By_User_ID, Return_Reason, Total_Return_Value, Return_Status
+                        ) VALUES (%s, %s, %s, %s, %s, %s, 'APPROVED_VIRTUAL_CREDITED')
+                        """,
+                        (
+                            ret_num,
+                            int(original_invoice_id),
+                            int(client_id),
+                            int(received_by_user_id),
+                            return_reason,
+                            total_return_val,
+                        ),
+                    )
+                    break
+                except mysql.connector.Error as err:
+                    if getattr(err, "errno", None) == 1062:
+                        ret_seq += 1
+                        ret_num = format_sequential_code("BR-RET", ret_seq, year_2d=ret_yy)
+                        continue
+                    raise
+            return_bond_id = cursor.lastrowid
+
+            for item in returned_serials:
+                sn_clean = SerialTrackingManager.sanitize_serial_number(item["serial_number"])
+                condition = item.get("inspection_condition", "LIKE_NEW_RESTOCK")
+                unit_val = Decimal(str(item["unit_credit_value"])).quantize(Decimal("0.01"))
+
+                cursor.execute(
+                    """
+                    SELECT Serial_ID, Product_ID, Batch_ID, Status, Original_Sales_Invoice_ID
+                    FROM Product_Serials
+                    WHERE Serial_Number = %s
+                    FOR UPDATE
+                    """,
+                    (sn_clean,),
+                )
+                s_row = cursor.fetchone()
+                if not s_row:
+                    raise SecurityViolationException(f"Returned serial '{sn_clean}' does not exist in registry.")
+
+                if verify_dispatched_on_invoice and s_row.get("Original_Sales_Invoice_ID") is not None:
+                    if int(s_row["Original_Sales_Invoice_ID"]) != int(original_invoice_id):
+                        raise SecurityViolationException(
+                            f"Serial mismatch: Serial '{sn_clean}' was never dispatched on Invoice #{original_invoice_id}."
+                        )
+
+                if condition in ("LIKE_NEW_RESTOCK", "MINOR_BLEMISH_RESTOCK"):
+                    new_serial_status = "IN_STOCK"
+                    cursor.execute(
+                        """
+                        UPDATE Inventory_Batches
+                        SET Quantity_Current = Quantity_Current + 1
+                        WHERE Batch_ID = %s
+                        """,
+                        (s_row["Batch_ID"],),
+                    )
+                    # Record Return in Stock_Movement_Log (Traçabilité)
+                    try:
+                        ret_prod_id = int(s_row["Product_ID"])
+                        cursor.execute(
+                            "SELECT SUM(Quantity_Current) AS Total_Stock FROM Inventory_Batches WHERE Product_ID = %s",
+                            (ret_prod_id,),
+                        )
+                        stk_row = cursor.fetchone()
+                        stk_after = (
+                            (stk_row.get("Total_Stock") if isinstance(stk_row, dict) else stk_row[0])
+                            if stk_row
+                            else 0
+                        )
+                        cursor.execute(
+                            """
+                            INSERT INTO Stock_Movement_Log (
+                                Product_ID, Batch_ID, Movement_Type, Qty_Change, Unit_Used,
+                                Notes, User_ID, Transaction_Date, Stock_After
+                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, NOW(), %s)
+                            """,
+                            (
+                                ret_prod_id,
+                                s_row["Batch_ID"],
+                                'Sale_Return',
+                                1,
+                                'Pièce',
+                                f"Bon de Retour {ret_num} - N° Série: {sn_clean}",
+                                int(received_by_user_id),
+                                stk_after,
+                            ),
+                        )
+                    except Exception as log_err:
+                        logger.warning(f"Could not record Stock_Movement_Log for return {sn_clean}: {log_err}")
+                elif condition == "DEFECTIVE_NEEDS_SAV":
+                    new_serial_status = "IN_SAV"
+                else:
+                    new_serial_status = "SCRAPPED"
+
+                cursor.execute(
+                    """
+                    UPDATE Product_Serials
+                    SET Status = %s, Last_Inspected_At = CURRENT_TIMESTAMP
+                    WHERE Serial_ID = %s
+                    """,
+                    (new_serial_status, s_row["Serial_ID"]),
+                )
+
+                cursor.execute(
+                    """
+                    INSERT INTO Return_Bond_Serials (
+                        Return_Bond_ID, Serial_ID, Inspection_Condition, Unit_Credit_Value, Target_Batch_ID
+                    ) VALUES (%s, %s, %s, %s, %s)
+                    """,
+                    (return_bond_id, s_row["Serial_ID"], condition, unit_val, s_row["Batch_ID"]),
+                )
+
+                cursor.execute(
+                    """
+                    INSERT INTO Product_Serial_History (
+                        Serial_ID, Previous_Status, New_Status, Voucher_Type,
+                        Voucher_ID, Changed_By_User_ID, Action_Notes
+                    ) VALUES (%s, %s, %s, 'BON_RETOUR', %s, %s, %s)
+                    """,
+                    (
+                        s_row["Serial_ID"],
+                        s_row["Status"],
+                        new_serial_status,
+                        return_bond_id,
+                        int(received_by_user_id),
+                        f"Return condition: {condition}",
+                    ),
+                )
+
+            # Issue Versement Virtuel into Client_Wallets (ZERO physical cash drawer impact!)
+            wallet = self._get_or_create_wallet_locked(cursor, client_id)
+            bal_before = wallet["Current_Balance"]
+            bal_after = (bal_before + total_return_val).quantize(Decimal("0.01"))
+            virt_after = (wallet["Virtual_Credit_Balance"] + total_return_val).quantize(Decimal("0.01"))
+
+            cursor.execute(
+                """
+                INSERT INTO Client_Wallet_Transactions (
+                    Wallet_ID, Client_ID, Transaction_Type, Amount,
+                    Balance_Before, Balance_After, Source_Document_Type,
+                    Source_Document_ID, Authorized_By_User_ID,
+                    Affects_Physical_Caisse, Transaction_Notes
+                ) VALUES (%s, %s, 'RETURN_VIRTUAL_CREDIT', %s, %s, %s, 'BON_RETOUR', %s, %s, FALSE, %s)
+                """,
+                (
+                    wallet["Wallet_ID"],
+                    int(client_id),
+                    total_return_val,
+                    bal_before,
+                    bal_after,
+                    return_bond_id,
+                    int(received_by_user_id),
+                    f"Versement Virtuel sur Bon de Retour {ret_num}",
+                ),
+            )
+            wallet_tx_id = cursor.lastrowid
+
+            cursor.execute(
+                """
+                UPDATE Client_Wallets
+                SET Current_Balance = %s,
+                    Virtual_Credit_Balance = %s,
+                    Total_Lifetime_Credited = COALESCE(Total_Lifetime_Credited, 0.00) + %s,
+                    Last_Transaction_At = CURRENT_TIMESTAMP
+                WHERE Wallet_ID = %s
+                """,
+                (bal_after, virt_after, total_return_val, wallet["Wallet_ID"]),
+            )
+
+            cursor.execute(
+                """
+                UPDATE Return_Bonds
+                SET Wallet_Credit_Transaction_ID = %s
+                WHERE Return_Bond_ID = %s
+                """,
+                (wallet_tx_id, return_bond_id),
+            )
+
+            conn.commit()
+            return {
+                "success": True,
+                "return_bond_id": return_bond_id,
+                "return_bond_number": ret_num,
+                "wallet_transaction_id": wallet_tx_id,
+                "credited_virtual_amount": float(total_return_val),
+                "new_wallet_balance": float(bal_after),
+                "physical_till_delta": 0.0,
+            }
+        except Exception as err:
+            conn.rollback()
+            logger.error(f"Error processing Bon de Retour: {err}")
+            raise
+        finally:
+            cursor.close()
+            if hasattr(self.db, "get_raw_connection"):
+                conn.close()
+
