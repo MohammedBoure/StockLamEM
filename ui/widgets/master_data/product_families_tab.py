@@ -56,14 +56,16 @@ class ProductFamiliesTab(QWidget):
         self.table = QTableWidget()
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
         # "ID" موجود برمجياً في العمود 0 ولكن سيتم إخفاؤه عن المستخدم
-        self.table.setColumnCount(2)
-        self.table.setHorizontalHeaderLabels(["ID", "Nom de la Famille"])
+        self.table.setColumnCount(3)
+        self.table.setHorizontalHeaderLabels(["ID", "Nom de la Famille", "SPLITE"])
         
         # 1. تفعيل الترتيب عند الضغط على العناوين
         self.table.setSortingEnabled(True)
         self.table.horizontalHeader().setSectionsClickable(True)
         
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setDefaultSectionSize(40)
@@ -104,9 +106,15 @@ class ProductFamiliesTab(QWidget):
         self.table.setHorizontalHeaderLabels([
             tr("master_data.families.headers.id"),
             tr("master_data.families.headers.name"),
+            tr("master_data.families.headers.split"),
         ])
         self.btn_edit.setText(tr("master_data.families.btn_edit"))
         self.btn_delete.setText(tr("master_data.families.btn_delete"))
+        if hasattr(self, "manager"):
+            try:
+                self.load_data()
+            except Exception:
+                pass
 
     def _create_centered_item(self, text, is_numeric=False):
         """دالة مساعدة لإنشاء عنصر جدول محاذى للمركز مع دعم الترتيب الرقمي."""
@@ -155,6 +163,15 @@ class ProductFamiliesTab(QWidget):
                 # 1. Nom de la Famille
                 self.table.setItem(row, 1, self._create_centered_item(item.get('Family_Name', '')))
 
+                # 2. SPLITE status
+                raw_split = item.get('Is_Split')
+                is_split = (bool(int(raw_split)) if isinstance(raw_split, (int, float)) or (isinstance(raw_split, str) and raw_split.isdigit()) else bool(raw_split)) and str(raw_split).strip().lower() not in ("false", "no", "non")
+                split_text = tr("master_data.families.val_split_yes") if is_split else tr("master_data.families.val_split_no")
+                split_item = self._create_centered_item(split_text)
+                if is_split:
+                    split_item.setForeground(Qt.darkGreen)
+                self.table.setItem(row, 2, split_item)
+
             # إعادة تفعيل الترتيب
             self.table.setSortingEnabled(True)
         except Exception as e:
@@ -165,8 +182,14 @@ class ProductFamiliesTab(QWidget):
         dialog = ProductFamilyDialog(parent=self)
         if dialog.exec():
             new_data = dialog.get_data()
+            if not new_data:
+                return
             try:
-                self.manager.families.add_family(new_data['Family_Name'])
+                is_split = bool(new_data.get('Is_Split', False))
+                try:
+                    self.manager.families.add_family(new_data['Family_Name'], is_split=is_split)
+                except TypeError:
+                    self.manager.families.add_family(new_data['Family_Name'])
                 self.load_data()
             except Exception as e:
                 QMessageBox.critical(self, tr("master_data.families.title_error"), tr("master_data.families.msg_add_fail", error=e))
@@ -183,9 +206,18 @@ class ProductFamiliesTab(QWidget):
         
         if dialog.exec():
             new_data = dialog.get_data()
+            if not new_data:
+                return
             try:
-                # تحديث الاسم باستخدام الدالة الأصلية
-                self.manager.families.update_family(item_data['Family_ID'], new_data['Family_Name'])
+                is_split = bool(new_data.get('Is_Split', False))
+                try:
+                    self.manager.families.update_family(
+                        item_data['Family_ID'],
+                        new_data['Family_Name'],
+                        is_split=is_split,
+                    )
+                except TypeError:
+                    self.manager.families.update_family(item_data['Family_ID'], new_data['Family_Name'])
                 self.load_data()
             except Exception as e:
                 QMessageBox.critical(self, tr("master_data.families.title_error"), tr("master_data.families.msg_edit_fail", error=e))

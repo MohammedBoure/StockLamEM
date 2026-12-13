@@ -1044,6 +1044,8 @@
       "msg_load_error": "Impossible de charger les produits :\n{error}",
       "msg_no_form_data": "Aucune donnée reçue du formulaire.",
       "msg_add_db_fail": "Échec de l'ajout en base de données.",
+      "title_split_success": "Produits créés (SPLITE)",
+      "msg_split_created": "Les deux produits ont été ajoutés pour la famille SPLITE :\n• {int_name} ({int_bc})\n• {ext_name} ({ext_bc})",
       "msg_add_fail": "Échec de l'ajout : {error}",
       "msg_select_edit": "Veuillez sélectionner un produit à modifier.",
       "msg_no_product_data": "Données du produit non disponibles.",
@@ -1066,8 +1068,11 @@
       "btn_delete": "Supprimer",
       "headers": {
         "id": "ID",
-        "name": "Nom de la Famille"
+        "name": "Nom de la Famille",
+        "split": "SPLITE"
       },
+      "val_split_yes": "SPLITE (INT / EXT)",
+      "val_split_no": "Standard",
       "msg_add_fail": "Échec de l'ajout : {error}",
       "msg_edit_fail": "Échec de la modification : {error}",
       "msg_select_delete": "Veuillez sélectionner une famille à supprimer.",
@@ -1437,7 +1442,8 @@
         "lbl_temp": "Conditions Température :",
         "lbl_automate": "Automate Préféré :",
         "lbl_alerts": "Alertes :",
-        "err_name_required": "Le nom du produit est obligatoire."
+        "err_name_required": "Le nom du produit est obligatoire.",
+        "split_preview": "Famille SPLITE — 2 produits seront créés automatiquement :\n• {int_name}\n• {ext_name}"
       },
       "manufacturer": {
         "title": "Données de la Marque",
@@ -1516,6 +1522,9 @@
         "title": "Famille de Produit",
         "lbl_name": "Nom de la Famille * :",
         "lbl_desc": "Description :",
+        "lbl_split": "Type (SPLITE) :",
+        "chk_split": "SPLITE (produit divisé : INT + EXT)",
+        "chk_split_tip": "Lorsque SPLITE est activé, tout nouveau produit ajouté dans cette famille crée automatiquement deux articles : INT et EXT.",
         "err_name_required": "Le nom de la famille est obligatoire."
       },
       "unit": {

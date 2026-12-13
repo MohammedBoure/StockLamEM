@@ -2549,10 +2549,10 @@ class CashierDeskWidget(QWidget):
             self.txt_cash.setText(str(int(due)))
         else:
             self.txt_cash.setText(f"{due:.2f}")
-        # Video 1 rule: clicking Exact on a pending Versement bon automatically switches it to PC (BON_C)
+        # Selecting Exact (full amount) on any pending bon switches it automatically to PC (BON_C)
         if self._selected_order is not None:
             status = str(self._selected_order.get("Status") or "").upper()
-            if status == "CONFIRMED_PENDING_PAYMENT" and self._effective_bond_type() == "BON_VERSEMENT":
+            if status == "CONFIRMED_PENDING_PAYMENT" and self._effective_bond_type() != "BON_C":
                 self._target_bond_type = "BON_C"
                 self._sync_bon_mode_strip()
                 self._refresh_selected_order_labels()

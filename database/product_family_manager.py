@@ -9,15 +9,48 @@ from .system_logger import log_methods
 class ProductFamilyManager:
     def __init__(self, db_instance):
         self.db = db_instance
+        self._split_col_checked = False
 
-    def add_family(self, name):
+    @staticmethod
+    def _is_truthy(val) -> bool:
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, (int, float)):
+            return int(val) != 0
+        s = str(val or "").strip().lower()
+        return s not in ("", "0", "false", "no", "non", "none", "null")
+
+    @staticmethod
+    def _open_cursor(conn, dictionary=False):
+        try:
+            return conn.cursor(dictionary=dictionary, buffered=True)
+        except TypeError:
+            return conn.cursor(dictionary=dictionary)
+
+    def _ensure_split_column(self, cursor) -> None:
+        if self._split_col_checked:
+            return
+        try:
+            cursor.execute("SHOW COLUMNS FROM Product_Families LIKE 'Is_Split'")
+            cols = cursor.fetchall()
+            if isinstance(cols, (list, tuple)) and len(cols) == 0:
+                cursor.execute(
+                    "ALTER TABLE Product_Families ADD COLUMN Is_Split TINYINT(1) NOT NULL DEFAULT 0"
+                )
+            self._split_col_checked = True
+        except Exception as e:
+            logging.warning(f"Could not verify/add Product_Families.Is_Split column: {e}")
+
+    def add_family(self, name, is_split=False):
         try:
             with self.db.get_db_connection() as conn:
-                cursor = conn.cursor()
-                query = "INSERT INTO Product_Families (Family_Name) VALUES (%s)"
-                cursor.execute(query, (name,))
+                cursor = self._open_cursor(conn)
+                self._ensure_split_column(cursor)
+                split_flag = 1 if self._is_truthy(is_split) else 0
+                query = "INSERT INTO Product_Families (Family_Name, Is_Split) VALUES (%s, %s)"
+                cursor.execute(query, (name, split_flag))
                 family_id = cursor.lastrowid
-                logging.info(f"Product Family '{name}' added with ID {family_id}.")
+                logging.info(f"Product Family '{name}' (Is_Split={split_flag}) added with ID {family_id}.")
                 return family_id
         except mysql.connector.Error as err:
             if err.errno == 1062:
@@ -26,12 +59,22 @@ class ProductFamilyManager:
                 logging.error(f"Database error while adding family '{name}': {err}")
             return None
 
-    def update_family(self, family_id, name):
+    def update_family(self, family_id, name, is_split=None):
         try:
             with self.db.get_db_connection() as conn:
-                cursor = conn.cursor()
-                query = "UPDATE Product_Families SET Family_Name = %s WHERE Family_ID = %s AND Deleted_At IS NULL"
-                cursor.execute(query, (name, family_id))
+                cursor = self._open_cursor(conn)
+                self._ensure_split_column(cursor)
+                if is_split is None:
+                    query = "UPDATE Product_Families SET Family_Name = %s WHERE Family_ID = %s AND Deleted_At IS NULL"
+                    params = (name, family_id)
+                else:
+                    split_flag = 1 if self._is_truthy(is_split) else 0
+                    query = (
+                        "UPDATE Product_Families SET Family_Name = %s, Is_Split = %s "
+                        "WHERE Family_ID = %s AND Deleted_At IS NULL"
+                    )
+                    params = (name, split_flag, family_id)
+                cursor.execute(query, params)
                 
                 if cursor.rowcount > 0:
                     logging.info(f"Family ID {family_id} updated successfully.")
@@ -49,7 +92,10 @@ class ProductFamilyManager:
         """
         try:
             with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
+                schema_cursor = self._open_cursor(conn)
+                self._ensure_split_column(schema_cursor)
+
+                cursor = self._open_cursor(conn, dictionary=True)
                 query = "SELECT * FROM Product_Families"
                 
                 if not include_deleted:
@@ -59,6 +105,9 @@ class ProductFamilyManager:
                 
                 cursor.execute(query)
                 families = cursor.fetchall()
+                for fam in families or []:
+                    if isinstance(fam, dict):
+                        fam["Is_Split"] = self._is_truthy(fam.get("Is_Split"))
                 logging.info(f"Fetched {len(families)} product families.")
                 return families
         except mysql.connector.Error as e:

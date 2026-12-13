@@ -380,6 +380,84 @@ class TestBureauxNewBarcodeSystem(unittest.TestCase):
             cfg_tab.deleteLater()
             self.app.processEvents()
 
+    def test_caisse_exact_amount_auto_switches_pending_bons_to_pc(self):
+        orders = [
+            {
+                "Order_ID": 301,
+                "Order_Number": "3-PL-2600301",
+                "Client_ID": 10,
+                "Client_Name": "Client PL",
+                "Bond_Type": "BON_LIVRAISON",
+                "Total_Amount_TTC": 55000.0,
+                "Status": "CONFIRMED_PENDING_PAYMENT",
+                "Amount_Remaining_Credit": 55000.0,
+                "lines": [],
+            },
+            {
+                "Order_ID": 302,
+                "Order_Number": "2-CR-2600302",
+                "Client_ID": 10,
+                "Client_Name": "Client CR",
+                "Bond_Type": "BON_CREDIT",
+                "Total_Amount_TTC": 42000.0,
+                "Status": "CONFIRMED_PENDING_PAYMENT",
+                "Amount_Remaining_Credit": 42000.0,
+                "lines": [],
+            },
+            {
+                "Order_ID": 303,
+                "Order_Number": "4-VER-2600303",
+                "Client_ID": 10,
+                "Client_Name": "Client VER",
+                "Bond_Type": "BON_VERSEMENT",
+                "Total_Amount_TTC": 25000.0,
+                "Status": "CONFIRMED_PENDING_PAYMENT",
+                "Amount_Remaining_Credit": 25000.0,
+                "lines": [],
+            },
+        ]
+        dm = MagicMock()
+        dm.bonds.get_caisse_order_queue.return_value = list(orders)
+        dm.bonds.get_client_wallet.return_value = {
+            "current_balance": 0.0,
+            "real_deposit_balance": 0.0,
+            "virtual_credit_balance": 0.0,
+        }
+        dm.bonds.get_recent_caisse_bons.return_value = []
+
+        caisse = CashierDeskWidget(data_manager=dm)
+        try:
+            # 1) BON_LIVRAISON (PL) + Exact button -> BON_C (PC)
+            caisse.queue_table.setCurrentCell(0, 0)
+            caisse._on_order_selected()
+            self.assertEqual(caisse._effective_bond_type(), "BON_LIVRAISON")
+            caisse.btn_exact_cash.click()
+            self.assertEqual(caisse._effective_bond_type(), "BON_C")
+            self.assertTrue(caisse.bon_mode_buttons["BON_C"].isChecked())
+            self.assertFalse(caisse.btn_val_bon_c.isHidden())
+            self.assertEqual(caisse.txt_cash.text(), "55000")
+
+            # 2) BON_CREDIT (CR) + touch numpad "Exact" -> BON_C (PC)
+            caisse.queue_table.setCurrentCell(1, 0)
+            caisse._on_order_selected()
+            self.assertEqual(caisse._effective_bond_type(), "BON_CREDIT")
+            caisse._on_touch_numpad_key("Exact")
+            self.assertEqual(caisse._effective_bond_type(), "BON_C")
+            self.assertTrue(caisse.bon_mode_buttons["BON_C"].isChecked())
+            self.assertEqual(caisse.txt_cash.text(), "42000")
+
+            # 3) BON_VERSEMENT (VER) + Exact button -> BON_C (PC)
+            caisse.queue_table.setCurrentCell(2, 0)
+            caisse._on_order_selected()
+            self.assertEqual(caisse._effective_bond_type(), "BON_VERSEMENT")
+            caisse.btn_exact_cash.click()
+            self.assertEqual(caisse._effective_bond_type(), "BON_C")
+            self.assertEqual(caisse.txt_cash.text(), "25000")
+        finally:
+            caisse.close()
+            caisse.deleteLater()
+            self.app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

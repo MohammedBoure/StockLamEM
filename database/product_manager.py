@@ -243,6 +243,130 @@ class ProductManager:
             logging.error(f"Erreur lors de l'ajout du produit: {err}", exc_info=True)
             return False
 
+    @classmethod
+    def build_split_product_variants(cls, product_data: Dict) -> List[Dict]:
+        """Build the two paired product payloads (<Name> INT and <Name> EXT) for a SPLITE family."""
+        base_name = str(product_data.get("Product_Name") or "").strip()
+        base_ref = cls.normalize_ref_code(product_data.get("Manuf_Cat_No"), allow_empty=True)
+        variants = []
+        for idx, suffix in enumerate(("INT", "EXT")):
+            item = dict(product_data)
+            item["Product_Name"] = f"{base_name} {suffix}".strip()
+            item["Manuf_Cat_No"] = f"{base_ref}-{suffix}" if base_ref else None
+            # Second unit (EXT) always gets its own newly generated unique barcode
+            if idx > 0:
+                item["Barcode"] = None
+            item["Split_Unit_Suffix"] = suffix
+            variants.append(item)
+        return variants
+
+    def add_split_products(self, product_data: Dict) -> List[Dict]:
+        """
+        Create two paired products (<Name> INT and <Name> EXT) in one transaction
+        for families configured with SPLITE.
+        Returns a list of created item dicts ({Product_Name, Barcode, Manuf_Cat_No, Suffix}), or [] on DB error.
+        """
+        base_name = str(product_data.get("Product_Name") or "").strip()
+        if not base_name or "Family_ID" not in product_data or "Manuf_ID" not in product_data:
+            logging.error("add_split_products failed: Required fields missing.")
+            return []
+
+        variants = self.build_split_product_variants(product_data)
+        try:
+            with self.db.get_db_connection() as conn:
+                try:
+                    cursor = conn.cursor(buffered=True)
+                except TypeError:
+                    cursor = conn.cursor()
+
+                # Validate unique Manuf_Cat_No values before inserting either half
+                refs_to_check = [v["Manuf_Cat_No"] for v in variants if v.get("Manuf_Cat_No")]
+                for ref_code in refs_to_check:
+                    cursor.execute(
+                        "SELECT Product_ID, Product_Name FROM Products_Master "
+                        "WHERE Manuf_Cat_No = %s AND Deleted_At IS NULL LIMIT 1",
+                        (ref_code,),
+                    )
+                    dup = cursor.fetchone()
+                    if dup:
+                        dup_name = dup[1] if isinstance(dup, (tuple, list)) else dup.get("Product_Name")
+                        raise ValueError(f"La référence '{ref_code}' est déjà associée au produit « {dup_name} ».")
+
+                first_bc = self.normalize_barcode(variants[0].get("Barcode"))
+                if first_bc:
+                    cursor.execute(
+                        "SELECT Product_ID, Product_Name FROM Products_Master "
+                        "WHERE Barcode = %s AND Deleted_At IS NULL LIMIT 1",
+                        (first_bc,),
+                    )
+                    dup_bc = cursor.fetchone()
+                    if dup_bc:
+                        dup_name = dup_bc[1] if isinstance(dup_bc, (tuple, list)) else dup_bc.get("Product_Name")
+                        raise ValueError(f"Le code-barres '{first_bc}' est déjà associé au produit « {dup_name} ».")
+
+                insert_query = """
+                    INSERT INTO Products_Master 
+                    (Product_Name, Family_ID, Barcode, Manuf_Cat_No, 
+                     Ordering_Unit, Stock_Unit, Stock_Qty_Per_Order_Unit, 
+                     Usage_Unit, Usage_Qty_Per_Stock_Unit, 
+                     Minimum_Stock_Level, Alert_Before_Expiry_Days, 
+                     Manuf_ID, Preferred_Automate_ID, Storage_Temp_Req,
+                     Open_Vial_Stability_Days, Is_Billable, Show_In_Alerts, POS_Priority_Group)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """
+
+                assigned_barcodes = set()
+                created = []
+                for idx, item in enumerate(variants):
+                    bc_val = first_bc if idx == 0 else None
+                    if not bc_val or bc_val in assigned_barcodes:
+                        for _ in range(32):
+                            candidate = self.generate_unique_product_barcode(cursor)
+                            if candidate not in assigned_barcodes:
+                                bc_val = candidate
+                                break
+                        else:
+                            bc_val = self.generate_unique_product_barcode(cursor)
+                    assigned_barcodes.add(bc_val)
+
+                    params = (
+                        item["Product_Name"],
+                        item["Family_ID"],
+                        bc_val,
+                        item.get("Manuf_Cat_No"),
+                        item.get("Ordering_Unit", "Carton"),
+                        item.get("Stock_Unit", "Box"),
+                        item.get("Stock_Qty_Per_Order_Unit", 1),
+                        item.get("Usage_Unit") or item.get("Stock_Unit", "Box"),
+                        Decimal(str(item.get("Usage_Qty_Per_Stock_Unit", 1))),
+                        item.get("Minimum_Stock_Level", 5),
+                        item.get("Alert_Before_Expiry_Days", 30),
+                        item["Manuf_ID"],
+                        item.get("Preferred_Automate_ID"),
+                        item.get("Storage_Temp_Req"),
+                        item.get("Open_Vial_Stability_Days", 0),
+                        item.get("Is_Billable", False),
+                        item.get("Show_In_Alerts", False),
+                        item.get("POS_Priority_Group"),
+                    )
+                    cursor.execute(insert_query, params)
+                    created.append({
+                        "Product_ID": getattr(cursor, "lastrowid", None),
+                        "Product_Name": item["Product_Name"],
+                        "Barcode": bc_val,
+                        "Manuf_Cat_No": item.get("Manuf_Cat_No"),
+                        "Suffix": item.get("Split_Unit_Suffix"),
+                    })
+                logging.info(
+                    "Split products created for '%s': %s",
+                    base_name,
+                    [(c["Product_Name"], c["Barcode"]) for c in created],
+                )
+                return created
+        except mysql.connector.Error as err:
+            logging.error(f"Erreur lors de l'ajout des produits divisés (SPLITE): {err}", exc_info=True)
+            return []
+
     def update_product(self, product_id: int, product_data: Dict) -> Tuple[bool, str]:
         """
         تحديث بيانات المنتج.

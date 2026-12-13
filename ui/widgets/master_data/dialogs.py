@@ -256,6 +256,16 @@ class ProductDialog(BaseDialog):
         main_grid.addWidget(self.basic_group, 0, 0)
         main_grid.addWidget(self.storage_group, 0, 1)
 
+        self.split_preview_banner = QLabel()
+        self.split_preview_banner.setWordWrap(True)
+        self.split_preview_banner.setVisible(False)
+        self.split_preview_banner.setStyleSheet(
+            "QLabel {"
+            " background-color: #E6F4F1; color: #007572; border: 1.5px solid #007572;"
+            " border-radius: 6px; padding: 8px 12px; font-weight: 700; font-size: 12px; }"
+        )
+        main_grid.addWidget(self.split_preview_banner, 1, 0, 1, 2)
+
         # Uniformisation de la hauteur des champs
         for widget in self.form_widget.findChildren(QWidget):
             if isinstance(widget, (QLineEdit, QSpinBox)):
@@ -279,11 +289,47 @@ class ProductDialog(BaseDialog):
                     widget.lineEdit().setStyleSheet("padding-top: 0px; padding-bottom: 0px;")
 
         self._initialize_combos_data()
+        self.family_combo.currentIndexChanged.connect(self._update_split_preview)
+        self.name_input.textChanged.connect(self._update_split_preview)
 
         if self.data:
             self.populate_data()
         else:
             self._regenerate_barcode()
+        self._update_split_preview()
+
+    @staticmethod
+    def _is_truthy_flag(value) -> bool:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return int(value) != 0
+        return str(value or "").strip().lower() not in ("", "0", "false", "no", "non", "none", "null")
+
+    def _is_selected_family_split(self) -> bool:
+        fam_id = self.family_combo.currentData()
+        if fam_id is None:
+            return False
+        for fam in (self.families or []):
+            if fam.get("Family_ID") == fam_id or str(fam.get("Family_ID")) == str(fam_id):
+                return self._is_truthy_flag(fam.get("Is_Split"))
+        return False
+
+    def _update_split_preview(self) -> None:
+        if not hasattr(self, "split_preview_banner"):
+            return
+        if self.data or not self._is_selected_family_split():
+            self.split_preview_banner.setVisible(False)
+            return
+        base_name = self.name_input.text().strip() or "..."
+        self.split_preview_banner.setText(
+            tr(
+                "master_data.dialogs.product.split_preview",
+                int_name=f"{base_name} INT",
+                ext_name=f"{base_name} EXT",
+            )
+        )
+        self.split_preview_banner.setVisible(True)
 
     def _regenerate_barcode(self):
         code = None
@@ -306,6 +352,7 @@ class ProductDialog(BaseDialog):
         self.btn_regen_barcode.setToolTip(tr("master_data.dialogs.product.btn_regen_barcode_tip"))
         self.btn_add_family.setToolTip(tr("master_data.dialogs.product.btn_add_family_tip"))
         self.btn_add_manuf.setToolTip(tr("master_data.dialogs.product.btn_add_brand_tip"))
+        self._update_split_preview()
 
     def _apply_auto_select_to_all_inputs(self):
         for widget in self.findChildren(QWidget):
@@ -449,11 +496,23 @@ class ProductDialog(BaseDialog):
         if isinstance(refreshed_items, list) and refreshed_items:
             updated_items = refreshed_items
         else:
-            updated_items = current_items + [{id_key: new_id, name_key: new_name}]
+            new_item = dict(payload)
+            new_item[id_key] = new_id
+            new_item[name_key] = new_name
+            updated_items = current_items + [new_item]
             updated_items.sort(key=lambda r: str(r.get(name_key) or "").lower())
 
         setattr(self, items_attr, updated_items)
         self._populate_combo_items(combo, updated_items, name_key, id_key, select_id=new_id)
+        self._update_split_preview()
+
+    @staticmethod
+    def _invoke_add_family(mgr, data: dict):
+        is_split = bool(data.get("Is_Split", False))
+        try:
+            return mgr.add_family(data["Family_Name"], is_split=is_split)
+        except TypeError:
+            return mgr.add_family(data["Family_Name"])
 
     def _on_add_family_clicked(self) -> None:
         self._quick_add_lookup_entity(
@@ -464,7 +523,7 @@ class ProductDialog(BaseDialog):
             dialog_cls=ProductFamilyDialog,
             creator_fn=self._family_creator,
             manager_attr="families",
-            add_fn=lambda mgr, data: mgr.add_family(data["Family_Name"]),
+            add_fn=self._invoke_add_family,
             fetch_fn=lambda mgr: mgr.get_all_families(),
             fail_msg_key="master_data.dialogs.product.err_family_add_fail",
         )
@@ -532,6 +591,7 @@ class ProductDialog(BaseDialog):
             "Alert_Before_Expiry_Days": int(d.get('Alert_Before_Expiry_Days') or 30),
             "Storage_Temp_Req": str(d.get('Storage_Temp_Req') or 'Sec'),
             "Preferred_Automate_ID": d.get('Preferred_Automate_ID', None),
+            "Is_Split_Family": (not bool(self.data)) and self._is_selected_family_split(),
         }
 # ---------------------------------------------------------
 # 2. Manufacturer Dialog
@@ -1066,13 +1126,21 @@ class ProductFamilyDialog(BaseDialog):
         layout = QFormLayout(self.form_widget)
         self.name_input = QLineEdit()
         self.desc_input = QLineEdit()
+        self.split_chk = QCheckBox()
         
         self._add_form_row(layout, "master_data.dialogs.family.lbl_name", self.name_input)
         self._add_form_row(layout, "master_data.dialogs.family.lbl_desc", self.desc_input)
+        self._add_form_row(layout, "master_data.dialogs.family.lbl_split", self.split_chk)
 
         if self.data:
             self.name_input.setText(self.data.get('Family_Name', ''))
-            self.desc_input.setText(self.data.get('Description', ''))
+            self.desc_input.setText(self.data.get('Description') or '')
+            self.split_chk.setChecked(ProductDialog._is_truthy_flag(self.data.get('Is_Split')))
+
+    def retranslate_ui(self):
+        self.retranslate_base_ui()
+        self.split_chk.setText(tr("master_data.dialogs.family.chk_split"))
+        self.split_chk.setToolTip(tr("master_data.dialogs.family.chk_split_tip"))
 
     def get_data(self):
         name = self.name_input.text().strip()
@@ -1081,7 +1149,8 @@ class ProductFamilyDialog(BaseDialog):
             return None
         return {
             "Family_Name": name,
-            "Description": self.desc_input.text().strip() or None
+            "Description": self.desc_input.text().strip() or None,
+            "Is_Split": bool(self.split_chk.isChecked()),
         }
 
 

@@ -214,6 +214,32 @@ class ProductsTab(QWidget):
                     QMessageBox.warning(self, tr("master_data.products.title_error"), tr("master_data.products.msg_no_form_data"))
                     return
                     
+                is_split_family = bool(product_data.get("Is_Split_Family"))
+                if not is_split_family and product_data.get("Family_ID") is not None:
+                    for fam in (families or []):
+                        if fam.get("Family_ID") == product_data.get("Family_ID") or str(fam.get("Family_ID")) == str(product_data.get("Family_ID")):
+                            is_split_family = ProductDialog._is_truthy_flag(fam.get("Is_Split"))
+                            break
+
+                if is_split_family and hasattr(self.data_manager.products, "add_split_products"):
+                    created = self.data_manager.products.add_split_products(product_data)
+                    if isinstance(created, (list, tuple)) and len(created) >= 2:
+                        self.load_products_data()
+                        QMessageBox.information(
+                            self,
+                            tr("master_data.products.title_split_success"),
+                            tr(
+                                "master_data.products.msg_split_created",
+                                int_name=created[0].get("Product_Name", ""),
+                                int_bc=created[0].get("Barcode", ""),
+                                ext_name=created[1].get("Product_Name", ""),
+                                ext_bc=created[1].get("Barcode", ""),
+                            ),
+                        )
+                    else:
+                        QMessageBox.warning(self, tr("master_data.products.title_error"), tr("master_data.products.msg_add_db_fail"))
+                    return
+
                 success = self.data_manager.products.add_product(product_data)
                 if success:
                     self.load_products_data()

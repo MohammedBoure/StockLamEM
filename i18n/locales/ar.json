@@ -1044,6 +1044,8 @@
       "msg_load_error": "تعذر تحميل المنتجات:\n{error}",
       "msg_no_form_data": "لم يتم استلام أي بيانات من النموذج.",
       "msg_add_db_fail": "فشلت الإضافة إلى قاعدة البيانات.",
+      "title_split_success": "تم إنشاء المنتوجين بنجاح",
+      "msg_split_created": "تمت إضافة المنتوجين بنجاح لعائلة SPLITE:\n• {int_name} ({int_bc})\n• {ext_name} ({ext_bc})",
       "msg_add_fail": "فشلت الإضافة: {error}",
       "msg_select_edit": "يرجى تحديد منتج لتعديله.",
       "msg_no_product_data": "بيانات المنتج غير متوفرة.",
@@ -1066,8 +1068,11 @@
       "btn_delete": "حذف",
       "headers": {
         "id": "المعرف",
-        "name": "اسم العائلة"
+        "name": "اسم العائلة",
+        "split": "SPLITE"
       },
+      "val_split_yes": "SPLITE (INT / EXT)",
+      "val_split_no": "عادي",
       "msg_add_fail": "فشلت الإضافة: {error}",
       "msg_edit_fail": "فشل التعديل: {error}",
       "msg_select_delete": "يرجى تحديد عائلة لحذفها.",
@@ -1437,7 +1442,8 @@
         "lbl_temp": "شروط درجة الحرارة :",
         "lbl_automate": "الجهاز المفضل :",
         "lbl_alerts": "التنبيهات :",
-        "err_name_required": "اسم المنتج إجباري."
+        "err_name_required": "اسم المنتج إجباري.",
+        "split_preview": "عائلة SPLITE — سيتم عند الحفظ إنشاء منتوجين تلقائياً:\n• {int_name}\n• {ext_name}"
       },
       "manufacturer": {
         "title": "بيانات العلامة التجارية",
@@ -1516,6 +1522,9 @@
         "title": "عائلة المنتج",
         "lbl_name": "اسم العائلة * :",
         "lbl_desc": "الوصف :",
+        "lbl_split": "النوع (SPLITE) :",
+        "chk_split": "SPLITE (منتوج مقسوم: داخلي INT + خارجي EXT)",
+        "chk_split_tip": "عند تفعيل SPLITE، كل منتوج يضاف ضمن هذه العائلة يُنشأ تلقائياً كمنتوجين: INT (داخلي) و EXT (خارجي).",
         "err_name_required": "اسم العائلة إجباري."
       },
       "unit": {
