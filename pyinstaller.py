@@ -85,7 +85,7 @@ def build_lims_production(brand_key=DEFAULT_BRAND_KEY):
         f"--paths={project_dir}",
         *data_args,
         "--collect-data=mysql.connector",
-        "--collect-data=reportlab",
+        "--collect-all=reportlab",
         "--collect-data=pandas",
         "--collect-data=qtawesome",
         "--collect-data=barcode",

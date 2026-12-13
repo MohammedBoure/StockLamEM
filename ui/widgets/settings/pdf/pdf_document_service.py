@@ -107,7 +107,9 @@ try:
     from reportlab.platypus import Image, Paragraph, Spacer, Table, TableStyle
 
     HAS_REPORTLAB = True
-except Exception:
+except Exception as _rl_err:
+    import logging as _rl_logging
+    _rl_logging.getLogger("StockLam.PDF").error(f"ReportLab import failed: {_rl_err}", exc_info=True)
     HAS_REPORTLAB = False
     A4 = (595.27559, 841.88976)
     A5 = (419.52756, 595.27559)
