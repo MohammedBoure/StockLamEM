@@ -64,7 +64,6 @@ class ReceptionHistoryTab(QWidget):
     """
     تبويب يعرض سجل جميع عمليات الاستلام المكتملة.
     """
-    request_create_avoir = Signal(dict)
     def __init__(self, manager):
         super().__init__()
         self.manager = manager
@@ -323,31 +322,7 @@ class ReceptionHistoryTab(QWidget):
         action_pdf.triggered.connect(self.export_reception_pdf)
         menu.addAction(action_pdf)
 
-        menu.addSeparator()
-
-        # خيار الـ Avoir
-        action_avoir = QAction(get_duotone_icon("return_arrow", 16), tr("procurement.reception_history.ctx_avoir"), self)
-        action_avoir.triggered.connect(self.trigger_create_avoir)
-        menu.addAction(action_avoir)
-
         menu.exec(self.table.viewport().mapToGlobal(pos))
-
-    def trigger_create_avoir(self):
-        row = self.table.currentRow()
-        if row < 0: return
-        
-        item = self.table.item(row, 0)
-        if not item: return
-        
-        reception_basic = item.data(Qt.UserRole)
-        br_id = reception_basic.get('BR_ID')
-
-        full_data = self.manager.reception.get_reception_details(br_id)
-        
-        if full_data:
-            self.request_create_avoir.emit(full_data)
-        else:
-            QMessageBox.warning(self, tr("common.error"), tr("procurement.reception_history.msg_load_details_failed"))
 
     def _create_centered_item(self, text, is_numeric=False, raw_value=None):
         if is_numeric:

@@ -468,7 +468,6 @@ class MainWindow(QMainWindow):
             ),
             2: (
                 ("history_tab", "tabs_main.procurement.reception"),
-                ("credit_tab", "tabs_main.procurement.credit"),
                 ("reclamation_tab", "tabs_main.procurement.reclamation"),
             ),
             3: (
@@ -678,8 +677,6 @@ class MainWindow(QMainWindow):
             widget.tabs.setIconSize(QSize(16, 16))
             if self.has_permission("tab_proc_reception"):
                 widget.tabs.addTab(widget.history_tab, get_duotone_icon("receipt_in", 16), tr("tabs_main.procurement.reception"))
-            if self.has_permission("tab_proc_credit"):
-                widget.tabs.addTab(widget.credit_tab, get_duotone_icon("return_arrow", 16), tr("tabs_main.procurement.credit"))
             if self.has_permission("tab_proc_reclamation"):
                 widget.tabs.addTab(widget.reclamation_tab, get_duotone_icon("reclamations", 16), tr("tabs_main.procurement.reclamation"))
 

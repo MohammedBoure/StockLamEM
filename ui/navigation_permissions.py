@@ -30,7 +30,6 @@ NAVIGATION_PERMISSION_FALLBACKS = {
     ),
     "nav_procurement": (
         "tab_proc_reception",
-        "tab_proc_credit",
         "tab_proc_reclamation",
     ),
     "nav_inventory": ("tab_inv_list",),

@@ -48,8 +48,7 @@ SYSTEM_PERMISSIONS = {
         "icon": "fa5s.shopping-cart",
         "perms": {
             "nav_procurement": "Accès aux Achats",
-            "tab_proc_reception": "Bons de Réceptions",
-            "tab_proc_credit": "Avoirs / Retours"
+            "tab_proc_reception": "Bons de Réceptions"
         }
     },
     "3a. RECLAMATIONS": {
@@ -309,7 +308,7 @@ class UserDialog(BaseDialog):
             tech_perms = {
                 "nav_clients": True,
                 "nav_inventory": True, "tab_inv_list": True,
-                "nav_procurement": True, "tab_proc_reception": True, "tab_proc_credit": True,
+                "nav_procurement": True, "tab_proc_reception": True,
                 # Bureaux & SAV pour profil Technicien
                 "nav_appliance_workflow": True,
                 "tab_desk_order": True,

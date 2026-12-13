@@ -21,7 +21,6 @@ from reportlab.lib.units import cm
 from .dialogs import PurchaseOrderDialog
 from .reception_tab import ReceptionTab
 from .reception_history_tab import ReceptionHistoryTab
-from .avoir import CreditNoteTab
 from ui.widgets.reclamation import ReclamationTab
 from ui.widgets.procurement.po_list_view import PurchaseOrderListView
 from ui.formatting import format_quantity
@@ -75,11 +74,9 @@ class ProcurementTab(QWidget):
         
         # تهيئة الواجهات المستقلة بالاستلامات دون طلبات الشراء
         self.history_tab = ReceptionHistoryTab(self.data_manager)
-        self.credit_tab = CreditNoteTab(self.data_manager)
         self.reclamation_tab = ReclamationTab(self.data_manager)
 
         self.tabs.currentChanged.connect(self.on_tab_change)
-        self.history_tab.request_create_avoir.connect(self.open_credit_note_tab)
 
         layout.addWidget(self.tabs)
 
@@ -87,7 +84,6 @@ class ProcurementTab(QWidget):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         for tab_widget, key in (
             (self.history_tab, "procurement.tabs.reception_history"),
-            (self.credit_tab, "procurement.tabs.credit_notes"),
             (self.reclamation_tab, "procurement.tabs.reclamations"),
         ):
             idx = self.tabs.indexOf(tab_widget)
@@ -104,20 +100,9 @@ class ProcurementTab(QWidget):
 
         if current_widget == self.history_tab:
             self.history_tab.load_data()
-        elif current_widget == self.credit_tab:
-            if hasattr(self.credit_tab, 'refresh_history'):
-                self.credit_tab.refresh_history()
         elif current_widget == self.reclamation_tab:
             if hasattr(self.reclamation_tab, 'load_data'):
                 self.reclamation_tab.load_data()
-
-    def open_credit_note_tab(self, reception_data):
-        # ✅ تعديل: التحقق من وجود التبويب قبل الانتقال إليه
-        idx = self.tabs.indexOf(self.credit_tab)
-        if idx != -1:
-            self.tabs.setCurrentIndex(idx)
-            if hasattr(self.credit_tab, 'populate_from_reception'):
-                self.credit_tab.populate_from_reception(reception_data)
 
     def on_view_receptions_requested(self, po_id):
         # ✅ تعديل: التحقق من وجود التبويب قبل الانتقال إليه
