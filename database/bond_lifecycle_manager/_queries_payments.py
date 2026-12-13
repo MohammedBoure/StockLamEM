@@ -95,8 +95,6 @@ class BondQueriesAndPaymentsMixin:
                         (ord_item["Order_ID"],),
                     )
                     ord_item["lines"] = cursor.fetchall() or []
-                if split_expanded_any and conn.in_transaction:
-                    conn.commit()
                 return orders
         except Exception as err:
             logger.error(f"Error fetching Caisse order queue: {err}")
