@@ -10,7 +10,7 @@ from decimal import Decimal
 from PySide6.QtWidgets import QMessageBox, QInputDialog, QDialog
 from PySide6.QtCore import Qt
 
-from i18n import tr
+from i18n import is_rtl, tr
 from ..dialogs import (
     AdjustmentDialog, WasteDialog, BatchDetailsDialog,
     UnpackTransferDialog, AdminStockAuthDialog, DirectBonRetourDialog
