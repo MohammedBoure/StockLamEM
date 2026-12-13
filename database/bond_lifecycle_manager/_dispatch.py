@@ -327,11 +327,14 @@ class BondDispatchMixin:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
                 self._ensure_transporter_schema(cursor, conn)
-                where_sql = "WHERE Is_Active = 1" if active_only else ""
+                where_sql = "WHERE Deleted_At IS NULL AND Is_Active = 1" if active_only else "WHERE Deleted_At IS NULL"
                 cursor.execute(
                     f"""
                     SELECT Transporter_ID, Full_Name, COALESCE(Phone, '') AS Phone,
-                           COALESCE(Vehicle_Info, '') AS Vehicle_Info,
+                           COALESCE(NULLIF(TRIM(CONCAT_WS(' - ', NULLIF(Vehicle_Type, ''), NULLIF(Vehicle_Plate, ''))), ''), COALESCE(Vehicle_Info, '')) AS Vehicle_Info,
+                           COALESCE(Vehicle_Type, '') AS Vehicle_Type,
+                           COALESCE(Vehicle_Plate, '') AS Vehicle_Plate,
+                           COALESCE(Zone_Area, '') AS Zone_Area,
                            COALESCE(Notes, '') AS Notes, Is_Active, Created_At
                     FROM Transporters
                     {where_sql}
@@ -369,7 +372,7 @@ class BondDispatchMixin:
                 SELECT Transporter_ID, Full_Name, COALESCE(Phone, '') AS Phone,
                        COALESCE(Vehicle_Info, '') AS Vehicle_Info
                 FROM Transporters
-                WHERE LOWER(TRIM(Full_Name)) = LOWER(%s)
+                WHERE LOWER(TRIM(Full_Name)) = LOWER(%s) AND Deleted_At IS NULL
                 LIMIT 1
                 """,
                 (clean_name,),
@@ -392,10 +395,10 @@ class BondDispatchMixin:
 
             cursor.execute(
                 """
-                INSERT INTO Transporters (Full_Name, Phone, Vehicle_Info, Notes, Is_Active)
-                VALUES (%s, %s, %s, %s, 1)
+                INSERT INTO Transporters (Full_Name, Phone, Vehicle_Info, Vehicle_Type, Notes, Is_Active)
+                VALUES (%s, %s, %s, %s, %s, 1)
                 """,
-                (clean_name, clean_phone or None, clean_vehicle or None, clean_notes or None),
+                (clean_name, clean_phone or None, clean_vehicle or None, clean_vehicle or None, clean_notes or None),
             )
             new_id = cursor.lastrowid
             conn.commit()
@@ -424,6 +427,7 @@ class BondDispatchMixin:
         transporter_phone: Optional[str] = None,
         user_id: int = 1,
         exit_bond_id: Optional[int] = None,
+        allow_clear: bool = False,
     ) -> Dict[str, Any]:
         """
         Assigns or updates the transporter/driver on an order (BL / Bon) and its
@@ -455,7 +459,7 @@ class BondDispatchMixin:
                 transporter_name=transporter_name,
                 transporter_phone=transporter_phone,
             )
-            if not t_id and not t_name:
+            if not t_id and not t_name and not allow_clear:
                 raise ValueError("Veuillez sélectionner ou saisir un transporteur.")
 
             cursor.execute(

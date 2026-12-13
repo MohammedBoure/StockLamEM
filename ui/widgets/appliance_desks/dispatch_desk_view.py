@@ -17,11 +17,13 @@ from PySide6.QtGui import QColor, QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QSizePolicy,
     QTableWidget,
@@ -228,7 +230,7 @@ class DispatchDeskWidget(QWidget):
         layout.addWidget(header)
 
         # 2. Bons Table (Pending & Completed)
-        self.table = QTableWidget(0, 8)
+        self.table = QTableWidget(0, 9)
         self.table.setHorizontalHeaderLabels([
             "N° Bon",
             "Type",
@@ -236,6 +238,7 @@ class DispatchDeskWidget(QWidget):
             "Date",
             "Articles",
             "Total TTC",
+            "Transporteur",
             "Statut Sortie",
             "Action",
         ])
@@ -257,9 +260,11 @@ class DispatchDeskWidget(QWidget):
         hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(6, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(7, QHeaderView.Fixed)
-        self.table.setColumnWidth(7, 155)
+        hdr.setSectionResizeMode(6, QHeaderView.Fixed)
+        self.table.setColumnWidth(6, 200)
+        hdr.setSectionResizeMode(7, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(8, QHeaderView.Fixed)
+        self.table.setColumnWidth(8, 155)
         layout.addWidget(self.table, 1)
 
         # Empty State
@@ -337,6 +342,7 @@ class DispatchDeskWidget(QWidget):
             tr("desks.dispatch.col_date"),
             tr("desks.dispatch.col_items"),
             tr("desks.dispatch.col_total_ttc"),
+            tr("desks.dispatch.col_transporter"),
             tr("desks.dispatch.col_status"),
             tr("desks.dispatch.col_action"),
         ])
@@ -348,6 +354,7 @@ class DispatchDeskWidget(QWidget):
         self._populate_bons_table()
 
     def refresh_dispatch_queue(self) -> None:
+        self._load_transporters_cache()
         orders: List[Dict[str, Any]] = []
         if self.data_manager and hasattr(self.data_manager, "bonds"):
             try:
@@ -514,16 +521,45 @@ class DispatchDeskWidget(QWidget):
 
             transporter_name = str(order.get("Transporter_Name") or "").strip()
             transporter_phone = str(order.get("Transporter_Phone") or "").strip()
-            tr_suffix = f" • {transporter_name}" if transporter_name else ""
+
+            # Column 6: Inline Transporter selector (1 transporter per Bon)
+            cb_transp = QComboBox()
+            cb_transp.setFixedHeight(32)
+            cb_transp.setCursor(Qt.PointingHandCursor)
+            cb_transp.setStyleSheet(INPUT_QSS)
+            cb_transp.addItem(tr("desks.dispatch_scan.transporter_none"), None)
+            t_id_cur = order.get("Transporter_ID")
+            matched_t_idx = 0
+            for t_row in getattr(self, "_transporters_cache", []) or []:
+                t_lbl = str(t_row.get("Full_Name") or "").strip()
+                t_ph = str(t_row.get("Phone") or "").strip()
+                if t_ph:
+                    t_lbl = f"{t_lbl} ({t_ph})"
+                cb_transp.addItem(t_lbl, t_row)
+                c_idx = cb_transp.count() - 1
+                if t_id_cur and t_row.get("Transporter_ID") == t_id_cur:
+                    matched_t_idx = c_idx
+                elif not matched_t_idx and transporter_name and str(t_row.get("Full_Name") or "").strip().lower() == transporter_name.lower():
+                    matched_t_idx = c_idx
+            if matched_t_idx == 0 and transporter_name:
+                fb_row = {"Transporter_ID": t_id_cur, "Full_Name": transporter_name, "Phone": transporter_phone}
+                fb_lbl = f"{transporter_name} ({transporter_phone})" if transporter_phone else transporter_name
+                cb_transp.addItem(fb_lbl, fb_row)
+                matched_t_idx = cb_transp.count() - 1
+            cb_transp.setCurrentIndex(matched_t_idx)
+            cb_transp.currentIndexChanged.connect(
+                lambda _=0, o=order, cb=cb_transp: self._on_row_transporter_changed(o, cb)
+            )
+            self.table.setCellWidget(row_idx, 6, cb_transp)
 
             if is_comp:
                 exit_no = str(order.get("Exit_Bond_Number") or "")
                 doc_tag = tr("desks.dispatch.doc_bon_rouge") if order.get("Exit_Doc_Type") == "BON_ROUGE" else tr("desks.dispatch.doc_bon_sortie")
                 exit_part = f" ({exit_no})" if exit_no else ""
-                st_text = tr("desks.dispatch.status_completed_fmt", doc_tag=doc_tag, exit_part=exit_part) + tr_suffix
+                st_text = tr("desks.dispatch.status_completed_fmt", doc_tag=doc_tag, exit_part=exit_part)
                 st_color = "#B91C1C" if order.get("Exit_Doc_Type") == "BON_ROUGE" else "#15803D"
             else:
-                st_text = tr("desks.dispatch.status_pending") + tr_suffix
+                st_text = tr("desks.dispatch.status_pending")
                 st_color = "#D97706"
 
             it_st = QTableWidgetItem(st_text)
@@ -533,7 +569,7 @@ class DispatchDeskWidget(QWidget):
             if transporter_name:
                 tr_tip = f"{transporter_name} ({transporter_phone})" if transporter_phone else transporter_name
                 it_st.setToolTip(tr("desks.dispatch_scan.transporter_assigned_badge", name=tr_tip))
-            self.table.setItem(row_idx, 6, it_st)
+            self.table.setItem(row_idx, 7, it_st)
 
             # Action Button Cell
             cell_w = QWidget()
@@ -549,7 +585,48 @@ class DispatchDeskWidget(QWidget):
             btn_open.setStyleSheet(SLATE_OUTLINE_QSS if is_comp else PRIMARY_CTA_QSS)
             btn_open.clicked.connect(lambda _=False, o=order: self.open_bon_scan_dialog(o))
             cell_lay.addWidget(btn_open)
-            self.table.setCellWidget(row_idx, 7, cell_w)
+            self.table.setCellWidget(row_idx, 8, cell_w)
+
+    def _load_transporters_cache(self) -> None:
+        transporters: List[Dict[str, Any]] = []
+        if self.data_manager:
+            if hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "get_transporters"):
+                try:
+                    transporters = self.data_manager.bonds.get_transporters(active_only=True) or []
+                except Exception:
+                    transporters = []
+            elif hasattr(self.data_manager, "transporters") and hasattr(self.data_manager.transporters, "get_all_transporters"):
+                try:
+                    transporters = self.data_manager.transporters.get_all_transporters(only_active=True) or []
+                except Exception:
+                    transporters = []
+        self._transporters_cache = transporters
+
+    def _on_row_transporter_changed(self, order: Dict[str, Any], combo: QComboBox) -> None:
+        sel = combo.currentData()
+        t_id = sel.get("Transporter_ID") if isinstance(sel, dict) else None
+        t_name = str(sel.get("Full_Name") or "").strip() if isinstance(sel, dict) else None
+        t_phone = str(sel.get("Phone") or "").strip() if isinstance(sel, dict) else None
+        order_id = order.get("Order_ID")
+        if not order_id:
+            return
+        if self.data_manager and hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "assign_transporter_to_bon"):
+            try:
+                uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+                res = self.data_manager.bonds.assign_transporter_to_bon(
+                    order_id=int(order_id),
+                    transporter_id=t_id,
+                    transporter_name=t_name,
+                    transporter_phone=t_phone,
+                    user_id=uid,
+                    exit_bond_id=order.get("Exit_Bond_ID"),
+                    allow_clear=True,
+                )
+                order["Transporter_ID"] = res.get("transporter_id")
+                order["Transporter_Name"] = res.get("transporter_name") or ""
+                order["Transporter_Phone"] = res.get("transporter_phone") or ""
+            except Exception as err:
+                QMessageBox.warning(self, tr("common.error"), str(err))
 
     def _on_table_double_clicked(self, index) -> None:
         row = index.row()
