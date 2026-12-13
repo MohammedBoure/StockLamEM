@@ -74,6 +74,7 @@ class ReceptionDialogLogicMixin:
                 continue
             candidates = [
                 str(p_data.get("Barcode") or "").strip(),
+                str(p_data.get("Split_Partner_Barcode") or "").strip(),
                 str(p_data.get("Primary_Ref") or "").strip(),
                 str(p_data.get("Manuf_Cat_No") or "").strip(),
                 str(p_data.get("Reference") or "").strip(),

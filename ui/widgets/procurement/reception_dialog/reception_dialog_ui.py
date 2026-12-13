@@ -122,13 +122,21 @@ class ReceptionDialogUIMixin:
 
         self.cb_product.addItem("", None)
         for p in all_products:
+            if str(p.get('Split_Role') or '').upper() == 'EXT' and p.get('Split_Partner_ID'):
+                continue
+            display_name = str(p.get('Split_Base_Name') or p.get('Product_Name') or '').strip()
             brand = p.get('Manuf_Name') or "---"
             ref = p.get('All_Refs') or p.get('Primary_Ref') or p.get('Manuf_Cat_No') or p.get('Reference') or p.get('Product_Code') or p.get('Barcode') or "---"
             bc = str(p.get('Barcode') or '').strip()
+            partner_bc = str(p.get('Split_Partner_Barcode') or '').strip()
             bc_part = f"  |  {bc}" if (bc and bc != str(ref)) else ""
+            if partner_bc and partner_bc != bc:
+                bc_part += f" / {partner_bc}"
+            item_payload = dict(p)
+            item_payload['Product_Name'] = display_name
             self.cb_product.addItem(
-                f"{p['Product_Name']}  |  {tr('procurement.reception_dialog.product_ref_prefix')}: {ref}{bc_part}  ({brand})",
-                p,
+                f"{display_name}  |  {tr('procurement.reception_dialog.product_ref_prefix')}: {ref}{bc_part}  ({brand})",
+                item_payload,
             )
 
         self.inp_qty = AutoSelectSpinBox()

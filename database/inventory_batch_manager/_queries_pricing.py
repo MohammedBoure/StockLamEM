@@ -25,6 +25,10 @@ class BatchQueriesPricingMixin:
                     conn.commit()
 
                 cursor = conn.cursor(dictionary=True)
+                from ..product_manager import ProductManager
+                ProductManager.ensure_split_link_columns(cursor)
+                if ProductManager.heal_unlinked_split_pairs(cursor):
+                    conn.commit()
                 has_ref_col = self._ensure_ref_code_column(cursor)
                 has_res_col = self._has_theoretical_reserved_column(cursor)
                 reserved_select = (
@@ -40,8 +44,11 @@ class BatchQueriesPricingMixin:
                     "NULLIF(TRIM(P.Manuf_Cat_No), '')"
                 )
 
-                # شرط استبعاد المنتجات المحذوفة
-                where_clauses = ["P.Deleted_At IS NULL"]
+                # شرط استبعاد المنتجات المحذوفة ودمج نصفي المنتج المقسم (SPLITE) في سطر واحد
+                where_clauses = [
+                    "P.Deleted_At IS NULL",
+                    "NOT (COALESCE(P.Split_Role, '') = 'EXT' AND P.Split_Partner_ID IS NOT NULL)",
+                ]
 
                 if not include_zero_stock:
                     where_clauses.append("B.Quantity_Current > 0")
@@ -58,7 +65,14 @@ class BatchQueriesPricingMixin:
                         P.POS_Priority_Group,
                         B.Internal_Barcode,
                         B.External_Barcode,
-                        P.Product_Name,
+                        COALESCE(NULLIF(TRIM(P.Split_Base_Name), ''), P.Product_Name) AS Product_Name,
+                        P.Product_Name AS Raw_Product_Name,
+                        COALESCE(F.Is_Split, 0) AS Is_Split,
+                        P.Split_Role,
+                        P.Split_Base_Name,
+                        P.Split_Partner_ID,
+                        P_PART.Barcode AS Split_Partner_Barcode,
+                        P_PART.Product_Name AS Split_Partner_Name,
                         P.Manuf_Cat_No,
                         {ref_select},
                         {primary_ref_expr} AS Primary_Ref,
@@ -129,6 +143,8 @@ class BatchQueriesPricingMixin:
                         Products_Master P ON B.Product_ID = P.Product_ID
                     LEFT JOIN
                         Product_Families F ON P.Family_ID = F.Family_ID
+                    LEFT JOIN
+                        Products_Master P_PART ON P.Split_Partner_ID = P_PART.Product_ID AND P_PART.Deleted_At IS NULL
                     LEFT JOIN
                         Manufacturers M ON P.Manuf_ID = M.Manuf_ID
                     LEFT JOIN

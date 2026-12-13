@@ -567,9 +567,16 @@ class QuickAddDialog(QDialog):
         all_products = self.manager.products.get_all_products()
         self.cb_product.addItem(tr("inventory.batches.quick_add.select_prod_item"), None)
         for p in all_products:
+            if str(p.get('Split_Role') or '').upper() == 'EXT' and p.get('Split_Partner_ID'):
+                continue
+            display_name = str(p.get('Split_Base_Name') or p.get('Product_Name') or '').strip()
             brand = p.get('Manuf_Name') or "---"
             ref = p.get('All_Refs') or p.get('Primary_Ref') or p.get('Manuf_Cat_No') or p.get('Reference') or p.get('Product_Code') or p.get('Barcode') or "---"
-            self.cb_product.addItem(f"{p['Product_Name']}  |  {tr('inventory.batches.headers.col_24')}: {ref}  ({brand})", p)
+            partner_bc = str(p.get('Split_Partner_Barcode') or '').strip()
+            bc_extra = f" | {partner_bc}" if partner_bc else ""
+            item_payload = dict(p)
+            item_payload['Product_Name'] = display_name
+            self.cb_product.addItem(f"{display_name}  |  {tr('inventory.batches.headers.col_24')}: {ref}{bc_extra}  ({brand})", item_payload)
 
         # Load Suppliers
         self.cb_supplier.addItem(tr("inventory.batches.quick_add.no_supplier_item"), None)
@@ -598,6 +605,7 @@ class QuickAddDialog(QDialog):
 
         self.inp_sell_price.setValue(float(p.get('Default_Selling_Price_HT', 0)))
         self._reload_linked_companions_combo(exclude_product_id=p.get('Product_ID'))
+        is_split = bool(p.get('Is_Split')) or bool(p.get('Split_Partner_ID'))
         try:
             existing_links = self.manager.products.get_linked_companions(p.get('Product_ID'))
             if existing_links:
@@ -606,6 +614,10 @@ class QuickAddDialog(QDialog):
                     self.cb_linked_companion.setCurrentIndex(idx)
         except Exception:
             pass
+        if is_split:
+            self.cb_linked_companion.setEnabled(False)
+        elif not self.chk_zero_companion.isChecked():
+            self.cb_linked_companion.setEnabled(True)
 
         self.calculate_live_item_ttc()
         self.calculate_live_sell_ttc()

@@ -235,6 +235,72 @@ class PrinterManager:
     # ----------------------------------------------------------------
     # 3. EXÉCUTION DE L'IMPRESSION
     # ----------------------------------------------------------------
+    def _resolve_split_pair_for_label(self, barcode_data, product_name=None):
+        """
+        إذا كان الباركود أو اسم المنتج يخص منتجاً مقسماً (SPLITE)، يُرجع قائمة من زوجين:
+        [(int_name, int_barcode, int_ref), (ext_name, ext_barcode, ext_ref)]
+        وإلا يُرجع None.
+        """
+        clean_bc = str(barcode_data or "").strip()
+        clean_name = str(product_name or "").strip()
+        if not self.db or (not clean_bc or clean_bc in ("---", "N/A")) and (not clean_name or set(clean_name) <= {"-"}):
+            return None
+        try:
+            with self.db.get_db_connection() as conn:
+                try:
+                    cursor = conn.cursor(dictionary=True, buffered=True)
+                except TypeError:
+                    cursor = conn.cursor(dictionary=True)
+                from .product_manager import ProductManager
+                ProductManager.ensure_split_link_columns(cursor)
+                pid = None
+                if clean_bc and clean_bc not in ("---", "N/A"):
+                    cursor.execute(
+                        "SELECT Product_ID FROM Products_Master WHERE Barcode = %s AND Deleted_At IS NULL LIMIT 1",
+                        (clean_bc,),
+                    )
+                    r = cursor.fetchone()
+                    if not r:
+                        cursor.execute(
+                            """
+                            SELECT p.Product_ID
+                            FROM Inventory_Batches b
+                            JOIN Products_Master p ON b.Product_ID = p.Product_ID
+                            WHERE p.Deleted_At IS NULL AND b.Internal_Barcode = %s
+                            ORDER BY b.Batch_ID DESC LIMIT 1
+                            """,
+                            (clean_bc,),
+                        )
+                        r = cursor.fetchone()
+                    if r:
+                        pid = r.get("Product_ID") if isinstance(r, dict) else r[0]
+                if not pid and clean_name:
+                    cursor.execute(
+                        """
+                        SELECT Product_ID FROM Products_Master
+                        WHERE Deleted_At IS NULL
+                          AND (Product_Name = %s OR Split_Base_Name = %s)
+                        ORDER BY (COALESCE(Split_Role, '') = 'INT') DESC
+                        LIMIT 1
+                        """,
+                        (clean_name, clean_name),
+                    )
+                    r = cursor.fetchone()
+                    if r:
+                        pid = r.get("Product_ID") if isinstance(r, dict) else r[0]
+                if not pid:
+                    return None
+                pair = ProductManager.resolve_split_pair(cursor, int(pid))
+                if not pair:
+                    return None
+                return [
+                    (pair["int_name"], pair["int_barcode"], pair.get("int_ref") or ""),
+                    (pair["ext_name"], pair["ext_barcode"], pair.get("ext_ref") or ""),
+                ]
+        except Exception as err:
+            logging.warning(f"_resolve_split_pair_for_label skipped: {err}")
+            return None
+
     def print_label(self, product_name, barcode_data, lot_number=None, expiry_date=None, copies=1, ref_code=None):
         """ Envoie le travail d'impression à l'imprimante sélectionnée """
         self.reload_settings()
@@ -247,16 +313,34 @@ class PrinterManager:
 
         try:
             label_settings = self._resolve_label_settings()
-            img = self._create_label_image(product_name, barcode_data, lot_number, expiry_date, ref_code=ref_code)
-            if not img:
-                return False, "Échec de la création du design de l'étiquette."
+            w_mm = label_settings.get("label_width_mm")
+            h_mm = label_settings.get("label_height_mm")
+            safe_copies = max(1, int(copies or 1))
 
-            raw_data = self._image_to_tspl(
-                img,
-                copies,
-                w_mm=label_settings.get("label_width_mm"),
-                h_mm=label_settings.get("label_height_mm"),
-            )
+            split_specs = self._resolve_split_pair_for_label(barcode_data, product_name)
+            if split_specs:
+                unit_chunks = []
+                for lbl_name, lbl_bc, lbl_ref in split_specs:
+                    img = self._create_label_image(
+                        lbl_name, lbl_bc, lot_number, expiry_date, ref_code=(lbl_ref or ref_code)
+                    )
+                    if not img:
+                        return False, "Échec de la création du design de l'étiquette."
+                    unit_chunks.append(
+                        self._image_to_tspl(img, 1, w_mm=w_mm, h_mm=h_mm)
+                    )
+                raw_data = b"".join(unit_chunks) * safe_copies
+            else:
+                img = self._create_label_image(product_name, barcode_data, lot_number, expiry_date, ref_code=ref_code)
+                if not img:
+                    return False, "Échec de la création du design de l'étiquette."
+
+                raw_data = self._image_to_tspl(
+                    img,
+                    safe_copies,
+                    w_mm=w_mm,
+                    h_mm=h_mm,
+                )
 
             hprinter = win32print.OpenPrinter(printer_name)
             try:

@@ -228,7 +228,12 @@ class BatchReceptionMixin:
             )
             from ..product_manager import ProductManager, ensure_non_unique_barcode_location_index
             ensure_non_unique_barcode_location_index(cursor)
-            final_barcode = ProductManager.ensure_product_barcode(cursor, data['Product_ID'])
+            split_pair = ProductManager.resolve_split_pair(cursor, data['Product_ID'])
+            if split_pair:
+                data['Product_ID'] = split_pair['int_id']
+                final_barcode = split_pair['int_barcode'] or ProductManager.ensure_product_barcode(cursor, split_pair['int_id'])
+            else:
+                final_barcode = ProductManager.ensure_product_barcode(cursor, data['Product_ID'])
 
             query = """
                 INSERT INTO Inventory_Batches
@@ -257,6 +262,33 @@ class BatchReceptionMixin:
 
             cursor.execute(query, params)
             batch_id = cursor.lastrowid
+
+            ext_batch_id = None
+            if split_pair:
+                ext_id = split_pair['ext_id']
+                ext_barcode = split_pair['ext_barcode'] or ProductManager.ensure_product_barcode(cursor, ext_id)
+                ext_query = """
+                    INSERT INTO Inventory_Batches
+                    (Product_ID, Parent_Batch_ID, Location_ID, Lot_Number, Expiry_Date,
+                     Quantity_Initial, Quantity_Current, PO_ID, BR_ID, Status, Created_At,
+                     Unit_Price_Received, Tax_Rate_Percent, Discount_Percent,
+                     Selling_Price_HT, Selling_Price_HT_2, Selling_Price_HT_3, Selling_Price_HT_4,
+                     Selling_TVA_Percent, Reception_Note, Supplier_ID, External_Barcode, Internal_Barcode)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'Available', NOW(), 0, 0, 0, 0, 0, 0, 0, 0, %s, %s, '', %s)
+                """
+                cursor.execute(
+                    ext_query,
+                    (
+                        ext_id, batch_id, data['Location_ID'], data['Lot_Number'], data.get('Expiry_Date'),
+                        qty_val, qty_val, po_id, br_id,
+                        data.get('Batch_Note', ''), supplier_id, ext_barcode,
+                    ),
+                )
+                ext_batch_id = cursor.lastrowid
+                cursor.execute(
+                    "UPDATE Products_Master SET Default_Selling_Price_HT = 0 WHERE Product_ID = %s",
+                    (ext_id,),
+                )
 
             # Update Reception_Log & Purchase_Orders financial totals
             line_gross_ht = qty_val * unit_ht
@@ -291,22 +323,35 @@ class BatchReceptionMixin:
 
             if bl_number and self._ensure_bl_number_column(cursor):
                 cursor.execute("UPDATE Inventory_Batches SET BL_Number = %s WHERE Batch_ID = %s", (bl_number, batch_id))
+                if ext_batch_id:
+                    cursor.execute("UPDATE Inventory_Batches SET BL_Number = %s WHERE Batch_ID = %s", (bl_number, ext_batch_id))
 
             ref_code = str(data.get('Ref_Code') or '').strip()
             if ref_code and self._ensure_ref_code_column(cursor):
                 cursor.execute("UPDATE Inventory_Batches SET Ref_Code = %s WHERE Batch_ID = %s", (ref_code, batch_id))
+                if ext_batch_id:
+                    ext_ref_code = (split_pair.get('ext_ref') if split_pair else '') or ref_code
+                    cursor.execute("UPDATE Inventory_Batches SET Ref_Code = %s WHERE Batch_ID = %s", (ext_ref_code, ext_batch_id))
 
             recl_note = str(data.get('Reclamation_Note') or '').strip()
             if recl_note:
                 base_note = str(data.get('Batch_Note') or '').strip()
                 combined_note = f"{base_note} | Réclamation: {recl_note}" if base_note else f"Réclamation: {recl_note}"
                 cursor.execute("UPDATE Inventory_Batches SET Reception_Note = %s WHERE Batch_ID = %s", (combined_note, batch_id))
+                if ext_batch_id:
+                    cursor.execute("UPDATE Inventory_Batches SET Reception_Note = %s WHERE Batch_ID = %s", (combined_note, ext_batch_id))
 
             cursor.execute("""
                 INSERT INTO Stock_Movement_Log
                 (Product_ID, Batch_ID, Movement_Type, Qty_Change, Unit_Used, User_ID, Notes)
                 VALUES (%s, %s, 'Purchase_Receive', %s, 'Unité', %s, %s)
             """, (data['Product_ID'], batch_id, qty_val, user_id, f"Ajout rapide (BR #{br_id} / PO #{po_id})"))
+            if ext_batch_id and split_pair:
+                cursor.execute("""
+                    INSERT INTO Stock_Movement_Log
+                    (Product_ID, Batch_ID, Movement_Type, Qty_Change, Unit_Used, User_ID, Notes)
+                    VALUES (%s, %s, 'Purchase_Receive', %s, 'Unité', %s, %s)
+                """, (split_pair['ext_id'], ext_batch_id, qty_val, user_id, f"Ajout rapide SPLITE EXT (BR #{br_id} / PO #{po_id})"))
 
             color_finish = str(data.get('Color_Finish') or '').strip()
             if color_finish:
@@ -389,12 +434,15 @@ class BatchReceptionMixin:
             if not data.get('Location_ID'):
                 data['Location_ID'] = self._resolve_default_location_id(cursor)
 
-            cursor.execute("SELECT BR_ID, Product_ID, Location_ID FROM Inventory_Batches WHERE Batch_ID = %s", (batch_id,))
+            cursor.execute("SELECT BR_ID, Product_ID, Location_ID, Lot_Number FROM Inventory_Batches WHERE Batch_ID = %s", (batch_id,))
             res = cursor.fetchone()
             has_br = bool(res and res[0] is not None)
+            old_br_id = res[0] if res else None
             effective_product_id = (res[1] if (has_br and res and len(res) > 1 and res[1]) else data['Product_ID'])
+            old_loc_id = res[2] if (res and len(res) > 2) else None
+            old_lot_num = res[3] if (res and len(res) > 3) else None
             if not data.get('Location_ID'):
-                data['Location_ID'] = (res[2] if (res and len(res) > 2 and res[2]) else self._resolve_default_location_id(cursor))
+                data['Location_ID'] = (old_loc_id if old_loc_id else self._resolve_default_location_id(cursor))
 
             if has_br:
                 query = """
@@ -456,6 +504,60 @@ class BatchReceptionMixin:
                 (Product_ID, Batch_ID, Movement_Type, Qty_Change, Unit_Used, User_ID, Notes)
                 VALUES (%s, %s, 'Adjustment', 0, 'Unité', %s, %s)
             """, (effective_product_id, batch_id, user_id, movement_note))
+
+            from ..product_manager import ProductManager
+            split_pair = ProductManager.resolve_split_pair(cursor, effective_product_id)
+            if split_pair:
+                partner_pid = split_pair['ext_id'] if int(effective_product_id) == split_pair['int_id'] else split_pair['int_id']
+                cursor.execute(
+                    """
+                    SELECT Batch_ID FROM Inventory_Batches
+                    WHERE Parent_Batch_ID = %s AND Product_ID = %s
+                    LIMIT 1
+                    """,
+                    (batch_id, partner_pid),
+                )
+                comp_row = cursor.fetchone()
+                if not comp_row and partner_pid:
+                    cursor.execute(
+                        """
+                        SELECT Batch_ID FROM Inventory_Batches
+                        WHERE Product_ID = %s
+                          AND COALESCE(BR_ID, 0) = COALESCE(%s, 0)
+                          AND COALESCE(Lot_Number, '') = COALESCE(%s, '')
+                          AND Location_ID = %s
+                          AND Batch_ID <> %s
+                        LIMIT 1
+                        """,
+                        (partner_pid, old_br_id, old_lot_num, old_loc_id or data['Location_ID'], batch_id),
+                    )
+                    comp_row = cursor.fetchone()
+                if comp_row:
+                    comp_bid = comp_row[0]
+                    if has_br:
+                        cursor.execute(
+                            """
+                            UPDATE Inventory_Batches
+                            SET Location_ID = %s, Lot_Number = %s, Expiry_Date = %s, Reception_Note = %s
+                            WHERE Batch_ID = %s
+                            """,
+                            (data['Location_ID'], data['Lot_Number'], data['Expiry_Date'], data.get('Batch_Note', ''), comp_bid),
+                        )
+                    else:
+                        cursor.execute(
+                            """
+                            UPDATE Inventory_Batches
+                            SET Location_ID = %s, Lot_Number = %s, Expiry_Date = %s,
+                                Quantity_Initial = %s, Quantity_Current = %s,
+                                Reception_Note = %s, Supplier_ID = %s
+                            WHERE Batch_ID = %s
+                            """,
+                            (
+                                data['Location_ID'], data['Lot_Number'], data['Expiry_Date'],
+                                data['Quantity'], data['Quantity'],
+                                data.get('Batch_Note', ''), data.get('Supplier_ID'), comp_bid,
+                            ),
+                        )
 
             color_finish = str(data.get('Color_Finish') or '').strip()
             if color_finish:

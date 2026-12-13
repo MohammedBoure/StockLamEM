@@ -303,16 +303,31 @@ class SerialTrackingManager:
         try:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
+                from .product_manager import ProductManager
+                ProductManager.ensure_split_link_columns(cursor)
+                if ProductManager.heal_unlinked_split_pairs(cursor):
+                    conn.commit()
+
                 where_clauses = ["p.Deleted_At IS NULL"]
                 params = []
                 if product_id is not None:
                     where_clauses.append("p.Product_ID = %s")
                     params.append(int(product_id))
+                else:
+                    where_clauses.append(
+                        "NOT (COALESCE(p.Split_Role, '') = 'EXT' AND p.Split_Partner_ID IS NOT NULL)"
+                    )
 
                 query = f"""
                     SELECT
                         p.Product_ID,
-                        p.Product_Name,
+                        COALESCE(NULLIF(TRIM(p.Split_Base_Name), ''), p.Product_Name) AS Product_Name,
+                        p.Product_Name AS Raw_Product_Name,
+                        COALESCE(pf.Is_Split, 0) AS Is_Split,
+                        p.Split_Role,
+                        p.Split_Base_Name,
+                        p.Split_Partner_ID,
+                        partner.Barcode AS Split_Partner_Barcode,
                         COALESCE(p.Brand_Mark, m.Manuf_Name, 'Générique') AS Brand_Mark,
                         COALESCE(p.Category_Name, pf.Family_Name, 'Électroménager') AS Category_Name,
                         COALESCE(p.Color_Finish, 'Standard') AS Color_Finish,
@@ -344,6 +359,7 @@ class SerialTrackingManager:
                     FROM Products_Master p
                     LEFT JOIN Manufacturers m ON p.Manuf_ID = m.Manuf_ID
                     LEFT JOIN Product_Families pf ON p.Family_ID = pf.Family_ID
+                    LEFT JOIN Products_Master partner ON p.Split_Partner_ID = partner.Product_ID AND partner.Deleted_At IS NULL
                     LEFT JOIN Inventory_Batches b ON p.Product_ID = b.Product_ID
                     WHERE {' AND '.join(where_clauses)}
                     GROUP BY p.Product_ID
@@ -369,11 +385,12 @@ class SerialTrackingManager:
                     col_val = str(r.get("Color_Finish") or "")
                     name_val = str(r.get("Product_Name") or "")
                     bc_val = str(r.get("Barcode") or "")
+                    partner_bc_val = str(r.get("Split_Partner_Barcode") or "")
                     refs_val = str(r.get("All_Refs") or "")
 
                     if s_term and not any(
                         s_term in field.lower()
-                        for field in (name_val, mark_val, cat_val, col_val, bc_val, refs_val)
+                        for field in (name_val, mark_val, cat_val, col_val, bc_val, partner_bc_val, refs_val)
                     ):
                         continue
                     if b_term and b_term not in WILDCARD_TERMS and b_term not in mark_val.lower() and mark_val.lower() not in b_term:
@@ -414,7 +431,9 @@ class SerialTrackingManager:
             logger.error(f"Error fetching catalog with theoretical stock: {err}")
             return []
 
-    def find_product_by_any_barcode(self, barcode: str) -> Optional[Dict[str, Any]]:
+    def find_product_by_any_barcode(
+        self, barcode: str, prefer_split_main: bool = False
+    ) -> Optional[Dict[str, Any]]:
         """
         Universal barcode resolver for Order Desk theoretical lookups:
         Resolves an input barcode string against:
@@ -431,11 +450,25 @@ class SerialTrackingManager:
         if not clean_bc:
             return None
 
+        def _resolve_pid(raw_pid: int) -> int:
+            if not prefer_split_main:
+                return int(raw_pid)
+            try:
+                with self.db.get_db_connection() as c2:
+                    cur2 = c2.cursor(dictionary=True)
+                    from .product_manager import ProductManager
+                    pair = ProductManager.resolve_split_pair(cur2, int(raw_pid))
+                    if pair:
+                        return int(pair["int_id"])
+            except Exception:
+                pass
+            return int(raw_pid)
+
         # 1. Composite barcode fast resolution: e.g. "101::SN9928"
         if "::" in clean_bc:
             parts = clean_bc.split("::", 1)
             if parts[0].isdigit():
-                found = self.get_catalog_with_theoretical_stock(product_id=int(parts[0]))
+                found = self.get_catalog_with_theoretical_stock(product_id=_resolve_pid(int(parts[0])))
                 if found:
                     return found[0]
 
@@ -473,7 +506,7 @@ class SerialTrackingManager:
                 )
                 row = cursor.fetchone()
                 if row:
-                    found = self.get_catalog_with_theoretical_stock(product_id=int(row["Product_ID"]))
+                    found = self.get_catalog_with_theoretical_stock(product_id=_resolve_pid(int(row["Product_ID"])))
                     if found:
                         return found[0]
 
@@ -491,7 +524,7 @@ class SerialTrackingManager:
                 )
                 row = cursor.fetchone()
                 if row:
-                    found = self.get_catalog_with_theoretical_stock(product_id=int(row["Product_ID"]))
+                    found = self.get_catalog_with_theoretical_stock(product_id=_resolve_pid(int(row["Product_ID"])))
                     if found:
                         return found[0]
 

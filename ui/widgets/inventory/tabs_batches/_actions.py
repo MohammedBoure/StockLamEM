@@ -575,7 +575,8 @@ def handle_barcode_scan(self):
         bc1  = str(data.get('Internal_Barcode', '')).lower()
         bc2  = str(data.get('Barcode', '')).lower()
         bc3  = str(data.get('External_Barcode', '')).lower()
-        if txt in (bc1, bc2, bc3):
+        bc4  = str(data.get('Split_Partner_Barcode', '')).lower()
+        if txt in (bc1, bc2, bc3, bc4) and txt:
             found_rows.append(r)
 
     if len(found_rows) == 1:

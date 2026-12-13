@@ -13,6 +13,49 @@ from ..system_logger import log_methods
 class BatchStockOpsMixin:
     """Ajustements, ouvertures de conditionnement, transferts et prélèvements."""
 
+    def _find_split_companion_batch(
+        self, cursor, batch_id: int, product_id: int, lot_number=None, br_id=None, location_id=None
+    ) -> Optional[Dict[str, Any]]:
+        """Trouve le lot jumeau (EXT/INT) d'un produit SPLITE pour synchroniser les mouvements de stock."""
+        try:
+            from ..product_manager import ProductManager
+            split_pair = ProductManager.resolve_split_pair(cursor, product_id)
+            if not split_pair:
+                return None
+            partner_pid = split_pair['ext_id'] if int(product_id) == split_pair['int_id'] else split_pair['int_id']
+            cursor.execute(
+                """
+                SELECT b.*, p.Stock_Unit
+                FROM Inventory_Batches b
+                LEFT JOIN Products_Master p ON b.Product_ID = p.Product_ID
+                WHERE b.Parent_Batch_ID = %s AND b.Product_ID = %s AND b.Batch_ID <> %s
+                LIMIT 1 FOR UPDATE
+                """,
+                (batch_id, partner_pid, batch_id),
+            )
+            row = cursor.fetchone()
+            if row:
+                return ProductManager._row_to_dict(cursor, row)
+            cursor.execute(
+                """
+                SELECT b.*, p.Stock_Unit
+                FROM Inventory_Batches b
+                LEFT JOIN Products_Master p ON b.Product_ID = p.Product_ID
+                WHERE b.Product_ID = %s
+                  AND COALESCE(b.BR_ID, 0) = COALESCE(%s, 0)
+                  AND COALESCE(b.Lot_Number, '') = COALESCE(%s, '')
+                  AND b.Location_ID = %s
+                  AND b.Batch_ID <> %s
+                LIMIT 1 FOR UPDATE
+                """,
+                (partner_pid, br_id, lot_number, location_id, batch_id),
+            )
+            row = cursor.fetchone()
+            return ProductManager._row_to_dict(cursor, row)
+        except Exception as err:
+            logging.warning(f"_find_split_companion_batch skipped: {err}")
+            return None
+
     def adjust_batch_quantity(self, batch_id: int, quantity_change: int, movement_type: str,
                                reason_id: Optional[int] = None, user_id: Optional[int] = None) -> bool:
         try:
@@ -23,7 +66,7 @@ class BatchStockOpsMixin:
 
                 cursor.execute(
                     """
-                    SELECT b.Product_ID, b.Quantity_Current, p.Stock_Unit
+                    SELECT b.Product_ID, b.Quantity_Current, b.Lot_Number, b.BR_ID, b.Location_ID, p.Stock_Unit
                     FROM Inventory_Batches b
                     LEFT JOIN Products_Master p ON b.Product_ID = p.Product_ID
                     WHERE b.Batch_ID = %s
@@ -65,6 +108,32 @@ class BatchStockOpsMixin:
                 if not movement_id:
                     conn.rollback()
                     return False
+
+                comp = self._find_split_companion_batch(
+                    cursor, batch_id, product_id, res.get('Lot_Number'), res.get('BR_ID'), res.get('Location_ID')
+                )
+                if comp:
+                    comp_new_qty = max(Decimal('0'), Decimal(str(comp['Quantity_Current'])) + change)
+                    cursor.execute("""
+                        UPDATE Inventory_Batches
+                        SET Quantity_Current = %s,
+                            Status = CASE
+                                WHEN %s = 0 THEN 'Depleted'
+                                WHEN Status = 'Depleted' THEN 'Available'
+                                ELSE Status
+                            END
+                        WHERE Batch_ID = %s
+                    """, (comp_new_qty, comp_new_qty, comp['Batch_ID']))
+                    self.stock_movement_log.create_movement_log(
+                        product_id=comp['Product_ID'],
+                        movement_type=movement_type,
+                        qty_change=change,
+                        unit_used=comp.get('Stock_Unit') or 'Unit',
+                        batch_id=comp['Batch_ID'],
+                        reason_id=reason_id,
+                        user_id=user_id,
+                        external_cursor=cursor,
+                    )
 
                 conn.commit()
                 return True
@@ -182,7 +251,7 @@ class BatchStockOpsMixin:
 
                 # تصحيح SQL: تحديد p أو b لمنع الغموض
                 query = """
-                    SELECT b.Product_ID, b.Quantity_Current, b.Status, p.Stock_Unit
+                    SELECT b.Product_ID, b.Quantity_Current, b.Status, p.Stock_Unit, b.Lot_Number, b.BR_ID, b.Location_ID
                     FROM Inventory_Batches b
                     JOIN Products_Master p ON b.Product_ID = p.Product_ID
                     WHERE b.Batch_ID = %s
@@ -196,7 +265,7 @@ class BatchStockOpsMixin:
                     conn.rollback()
                     return False
 
-                product_id, current_qty, current_status, unit_used = res
+                product_id, current_qty, current_status, unit_used, lot_num, br_id, loc_id = res
                 current_qty = Decimal(str(current_qty))
                 if current_qty < qty_to_consume:
                     logging.warning(f"Insufficient quantity in batch {batch_id}")
@@ -233,6 +302,26 @@ class BatchStockOpsMixin:
                 if not movement_id:
                     conn.rollback()
                     return False
+
+                comp = self._find_split_companion_batch(cursor, batch_id, product_id, lot_num, br_id, loc_id)
+                if comp:
+                    comp_curr = Decimal(str(comp['Quantity_Current']))
+                    comp_new = max(Decimal('0'), comp_curr - qty_to_consume)
+                    comp_status = 'Depleted' if comp_new <= 0 else (comp.get('Status') or 'Available')
+                    cursor.execute(
+                        "UPDATE Inventory_Batches SET Quantity_Current = %s, Status = %s WHERE Batch_ID = %s",
+                        (comp_new, comp_status, comp['Batch_ID']),
+                    )
+                    self.stock_movement_log.create_movement_log(
+                        product_id=comp['Product_ID'],
+                        movement_type='Patient_Test',
+                        qty_change=-abs(qty_to_consume),
+                        unit_used=comp.get('Stock_Unit') or 'Unit',
+                        batch_id=comp['Batch_ID'],
+                        user_id=user_id,
+                        notes=notes or "Consommation Directe (SPLITE)",
+                        external_cursor=cursor,
+                    )
 
                 conn.commit()
                 return True
@@ -358,6 +447,75 @@ class BatchStockOpsMixin:
                     if not source_movement_id or not target_movement_id:
                         conn.rollback()
                         return False
+
+                    comp = self._find_split_companion_batch(
+                        cursor, batch_id, original['Product_ID'],
+                        original.get('Lot_Number'), original.get('BR_ID'), original.get('Location_ID')
+                    )
+                    if comp and float(comp.get('Quantity_Current') or 0) >= qty:
+                        comp_new_qty = Decimal(str(comp['Quantity_Current'])) - Decimal(str(qty))
+                        comp_status = 'Depleted' if comp_new_qty <= 0 else (comp.get('Status') or 'Available')
+                        cursor.execute(
+                            "UPDATE Inventory_Batches SET Quantity_Current = %s, Status = %s WHERE Batch_ID = %s",
+                            (comp_new_qty, comp_status, comp['Batch_ID']),
+                        )
+                        comp_bc = comp.get('Internal_Barcode')
+                        cursor.execute(
+                            """
+                            SELECT Batch_ID FROM Inventory_Batches
+                            WHERE Product_ID = %s AND Location_ID = %s
+                            LIMIT 1 FOR UPDATE
+                            """,
+                            (comp['Product_ID'], new_location_id),
+                        )
+                        comp_dest = cursor.fetchone()
+                        if comp_dest:
+                            comp_dest_id = comp_dest['Batch_ID']
+                            cursor.execute(
+                                """
+                                UPDATE Inventory_Batches
+                                SET Quantity_Current = Quantity_Current + %s,
+                                    Status = CASE WHEN Status = 'Depleted' THEN 'Available' ELSE Status END
+                                WHERE Batch_ID = %s
+                                """,
+                                (qty, comp_dest_id),
+                            )
+                        else:
+                            cursor.execute(
+                                """
+                                INSERT INTO Inventory_Batches
+                                (Product_ID, Parent_Batch_ID, Location_ID, Lot_Number, Expiry_Date, Quantity_Initial,
+                                Quantity_Current, PO_ID, BR_ID, Status, Internal_Barcode,
+                                Unit_Price_Received, Tax_Rate_Percent, Discount_Percent, Created_At)
+                                VALUES (%s, %s, %s, %s, %s, 0, %s, %s, %s, 'Available', %s, 0, 0, 0, NOW())
+                                """,
+                                (
+                                    comp['Product_ID'], final_target_id, new_location_id,
+                                    comp.get('Lot_Number'), comp.get('Expiry_Date'), qty,
+                                    comp.get('PO_ID'), comp.get('BR_ID'), comp_bc,
+                                ),
+                            )
+                            comp_dest_id = cursor.lastrowid
+                        self.stock_movement_log.create_movement_log(
+                            product_id=comp['Product_ID'],
+                            movement_type='Transfer',
+                            qty_change=Decimal(str(-abs(qty))),
+                            unit_used=comp.get('Stock_Unit') or 'U',
+                            batch_id=comp['Batch_ID'],
+                            user_id=user_id,
+                            notes=f"Transfert SPLITE: Loc {original['Location_ID']} -> {new_location_id}",
+                            external_cursor=cursor,
+                        )
+                        self.stock_movement_log.create_movement_log(
+                            product_id=comp['Product_ID'],
+                            movement_type='Transfer',
+                            qty_change=Decimal(str(qty)),
+                            unit_used=comp.get('Stock_Unit') or 'U',
+                            batch_id=comp_dest_id,
+                            user_id=user_id,
+                            notes=f"Transfert SPLITE: Loc {original['Location_ID']} -> {new_location_id}",
+                            external_cursor=cursor,
+                        )
 
                     conn.commit()
                     return True

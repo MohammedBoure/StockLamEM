@@ -279,6 +279,8 @@ class ProductManager:
                 except TypeError:
                     cursor = conn.cursor()
 
+                self.ensure_split_link_columns(cursor)
+
                 # Validate unique Manuf_Cat_No values before inserting either half
                 refs_to_check = [v["Manuf_Cat_No"] for v in variants if v.get("Manuf_Cat_No")]
                 for ref_code in refs_to_check:
@@ -311,8 +313,9 @@ class ProductManager:
                      Usage_Unit, Usage_Qty_Per_Stock_Unit, 
                      Minimum_Stock_Level, Alert_Before_Expiry_Days, 
                      Manuf_ID, Preferred_Automate_ID, Storage_Temp_Req,
-                     Open_Vial_Stability_Days, Is_Billable, Show_In_Alerts, POS_Priority_Group)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     Open_Vial_Stability_Days, Is_Billable, Show_In_Alerts, POS_Priority_Group,
+                     Split_Role, Split_Base_Name)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """
 
                 assigned_barcodes = set()
@@ -348,6 +351,8 @@ class ProductManager:
                         item.get("Is_Billable", False),
                         item.get("Show_In_Alerts", False),
                         item.get("POS_Priority_Group"),
+                        item.get("Split_Unit_Suffix"),
+                        base_name,
                     )
                     cursor.execute(insert_query, params)
                     created.append({
@@ -356,7 +361,33 @@ class ProductManager:
                         "Barcode": bc_val,
                         "Manuf_Cat_No": item.get("Manuf_Cat_No"),
                         "Suffix": item.get("Split_Unit_Suffix"),
+                        "Split_Role": item.get("Split_Unit_Suffix"),
+                        "Split_Base_Name": base_name,
                     })
+
+                if len(created) == 2 and created[0].get("Product_ID") and created[1].get("Product_ID"):
+                    int_id = int(created[0]["Product_ID"])
+                    ext_id = int(created[1]["Product_ID"])
+                    cursor.execute(
+                        "UPDATE Products_Master SET Split_Partner_ID = %s WHERE Product_ID = %s",
+                        (ext_id, int_id),
+                    )
+                    cursor.execute(
+                        "UPDATE Products_Master SET Split_Partner_ID = %s WHERE Product_ID = %s",
+                        (int_id, ext_id),
+                    )
+                    cursor.execute(
+                        """
+                        INSERT INTO Product_Linked_Companions (Main_Product_ID, Companion_Product_ID, Qty_Per_Unit)
+                        VALUES (%s, %s, 1)
+                        ON DUPLICATE KEY UPDATE Qty_Per_Unit = 1
+                        """,
+                        (int_id, ext_id),
+                    )
+                    conn.commit()
+                    created[0]["Split_Partner_ID"] = ext_id
+                    created[1]["Split_Partner_ID"] = int_id
+
                 logging.info(
                     "Split products created for '%s': %s",
                     base_name,
@@ -586,14 +617,24 @@ class ProductManager:
         """
         try:
             with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
+                try:
+                    cursor = conn.cursor(dictionary=True, buffered=True)
+                except TypeError:
+                    cursor = conn.cursor(dictionary=True)
+                self.ensure_split_link_columns(cursor)
+                if self.heal_unlinked_split_pairs(cursor):
+                    conn.commit()
                 query = f"""
                     SELECT p.*, m.Manuf_Name, pf.Family_Name, a.Automate_Name,
+                           COALESCE(pf.Is_Split, 0) AS Is_Split,
+                           partner.Barcode AS Split_Partner_Barcode,
+                           partner.Product_Name AS Split_Partner_Name,
                            {_SINGLE_PRIMARY_REF_SQL}, {_SINGLE_ALL_REFS_SQL}
                     FROM Products_Master p
                     LEFT JOIN Manufacturers m ON p.Manuf_ID = m.Manuf_ID
                     LEFT JOIN Product_Families pf ON p.Family_ID = pf.Family_ID
                     LEFT JOIN Automates a ON p.Preferred_Automate_ID = a.Automate_ID
+                    LEFT JOIN Products_Master partner ON p.Split_Partner_ID = partner.Product_ID AND partner.Deleted_At IS NULL
                     WHERE p.Deleted_At IS NULL
                     ORDER BY p.Product_Name
                 """
@@ -685,6 +726,209 @@ class ProductManager:
     # ------------------------------------------------------------------
     # Produits compagnons liés (prix d'achat 0 & prix de vente 0)
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _row_to_dict(cursor, row) -> Optional[Dict]:
+        if row is None:
+            return None
+        if isinstance(row, dict):
+            return dict(row)
+        cols = [d[0] for d in (getattr(cursor, "description", None) or [])]
+        if cols and len(cols) == len(row):
+            return dict(zip(cols, row))
+        return None
+
+    _split_link_columns_ensured = False
+
+    @classmethod
+    def ensure_split_link_columns(cls, cursor) -> bool:
+        """يضمن وجود أعمدة الربط بين نصفي المنتج المقسم (Split_Partner_ID / Split_Role / Split_Base_Name)."""
+        if cls._split_link_columns_ensured:
+            return True
+        try:
+            cls.ensure_linked_companions_table(cursor)
+            cursor.execute("SHOW COLUMNS FROM Products_Master LIKE 'Split_%'")
+            if not isinstance(getattr(cursor, "description", None), (list, tuple)):
+                return False
+            existing = set()
+            for row in cursor.fetchall() or []:
+                col = row.get("Field") if isinstance(row, dict) else row[0]
+                if col:
+                    existing.add(str(col))
+
+            ddl_map = [
+                ("Split_Partner_ID", "ALTER TABLE Products_Master ADD COLUMN Split_Partner_ID INT UNSIGNED NULL"),
+                ("Split_Role", "ALTER TABLE Products_Master ADD COLUMN Split_Role VARCHAR(8) NULL"),
+                ("Split_Base_Name", "ALTER TABLE Products_Master ADD COLUMN Split_Base_Name VARCHAR(255) NULL"),
+            ]
+            added = False
+            for col_name, ddl in ddl_map:
+                if col_name not in existing:
+                    cursor.execute(ddl)
+                    added = True
+            if added:
+                try:
+                    cursor.execute(
+                        "ALTER TABLE Products_Master ADD INDEX idx_pm_split_partner (Split_Partner_ID)"
+                    )
+                except Exception:
+                    pass
+            cls._split_link_columns_ensured = True
+            return True
+        except Exception as err:
+            logging.warning(f"ensure_split_link_columns failed: {err}")
+            return False
+
+    @classmethod
+    def resolve_split_pair(cls, cursor, product_id: int) -> Optional[Dict[str, Any]]:
+        """
+        يسترجع معلومات زوج المنتج المقسم (INT + EXT) إن كان منتجاً مقسماً،
+        مع إصلاح الربط التلقائي للمنتجات المقسمة المضافة مسبقاً تحت عائلة SPLITE.
+        """
+        if not product_id:
+            return None
+        cls.ensure_split_link_columns(cursor)
+        cursor.execute(
+            """
+            SELECT p.Product_ID, p.Product_Name, p.Family_ID, p.Barcode, p.Manuf_Cat_No,
+                   p.Split_Partner_ID, p.Split_Role, p.Split_Base_Name,
+                   COALESCE(pf.Is_Split, 0) AS Is_Split
+            FROM Products_Master p
+            LEFT JOIN Product_Families pf ON p.Family_ID = pf.Family_ID
+            WHERE p.Product_ID = %s AND p.Deleted_At IS NULL
+            LIMIT 1
+            """,
+            (int(product_id),),
+        )
+        if not isinstance(getattr(cursor, "description", None), (list, tuple)):
+            return None
+        cur_row = cls._row_to_dict(cursor, cursor.fetchone())
+        if not cur_row:
+            return None
+
+        role = str(cur_row.get("Split_Role") or "").strip().upper()
+        partner_id = cur_row.get("Split_Partner_ID")
+        base_name = str(cur_row.get("Split_Base_Name") or "").strip()
+        partner_row = None
+
+        if partner_id and role in ("INT", "EXT"):
+            cursor.execute(
+                """
+                SELECT Product_ID, Product_Name, Barcode, Manuf_Cat_No, Split_Role, Split_Base_Name
+                FROM Products_Master
+                WHERE Product_ID = %s AND Deleted_At IS NULL
+                LIMIT 1
+                """,
+                (int(partner_id),),
+            )
+            partner_row = cls._row_to_dict(cursor, cursor.fetchone())
+
+        if partner_row is None and cur_row.get("Is_Split"):
+            p_name = str(cur_row.get("Product_Name") or "").strip()
+            upper_name = p_name.upper()
+            inferred_role = None
+            inferred_partner_role = None
+            if upper_name.endswith(" INT") and len(p_name) > 4:
+                inferred_role = "INT"
+                inferred_partner_role = "EXT"
+                base_name = p_name[:-4].strip()
+            elif upper_name.endswith(" EXT") and len(p_name) > 4:
+                inferred_role = "EXT"
+                inferred_partner_role = "INT"
+                base_name = p_name[:-4].strip()
+
+            if inferred_role and base_name:
+                target_partner_name = f"{base_name} {inferred_partner_role}".upper()
+                cursor.execute(
+                    """
+                    SELECT Product_ID, Product_Name, Barcode, Manuf_Cat_No, Split_Role, Split_Base_Name
+                    FROM Products_Master
+                    WHERE Family_ID = %s
+                      AND Product_ID <> %s
+                      AND Deleted_At IS NULL
+                      AND UPPER(TRIM(Product_Name)) = %s
+                    LIMIT 1
+                    """,
+                    (cur_row["Family_ID"], int(product_id), target_partner_name),
+                )
+                partner_row = cls._row_to_dict(cursor, cursor.fetchone())
+                if partner_row:
+                    role = inferred_role
+                    int_pid = int(cur_row["Product_ID"]) if role == "INT" else int(partner_row["Product_ID"])
+                    ext_pid = int(partner_row["Product_ID"]) if role == "INT" else int(cur_row["Product_ID"])
+                    cursor.execute(
+                        "UPDATE Products_Master SET Split_Partner_ID = %s, Split_Role = 'INT', Split_Base_Name = %s WHERE Product_ID = %s",
+                        (ext_pid, base_name, int_pid),
+                    )
+                    cursor.execute(
+                        "UPDATE Products_Master SET Split_Partner_ID = %s, Split_Role = 'EXT', Split_Base_Name = %s WHERE Product_ID = %s",
+                        (int_pid, base_name, ext_pid),
+                    )
+                    cursor.execute(
+                        """
+                        INSERT INTO Product_Linked_Companions (Main_Product_ID, Companion_Product_ID, Qty_Per_Unit)
+                        VALUES (%s, %s, 1)
+                        ON DUPLICATE KEY UPDATE Qty_Per_Unit = 1
+                        """,
+                        (int_pid, ext_pid),
+                    )
+
+        if not partner_row or role not in ("INT", "EXT"):
+            return None
+
+        int_row = cur_row if role == "INT" else partner_row
+        ext_row = partner_row if role == "INT" else cur_row
+        int_id = int(int_row["Product_ID"])
+        ext_id = int(ext_row["Product_ID"])
+        if not base_name:
+            raw_int_name = str(int_row.get("Product_Name") or "").strip()
+            base_name = raw_int_name[:-4].strip() if raw_int_name.upper().endswith(" INT") else raw_int_name
+
+        int_bc = str(int_row.get("Barcode") or "").strip()
+        if not int_bc:
+            int_bc = cls.ensure_product_barcode(cursor, int_id) or ""
+        ext_bc = str(ext_row.get("Barcode") or "").strip()
+        if not ext_bc:
+            ext_bc = cls.ensure_product_barcode(cursor, ext_id) or ""
+
+        return {
+            "base_name": base_name,
+            "int_id": int_id,
+            "ext_id": ext_id,
+            "int_name": str(int_row.get("Product_Name") or f"{base_name} INT"),
+            "ext_name": str(ext_row.get("Product_Name") or f"{base_name} EXT"),
+            "int_barcode": int_bc,
+            "ext_barcode": ext_bc,
+            "int_ref": str(int_row.get("Manuf_Cat_No") or "").strip(),
+            "ext_ref": str(ext_row.get("Manuf_Cat_No") or "").strip(),
+            "selected_role": role,
+        }
+
+    @classmethod
+    def heal_unlinked_split_pairs(cls, cursor) -> bool:
+        """يربط تلقائياً أي منتجات مقسمة موجودة تحت عائلة SPLITE لم تُربط بعد."""
+        healed = False
+        try:
+            cls.ensure_split_link_columns(cursor)
+            cursor.execute(
+                """
+                SELECT p.Product_ID
+                FROM Products_Master p
+                JOIN Product_Families pf ON p.Family_ID = pf.Family_ID
+                WHERE pf.Is_Split = 1
+                  AND p.Split_Partner_ID IS NULL
+                  AND p.Deleted_At IS NULL
+                  AND UPPER(TRIM(p.Product_Name)) LIKE '% INT'
+                """
+            )
+            rows = cursor.fetchall() or []
+            for r in rows:
+                pid = r.get("Product_ID") if isinstance(r, dict) else r[0]
+                if pid and cls.resolve_split_pair(cursor, int(pid)):
+                    healed = True
+        except Exception as err:
+            logging.warning(f"heal_unlinked_split_pairs skipped: {err}")
+        return healed
 
     @classmethod
     def ensure_linked_companions_table(cls, cursor) -> bool:

@@ -2796,7 +2796,10 @@ class OrderDeskWidget(QWidget):
                     mark_match = s_low in str(it.get("Brand_Mark", "")).lower()
                     cat_match = s_low in str(it.get("Category_Name", "")).lower()
                     col_match = s_low in str(it.get("Color_Finish", "")).lower()
-                    bar_match = s_low in str(it.get("Barcode", "")).lower()
+                    bar_match = (
+                        s_low in str(it.get("Barcode", "")).lower()
+                        or s_low in str(it.get("Split_Partner_Barcode", "")).lower()
+                    )
                     ref_match = s_low in str(
                         it.get("Primary_Ref") or it.get("Manuf_Cat_No") or it.get("All_Refs") or ""
                     ).lower()
@@ -2873,7 +2876,10 @@ class OrderDeskWidget(QWidget):
                     mark_match = s_low in str(it.get("Brand_Mark", "")).lower()
                     cat_match = s_low in str(it.get("Category_Name", "")).lower()
                     col_match = s_low in str(it.get("Color_Finish", "")).lower()
-                    bar_match = s_low in str(it.get("Barcode", "")).lower()
+                    bar_match = (
+                        s_low in str(it.get("Barcode", "")).lower()
+                        or s_low in str(it.get("Split_Partner_Barcode", "")).lower()
+                    )
                     ref_match = s_low in str(
                         it.get("Primary_Ref") or it.get("Manuf_Cat_No") or it.get("All_Refs") or ""
                     ).lower()
@@ -3673,7 +3679,12 @@ class OrderDeskWidget(QWidget):
         # 1. Ask serial_tracking_manager if available
         if self.data_manager and hasattr(self.data_manager, "serials"):
             if hasattr(self.data_manager.serials, "find_product_by_any_barcode"):
-                found = self.data_manager.serials.find_product_by_any_barcode(clean_bc)
+                try:
+                    found = self.data_manager.serials.find_product_by_any_barcode(
+                        clean_bc, prefer_split_main=True
+                    )
+                except TypeError:
+                    found = self.data_manager.serials.find_product_by_any_barcode(clean_bc)
                 if found:
                     return found
 
@@ -3681,8 +3692,9 @@ class OrderDeskWidget(QWidget):
         cache = getattr(self, "_catalog_cache", [])
         for p in cache:
             p_bar = str(p.get("Barcode") or "").strip()
-            bar_tokens = [t.strip() for t in p_bar.split(",") if t.strip()]
-            if clean_bc in bar_tokens or p_bar == clean_bc:
+            p_partner_bar = str(p.get("Split_Partner_Barcode") or "").strip()
+            bar_tokens = [t.strip() for t in (p_bar + "," + p_partner_bar).split(",") if t.strip()]
+            if clean_bc in bar_tokens or p_bar == clean_bc or (p_partner_bar and p_partner_bar == clean_bc):
                 return p
             if "::" in clean_bc and clean_bc.split("::")[0] == str(p.get("Product_ID")):
                 return p

@@ -81,11 +81,29 @@ class ReceptionQueriesMixin:
                            b.Discount_Percent, b.Reception_Note, 
                            b.Selling_Price_HT, b.Selling_Price_HT_2, b.Selling_Price_HT_3, b.Selling_Price_HT_4, b.Selling_TVA_Percent,
                            {ref_select}, {primary_ref_expr} AS Primary_Ref,
-                           p.Product_Name, p.Barcode, p.Manuf_Cat_No, p.Stock_Unit, p.Color_Finish, l.Location_Name
+                           COALESCE(NULLIF(TRIM(p.Split_Base_Name), ''), p.Product_Name) AS Product_Name,
+                           p.Product_Name AS Raw_Product_Name,
+                           COALESCE(pf.Is_Split, 0) AS Is_Split,
+                           p.Split_Role,
+                           p.Split_Base_Name,
+                           p_part.Barcode AS Split_Partner_Barcode,
+                           p.Barcode, p.Manuf_Cat_No, p.Stock_Unit, p.Color_Finish, l.Location_Name
                     FROM Inventory_Batches b
                     JOIN Products_Master p ON b.Product_ID = p.Product_ID
+                    LEFT JOIN Product_Families pf ON p.Family_ID = pf.Family_ID
+                    LEFT JOIN Products_Master p_part ON p.Split_Partner_ID = p_part.Product_ID AND p_part.Deleted_At IS NULL
                     LEFT JOIN Locations l ON b.Location_ID = l.Location_ID
                     WHERE b.BR_ID = %s AND b.Quantity_Initial > 0
+                      AND NOT (
+                          COALESCE(p.Split_Role, '') = 'EXT'
+                          AND p.Split_Partner_ID IS NOT NULL
+                          AND EXISTS (
+                              SELECT 1 FROM Inventory_Batches b_main
+                              WHERE b_main.BR_ID = b.BR_ID
+                                AND b_main.Product_ID = p.Split_Partner_ID
+                                AND b_main.Quantity_Initial > 0
+                          )
+                      )
                 """
                 cursor.execute(query_batches, (br_id,))
                 batches = cursor.fetchall()
