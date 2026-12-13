@@ -228,6 +228,21 @@ def shape_line(text: Any) -> str:
     return s_clean
 
 
+def measure_shaped_width(text: Any, font_name: Optional[str], font_size: float) -> float:
+    """Measure the exact visual rendered width (in points) of shaped/BiDi text."""
+    vis = shape_line(text)
+    if not vis:
+        return 0.0
+    if HAS_REPORTLAB:
+        reg_font, _ = register_pdf_fonts()
+        use_font = font_name or reg_font
+        try:
+            return float(pdfmetrics.stringWidth(vis, use_font, float(font_size)))
+        except Exception:
+            pass
+    return float(len(vis)) * float(font_size) * 0.6
+
+
 def _wrap_logical_line(line: str, max_width_pt: float, font_name: str, font_size: float) -> List[str]:
     """Word-wrap logical text into lines fitting `max_width_pt` BEFORE BiDi visual reordering."""
     if not line or max_width_pt <= 0 or not HAS_REPORTLAB:
@@ -682,7 +697,16 @@ def make_stamp_header_drawer(
                 img_w = float(settings.get("banner_img_w_cm", 21.0) or 21.0) * cm * scale_x
                 img_h = float(settings.get("banner_img_h_cm", 4.8) or 4.8) * cm * scale_y
                 img_y = ch - img_h - (float(settings.get("banner_img_y_cm", 0.0) or 0.0) * cm * scale_y)
-                canvas.drawImage(ImageReader(io.BytesIO(img_bytes)), img_x, img_y, width=img_w, height=img_h, mask="auto")
+                canvas.drawImage(
+                    ImageReader(io.BytesIO(img_bytes)),
+                    img_x,
+                    img_y,
+                    width=img_w,
+                    height=img_h,
+                    mask="auto",
+                    preserveAspectRatio=True,
+                    anchor="n",
+                )
                 drew_banner = True
             except Exception as exc:
                 logger.warning("Failed to draw PDF banner: %s", exc)
@@ -883,16 +907,16 @@ def build_document_header(
             ir = ImageReader(img_buf)
             iw, ih = ir.getSize()
             if iw > 0 and ih > 0:
+                img_scale = float(metrics.get("scale", 1.0))
                 req_w_cm = float(settings.get("banner_img_w_cm") or 4.5)
                 req_h_cm = float(settings.get("banner_img_h_cm") or 2.2)
-                img_w_pt = max(18.0, req_w_cm * cm * float(metrics.get("scale", 1.0)))
-                img_h_pt = max(14.0, req_h_cm * cm * float(metrics.get("scale", 1.0)))
-                if img_w_pt > inner_company_w:
-                    ratio = inner_company_w / img_w_pt
-                    img_w_pt = inner_company_w
-                    img_h_pt = max(14.0, img_h_pt * ratio)
+                max_w_pt = min(inner_company_w, max(24.0, req_w_cm * cm * img_scale))
+                max_h_pt = min(72.0 if not is_a5 else 54.0, max(18.0, req_h_cm * cm * img_scale))
+                fit_scale = min(max_w_pt / float(iw), max_h_pt / float(ih))
+                draw_w = max(14.0, float(iw) * fit_scale)
+                draw_h = max(14.0, float(ih) * fit_scale)
                 img_buf.seek(0)
-                img_flow = Image(img_buf, width=img_w_pt, height=img_h_pt)
+                img_flow = Image(img_buf, width=draw_w, height=draw_h)
                 img_flow.hAlign = "RIGHT" if is_ar else "LEFT"
                 company_flow.append(img_flow)
                 company_flow.append(Spacer(1, 4.0))

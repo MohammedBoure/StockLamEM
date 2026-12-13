@@ -774,8 +774,12 @@ class PdfPreviewWidget(QWidget):
         has_img = not self.parent_tab.banner_pixmap.isNull()
         if has_img and banner_placement == "top":
             bh = min(float(s.get("banner_height_cm", 3.5)) * scale, ph * 0.22)
-            painter.drawPixmap(QRectF(px0, py0, pw, bh).toRect(), self.parent_tab.banner_pixmap)
-            cy = py0 + bh + 0.3 * scale
+            scaled_top = self.parent_tab.banner_pixmap.scaled(
+                max(10, int(pw)), max(10, int(bh)), Qt.KeepAspectRatio, Qt.SmoothTransformation
+            )
+            tx_img = px0 + max(0.0, (pw - scaled_top.width()) / 2.0)
+            painter.drawPixmap(int(tx_img), int(py0), scaled_top)
+            cy = py0 + scaled_top.height() + 0.3 * scale
 
         # Big Type Badge & Title sizes (measure before drawing header so frame grows cleanly)
         badge = str(dt_cfg.get("badge_code") or PDF_DOC_TYPE_SPECS.get(dt_key, {}).get("badge", "PC")).upper()
@@ -789,12 +793,18 @@ class PdfPreviewWidget(QWidget):
         title_fm = QFontMetricsF(title_font)
         badge_h = max(1.15 * scale, badge_fm.height() + 8, title_fm.height() + 8)
 
-        opp_w = min(cw * 0.44, max(0.8 * scale, float(s.get("banner_img_w_cm", 4.5) or 4.5) * scale))
-        opp_h = min(ph * 0.22, max(0.6 * scale, float(s.get("banner_img_h_cm", 2.2) or 2.2) * scale))
+        opp_max_w = min(cw * 0.44, max(0.8 * scale, float(s.get("banner_img_w_cm", 4.5) or 4.5) * scale))
+        opp_max_h = min(ph * 0.16, max(0.6 * scale, float(s.get("banner_img_h_cm", 2.2) or 2.2) * scale))
+        opp_scaled = QPixmap()
+        if has_img and banner_placement != "top":
+            opp_scaled = self.parent_tab.banner_pixmap.scaled(
+                max(10, int(opp_max_w)), max(10, int(opp_max_h)), Qt.KeepAspectRatio, Qt.SmoothTransformation
+            )
+        opp_h = opp_scaled.height() if not opp_scaled.isNull() else opp_max_h
 
         bc_h = 1.1 * scale
         min_hdr_h = (badge_h + 12 + bc_h + 6) if dt_cfg.get("show_barcode", True) else (badge_h + 16)
-        if has_img and banner_placement != "top":
+        if not opp_scaled.isNull():
             min_hdr_h = max(min_hdr_h, opp_h + 14)
         hdr_h = max(3.2 * scale, min_hdr_h)
 
@@ -804,11 +814,11 @@ class PdfPreviewWidget(QWidget):
         painter.drawRect(QRectF(cx, cy, cw, hdr_h))
         painter.fillRect(QRectF(cx, cy, cw, 3), accent)
 
-        # Opposite-side bon image inside header (when placement != 'top')
-        if has_img and banner_placement != "top":
-            ox = (cx + cw - opp_w - 6) if lang == "ar" else (cx + 6)
+        # Opposite-side bon image inside header (when placement != 'top') preserving aspect ratio
+        if not opp_scaled.isNull():
+            ox = (cx + cw - opp_scaled.width() - 6) if lang == "ar" else (cx + 6)
             oy = cy + 8
-            painter.drawPixmap(QRectF(ox, oy, opp_w, opp_h).toRect(), self.parent_tab.banner_pixmap)
+            painter.drawPixmap(int(ox), int(oy), opp_scaled)
 
         bx = cx + 4 if lang == "ar" else cx + cw - badge_w - 4
         painter.fillRect(QRectF(bx, cy + 6, badge_w, badge_h), QColor("#F8FAFC"))

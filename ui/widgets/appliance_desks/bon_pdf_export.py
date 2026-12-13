@@ -25,6 +25,7 @@ from ui.widgets.settings.pdf.pdf_document_service import (
     make_modern_table_style,
     make_paragraph,
     make_stamp_header_drawer,
+    measure_shaped_width,
     resolve_doc_type_config,
     resolve_pdf_preferences,
     rtl_row,
@@ -338,7 +339,19 @@ def export_order_bon_to_pdf(
             ])
 
         tot_rows = [rtl_row(r, doc_lang) for r in tot_rows_raw]
-        tot_widths = rtl_widths(scale_widths([4.4, 3.8], metrics["avail_w"] * 0.54), doc_lang)
+        tot_pad_x = 2.0 * (pad + 2.0)
+        tot_val_w = max(
+            metrics["avail_w"] * 0.25,
+            measure_shaped_width(format_doc_money(total_ttc, doc_lang), styles["bold_font"], metrics["body_size"] + 1.0) + tot_pad_x + 8.0,
+            measure_shaped_width(format_doc_money(paid_so_far, doc_lang), styles["bold_font"], metrics["body_size"]) + tot_pad_x + 8.0,
+        )
+        tot_lbl_w = max(
+            metrics["avail_w"] * 0.28,
+            measure_shaped_width(doc_tr("pdf_docs.total_ttc", doc_lang), styles["bold_font"], metrics["body_size"]) + tot_pad_x + 8.0,
+            measure_shaped_width(doc_tr("pdf_docs.advance_paid", doc_lang), styles["bold_font"], metrics["body_size"]) + tot_pad_x + 8.0,
+        )
+        tot_box_w = min(metrics["avail_w"], max(metrics["avail_w"] * 0.54, tot_lbl_w + tot_val_w))
+        tot_widths = rtl_widths(scale_widths([tot_lbl_w, tot_val_w], tot_box_w), doc_lang)
         tot_table = Table(tot_rows, colWidths=tot_widths, hAlign="LEFT" if doc_lang == "ar" else "RIGHT")
         tot_table.setStyle(
             TableStyle(
@@ -363,11 +376,36 @@ def export_order_bon_to_pdf(
             elements.append(Spacer(1, metrics["spacer_sm"]))
             is_a5 = bool(metrics.get("is_a5"))
             base_reste_sz = float(type_cfg.get("reste_font_size") or 21.0)
-            eff_reste_val_sz = max(10.0, base_reste_sz * (0.78 if is_a5 else 1.0))
+            eff_reste_val_sz = max(10.0, base_reste_sz * (0.76 if is_a5 else 1.0))
             eff_reste_lbl_sz = max(9.0, eff_reste_val_sz - 4.0)
+            lbl_text = doc_tr("pdf_docs.remaining_due", doc_lang)
+            val_text = format_doc_money(rem_credit, doc_lang)
+            bold_font = styles["bold_font"]
+            h_pad = 2.0 * (pad + 6.0)
+            max_box_w = float(metrics["avail_w"])
+
+            for _ in range(12):
+                lbl_w = measure_shaped_width(lbl_text, bold_font, eff_reste_lbl_sz)
+                val_w = measure_shaped_width(val_text, bold_font, eff_reste_val_sz)
+                if lbl_w + val_w + (2.0 * h_pad) + 16.0 <= max_box_w or eff_reste_val_sz <= 10.5:
+                    break
+                avail_txt_w = max(40.0, max_box_w - (2.0 * h_pad) - 16.0)
+                shrink = max(0.80, min(0.95, avail_txt_w / max(1.0, lbl_w + val_w)))
+                eff_reste_val_sz = max(10.5, eff_reste_val_sz * shrink)
+                eff_reste_lbl_sz = max(9.0, min(eff_reste_lbl_sz * shrink, eff_reste_val_sz - 2.5))
+
+            lbl_w = measure_shaped_width(lbl_text, bold_font, eff_reste_lbl_sz)
+            val_w = measure_shaped_width(val_text, bold_font, eff_reste_val_sz)
+            col_lbl_w = lbl_w + h_pad + 8.0
+            col_val_w = val_w + h_pad + 10.0
+            box_w = min(max_box_w, max(max_box_w * 0.56, col_lbl_w + col_val_w))
+            extra_w = max(0.0, box_w - (col_lbl_w + col_val_w))
+            col_lbl_w += extra_w * 0.45
+            col_val_w += extra_w * 0.55
+
             reste_lbl_style = ParagraphStyle(
                 "SLResteLabelBig",
-                fontName=styles["bold_font"],
+                fontName=bold_font,
                 fontSize=eff_reste_lbl_sz,
                 leading=eff_reste_lbl_sz + 4.0,
                 textColor=colors.HexColor("#7C2D12"),
@@ -375,7 +413,7 @@ def export_order_bon_to_pdf(
             )
             reste_val_style = ParagraphStyle(
                 "SLResteValueBig",
-                fontName=styles["bold_font"],
+                fontName=bold_font,
                 fontSize=eff_reste_val_sz,
                 leading=eff_reste_val_sz + 4.0,
                 textColor=colors.HexColor("#B91C1C") if rem_credit > 0.009 else colors.HexColor("#15803D"),
@@ -383,13 +421,12 @@ def export_order_bon_to_pdf(
             )
             reste_row = rtl_row(
                 [
-                    make_paragraph(doc_tr("pdf_docs.remaining_due", doc_lang), reste_lbl_style, bold=True),
-                    make_paragraph(format_doc_money(rem_credit, doc_lang), reste_val_style, bold=True),
+                    make_paragraph(lbl_text, reste_lbl_style, bold=True),
+                    make_paragraph(val_text, reste_val_style, bold=True),
                 ],
                 doc_lang,
             )
-            reste_ratio = min(0.95, max(0.68, 0.68 + max(0.0, eff_reste_val_sz - 22.0) * 0.015))
-            reste_widths = rtl_widths(scale_widths([4.4, 4.6], metrics["avail_w"] * reste_ratio), doc_lang)
+            reste_widths = rtl_widths([col_lbl_w, col_val_w], doc_lang)
             reste_tbl = Table([reste_row], colWidths=reste_widths, hAlign="LEFT" if doc_lang == "ar" else "RIGHT")
             reste_tbl.setStyle(
                 TableStyle(
