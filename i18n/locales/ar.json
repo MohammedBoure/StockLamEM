@@ -4039,6 +4039,7 @@
       "col_date": "التاريخ",
       "col_items": "الأصناف",
       "col_total_ttc": "الإجمالي TTC",
+      "col_delivery": "التوصيل",
       "col_transporter": "المسؤول عن النقل",
       "col_status": "حالة الإخراج",
       "col_action": "إجراء",

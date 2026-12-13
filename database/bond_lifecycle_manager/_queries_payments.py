@@ -247,6 +247,8 @@ class BondQueriesAndPaymentsMixin:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
                 self._ensure_transporter_schema(cursor, conn)
+                if hasattr(self, "_ensure_order_delivery_schema"):
+                    self._ensure_order_delivery_schema(cursor, conn)
                 status_filter = (
                     """
                     o.Status IN (
@@ -275,6 +277,12 @@ class BondQueriesAndPaymentsMixin:
                         COALESCE(c.Client_Name, 'Client Comptoir') AS Client_Name,
                         COALESCE(c.Phone, '') AS Client_Phone,
                         o.Delivery_Address,
+                        o.Delivery_Phone,
+                        o.Delivery_Notes,
+                        o.Delivery_Mode,
+                        o.Delivery_Cost_Payer,
+                        o.Delivery_Schedule_Type,
+                        o.Delivery_Requested_At,
                         o.Bond_Type, o.Total_Amount_TTC, o.Status, o.Order_Date, o.Updated_At,
                         o.Transporter_ID,
                         COALESCE(o.Transporter_Name, '') AS Transporter_Name,

@@ -599,6 +599,15 @@ class DispatchBonScanDialog(QDialog):
         meta_row.addWidget(self.lbl_tot)
         hdr_lay.addLayout(meta_row)
 
+        self.lbl_delivery_details = QLabel()
+        self.lbl_delivery_details.setWordWrap(True)
+        self.lbl_delivery_details.setStyleSheet(
+            "font-size: 12px; font-weight: 700; color: #065F5B; background-color: #CCFBF1; "
+            "border: 1px solid #99F6E4; border-radius: 6px; padding: 6px 10px;"
+        )
+        self.lbl_delivery_details.setVisible(False)
+        hdr_lay.addWidget(self.lbl_delivery_details)
+
         self.done_banner = None
         if self.is_completed:
             self.done_banner = QLabel()
@@ -822,6 +831,41 @@ class DispatchBonScanDialog(QDialog):
             self.lbl_addr.setText(tr("desks.dispatch_scan.lbl_addr", addr=addr))
         total_ttc = float(self.order_data.get("Total_Amount_TTC") or 0.0)
         self.lbl_tot.setText(tr("desks.dispatch_scan.lbl_total_ttc", amount=format_money(total_ttc)))
+
+        if hasattr(self, "lbl_delivery_details"):
+            d_mode = str(self.order_data.get("Delivery_Mode") or "").upper()
+            d_payer = str(self.order_data.get("Delivery_Cost_Payer") or "").upper()
+            d_sched = str(self.order_data.get("Delivery_Schedule_Type") or "").upper()
+            d_req = str(self.order_data.get("Delivery_Requested_At") or "")[:16]
+            d_phone = str(self.order_data.get("Delivery_Phone") or "").strip()
+            d_notes = str(self.order_data.get("Delivery_Notes") or "").strip()
+            if d_mode == "WITH_DELIVERY":
+                payer_lbl = tr("desks.order.delivery_payer_magasin") if d_payer == "MAGASIN" else tr("desks.order.delivery_payer_client")
+                sched_lbl = tr("desks.order.delivery_on_call_short") if d_sched == "ON_CALL" else (d_req or "")
+                d_parts = [tr("desks.order.btn_with_delivery"), payer_lbl]
+                if sched_lbl:
+                    d_parts.append(sched_lbl)
+                if addr:
+                    d_parts.append(addr)
+                if d_phone:
+                    d_parts.append(d_phone)
+                if d_notes and d_notes not in " | ".join(d_parts):
+                    d_parts.append(d_notes)
+                self.lbl_delivery_details.setText(" • ".join(p for p in d_parts if p))
+                self.lbl_delivery_details.setVisible(True)
+            elif d_mode == "WITHOUT_DELIVERY" or d_notes or d_phone:
+                d_parts = [tr("desks.order.btn_without_delivery") if d_mode == "WITHOUT_DELIVERY" else ""]
+                if addr:
+                    d_parts.append(addr)
+                if d_phone:
+                    d_parts.append(d_phone)
+                if d_notes:
+                    d_parts.append(d_notes)
+                txt = " • ".join(p for p in d_parts if p)
+                self.lbl_delivery_details.setText(txt)
+                self.lbl_delivery_details.setVisible(bool(txt))
+            else:
+                self.lbl_delivery_details.setVisible(False)
 
         if self.done_banner is not None:
             exit_no = str(self.order_data.get("Exit_Bond_Number") or "—")

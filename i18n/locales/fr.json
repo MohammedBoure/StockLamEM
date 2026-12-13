@@ -4039,6 +4039,7 @@
       "col_date": "Date",
       "col_items": "Articles",
       "col_total_ttc": "Total TTC",
+      "col_delivery": "Livraison",
       "col_transporter": "Transporteur",
       "col_status": "Statut Sortie",
       "col_action": "Action",

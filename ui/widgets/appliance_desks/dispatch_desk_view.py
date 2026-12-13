@@ -230,7 +230,7 @@ class DispatchDeskWidget(QWidget):
         layout.addWidget(header)
 
         # 2. Bons Table (Pending & Completed)
-        self.table = QTableWidget(0, 9)
+        self.table = QTableWidget(0, 10)
         self.table.setHorizontalHeaderLabels([
             "N° Bon",
             "Type",
@@ -238,6 +238,7 @@ class DispatchDeskWidget(QWidget):
             "Date",
             "Articles",
             "Total TTC",
+            "Livraison",
             "Transporteur",
             "Statut Sortie",
             "Action",
@@ -260,11 +261,12 @@ class DispatchDeskWidget(QWidget):
         hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(6, QHeaderView.Fixed)
-        self.table.setColumnWidth(6, 200)
-        hdr.setSectionResizeMode(7, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(8, QHeaderView.Fixed)
-        self.table.setColumnWidth(8, 155)
+        hdr.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(7, QHeaderView.Fixed)
+        self.table.setColumnWidth(7, 200)
+        hdr.setSectionResizeMode(8, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(9, QHeaderView.Fixed)
+        self.table.setColumnWidth(9, 155)
         layout.addWidget(self.table, 1)
 
         # Empty State
@@ -342,6 +344,7 @@ class DispatchDeskWidget(QWidget):
             tr("desks.dispatch.col_date"),
             tr("desks.dispatch.col_items"),
             tr("desks.dispatch.col_total_ttc"),
+            tr("desks.dispatch.col_delivery"),
             tr("desks.dispatch.col_transporter"),
             tr("desks.dispatch.col_status"),
             tr("desks.dispatch.col_action"),
@@ -439,6 +442,12 @@ class DispatchDeskWidget(QWidget):
                 phone_norm = phone.replace("-", "").replace(" ", "")
                 transporter_name = str(o.get("Transporter_Name") or "").lower()
                 transporter_phone = str(o.get("Transporter_Phone") or "").lower()
+                deliv_hay = " ".join([
+                    str(o.get("Delivery_Address") or ""),
+                    str(o.get("Delivery_Phone") or ""),
+                    str(o.get("Delivery_Notes") or ""),
+                    str(o.get("Delivery_Mode") or ""),
+                ]).lower()
                 line_codes = " ".join(
                     f"{ln.get('Barcode', '')} {ln.get('Manuf_Cat_No', '')} {ln.get('Batch_Barcodes', '')}"
                     for ln in (o.get("lines") or [])
@@ -452,6 +461,7 @@ class DispatchDeskWidget(QWidget):
                     or (q_norm and q_norm in phone_norm)
                     or q in transporter_name
                     or q in transporter_phone
+                    or q in deliv_hay
                     or q in line_codes
                 ):
                     continue
@@ -519,10 +529,45 @@ class DispatchDeskWidget(QWidget):
             it_tot.setFont(bold_font)
             self.table.setItem(row_idx, 5, it_tot)
 
+            # Column 6: Delivery summary + full tooltip
+            d_mode = str(order.get("Delivery_Mode") or "").upper()
+            d_payer = str(order.get("Delivery_Cost_Payer") or "").upper()
+            d_sched = str(order.get("Delivery_Schedule_Type") or "").upper()
+            d_req = str(order.get("Delivery_Requested_At") or "")[:16]
+            d_addr = str(order.get("Delivery_Address") or "").strip()
+            d_phone = str(order.get("Delivery_Phone") or "").strip()
+            d_notes = str(order.get("Delivery_Notes") or "").strip()
+            if d_mode == "WITH_DELIVERY":
+                payer_lbl = tr("desks.order.delivery_payer_magasin") if d_payer == "MAGASIN" else tr("desks.order.delivery_payer_client")
+                sched_lbl = tr("desks.order.delivery_on_call_short") if d_sched == "ON_CALL" else (d_req or "")
+                parts = [tr("desks.order.btn_with_delivery"), payer_lbl]
+                if sched_lbl:
+                    parts.append(sched_lbl)
+                deliv_short = " • ".join(p for p in parts if p)
+                tip_parts = list(parts)
+                if d_addr:
+                    tip_parts.append(d_addr)
+                if d_phone:
+                    tip_parts.append(d_phone)
+                if d_notes:
+                    tip_parts.append(d_notes)
+                deliv_tip = "\n".join(tip_parts)
+                deliv_color = "#0E7471"
+            else:
+                deliv_short = d_addr or tr("desks.order.btn_without_delivery")
+                deliv_tip = "\n".join(p for p in [tr("desks.order.btn_without_delivery"), d_addr, d_phone, d_notes] if p)
+                deliv_color = "#64748B"
+            it_deliv = QTableWidgetItem(deliv_short)
+            it_deliv.setTextAlignment(Qt.AlignCenter)
+            it_deliv.setForeground(QColor(deliv_color))
+            if deliv_tip:
+                it_deliv.setToolTip(deliv_tip)
+            self.table.setItem(row_idx, 6, it_deliv)
+
             transporter_name = str(order.get("Transporter_Name") or "").strip()
             transporter_phone = str(order.get("Transporter_Phone") or "").strip()
 
-            # Column 6: Inline Transporter selector (1 transporter per Bon)
+            # Column 7: Inline Transporter selector (1 transporter per Bon)
             cb_transp = QComboBox()
             cb_transp.setFixedHeight(32)
             cb_transp.setCursor(Qt.PointingHandCursor)
@@ -550,7 +595,7 @@ class DispatchDeskWidget(QWidget):
             cb_transp.currentIndexChanged.connect(
                 lambda _=0, o=order, cb=cb_transp: self._on_row_transporter_changed(o, cb)
             )
-            self.table.setCellWidget(row_idx, 6, cb_transp)
+            self.table.setCellWidget(row_idx, 7, cb_transp)
 
             if is_comp:
                 exit_no = str(order.get("Exit_Bond_Number") or "")
@@ -569,7 +614,7 @@ class DispatchDeskWidget(QWidget):
             if transporter_name:
                 tr_tip = f"{transporter_name} ({transporter_phone})" if transporter_phone else transporter_name
                 it_st.setToolTip(tr("desks.dispatch_scan.transporter_assigned_badge", name=tr_tip))
-            self.table.setItem(row_idx, 7, it_st)
+            self.table.setItem(row_idx, 8, it_st)
 
             # Action Button Cell
             cell_w = QWidget()
@@ -585,7 +630,7 @@ class DispatchDeskWidget(QWidget):
             btn_open.setStyleSheet(SLATE_OUTLINE_QSS if is_comp else PRIMARY_CTA_QSS)
             btn_open.clicked.connect(lambda _=False, o=order: self.open_bon_scan_dialog(o))
             cell_lay.addWidget(btn_open)
-            self.table.setCellWidget(row_idx, 8, cell_w)
+            self.table.setCellWidget(row_idx, 9, cell_w)
 
     def _load_transporters_cache(self) -> None:
         transporters: List[Dict[str, Any]] = []
