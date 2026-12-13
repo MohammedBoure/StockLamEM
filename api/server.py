@@ -16,7 +16,15 @@ from urllib.parse import parse_qs, urlparse
 
 from .auth import authenticate_user, get_active_users_list, is_request_authorized
 from .services.barcode_service import resolve_barcode
-from .services.dispatch_service import bulk_dispatch, safe_consume, safe_transfer
+from .services.dispatch_service import (
+    assign_mobile_bon_transporter,
+    bulk_dispatch,
+    list_mobile_dispatch_queue,
+    resolve_dispatch_barcode,
+    safe_consume,
+    safe_transfer,
+    validate_mobile_bon_dispatch,
+)
 from .services.fefo_service import evaluate_fefo_compliance
 from .services.inventory_count_service import (
     apply_session,
@@ -147,6 +155,10 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                         "remote_scans",
                         "inventory_sessions",
                         "order_sessions",
+                        "dispatch_queue",
+                        "dispatch_resolve_barcode",
+                        "dispatch_assign_transporter",
+                        "dispatch_validate",
                     ],
                 })
                 return
@@ -225,6 +237,24 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                 limit = int(query.get("limit", ["30"])[0] or 30)
                 products = search_order_catalog(self.data_manager, search=search, limit=limit)
                 self._send_json(HTTPStatus.OK, {"success": True, "products": products})
+                return
+
+            # 4c. Sortie Magasin (Bureaux -> Sortie Magasin / Dispatch mobile)
+            if path == "/api/dispatch/queue":
+                status_filter = (query.get("status", ["all"])[0] or "all").strip()
+                search = (query.get("q", [""])[0] or "").strip()
+                res = list_mobile_dispatch_queue(
+                    self.data_manager,
+                    status_filter=status_filter,
+                    search=search,
+                )
+                self._send_json(HTTPStatus.OK, res)
+                return
+
+            if path == "/api/dispatch/resolve-barcode":
+                code = (query.get("barcode", [""])[0] or "").strip()
+                res = resolve_dispatch_barcode(self.data_manager, code)
+                self._send_json(HTTPStatus.OK, res)
                 return
 
             # 5. Storage Locations List
@@ -645,6 +675,58 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 logging.exception("Erreur lors de la saisie groupée multi-produits")
                 self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+            return
+
+        # 5b. Sortie Magasin (Assignation Transporteur & Validation Sortie)
+        if path == "/api/dispatch/assign-transporter":
+            try:
+                data = self._read_body()
+                order_id = int(data.get("order_id") or 0)
+                if order_id <= 0:
+                    self._send_error(HTTPStatus.BAD_REQUEST, "order_id requis.")
+                    return
+                res = assign_mobile_bon_transporter(
+                    data_manager=self.data_manager,
+                    order_id=order_id,
+                    transporter_id=data.get("transporter_id"),
+                    transporter_name=data.get("transporter_name"),
+                    transporter_phone=data.get("transporter_phone"),
+                    user_id=int(data.get("user_id") or 1),
+                    exit_bond_id=data.get("exit_bond_id"),
+                    allow_clear=bool(data.get("allow_clear", True)),
+                )
+                self._send_json(HTTPStatus.OK, res)
+            except json.JSONDecodeError:
+                self._send_error(HTTPStatus.BAD_REQUEST, "Corps JSON invalide.")
+            except Exception as exc:
+                logging.exception("Erreur assignation transporteur mobile")
+                self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+
+        if path == "/api/dispatch/validate":
+            try:
+                data = self._read_body()
+                order_id = int(data.get("order_id") or 0)
+                items = data.get("items") or []
+                if order_id <= 0:
+                    self._send_error(HTTPStatus.BAD_REQUEST, "order_id requis.")
+                    return
+                res = validate_mobile_bon_dispatch(
+                    data_manager=self.data_manager,
+                    order_id=order_id,
+                    items=items,
+                    user_id=int(data.get("user_id") or 1),
+                    force_override=bool(data.get("force_override", False)),
+                    transporter_id=data.get("transporter_id"),
+                    transporter_name=data.get("transporter_name"),
+                    transporter_phone=data.get("transporter_phone"),
+                )
+                self._send_json(HTTPStatus.OK, res)
+            except json.JSONDecodeError:
+                self._send_error(HTTPStatus.BAD_REQUEST, "Corps JSON invalide.")
+            except Exception as exc:
+                logging.exception("Erreur validation sortie magasin mobile")
+                self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
             return
 
         # 6. Création de Session d'Inventaire

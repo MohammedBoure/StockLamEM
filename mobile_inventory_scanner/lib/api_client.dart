@@ -306,6 +306,99 @@ class ApiClient {
     return OrderSession.fromJson(data['session'] as Map<String, dynamic>);
   }
 
+  // ---------------------------------------------------------------------------
+  // Sortie Magasin (Bureaux -> Sortie Magasin Mobile)
+  // ---------------------------------------------------------------------------
+  Future<DispatchQueueData> fetchDispatchQueue({
+    String statusFilter = 'all',
+    String search = '',
+  }) async {
+    final target = uri('/api/dispatch/queue').replace(
+      queryParameters: {
+        'status': statusFilter,
+        if (search.trim().isNotEmpty) 'q': search.trim(),
+      },
+    );
+    final response = await http
+        .get(target, headers: headers)
+        .timeout(const Duration(seconds: 8));
+    final data = _decode(response);
+    final rawOrders = data['orders'] as List<dynamic>? ?? const [];
+    final rawTransporters = data['transporters'] as List<dynamic>? ?? const [];
+    return DispatchQueueData(
+      orders: rawOrders
+          .map((e) => DispatchBon.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      transporters: rawTransporters
+          .map((e) => DispatchTransporter.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
+  Future<Map<String, dynamic>> resolveDispatchBarcode(String barcode) async {
+    final target = uri('/api/dispatch/resolve-barcode').replace(
+      queryParameters: {'barcode': barcode.trim()},
+    );
+    final response = await http
+        .get(target, headers: headers)
+        .timeout(const Duration(seconds: 5));
+    return _decode(response);
+  }
+
+  Future<Map<String, dynamic>> assignDispatchTransporter({
+    required int orderId,
+    int? transporterId,
+    String? transporterName,
+    String? transporterPhone,
+    int userId = 1,
+    int? exitBondId,
+    bool allowClear = true,
+  }) async {
+    final response = await http
+        .post(
+          uri('/api/dispatch/assign-transporter'),
+          headers: headers,
+          body: jsonEncode({
+            'order_id': orderId,
+            'transporter_id': transporterId,
+            'transporter_name': transporterName,
+            'transporter_phone': transporterPhone,
+            'user_id': userId,
+            if (exitBondId != null) 'exit_bond_id': exitBondId,
+            'allow_clear': allowClear,
+          }),
+        )
+        .timeout(const Duration(seconds: 8));
+    return _decode(response);
+  }
+
+  Future<Map<String, dynamic>> validateDispatchBon({
+    required int orderId,
+    required List<Map<String, dynamic>> items,
+    int userId = 1,
+    bool forceOverride = false,
+    int? transporterId,
+    String? transporterName,
+    String? transporterPhone,
+  }) async {
+    final response = await http
+        .post(
+          uri('/api/dispatch/validate'),
+          headers: headers,
+          body: jsonEncode({
+            'order_id': orderId,
+            'items': items,
+            'user_id': userId,
+            'force_override': forceOverride,
+            if (transporterId != null) 'transporter_id': transporterId,
+            if (transporterName != null) 'transporter_name': transporterName,
+            if (transporterPhone != null) 'transporter_phone': transporterPhone,
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+    return _decode(response);
+  }
+
   Map<String, dynamic> _decode(http.Response response) {
     final decoded =
         jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;

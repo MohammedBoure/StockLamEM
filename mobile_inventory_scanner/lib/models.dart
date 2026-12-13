@@ -250,3 +250,150 @@ class OrderCatalogProduct {
   final String barcode;
 }
 
+class DispatchTransporter {
+  const DispatchTransporter({
+    required this.transporterId,
+    required this.fullName,
+    this.phone = '',
+    this.vehicleInfo = '',
+    this.zoneArea = '',
+  });
+
+  factory DispatchTransporter.fromJson(Map<String, dynamic> json) {
+    return DispatchTransporter(
+      transporterId: (json['transporter_id'] as num?)?.toInt() ?? 0,
+      fullName: json['full_name'] as String? ?? '',
+      phone: json['phone'] as String? ?? '',
+      vehicleInfo: json['vehicle_info'] as String? ?? '',
+      zoneArea: json['zone_area'] as String? ?? '',
+    );
+  }
+
+  final int transporterId;
+  final String fullName;
+  final String phone;
+  final String vehicleInfo;
+  final String zoneArea;
+}
+
+class DispatchBonLine {
+  const DispatchBonLine({
+    required this.productId,
+    required this.productName,
+    this.barcode = '',
+    this.primaryRef = '',
+    this.brandMark = '',
+    this.colorFinish = '',
+    required this.quantityOrdered,
+    required this.quantityDispatched,
+    required this.unitPriceTtc,
+  });
+
+  factory DispatchBonLine.fromJson(Map<String, dynamic> json) {
+    return DispatchBonLine(
+      productId: (json['product_id'] as num?)?.toInt() ?? 0,
+      productName: json['product_name'] as String? ?? '',
+      barcode: json['barcode'] as String? ?? '',
+      primaryRef: json['primary_ref'] as String? ?? '',
+      brandMark: json['brand_mark'] as String? ?? '',
+      colorFinish: json['color_finish'] as String? ?? '',
+      quantityOrdered: (json['quantity_ordered'] as num?)?.toInt() ?? 0,
+      quantityDispatched: (json['quantity_dispatched'] as num?)?.toInt() ?? 0,
+      unitPriceTtc: (json['unit_price_ttc'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+
+  final int productId;
+  final String productName;
+  final String barcode;
+  final String primaryRef;
+  final String brandMark;
+  final String colorFinish;
+  final int quantityOrdered;
+  final int quantityDispatched;
+  final double unitPriceTtc;
+}
+
+class DispatchBon {
+  const DispatchBon({
+    required this.orderId,
+    required this.orderNumber,
+    required this.bondType,
+    required this.clientName,
+    this.clientPhone = '',
+    this.deliveryLocation = '',
+    this.orderDate = '',
+    required this.totalTtc,
+    required this.totalOrderedQty,
+    required this.totalDispatchedQty,
+    required this.exitStatus,
+    this.exitBondId,
+    this.exitBondNumber = '',
+    this.exitDocType = '',
+    this.gatePassCode = '',
+    this.transporterId,
+    this.transporterName = '',
+    this.transporterPhone = '',
+    this.lines = const [],
+  });
+
+  factory DispatchBon.fromJson(Map<String, dynamic> json) {
+    final rawLines = json['lines'] as List<dynamic>? ?? const [];
+    return DispatchBon(
+      orderId: (json['order_id'] as num?)?.toInt() ?? 0,
+      orderNumber: json['order_number'] as String? ?? '',
+      bondType: json['bond_type'] as String? ?? 'BON_C',
+      clientName: json['client_name'] as String? ?? 'Client Comptoir',
+      clientPhone: json['client_phone'] as String? ?? '',
+      deliveryLocation: json['delivery_location'] as String? ?? '',
+      orderDate: json['order_date'] as String? ?? '',
+      totalTtc: (json['total_ttc'] as num?)?.toDouble() ?? 0.0,
+      totalOrderedQty: (json['total_ordered_qty'] as num?)?.toInt() ?? 0,
+      totalDispatchedQty: (json['total_dispatched_qty'] as num?)?.toInt() ?? 0,
+      exitStatus: json['exit_status'] as String? ?? 'PENDING_EXIT',
+      exitBondId: (json['exit_bond_id'] as num?)?.toInt(),
+      exitBondNumber: json['exit_bond_number'] as String? ?? '',
+      exitDocType: json['exit_doc_type'] as String? ?? '',
+      gatePassCode: json['gate_pass_code'] as String? ?? '',
+      transporterId: (json['transporter_id'] as num?)?.toInt(),
+      transporterName: json['transporter_name'] as String? ?? '',
+      transporterPhone: json['transporter_phone'] as String? ?? '',
+      lines: rawLines
+          .map((e) => DispatchBonLine.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
+  bool get isCompleted => exitStatus == 'VALIDATED_EXIT';
+
+  final int orderId;
+  final String orderNumber;
+  final String bondType;
+  final String clientName;
+  final String clientPhone;
+  final String deliveryLocation;
+  final String orderDate;
+  final double totalTtc;
+  final int totalOrderedQty;
+  final int totalDispatchedQty;
+  final String exitStatus;
+  final int? exitBondId;
+  final String exitBondNumber;
+  final String exitDocType;
+  final String gatePassCode;
+  final int? transporterId;
+  final String transporterName;
+  final String transporterPhone;
+  final List<DispatchBonLine> lines;
+}
+
+class DispatchQueueData {
+  const DispatchQueueData({
+    required this.orders,
+    required this.transporters,
+  });
+
+  final List<DispatchBon> orders;
+  final List<DispatchTransporter> transporters;
+}
+

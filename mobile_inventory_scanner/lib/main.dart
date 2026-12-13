@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api_client.dart';
 import 'models.dart';
 import 'views/auth_dialog.dart';
+import 'views/dispatch_sortie_view.dart';
 import 'views/order_sessions_view.dart';
 import 'views/remote_scanner_view.dart';
 
@@ -590,6 +591,11 @@ class _ScannerHomePageState extends State<ScannerHomePage> {
                         connected: connected,
                         currentUser: currentUser,
                       ),
+                      DispatchSortieView(
+                        api: api,
+                        connected: connected,
+                        currentUser: currentUser,
+                      ),
                       RemoteScannerView(
                         api: api,
                         connected: connected,
@@ -779,6 +785,11 @@ class _SleekBottomNavBar extends StatelessWidget {
       icon: Icons.shopping_bag_outlined,
       activeIcon: Icons.shopping_bag_rounded,
       label: 'Commandes',
+    ),
+    (
+      icon: Icons.local_shipping_outlined,
+      activeIcon: Icons.local_shipping_rounded,
+      label: 'Sortie',
     ),
     (
       icon: Icons.qr_code_scanner_outlined,

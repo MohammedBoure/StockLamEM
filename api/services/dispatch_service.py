@@ -264,3 +264,199 @@ def bulk_dispatch(
         "message": f"{success_count}/{len(items)} opération(s) traitée(s) avec succès.",
         "results": results,
     }
+
+
+def _json_safe_dispatch_value(val: Any) -> Any:
+    if val is None or isinstance(val, (str, int, float, bool)):
+        return val
+    if hasattr(val, "isoformat"):
+        return val.isoformat()
+    try:
+        return float(val)
+    except Exception:
+        return str(val)
+
+
+def _serialize_dispatch_order(order: Dict[str, Any]) -> Dict[str, Any]:
+    lines_out = []
+    for ln in order.get("Lines") or []:
+        lines_out.append({
+            "order_item_id": ln.get("Order_Item_ID"),
+            "product_id": int(ln.get("Product_ID") or 0),
+            "product_name": str(ln.get("Product_Name") or ""),
+            "barcode": str(ln.get("Barcode") or ""),
+            "primary_ref": str(ln.get("Primary_Ref") or ""),
+            "brand_mark": str(ln.get("Brand_Mark") or ""),
+            "color_finish": str(ln.get("Color_Finish") or ""),
+            "quantity_ordered": int(float(ln.get("Quantity_Ordered") or 0)),
+            "quantity_dispatched": int(float(ln.get("Quantity_Dispatched") or 0)),
+            "unit_price_ttc": float(ln.get("Unit_Price_TTC") or 0.0),
+        })
+    return {
+        "order_id": int(order.get("Order_ID") or 0),
+        "order_number": str(order.get("Order_Number") or ""),
+        "bond_type": str(order.get("Bond_Type") or "BON_C"),
+        "client_name": str(order.get("Client_Name") or "Client Comptoir"),
+        "client_phone": str(order.get("Client_Phone") or ""),
+        "delivery_location": str(order.get("Delivery_Location") or ""),
+        "order_date": _json_safe_dispatch_value(order.get("Order_Date")) or "",
+        "total_ttc": float(order.get("Total_TTC") or 0.0),
+        "total_ordered_qty": int(float(order.get("Total_Ordered_Qty") or 0)),
+        "total_dispatched_qty": int(float(order.get("Total_Dispatched_Qty") or 0)),
+        "exit_status": str(order.get("Exit_Status") or "PENDING_EXIT"),
+        "exit_bond_id": order.get("Exit_Bond_ID"),
+        "exit_bond_number": str(order.get("Exit_Bond_Number") or ""),
+        "exit_doc_type": str(order.get("Exit_Doc_Type") or ""),
+        "gate_pass_code": str(order.get("Gate_Pass_Code") or ""),
+        "transporter_id": order.get("Transporter_ID"),
+        "transporter_name": str(order.get("Transporter_Name") or ""),
+        "transporter_phone": str(order.get("Transporter_Phone") or ""),
+        "lines": lines_out,
+    }
+
+
+def list_mobile_dispatch_queue(
+    data_manager: Any,
+    status_filter: str = "all",
+    search: str = "",
+) -> Dict[str, Any]:
+    """Returns pending/completed Sortie Magasin Bons and active Transporters for the mobile app."""
+    bonds = getattr(data_manager, "bonds", None)
+    if bonds is None:
+        return {"success": False, "message": "Module Sortie Magasin indisponible.", "orders": [], "transporters": []}
+
+    raw_orders = bonds.get_dispatch_order_queue(include_completed=True) or []
+    filtered = []
+    st_mode = str(status_filter or "all").strip().lower()
+    q = str(search or "").strip().lower()
+
+    for o in raw_orders:
+        if str(o.get("Bond_Type") or "").upper() == "BON_VERSEMENT":
+            continue
+        is_comp = str(o.get("Exit_Status") or "") == "VALIDATED_EXIT"
+        if st_mode == "pending" and is_comp:
+            continue
+        if st_mode == "completed" and not is_comp:
+            continue
+        if q:
+            hay = " ".join([
+                str(o.get("Order_Number") or ""),
+                str(o.get("Exit_Bond_Number") or ""),
+                str(o.get("Client_Name") or ""),
+                str(o.get("Client_Phone") or ""),
+                str(o.get("Delivery_Location") or ""),
+                str(o.get("Transporter_Name") or ""),
+                str(o.get("Transporter_Phone") or ""),
+            ]).lower()
+            if q not in hay:
+                continue
+        filtered.append(_serialize_dispatch_order(o))
+
+    transporters = []
+    for t in (bonds.get_transporters(active_only=True) or []):
+        transporters.append({
+            "transporter_id": int(t.get("Transporter_ID") or 0),
+            "full_name": str(t.get("Full_Name") or ""),
+            "phone": str(t.get("Phone") or ""),
+            "vehicle_info": str(t.get("Vehicle_Info") or ""),
+            "zone_area": str(t.get("Zone_Area") or ""),
+        })
+
+    return {
+        "success": True,
+        "orders": filtered,
+        "transporters": transporters,
+    }
+
+
+def resolve_dispatch_barcode(data_manager: Any, barcode: str) -> Dict[str, Any]:
+    """Resolves a scanned barcode or serial number to its Product_ID for mobile Sortie scanning."""
+    code = str(barcode or "").strip()
+    if not code:
+        return {"success": False, "message": "Code-barres vide."}
+
+    code_part = code.split("::", 1)[1].strip() if "::" in code else code
+    serials = getattr(data_manager, "serials", None)
+    if serials is not None:
+        if hasattr(serials, "find_serial"):
+            try:
+                db_serial = serials.find_serial(code_part)
+                if db_serial:
+                    if db_serial.get("Status") != "IN_STOCK":
+                        return {
+                            "success": False,
+                            "message": f"Numéro de série '{code_part}' indisponible ({db_serial.get('Status')}).",
+                        }
+                    return {
+                        "success": True,
+                        "product_id": int(db_serial["Product_ID"]),
+                        "product_name": str(db_serial.get("Product_Name") or ""),
+                        "barcode": code_part,
+                        "is_serial": True,
+                    }
+            except Exception:
+                pass
+        if hasattr(serials, "find_product_by_any_barcode"):
+            try:
+                found = serials.find_product_by_any_barcode(code_part, prefer_split_main=False)
+                if isinstance(found, dict) and found.get("Product_ID"):
+                    return {
+                        "success": True,
+                        "product_id": int(found["Product_ID"]),
+                        "product_name": str(found.get("Product_Name") or ""),
+                        "barcode": code_part,
+                        "is_serial": False,
+                    }
+            except Exception:
+                pass
+
+    return {"success": False, "product_id": None, "barcode": code_part, "message": f"Code non reconnu: {code_part}"}
+
+
+def assign_mobile_bon_transporter(
+    data_manager: Any,
+    order_id: int,
+    transporter_id: Optional[int] = None,
+    transporter_name: Optional[str] = None,
+    transporter_phone: Optional[str] = None,
+    user_id: int = 1,
+    exit_bond_id: Optional[int] = None,
+    allow_clear: bool = True,
+) -> Dict[str, Any]:
+    bonds = getattr(data_manager, "bonds", None)
+    if bonds is None:
+        return {"success": False, "message": "Module Sortie Magasin indisponible."}
+    return bonds.assign_transporter_to_bon(
+        order_id=int(order_id),
+        transporter_id=transporter_id,
+        transporter_name=transporter_name,
+        transporter_phone=transporter_phone,
+        user_id=int(user_id or 1),
+        exit_bond_id=exit_bond_id,
+        allow_clear=allow_clear,
+    )
+
+
+def validate_mobile_bon_dispatch(
+    data_manager: Any,
+    order_id: int,
+    items: List[Dict[str, Any]],
+    user_id: int = 1,
+    force_override: bool = False,
+    transporter_id: Optional[int] = None,
+    transporter_name: Optional[str] = None,
+    transporter_phone: Optional[str] = None,
+) -> Dict[str, Any]:
+    bonds = getattr(data_manager, "bonds", None)
+    if bonds is None:
+        return {"success": False, "message": "Module Sortie Magasin indisponible."}
+    res = bonds.validate_and_dispatch_items(
+        order_id=int(order_id),
+        scanned_items=list(items or []),
+        user_id=int(user_id or 1),
+        force_override=bool(force_override),
+        transporter_id=transporter_id,
+        transporter_name=transporter_name,
+        transporter_phone=transporter_phone,
+    )
+    return {k: _json_safe_dispatch_value(v) for k, v in (res or {}).items()}
