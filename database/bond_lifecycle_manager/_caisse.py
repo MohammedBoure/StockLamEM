@@ -1,5 +1,6 @@
 # database/bond_lifecycle_manager/_caisse.py
 
+import hashlib
 import logging
 import random
 import time
