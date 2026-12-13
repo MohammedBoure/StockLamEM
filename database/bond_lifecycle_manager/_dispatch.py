@@ -631,6 +631,8 @@ class BondDispatchMixin:
                         f"Sortie physique non autorisée : La commande #{order_id} est annulée/rejetée ({st})."
                     )
 
+                self._ensure_split_dispatch_lines_for_order(cursor, int(order_id))
+
                 items_to_dispatch = list(scanned_items or [])
                 if force_admin_exit and not items_to_dispatch:
                     cursor.execute(

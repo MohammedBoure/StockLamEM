@@ -1442,7 +1442,7 @@ class OrderDeskWidget(QWidget):
         self.cbo_category.currentIndexChanged.connect(self.refresh_catalog)
         layout.addWidget(_pair_widget(self.lbl_category_filter, self.cbo_category))
 
-        # 4. Couleur Filter (compact capped width)
+        # 4. Couleur Filter (masqué — conservé en mémoire pour compatibilité)
         self.lbl_color_filter = make_filter_lbl(tr("desks.order.lbl_color"))
         self.cbo_color = QComboBox()
         self.cbo_color.setFixedHeight(34)
@@ -1450,7 +1450,9 @@ class OrderDeskWidget(QWidget):
         self.cbo_color.setIconSize(QSize(13, 13))
         self._load_colors_into_combo()
         self.cbo_color.currentIndexChanged.connect(self._on_color_filter_changed)
-        layout.addWidget(_pair_widget(self.lbl_color_filter, self.cbo_color))
+        self._color_filter_pair = _pair_widget(self.lbl_color_filter, self.cbo_color)
+        self._color_filter_pair.setVisible(False)
+        layout.addWidget(self._color_filter_pair)
 
         # Hidden color_preview_badge kept for backend and test compatibility
         self.color_preview_badge = ColorFilterBadge()

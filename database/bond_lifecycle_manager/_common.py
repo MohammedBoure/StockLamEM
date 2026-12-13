@@ -263,13 +263,14 @@ class BondLifecycleBaseMixin:
             pid = int(it["product_id"])
             qty = max(1, int(it.get("quantity") or 1))
 
-            # 1. Direct companions of this main product
+            # 1. Direct companions of this main product (SPLITE EXT twins are added only at Sortie Magasin)
             cursor.execute(
                 """
                 SELECT plc.Companion_Product_ID, plc.Qty_Per_Unit
                 FROM Product_Linked_Companions plc
                 JOIN Products_Master p ON p.Product_ID = plc.Companion_Product_ID AND p.Deleted_At IS NULL
                 WHERE plc.Main_Product_ID = %s
+                  AND COALESCE(p.Split_Role, '') <> 'EXT'
                 """,
                 (pid,),
             )
@@ -346,4 +347,54 @@ class BondLifecycleBaseMixin:
 
         expanded.extend(to_add)
         return expanded
+
+    def _ensure_split_dispatch_lines_for_order(self, cursor, order_id: int) -> bool:
+        """
+        À l'étape Sortie Magasin uniquement : si un bon contient un produit SPLITE (INT)
+        sans sa ligne jumelle EXT dans Sales_Order_Lines_Theoretical, ajoute automatiquement
+        la ligne EXT (0 DA, même quantité) pour la sortie physique des deux unités.
+        """
+        added = False
+        try:
+            from ..product_manager import ProductManager
+            ProductManager.ensure_split_link_columns(cursor)
+            cursor.execute(
+                """
+                SELECT l.Line_ID, l.Product_ID, l.Requested_Color, l.Quantity_Ordered
+                FROM Sales_Order_Lines_Theoretical l
+                WHERE l.Order_ID = %s
+                ORDER BY l.Line_ID ASC
+                """,
+                (int(order_id),),
+            )
+            lines = cursor.fetchall() or []
+            existing_pids = {int(r["Product_ID"]) for r in lines if r.get("Product_ID") is not None}
+
+            for ln in lines:
+                pid = int(ln.get("Product_ID") or 0)
+                if not pid:
+                    continue
+                pair = ProductManager.resolve_split_pair(cursor, pid)
+                if not pair:
+                    continue
+                ext_id = int(pair["ext_id"])
+                if ext_id in existing_pids:
+                    continue
+                qty_ord = int(float(ln.get("Quantity_Ordered") or 0))
+                if qty_ord <= 0:
+                    continue
+                cursor.execute(
+                    """
+                    INSERT INTO Sales_Order_Lines_Theoretical (
+                        Order_ID, Product_ID, Requested_Color, Quantity_Ordered,
+                        Unit_Price_HT, Tax_Rate, Unit_Price_TTC, Line_Total_TTC
+                    ) VALUES (%s, %s, %s, %s, 0.00, 0.00, 0.00, 0.00)
+                    """,
+                    (int(order_id), ext_id, ln.get("Requested_Color"), qty_ord),
+                )
+                existing_pids.add(ext_id)
+                added = True
+        except Exception as err:
+            logger.warning(f"_ensure_split_dispatch_lines_for_order skipped for order #{order_id}: {err}")
+        return added
 

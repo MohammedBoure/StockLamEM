@@ -95,6 +95,8 @@ class BondQueriesAndPaymentsMixin:
                         (ord_item["Order_ID"],),
                     )
                     ord_item["lines"] = cursor.fetchall() or []
+                if split_expanded_any and conn.in_transaction:
+                    conn.commit()
                 return orders
         except Exception as err:
             logger.error(f"Error fetching Caisse order queue: {err}")
@@ -204,7 +206,7 @@ class BondQueriesAndPaymentsMixin:
                     """
                     SELECT
                         l.Line_ID, l.Product_ID,
-                        COALESCE(p.Product_Name, CONCAT('Produit #', l.Product_ID)) AS Product_Name,
+                        COALESCE(NULLIF(TRIM(p.Split_Base_Name), ''), p.Product_Name, CONCAT('Produit #', l.Product_ID)) AS Product_Name,
                         COALESCE(p.Brand_Mark, '') AS Brand_Mark,
                         COALESCE(l.Requested_Color, p.Color_Finish, '') AS Color_Finish,
                         COALESCE(
@@ -226,6 +228,7 @@ class BondQueriesAndPaymentsMixin:
                     FROM Sales_Order_Lines_Theoretical l
                     LEFT JOIN Products_Master p ON l.Product_ID = p.Product_ID
                     WHERE l.Order_ID = %s
+                      AND NOT (COALESCE(p.Split_Role, '') = 'EXT' AND p.Split_Partner_ID IS NOT NULL AND COALESCE(l.Unit_Price_TTC, 0) = 0)
                     ORDER BY l.Line_ID ASC
                     """,
                     (int(order_id),),
@@ -313,7 +316,10 @@ class BondQueriesAndPaymentsMixin:
                     """
                 )
                 orders = cursor.fetchall() or []
+                split_expanded_any = False
                 for ord_item in orders:
+                    if self._ensure_split_dispatch_lines_for_order(cursor, int(ord_item["Order_ID"])):
+                        split_expanded_any = True
                     st_up = str(ord_item.get("Status") or "").upper()
                     ord_item["Is_Completed"] = st_up in ("COMPLETED", "DISPATCHED_PENDING_COD")
                     notes_str = str(ord_item.get("Exit_Logistics_Notes") or "")
@@ -369,6 +375,8 @@ class BondQueriesAndPaymentsMixin:
                         (ord_item["Order_ID"],),
                     )
                     ord_item["lines"] = cursor.fetchall() or []
+                if split_expanded_any and conn.in_transaction:
+                    conn.commit()
                 return orders
         except Exception as err:
             logger.error(f"Error fetching Dispatch order queue: {err}")
