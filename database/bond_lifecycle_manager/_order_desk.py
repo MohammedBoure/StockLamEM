@@ -282,20 +282,45 @@ class BondOrderDeskMixin:
         self,
         order_date: Optional[str] = None,
         user_id: Optional[int] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        include_all_dates: bool = False,
     ) -> List[Dict[str, Any]]:
         """
-        Returns all bons created on `order_date` (defaults to today) PLUS all unclosed
-        Bon de Livraison (BL) orders from any date so no unclosed BL ever disappears.
+        Returns bons for the Order Desk.
+        - Default: bons created today (or on `order_date`) PLUS all unclosed Bon de Livraison (BL).
+        - With `date_from`/`date_to`: bons within the selected date range (including old bons).
+        - With `include_all_dates=True`: all non-cancelled bons across all dates (up to 500).
         """
         try:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
                 params: List[Any] = []
-                if order_date:
-                    date_cond = "DATE(o.Order_Date) = %s"
-                    params.append(order_date)
+                limit_val = 250
+
+                if include_all_dates:
+                    where_date = "1=1"
+                    limit_val = 500
+                elif date_from or date_to:
+                    range_parts: List[str] = []
+                    if date_from:
+                        range_parts.append("DATE(o.Order_Date) >= %s")
+                        params.append(date_from)
+                    if date_to:
+                        range_parts.append("DATE(o.Order_Date) <= %s")
+                        params.append(date_to)
+                    where_date = " AND ".join(range_parts)
+                    limit_val = 500
                 else:
-                    date_cond = "DATE(o.Order_Date) = CURDATE()"
+                    if order_date:
+                        date_cond = "DATE(o.Order_Date) = %s"
+                        params.append(order_date)
+                    else:
+                        date_cond = "DATE(o.Order_Date) = CURDATE()"
+                    where_date = f"""(
+                          ({date_cond})
+                          OR (o.Bond_Type = 'BON_LIVRAISON' AND o.Status NOT IN ('COMPLETED', 'CANCELLED'))
+                      )"""
 
                 user_cond = ""
                 if user_id is not None:
@@ -322,15 +347,12 @@ class BondOrderDeskMixin:
                     LEFT JOIN Clients c ON o.Client_ID = c.Client_ID
                     LEFT JOIN Sales_Invoices i ON o.Order_ID = i.Order_ID AND i.Status != 'Cancelled'
                     WHERE o.Status != 'CANCELLED'
-                      AND (
-                          ({date_cond})
-                          OR (o.Bond_Type = 'BON_LIVRAISON' AND o.Status NOT IN ('COMPLETED', 'CANCELLED'))
-                      )
+                      AND {where_date}
                       {user_cond}
                     ORDER BY
                         CASE WHEN o.Bond_Type = 'BON_LIVRAISON' AND o.Status != 'COMPLETED' THEN 0 ELSE 1 END ASC,
                         o.Order_Date DESC, o.Order_ID DESC
-                    LIMIT 250
+                    LIMIT {limit_val}
                     """,
                     tuple(params),
                 )

@@ -7,12 +7,13 @@ Minimal, clean dialogs for viewing, editing, and exporting Order Desk Bons
 import logging
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt, QSize, Signal
+from PySide6.QtCore import QDate, Qt, QSize, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QCompleter,
+    QDateEdit,
     QDialog,
     QHBoxLayout,
     QHeaderView,
@@ -463,7 +464,7 @@ class OrderDeskBonsDialog(QDialog):
         self.setStyleSheet("""
             QDialog { background-color: #FFFFFF; color: #1E293B; }
             QLabel { border: none; background: transparent; color: #1E293B; }
-            QLineEdit, QComboBox {
+            QLineEdit, QComboBox, QDateEdit {
                 background-color: #FFFFFF;
                 border: 1px solid #CBD5E1;
                 border-radius: 4px;
@@ -471,7 +472,7 @@ class OrderDeskBonsDialog(QDialog):
                 font-size: 12px;
                 color: #1E293B;
             }
-            QLineEdit:focus, QComboBox:focus { border: 1.5px solid #007572; }
+            QLineEdit:focus, QComboBox:focus, QDateEdit:focus { border: 1.5px solid #007572; }
         """)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 14)
@@ -513,6 +514,44 @@ class OrderDeskBonsDialog(QDialog):
         top_bar.addWidget(self.btn_refresh)
         layout.addLayout(top_bar)
 
+        # Date Filter Bar (Today by default, or custom date range / all historical bons)
+        date_bar = QHBoxLayout()
+        date_bar.setSpacing(8)
+
+        self.cbo_date_scope = QComboBox()
+        self.cbo_date_scope.setFixedHeight(32)
+        self.cbo_date_scope.addItem("", "TODAY")
+        self.cbo_date_scope.addItem("", "RANGE")
+        self.cbo_date_scope.addItem("", "ALL_DATES")
+        self.cbo_date_scope.currentIndexChanged.connect(self._on_date_scope_changed)
+        date_bar.addWidget(self.cbo_date_scope)
+
+        self.lbl_date_from = QLabel()
+        self.lbl_date_from.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
+        date_bar.addWidget(self.lbl_date_from)
+
+        self.date_from = QDateEdit(QDate.currentDate().addDays(-30))
+        self.date_from.setCalendarPopup(True)
+        self.date_from.setDisplayFormat("yyyy-MM-dd")
+        self.date_from.setFixedHeight(32)
+        self.date_from.dateChanged.connect(self._on_date_range_changed)
+        date_bar.addWidget(self.date_from)
+
+        self.lbl_date_to = QLabel()
+        self.lbl_date_to.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
+        date_bar.addWidget(self.lbl_date_to)
+
+        self.date_to = QDateEdit(QDate.currentDate())
+        self.date_to.setCalendarPopup(True)
+        self.date_to.setDisplayFormat("yyyy-MM-dd")
+        self.date_to.setFixedHeight(32)
+        self.date_to.dateChanged.connect(self._on_date_range_changed)
+        date_bar.addWidget(self.date_to)
+
+        self._update_date_range_visibility()
+        date_bar.addStretch()
+        layout.addLayout(date_bar)
+
         # Clean single Table
         self.table = QTableWidget(0, 7)
         self.table.verticalHeader().setVisible(False)
@@ -540,7 +579,9 @@ class OrderDeskBonsDialog(QDialog):
         h.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         h.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
-        self.table.cellDoubleClicked.connect(lambda _r, _c: self._edit_selected())
+        self.table.cellDoubleClicked.connect(
+            lambda _r, _c: self._edit_selected() if self._is_editable(self._selected_bon()) else None
+        )
         layout.addWidget(self.table, 1)
 
         # Clean Action Footer
@@ -558,6 +599,7 @@ class OrderDeskBonsDialog(QDialog):
         self.btn_edit.setFixedHeight(38)
         self.btn_edit.setCursor(Qt.PointingHandCursor)
         self.btn_edit.setEnabled(False)
+        self.btn_edit.setVisible(False)
         self.btn_edit.setStyleSheet("""
             QPushButton {
                 background-color: #FFFFFF; color: #007572; border: 1.5px solid #007572;
@@ -616,6 +658,17 @@ class OrderDeskBonsDialog(QDialog):
             if code in filter_keys:
                 self.cbo_filter.setItemText(idx, tr(filter_keys[code]))
         self.btn_refresh.setText(tr("desks.order_bons.btn_refresh"))
+        date_scope_keys = {
+            "TODAY": "desks.order_bons.date_scope_today",
+            "RANGE": "desks.order_bons.date_scope_range",
+            "ALL_DATES": "desks.order_bons.date_scope_all",
+        }
+        for idx in range(self.cbo_date_scope.count()):
+            code = self.cbo_date_scope.itemData(idx)
+            if code in date_scope_keys:
+                self.cbo_date_scope.setItemText(idx, tr(date_scope_keys[code]))
+        self.lbl_date_from.setText(tr("desks.order_bons.lbl_date_from"))
+        self.lbl_date_to.setText(tr("desks.order_bons.lbl_date_to"))
         self.table.setHorizontalHeaderLabels([
             tr("desks.order_bons.list_col_num"),
             tr("desks.order_bons.list_col_type"),
@@ -633,11 +686,32 @@ class OrderDeskBonsDialog(QDialog):
         if hasattr(self, "_filtered_bons"):
             self._apply_filter()
 
+    def _update_date_range_visibility(self) -> None:
+        is_range = (self.cbo_date_scope.currentData() == "RANGE")
+        for w in (self.lbl_date_from, self.date_from, self.lbl_date_to, self.date_to):
+            w.setVisible(is_range)
+
+    def _on_date_scope_changed(self) -> None:
+        self._update_date_range_visibility()
+        self.refresh_bons()
+
+    def _on_date_range_changed(self) -> None:
+        if self.cbo_date_scope.currentData() == "RANGE":
+            self.refresh_bons()
+
     def refresh_bons(self) -> None:
         bons: List[Dict[str, Any]] = []
         if self.data_manager and hasattr(self.data_manager, "bonds"):
             try:
-                res = self.data_manager.bonds.get_order_desk_bons()
+                scope = self.cbo_date_scope.currentData() if hasattr(self, "cbo_date_scope") else "TODAY"
+                if scope == "ALL_DATES":
+                    res = self.data_manager.bonds.get_order_desk_bons(include_all_dates=True)
+                elif scope == "RANGE":
+                    d_from = self.date_from.date().toString("yyyy-MM-dd")
+                    d_to = self.date_to.date().toString("yyyy-MM-dd")
+                    res = self.data_manager.bonds.get_order_desk_bons(date_from=d_from, date_to=d_to)
+                else:
+                    res = self.data_manager.bonds.get_order_desk_bons()
                 if isinstance(res, list):
                     bons = res
             except Exception as err:
@@ -733,6 +807,10 @@ class OrderDeskBonsDialog(QDialog):
         lines = bon.get("lines") or []
         if any(int(l.get("Quantity_Dispatched") or 0) > 0 for l in lines):
             return False
+        if bon.get("Invoice_ID") is not None:
+            return False
+        if float(bon.get("Amount_Paid_So_Far") or 0.0) > 0.01:
+            return False
         if st == "CONFIRMED_PENDING_PAYMENT":
             return True
         if b_type == "BON_LIVRAISON" and st == "APPROVED_LIVRAISON_PENDING_DISPATCH":
@@ -741,8 +819,10 @@ class OrderDeskBonsDialog(QDialog):
 
     def _on_selection_changed(self) -> None:
         bon = self._selected_bon()
+        editable = self._is_editable(bon)
         self.btn_pdf.setEnabled(bon is not None)
-        self.btn_edit.setEnabled(self._is_editable(bon))
+        self.btn_edit.setVisible(editable)
+        self.btn_edit.setEnabled(editable)
 
     def _edit_selected(self) -> None:
         bon = self._selected_bon()
