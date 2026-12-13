@@ -145,6 +145,7 @@ class ProductDialog(BaseDialog):
 
         self.min_stock_spin = QSpinBox()
         self.min_stock_spin.setRange(0, 10000)
+        self.min_stock_spin.setValue(1)
 
         self._add_form_row(storage_layout, "master_data.dialogs.product.lbl_min_stock", self.min_stock_spin)
 
@@ -455,7 +456,7 @@ class ProductDialog(BaseDialog):
             if idx >= 0:
                 combo.setCurrentIndex(idx)
 
-        self.min_stock_spin.setValue(int(d.get('Minimum_Stock_Level', 5)))
+        self.min_stock_spin.setValue(int(d.get('Minimum_Stock_Level', 1)))
 
     @staticmethod
     def _resolve_combo_id(combo, items_list, name_key: str, id_key: str):
