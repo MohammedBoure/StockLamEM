@@ -53,6 +53,13 @@ def show_context_menu(self, pos):
 
     # --- عرض تفاصيل المنتوج والدفعة ---
     _add_action(menu, tr("inventory.batches.context.batch_details"), lambda: self.show_batch_details(), "statement")
+    if batch_data.get('Is_Split') or batch_data.get('Split_Partner_ID'):
+        _add_action(
+            menu,
+            tr("inventory.batches.context.view_split_items"),
+            lambda: self.show_split_products_dialog(batch_data),
+            "package_unit",
+        )
     menu.addSeparator()
 
     # --- سجل الباركود حسب صلاحية التتبع (nav_history) ---

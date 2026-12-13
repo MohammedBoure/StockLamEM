@@ -3056,6 +3056,7 @@
         "tip_phys_reserved": "\nStock Physique : {phys} | Réservé commandes : {reserved}",
         "tip_reclamation": "Réclamation: {rec}",
         "tip_linked_companions": "Lié aux pièces compagnons (0 DA) : {names}",
+        "tip_split_product": "Produit SPLITE (INT + EXT) — Clic droit pour afficher les deux unités",
         "tip_linked_main": "Pièce compagnon (0 DA) liée au produit : {names}"
       },
       "context": {
@@ -3064,6 +3065,7 @@
         "unpack_transfer": "Déconditionner / Transférer en unité détail",
         "view_history": "Voir Historique (Code-Barres)",
         "batch_details": "Détails du produit",
+        "view_split_items": "Voir les produits associés (INT / EXT)...",
         "link_companion": "Lier un produit compagnon (0 DA)...",
         "edit_reclamation": "Modifier la réclamation",
         "modify_prices": "Modifier les prix de vente...",
@@ -3073,6 +3075,20 @@
         "view_reception": "Voir Bon de Réception",
         "view_product_receptions": "Voir les Bons de Réception de ce produit",
         "print_label": "Imprimer Étiquette"
+      },
+      "split_dialog": {
+        "title": "Sous-produits associés (SPLITE)",
+        "header": "Produit principal : {name} (INT + EXT)",
+        "not_split_msg": "Ce produit n'appartient pas à une famille SPLITE.",
+        "col_role": "Unité",
+        "col_name": "Désignation",
+        "col_barcode": "Code-barres",
+        "col_ref": "Réf.",
+        "col_stock": "Stock actuel",
+        "col_buy": "Prix Achat",
+        "col_sell": "Prix Vente",
+        "btn_print_pair": "Imprimer les 2 étiquettes (INT + EXT)",
+        "btn_close": "Fermer"
       },
       "actions": {
         "fefo_title": "Alerte FEFO",

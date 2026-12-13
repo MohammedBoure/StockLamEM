@@ -314,6 +314,119 @@ def show_batch_details(self, *args):
     dialog.exec()
 
 
+def show_split_products_dialog(self, batch_data=None):
+    """عرض المنتوجين المرتبطين (INT و EXT) ضمن المنتج المقسم (SPLITE) الظاهر في Stock Actuel."""
+    if not batch_data:
+        row = self.table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, tr("common.warning"), tr("inventory.batches.actions.select_batch"))
+            return
+        item = self.table.item(row, 0)
+        batch_data = item.data(Qt.UserRole) if item else None
+    if not batch_data:
+        return
+
+    from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QTableWidget, QTableWidgetItem, QHeaderView, QPushButton
+    from ui.formatting import format_money, format_quantity
+    from ui.icons import apply_button_icon
+    from ui.theme_tokens import CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, CARD_BG, TEXT_PRIMARY
+    from ui.navigation_permissions import has_permission
+    from ._table import get_widget_user
+
+    prod_mgr = getattr(self.manager, "products", None)
+    details = prod_mgr.get_split_pair_stock_details(
+        int(batch_data.get("Product_ID") or 0),
+        supplier_id=batch_data.get("Supplier_ID"),
+    ) if prod_mgr else {"is_split": False, "items": []}
+
+    if not details.get("is_split") or not details.get("items"):
+        QMessageBox.information(
+            self,
+            tr("inventory.batches.split_dialog.title"),
+            tr("inventory.batches.split_dialog.not_split_msg"),
+        )
+        return
+
+    user = get_widget_user(self)
+    show_fin = has_permission(user, "tab_inv_financials") if user else True
+
+    dlg = QDialog(self)
+    dlg.setWindowTitle(tr("inventory.batches.split_dialog.title"))
+    dlg.setModal(True)
+    dlg.resize(740, 310)
+    dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+    dlg.setStyleSheet(f"QDialog {{ background-color: {CARD_BG}; }} QLabel {{ color: {TEXT_PRIMARY}; }}")
+
+    lay = QVBoxLayout(dlg)
+    lay.setContentsMargins(16, 16, 16, 16)
+    lay.setSpacing(12)
+
+    lbl_hdr = QLabel(tr("inventory.batches.split_dialog.header", name=details.get("base_name") or batch_data.get("Product_Name", "")))
+    lbl_hdr.setStyleSheet("font-size: 14px; font-weight: 800; color: #0F766E;")
+    lay.addWidget(lbl_hdr)
+
+    cols = 7 if show_fin else 5
+    tbl = QTableWidget(len(details["items"]), cols)
+    tbl.setStyleSheet(CLEAN_TABLE_QSS)
+    tbl.setEditTriggers(QTableWidget.NoEditTriggers)
+    tbl.setSelectionBehavior(QTableWidget.SelectRows)
+    tbl.verticalHeader().setVisible(False)
+    tbl.verticalHeader().setDefaultSectionSize(38)
+    headers = [
+        tr("inventory.batches.split_dialog.col_role"),
+        tr("inventory.batches.split_dialog.col_name"),
+        tr("inventory.batches.split_dialog.col_barcode"),
+        tr("inventory.batches.split_dialog.col_ref"),
+        tr("inventory.batches.split_dialog.col_stock"),
+    ]
+    if show_fin:
+        headers.extend([
+            tr("inventory.batches.split_dialog.col_buy"),
+            tr("inventory.batches.split_dialog.col_sell"),
+        ])
+    tbl.setHorizontalHeaderLabels(headers)
+    hdr = tbl.horizontalHeader()
+    hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+    hdr.setSectionResizeMode(1, QHeaderView.Stretch)
+    hdr.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+    hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+    hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+    if show_fin:
+        hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+
+    for r_idx, it in enumerate(details["items"]):
+        tbl.setItem(r_idx, 0, QTableWidgetItem(str(it.get("Split_Role") or "")))
+        tbl.setItem(r_idx, 1, QTableWidgetItem(str(it.get("Product_Name") or "")))
+        tbl.setItem(r_idx, 2, QTableWidgetItem(str(it.get("Barcode") or "")))
+        tbl.setItem(r_idx, 3, QTableWidgetItem(str(it.get("Manuf_Cat_No") or "---")))
+        tbl.setItem(r_idx, 4, QTableWidgetItem(format_quantity(float(it.get("Stock_Qty") or 0))))
+        if show_fin:
+            tbl.setItem(r_idx, 5, QTableWidgetItem(format_money(float(it.get("Buy_Price") or 0), "DA")))
+            tbl.setItem(r_idx, 6, QTableWidgetItem(format_money(float(it.get("Sell_Price") or 0), "DA")))
+
+    lay.addWidget(tbl, 1)
+
+    btns = QHBoxLayout()
+    btns.addStretch()
+    btn_print = QPushButton(tr("inventory.batches.split_dialog.btn_print_pair"))
+    apply_button_icon(btn_print, "label_tag", 15)
+    btn_print.setMinimumHeight(34)
+    btn_print.setStyleSheet(PRIMARY_CTA_QSS)
+    btn_print.clicked.connect(lambda: (dlg.accept(), self.print_batch_label()))
+
+    btn_close = QPushButton(tr("inventory.batches.split_dialog.btn_close"))
+    apply_button_icon(btn_close, "close_slate", 15)
+    btn_close.setMinimumHeight(34)
+    btn_close.setStyleSheet(SLATE_OUTLINE_QSS)
+    btn_close.clicked.connect(dlg.reject)
+
+    btns.addWidget(btn_print)
+    btns.addWidget(btn_close)
+    lay.addLayout(btns)
+    dlg.exec()
+
+
 # ---------------------------------------------------------------------------
 # إجراءات النقل والاستهلاك السريع
 # ---------------------------------------------------------------------------

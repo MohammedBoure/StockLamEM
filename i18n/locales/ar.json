@@ -3056,7 +3056,8 @@
         "tip_phys_reserved": "\nالمخزون الفعلي : {phys} | المحجوز للطلبات : {reserved}",
         "tip_reclamation": "شكوى: {rec}",
         "tip_linked_companions": "مرتبط بقطع مرافقة (سعر 0 دج): {names}",
-        "tip_linked_main": "قطعة مرافقة (0 دج) للمنتج: {names}"
+        "tip_linked_main": "قطعة مرافقة (0 دج) للمنتج: {names}",
+        "tip_split_product": "منتج مقسم (INT + EXT) — انقر بالزر الأيمن لعرض المنتجين المرتبطين"
       },
       "context": {
         "quick_consume": "استهلاك سريع",
@@ -3064,6 +3065,7 @@
         "unpack_transfer": "فك التغليف / التحويل لوحدة التجزئة",
         "view_history": "عرض السجل (الباركود)",
         "batch_details": "تفاصيل المنتوج",
+        "view_split_items": "عرض المنتجات المرتبطة (INT / EXT)...",
         "link_companion": "ربط بمنتج مرافق (سعر 0 دج)...",
         "edit_reclamation": "تعديل الشكوى",
         "modify_prices": "تعديل أسعار البيع...",
@@ -3073,6 +3075,20 @@
         "view_reception": "عرض وصل الاستلام",
         "view_product_receptions": "عرض وصول الاستلام التي بها هذا المنتوج",
         "print_label": "طباعة ملصق"
+      },
+      "split_dialog": {
+        "title": "المنتجات المرتبطة ضمن الاسم (SPLITE)",
+        "header": "المنتج الأساسي : {name} (داخلي INT + خارجي EXT)",
+        "not_split_msg": "هذا المنتج لا ينتمي إلى عائلة مقسمة (SPLITE).",
+        "col_role": "الوحدة",
+        "col_name": "اسم المنتج",
+        "col_barcode": "الباركود",
+        "col_ref": "المرجع",
+        "col_stock": "المخزون الحالي",
+        "col_buy": "سعر الشراء",
+        "col_sell": "سعر البيع",
+        "btn_print_pair": "طباعة الملصقين (INT + EXT)",
+        "btn_close": "إغلاق"
       },
       "actions": {
         "fefo_title": "تنبيه FEFO",

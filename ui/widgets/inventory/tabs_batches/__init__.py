@@ -37,7 +37,7 @@ from ._table        import (
 from ._actions      import (
     get_current_user_id, check_fefo_compliance,
     direct_use_process, adjust_stock, waste_batch, create_direct_bon_retour,
-    show_batch_details, open_quick_transfer, open_quick_consume, unpack_and_transfer_batch,
+    show_batch_details, show_split_products_dialog, open_quick_transfer, open_quick_consume, unpack_and_transfer_batch,
     go_to_history, open_history_via_barcode, go_to_reception, go_to_product_receptions,
     handle_barcode_scan, open_quick_add, open_quick_edit,
     open_modify_sales_prices, open_price_history,
@@ -130,6 +130,7 @@ class BatchesTab(QWidget):
     waste_batch             = waste_batch
     create_direct_bon_retour = create_direct_bon_retour
     show_batch_details      = show_batch_details
+    show_split_products_dialog = show_split_products_dialog
     open_quick_transfer     = open_quick_transfer
     open_quick_consume      = open_quick_consume
     unpack_and_transfer_batch = unpack_and_transfer_batch

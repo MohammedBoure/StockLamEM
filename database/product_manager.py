@@ -930,6 +930,65 @@ class ProductManager:
             logging.warning(f"heal_unlinked_split_pairs skipped: {err}")
         return healed
 
+    def get_split_pair_stock_details(self, product_id: int, supplier_id: Optional[int] = None) -> Dict[str, Any]:
+        """Retourne les 2 sous-produits (INT et EXT) d'un produit SPLITE avec leurs stocks et prix actuels."""
+        result: Dict[str, Any] = {"is_split": False, "base_name": "", "items": []}
+        if not product_id:
+            return result
+        try:
+            with self.db.get_db_connection() as conn:
+                try:
+                    cursor = conn.cursor(dictionary=True, buffered=True)
+                except TypeError:
+                    cursor = conn.cursor(dictionary=True)
+                pair = self.resolve_split_pair(cursor, int(product_id))
+                if not pair:
+                    return result
+                conn.commit()
+                sup_filter = ""
+                params: List[Any] = [pair["int_id"], pair["ext_id"]]
+                if supplier_id is not None:
+                    sup_filter = "AND b.Supplier_ID = %s"
+                    params_b = [int(supplier_id), pair["int_id"], pair["ext_id"]]
+                else:
+                    params_b = params
+                join_cond = (
+                    "ON p.Product_ID = b.Product_ID AND b.Supplier_ID = %s"
+                    if supplier_id is not None
+                    else "ON p.Product_ID = b.Product_ID"
+                )
+                cursor.execute(
+                    f"""
+                    SELECT
+                        p.Product_ID,
+                        p.Product_Name,
+                        COALESCE(p.Split_Role, '') AS Split_Role,
+                        COALESCE(p.Barcode, '') AS Barcode,
+                        COALESCE(p.Manuf_Cat_No, '') AS Manuf_Cat_No,
+                        COALESCE(SUM(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN b.Quantity_Current ELSE 0 END), 0) AS Stock_Qty,
+                        COALESCE(SUM(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN GREATEST(0, b.Quantity_Current - COALESCE(b.Theoretical_Reserved_Qty, 0)) ELSE 0 END), 0) AS Available_Qty,
+                        COALESCE(MAX(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN b.Unit_Price_Received ELSE 0 END), 0) AS Buy_Price,
+                        COALESCE(MAX(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN b.Selling_Price_HT ELSE p.Default_Selling_Price_HT END), 0) AS Sell_Price
+                    FROM Products_Master p
+                    LEFT JOIN Inventory_Batches b {join_cond}
+                    WHERE p.Product_ID IN (%s, %s) AND p.Deleted_At IS NULL
+                    GROUP BY p.Product_ID, p.Product_Name, p.Split_Role, p.Barcode, p.Manuf_Cat_No
+                    ORDER BY FIELD(COALESCE(p.Split_Role, ''), 'INT', 'EXT'), p.Product_ID ASC
+                    """,
+                    tuple(params_b),
+                )
+                items = [dict(r) for r in (cursor.fetchall() or [])]
+                return {
+                    "is_split": True,
+                    "base_name": pair["base_name"],
+                    "int_barcode": pair["int_barcode"],
+                    "ext_barcode": pair["ext_barcode"],
+                    "items": items,
+                }
+        except Exception as err:
+            logging.error(f"get_split_pair_stock_details error: {err}")
+            return result
+
     @classmethod
     def ensure_linked_companions_table(cls, cursor) -> bool:
         """Crée la table Product_Linked_Companions si elle n'existe pas encore."""

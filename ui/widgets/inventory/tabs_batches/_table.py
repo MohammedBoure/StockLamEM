@@ -262,11 +262,14 @@ def _fill_row(table, r, b, hide_fin):
     bg_color = QColor("#ffe4cd") if reclamation else None
 
     prod_name = b.get('Product_Name', '---')
-    linked_comps = b.get('_Linked_Companions') or []
-    linked_mains = b.get('_Linked_Mains') or []
+    is_split = bool(b.get('Is_Split')) or bool(b.get('Split_Partner_ID'))
+    linked_comps = [] if is_split else (b.get('_Linked_Companions') or [])
+    linked_mains = [] if is_split else (b.get('_Linked_Mains') or [])
     display_name = prod_name
     link_tip = ""
-    if linked_comps:
+    if is_split:
+        link_tip = tr("inventory.batches.table.tip_split_product")
+    elif linked_comps:
         display_name = f"{prod_name}  [+{len(linked_comps)} 🔗]"
         comp_names = ", ".join(str(c.get("Product_Name") or "") for c in linked_comps)
         link_tip = tr("inventory.batches.table.tip_linked_companions", names=comp_names)
