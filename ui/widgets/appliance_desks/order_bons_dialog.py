@@ -454,7 +454,15 @@ class OrderDeskBonsDialog(QDialog):
         self._bons: List[Dict[str, Any]] = []
         self.was_modified = False
 
-        self.resize(880, 520)
+        self.setWindowFlags(
+            self.windowFlags()
+            | Qt.Window
+            | Qt.WindowMinimizeButtonHint
+            | Qt.WindowMaximizeButtonHint
+            | Qt.WindowCloseButtonHint
+        )
+        self.resize(1200, 760)
+        self.setWindowState(self.windowState() | Qt.WindowMaximized)
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
