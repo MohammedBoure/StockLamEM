@@ -1449,6 +1449,8 @@
         "lbl_automate": "الجهاز المفضل :",
         "lbl_alerts": "التنبيهات :",
         "err_name_required": "اسم المنتج إجباري.",
+        "err_family_required": "يرجى اختيار العائلة أولاً.",
+        "err_brand_required": "يرجى اختيار العلامة التجارية أولاً.",
         "split_preview": "عائلة SPLITE — سيتم عند الحفظ إنشاء منتوجين تلقائياً:\n• {int_name}\n• {ext_name}"
       },
       "manufacturer": {

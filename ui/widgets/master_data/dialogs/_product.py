@@ -457,12 +457,45 @@ class ProductDialog(BaseDialog):
 
         self.min_stock_spin.setValue(int(d.get('Minimum_Stock_Level', 5)))
 
+    @staticmethod
+    def _resolve_combo_id(combo, items_list, name_key: str, id_key: str):
+        val = combo.currentData()
+        if val is not None:
+            return val
+        typed = (combo.currentText() or "").strip().lower()
+        if typed:
+            for item in (items_list or []):
+                if str(item.get(name_key) or "").strip().lower() == typed:
+                    return item.get(id_key)
+        return None
+
+    def accept(self):
+        """Validate required fields (Name, Family, Brand) before closing on Save."""
+        if not self.name_input.text().strip():
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.product.err_name_required"))
+            self.name_input.setFocus()
+            return
+        fam_id = self._resolve_combo_id(self.family_combo, getattr(self, "families", []), "Family_Name", "Family_ID")
+        if fam_id is None:
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.product.err_family_required"))
+            self.family_combo.setFocus()
+            return
+        manuf_id = self._resolve_combo_id(self.manuf_combo, getattr(self, "manufacturers", []), "Manuf_Name", "Manuf_ID")
+        if manuf_id is None:
+            QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.product.err_brand_required"))
+            self.manuf_combo.setFocus()
+            return
+        super().accept()
+
     def get_data(self):
         """استرجاع البيانات من الواجهة لإرسالها للداتابيس"""
         product_name = self.name_input.text().strip()
         if not product_name:
             QMessageBox.warning(self, tr("master_data.dialogs.title_error"), tr("master_data.dialogs.product.err_name_required"))
             return None
+
+        family_id = self._resolve_combo_id(self.family_combo, getattr(self, "families", []), "Family_Name", "Family_ID")
+        manuf_id = self._resolve_combo_id(self.manuf_combo, getattr(self, "manufacturers", []), "Manuf_Name", "Manuf_ID")
 
         d = self.data or {}
         try:
@@ -474,8 +507,8 @@ class ProductDialog(BaseDialog):
             "Product_Name": product_name,
             "Barcode": self.barcode_input.text().strip() or None,
             "Manuf_Cat_No": self.ref_input.text().strip() or None,
-            "Family_ID": self.family_combo.currentData(),
-            "Manuf_ID": self.manuf_combo.currentData(),
+            "Family_ID": family_id,
+            "Manuf_ID": manuf_id,
             "Is_Billable": bool(d.get('Is_Billable', False)),
             "Show_In_Alerts": bool(d.get('Show_In_Alerts', False)),
             "Ordering_Unit": str(d.get('Ordering_Unit') or 'U').strip() or 'U',

@@ -211,9 +211,9 @@ class ProductManager:
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """
                 
-                if 'Product_Name' not in product_data or 'Family_ID' not in product_data or 'Manuf_ID' not in product_data:
-                    logging.error("add_product failed: Required fields missing.")
-                    return False
+                if not product_data.get('Product_Name') or not product_data.get('Family_ID') or not product_data.get('Manuf_ID'):
+                    logging.error("add_product failed: Required fields missing (Product_Name, Family_ID, Manuf_ID).")
+                    raise ValueError("Le nom du produit, la famille et la marque sont obligatoires.")
 
                 # إضافة القيمة إلى المعاملات (default False)
                 params = (
@@ -267,9 +267,9 @@ class ProductManager:
         Returns a list of created item dicts ({Product_Name, Barcode, Manuf_Cat_No, Suffix}), or [] on DB error.
         """
         base_name = str(product_data.get("Product_Name") or "").strip()
-        if not base_name or "Family_ID" not in product_data or "Manuf_ID" not in product_data:
-            logging.error("add_split_products failed: Required fields missing.")
-            return []
+        if not base_name or not product_data.get("Family_ID") or not product_data.get("Manuf_ID"):
+            logging.error("add_split_products failed: Required fields missing (Product_Name, Family_ID, Manuf_ID).")
+            raise ValueError("Le nom du produit, la famille et la marque sont obligatoires.")
 
         variants = self.build_split_product_variants(product_data)
         try:

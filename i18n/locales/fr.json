@@ -1449,6 +1449,8 @@
         "lbl_automate": "Automate Préféré :",
         "lbl_alerts": "Alertes :",
         "err_name_required": "Le nom du produit est obligatoire.",
+        "err_family_required": "Veuillez sélectionner la famille.",
+        "err_brand_required": "Veuillez sélectionner la marque.",
         "split_preview": "Famille SPLITE — 2 produits seront créés automatiquement :\n• {int_name}\n• {ext_name}"
       },
       "manufacturer": {
