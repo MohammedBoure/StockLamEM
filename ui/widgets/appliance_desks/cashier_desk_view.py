@@ -1765,39 +1765,6 @@ class CashierDeskWidget(QWidget):
         self.queue_table.cellDoubleClicked.connect(self._on_table_cell_double_clicked)
         l_layout.addWidget(self.queue_table, 1)
 
-        # 1d. Bottom Caisse Operations Dock
-        ops_bar = QHBoxLayout()
-        ops_bar.setSpacing(10)
-
-        self.btn_versement = QPushButton()
-        self.btn_versement.setIcon(get_duotone_icon("kpi_wallet", 16))
-        self.btn_versement.setIconSize(QSize(16, 16))
-        self.btn_versement.setCursor(Qt.PointingHandCursor)
-        self.btn_versement.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { min-height: 46px; font-size: 12.5px; }")
-        self.btn_versement.setFixedHeight(48)
-        self.btn_versement.clicked.connect(self._open_versement_dialog)
-        ops_bar.addWidget(self.btn_versement, 1)
-
-        self.btn_retour = QPushButton()
-        self.btn_retour.setIcon(get_duotone_icon("return_arrow", 16))
-        self.btn_retour.setIconSize(QSize(16, 16))
-        self.btn_retour.setCursor(Qt.PointingHandCursor)
-        self.btn_retour.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { min-height: 46px; font-size: 12.5px; }")
-        self.btn_retour.setFixedHeight(48)
-        self.btn_retour.clicked.connect(self._open_retour_dialog)
-        ops_bar.addWidget(self.btn_retour, 1)
-
-        self.btn_wallet_balance = QPushButton()
-        self.btn_wallet_balance.setIcon(get_duotone_icon("kpi_wallet", 16))
-        self.btn_wallet_balance.setIconSize(QSize(16, 16))
-        self.btn_wallet_balance.setCursor(Qt.PointingHandCursor)
-        self.btn_wallet_balance.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { min-height: 46px; font-size: 12.5px; }")
-        self.btn_wallet_balance.setFixedHeight(48)
-        self.btn_wallet_balance.clicked.connect(self._show_client_wallet_dialog)
-        ops_bar.addWidget(self.btn_wallet_balance, 1)
-
-        l_layout.addLayout(ops_bar)
-
         # =====================================================================
         # 2. RIGHT WORKSPACE: POS CHECKOUT & VALIDATION CONSOLE
         # =====================================================================
@@ -2372,13 +2339,6 @@ class CashierDeskWidget(QWidget):
         if self.queue_table.horizontalHeaderItem(3) is not None:
             self.queue_table.horizontalHeaderItem(3).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.queue_table.setToolTip(tr("desks.caisse.desk.queue_table_tooltip"))
-
-        self.btn_versement.setText(tr("desks.caisse.desk.btn_versement"))
-        self.btn_versement.setToolTip(tr("desks.caisse.desk.btn_versement_tooltip"))
-        self.btn_retour.setText(tr("desks.caisse.desk.btn_retour"))
-        self.btn_retour.setToolTip(tr("desks.caisse.desk.btn_retour_tooltip"))
-        self.btn_wallet_balance.setText(tr("desks.caisse.desk.btn_wallet_balance"))
-        self.btn_wallet_balance.setToolTip(tr("desks.caisse.desk.btn_wallet_balance_tooltip"))
 
         self.lbl_settle.setText(tr("desks.caisse.desk.settle_title"))
         self.btn_view_articles.setToolTip(tr("desks.caisse.desk.btn_view_articles_tooltip"))
