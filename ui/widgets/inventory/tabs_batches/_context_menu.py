@@ -65,8 +65,7 @@ def show_context_menu(self, pos):
         _add_action(menu, tr("inventory.batches.context.view_history"),
                     lambda: self.go_to_history(search_term), "barcode_scan")
 
-    # --- ربط منتج مرافق وتعديل الشكوى ---
-    _add_action(menu, tr("inventory.batches.context.link_companion"), lambda: self.open_link_companion(batch_data), "package_unit")
+    # --- تعديل الشكوى ---
     _add_action(menu, tr("inventory.batches.context.edit_reclamation"), lambda: self.edit_reclamation(batch_data), "reclamations")
 
     # --- تعديل أسعار البيع وسجل الأسعار حسب صلاحية القيم المالية (tab_inv_financials) ---
