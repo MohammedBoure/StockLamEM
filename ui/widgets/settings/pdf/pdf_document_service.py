@@ -62,7 +62,7 @@ def default_doc_type_config(doc_type_key: str) -> Dict[str, Any]:
         "doc_language": "",
         "show_barcode": True,
         "show_barcode_text": False,
-        "show_client_phone": True,
+        "show_client_phone": False,
         "show_delivery_address": True,
         "show_reste_prominent": True,
         "show_store_stamp": True,
@@ -217,12 +217,14 @@ def shape_line(text: Any) -> str:
         s_norm = re.sub(r"(?<=\d) (?=\d)", "\xa0", s_clean)
         if HAS_ARABIC_BIDI:
             try:
-                return get_display(arabic_reshaper.reshape(s_norm))
+                vis = get_display(arabic_reshaper.reshape(s_norm))
+                return re.sub(r"(\d[\d\xa0\-]*)\+", r"+\1", vis)
             except Exception:
                 pass
         try:
             from database.label_text_utils import _reshape_arabic_builtin, _bidi_visual_rtl_builtin
-            return _bidi_visual_rtl_builtin(_reshape_arabic_builtin(s_norm))
+            vis = _bidi_visual_rtl_builtin(_reshape_arabic_builtin(s_norm))
+            return re.sub(r"(\d[\d\xa0\-]*)\+", r"+\1", vis)
         except Exception:
             return s_clean
     return s_clean
@@ -582,17 +584,21 @@ def resolve_company_info(data_manager: Any, settings: Dict[str, Any], doc_lang: 
         try:
             st = data_manager.company_settings.get_settings() or {}
             if isinstance(st, dict):
-                info["name"] = (
-                    st.get("Company_Name")
-                    or st.get("lab_name")
-                    or st.get("company_name")
-                    or info["name"]
-                )
-                info["address"] = st.get("Address") or st.get("lab_address") or st.get("address") or info["address"]
-                info["email"] = st.get("Email") or st.get("lab_email") or st.get("email") or info["email"]
-                info["nic"] = str(st.get("NIC") or st.get("lab_nic") or st.get("nic") or info["nic"]).strip()
-                info["nif"] = str(st.get("NIF") or st.get("lab_nif") or st.get("nif") or info["nif"]).strip()
-                info["rc"] = str(st.get("RC") or st.get("lab_rc") or st.get("rc") or info["rc"]).strip()
+                local_name = str(settings.get("lab_name") or settings.get("company_name") or "").strip() if isinstance(settings, dict) else ""
+                local_addr = str(settings.get("lab_address") or "").strip() if isinstance(settings, dict) else ""
+                if not local_name or local_name == "Laboratoire Algérie":
+                    info["name"] = (
+                        st.get("Company_Name")
+                        or st.get("lab_name")
+                        or st.get("company_name")
+                        or info["name"]
+                    )
+                if not local_addr or local_addr == "Alger, Algérie":
+                    info["address"] = st.get("Address") or st.get("lab_address") or st.get("address") or info["address"]
+                info["email"] = info["email"] or st.get("Email") or st.get("lab_email") or st.get("email") or ""
+                info["nic"] = info["nic"] or str(st.get("NIC") or st.get("lab_nic") or st.get("nic") or "").strip()
+                info["nif"] = info["nif"] or str(st.get("NIF") or st.get("lab_nif") or st.get("nif") or "").strip()
+                info["rc"] = info["rc"] or str(st.get("RC") or st.get("lab_rc") or st.get("rc") or "").strip()
                 for idx in range(1, 5):
                     val = str(st.get(f"lab_phone_{idx}") or st.get(f"Phone_{idx}") or "").strip()
                     if val and idx not in slots:

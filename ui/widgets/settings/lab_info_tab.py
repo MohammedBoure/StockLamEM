@@ -55,6 +55,9 @@ class LabInfoTab(QWidget):
         self.txt_lab_phone_2 = QLineEdit(str(self.settings.get("lab_phone_2", "")))
         self.txt_lab_phone_3 = QLineEdit(str(self.settings.get("lab_phone_3", "")))
         self.txt_lab_phone_4 = QLineEdit(str(self.settings.get("lab_phone_4", "")))
+        for p_txt in (self.txt_lab_phone_1, self.txt_lab_phone_2, self.txt_lab_phone_3, self.txt_lab_phone_4):
+            p_txt.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            p_txt.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
 
         self._label_bindings = []
         for field, key in (

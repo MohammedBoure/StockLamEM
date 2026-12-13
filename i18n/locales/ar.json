@@ -254,6 +254,12 @@
         "visual_editor": "7. المحرر المرئي (WYSIWYG)"
       },
       "identity": {
+        "store_name_label": "اسم المحل / المؤسسة :",
+        "store_name_placeholder": "أدخل اسم المحل أو المؤسسة...",
+        "store_address_label": "الموقع / العنوان :",
+        "store_address_placeholder": "أدخل موقع أو عنوان المحل...",
+        "store_phone_label": "رقم الهاتف {n} :",
+        "store_phone_placeholder": "مثال: 0550 12 34 56",
         "btn_color": "تغيير لون السمة",
         "btn_choose_color": "اختيار اللون",
         "btn_banner": "اختيار صورة الترويسة...",

@@ -185,9 +185,11 @@ class PdfConfigWidget(QWidget):
         if manager is None or not hasattr(manager, "update_settings"):
             raise Exception("Enregistrement en base indisponible.")
         self.sync_settings()
+        payload = copy.deepcopy(self.settings)
+        payload.update(self._collect_identity_payload())
         banner_bytes = None if self.clear_banner_on_save else self.local_store.load_banner_bytes(self.settings)
         if not manager.update_settings(
-            copy.deepcopy(self.settings),
+            payload,
             bytes(banner_bytes) if banner_bytes else None,
             clear_banner=self.clear_banner_on_save,
         ):
@@ -227,6 +229,24 @@ class PdfConfigWidget(QWidget):
 
         self._add_i18n_row(self._branding_form, self.cbo_paper_size, "settings.pdf.paper_size_label")
         self._add_i18n_row(self._branding_form, self.cbo_doc_lang, "settings.pdf.doc_lang_label")
+
+        # Identité / Localisation / Téléphones du magasin directement modifiables ici
+        self.edit_lab_name = QLineEdit()
+        self.edit_lab_address = QLineEdit()
+        self.edit_lab_phones = []
+        self._add_i18n_row(self._branding_form, self.edit_lab_name, "settings.pdf.identity.store_name_label")
+        self._add_i18n_row(self._branding_form, self.edit_lab_address, "settings.pdf.identity.store_address_label")
+        for slot_idx in range(1, 5):
+            p_edit = QLineEdit()
+            p_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            p_edit.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
+            p_edit.textChanged.connect(self._on_identity_text_changed)
+            self.edit_lab_phones.append(p_edit)
+            lbl_p = QLabel()
+            self._branding_form.addRow(lbl_p, p_edit)
+            self._form_label_bindings.append((lbl_p, f"settings.lab_info.phone_{slot_idx}_label"))
+        self.edit_lab_name.textChanged.connect(self._on_identity_text_changed)
+        self.edit_lab_address.textChanged.connect(self._on_identity_text_changed)
 
         self.btn_color = QPushButton()
         self.btn_color.clicked.connect(self.choose_color)
@@ -343,6 +363,8 @@ class PdfConfigWidget(QWidget):
         self.chk_type_barcode = QCheckBox()
         self.chk_type_barcode_text = QCheckBox()
         self.chk_type_phone = QCheckBox()
+        self.chk_type_phone.setChecked(False)
+        self.chk_type_phone.setVisible(False)
         self.chk_type_addr = QCheckBox()
         self.chk_type_reste = QCheckBox()
         self.chk_type_store_stamp = QCheckBox()
@@ -369,7 +391,6 @@ class PdfConfigWidget(QWidget):
         self._add_i18n_row(self._types_form, self.cbo_type_lang, "settings.pdf.types.lang_override")
         self._types_form.addRow(self.chk_type_barcode)
         self._types_form.addRow(self.chk_type_barcode_text)
-        self._types_form.addRow(self.chk_type_phone)
         self._types_form.addRow(self.chk_type_addr)
         self._types_form.addRow(self.chk_type_reste)
         self._add_i18n_row(self._types_form, self.sp_type_reste_size, "settings.pdf.types.reste_font_size")
@@ -425,6 +446,76 @@ class PdfConfigWidget(QWidget):
         self.apply_settings_to_ui()
         self.refresh_stamps_combo()
         self._load_doc_type_fields(self._active_doc_type)
+        self._load_identity_fields()
+
+    def _load_identity_fields(self):
+        general_cfg = self.local_store.load_general() or {}
+        db_cfg = {}
+        manager = getattr(self.data_manager, "company_settings", None)
+        if manager is not None and hasattr(manager, "get_settings"):
+            try:
+                res = manager.get_settings() or {}
+                if isinstance(res, dict):
+                    db_cfg = res
+            except Exception:
+                db_cfg = {}
+
+        lab_name = str(
+            general_cfg.get("lab_name")
+            or db_cfg.get("Company_Name")
+            or db_cfg.get("lab_name")
+            or ""
+        ).strip()
+        lab_addr = str(
+            general_cfg.get("lab_address")
+            or db_cfg.get("Address")
+            or db_cfg.get("lab_address")
+            or ""
+        ).strip()
+
+        self._loading_type_fields = True
+        try:
+            self.edit_lab_name.setText(lab_name)
+            self.edit_lab_address.setText(lab_addr)
+            for idx, p_edit in enumerate(self.edit_lab_phones, start=1):
+                val = str(
+                    general_cfg.get(f"lab_phone_{idx}")
+                    or (general_cfg.get("lab_phone") if idx == 1 else "")
+                    or db_cfg.get(f"lab_phone_{idx}")
+                    or db_cfg.get(f"Phone_{idx}")
+                    or (db_cfg.get("Phone") if idx == 1 else "")
+                    or ""
+                ).strip()
+                p_edit.setText(val)
+        finally:
+            self._loading_type_fields = False
+        self._refresh_phone_slot_labels()
+
+    def _collect_identity_payload(self) -> dict:
+        p1, p2, p3, p4 = [e.text().strip() for e in self.edit_lab_phones]
+        phones = [p for p in (p1, p2, p3, p4) if p]
+        return {
+            "lab_name": self.edit_lab_name.text().strip(),
+            "lab_address": self.edit_lab_address.text().strip(),
+            "lab_phone_1": p1,
+            "lab_phone_2": p2,
+            "lab_phone_3": p3,
+            "lab_phone_4": p4,
+            "lab_phone": phones[0] if phones else "",
+            "lab_phones": phones,
+        }
+
+    def _refresh_phone_slot_labels(self):
+        for idx, chk in enumerate(self.chk_phone_slots, start=1):
+            p_val = self.edit_lab_phones[idx - 1].text().strip() if idx - 1 < len(self.edit_lab_phones) else ""
+            chk.setText(f"{idx}" + (f" ({p_val})" if p_val else ""))
+
+    def _on_identity_text_changed(self):
+        if self._loading_type_fields:
+            return
+        self._refresh_phone_slot_labels()
+        self.settings.update(self._collect_identity_payload())
+        self.preview_widget.update()
 
     def _add_i18n_row(self, form_layout, field_or_layout, label_key):
         lbl = QLabel()
@@ -449,6 +540,11 @@ class PdfConfigWidget(QWidget):
 
         for lbl, key in self._form_label_bindings:
             lbl.setText(tr(key))
+
+        self.edit_lab_name.setPlaceholderText(tr("settings.pdf.identity.store_name_placeholder"))
+        self.edit_lab_address.setPlaceholderText(tr("settings.pdf.identity.store_address_placeholder"))
+        for p_edit in self.edit_lab_phones:
+            p_edit.setPlaceholderText(tr("settings.pdf.identity.store_phone_placeholder"))
 
         self.btn_color.setText(tr("settings.pdf.identity.btn_choose_color"))
         self.btn_banner.setText(tr("settings.pdf.identity.btn_upload_banner"))
@@ -521,6 +617,76 @@ class PdfConfigWidget(QWidget):
             sp.blockSignals(False)
 
         self._load_doc_type_fields(self._active_doc_type)
+        self._load_identity_fields()
+
+    def _load_identity_fields(self):
+        general_cfg = self.local_store.load_general() or {}
+        db_cfg = {}
+        manager = getattr(self.data_manager, "company_settings", None)
+        if manager is not None and hasattr(manager, "get_settings"):
+            try:
+                res = manager.get_settings() or {}
+                if isinstance(res, dict):
+                    db_cfg = res
+            except Exception:
+                db_cfg = {}
+
+        lab_name = str(
+            general_cfg.get("lab_name")
+            or db_cfg.get("Company_Name")
+            or db_cfg.get("lab_name")
+            or ""
+        ).strip()
+        lab_addr = str(
+            general_cfg.get("lab_address")
+            or db_cfg.get("Address")
+            or db_cfg.get("lab_address")
+            or ""
+        ).strip()
+
+        self._loading_type_fields = True
+        try:
+            self.edit_lab_name.setText(lab_name)
+            self.edit_lab_address.setText(lab_addr)
+            for idx, p_edit in enumerate(self.edit_lab_phones, start=1):
+                val = str(
+                    general_cfg.get(f"lab_phone_{idx}")
+                    or (general_cfg.get("lab_phone") if idx == 1 else "")
+                    or db_cfg.get(f"lab_phone_{idx}")
+                    or db_cfg.get(f"Phone_{idx}")
+                    or (db_cfg.get("Phone") if idx == 1 else "")
+                    or ""
+                ).strip()
+                p_edit.setText(val)
+        finally:
+            self._loading_type_fields = False
+        self._refresh_phone_slot_labels()
+
+    def _collect_identity_payload(self) -> dict:
+        p1, p2, p3, p4 = [e.text().strip() for e in self.edit_lab_phones]
+        phones = [p for p in (p1, p2, p3, p4) if p]
+        return {
+            "lab_name": self.edit_lab_name.text().strip(),
+            "lab_address": self.edit_lab_address.text().strip(),
+            "lab_phone_1": p1,
+            "lab_phone_2": p2,
+            "lab_phone_3": p3,
+            "lab_phone_4": p4,
+            "lab_phone": phones[0] if phones else "",
+            "lab_phones": phones,
+        }
+
+    def _refresh_phone_slot_labels(self):
+        for idx, chk in enumerate(self.chk_phone_slots, start=1):
+            p_val = self.edit_lab_phones[idx - 1].text().strip() if idx - 1 < len(self.edit_lab_phones) else ""
+            chk.setText(f"{idx}" + (f" ({p_val})" if p_val else ""))
+
+    def _on_identity_text_changed(self):
+        if self._loading_type_fields:
+            return
+        self._refresh_phone_slot_labels()
+        self.settings.update(self._collect_identity_payload())
+        self.preview_widget.update()
 
     def _on_doc_type_changed(self):
         dt_key = self.cbo_doc_type.currentData()
@@ -548,7 +714,7 @@ class PdfConfigWidget(QWidget):
 
             self.chk_type_barcode.setChecked(bool(cfg.get("show_barcode", True)))
             self.chk_type_barcode_text.setChecked(bool(cfg.get("show_barcode_text", False)))
-            self.chk_type_phone.setChecked(bool(cfg.get("show_client_phone", True)))
+            self.chk_type_phone.setChecked(False)
             self.chk_type_addr.setChecked(bool(cfg.get("show_delivery_address", True)))
             self.chk_type_reste.setChecked(bool(cfg.get("show_reste_prominent", True)))
             self.chk_type_store_stamp.setChecked(bool(cfg.get("show_store_stamp", True)))
@@ -557,11 +723,9 @@ class PdfConfigWidget(QWidget):
             slots = cfg.get("company_phone_slots")
             if not isinstance(slots, list):
                 slots = [1, 2, 3, 4]
-            general_cfg = self.local_store.load_general() or {}
             for idx, chk in enumerate(self.chk_phone_slots, start=1):
                 chk.setChecked(idx in slots)
-                p_val = str(general_cfg.get(f"lab_phone_{idx}") or (general_cfg.get("lab_phone") if idx == 1 else "") or "").strip()
-                chk.setText(f"{idx}" + (f" ({p_val})" if p_val else ""))
+            self._refresh_phone_slot_labels()
         finally:
             self._loading_type_fields = False
 
@@ -582,7 +746,7 @@ class PdfConfigWidget(QWidget):
         cur["doc_language"] = str(self.cbo_type_lang.currentData() or "")
         cur["show_barcode"] = self.chk_type_barcode.isChecked()
         cur["show_barcode_text"] = self.chk_type_barcode_text.isChecked()
-        cur["show_client_phone"] = self.chk_type_phone.isChecked()
+        cur["show_client_phone"] = False
         cur["show_delivery_address"] = self.chk_type_addr.isChecked()
         cur["show_reste_prominent"] = self.chk_type_reste.isChecked()
         cur["show_store_stamp"] = self.chk_type_store_stamp.isChecked()
@@ -695,11 +859,18 @@ class PdfConfigWidget(QWidget):
         self.settings["banner_img_y_cm"] = self.sp_img_y.value()
         self.settings["banner_img_w_cm"] = self.sp_img_w.value()
         self.settings["banner_img_h_cm"] = self.sp_img_h.value()
+        if hasattr(self, "edit_lab_name"):
+            self.settings.update(self._collect_identity_payload())
         self._on_type_field_changed()
         self.preview_widget.update()
 
     def save_settings(self):
         self.sync_settings()
+        identity = self._collect_identity_payload()
+        general_cfg = self.local_store.load_general() or {}
+        general_cfg.update(identity)
+        self.local_store.save_general(general_cfg)
+
         banner_bytes = None
         banner_path = self.settings.get("banner_path") or ""
         if (

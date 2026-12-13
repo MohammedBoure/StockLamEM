@@ -248,18 +248,18 @@ def export_order_bon_to_pdf(
 
         c_col0 = max(40.0, metrics["avail_w"] * 0.56 - 2 * pad)
         c_col1 = max(40.0, metrics["avail_w"] * 0.44 - 2 * pad)
-        phone_cell_txt = f"{doc_tr('pdf_docs.tel', doc_lang)} {client_phone or '—'}" if type_cfg.get("show_client_phone", True) else ""
         addr_cell_txt = f"{doc_tr('pdf_docs.delivery', doc_lang)} {delivery_addr or '—'}" if type_cfg.get("show_delivery_address", True) else ""
+        type_cell_txt = f"{badge_code}  •  {doc_title}" if badge_code else doc_title
         client_card_rows = [
             [
                 make_paragraph(f"{doc_tr('pdf_docs.client', doc_lang)} {client_name}", styles["body"], max_width_pt=c_col0, bold=True),
-                make_paragraph(phone_cell_txt, styles["body"], max_width_pt=c_col1),
+                make_paragraph(type_cell_txt, styles["body"], max_width_pt=c_col1, bold=True),
             ],
         ]
         if addr_cell_txt:
             client_card_rows.append([
                 make_paragraph(addr_cell_txt, styles["body"], max_width_pt=c_col0),
-                make_paragraph(f"{badge_code}  •  {doc_title}" if badge_code else doc_title, styles["body"], max_width_pt=c_col1, bold=True),
+                make_paragraph("", styles["body"], max_width_pt=c_col1),
             ])
         tr_name_ord = str(full_order.get("Transporter_Name") or "").strip()
         tr_phone_ord = str(full_order.get("Transporter_Phone") or "").strip()
@@ -588,22 +588,22 @@ def export_exit_bon_to_pdf(
         )
         elements.append(Spacer(1, metrics["spacer_sm"]))
 
-        # Client Summary Card
+        # Client Summary Card (without user/client phone)
         c_col0 = max(40.0, metrics["avail_w"] * 0.58 - 2 * pad)
         c_col1 = max(40.0, metrics["avail_w"] * 0.42 - 2 * pad)
         client_rows_raw = [
             [
                 make_paragraph(f"{doc_tr('pdf_docs.client', doc_lang)} {client_name}", styles["body"], max_width_pt=c_col0, bold=True),
-                make_paragraph(f"{doc_tr('pdf_docs.tel', doc_lang)} {client_phone or '—'}", styles["body"], max_width_pt=c_col1),
-            ],
-            [
-                make_paragraph(f"{doc_tr('pdf_docs.delivery_address', doc_lang)} {delivery_addr or '—'}", styles["body"], max_width_pt=c_col0),
                 make_paragraph(
                     f"{doc_tr('pdf_docs.status', doc_lang)} {doc_tr('pdf_docs.status_exit_validated', doc_lang)}",
                     styles["body"],
                     max_width_pt=c_col1,
                     bold=True,
                 ),
+            ],
+            [
+                make_paragraph(f"{doc_tr('pdf_docs.delivery_address', doc_lang)} {delivery_addr or '—'}", styles["body"], max_width_pt=c_col0),
+                make_paragraph("", styles["body"], max_width_pt=c_col1),
             ],
         ]
         tr_name_exit = str(exit_info.get("transporter_name") or order_data.get("Transporter_Name") or "").strip()

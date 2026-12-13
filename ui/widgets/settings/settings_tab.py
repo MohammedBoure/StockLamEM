@@ -524,6 +524,9 @@ class SettingsTab(QWidget):
         )
         dialog.exec()
         self._load_pdf_doc_prefs()
+        self.settings.update(self.local_store.load_general(self.settings))
+        if hasattr(self, "tab_lab_info"):
+            self.tab_lab_info.load_settings(self.settings)
 
     def _setup_system_tab(self):
         layout = QVBoxLayout(self.tab_system)
@@ -723,6 +726,30 @@ class SettingsTab(QWidget):
             logging.info(f"💾 Sauvegarde vers : {self.config_file}")
             self.local_store.save_general(self.settings)
             save_startup_language(self.settings["language"], self.local_store)
+            cs_mgr = getattr(self.data_manager, "company_settings", None)
+            if cs_mgr is not None and hasattr(cs_mgr, "get_settings") and hasattr(cs_mgr, "update_settings"):
+                try:
+                    existing_cs = cs_mgr.get_settings()
+                    if isinstance(existing_cs, dict):
+                        merged_cs = dict(existing_cs)
+                        for k in (
+                            "lab_name",
+                            "lab_address",
+                            "lab_nif",
+                            "lab_rc",
+                            "lab_nic",
+                            "lab_phone_1",
+                            "lab_phone_2",
+                            "lab_phone_3",
+                            "lab_phone_4",
+                            "lab_phone",
+                            "lab_phones",
+                        ):
+                            if k in self.settings:
+                                merged_cs[k] = self.settings[k]
+                        cs_mgr.update_settings(merged_cs)
+                except Exception as cs_err:
+                    logging.warning(f"Could not sync store identity to company_settings: {cs_err}")
 
             if hasattr(self.data_manager, 'printer'):
                 if hasattr(self.data_manager.printer, "set_local_settings"):

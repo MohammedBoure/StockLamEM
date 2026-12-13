@@ -131,6 +131,8 @@ class QuickClientDialog(QDialog):
         self.lbl_phone = QLabel()
         form_grid.addWidget(self.lbl_phone, 1, 0)
         self.txt_phone = QLineEdit()
+        self.txt_phone.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.txt_phone.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
         form_grid.addWidget(self.txt_phone, 1, 1)
 
         # 3. Adresse

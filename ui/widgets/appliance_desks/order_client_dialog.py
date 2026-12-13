@@ -295,6 +295,8 @@ class OrderClientDialog(QDialog):
         self.lbl_phone = QLabel()
         search_grid.addWidget(self.lbl_phone, 4, 0)
         self.txt_client_phone = QLineEdit()
+        self.txt_client_phone.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.txt_client_phone.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
         search_grid.addWidget(self.txt_client_phone, 4, 1)
 
         self.lbl_delivery_loc = QLabel()

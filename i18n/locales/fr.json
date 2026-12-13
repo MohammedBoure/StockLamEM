@@ -254,6 +254,12 @@
         "visual_editor": "7. Éditeur Visuel (WYSIWYG)"
       },
       "identity": {
+        "store_name_label": "Nom du magasin / entreprise :",
+        "store_name_placeholder": "Nom du magasin ou de l'entreprise...",
+        "store_address_label": "Localisation / Adresse :",
+        "store_address_placeholder": "Saisir l'adresse ou la localisation...",
+        "store_phone_label": "Téléphone {n} :",
+        "store_phone_placeholder": "Ex: 0550 12 34 56",
         "btn_color": "Changer la couleur du thème",
         "btn_choose_color": "Choisir couleur",
         "btn_banner": "Choisir l'image de l'en-tête...",

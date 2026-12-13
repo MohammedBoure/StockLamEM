@@ -110,6 +110,8 @@ class SupplierDialog(BaseDialog):
         grid_contact = QGridLayout(grp_contact)
         
         self.inp_phone = QLineEdit()
+        self.inp_phone.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.inp_phone.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
         self.inp_email = QLineEdit()
         self.inp_website = QLineEdit()
 
@@ -324,6 +326,8 @@ class PartnerDialog(BaseDialog):
         
         self.inp_contact_person = QLineEdit()
         self.inp_phone = QLineEdit()
+        self.inp_phone.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.inp_phone.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
         self.inp_email = QLineEdit()
         self.inp_website = QLineEdit()
 
@@ -638,6 +642,8 @@ class ClientDialog(BaseDialog):
         self.name_input = QLineEdit()
         self.contact_input = QLineEdit()
         self.phone_input = QLineEdit()
+        self.phone_input.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.phone_input.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
         self.email_input = QLineEdit()
         self.address_input = QLineEdit()
         self.city_input = QLineEdit()
