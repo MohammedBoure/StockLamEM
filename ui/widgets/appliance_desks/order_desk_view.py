@@ -4061,6 +4061,8 @@ class OrderDeskWidget(QWidget):
             c_prod = prod if cid == pid else self._resolve_catalog_product_by_id(cid)
             if c_prod is None:
                 continue
+            if str(c_prod.get("Split_Role") or "").upper() == "EXT" or cid == int(prod.get("Split_Partner_ID") or 0):
+                continue
             qpu = max(1, int(qty_map.get(cid, 1)))
             entries.append({
                 "prod": c_prod,

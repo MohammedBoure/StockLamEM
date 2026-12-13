@@ -1212,6 +1212,7 @@ class ProductManager:
                     FROM Product_Linked_Companions plc
                     JOIN Products_Master p ON p.Product_ID = plc.Companion_Product_ID AND p.Deleted_At IS NULL
                     WHERE plc.Main_Product_ID = %s
+                      AND COALESCE(p.Split_Role, '') <> 'EXT'
                     ORDER BY plc.Companion_Product_ID ASC
                     """,
                     (pid,),
@@ -1246,6 +1247,7 @@ class ProductManager:
                         FROM Product_Linked_Companions plc
                         JOIN Products_Master p ON p.Product_ID = plc.Companion_Product_ID AND p.Deleted_At IS NULL
                         WHERE plc.Main_Product_ID = %s
+                          AND COALESCE(p.Split_Role, '') <> 'EXT'
                         ORDER BY plc.Companion_Product_ID ASC
                         """,
                         (main_pid,),
