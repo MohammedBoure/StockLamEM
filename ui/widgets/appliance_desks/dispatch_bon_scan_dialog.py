@@ -804,6 +804,26 @@ class DispatchBonScanDialog(QDialog):
             self.txt_scan.setFixedHeight(40)
             self.txt_scan.setStyleSheet(INPUT_QSS + "QLineEdit { font-size: 13.5px; font-weight: 600; }")
             self.txt_scan.returnPressed.connect(self._on_scan_submit)
+            self.txt_scan.textChanged.connect(self._on_scan_text_changed)
+
+            self._auto_scan_timer = QTimer(self)
+            self._auto_scan_timer.setSingleShot(True)
+            self._auto_scan_timer.timeout.connect(self._on_scan_submit)
+
+            scan_suggestions = sorted({
+                str(c).strip()
+                for st in self._line_states
+                for c in st.get("valid_codes", set())
+                if str(c).strip()
+            })
+            if scan_suggestions:
+                scan_comp = QCompleter(scan_suggestions, self)
+                scan_comp.setCaseSensitivity(Qt.CaseInsensitive)
+                scan_comp.setFilterMode(Qt.MatchContains)
+                scan_comp.setCompletionMode(QCompleter.PopupCompletion)
+                scan_comp.activated.connect(self._on_scan_completer_activated)
+                self.txt_scan.setCompleter(scan_comp)
+
             row_in.addWidget(self.txt_scan, 1)
 
             self.btn_scan = QPushButton()
@@ -1204,9 +1224,46 @@ class DispatchBonScanDialog(QDialog):
         if hasattr(self, "txt_scan"):
             self.txt_scan.setFocus()
 
+    def _on_scan_completer_activated(self, text: str) -> None:
+        if hasattr(self, "_auto_scan_timer"):
+            self._auto_scan_timer.stop()
+        clean = str(text or "").strip()
+        if clean:
+            self.txt_scan.blockSignals(True)
+            self.txt_scan.setText(clean)
+            self.txt_scan.blockSignals(False)
+            QTimer.singleShot(0, self._on_scan_submit)
+
+    def _on_scan_text_changed(self, text: str) -> None:
+        if self.is_completed:
+            return
+        if hasattr(self, "_auto_scan_timer"):
+            self._auto_scan_timer.stop()
+        clean_up = str(text or "").strip().upper()
+        if not clean_up:
+            return
+        code_part = clean_up.split("::", 1)[1].strip() if "::" in clean_up else clean_up
+        pending_codes = {
+            str(c).strip().upper()
+            for st in self._line_states
+            if len(st.get("scanned_codes", [])) < int(st.get("qty_required") or 0)
+            for c in st.get("valid_codes", set())
+            if str(c).strip()
+        }
+        if code_part in pending_codes:
+            has_longer_prefix = any(c != code_part and c.startswith(code_part) for c in pending_codes)
+            if has_longer_prefix and hasattr(self, "_auto_scan_timer"):
+                self._auto_scan_timer.start(180)
+            else:
+                QTimer.singleShot(0, self._on_scan_submit)
+
     def _on_scan_submit(self) -> None:
+        if hasattr(self, "_auto_scan_timer"):
+            self._auto_scan_timer.stop()
         raw = self.txt_scan.text().strip()
+        self.txt_scan.blockSignals(True)
         self.txt_scan.clear()
+        self.txt_scan.blockSignals(False)
         if raw:
             self.process_scan(raw)
         self.txt_scan.setFocus()
