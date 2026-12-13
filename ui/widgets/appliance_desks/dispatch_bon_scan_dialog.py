@@ -470,8 +470,16 @@ class DispatchBonScanDialog(QDialog):
 
         self._ord_num = str(self.order_data.get("Order_Number") or f"#{self.order_data.get('Order_ID', '')}")
         self.setModal(True)
-        self.resize(960, 620)
+        self.setWindowFlags(
+            self.windowFlags()
+            | Qt.Window
+            | Qt.WindowMinimizeButtonHint
+            | Qt.WindowMaximizeButtonHint
+            | Qt.WindowCloseButtonHint
+        )
+        self.resize(1200, 760)
         self.setMinimumSize(620, 420)
+        self.setWindowState(self.windowState() | Qt.WindowMaximized)
 
         self._init_ui()
         self._load_transporters()
