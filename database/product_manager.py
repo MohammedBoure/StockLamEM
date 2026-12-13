@@ -252,7 +252,7 @@ class ProductManager:
         for idx, suffix in enumerate(("INT", "EXT")):
             item = dict(product_data)
             item["Product_Name"] = f"{base_name} {suffix}".strip()
-            item["Manuf_Cat_No"] = f"{base_ref}-{suffix}" if base_ref else None
+            item["Manuf_Cat_No"] = base_ref or None
             # Second unit (EXT) always gets its own newly generated unique barcode
             if idx > 0:
                 item["Barcode"] = None
@@ -281,8 +281,8 @@ class ProductManager:
 
                 self.ensure_split_link_columns(cursor)
 
-                # Validate unique Manuf_Cat_No values before inserting either half
-                refs_to_check = [v["Manuf_Cat_No"] for v in variants if v.get("Manuf_Cat_No")]
+                # Validate unique Manuf_Cat_No values against other products before inserting either half
+                refs_to_check = list(dict.fromkeys(v["Manuf_Cat_No"] for v in variants if v.get("Manuf_Cat_No")))
                 for ref_code in refs_to_check:
                     cursor.execute(
                         "SELECT Product_ID, Product_Name FROM Products_Master "
