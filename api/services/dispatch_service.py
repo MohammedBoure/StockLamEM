@@ -498,9 +498,10 @@ def validate_mobile_bon_dispatch(
         return {"success": False, "message": "Module Sortie Magasin indisponible."}
     res = bonds.validate_and_dispatch_items(
         order_id=int(order_id),
+        invoice_id=0,
+        storekeeper_user_id=int(user_id or 1),
         scanned_items=list(items or []),
-        user_id=int(user_id or 1),
-        force_override=bool(force_override),
+        force_admin_exit=bool(force_override),
         transporter_id=transporter_id,
         transporter_name=transporter_name,
         transporter_phone=transporter_phone,
