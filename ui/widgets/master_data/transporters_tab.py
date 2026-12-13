@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -22,7 +23,15 @@ from PySide6.QtWidgets import (
 from database.transporter_manager import TransporterManager
 from i18n import get_translator, is_rtl, tr
 from ui.icons import apply_button_icon
-from ui.theme_tokens import CLEAN_TABLE_QSS, DANGER_OUTLINE_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS
+from ui.theme_tokens import (
+    BORDER_SUBTLE,
+    CARD_BG,
+    CLEAN_TABLE_QSS,
+    DANGER_OUTLINE_QSS,
+    PRIMARY_CTA_QSS,
+    SLATE_OUTLINE_QSS,
+    TEXT_PRIMARY,
+)
 
 
 class _TransporterDialog(QDialog):
@@ -32,68 +41,105 @@ class _TransporterDialog(QDialog):
         super().__init__(parent)
         self._data = transporter_data or {}
         self._is_edit = bool(transporter_data)
+        self.setObjectName("TransporterDialog")
         self.setModal(True)
-        self.resize(480, 360)
+        self.setMinimumSize(520, 440)
+        self.resize(540, 460)
+        self.setStyleSheet(f"""
+            QDialog#TransporterDialog {{
+                background-color: {CARD_BG};
+            }}
+            QDialog#TransporterDialog QLabel {{
+                color: {TEXT_PRIMARY};
+                font-weight: 600;
+                border: none;
+                background: transparent;
+            }}
+            QDialog#TransporterDialog QGroupBox {{
+                background-color: #FFFFFF;
+                border: 1px solid {BORDER_SUBTLE};
+                border-radius: 8px;
+                margin-top: 10px;
+                padding: 14px 12px 12px 12px;
+                font-weight: 700;
+                color: {TEXT_PRIMARY};
+            }}
+            QDialog#TransporterDialog QGroupBox::title {{
+                subcontrol-origin: margin;
+                left: 12px;
+                padding: 0 6px;
+            }}
+        """)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 16, 16, 16)
-        lay.setSpacing(12)
+        lay.setContentsMargins(20, 16, 20, 18)
+        lay.setSpacing(14)
 
-        form = QFormLayout()
-        form.setSpacing(10)
+        self.grp_info = QGroupBox()
+        self.form = QFormLayout(self.grp_info)
+        self.form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
+        self.form.setHorizontalSpacing(14)
+        self.form.setVerticalSpacing(10)
 
         self.lbl_name = QLabel()
         self.txt_name = QLineEdit(str(self._data.get("Full_Name") or ""))
-        self.txt_name.setMinimumHeight(34)
+        self.txt_name.setMinimumHeight(36)
 
         self.lbl_phone = QLabel()
         self.txt_phone = QLineEdit(str(self._data.get("Phone") or ""))
-        self.txt_phone.setMinimumHeight(34)
-        self.txt_phone.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.txt_phone.setMinimumHeight(36)
 
         self.lbl_vehicle = QLabel()
         self.txt_vehicle = QLineEdit(str(self._data.get("Vehicle_Type") or ""))
-        self.txt_vehicle.setMinimumHeight(34)
+        self.txt_vehicle.setMinimumHeight(36)
 
         self.lbl_plate = QLabel()
         self.txt_plate = QLineEdit(str(self._data.get("Vehicle_Plate") or ""))
-        self.txt_plate.setMinimumHeight(34)
-        self.txt_plate.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.txt_plate.setMinimumHeight(36)
 
         self.lbl_id_card = QLabel()
         self.txt_id_card = QLineEdit(str(self._data.get("ID_Card_Number") or ""))
-        self.txt_id_card.setMinimumHeight(34)
-        self.txt_id_card.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.txt_id_card.setMinimumHeight(36)
 
         self.lbl_zone = QLabel()
         self.txt_zone = QLineEdit(str(self._data.get("Zone_Area") or ""))
-        self.txt_zone.setMinimumHeight(34)
+        self.txt_zone.setMinimumHeight(36)
 
         self.lbl_notes = QLabel()
         self.txt_notes = QLineEdit(str(self._data.get("Notes") or ""))
-        self.txt_notes.setMinimumHeight(34)
+        self.txt_notes.setMinimumHeight(36)
 
-        form.addRow(self.lbl_name, self.txt_name)
-        form.addRow(self.lbl_phone, self.txt_phone)
-        form.addRow(self.lbl_vehicle, self.txt_vehicle)
-        form.addRow(self.lbl_plate, self.txt_plate)
-        form.addRow(self.lbl_id_card, self.txt_id_card)
-        form.addRow(self.lbl_zone, self.txt_zone)
-        form.addRow(self.lbl_notes, self.txt_notes)
-        lay.addLayout(form)
+        self._inputs = (
+            self.txt_name,
+            self.txt_phone,
+            self.txt_vehicle,
+            self.txt_plate,
+            self.txt_id_card,
+            self.txt_zone,
+            self.txt_notes,
+        )
+
+        self.form.addRow(self.lbl_name, self.txt_name)
+        self.form.addRow(self.lbl_phone, self.txt_phone)
+        self.form.addRow(self.lbl_vehicle, self.txt_vehicle)
+        self.form.addRow(self.lbl_plate, self.txt_plate)
+        self.form.addRow(self.lbl_id_card, self.txt_id_card)
+        self.form.addRow(self.lbl_zone, self.txt_zone)
+        self.form.addRow(self.lbl_notes, self.txt_notes)
+        lay.addWidget(self.grp_info, 1)
 
         btns = QHBoxLayout()
         btns.addStretch()
 
         self.btn_cancel = QPushButton()
         apply_button_icon(self.btn_cancel, "close_slate", 15)
-        self.btn_cancel.setMinimumHeight(34)
+        self.btn_cancel.setMinimumHeight(36)
         self.btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_cancel.clicked.connect(self.reject)
 
         self.btn_save = QPushButton()
         apply_button_icon(self.btn_save, "save_white", 15)
-        self.btn_save.setMinimumHeight(34)
+        self.btn_save.setMinimumHeight(36)
         self.btn_save.setStyleSheet(PRIMARY_CTA_QSS)
         self.btn_save.clicked.connect(self._on_save)
 
@@ -105,12 +151,20 @@ class _TransporterDialog(QDialog):
         get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def retranslate_ui(self):
-        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
-        self.setWindowTitle(
+        rtl = is_rtl()
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight)
+        self.form.setLabelAlignment(Qt.AlignVCenter | (Qt.AlignRight if rtl else Qt.AlignLeft))
+        align = Qt.AlignRight if rtl else Qt.AlignLeft
+        for inp in self._inputs:
+            inp.setLayoutDirection(Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight)
+            inp.setAlignment(align)
+        title_txt = (
             tr("master_data.transporters.dialog_title_edit")
             if self._is_edit
             else tr("master_data.transporters.dialog_title_add")
         )
+        self.setWindowTitle(title_txt)
+        self.grp_info.setTitle(title_txt)
         self.lbl_name.setText(tr("master_data.transporters.lbl_name"))
         self.txt_name.setPlaceholderText(tr("master_data.transporters.name_placeholder"))
         self.lbl_phone.setText(tr("master_data.transporters.lbl_phone"))
