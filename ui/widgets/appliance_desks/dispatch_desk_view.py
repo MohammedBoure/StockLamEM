@@ -49,7 +49,10 @@ from ui.widgets.appliance_desks._theme import (
     SLATE_OUTLINE_QSS,
     TEXT_PRIMARY,
 )
-from ui.widgets.appliance_desks.dispatch_bon_scan_dialog import DispatchBonScanDialog
+from ui.widgets.appliance_desks.dispatch_bon_scan_dialog import (
+    DispatchBonScanDialog,
+    OrderDeliveryInfoDialog,
+)
 
 logger = logging.getLogger("StockLam.UI.DispatchDesk")
 
@@ -266,7 +269,7 @@ class DispatchDeskWidget(QWidget):
         self.table.setColumnWidth(7, 200)
         hdr.setSectionResizeMode(8, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(9, QHeaderView.Fixed)
-        self.table.setColumnWidth(9, 155)
+        self.table.setColumnWidth(9, 200)
         layout.addWidget(self.table, 1)
 
         # Empty State
@@ -620,7 +623,20 @@ class DispatchDeskWidget(QWidget):
             cell_w = QWidget()
             cell_lay = QHBoxLayout(cell_w)
             cell_lay.setContentsMargins(6, 4, 6, 4)
+            cell_lay.setSpacing(6)
             cell_lay.setAlignment(Qt.AlignCenter)
+
+            btn_deliv_info = QPushButton()
+            btn_deliv_info.setIcon(get_duotone_icon("truck_delivery", 15))
+            btn_deliv_info.setIconSize(QSize(15, 15))
+            btn_deliv_info.setFixedSize(34, 32)
+            btn_deliv_info.setCursor(Qt.PointingHandCursor)
+            btn_deliv_info.setToolTip(tr("desks.dispatch.btn_delivery_info_tip"))
+            btn_deliv_info.setStyleSheet(SLATE_OUTLINE_QSS)
+            btn_deliv_info.clicked.connect(
+                lambda _=False, o=order: OrderDeliveryInfoDialog(o, parent=self).exec()
+            )
+            cell_lay.addWidget(btn_deliv_info)
 
             btn_open = QPushButton(tr("desks.dispatch.btn_view_pdf") if is_comp else tr("desks.dispatch.btn_scan_bon"))
             btn_open.setIcon(get_duotone_icon("print" if is_comp else "barcode_scan_white", 15))

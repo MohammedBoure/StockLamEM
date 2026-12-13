@@ -440,6 +440,100 @@ class QuickTransporterDialog(QDialog):
             QMessageBox.critical(self, tr("desks.dispatch_scan.quick_transporter_title"), str(err))
 
 
+class OrderDeliveryInfoDialog(QDialog):
+    """Structured modal displaying full delivery agreement details for a Bon in Sortie Magasin."""
+
+    def __init__(self, order_data: Dict[str, Any], parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.order_data = dict(order_data or {})
+        self.setModal(True)
+        self.setMinimumWidth(480)
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        ord_num = str(self.order_data.get("Order_Number") or f"#{self.order_data.get('Order_ID', '')}")
+        self.setWindowTitle(tr("desks.dispatch.delivery_dialog_title", order_num=ord_num))
+        self.setStyleSheet("QDialog { background-color: #FFFFFF; color: #0F172A; }")
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 16, 18, 16)
+        root.setSpacing(12)
+
+        card = QFrame()
+        card.setStyleSheet(
+            f"QFrame {{ background-color: #F8FAFC; border: 1px solid {BORDER_SUBTLE}; border-radius: 8px; }}"
+            "QLabel { border: none; background: transparent; }"
+        )
+        form = QFormLayout(card)
+        form.setContentsMargins(14, 14, 14, 14)
+        form.setSpacing(10)
+
+        d_mode = str(self.order_data.get("Delivery_Mode") or "WITHOUT_DELIVERY").upper()
+        is_with_deliv = (d_mode == "WITH_DELIVERY")
+        d_payer = str(self.order_data.get("Delivery_Cost_Payer") or "").upper()
+        d_sched = str(self.order_data.get("Delivery_Schedule_Type") or "").upper()
+        d_req = str(self.order_data.get("Delivery_Requested_At") or "").strip()[:16]
+        d_addr = str(self.order_data.get("Delivery_Address") or "").strip()
+        d_phone = str(self.order_data.get("Delivery_Phone") or "").strip()
+        d_notes = str(self.order_data.get("Delivery_Notes") or "").strip()
+
+        c_name = str(self.order_data.get("Client_Name") or tr("desks.dispatch.client_walkin")).strip()
+        c_phone = str(self.order_data.get("Client_Phone") or "").strip()
+        client_val = f"{c_name} ({c_phone})" if c_phone else c_name
+
+        mode_val = tr("desks.dispatch.deliv_yes") if is_with_deliv else tr("desks.dispatch.deliv_no")
+        addr_val = d_addr or "—"
+        if d_phone and d_phone not in addr_val:
+            addr_val = f"{addr_val} • {d_phone}" if addr_val != "—" else d_phone
+
+        if is_with_deliv:
+            payer_val = (
+                tr("desks.order.delivery_payer_magasin")
+                if d_payer == "MAGASIN"
+                else (tr("desks.order.delivery_payer_client") if d_payer == "CLIENT" else "—")
+            )
+            on_call_val = (
+                tr("desks.dispatch.deliv_on_call_yes")
+                if d_sched == "ON_CALL"
+                else (tr("desks.dispatch.deliv_on_call_no") if d_sched == "DATETIME" else "—")
+            )
+            if d_sched == "ON_CALL":
+                time_val = tr("desks.order.delivery_on_call_short")
+            else:
+                time_val = d_req or "—"
+        else:
+            payer_val = "—"
+            on_call_val = "—"
+            time_val = "—"
+
+        rows = [
+            (tr("desks.dispatch.deliv_lbl_client"), client_val, "#0F172A"),
+            (tr("desks.dispatch.deliv_lbl_agreed"), mode_val, "#065F5B" if is_with_deliv else "#64748B"),
+            (tr("desks.dispatch.deliv_lbl_address"), addr_val, "#0F172A"),
+            (tr("desks.dispatch.deliv_lbl_payer"), payer_val, "#0F172A"),
+            (tr("desks.dispatch.deliv_lbl_on_call"), on_call_val, "#0F172A"),
+            (tr("desks.dispatch.deliv_lbl_time"), time_val, "#0F172A"),
+            (tr("desks.dispatch.deliv_lbl_notes"), d_notes or "—", "#475569"),
+        ]
+        for lbl_txt, val_txt, color in rows:
+            k_lbl = QLabel(lbl_txt)
+            k_lbl.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #475569;")
+            v_lbl = QLabel(val_txt)
+            v_lbl.setWordWrap(True)
+            v_lbl.setStyleSheet(f"font-size: 12.5px; font-weight: 700; color: {color};")
+            form.addRow(k_lbl, v_lbl)
+
+        root.addWidget(card)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        btn_close = QPushButton(tr("desks.order_bons.btn_close"))
+        btn_close.setFixedHeight(34)
+        btn_close.setCursor(Qt.PointingHandCursor)
+        btn_close.setStyleSheet(PRIMARY_CTA_QSS)
+        btn_close.clicked.connect(self.accept)
+        btn_row.addWidget(btn_close)
+        root.addLayout(btn_row)
+
+
 class DispatchBonScanDialog(QDialog):
     """
     Large verification dialog for a single Bon in Sortie Magasin.
@@ -602,6 +696,17 @@ class DispatchBonScanDialog(QDialog):
         meta_row.addWidget(self.lbl_addr)
 
         meta_row.addStretch(1)
+        self.btn_delivery_info = QPushButton()
+        self.btn_delivery_info.setIcon(get_duotone_icon("truck_delivery", 14))
+        self.btn_delivery_info.setIconSize(QSize(14, 14))
+        self.btn_delivery_info.setFixedHeight(30)
+        self.btn_delivery_info.setCursor(Qt.PointingHandCursor)
+        self.btn_delivery_info.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_delivery_info.clicked.connect(
+            lambda: OrderDeliveryInfoDialog(self.order_data, parent=self).exec()
+        )
+        meta_row.addWidget(self.btn_delivery_info)
+
         self.lbl_tot = QLabel()
         self.lbl_tot.setStyleSheet("font-size: 13px; color: #0F172A;")
         meta_row.addWidget(self.lbl_tot)
@@ -839,6 +944,9 @@ class DispatchBonScanDialog(QDialog):
             self.lbl_addr.setText(tr("desks.dispatch_scan.lbl_addr", addr=addr))
         total_ttc = float(self.order_data.get("Total_Amount_TTC") or 0.0)
         self.lbl_tot.setText(tr("desks.dispatch_scan.lbl_total_ttc", amount=format_money(total_ttc)))
+        if hasattr(self, "btn_delivery_info"):
+            self.btn_delivery_info.setText(tr("desks.dispatch.btn_delivery_info"))
+            self.btn_delivery_info.setToolTip(tr("desks.dispatch.btn_delivery_info_tip"))
 
         if hasattr(self, "lbl_delivery_details"):
             d_mode = str(self.order_data.get("Delivery_Mode") or "").upper()
