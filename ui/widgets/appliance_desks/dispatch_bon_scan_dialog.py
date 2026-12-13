@@ -826,15 +826,6 @@ class DispatchBonScanDialog(QDialog):
 
             row_in.addWidget(self.txt_scan, 1)
 
-            self.btn_scan = QPushButton()
-            self.btn_scan.setIcon(get_duotone_icon("check_white", 15))
-            self.btn_scan.setIconSize(QSize(15, 15))
-            self.btn_scan.setFixedHeight(40)
-            self.btn_scan.setCursor(Qt.PointingHandCursor)
-            self.btn_scan.setStyleSheet(PRIMARY_CTA_QSS)
-            self.btn_scan.clicked.connect(self._on_scan_submit)
-            row_in.addWidget(self.btn_scan)
-
             self.btn_reset_scans = QPushButton()
             self.btn_reset_scans.setIcon(get_duotone_icon("refresh", 15))
             self.btn_reset_scans.setIconSize(QSize(15, 15))
@@ -1018,7 +1009,6 @@ class DispatchBonScanDialog(QDialog):
 
         if not self.is_completed:
             self.txt_scan.setPlaceholderText(tr("desks.dispatch_scan.scan_placeholder"))
-            self.btn_scan.setText(tr("desks.dispatch_scan.btn_validate_scan"))
             self.btn_reset_scans.setText(tr("desks.dispatch_scan.btn_reset"))
             self.btn_reset_scans.setToolTip(tr("desks.dispatch_scan.btn_reset_tip"))
             self.lbl_scan_feedback.setText(tr("desks.dispatch_scan.feedback_init"))
