@@ -3379,16 +3379,10 @@ class OrderDeskWidget(QWidget):
             return sid
         cart_count = len(sdata.get("cart", []))
         count_tag = f" ({cart_count})" if cart_count > 0 else ""
+        display_name = str(sdata.get("client_name") or sdata.get("label") or sid).strip()
         if sdata.get("edit_order"):
-            return tr("desks.order.session_edit_tab", label=sdata["label"], count_tag=count_tag)
-        if sdata.get("scanner_id"):
-            return tr(
-                "desks.order.session_scanner_tab",
-                scanner_id=sdata["scanner_id"],
-                label=sdata["label"],
-                count_tag=count_tag,
-            )
-        return tr("desks.order.session_search_tab", label=sdata["label"], count_tag=count_tag)
+            return tr("desks.order.session_edit_tab", label=display_name, count_tag=count_tag)
+        return f"{display_name}{count_tag}"
 
     def _get_session_tab_icon(self, sid: str):
         sdata = self._sessions.get(sid, {})
