@@ -145,11 +145,13 @@ class OrderSession {
     required this.totalTtc,
     required this.isActive,
     required this.createdBy,
+    this.deliveryDetails,
     required this.items,
   });
 
   factory OrderSession.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'] as List<dynamic>? ?? [];
+    final rawDelivery = json['delivery_details'];
     return OrderSession(
       sessionId: json['session_id'] as String? ?? '',
       label: json['label'] as String? ?? '',
@@ -161,10 +163,26 @@ class OrderSession {
       totalTtc: (json['total_ttc'] as num?)?.toDouble() ?? 0.0,
       isActive: json['is_active'] as bool? ?? false,
       createdBy: json['created_by'] as String? ?? '',
+      deliveryDetails: rawDelivery is Map<String, dynamic> ? rawDelivery : null,
       items: rawItems
           .map((e) => OrderSessionItem.fromJson(e as Map<String, dynamic>))
           .toList(),
     );
+  }
+
+  bool get isWithDelivery =>
+      deliveryDetails != null &&
+      deliveryDetails!['delivery_mode'] == 'WITH_DELIVERY';
+
+  String get deliverySummary {
+    if (!isWithDelivery) return '';
+    final payer = deliveryDetails!['delivery_cost_payer'] == 'MAGASIN'
+        ? 'Magasin'
+        : 'Client';
+    final sched = deliveryDetails!['delivery_schedule_type'] == 'ON_CALL'
+        ? 'Sur appel'
+        : (deliveryDetails!['delivery_requested_display'] as String? ?? '');
+    return [payer, if (sched.isNotEmpty) sched].join(' • ');
   }
 
   final String sessionId;
@@ -177,6 +195,7 @@ class OrderSession {
   final double totalTtc;
   final bool isActive;
   final String createdBy;
+  final Map<String, dynamic>? deliveryDetails;
   final List<OrderSessionItem> items;
 }
 

@@ -532,6 +532,30 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                     self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
                 return
 
+        if path.startswith("/api/order-sessions/") and path.endswith("/delivery"):
+            bridge = getattr(self.server, "order_session_bridge", None)
+            if bridge is None:
+                self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Pont de sessions Commandes indisponible.")
+                return
+            parts = [p for p in path.split("/") if p]
+            if len(parts) == 4 and parts[1] == "order-sessions" and parts[3] == "delivery":
+                target_sid = parts[2]
+                try:
+                    data = self._read_body()
+                    result = bridge.update_session_delivery(
+                        session_id=target_sid,
+                        delivery_details=data.get("delivery_details"),
+                        actor=data.get("actor"),
+                    )
+                    http_status = HTTPStatus.OK if result.get("success") else HTTPStatus.BAD_REQUEST
+                    self._send_json(http_status, result)
+                except json.JSONDecodeError:
+                    self._send_error(HTTPStatus.BAD_REQUEST, "Corps JSON invalide.")
+                except Exception as exc:
+                    logging.exception("Erreur mise à jour livraison session Commandes API")
+                    self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+                return
+
         if path.startswith("/api/order-sessions/") and path.endswith("/client"):
             bridge = getattr(self.server, "order_session_bridge", None)
             if bridge is None:
@@ -879,6 +903,30 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
         if not self.data_manager:
             self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Gestionnaire de données StockLam indisponible.")
             return
+
+        if path.startswith("/api/order-sessions/") and path.endswith("/delivery"):
+            bridge = getattr(self.server, "order_session_bridge", None)
+            if bridge is None:
+                self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Pont de sessions Commandes indisponible.")
+                return
+            parts = [p for p in path.split("/") if p]
+            if len(parts) == 4 and parts[1] == "order-sessions" and parts[3] == "delivery":
+                target_sid = parts[2]
+                try:
+                    data = self._read_body()
+                    result = bridge.update_session_delivery(
+                        session_id=target_sid,
+                        delivery_details=data.get("delivery_details"),
+                        actor=data.get("actor"),
+                    )
+                    http_status = HTTPStatus.OK if result.get("success") else HTTPStatus.BAD_REQUEST
+                    self._send_json(http_status, result)
+                except json.JSONDecodeError:
+                    self._send_error(HTTPStatus.BAD_REQUEST, "Corps JSON invalide.")
+                except Exception as exc:
+                    logging.exception("Erreur mise à jour livraison session Commandes API")
+                    self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+                return
 
         if path.startswith("/api/order-sessions/") and path.endswith("/client"):
             bridge = getattr(self.server, "order_session_bridge", None)

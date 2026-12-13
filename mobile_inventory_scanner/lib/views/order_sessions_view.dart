@@ -515,6 +515,192 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
     }
   }
 
+  Future<void> _setDeliveryMode(OrderSession session, bool withDelivery) async {
+    if (!withDelivery) {
+      setState(() => _submitting = true);
+      try {
+        final updated = await widget.api.updateOrderSessionDelivery(
+          session.sessionId,
+          deliveryDetails: null,
+          actor: _actorName,
+        );
+        if (!mounted) return;
+        setState(() {
+          _sessions = _sessions
+              .map((s) => s.sessionId == updated.sessionId ? updated : s)
+              .toList();
+        });
+        _setFeedback('Livraison désactivée (Sans livraison).');
+      } catch (e) {
+        _setFeedback('Erreur mise à jour livraison: $e', isError: true);
+      } finally {
+        if (mounted) setState(() => _submitting = false);
+      }
+      return;
+    }
+
+    final existing = session.deliveryDetails ?? const <String, dynamic>{};
+    String payer = (existing['delivery_cost_payer'] as String?) == 'MAGASIN'
+        ? 'MAGASIN'
+        : 'CLIENT';
+    bool onCall = (existing['delivery_schedule_type'] as String?) == 'ON_CALL';
+    DateTime pickedDate = DateTime.now();
+    TimeOfDay pickedTime = TimeOfDay.now();
+    final rawReq = existing['delivery_requested_at'] as String?;
+    if (rawReq != null && rawReq.trim().isNotEmpty) {
+      final parsed = DateTime.tryParse(rawReq.replaceFirst(' ', 'T'));
+      if (parsed != null) {
+        pickedDate = parsed;
+        pickedTime = TimeOfDay(hour: parsed.hour, minute: parsed.minute);
+      }
+    }
+    final noteCtrl = TextEditingController(text: existing['note'] as String? ?? '');
+
+    final confirmed = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Détails de la livraison'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Frais de livraison à la charge de :',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ChoiceChip(
+                        label: const Center(child: Text('Client')),
+                        selected: payer == 'CLIENT',
+                        onSelected: (_) => setDlg(() => payer = 'CLIENT'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ChoiceChip(
+                        label: const Center(child: Text('Magasin')),
+                        selected: payer == 'MAGASIN',
+                        onSelected: (_) => setDlg(() => payer = 'MAGASIN'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Sur appel (عند الاتصال)',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                  value: onCall,
+                  onChanged: (v) => setDlg(() => onCall = v),
+                ),
+                if (!onCall) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.calendar_today, size: 16),
+                          label: Text(
+                            '${pickedDate.year}-${pickedDate.month.toString().padLeft(2, '0')}-${pickedDate.day.toString().padLeft(2, '0')}',
+                          ),
+                          onPressed: () async {
+                            final d = await showDatePicker(
+                              context: ctx,
+                              initialDate: pickedDate,
+                              firstDate: DateTime(2024),
+                              lastDate: DateTime(2035),
+                            );
+                            if (d != null) setDlg(() => pickedDate = d);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.access_time, size: 16),
+                          label: Text(
+                            '${pickedTime.hour.toString().padLeft(2, '0')}:${pickedTime.minute.toString().padLeft(2, '0')}',
+                          ),
+                          onPressed: () async {
+                            final t = await showTimePicker(
+                              context: ctx,
+                              initialTime: pickedTime,
+                            );
+                            if (t != null) setDlg(() => pickedTime = t);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 10),
+                TextField(
+                  controller: noteCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Remarque (optionnel)',
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final dStr =
+                    '${pickedDate.year}-${pickedDate.month.toString().padLeft(2, '0')}-${pickedDate.day.toString().padLeft(2, '0')}';
+                final tStr =
+                    '${pickedTime.hour.toString().padLeft(2, '0')}:${pickedTime.minute.toString().padLeft(2, '0')}';
+                Navigator.of(ctx).pop({
+                  'delivery_mode': 'WITH_DELIVERY',
+                  'delivery_cost_payer': payer,
+                  'delivery_schedule_type': onCall ? 'ON_CALL' : 'DATETIME',
+                  'delivery_requested_at': onCall ? null : '$dStr $tStr:00',
+                  'delivery_requested_display': onCall ? 'Sur appel' : '$dStr $tStr',
+                  'note': noteCtrl.text.trim(),
+                });
+              },
+              child: const Text('Confirmer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    noteCtrl.dispose();
+
+    if (confirmed == null) return;
+    setState(() => _submitting = true);
+    try {
+      final updated = await widget.api.updateOrderSessionDelivery(
+        session.sessionId,
+        deliveryDetails: confirmed,
+        actor: _actorName,
+      );
+      if (!mounted) return;
+      setState(() {
+        _sessions = _sessions
+            .map((s) => s.sessionId == updated.sessionId ? updated : s)
+            .toList();
+      });
+      _setFeedback('Livraison configurée : ${updated.deliverySummary}');
+    } catch (e) {
+      _setFeedback('Erreur mise à jour livraison: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
   void _onSearchChanged(String value) {
     _searchDebounce?.cancel();
     final q = value.trim();
@@ -1048,6 +1234,41 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                             ),
                         ],
                       ),
+                      if (active != null) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            ChoiceChip(
+                              label: const Text('Avec livraison', style: TextStyle(fontSize: 12)),
+                              selected: active.isWithDelivery,
+                              onSelected: (!widget.connected || _submitting)
+                                  ? null
+                                  : (_) => _setDeliveryMode(active, true),
+                            ),
+                            ChoiceChip(
+                              label: const Text('Sans livraison', style: TextStyle(fontSize: 12)),
+                              selected: !active.isWithDelivery,
+                              onSelected: (!widget.connected || _submitting)
+                                  ? null
+                                  : (_) => _setDeliveryMode(active, false),
+                            ),
+                            if (active.isWithDelivery && active.deliverySummary.isNotEmpty)
+                              ActionChip(
+                                avatar: const Icon(Icons.local_shipping_outlined, size: 15),
+                                label: Text(
+                                  active.deliverySummary,
+                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                                ),
+                                onPressed: (!widget.connected || _submitting)
+                                    ? null
+                                    : () => _setDeliveryMode(active, true),
+                              ),
+                          ],
+                        ),
+                      ],
                       if (_cameraOpen) ...[
                         const SizedBox(height: 10),
                         SizedBox(

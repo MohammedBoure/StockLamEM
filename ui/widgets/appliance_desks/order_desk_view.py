@@ -4163,6 +4163,7 @@ class OrderDeskWidget(QWidget):
             "total_ttc": round(total_ttc, 2),
             "is_active": sid == getattr(self, "_active_session_id", None),
             "created_by": str(sdata.get("created_by") or ""),
+            "delivery_details": sdata.get("delivery_details"),
             "items": items,
         }
 
@@ -4178,6 +4179,7 @@ class OrderDeskWidget(QWidget):
         client_name: Optional[str] = None,
         client_phone: Optional[str] = None,
         delivery_address: Optional[str] = None,
+        delivery_details: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Crée une nouvelle session Commandes depuis l'app mobile sans perturber la session active."""
         sid = self._create_new_session(
@@ -4190,6 +4192,8 @@ class OrderDeskWidget(QWidget):
             client_phone=client_phone,
             delivery_address=delivery_address,
         )
+        if isinstance(delivery_details, dict) and delivery_details.get("delivery_mode") == "WITH_DELIVERY":
+            self._sessions[sid]["delivery_details"] = dict(delivery_details)
         if sid != getattr(self, "_active_session_id", None):
             self._mark_session_event(sid)
         self._sessions[sid]["source"] = "mobile"
@@ -4507,6 +4511,63 @@ class OrderDeskWidget(QWidget):
             self.lbl_scanner_status.setText(
                 f"Mobile{who} : Client mis à jour sur « {sdata['label']} »{loc_suffix}"
             )
+
+        return {
+            "success": True,
+            "session": self._serialize_session_snapshot(session_id),
+        }
+
+    def update_mobile_session_delivery(
+        self,
+        session_id: str,
+        delivery_details: Optional[Dict[str, Any]] = None,
+        actor: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Met à jour les options de livraison (Avec/Sans livraison, frais, horaire) d'une session depuis le mobile."""
+        if session_id not in self._sessions:
+            return {
+                "success": False,
+                "message": tr("desks.order.mobile_session_not_found", session_id=session_id),
+            }
+        sdata = self._sessions[session_id]
+        if isinstance(delivery_details, dict) and delivery_details.get("delivery_mode") == "WITH_DELIVERY":
+            payer = str(delivery_details.get("delivery_cost_payer") or "CLIENT").upper()
+            if payer not in ("CLIENT", "MAGASIN"):
+                payer = "CLIENT"
+            sched_type = str(delivery_details.get("delivery_schedule_type") or "ON_CALL").upper()
+            if sched_type not in ("DATETIME", "ON_CALL"):
+                sched_type = "ON_CALL"
+            req_at = delivery_details.get("delivery_requested_at")
+            req_disp = str(
+                delivery_details.get("delivery_requested_display")
+                or (tr("desks.order.delivery_on_call_short") if sched_type == "ON_CALL" else (str(req_at or "")[:16]))
+            ).strip()
+            note_txt = str(delivery_details.get("note") or "").strip()
+            payer_lbl = tr("desks.order.delivery_payer_magasin") if payer == "MAGASIN" else tr("desks.order.delivery_payer_client")
+            parts = [tr("desks.order.btn_with_delivery"), payer_lbl, req_disp]
+            if note_txt:
+                parts.append(note_txt)
+            sdata["delivery_details"] = {
+                "delivery_mode": "WITH_DELIVERY",
+                "delivery_cost_payer": payer,
+                "delivery_schedule_type": sched_type,
+                "delivery_requested_at": req_at if sched_type == "DATETIME" else None,
+                "delivery_requested_display": req_disp,
+                "note": note_txt,
+                "delivery_notes_text": " | ".join(p for p in parts if p),
+            }
+        else:
+            sdata["delivery_details"] = None
+
+        if session_id == getattr(self, "_active_session_id", None):
+            self._sync_delivery_bar_from_session(session_id)
+        else:
+            self._mark_session_event(session_id)
+
+        return {
+            "success": True,
+            "session": self._serialize_session_snapshot(session_id),
+        }
 
         return {
             "success": True,
