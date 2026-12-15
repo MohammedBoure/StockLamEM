@@ -13,17 +13,23 @@ import os
 import tempfile
 from typing import Any, Callable, Dict, List, Optional
 
-from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QDate, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QIcon, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QButtonGroup,
+    QDateEdit,
+    QDialog,
+    QDoubleSpinBox,
+    QFormLayout,
     QFrame,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QSizePolicy,
     QStackedWidget,
@@ -43,7 +49,7 @@ from .bon_pdf_export import export_order_bon_to_pdf
 
 logger = logging.getLogger("StockLam.UI.CaisseRecentBonsHub")
 
-BON_TYPE_ORDER = ("BON_C", "BON_CREDIT", "BON_LIVRAISON", "BON_VERSEMENT")
+BON_TYPE_ORDER = ("BON_C", "BON_LIVRAISON", "BON_VERSEMENT")
 
 BON_TYPE_THEME: Dict[str, Dict[str, str]] = {
     "BON_C": {
@@ -55,16 +61,6 @@ BON_TYPE_THEME: Dict[str, Dict[str, str]] = {
         "pill_bc": "#BBF7D0",
         "icon": "payment",
         "title_key": "desks.caisse.recent_bons.card_bon_c_title",
-    },
-    "BON_CREDIT": {
-        "accent": "#D97706",
-        "bg": "#FFFBEB",
-        "border": "#FDE68A",
-        "pill_bg": "#FEF3C7",
-        "pill_fg": "#B45309",
-        "pill_bc": "#FDE68A",
-        "icon": "shield_admin",
-        "title_key": "desks.caisse.recent_bons.card_bon_credit_title",
     },
     "BON_LIVRAISON": {
         "accent": "#0284C7",
@@ -335,6 +331,747 @@ class _BonTypeCard(QFrame):
         super().mousePressEvent(event)
 
 
+class _CaisseIndicatorCard(QFrame):
+    """Summary KPI card for Décharges or La Caisse inside the top card strip."""
+
+    clicked = Signal()
+
+    def __init__(
+        self,
+        obj_name: str,
+        accent: str,
+        bg: str,
+        border: str,
+        pill_bg: str,
+        pill_fg: str,
+        pill_bc: str,
+        icon_name: str,
+        clickable: bool = False,
+        parent: Optional[QWidget] = None,
+    ):
+        super().__init__(parent)
+        self._accent = accent
+        self._bg = bg
+        self._border = border
+        self._clickable = clickable
+        self.setObjectName(obj_name)
+        if clickable:
+            self.setCursor(Qt.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 11, 14, 11)
+        lay.setSpacing(4)
+
+        top = QHBoxLayout()
+        top.setSpacing(8)
+
+        self.icon_lbl = QLabel()
+        self.icon_lbl.setPixmap(get_duotone_icon(icon_name, 18).pixmap(18, 18))
+        top.addWidget(self.icon_lbl)
+
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet(f"font-size: 12px; font-weight: 800; color: {accent};")
+        top.addWidget(self.lbl_title, 1)
+
+        self.lbl_badge = QLabel("")
+        self.lbl_badge.setObjectName(f"{obj_name}_badge")
+        self.set_badge_style(pill_bg, pill_fg, pill_bc)
+        top.addWidget(self.lbl_badge)
+        lay.addLayout(top)
+
+        self.lbl_total = QLabel(_fmt_money_rtl(0.0, "DA"))
+        self.lbl_total.setStyleSheet(f"font-size: 17px; font-weight: 800; color: {accent};")
+        lay.addWidget(self.lbl_total)
+
+        self.lbl_sub = QLabel("")
+        self.lbl_sub.setStyleSheet("font-size: 11px; font-weight: 600; color: #64748B;")
+        lay.addWidget(self.lbl_sub)
+
+        hover_css = (
+            f"QFrame#{obj_name}:hover {{ border: 1.5px solid {accent}; }}"
+            if clickable
+            else ""
+        )
+        self.setStyleSheet(f"""
+            QFrame#{obj_name} {{
+                background-color: {bg};
+                border: 1px solid {border};
+                border-radius: 10px;
+            }}
+            {hover_css}
+            QFrame#{obj_name} QLabel {{ border: none; background: transparent; }}
+        """)
+
+    def set_badge_style(self, pill_bg: str, pill_fg: str, pill_bc: str) -> None:
+        bname = self.lbl_badge.objectName()
+        self.lbl_badge.setStyleSheet(f"""
+            QLabel#{bname} {{
+                background-color: {pill_bg};
+                color: {pill_fg};
+                border: 1px solid {pill_bc};
+                border-radius: 10px;
+                padding: 2px 9px;
+                font-size: 11px;
+                font-weight: 800;
+            }}
+        """)
+
+    def apply_alignment(self, rtl: bool) -> None:
+        align = (Qt.AlignRight if rtl else Qt.AlignLeft) | Qt.AlignAbsolute | Qt.AlignVCenter
+        self.lbl_title.setAlignment(align)
+        self.lbl_total.setAlignment(align)
+        self.lbl_sub.setAlignment(align)
+
+    def mousePressEvent(self, event) -> None:
+        if self._clickable and event.button() == Qt.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
+
+class _OpenCaisseDialog(QDialog):
+    """Morning Caisse Opening Dialog (0 DA or initial change float / Fond de caisse)."""
+
+    def __init__(self, suggested_amount: float = 0.0, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._suggested = max(0.0, round(float(suggested_amount or 0.0), 2))
+        self.setObjectName("OpenCaisseDialog")
+        self.setModal(True)
+        self.setMinimumWidth(440)
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.caisse.recent_bons.daily_caisse.open_dialog_title"))
+        self.setStyleSheet("""
+            QDialog#OpenCaisseDialog { background-color: #FFFFFF; color: #0F172A; }
+            QDialog#OpenCaisseDialog QLabel { color: #1E293B; }
+        """)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 18)
+        lay.setSpacing(12)
+
+        lbl_title = QLabel(tr("desks.caisse.recent_bons.daily_caisse.open_dialog_title"))
+        lbl_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #0F766E;")
+        lay.addWidget(lbl_title)
+
+        lbl_sub = QLabel(tr("desks.caisse.recent_bons.daily_caisse.open_dialog_sub"))
+        lbl_sub.setWordWrap(True)
+        lbl_sub.setStyleSheet("font-size: 12px; color: #475569;")
+        lay.addWidget(lbl_sub)
+
+        # Quick mode buttons: 0 DA vs With Float
+        mode_row = QHBoxLayout()
+        mode_row.setSpacing(8)
+        self._mode_group = QButtonGroup(self)
+        self._mode_group.setExclusive(True)
+
+        self.btn_mode_zero = QPushButton(tr("desks.caisse.recent_bons.daily_caisse.open_mode_zero"))
+        self.btn_mode_zero.setObjectName("BtnOpenModeZero")
+        self.btn_mode_zero.setCheckable(True)
+        self.btn_mode_zero.setCursor(Qt.PointingHandCursor)
+        self.btn_mode_zero.setFixedHeight(38)
+
+        self.btn_mode_float = QPushButton(tr("desks.caisse.recent_bons.daily_caisse.open_mode_float"))
+        self.btn_mode_float.setObjectName("BtnOpenModeFloat")
+        self.btn_mode_float.setCheckable(True)
+        self.btn_mode_float.setCursor(Qt.PointingHandCursor)
+        self.btn_mode_float.setFixedHeight(38)
+
+        pill_css = """
+            QPushButton {
+                background-color: #F8FAFC;
+                color: #334155;
+                border: 1.5px solid #CBD5E1;
+                border-radius: 8px;
+                padding: 0 12px;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            QPushButton:checked {
+                background-color: #F0FDFA;
+                color: #0F766E;
+                border-color: #0F766E;
+            }
+        """
+        self.btn_mode_zero.setStyleSheet(pill_css)
+        self.btn_mode_float.setStyleSheet(pill_css)
+        self._mode_group.addButton(self.btn_mode_zero, 0)
+        self._mode_group.addButton(self.btn_mode_float, 1)
+        mode_row.addWidget(self.btn_mode_zero, 1)
+        mode_row.addWidget(self.btn_mode_float, 1)
+        lay.addLayout(mode_row)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.spn_opening = QDoubleSpinBox()
+        self.spn_opening.setObjectName("SpnOpenCaisseAmount")
+        self.spn_opening.setRange(0.0, 999999999.0)
+        self.spn_opening.setDecimals(2)
+        self.spn_opening.setSingleStep(500.0)
+        self.spn_opening.setSuffix(" DA")
+        self.spn_opening.setFixedHeight(38)
+        self.spn_opening.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.spn_opening.setStyleSheet("""
+            QDoubleSpinBox#SpnOpenCaisseAmount {
+                background-color: #F8FAFC;
+                border: 1.5px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 0 10px;
+                font-size: 14px;
+                font-weight: 800;
+                color: #0F172A;
+            }
+            QDoubleSpinBox#SpnOpenCaisseAmount:focus {
+                background-color: #FFFFFF;
+                border-color: #0F766E;
+            }
+        """)
+        form.addRow(tr("desks.caisse.recent_bons.daily_caisse.open_amount_label"), self.spn_opening)
+
+        self.txt_notes = QLineEdit()
+        self.txt_notes.setObjectName("TxtOpenCaisseNotes")
+        self.txt_notes.setFixedHeight(36)
+        self.txt_notes.setPlaceholderText(tr("desks.caisse.recent_bons.daily_caisse.open_notes_placeholder"))
+        self.txt_notes.setStyleSheet("""
+            QLineEdit#TxtOpenCaisseNotes {
+                background-color: #F8FAFC;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 0 10px;
+                font-size: 12px;
+            }
+            QLineEdit#TxtOpenCaisseNotes:focus { background-color: #FFFFFF; border-color: #0F766E; }
+        """)
+        form.addRow(tr("desks.caisse.recent_bons.daily_caisse.open_notes_label"), self.txt_notes)
+        lay.addLayout(form)
+
+        if self._suggested > 0.01:
+            lbl_hint = QLabel(
+                tr(
+                    "desks.caisse.recent_bons.daily_caisse.open_suggested_hint",
+                    amount=_fmt_money_rtl(self._suggested, "DA"),
+                )
+            )
+            lbl_hint.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #047857;")
+            lay.addWidget(lbl_hint)
+            self.btn_mode_float.setChecked(True)
+            self.spn_opening.setValue(self._suggested)
+        else:
+            self.btn_mode_zero.setChecked(True)
+            self.spn_opening.setValue(0.0)
+
+        self.btn_mode_zero.clicked.connect(self._on_mode_zero)
+        self.btn_mode_float.clicked.connect(self._on_mode_float)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        btn_row.addStretch(1)
+
+        btn_cancel = QPushButton(tr("desks.caisse.recent_bons.daily_caisse.btn_cancel"))
+        btn_cancel.setFixedHeight(36)
+        btn_cancel.setCursor(Qt.PointingHandCursor)
+        btn_cancel.setStyleSheet("""
+            QPushButton {
+                background-color: #FFFFFF;
+                color: #334155;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 0 16px;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            QPushButton:hover { background-color: #F1F5F9; }
+        """)
+        btn_cancel.clicked.connect(self.reject)
+        btn_row.addWidget(btn_cancel)
+
+        self.btn_confirm = QPushButton(tr("desks.caisse.recent_bons.daily_caisse.btn_confirm_open"))
+        self.btn_confirm.setObjectName("BtnConfirmOpenCaisse")
+        self.btn_confirm.setFixedHeight(36)
+        self.btn_confirm.setDefault(True)
+        self.btn_confirm.setCursor(Qt.PointingHandCursor)
+        self.btn_confirm.setStyleSheet("""
+            QPushButton#BtnConfirmOpenCaisse {
+                background-color: #0F766E;
+                color: #FFFFFF;
+                border: none;
+                border-radius: 6px;
+                padding: 0 18px;
+                font-size: 12px;
+                font-weight: 800;
+            }
+            QPushButton#BtnConfirmOpenCaisse:hover { background-color: #0D5F59; }
+        """)
+        self.btn_confirm.clicked.connect(self.accept)
+        btn_row.addWidget(self.btn_confirm)
+        lay.addLayout(btn_row)
+
+    def _on_mode_zero(self) -> None:
+        self.spn_opening.setValue(0.0)
+
+    def _on_mode_float(self) -> None:
+        if self.spn_opening.value() <= 0.0 and self._suggested > 0.01:
+            self.spn_opening.setValue(self._suggested)
+        self.spn_opening.setFocus()
+        self.spn_opening.selectAll()
+
+    def get_values(self) -> Dict[str, Any]:
+        return {
+            "opening_amount": round(float(self.spn_opening.value()), 2),
+            "notes": self.txt_notes.text().strip(),
+        }
+
+
+class _CloseCaisseDialog(QDialog):
+    """Evening Caisse Closing & Hand Transfer (Transfert à main / Solde laissé en caisse) Dialog."""
+
+    def __init__(self, status: Dict[str, Any], parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._status = dict(status or {})
+        self._available = round(float(self._status.get("current_balance") or 0.0), 2)
+        self._manual_left_override = False
+        self.setObjectName("CloseCaisseDialog")
+        self.setModal(True)
+        self.setMinimumWidth(480)
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.caisse.recent_bons.daily_caisse.close_dialog_title"))
+        self.setStyleSheet("""
+            QDialog#CloseCaisseDialog { background-color: #FFFFFF; color: #0F172A; }
+            QDialog#CloseCaisseDialog QLabel { color: #1E293B; }
+        """)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 18)
+        lay.setSpacing(12)
+
+        lbl_title = QLabel(tr("desks.caisse.recent_bons.daily_caisse.close_dialog_title"))
+        lbl_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #B45309;")
+        lay.addWidget(lbl_title)
+
+        lbl_sub = QLabel(tr("desks.caisse.recent_bons.daily_caisse.close_dialog_sub"))
+        lbl_sub.setWordWrap(True)
+        lbl_sub.setStyleSheet("font-size: 12px; color: #475569;")
+        lay.addWidget(lbl_sub)
+
+        # Daily Breakdown Card
+        recap_card = QFrame()
+        recap_card.setObjectName("CloseCaisseBreakdownCard")
+        recap_card.setStyleSheet("""
+            QFrame#CloseCaisseBreakdownCard {
+                background-color: #F8FAFC;
+                border: 1px solid #E2E8F0;
+                border-radius: 8px;
+            }
+            QFrame#CloseCaisseBreakdownCard QLabel { border: none; background: transparent; }
+        """)
+        r_lay = QVBoxLayout(recap_card)
+        r_lay.setContentsMargins(14, 10, 14, 10)
+        r_lay.setSpacing(6)
+
+        opening_amt = float(self._status.get("opening_amount") or 0.0)
+        cash_sales = float(self._status.get("cash_sales_in") or 0.0)
+        versements = float(self._status.get("versements_in") or 0.0)
+        decharges = float(self._status.get("decharges_out") or 0.0)
+
+        for lbl_key, val, color, bold in (
+            ("desks.caisse.recent_bons.daily_caisse.close_row_opening", opening_amt, "#334155", False),
+            ("desks.caisse.recent_bons.daily_caisse.close_row_cash_sales", cash_sales, "#15803D", False),
+            ("desks.caisse.recent_bons.daily_caisse.close_row_versements", versements, "#4338CA", False),
+            ("desks.caisse.recent_bons.daily_caisse.close_row_decharges", decharges, "#B91C1C", False),
+            ("desks.caisse.recent_bons.daily_caisse.close_row_available", self._available, "#047857", True),
+        ):
+            row = QHBoxLayout()
+            l_name = QLabel(tr(lbl_key))
+            l_val = QLabel(_fmt_money_rtl(val, "DA"))
+            weight = "800" if bold else "600"
+            size = "13.5px" if bold else "12px"
+            l_name.setStyleSheet(f"font-size: {size}; font-weight: {weight}; color: {color};")
+            l_val.setStyleSheet(f"font-size: {size}; font-weight: {weight}; color: {color};")
+            row.addWidget(l_name)
+            row.addStretch(1)
+            row.addWidget(l_val)
+            r_lay.addLayout(row)
+        lay.addWidget(recap_card)
+
+        # Closing inputs
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        ht_wrap = QHBoxLayout()
+        ht_wrap.setSpacing(6)
+        self.spn_hand_transfer = QDoubleSpinBox()
+        self.spn_hand_transfer.setObjectName("SpnCloseHandTransfer")
+        self.spn_hand_transfer.setRange(0.0, 999999999.0)
+        self.spn_hand_transfer.setDecimals(2)
+        self.spn_hand_transfer.setSingleStep(1000.0)
+        self.spn_hand_transfer.setSuffix(" DA")
+        self.spn_hand_transfer.setFixedHeight(38)
+        self.spn_hand_transfer.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.spn_hand_transfer.setStyleSheet("""
+            QDoubleSpinBox#SpnCloseHandTransfer {
+                background-color: #FFFBEB;
+                border: 1.5px solid #F59E0B;
+                border-radius: 6px;
+                padding: 0 10px;
+                font-size: 14px;
+                font-weight: 800;
+                color: #0F172A;
+            }
+            QDoubleSpinBox#SpnCloseHandTransfer:focus { background-color: #FFFFFF; border-color: #B45309; }
+        """)
+        ht_wrap.addWidget(self.spn_hand_transfer, 1)
+
+        self.btn_withdraw_all = QPushButton(tr("desks.caisse.recent_bons.daily_caisse.close_btn_withdraw_all"))
+        self.btn_withdraw_all.setObjectName("BtnCloseWithdrawAll")
+        self.btn_withdraw_all.setCursor(Qt.PointingHandCursor)
+        self.btn_withdraw_all.setFixedHeight(38)
+        self.btn_withdraw_all.setStyleSheet("""
+            QPushButton#BtnCloseWithdrawAll {
+                background-color: #F8FAFC;
+                color: #334155;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 0 12px;
+                font-size: 11.5px;
+                font-weight: 700;
+            }
+            QPushButton#BtnCloseWithdrawAll:hover { background-color: #FEF3C7; border-color: #D97706; color: #B45309; }
+        """)
+        self.btn_withdraw_all.clicked.connect(self._on_withdraw_all)
+        ht_wrap.addWidget(self.btn_withdraw_all)
+        form.addRow(tr("desks.caisse.recent_bons.daily_caisse.close_hand_transfer_label"), ht_wrap)
+
+        self.spn_left_in_caisse = QDoubleSpinBox()
+        self.spn_left_in_caisse.setObjectName("SpnCloseLeftInCaisse")
+        self.spn_left_in_caisse.setRange(0.0, 999999999.0)
+        self.spn_left_in_caisse.setDecimals(2)
+        self.spn_left_in_caisse.setSingleStep(500.0)
+        self.spn_left_in_caisse.setSuffix(" DA")
+        self.spn_left_in_caisse.setFixedHeight(38)
+        self.spn_left_in_caisse.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.spn_left_in_caisse.setValue(max(0.0, self._available))
+        self.spn_left_in_caisse.setStyleSheet("""
+            QDoubleSpinBox#SpnCloseLeftInCaisse {
+                background-color: #ECFDF5;
+                border: 1.5px solid #10B981;
+                border-radius: 6px;
+                padding: 0 10px;
+                font-size: 14px;
+                font-weight: 800;
+                color: #065F46;
+            }
+            QDoubleSpinBox#SpnCloseLeftInCaisse:focus { background-color: #FFFFFF; border-color: #047857; }
+        """)
+        form.addRow(tr("desks.caisse.recent_bons.daily_caisse.close_left_label"), self.spn_left_in_caisse)
+
+        self.txt_notes = QLineEdit()
+        self.txt_notes.setObjectName("TxtCloseCaisseNotes")
+        self.txt_notes.setFixedHeight(36)
+        self.txt_notes.setPlaceholderText(tr("desks.caisse.recent_bons.daily_caisse.close_notes_placeholder"))
+        self.txt_notes.setStyleSheet("""
+            QLineEdit#TxtCloseCaisseNotes {
+                background-color: #F8FAFC;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 0 10px;
+                font-size: 12px;
+            }
+            QLineEdit#TxtCloseCaisseNotes:focus { background-color: #FFFFFF; border-color: #0F766E; }
+        """)
+        form.addRow(tr("desks.caisse.recent_bons.daily_caisse.close_notes_label"), self.txt_notes)
+        lay.addLayout(form)
+
+        self.lbl_diff_warning = QLabel("")
+        self.lbl_diff_warning.setWordWrap(True)
+        self.lbl_diff_warning.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #B45309;")
+        self.lbl_diff_warning.setVisible(False)
+        lay.addWidget(self.lbl_diff_warning)
+
+        self.spn_hand_transfer.valueChanged.connect(self._on_hand_transfer_changed)
+        self.spn_left_in_caisse.valueChanged.connect(self._on_left_changed)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        btn_row.addStretch(1)
+
+        btn_cancel = QPushButton(tr("desks.caisse.recent_bons.daily_caisse.btn_cancel"))
+        btn_cancel.setFixedHeight(36)
+        btn_cancel.setCursor(Qt.PointingHandCursor)
+        btn_cancel.setStyleSheet("""
+            QPushButton {
+                background-color: #FFFFFF;
+                color: #334155;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 0 16px;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            QPushButton:hover { background-color: #F1F5F9; }
+        """)
+        btn_cancel.clicked.connect(self.reject)
+        btn_row.addWidget(btn_cancel)
+
+        self.btn_confirm = QPushButton(tr("desks.caisse.recent_bons.daily_caisse.btn_confirm_close"))
+        self.btn_confirm.setObjectName("BtnConfirmCloseCaisse")
+        self.btn_confirm.setFixedHeight(36)
+        self.btn_confirm.setDefault(True)
+        self.btn_confirm.setCursor(Qt.PointingHandCursor)
+        self.btn_confirm.setStyleSheet("""
+            QPushButton#BtnConfirmCloseCaisse {
+                background-color: #B45309;
+                color: #FFFFFF;
+                border: none;
+                border-radius: 6px;
+                padding: 0 18px;
+                font-size: 12px;
+                font-weight: 800;
+            }
+            QPushButton#BtnConfirmCloseCaisse:hover { background-color: #92400E; }
+        """)
+        self.btn_confirm.clicked.connect(self.accept)
+        btn_row.addWidget(self.btn_confirm)
+        lay.addLayout(btn_row)
+
+    def _on_withdraw_all(self) -> None:
+        self._manual_left_override = False
+        self.spn_hand_transfer.setValue(max(0.0, self._available))
+
+    def _on_hand_transfer_changed(self, val: float) -> None:
+        if not self._manual_left_override:
+            self.spn_left_in_caisse.blockSignals(True)
+            self.spn_left_in_caisse.setValue(max(0.0, round(self._available - float(val), 2)))
+            self.spn_left_in_caisse.blockSignals(False)
+        self._update_diff_warning()
+
+    def _on_left_changed(self, _val: float) -> None:
+        self._manual_left_override = True
+        self._update_diff_warning()
+
+    def _update_diff_warning(self) -> None:
+        ht = float(self.spn_hand_transfer.value())
+        left = float(self.spn_left_in_caisse.value())
+        diff = round((ht + left) - self._available, 2)
+        if abs(diff) > 0.01:
+            sign = "+" if diff > 0 else ""
+            self.lbl_diff_warning.setText(
+                tr(
+                    "desks.caisse.recent_bons.daily_caisse.close_diff_warning",
+                    diff=f"{sign}{_fmt_money_rtl(diff, 'DA')}",
+                )
+            )
+            self.lbl_diff_warning.setVisible(True)
+        else:
+            self.lbl_diff_warning.setVisible(False)
+
+    def get_values(self) -> Dict[str, Any]:
+        return {
+            "hand_transfer_amount": round(float(self.spn_hand_transfer.value()), 2),
+            "left_in_caisse": round(float(self.spn_left_in_caisse.value()), 2),
+            "notes": self.txt_notes.text().strip(),
+        }
+
+
+class _CashSessionsHistoryDialog(QDialog):
+    """Modal history browser for POS_Cash_Sessions (ouverture, disponible, transfert à main, laissé en caisse)."""
+
+    def __init__(self, data_manager: Any = None, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.data_manager = data_manager
+        self.setObjectName("CashSessionsHistoryDialog")
+        self.setModal(True)
+        self.resize(1040, 540)
+        self.setMinimumSize(760, 420)
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.caisse.recent_bons.daily_caisse.history_dialog_title"))
+        self.setStyleSheet("""
+            QDialog#CashSessionsHistoryDialog { background-color: #F8FAFC; color: #0F172A; }
+            QDialog#CashSessionsHistoryDialog QLabel { color: #1E293B; }
+        """)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(10)
+
+        # Header & date filter bar
+        top = QHBoxLayout()
+        top.setSpacing(8)
+
+        lbl_title = QLabel(tr("desks.caisse.recent_bons.daily_caisse.history_dialog_title"))
+        lbl_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #0F172A;")
+        top.addWidget(lbl_title)
+        top.addStretch(1)
+
+        lbl_from = QLabel(tr("desks.caisse.recent_bons.daily_caisse.history_from"))
+        lbl_from.setStyleSheet("font-size: 12px; font-weight: 700; color: #475569;")
+        self.date_from = QDateEdit(QDate.currentDate().addDays(-30))
+        self.date_from.setCalendarPopup(True)
+        self.date_from.setFixedHeight(34)
+        self.date_from.setFixedWidth(125)
+
+        lbl_to = QLabel(tr("desks.caisse.recent_bons.daily_caisse.history_to"))
+        lbl_to.setStyleSheet("font-size: 12px; font-weight: 700; color: #475569;")
+        self.date_to = QDateEdit(QDate.currentDate())
+        self.date_to.setCalendarPopup(True)
+        self.date_to.setFixedHeight(34)
+        self.date_to.setFixedWidth(125)
+
+        self.btn_refresh = QPushButton(tr("desks.caisse.recent_bons.daily_caisse.history_btn_refresh"))
+        self.btn_refresh.setObjectName("BtnHistoryRefresh")
+        self.btn_refresh.setCursor(Qt.PointingHandCursor)
+        self.btn_refresh.setFixedHeight(34)
+        self.btn_refresh.setStyleSheet("""
+            QPushButton#BtnHistoryRefresh {
+                background-color: #FFFFFF;
+                color: #334155;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 0 14px;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            QPushButton#BtnHistoryRefresh:hover {
+                background-color: #F1F5F9;
+                border-color: #0F766E;
+                color: #0F766E;
+            }
+        """)
+        self.btn_refresh.clicked.connect(self.load_sessions)
+
+        top.addWidget(lbl_from)
+        top.addWidget(self.date_from)
+        top.addWidget(lbl_to)
+        top.addWidget(self.date_to)
+        top.addWidget(self.btn_refresh)
+        lay.addLayout(top)
+
+        self.table = QTableWidget(0, 10)
+        self.table.setObjectName("CashSessionsHistoryTable")
+        self.table.setAlternatingRowColors(True)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(40)
+        self.table.horizontalHeader().setFixedHeight(36)
+        self.table.setShowGrid(False)
+        self.table.setItemDelegate(_RecentTextDelegate(self.table))
+        self.table.setHorizontalHeaderLabels([
+            tr("desks.caisse.recent_bons.daily_caisse.history_headers.session_no"),
+            tr("desks.caisse.recent_bons.daily_caisse.history_headers.opened_at"),
+            tr("desks.caisse.recent_bons.daily_caisse.history_headers.closed_at"),
+            tr("desks.caisse.recent_bons.daily_caisse.history_headers.status"),
+            tr("desks.caisse.recent_bons.daily_caisse.history_headers.opening"),
+            tr("desks.caisse.recent_bons.daily_caisse.history_headers.expected"),
+            tr("desks.caisse.recent_bons.daily_caisse.history_headers.hand_transfer"),
+            tr("desks.caisse.recent_bons.daily_caisse.history_headers.left_in_caisse"),
+            tr("desks.caisse.recent_bons.daily_caisse.history_headers.diff"),
+            tr("desks.caisse.recent_bons.daily_caisse.history_headers.notes"),
+        ])
+        self.table.setStyleSheet("""
+            QTableWidget#CashSessionsHistoryTable {
+                background-color: #FFFFFF;
+                border: 1px solid #E2E8F0;
+                border-radius: 8px;
+                font-size: 12px;
+                color: #1E293B;
+                alternate-background-color: #F8FAFC;
+                selection-background-color: #E6F4F1;
+                selection-color: #0F172A;
+            }
+            QTableWidget#CashSessionsHistoryTable QHeaderView::section {
+                background-color: #F8FAFC;
+                color: #334155;
+                font-weight: 700;
+                font-size: 11.5px;
+                border: none;
+                border-bottom: 2px solid #0E7471;
+                border-right: 1px solid #E2E8F0;
+                padding: 6px 8px;
+            }
+        """)
+        hh = self.table.horizontalHeader()
+        for col in range(9):
+            hh.setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(9, QHeaderView.Stretch)
+
+        lay.addWidget(self.table, 1)
+
+        self.lbl_empty = QLabel(tr("desks.caisse.recent_bons.daily_caisse.history_empty"))
+        self.lbl_empty.setAlignment(Qt.AlignCenter)
+        self.lbl_empty.setStyleSheet("font-size: 12.5px; font-weight: 600; color: #64748B; padding: 12px;")
+        self.lbl_empty.setVisible(False)
+        lay.addWidget(self.lbl_empty)
+
+        self.load_sessions()
+
+    def load_sessions(self) -> None:
+        rows: List[Dict[str, Any]] = []
+        if (
+            self.data_manager is not None
+            and hasattr(self.data_manager, "cash_sessions")
+            and hasattr(self.data_manager.cash_sessions, "get_cash_sessions_report")
+        ):
+            try:
+                d_from = self.date_from.date().toString("yyyy-MM-dd")
+                d_to = self.date_to.date().toString("yyyy-MM-dd")
+                res = self.data_manager.cash_sessions.get_cash_sessions_report(
+                    start_date=d_from, end_date=d_to
+                )
+                if isinstance(res, list):
+                    rows = res
+            except Exception as err:
+                logger.error(f"Error loading cash sessions history: {err}")
+
+        self.table.setRowCount(0)
+        self.lbl_empty.setVisible(not bool(rows))
+        self.table.setVisible(bool(rows))
+        if not rows:
+            return
+
+        for r_idx, s in enumerate(rows):
+            self.table.insertRow(r_idx)
+            raw_st = str(s.get("Status") or "Open").upper()
+            st_lbl = (
+                tr("desks.caisse.recent_bons.card_la_caisse_status_open")
+                if raw_st == "OPEN"
+                else tr("desks.caisse.recent_bons.card_la_caisse_status_closed")
+            )
+            opening = float(s.get("Opening_Amount") or 0.0)
+            expected = float(s.get("Expected_Cash") or 0.0)
+            ht = float(s.get("Hand_Transfer_Amount") or 0.0)
+            left_val = s.get("Closing_Left_In_Caisse")
+            left_str = _fmt_money_rtl(float(left_val), "DA") if left_val is not None else "—"
+            diff_val = s.get("Cash_Difference")
+            diff_str = _fmt_money_rtl(float(diff_val), "DA") if diff_val is not None else "—"
+
+            vals = [
+                str(s.get("Session_No") or ""),
+                str(s.get("Opened_At") or "")[:16],
+                str(s.get("Closed_At") or "—")[:16],
+                st_lbl,
+                _fmt_money_rtl(opening, "DA"),
+                _fmt_money_rtl(expected, "DA"),
+                _fmt_money_rtl(ht, "DA"),
+                left_str,
+                diff_str,
+                str(s.get("Notes") or ""),
+            ]
+            for c_idx, txt in enumerate(vals):
+                it = QTableWidgetItem(txt)
+                if c_idx in (4, 5, 6, 7, 8):
+                    it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                elif c_idx in (0, 1, 2, 3):
+                    it.setTextAlignment(Qt.AlignCenter)
+                if c_idx == 3:
+                    it.setForeground(QColor("#15803D" if raw_st == "OPEN" else "#334155"))
+                    it.setFont(QFont("Segoe UI", 9, QFont.Bold))
+                elif c_idx == 8 and diff_val is not None and abs(float(diff_val)) > 0.01:
+                    it.setForeground(QColor("#DC2626"))
+                    it.setFont(QFont("Segoe UI", 9, QFont.Bold))
+                self.table.setItem(r_idx, c_idx, it)
+
+
 class CaisseRecentBonsHub(QWidget):
     """
     Full-width recent bons hub embedded inside CashierDeskWidget.
@@ -357,6 +1094,21 @@ class CaisseRecentBonsHub(QWidget):
         self._filtered_bons: List[Dict[str, Any]] = []
         self._active_type: str = "ALL"
         self._status_filter: str = "ALL"
+        self._daily_status: Dict[str, Any] = {
+            "status": "NOT_OPENED",
+            "session_id": None,
+            "opening_amount": 0.0,
+            "cash_sales_in": 0.0,
+            "versements_in": 0.0,
+            "total_in": 0.0,
+            "decharges_out": 0.0,
+            "decharges_total": 0.0,
+            "decharges_count": 0,
+            "current_balance": 0.0,
+            "hand_transfer_amount": 0.0,
+            "left_in_caisse": 0.0,
+            "suggested_opening_amount": 0.0,
+        }
         self._initialized = False
 
         self.setObjectName("CaisseRecentBonsHub")
@@ -373,7 +1125,7 @@ class CaisseRecentBonsHub(QWidget):
         root.setContentsMargins(6, 4, 6, 6)
         root.setSpacing(10)
 
-        # 1. Dedicated 4-Card Strip — One Clear Visual Home Per Bon Type
+        # 1. Top 5-Card Strip: 3 Bon Type Filter Cards + Décharges + La Caisse
         cards_row = QHBoxLayout()
         cards_row.setSpacing(10)
         self.type_cards: Dict[str, _BonTypeCard] = {}
@@ -382,7 +1134,111 @@ class CaisseRecentBonsHub(QWidget):
             card.selected.connect(self._on_type_card_clicked)
             self.type_cards[btype] = card
             cards_row.addWidget(card, 1)
+
+        self.decharges_card = _CaisseIndicatorCard(
+            obj_name="CaisseIndicatorCard_DECHARGES",
+            accent="#DC2626",
+            bg="#FEF2F2",
+            border="#FECACA",
+            pill_bg="#FEE2E2",
+            pill_fg="#B91C1C",
+            pill_bc="#FECACA",
+            icon_name="payment",
+            clickable=False,
+        )
+        cards_row.addWidget(self.decharges_card, 1)
+
+        self.la_caisse_card = _CaisseIndicatorCard(
+            obj_name="CaisseIndicatorCard_LA_CAISSE",
+            accent="#047857",
+            bg="#ECFDF5",
+            border="#A7F3D0",
+            pill_bg="#FEF3C7",
+            pill_fg="#B45309",
+            pill_bc="#FDE68A",
+            icon_name="kpi_wallet",
+            clickable=True,
+        )
+        self.la_caisse_card.clicked.connect(self._on_caisse_cycle_action_clicked)
+        cards_row.addWidget(self.la_caisse_card, 1)
         root.addLayout(cards_row)
+
+        # 1b. Daily Caisse Cycle Strip (Ouverture matin / Disponible / Transfert à main / Laissé en caisse)
+        self.daily_caisse_bar = QFrame()
+        self.daily_caisse_bar.setObjectName("DailyCaisseStrip")
+        self.daily_caisse_bar.setStyleSheet("""
+            QFrame#DailyCaisseStrip {
+                background-color: #FFFFFF;
+                border: 1px solid #E2E8F0;
+                border-radius: 10px;
+            }
+            QFrame#DailyCaisseStrip QLabel { border: none; background: transparent; }
+        """)
+        dc_lay = QHBoxLayout(self.daily_caisse_bar)
+        dc_lay.setContentsMargins(14, 9, 14, 9)
+        dc_lay.setSpacing(14)
+
+        self.lbl_daily_status_pill = QLabel()
+        self.lbl_daily_status_pill.setObjectName("DailyCaisseStatusPill")
+        dc_lay.addWidget(self.lbl_daily_status_pill)
+
+        def _make_daily_metric(val_color: str) -> tuple:
+            box = QVBoxLayout()
+            box.setSpacing(1)
+            l_cap = QLabel()
+            l_cap.setStyleSheet("font-size: 10.5px; font-weight: 700; color: #64748B;")
+            l_val = QLabel(_fmt_money_rtl(0.0, "DA"))
+            l_val.setStyleSheet(f"font-size: 13.5px; font-weight: 800; color: {val_color};")
+            box.addWidget(l_cap)
+            box.addWidget(l_val)
+            return box, l_cap, l_val
+
+        m_open, self.lbl_cap_opening, self.lbl_val_opening = _make_daily_metric("#0F172A")
+        m_avail, self.lbl_cap_available, self.lbl_val_available = _make_daily_metric("#047857")
+        m_ht, self.lbl_cap_hand_transfer, self.lbl_val_hand_transfer = _make_daily_metric("#B45309")
+        m_left, self.lbl_cap_left_in_caisse, self.lbl_val_left_in_caisse = _make_daily_metric("#0F766E")
+
+        for idx_m, m_box in enumerate((m_open, m_avail, m_ht, m_left)):
+            if idx_m > 0:
+                sep = QFrame()
+                sep.setFrameShape(QFrame.VLine)
+                sep.setStyleSheet("color: #E2E8F0; background-color: #E2E8F0; max-width: 1px;")
+                dc_lay.addWidget(sep)
+            dc_lay.addLayout(m_box, 1)
+
+        self.btn_caisse_history = QPushButton()
+        self.btn_caisse_history.setObjectName("BtnDailyCaisseHistory")
+        self.btn_caisse_history.setIcon(get_duotone_icon("statement", 14))
+        self.btn_caisse_history.setIconSize(QSize(14, 14))
+        self.btn_caisse_history.setCursor(Qt.PointingHandCursor)
+        self.btn_caisse_history.setFixedHeight(36)
+        self.btn_caisse_history.setStyleSheet("""
+            QPushButton#BtnDailyCaisseHistory {
+                background-color: #FFFFFF;
+                color: #334155;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 0 12px;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            QPushButton#BtnDailyCaisseHistory:hover {
+                background-color: #F1F5F9;
+                border-color: #0F766E;
+                color: #0F766E;
+            }
+        """)
+        self.btn_caisse_history.clicked.connect(self._open_caisse_history_dialog)
+        dc_lay.addWidget(self.btn_caisse_history)
+
+        self.btn_caisse_cycle_action = QPushButton()
+        self.btn_caisse_cycle_action.setObjectName("BtnDailyCaisseCycle")
+        self.btn_caisse_cycle_action.setCursor(Qt.PointingHandCursor)
+        self.btn_caisse_cycle_action.setFixedHeight(36)
+        self.btn_caisse_cycle_action.clicked.connect(self._on_caisse_cycle_action_clicked)
+        dc_lay.addWidget(self.btn_caisse_cycle_action)
+
+        root.addWidget(self.daily_caisse_bar)
 
         # 2. Main Bons Listing Card
         main_card = QFrame()
@@ -656,7 +1512,7 @@ class CaisseRecentBonsHub(QWidget):
         hh.setSectionResizeMode(7, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(8, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(9, QHeaderView.Fixed)
-        self.table.setColumnWidth(9, 112)
+        self.table.setColumnWidth(9, 148)
 
         self.table.itemSelectionChanged.connect(self._sync_toolbar_selection_state)
         self.table.cellDoubleClicked.connect(lambda r, _c: self._on_view_selected_items())
@@ -729,10 +1585,253 @@ class CaisseRecentBonsHub(QWidget):
         if not bons and fallback_orders:
             bons = [dict(o) for o in fallback_orders]
 
+        # Keep only the 3 supported Bon types in this hub (exclude BON_CREDIT)
+        bons = [
+            b for b in bons
+            if str(b.get("Bond_Type") or "BON_C").upper() in BON_TYPE_ORDER
+        ]
+
         self._all_bons = bons
         self.bonsCountChanged.emit(len(bons))
+        self.refresh_caisse_status()
         self._update_type_cards()
         self._apply_filters()
+
+    def refresh_caisse_status(self) -> None:
+        """Loads live daily Caisse status (ouverture, entrées, décharges, solde, transfert à main, laissé)."""
+        status: Dict[str, Any] = {
+            "status": "NOT_OPENED",
+            "session_id": None,
+            "opening_amount": 0.0,
+            "cash_sales_in": 0.0,
+            "versements_in": 0.0,
+            "total_in": 0.0,
+            "decharges_out": 0.0,
+            "decharges_total": 0.0,
+            "decharges_count": 0,
+            "current_balance": 0.0,
+            "hand_transfer_amount": 0.0,
+            "left_in_caisse": 0.0,
+            "suggested_opening_amount": 0.0,
+        }
+        loaded_from_sessions = False
+        if (
+            self.data_manager is not None
+            and hasattr(self.data_manager, "cash_sessions")
+            and hasattr(self.data_manager.cash_sessions, "get_daily_caisse_status")
+        ):
+            try:
+                res = self.data_manager.cash_sessions.get_daily_caisse_status()
+                if isinstance(res, dict) and "status" in res:
+                    status.update(res)
+                    loaded_from_sessions = True
+            except Exception as err:
+                logger.error(f"Error loading daily caisse status: {err}")
+
+        if (
+            not loaded_from_sessions
+            and self.data_manager is not None
+            and hasattr(self.data_manager, "decharges")
+            and hasattr(self.data_manager.decharges, "get_decharges")
+        ):
+            try:
+                d_list = self.data_manager.decharges.get_decharges()
+                if isinstance(d_list, list):
+                    active_d = [d for d in d_list if str(d.get("Status") or "ACTIVE").upper() == "ACTIVE"]
+                    d_sum = round(sum(float(d.get("Amount") or 0.0) for d in active_d), 2)
+                    status["decharges_total"] = d_sum
+                    status["decharges_out"] = d_sum
+                    status["decharges_count"] = len(active_d)
+            except Exception as err:
+                logger.debug(f"Fallback decharges fetch skipped: {err}")
+
+        self._daily_status = status
+        self._render_caisse_indicators()
+
+    def _render_caisse_indicators(self) -> None:
+        st = self._daily_status
+        state = str(st.get("status") or "NOT_OPENED").upper()
+        opening = float(st.get("opening_amount") or 0.0)
+        total_in = float(st.get("total_in") or 0.0)
+        dch_total = float(st.get("decharges_total") or 0.0)
+        dch_count = int(st.get("decharges_count") or 0)
+        current_bal = float(st.get("current_balance") or 0.0)
+        hand_trf = float(st.get("hand_transfer_amount") or 0.0)
+        left_caisse = float(st.get("left_in_caisse") or 0.0)
+
+        # Décharges card
+        self.decharges_card.lbl_title.setText(tr("desks.caisse.recent_bons.card_decharges_title"))
+        self.decharges_card.lbl_badge.setText(
+            tr("desks.caisse.recent_bons.card_decharges_count", count=dch_count)
+        )
+        self.decharges_card.lbl_total.setText(_fmt_money_rtl(dch_total, "DA"))
+        self.decharges_card.lbl_sub.setText(tr("desks.caisse.recent_bons.card_decharges_sub"))
+
+        # La Caisse card + Daily Cycle Strip
+        self.la_caisse_card.lbl_title.setText(tr("desks.caisse.recent_bons.card_la_caisse_title"))
+        if state == "OPEN":
+            st_text = tr("desks.caisse.recent_bons.card_la_caisse_status_open")
+            pill_bg, pill_fg, pill_bc = "#DCFCE7", "#15803D", "#BBF7D0"
+            self.la_caisse_card.lbl_total.setText(_fmt_money_rtl(current_bal, "DA"))
+            self.la_caisse_card.lbl_sub.setText(
+                tr(
+                    "desks.caisse.recent_bons.card_la_caisse_sub_open",
+                    opening=_fmt_money_rtl(opening, "DA"),
+                    inflow=_fmt_money_rtl(total_in, "DA"),
+                )
+            )
+            self.btn_caisse_cycle_action.setText(tr("desks.caisse.recent_bons.daily_caisse.btn_close"))
+            self.btn_caisse_cycle_action.setStyleSheet("""
+                QPushButton#BtnDailyCaisseCycle {
+                    background-color: #B45309;
+                    color: #FFFFFF;
+                    border: none;
+                    border-radius: 6px;
+                    padding: 0 16px;
+                    font-size: 12px;
+                    font-weight: 800;
+                }
+                QPushButton#BtnDailyCaisseCycle:hover { background-color: #92400E; }
+                QPushButton#BtnDailyCaisseCycle:pressed { background-color: #78350F; }
+            """)
+        elif state == "CLOSED":
+            st_text = tr("desks.caisse.recent_bons.card_la_caisse_status_closed")
+            pill_bg, pill_fg, pill_bc = "#E2E8F0", "#334155", "#CBD5E1"
+            self.la_caisse_card.lbl_total.setText(_fmt_money_rtl(left_caisse, "DA"))
+            self.la_caisse_card.lbl_sub.setText(
+                tr(
+                    "desks.caisse.recent_bons.card_la_caisse_sub_closed",
+                    withdrawn=_fmt_money_rtl(hand_trf, "DA"),
+                    left=_fmt_money_rtl(left_caisse, "DA"),
+                )
+            )
+            self.btn_caisse_cycle_action.setText(tr("desks.caisse.recent_bons.daily_caisse.btn_open"))
+            self.btn_caisse_cycle_action.setStyleSheet("""
+                QPushButton#BtnDailyCaisseCycle {
+                    background-color: #0F766E;
+                    color: #FFFFFF;
+                    border: none;
+                    border-radius: 6px;
+                    padding: 0 16px;
+                    font-size: 12px;
+                    font-weight: 800;
+                }
+                QPushButton#BtnDailyCaisseCycle:hover { background-color: #0D5F59; }
+                QPushButton#BtnDailyCaisseCycle:pressed { background-color: #0A4A45; }
+            """)
+        else:
+            st_text = tr("desks.caisse.recent_bons.card_la_caisse_status_not_opened")
+            pill_bg, pill_fg, pill_bc = "#FEF3C7", "#B45309", "#FDE68A"
+            self.la_caisse_card.lbl_total.setText(_fmt_money_rtl(current_bal, "DA"))
+            self.la_caisse_card.lbl_sub.setText(tr("desks.caisse.recent_bons.card_la_caisse_sub_not_opened"))
+            self.btn_caisse_cycle_action.setText(tr("desks.caisse.recent_bons.daily_caisse.btn_open"))
+            self.btn_caisse_cycle_action.setStyleSheet("""
+                QPushButton#BtnDailyCaisseCycle {
+                    background-color: #0F766E;
+                    color: #FFFFFF;
+                    border: none;
+                    border-radius: 6px;
+                    padding: 0 16px;
+                    font-size: 12px;
+                    font-weight: 800;
+                }
+                QPushButton#BtnDailyCaisseCycle:hover { background-color: #0D5F59; }
+                QPushButton#BtnDailyCaisseCycle:pressed { background-color: #0A4A45; }
+            """)
+
+        self.la_caisse_card.lbl_badge.setText(st_text)
+        self.la_caisse_card.set_badge_style(pill_bg, pill_fg, pill_bc)
+
+        self.lbl_daily_status_pill.setText(st_text)
+        self.lbl_daily_status_pill.setStyleSheet(f"""
+            QLabel#DailyCaisseStatusPill {{
+                background-color: {pill_bg};
+                color: {pill_fg};
+                border: 1px solid {pill_bc};
+                border-radius: 11px;
+                padding: 4px 12px;
+                font-size: 11.5px;
+                font-weight: 800;
+            }}
+        """)
+
+        self.lbl_cap_opening.setText(tr("desks.caisse.recent_bons.daily_caisse.lbl_opening"))
+        self.lbl_cap_available.setText(tr("desks.caisse.recent_bons.daily_caisse.lbl_available"))
+        self.lbl_cap_hand_transfer.setText(tr("desks.caisse.recent_bons.daily_caisse.lbl_hand_transfer"))
+        self.lbl_cap_left_in_caisse.setText(tr("desks.caisse.recent_bons.daily_caisse.lbl_left_in_caisse"))
+
+        self.lbl_val_opening.setText(_fmt_money_rtl(opening, "DA"))
+        self.lbl_val_available.setText(_fmt_money_rtl(current_bal, "DA"))
+        self.lbl_val_hand_transfer.setText(_fmt_money_rtl(hand_trf, "DA"))
+        self.lbl_val_left_in_caisse.setText(_fmt_money_rtl(left_caisse, "DA"))
+
+        self.btn_caisse_history.setText(tr("desks.caisse.recent_bons.daily_caisse.btn_history"))
+        self.btn_caisse_history.setToolTip(tr("desks.caisse.recent_bons.daily_caisse.btn_history_tip"))
+
+    def _open_caisse_history_dialog(self) -> None:
+        dlg = _CashSessionsHistoryDialog(data_manager=self.data_manager, parent=self)
+        dlg.exec()
+
+    def _on_caisse_cycle_action_clicked(self) -> None:
+        if str(self._daily_status.get("status") or "").upper() == "OPEN":
+            self._open_close_caisse_dialog()
+        else:
+            self._open_morning_caisse_dialog()
+
+    def _open_morning_caisse_dialog(self) -> None:
+        suggested = float(self._daily_status.get("suggested_opening_amount") or 0.0)
+        dlg = _OpenCaisseDialog(suggested_amount=suggested, parent=self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        vals = dlg.get_values()
+        if (
+            self.data_manager is not None
+            and hasattr(self.data_manager, "cash_sessions")
+            and hasattr(self.data_manager.cash_sessions, "open_daily_caisse")
+        ):
+            ok, res = self.data_manager.cash_sessions.open_daily_caisse(
+                opening_amount=vals["opening_amount"],
+                notes=vals["notes"],
+            )
+            if not ok:
+                err_msg = res.get("message", "") if isinstance(res, dict) else str(res)
+                QMessageBox.warning(
+                    self,
+                    tr("desks.caisse.recent_bons.daily_caisse.open_dialog_title"),
+                    tr("desks.caisse.recent_bons.daily_caisse.err_open_failed", error=err_msg),
+                )
+                return
+        self.refresh_caisse_status()
+
+    def _open_close_caisse_dialog(self) -> None:
+        self.refresh_caisse_status()
+        session_id = self._daily_status.get("session_id")
+        if not session_id:
+            return
+        dlg = _CloseCaisseDialog(status=self._daily_status, parent=self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        vals = dlg.get_values()
+        if (
+            self.data_manager is not None
+            and hasattr(self.data_manager, "cash_sessions")
+            and hasattr(self.data_manager.cash_sessions, "close_daily_caisse")
+        ):
+            ok, res = self.data_manager.cash_sessions.close_daily_caisse(
+                cash_session_id=int(session_id),
+                hand_transfer_amount=vals["hand_transfer_amount"],
+                left_in_caisse=vals["left_in_caisse"],
+                notes=vals["notes"],
+            )
+            if not ok:
+                err_msg = res.get("message", "") if isinstance(res, dict) else str(res)
+                QMessageBox.warning(
+                    self,
+                    tr("desks.caisse.recent_bons.daily_caisse.close_dialog_title"),
+                    tr("desks.caisse.recent_bons.daily_caisse.err_close_failed", error=err_msg),
+                )
+                return
+        self.refresh_caisse_status()
 
     def select_bon_type(self, bond_type: str) -> None:
         norm = str(bond_type or "ALL").upper()
@@ -782,7 +1881,7 @@ class CaisseRecentBonsHub(QWidget):
             card.lbl_title.setText(tr(BON_TYPE_THEME[btype]["title_key"]))
             card.lbl_count.setText(tr("desks.caisse.recent_bons.card_count_label", count=len(subset)))
             card.lbl_total.setText(_fmt_money_rtl(total_ttc, "DA"))
-            if btype in ("BON_CREDIT", "BON_VERSEMENT", "BON_LIVRAISON") and rem_sum > 0.01:
+            if btype in ("BON_VERSEMENT", "BON_LIVRAISON") and rem_sum > 0.01:
                 card.lbl_sub.setText(tr("desks.caisse.recent_bons.card_sub_remaining", amount=_fmt_money_rtl(rem_sum, "DA")))
             else:
                 card.lbl_sub.setText(tr("desks.caisse.recent_bons.card_sub_pending", pending=pending_n, done=done_n))
@@ -935,12 +2034,13 @@ class CaisseRecentBonsHub(QWidget):
             it_st.setData(Qt.UserRole + 1, raw_st)
             self.table.setItem(row_idx, 8, it_st)
 
-            # 9. Direct 1-click Print button
+            # 9. Direct 1-click Print + Admin Cancel/Refund buttons
             act_box = QWidget()
             act_box.setObjectName("RecentBonPrintCell")
             act_box.setStyleSheet("QWidget#RecentBonPrintCell { background: transparent; }")
             a_lay = QHBoxLayout(act_box)
-            a_lay.setContentsMargins(6, 0, 6, 0)
+            a_lay.setContentsMargins(4, 0, 4, 0)
+            a_lay.setSpacing(4)
             a_lay.setAlignment(Qt.AlignCenter)
 
             btn_p = QPushButton(tr("desks.caisse.recent_bons.btn_row_print"))
@@ -949,15 +2049,15 @@ class CaisseRecentBonsHub(QWidget):
             btn_p.setIconSize(QSize(13, 13))
             btn_p.setCursor(Qt.PointingHandCursor)
             btn_p.setFixedHeight(30)
-            btn_p.setMinimumWidth(92)
+            btn_p.setMinimumWidth(82)
             btn_p.setStyleSheet("""
                 QPushButton#BtnRecentBonRowPrint {
                     background-color: #F0FDFA;
                     color: #0F766E;
                     border: 1.5px solid #0E7471;
                     border-radius: 6px;
-                    padding: 0 10px;
-                    font-size: 11.5px;
+                    padding: 0 8px;
+                    font-size: 11px;
                     font-weight: 700;
                 }
                 QPushButton#BtnRecentBonRowPrint:hover {
@@ -971,6 +2071,31 @@ class CaisseRecentBonsHub(QWidget):
             """)
             btn_p.clicked.connect(lambda _=False, b=bon: self._print_bon(b))
             a_lay.addWidget(btn_p)
+
+            if raw_st != "CANCELLED" and bon.get("Order_ID"):
+                btn_cancel = QPushButton()
+                btn_cancel.setObjectName("BtnRecentBonRowCancel")
+                btn_cancel.setIcon(get_duotone_icon("trash", 13))
+                btn_cancel.setIconSize(QSize(13, 13))
+                btn_cancel.setCursor(Qt.PointingHandCursor)
+                btn_cancel.setFixedSize(32, 30)
+                btn_cancel.setToolTip(tr("desks.caisse.recent_bons.btn_cancel_refund_tip"))
+                btn_cancel.setStyleSheet("""
+                    QPushButton#BtnRecentBonRowCancel {
+                        background-color: #FEF2F2;
+                        color: #DC2626;
+                        border: 1px solid #FCA5A5;
+                        border-radius: 6px;
+                        padding: 0px;
+                    }
+                    QPushButton#BtnRecentBonRowCancel:hover {
+                        background-color: #FEE2E2;
+                        border-color: #DC2626;
+                    }
+                """)
+                btn_cancel.clicked.connect(lambda _=False, b=bon: self._cancel_and_refund_bon(b))
+                a_lay.addWidget(btn_cancel)
+
             self.table.setCellWidget(row_idx, 9, act_box)
 
         shown_tot = sum(float(b.get("Total_Amount_TTC") or 0.0) for b in self._filtered_bons)
@@ -1006,6 +2131,57 @@ class CaisseRecentBonsHub(QWidget):
         self.btn_save_pdf.setToolTip("" if has_sel else tr("desks.caisse.recent_bons.btn_print_disabled_tip"))
         self.btn_view_items.setToolTip("" if has_sel else tr("desks.caisse.recent_bons.btn_items_disabled_tip"))
 
+    def _cancel_and_refund_bon(self, bon: Dict[str, Any]) -> None:
+        """Video 6: Admin-authorized soft-cancellation + refund for Caisse bon."""
+        order_id = bon.get("Order_ID")
+        if not order_id:
+            return
+        ord_num = str(bon.get("Order_Number") or f"#{order_id}")
+        paid_amt = float(bon.get("Amount_Paid_So_Far") or 0.0)
+        from .cashier_desk_view import AdminAuthModal
+
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=str(bon.get("Client_Name") or ""),
+            requested_credit=paid_amt,
+            credit_limit=0.0,
+            current_debt=0.0,
+            parent=self,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        reason, ok = QInputDialog.getText(
+            self,
+            tr("desks.caisse.recent_bons.cancel_reason_title"),
+            tr("desks.caisse.recent_bons.cancel_reason_prompt", order_num=ord_num),
+        )
+        if not ok:
+            return
+        reason_clean = str(reason or "").strip() or tr("desks.caisse.recent_bons.cancel_reason_default")
+        if not self.data_manager or not hasattr(self.data_manager, "bonds"):
+            return
+        try:
+            uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+            res = self.data_manager.bonds.cancel_paid_caisse_bon_and_refund(
+                order_id=int(order_id),
+                user_id=uid,
+                admin_user_id=getattr(modal, "authorized_admin_id", None) or uid,
+                reason=reason_clean,
+            )
+            refund_val = float((res or {}).get("refunded_amount") or 0.0)
+            QMessageBox.information(
+                self,
+                tr("desks.caisse.recent_bons.cancel_ok_title"),
+                tr("desks.caisse.recent_bons.cancel_ok_body", order_num=ord_num, refund=_fmt_money_rtl(refund_val, "DA")),
+            )
+            self.refresh_bons()
+            self.refresh_caisse_status()
+            p = self.parent()
+            if p is not None and hasattr(p, "refresh_queue"):
+                p.refresh_queue()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
+
     def _print_bon(self, bon: Dict[str, Any]) -> None:
         print_bon_directly(self.data_manager, bon, parent_widget=self)
 
@@ -1029,6 +2205,20 @@ class CaisseRecentBonsHub(QWidget):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight)
         for card in self.type_cards.values():
             card.apply_alignment(rtl)
+        self.decharges_card.apply_alignment(rtl)
+        self.la_caisse_card.apply_alignment(rtl)
+        align = (Qt.AlignRight if rtl else Qt.AlignLeft) | Qt.AlignAbsolute | Qt.AlignVCenter
+        for lbl in (
+            self.lbl_cap_opening,
+            self.lbl_val_opening,
+            self.lbl_cap_available,
+            self.lbl_val_available,
+            self.lbl_cap_hand_transfer,
+            self.lbl_val_hand_transfer,
+            self.lbl_cap_left_in_caisse,
+            self.lbl_val_left_in_caisse,
+        ):
+            lbl.setAlignment(align)
 
         self.txt_search.setPlaceholderText(tr("desks.caisse.recent_bons.search_placeholder"))
         self.btn_print_selected.setText(tr("desks.caisse.recent_bons.btn_print_selected"))
@@ -1050,8 +2240,10 @@ class CaisseRecentBonsHub(QWidget):
         ])
 
         if self._initialized:
+            self._render_caisse_indicators()
             self._update_type_cards()
             self._apply_filters()
         else:
+            self._render_caisse_indicators()
             self._update_type_cards()
             self._apply_filters()

@@ -59,6 +59,11 @@ class MainWindow(QMainWindow):
             u_id = self.current_user.get('User_ID') or self.current_user.get('id')
             if u_id:
                 active_user_id.set(u_id)
+        try:
+            from tools.mcp_control import get_mcp_controller
+            get_mcp_controller().attach_window(self, data_manager=self.data_manager)
+        except Exception:
+            pass
         # ---------------------
 
         # --- تحسين: تخزين الصفحات التي تم تحميلها فقط ---
@@ -78,6 +83,7 @@ class MainWindow(QMainWindow):
             14: "nav.bureaux",
             17: "nav.versement",
             18: "nav.paiement_livraison",
+            21: "nav.credit",
             19: "nav.treasury",
             20: "nav.decharges",
             15: "nav.sav",
@@ -90,6 +96,7 @@ class MainWindow(QMainWindow):
             15: "nav.tooltip_sav",
             17: "nav.tooltip_versement",
             18: "nav.tooltip_paiement_livraison",
+            21: "nav.tooltip_credit",
             19: "nav.tooltip_treasury",
         }
         self.button_tooltips = {
@@ -149,6 +156,7 @@ class MainWindow(QMainWindow):
                 14: "nav_appliance_workflow",
                 17: "nav_versement",
                 18: "nav_paiement_livraison",
+                21: "nav_credit",
                 19: "nav_treasury",
                 20: "nav_decharges",
                 15: "nav_sav",
@@ -345,6 +353,7 @@ class MainWindow(QMainWindow):
             (14, tr("nav.bureaux"), "barcode_scan"),
             (17, tr("nav.versement"), "kpi_wallet"),
             (18, tr("nav.paiement_livraison"), "truck_delivery"),
+            (21, tr("nav.credit"), "shield_admin"),
             (19, tr("nav.treasury"), "treasury"),
             (20, tr("nav.decharges"), "return_arrow"),
             (15, tr("nav.sav"), "wrench_sav"),
@@ -572,6 +581,7 @@ class MainWindow(QMainWindow):
             14: "nav_appliance_workflow",
             17: "nav_versement",
             18: "nav_paiement_livraison",
+            21: "nav_credit",
             19: "nav_treasury",
             20: "nav_decharges",
             15: "nav_sav",
@@ -621,7 +631,7 @@ class MainWindow(QMainWindow):
             self.close()
 
     def _init_placeholders(self):
-        for i in range(21):
+        for i in range(22):
             self.content_area.addWidget(QWidget())
 
     def has_permission(self, perm_key):
@@ -725,6 +735,8 @@ class MainWindow(QMainWindow):
                 widget.tabs.addTab(widget.tab_system_logs, get_duotone_icon("terminal_logs", 16), tr("settings.tabs.system_logs"))
             if self.has_permission("tab_set_pdf") and hasattr(widget, 'tab_pdf_config'):
                 widget.tabs.addTab(widget.tab_pdf_config, get_duotone_icon("pdf_doc", 16), tr("settings.tabs.pdf_config"))
+            if (self.has_permission("tab_set_system") or self.has_permission("tab_config")) and hasattr(widget, 'tab_mcp'):
+                widget.tabs.addTab(widget.tab_mcp, get_duotone_icon("settings", 16), tr("settings.tabs.mcp"))
 
         # --- 5. Users ---
         elif page_id == 5:
@@ -787,6 +799,11 @@ class MainWindow(QMainWindow):
             from .widgets.paiement_livraison import PaiementLivraisonTab
             widget = PaiementLivraisonTab(self.data_manager, current_user=self.current_user)
 
+        # --- 21. Crédit ---
+        elif page_id == 21:
+            from .widgets.credit import CreditTab
+            widget = CreditTab(self.data_manager, current_user=self.current_user)
+
         # --- 19. Trésorerie ---
         elif page_id == 19:
             from .widgets.treasury import TreasuryTab
@@ -831,6 +848,7 @@ class MainWindow(QMainWindow):
             14: "nav_appliance_workflow",
             17: "nav_versement",
             18: "nav_paiement_livraison",
+            21: "nav_credit",
             19: "nav_treasury",
             20: "nav_decharges",
             15: "nav_sav",

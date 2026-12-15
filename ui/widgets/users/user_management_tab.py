@@ -135,6 +135,13 @@ SYSTEM_PERMISSIONS = {
             "nav_paiement_livraison": "Accès au Paiement Livraison"
         }
     },
+    "13b. CREDIT": {
+        "label": "Crédit",
+        "icon": "fa5s.file-contract",
+        "perms": {
+            "nav_credit": "Accès aux Crédits Clients"
+        }
+    },
     "14. TRESORERIE": {
         "label": "Trésorerie & Caisse",
         "icon": "fa5s.coins",
@@ -167,6 +174,7 @@ PERM_GROUP_I18N_KEYS = {
     "11. SAV_WORKSPACE": "users.perm_groups.sav",
     "12. VERSEMENT": "users.perm_groups.versement",
     "13. PAIEMENT_LIVRAISON": "users.perm_groups.paiement_livraison",
+    "13b. CREDIT": "users.perm_groups.credit",
     "14. TRESORERIE": "users.perm_groups.treasury",
     "15. DECHARGES": "users.perm_groups.decharges",
 }

@@ -56,6 +56,7 @@ from PySide6.QtWidgets import (
 )
 from ui.widgets.flow_layout import FlowLayout
 from .bon_pdf_export import export_order_bon_to_pdf
+from .jijel_locations import JijelLocationPicker
 from .order_bons_dialog import OrderDeskBonsDialog
 from .order_client_dialog import OrderClientDialog
 from .order_payment_dialog import OrderPaymentConfirmationDialog
@@ -1197,7 +1198,7 @@ class OrderDeskWidget(QWidget):
         if not hasattr(self, "_session_bar") or self._session_bar is None:
             return
         rtl = is_rtl()
-        tab_pad = "4px 12px 4px 28px" if rtl else "4px 28px 4px 12px"
+        tab_pad = "4px 12px 4px 32px" if rtl else "4px 32px 4px 12px"
         self._session_bar.setStyleSheet(f"""
             QWidget#SessionTabsBar {{
                 background: transparent;
@@ -1534,6 +1535,7 @@ class OrderDeskWidget(QWidget):
         btn_refresh.setToolTip(tr("desks.order.btn_refresh_tooltip"))
         btn_refresh.clicked.connect(self.refresh_catalog)
         self.btn_refresh = btn_refresh
+        btn_refresh.setVisible(False)  # Avoid duplicate refresh CTA alongside tab-corner refresh
         layout.addWidget(btn_refresh)
 
         return panel
@@ -2002,10 +2004,6 @@ class OrderDeskWidget(QWidget):
         self.catalog_empty_state.setVisible(False)
         layout.addWidget(self.catalog_empty_state, 1)
 
-        # Delivery mode options bar directly below the stock catalog table
-        self.catalog_delivery_bar = self._create_catalog_delivery_bar()
-        layout.addWidget(self.catalog_delivery_bar)
-
         # Bottom summary information bar matching Stock & Magasin -> Stock Actuel
         self.catalog_bottom_bar = self._create_catalog_bottom_bar()
         layout.addWidget(self.catalog_bottom_bar)
@@ -2018,15 +2016,16 @@ class OrderDeskWidget(QWidget):
         bar.setStyleSheet("""
             QFrame#OrderCatalogDeliveryBar {
                 background-color: #F8FAFC;
-                border-top: 1px solid #E2E8F0;
+                border: 1px solid #E2E8F0;
+                border-radius: 7px;
             }
             QPushButton#BtnOrderWithDelivery, QPushButton#BtnOrderWithoutDelivery {
                 background-color: #FFFFFF;
                 color: #334155;
                 border: 1px solid #CBD5E1;
                 border-radius: 6px;
-                padding: 4px 12px;
-                font-size: 12px;
+                padding: 4px 10px;
+                font-size: 11.5px;
                 font-weight: 700;
             }
             QPushButton#BtnOrderWithDelivery:checked, QPushButton#BtnOrderWithoutDelivery:checked {
@@ -2035,12 +2034,16 @@ class OrderDeskWidget(QWidget):
                 border-color: #007572;
             }
         """)
-        lay = QHBoxLayout(bar)
-        lay.setContentsMargins(12, 6, 12, 6)
-        lay.setSpacing(8)
+        outer = QVBoxLayout(bar)
+        outer.setContentsMargins(8, 6, 8, 6)
+        outer.setSpacing(5)
+
+        lay = QHBoxLayout()
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
 
         self.lbl_delivery_bar_title = QLabel(tr("desks.order.delivery_bar_title"))
-        self.lbl_delivery_bar_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155; border: none; background: transparent;")
+        self.lbl_delivery_bar_title.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #334155; border: none; background: transparent;")
         lay.addWidget(self.lbl_delivery_bar_title)
 
         self.delivery_mode_group = QButtonGroup(self)
@@ -2050,7 +2053,7 @@ class OrderDeskWidget(QWidget):
         self.btn_with_delivery.setObjectName("BtnOrderWithDelivery")
         self.btn_with_delivery.setCheckable(True)
         self.btn_with_delivery.setCursor(Qt.PointingHandCursor)
-        self.btn_with_delivery.setFixedHeight(30)
+        self.btn_with_delivery.setFixedHeight(28)
         self.delivery_mode_group.addButton(self.btn_with_delivery, 1)
         lay.addWidget(self.btn_with_delivery)
 
@@ -2059,31 +2062,37 @@ class OrderDeskWidget(QWidget):
         self.btn_without_delivery.setCheckable(True)
         self.btn_without_delivery.setChecked(True)
         self.btn_without_delivery.setCursor(Qt.PointingHandCursor)
-        self.btn_without_delivery.setFixedHeight(30)
+        self.btn_without_delivery.setFixedHeight(28)
         self.delivery_mode_group.addButton(self.btn_without_delivery, 0)
         lay.addWidget(self.btn_without_delivery)
+        lay.addStretch(1)
+        outer.addLayout(lay)
+
+        summary_row = QHBoxLayout()
+        summary_row.setContentsMargins(0, 0, 0, 0)
+        summary_row.setSpacing(6)
 
         self.lbl_delivery_summary = QLabel("")
+        self.lbl_delivery_summary.setWordWrap(True)
         self.lbl_delivery_summary.setStyleSheet(
-            "font-size: 11.5px; font-weight: 700; color: #0F766E; "
+            "font-size: 11px; font-weight: 700; color: #0F766E; "
             "background-color: #CCFBF1; border: 1px solid #99F6E4; "
-            "border-radius: 6px; padding: 3px 10px;"
+            "border-radius: 5px; padding: 2px 8px;"
         )
         self.lbl_delivery_summary.setVisible(False)
-        lay.addWidget(self.lbl_delivery_summary)
+        summary_row.addWidget(self.lbl_delivery_summary, 1)
 
         self.btn_edit_delivery_details = QPushButton(tr("desks.order.btn_edit_delivery"))
         self.btn_edit_delivery_details.setCursor(Qt.PointingHandCursor)
-        self.btn_edit_delivery_details.setFixedHeight(28)
+        self.btn_edit_delivery_details.setFixedHeight(26)
         self.btn_edit_delivery_details.setStyleSheet(
-            "QPushButton { background: #FFFFFF; color: #0F766E; border: 1px solid #99F6E4; border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 700; }"
+            "QPushButton { background: #FFFFFF; color: #0F766E; border: 1px solid #99F6E4; border-radius: 5px; padding: 2px 8px; font-size: 11px; font-weight: 700; }"
             "QPushButton:hover { background: #F0FDFA; }"
         )
         self.btn_edit_delivery_details.setVisible(False)
         self.btn_edit_delivery_details.clicked.connect(lambda: self._open_delivery_details_dialog(force_reopen=True))
-        lay.addWidget(self.btn_edit_delivery_details)
-
-        lay.addStretch(1)
+        summary_row.addWidget(self.btn_edit_delivery_details)
+        outer.addLayout(summary_row)
 
         self.btn_with_delivery.clicked.connect(lambda: self._on_delivery_mode_selected(True))
         self.btn_without_delivery.clicked.connect(lambda: self._on_delivery_mode_selected(False))
@@ -2097,16 +2106,36 @@ class OrderDeskWidget(QWidget):
             self._open_delivery_details_dialog(force_reopen=False)
         else:
             sdata["delivery_details"] = None
+            if sdata.get("source") != "mobile":
+                sdata["delivery_address"] = ""
             self._sync_delivery_bar_from_session(self._active_session_id)
+
+    def _get_session_client_dossier_address(self, sdata: Dict[str, Any]) -> str:
+        cid = sdata.get("client_id")
+        if cid is not None:
+            for c in getattr(self, "_clients_cache", []):
+                if int(c.get("Client_ID") or 0) == int(cid):
+                    addr = str(c.get("Address") or "").strip()
+                    if addr:
+                        return addr
+        return str(sdata.get("client_address") or "").strip()
 
     def _open_delivery_details_dialog(self, force_reopen: bool = False) -> None:
         sdata = self._sessions.get(self._active_session_id)
         if not sdata:
             return
         existing = sdata.get("delivery_details")
-        dlg = OrderDeliveryDetailsDialog(existing_details=existing, parent=self)
+        dlg = OrderDeliveryDetailsDialog(
+            existing_details=existing,
+            client_address=self._get_session_client_dossier_address(sdata),
+            existing_delivery_address=str(sdata.get("delivery_address") or "").strip(),
+            parent=self,
+        )
         if dlg.exec() == QDialog.Accepted:
-            sdata["delivery_details"] = dlg.get_details()
+            details = dlg.get_details()
+            sdata["delivery_details"] = details
+            if details.get("delivery_address"):
+                sdata["delivery_address"] = details["delivery_address"]
         elif not existing and not force_reopen:
             sdata["delivery_details"] = None
         self._sync_delivery_bar_from_session(self._active_session_id)
@@ -2698,6 +2727,10 @@ class OrderDeskWidget(QWidget):
         tot_layout.addWidget(self.lbl_total)
         layout.addWidget(total_box)
 
+        # Delivery selector relocated into the cart panel directly above payment modes
+        self.catalog_delivery_bar = self._create_catalog_delivery_bar()
+        layout.addWidget(self.catalog_delivery_bar)
+
         # 5. Two-Step Checkout: Selectable Bon Type + Primary Confirm CTA
         mode_btn_qss = """
             QPushButton {
@@ -2794,7 +2827,13 @@ class OrderDeskWidget(QWidget):
             }
             QPushButton#BtnOrderPrimaryPay:hover { background-color: #0A5C59; }
             QPushButton#BtnOrderPrimaryPay:pressed { background-color: #084846; }
+            QPushButton#BtnOrderPrimaryPay:disabled {
+                background-color: #CBD5E1;
+                color: #64748B;
+            }
         """)
+        self.btn_confirm_order.setEnabled(False)
+        self.btn_confirm_order.setToolTip(tr("desks.order.msg_empty_cart_body"))
         self.btn_confirm_order.clicked.connect(self._confirm_active_order)
         layout.addWidget(self.btn_confirm_order)
         return panel
@@ -3293,6 +3332,23 @@ class OrderDeskWidget(QWidget):
     def _on_catalog_cell_double_clicked(self, row: int, col: int) -> None:
         if col == 7:
             self._open_price_tier_menu_for_row(row)
+            return
+        prod = None
+        if hasattr(self, "_catalog_filtered_items") and 0 <= row < len(self._catalog_filtered_items):
+            prod = self._catalog_filtered_items[row]
+        it_price = self.table.item(row, 7)
+        if not isinstance(prod, dict) and it_price is not None:
+            prod = it_price.data(Qt.UserRole)
+        if not isinstance(prod, dict):
+            return
+        it_avail = self.table.item(row, 6)
+        try:
+            avail = int(it_avail.text()) if it_avail is not None else int(prod.get("Available_Qty") or prod.get("Quantity_In_Stock") or 0)
+        except Exception:
+            avail = int(prod.get("Available_Qty") or prod.get("Quantity_In_Stock") or 0)
+        if avail <= 0:
+            return
+        self._add_product_to_session(self._active_session_id, prod)
 
     def _open_price_tier_menu_for_row(self, row: int) -> None:
         prod = None
@@ -4173,6 +4229,8 @@ class OrderDeskWidget(QWidget):
             return
         if session_id == self._active_session_id:
             self._refresh_cart_ui()
+            if any(float(it.get("unit_price_ttc") or 0.0) <= 0.0 for it in entries):
+                self._show_cart_price_error(tr("desks.order.warn_zero_price_line"))
         self._update_tab_label(session_id)
 
     def _resolve_session_client_name(self, client_id: Optional[int]) -> str:
@@ -4841,6 +4899,10 @@ class OrderDeskWidget(QWidget):
                 self.lbl_cart_count_pill.setText(tr("desks.order.cart_items_empty_badge"))
         if hasattr(self, "cart_stack"):
             self.cart_stack.setCurrentWidget(self.cart_table if cart else self.cart_empty_state)
+        if hasattr(self, "btn_confirm_order"):
+            has_cart = bool(cart)
+            self.btn_confirm_order.setEnabled(has_cart)
+            self.btn_confirm_order.setToolTip("" if has_cart else tr("desks.order.msg_empty_cart_body"))
         self._refresh_session_client_strip()
         self._adjust_cart_column_widths()
 
@@ -4893,6 +4955,10 @@ class OrderDeskWidget(QWidget):
             self.lbl_total.setText(_fmt_order_money(total_ttc, "DA"))
             if hasattr(self, "lbl_cart_count_pill"):
                 self.lbl_cart_count_pill.setText(tr("desks.order.cart_items_badge", lines=len(cart), qty=total_qty))
+            if hasattr(self, "btn_confirm_order"):
+                has_cart = bool(cart)
+                self.btn_confirm_order.setEnabled(has_cart)
+                self.btn_confirm_order.setToolTip("" if has_cart else tr("desks.order.msg_empty_cart_body"))
             self._update_tab_label(self._active_session_id)
 
     def _clear_current_cart(self) -> None:
@@ -5008,11 +5074,21 @@ class OrderDeskWidget(QWidget):
         client_id = int(client_info.get("client_id") or 1)
         client_label = str(client_info.get("client_name") or "").strip() or tr("desks.order.client_walkin")
         deliv_phone = str(client_info.get("client_phone") or "").strip() or None
-        deliv_addr = str(client_info.get("delivery_address") or "").strip() or None
+        deliv_det = sdata.get("delivery_details") or {}
+        deliv_mode = deliv_det.get("delivery_mode") or "WITHOUT_DELIVERY"
+        explicit_deliv_addr = str(deliv_det.get("delivery_address") or "").strip()
+        if deliv_mode == "WITH_DELIVERY":
+            deliv_addr = explicit_deliv_addr or str(client_info.get("delivery_address") or "").strip() or None
+        elif sdata.get("source") == "mobile":
+            deliv_addr = str(client_info.get("delivery_address") or "").strip() or None
+        else:
+            # Never auto-fill Clients.Address into delivery_address for Sans livraison desktop orders
+            deliv_addr = None
 
         sdata["client_id"] = client_id
         sdata["client_name"] = client_label
         sdata["client_phone"] = deliv_phone or ""
+        sdata["client_address"] = str(client_info.get("client_address") or "").strip()
         sdata["delivery_address"] = deliv_addr or ""
 
         user_id = 1
@@ -5031,8 +5107,6 @@ class OrderDeskWidget(QWidget):
         }
 
         try:
-            deliv_det = sdata.get("delivery_details") or {}
-            deliv_mode = deliv_det.get("delivery_mode") or "WITHOUT_DELIVERY"
             deliv_payer = deliv_det.get("delivery_cost_payer")
             deliv_sched_type = deliv_det.get("delivery_schedule_type")
             deliv_req_at = deliv_det.get("delivery_requested_at")
@@ -5465,14 +5539,24 @@ class OrderDeskWidget(QWidget):
 
 
 class OrderDeliveryDetailsDialog(QDialog):
-    """Modal dialog for configuring delivery payer and requested schedule (Date/Time or On-Call)."""
+    """Modal dialog for configuring delivery payer, destination, and requested schedule."""
 
-    def __init__(self, existing_details: Optional[Dict[str, Any]] = None, parent: Optional[QWidget] = None):
+    def __init__(
+        self,
+        existing_details: Optional[Dict[str, Any]] = None,
+        parent: Optional[QWidget] = None,
+        client_address: str = "",
+        existing_delivery_address: str = "",
+    ):
         super().__init__(parent)
         self._existing = dict(existing_details or {})
+        self._client_address = str(client_address or "").strip()
+        self._existing_delivery_address = str(
+            self._existing.get("delivery_address") or existing_delivery_address or ""
+        ).strip()
         self.setObjectName("OrderDeliveryDetailsDialog")
         self.setModal(True)
-        self.setMinimumWidth(440)
+        self.setMinimumWidth(460)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         self.setWindowTitle(tr("desks.order.delivery_dlg_title"))
         self.setStyleSheet("""
@@ -5527,13 +5611,17 @@ class OrderDeliveryDetailsDialog(QDialog):
         dt_row.setSpacing(10)
         lbl_date = QLabel(tr("desks.order.delivery_lbl_date"))
         self.date_edit = QDateEdit(QDate.currentDate())
+        self.date_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.date_edit.setCalendarPopup(True)
         self.date_edit.setDisplayFormat("yyyy-MM-dd")
+        self.date_edit.setMinimumWidth(135)
         self.date_edit.setMinimumHeight(34)
 
         lbl_time = QLabel(tr("desks.order.delivery_lbl_time"))
         self.time_edit = QTimeEdit(QTime.currentTime())
+        self.time_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.time_edit.setDisplayFormat("HH:mm")
+        self.time_edit.setMinimumWidth(100)
         self.time_edit.setMinimumHeight(34)
 
         dt_row.addWidget(lbl_date)
@@ -5562,6 +5650,33 @@ class OrderDeliveryDetailsDialog(QDialog):
         self.time_edit.setEnabled(not is_on_call)
         self.chk_on_call.toggled.connect(self._on_call_toggled)
         lay.addWidget(grp_sched)
+
+        # 2b. Per-order Delivery Destination (separate from Clients.Address)
+        grp_dest = QGroupBox(tr("desks.order.delivery_dest_group"))
+        lay_dest = QVBoxLayout(grp_dest)
+        lay_dest.setSpacing(6)
+        dest_top = QHBoxLayout()
+        self.location_picker = JijelLocationPicker(self)
+        self.txt_delivery_addr = self.location_picker.line_edit
+        self.txt_delivery_addr.setPlaceholderText(tr("desks.order.delivery_dest_ph"))
+        if self._existing_delivery_address:
+            self.txt_delivery_addr.setText(self._existing_delivery_address)
+        dest_top.addWidget(self.location_picker, 1)
+
+        self.btn_same_client_addr = QPushButton(tr("desks.order.delivery_same_client_addr"))
+        self.btn_same_client_addr.setCursor(Qt.PointingHandCursor)
+        self.btn_same_client_addr.setMinimumHeight(32)
+        self.btn_same_client_addr.setEnabled(bool(self._client_address))
+        self.btn_same_client_addr.setToolTip(self._client_address or tr("desks.order.delivery_no_client_addr_tip"))
+        self.btn_same_client_addr.setStyleSheet(
+            "QPushButton { background: #FFFFFF; color: #0F766E; border: 1px solid #99F6E4; border-radius: 6px; padding: 4px 10px; font-size: 11px; font-weight: 700; }"
+            "QPushButton:hover:enabled { background: #F0FDFA; }"
+            "QPushButton:disabled { color: #94A3B8; border-color: #E2E8F0; }"
+        )
+        self.btn_same_client_addr.clicked.connect(lambda: self.txt_delivery_addr.setText(self._client_address))
+        dest_top.addWidget(self.btn_same_client_addr)
+        lay_dest.addLayout(dest_top)
+        lay.addWidget(grp_dest)
 
         # 3. Optional delivery note
         self.txt_note = QLineEdit(str(self._existing.get("note") or ""))
@@ -5621,6 +5736,7 @@ class OrderDeliveryDetailsDialog(QDialog):
             "delivery_schedule_type": sched_type,
             "delivery_requested_at": req_at,
             "delivery_requested_display": req_disp,
+            "delivery_address": self.txt_delivery_addr.text().strip(),
             "note": note_txt,
             "delivery_notes_text": " | ".join(notes_parts),
         }

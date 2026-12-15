@@ -441,11 +441,20 @@ class QuickTransporterDialog(QDialog):
 
 
 class OrderDeliveryInfoDialog(QDialog):
-    """Structured modal displaying full delivery agreement details for a Bon in Sortie Magasin."""
+    """Structured modal displaying full delivery agreement details and transporter assignment."""
 
-    def __init__(self, order_data: Dict[str, Any], parent: Optional[QWidget] = None):
+    def __init__(
+        self,
+        order_data: Dict[str, Any],
+        parent: Optional[QWidget] = None,
+        data_manager=None,
+        transporters_cache: Optional[List[Dict[str, Any]]] = None,
+    ):
         super().__init__(parent)
         self.order_data = dict(order_data or {})
+        self.data_manager = data_manager
+        self._transporters_cache = list(transporters_cache or [])
+        self.transporter_updated = False
         self.setModal(True)
         self.setMinimumWidth(480)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
@@ -471,7 +480,7 @@ class OrderDeliveryInfoDialog(QDialog):
         d_payer = str(self.order_data.get("Delivery_Cost_Payer") or "").upper()
         d_sched = str(self.order_data.get("Delivery_Schedule_Type") or "").upper()
         d_req = str(self.order_data.get("Delivery_Requested_At") or "").strip()[:16]
-        d_addr = str(self.order_data.get("Delivery_Address") or "").strip()
+        d_addr = str(self.order_data.get("Delivery_Address") or "").strip() if is_with_deliv else ""
         d_phone = str(self.order_data.get("Delivery_Phone") or "").strip()
         d_notes = str(self.order_data.get("Delivery_Notes") or "").strip()
 
@@ -480,8 +489,8 @@ class OrderDeliveryInfoDialog(QDialog):
         client_val = f"{c_name} ({c_phone})" if c_phone else c_name
 
         mode_val = tr("desks.dispatch.deliv_yes") if is_with_deliv else tr("desks.dispatch.deliv_no")
-        addr_val = d_addr or "—"
-        if d_phone and d_phone not in addr_val:
+        addr_val = (d_addr or "—") if is_with_deliv else tr("desks.dispatch.sans_livraison")
+        if is_with_deliv and d_phone and d_phone not in addr_val:
             addr_val = f"{addr_val} • {d_phone}" if addr_val != "—" else d_phone
 
         if is_with_deliv:
@@ -521,17 +530,78 @@ class OrderDeliveryInfoDialog(QDialog):
             v_lbl.setStyleSheet(f"font-size: 12.5px; font-weight: 700; color: {color};")
             form.addRow(k_lbl, v_lbl)
 
+        # Inline Transporter selector inside dialog (eliminates permanent table-row QComboBox clutter)
+        self.cbo_transporter = QComboBox()
+        self.cbo_transporter.setFixedHeight(32)
+        self.cbo_transporter.setStyleSheet(INPUT_QSS)
+        self.cbo_transporter.addItem(tr("desks.dispatch_scan.transporter_none"), None)
+        cur_tid = self.order_data.get("Transporter_ID")
+        cur_tname = str(self.order_data.get("Transporter_Name") or "").strip()
+        cur_tphone = str(self.order_data.get("Transporter_Phone") or "").strip()
+        matched_idx = 0
+        for t_row in self._transporters_cache:
+            t_lbl = str(t_row.get("Full_Name") or "").strip()
+            t_ph = str(t_row.get("Phone") or "").strip()
+            if t_ph:
+                t_lbl = f"{t_lbl} ({t_ph})"
+            self.cbo_transporter.addItem(t_lbl, t_row)
+            idx = self.cbo_transporter.count() - 1
+            if cur_tid and t_row.get("Transporter_ID") == cur_tid:
+                matched_idx = idx
+            elif not matched_idx and cur_tname and str(t_row.get("Full_Name") or "").strip().lower() == cur_tname.lower():
+                matched_idx = idx
+        if matched_idx == 0 and cur_tname:
+            fb_lbl = f"{cur_tname} ({cur_tphone})" if cur_tphone else cur_tname
+            self.cbo_transporter.addItem(fb_lbl, {"Transporter_ID": cur_tid, "Full_Name": cur_tname, "Phone": cur_tphone})
+            matched_idx = self.cbo_transporter.count() - 1
+        self.cbo_transporter.setCurrentIndex(matched_idx)
+
+        k_tr = QLabel(tr("desks.dispatch.deliv_lbl_transporter"))
+        k_tr.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #475569;")
+        form.addRow(k_tr, self.cbo_transporter)
+
         root.addWidget(card)
 
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
+        if self.data_manager is not None and hasattr(self.data_manager, "bonds"):
+            self.btn_save_transporter = QPushButton(tr("desks.dispatch.btn_save_transporter"))
+            self.btn_save_transporter.setFixedHeight(34)
+            self.btn_save_transporter.setCursor(Qt.PointingHandCursor)
+            self.btn_save_transporter.setStyleSheet(PRIMARY_CTA_QSS)
+            self.btn_save_transporter.clicked.connect(self._save_and_close)
+            btn_row.addWidget(self.btn_save_transporter)
         btn_close = QPushButton(tr("desks.order_bons.btn_close"))
         btn_close.setFixedHeight(34)
         btn_close.setCursor(Qt.PointingHandCursor)
-        btn_close.setStyleSheet(PRIMARY_CTA_QSS)
+        btn_close.setStyleSheet(SLATE_OUTLINE_QSS if (self.data_manager is not None and hasattr(self.data_manager, "bonds")) else PRIMARY_CTA_QSS)
         btn_close.clicked.connect(self.accept)
         btn_row.addWidget(btn_close)
         root.addLayout(btn_row)
+
+    def _save_and_close(self) -> None:
+        order_id = self.order_data.get("Order_ID")
+        sel = self.cbo_transporter.currentData() if hasattr(self, "cbo_transporter") else None
+        t_id = sel.get("Transporter_ID") if isinstance(sel, dict) else None
+        t_name = str(sel.get("Full_Name") or "").strip() if isinstance(sel, dict) else None
+        t_phone = str(sel.get("Phone") or "").strip() if isinstance(sel, dict) else None
+        if order_id and self.data_manager and hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "assign_transporter_to_bon"):
+            try:
+                uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+                self.data_manager.bonds.assign_transporter_to_bon(
+                    order_id=int(order_id),
+                    transporter_id=t_id,
+                    transporter_name=t_name,
+                    transporter_phone=t_phone,
+                    user_id=uid,
+                    exit_bond_id=self.order_data.get("Exit_Bond_ID"),
+                    allow_clear=True,
+                )
+                self.transporter_updated = True
+            except Exception as err:
+                QMessageBox.warning(self, tr("common.error"), str(err))
+                return
+        self.accept()
 
 
 class DispatchBonScanDialog(QDialog):

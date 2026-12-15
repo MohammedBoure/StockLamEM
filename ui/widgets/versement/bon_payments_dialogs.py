@@ -297,6 +297,7 @@ class BonPaymentAddDialog(QDialog):
         self.lbl_date_lbl = QLabel()
         self.lbl_date_lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
         self.date_edit = QDateEdit()
+        self.date_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.date_edit.setCalendarPopup(True)
         self.date_edit.setDisplayFormat("yyyy-MM-dd")
         self.date_edit.setDate(QDate.currentDate())
@@ -632,6 +633,20 @@ class BonPaymentsManageDialog(QDialog):
         s_outer.addLayout(s_lay)
         root.addWidget(summary_card)
 
+        # Video 10: Immutable Financial History Banner (no inline edit/delete)
+        self.immutable_notice_banner = QFrame()
+        self.immutable_notice_banner.setObjectName("ImmutablePaymentsNotice")
+        self.immutable_notice_banner.setStyleSheet(
+            "QFrame#ImmutablePaymentsNotice { background-color: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 6px; }"
+            "QLabel { border: none; background: transparent; color: #1E40AF; font-size: 11.5px; font-weight: 600; }"
+        )
+        im_lay = QHBoxLayout(self.immutable_notice_banner)
+        im_lay.setContentsMargins(10, 6, 10, 6)
+        self.lbl_immutable_notice = QLabel(tr("versement.manage_dialog.immutable_notice"))
+        self.lbl_immutable_notice.setWordWrap(True)
+        im_lay.addWidget(self.lbl_immutable_notice, 1)
+        root.addWidget(self.immutable_notice_banner)
+
         # Payments Table
         self.table = QTableWidget(0, 6)
         self.table.setObjectName("BonPaymentsTable")
@@ -659,8 +674,8 @@ class BonPaymentsManageDialog(QDialog):
         hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(4, QHeaderView.Stretch)
         hdr.setSectionResizeMode(5, QHeaderView.Fixed)
-        self.table.setColumnWidth(5, 185)
-        self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
+        self.table.setColumnWidth(5, 110)
+        self.table.setColumnHidden(5, True)
         root.addWidget(self.table, 1)
 
         # Inline Quick Edit Card (hidden until user clicks Modifier on a row)
@@ -691,6 +706,7 @@ class BonPaymentsManageDialog(QDialog):
         self.edit_method.setMinimumWidth(145)
 
         self.edit_date = QDateEdit()
+        self.edit_date.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.edit_date.setCalendarPopup(True)
         self.edit_date.setDisplayFormat("yyyy-MM-dd")
         self.edit_date.setFixedHeight(36)
@@ -780,6 +796,8 @@ class BonPaymentsManageDialog(QDialog):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         self.setWindowTitle(self._custom_dialog_title or tr("versement.manage_dialog.default_title"))
         self.btn_add_payment.setText(tr("versement.manage_dialog.btn_add_payment"))
+        if hasattr(self, "lbl_immutable_notice"):
+            self.lbl_immutable_notice.setText(tr("versement.manage_dialog.immutable_notice"))
         self.table.setHorizontalHeaderLabels([
             tr("versement.manage_dialog.col_date"),
             tr("versement.manage_dialog.col_source"),
@@ -894,72 +912,15 @@ class BonPaymentsManageDialog(QDialog):
             a_lay = QHBoxLayout(action_cell)
             a_lay.setContentsMargins(6, 4, 6, 4)
             a_lay.setSpacing(6)
-            a_lay.setAlignment(Qt.AlignVCenter)
-
-            if entry.get("editable"):
-                btn_edit = QPushButton(tr("versement.manage_dialog.btn_row_edit"))
-                btn_edit.setObjectName("BtnDialogPaymentEdit")
-                btn_edit.setFixedHeight(28)
-                btn_edit.setCursor(Qt.PointingHandCursor)
-                btn_edit.setIcon(get_duotone_icon("edit", 14))
-                btn_edit.setIconSize(QSize(14, 14))
-                btn_edit.setStyleSheet(
-                    """
-                    QPushButton#BtnDialogPaymentEdit {
-                        background-color: #FFFFFF;
-                        border: 1px solid #CBD5E1;
-                        border-radius: 5px;
-                        color: #0F172A;
-                        font-size: 11px;
-                        font-weight: 600;
-                        padding: 0px 8px;
-                        min-height: 26px;
-                        max-height: 26px;
-                    }
-                    QPushButton#BtnDialogPaymentEdit:hover {
-                        border-color: #0E7471;
-                        color: #0E7471;
-                        background-color: #E6F4F1;
-                    }
-                    """
-                )
-                btn_edit.clicked.connect(lambda _=False, ent=entry: self._start_inline_edit(ent))
-                a_lay.addWidget(btn_edit)
-
-            if entry.get("deletable") and entry.get("payment_id"):
-                btn_del = QPushButton()
-                btn_del.setObjectName("BtnDialogPaymentDelete")
-                btn_del.setFixedSize(28, 28)
-                btn_del.setCursor(Qt.PointingHandCursor)
-                btn_del.setToolTip(tr("versement.manage_dialog.btn_row_del_tip"))
-                btn_del.setIcon(get_duotone_icon("trash", 14))
-                btn_del.setIconSize(QSize(14, 14))
-                btn_del.setStyleSheet(
-                    """
-                    QPushButton#BtnDialogPaymentDelete {
-                        background-color: #FFFFFF;
-                        border: 1px solid #FECACA;
-                        border-radius: 5px;
-                        padding: 0px;
-                        min-width: 26px;
-                        max-width: 26px;
-                        min-height: 26px;
-                        max-height: 26px;
-                    }
-                    QPushButton#BtnDialogPaymentDelete:hover { background-color: #FEE2E2; }
-                    """
-                )
-                btn_del.clicked.connect(lambda _=False, pid=int(entry["payment_id"]): self._delete_payment(pid))
-                a_lay.addWidget(btn_del)
-
-            a_lay.addStretch()
+            a_lay.setAlignment(Qt.AlignCenter)
+            lbl_locked = QLabel(tr("versement.manage_dialog.lbl_locked"))
+            lbl_locked.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748B;")
+            a_lay.addWidget(lbl_locked)
             self.table.setCellWidget(row_idx, 5, action_cell)
 
     def _on_row_double_clicked(self, row: int, _col: int) -> None:
-        if 0 <= row < len(self._payments):
-            entry = self._payments[row]
-            if entry.get("editable"):
-                self._start_inline_edit(entry)
+        # Video 10: Payments are immutable once recorded; double-clicking does not open inline edit.
+        return
 
     def _start_inline_edit(self, entry: Dict[str, Any]) -> None:
         self._editing_entry = dict(entry)

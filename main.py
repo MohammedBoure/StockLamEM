@@ -328,6 +328,33 @@ def stop_inventory_mobile_api():
         _mobile_order_session_bridge = None
 
 
+def start_mcp_control_server(data_manager, window):
+    """Attach the live MainWindow to StockLam's MCP server and auto-start if enabled in Settings."""
+    try:
+        from tools.mcp_control import get_mcp_controller
+
+        ctrl = get_mcp_controller()
+        ctrl.attach_window(window, data_manager=data_manager)
+        cfg = ctrl.reload_config()
+        if cfg.get("enabled", True):
+            ok, info = ctrl.start()
+            if ok:
+                logger.info("StockLam MCP Control & Vision server listening at %s", info)
+            else:
+                logger.warning("StockLam MCP server failed to start: %s", info)
+    except Exception:
+        logger.warning("Failed to initialize StockLam MCP control server.", exc_info=True)
+
+
+def stop_mcp_control_server():
+    try:
+        from tools.mcp_control import get_mcp_controller
+
+        get_mcp_controller().stop()
+    except Exception:
+        logger.warning("Failed to stop StockLam MCP control server.", exc_info=True)
+
+
 # =========================================================================
 # 4. الدالة الرئيسية (Main)
 # =========================================================================
@@ -376,6 +403,7 @@ def main():
     app.setApplicationName(branding.get_app_name())
     app.setOrganizationName(branding.get_organization_name())
     app.aboutToQuit.connect(stop_inventory_mobile_api)
+    app.aboutToQuit.connect(stop_mcp_control_server)
 
     # --- منع تشغيل البرنامج مرتين (Single Instance) ---
     lock_file_path = os.path.join(QDir.tempPath(), branding.get_lock_file_name())
@@ -460,6 +488,7 @@ def main():
         window = MainWindow(data_manager, current_user, connection_error)
         if data_manager and not connection_error:
             start_inventory_mobile_api(data_manager, window)
+        start_mcp_control_server(data_manager, window)
         window.showMaximized()
 
         exit_code = app.exec()

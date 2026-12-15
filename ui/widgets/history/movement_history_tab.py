@@ -166,17 +166,21 @@ class MovementHistoryTab(QWidget):
         filter_layout = FlowLayout(margin=0, h_spacing=8, v_spacing=8)
 
         self.date_from = QDateEdit(QDate.currentDate().addYears(-1))
+        self.date_from.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.date_from.setCalendarPopup(True)
         self.date_from.setDisplayFormat("yyyy-MM-dd")
-        self.date_from.setFixedWidth(115)
+        self.date_from.setMinimumWidth(148)
+        self.date_from.setMaximumWidth(180)
         self.date_from.setFixedHeight(36)
         self.date_from.setEnabled(True)
         self.date_from.dateChanged.connect(self.reset_and_reload)
 
         self.date_to = QDateEdit(QDate.currentDate())
+        self.date_to.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.date_to.setCalendarPopup(True)
         self.date_to.setDisplayFormat("yyyy-MM-dd")
-        self.date_to.setFixedWidth(115)
+        self.date_to.setMinimumWidth(148)
+        self.date_to.setMaximumWidth(180)
         self.date_to.setFixedHeight(36)
         self.date_to.setEnabled(True)
         self.date_to.dateChanged.connect(self.reset_and_reload)
@@ -187,10 +191,6 @@ class MovementHistoryTab(QWidget):
         self._movement_filter_items = [
             ("history.tab.filter_all", None, "filter"),
             ("history.tab.filter_purchase_receive", "Purchase_Receive", "receipt_in"),
-            ("history.tab.filter_patient_test", "Patient_Test", "consumption"),
-            ("history.tab.filter_qc_run", "QC_Run", "shield_admin"),
-            ("history.tab.filter_calibration", "Calibration", "settings"),
-            ("history.tab.filter_open_pack", "Open_Pack", "box_product"),
             ("history.tab.filter_adjustment", "Adjustment", "edit"),
             ("history.tab.filter_waste", "Waste", "waste_bin"),
             ("history.tab.filter_transfer", "Transfer", "transfer_arrows"),
@@ -213,7 +213,7 @@ class MovementHistoryTab(QWidget):
         self.search_input = BarcodeLineEdit()
         self.search_input.setObjectName("UnifiedTraceSearchInput")
         self.search_input.setFixedHeight(36)
-        self.search_input.setMinimumWidth(180)
+        self.search_input.setMinimumWidth(340)
         self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.search_input.setClearButtonEnabled(True)
         self.search_input.setStyleSheet(
@@ -302,6 +302,7 @@ class MovementHistoryTab(QWidget):
         header = self.table.horizontalHeader()
         header.setMinimumSectionSize(80)
         header.setSectionResizeMode(QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(9, QHeaderView.Stretch)
         header.setStretchLastSection(False)
         self.table.setColumnHidden(self.PROFIT_COL, True)
 
@@ -514,13 +515,16 @@ class MovementHistoryTab(QWidget):
                 qty = float(mov.get("Qty_Change", 0) or 0)
             except (TypeError, ValueError):
                 qty = 0
+            qty_txt = f"+{format_quantity(qty)}" if qty > 0 else format_quantity(qty)
+            qty_color = "#15803D" if qty > 0 else ("#B91C1C" if qty < 0 else "#475569")
             self.table.setItem(
                 row,
                 5,
                 item(
-                    format_quantity(qty),
+                    qty_txt,
                     Qt.AlignCenter,
-                    "#c0392b" if qty < 0 else "#27ae60",
+                    qty_color,
+                    font=QFont("Segoe UI", 9, QFont.Bold),
                 ),
             )
 

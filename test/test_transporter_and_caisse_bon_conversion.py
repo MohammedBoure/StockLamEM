@@ -369,7 +369,8 @@ def test_dispatch_desk_filters_and_displays_transporter(qapp):
     # Completed Bon Rouge appears under Complétés / Tous
     desk.btn_status_completed.click()
     assert desk.table.rowCount() == 1
-    assert "Amine Transport" in desk.table.item(0, 6).text()
+    assert desk.table.item(0, 6).text() == "Sans livraison"
+    assert "Amine Transport" in desk.table.item(0, 7).text()
 
     desk.txt_order_search.setText("Amine Transport")
     assert desk.table.rowCount() == 1

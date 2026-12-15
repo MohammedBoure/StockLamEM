@@ -4,6 +4,12 @@
 from PySide6.QtCore import QPoint, QRect, QSize, Qt
 from PySide6.QtWidgets import QLayout, QSizePolicy
 
+try:
+    from shiboken6 import isValid as _is_qt_valid
+except ImportError:
+    def _is_qt_valid(obj) -> bool:
+        return obj is not None
+
 
 class FlowLayout(QLayout):
     """Layout that arranges child items horizontally and wraps onto new rows when needed."""
@@ -17,9 +23,27 @@ class FlowLayout(QLayout):
         self._item_list = []
 
     def __del__(self):
-        item = self.takeAt(0)
-        while item:
+        try:
             item = self.takeAt(0)
+            while item:
+                item = self.takeAt(0)
+        except RuntimeError:
+            pass
+
+    def _live_items(self):
+        """Returns alive QLayoutItems and prunes any C++-deleted items from _item_list."""
+        alive = []
+        for item in self._item_list:
+            if item is None or not _is_qt_valid(item):
+                continue
+            try:
+                _ = item.isEmpty()
+                alive.append(item)
+            except RuntimeError:
+                continue
+        if len(alive) != len(self._item_list):
+            self._item_list = alive
+        return alive
 
     def addItem(self, item):
         self._item_list.append(item)
@@ -65,10 +89,13 @@ class FlowLayout(QLayout):
 
     def minimumSize(self):
         size = QSize()
-        for item in self._item_list:
-            if item.isEmpty():
+        for item in self._live_items():
+            try:
+                if item.isEmpty():
+                    continue
+                size = size.expandedTo(item.minimumSize())
+            except RuntimeError:
                 continue
-            size = size.expandedTo(item.minimumSize())
         margins = self.contentsMargins()
         size += QSize(margins.left() + margins.right(), margins.top() + margins.bottom())
         return size
@@ -87,10 +114,13 @@ class FlowLayout(QLayout):
         v_space = self.verticalSpacing()
         is_rtl = self._is_rtl()
 
-        for item in self._item_list:
-            if item.isEmpty():
+        for item in self._live_items():
+            try:
+                if item.isEmpty():
+                    continue
+                item_size = item.sizeHint()
+            except RuntimeError:
                 continue
-            item_size = item.sizeHint()
             next_x = x + item_size.width() + h_space
             if next_x - h_space > effective_rect.right() and line_height > 0:
                 x = effective_rect.x()
@@ -103,7 +133,10 @@ class FlowLayout(QLayout):
                     item_x = effective_rect.right() - (x - effective_rect.x()) - item_size.width() + 1
                 else:
                     item_x = x
-                item.setGeometry(QRect(QPoint(item_x, y), item_size))
+                try:
+                    item.setGeometry(QRect(QPoint(item_x, y), item_size))
+                except RuntimeError:
+                    continue
 
             x = next_x
             line_height = max(line_height, item_size.height())

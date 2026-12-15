@@ -199,6 +199,7 @@ class OrderPaymentConfirmationDialog(QDialog):
         s_lay.addWidget(self.lbl_client_summary)
         s_lay.addStretch()
         self.lbl_total_summary = QLabel(f"{format_money(self._total_ttc)} DA")
+        self.lbl_total_summary.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.lbl_total_summary.setStyleSheet("font-size: 13px; font-weight: 800; color: #007572;")
         s_lay.addWidget(self.lbl_total_summary)
         layout.addWidget(summary_frame)

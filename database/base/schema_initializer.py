@@ -157,6 +157,7 @@ _ALL_PERMISSIONS = [
     "STOCK_SCRAP_DECOMMISSION",
     "nav_versement",
     "nav_paiement_livraison",
+    "nav_credit",
     "nav_treasury",
     "tab_treasury_journal",
     "tab_treasury_balances",

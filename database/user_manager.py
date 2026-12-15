@@ -93,6 +93,7 @@ class UserManager:
             "STOCK_SCRAP_DECOMMISSION": True,
             "nav_versement": True,
             "nav_paiement_livraison": True,
+            "nav_credit": True,
             "nav_treasury": True,
             "tab_treasury_journal": True,
             "tab_treasury_balances": True,

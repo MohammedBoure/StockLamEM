@@ -245,8 +245,8 @@ class BondQueriesAndPaymentsMixin:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
                 self._ensure_transporter_schema(cursor, conn)
-                if hasattr(self, "_ensure_order_delivery_schema"):
-                    self._ensure_order_delivery_schema(cursor, conn)
+                if hasattr(self, "_ensure_delivery_details_schema"):
+                    self._ensure_delivery_details_schema(cursor)
                 status_filter = (
                     """
                     o.Status IN (
@@ -406,6 +406,7 @@ class BondQueriesAndPaymentsMixin:
         try:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
+                self._ensure_transporter_schema(cursor, conn)
                 cursor.execute(
                     """
                     SELECT
@@ -414,6 +415,10 @@ class BondQueriesAndPaymentsMixin:
                         COALESCE(c.Phone, '') AS Client_Phone,
                         o.Bond_Type, o.Total_Amount_HT, o.Total_Amount_TTC,
                         o.Status, o.Order_Date, o.Delivery_Address, o.Delivery_Phone,
+                        COALESCE(o.Delivery_Mode, 'WITHOUT_DELIVERY') AS Delivery_Mode,
+                        o.Transporter_ID,
+                        COALESCE(t.Full_Name, o.Transporter_Name, '') AS Transporter_Name,
+                        COALESCE(t.Phone, o.Transporter_Phone, '') AS Transporter_Phone,
                         i.Invoice_ID, i.Invoice_No, i.Invoice_Date, i.Payment_Method,
                         COALESCE(i.Amount_Paid_Cash, 0.00) AS Amount_Paid_Cash,
                         COALESCE(i.Amount_Paid_Card, 0.00) AS Amount_Paid_Card,
@@ -430,6 +435,7 @@ class BondQueriesAndPaymentsMixin:
                         ), 0) AS Subsequent_Count
                     FROM Sales_Orders_Theoretical o
                     LEFT JOIN Clients c ON o.Client_ID = c.Client_ID
+                    LEFT JOIN Transporters t ON o.Transporter_ID = t.Transporter_ID
                     LEFT JOIN Sales_Invoices i ON o.Order_ID = i.Order_ID AND i.Status != 'Cancelled'
                     WHERE o.Bond_Type = %s
                       AND o.Status != 'CANCELLED'
@@ -458,7 +464,7 @@ class BondQueriesAndPaymentsMixin:
                 has_wallet = 1 if paid_wallet > 0.009 else 0
                 pay_count = sub_count + has_initial + has_wallet
 
-                if total_ttc > 0.0 and remaining <= 0.01:
+                if remaining <= 0.01:
                     pay_state = "PAID"
                 elif total_paid > 0.01:
                     pay_state = "PARTIAL"
@@ -471,6 +477,8 @@ class BondQueriesAndPaymentsMixin:
                 item["Remaining_Amount"] = remaining
                 item["Payments_Count"] = pay_count
                 item["Payment_State"] = pay_state
+                item["Transporter_Name"] = str(item.get("Transporter_Name") or "").strip()
+                item["Transporter_Phone"] = str(item.get("Transporter_Phone") or "").strip()
 
                 if sf == "UNPAID_PARTIAL" and pay_state == "PAID":
                     continue
@@ -486,6 +494,8 @@ class BondQueriesAndPaymentsMixin:
                             "Client_Name",
                             "Client_Phone",
                             "Delivery_Address",
+                            "Transporter_Name",
+                            "Transporter_Phone",
                         )
                     ).lower()
                     if q not in haystack:

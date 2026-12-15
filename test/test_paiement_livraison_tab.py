@@ -237,15 +237,13 @@ class TestPaiementLivraisonTab(unittest.TestCase):
             order_id=201,
             dialog_title="Gérer les Paiements du Bon de Livraison",
         )
+        self.assertEqual(mgr_dlg.table.rowCount(), 1)
+        self.assertTrue(mgr_dlg.edit_card.isHidden())
+        self.assertTrue(mgr_dlg.table.isColumnHidden(5))
         row0 = mgr_dlg.table.cellWidget(0, 5)
-        edit_btn = next(b for b in row0.findChildren(QPushButton) if b.text() == "Modifier")
-        edit_btn.click()
-        app.processEvents()
-
-        mgr_dlg.edit_amount.setValue(50000.0)
-        mgr_dlg.btn_save_edit.click()
-        app.processEvents()
-        self.assertEqual(dm.bonds.update_bon_payment.call_args.kwargs["new_amount"], Decimal("50000.00"))
+        self.assertEqual(row0.findChildren(QPushButton), [])
+        self.assertFalse(mgr_dlg.immutable_notice_banner.isHidden())
+        dm.bonds.update_bon_payment.assert_not_called()
         mgr_dlg.deleteLater()
 
     def test_backend_bon_livraison_cod_completion_without_client_debt_mutation(self):

@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -71,7 +72,8 @@ class DechargeCreateDialog(QDialog):
         self.result_data: Optional[Dict[str, Any]] = None
 
         self.setModal(True)
-        self.resize(520, 460)
+        self.setMinimumSize(520, 560)
+        self.resize(560, 580)
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
@@ -249,6 +251,8 @@ class DechargeCreateDialog(QDialog):
         row_meta = QHBoxLayout()
         row_meta.setSpacing(8)
         self.dt_date = QDateEdit(QDate.currentDate())
+        self.dt_date.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.dt_date.setMinimumWidth(148)
         self.dt_date.setCalendarPopup(True)
         self.dt_date.setDisplayFormat("yyyy-MM-dd")
         self.txt_ref = QLineEdit()
@@ -514,17 +518,19 @@ class DechargesTab(QWidget):
         fl = FlowLayout(flt_card, margin=10, h_spacing=8, v_spacing=8)
 
         self.dt_from = QDateEdit(QDate.currentDate().addMonths(-1))
+        self.dt_from.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.dt_from.setCalendarPopup(True)
         self.dt_from.setDisplayFormat("yyyy-MM-dd")
         self.dt_from.setFixedHeight(34)
-        self.dt_from.setMinimumWidth(116)
+        self.dt_from.setMinimumWidth(148)
         self.dt_from.dateChanged.connect(self.refresh_data)
 
         self.dt_to = QDateEdit(QDate.currentDate())
+        self.dt_to.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.dt_to.setCalendarPopup(True)
         self.dt_to.setDisplayFormat("yyyy-MM-dd")
         self.dt_to.setFixedHeight(34)
-        self.dt_to.setMinimumWidth(116)
+        self.dt_to.setMinimumWidth(148)
         self.dt_to.dateChanged.connect(self.refresh_data)
 
         self.cbo_type_filter = QComboBox()
@@ -616,7 +622,42 @@ class DechargesTab(QWidget):
         hdr_tbl.setSectionResizeMode(7, QHeaderView.Fixed)
         self.table.setColumnWidth(7, 96)
         self.table.setMinimumHeight(180)
-        root.addWidget(self.table, 1)
+
+        self.empty_state = QFrame()
+        self.empty_state.setObjectName("DechargesEmptyState")
+        self.empty_state.setStyleSheet(
+            "QFrame#DechargesEmptyState { background-color: #FFFFFF; border: 1px dashed #CBD5E1; border-radius: 8px; }"
+            "QFrame#DechargesEmptyState QLabel { border: none; background: transparent; }"
+        )
+        es_lay = QVBoxLayout(self.empty_state)
+        es_lay.setAlignment(Qt.AlignCenter)
+        es_lay.setSpacing(8)
+        es_ic = QLabel()
+        es_ic.setAlignment(Qt.AlignCenter)
+        es_ic.setPixmap(get_duotone_icon("waste_bin", 36).pixmap(36, 36))
+        es_lay.addWidget(es_ic)
+        self.es_title = QLabel(tr("decharges.empty_title"))
+        self.es_title.setAlignment(Qt.AlignCenter)
+        self.es_title.setStyleSheet("font-size: 14px; font-weight: 800; color: #0F172A;")
+        es_lay.addWidget(self.es_title)
+        self.es_desc = QLabel(tr("decharges.empty_desc"))
+        self.es_desc.setAlignment(Qt.AlignCenter)
+        self.es_desc.setStyleSheet("font-size: 12px; color: #64748B;")
+        es_lay.addWidget(self.es_desc)
+        self.btn_empty_reset = QPushButton(tr("decharges.btn_empty_reset"))
+        self.btn_empty_reset.setFixedHeight(34)
+        self.btn_empty_reset.setCursor(Qt.PointingHandCursor)
+        self.btn_empty_reset.setStyleSheet(
+            "QPushButton { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:6px; color:#334155; font-size:12px; font-weight:700; padding:0 14px; }"
+            "QPushButton:hover { background:#F8FAFC; border-color:#94A3B8; }"
+        )
+        self.btn_empty_reset.clicked.connect(self._reset_filters)
+        es_lay.addWidget(self.btn_empty_reset, alignment=Qt.AlignCenter)
+
+        self.table_stack = QStackedWidget()
+        self.table_stack.addWidget(self.table)
+        self.table_stack.addWidget(self.empty_state)
+        root.addWidget(self.table_stack, 1)
 
     def _apply_kpi_grid(self, two_by_two: bool) -> None:
         if getattr(self, "_kpi_is_2x2", None) == two_by_two:
@@ -698,8 +739,28 @@ class DechargesTab(QWidget):
             tr("decharges.col_amount"),
             tr("decharges.col_action"),
         ])
+        if hasattr(self, "es_title"):
+            self.es_title.setText(tr("decharges.empty_title"))
+        if hasattr(self, "es_desc"):
+            self.es_desc.setText(tr("decharges.empty_desc"))
+        if hasattr(self, "btn_empty_reset"):
+            self.btn_empty_reset.setText(tr("decharges.btn_empty_reset"))
         if hasattr(self, "_rows"):
             self._render_table_rows()
+
+    def _reset_filters(self) -> None:
+        self.dt_from.blockSignals(True)
+        self.dt_to.blockSignals(True)
+        self.dt_from.setDate(QDate.currentDate().addMonths(-1))
+        self.dt_to.setDate(QDate.currentDate())
+        self.dt_from.blockSignals(False)
+        self.dt_to.blockSignals(False)
+        if self.cbo_type_filter.count() > 0:
+            self.cbo_type_filter.setCurrentIndex(0)
+        if self.cbo_src_filter.count() > 0:
+            self.cbo_src_filter.setCurrentIndex(0)
+        self.txt_search.clear()
+        self.refresh_data()
 
     def _sync_source_filter(self) -> None:
         if not hasattr(self, "cbo_src_filter"):
@@ -760,6 +821,8 @@ class DechargesTab(QWidget):
 
     def _render_table_rows(self) -> None:
         rows = self._rows
+        if hasattr(self, "table_stack"):
+            self.table_stack.setCurrentWidget(self.table if rows else self.empty_state)
         self.table.setRowCount(0)
         bold = QFont("Segoe UI", 9.5, QFont.Bold)
         for r_idx, r in enumerate(rows):

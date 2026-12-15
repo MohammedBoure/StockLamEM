@@ -180,7 +180,17 @@ def export_order_bon_to_pdf(
     badge_code = str(type_cfg.get("badge_code") or "").strip().upper()
     client_name = str(full_order.get("Client_Name") or doc_tr("pdf_docs.default_client", doc_lang))
     client_phone = str(full_order.get("Client_Phone") or "")
-    delivery_addr = str(full_order.get("Delivery_Address") or "")
+    d_mode = str(full_order.get("Delivery_Mode") or "").upper()
+    d_payer = str(full_order.get("Delivery_Cost_Payer") or "").upper()
+    delivery_addr = str(full_order.get("Delivery_Address") or "") if d_mode == "WITH_DELIVERY" else ""
+    if d_mode == "WITH_DELIVERY":
+        delivery_mode_badge = (
+            doc_tr("pdf_docs.delivery_with_store_paid", doc_lang)
+            if d_payer == "MAGASIN"
+            else doc_tr("pdf_docs.delivery_with_client_paid", doc_lang)
+        )
+    else:
+        delivery_mode_badge = doc_tr("pdf_docs.delivery_none", doc_lang)
     raw_date = str(full_order.get("Order_Date") or datetime.now().strftime("%Y-%m-%d %H:%M"))
     total_ttc = float(full_order.get("Total_Amount_TTC") or full_order.get("total_ttc") or 0.0)
     paid_so_far = float(full_order.get("Amount_Paid_So_Far") or 0.0)
@@ -248,7 +258,11 @@ def export_order_bon_to_pdf(
 
         c_col0 = max(40.0, metrics["avail_w"] * 0.56 - 2 * pad)
         c_col1 = max(40.0, metrics["avail_w"] * 0.44 - 2 * pad)
-        addr_cell_txt = f"{doc_tr('pdf_docs.delivery', doc_lang)} {delivery_addr or '—'}" if type_cfg.get("show_delivery_address", True) else ""
+        if type_cfg.get("show_delivery_address", True):
+            addr_detail = f"{delivery_mode_badge}  •  {delivery_addr}" if delivery_addr else delivery_mode_badge
+            addr_cell_txt = f"{doc_tr('pdf_docs.delivery', doc_lang)} {addr_detail}"
+        else:
+            addr_cell_txt = ""
         type_cell_txt = f"{badge_code}  •  {doc_title}" if badge_code else doc_title
         client_card_rows = [
             [
@@ -527,7 +541,17 @@ def export_exit_bon_to_pdf(
     order_num = str(order_data.get("Order_Number") or f"#{order_data.get('Order_ID', 0)}")
     client_name = str(order_data.get("Client_Name") or doc_tr("pdf_docs.default_client", doc_lang))
     client_phone = str(order_data.get("Client_Phone") or "")
-    delivery_addr = str(order_data.get("Delivery_Address") or "")
+    d_mode = str(order_data.get("Delivery_Mode") or "").upper()
+    d_payer = str(order_data.get("Delivery_Cost_Payer") or "").upper()
+    delivery_addr = str(order_data.get("Delivery_Address") or "") if d_mode == "WITH_DELIVERY" else ""
+    if d_mode == "WITH_DELIVERY":
+        delivery_mode_badge = (
+            doc_tr("pdf_docs.delivery_with_store_paid", doc_lang)
+            if d_payer == "MAGASIN"
+            else doc_tr("pdf_docs.delivery_with_client_paid", doc_lang)
+        )
+    else:
+        delivery_mode_badge = doc_tr("pdf_docs.delivery_none", doc_lang)
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
 
     path = output_path or _resolve_save_path(
@@ -602,7 +626,11 @@ def export_exit_bon_to_pdf(
                 ),
             ],
             [
-                make_paragraph(f"{doc_tr('pdf_docs.delivery_address', doc_lang)} {delivery_addr or '—'}", styles["body"], max_width_pt=c_col0),
+                make_paragraph(
+                    f"{doc_tr('pdf_docs.delivery_address', doc_lang)} {(f'{delivery_mode_badge}  •  {delivery_addr}' if delivery_addr else delivery_mode_badge)}",
+                    styles["body"],
+                    max_width_pt=c_col0,
+                ),
                 make_paragraph("", styles["body"], max_width_pt=c_col1),
             ],
         ]

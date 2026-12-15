@@ -36,6 +36,7 @@ from .local_settings import LocalSettingsStore
 from .system_logs_tab import SystemLogsTab
 from .lab_info_tab import LabInfoTab
 from .auto_backup_tab import AutoBackupTab
+from .mcp_settings_tab import McpSettingsTab
 
 logging.basicConfig(
     level=logging.INFO,
@@ -156,6 +157,7 @@ class SettingsTab(QWidget):
         self._setup_pdf_launcher()
 
         self.tab_system_logs = SystemLogsTab(self.data_manager) if self.data_manager else QWidget()
+        self.tab_mcp = McpSettingsTab(parent=self)
 
         self._populate_language_combos()
         self.combo_language.currentIndexChanged.connect(self._on_top_language_changed)
@@ -579,6 +581,7 @@ class SettingsTab(QWidget):
             (getattr(self, "tab_system", None), "settings.tabs.system"),
             (getattr(self, "tab_system_logs", None), "settings.tabs.system_logs"),
             (getattr(self, "tab_pdf_config", None), "settings.tabs.pdf_config"),
+            (getattr(self, "tab_mcp", None), "settings.tabs.mcp"),
         )
         for widget, key in tab_keys:
             if widget is not None:
@@ -679,6 +682,11 @@ class SettingsTab(QWidget):
         # Read the laboratory settings from tab_lab_info
         if hasattr(self, 'tab_lab_info'):
             self.settings.update(self.tab_lab_info.get_settings())
+        if hasattr(self, 'tab_mcp'):
+            try:
+                self.tab_mcp.save_and_apply()
+            except Exception as mcp_err:
+                logging.warning(f"Could not save MCP settings: {mcp_err}")
 
         self.settings["db_host"] = self.txt_db_host.text()
         self.settings["db_port"] = self.spin_db_port.value()

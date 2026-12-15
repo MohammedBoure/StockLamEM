@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QBoxLayout,
     QButtonGroup,
+    QComboBox,
     QDialog,
     QFrame,
     QGridLayout,
@@ -336,6 +337,16 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self.txt_search.textChanged.connect(self._apply_filters)
         self._tb_lay.addWidget(self.txt_search, 1)
 
+        if self.bond_type == "BON_LIVRAISON":
+            self.cbo_transporter_filter = QComboBox()
+            self.cbo_transporter_filter.setObjectName("FilterTransporterCombo")
+            self.cbo_transporter_filter.setFixedHeight(36)
+            self.cbo_transporter_filter.setMinimumWidth(180)
+            self.cbo_transporter_filter.addItem(tr("versement.workspace.filter_all_transporters"), "__ALL__")
+            self.cbo_transporter_filter.addItem(tr("versement.workspace.filter_no_transporter"), "__NONE__")
+            self.cbo_transporter_filter.currentIndexChanged.connect(self._apply_filters)
+            self._tb_lay.addWidget(self.cbo_transporter_filter)
+
         chips_row = QHBoxLayout()
         chips_row.setContentsMargins(0, 0, 0, 0)
         chips_row.setSpacing(6)
@@ -522,12 +533,17 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self.lbl_kpi_rem_title.setText(tr("versement.workspace.kpi_rem"))
 
         self.txt_search.setPlaceholderText(tr("versement.workspace.search_placeholder"))
+        col3_header = (
+            tr("versement.workspace.col_transporter")
+            if self.bond_type == "BON_LIVRAISON"
+            else tr("versement.workspace.col_invoice")
+        )
         self.bons_table.setHorizontalHeaderLabels(
             [
                 tr("versement.workspace.col_bon_num"),
                 tr("versement.workspace.col_date"),
                 tr("versement.workspace.col_client"),
-                tr("versement.workspace.col_invoice"),
+                col3_header,
                 tr("versement.workspace.col_total_ttc"),
                 tr("versement.workspace.col_paid"),
                 tr("versement.workspace.col_rem"),
@@ -536,6 +552,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 tr("versement.workspace.col_actions"),
             ]
         )
+        self._refresh_transporter_filter_options()
         self.es_title.setText(tr("versement.workspace.empty_title"))
         self.es_desc.setText(tr("versement.workspace.empty_desc"))
         self.btn_empty_reset.setText(tr("versement.workspace.btn_empty_reset"))
@@ -607,14 +624,18 @@ class BonPaymentsWorkspaceWidget(QWidget):
             return
 
         # Progressive disclosure of secondary columns so Client Name always has generous width
-        self.bons_table.setColumnHidden(3, vp_w < 1340)  # Facture
+        hide_order = [8, 1, 5, 4] if self.bond_type == "BON_LIVRAISON" else [3, 8, 1, 5, 4]
+        if self.bond_type == "BON_LIVRAISON":
+            self.bons_table.setColumnHidden(3, False)
+        else:
+            self.bons_table.setColumnHidden(3, vp_w < 1340)  # Facture
         self.bons_table.setColumnHidden(8, vp_w < 1280)  # Paiements
         self.bons_table.setColumnHidden(1, vp_w < 1180)  # Date
         self.bons_table.setColumnHidden(5, vp_w < 1100)  # Payé
         self.bons_table.setColumnHidden(4, vp_w < 920)   # Total TTC (Reste remains visible)
 
         min_client_w = 220 if vp_w < 1080 else 260
-        for sec_col in (3, 8, 1, 5, 4):
+        for sec_col in hide_order:
             other_w = sum(
                 self.bons_table.columnWidth(c)
                 for c in range(self.bons_table.columnCount())
@@ -709,12 +730,33 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self._active_status_filter = code
         self._apply_filters()
 
+    def _refresh_transporter_filter_options(self) -> None:
+        combo = getattr(self, "cbo_transporter_filter", None)
+        if combo is None:
+            return
+        cur_val = combo.currentData()
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem(tr("versement.workspace.filter_all_transporters"), "__ALL__")
+        combo.addItem(tr("versement.workspace.filter_no_transporter"), "__NONE__")
+        seen = set()
+        for bon in getattr(self, "_all_bons", []):
+            t_name = str(bon.get("Transporter_Name") or "").strip()
+            if t_name and t_name.lower() not in seen:
+                seen.add(t_name.lower())
+                combo.addItem(t_name, t_name)
+        idx = combo.findData(cur_val) if cur_val else 0
+        combo.setCurrentIndex(idx if idx >= 0 else 0)
+        combo.blockSignals(False)
+
     def _reset_filters(self) -> None:
         self._active_status_filter = "ALL"
         if hasattr(self, "btn_filter_all"):
             self.btn_filter_all.setChecked(True)
         if hasattr(self, "txt_search"):
             self.txt_search.clear()
+        if hasattr(self, "cbo_transporter_filter"):
+            self.cbo_transporter_filter.setCurrentIndex(0)
         self._apply_filters()
         if hasattr(self, "txt_search"):
             self.txt_search.setFocus()
@@ -737,11 +779,13 @@ class BonPaymentsWorkspaceWidget(QWidget):
         else:
             self._all_bons = []
 
+        self._refresh_transporter_filter_options()
         self._apply_filters()
 
     def _apply_filters(self) -> None:
         q = (self.txt_search.text() or "").strip().lower()
         sf = self._active_status_filter
+        tf = self.cbo_transporter_filter.currentData() if hasattr(self, "cbo_transporter_filter") else "__ALL__"
 
         filtered: List[Dict[str, Any]] = []
         for bon in self._all_bons:
@@ -749,13 +793,20 @@ class BonPaymentsWorkspaceWidget(QWidget):
             if not state:
                 rem = float(bon.get("Remaining_Amount") or 0.0)
                 paid = float(bon.get("Total_Paid") or 0.0)
-                tot = float(bon.get("Total_Amount_TTC") or 0.0)
-                state = "PAID" if (tot > 0 and rem <= 0.01) else ("PARTIAL" if paid > 0.01 else "UNPAID")
+                state = "PAID" if rem <= 0.01 else ("PARTIAL" if paid > 0.01 else "UNPAID")
 
             if sf == "UNPAID_PARTIAL" and state == "PAID":
                 continue
             if sf == "PAID" and state != "PAID":
                 continue
+
+            if self.bond_type == "BON_LIVRAISON" and tf and tf != "__ALL__":
+                t_name = str(bon.get("Transporter_Name") or "").strip()
+                if tf == "__NONE__":
+                    if t_name:
+                        continue
+                elif t_name.lower() != str(tf).strip().lower():
+                    continue
 
             if q:
                 haystack = " ".join(
@@ -766,6 +817,8 @@ class BonPaymentsWorkspaceWidget(QWidget):
                         "Client_Name",
                         "Client_Phone",
                         "Delivery_Address",
+                        "Transporter_Name",
+                        "Transporter_Phone",
                     )
                 ).lower()
                 if q not in haystack:
@@ -798,8 +851,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
             if not state:
                 rem = float(bon.get("Remaining_Amount") or 0.0)
                 paid = float(bon.get("Total_Paid") or 0.0)
-                tot = float(bon.get("Total_Amount_TTC") or 0.0)
-                state = "PAID" if (tot > 0 and rem <= 0.01) else ("PARTIAL" if paid > 0.01 else "UNPAID")
+                state = "PAID" if rem <= 0.01 else ("PARTIAL" if paid > 0.01 else "UNPAID")
             if state == "PAID":
                 paid_count += 1
             else:
@@ -834,7 +886,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
             remaining = max(0.0, float(bon.get("Remaining_Amount") if bon.get("Remaining_Amount") is not None else max(0.0, total_ttc - total_paid)))
             pay_count = int(bon.get("Payments_Count") or 0)
 
-            if total_ttc > 0.0 and remaining <= 0.01:
+            if remaining <= 0.01:
                 status_code = "PAID"
                 status_text = tr("versement.workspace.status_paid")
             elif total_paid > 0.01:
@@ -857,10 +909,31 @@ class BonPaymentsWorkspaceWidget(QWidget):
             it_client.setToolTip(client_display)
             it_client.setTextAlignment((Qt.AlignRight if is_rtl() else Qt.AlignLeft) | Qt.AlignVCenter)
 
-            it_inv = QTableWidgetItem(inv_no)
-            it_inv.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-            if not inv_raw:
-                it_inv.setForeground(QColor("#64748B"))
+            if self.bond_type == "BON_LIVRAISON":
+                t_name = str(bon.get("Transporter_Name") or "").strip()
+                t_phone = str(bon.get("Transporter_Phone") or "").strip()
+                d_mode = str(bon.get("Delivery_Mode") or "").upper()
+                if t_name:
+                    col3_disp = f"{t_name} ({t_phone})" if t_phone else t_name
+                    col3_color = "#0E7471"
+                elif d_mode == "WITH_DELIVERY":
+                    col3_disp = tr("desks.dispatch.transporter_unassigned")
+                    col3_color = "#94A3B8"
+                else:
+                    col3_disp = tr("desks.dispatch.sans_livraison")
+                    col3_color = "#64748B"
+                it_inv = QTableWidgetItem(col3_disp)
+                it_inv.setTextAlignment(Qt.AlignCenter)
+                it_inv.setForeground(QColor(col3_color))
+                if t_name:
+                    f_tr = QFont()
+                    f_tr.setBold(True)
+                    it_inv.setFont(f_tr)
+            else:
+                it_inv = QTableWidgetItem(inv_no)
+                it_inv.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                if not inv_raw:
+                    it_inv.setForeground(QColor("#64748B"))
 
             it_tot = QTableWidgetItem(format_money_ltr(total_ttc, currency="DA"))
             it_tot.setTextAlignment((Qt.AlignLeft if is_rtl() else Qt.AlignRight) | Qt.AlignVCenter)

@@ -136,8 +136,9 @@ class ClientsTab(QWidget):
 
         # Search Bar with Debounce
         self.search_input = QLineEdit()
+        self.search_input.setClearButtonEnabled(True)
         self.search_input.setFixedHeight(36)
-        self.search_input.setMinimumWidth(200)
+        self.search_input.setMinimumWidth(260)
         self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.search_input.setStyleSheet("""
             QLineEdit {

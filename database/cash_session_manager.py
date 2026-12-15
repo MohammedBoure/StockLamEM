@@ -1,8 +1,8 @@
 # database/cash_session_manager.py
 
 import logging
-from datetime import date
-from typing import Dict, Optional, Tuple
+from datetime import date, datetime
+from typing import Any, Dict, List, Optional, Tuple
 
 
 class CashSessionManager:
@@ -56,6 +56,20 @@ class CashSessionManager:
                 cursor = conn.cursor()
                 for query in queries:
                     cursor.execute(query)
+                for col_name, col_def in (
+                    ("Hand_Transfer_Amount", "DECIMAL(15, 2) NOT NULL DEFAULT 0.00"),
+                    ("Closing_Left_In_Caisse", "DECIMAL(15, 2) NULL"),
+                ):
+                    try:
+                        cursor.execute(f"SHOW COLUMNS FROM POS_Cash_Sessions LIKE '{col_name}'")
+                        if not cursor.fetchone():
+                            cursor.execute(
+                                f"ALTER TABLE POS_Cash_Sessions ADD COLUMN {col_name} {col_def}"
+                            )
+                    except Exception:
+                        pass
+                if hasattr(conn, "commit"):
+                    conn.commit()
                 CashSessionManager._schema_checked = True
         except Exception as e:
             logging.error(f"Cash session schema check failed: {e}", exc_info=True)
@@ -436,4 +450,454 @@ class CashSessionManager:
         except Exception as e:
             logging.error(f"Could not fetch cash sessions report: {e}", exc_info=True)
             return []
+
+    # ------------------------------------------------------------------
+    # Daily Caisse Cycle: Ouverture / Suivi / Clôture & Transfert à main
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _safe_scalar(cursor, sql: str, params: Tuple = (), default: float = 0.0) -> float:
+        try:
+            cursor.execute(sql, params)
+            row = cursor.fetchone()
+            if isinstance(row, dict):
+                val = next(iter(row.values()), default)
+            elif isinstance(row, (list, tuple)) and row:
+                val = row[0]
+            else:
+                val = default
+            return round(float(val or 0.0), 2)
+        except Exception as exc:
+            logging.debug(f"Daily caisse scalar query skipped ({exc})")
+            return float(default)
+
+    def get_daily_caisse_status(
+        self,
+        target_date: Optional[str] = None,
+        terminal_id: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Returns the live daily Caisse cycle state:
+        - status: 'OPEN', 'CLOSED', or 'NOT_OPENED'
+        - opening_amount (fond de caisse initial du matin)
+        - cash_sales_in + versements_in - decharges_out = current_balance
+        - decharges_total & decharges_count
+        - hand_transfer_amount (retrait liquide / transfert à main)
+        - left_in_caisse (solde laissé en caisse)
+        """
+        day_str = str(target_date or date.today().strftime("%Y-%m-%d"))[:10]
+        result: Dict[str, Any] = {
+            "date": day_str,
+            "status": "NOT_OPENED",
+            "session_id": None,
+            "session_no": "",
+            "terminal_id": terminal_id,
+            "opened_at": None,
+            "closed_at": None,
+            "opening_amount": 0.0,
+            "cash_sales_in": 0.0,
+            "versements_in": 0.0,
+            "total_in": 0.0,
+            "decharges_out": 0.0,
+            "decharges_total": 0.0,
+            "decharges_count": 0,
+            "refunds_out": 0.0,
+            "refunds_total": 0.0,
+            "current_balance": 0.0,
+            "hand_transfer_amount": 0.0,
+            "left_in_caisse": 0.0,
+            "suggested_opening_amount": 0.0,
+            "notes": "",
+        }
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+
+                # 1. Check active OPEN session
+                if terminal_id:
+                    cursor.execute(
+                        """
+                        SELECT * FROM POS_Cash_Sessions
+                        WHERE Status = 'Open' AND Terminal_ID = %s
+                        ORDER BY Opened_At DESC, Cash_Session_ID DESC
+                        LIMIT 1
+                        """,
+                        (int(terminal_id),),
+                    )
+                else:
+                    cursor.execute(
+                        """
+                        SELECT * FROM POS_Cash_Sessions
+                        WHERE Status = 'Open'
+                        ORDER BY Opened_At DESC, Cash_Session_ID DESC
+                        LIMIT 1
+                        """
+                    )
+                session = cursor.fetchone()
+
+                if session:
+                    result["status"] = "OPEN"
+                else:
+                    # 2. Check latest CLOSED session for target_date
+                    if terminal_id:
+                        cursor.execute(
+                            """
+                            SELECT * FROM POS_Cash_Sessions
+                            WHERE Status = 'Closed'
+                              AND Terminal_ID = %s
+                              AND (DATE(Opened_At) = %s OR DATE(Closed_At) = %s)
+                            ORDER BY Closed_At DESC, Cash_Session_ID DESC
+                            LIMIT 1
+                            """,
+                            (int(terminal_id), day_str, day_str),
+                        )
+                    else:
+                        cursor.execute(
+                            """
+                            SELECT * FROM POS_Cash_Sessions
+                            WHERE Status = 'Closed'
+                              AND (DATE(Opened_At) = %s OR DATE(Closed_At) = %s)
+                            ORDER BY Closed_At DESC, Cash_Session_ID DESC
+                            LIMIT 1
+                            """,
+                            (day_str, day_str),
+                        )
+                    session = cursor.fetchone()
+                    if session:
+                        result["status"] = "CLOSED"
+
+                # 3. Suggested opening amount from last closed session's Closing_Left_In_Caisse
+                try:
+                    cursor.execute(
+                        """
+                        SELECT Closing_Left_In_Caisse
+                        FROM POS_Cash_Sessions
+                        WHERE Status = 'Closed' AND Closing_Left_In_Caisse IS NOT NULL
+                        ORDER BY Closed_At DESC, Cash_Session_ID DESC
+                        LIMIT 1
+                        """
+                    )
+                    prev_row = cursor.fetchone()
+                    if prev_row and prev_row.get("Closing_Left_In_Caisse") is not None:
+                        result["suggested_opening_amount"] = round(
+                            max(0.0, float(prev_row["Closing_Left_In_Caisse"] or 0.0)), 2
+                        )
+                except Exception:
+                    pass
+
+                # 4. Determine movement window
+                win_start = f"{day_str} 00:00:00"
+                win_end: Optional[str] = f"{day_str} 23:59:59"
+                if session:
+                    result["session_id"] = session.get("Cash_Session_ID")
+                    result["session_no"] = str(session.get("Session_No") or "")
+                    result["terminal_id"] = session.get("Terminal_ID")
+                    result["opened_at"] = str(session.get("Opened_At") or "")
+                    result["closed_at"] = str(session.get("Closed_At") or "") if session.get("Closed_At") else None
+                    result["opening_amount"] = round(float(session.get("Opening_Amount") or 0.0), 2)
+                    result["notes"] = str(session.get("Notes") or "")
+                    if session.get("Opened_At"):
+                        win_start = str(session["Opened_At"])
+                    win_end = str(session["Closed_At"]) if result["status"] == "CLOSED" and session.get("Closed_At") else None
+
+                time_cond_inv = "COALESCE(i.Created_At, CONCAT(i.Invoice_Date, ' 00:00:00')) >= %s"
+                time_params_inv: List[Any] = [win_start]
+                if win_end:
+                    time_cond_inv += " AND COALESCE(i.Created_At, CONCAT(i.Invoice_Date, ' 23:59:59')) <= %s"
+                    time_params_inv.append(win_end)
+
+                # 5a. Cash sales inflows (excluding BON_VERSEMENT which is counted under versements_in)
+                inv_cash_sales = self._safe_scalar(
+                    cursor,
+                    f"""
+                    SELECT COALESCE(SUM(i.Amount_Paid_Cash), 0.00) AS total
+                    FROM Sales_Invoices i
+                    WHERE i.Status != 'Cancelled'
+                      AND COALESCE(i.Amount_Paid_Cash, 0.00) > 0
+                      AND COALESCE(i.Bond_Settlement_Type, '') != 'BON_VERSEMENT'
+                      AND (COALESCE(i.Amount_Paid_Card, 0.00) > 0 OR LOWER(COALESCE(i.Payment_Method, 'Cash')) NOT IN ('baridimob', 'tpe', 'ccp'))
+                      AND {time_cond_inv}
+                    """,
+                    tuple(time_params_inv),
+                )
+
+                time_cond_pos = "COALESCE(p.Created_At, i.Created_At, CONCAT(i.Invoice_Date, ' 00:00:00')) >= %s"
+                time_params_pos: List[Any] = [win_start]
+                if win_end:
+                    time_cond_pos += " AND COALESCE(p.Created_At, i.Created_At, CONCAT(i.Invoice_Date, ' 23:59:59')) <= %s"
+                    time_params_pos.append(win_end)
+
+                pos_cash_sales = self._safe_scalar(
+                    cursor,
+                    f"""
+                    SELECT COALESCE(SUM(p.Amount), 0.00) AS total
+                    FROM POS_Sale_Payments p
+                    JOIN Sales_Invoices i ON i.Invoice_ID = p.Invoice_ID
+                    WHERE i.Status != 'Cancelled'
+                      AND COALESCE(i.Amount_Paid_Cash, 0.00) = 0
+                      AND COALESCE(i.Amount_Paid_Card, 0.00) = 0
+                      AND LOWER(COALESCE(p.Payment_Method, 'Cash')) IN ('cash', 'espèces', 'especes')
+                      AND p.Amount > 0
+                      AND {time_cond_pos}
+                    """,
+                    tuple(time_params_pos),
+                )
+                cash_sales_in = round(inv_cash_sales + pos_cash_sales, 2)
+
+                # 5b. Versements cash inflows (BON_VERSEMENT initial cash + Client_Payments cash/versement)
+                inv_vrs_cash = self._safe_scalar(
+                    cursor,
+                    f"""
+                    SELECT COALESCE(SUM(i.Amount_Paid_Cash), 0.00) AS total
+                    FROM Sales_Invoices i
+                    WHERE i.Status != 'Cancelled'
+                      AND COALESCE(i.Amount_Paid_Cash, 0.00) > 0
+                      AND i.Bond_Settlement_Type = 'BON_VERSEMENT'
+                      AND (COALESCE(i.Amount_Paid_Card, 0.00) > 0 OR LOWER(COALESCE(i.Payment_Method, 'Cash')) NOT IN ('baridimob', 'tpe', 'ccp'))
+                      AND {time_cond_inv}
+                    """,
+                    tuple(time_params_inv),
+                )
+
+                time_cond_cp = "COALESCE(cp.Created_At, CONCAT(cp.Payment_Date, ' 00:00:00')) >= %s"
+                time_params_cp: List[Any] = [win_start]
+                if win_end:
+                    time_cond_cp += " AND COALESCE(cp.Created_At, CONCAT(cp.Payment_Date, ' 23:59:59')) <= %s"
+                    time_params_cp.append(win_end)
+
+                cp_vrs_cash = self._safe_scalar(
+                    cursor,
+                    f"""
+                    SELECT COALESCE(SUM(cp.Amount), 0.00) AS total
+                    FROM Client_Payments cp
+                    LEFT JOIN Sales_Invoices i ON cp.Invoice_ID = i.Invoice_ID
+                    WHERE (cp.Invoice_ID IS NULL OR i.Status != 'Cancelled')
+                      AND cp.Amount > 0
+                      AND LOWER(COALESCE(cp.Payment_Method, 'Cash')) IN ('cash', 'espèces', 'especes', 'versement', '')
+                      AND {time_cond_cp}
+                    """,
+                    tuple(time_params_cp),
+                )
+                versements_in = round(inv_vrs_cash + cp_vrs_cash, 2)
+
+                # 5c. Décharges (expenses / outflows)
+                time_cond_dch = "d.Decharge_Date >= %s"
+                time_params_dch: List[Any] = [win_start]
+                if win_end:
+                    time_cond_dch += " AND d.Decharge_Date <= %s"
+                    time_params_dch.append(win_end)
+
+                decharges_total = 0.0
+                decharges_cash_out = 0.0
+                decharges_count = 0
+                try:
+                    cursor.execute(
+                        f"""
+                        SELECT
+                            COUNT(*) AS cnt,
+                            COALESCE(SUM(d.Amount), 0.00) AS total_all,
+                            COALESCE(SUM(
+                                CASE
+                                    WHEN LOWER(COALESCE(d.Payment_Method, 'Cash'))
+                                         NOT IN ('baridimob', 'tpe', 'ccp', 'transfer', 'card', 'virement', 'banque')
+                                    THEN d.Amount
+                                    ELSE 0.00
+                                END
+                            ), 0.00) AS total_cash
+                        FROM Decharges d
+                        WHERE d.Status = 'ACTIVE' AND {time_cond_dch}
+                        """,
+                        tuple(time_params_dch),
+                    )
+                    d_row = cursor.fetchone() or {}
+                    decharges_count = int(d_row.get("cnt") or 0)
+                    decharges_total = round(float(d_row.get("total_all") or 0.0), 2)
+                    decharges_cash_out = round(float(d_row.get("total_cash") or 0.0), 2)
+                except Exception as exc:
+                    logging.debug(f"Daily caisse decharges query skipped ({exc})")
+
+                # 5d. Cash refunds from Caisse / Dispatch order cancellations (Treasury_Movements REFUND)
+                time_cond_ref = "COALESCE(tm.Movement_Date, CONCAT(%s, ' 00:00:00')) >= %s"
+                time_params_ref: List[Any] = [day_str, win_start]
+                if win_end:
+                    time_cond_ref += " AND COALESCE(tm.Movement_Date, CONCAT(%s, ' 23:59:59')) <= %s"
+                    time_params_ref.extend([day_str, win_end])
+
+                refunds_cash_out = 0.0
+                try:
+                    refunds_cash_out = self._safe_scalar(
+                        cursor,
+                        f"""
+                        SELECT COALESCE(SUM(tm.Amount), 0.00) AS total
+                        FROM Treasury_Movements tm
+                        WHERE tm.Direction = 'OUT'
+                          AND (tm.Operation_Type = 'REFUND' OR tm.Reason LIKE 'Annulation & Remboursement%%')
+                          AND LOWER(COALESCE(tm.Payment_Method, 'Cash')) IN ('cash', 'espèces', 'especes', '')
+                          AND {time_cond_ref}
+                        """,
+                        tuple(time_params_ref),
+                    )
+                except Exception as exc:
+                    logging.debug(f"Daily caisse refunds query skipped ({exc})")
+
+                total_in = round(cash_sales_in + versements_in, 2)
+                current_balance = round(result["opening_amount"] + total_in - decharges_cash_out - refunds_cash_out, 2)
+
+                result["cash_sales_in"] = cash_sales_in
+                result["versements_in"] = versements_in
+                result["total_in"] = total_in
+                result["decharges_out"] = decharges_cash_out
+                result["decharges_total"] = decharges_total
+                result["decharges_count"] = decharges_count
+                result["refunds_out"] = round(refunds_cash_out, 2)
+                result["refunds_total"] = round(refunds_cash_out, 2)
+                result["current_balance"] = current_balance
+
+                if result["status"] == "CLOSED" and session:
+                    ht = round(float(session.get("Hand_Transfer_Amount") or 0.0), 2)
+                    if session.get("Closing_Left_In_Caisse") is not None:
+                        left = round(float(session.get("Closing_Left_In_Caisse") or 0.0), 2)
+                    else:
+                        left = round(max(0.0, current_balance - ht), 2)
+                    result["hand_transfer_amount"] = ht
+                    result["left_in_caisse"] = left
+                else:
+                    result["hand_transfer_amount"] = 0.0
+                    result["left_in_caisse"] = current_balance
+
+                return result
+        except Exception as e:
+            logging.error(f"Could not compute daily caisse status: {e}", exc_info=True)
+            return result
+
+    def open_daily_caisse(
+        self,
+        opening_amount: float = 0.0,
+        user_id: Optional[int] = None,
+        notes: str = "",
+        terminal_id: Optional[int] = None,
+    ) -> Tuple[bool, Dict[str, Any]]:
+        """Opens the morning Caisse session with 0 DA or an initial change float (fond de caisse)."""
+        amt = round(float(opening_amount or 0.0), 2)
+        if amt < 0:
+            return False, {"message": "Le fond de caisse initial ne peut pas être négatif."}
+
+        if not terminal_id:
+            terminals = self.get_terminals()
+            if terminals:
+                terminal_id = int(terminals[0]["Terminal_ID"])
+            else:
+                terminal_id = 1
+
+        ok, data = self.open_session(
+            terminal_id=int(terminal_id),
+            user_id=user_id,
+            opening_amount=amt,
+            notes=(notes or "").strip() or None,
+        )
+        return ok, data
+
+    def close_daily_caisse(
+        self,
+        cash_session_id: int,
+        hand_transfer_amount: float = 0.0,
+        left_in_caisse: Optional[float] = None,
+        user_id: Optional[int] = None,
+        notes: str = "",
+    ) -> Tuple[bool, Dict[str, Any]]:
+        """
+        Closes the active Caisse session with:
+        - hand_transfer_amount: liquid cash withdrawn / transferred by hand (Transfert à main)
+        - left_in_caisse: cash balance left inside the drawer (Solde laissé en caisse)
+        """
+        ht = round(float(hand_transfer_amount or 0.0), 2)
+        if ht < 0:
+            return False, {"message": "Le montant retiré ne peut pas être négatif."}
+
+        status_before = self.get_daily_caisse_status()
+        available = round(float(status_before.get("current_balance") or 0.0), 2)
+        if left_in_caisse is None:
+            left = round(max(0.0, available - ht), 2)
+        else:
+            left = round(float(left_in_caisse or 0.0), 2)
+            if left < 0:
+                return False, {"message": "Le solde laissé en caisse ne peut pas être négatif."}
+
+        counted_total = round(ht + left, 2)
+        cash_diff = round(counted_total - available, 2)
+
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+                if hasattr(conn, "start_transaction"):
+                    conn.start_transaction()
+                cursor.execute(
+                    """
+                    SELECT * FROM POS_Cash_Sessions
+                    WHERE Cash_Session_ID = %s AND Status = 'Open'
+                    FOR UPDATE
+                    """,
+                    (int(cash_session_id),),
+                )
+                session = cursor.fetchone()
+                if not session:
+                    if hasattr(conn, "rollback"):
+                        conn.rollback()
+                    return False, {"message": "Aucune session ouverte à clôturer."}
+
+                if not user_id:
+                    try:
+                        from database.system_logger import active_user_id
+                        user_id = active_user_id.get()
+                    except Exception:
+                        pass
+                if not user_id:
+                    user_id = session.get("Opened_By")
+
+                cursor.execute(
+                    """
+                    UPDATE POS_Cash_Sessions
+                    SET Status = 'Closed',
+                        Closed_By = %s,
+                        Closed_At = NOW(),
+                        Expected_Cash = %s,
+                        Counted_Cash = %s,
+                        Cash_Difference = %s,
+                        Hand_Transfer_Amount = %s,
+                        Closing_Left_In_Caisse = %s,
+                        Notes = %s
+                    WHERE Cash_Session_ID = %s
+                    """,
+                    (
+                        user_id,
+                        available,
+                        counted_total,
+                        cash_diff,
+                        ht,
+                        left,
+                        (notes or "").strip() or session.get("Notes"),
+                        int(cash_session_id),
+                    ),
+                )
+                if hasattr(conn, "commit"):
+                    conn.commit()
+
+                opening_amt = round(float(session.get("Opening_Amount") or 0.0), 2)
+                return True, {
+                    "Cash_Session_ID": int(cash_session_id),
+                    "Session_No": session.get("Session_No") or "",
+                    "opening_amount": opening_amt,
+                    "current_balance": available,
+                    "hand_transfer_amount": ht,
+                    "left_in_caisse": left,
+                    "cash_difference": cash_diff,
+                }
+        except Exception as e:
+            logging.error(f"Could not close daily caisse session: {e}", exc_info=True)
+            try:
+                if hasattr(conn, "rollback"):
+                    conn.rollback()
+            except Exception:
+                pass
+            return False, {"message": str(e)}
 

@@ -76,6 +76,19 @@ class BonProductsEditDialog(QDialog):
         self.setMinimumSize(680, 440)
 
         self._load_initial_data()
+        pay_state = str(self.bon_data.get("Payment_State") or "").upper()
+        status_up = str(self._order_full.get("Status") or self.bon_data.get("Status") or "").upper()
+        tot_ttc = float(self.bon_data.get("Total_Amount_TTC") or self._order_full.get("Total_Amount_TTC") or 0.0)
+        rem_amt = float(
+            self.bon_data.get("Remaining_Amount")
+            if self.bon_data.get("Remaining_Amount") is not None
+            else max(0.0, tot_ttc - self._already_paid)
+        )
+        self._is_paid_readonly = (
+            pay_state == "PAID"
+            or (self._already_paid > 0.01 and rem_amt <= 0.01)
+            or status_up in ("PAID", "PAID_PENDING_DISPATCH", "COMPLETED")
+        )
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
@@ -254,6 +267,16 @@ class BonProductsEditDialog(QDialog):
         hdr_outer.addLayout(h_lay)
         root.addWidget(hdr)
 
+        self.lbl_readonly_banner = QLabel(tr("versement.products_dialog.readonly_paid_notice"))
+        self.lbl_readonly_banner.setObjectName("BonProductsReadonlyBanner")
+        self.lbl_readonly_banner.setWordWrap(True)
+        self.lbl_readonly_banner.setStyleSheet(
+            "background-color: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; "
+            "border-radius: 6px; padding: 7px 12px; font-size: 12px; font-weight: 700;"
+        )
+        self.lbl_readonly_banner.setVisible(self._is_paid_readonly)
+        root.addWidget(self.lbl_readonly_banner)
+
         # Split Pane: Left = Manual Product Catalog Search | Right = Bon Products Editor
         splitter = QSplitter(Qt.Horizontal)
         splitter.setChildrenCollapsible(False)
@@ -383,6 +406,8 @@ class BonProductsEditDialog(QDialog):
         self.lbl_info.setText(
             tr("versement.products_dialog.header_info", ord_num=f"\u2066{self._ord_num}\u2069", client=self._client_name)
         )
+        if hasattr(self, "lbl_readonly_banner"):
+            self.lbl_readonly_banner.setText(tr("versement.products_dialog.readonly_paid_notice"))
         self.lbl_paid_info.setText(tr("versement.products_dialog.lbl_paid", amount=format_money_ltr(self._already_paid)))
         self.lbl_cat.setText(tr("versement.products_dialog.lbl_catalog_step"))
         self.txt_cat_search.setPlaceholderText(tr("versement.products_dialog.catalog_search_placeholder"))
@@ -464,11 +489,18 @@ class BonProductsEditDialog(QDialog):
             btn_add.setObjectName("BtnBonCatalogAdd")
             btn_add.setFixedHeight(32)
             btn_add.setCursor(Qt.PointingHandCursor)
+            can_add = (avail > 0) and (not self._is_paid_readonly)
+            btn_add.setEnabled(can_add)
+            if self._is_paid_readonly:
+                btn_add.setToolTip(tr("versement.products_dialog.readonly_paid_notice"))
+            elif avail <= 0:
+                btn_add.setToolTip(tr("versement.products_dialog.out_of_stock_tip"))
             btn_add.setStyleSheet(
                 "QPushButton#BtnBonCatalogAdd { background:#CCFBF1; color:#0F766E; border:1px solid #99F6E4; "
                 "border-radius:5px; font-size:11.5px; font-weight:700; padding:0px 10px; margin:0px; "
                 "min-height:28px; max-height:32px; }"
-                "QPushButton#BtnBonCatalogAdd:hover { background:#0F766E; color:#FFFFFF; border-color:#0F766E; }"
+                "QPushButton#BtnBonCatalogAdd:hover:enabled { background:#0F766E; color:#FFFFFF; border-color:#0F766E; }"
+                "QPushButton#BtnBonCatalogAdd:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
             )
             btn_add.clicked.connect(lambda _=False, prod=p: self._add_product_to_bon(prod))
             add_wrap = QWidget()
@@ -480,11 +512,22 @@ class BonProductsEditDialog(QDialog):
             self.cat_table.setCellWidget(row_idx, 4, add_wrap)
 
     def _on_catalog_double_click(self, index) -> None:
+        if self._is_paid_readonly:
+            return
         r = index.row()
         if 0 <= r < len(self._filtered_catalog):
             self._add_product_to_bon(self._filtered_catalog[r])
 
     def _add_product_to_bon(self, prod: Dict[str, Any]) -> None:
+        if self._is_paid_readonly:
+            return
+        avail = int(
+            prod.get("Available_Theoretical_Qty")
+            if prod.get("Available_Theoretical_Qty") is not None
+            else (prod.get("Physical_Stock_Qty") or 0)
+        )
+        if avail <= 0:
+            return
         pid = int(prod.get("Product_ID") or 0)
         if pid <= 0:
             return
@@ -524,6 +567,7 @@ class BonProductsEditDialog(QDialog):
             sp_qty.setRange(1, 9999)
             sp_qty.setValue(int(ln["quantity"]))
             sp_qty.setFixedHeight(32)
+            sp_qty.setEnabled(not self._is_paid_readonly)
             sp_qty.valueChanged.connect(lambda val, i=idx: self._on_line_qty_changed(i, val))
             qty_wrap = QWidget()
             qty_wrap.setStyleSheet("background: transparent;")
@@ -541,6 +585,7 @@ class BonProductsEditDialog(QDialog):
             sp_price.setSingleStep(100.0)
             sp_price.setValue(float(ln["unit_price_ttc"]))
             sp_price.setFixedHeight(32)
+            sp_price.setEnabled(not self._is_paid_readonly)
             sp_price.valueChanged.connect(lambda val, i=idx: self._on_line_price_changed(i, val))
             pr_wrap = QWidget()
             pr_wrap.setStyleSheet("background: transparent;")
@@ -558,6 +603,7 @@ class BonProductsEditDialog(QDialog):
             btn_del = QPushButton()
             btn_del.setObjectName("BtnBonLineDelete")
             btn_del.setFixedSize(30, 30)
+            btn_del.setEnabled(not self._is_paid_readonly)
             btn_del.setIcon(get_duotone_icon("trash", 14))
             btn_del.setIconSize(QSize(14, 14))
             btn_del.setCursor(Qt.PointingHandCursor)
@@ -621,8 +667,12 @@ class BonProductsEditDialog(QDialog):
 
         self.lbl_validation_err.setText(err)
         self.lbl_validation_err.setVisible(bool(err))
-        self.btn_save.setEnabled(not bool(err))
-        self.btn_save.setToolTip(err if err else tr("versement.products_dialog.save_tip"))
+        if self._is_paid_readonly:
+            self.btn_save.setEnabled(False)
+            self.btn_save.setToolTip(tr("versement.products_dialog.readonly_paid_notice"))
+        else:
+            self.btn_save.setEnabled(not bool(err))
+            self.btn_save.setToolTip(err if err else tr("versement.products_dialog.save_tip"))
 
     def _save_changes(self) -> None:
         if not self._bon_lines:

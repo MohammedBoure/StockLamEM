@@ -51,6 +51,7 @@ class TransporterManager:
                     Transporter_ID INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                     Full_Name VARCHAR(150) NOT NULL,
                     Phone VARCHAR(50) NULL,
+                    Vehicle_Info VARCHAR(120) NULL,
                     Vehicle_Type VARCHAR(100) NULL,
                     Vehicle_Plate VARCHAR(60) NULL,
                     ID_Card_Number VARCHAR(80) NULL,
@@ -72,6 +73,7 @@ class TransporterManager:
             }
             migrations = [
                 ("phone", "ALTER TABLE Transporters ADD COLUMN Phone VARCHAR(50) NULL"),
+                ("vehicle_info", "ALTER TABLE Transporters ADD COLUMN Vehicle_Info VARCHAR(120) NULL"),
                 ("vehicle_type", "ALTER TABLE Transporters ADD COLUMN Vehicle_Type VARCHAR(100) NULL"),
                 ("vehicle_plate", "ALTER TABLE Transporters ADD COLUMN Vehicle_Plate VARCHAR(60) NULL"),
                 ("id_card_number", "ALTER TABLE Transporters ADD COLUMN ID_Card_Number VARCHAR(80) NULL"),

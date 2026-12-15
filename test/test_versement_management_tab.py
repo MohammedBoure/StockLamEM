@@ -336,37 +336,17 @@ class TestVersementManagementTab(unittest.TestCase):
 
         self.assertEqual(dlg.table.rowCount(), 2)
         self.assertTrue(dlg.edit_card.isHidden())
+        self.assertTrue(dlg.table.isColumnHidden(5))
+        self.assertFalse(dlg.immutable_notice_banner.isHidden())
 
-        # Edit second row (CLIENT_PAYMENT #88)
+        # Video 10: Payments are immutable in UI — no inline edit/delete buttons exist
         row1_widget = dlg.table.cellWidget(1, 5)
-        edit_btn = next(b for b in row1_widget.findChildren(QPushButton) if b.text() == "Modifier")
-        edit_btn.click()
+        self.assertEqual(row1_widget.findChildren(QPushButton), [])
+        dlg._on_row_double_clicked(1, 0)
         app.processEvents()
-
-        self.assertFalse(dlg.edit_card.isHidden())
-        self.assertEqual(dlg.edit_amount.value(), 25000.0)
-
-        dlg.edit_amount.setValue(30000.0)
-        dlg.edit_notes.setText("Tranche 2 ajustée")
-        dlg.btn_save_edit.click()
-        app.processEvents()
-
-        dm.bonds.update_bon_payment.assert_called_once()
-        ukw = dm.bonds.update_bon_payment.call_args.kwargs
-        self.assertEqual(ukw["order_id"], 101)
-        self.assertEqual(ukw["entry_type"], "CLIENT_PAYMENT")
-        self.assertEqual(ukw["payment_id"], 88)
-        self.assertEqual(ukw["new_amount"], Decimal("30000.00"))
-        self.assertTrue(dlg.has_changes)
-
-        # Delete second row with mocked confirmation
-        row1_widget = dlg.table.cellWidget(1, 5)
-        del_btn = next(b for b in row1_widget.findChildren(QPushButton) if b.text() == "")
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
-            del_btn.click()
-            app.processEvents()
-
-        dm.bonds.delete_bon_payment.assert_called_once_with(101, 88)
+        self.assertTrue(dlg.edit_card.isHidden())
+        dm.bonds.update_bon_payment.assert_not_called()
+        dm.bonds.delete_bon_payment.assert_not_called()
         dlg.deleteLater()
 
     def test_backend_bon_payment_lifecycle_add_update_delete(self):

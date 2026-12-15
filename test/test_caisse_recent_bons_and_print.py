@@ -10,7 +10,13 @@ from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import QApplication, QPushButton
 
 from database.bond_lifecycle_manager import BondLifecycleManager
+from database.cash_session_manager import CashSessionManager
 from i18n import get_translator
+from ui.widgets.appliance_desks.caisse_recent_bons_hub import (
+    _CashSessionsHistoryDialog,
+    _CloseCaisseDialog,
+    _OpenCaisseDialog,
+)
 from ui.widgets.appliance_desks.cashier_desk_view import CashierDeskWidget
 
 
@@ -149,6 +155,23 @@ def _make_dm():
     dm.bonds.get_caisse_recent_bons.return_value = recent_bons
     dm.bonds.get_client_wallet.return_value = {"current_balance": 0.0, "real_deposit_balance": 0.0, "virtual_credit_balance": 0.0}
     dm.treasury.get_accounts_by_type.return_value = []
+    dm.cash_sessions.get_daily_caisse_status.return_value = {
+        "date": "2026-12-15",
+        "status": "OPEN",
+        "session_id": 7,
+        "session_no": "CS-01-20261215-01",
+        "opening_amount": 5000.0,
+        "cash_sales_in": 115000.0,
+        "versements_in": 80000.0,
+        "total_in": 195000.0,
+        "decharges_out": 12000.0,
+        "decharges_total": 12000.0,
+        "decharges_count": 2,
+        "current_balance": 188000.0,
+        "hand_transfer_amount": 0.0,
+        "left_in_caisse": 188000.0,
+        "suggested_opening_amount": 0.0,
+    }
     return dm
 
 
@@ -177,9 +200,18 @@ def test_caisse_recent_bons_hub_type_cards_and_printing(styled_qapp, lang):
         assert caisse.main_stack.currentWidget() is caisse.recent_bons_hub
 
         hub = caisse.recent_bons_hub
-        # All 4 dedicated Bon Type cards exist and show 1 bon each
-        assert set(hub.type_cards.keys()) == {"BON_C", "BON_CREDIT", "BON_LIVRAISON", "BON_VERSEMENT"}
-        assert hub.table.rowCount() == 4
+        # Only the 3 requested Bon Type cards exist (BON_CREDIT is removed) + Décharges & La Caisse cards
+        assert set(hub.type_cards.keys()) == {"BON_C", "BON_LIVRAISON", "BON_VERSEMENT"}
+        assert "BON_CREDIT" not in hub.type_cards
+        assert hub.table.rowCount() == 3
+        assert all(b["Bond_Type"] != "BON_CREDIT" for b in hub._all_bons)
+
+        # Décharges & La Caisse indicator cards + Daily Caisse summary strip display live values
+        assert "12" in hub.decharges_card.lbl_total.text()
+        assert "188" in hub.la_caisse_card.lbl_total.text()
+        assert "5" in hub.lbl_val_opening.text()
+        assert "188" in hub.lbl_val_available.text()
+
         # Toolbar print/PDF/products buttons are enabled immediately in both RTL and LTR
         assert hub.btn_print_selected.isEnabled()
         assert hub.btn_save_pdf.isEnabled()
@@ -200,7 +232,6 @@ def test_caisse_recent_bons_hub_type_cards_and_printing(styled_qapp, lang):
         # Clicking each dedicated type card filters exclusively to that bon type
         for btype, expected_oid in (
             ("BON_C", 105),
-            ("BON_CREDIT", 104),
             ("BON_LIVRAISON", 103),
             ("BON_VERSEMENT", 102),
         ):
@@ -208,10 +239,159 @@ def test_caisse_recent_bons_hub_type_cards_and_printing(styled_qapp, lang):
             assert hub.table.rowCount() == 1
             assert hub._filtered_bons[0]["Order_ID"] == expected_oid
 
-        # Show All restores all 4 bons
+        # Show All restores all 3 supported bons
         hub.btn_show_all_types.click()
-        assert hub.table.rowCount() == 4
+        assert hub.table.rowCount() == 3
 
         caisse.close()
     finally:
         tr_inst.set_language(prev)
+
+
+def test_daily_caisse_open_and_close_dialogs(styled_qapp):
+    # 1. Morning open dialog: 0 DA vs float with suggestion
+    dlg_open = _OpenCaisseDialog(suggested_amount=15000.0)
+    assert dlg_open.spn_opening.value() == 15000.0
+    dlg_open.btn_mode_zero.click()
+    assert dlg_open.spn_opening.value() == 0.0
+    dlg_open.btn_mode_float.click()
+    assert dlg_open.spn_opening.value() == 15000.0
+    dlg_open.spn_opening.setValue(8500.0)
+    dlg_open.txt_notes.setText("Monnaie matin")
+    assert dlg_open.get_values() == {"opening_amount": 8500.0, "notes": "Monnaie matin"}
+
+    # 2. Evening close dialog: hand transfer auto-updates left_in_caisse
+    status = {
+        "opening_amount": 5000.0,
+        "cash_sales_in": 100000.0,
+        "versements_in": 25000.0,
+        "decharges_out": 10000.0,
+        "current_balance": 120000.0,
+    }
+    dlg_close = _CloseCaisseDialog(status=status)
+    assert dlg_close.spn_left_in_caisse.value() == 120000.0
+    dlg_close.spn_hand_transfer.setValue(100000.0)
+    assert dlg_close.spn_left_in_caisse.value() == 20000.0
+    assert not dlg_close.lbl_diff_warning.isVisible()
+
+    # Withdraw all button sets hand transfer = available and left = 0
+    dlg_close.btn_withdraw_all.click()
+    assert dlg_close.spn_hand_transfer.value() == 120000.0
+    assert dlg_close.spn_left_in_caisse.value() == 0.0
+
+    # Manual override on left_in_caisse with discrepancy shows inline warning
+    dlg_close.spn_hand_transfer.setValue(100000.0)
+    dlg_close.spn_left_in_caisse.setValue(19000.0)
+    assert not dlg_close.lbl_diff_warning.isHidden()
+    assert dlg_close.get_values()["hand_transfer_amount"] == 100000.0
+    assert dlg_close.get_values()["left_in_caisse"] == 19000.0
+
+
+def test_cash_session_manager_daily_caisse_status_and_close():
+    class _DailyCursor:
+        def __init__(self):
+            self._last = None
+            self.executed = []
+
+        def execute(self, sql, params=None):
+            up = " ".join(str(sql).split()).upper()
+            self.executed.append((up, params))
+            if "FROM POS_CASH_SESSIONS" in up and "STATUS = 'OPEN'" in up and "FOR UPDATE" in up:
+                self._last = {"Cash_Session_ID": 7, "Session_No": "CS-01-20261215-01", "Terminal_ID": 1, "Opened_By": 1, "Opening_Amount": 5000.0, "Opened_At": "2026-12-15 08:00:00", "Notes": ""}
+            elif "FROM POS_CASH_SESSIONS" in up and "STATUS = 'OPEN'" in up:
+                self._last = {"Cash_Session_ID": 7, "Session_No": "CS-01-20261215-01", "Terminal_ID": 1, "Opening_Amount": 5000.0, "Opened_At": "2026-12-15 08:00:00", "Notes": ""}
+            elif "CLOSING_LEFT_IN_CAISSE" in up and "SELECT" in up:
+                self._last = {"Closing_Left_In_Caisse": 3000.0}
+            elif "FROM SALES_INVOICES I" in up and "!= 'BON_VERSEMENT'" in up:
+                self._last = {"total": 100000.0}
+            elif "FROM POS_SALE_PAYMENTS P" in up:
+                self._last = {"total": 0.0}
+            elif "FROM SALES_INVOICES I" in up and "= 'BON_VERSEMENT'" in up:
+                self._last = {"total": 20000.0}
+            elif "FROM CLIENT_PAYMENTS CP" in up:
+                self._last = {"total": 15000.0}
+            elif "FROM DECHARGES D" in up:
+                self._last = {"cnt": 2, "total_all": 10000.0, "total_cash": 10000.0}
+            else:
+                self._last = None
+
+        def fetchone(self):
+            return self._last
+
+        def fetchall(self):
+            return [self._last] if self._last else []
+
+    cursor_log = []
+
+    class _DailyDB:
+        @contextmanager
+        def get_db_connection(self):
+            cur = _DailyCursor()
+            cursor_log.append(cur)
+
+            class _Conn:
+                def cursor(self, dictionary=True):
+                    return cur
+
+                def start_transaction(self):
+                    pass
+
+                def commit(self):
+                    pass
+
+                def rollback(self):
+                    pass
+
+            yield _Conn()
+
+    CashSessionManager._schema_checked = True
+    mgr = CashSessionManager(_DailyDB())
+    st = mgr.get_daily_caisse_status(target_date="2026-12-15")
+    assert st["status"] == "OPEN"
+    assert st["opening_amount"] == 5000.0
+    assert st["cash_sales_in"] == 100000.0
+    assert st["versements_in"] == 35000.0
+    assert st["total_in"] == 135000.0
+    assert st["decharges_total"] == 10000.0
+    assert st["decharges_count"] == 2
+    assert st["current_balance"] == 130000.0  # 5000 + 135000 - 10000
+    assert st["suggested_opening_amount"] == 3000.0
+
+    ok, close_res = mgr.close_daily_caisse(
+        cash_session_id=7,
+        hand_transfer_amount=110000.0,
+        left_in_caisse=20000.0,
+        user_id=1,
+        notes="Remis à main",
+    )
+    assert ok is True
+    assert close_res["opening_amount"] == 5000.0
+    assert close_res["current_balance"] == 130000.0
+    assert close_res["hand_transfer_amount"] == 110000.0
+    assert close_res["left_in_caisse"] == 20000.0
+    assert close_res["cash_difference"] == 0.0
+
+
+def test_cash_sessions_history_dialog(styled_qapp):
+    dm = _make_dm()
+    dm.cash_sessions.get_cash_sessions_report.return_value = [
+        {
+            "Cash_Session_ID": 7,
+            "Session_No": "CS-01-20261215-01",
+            "Opened_At": "2026-12-15 08:00:00",
+            "Closed_At": "2026-12-15 19:30:00",
+            "Status": "Closed",
+            "Opening_Amount": 5000.0,
+            "Expected_Cash": 130000.0,
+            "Hand_Transfer_Amount": 110000.0,
+            "Closing_Left_In_Caisse": 20000.0,
+            "Cash_Difference": 0.0,
+            "Notes": "Remis à main",
+        }
+    ]
+    dlg = _CashSessionsHistoryDialog(data_manager=dm)
+    assert dlg.table.rowCount() == 1
+    assert dlg.table.item(0, 0).text() == "CS-01-20261215-01"
+    assert "110" in dlg.table.item(0, 6).text()
+    assert "20" in dlg.table.item(0, 7).text()
+    assert dlg.table.item(0, 9).text() == "Remis à main"

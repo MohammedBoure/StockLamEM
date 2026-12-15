@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -186,6 +187,7 @@ class DispatchDeskWidget(QWidget):
         self.btn_refresh.setFixedHeight(34)
         self.btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_refresh.clicked.connect(self.refresh_dispatch_queue)
+        self.btn_refresh.setVisible(False)  # Avoid duplicate refresh CTA alongside tab-corner refresh
         top_row.addWidget(self.btn_refresh)
         header_v.addLayout(top_row)
 
@@ -219,7 +221,7 @@ class DispatchDeskWidget(QWidget):
 
         self.txt_order_search = QLineEdit()
         self.txt_order_search.setFixedHeight(34)
-        self.txt_order_search.setMinimumWidth(240)
+        self.txt_order_search.setMinimumWidth(260)
         self.txt_order_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.txt_order_search.setClearButtonEnabled(True)
         self.txt_order_search.setStyleSheet(INPUT_QSS)
@@ -265,8 +267,7 @@ class DispatchDeskWidget(QWidget):
         hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(6, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(7, QHeaderView.Fixed)
-        self.table.setColumnWidth(7, 200)
+        hdr.setSectionResizeMode(7, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(8, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(9, QHeaderView.Fixed)
         self.table.setColumnWidth(9, 200)
@@ -499,10 +500,13 @@ class DispatchDeskWidget(QWidget):
             lines = order.get("lines") or []
             total_units = sum(int(l.get("Quantity_Ordered") or 0) for l in lines)
             disp_units = sum(int(l.get("Quantity_Dispatched") or 0) for l in lines)
+            if is_comp and disp_units == 0 and total_units > 0:
+                disp_units = total_units
             articles_disp = tr("desks.dispatch.articles_fmt", disp=disp_units, total=total_units, refs=len(lines))
             total_ttc = float(order.get("Total_Amount_TTC") or 0.0)
 
-            it_num = QTableWidgetItem(ord_num)
+            disp_ord_num = f"\u2066{ord_num}\u2069" if (is_rtl() and ord_num) else ord_num
+            it_num = QTableWidgetItem(disp_ord_num)
             it_num.setFont(bold_font)
             it_num.setData(Qt.UserRole, order)
             self.table.setItem(row_idx, 0, it_num)
@@ -550,12 +554,12 @@ class DispatchDeskWidget(QWidget):
                 payer_lbl = tr("desks.order.delivery_payer_magasin") if d_payer == "MAGASIN" else tr("desks.order.delivery_payer_client")
                 sched_lbl = tr("desks.order.delivery_on_call_short") if d_sched == "ON_CALL" else (d_req or "")
                 parts = [tr("desks.order.btn_with_delivery"), payer_lbl]
+                if d_addr:
+                    parts.append(d_addr)
                 if sched_lbl:
                     parts.append(sched_lbl)
-                deliv_short = " • ".join(p for p in parts if p)
+                deliv_short = " • ".join(p for p in parts[:3] if p)
                 tip_parts = list(parts)
-                if d_addr:
-                    tip_parts.append(d_addr)
                 if d_phone:
                     tip_parts.append(d_phone)
                 if d_notes:
@@ -563,8 +567,9 @@ class DispatchDeskWidget(QWidget):
                 deliv_tip = "\n".join(tip_parts)
                 deliv_color = "#0E7471"
             else:
-                deliv_short = d_addr or tr("desks.order.btn_without_delivery")
-                deliv_tip = "\n".join(p for p in [tr("desks.order.btn_without_delivery"), d_addr, d_phone, d_notes] if p)
+                # Never fall back to Clients.Address when Delivery_Mode != WITH_DELIVERY (Video 5 & 9)
+                deliv_short = tr("desks.dispatch.sans_livraison")
+                deliv_tip = tr("desks.dispatch.sans_livraison")
                 deliv_color = "#64748B"
             it_deliv = QTableWidgetItem(deliv_short)
             it_deliv.setTextAlignment(Qt.AlignCenter)
@@ -576,35 +581,22 @@ class DispatchDeskWidget(QWidget):
             transporter_name = str(order.get("Transporter_Name") or "").strip()
             transporter_phone = str(order.get("Transporter_Phone") or "").strip()
 
-            # Column 7: Inline Transporter selector (1 transporter per Bon)
-            cb_transp = QComboBox()
-            cb_transp.setFixedHeight(32)
-            cb_transp.setCursor(Qt.PointingHandCursor)
-            cb_transp.setStyleSheet(INPUT_QSS)
-            cb_transp.addItem(tr("desks.dispatch_scan.transporter_none"), None)
-            t_id_cur = order.get("Transporter_ID")
-            matched_t_idx = 0
-            for t_row in getattr(self, "_transporters_cache", []) or []:
-                t_lbl = str(t_row.get("Full_Name") or "").strip()
-                t_ph = str(t_row.get("Phone") or "").strip()
-                if t_ph:
-                    t_lbl = f"{t_lbl} ({t_ph})"
-                cb_transp.addItem(t_lbl, t_row)
-                c_idx = cb_transp.count() - 1
-                if t_id_cur and t_row.get("Transporter_ID") == t_id_cur:
-                    matched_t_idx = c_idx
-                elif not matched_t_idx and transporter_name and str(t_row.get("Full_Name") or "").strip().lower() == transporter_name.lower():
-                    matched_t_idx = c_idx
-            if matched_t_idx == 0 and transporter_name:
-                fb_row = {"Transporter_ID": t_id_cur, "Full_Name": transporter_name, "Phone": transporter_phone}
-                fb_lbl = f"{transporter_name} ({transporter_phone})" if transporter_phone else transporter_name
-                cb_transp.addItem(fb_lbl, fb_row)
-                matched_t_idx = cb_transp.count() - 1
-            cb_transp.setCurrentIndex(matched_t_idx)
-            cb_transp.currentIndexChanged.connect(
-                lambda _=0, o=order, cb=cb_transp: self._on_row_transporter_changed(o, cb)
-            )
-            self.table.setCellWidget(row_idx, 7, cb_transp)
+            # Column 7: Clean text cell (no heavy per-row QComboBox); edit transporter via details dialog
+            if transporter_name:
+                t_disp = f"{transporter_name} ({transporter_phone})" if transporter_phone else transporter_name
+                t_color = "#0E7471"
+            elif d_mode == "WITH_DELIVERY":
+                t_disp = tr("desks.dispatch.transporter_unassigned")
+                t_color = "#94A3B8"
+            else:
+                t_disp = "—"
+                t_color = "#94A3B8"
+            it_tr = QTableWidgetItem(t_disp)
+            it_tr.setTextAlignment(Qt.AlignCenter)
+            it_tr.setForeground(QColor(t_color))
+            it_tr.setFont(QFont("Segoe UI", 9, QFont.Bold if transporter_name else QFont.Normal))
+            it_tr.setToolTip(tr("desks.dispatch.transporter_click_tip"))
+            self.table.setItem(row_idx, 7, it_tr)
 
             if is_comp:
                 exit_no = str(order.get("Exit_Bond_Number") or "")
@@ -640,7 +632,7 @@ class DispatchDeskWidget(QWidget):
             btn_deliv_info.setToolTip(tr("desks.dispatch.btn_delivery_info_tip"))
             btn_deliv_info.setStyleSheet(SLATE_OUTLINE_QSS)
             btn_deliv_info.clicked.connect(
-                lambda _=False, o=order: OrderDeliveryInfoDialog(o, parent=self).exec()
+                lambda _=False, o=order: self._open_delivery_info(o)
             )
             cell_lay.addWidget(btn_deliv_info)
 
@@ -652,6 +644,23 @@ class DispatchDeskWidget(QWidget):
             btn_open.setStyleSheet(SLATE_OUTLINE_QSS if is_comp else PRIMARY_CTA_QSS)
             btn_open.clicked.connect(lambda _=False, o=order: self.open_bon_scan_dialog(o))
             cell_lay.addWidget(btn_open)
+
+            if is_comp and order.get("Order_ID"):
+                btn_cancel_ret = QPushButton(tr("desks.dispatch.btn_cancel_return"))
+                btn_cancel_ret.setObjectName("BtnDispatchCancelReturn")
+                btn_cancel_ret.setIcon(get_duotone_icon("return_arrow", 14))
+                btn_cancel_ret.setIconSize(QSize(14, 14))
+                btn_cancel_ret.setFixedHeight(32)
+                btn_cancel_ret.setCursor(Qt.PointingHandCursor)
+                btn_cancel_ret.setToolTip(tr("desks.dispatch.btn_cancel_return_tip"))
+                btn_cancel_ret.setStyleSheet(
+                    "QPushButton#BtnDispatchCancelReturn { background:#FEF2F2; color:#DC2626; "
+                    "border:1px solid #FCA5A5; border-radius:6px; padding:0 8px; font-size:11px; font-weight:700; }"
+                    "QPushButton#BtnDispatchCancelReturn:hover { background:#FEE2E2; border-color:#DC2626; }"
+                )
+                btn_cancel_ret.clicked.connect(lambda _=False, o=order: self._cancel_completed_bon(o))
+                cell_lay.addWidget(btn_cancel_ret)
+
             self.table.setCellWidget(row_idx, 9, cell_w)
 
     def _load_transporters_cache(self) -> None:
@@ -695,10 +704,77 @@ class DispatchDeskWidget(QWidget):
             except Exception as err:
                 QMessageBox.warning(self, tr("common.error"), str(err))
 
+    def _cancel_completed_bon(self, order: Dict[str, Any]) -> None:
+        """Video 7: Admin-authorized reversal of dispatched stock & optional payment refund."""
+        order_id = order.get("Order_ID")
+        if not order_id:
+            return
+        ord_num = str(order.get("Order_Number") or f"#{order_id}")
+        from PySide6.QtWidgets import QDialog
+        from .cashier_desk_view import AdminAuthModal
+
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=str(order.get("Client_Name") or ""),
+            requested_credit=float(order.get("Total_Amount_TTC") or 0.0),
+            credit_limit=0.0,
+            current_debt=0.0,
+            parent=self,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        reason, ok = QInputDialog.getText(
+            self,
+            tr("desks.dispatch.cancel_return_title"),
+            tr("desks.dispatch.cancel_return_prompt", order_num=ord_num),
+        )
+        if not ok:
+            return
+        reason_clean = str(reason or "").strip() or tr("desks.dispatch.cancel_return_reason_default")
+        if not self.data_manager or not hasattr(self.data_manager, "bonds"):
+            return
+        try:
+            uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+            res = self.data_manager.bonds.cancel_completed_dispatch_bon_and_return_stock(
+                order_id=int(order_id),
+                user_id=uid,
+                admin_user_id=getattr(modal, "authorized_admin_id", None) or uid,
+                reason=reason_clean,
+            )
+            ret_u = int((res or {}).get("returned_units") or 0)
+            ref_amt = float((res or {}).get("refunded_amount") or 0.0)
+            QMessageBox.information(
+                self,
+                tr("desks.dispatch.cancel_return_ok_title"),
+                tr(
+                    "desks.dispatch.cancel_return_ok_body",
+                    order_num=ord_num,
+                    units=ret_u,
+                    refund=f"{format_money(ref_amt)} DA",
+                ),
+            )
+            self.refresh_dispatch_queue()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
+
+    def _open_delivery_info(self, order: Dict[str, Any]) -> None:
+        dlg = OrderDeliveryInfoDialog(
+            order,
+            data_manager=self.data_manager,
+            transporters_cache=getattr(self, "_transporters_cache", []),
+            parent=self,
+        )
+        dlg.exec()
+        if getattr(dlg, "transporter_updated", False):
+            self.refresh_dispatch_queue()
+
     def _on_table_double_clicked(self, index) -> None:
         row = index.row()
         if 0 <= row < len(self._dispatch_orders):
-            self.open_bon_scan_dialog(self._dispatch_orders[row])
+            if index.column() == 7:
+                self._open_delivery_info(self._dispatch_orders[row])
+            else:
+                self.open_bon_scan_dialog(self._dispatch_orders[row])
 
     def _on_search_enter(self) -> None:
         if not self._dispatch_orders and self.txt_order_search.text().strip():

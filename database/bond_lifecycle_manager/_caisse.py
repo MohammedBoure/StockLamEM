@@ -1108,6 +1108,258 @@ class BondCaisseMixin:
         finally:
             if cursor:
                 cursor.close()
-            if hasattr(self.db, "get_raw_connection"):
+            if getattr(self, "db", None) is not None and hasattr(self.db, "get_raw_connection"):
+                conn.close()
+
+    def _reverse_order_financials_locked(
+        self,
+        cursor,
+        order_id: int,
+        order_row: Dict[str, Any],
+        user_id: int,
+        admin_user_id: Optional[int],
+        reason: str,
+        refund_method: str = "Cash",
+    ) -> Decimal:
+        """Cancels non-cancelled invoices for order_id and records an offsetting OUT refund movement."""
+        cursor.execute(
+            """
+            SELECT
+                i.Invoice_ID, i.Invoice_No, i.Cash_Session_ID, i.Payment_Method,
+                COALESCE(i.Amount_Paid_Cash, 0.00) AS Amount_Paid_Cash,
+                COALESCE(i.Amount_Paid_Card, 0.00) AS Amount_Paid_Card,
+                COALESCE(i.Amount_Paid_Wallet, 0.00) AS Amount_Paid_Wallet
+            FROM Sales_Invoices i
+            WHERE i.Order_ID = %s AND i.Status != 'Cancelled'
+            FOR UPDATE
+            """,
+            (int(order_id),),
+        )
+        invoices = cursor.fetchall() or []
+        total_cash_card_refund = Decimal("0.00")
+        total_wallet_refund = Decimal("0.00")
+        order_num = str(order_row.get("Order_Number") or f"#{order_id}")
+        client_id = int(order_row.get("Client_ID") or 1)
+        actor_uid = int(admin_user_id or user_id or 1)
+
+        for inv in invoices:
+            inv_id = int(inv["Invoice_ID"])
+            paid_cash = Decimal(str(inv.get("Amount_Paid_Cash") or "0.00")).quantize(Decimal("0.01"))
+            paid_card = Decimal(str(inv.get("Amount_Paid_Card") or "0.00")).quantize(Decimal("0.01"))
+            paid_wallet = Decimal(str(inv.get("Amount_Paid_Wallet") or "0.00")).quantize(Decimal("0.01"))
+
+            cursor.execute(
+                "SELECT COALESCE(SUM(Amount), 0.00) AS SubTotal FROM Client_Payments WHERE Invoice_ID = %s",
+                (inv_id,),
+            )
+            sub_row = cursor.fetchone() or {}
+            sub_paid = Decimal(str(sub_row.get("SubTotal") or "0.00")).quantize(Decimal("0.01"))
+
+            inv_cash_refund = paid_cash + sub_paid
+            total_cash_card_refund += inv_cash_refund + paid_card
+            total_wallet_refund += paid_wallet
+
+            cursor.execute(
+                "UPDATE Sales_Invoices SET Status = 'Cancelled' WHERE Invoice_ID = %s",
+                (inv_id,),
+            )
+
+            cs_id = inv.get("Cash_Session_ID")
+            if cs_id and (inv_cash_refund > Decimal("0.00") or paid_card > Decimal("0.00")):
+                try:
+                    cursor.execute(
+                        """
+                        UPDATE POS_Cash_Sessions
+                        SET Expected_Cash = GREATEST(0.00, COALESCE(Expected_Cash, 0.00) - %s),
+                            Expected_Card = GREATEST(0.00, COALESCE(Expected_Card, 0.00) - %s)
+                        WHERE Cash_Session_ID = %s
+                        """,
+                        (inv_cash_refund, paid_card, int(cs_id)),
+                    )
+                except Exception as cs_err:
+                    logger.debug(f"POS_Cash_Sessions decrement skipped: {cs_err}")
+
+        if total_wallet_refund > Decimal("0.00") and client_id > 0:
+            try:
+                wallet = self._get_or_create_wallet_locked(cursor, client_id)
+                bal_before = wallet["Current_Balance"]
+                bal_after = (bal_before + total_wallet_refund).quantize(Decimal("0.01"))
+                real_after = (wallet["Real_Deposit_Balance"] + total_wallet_refund).quantize(Decimal("0.01"))
+                cursor.execute(
+                    """
+                    UPDATE Client_Wallets
+                    SET Current_Balance = %s, Real_Deposit_Balance = %s
+                    WHERE Wallet_ID = %s
+                    """,
+                    (bal_after, real_after, wallet["Wallet_ID"]),
+                )
+                cursor.execute(
+                    """
+                    INSERT INTO Client_Wallet_Transactions (
+                        Wallet_ID, Client_ID, Transaction_Type, Amount,
+                        Balance_Before, Balance_After, Source_Document_Type,
+                        Source_Document_ID, Authorized_By_User_ID,
+                        Affects_Physical_Caisse, Transaction_Notes
+                    ) VALUES (%s, %s, 'DEPOSIT_IN', %s, %s, %s, 'ANNULATION', %s, %s, FALSE, %s)
+                    """,
+                    (
+                        wallet["Wallet_ID"],
+                        client_id,
+                        total_wallet_refund,
+                        bal_before,
+                        bal_after,
+                        int(order_id),
+                        actor_uid,
+                        f"Remboursement portefeuille sur annulation {order_num}",
+                    ),
+                )
+            except Exception as wal_err:
+                logger.warning(f"Wallet refund reversal failed for order #{order_id}: {wal_err}")
+
+        if total_cash_card_refund > Decimal("0.00"):
+            method_norm = str(refund_method or "Cash").strip()
+            if method_norm.upper() == "CASH":
+                method_norm = "Cash"
+            reason_clean = (reason or "Annulation client / retour caisse").strip()
+            try:
+                tr_code, _, _ = next_sequential_code(cursor, "Treasury_Movements", "Movement_Code", "TR-OUT")
+                cursor.execute(
+                    """
+                    INSERT INTO Treasury_Movements (
+                        Movement_Code, Direction, Operation_Type, Payment_Method,
+                        Amount, Category, Reason, Reference, Notes, Movement_Date, Created_By
+                    ) VALUES (%s, 'OUT', 'REFUND', %s, %s, %s, %s, %s, %s, NOW(), %s)
+                    """,
+                    (
+                        tr_code,
+                        method_norm,
+                        total_cash_card_refund,
+                        "Remboursement",
+                        f"Annulation & Remboursement {order_num} ({reason_clean})"[:255],
+                        order_num[:120],
+                        f"Validé par Admin#{actor_uid}",
+                        actor_uid,
+                    ),
+                )
+            except Exception as tr_err:
+                logger.warning(f"Could not insert Treasury_Movements refund for {order_num}: {tr_err}")
+
+        return (total_cash_card_refund + total_wallet_refund).quantize(Decimal("0.01"))
+
+    def cancel_paid_caisse_bon_and_refund(
+        self,
+        order_id: int,
+        user_id: int = 1,
+        admin_user_id: Optional[int] = None,
+        reason: str = "",
+        refund_method: str = "Cash",
+    ) -> Dict[str, Any]:
+        """
+        Video 6: Soft-cancels a paid Caisse bon (never hard-deletes audit records),
+        releases un-dispatched theoretical reservations, cancels active Sales_Invoices,
+        and logs an offsetting OUT REFUND movement in Treasury/Caisse.
+        """
+        reason_clean = str(reason or "").strip() or "Annulation & Remboursement Caisse"
+        conn = self._get_connection()
+        cursor = conn.cursor(dictionary=True) if hasattr(conn, "cursor") else None
+        try:
+            self._safe_start_transaction(conn)
+            cursor.execute(
+                """
+                SELECT Order_ID, Order_Number, Client_ID, Bond_Type, Total_Amount_TTC, Status
+                FROM Sales_Orders_Theoretical
+                WHERE Order_ID = %s
+                FOR UPDATE
+                """,
+                (int(order_id),),
+            )
+            order = cursor.fetchone()
+            if not order:
+                raise ValueError(f"Bon #{order_id} introuvable.")
+            if str(order.get("Status") or "").upper() == "CANCELLED":
+                raise ValueError(f"Le bon '{order.get('Order_Number')}' est déjà annulé.")
+
+            cursor.execute(
+                """
+                SELECT Line_ID, Product_ID, Quantity_Ordered, COALESCE(Quantity_Dispatched, 0) AS Quantity_Dispatched
+                FROM Sales_Order_Lines_Theoretical
+                WHERE Order_ID = %s
+                """,
+                (int(order_id),),
+            )
+            lines = cursor.fetchall() or []
+            for line in lines:
+                dispatched = int(line.get("Quantity_Dispatched") or 0)
+                if dispatched > 0:
+                    raise ValueError(
+                        f"Le bon '{order.get('Order_Number')}' possède déjà {dispatched} article(s) sortis du magasin. "
+                        "Utilisez l'annulation avec retour stock depuis Sortie Magasin."
+                    )
+
+            for line in lines:
+                prod_id = int(line["Product_ID"])
+                qty_to_release = int(line["Quantity_Ordered"] or 0)
+                if qty_to_release <= 0:
+                    continue
+                cursor.execute(
+                    """
+                    SELECT Batch_ID, COALESCE(Theoretical_Reserved_Qty, 0) AS Theoretical_Reserved_Qty
+                    FROM Inventory_Batches
+                    WHERE Product_ID = %s AND Theoretical_Reserved_Qty > 0
+                    ORDER BY Batch_ID DESC
+                    FOR UPDATE
+                    """,
+                    (prod_id,),
+                )
+                remaining = qty_to_release
+                for b in (cursor.fetchall() or []):
+                    alloc = min(remaining, int(b["Theoretical_Reserved_Qty"]))
+                    cursor.execute(
+                        """
+                        UPDATE Inventory_Batches
+                        SET Theoretical_Reserved_Qty = GREATEST(0, Theoretical_Reserved_Qty - %s)
+                        WHERE Batch_ID = %s
+                        """,
+                        (alloc, b["Batch_ID"]),
+                    )
+                    remaining -= alloc
+                    if remaining <= 0:
+                        break
+
+            refunded_amount = self._reverse_order_financials_locked(
+                cursor,
+                order_id=int(order_id),
+                order_row=order,
+                user_id=user_id,
+                admin_user_id=admin_user_id,
+                reason=reason_clean,
+                refund_method=refund_method,
+            )
+
+            cursor.execute(
+                """
+                UPDATE Sales_Orders_Theoretical
+                SET Status = 'CANCELLED', Cancellation_Reason = %s, Updated_At = NOW()
+                WHERE Order_ID = %s
+                """,
+                (reason_clean[:255], int(order_id)),
+            )
+
+            conn.commit()
+            return {
+                "success": True,
+                "order_id": int(order_id),
+                "order_number": order.get("Order_Number"),
+                "status": "CANCELLED",
+                "refunded_amount": float(refunded_amount),
+            }
+        except Exception:
+            if hasattr(conn, "rollback"):
+                conn.rollback()
+            raise
+        finally:
+            if cursor:
+                cursor.close()
+            if getattr(self, "db", None) is not None and hasattr(self.db, "get_raw_connection"):
                 conn.close()
 

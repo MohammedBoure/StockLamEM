@@ -618,11 +618,15 @@ class TreasuryTab(QWidget):
         cd_lay.setSpacing(4)
         self.dt_from = QDateEdit(QDate.currentDate().addDays(-30))
         self.dt_from.setObjectName("TreasuryDateInput")
+        self.dt_from.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.dt_from.setMinimumWidth(148)
         self.dt_from.setCalendarPopup(True)
         self.dt_from.setDisplayFormat("yyyy-MM-dd")
         self.dt_from.dateChanged.connect(self._on_filter_changed)
         self.dt_to = QDateEdit(QDate.currentDate())
         self.dt_to.setObjectName("TreasuryDateInput")
+        self.dt_to.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.dt_to.setMinimumWidth(148)
         self.dt_to.setCalendarPopup(True)
         self.dt_to.setDisplayFormat("yyyy-MM-dd")
         self.dt_to.dateChanged.connect(self._on_filter_changed)
@@ -1203,23 +1207,29 @@ class TreasuryTab(QWidget):
         self._render_journal_table()
         self._render_summary_table()
 
+    @staticmethod
+    def _nz(val: Any) -> float:
+        """Normalizes negative zero / sub-cent values so -0,00 DA never renders."""
+        v = float(val or 0.0)
+        return 0.0 if abs(v) < 0.005 else v
+
     def _render_kpis(self) -> None:
-        tot = float(self._snapshot.get("total_balance") or 0.0)
+        tot = self._nz(self._snapshot.get("total_balance"))
         self.lbl_bal_total.setText(f"{format_money(tot)} DA")
         self.lbl_bal_total.setStyleSheet(
             f"font-size: 17px; font-weight: 800; color: {'#DC2626' if tot < -0.01 else '#0E7471'};"
         )
         by_m = self._snapshot.get("balances_by_method") or {}
         for code, lbl in self._balance_labels.items():
-            val = float(by_m.get(code, 0.0) or 0.0)
+            val = self._nz(by_m.get(code, 0.0))
             lbl.setText(f"{format_money(val)} DA")
             lbl.setStyleSheet(
                 f"font-size: 17px; font-weight: 800; color: {'#DC2626' if val < -0.01 else '#0F172A'};"
             )
 
-        pin = float(self._snapshot.get("period_in") or 0.0)
-        pout = float(self._snapshot.get("period_out") or 0.0)
-        pnet = float(self._snapshot.get("period_net") or 0.0)
+        pin = self._nz(self._snapshot.get("period_in"))
+        pout = self._nz(self._snapshot.get("period_out"))
+        pnet = self._nz(self._snapshot.get("period_net"))
         self.lbl_period_in.setText(tr("treasury.period_in_fmt", amount=format_money(pin)))
         self.lbl_period_out.setText(tr("treasury.period_out_fmt", amount=format_money(pout)))
         net_sign = "+" if pnet > 0.01 else ""
@@ -1279,13 +1289,15 @@ class TreasuryTab(QWidget):
             it_cat = QTableWidgetItem(cat)
             it_motif = QTableWidgetItem(motif_txt)
 
-            sign = "+" if direction == "IN" else "-"
-            it_amt = QTableWidgetItem(format_money_ltr(amt, "DA", prefix=sign))
+            amt_clean = self._nz(amt)
+            bal_clean = self._nz(bal)
+            sign = ("+" if direction == "IN" else "-") if amt_clean > 0.0 else ""
+            it_amt = QTableWidgetItem(format_money_ltr(amt_clean, "DA", prefix=sign))
             it_amt.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_amt.setFont(bold)
             it_amt.setForeground(QColor("#16A34A" if direction == "IN" else "#DC2626"))
 
-            it_bal = QTableWidgetItem(format_money_ltr(bal, "DA"))
+            it_bal = QTableWidgetItem(format_money_ltr(bal_clean, "DA"))
             it_bal.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_bal.setFont(bold)
             it_bal.setForeground(QColor("#DC2626" if bal < -0.01 else "#0F172A"))
@@ -1415,23 +1427,29 @@ class TreasuryTab(QWidget):
             it_m.setIcon(get_duotone_icon(icon_map.get(ptype, "pay_cash"), 18))
             it_m.setFont(bold)
 
-            it_bal = QTableWidgetItem(format_money_ltr(bal, "DA"))
+            bal_c = self._nz(bal)
+            tin_c = self._nz(tin)
+            tout_c = self._nz(tout)
+            min_c = self._nz(min_v)
+            mout_c = self._nz(mout_v)
+
+            it_bal = QTableWidgetItem(format_money_ltr(bal_c, "DA"))
             it_bal.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_bal.setFont(bold)
-            it_bal.setForeground(QColor("#DC2626" if bal < -0.01 else "#0E7471"))
+            it_bal.setForeground(QColor("#DC2626" if bal_c < -0.01 else "#0E7471"))
 
-            it_tin = QTableWidgetItem(format_money_ltr(tin, "DA", prefix="+"))
+            it_tin = QTableWidgetItem(format_money_ltr(tin_c, "DA", prefix="+" if tin_c > 0 else ""))
             it_tin.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_tin.setForeground(QColor("#16A34A"))
 
-            it_tout = QTableWidgetItem(format_money_ltr(tout, "DA", prefix="-"))
+            it_tout = QTableWidgetItem(format_money_ltr(tout_c, "DA", prefix="-" if tout_c > 0 else ""))
             it_tout.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_tout.setForeground(QColor("#DC2626"))
 
-            it_min = QTableWidgetItem(format_money_ltr(min_v, "DA", prefix="+"))
+            it_min = QTableWidgetItem(format_money_ltr(min_c, "DA", prefix="+" if min_c > 0 else ""))
             it_min.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
-            it_mout = QTableWidgetItem(format_money_ltr(mout_v, "DA", prefix="-"))
+            it_mout = QTableWidgetItem(format_money_ltr(mout_c, "DA", prefix="-" if mout_c > 0 else ""))
             it_mout.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
             it_cnt = QTableWidgetItem(str(cnt))
@@ -1470,13 +1488,18 @@ class TreasuryTab(QWidget):
         tot_idx = self.summary_table.rowCount()
         self.summary_table.insertRow(tot_idx)
         self.summary_table.setRowHeight(tot_idx, 46)
+        tb_c = self._nz(tot_bal)
+        tti_c = self._nz(tot_tin)
+        tto_c = self._nz(tot_tout)
+        tmi_c = self._nz(tot_min)
+        tmo_c = self._nz(tot_mout)
         total_cells = [
             (tr("treasury.sum_total_row"), Qt.AlignLeft | Qt.AlignVCenter, "#0F172A"),
-            (format_money_ltr(tot_bal, "DA"), Qt.AlignRight | Qt.AlignVCenter, "#0E7471"),
-            (format_money_ltr(tot_tin, "DA", prefix="+"), Qt.AlignRight | Qt.AlignVCenter, "#16A34A"),
-            (format_money_ltr(tot_tout, "DA", prefix="-"), Qt.AlignRight | Qt.AlignVCenter, "#DC2626"),
-            (format_money_ltr(tot_min, "DA", prefix="+"), Qt.AlignRight | Qt.AlignVCenter, "#0F172A"),
-            (format_money_ltr(tot_mout, "DA", prefix="-"), Qt.AlignRight | Qt.AlignVCenter, "#0F172A"),
+            (format_money_ltr(tb_c, "DA"), Qt.AlignRight | Qt.AlignVCenter, "#0E7471"),
+            (format_money_ltr(tti_c, "DA", prefix="+" if tti_c > 0 else ""), Qt.AlignRight | Qt.AlignVCenter, "#16A34A"),
+            (format_money_ltr(tto_c, "DA", prefix="-" if tto_c > 0 else ""), Qt.AlignRight | Qt.AlignVCenter, "#DC2626"),
+            (format_money_ltr(tmi_c, "DA", prefix="+" if tmi_c > 0 else ""), Qt.AlignRight | Qt.AlignVCenter, "#0F172A"),
+            (format_money_ltr(tmo_c, "DA", prefix="-" if tmo_c > 0 else ""), Qt.AlignRight | Qt.AlignVCenter, "#0F172A"),
             (str(tot_cnt), Qt.AlignCenter, "#0F172A"),
             ("—", Qt.AlignCenter, "#64748B"),
         ]

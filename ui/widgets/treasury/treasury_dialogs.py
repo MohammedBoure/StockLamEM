@@ -369,6 +369,8 @@ class TreasuryOperationDialog(QDialog):
         row_dt = QHBoxLayout()
         row_dt.setSpacing(8)
         self.dt_movement = QDateEdit(QDate.currentDate())
+        self.dt_movement.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.dt_movement.setMinimumWidth(148)
         self.dt_movement.setCalendarPopup(True)
         self.dt_movement.setDisplayFormat("yyyy-MM-dd")
         self.txt_notes = QLineEdit()
@@ -473,8 +475,10 @@ class TreasuryOperationDialog(QDialog):
             if idx >= 0:
                 method_label = self.sub_account_picker.combo.itemText(idx).split(" (", 1)[0]
         cur = float(self.balances_by_method.get(method, 0.0) or 0.0)
+        cur = 0.0 if abs(cur) < 0.005 else cur
         amt = float(self.spin_amount.value() or 0.0)
         projected = cur + amt if self.direction == "IN" else cur - amt
+        projected = 0.0 if abs(projected) < 0.005 else projected
 
         self.lbl_cur_bal.setText(tr("treasury.op_dialog.cur_bal_fmt", method=method_label, amount=format_money_ltr(cur)))
         self.lbl_new_bal.setText(tr("treasury.op_dialog.new_bal_fmt", amount=format_money_ltr(projected)))
@@ -496,7 +500,7 @@ class TreasuryOperationDialog(QDialog):
 
     def _validate_inline(self) -> None:
         amt = float(self.spin_amount.value() or 0.0)
-        ok = amt > 0.0
+        ok = amt > 0.0 and bool(self._effective_reason())
         self.btn_submit.setEnabled(ok)
         if amt <= 0.0:
             self.btn_submit.setToolTip(tr("treasury.op_dialog.tip_amount_zero"))

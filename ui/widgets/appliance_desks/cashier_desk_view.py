@@ -1794,8 +1794,8 @@ class CashierDeskWidget(QWidget):
         r_content = QWidget()
         r_content.setStyleSheet("background: transparent;")
         r_layout = QVBoxLayout(r_content)
-        r_layout.setContentsMargins(14, 14, 14, 14)
-        r_layout.setSpacing(10)
+        r_layout.setContentsMargins(10, 8, 10, 8)
+        r_layout.setSpacing(6)
         r_scroll.setWidget(r_content)
         r_outer.addWidget(r_scroll)
 
@@ -2055,9 +2055,9 @@ class CashierDeskWidget(QWidget):
             pm_btn = QPushButton()
             pm_btn.setObjectName(f"BtnPayMethod_{code}")
             pm_btn.setCheckable(True)
-            pm_btn.setIcon(get_duotone_icon(icon_name, 22))
-            pm_btn.setIconSize(QSize(22, 22))
-            pm_btn.setFixedHeight(50)
+            pm_btn.setIcon(get_duotone_icon(icon_name, 20))
+            pm_btn.setIconSize(QSize(20, 20))
+            pm_btn.setFixedHeight(40)
             pm_btn.setCursor(Qt.PointingHandCursor)
             pm_btn.setProperty("payment_code", code)
             self.payment_method_group.addButton(pm_btn)
@@ -2090,11 +2090,11 @@ class CashierDeskWidget(QWidget):
         cash_input_row.setSpacing(6)
 
         self.txt_cash = QLineEdit("0")
-        self.txt_cash.setFixedHeight(48)
+        self.txt_cash.setFixedHeight(38)
         self.txt_cash.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.txt_cash.setStyleSheet(
             INPUT_QSS
-            + f"QLineEdit {{ font-size: 19px; font-weight: 800; color: {TEXT_PRIMARY}; }}"
+            + f"QLineEdit {{ font-size: 18px; font-weight: 800; color: {TEXT_PRIMARY}; }}"
         )
         self.txt_cash.textChanged.connect(self._recalculate_amounts)
         self.txt_cash.returnPressed.connect(self._trigger_primary_validation)
@@ -2102,7 +2102,7 @@ class CashierDeskWidget(QWidget):
 
         self.btn_exact_cash = QPushButton()
         self.btn_exact_cash.setCursor(Qt.PointingHandCursor)
-        self.btn_exact_cash.setFixedHeight(48)
+        self.btn_exact_cash.setFixedHeight(38)
         self.btn_exact_cash.setStyleSheet(SECONDARY_OUTLINE_QSS + "QPushButton { padding: 0 16px; font-size: 13px; font-weight: 700; }")
         self.btn_exact_cash.clicked.connect(self._fill_exact_amount)
         cash_input_row.addWidget(self.btn_exact_cash)
@@ -2113,6 +2113,8 @@ class CashierDeskWidget(QWidget):
         # Integrated Touch-Screen Numeric Keypad for 100% Touch POS operation
         self.touch_numpad_frame = QFrame()
         self.touch_numpad_frame.setObjectName("CaisseTouchNumpad")
+        # Force LTR grid layout so 7-8-9 / 4-5-6 / 1-2-3 never mirror in Arabic RTL
+        self.touch_numpad_frame.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.touch_numpad_frame.setStyleSheet(f"""
             QFrame#CaisseTouchNumpad {{
                 background-color: {SUBTLE_BG};
@@ -2121,22 +2123,22 @@ class CashierDeskWidget(QWidget):
             }}
         """)
         numpad_grid = QGridLayout(self.touch_numpad_frame)
-        numpad_grid.setContentsMargins(6, 6, 6, 6)
-        numpad_grid.setSpacing(6)
+        numpad_grid.setContentsMargins(4, 4, 4, 4)
+        numpad_grid.setSpacing(4)
         self.touch_numpad_buttons: List[QPushButton] = []
         _numpad_rows = [
             ("7", "8", "9", "⌫"),
             ("4", "5", "6", "C"),
-            ("1", "2", "3", "00"),
-            ("0", "000", ".", "Exact"),
+            ("1", "2", "3", "✓"),
+            ("0", "000", ".", "00"),
         ]
         for r_idx, row_keys in enumerate(_numpad_rows):
             for c_idx, key_label in enumerate(row_keys):
                 kbtn = QPushButton(key_label)
                 kbtn.setCursor(Qt.PointingHandCursor)
                 kbtn.setFocusPolicy(Qt.NoFocus)
-                kbtn.setFixedHeight(46)
-                is_accent = key_label in {"⌫", "C", "00", "000", "Exact"}
+                kbtn.setFixedHeight(36)
+                is_accent = key_label in {"⌫", "C", "00", "000", "✓"}
                 kbtn.setStyleSheet(
                     TOUCH_NUMPAD_ACCENT_BTN_QSS if is_accent else TOUCH_NUMPAD_BTN_QSS
                 )
@@ -2227,8 +2229,8 @@ class CashierDeskWidget(QWidget):
         self.btn_val_bon_c.setIcon(get_duotone_icon("payment_white", 18))
         self.btn_val_bon_c.setIconSize(QSize(18, 18))
         self.btn_val_bon_c.setCursor(Qt.PointingHandCursor)
-        self.btn_val_bon_c.setFixedHeight(52)
-        self.btn_val_bon_c.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { font-size: 14px; font-weight: 800; }")
+        self.btn_val_bon_c.setFixedHeight(44)
+        self.btn_val_bon_c.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 44px; font-size: 13.5px; font-weight: 800; }")
         self.btn_val_bon_c.clicked.connect(self._finalize_bon_c)
         r_layout.addWidget(self.btn_val_bon_c)
 
@@ -2236,8 +2238,8 @@ class CashierDeskWidget(QWidget):
         self.btn_val_credit.setIcon(get_duotone_icon("shield_admin", 18))
         self.btn_val_credit.setIconSize(QSize(18, 18))
         self.btn_val_credit.setCursor(Qt.PointingHandCursor)
-        self.btn_val_credit.setStyleSheet(SECONDARY_OUTLINE_QSS + "QPushButton { min-height: 50px; font-size: 13.5px; font-weight: 700; }")
-        self.btn_val_credit.setFixedHeight(52)
+        self.btn_val_credit.setStyleSheet(SECONDARY_OUTLINE_QSS + "QPushButton { min-height: 44px; font-size: 13px; font-weight: 700; }")
+        self.btn_val_credit.setFixedHeight(44)
         self.btn_val_credit.clicked.connect(self._authorize_bon_credit)
         r_layout.addWidget(self.btn_val_credit)
 
@@ -2245,8 +2247,8 @@ class CashierDeskWidget(QWidget):
         self.btn_val_livraison.setIcon(get_duotone_icon("truck_delivery_white", 18))
         self.btn_val_livraison.setIconSize(QSize(18, 18))
         self.btn_val_livraison.setCursor(Qt.PointingHandCursor)
-        self.btn_val_livraison.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 50px; font-size: 13.5px; font-weight: 800; }")
-        self.btn_val_livraison.setFixedHeight(52)
+        self.btn_val_livraison.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 44px; font-size: 13px; font-weight: 800; }")
+        self.btn_val_livraison.setFixedHeight(44)
         self.btn_val_livraison.clicked.connect(self._handle_bon_livraison)
         r_layout.addWidget(self.btn_val_livraison)
 
@@ -2254,8 +2256,8 @@ class CashierDeskWidget(QWidget):
         self.btn_val_livraison_cod_later.setIcon(get_duotone_icon("truck_delivery", 18))
         self.btn_val_livraison_cod_later.setIconSize(QSize(18, 18))
         self.btn_val_livraison_cod_later.setCursor(Qt.PointingHandCursor)
-        self.btn_val_livraison_cod_later.setStyleSheet(AMBER_OUTLINE_QSS + "QPushButton { min-height: 50px; font-size: 13.5px; font-weight: 700; }")
-        self.btn_val_livraison_cod_later.setFixedHeight(52)
+        self.btn_val_livraison_cod_later.setStyleSheet(AMBER_OUTLINE_QSS + "QPushButton { min-height: 44px; font-size: 13px; font-weight: 700; }")
+        self.btn_val_livraison_cod_later.setFixedHeight(44)
         self.btn_val_livraison_cod_later.clicked.connect(self._handle_bon_livraison_cod_later)
         r_layout.addWidget(self.btn_val_livraison_cod_later)
 
@@ -2528,6 +2530,9 @@ class CashierDeskWidget(QWidget):
 
     def _on_touch_numpad_key(self, key: str) -> None:
         """Handles touch keypad input directly into Montant Reçu (txt_cash)."""
+        if key == "✓":
+            self._trigger_primary_validation()
+            return
         if not self.txt_cash.isEnabled():
             return
         if key == "Exact":
@@ -2644,6 +2649,10 @@ class CashierDeskWidget(QWidget):
                 self._pytest_dummy_orders = dummy_orders
             orders = [o for o in dummy_orders if str(o.get("Status") or "").upper() != "CANCELLED"]
 
+        orders = [
+            o for o in orders
+            if str(o.get("Status") or "").upper() not in ("CANCELLED", "PAID", "PAID_PENDING_DISPATCH", "COMPLETED", "DISPATCHED")
+        ]
         self._orders_queue = orders
         self._update_queue_summary_and_chips()
         self._populate_queue_table()
@@ -2684,7 +2693,9 @@ class CashierDeskWidget(QWidget):
             if selected_oid is not None and oid == selected_oid:
                 reselect_row = row_idx
 
-            it_num = QTableWidgetItem(str(ord_item.get("Order_Number") or ""))
+            raw_num = str(ord_item.get("Order_Number") or "")
+            disp_num = f"\u2066{raw_num}\u2069" if (is_rtl() and raw_num) else raw_num
+            it_num = QTableWidgetItem(disp_num)
             it_num.setData(Qt.UserRole, oid)
             it_num.setFont(QFont("Segoe UI", 10, QFont.Bold))
             self.queue_table.setItem(row, 0, it_num)
@@ -2796,9 +2807,27 @@ class CashierDeskWidget(QWidget):
             self.btn_val_credit.setVisible(False)
             self.btn_val_livraison.setVisible(False)
             self.btn_val_livraison_cod_later.setVisible(False)
+        self._sync_cod_later_button_state()
+
+    def _sync_cod_later_button_state(self) -> None:
+        """Video 4 guard: disallow 'Paiement à la livraison (0 DA)' when any payment/advance is entered."""
+        btn = getattr(self, "btn_val_livraison_cod_later", None)
+        if btn is None:
+            return
+        has_payment = self._parse_cash_input() > 0.009 or self._get_wallet_deduction() > 0.009
+        btn.setEnabled(not has_payment)
+        btn.setToolTip(
+            tr("desks.caisse.desk.btn_cod_later_disabled_tip")
+            if has_payment
+            else tr("desks.caisse.desk.btn_val_livraison_cod_later_tooltip")
+        )
 
     def _on_order_selected(self) -> None:
         row = self.queue_table.currentRow()
+        if row < 0 and self.queue_table.selectionModel():
+            sel_rows = self.queue_table.selectionModel().selectedRows()
+            if sel_rows:
+                row = sel_rows[0].row()
         if row < 0:
             self._selected_order = None
             self._target_bond_type = None
@@ -3485,6 +3514,7 @@ class CashierDeskWidget(QWidget):
             self.lbl_change_due.setText(tr("desks.caisse.desk.lbl_settled_banner"))
             self.lbl_change_due.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {BRAND_TEAL};")
             self.lbl_change_due.setVisible(True)
+        self._sync_cod_later_button_state()
 
     def _recalculate_amounts(self) -> None:
         if not self._selected_order:
@@ -3846,6 +3876,14 @@ class CashierDeskWidget(QWidget):
     def _handle_bon_livraison_cod_later(self) -> None:
         """Validates a Paiement à la livraison with 0 DA upfront (100% payment upon home delivery)."""
         if not self._selected_order:
+            return
+        if self._parse_cash_input() > 0.009 or self._get_wallet_deduction() > 0.009:
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.desk.cod_later_blocked_title"),
+                tr("desks.caisse.desk.btn_cod_later_disabled_tip"),
+            )
+            self._sync_cod_later_button_state()
             return
         order_snapshot = dict(self._selected_order)
         order_id = int(order_snapshot["Order_ID"])

@@ -164,6 +164,7 @@ class BondLifecycleBaseMixin:
                 ("Delivery_Exit_Bonds", "Transporter_Phone", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Phone VARCHAR(50) NULL"),
                 ("Delivery_Exit_Bonds", "Transporter_Assigned_At", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Assigned_At DATETIME NULL"),
                 ("Delivery_Exit_Bonds", "Transporter_Assigned_By_User_ID", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Assigned_By_User_ID INT UNSIGNED NULL"),
+                ("Transporters", "Vehicle_Info", "ALTER TABLE Transporters ADD COLUMN Vehicle_Info VARCHAR(120) NULL"),
                 ("Transporters", "Vehicle_Type", "ALTER TABLE Transporters ADD COLUMN Vehicle_Type VARCHAR(100) NULL"),
                 ("Transporters", "Vehicle_Plate", "ALTER TABLE Transporters ADD COLUMN Vehicle_Plate VARCHAR(60) NULL"),
                 ("Transporters", "ID_Card_Number", "ALTER TABLE Transporters ADD COLUMN ID_Card_Number VARCHAR(80) NULL"),

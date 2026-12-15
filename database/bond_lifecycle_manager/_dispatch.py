@@ -948,6 +948,206 @@ class BondDispatchMixin:
                 if hasattr(self.db, "get_raw_connection"):
                     conn.close()
 
+    def cancel_completed_dispatch_bon_and_return_stock(
+        self,
+        order_id: int,
+        user_id: int = 1,
+        admin_user_id: Optional[int] = None,
+        reason: str = "",
+    ) -> Dict[str, Any]:
+        """
+        Video 7: Reverses a dispatched/completed Dispatch bon cleanly:
+        - Restores serialized & non-serialized stock back into Inventory_Batches + Product_Serials ('IN_STOCK').
+        - Logs 'Sale_Return' entries in Stock_Movement_Log.
+        - Releases any un-dispatched theoretical reservations.
+        - Marks Sales_Orders_Theoretical Status='CANCELLED' and reverses any paid invoices via REFUND.
+        """
+        reason_clean = str(reason or "").strip() or "Annulation Sortie & Retour Stock"
+        actor_uid = int(admin_user_id or user_id or 1)
+        conn = self._get_connection()
+        cursor = conn.cursor(dictionary=True) if hasattr(conn, "cursor") else None
+        try:
+            self._safe_start_transaction(conn)
+            cursor.execute(
+                """
+                SELECT Order_ID, Order_Number, Client_ID, Bond_Type, Total_Amount_TTC, Status
+                FROM Sales_Orders_Theoretical
+                WHERE Order_ID = %s
+                FOR UPDATE
+                """,
+                (int(order_id),),
+            )
+            order = cursor.fetchone()
+            if not order:
+                raise ValueError(f"Bon #{order_id} introuvable.")
+            order_num = str(order.get("Order_Number") or f"#{order_id}")
+            if str(order.get("Status") or "").upper() == "CANCELLED":
+                raise ValueError(f"Le bon '{order_num}' est déjà annulé.")
+
+            cursor.execute(
+                "SELECT Invoice_ID FROM Sales_Invoices WHERE Order_ID = %s AND Status != 'Cancelled'",
+                (int(order_id),),
+            )
+            inv_ids = [int(r["Invoice_ID"]) for r in (cursor.fetchall() or [])]
+
+            returned_serial_counts: Dict[int, int] = {}
+            returned_units = 0
+            if inv_ids:
+                placeholders = ", ".join(["%s"] * len(inv_ids))
+                cursor.execute(
+                    f"""
+                    SELECT Serial_ID, Serial_Number, Product_ID, Batch_ID, Status
+                    FROM Product_Serials
+                    WHERE Original_Sales_Invoice_ID IN ({placeholders})
+                      AND Status = 'SOLD_DISPATCHED'
+                    FOR UPDATE
+                    """,
+                    tuple(inv_ids),
+                )
+                for s_row in (cursor.fetchall() or []):
+                    pid = int(s_row["Product_ID"])
+                    bid = int(s_row["Batch_ID"])
+                    cursor.execute(
+                        "UPDATE Product_Serials SET Status = 'IN_STOCK', Original_Sales_Invoice_ID = NULL WHERE Serial_ID = %s",
+                        (s_row["Serial_ID"],),
+                    )
+                    cursor.execute(
+                        "UPDATE Inventory_Batches SET Quantity_Current = Quantity_Current + 1 WHERE Batch_ID = %s",
+                        (bid,),
+                    )
+                    try:
+                        cursor.execute(
+                            "SELECT COALESCE(SUM(Quantity_Current), 0) AS Total_Stock FROM Inventory_Batches WHERE Product_ID = %s",
+                            (pid,),
+                        )
+                        stk_row = cursor.fetchone() or {}
+                        stk_after = int(stk_row.get("Total_Stock") or 0)
+                        cursor.execute(
+                            """
+                            INSERT INTO Stock_Movement_Log (
+                                Product_ID, Batch_ID, Movement_Type, Qty_Change, Unit_Used,
+                                Notes, User_ID, Transaction_Date, Stock_After
+                            ) VALUES (%s, %s, 'Sale_Return', 1, 'Pièce', %s, %s, NOW(), %s)
+                            """,
+                            (pid, bid, f"Annulation Sortie {order_num} - S/N: {s_row['Serial_Number']}", actor_uid, stk_after),
+                        )
+                    except Exception as log_err:
+                        logger.warning(f"Could not log serial return for {order_num}: {log_err}")
+                    returned_serial_counts[pid] = returned_serial_counts.get(pid, 0) + 1
+                    returned_units += 1
+
+            cursor.execute(
+                """
+                SELECT Line_ID, Product_ID, Quantity_Ordered, COALESCE(Quantity_Dispatched, 0) AS Quantity_Dispatched
+                FROM Sales_Order_Lines_Theoretical
+                WHERE Order_ID = %s
+                """,
+                (int(order_id),),
+            )
+            for line in (cursor.fetchall() or []):
+                pid = int(line["Product_ID"])
+                q_ord = int(line.get("Quantity_Ordered") or 0)
+                q_disp = int(line.get("Quantity_Dispatched") or 0)
+                if q_disp <= 0 and str(order.get("Status") or "").upper() in ("COMPLETED", "DISPATCHED_PENDING_COD"):
+                    q_disp = q_ord
+                unrestored_disp = max(0, q_disp - returned_serial_counts.get(pid, 0))
+                if unrestored_disp > 0:
+                    cursor.execute(
+                        """
+                        SELECT Batch_ID FROM Inventory_Batches
+                        WHERE Product_ID = %s
+                        ORDER BY Batch_ID DESC
+                        LIMIT 1
+                        FOR UPDATE
+                        """,
+                        (pid,),
+                    )
+                    b_row = cursor.fetchone()
+                    if b_row:
+                        bid = int(b_row["Batch_ID"])
+                        cursor.execute(
+                            "UPDATE Inventory_Batches SET Quantity_Current = Quantity_Current + %s WHERE Batch_ID = %s",
+                            (unrestored_disp, bid),
+                        )
+                        try:
+                            cursor.execute(
+                                "SELECT COALESCE(SUM(Quantity_Current), 0) AS Total_Stock FROM Inventory_Batches WHERE Product_ID = %s",
+                                (pid,),
+                            )
+                            stk_row = cursor.fetchone() or {}
+                            stk_after = int(stk_row.get("Total_Stock") or 0)
+                            cursor.execute(
+                                """
+                                INSERT INTO Stock_Movement_Log (
+                                    Product_ID, Batch_ID, Movement_Type, Qty_Change, Unit_Used,
+                                    Notes, User_ID, Transaction_Date, Stock_After
+                                ) VALUES (%s, %s, 'Sale_Return', %s, 'Pièce', %s, %s, NOW(), %s)
+                                """,
+                                (pid, bid, unrestored_disp, f"Annulation Sortie {order_num} ({reason_clean})", actor_uid, stk_after),
+                            )
+                        except Exception as log_err:
+                            logger.warning(f"Could not log qty return for {order_num}: {log_err}")
+                    returned_units += unrestored_disp
+
+                rem_reserved = max(0, q_ord - q_disp)
+                if rem_reserved > 0:
+                    cursor.execute(
+                        """
+                        SELECT Batch_ID, COALESCE(Theoretical_Reserved_Qty, 0) AS Theoretical_Reserved_Qty
+                        FROM Inventory_Batches
+                        WHERE Product_ID = %s AND Theoretical_Reserved_Qty > 0
+                        ORDER BY Batch_ID DESC
+                        FOR UPDATE
+                        """,
+                        (pid,),
+                    )
+                    for b in (cursor.fetchall() or []):
+                        alloc = min(rem_reserved, int(b["Theoretical_Reserved_Qty"]))
+                        cursor.execute(
+                            "UPDATE Inventory_Batches SET Theoretical_Reserved_Qty = GREATEST(0, Theoretical_Reserved_Qty - %s) WHERE Batch_ID = %s",
+                            (alloc, b["Batch_ID"]),
+                        )
+                        rem_reserved -= alloc
+                        if rem_reserved <= 0:
+                            break
+
+            refunded_amount = self._reverse_order_financials_locked(
+                cursor,
+                order_id=int(order_id),
+                order_row=order,
+                user_id=user_id,
+                admin_user_id=admin_user_id,
+                reason=reason_clean,
+            )
+
+            cursor.execute(
+                """
+                UPDATE Sales_Orders_Theoretical
+                SET Status = 'CANCELLED', Cancellation_Reason = %s, Updated_At = NOW()
+                WHERE Order_ID = %s
+                """,
+                (reason_clean[:255], int(order_id)),
+            )
+
+            conn.commit()
+            return {
+                "success": True,
+                "order_id": int(order_id),
+                "order_number": order_num,
+                "status": "CANCELLED",
+                "returned_units": returned_units,
+                "refunded_amount": float(refunded_amount),
+            }
+        except Exception:
+            if hasattr(conn, "rollback"):
+                conn.rollback()
+            raise
+        finally:
+            if cursor:
+                cursor.close()
+            if getattr(self, "db", None) is not None and hasattr(self.db, "get_raw_connection"):
+                conn.close()
+
     # =========================================================================
     # 5. BON DE RETOUR & VERSEMENT VIRTUEL (إرجاع السلع مع حماية سيولة الصندوق)
     # =========================================================================

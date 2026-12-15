@@ -7,6 +7,7 @@ at the moment an Order Desk action (Bon C, Bon Crédit, Bon de Livraison, Versem
 is executed. Pre-populates client data sent from the mobile companion app if present.
 """
 
+import re
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import Qt
@@ -26,6 +27,17 @@ from i18n import get_translator, is_rtl, tr
 from ui.icons import get_duotone_icon
 from .jijel_locations import JijelLocationPicker
 from .quick_client_dialog import QuickClientDialog
+
+
+_DIGITS_TRANS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+
+
+def _norm_digits(value: Any) -> str:
+    """Normalize Arabic/Persian numerals and strip non-digit separators for phone search."""
+    if not value:
+        return ""
+    translated = str(value).translate(_DIGITS_TRANS)
+    return re.sub(r"\D+", "", translated)
 
 
 class OrderClientDialog(QDialog):
@@ -356,13 +368,14 @@ class OrderClientDialog(QDialog):
 
     def _reload_client_combo(self, search_filter: str = "", selected_id: Optional[int] = None) -> None:
         q = search_filter.strip().lower()
+        q_digits = _norm_digits(search_filter)
         self.cbo_client.blockSignals(True)
         self.cbo_client.clear()
 
-        if self._has_incoming_data or (self._incoming_cid is None and not q):
+        if self._has_incoming_data or not q:
             manual_label = (
                 tr("desks.order_client.manual_mobile_client", name=self._incoming_name)
-                if self._incoming_name
+                if self._has_incoming_data and self._incoming_name
                 else tr("desks.order_client.manual_free_entry")
             )
             self.cbo_client.addItem(manual_label, None)
@@ -371,8 +384,11 @@ class OrderClientDialog(QDialog):
         for c in self.clients_cache:
             cname = str(c.get("Client_Name") or "").strip()
             cphone = str(c.get("Phone") or "").strip()
-            if q and q not in cname.lower() and q not in cphone.lower():
-                continue
+            if q:
+                name_hit = q in cname.lower()
+                phone_hit = q in cphone.lower() or (bool(q_digits) and q_digits in _norm_digits(cphone))
+                if not name_hit and not phone_hit:
+                    continue
             disp = cname if not cphone else tr("desks.order_client.client_tel_fmt", name=cname, phone=cphone)
             self.cbo_client.addItem(disp, int(c["Client_ID"]))
             matched_count += 1
@@ -407,15 +423,17 @@ class OrderClientDialog(QDialog):
         target_cid: Optional[int] = None
         if self._incoming_cid is not None:
             target_cid = int(self._incoming_cid)
-        elif self._incoming_name:
-            low = self._incoming_name.lower()
+        elif self._incoming_name or self._incoming_phone:
+            low_name = self._incoming_name.lower()
+            in_phone_digits = _norm_digits(self._incoming_phone)
             for c in self.clients_cache:
-                if str(c.get("Client_Name") or "").strip().lower() == low:
+                cname = str(c.get("Client_Name") or "").strip().lower()
+                cphone_digits = _norm_digits(c.get("Phone") or "")
+                if (low_name and cname == low_name) or (in_phone_digits and cphone_digits == in_phone_digits):
                     target_cid = int(c["Client_ID"])
                     break
-        elif not self._has_incoming_data and self.clients_cache:
-            target_cid = int(self.clients_cache[0]["Client_ID"])
 
+        # Never auto-pick the first DB client when opening a fresh manual desk session (Video 11).
         self._reload_client_combo(selected_id=target_cid)
 
         rec = self._find_client_record(target_cid)
@@ -426,11 +444,12 @@ class OrderClientDialog(QDialog):
         elif rec:
             self.txt_client_name.setText(self._incoming_name or rec["Client_Name"])
             self.txt_client_phone.setText(self._incoming_phone or rec["Phone"])
-            self.txt_delivery_addr.setText(self._incoming_addr or rec["Address"])
+            self.txt_delivery_addr.setText(self._incoming_addr or str(rec.get("Address") or ""))
         else:
-            self.txt_client_name.setText(self._incoming_name)
-            self.txt_client_phone.setText(self._incoming_phone)
-            self.txt_delivery_addr.setText(self._incoming_addr)
+            self.txt_client_name.clear()
+            self.txt_client_phone.clear()
+            self.txt_delivery_addr.clear()
+        self.txt_client_search.setFocus()
 
     def _on_search_changed(self, text: str) -> None:
         prev_cid = self.cbo_client.currentData()
@@ -535,6 +554,7 @@ class OrderClientDialog(QDialog):
             "client_id": final_cid,
             "client_name": final_name,
             "client_phone": phone,
+            "client_address": str((selected_rec or {}).get("Address") or addr or ""),
             "delivery_address": addr,
         }
         self.accept()
