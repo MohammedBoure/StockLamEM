@@ -658,7 +658,11 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
     String payer = (existing['delivery_cost_payer'] as String?) == 'MAGASIN'
         ? 'MAGASIN'
         : 'CLIENT';
-    bool onCall = (existing['delivery_schedule_type'] as String?) == 'ON_CALL';
+    String schedType = switch (existing['delivery_schedule_type'] as String?) {
+      'ON_CALL' => 'ON_CALL',
+      'ON_STORE_CALL' => 'ON_STORE_CALL',
+      _ => 'DATETIME',
+    };
     DateTime pickedDate = DateTime.now();
     int pickedHour = DateTime.now().hour;
     final rawReq = existing['delivery_requested_at'] as String?;
@@ -710,16 +714,42 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text(
-                    'Sur appel (عند الاتصال)',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                  ),
-                  value: onCall,
-                  onChanged: (v) => setDlg(() => onCall = v),
+                Text(
+                  trApp('Horaire de livraison :', 'موعد التوصيل :'),
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                 ),
-                if (!onCall) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: Text(
+                        trApp('Date & Heure', 'تاريخ وساعة'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      selected: schedType == 'DATETIME',
+                      onSelected: (_) => setDlg(() => schedType = 'DATETIME'),
+                    ),
+                    ChoiceChip(
+                      label: Text(
+                        trApp('Sur appel client (حتى يتصل العميل)', 'حتى يتصل العميل'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      selected: schedType == 'ON_CALL',
+                      onSelected: (_) => setDlg(() => schedType = 'ON_CALL'),
+                    ),
+                    ChoiceChip(
+                      label: Text(
+                        trApp('Appel magasin (حتى يتصل المحل)', 'حتى يتصل المحل'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      selected: schedType == 'ON_STORE_CALL',
+                      onSelected: (_) => setDlg(() => schedType = 'ON_STORE_CALL'),
+                    ),
+                  ],
+                ),
+                if (schedType == 'DATETIME') ...[
                   const SizedBox(height: 6),
                   Row(
                     children: [
@@ -858,12 +888,17 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                 final dStr =
                     '${pickedDate.year}-${pickedDate.month.toString().padLeft(2, '0')}-${pickedDate.day.toString().padLeft(2, '0')}';
                 final tStr = '${pickedHour.toString().padLeft(2, '0')}:00';
+                final reqDisp = switch (schedType) {
+                  'ON_CALL' => trApp('Sur appel client', 'حتى يتصل العميل'),
+                  'ON_STORE_CALL' => trApp('Appel magasin', 'حتى يتصل المحل'),
+                  _ => '$dStr $tStr',
+                };
                 Navigator.of(ctx).pop({
                   'delivery_mode': 'WITH_DELIVERY',
                   'delivery_cost_payer': payer,
-                  'delivery_schedule_type': onCall ? 'ON_CALL' : 'DATETIME',
-                  'delivery_requested_at': onCall ? null : '$dStr $tStr:00',
-                  'delivery_requested_display': onCall ? 'Sur appel' : '$dStr $tStr',
+                  'delivery_schedule_type': schedType,
+                  'delivery_requested_at': schedType == 'DATETIME' ? '$dStr $tStr:00' : null,
+                  'delivery_requested_display': reqDisp,
                   'delivery_address': dlgDeliveryAddrCtrl.text.trim(),
                   'note': noteCtrl.text.trim(),
                 });

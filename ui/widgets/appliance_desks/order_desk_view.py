@@ -2156,10 +2156,15 @@ class OrderDeskWidget(QWidget):
                 if details.get("delivery_cost_payer") == "CLIENT"
                 else tr("desks.order.delivery_payer_magasin")
             )
+            sched_type = str(details.get("delivery_schedule_type") or "").upper()
             sched_lbl = (
                 tr("desks.order.delivery_on_call_short")
-                if details.get("delivery_schedule_type") == "ON_CALL"
-                else str(details.get("delivery_requested_display") or "")
+                if sched_type == "ON_CALL"
+                else (
+                    tr("desks.order.delivery_on_store_call_short")
+                    if sched_type == "ON_STORE_CALL"
+                    else str(details.get("delivery_requested_display") or "")
+                )
             )
             summary = f"{payer_lbl} • {sched_lbl}".strip(" •")
             self.lbl_delivery_summary.setText(summary)
@@ -4731,12 +4736,20 @@ class OrderDeskWidget(QWidget):
             if payer not in ("CLIENT", "MAGASIN"):
                 payer = "CLIENT"
             sched_type = str(delivery_details.get("delivery_schedule_type") or "ON_CALL").upper()
-            if sched_type not in ("DATETIME", "ON_CALL"):
+            if sched_type not in ("DATETIME", "ON_CALL", "ON_STORE_CALL"):
                 sched_type = "ON_CALL"
             req_at = delivery_details.get("delivery_requested_at")
             req_disp = str(
                 delivery_details.get("delivery_requested_display")
-                or (tr("desks.order.delivery_on_call_short") if sched_type == "ON_CALL" else (str(req_at or "")[:16]))
+                or (
+                    tr("desks.order.delivery_on_call_short")
+                    if sched_type == "ON_CALL"
+                    else (
+                        tr("desks.order.delivery_on_store_call_short")
+                        if sched_type == "ON_STORE_CALL"
+                        else (str(req_at or "")[:16])
+                    )
+                )
             ).strip()
             note_txt = str(delivery_details.get("note") or "").strip()
             deliv_addr = str(delivery_details.get("delivery_address") or "").strip()
@@ -5722,9 +5735,28 @@ class OrderDeliveryDetailsDialog(QDialog):
         lay_sched = QVBoxLayout(grp_sched)
         lay_sched.setSpacing(10)
 
-        self.chk_on_call = QCheckBox(tr("desks.order.delivery_on_call_chk"))
+        sched_opt_row = QHBoxLayout()
+        sched_opt_row.setSpacing(10)
+        self._sched_group = QButtonGroup(self)
+        self._sched_group.setExclusive(True)
+
+        self.rad_sched_datetime = QRadioButton(tr("desks.order.delivery_sched_datetime_chk"))
+        self.rad_sched_datetime.setStyleSheet("font-weight: 600; color: #334155;")
+
+        self.chk_on_call = QRadioButton(tr("desks.order.delivery_on_call_chk"))
         self.chk_on_call.setStyleSheet("font-weight: 700; color: #0F766E;")
-        lay_sched.addWidget(self.chk_on_call)
+
+        self.chk_on_store_call = QRadioButton(tr("desks.order.delivery_on_store_call_chk"))
+        self.chk_on_store_call.setStyleSheet("font-weight: 700; color: #B45309;")
+
+        self._sched_group.addButton(self.rad_sched_datetime)
+        self._sched_group.addButton(self.chk_on_call)
+        self._sched_group.addButton(self.chk_on_store_call)
+        sched_opt_row.addWidget(self.rad_sched_datetime)
+        sched_opt_row.addWidget(self.chk_on_call)
+        sched_opt_row.addWidget(self.chk_on_store_call)
+        sched_opt_row.addStretch(1)
+        lay_sched.addLayout(sched_opt_row)
 
         dt_row = QHBoxLayout()
         dt_row.setSpacing(10)
@@ -5788,11 +5820,15 @@ class OrderDeliveryDetailsDialog(QDialog):
             except Exception:
                 pass
 
-        is_on_call = (self._existing.get("delivery_schedule_type") == "ON_CALL")
-        self.chk_on_call.setChecked(is_on_call)
-        self.date_edit.setEnabled(not is_on_call)
-        self.btn_time_picker.setEnabled(not is_on_call)
-        self.chk_on_call.toggled.connect(self._on_call_toggled)
+        existing_sched = str(self._existing.get("delivery_schedule_type") or "DATETIME").upper()
+        if existing_sched == "ON_CALL":
+            self.chk_on_call.setChecked(True)
+        elif existing_sched == "ON_STORE_CALL":
+            self.chk_on_store_call.setChecked(True)
+        else:
+            self.rad_sched_datetime.setChecked(True)
+        self._sync_sched_inputs()
+        self._sched_group.buttonToggled.connect(lambda _b, _c: self._sync_sched_inputs())
         lay.addWidget(grp_sched)
 
         # 2b. Per-order Delivery Destination (separate from Clients.Address)
@@ -5852,9 +5888,13 @@ class OrderDeliveryDetailsDialog(QDialog):
             self._selected_hour = int(dlg.selected_hour)
             self.btn_time_picker.setText(f"{self._selected_hour:02d}:00")
 
-    def _on_call_toggled(self, checked: bool) -> None:
-        self.date_edit.setEnabled(not checked)
-        self.btn_time_picker.setEnabled(not checked)
+    def _sync_sched_inputs(self) -> None:
+        use_dt = self.rad_sched_datetime.isChecked()
+        self.date_edit.setEnabled(use_dt)
+        self.btn_time_picker.setEnabled(use_dt)
+
+    def _on_call_toggled(self, _checked: bool) -> None:
+        self._sync_sched_inputs()
 
     def get_details(self) -> Dict[str, Any]:
         payer = "MAGASIN" if self.rad_payer_magasin.isChecked() else "CLIENT"
@@ -5863,12 +5903,15 @@ class OrderDeliveryDetailsDialog(QDialog):
             if payer == "MAGASIN"
             else tr("desks.order.delivery_payer_client")
         )
-        on_call = self.chk_on_call.isChecked()
         note_txt = self.txt_note.text().strip()
-        if on_call:
+        if self.chk_on_call.isChecked():
             sched_type = "ON_CALL"
             req_at = None
             req_disp = tr("desks.order.delivery_on_call_short")
+        elif self.chk_on_store_call.isChecked():
+            sched_type = "ON_STORE_CALL"
+            req_at = None
+            req_disp = tr("desks.order.delivery_on_store_call_short")
         else:
             sched_type = "DATETIME"
             d_str = self.date_edit.date().toString("yyyy-MM-dd")

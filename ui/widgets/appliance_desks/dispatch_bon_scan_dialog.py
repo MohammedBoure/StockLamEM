@@ -502,10 +502,16 @@ class OrderDeliveryInfoDialog(QDialog):
             on_call_val = (
                 tr("desks.dispatch.deliv_on_call_yes")
                 if d_sched == "ON_CALL"
-                else (tr("desks.dispatch.deliv_on_call_no") if d_sched == "DATETIME" else "—")
+                else (
+                    tr("desks.dispatch.deliv_on_store_call_yes")
+                    if d_sched == "ON_STORE_CALL"
+                    else (tr("desks.dispatch.deliv_on_call_no") if d_sched == "DATETIME" else "—")
+                )
             )
             if d_sched == "ON_CALL":
                 time_val = tr("desks.order.delivery_on_call_short")
+            elif d_sched == "ON_STORE_CALL":
+                time_val = tr("desks.order.delivery_on_store_call_short")
             else:
                 time_val = d_req or "—"
         else:
@@ -1038,7 +1044,15 @@ class DispatchBonScanDialog(QDialog):
             d_notes = str(self.order_data.get("Delivery_Notes") or "").strip()
             if d_mode == "WITH_DELIVERY":
                 payer_lbl = tr("desks.order.delivery_payer_magasin") if d_payer == "MAGASIN" else tr("desks.order.delivery_payer_client")
-                sched_lbl = tr("desks.order.delivery_on_call_short") if d_sched == "ON_CALL" else (d_req or "")
+                sched_lbl = (
+                    tr("desks.order.delivery_on_call_short")
+                    if d_sched == "ON_CALL"
+                    else (
+                        tr("desks.order.delivery_on_store_call_short")
+                        if d_sched == "ON_STORE_CALL"
+                        else (d_req or "")
+                    )
+                )
                 d_parts = [tr("desks.order.btn_with_delivery"), payer_lbl]
                 if sched_lbl:
                     d_parts.append(sched_lbl)

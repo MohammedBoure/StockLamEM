@@ -922,7 +922,12 @@ class BonPaymentsWorkspaceWidget(QWidget):
                     col3_disp = f"{t_name} ({t_phone})" if t_phone else t_name
                     col3_color = "#0E7471"
                 elif d_mode == "WITH_DELIVERY":
-                    extra = " • ".join(p for p in (d_addr, ("Sur appel" if d_sched == "ON_CALL" else d_req), d_phone) if p)
+                    sched_lbl = (
+                        "Sur appel client"
+                        if d_sched == "ON_CALL"
+                        else ("Appel magasin" if d_sched == "ON_STORE_CALL" else d_req)
+                    )
+                    extra = " • ".join(p for p in (d_addr, sched_lbl, d_phone) if p)
                     col3_disp = extra or tr("desks.dispatch.transporter_unassigned")
                     col3_color = "#0E7471" if extra else "#94A3B8"
                 else:
@@ -931,11 +936,16 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 it_inv = QTableWidgetItem(col3_disp)
                 it_inv.setTextAlignment(Qt.AlignCenter)
                 it_inv.setForeground(QColor(col3_color))
+                sched_tip_lbl = (
+                    "Sur appel client"
+                    if d_sched == "ON_CALL"
+                    else ("Appel magasin" if d_sched == "ON_STORE_CALL" else d_req)
+                )
                 tip_lines = [p for p in (
                     f"Transporteur: {t_name} ({t_phone})" if t_name else "",
                     f"Adresse: {d_addr}" if d_addr else "",
                     f"Tél: {d_phone}" if d_phone else "",
-                    f"Horaire: {'Sur appel' if d_sched == 'ON_CALL' else d_req}" if (d_sched == "ON_CALL" or d_req) else "",
+                    f"Horaire: {sched_tip_lbl}" if sched_tip_lbl else "",
                     f"Notes: {d_notes}" if d_notes else "",
                 ) if p]
                 if tip_lines:

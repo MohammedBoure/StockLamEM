@@ -162,7 +162,10 @@ def _build_delivery_card_rows(
     if d_mode == "WITH_DELIVERY":
         sched_txt = ""
         if d_sched == "ON_CALL":
-            sched_lbl = "Sur appel" if doc_lang != "ar" else "عند الاتصال"
+            sched_lbl = "Sur appel client" if doc_lang != "ar" else "حتى يتصل العميل"
+            sched_txt = f"{'Horaire :' if doc_lang != 'ar' else 'الموعد :'} {sched_lbl}"
+        elif d_sched == "ON_STORE_CALL":
+            sched_lbl = "Appel du magasin" if doc_lang != "ar" else "حتى يتصل المحل"
             sched_txt = f"{'Horaire :' if doc_lang != 'ar' else 'الموعد :'} {sched_lbl}"
         elif d_req:
             sched_txt = f"{'Livraison prévue :' if doc_lang != 'ar' else 'موعد التوصيل :'} {d_req}"

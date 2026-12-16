@@ -183,9 +183,12 @@ class OrderSession {
     final payer = deliveryDetails!['delivery_cost_payer'] == 'MAGASIN'
         ? 'Magasin'
         : 'Client';
-    final sched = deliveryDetails!['delivery_schedule_type'] == 'ON_CALL'
-        ? 'Sur appel'
-        : (deliveryDetails!['delivery_requested_display'] as String? ?? '');
+    final st = deliveryDetails!['delivery_schedule_type'];
+    final sched = st == 'ON_CALL'
+        ? 'Sur appel client'
+        : (st == 'ON_STORE_CALL'
+            ? 'Appel magasin'
+            : (deliveryDetails!['delivery_requested_display'] as String? ?? ''));
     return [payer, if (sched.isNotEmpty) sched].join(' • ');
   }
 

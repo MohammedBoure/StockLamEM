@@ -552,7 +552,15 @@ class DispatchDeskWidget(QWidget):
             d_notes = str(order.get("Delivery_Notes") or "").strip()
             if d_mode == "WITH_DELIVERY":
                 payer_lbl = tr("desks.order.delivery_payer_magasin") if d_payer == "MAGASIN" else tr("desks.order.delivery_payer_client")
-                sched_lbl = tr("desks.order.delivery_on_call_short") if d_sched == "ON_CALL" else (d_req or "")
+                sched_lbl = (
+                    tr("desks.order.delivery_on_call_short")
+                    if d_sched == "ON_CALL"
+                    else (
+                        tr("desks.order.delivery_on_store_call_short")
+                        if d_sched == "ON_STORE_CALL"
+                        else (d_req or "")
+                    )
+                )
                 parts = [tr("desks.order.btn_with_delivery"), payer_lbl]
                 if d_addr:
                     parts.append(d_addr)
