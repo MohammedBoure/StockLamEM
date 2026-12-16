@@ -220,6 +220,57 @@ class SupplierManager:
                     payment_data.get('BR_ID')  # <--- الحقل الجديد
                 )
                 cursor.execute(query, params)
+
+                try:
+                    from .document_code_generator import next_sequential_code
+                    from .treasury_manager import normalize_treasury_method
+
+                    raw_pm = str(payment_data.get('Payment_Method') or 'Cash').strip() or 'Cash'
+                    norm_pm = normalize_treasury_method(raw_pm)
+                    amt_val = float(payment_data.get('Amount') or 0.0)
+                    if amt_val > 0:
+                        tr_code, _, _ = next_sequential_code(cursor, "Treasury_Movements", "Movement_Code", "TR-OUT")
+                        sup_id = payment_data.get('Supplier_ID')
+                        reason_txt = str(payment_data.get('Notes') or f"Paiement fournisseur #{sup_id}").strip()[:255]
+                        ref_txt = str(payment_data.get('Reference') or f"SUP-{sup_id}").strip()[:120]
+                        p_dt = payment_data.get('Payment_Date') or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                        if len(str(p_dt)) == 10:
+                            p_dt = f"{p_dt} {datetime.now().strftime('%H:%M:%S')}"
+                        cursor.execute(
+                            """
+                            INSERT INTO Treasury_Movements (
+                                Movement_Code, Direction, Operation_Type, Payment_Method,
+                                Amount, Category, Reason, Reference, Counterparty,
+                                Notes, Movement_Date, Created_By
+                            ) VALUES (%s, 'OUT', 'SUPPLIER_PAYMENT', %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            """,
+                            (
+                                tr_code,
+                                norm_pm,
+                                amt_val,
+                                "Paiement Fournisseur",
+                                reason_txt,
+                                ref_txt,
+                                f"Fournisseur #{sup_id}",
+                                payment_data.get('Notes'),
+                                p_dt,
+                                payment_data.get('Created_By'),
+                            ),
+                        )
+                        if norm_pm == "Cash":
+                            cursor.execute(
+                                """
+                                UPDATE POS_Cash_Sessions
+                                SET Expected_Cash = GREATEST(0.00, COALESCE(Expected_Cash, 0.00) - %s)
+                                WHERE Status = 'Open'
+                                ORDER BY Opened_At DESC, Cash_Session_ID DESC
+                                LIMIT 1
+                                """,
+                                (amt_val,),
+                            )
+                except Exception as tr_err:
+                    logging.warning(f"Supplier payment treasury/caisse sync skipped: {tr_err}")
+
                 conn.commit()
                 return True, "Paiement enregistré avec succès."
         except Exception as e:

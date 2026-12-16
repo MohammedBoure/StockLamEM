@@ -22,6 +22,25 @@ from ._common import (
 class TreasuryMovementsMixin:
     """Enregistrement des mouvements manuels, transferts internes et annulations."""
 
+    @staticmethod
+    def _sync_open_caisse_expected_cash(cursor: Any, delta: Decimal) -> None:
+        """Keeps active Open POS_Cash_Sessions.Expected_Cash synchronized with Cash/Caisse movements."""
+        if not delta or delta == Decimal("0.00"):
+            return
+        try:
+            cursor.execute(
+                """
+                UPDATE POS_Cash_Sessions
+                SET Expected_Cash = GREATEST(0.00, COALESCE(Expected_Cash, 0.00) + %s)
+                WHERE Status = 'Open'
+                ORDER BY Opened_At DESC, Cash_Session_ID DESC
+                LIMIT 1
+                """,
+                (delta,),
+            )
+        except Exception as err:
+            logger.debug(f"POS_Cash_Sessions sync skipped: {err}")
+
     def record_movement(
         self,
         direction: str,
@@ -100,6 +119,9 @@ class TreasuryMovementsMixin:
                 ),
             )
             mov_id = cursor.lastrowid
+            if method_norm == "Cash":
+                delta = amt if dir_norm == "IN" else -amt
+                self._sync_open_caisse_expected_cash(cursor, delta)
             if hasattr(conn, "commit"):
                 conn.commit()
             return {
@@ -216,6 +238,13 @@ class TreasuryMovementsMixin:
             )
             in_id = cursor.lastrowid
 
+            src_norm = normalize_treasury_method(src)
+            dst_norm = normalize_treasury_method(dst)
+            if src_norm == "Cash":
+                self._sync_open_caisse_expected_cash(cursor, -amt)
+            if dst_norm == "Cash":
+                self._sync_open_caisse_expected_cash(cursor, amt)
+
             if hasattr(conn, "commit"):
                 conn.commit()
             return {
@@ -249,7 +278,8 @@ class TreasuryMovementsMixin:
 
             cursor.execute(
                 """
-                SELECT Movement_ID, Movement_Code, Transfer_Group_ID, Is_Cancelled
+                SELECT Movement_ID, Movement_Code, Transfer_Group_ID, Is_Cancelled,
+                       Direction, Payment_Method, Amount
                 FROM Treasury_Movements
                 WHERE Movement_ID = %s
                 FOR UPDATE
@@ -264,7 +294,18 @@ class TreasuryMovementsMixin:
 
             uid = int(user_id) if user_id else None
             grp = row.get("Transfer_Group_ID")
+            affected_rows: List[Dict[str, Any]] = [row]
             if grp:
+                cursor.execute(
+                    """
+                    SELECT Movement_ID, Direction, Payment_Method, Amount
+                    FROM Treasury_Movements
+                    WHERE Transfer_Group_ID = %s AND Is_Cancelled = 0
+                    FOR UPDATE
+                    """,
+                    (grp,),
+                )
+                affected_rows = cursor.fetchall() or [row]
                 cursor.execute(
                     """
                     UPDATE Treasury_Movements
@@ -282,6 +323,15 @@ class TreasuryMovementsMixin:
                     """,
                     (uid, int(movement_id)),
                 )
+
+            cash_reversal = Decimal("0.00")
+            for arow in affected_rows:
+                if normalize_treasury_method(arow.get("Payment_Method")) == "Cash":
+                    a_amt = _to_decimal(arow.get("Amount"))
+                    a_dir = str(arow.get("Direction") or "IN").upper()
+                    cash_reversal += (-a_amt if a_dir == "IN" else a_amt)
+            if cash_reversal != Decimal("0.00"):
+                self._sync_open_caisse_expected_cash(cursor, cash_reversal)
 
             if hasattr(conn, "commit"):
                 conn.commit()

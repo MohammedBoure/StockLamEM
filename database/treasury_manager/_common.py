@@ -21,11 +21,15 @@ DEFAULT_TREASURY_ACCOUNTS: Tuple[Dict[str, Any], ...] = (
 
 _METHOD_ALIASES: Dict[str, str] = {
     "cash": "Cash",
+    "caisse": "Cash",
     "espece": "Cash",
     "espèce": "Cash",
     "especes": "Cash",
     "espèces": "Cash",
     "versement": "Cash",
+    "نقدا": "Cash",
+    "نقداً": "Cash",
+    "صندوق": "Cash",
     "baridimob": "BaridiMob",
     "baridi_mob": "BaridiMob",
     "tpe": "TPE",

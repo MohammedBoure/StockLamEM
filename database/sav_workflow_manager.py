@@ -706,6 +706,30 @@ class SAVWorkflowManager:
                     (ref_dec, int(cash_session_id)),
                 )
 
+            try:
+                tr_code, _, _ = next_sequential_code(cursor, "Treasury_Movements", "Movement_Code", "TR-OUT")
+                cursor.execute(
+                    """
+                    INSERT INTO Treasury_Movements (
+                        Movement_Code, Direction, Operation_Type, Payment_Method,
+                        Amount, Category, Reason, Reference, Counterparty,
+                        Notes, Movement_Date, Created_By
+                    ) VALUES (%s, 'OUT', 'REFUND', 'Cash', %s, %s, %s, %s, %s, %s, NOW(), %s)
+                    """,
+                    (
+                        tr_code,
+                        ref_dec,
+                        "SAV — Remboursement Caisse",
+                        action_note[:255],
+                        f"SAV-{int(sav_ticket_id)}",
+                        f"Client #{int(t['Client_ID'])}",
+                        action_note,
+                        int(admin_user_id),
+                    ),
+                )
+            except Exception as tr_err:
+                logger.warning(f"Could not insert Treasury_Movements for SAV refund #{sav_ticket_id}: {tr_err}")
+
             cursor.execute(
                 "SELECT Wallet_ID, Current_Balance FROM Client_Wallets WHERE Client_ID = %s FOR UPDATE",
                 (int(t["Client_ID"]),),

@@ -636,7 +636,7 @@ class CashSessionManager:
                     WHERE i.Status != 'Cancelled'
                       AND COALESCE(i.Amount_Paid_Cash, 0.00) = 0
                       AND COALESCE(i.Amount_Paid_Card, 0.00) = 0
-                      AND LOWER(COALESCE(p.Payment_Method, 'Cash')) IN ('cash', 'espèces', 'especes')
+                      AND LOWER(COALESCE(p.Payment_Method, 'Cash')) IN ('cash', 'caisse', 'espèces', 'especes', 'espèce', 'espece')
                       AND p.Amount > 0
                       AND {time_cond_pos}
                     """,
@@ -673,7 +673,7 @@ class CashSessionManager:
                     LEFT JOIN Sales_Invoices i ON cp.Invoice_ID = i.Invoice_ID
                     WHERE (cp.Invoice_ID IS NULL OR i.Status != 'Cancelled')
                       AND cp.Amount > 0
-                      AND LOWER(COALESCE(cp.Payment_Method, 'Cash')) IN ('cash', 'espèces', 'especes', 'versement', '')
+                      AND LOWER(COALESCE(cp.Payment_Method, 'Cash')) IN ('cash', 'caisse', 'espèces', 'especes', 'espèce', 'espece', 'versement', '')
                       AND {time_cond_cp}
                     """,
                     tuple(time_params_cp),
@@ -716,11 +716,11 @@ class CashSessionManager:
                 except Exception as exc:
                     logging.debug(f"Daily caisse decharges query skipped ({exc})")
 
-                # 5d. Cash refunds from Caisse / Dispatch order cancellations (Treasury_Movements REFUND)
-                time_cond_ref = "COALESCE(tm.Movement_Date, CONCAT(%s, ' 00:00:00')) >= %s"
+                # 5d. Cash refunds from Caisse / Dispatch / SAV (Treasury_Movements REFUND)
+                time_cond_ref = "COALESCE(tm.Movement_Date, tm.Created_At, CONCAT(%s, ' 00:00:00')) >= %s"
                 time_params_ref: List[Any] = [day_str, win_start]
                 if win_end:
-                    time_cond_ref += " AND COALESCE(tm.Movement_Date, CONCAT(%s, ' 23:59:59')) <= %s"
+                    time_cond_ref += " AND COALESCE(tm.Movement_Date, tm.Created_At, CONCAT(%s, ' 23:59:59')) <= %s"
                     time_params_ref.extend([day_str, win_end])
 
                 refunds_cash_out = 0.0
@@ -730,9 +730,10 @@ class CashSessionManager:
                         f"""
                         SELECT COALESCE(SUM(tm.Amount), 0.00) AS total
                         FROM Treasury_Movements tm
-                        WHERE tm.Direction = 'OUT'
+                        WHERE COALESCE(tm.Is_Cancelled, 0) = 0
+                          AND tm.Direction = 'OUT'
                           AND (tm.Operation_Type = 'REFUND' OR tm.Reason LIKE 'Annulation & Remboursement%%')
-                          AND LOWER(COALESCE(tm.Payment_Method, 'Cash')) IN ('cash', 'espèces', 'especes', '')
+                          AND LOWER(COALESCE(tm.Payment_Method, 'Cash')) IN ('cash', 'caisse', 'espèces', 'especes', 'espèce', 'espece', '')
                           AND {time_cond_ref}
                         """,
                         tuple(time_params_ref),
@@ -740,11 +741,72 @@ class CashSessionManager:
                 except Exception as exc:
                     logging.debug(f"Daily caisse refunds query skipped ({exc})")
 
-                total_in = round(cash_sales_in + versements_in, 2)
-                current_balance = round(result["opening_amount"] + total_in - decharges_cash_out - refunds_cash_out, 2)
+                # 5e. All other Cash/Caisse Treasury_Movements (Manual IN/OUT, Transfers IN/OUT, Supplier Payments, etc.)
+                treasury_cash_in = 0.0
+                treasury_cash_out = 0.0
+                try:
+                    cursor.execute(
+                        f"""
+                        SELECT
+                            COALESCE(SUM(CASE WHEN tm.Direction = 'IN' THEN tm.Amount ELSE 0.00 END), 0.00) AS total_in,
+                            COALESCE(SUM(CASE WHEN tm.Direction = 'OUT' THEN tm.Amount ELSE 0.00 END), 0.00) AS total_out
+                        FROM Treasury_Movements tm
+                        WHERE COALESCE(tm.Is_Cancelled, 0) = 0
+                          AND COALESCE(tm.Operation_Type, '') NOT IN ('DECHARGE', 'REFUND')
+                          AND COALESCE(tm.Reason, '') NOT LIKE 'Annulation & Remboursement%%'
+                          AND LOWER(COALESCE(tm.Payment_Method, 'Cash')) IN ('cash', 'caisse', 'espèces', 'especes', 'espèce', 'espece', '')
+                          AND {time_cond_ref}
+                        """,
+                        tuple(time_params_ref),
+                    )
+                    tm_row = cursor.fetchone() or {}
+                    treasury_cash_in = round(float(tm_row.get("total_in") or 0.0), 2)
+                    treasury_cash_out = round(float(tm_row.get("total_out") or 0.0), 2)
+                except Exception as exc:
+                    logging.debug(f"Daily caisse treasury movements query skipped ({exc})")
+
+                # 5f. POS_Cash_Movements (POS drawer Cash_In / Cash_Out / Refund)
+                pos_drawer_in = 0.0
+                pos_drawer_out = 0.0
+                try:
+                    time_cond_pcm = "COALESCE(m.Created_At, CONCAT(%s, ' 00:00:00')) >= %s"
+                    time_params_pcm: List[Any] = [day_str, win_start]
+                    if win_end:
+                        time_cond_pcm += " AND COALESCE(m.Created_At, CONCAT(%s, ' 23:59:59')) <= %s"
+                        time_params_pcm.extend([day_str, win_end])
+                    cursor.execute(
+                        f"""
+                        SELECT
+                            COALESCE(SUM(CASE WHEN m.Movement_Type = 'Cash_In' THEN m.Amount ELSE 0.00 END), 0.00) AS total_in,
+                            COALESCE(SUM(CASE WHEN m.Movement_Type IN ('Cash_Out', 'Refund') THEN m.Amount ELSE 0.00 END), 0.00) AS total_out
+                        FROM POS_Cash_Movements m
+                        WHERE m.Amount > 0 AND {time_cond_pcm}
+                        """,
+                        tuple(time_params_pcm),
+                    )
+                    pcm_row = cursor.fetchone() or {}
+                    pos_drawer_in = round(float(pcm_row.get("total_in") or 0.0), 2)
+                    pos_drawer_out = round(float(pcm_row.get("total_out") or 0.0), 2)
+                except Exception as exc:
+                    logging.debug(f"Daily caisse POS_Cash_Movements query skipped ({exc})")
+
+                total_in = round(cash_sales_in + versements_in + treasury_cash_in + pos_drawer_in, 2)
+                current_balance = round(
+                    result["opening_amount"]
+                    + total_in
+                    - decharges_cash_out
+                    - refunds_cash_out
+                    - treasury_cash_out
+                    - pos_drawer_out,
+                    2,
+                )
 
                 result["cash_sales_in"] = cash_sales_in
                 result["versements_in"] = versements_in
+                result["treasury_cash_in"] = treasury_cash_in
+                result["treasury_cash_out"] = treasury_cash_out
+                result["pos_drawer_in"] = pos_drawer_in
+                result["pos_drawer_out"] = pos_drawer_out
                 result["total_in"] = total_in
                 result["decharges_out"] = decharges_cash_out
                 result["decharges_total"] = decharges_total

@@ -39,7 +39,7 @@ from ui.widgets.payment_account_selector import (
 )
 
 PAYMENT_METHOD_TILES = [
-    ("Cash", "Espèces", "pay_cash"),
+    ("Cash", "Caisse / Cash", "pay_cash"),
     ("BaridiMob", "BaridiMob", "pay_baridimob"),
     ("TPE", "TPE", "pay_tpe"),
     ("CCP", "CCP", "pay_ccp"),

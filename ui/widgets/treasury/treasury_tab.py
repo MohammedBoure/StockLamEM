@@ -424,7 +424,7 @@ class TreasuryTab(QWidget):
             "Solde Total Actuel", "0,00 DA", "#0E7471", "treasury", is_hero=True
         )
         self.lbl_bal_cash, self.card_cash, self.lbl_bal_cash_title = self._build_balance_card(
-            "Cash (Espèces)", "0,00 DA", "#0F172A", "pay_cash"
+            "Caisse / Cash (Espèces)", "0,00 DA", "#0F172A", "pay_cash"
         )
         self.lbl_bal_baridimob, self.card_baridimob, self.lbl_bal_baridimob_title = self._build_balance_card(
             "BaridiMob", "0,00 DA", "#0F172A", "pay_baridimob"
@@ -659,7 +659,7 @@ class TreasuryTab(QWidget):
         self.method_filter_group = QButtonGroup(self)
         self.method_filter_group.setExclusive(True)
         self.method_filter_buttons: Dict[str, QPushButton] = {}
-        for code, label in (("ALL", "Tous modes"), ("Cash", "Cash"), ("BaridiMob", "BaridiMob"), ("TPE", "TPE"), ("CCP", "CCP")):
+        for code, label in (("ALL", "Tous modes"), ("Cash", "Caisse / Cash"), ("BaridiMob", "BaridiMob"), ("TPE", "TPE"), ("CCP", "CCP")):
             btn = self._create_chip(label, code, self.method_filter_group, self._set_method_filter, checked=(code == "ALL"))
             self.method_filter_buttons[code] = btn
             row2.addWidget(btn)
