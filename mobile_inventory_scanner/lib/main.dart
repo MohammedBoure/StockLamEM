@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_client.dart';
+import 'app_locale.dart';
 import 'models.dart';
 import 'views/auth_dialog.dart';
 import 'views/dispatch_sortie_view.dart';
@@ -23,28 +24,39 @@ class ModernStockApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'stocklamEM',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF007572),
-          primary: const Color(0xFF007572),
-        ),
-        useMaterial3: true,
-        inputDecorationTheme: const InputDecorationTheme(
-          border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(8))),
-        ),
-        cardTheme: const CardThemeData(
-          elevation: 0,
-          margin: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(10)),
-            side: BorderSide(color: Color(0xFFE2E8F0)),
+    return ValueListenableBuilder<String>(
+      valueListenable: appLangNotifier,
+      builder: (context, lang, _) {
+        return MaterialApp(
+          title: 'stocklamEM',
+          debugShowCheckedModeBanner: false,
+          builder: (context, child) {
+            return Directionality(
+              textDirection: lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFF007572),
+              primary: const Color(0xFF007572),
+            ),
+            useMaterial3: true,
+            inputDecorationTheme: const InputDecorationTheme(
+              border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(8))),
+            ),
+            cardTheme: const CardThemeData(
+              elevation: 0,
+              margin: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.all(Radius.circular(10)),
+                side: BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+            ),
           ),
-        ),
-      ),
-      home: const ScannerHomePage(),
+          home: const ScannerHomePage(),
+        );
+      },
     );
   }
 }
@@ -101,6 +113,11 @@ class _ScannerHomePageState extends State<ScannerHomePage> {
       }
     }
 
+    final savedLang = preferences.getString('app_language');
+    if (savedLang == 'ar' || savedLang == 'fr') {
+      appLangNotifier.value = savedLang!;
+    }
+
     final savedServer = preferences.getString(serverKey);
     if (!mounted) return;
 
@@ -111,6 +128,13 @@ class _ScannerHomePageState extends State<ScannerHomePage> {
 
     setState(() => serverController.text = savedServer);
     await checkServer(autoAuth: true);
+  }
+
+  Future<void> _setLanguage(String lang) async {
+    appLangNotifier.value = lang;
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString('app_language', lang);
+    if (mounted) setState(() {});
   }
 
   Future<void> _saveSettings() async {
@@ -778,6 +802,29 @@ class _ScannerHomePageState extends State<ScannerHomePage> {
               ),
             ],
           ),
+          const Divider(height: 20),
+          Row(
+            children: [
+              const Icon(Icons.language, size: 18, color: Color(0xFF007572)),
+              const SizedBox(width: 8),
+              Text(
+                trApp('Langue :', 'اللغة :'),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
+              const SizedBox(width: 10),
+              ChoiceChip(
+                label: const Text('Français', style: TextStyle(fontSize: 12)),
+                selected: !isAr,
+                onSelected: (_) => _setLanguage('fr'),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('العربية', style: TextStyle(fontSize: 12)),
+                selected: isAr,
+                onSelected: (_) => _setLanguage('ar'),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -793,26 +840,25 @@ class _SleekBottomNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
 
-  static const _items = [
-    (
-      icon: Icons.shopping_bag_outlined,
-      activeIcon: Icons.shopping_bag_rounded,
-      label: 'Commandes',
-    ),
-    (
-      icon: Icons.local_shipping_outlined,
-      activeIcon: Icons.local_shipping_rounded,
-      label: 'Sortie',
-    ),
-    (
-      icon: Icons.qr_code_scanner_outlined,
-      activeIcon: Icons.qr_code_scanner_rounded,
-      label: 'Pont PC',
-    ),
-  ];
-
   @override
   Widget build(BuildContext context) {
+    final items = [
+      (
+        icon: Icons.shopping_bag_outlined,
+        activeIcon: Icons.shopping_bag_rounded,
+        label: trApp('Commandes', 'الطلبات'),
+      ),
+      (
+        icon: Icons.local_shipping_outlined,
+        activeIcon: Icons.local_shipping_rounded,
+        label: trApp('Sortie', 'الإخراج'),
+      ),
+      (
+        icon: Icons.qr_code_scanner_outlined,
+        activeIcon: Icons.qr_code_scanner_rounded,
+        label: trApp('Pont PC', 'الماسح'),
+      ),
+    ];
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -830,8 +876,8 @@ class _SleekBottomNavBar extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           child: Row(
-            children: List.generate(_items.length, (i) {
-              final item = _items[i];
+            children: List.generate(items.length, (i) {
+              final item = items[i];
               final selected = i == currentIndex;
               return Expanded(
                 child: InkWell(

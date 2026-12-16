@@ -4223,6 +4223,8 @@ class OrderDeskWidget(QWidget):
                     unit_price = self._get_client_tiered_price(session_id, ep)
                 purchase_price = self._extract_purchase_price(ep)
 
+            ep_phys = int(ep.get("Physical_Qty") or ep.get("Physical_Stock_Qty") or 0)
+            cart_max = max(999, ep_phys, avail) if ep_phys > 0 else max(1, avail)
             cart_item = {
                 "product_id": epid,
                 "mark": str(ep.get("Brand_Mark") or ""),
@@ -4240,7 +4242,7 @@ class OrderDeskWidget(QWidget):
                 "unit_price_ttc": unit_price,
                 "purchase_price": purchase_price,
                 "quantity": eqty,
-                "max_avail": avail,
+                "max_avail": cart_max,
             }
             if is_comp:
                 cart_item["linked_main_product_id"] = ent.get("main_pid")
@@ -4924,9 +4926,10 @@ class OrderDeskWidget(QWidget):
             self.cart_table.setItem(row, 2, it_bc)
 
             # Col 3: Quantité (Stepper with - / qty / +)
+            raw_max = int(item.get("max_avail") or 0)
             stepper = CartQtyStepper(
                 qty=qty_i,
-                max_qty=int(item.get("max_avail") or 99),
+                max_qty=raw_max if raw_max > 0 else max(99, qty_i),
             )
             stepper.qtyChanged.connect(lambda val, i=idx: self._update_line_qty(i, val))
             self.cart_table.setCellWidget(row, 3, stepper)

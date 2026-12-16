@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../api_client.dart';
+import '../app_locale.dart';
 import '../jijel_locations.dart';
 import '../models.dart';
 import 'scanner_camera_widget.dart';
@@ -180,8 +181,9 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
       return;
     }
     final isEdit = existingSession != null;
+    final existingName = existingSession?.clientName.trim() ?? '';
     final nameCtrl = TextEditingController(
-      text: existingSession?.clientName ?? '',
+      text: existingName.isNotEmpty ? existingName : 'زبون جديد',
     );
     final phoneCtrl = TextEditingController(
       text: existingSession?.clientPhone ?? '',
@@ -1458,7 +1460,11 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                             ),
                             subtitle: Text(
                               'Réf: ${p.ref}  •  Dispo: ${p.availableQty}',
-                              style: const TextStyle(fontSize: 11),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: p.availableQty < 0 ? FontWeight.w700 : FontWeight.normal,
+                                color: p.availableQty < 0 ? const Color(0xFFDC2626) : null,
+                              ),
                             ),
                             trailing: FilledButton(
                               onPressed: _submitting
@@ -1748,17 +1754,19 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
 
   Widget _buildCompactOptionsBar(OrderSession active) {
     final bondLabel = switch (active.selectedBondType) {
-      'BON_CREDIT' => 'Crédit',
-      'BON_LIVRAISON' => 'Livraison',
-      'BON_VERSEMENT' => 'Versement',
-      _ => 'Paiement complet',
+      'BON_CREDIT' => trApp('Crédit', 'بالآجل'),
+      'BON_LIVRAISON' => trApp('Livraison', 'عند التوصيل'),
+      'BON_VERSEMENT' => trApp('Versement', 'دفعة'),
+      _ => trApp('Paiement complet', 'دفع كامل'),
     };
     final delivLabel = active.isWithDelivery
-        ? (active.deliverySummary.isNotEmpty ? active.deliverySummary : 'Avec livraison')
-        : 'Sans livraison';
+        ? (active.deliverySummary.isNotEmpty
+            ? active.deliverySummary
+            : trApp('Avec livraison', 'مع توصيل'))
+        : trApp('Sans livraison', 'بدون توصيل');
     final clientLabel = active.clientName.trim().isNotEmpty
         ? active.clientName.trim()
-        : 'Client';
+        : trApp('Client', 'زبون جديد');
     final enabled = widget.connected && !_submitting;
 
     return SingleChildScrollView(

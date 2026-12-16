@@ -101,8 +101,9 @@ def search_catalog(data_manager: Any, search: str = "", limit: int = 30) -> List
     q = str(search or "").strip().lower()
     results: List[Dict[str, Any]] = []
     for p in items:
+        phys = int(p.get("Physical_Qty") or p.get("Physical_Stock_Qty") or 0)
         avail = int(p.get("Available_Theoretical_Qty") or 0)
-        if avail <= 0:
+        if phys <= 0 and avail <= 0:
             continue
         name = str(p.get("Product_Name") or "")
         brand = str(p.get("Brand_Mark") or "")
