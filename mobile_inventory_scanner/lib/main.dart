@@ -535,6 +535,7 @@ class _ScannerHomePageState extends State<ScannerHomePage> {
             await _promptLoginDialog();
           }
         },
+        onChangeLanguage: _setLanguage,
       ),
     );
   }
@@ -799,29 +800,6 @@ class _ScannerHomePageState extends State<ScannerHomePage> {
               FilledButton(
                 onPressed: loading ? null : () => checkServer(autoAuth: true),
                 child: const Text('OK'),
-              ),
-            ],
-          ),
-          const Divider(height: 20),
-          Row(
-            children: [
-              const Icon(Icons.language, size: 18, color: Color(0xFF007572)),
-              const SizedBox(width: 8),
-              Text(
-                trApp('Langue :', 'اللغة :'),
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const SizedBox(width: 10),
-              ChoiceChip(
-                label: const Text('Français', style: TextStyle(fontSize: 12)),
-                selected: !isAr,
-                onSelected: (_) => _setLanguage('fr'),
-              ),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Text('العربية', style: TextStyle(fontSize: 12)),
-                selected: isAr,
-                onSelected: (_) => _setLanguage('ar'),
               ),
             ],
           ),

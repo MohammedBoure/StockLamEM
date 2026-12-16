@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api_client.dart';
+import '../app_locale.dart';
 import '../models.dart';
 
 const savedAccountsKey = 'modernstock_saved_accounts';
@@ -332,6 +333,7 @@ class SavedAccountsSheet extends StatelessWidget {
     required this.onDeleteAccount,
     required this.onAddNewLogin,
     required this.onLogout,
+    this.onChangeLanguage,
   });
 
   final List<SavedAccount> accounts;
@@ -340,115 +342,154 @@ class SavedAccountsSheet extends StatelessWidget {
   final ValueChanged<String> onDeleteAccount;
   final VoidCallback onAddNewLogin;
   final VoidCallback onLogout;
+  final ValueChanged<String>? onChangeLanguage;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+    return ValueListenableBuilder<String>(
+      valueListenable: appLangNotifier,
+      builder: (context, lang, _) {
+        final ar = lang == 'ar';
+        return Container(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(Icons.switch_account, color: Color(0xFF007572)),
-              const SizedBox(width: 8),
-              const Text('Gestion des Comptes & Appareils', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-              const Spacer(),
-              IconButton(
-                icon: const Icon(Icons.close),
-                onPressed: () => Navigator.pop(context),
+              Row(
+                children: [
+                  const Icon(Icons.switch_account, color: Color(0xFF007572)),
+                  const SizedBox(width: 8),
+                  Text(
+                    ar ? 'الحسابات والملف الشخصي' : 'Gestion des Comptes & Appareils',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Basculez rapidement entre vos sessions et ordinateurs enregistrés.',
-            style: TextStyle(color: Colors.black54, fontSize: 13),
-          ),
-          const Divider(height: 20),
-
-          if (accounts.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 20),
-              child: Center(
-                child: Text('Aucun compte enregistré.', style: TextStyle(color: Colors.black54)),
+              const SizedBox(height: 8),
+              Text(
+                ar
+                    ? 'التبديل السريع بين الحسابات والأجهزة المسجلة.'
+                    : 'Basculez rapidement entre vos sessions et ordinateurs enregistrés.',
+                style: const TextStyle(color: Colors.black54, fontSize: 13),
               ),
-            )
-          else
-            Flexible(
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: accounts.length,
-                separatorBuilder: (_, __) => const Divider(height: 1),
-                itemBuilder: (ctx, i) {
-                  final acc = accounts[i];
-                  final isActive = (acc.id == activeAccountId);
+              const Divider(height: 20),
 
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                    leading: CircleAvatar(
-                      backgroundColor: isActive ? const Color(0xFF27AE60) : const Color(0xFFE2E8F0),
-                      foregroundColor: isActive ? Colors.white : Colors.black87,
-                      child: Icon(isActive ? Icons.check : Icons.computer),
+              if (accounts.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: Text(
+                      ar ? 'لا يوجد حساب مسجل.' : 'Aucun compte enregistré.',
+                      style: const TextStyle(color: Colors.black54),
                     ),
-                    title: Text(
-                      '${acc.fullName.isNotEmpty ? acc.fullName : acc.username} (${acc.role})',
-                      style: TextStyle(fontWeight: isActive ? FontWeight.bold : FontWeight.normal),
-                    ),
-                    subtitle: Text('💻 ${acc.serverName} • ${acc.serverUrl}'),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
-                          tooltip: 'Supprimer ce compte',
-                          onPressed: () => onDeleteAccount(acc.id),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: accounts.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (ctx, i) {
+                      final acc = accounts[i];
+                      final isActive = (acc.id == activeAccountId);
+
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                        leading: CircleAvatar(
+                          backgroundColor: isActive ? const Color(0xFF27AE60) : const Color(0xFFE2E8F0),
+                          foregroundColor: isActive ? Colors.white : Colors.black87,
+                          child: Icon(isActive ? Icons.check : Icons.computer),
                         ),
-                        if (!isActive)
-                          FilledButton.tonal(
-                            onPressed: () {
-                              Navigator.pop(ctx);
-                              onSelectAccount(acc);
-                            },
-                            child: const Text('Activer'),
-                          ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
+                        title: Text(
+                          '${acc.fullName.isNotEmpty ? acc.fullName : acc.username} (${acc.role})',
+                          style: TextStyle(fontWeight: isActive ? FontWeight.bold : FontWeight.normal),
+                        ),
+                        subtitle: Text('💻 ${acc.serverName} • ${acc.serverUrl}'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                              tooltip: ar ? 'حذف هذا الحساب' : 'Supprimer ce compte',
+                              onPressed: () => onDeleteAccount(acc.id),
+                            ),
+                            if (!isActive)
+                              FilledButton.tonal(
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  onSelectAccount(acc);
+                                },
+                                child: Text(ar ? 'تفعيل' : 'Activer'),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
 
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
-                  onPressed: () {
-                    Navigator.pop(context);
-                    onLogout();
-                  },
-                  icon: const Icon(Icons.logout),
-                  label: const Text('Déconnexion'),
-                ),
+              const Divider(height: 20),
+              Row(
+                children: [
+                  const Icon(Icons.language, size: 18, color: Color(0xFF007572)),
+                  const SizedBox(width: 8),
+                  Text(
+                    ar ? 'اللغة :' : 'Langue :',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  const SizedBox(width: 10),
+                  ChoiceChip(
+                    label: const Text('Français', style: TextStyle(fontSize: 12)),
+                    selected: !ar,
+                    onSelected: (_) => onChangeLanguage?.call('fr'),
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: const Text('العربية', style: TextStyle(fontSize: 12)),
+                    selected: ar,
+                    onSelected: (_) => onChangeLanguage?.call('ar'),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: () {
-                    Navigator.pop(context);
-                    onAddNewLogin();
-                  },
-                  icon: const Icon(Icons.add),
-                  label: const Text('Nouveau Compte'),
-                ),
+
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                      onPressed: () {
+                        Navigator.pop(context);
+                        onLogout();
+                      },
+                      icon: const Icon(Icons.logout),
+                      label: Text(ar ? 'تسجيل الخروج' : 'Déconnexion'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        onAddNewLogin();
+                      },
+                      icon: const Icon(Icons.add),
+                      label: Text(ar ? 'حساب جديد' : 'Nouveau Compte'),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
