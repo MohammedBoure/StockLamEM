@@ -558,10 +558,10 @@ class DispatchDeskWidget(QWidget):
                     parts.append(d_addr)
                 if sched_lbl:
                     parts.append(sched_lbl)
-                deliv_short = " • ".join(p for p in parts[:3] if p)
-                tip_parts = list(parts)
                 if d_phone:
-                    tip_parts.append(d_phone)
+                    parts.append(d_phone)
+                deliv_short = " • ".join(p for p in parts if p)
+                tip_parts = list(parts)
                 if d_notes:
                     tip_parts.append(d_notes)
                 deliv_tip = "\n".join(tip_parts)

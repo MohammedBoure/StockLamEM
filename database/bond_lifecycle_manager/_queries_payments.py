@@ -120,7 +120,10 @@ class BondQueriesAndPaymentsMixin:
                         COALESCE(c.Current_Debt, 0.00) AS Current_Debt,
                         o.Bond_Type, o.Total_Amount_HT, o.Total_Amount_TTC,
                         o.Status, o.Payment_Method_Requested, o.Order_Date,
-                        o.Delivery_Address, o.Delivery_Phone,
+                        o.Delivery_Address, o.Delivery_Phone, o.Delivery_Notes,
+                        o.Delivery_Mode, o.Delivery_Cost_Payer,
+                        o.Delivery_Schedule_Type, o.Delivery_Requested_At,
+                        t.Full_Name AS Transporter_Name, t.Phone AS Transporter_Phone,
                         i.Invoice_ID, i.Invoice_No, i.Invoice_Date, i.Payment_Method,
                         COALESCE(i.Amount_Paid_Cash, 0.00) AS Amount_Paid_Cash,
                         COALESCE(i.Amount_Paid_Card, 0.00) AS Amount_Paid_Card,
@@ -132,6 +135,7 @@ class BondQueriesAndPaymentsMixin:
                         ), 0.00) AS Subsequent_Paid
                     FROM Sales_Orders_Theoretical o
                     LEFT JOIN Clients c ON o.Client_ID = c.Client_ID
+                    LEFT JOIN Transporters t ON o.Transporter_ID = t.Transporter_ID
                     LEFT JOIN Sales_Invoices i
                         ON i.Invoice_ID = (
                             SELECT i2.Invoice_ID
@@ -523,13 +527,17 @@ class BondQueriesAndPaymentsMixin:
                         COALESCE(c.Client_Name, 'Client Comptoir') AS Client_Name,
                         COALESCE(c.Phone, '') AS Client_Phone,
                         o.Bond_Type, o.Total_Amount_TTC, o.Status, o.Order_Date,
-                        o.Delivery_Address,
+                        o.Delivery_Address, o.Delivery_Phone, o.Delivery_Notes,
+                        o.Delivery_Mode, o.Delivery_Cost_Payer,
+                        o.Delivery_Schedule_Type, o.Delivery_Requested_At,
+                        t.Full_Name AS Transporter_Name, t.Phone AS Transporter_Phone,
                         i.Invoice_ID, i.Invoice_No, i.Invoice_Date, i.Payment_Method,
                         COALESCE(i.Amount_Paid_Cash, 0.00) AS Amount_Paid_Cash,
                         COALESCE(i.Amount_Paid_Card, 0.00) AS Amount_Paid_Card,
                         COALESCE(i.Amount_Paid_Wallet, 0.00) AS Amount_Paid_Wallet
                     FROM Sales_Orders_Theoretical o
                     LEFT JOIN Clients c ON o.Client_ID = c.Client_ID
+                    LEFT JOIN Transporters t ON o.Transporter_ID = t.Transporter_ID
                     LEFT JOIN Sales_Invoices i ON o.Order_ID = i.Order_ID AND i.Status != 'Cancelled'
                     WHERE o.Order_ID = %s
                     LIMIT 1

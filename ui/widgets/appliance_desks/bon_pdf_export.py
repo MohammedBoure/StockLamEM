@@ -131,6 +131,58 @@ def _build_signature_block(
     )
 
 
+def _build_delivery_card_rows(
+    order_dict: Dict[str, Any],
+    doc_lang: str,
+    styles: Dict[str, Any],
+    c_col0: float,
+    c_col1: float,
+    delivery_mode_badge: str,
+    delivery_addr: str,
+    transporter_name: str = "",
+    transporter_phone: str = "",
+    addr_label_key: str = "pdf_docs.delivery",
+) -> List[List[Any]]:
+    """Builds complete delivery & transporter rows for PDF info cards."""
+    rows: List[List[Any]] = []
+    d_mode = str(order_dict.get("Delivery_Mode") or "").upper()
+    d_phone = str(order_dict.get("Delivery_Phone") or "").strip()
+    d_sched = str(order_dict.get("Delivery_Schedule_Type") or "").upper()
+    d_req = str(order_dict.get("Delivery_Requested_At") or "").strip()[:16]
+    d_notes = str(order_dict.get("Delivery_Notes") or "").strip()
+
+    addr_detail = f"{delivery_mode_badge}  •  {delivery_addr}" if delivery_addr else delivery_mode_badge
+    addr_cell_txt = f"{doc_tr(addr_label_key, doc_lang)} {addr_detail}"
+    deliv_phone_txt = f"{doc_tr('pdf_docs.tel', doc_lang)} {d_phone}" if (d_mode == "WITH_DELIVERY" and d_phone) else ""
+    rows.append([
+        make_paragraph(addr_cell_txt, styles["body"], max_width_pt=c_col0),
+        make_paragraph(deliv_phone_txt, styles["body"], max_width_pt=c_col1),
+    ])
+
+    if d_mode == "WITH_DELIVERY":
+        sched_txt = ""
+        if d_sched == "ON_CALL":
+            sched_lbl = "Sur appel" if doc_lang != "ar" else "عند الاتصال"
+            sched_txt = f"{'Horaire :' if doc_lang != 'ar' else 'الموعد :'} {sched_lbl}"
+        elif d_req:
+            sched_txt = f"{'Livraison prévue :' if doc_lang != 'ar' else 'موعد التوصيل :'} {d_req}"
+        notes_txt = f"{'Notes :' if doc_lang != 'ar' else 'ملاحظات :'} {d_notes}" if d_notes else ""
+        if sched_txt or notes_txt:
+            rows.append([
+                make_paragraph(sched_txt or notes_txt, styles["body"], max_width_pt=c_col0),
+                make_paragraph(notes_txt if sched_txt else "", styles["body"], max_width_pt=c_col1),
+            ])
+
+    tr_n = str(transporter_name or "").strip()
+    tr_p = str(transporter_phone or "").strip()
+    if tr_n:
+        rows.append([
+            make_paragraph(f"{doc_tr('pdf_docs.transporter', doc_lang)} {tr_n}", styles["body"], max_width_pt=c_col0, bold=True),
+            make_paragraph(f"{doc_tr('pdf_docs.tel', doc_lang)} {tr_p or '—'}", styles["body"], max_width_pt=c_col1),
+        ])
+    return rows
+
+
 def export_order_bon_to_pdf(
     data_manager: Any,
     order_data: Dict[str, Any],
@@ -152,7 +204,7 @@ def export_order_bon_to_pdf(
     order_id = order_data.get("Order_ID") or order_data.get("order_id")
     full_order = dict(order_data)
     if data_manager and hasattr(data_manager, "bonds") and order_id:
-        if not full_order.get("lines") or not full_order.get("Client_Name"):
+        if not full_order.get("lines") or not full_order.get("Client_Name") or full_order.get("Delivery_Mode") is None:
             fetched = data_manager.bonds.get_order_by_id(int(order_id))
             if isinstance(fetched, dict):
                 merged = dict(fetched)
@@ -258,11 +310,6 @@ def export_order_bon_to_pdf(
 
         c_col0 = max(40.0, metrics["avail_w"] * 0.56 - 2 * pad)
         c_col1 = max(40.0, metrics["avail_w"] * 0.44 - 2 * pad)
-        if type_cfg.get("show_delivery_address", True):
-            addr_detail = f"{delivery_mode_badge}  •  {delivery_addr}" if delivery_addr else delivery_mode_badge
-            addr_cell_txt = f"{doc_tr('pdf_docs.delivery', doc_lang)} {addr_detail}"
-        else:
-            addr_cell_txt = ""
         type_cell_txt = f"{badge_code}  •  {doc_title}" if badge_code else doc_title
         client_card_rows = [
             [
@@ -270,18 +317,29 @@ def export_order_bon_to_pdf(
                 make_paragraph(type_cell_txt, styles["body"], max_width_pt=c_col1, bold=True),
             ],
         ]
-        if addr_cell_txt:
-            client_card_rows.append([
-                make_paragraph(addr_cell_txt, styles["body"], max_width_pt=c_col0),
-                make_paragraph("", styles["body"], max_width_pt=c_col1),
-            ])
-        tr_name_ord = str(full_order.get("Transporter_Name") or "").strip()
-        tr_phone_ord = str(full_order.get("Transporter_Phone") or "").strip()
-        if tr_name_ord:
-            client_card_rows.append([
-                make_paragraph(f"{doc_tr('pdf_docs.transporter', doc_lang)} {tr_name_ord}", styles["body"], max_width_pt=c_col0, bold=True),
-                make_paragraph(f"{doc_tr('pdf_docs.tel', doc_lang)} {tr_phone_ord or '—'}", styles["body"], max_width_pt=c_col1),
-            ])
+        if type_cfg.get("show_delivery_address", True) or d_mode == "WITH_DELIVERY":
+            client_card_rows.extend(
+                _build_delivery_card_rows(
+                    full_order,
+                    doc_lang,
+                    styles,
+                    c_col0,
+                    c_col1,
+                    delivery_mode_badge=delivery_mode_badge,
+                    delivery_addr=delivery_addr,
+                    transporter_name=str(full_order.get("Transporter_Name") or ""),
+                    transporter_phone=str(full_order.get("Transporter_Phone") or ""),
+                    addr_label_key="pdf_docs.delivery",
+                )
+            )
+        else:
+            tr_name_ord = str(full_order.get("Transporter_Name") or "").strip()
+            tr_phone_ord = str(full_order.get("Transporter_Phone") or "").strip()
+            if tr_name_ord:
+                client_card_rows.append([
+                    make_paragraph(f"{doc_tr('pdf_docs.transporter', doc_lang)} {tr_name_ord}", styles["body"], max_width_pt=c_col0, bold=True),
+                    make_paragraph(f"{doc_tr('pdf_docs.tel', doc_lang)} {tr_phone_ord or '—'}", styles["body"], max_width_pt=c_col1),
+                ])
         elements.append(
             build_info_card(
                 client_card_rows,
@@ -625,22 +683,21 @@ def export_exit_bon_to_pdf(
                     bold=True,
                 ),
             ],
-            [
-                make_paragraph(
-                    f"{doc_tr('pdf_docs.delivery_address', doc_lang)} {(f'{delivery_mode_badge}  •  {delivery_addr}' if delivery_addr else delivery_mode_badge)}",
-                    styles["body"],
-                    max_width_pt=c_col0,
-                ),
-                make_paragraph("", styles["body"], max_width_pt=c_col1),
-            ],
         ]
-        tr_name_exit = str(exit_info.get("transporter_name") or order_data.get("Transporter_Name") or "").strip()
-        tr_phone_exit = str(exit_info.get("transporter_phone") or order_data.get("Transporter_Phone") or "").strip()
-        if tr_name_exit:
-            client_rows_raw.append([
-                make_paragraph(f"{doc_tr('pdf_docs.transporter', doc_lang)} {tr_name_exit}", styles["body"], max_width_pt=c_col0, bold=True),
-                make_paragraph(f"{doc_tr('pdf_docs.tel', doc_lang)} {tr_phone_exit or '—'}", styles["body"], max_width_pt=c_col1),
-            ])
+        client_rows_raw.extend(
+            _build_delivery_card_rows(
+                order_data,
+                doc_lang,
+                styles,
+                c_col0,
+                c_col1,
+                delivery_mode_badge=delivery_mode_badge,
+                delivery_addr=delivery_addr,
+                transporter_name=str(exit_info.get("transporter_name") or order_data.get("Transporter_Name") or ""),
+                transporter_phone=str(exit_info.get("transporter_phone") or order_data.get("Transporter_Phone") or ""),
+                addr_label_key="pdf_docs.delivery_address",
+            )
+        )
         elements.append(
             build_info_card(
                 client_rows_raw,

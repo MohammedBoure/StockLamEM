@@ -913,18 +913,33 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 t_name = str(bon.get("Transporter_Name") or "").strip()
                 t_phone = str(bon.get("Transporter_Phone") or "").strip()
                 d_mode = str(bon.get("Delivery_Mode") or "").upper()
+                d_addr = str(bon.get("Delivery_Address") or "").strip()
+                d_phone = str(bon.get("Delivery_Phone") or "").strip()
+                d_sched = str(bon.get("Delivery_Schedule_Type") or "").upper()
+                d_req = str(bon.get("Delivery_Requested_At") or "").strip()[:16]
+                d_notes = str(bon.get("Delivery_Notes") or "").strip()
                 if t_name:
                     col3_disp = f"{t_name} ({t_phone})" if t_phone else t_name
                     col3_color = "#0E7471"
                 elif d_mode == "WITH_DELIVERY":
-                    col3_disp = tr("desks.dispatch.transporter_unassigned")
-                    col3_color = "#94A3B8"
+                    extra = " • ".join(p for p in (d_addr, ("Sur appel" if d_sched == "ON_CALL" else d_req), d_phone) if p)
+                    col3_disp = extra or tr("desks.dispatch.transporter_unassigned")
+                    col3_color = "#0E7471" if extra else "#94A3B8"
                 else:
                     col3_disp = tr("desks.dispatch.sans_livraison")
                     col3_color = "#64748B"
                 it_inv = QTableWidgetItem(col3_disp)
                 it_inv.setTextAlignment(Qt.AlignCenter)
                 it_inv.setForeground(QColor(col3_color))
+                tip_lines = [p for p in (
+                    f"Transporteur: {t_name} ({t_phone})" if t_name else "",
+                    f"Adresse: {d_addr}" if d_addr else "",
+                    f"Tél: {d_phone}" if d_phone else "",
+                    f"Horaire: {'Sur appel' if d_sched == 'ON_CALL' else d_req}" if (d_sched == "ON_CALL" or d_req) else "",
+                    f"Notes: {d_notes}" if d_notes else "",
+                ) if p]
+                if tip_lines:
+                    it_inv.setToolTip("\n".join(tip_lines))
                 if t_name:
                     f_tr = QFont()
                     f_tr.setBold(True)
