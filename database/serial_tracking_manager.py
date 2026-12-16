@@ -402,8 +402,8 @@ class SerialTrackingManager:
 
                     phys = int(r.get("Physical_Qty") or 0)
                     res = int(r.get("Reserved_Qty") or 0)
-                    avail = max(0, phys - res)
-                    if only_available and avail <= 0:
+                    avail = phys - res
+                    if only_available and phys <= 0 and avail <= 0:
                         continue
                     price_ht = Decimal(str(r.get("Batch_Selling_Price_HT") or r.get("Default_Selling_Price_HT") or "0.00"))
                     price_ht_2 = Decimal(str(r.get("Batch_Selling_Price_HT_2") or "0.00"))
@@ -719,7 +719,7 @@ class SerialTrackingManager:
             serials_cnt = int(row.get("Serials_In_Stock") or 0)
             row["Physical_Qty"] = phys
             row["Theoretical_Reserved_Qty"] = res
-            row["Available_Theoretical_Qty"] = max(0, phys - res)
+            row["Available_Theoretical_Qty"] = phys - res
             row["Serials_In_Stock"] = serials_cnt
             return row
         except Exception as err:

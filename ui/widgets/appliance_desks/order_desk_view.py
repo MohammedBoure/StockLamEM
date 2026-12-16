@@ -3062,10 +3062,9 @@ class OrderDeskWidget(QWidget):
 
             filtered_db_items = []
             for it in items:
+                phys_qty = int(it.get("Physical_Qty") or it.get("Physical_Stock_Qty") or 0)
                 avail_qty = int(it.get("Available_Theoretical_Qty") or 0)
-                if avail_qty <= 0:
-                    continue
-                if "Physical_Stock_Qty" in it and int(it.get("Physical_Stock_Qty") or 0) <= 0:
+                if phys_qty <= 0 and avail_qty <= 0:
                     continue
                 if s_low:
                     name_match = s_low in str(it.get("Product_Name", "")).lower()
@@ -3144,8 +3143,9 @@ class OrderDeskWidget(QWidget):
 
             for it in self._catalog_cache:
                 if only_avail:
+                    phys_qty = int(it.get("Physical_Qty") or it.get("Physical_Stock_Qty") or 0)
                     avail_qty = int(it.get("Available_Theoretical_Qty") or 0)
-                    if avail_qty <= 0:
+                    if phys_qty <= 0 and avail_qty <= 0:
                         continue
                 if s_low:
                     name_match = s_low in str(it.get("Product_Name", "")).lower()
@@ -3298,7 +3298,7 @@ class OrderDeskWidget(QWidget):
 
         it_avail = QTableWidgetItem(str(avail))
         it_avail.setTextAlignment(Qt.AlignCenter)
-        it_avail.setForeground(QColor("#16A34A" if avail > 0 else "#94A3B8"))
+        it_avail.setForeground(QColor("#16A34A" if avail > 0 else ("#DC2626" if avail < 0 else "#94A3B8")))
         it_avail.setFont(QFont("Segoe UI", 10, QFont.Bold))
         it_avail.setToolTip(tr("desks.order.avail_tooltip", avail=avail))
         self.table.setItem(row, 6, it_avail)
@@ -3336,12 +3336,13 @@ class OrderDeskWidget(QWidget):
         self.table.setItem(row, 7, it_price)
 
         # Column 8: Action Cell Slot with borderless '+' button (no button border, framed cell slot)
-        it_action = QTableWidgetItem("+" if avail > 0 else "—")
+        can_order = (phys > 0 or avail > 0)
+        it_action = QTableWidgetItem("+" if can_order else "—")
         it_action.setTextAlignment(Qt.AlignCenter)
         self.table.setItem(row, 8, it_action)
         action_widget = AddActionCellWidget(
             on_add_callback=lambda p=prod: self._add_product_to_session(self._active_session_id, p),
-            is_available=(avail > 0),
+            is_available=can_order,
         )
         self.table.setCellWidget(row, 8, action_widget)
 
@@ -4170,10 +4171,11 @@ class OrderDeskWidget(QWidget):
             ep = ent["prod"]
             epid = int(ep["Product_ID"])
             eqty = int(ent["qty"])
+            phys = int(ep.get("Physical_Qty") or ep.get("Physical_Stock_Qty") or 0)
             avail = int(ep.get("Available_Theoretical_Qty") or 0)
             existing = next((it for it in cart if int(it["product_id"]) == epid), None)
             new_total = (int(existing["quantity"]) if existing else 0) + eqty
-            if avail <= 0:
+            if phys <= 0 and avail <= 0:
                 msg = tr("desks.order.mobile_out_of_stock", name=ep.get("Product_Name"))
                 if show_dialogs:
                     QMessageBox.warning(
@@ -4182,7 +4184,7 @@ class OrderDeskWidget(QWidget):
                         f"{tr('desks.order.msg_out_of_stock_body')}\n({ep.get('Product_Name')})",
                     )
                 return False, msg
-            if new_total > avail:
+            if phys <= 0 and new_total > avail:
                 msg = tr("desks.order.mobile_insufficient_stock", avail=avail)
                 if show_dialogs:
                     QMessageBox.warning(
@@ -4408,7 +4410,7 @@ class OrderDeskWidget(QWidget):
                     prod = p
                     break
             if prod is None and self.data_manager and hasattr(self.data_manager, "serials"):
-                for p in self.data_manager.serials.get_catalog_with_theoretical_stock(only_available=True) or []:
+                for p in self.data_manager.serials.get_catalog_with_theoretical_stock(only_available=False) or []:
                     if int(p.get("Product_ID") or 0) == pid_target:
                         prod = p
                         break
@@ -4472,7 +4474,9 @@ class OrderDeskWidget(QWidget):
             msg = tr("desks.order.mobile_item_removed", name=item.get("name"))
         else:
             avail = int(item.get("max_avail") or 0)
-            if avail > 0 and new_qty > avail:
+            cat_prod = next((p for p in getattr(self, "_catalog_cache", []) if int(p.get("Product_ID") or 0) == pid), None)
+            phys = int(cat_prod.get("Physical_Qty") or cat_prod.get("Physical_Stock_Qty") or 0) if cat_prod else 0
+            if phys <= 0 and avail > 0 and new_qty > avail:
                 return {
                     "success": False,
                     "message": tr("desks.order.mobile_insufficient_stock", avail=avail),

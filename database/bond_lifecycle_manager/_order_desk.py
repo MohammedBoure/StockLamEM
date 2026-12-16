@@ -189,11 +189,12 @@ class BondOrderDeskMixin:
                 )
                 batches = cursor.fetchall() or []
 
+                total_phys = sum(int(b["Quantity_Current"] or 0) for b in batches)
                 total_avail = sum(
                     int(b["Quantity_Current"]) - int(b.get("Theoretical_Reserved_Qty") or 0)
                     for b in batches
                 )
-                if total_avail < req_qty:
+                if total_phys <= 0 and total_avail < req_qty:
                     raise ValueError(
                         f"Insufficient theoretical stock for Product ID {prod_id}. "
                         f"Requested: {req_qty}, Available: {total_avail}"
@@ -216,6 +217,16 @@ class BondOrderDeskMixin:
                     remaining_to_reserve -= alloc
                     if remaining_to_reserve == 0:
                         break
+                if remaining_to_reserve > 0 and batches:
+                    target_batch = next((b for b in batches if int(b.get("Quantity_Current") or 0) > 0), batches[0])
+                    cursor.execute(
+                        """
+                        UPDATE Inventory_Batches
+                        SET Theoretical_Reserved_Qty = COALESCE(Theoretical_Reserved_Qty, 0) + %s
+                        WHERE Batch_ID = %s
+                        """,
+                        (remaining_to_reserve, target_batch["Batch_ID"]),
+                    )
 
                 cursor.execute(
                     line_sql,
@@ -526,11 +537,12 @@ class BondOrderDeskMixin:
                     (prod_id,),
                 )
                 batches = cursor.fetchall() or []
+                total_phys = sum(int(b["Quantity_Current"] or 0) for b in batches)
                 total_avail = sum(
                     int(b["Quantity_Current"]) - int(b.get("Theoretical_Reserved_Qty") or 0)
                     for b in batches
                 )
-                if total_avail < req_qty:
+                if total_phys <= 0 and total_avail < req_qty:
                     raise ValueError(
                         f"Stock théorique insuffisant pour le produit #{prod_id} (Demandé: {req_qty}, Dispo: {total_avail})."
                     )
@@ -552,6 +564,16 @@ class BondOrderDeskMixin:
                     rem_res -= alloc
                     if rem_res == 0:
                         break
+                if rem_res > 0 and batches:
+                    target_batch = next((b for b in batches if int(b.get("Quantity_Current") or 0) > 0), batches[0])
+                    cursor.execute(
+                        """
+                        UPDATE Inventory_Batches
+                        SET Theoretical_Reserved_Qty = COALESCE(Theoretical_Reserved_Qty, 0) + %s
+                        WHERE Batch_ID = %s
+                        """,
+                        (rem_res, target_batch["Batch_ID"]),
+                    )
 
                 cursor.execute(
                     line_sql,
