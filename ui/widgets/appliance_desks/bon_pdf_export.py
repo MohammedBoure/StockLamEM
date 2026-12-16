@@ -7,6 +7,7 @@ Professional Bilingual (Arabic RTL / French LTR) & A4/A5 PDF Exporter for Desk V
 
 import logging
 import os
+import tempfile
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -193,6 +194,7 @@ def export_order_bon_to_pdf(
     output_path: Optional[str] = None,
     paper_size: Optional[str] = None,
     doc_language: Optional[str] = None,
+    open_after: bool = True,
 ) -> Optional[str]:
     """Export any Order Desk bon (BC, BCredit, BL, Versement) to bilingual A4/A5 PDF."""
     if not HAS_REPORTLAB:
@@ -546,7 +548,8 @@ def export_order_bon_to_pdf(
 
         banner_drawer = make_stamp_header_drawer(prefs, metrics, accent_hex=accent_hex)
         doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
-        _open_pdf_if_interactive(path)
+        if open_after:
+            _open_pdf_if_interactive(path)
         return path
     except Exception as err:
         logger.error(f"Failed to generate Bon PDF: {err}", exc_info=True)
@@ -557,6 +560,47 @@ def export_order_bon_to_pdf(
                 tr("desks.pdf.error_bon_body", err=err),
             )
         return None
+
+
+def print_bon_directly(
+    data_manager: Any,
+    order_data: Dict[str, Any],
+    parent_widget=None,
+    paper_size: Optional[str] = None,
+    doc_language: Optional[str] = None,
+) -> Optional[str]:
+    """Generate a temporary Bon PDF and send it directly to the default system printer."""
+    order_id = order_data.get("Order_ID") or order_data.get("order_id")
+    order_num = str(order_data.get("Order_Number") or order_data.get("order_number") or f"BON-{order_id or 0}")
+    safe_name = order_num.replace("/", "-").replace("\\", "-").replace(" ", "_")
+    fd, tmp_path = tempfile.mkstemp(prefix=f"{safe_name}_", suffix=".pdf")
+    os.close(fd)
+
+    pdf_path = export_order_bon_to_pdf(
+        data_manager,
+        order_data,
+        parent_widget=parent_widget,
+        output_path=tmp_path,
+        paper_size=paper_size,
+        doc_language=doc_language,
+        open_after=False,
+    )
+    if not pdf_path:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
+        return None
+
+    if not os.environ.get("PYTEST_CURRENT_TEST") and hasattr(os, "startfile"):
+        try:
+            os.startfile(pdf_path, "print")
+        except Exception as err:
+            logger.warning(f"Direct PDF print failed ({err}); opening PDF in default viewer instead.")
+            _open_pdf_if_interactive(pdf_path)
+
+    return pdf_path
 
 
 def export_exit_bon_to_pdf(
