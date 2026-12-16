@@ -3593,6 +3593,7 @@
       "delivery_on_call_short": "عند الاتصال",
       "delivery_lbl_date": "التاريخ :",
       "delivery_lbl_time": "الوقت :",
+      "delivery_hour_dlg_title": "اختر الساعة",
       "delivery_note_ph": "ملاحظة إضافية للتوصيل (اختياري)...",
       "delivery_btn_cancel": "إلغاء",
       "delivery_btn_confirm": "تأكيد",

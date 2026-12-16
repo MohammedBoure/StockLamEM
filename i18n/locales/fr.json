@@ -3593,6 +3593,7 @@
       "delivery_on_call_short": "Sur appel",
       "delivery_lbl_date": "Date :",
       "delivery_lbl_time": "Heure :",
+      "delivery_hour_dlg_title": "Choisir l'heure",
       "delivery_note_ph": "Remarque sur la livraison (optionnel)...",
       "delivery_btn_cancel": "Annuler",
       "delivery_btn_confirm": "Confirmer",

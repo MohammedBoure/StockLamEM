@@ -5730,16 +5730,40 @@ class OrderDeliveryDetailsDialog(QDialog):
         self.date_edit.setMinimumHeight(34)
 
         lbl_time = QLabel(tr("desks.order.delivery_lbl_time"))
-        self.time_edit = QTimeEdit(QTime.currentTime())
-        self.time_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-        self.time_edit.setDisplayFormat("HH:mm")
-        self.time_edit.setMinimumWidth(100)
-        self.time_edit.setMinimumHeight(34)
+        self._selected_hour: int = QTime.currentTime().hour()
+        self.btn_time_picker = QPushButton(f"{self._selected_hour:02d}:00")
+        self.btn_time_picker.setObjectName("BtnDeliveryHourPicker")
+        self.btn_time_picker.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.btn_time_picker.setCursor(Qt.PointingHandCursor)
+        self.btn_time_picker.setMinimumWidth(100)
+        self.btn_time_picker.setMinimumHeight(34)
+        self.btn_time_picker.setStyleSheet("""
+            QPushButton#BtnDeliveryHourPicker {
+                background-color: #FFFFFF;
+                color: #0F172A;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 4px 12px;
+                font-size: 13px;
+                font-weight: 700;
+            }
+            QPushButton#BtnDeliveryHourPicker:hover:enabled {
+                background-color: #F0FDFA;
+                border-color: #007572;
+                color: #007572;
+            }
+            QPushButton#BtnDeliveryHourPicker:disabled {
+                background-color: #F1F5F9;
+                color: #94A3B8;
+                border-color: #E2E8F0;
+            }
+        """)
+        self.btn_time_picker.clicked.connect(self._open_hour_picker)
 
         dt_row.addWidget(lbl_date)
         dt_row.addWidget(self.date_edit, 1)
         dt_row.addWidget(lbl_time)
-        dt_row.addWidget(self.time_edit, 1)
+        dt_row.addWidget(self.btn_time_picker, 1)
         lay_sched.addLayout(dt_row)
 
         if self._existing.get("delivery_requested_at"):
@@ -5752,14 +5776,15 @@ class OrderDeliveryDetailsDialog(QDialog):
                 if len(parts) > 1:
                     qt = QTime.fromString(parts[1][:5], "HH:mm")
                     if qt.isValid():
-                        self.time_edit.setTime(qt)
+                        self._selected_hour = qt.hour()
+                        self.btn_time_picker.setText(f"{self._selected_hour:02d}:00")
             except Exception:
                 pass
 
         is_on_call = (self._existing.get("delivery_schedule_type") == "ON_CALL")
         self.chk_on_call.setChecked(is_on_call)
         self.date_edit.setEnabled(not is_on_call)
-        self.time_edit.setEnabled(not is_on_call)
+        self.btn_time_picker.setEnabled(not is_on_call)
         self.chk_on_call.toggled.connect(self._on_call_toggled)
         lay.addWidget(grp_sched)
 
@@ -5814,9 +5839,15 @@ class OrderDeliveryDetailsDialog(QDialog):
         btns.addWidget(btn_ok)
         lay.addLayout(btns)
 
+    def _open_hour_picker(self) -> None:
+        dlg = DeliveryHourPickerDialog(selected_hour=self._selected_hour, parent=self)
+        if dlg.exec() == QDialog.Accepted:
+            self._selected_hour = int(dlg.selected_hour)
+            self.btn_time_picker.setText(f"{self._selected_hour:02d}:00")
+
     def _on_call_toggled(self, checked: bool) -> None:
         self.date_edit.setEnabled(not checked)
-        self.time_edit.setEnabled(not checked)
+        self.btn_time_picker.setEnabled(not checked)
 
     def get_details(self) -> Dict[str, Any]:
         payer = "MAGASIN" if self.rad_payer_magasin.isChecked() else "CLIENT"
@@ -5834,7 +5865,7 @@ class OrderDeliveryDetailsDialog(QDialog):
         else:
             sched_type = "DATETIME"
             d_str = self.date_edit.date().toString("yyyy-MM-dd")
-            t_str = self.time_edit.time().toString("HH:mm")
+            t_str = f"{self._selected_hour:02d}:00"
             req_at = f"{d_str} {t_str}:00"
             req_disp = f"{d_str} {t_str}"
 
@@ -5852,3 +5883,49 @@ class OrderDeliveryDetailsDialog(QDialog):
             "note": note_txt,
             "delivery_notes_text": " | ".join(notes_parts),
         }
+
+
+class DeliveryHourPickerDialog(QDialog):
+    """Modal dialog displaying 24 integer hour buttons (0..23) for quick touch/click selection."""
+
+    def __init__(self, selected_hour: int = 0, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.selected_hour = max(0, min(23, int(selected_hour)))
+        self.setObjectName("DeliveryHourPickerDialog")
+        self.setModal(True)
+        self.setWindowTitle(tr("desks.order.delivery_hour_dlg_title"))
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.setStyleSheet("QDialog#DeliveryHourPickerDialog { background-color: #FFFFFF; }")
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(10)
+
+        grid = QGridLayout()
+        grid.setSpacing(8)
+        self.hour_buttons: Dict[int, QPushButton] = {}
+        for h in range(24):
+            btn = QPushButton(str(h))
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setFixedSize(56, 44)
+            is_sel = (h == self.selected_hour)
+            if is_sel:
+                btn.setStyleSheet(
+                    "QPushButton { background-color: #007572; color: #FFFFFF; border: 1.5px solid #007572; "
+                    "border-radius: 8px; font-size: 14px; font-weight: 800; }"
+                    "QPushButton:hover { background-color: #0F766E; }"
+                )
+            else:
+                btn.setStyleSheet(
+                    "QPushButton { background-color: #F8FAFC; color: #0F172A; border: 1px solid #CBD5E1; "
+                    "border-radius: 8px; font-size: 14px; font-weight: 700; }"
+                    "QPushButton:hover { background-color: #F0FDFA; border-color: #007572; color: #007572; }"
+                )
+            btn.clicked.connect(lambda _chk=False, hr=h: self._pick_hour(hr))
+            self.hour_buttons[h] = btn
+            grid.addWidget(btn, h // 6, h % 6)
+        root.addLayout(grid)
+
+    def _pick_hour(self, hour: int) -> None:
+        self.selected_hour = int(hour)
+        self.accept()

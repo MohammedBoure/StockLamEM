@@ -658,13 +658,13 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
         : 'CLIENT';
     bool onCall = (existing['delivery_schedule_type'] as String?) == 'ON_CALL';
     DateTime pickedDate = DateTime.now();
-    TimeOfDay pickedTime = TimeOfDay.now();
+    int pickedHour = DateTime.now().hour;
     final rawReq = existing['delivery_requested_at'] as String?;
     if (rawReq != null && rawReq.trim().isNotEmpty) {
       final parsed = DateTime.tryParse(rawReq.replaceFirst(' ', 'T'));
       if (parsed != null) {
         pickedDate = parsed;
-        pickedTime = TimeOfDay(hour: parsed.hour, minute: parsed.minute);
+        pickedHour = parsed.hour;
       }
     }
     final noteCtrl = TextEditingController(text: existing['note'] as String? ?? '');
@@ -743,14 +743,60 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                         child: OutlinedButton.icon(
                           icon: const Icon(Icons.access_time, size: 16),
                           label: Text(
-                            '${pickedTime.hour.toString().padLeft(2, '0')}:${pickedTime.minute.toString().padLeft(2, '0')}',
+                            '${pickedHour.toString().padLeft(2, '0')}:00',
                           ),
                           onPressed: () async {
-                            final t = await showTimePicker(
+                            final h = await showDialog<int>(
                               context: ctx,
-                              initialTime: pickedTime,
+                              builder: (hCtx) => AlertDialog(
+                                title: const Text(
+                                  'Choisir l’heure / اختر الساعة',
+                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                                ),
+                                content: SizedBox(
+                                  width: 290,
+                                  child: GridView.count(
+                                    shrinkWrap: true,
+                                    crossAxisCount: 6,
+                                    mainAxisSpacing: 6,
+                                    crossAxisSpacing: 6,
+                                    childAspectRatio: 1.05,
+                                    children: List.generate(24, (hour) {
+                                      final isSel = hour == pickedHour;
+                                      return InkWell(
+                                        borderRadius: BorderRadius.circular(8),
+                                        onTap: () => Navigator.of(hCtx).pop(hour),
+                                        child: Container(
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color: isSel
+                                                ? const Color(0xFF007572)
+                                                : const Color(0xFFF8FAFC),
+                                            borderRadius: BorderRadius.circular(8),
+                                            border: Border.all(
+                                              color: isSel
+                                                  ? const Color(0xFF007572)
+                                                  : const Color(0xFFCBD5E1),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            '$hour',
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                              color: isSel
+                                                  ? Colors.white
+                                                  : const Color(0xFF0F172A),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    }),
+                                  ),
+                                ),
+                              ),
                             );
-                            if (t != null) setDlg(() => pickedTime = t);
+                            if (h != null) setDlg(() => pickedHour = h);
                           },
                         ),
                       ),
@@ -809,8 +855,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
               onPressed: () {
                 final dStr =
                     '${pickedDate.year}-${pickedDate.month.toString().padLeft(2, '0')}-${pickedDate.day.toString().padLeft(2, '0')}';
-                final tStr =
-                    '${pickedTime.hour.toString().padLeft(2, '0')}:${pickedTime.minute.toString().padLeft(2, '0')}';
+                final tStr = '${pickedHour.toString().padLeft(2, '0')}:00';
                 Navigator.of(ctx).pop({
                   'delivery_mode': 'WITH_DELIVERY',
                   'delivery_cost_payer': payer,
