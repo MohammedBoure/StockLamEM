@@ -106,11 +106,12 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
     }
   }
 
-  /// Création de session avec informations client optionnelles (nom, tél, lieu).
+  /// Création de session avec informations client et lieu de livraison séparés (optionnels).
   Future<void> _createSession({
     int? clientId,
     String? clientName,
     String? clientPhone,
+    String? clientAddress,
     String? deliveryAddress,
   }) async {
     if (!widget.connected) {
@@ -124,6 +125,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
         createdBy: _actorName,
         clientName: clientName,
         clientPhone: clientPhone,
+        clientAddress: clientAddress,
         deliveryAddress: deliveryAddress,
       );
       if (!mounted) return;
@@ -170,7 +172,8 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
     }
   }
 
-  /// Feuille légère partagée pour créer une session ou assigner/ajouter un client + lieu (Jijel).
+  /// Feuille légère partagée pour créer une session ou assigner/ajouter un client
+  /// avec séparation entre la localisation du client et le lieu de livraison de la commande.
   Future<void> _promptSessionClientSheet({OrderSession? existingSession}) async {
     if (!widget.connected) {
       _setFeedback('Connectez d’abord le téléphone au serveur PC.', isError: true);
@@ -183,7 +186,10 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
     final phoneCtrl = TextEditingController(
       text: existingSession?.clientPhone ?? '',
     );
-    final addrCtrl = TextEditingController(
+    final clientAddrCtrl = TextEditingController(
+      text: existingSession?.clientAddress ?? '',
+    );
+    final deliveryAddrCtrl = TextEditingController(
       text: existingSession?.deliveryAddress ?? '',
     );
     final clientSearchCtrl = TextEditingController();
@@ -240,7 +246,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                   children: [
                     Text(
                       isEdit
-                          ? 'Client & Lieu — ${existingSession.label}'
+                          ? 'Client & Livraison — ${existingSession.label}'
                           : 'Nouvelle Session Commandes',
                       style: const TextStyle(
                         fontSize: 15,
@@ -251,7 +257,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                     const SizedBox(height: 2),
                     Text(
                       isEdit
-                          ? 'Sélectionnez un client existant, créez-en un ou saisissez le lieu.'
+                          ? 'Sélectionnez un client, sa localisation et le lieu de livraison (séparés).'
                           : 'Tous les champs sont optionnels (création rapide possible).',
                       style: const TextStyle(
                         fontSize: 11,
@@ -309,10 +315,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                                   pickedClientId = c.clientId;
                                   nameCtrl.text = c.fullName;
                                   phoneCtrl.text = c.phone;
-                                  if (addrCtrl.text.trim().isEmpty &&
-                                      c.address.isNotEmpty) {
-                                    addrCtrl.text = c.address;
-                                  }
+                                  clientAddrCtrl.text = c.address;
                                   saveAsNewClient = false;
                                   clientMatches = const [];
                                   clientSearchCtrl.clear();
@@ -409,9 +412,92 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                         ),
                       ),
                     ],
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
+                    // Section 1 : Localisation du client (dossier client)
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.home_outlined,
+                          size: 15,
+                          color: Color(0xFF0F766E),
+                        ),
+                        SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            'Localisation du client / موقع العميل',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF0F766E),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
                     JijelLocationField(
-                      controller: addrCtrl,
+                      controller: clientAddrCtrl,
+                      labelText: 'Localisation client',
+                      onSubmitted: (_) => setSheetState(() {}),
+                    ),
+                    const Divider(height: 18),
+                    // Section 2 : Lieu de livraison de la commande (indépendant)
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.local_shipping_outlined,
+                          size: 15,
+                          color: Color(0xFF007572),
+                        ),
+                        const SizedBox(width: 5),
+                        const Expanded(
+                          child: Text(
+                            'Lieu de livraison / مكان توصيل الطلب',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF007572),
+                            ),
+                          ),
+                        ),
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: clientAddrCtrl,
+                          builder: (_, val, __) {
+                            final hasClientAddr = val.text.trim().isNotEmpty;
+                            return TextButton.icon(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                foregroundColor: const Color(0xFF007572),
+                              ),
+                              onPressed: hasClientAddr
+                                  ? () {
+                                      setSheetState(() {
+                                        deliveryAddrCtrl.text =
+                                            val.text.trim();
+                                      });
+                                    }
+                                  : null,
+                              icon: const Icon(Icons.copy, size: 13),
+                              label: const Text(
+                                'Même que client',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    JijelLocationField(
+                      controller: deliveryAddrCtrl,
+                      labelText: 'Lieu de livraison',
                       onSubmitted: (_) => Navigator.of(ctx).pop(true),
                     ),
                     const SizedBox(height: 14),
@@ -450,10 +536,12 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
     clientDebounce?.cancel();
     final cName = nameCtrl.text.trim();
     final cPhone = phoneCtrl.text.trim();
-    final cAddr = addrCtrl.text.trim();
+    final cClientAddr = clientAddrCtrl.text.trim();
+    final cDeliveryAddr = deliveryAddrCtrl.text.trim();
     nameCtrl.dispose();
     phoneCtrl.dispose();
-    addrCtrl.dispose();
+    clientAddrCtrl.dispose();
+    deliveryAddrCtrl.dispose();
     clientSearchCtrl.dispose();
 
     if (confirmed != true) return;
@@ -465,7 +553,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
         final created = await widget.api.createOrderClient(
           name: cName,
           phone: cPhone,
-          address: cAddr,
+          address: cClientAddr,
         );
         finalClientId = created.clientId;
       } catch (e) {
@@ -488,7 +576,8 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
           clientId: finalClientId,
           clientName: cName,
           clientPhone: cPhone,
-          deliveryAddress: cAddr,
+          clientAddress: cClientAddr,
+          deliveryAddress: cDeliveryAddr,
           actor: _actorName,
         );
         if (!mounted) return;
@@ -498,7 +587,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
               .map((s) => s.sessionId == updated.sessionId ? updated : s)
               .toList();
         });
-        _setFeedback('Client / lieu mis à jour pour ${updated.label}.');
+        _setFeedback('Client et livraison mis à jour pour ${updated.label}.');
       } catch (e) {
         if (!mounted) return;
         _setFeedback(e.toString().replaceFirst('Exception: ', ''), isError: true);
@@ -510,7 +599,8 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
         clientId: finalClientId,
         clientName: cName,
         clientPhone: cPhone,
-        deliveryAddress: cAddr,
+        clientAddress: cClientAddr,
+        deliveryAddress: cDeliveryAddr,
       );
     }
   }
@@ -577,6 +667,10 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
       }
     }
     final noteCtrl = TextEditingController(text: existing['note'] as String? ?? '');
+    final existingDelivAddr = (existing['delivery_address'] as String? ?? '').trim();
+    final dlgDeliveryAddrCtrl = TextEditingController(
+      text: existingDelivAddr.isNotEmpty ? existingDelivAddr : session.deliveryAddress,
+    );
 
     final confirmed = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -662,6 +756,38 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                     ],
                   ),
                 ],
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Lieu de livraison (مكان توصيل الطلب) :',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                      ),
+                    ),
+                    if (session.clientAddress.trim().isNotEmpty)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                        ),
+                        onPressed: () {
+                          setDlg(() {
+                            dlgDeliveryAddrCtrl.text = session.clientAddress.trim();
+                          });
+                        },
+                        child: const Text(
+                          'Même que client',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                JijelLocationField(
+                  controller: dlgDeliveryAddrCtrl,
+                  labelText: 'Lieu de livraison',
+                ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: noteCtrl,
@@ -690,6 +816,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                   'delivery_schedule_type': onCall ? 'ON_CALL' : 'DATETIME',
                   'delivery_requested_at': onCall ? null : '$dStr $tStr:00',
                   'delivery_requested_display': onCall ? 'Sur appel' : '$dStr $tStr',
+                  'delivery_address': dlgDeliveryAddrCtrl.text.trim(),
                   'note': noteCtrl.text.trim(),
                 });
               },
@@ -700,6 +827,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
       ),
     );
     noteCtrl.dispose();
+    dlgDeliveryAddrCtrl.dispose();
 
     if (confirmed == null) return;
     setState(() => _submitting = true);
@@ -1468,12 +1596,15 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                             ),
                           ],
                         ),
-                        if (active.clientPhone.isNotEmpty || active.deliveryAddress.isNotEmpty) ...[
+                        if (active.clientPhone.isNotEmpty ||
+                            active.clientAddress.isNotEmpty ||
+                            active.deliveryAddress.isNotEmpty) ...[
                           const SizedBox(height: 4),
                           Text(
                             [
                               if (active.clientPhone.isNotEmpty) 'Tél: ${active.clientPhone}',
-                              if (active.deliveryAddress.isNotEmpty) 'Lieu: ${active.deliveryAddress}',
+                              if (active.clientAddress.isNotEmpty) 'Client: ${active.clientAddress}',
+                              if (active.deliveryAddress.isNotEmpty) 'Livraison: ${active.deliveryAddress}',
                             ].join('  •  '),
                             style: const TextStyle(
                               fontSize: 11,

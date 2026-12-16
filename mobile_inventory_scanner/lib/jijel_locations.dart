@@ -209,16 +209,35 @@ class _JijelLocationFieldState extends State<JijelLocationField> {
   String? _selectedCommune;
   String? _selectedQuartier;
   bool _manualMode = false;
+  bool _internalWrite = false;
 
   @override
   void initState() {
     super.initState();
     _syncFromController(widget.controller.text);
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (_internalWrite || !mounted) return;
+    setState(() {
+      _syncFromController(widget.controller.text);
+    });
   }
 
   void _syncFromController(String raw) {
     final text = raw.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty) {
+      _selectedCommune = null;
+      _selectedQuartier = null;
+      return;
+    }
     for (final entry in kJijelCommunesMap.entries) {
       if (text == entry.key) {
         _selectedCommune = entry.key;
@@ -238,18 +257,25 @@ class _JijelLocationFieldState extends State<JijelLocationField> {
         return;
       }
     }
+    _selectedCommune = null;
+    _selectedQuartier = null;
     _manualMode = true;
   }
 
   void _writeFormattedLocation() {
-    if (_selectedCommune == null) {
-      widget.controller.clear();
-      return;
-    }
-    if (_selectedQuartier != null && _selectedQuartier!.isNotEmpty) {
-      widget.controller.text = '$_selectedCommune - $_selectedQuartier';
-    } else {
-      widget.controller.text = _selectedCommune!;
+    _internalWrite = true;
+    try {
+      if (_selectedCommune == null) {
+        widget.controller.clear();
+        return;
+      }
+      if (_selectedQuartier != null && _selectedQuartier!.isNotEmpty) {
+        widget.controller.text = '$_selectedCommune - $_selectedQuartier';
+      } else {
+        widget.controller.text = _selectedCommune!;
+      }
+    } finally {
+      _internalWrite = false;
     }
   }
 
@@ -265,6 +291,7 @@ class _JijelLocationFieldState extends State<JijelLocationField> {
       children: [
         // Step 1: Optional Commune dropdown
         DropdownButtonFormField<String?>(
+          key: ValueKey('commune_${_selectedCommune ?? ''}'),
           initialValue: _selectedCommune,
           isExpanded: true,
           decoration: InputDecoration(

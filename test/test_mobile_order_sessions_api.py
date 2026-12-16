@@ -190,7 +190,7 @@ class TestMobileOrderSessionsAPI(unittest.TestCase):
     def test_optional_client_info_and_unnamed_mobile_sessions(self):
         base = f"http://127.0.0.1:{self.port}"
 
-        # A. Create session WITH optional client_name, client_phone, delivery_address
+        # A. Create session WITH optional client_name, client_phone, client_address, delivery_address
         status, named = _http_json(
             f"{base}/api/order-sessions",
             method="POST",
@@ -198,6 +198,7 @@ class TestMobileOrderSessionsAPI(unittest.TestCase):
                 "created_by": "Samir",
                 "client_name": "Yacine Brahim",
                 "client_phone": "0555998877",
+                "client_address": "Jijel (جيجل) - Centre Ville (وسط المدينة)",
                 "delivery_address": "Boumerdes Centre",
             },
         )
@@ -206,7 +207,25 @@ class TestMobileOrderSessionsAPI(unittest.TestCase):
         self.assertEqual(s_named["label"], "Yacine Brahim")
         self.assertEqual(s_named["client_name"], "Yacine Brahim")
         self.assertEqual(s_named["client_phone"], "0555998877")
+        self.assertEqual(s_named["client_address"], "Jijel (جيجل) - Centre Ville (وسط المدينة)")
         self.assertEqual(s_named["delivery_address"], "Boumerdes Centre")
+
+        # Update client_address and delivery_address independently via /client
+        sid = s_named["session_id"]
+        status, updated = _http_json(
+            f"{base}/api/order-sessions/{sid}/client",
+            method="POST",
+            body={
+                "client_name": "Yacine Brahim",
+                "client_phone": "0555998877",
+                "client_address": "Taher (الطاهير)",
+                "delivery_address": "El Milia (الميلية)",
+                "actor": "Samir",
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["session"]["client_address"], "Taher (الطاهير)")
+        self.assertEqual(updated["session"]["delivery_address"], "El Milia (الميلية)")
 
         # B. Create session WITHOUT any customer info -> no customer name
         status, anon = _http_json(
@@ -219,6 +238,7 @@ class TestMobileOrderSessionsAPI(unittest.TestCase):
         self.assertTrue(s_anon["label"].startswith("Session #"))
         self.assertEqual(s_anon["client_name"], "")
         self.assertEqual(s_anon["client_phone"], "")
+        self.assertEqual(s_anon["client_address"], "")
         self.assertEqual(s_anon["delivery_address"], "")
         self.assertIsNone(s_anon["client_id"])
 

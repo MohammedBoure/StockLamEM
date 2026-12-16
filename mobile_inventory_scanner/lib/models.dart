@@ -140,6 +140,7 @@ class OrderSession {
     this.clientId,
     this.clientName = '',
     this.clientPhone = '',
+    this.clientAddress = '',
     this.deliveryAddress = '',
     required this.itemCount,
     required this.totalTtc,
@@ -159,6 +160,7 @@ class OrderSession {
       clientId: (json['client_id'] as num?)?.toInt(),
       clientName: json['client_name'] as String? ?? '',
       clientPhone: json['client_phone'] as String? ?? '',
+      clientAddress: json['client_address'] as String? ?? '',
       deliveryAddress: json['delivery_address'] as String? ?? '',
       itemCount: (json['item_count'] as num?)?.toInt() ?? 0,
       totalTtc: (json['total_ttc'] as num?)?.toDouble() ?? 0.0,
@@ -192,6 +194,7 @@ class OrderSession {
   final int? clientId;
   final String clientName;
   final String clientPhone;
+  final String clientAddress;
   final String deliveryAddress;
   final int itemCount;
   final double totalTtc;

@@ -80,16 +80,18 @@ def test_mobile_session_naming_with_and_without_client_info(qapp):
     dm = _make_dm()
     desk = OrderDeskWidget(dm)
     try:
-        # With client_name sent from mobile app
+        # With client_name sent from mobile app (with separate client_address and delivery_address)
         snap_named = desk.create_mobile_session(
             client_name="Sami Mansour",
             client_phone="0770123456",
+            client_address="Jijel Centre",
             delivery_address="Blida Centre",
             created_by="Mobile-1",
         )
         assert snap_named["label"] == "Sami Mansour"
         assert snap_named["client_name"] == "Sami Mansour"
         assert snap_named["client_phone"] == "0770123456"
+        assert snap_named["client_address"] == "Jijel Centre"
         assert snap_named["delivery_address"] == "Blida Centre"
 
         # Without client info -> unnamed session
@@ -97,6 +99,7 @@ def test_mobile_session_naming_with_and_without_client_info(qapp):
         assert snap_anon["label"].startswith("Session #")
         assert "Sami" not in snap_anon["label"]
         assert snap_anon["client_name"] == ""
+        assert snap_anon["client_address"] == ""
         assert snap_anon["client_id"] is None
     finally:
         desk.deleteLater()
@@ -109,6 +112,7 @@ def test_popup_dialog_prefills_mobile_data_allows_edit_and_client_switch(qapp):
         snap = desk.create_mobile_session(
             client_name="Karim Mobile",
             client_phone="0555001122",
+            client_address="Taher Centre",
             delivery_address="Tipaza Port",
         )
         sid = snap["session_id"]
@@ -119,7 +123,7 @@ def test_popup_dialog_prefills_mobile_data_allows_edit_and_client_switch(qapp):
                 break
         desk.add_mobile_item_to_session(sid, product_id=101, quantity=1)
 
-        # 1. Dialog directly pre-populates mobile app details and lets user modify them
+        # 1. Dialog directly pre-populates mobile app details and keeps client location vs delivery location separate
         dlg = OrderClientDialog(
             data_manager=dm,
             clients_cache=desk._clients_cache,
@@ -129,19 +133,27 @@ def test_popup_dialog_prefills_mobile_data_allows_edit_and_client_switch(qapp):
         assert dlg.mobile_banner.isVisibleTo(dlg) is True
         assert dlg.txt_client_name.text() == "Karim Mobile"
         assert dlg.txt_client_phone.text() == "0555001122"
+        assert dlg.txt_client_addr.text() == "Taher Centre"
         assert dlg.txt_delivery_addr.text() == "Tipaza Port"
 
         # Test switching via search to an existing client ("06614455" -> Nadia Khelifi)
+        # Switching client updates client location ("Oran") WITHOUT overwriting delivery location ("Tipaza Port")
         dlg.txt_client_search.setText("06614455")
         assert dlg.cbo_client.currentData() == 3
         assert dlg.txt_client_name.text() == "Nadia Khelifi"
+        assert dlg.txt_client_addr.text() == "Oran"
+        assert dlg.txt_delivery_addr.text() == "Tipaza Port"
+
+        # Test explicit "Same as client" button copies client location to delivery location on demand
+        dlg.btn_same_client_addr.click()
         assert dlg.txt_delivery_addr.text() == "Oran"
 
-        # Switch back to manual / mobile entry and edit phone & delivery location
+        # Switch back to manual / mobile entry and edit phone, client location & delivery location
         dlg.txt_client_search.clear()
         dlg.cbo_client.setCurrentIndex(0)
         assert dlg.cbo_client.currentData() is None
         dlg.txt_client_phone.setText("0555999888")
+        dlg.txt_client_addr.setText("Taher Gare")
         dlg.txt_delivery_addr.setText("Tipaza Plage")
         dlg._on_confirm()
 
@@ -149,7 +161,14 @@ def test_popup_dialog_prefills_mobile_data_allows_edit_and_client_switch(qapp):
         assert dlg.selected_client_info["client_id"] == 99
         assert dlg.selected_client_info["client_name"] == "Karim Mobile"
         assert dlg.selected_client_info["client_phone"] == "0555999888"
+        assert dlg.selected_client_info["client_address"] == "Taher Gare"
         assert dlg.selected_client_info["delivery_address"] == "Tipaza Plage"
+        # Creating a new client saves the client's location, NOT the delivery location
+        dm.clients.add_client.assert_called_once_with(
+            name="Karim Mobile",
+            phone="0555999888",
+            address="Taher Gare",
+        )
         dlg.deleteLater()
 
         # 2. Cancelling the popup on _submit_order aborts draft creation
@@ -165,6 +184,7 @@ def test_popup_dialog_prefills_mobile_data_allows_edit_and_client_switch(qapp):
                 "client_id": 99,
                 "client_name": "Karim Mobile",
                 "client_phone": "0555999888",
+                "client_address": "Taher Gare",
                 "delivery_address": "Tipaza Plage",
             },
         ) as mock_prompt, patch.object(
@@ -172,7 +192,7 @@ def test_popup_dialog_prefills_mobile_data_allows_edit_and_client_switch(qapp):
             "_prompt_payment_confirmation",
         ) as mock_pay:
             with patch.object(QMessageBox, "information"):
-                desk.btn_bon_c.click()
+                desk._confirm_active_order()
 
         mock_prompt.assert_called_once()
         mock_pay.assert_not_called()

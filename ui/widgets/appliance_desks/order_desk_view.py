@@ -1104,6 +1104,7 @@ class OrderDeskWidget(QWidget):
                 "client_id": None,
                 "client_name": "",
                 "client_phone": "",
+                "client_address": "",
                 "delivery_address": "",
                 "cart": [],
             },
@@ -2896,8 +2897,8 @@ class OrderDeskWidget(QWidget):
         sdata["client_id"] = client_info.get("client_id")
         sdata["client_name"] = str(client_info.get("client_name") or "").strip()
         sdata["client_phone"] = str(client_info.get("client_phone") or "").strip()
-        if client_info.get("delivery_address"):
-            sdata["delivery_address"] = str(client_info.get("delivery_address")).strip()
+        sdata["client_address"] = str(client_info.get("client_address") or "").strip()
+        sdata["delivery_address"] = str(client_info.get("delivery_address") or "").strip()
         if sdata["client_name"] and not sdata.get("edit_order"):
             sdata["label"] = sdata["client_name"]
             if hasattr(self, "lbl_cart_header"):
@@ -3583,6 +3584,7 @@ class OrderDeskWidget(QWidget):
                 sdata["client_id"] = None
                 sdata["client_name"] = ""
                 sdata["client_phone"] = ""
+                sdata["client_address"] = ""
                 sdata["delivery_address"] = ""
                 if not sdata.get("has_custom_label"):
                     s_num = sdata.get("session_num")
@@ -3787,6 +3789,7 @@ class OrderDeskWidget(QWidget):
         created_by: Optional[str] = None,
         client_name: Optional[str] = None,
         client_phone: Optional[str] = None,
+        client_address: Optional[str] = None,
         delivery_address: Optional[str] = None,
     ) -> str:
         clean_sc = str(scanner_id).strip() if scanner_id else None
@@ -3804,12 +3807,15 @@ class OrderDeskWidget(QWidget):
         clean_label = str(custom_label or "").strip()
         clean_cname = str(client_name or "").strip()
         clean_cphone = str(client_phone or "").strip()
+        clean_caddr = str(client_address or "").strip()
         clean_addr = str(delivery_address or "").strip()
         parsed_cid = int(client_id) if client_id else None
         if not clean_cname and parsed_cid is not None:
             resolved_name = self._resolve_session_client_name(parsed_cid)
             if resolved_name and resolved_name.lower() not in ("client divers", "client comptoir", "client standard"):
                 clean_cname = resolved_name
+        if not clean_caddr and parsed_cid is not None:
+            clean_caddr = self._resolve_session_client_address(parsed_cid)
 
         default_label = tr("desks.order.session_default", n=self._session_counter)
         label = clean_label or clean_cname or default_label
@@ -3822,6 +3828,7 @@ class OrderDeskWidget(QWidget):
             "client_id": parsed_cid,
             "client_name": clean_cname,
             "client_phone": clean_cphone,
+            "client_address": clean_caddr,
             "delivery_address": clean_addr,
             "cart": [],
             "has_event": False,
@@ -4257,6 +4264,22 @@ class OrderDeskWidget(QWidget):
                 pass
         return tr("desks.order.client_divers") if cid == 1 else tr("desks.order.client_id_fallback", cid=cid)
 
+    def _resolve_session_client_address(self, client_id: Optional[int]) -> str:
+        if client_id is None:
+            return ""
+        cid = int(client_id)
+        for c in getattr(self, "_clients_cache", []):
+            if int(c.get("Client_ID") or 0) == cid:
+                return str(c.get("Address") or "").strip()
+        if self.data_manager and hasattr(self.data_manager, "clients"):
+            try:
+                for c in self.data_manager.clients.get_all_clients() or []:
+                    if int(c.get("Client_ID") or 0) == cid:
+                        return str(c.get("Address") or "").strip()
+            except Exception:
+                pass
+        return ""
+
     def _serialize_session_snapshot(self, sid: str) -> Dict[str, Any]:
         sdata = self._sessions[sid]
         cart = sdata.get("cart", [])
@@ -4281,12 +4304,16 @@ class OrderDeskWidget(QWidget):
         c_name = str(sdata.get("client_name") or "").strip()
         if not c_name and cid is not None:
             c_name = self._resolve_session_client_name(int(cid))
+        c_addr = str(sdata.get("client_address") or "").strip()
+        if not c_addr and cid is not None:
+            c_addr = self._resolve_session_client_address(int(cid))
         return {
             "session_id": sid,
             "label": str(sdata.get("label") or sid),
             "client_id": int(cid) if cid else None,
             "client_name": c_name,
             "client_phone": str(sdata.get("client_phone") or ""),
+            "client_address": c_addr,
             "delivery_address": str(sdata.get("delivery_address") or ""),
             "item_count": item_count,
             "total_ttc": round(total_ttc, 2),
@@ -4308,6 +4335,7 @@ class OrderDeskWidget(QWidget):
         created_by: Optional[str] = None,
         client_name: Optional[str] = None,
         client_phone: Optional[str] = None,
+        client_address: Optional[str] = None,
         delivery_address: Optional[str] = None,
         delivery_details: Optional[Dict[str, Any]] = None,
         selected_bond_type: Optional[str] = None,
@@ -4321,6 +4349,7 @@ class OrderDeskWidget(QWidget):
             created_by=created_by,
             client_name=client_name,
             client_phone=client_phone,
+            client_address=client_address,
             delivery_address=delivery_address,
         )
         if selected_bond_type:
@@ -4519,7 +4548,7 @@ class OrderDeskWidget(QWidget):
         }
 
     def _refresh_session_delivery_badge(self, sid: Optional[str] = None) -> None:
-        """Displays client phone & delivery location directly on the Order Desk cart header."""
+        """Displays client phone, client location, and order delivery location distinctly on the Order Desk cart header."""
         if not hasattr(self, "lbl_cart_delivery_badge") or self.lbl_cart_delivery_badge is None:
             return
         target_sid = sid or getattr(self, "_active_session_id", None)
@@ -4529,14 +4558,17 @@ class OrderDeskWidget(QWidget):
             return
         cname = str(sdata.get("client_name") or "").strip()
         cphone = str(sdata.get("client_phone") or "").strip()
-        addr = str(sdata.get("delivery_address") or "").strip()
+        caddr = str(sdata.get("client_address") or "").strip()
+        daddr = str(sdata.get("delivery_address") or "").strip()
         parts = []
         if cname:
             parts.append(f"👤 {cname}")
         if cphone:
             parts.append(f"📞 {cphone}")
-        if addr:
-            parts.append(f"📍 {addr}")
+        if caddr:
+            parts.append(f"🏠 {caddr}")
+        if daddr:
+            parts.append(f"🚚 {daddr}")
         if parts:
             self.lbl_cart_delivery_badge.setText("   •   ".join(parts))
             self.lbl_cart_delivery_badge.setVisible(True)
@@ -4590,10 +4622,11 @@ class OrderDeskWidget(QWidget):
         client_id: Optional[int] = None,
         client_name: Optional[str] = None,
         client_phone: Optional[str] = None,
+        client_address: Optional[str] = None,
         delivery_address: Optional[str] = None,
         actor: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Assigne ou met à jour le client et le lieu de livraison d'une session depuis le mobile."""
+        """Assigne ou met à jour le client, sa localisation et le lieu de livraison d'une session depuis le mobile."""
         if session_id not in self._sessions:
             return {
                 "success": False,
@@ -4604,16 +4637,20 @@ class OrderDeskWidget(QWidget):
         parsed_cid = int(client_id) if client_id else None
         clean_cname = str(client_name or "").strip()
         clean_cphone = str(client_phone or "").strip()
+        clean_caddr = str(client_address or "").strip()
         clean_addr = str(delivery_address or "").strip()
 
         if not clean_cname and parsed_cid is not None:
             resolved_name = self._resolve_session_client_name(parsed_cid)
             if resolved_name and resolved_name.lower() not in ("client divers", "client comptoir", "client standard"):
                 clean_cname = resolved_name
+        if not clean_caddr and parsed_cid is not None:
+            clean_caddr = self._resolve_session_client_address(parsed_cid)
 
         sdata["client_id"] = parsed_cid
         sdata["client_name"] = clean_cname
         sdata["client_phone"] = clean_cphone
+        sdata["client_address"] = clean_caddr
         sdata["delivery_address"] = clean_addr
         sdata["source"] = "mobile"
 
@@ -4640,7 +4677,7 @@ class OrderDeskWidget(QWidget):
 
         if hasattr(self, "lbl_scanner_status"):
             who = f" ({actor})" if actor else ""
-            loc_suffix = f" • 📍 {clean_addr}" if clean_addr else ""
+            loc_suffix = f" • 🚚 {clean_addr}" if clean_addr else (f" • 🏠 {clean_caddr}" if clean_caddr else "")
             self.lbl_scanner_status.setText(
                 f"Mobile{who} : Client mis à jour sur « {sdata['label']} »{loc_suffix}"
             )
@@ -4676,11 +4713,12 @@ class OrderDeskWidget(QWidget):
                 or (tr("desks.order.delivery_on_call_short") if sched_type == "ON_CALL" else (str(req_at or "")[:16]))
             ).strip()
             note_txt = str(delivery_details.get("note") or "").strip()
+            deliv_addr = str(delivery_details.get("delivery_address") or "").strip()
             payer_lbl = tr("desks.order.delivery_payer_magasin") if payer == "MAGASIN" else tr("desks.order.delivery_payer_client")
             parts = [tr("desks.order.btn_with_delivery"), payer_lbl, req_disp]
             if note_txt:
                 parts.append(note_txt)
-            sdata["delivery_details"] = {
+            details_dict = {
                 "delivery_mode": "WITH_DELIVERY",
                 "delivery_cost_payer": payer,
                 "delivery_schedule_type": sched_type,
@@ -4689,11 +4727,18 @@ class OrderDeskWidget(QWidget):
                 "note": note_txt,
                 "delivery_notes_text": " | ".join(p for p in parts if p),
             }
+            if deliv_addr:
+                details_dict["delivery_address"] = deliv_addr
+                sdata["delivery_address"] = deliv_addr
+            elif "delivery_address" in delivery_details:
+                sdata["delivery_address"] = ""
+            sdata["delivery_details"] = details_dict
         else:
             sdata["delivery_details"] = None
 
         if session_id == getattr(self, "_active_session_id", None):
             self._sync_delivery_bar_from_session(session_id)
+            self._refresh_session_delivery_badge(session_id)
         else:
             self._mark_session_event(session_id)
 
@@ -4970,6 +5015,7 @@ class OrderDeskWidget(QWidget):
                 sdata["client_id"] = None
                 sdata["client_name"] = ""
                 sdata["client_phone"] = ""
+                sdata["client_address"] = ""
                 sdata["delivery_address"] = ""
                 sdata["delivery_details"] = None
                 if not sdata.get("has_custom_label"):
@@ -4985,6 +5031,7 @@ class OrderDeskWidget(QWidget):
         self._clear_cart_price_error()
         self._update_tab_label(self._active_session_id)
         self._refresh_cart_ui()
+        self._refresh_session_delivery_badge(self._active_session_id)
         self._sync_delivery_bar_from_session(self._active_session_id)
         self._sync_bond_type_from_session(self._active_session_id)
 
@@ -5079,11 +5126,9 @@ class OrderDeskWidget(QWidget):
         explicit_deliv_addr = str(deliv_det.get("delivery_address") or "").strip()
         if deliv_mode == "WITH_DELIVERY":
             deliv_addr = explicit_deliv_addr or str(client_info.get("delivery_address") or "").strip() or None
-        elif sdata.get("source") == "mobile":
-            deliv_addr = str(client_info.get("delivery_address") or "").strip() or None
         else:
-            # Never auto-fill Clients.Address into delivery_address for Sans livraison desktop orders
-            deliv_addr = None
+            # Order delivery_address is strictly independent from Clients.Address
+            deliv_addr = str(client_info.get("delivery_address") or "").strip() or None
 
         sdata["client_id"] = client_id
         sdata["client_name"] = client_label
@@ -5355,6 +5400,9 @@ class OrderDeskWidget(QWidget):
         sdata["client_id"] = int(bon.get("Client_ID") or 1)
         sdata["client_name"] = str(bon.get("Client_Name") or "")
         sdata["client_phone"] = str(bon.get("Client_Phone") or bon.get("Delivery_Phone") or "")
+        sdata["client_address"] = str(
+            bon.get("Client_Address") or self._resolve_session_client_address(sdata["client_id"]) or ""
+        )
         sdata["delivery_address"] = str(bon.get("Delivery_Address") or "")
         sdata["cart"] = cart_items
 

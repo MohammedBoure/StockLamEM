@@ -146,6 +146,7 @@ class ApiClient {
     String? createdBy,
     String? clientName,
     String? clientPhone,
+    String? clientAddress,
     String? deliveryAddress,
   }) async {
     final response = await http
@@ -161,6 +162,8 @@ class ApiClient {
               'client_name': clientName.trim(),
             if (clientPhone != null && clientPhone.trim().isNotEmpty)
               'client_phone': clientPhone.trim(),
+            if (clientAddress != null && clientAddress.trim().isNotEmpty)
+              'client_address': clientAddress.trim(),
             if (deliveryAddress != null && deliveryAddress.trim().isNotEmpty)
               'delivery_address': deliveryAddress.trim(),
           }),
@@ -285,6 +288,7 @@ class ApiClient {
     int? clientId,
     String? clientName,
     String? clientPhone,
+    String? clientAddress,
     String? deliveryAddress,
     String? actor,
   }) async {
@@ -296,6 +300,8 @@ class ApiClient {
             if (clientId != null) 'client_id': clientId,
             if (clientName != null) 'client_name': clientName.trim(),
             if (clientPhone != null) 'client_phone': clientPhone.trim(),
+            if (clientAddress != null)
+              'client_address': clientAddress.trim(),
             if (deliveryAddress != null)
               'delivery_address': deliveryAddress.trim(),
             if (actor != null && actor.trim().isNotEmpty) 'actor': actor.trim(),

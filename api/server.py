@@ -394,7 +394,7 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                     data_manager=self.data_manager,
                     name=data.get("full_name") or data.get("name") or data.get("client_name") or "",
                     phone=data.get("phone") or data.get("client_phone") or "",
-                    address=data.get("address") or data.get("delivery_address") or "",
+                    address=data.get("client_address") or data.get("address") or "",
                     city=data.get("city") or "Jijel",
                     price_tier=data.get("price_tier") or "Prix_1",
                 )
@@ -424,6 +424,12 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                     or data.get("phone")
                     or ""
                 )
+                client_address = (
+                    data.get("client_address")
+                    or data.get("customer_address")
+                    or data.get("address")
+                    or ""
+                )
                 delivery_address = (
                     data.get("delivery_address")
                     or data.get("preferred_location")
@@ -437,6 +443,7 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                     created_by=data.get("created_by"),
                     client_name=client_name,
                     client_phone=client_phone,
+                    client_address=client_address,
                     delivery_address=delivery_address,
                 )
                 http_status = HTTPStatus.CREATED if result.get("success") else HTTPStatus.BAD_REQUEST
@@ -595,7 +602,8 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                         client_id=data.get("client_id"),
                         client_name=data.get("client_name") or data.get("full_name") or "",
                         client_phone=data.get("client_phone") or data.get("phone") or "",
-                        delivery_address=data.get("delivery_address") or data.get("location") or "",
+                        client_address=data.get("client_address") or data.get("customer_address") or data.get("address") or "",
+                        delivery_address=data.get("delivery_address") or data.get("delivery_location") or data.get("location") or "",
                         actor=data.get("actor"),
                     )
                     http_status = HTTPStatus.OK if result.get("success") else HTTPStatus.BAD_REQUEST
@@ -991,7 +999,8 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                         client_id=data.get("client_id"),
                         client_name=data.get("client_name") or data.get("full_name") or "",
                         client_phone=data.get("client_phone") or data.get("phone") or "",
-                        delivery_address=data.get("delivery_address") or data.get("location") or "",
+                        client_address=data.get("client_address") or data.get("customer_address") or data.get("address") or "",
+                        delivery_address=data.get("delivery_address") or data.get("delivery_location") or data.get("location") or "",
                         actor=data.get("actor"),
                     )
                     http_status = HTTPStatus.OK if result.get("success") else HTTPStatus.BAD_REQUEST

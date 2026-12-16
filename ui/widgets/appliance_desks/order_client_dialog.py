@@ -62,14 +62,20 @@ class OrderClientDialog(QDialog):
         self._incoming_cid = self.session_data.get("client_id")
         self._incoming_name = str(self.session_data.get("client_name") or "").strip()
         self._incoming_phone = str(self.session_data.get("client_phone") or "").strip()
+        self._incoming_client_addr = str(self.session_data.get("client_address") or "").strip()
         self._incoming_addr = str(self.session_data.get("delivery_address") or "").strip()
         self._has_incoming_data = bool(
-            (self._incoming_name or self._incoming_phone or self._incoming_addr)
+            (
+                self._incoming_name
+                or self._incoming_phone
+                or self._incoming_client_addr
+                or self._incoming_addr
+            )
             and not self.session_data.get("edit_order")
         )
 
-        self.setMinimumWidth(360)
-        self.resize(500, 480)
+        self.setMinimumWidth(420)
+        self.resize(540, 560)
         self.setModal(True)
         self._ensure_clients_cache()
         self._init_ui()
@@ -175,6 +181,24 @@ class OrderClientDialog(QDialog):
             }
             QPushButton#OutlineBtn:hover {
                 background-color: #E8F8F5;
+            }
+            QPushButton#SameAddrBtn {
+                background-color: #FFFFFF;
+                color: #0F766E;
+                font-weight: 700;
+                font-size: 11px;
+                border: 1px solid #99F6E4;
+                border-radius: 4px;
+                padding: 3px 10px;
+                min-height: 26px;
+            }
+            QPushButton#SameAddrBtn:hover:enabled {
+                background-color: #F0FDFA;
+                border-color: #007572;
+            }
+            QPushButton#SameAddrBtn:disabled {
+                color: #94A3B8;
+                border-color: #E2E8F0;
             }
             QPushButton#CancelBtn {
                 background-color: #FFFFFF;
@@ -311,11 +335,40 @@ class OrderClientDialog(QDialog):
         self.txt_client_phone.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
         search_grid.addWidget(self.txt_client_phone, 4, 1)
 
+        # Customer's own location/address info (separate from order delivery destination)
+        self.lbl_client_loc = QLabel()
+        search_grid.addWidget(self.lbl_client_loc, 5, 0, Qt.AlignTop)
+        self.client_location_picker = JijelLocationPicker(self)
+        self.txt_client_addr = self.client_location_picker.line_edit
+        self.txt_client_addr.textChanged.connect(self._sync_same_client_addr_btn)
+        search_grid.addWidget(self.client_location_picker, 5, 1)
+
+        # Divider separating client info from order delivery destination
+        div_delivery = QFrame()
+        div_delivery.setFrameShape(QFrame.HLine)
+        div_delivery.setStyleSheet("background-color: #E2E8F0; max-height: 1px;")
+        search_grid.addWidget(div_delivery, 6, 0, 1, 2)
+
+        # Order Delivery Location (independent from client's dossier address)
         self.lbl_delivery_loc = QLabel()
-        search_grid.addWidget(self.lbl_delivery_loc, 5, 0, Qt.AlignTop)
+        search_grid.addWidget(self.lbl_delivery_loc, 7, 0, Qt.AlignTop)
+        delivery_container = QVBoxLayout()
+        delivery_container.setContentsMargins(0, 0, 0, 0)
+        delivery_container.setSpacing(4)
         self.location_picker = JijelLocationPicker(self)
         self.txt_delivery_addr = self.location_picker.line_edit
-        search_grid.addWidget(self.location_picker, 5, 1)
+        delivery_container.addWidget(self.location_picker)
+
+        same_row = QHBoxLayout()
+        same_row.setContentsMargins(0, 0, 0, 0)
+        same_row.addStretch()
+        self.btn_same_client_addr = QPushButton()
+        self.btn_same_client_addr.setObjectName("SameAddrBtn")
+        self.btn_same_client_addr.setCursor(Qt.PointingHandCursor)
+        self.btn_same_client_addr.clicked.connect(self._copy_client_addr_to_delivery)
+        same_row.addWidget(self.btn_same_client_addr)
+        delivery_container.addLayout(same_row)
+        search_grid.addLayout(delivery_container, 7, 1)
 
         layout.addLayout(search_grid)
 
@@ -338,6 +391,18 @@ class OrderClientDialog(QDialog):
 
         layout.addLayout(btn_row)
 
+    def _sync_same_client_addr_btn(self) -> None:
+        if not hasattr(self, "btn_same_client_addr"):
+            return
+        c_addr = self.txt_client_addr.text().strip()
+        self.btn_same_client_addr.setEnabled(bool(c_addr))
+        self.btn_same_client_addr.setToolTip(c_addr or tr("desks.order_client.no_client_addr_tip"))
+
+    def _copy_client_addr_to_delivery(self) -> None:
+        c_addr = self.txt_client_addr.text().strip()
+        if c_addr:
+            self.location_picker.setText(c_addr)
+
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         self.setWindowTitle(tr("desks.order_client.window_title"))
@@ -359,8 +424,12 @@ class OrderClientDialog(QDialog):
         self.txt_client_name.setPlaceholderText(tr("desks.order_client.name_placeholder"))
         self.lbl_phone.setText(tr("desks.order_client.lbl_phone"))
         self.txt_client_phone.setPlaceholderText(tr("desks.order_client.phone_placeholder"))
+        self.lbl_client_loc.setText(tr("desks.order_client.lbl_client_loc"))
+        self.txt_client_addr.setPlaceholderText(tr("desks.order_client.client_loc_placeholder"))
         self.lbl_delivery_loc.setText(tr("desks.order_client.lbl_delivery_loc"))
         self.txt_delivery_addr.setPlaceholderText(tr("desks.order_client.delivery_placeholder"))
+        self.btn_same_client_addr.setText(tr("desks.order_client.btn_same_client_addr"))
+        self._sync_same_client_addr_btn()
         self.btn_cancel.setText(tr("desks.order_client.btn_cancel"))
         self.btn_confirm.setText(tr("desks.order_client.btn_confirm"))
         curr_id = self.cbo_client.currentData()
@@ -440,15 +509,19 @@ class OrderClientDialog(QDialog):
         if self._has_incoming_data:
             self.txt_client_name.setText(self._incoming_name or (rec["Client_Name"] if rec else ""))
             self.txt_client_phone.setText(self._incoming_phone or (rec["Phone"] if rec else ""))
-            self.txt_delivery_addr.setText(self._incoming_addr or (rec["Address"] if rec else ""))
+            self.client_location_picker.setText(self._incoming_client_addr or (rec["Address"] if rec else ""))
+            self.location_picker.setText(self._incoming_addr)
         elif rec:
             self.txt_client_name.setText(self._incoming_name or rec["Client_Name"])
             self.txt_client_phone.setText(self._incoming_phone or rec["Phone"])
-            self.txt_delivery_addr.setText(self._incoming_addr or str(rec.get("Address") or ""))
+            self.client_location_picker.setText(self._incoming_client_addr or str(rec.get("Address") or ""))
+            self.location_picker.setText(self._incoming_addr)
         else:
             self.txt_client_name.clear()
             self.txt_client_phone.clear()
-            self.txt_delivery_addr.clear()
+            self.client_location_picker.setText("")
+            self.location_picker.setText("")
+        self._sync_same_client_addr_btn()
         self.txt_client_search.setFocus()
 
     def _on_search_changed(self, text: str) -> None:
@@ -460,8 +533,7 @@ class OrderClientDialog(QDialog):
             if rec:
                 self.txt_client_name.setText(rec["Client_Name"])
                 self.txt_client_phone.setText(rec["Phone"])
-                if rec.get("Address") or not self._incoming_addr:
-                    self.txt_delivery_addr.setText(rec.get("Address", ""))
+                self.client_location_picker.setText(str(rec.get("Address") or ""))
 
     def _on_combo_client_changed(self, idx: int) -> None:
         if idx < 0:
@@ -470,13 +542,14 @@ class OrderClientDialog(QDialog):
         if cid is None:
             self.txt_client_name.setText(self._incoming_name)
             self.txt_client_phone.setText(self._incoming_phone)
-            self.txt_delivery_addr.setText(self._incoming_addr)
+            self.client_location_picker.setText(self._incoming_client_addr)
+            self.location_picker.setText(self._incoming_addr)
             return
         rec = self._find_client_record(int(cid))
         if rec:
             self.txt_client_name.setText(rec["Client_Name"])
             self.txt_client_phone.setText(rec["Phone"])
-            self.txt_delivery_addr.setText(rec["Address"] or self._incoming_addr)
+            self.client_location_picker.setText(str(rec.get("Address") or ""))
 
     def _open_quick_client_dialog(self) -> None:
         dlg = QuickClientDialog(data_manager=self.data_manager, parent=self)
@@ -492,12 +565,13 @@ class OrderClientDialog(QDialog):
             self._reload_client_combo(selected_id=int(new_c["Client_ID"]))
             self.txt_client_name.setText(str(new_c.get("Client_Name") or ""))
             self.txt_client_phone.setText(str(new_c.get("Phone") or ""))
-            self.txt_delivery_addr.setText(str(new_c.get("Address") or ""))
+            self.client_location_picker.setText(str(new_c.get("Address") or ""))
 
     def _on_confirm(self) -> None:
         name = self.txt_client_name.text().strip()
         phone = self.txt_client_phone.text().strip()
-        addr = self.txt_delivery_addr.text().strip()
+        client_addr = self.txt_client_addr.text().strip()
+        delivery_addr = self.txt_delivery_addr.text().strip()
         selected_cid = self.cbo_client.currentData()
         selected_rec = self._find_client_record(selected_cid)
 
@@ -525,7 +599,7 @@ class OrderClientDialog(QDialog):
                         candidate = self.data_manager.clients.add_client(
                             name=name,
                             phone=phone or None,
-                            address=addr or None,
+                            address=client_addr or None,
                         )
                         if isinstance(candidate, int) and candidate > 0:
                             new_id = candidate
@@ -537,7 +611,7 @@ class OrderClientDialog(QDialog):
                         "Client_ID": final_cid,
                         "Client_Name": name,
                         "Phone": phone,
-                        "Address": addr,
+                        "Address": client_addr,
                         "Price_Tier": "Prix_1",
                     })
                     self.clients_cache_updated = True
@@ -554,7 +628,7 @@ class OrderClientDialog(QDialog):
             "client_id": final_cid,
             "client_name": final_name,
             "client_phone": phone,
-            "client_address": str((selected_rec or {}).get("Address") or addr or ""),
-            "delivery_address": addr,
+            "client_address": client_addr or str((selected_rec or {}).get("Address") or ""),
+            "delivery_address": delivery_addr,
         }
         self.accept()

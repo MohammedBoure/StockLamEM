@@ -76,6 +76,7 @@ class MobileOrderSessionBridge(QObject):
                     created_by=payload.get("created_by"),
                     client_name=payload.get("client_name"),
                     client_phone=payload.get("client_phone"),
+                    client_address=payload.get("client_address"),
                     delivery_address=payload.get("delivery_address"),
                 )
                 return {
@@ -117,6 +118,7 @@ class MobileOrderSessionBridge(QObject):
                     client_id=payload.get("client_id"),
                     client_name=payload.get("client_name"),
                     client_phone=payload.get("client_phone"),
+                    client_address=payload.get("client_address"),
                     delivery_address=payload.get("delivery_address"),
                     actor=payload.get("actor"),
                 )
@@ -148,6 +150,7 @@ class MobileOrderSessionBridge(QObject):
         created_by: Optional[str] = None,
         client_name: Optional[str] = None,
         client_phone: Optional[str] = None,
+        client_address: Optional[str] = None,
         delivery_address: Optional[str] = None,
     ) -> Dict[str, Any]:
         return self._call(
@@ -158,6 +161,7 @@ class MobileOrderSessionBridge(QObject):
                 "created_by": created_by,
                 "client_name": client_name,
                 "client_phone": client_phone,
+                "client_address": client_address,
                 "delivery_address": delivery_address,
             },
         )
@@ -236,6 +240,7 @@ class MobileOrderSessionBridge(QObject):
         client_id: Optional[int] = None,
         client_name: Optional[str] = None,
         client_phone: Optional[str] = None,
+        client_address: Optional[str] = None,
         delivery_address: Optional[str] = None,
         actor: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -246,6 +251,7 @@ class MobileOrderSessionBridge(QObject):
                 "client_id": client_id,
                 "client_name": client_name,
                 "client_phone": client_phone,
+                "client_address": client_address,
                 "delivery_address": delivery_address,
                 "actor": actor,
             },
