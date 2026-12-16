@@ -821,7 +821,7 @@ class OrderDeskBonsDialog(QDialog):
         h.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         h.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
-        self.table.cellDoubleClicked.connect(lambda _r, _c: self._open_selected_details())
+        self.table.cellDoubleClicked.connect(lambda r, _c: self._open_selected_details(r))
         layout.addWidget(self.table, 1)
 
         # Clean Action Footer
@@ -1064,8 +1064,13 @@ class OrderDeskBonsDialog(QDialog):
         self.btn_edit.setVisible(editable)
         self.btn_edit.setEnabled(editable)
 
-    def _open_selected_details(self) -> None:
-        bon = self._selected_bon()
+    def _open_selected_details(self, row: Optional[int] = None) -> None:
+        bon = None
+        if row is not None and row >= 0:
+            it = self.table.item(row, 0)
+            bon = it.data(Qt.UserRole) if it else None
+        if not bon:
+            bon = self._selected_bon()
         if not bon:
             return
         dlg = OrderBonDetailsDialog(
