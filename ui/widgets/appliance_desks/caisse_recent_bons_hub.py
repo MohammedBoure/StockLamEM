@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QButtonGroup,
+    QCheckBox,
     QDateEdit,
     QDialog,
     QDoubleSpinBox,
@@ -1125,15 +1126,10 @@ class CaisseRecentBonsHub(QWidget):
         root.setContentsMargins(6, 4, 6, 6)
         root.setSpacing(10)
 
-        # 1. Top 5-Card Strip: 3 Bon Type Filter Cards + Décharges + La Caisse
+        # 1. Top 2-Card Strip: Décharges + La Caisse only
         cards_row = QHBoxLayout()
         cards_row.setSpacing(10)
         self.type_cards: Dict[str, _BonTypeCard] = {}
-        for btype in BON_TYPE_ORDER:
-            card = _BonTypeCard(btype)
-            card.selected.connect(self._on_type_card_clicked)
-            self.type_cards[btype] = card
-            cards_row.addWidget(card, 1)
 
         self.decharges_card = _CaisseIndicatorCard(
             obj_name="CaisseIndicatorCard_DECHARGES",
@@ -1290,6 +1286,7 @@ class CaisseRecentBonsHub(QWidget):
             }
         """)
         self.btn_show_all_types.clicked.connect(lambda: self.select_bon_type("ALL"))
+        self.btn_show_all_types.setVisible(False)
         hdr_row.addWidget(self.btn_show_all_types)
 
         hdr_row.addStretch(1)
@@ -1382,7 +1379,7 @@ class CaisseRecentBonsHub(QWidget):
 
         c_lay.addLayout(hdr_row)
 
-        # 2b. Pane-Scoped Search + Status Pills Toolbar
+        # 2b. Pane-Scoped Search + Date Filter + Status Pills Toolbar
         tb_row = QHBoxLayout()
         tb_row.setSpacing(8)
 
@@ -1390,8 +1387,8 @@ class CaisseRecentBonsHub(QWidget):
         self.txt_search.setObjectName("RecentBonsSearchInput")
         self.txt_search.setClearButtonEnabled(True)
         self.txt_search.setFixedHeight(36)
-        self.txt_search.setMinimumWidth(260)
-        self.txt_search.setMaximumWidth(420)
+        self.txt_search.setMinimumWidth(220)
+        self.txt_search.setMaximumWidth(340)
         self.txt_search.setStyleSheet("""
             QLineEdit#RecentBonsSearchInput {
                 background-color: #F8FAFC;
@@ -1413,6 +1410,59 @@ class CaisseRecentBonsHub(QWidget):
         self.txt_search.textChanged.connect(self._search_timer.start)
         self.txt_search.returnPressed.connect(self._apply_filters)
         tb_row.addWidget(self.txt_search, 1)
+
+        # Date Filter (فلتر التاريخ)
+        self.chk_date_filter = QCheckBox()
+        self.chk_date_filter.setObjectName("RecentBonsDateFilterChk")
+        self.chk_date_filter.setCursor(Qt.PointingHandCursor)
+        self.chk_date_filter.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        self.chk_date_filter.toggled.connect(self._on_date_filter_toggled)
+        tb_row.addWidget(self.chk_date_filter)
+
+        date_qss = """
+            QDateEdit {
+                background-color: #F8FAFC;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 0 8px;
+                font-size: 12px;
+                color: #0F172A;
+                min-width: 112px;
+            }
+            QDateEdit:focus {
+                background-color: #FFFFFF;
+                border: 1.5px solid #0E7471;
+            }
+        """
+        self.lbl_date_from = QLabel()
+        self.lbl_date_from.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #64748B; border: none;")
+        tb_row.addWidget(self.lbl_date_from)
+
+        self.date_from = QDateEdit()
+        self.date_from.setObjectName("RecentBonsDateFrom")
+        self.date_from.setCalendarPopup(True)
+        self.date_from.setDisplayFormat("yyyy-MM-dd")
+        self.date_from.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.date_from.setFixedHeight(34)
+        self.date_from.setStyleSheet(date_qss)
+        self.date_from.setDate(QDate.currentDate())
+        self.date_from.dateChanged.connect(self._on_date_range_changed)
+        tb_row.addWidget(self.date_from)
+
+        self.lbl_date_to = QLabel()
+        self.lbl_date_to.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #64748B; border: none;")
+        tb_row.addWidget(self.lbl_date_to)
+
+        self.date_to = QDateEdit()
+        self.date_to.setObjectName("RecentBonsDateTo")
+        self.date_to.setCalendarPopup(True)
+        self.date_to.setDisplayFormat("yyyy-MM-dd")
+        self.date_to.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.date_to.setFixedHeight(34)
+        self.date_to.setStyleSheet(date_qss)
+        self.date_to.setDate(QDate.currentDate())
+        self.date_to.dateChanged.connect(self._on_date_range_changed)
+        tb_row.addWidget(self.date_to)
 
         self._status_group = QButtonGroup(self)
         self._status_group.setExclusive(True)
@@ -1851,10 +1901,32 @@ class CaisseRecentBonsHub(QWidget):
         self._status_filter = str(btn.property("status_key") or "ALL")
         self._apply_filters()
 
+    def _on_date_filter_toggled(self, _checked: bool) -> None:
+        self._apply_filters()
+
+    def _on_date_range_changed(self, _qdate: QDate) -> None:
+        if hasattr(self, "chk_date_filter") and not self.chk_date_filter.isChecked():
+            self.chk_date_filter.blockSignals(True)
+            self.chk_date_filter.setChecked(True)
+            self.chk_date_filter.blockSignals(False)
+        self._apply_filters()
+
     def _reset_filters(self) -> None:
         self.txt_search.clear()
         self._status_filter = "ALL"
         self._status_btns["ALL"].setChecked(True)
+        if hasattr(self, "chk_date_filter"):
+            self.chk_date_filter.blockSignals(True)
+            self.chk_date_filter.setChecked(False)
+            self.chk_date_filter.blockSignals(False)
+        if hasattr(self, "date_from") and hasattr(self, "date_to"):
+            today = QDate.currentDate()
+            self.date_from.blockSignals(True)
+            self.date_to.blockSignals(True)
+            self.date_from.setDate(today)
+            self.date_to.setDate(today)
+            self.date_from.blockSignals(False)
+            self.date_to.blockSignals(False)
         self.select_bon_type("ALL")
 
     # ------------------------------------------------------------------
@@ -1890,11 +1962,21 @@ class CaisseRecentBonsHub(QWidget):
 
     def _apply_filters(self) -> None:
         q = self.txt_search.text().strip().lower()
-        type_scoped = [
-            b
-            for b in self._all_bons
-            if self._active_type == "ALL" or str(b.get("Bond_Type") or "BON_C").upper() == self._active_type
-        ]
+        date_active = hasattr(self, "chk_date_filter") and self.chk_date_filter.isChecked()
+        d_from_str = self.date_from.date().toString("yyyy-MM-dd") if date_active else ""
+        d_to_str = self.date_to.date().toString("yyyy-MM-dd") if date_active else ""
+        if date_active and d_from_str > d_to_str:
+            d_from_str, d_to_str = d_to_str, d_from_str
+
+        type_scoped: List[Dict[str, Any]] = []
+        for b in self._all_bons:
+            if self._active_type != "ALL" and str(b.get("Bond_Type") or "BON_C").upper() != self._active_type:
+                continue
+            if date_active:
+                dt_raw = str(b.get("Order_Date") or "").strip()[:10]
+                if not dt_raw or dt_raw < d_from_str or dt_raw > d_to_str:
+                    continue
+            type_scoped.append(b)
 
         # Update status pill counts within active type
         cnt_all = len(type_scoped)
@@ -2221,6 +2303,9 @@ class CaisseRecentBonsHub(QWidget):
             lbl.setAlignment(align)
 
         self.txt_search.setPlaceholderText(tr("desks.caisse.recent_bons.search_placeholder"))
+        self.chk_date_filter.setText(tr("desks.caisse.recent_bons.filter_date_chk"))
+        self.lbl_date_from.setText(tr("desks.caisse.recent_bons.filter_date_from"))
+        self.lbl_date_to.setText(tr("desks.caisse.recent_bons.filter_date_to"))
         self.btn_print_selected.setText(tr("desks.caisse.recent_bons.btn_print_selected"))
         self.btn_save_pdf.setText(tr("desks.caisse.recent_bons.btn_save_pdf"))
         self.btn_view_items.setText(tr("desks.caisse.recent_bons.btn_view_items"))
