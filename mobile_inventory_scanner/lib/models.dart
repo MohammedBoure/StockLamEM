@@ -350,6 +350,12 @@ class DispatchBon {
     required this.clientName,
     this.clientPhone = '',
     this.deliveryLocation = '',
+    this.deliveryMode = 'WITHOUT_DELIVERY',
+    this.deliveryCostPayer = '',
+    this.deliveryScheduleType = '',
+    this.deliveryRequestedAt = '',
+    this.deliveryPhone = '',
+    this.deliveryNotes = '',
     this.orderDate = '',
     required this.totalTtc,
     required this.totalOrderedQty,
@@ -374,6 +380,12 @@ class DispatchBon {
       clientName: json['client_name'] as String? ?? 'Client Comptoir',
       clientPhone: json['client_phone'] as String? ?? '',
       deliveryLocation: json['delivery_location'] as String? ?? '',
+      deliveryMode: json['delivery_mode'] as String? ?? 'WITHOUT_DELIVERY',
+      deliveryCostPayer: json['delivery_cost_payer'] as String? ?? '',
+      deliveryScheduleType: json['delivery_schedule_type'] as String? ?? '',
+      deliveryRequestedAt: json['delivery_requested_at'] as String? ?? '',
+      deliveryPhone: json['delivery_phone'] as String? ?? '',
+      deliveryNotes: json['delivery_notes'] as String? ?? '',
       orderDate: json['order_date'] as String? ?? '',
       totalTtc: (json['total_ttc'] as num?)?.toDouble() ?? 0.0,
       totalOrderedQty: (json['total_ordered_qty'] as num?)?.toInt() ?? 0,
@@ -393,6 +405,26 @@ class DispatchBon {
   }
 
   bool get isCompleted => exitStatus == 'VALIDATED_EXIT';
+  bool get isWithDelivery => deliveryMode.toUpperCase() == 'WITH_DELIVERY';
+
+  String get deliveryDetailsSummary {
+    if (!isWithDelivery) return '';
+    final payer = deliveryCostPayer.toUpperCase() == 'MAGASIN' ? 'Magasin' : 'Client';
+    final sched = switch (deliveryScheduleType.toUpperCase()) {
+      'ON_CALL' => 'Sur appel client',
+      'ON_STORE_CALL' => 'Appel magasin',
+      _ => deliveryRequestedAt.length > 16
+          ? deliveryRequestedAt.substring(0, 16)
+          : deliveryRequestedAt,
+    };
+    final parts = <String>[
+      'Livraison ($payer)',
+      if (sched.isNotEmpty) sched,
+      if (deliveryLocation.isNotEmpty) deliveryLocation,
+      if (deliveryPhone.isNotEmpty && deliveryPhone != clientPhone) deliveryPhone,
+    ];
+    return parts.join(' • ');
+  }
 
   final int orderId;
   final String orderNumber;
@@ -400,6 +432,12 @@ class DispatchBon {
   final String clientName;
   final String clientPhone;
   final String deliveryLocation;
+  final String deliveryMode;
+  final String deliveryCostPayer;
+  final String deliveryScheduleType;
+  final String deliveryRequestedAt;
+  final String deliveryPhone;
+  final String deliveryNotes;
   final String orderDate;
   final double totalTtc;
   final int totalOrderedQty;

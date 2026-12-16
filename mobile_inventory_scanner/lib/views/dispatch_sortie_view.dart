@@ -599,15 +599,22 @@ class _DispatchSortieViewState extends State<DispatchSortieView> {
                 o.clientName,
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
-              if (o.deliveryLocation.isNotEmpty || o.clientPhone.isNotEmpty)
+              if (o.deliveryDetailsSummary.isNotEmpty || o.clientPhone.isNotEmpty || o.deliveryLocation.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
                     [
                       if (o.clientPhone.isNotEmpty) o.clientPhone,
-                      if (o.deliveryLocation.isNotEmpty) o.deliveryLocation,
+                      if (o.deliveryDetailsSummary.isNotEmpty)
+                        o.deliveryDetailsSummary
+                      else if (o.deliveryLocation.isNotEmpty)
+                        o.deliveryLocation,
                     ].join(' • '),
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: o.isWithDelivery ? const Color(0xFF0E7471) : const Color(0xFF64748B),
+                      fontWeight: o.isWithDelivery ? FontWeight.w600 : FontWeight.normal,
+                    ),
                   ),
                 ),
               const SizedBox(height: 6),
@@ -684,10 +691,21 @@ class _DispatchSortieViewState extends State<DispatchSortieView> {
                           '${bon.clientName}${bon.clientPhone.isNotEmpty ? ' • ${bon.clientPhone}' : ''}',
                           style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
                         ),
-                        if (bon.deliveryLocation.isNotEmpty)
+                        if (bon.deliveryDetailsSummary.isNotEmpty || bon.deliveryLocation.isNotEmpty)
                           Text(
-                            bon.deliveryLocation,
-                            style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                            bon.deliveryDetailsSummary.isNotEmpty
+                                ? bon.deliveryDetailsSummary
+                                : bon.deliveryLocation,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: bon.isWithDelivery ? const Color(0xFF0E7471) : const Color(0xFF64748B),
+                              fontWeight: bon.isWithDelivery ? FontWeight.w600 : FontWeight.normal,
+                            ),
+                          ),
+                        if (bon.deliveryNotes.isNotEmpty && !bon.deliveryDetailsSummary.contains(bon.deliveryNotes))
+                          Text(
+                            bon.deliveryNotes,
+                            style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
                           ),
                       ],
                     ),
