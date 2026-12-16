@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from i18n import get_translator, is_rtl, tr
 from ui.icons import get_duotone_icon
+from .jijel_locations import JijelLocationPicker
 
 
 class QuickClientDialog(QDialog):
@@ -135,11 +136,12 @@ class QuickClientDialog(QDialog):
         self.txt_phone.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
         form_grid.addWidget(self.txt_phone, 1, 1)
 
-        # 3. Adresse
+        # 3. Commune du client (Commune uniquement)
         self.lbl_address = QLabel()
         form_grid.addWidget(self.lbl_address, 2, 0)
-        self.txt_address = QLineEdit()
-        form_grid.addWidget(self.txt_address, 2, 1)
+        self.address_picker = JijelLocationPicker(self, commune_only=True)
+        self.txt_address = self.address_picker.line_edit
+        form_grid.addWidget(self.address_picker, 2, 1)
 
         # 4. Catégorie Tarifaire
         self.lbl_tier = QLabel()

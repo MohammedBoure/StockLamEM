@@ -1,9 +1,11 @@
 // mobile_inventory_scanner/test/widget_test.dart
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:stocklam_inventory_scanner/api_client.dart';
+import 'package:stocklam_inventory_scanner/jijel_locations.dart';
 import 'package:stocklam_inventory_scanner/main.dart';
 import 'package:stocklam_inventory_scanner/models.dart';
 
@@ -24,7 +26,7 @@ void main() {
       'client_id': 7,
       'client_name': 'Karim',
       'client_phone': '0550112233',
-      'client_address': 'Jijel (جيجل) - Centre Ville (وسط المدينة)',
+      'client_address': 'Jijel (جيجل)',
       'delivery_address': 'Taher (الطاهير) - Bazoul (بازول)',
       'item_count': 1,
       'total_ttc': 50000,
@@ -32,8 +34,44 @@ void main() {
       'created_by': 'Mobile',
       'items': const [],
     });
-    expect(session.clientAddress, 'Jijel (جيجل) - Centre Ville (وسط المدينة)');
+    expect(session.clientAddress, 'Jijel (جيجل)');
     expect(session.deliveryAddress, 'Taher (الطاهير) - Bazoul (بازول)');
+  });
+
+  test('kJijelCommunesMap has all 28 verified Jijel communes', () {
+    expect(kJijelCommunesMap.length, 28);
+    expect(kJijelCommunesMap['El Milia (الميلية)'], contains('Tanafdour (تانفدور)'));
+    expect(kJijelCommunesMap['El Milia (الميلية)'], contains('Bellara (بلارة)'));
+    expect(kJijelCommunesMap['Taher (الطاهير)'], contains('Ouled Salah (أولاد صلاح)'));
+    expect(kJijelCommunesMap['Djimla (جيملة)'], contains('Tamentout (تامنتوت)'));
+    expect(kJijelCommunesMap['El Aouana (العوانة)'], contains('Aftis (أفتيس)'));
+  });
+
+  testWidgets('JijelLocationField communeOnly renders only Commune dropdown and handles legacy addresses', (tester) async {
+    final ctrl = TextEditingController(text: 'Alger');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: JijelLocationField(
+            controller: ctrl,
+            communeOnly: true,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Commune / البلدية (optionnel)'), findsOneWidget);
+    expect(find.text('Quartier / الحي (optionnel)'), findsNothing);
+    expect(find.text('Saisir l’adresse manuellement / كتابة الموقع يدوياً'), findsNothing);
+    expect(find.text('Actuel / الحالي : Alger'), findsOneWidget);
+
+    await tester.tap(find.byType(DropdownButtonFormField<String?>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Jijel (جيجل)').last);
+    await tester.pumpAndSettle();
+
+    expect(ctrl.text, 'Jijel (جيجل)');
+    expect(find.text('Quartier / الحي (optionnel)'), findsNothing);
   });
 
   testWidgets('renders stocklamEM mobile app with Commandes and Pont PC tabs only', (tester) async {

@@ -203,3 +203,64 @@ def test_popup_dialog_prefills_mobile_data_allows_edit_and_client_switch(qapp):
         assert kw["delivery_phone"] == "0555999888"
     finally:
         desk.deleteLater()
+
+
+def test_client_location_commune_only_and_jijel_map_parity(qapp):
+    """Verify customer location uses commune-only picker while Jijel map is accurate and identical in Python & Dart."""
+    import re
+    from pathlib import Path
+    from ui.widgets.appliance_desks.jijel_locations import JIJEL_COMMUNES_MAP
+    from ui.widgets.appliance_desks.order_client_dialog import OrderClientDialog
+    from ui.widgets.appliance_desks.quick_client_dialog import QuickClientDialog
+
+    # 1. Desktop client dialogs use commune_only=True for client location and full picker for delivery
+    dm = _make_dm()
+    dlg = OrderClientDialog(data_manager=dm, clients_cache=[], session_data={})
+    try:
+        assert dlg.client_location_picker.commune_only is True
+        assert dlg.client_location_picker.cbo_quartier.isVisibleTo(dlg) is False
+        assert dlg.client_location_picker.line_edit.isVisibleTo(dlg) is False
+        assert dlg.location_picker.commune_only is False
+    finally:
+        dlg.deleteLater()
+
+    qdlg = QuickClientDialog(data_manager=dm)
+    try:
+        assert qdlg.address_picker.commune_only is True
+        assert qdlg.address_picker.cbo_quartier.isVisibleTo(qdlg) is False
+        assert qdlg.address_picker.line_edit.isVisibleTo(qdlg) is False
+    finally:
+        qdlg.deleteLater()
+
+    # 2. Exactly 28 official communes and known geographic corrections
+    assert len(JIJEL_COMMUNES_MAP) == 28
+    assert "Tanafdour (تانفدور)" in JIJEL_COMMUNES_MAP["El Milia (الميلية)"]
+    assert "Bellara (بلارة)" in JIJEL_COMMUNES_MAP["El Milia (الميلية)"]
+    assert "Tanafdour (تانفدور)" not in JIJEL_COMMUNES_MAP["Taher (الطاهير)"]
+    assert "Bellara (بلارة)" not in JIJEL_COMMUNES_MAP["El Ancer (العنصر)"]
+    assert "Ouled Salah (أولاد صلاح)" in JIJEL_COMMUNES_MAP["Taher (الطاهير)"]
+    assert "Ouled Salah (أولاد صلاح)" not in JIJEL_COMMUNES_MAP["Chekfa (الشقفة)"]
+    assert "Tamentout (تامنتوت)" in JIJEL_COMMUNES_MAP["Djimla (جيملة)"]
+    assert "Tamentout (تامنتوت)" not in JIJEL_COMMUNES_MAP["Texenna (تاكسنة)"]
+    assert "Aftis (أفتيس)" in JIJEL_COMMUNES_MAP["El Aouana (العوانة)"]
+    assert "Kissir / Oued Kissir (كيسير / واد كيسير)" in JIJEL_COMMUNES_MAP["El Aouana (العوانة)"]
+    assert "Aftis (أفتيس)" not in JIJEL_COMMUNES_MAP["Ziama Mansouriah (زيامة منصورية)"]
+    assert "Ouled Bounar (أولاد بوالنار)" in JIJEL_COMMUNES_MAP["Jijel (جيجل)"]
+    assert "Ouled Bounar (أولاد بوالنار)" not in JIJEL_COMMUNES_MAP["Chahna (الشحنة)"]
+    assert "Tassoust (تاسوست)" in JIJEL_COMMUNES_MAP["Emir Abdelkader (الأمير عبد القادر)"]
+
+    # 3. Verify 100% commune & locality parity with Flutter mobile_inventory_scanner/lib/jijel_locations.dart
+    dart_text = (
+        Path(__file__).resolve().parent.parent
+        / "mobile_inventory_scanner"
+        / "lib"
+        / "jijel_locations.dart"
+    ).read_text(encoding="utf-8")
+    map_block = dart_text.split("const Map<String, List<String>> kJijelCommunesMap = {")[1].split("};")[0]
+    dart_map = {}
+    for m in re.finditer(r"(['\"])(.+?)\1:\s*\[(.*?)\],", map_block, re.S):
+        commune = m.group(2)
+        items = [im.group(2) for im in re.finditer(r"(['\"])(.+?)\1,", m.group(3))]
+        dart_map[commune] = items
+    assert dart_map == JIJEL_COMMUNES_MAP
+

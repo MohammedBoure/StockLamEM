@@ -424,7 +424,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                         SizedBox(width: 5),
                         Expanded(
                           child: Text(
-                            'Localisation du client / موقع العميل',
+                            'Commune du client / بلدية العميل',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -437,7 +437,8 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                     const SizedBox(height: 6),
                     JijelLocationField(
                       controller: clientAddrCtrl,
-                      labelText: 'Localisation client',
+                      labelText: 'Commune du client / بلدية العميل',
+                      communeOnly: true,
                       onSubmitted: (_) => setSheetState(() {}),
                     ),
                     const Divider(height: 18),

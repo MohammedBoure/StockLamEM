@@ -335,10 +335,10 @@ class OrderClientDialog(QDialog):
         self.txt_client_phone.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
         search_grid.addWidget(self.txt_client_phone, 4, 1)
 
-        # Customer's own location/address info (separate from order delivery destination)
+        # Customer's own location/address info (commune only, separate from order delivery destination)
         self.lbl_client_loc = QLabel()
-        search_grid.addWidget(self.lbl_client_loc, 5, 0, Qt.AlignTop)
-        self.client_location_picker = JijelLocationPicker(self)
+        search_grid.addWidget(self.lbl_client_loc, 5, 0)
+        self.client_location_picker = JijelLocationPicker(self, commune_only=True)
         self.txt_client_addr = self.client_location_picker.line_edit
         self.txt_client_addr.textChanged.connect(self._sync_same_client_addr_btn)
         search_grid.addWidget(self.client_location_picker, 5, 1)
