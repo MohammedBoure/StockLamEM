@@ -67,7 +67,9 @@ class MobileOrderSessionBridge(QObject):
             if action == "list_sessions":
                 return {
                     "success": True,
-                    "sessions": desk.get_mobile_sessions_snapshot(),
+                    "sessions": desk.get_mobile_sessions_snapshot(
+                        created_by=payload.get("created_by"),
+                    ),
                 }
             if action == "create_session":
                 session = desk.create_mobile_session(
@@ -140,8 +142,8 @@ class MobileOrderSessionBridge(QObject):
 
         return {"success": False, "message": f"Action inconnue : {action}"}
 
-    def list_sessions(self) -> Dict[str, Any]:
-        return self._call("list_sessions")
+    def list_sessions(self, created_by: Optional[str] = None) -> Dict[str, Any]:
+        return self._call("list_sessions", {"created_by": created_by})
 
     def create_session(
         self,

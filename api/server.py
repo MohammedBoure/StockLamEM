@@ -220,7 +220,8 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                 if bridge is None:
                     self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Pont de sessions Commandes indisponible.")
                     return
-                res = bridge.list_sessions()
+                created_by = (query.get("created_by", [""])[0] or "").strip() or None
+                res = bridge.list_sessions(created_by=created_by)
                 http_status = HTTPStatus.OK if res.get("success") else HTTPStatus.SERVICE_UNAVAILABLE
                 self._send_json(http_status, res)
                 return

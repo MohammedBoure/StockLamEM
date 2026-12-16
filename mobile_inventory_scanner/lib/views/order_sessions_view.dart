@@ -30,6 +30,7 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
   final FocusNode _inputFocus = FocusNode();
 
   Timer? _searchDebounce;
+  Timer? _syncTimer;
   List<OrderSession> _sessions = const [];
   String? _selectedSessionId;
   String? _deleteTargetSessionId;
@@ -57,6 +58,9 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
   @override
   void initState() {
     super.initState();
+    _syncTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      unawaited(_silentPollSessions());
+    });
     if (widget.connected) {
       unawaited(_refreshSessions());
     }
@@ -65,13 +69,23 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
   @override
   void didUpdateWidget(covariant OrderSessionsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.connected && !oldWidget.connected) {
+    final userChanged =
+        widget.currentUser?.username != oldWidget.currentUser?.username ||
+        widget.currentUser?.fullName != oldWidget.currentUser?.fullName;
+    if ((widget.connected && !oldWidget.connected) ||
+        (widget.connected && userChanged)) {
       unawaited(_refreshSessions());
+    } else if (!widget.connected && oldWidget.connected) {
+      setState(() {
+        _sessions = const [];
+        _selectedSessionId = null;
+      });
     }
   }
 
   @override
   void dispose() {
+    _syncTimer?.cancel();
     _searchDebounce?.cancel();
     _inputController.dispose();
     _inputFocus.dispose();
@@ -85,11 +99,27 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
     });
   }
 
+  Future<void> _silentPollSessions() async {
+    if (!mounted || !widget.connected || _submitting || _loadingSessions) return;
+    try {
+      final list = await widget.api.fetchOrderSessions(createdBy: _actorName);
+      if (!mounted || _submitting) return;
+      String? nextId = _selectedSessionId;
+      if (nextId == null || !list.any((s) => s.sessionId == nextId)) {
+        nextId = list.isNotEmpty ? list.first.sessionId : null;
+      }
+      setState(() {
+        _sessions = list;
+        _selectedSessionId = nextId;
+      });
+    } catch (_) {}
+  }
+
   Future<void> _refreshSessions({String? selectSessionId}) async {
     if (!widget.connected) return;
     setState(() => _loadingSessions = true);
     try {
-      final list = await widget.api.fetchOrderSessions();
+      final list = await widget.api.fetchOrderSessions(createdBy: _actorName);
       if (!mounted) return;
       String? nextId = selectSessionId ?? _selectedSessionId;
       if (nextId == null || !list.any((s) => s.sessionId == nextId)) {

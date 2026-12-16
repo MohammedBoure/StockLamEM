@@ -92,9 +92,15 @@ class ApiClient {
   // ---------------------------------------------------------------------------
   // Sessions Commandes (Bureaux -> Commandes)
   // ---------------------------------------------------------------------------
-  Future<List<OrderSession>> fetchOrderSessions() async {
+  Future<List<OrderSession>> fetchOrderSessions({String? createdBy}) async {
+    final cleanCreator = (createdBy ?? '').trim();
+    final target = cleanCreator.isNotEmpty
+        ? uri('/api/order-sessions').replace(
+            queryParameters: {'created_by': cleanCreator},
+          )
+        : uri('/api/order-sessions');
     final response = await http
-        .get(uri('/api/order-sessions'), headers: headers)
+        .get(target, headers: headers)
         .timeout(const Duration(seconds: 6));
     final data = _decode(response);
     final raw = data['sessions'] as List<dynamic>? ?? [];

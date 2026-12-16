@@ -3612,6 +3612,8 @@ class OrderDeskWidget(QWidget):
                 sdata["client_phone"] = ""
                 sdata["client_address"] = ""
                 sdata["delivery_address"] = ""
+                sdata["source"] = "desktop"
+                sdata["created_by"] = ""
                 if not sdata.get("has_custom_label"):
                     s_num = sdata.get("session_num")
                     sdata["label"] = sdata.get("default_label") or (
@@ -4353,9 +4355,20 @@ class OrderDeskWidget(QWidget):
             "items": items,
         }
 
-    def get_mobile_sessions_snapshot(self) -> List[Dict[str, Any]]:
-        """Retourne l'état courant de toutes les sessions Commandes pour l'app mobile."""
-        return [self._serialize_session_snapshot(sid) for sid in list(self._sessions.keys())]
+    def get_mobile_sessions_snapshot(self, created_by: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Retourne uniquement les sessions créées par l'utilisateur mobile concerné (jamais les sessions PC)."""
+        target_owner = str(created_by or "").strip().lower()
+        snapshots: List[Dict[str, Any]] = []
+        for sid in list(self._sessions.keys()):
+            sdata = self._sessions.get(sid) or {}
+            if sdata.get("source") != "mobile":
+                continue
+            if target_owner:
+                sess_owner = str(sdata.get("created_by") or "").strip().lower()
+                if sess_owner != target_owner:
+                    continue
+            snapshots.append(self._serialize_session_snapshot(sid))
+        return snapshots
 
     def create_mobile_session(
         self,
@@ -4644,7 +4657,7 @@ class OrderDeskWidget(QWidget):
         return {
             "success": True,
             "message": f"Session « {label} » supprimée.",
-            "sessions": self.get_mobile_sessions_snapshot(),
+            "sessions": self.get_mobile_sessions_snapshot(created_by=actor),
         }
 
     def update_mobile_session_client(
@@ -5058,6 +5071,8 @@ class OrderDeskWidget(QWidget):
                 sdata["client_address"] = ""
                 sdata["delivery_address"] = ""
                 sdata["delivery_details"] = None
+                sdata["source"] = "desktop"
+                sdata["created_by"] = ""
                 if not sdata.get("has_custom_label"):
                     s_num = sdata.get("session_num")
                     sdata["label"] = sdata.get("default_label") or (
@@ -5385,11 +5400,14 @@ class OrderDeskWidget(QWidget):
                 if box.clickedButton() == btn_pdf:
                     export_order_bon_to_pdf(self.data_manager, bon_snapshot, parent_widget=self)
 
-            if edit_meta:
+            is_mobile_session = (sdata.get("source") == "mobile")
+            if edit_meta or is_mobile_session:
                 if len(self._sessions) > 1:
                     self._close_session_by_id(self._active_session_id, force=True)
                 else:
                     sdata["edit_order"] = None
+                    sdata["source"] = "desktop"
+                    sdata["created_by"] = ""
                     sdata["label"] = tr("desks.order.session_default", n=sdata.get("session_num") or 1)
                     self._clear_current_cart()
                     self._update_tab_label(self._active_session_id)
