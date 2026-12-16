@@ -549,6 +549,17 @@ class _ScannerHomePageState extends State<ScannerHomePage> {
                 color: Color(0xFF0F172A),
               ),
             ),
+            if (connected) ...[
+              const SizedBox(width: 6),
+              Container(
+                width: 8,
+                height: 8,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF22C55E),
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ],
           ],
         ),
         backgroundColor: Colors.white,
@@ -556,7 +567,9 @@ class _ScannerHomePageState extends State<ScannerHomePage> {
         elevation: 1,
         actions: [
           IconButton(
-            tooltip: 'Comptes & Sessions',
+            tooltip: currentUser != null
+                ? '${currentUser!.fullName} (${currentUser!.role})'
+                : 'Comptes & Sessions',
             onPressed: _showSavedAccountsSheet,
             icon: Icon(
               currentUser != null ? Icons.account_circle : Icons.no_accounts_outlined,
@@ -581,7 +594,7 @@ class _ScannerHomePageState extends State<ScannerHomePage> {
             Column(
               children: [
                 if (settingsOpen) _serverCard(),
-                _connectionBar(),
+                if (!connected || currentUser == null) _connectionBar(),
                 Expanded(
                   child: IndexedStack(
                     index: _currentTabIndex,

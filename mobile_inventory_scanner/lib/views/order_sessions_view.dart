@@ -1430,61 +1430,6 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                             ),
                         ],
                       ),
-                      if (active != null) ...[
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            ChoiceChip(
-                              label: const Text('Avec livraison', style: TextStyle(fontSize: 12)),
-                              selected: active.isWithDelivery,
-                              onSelected: (!widget.connected || _submitting)
-                                  ? null
-                                  : (_) => _setDeliveryMode(active, true),
-                            ),
-                            ChoiceChip(
-                              label: const Text('Sans livraison', style: TextStyle(fontSize: 12)),
-                              selected: !active.isWithDelivery,
-                              onSelected: (!widget.connected || _submitting)
-                                  ? null
-                                  : (_) => _setDeliveryMode(active, false),
-                            ),
-                            if (active.isWithDelivery && active.deliverySummary.isNotEmpty)
-                              ActionChip(
-                                avatar: const Icon(Icons.local_shipping_outlined, size: 15),
-                                label: Text(
-                                  active.deliverySummary,
-                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
-                                ),
-                                onPressed: (!widget.connected || _submitting)
-                                    ? null
-                                    : () => _setDeliveryMode(active, true),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (final opt in const [
-                              ('BON_C', 'Paiement complet'),
-                              ('BON_CREDIT', 'Crédit'),
-                              ('BON_LIVRAISON', 'Livraison'),
-                              ('BON_VERSEMENT', 'Versement'),
-                            ])
-                              ChoiceChip(
-                                label: Text(opt.$2, style: const TextStyle(fontSize: 11.5)),
-                                selected: active.selectedBondType == opt.$1,
-                                onSelected: (!widget.connected || _submitting)
-                                    ? null
-                                    : (_) => _setSessionBondType(active, opt.$1),
-                              ),
-                          ],
-                        ),
-                      ],
                       if (_cameraOpen) ...[
                         const SizedBox(height: 10),
                         SizedBox(
@@ -1585,8 +1530,9 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
 
               const SizedBox(height: 10),
 
-              // Carte du panier de la session sélectionnée
-              if (active != null)
+              if (active != null) ...[
+                _buildCompactOptionsBar(active),
+                const SizedBox(height: 8),
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(12),
@@ -1609,35 +1555,8 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                               '${active.totalTtc.toStringAsFixed(0)} DA',
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
-                                fontSize: 14,
+                                fontSize: 15,
                                 color: Color(0xFF007572),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            OutlinedButton.icon(
-                              onPressed: (!widget.connected || _submitting)
-                                  ? null
-                                  : () => _promptSessionClientSheet(
-                                        existingSession: active,
-                                      ),
-                              style: OutlinedButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                side: const BorderSide(
-                                  color: Color(0xFF007572),
-                                ),
-                                foregroundColor: const Color(0xFF007572),
-                              ),
-                              icon: const Icon(Icons.person_add_alt_1, size: 15),
-                              label: const Text(
-                                'Client / Lieu',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                ),
                               ),
                             ),
                           ],
@@ -1648,13 +1567,13 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                           const SizedBox(height: 4),
                           Text(
                             [
-                              if (active.clientPhone.isNotEmpty) 'Tél: ${active.clientPhone}',
-                              if (active.clientAddress.isNotEmpty) 'Client: ${active.clientAddress}',
-                              if (active.deliveryAddress.isNotEmpty) 'Livraison: ${active.deliveryAddress}',
-                            ].join('  •  '),
+                              if (active.clientPhone.isNotEmpty) active.clientPhone,
+                              if (active.clientAddress.isNotEmpty) active.clientAddress,
+                              if (active.deliveryAddress.isNotEmpty) 'Livr: ${active.deliveryAddress}',
+                            ].join(' • '),
                             style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF475569),
+                              fontSize: 11.5,
+                              color: Color(0xFF64748B),
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -1819,10 +1738,189 @@ class _OrderSessionsViewState extends State<OrderSessionsView> {
                     ),
                   ),
                 ),
+              ],
             ],
           ),
         ),
       ],
     );
+  }
+
+  Widget _buildCompactOptionsBar(OrderSession active) {
+    final bondLabel = switch (active.selectedBondType) {
+      'BON_CREDIT' => 'Crédit',
+      'BON_LIVRAISON' => 'Livraison',
+      'BON_VERSEMENT' => 'Versement',
+      _ => 'Paiement complet',
+    };
+    final delivLabel = active.isWithDelivery
+        ? (active.deliverySummary.isNotEmpty ? active.deliverySummary : 'Avec livraison')
+        : 'Sans livraison';
+    final clientLabel = active.clientName.trim().isNotEmpty
+        ? active.clientName.trim()
+        : 'Client';
+    final enabled = widget.connected && !_submitting;
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _optionPill(
+            icon: Icons.person_outline,
+            label: clientLabel,
+            highlighted: active.clientName.trim().isNotEmpty,
+            onTap: enabled ? () => _promptSessionClientSheet(existingSession: active) : null,
+          ),
+          const SizedBox(width: 8),
+          _optionPill(
+            icon: Icons.local_shipping_outlined,
+            label: delivLabel,
+            highlighted: active.isWithDelivery,
+            onTap: enabled ? () => _openDeliveryPicker(active) : null,
+          ),
+          const SizedBox(width: 8),
+          _optionPill(
+            icon: Icons.receipt_long_outlined,
+            label: bondLabel,
+            highlighted: active.selectedBondType != 'BON_C',
+            onTap: enabled ? () => _openBondTypePicker(active) : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _optionPill({
+    required IconData icon,
+    required String label,
+    required bool highlighted,
+    VoidCallback? onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: highlighted ? const Color(0xFFE6F4F1) : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: highlighted ? const Color(0xFF007572) : const Color(0xFFCBD5E1),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 15,
+              color: highlighted ? const Color(0xFF007572) : const Color(0xFF475569),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: highlighted ? const Color(0xFF005A57) : const Color(0xFF334155),
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              Icons.keyboard_arrow_down,
+              size: 16,
+              color: highlighted ? const Color(0xFF007572) : const Color(0xFF64748B),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openDeliveryPicker(OrderSession active) async {
+    if (!active.isWithDelivery) {
+      await _setDeliveryMode(active, true);
+      return;
+    }
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.edit_calendar_outlined, color: Color(0xFF007572)),
+              title: const Text('Modifier livraison (Date / Heure / Lieu)'),
+              onTap: () => Navigator.of(ctx).pop('edit'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.close, color: Color(0xFFDC2626)),
+              title: const Text('Sans livraison'),
+              onTap: () => Navigator.of(ctx).pop('off'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action == 'edit') {
+      await _setDeliveryMode(active, true);
+    } else if (action == 'off') {
+      await _setDeliveryMode(active, false);
+    }
+  }
+
+  Future<void> _openBondTypePicker(OrderSession active) async {
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Type de Bon',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+            for (final opt in const [
+              ('BON_C', 'Paiement complet', Icons.payments_outlined),
+              ('BON_CREDIT', 'Crédit', Icons.credit_score_outlined),
+              ('BON_LIVRAISON', 'Livraison', Icons.local_shipping_outlined),
+              ('BON_VERSEMENT', 'Versement', Icons.account_balance_wallet_outlined),
+            ])
+              ListTile(
+                leading: Icon(
+                  opt.$3,
+                  color: active.selectedBondType == opt.$1
+                      ? const Color(0xFF007572)
+                      : const Color(0xFF475569),
+                ),
+                title: Text(
+                  opt.$2,
+                  style: TextStyle(
+                    fontWeight: active.selectedBondType == opt.$1
+                        ? FontWeight.bold
+                        : FontWeight.w500,
+                  ),
+                ),
+                trailing: active.selectedBondType == opt.$1
+                    ? const Icon(Icons.check_circle, color: Color(0xFF007572))
+                    : null,
+                onTap: () => Navigator.of(ctx).pop(opt.$1),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (chosen != null && chosen != active.selectedBondType) {
+      await _setSessionBondType(active, chosen);
+    }
   }
 }
