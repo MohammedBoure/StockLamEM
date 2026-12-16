@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSpinBox,
+    QTabBar,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -730,16 +731,6 @@ class OrderDeskBonsDialog(QDialog):
         self.txt_search.textChanged.connect(self._apply_filter)
         top_bar.addWidget(self.txt_search, 1)
 
-        self.cbo_filter = QComboBox()
-        self.cbo_filter.setFixedHeight(34)
-        self.cbo_filter.addItem("", "ALL")
-        self.cbo_filter.addItem("", "BL_OPEN")
-        self.cbo_filter.addItem("", "BON_C")
-        self.cbo_filter.addItem("", "BON_CREDIT")
-        self.cbo_filter.addItem("", "BON_LIVRAISON")
-        self.cbo_filter.currentIndexChanged.connect(self._apply_filter)
-        top_bar.addWidget(self.cbo_filter)
-
         self.btn_refresh = QPushButton()
         self.btn_refresh.setIcon(get_duotone_icon("refresh", 14))
         self.btn_refresh.setIconSize(QSize(14, 14))
@@ -793,6 +784,29 @@ class OrderDeskBonsDialog(QDialog):
         self._update_date_range_visibility()
         date_bar.addStretch()
         layout.addLayout(date_bar)
+
+        # Type Filter Tabs (Tous, PC, CR, PL, VR, BL Ouverts)
+        self.type_tab_bar = QTabBar()
+        self.type_tab_bar.setDocumentMode(True)
+        self.type_tab_bar.setExpanding(False)
+        self.type_tab_bar.setStyleSheet("""
+            QTabBar { border-bottom: 1px solid #E2E8F0; background: transparent; }
+            QTabBar::tab {
+                padding: 8px 16px; font-weight: 700; font-size: 12px;
+                color: #64748B; border: none; border-bottom: 2.5px solid transparent;
+                margin-right: 4px;
+            }
+            QTabBar::tab:selected {
+                color: #007572; border-bottom: 2.5px solid #007572;
+                background: #F0FDFA; border-top-left-radius: 5px; border-top-right-radius: 5px;
+            }
+            QTabBar::tab:hover:!selected { background: #F8FAFC; color: #1E293B; }
+        """)
+        for code in ("ALL", "BON_C", "BON_CREDIT", "BON_LIVRAISON", "BON_VERSEMENT", "BL_OPEN"):
+            idx = self.type_tab_bar.addTab("")
+            self.type_tab_bar.setTabData(idx, code)
+        self.type_tab_bar.currentChanged.connect(self._apply_filter)
+        layout.addWidget(self.type_tab_bar)
 
         # Clean single Table
         self.table = QTableWidget(0, 7)
@@ -886,17 +900,7 @@ class OrderDeskBonsDialog(QDialog):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         self.setWindowTitle(tr("desks.order_bons.list_title"))
         self.txt_search.setPlaceholderText(tr("desks.order_bons.search_placeholder"))
-        filter_keys = {
-            "ALL": "desks.order_bons.filter_all",
-            "BL_OPEN": "desks.order_bons.filter_bl_open",
-            "BON_C": "desks.order_bons.filter_bon_c",
-            "BON_CREDIT": "desks.order_bons.filter_bon_credit",
-            "BON_LIVRAISON": "desks.order_bons.filter_bon_livraison",
-        }
-        for idx in range(self.cbo_filter.count()):
-            code = self.cbo_filter.itemData(idx)
-            if code in filter_keys:
-                self.cbo_filter.setItemText(idx, tr(filter_keys[code]))
+        self._refresh_type_tab_labels()
         self.btn_refresh.setText(tr("desks.order_bons.btn_refresh"))
         date_scope_keys = {
             "TODAY": "desks.order_bons.date_scope_today",
@@ -957,11 +961,45 @@ class OrderDeskBonsDialog(QDialog):
             except Exception as err:
                 logger.error(f"Error loading Order Desk bons: {err}")
         self._bons = bons
+        self._refresh_type_tab_labels()
         self._apply_filter()
+
+    def _refresh_type_tab_labels(self) -> None:
+        if not hasattr(self, "type_tab_bar"):
+            return
+        counts = {
+            "ALL": len(self._bons),
+            "BON_C": 0,
+            "BON_CREDIT": 0,
+            "BON_LIVRAISON": 0,
+            "BON_VERSEMENT": 0,
+            "BL_OPEN": 0,
+        }
+        for b in self._bons:
+            b_type = str(b.get("Bond_Type") or "BON_C").upper()
+            st = str(b.get("Status") or "").upper()
+            if b_type in counts:
+                counts[b_type] += 1
+            if b_type == "BON_LIVRAISON" and st not in ("COMPLETED", "CANCELLED"):
+                counts["BL_OPEN"] += 1
+
+        tab_labels = {
+            "ALL": tr("desks.order_bons.filter_all"),
+            "BON_C": "PC",
+            "BON_CREDIT": "CR",
+            "BON_LIVRAISON": "PL",
+            "BON_VERSEMENT": "VR",
+            "BL_OPEN": tr("desks.order_bons.filter_bl_open"),
+        }
+        for idx in range(self.type_tab_bar.count()):
+            code = self.type_tab_bar.tabData(idx)
+            base = tab_labels.get(code, str(code))
+            self.type_tab_bar.setTabText(idx, f"{base} ({counts.get(code, 0)})")
 
     def _apply_filter(self) -> None:
         q = (self.txt_search.text() or "").strip().lower()
-        mode = self.cbo_filter.currentData() or "ALL"
+        cur_idx = self.type_tab_bar.currentIndex() if hasattr(self, "type_tab_bar") else 0
+        mode = (self.type_tab_bar.tabData(cur_idx) if hasattr(self, "type_tab_bar") and cur_idx >= 0 else None) or "ALL"
 
         filtered = []
         for b in self._bons:
@@ -969,7 +1007,7 @@ class OrderDeskBonsDialog(QDialog):
             st = str(b.get("Status") or "").upper()
             if mode == "BL_OPEN" and not (b_type == "BON_LIVRAISON" and st not in ("COMPLETED", "CANCELLED")):
                 continue
-            elif mode in ("BON_C", "BON_CREDIT", "BON_LIVRAISON") and b_type != mode:
+            elif mode in ("BON_C", "BON_CREDIT", "BON_LIVRAISON", "BON_VERSEMENT") and b_type != mode:
                 continue
 
             if q:
