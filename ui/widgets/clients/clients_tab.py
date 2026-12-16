@@ -599,6 +599,7 @@ class ClientsTab(QWidget):
                         or st in str(c.get('Client_Name', '')).lower()
                         or (c.get('Email') and st in str(c.get('Email', '')).lower())
                         or (c.get('City') and st in str(c.get('City', '')).lower())
+                or (c.get('Address') and st in str(c.get('Address', '')).lower())
                         or (c.get('Phone') and st in str(c.get('Phone', '')).lower())
                         or (c.get('Price_Tier') and st in str(c.get('Price_Tier', '')).lower())
                         or (c.get('Contact_Person') and st in str(c.get('Contact_Person', '')).lower())
@@ -700,8 +701,9 @@ class ClientsTab(QWidget):
             # 5. Email
             self.clients_table.setItem(row_idx, 5, self._create_centered_item(c.get('Email', '')))
 
-            # 6. Ville
-            self.clients_table.setItem(row_idx, 6, self._create_centered_item(c.get('City', '')))
+            # 6. Ville / Localisation
+            loc_display = str(c.get('City') or c.get('Address') or '').strip()
+            self.clients_table.setItem(row_idx, 6, self._create_centered_item(loc_display))
 
             # 7. Catégorie (Price_Tier)
             raw_tier = str(c.get('Price_Tier') or 'Prix_1')

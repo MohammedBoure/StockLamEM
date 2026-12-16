@@ -594,12 +594,15 @@ class OrderClientDialog(QDialog):
                 final_name = matched["Client_Name"]
             else:
                 new_id = None
+                resolved_addr = client_addr or delivery_addr or None
+                resolved_city = delivery_addr or client_addr or None
                 if self.data_manager and hasattr(self.data_manager, "clients") and hasattr(self.data_manager.clients, "add_client"):
                     try:
                         candidate = self.data_manager.clients.add_client(
                             name=name,
                             phone=phone or None,
-                            address=client_addr or None,
+                            address=resolved_addr,
+                            city=resolved_city,
                         )
                         if isinstance(candidate, int) and candidate > 0:
                             new_id = candidate
@@ -611,7 +614,8 @@ class OrderClientDialog(QDialog):
                         "Client_ID": final_cid,
                         "Client_Name": name,
                         "Phone": phone,
-                        "Address": client_addr,
+                        "Address": resolved_addr or "",
+                        "City": resolved_city or "",
                         "Price_Tier": "Prix_1",
                     })
                     self.clients_cache_updated = True

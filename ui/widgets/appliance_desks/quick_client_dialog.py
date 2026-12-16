@@ -224,6 +224,7 @@ class QuickClientDialog(QDialog):
                     name=name,
                     phone=phone or None,
                     address=address or None,
+                    city=address or None,
                     price_tier=tier,
                 )
             except Exception as err:
@@ -239,6 +240,7 @@ class QuickClientDialog(QDialog):
             "Client_Name": name,
             "Phone": phone,
             "Address": address,
+            "City": address,
             "Price_Tier": tier,
         }
         self.accept()
