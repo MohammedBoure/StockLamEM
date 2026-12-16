@@ -83,6 +83,7 @@ class DispatchDeskWidget(QWidget):
 
         self._all_dispatch_orders: List[Dict[str, Any]] = []
         self._dispatch_orders: List[Dict[str, Any]] = []
+        self._last_interacted_order_id: Optional[int] = None
         self._active_dialog: Optional[DispatchBonScanDialog] = None
         self._init_ui()
         self.retranslate_ui()
@@ -477,6 +478,10 @@ class DispatchDeskWidget(QWidget):
                     continue
             filtered.append(o)
 
+        if self._last_interacted_order_id:
+            last_id = int(self._last_interacted_order_id)
+            filtered.sort(key=lambda o: 0 if int(o.get("Order_ID") or 0) == last_id else 1)
+
         self._dispatch_orders = filtered
         self._populate_bons_table()
 
@@ -671,6 +676,11 @@ class DispatchDeskWidget(QWidget):
 
             self.table.setCellWidget(row_idx, 9, cell_w)
 
+        if has_rows:
+            self.table.selectRow(0)
+            self.table.setCurrentCell(0, 0)
+            self.table.scrollToTop()
+
     def _load_transporters_cache(self) -> None:
         transporters: List[Dict[str, Any]] = []
         if self.data_manager:
@@ -766,6 +776,9 @@ class DispatchDeskWidget(QWidget):
             QMessageBox.warning(self, tr("common.error"), str(err))
 
     def _open_delivery_info(self, order: Dict[str, Any]) -> None:
+        oid = int(order.get("Order_ID") or 0)
+        if oid:
+            self._last_interacted_order_id = oid
         dlg = OrderDeliveryInfoDialog(
             order,
             data_manager=self.data_manager,
@@ -794,6 +807,9 @@ class DispatchDeskWidget(QWidget):
             self.open_bon_scan_dialog(self._dispatch_orders[0])
 
     def open_bon_scan_dialog(self, order_data: Dict[str, Any]) -> None:
+        oid = int(order_data.get("Order_ID") or 0)
+        if oid:
+            self._last_interacted_order_id = oid
         dlg = DispatchBonScanDialog(self.data_manager, order_data, parent=self)
         self._active_dialog = dlg
         try:

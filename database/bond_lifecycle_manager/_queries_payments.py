@@ -321,8 +321,18 @@ class BondQueriesAndPaymentsMixin:
                     WHERE {status_filter}
                       AND o.Bond_Type != 'BON_VERSEMENT'
                     ORDER BY
-                        CASE WHEN o.Status IN ('COMPLETED', 'DISPATCHED_PENDING_COD') THEN 1 ELSE 0 END ASC,
-                        o.Updated_At DESC
+                        GREATEST(
+                            COALESCE(o.Updated_At, '1970-01-01 00:00:00'),
+                            COALESCE(
+                                (
+                                    SELECT MAX(deb2.Exit_Timestamp)
+                                    FROM Delivery_Exit_Bonds deb2
+                                    WHERE deb2.Order_ID = o.Order_ID AND deb2.Exit_Status = 'VALIDATED_EXIT'
+                                ),
+                                '1970-01-01 00:00:00'
+                            )
+                        ) DESC,
+                        o.Order_ID DESC
                     LIMIT 300
                     """
                 )

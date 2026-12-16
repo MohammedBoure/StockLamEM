@@ -973,7 +973,10 @@ class BonPaymentsWorkspaceWidget(QWidget):
 
             if remaining <= 0.01:
                 status_code = "PAID"
-                status_text = tr("versement.workspace.status_paid")
+                if self.bond_type == "BON_VERSEMENT" and total_ttc > 0.0:
+                    status_text = tr("versement.workspace.status_paid_pc")
+                else:
+                    status_text = tr("versement.workspace.status_paid")
             elif total_paid > 0.01:
                 status_code = "PARTIAL"
                 status_text = tr("versement.workspace.status_partial")

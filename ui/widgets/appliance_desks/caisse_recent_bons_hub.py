@@ -161,6 +161,7 @@ class _RecentBadgeDelegate(QStyledItemDelegate):
         "PAID_PENDING_DISPATCH": (QColor("#E0F2FE"), QColor("#0369A1"), QColor("#BAE6FD")),
         "APPROVED_CREDIT_PENDING_DISPATCH": (QColor("#E0F2FE"), QColor("#0369A1"), QColor("#BAE6FD")),
         "APPROVED_LIVRAISON_PENDING_DISPATCH": (QColor("#CCFBF1"), QColor("#0F766E"), QColor("#99F6E4")),
+        "VERSEMENT_PC": (QColor("#DCFCE7"), QColor("#15803D"), QColor("#86EFAC")),
     }
 
     def _font(self, option: QStyleOptionViewItem) -> QFont:
@@ -1933,6 +1934,13 @@ class CaisseRecentBonsHub(QWidget):
     # ------------------------------------------------------------------
     # Rendering & Filtering
     # ------------------------------------------------------------------
+    @staticmethod
+    def _is_versement_pc_completed(bon: Dict[str, Any]) -> bool:
+        btype = str(bon.get("Bond_Type") or "BON_C").upper()
+        tot = float(bon.get("Total_Amount_TTC") or 0.0)
+        rem = float(bon.get("Amount_Remaining_Credit") or 0.0)
+        return btype == "BON_VERSEMENT" and tot > 0.0 and rem <= 0.01
+
     def _is_pending(self, bon: Dict[str, Any]) -> bool:
         st = str(bon.get("Status") or "").upper()
         rem = float(bon.get("Amount_Remaining_Credit") or 0.0)
@@ -1971,8 +1979,13 @@ class CaisseRecentBonsHub(QWidget):
 
         type_scoped: List[Dict[str, Any]] = []
         for b in self._all_bons:
-            if self._active_type != "ALL" and str(b.get("Bond_Type") or "BON_C").upper() != self._active_type:
-                continue
+            b_type = str(b.get("Bond_Type") or "BON_C").upper()
+            if self._active_type != "ALL":
+                if self._active_type == "BON_C":
+                    if b_type != "BON_C" and not self._is_versement_pc_completed(b):
+                        continue
+                elif b_type != self._active_type:
+                    continue
             if date_active:
                 dt_raw = str(b.get("Order_Date") or "").strip()[:10]
                 if not dt_raw or dt_raw < d_from_str or dt_raw > d_to_str:
@@ -2059,8 +2072,13 @@ class CaisseRecentBonsHub(QWidget):
 
             # 2. Type pill
             btype = str(bon.get("Bond_Type") or "BON_C").upper()
-            it_type = QTableWidgetItem(tr(f"desks.caisse.bond_types.{btype}", default=btype))
-            it_type.setData(Qt.UserRole + 1, btype)
+            is_vrs_pc = self._is_versement_pc_completed(bon)
+            if is_vrs_pc:
+                it_type = QTableWidgetItem(tr("desks.caisse.recent_bons.type_versement_pc"))
+                it_type.setData(Qt.UserRole + 1, "VERSEMENT_PC")
+            else:
+                it_type = QTableWidgetItem(tr(f"desks.caisse.bond_types.{btype}", default=btype))
+                it_type.setData(Qt.UserRole + 1, btype)
             self.table.setItem(row_idx, 2, it_type)
 
             # 3. Client
@@ -2112,9 +2130,14 @@ class CaisseRecentBonsHub(QWidget):
 
             # 8. Status pill
             raw_st = str(bon.get("Status") or "CONFIRMED_PENDING_PAYMENT").upper()
-            st_lbl = tr(f"desks.caisse.recent_bons.status_labels.{raw_st}", default=raw_st)
-            it_st = QTableWidgetItem(st_lbl)
-            it_st.setData(Qt.UserRole + 1, raw_st)
+            if is_vrs_pc:
+                st_lbl = tr("desks.caisse.recent_bons.status_versement_pc")
+                it_st = QTableWidgetItem(st_lbl)
+                it_st.setData(Qt.UserRole + 1, "COMPLETED")
+            else:
+                st_lbl = tr(f"desks.caisse.recent_bons.status_labels.{raw_st}", default=raw_st)
+                it_st = QTableWidgetItem(st_lbl)
+                it_st.setData(Qt.UserRole + 1, raw_st)
             self.table.setItem(row_idx, 8, it_st)
 
             # 9. Single unified Actions button opening all possible operations for this bon
@@ -2334,9 +2357,23 @@ class CaisseRecentBonsHub(QWidget):
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
 
+    def _select_bon_by_order_id(self, order_id: int) -> None:
+        if not order_id:
+            return
+        for row_idx, bon in enumerate(self._filtered_bons):
+            if int(bon.get("Order_ID") or 0) == order_id:
+                self.table.selectRow(row_idx)
+                self.table.setCurrentCell(row_idx, 0)
+                item = self.table.item(row_idx, 0)
+                if item is not None:
+                    self.table.scrollToItem(item)
+                self._sync_toolbar_selection_state()
+                break
+
     def _add_payment_to_bon(self, bon: Dict[str, Any]) -> None:
         from ui.widgets.versement.bon_payments_dialogs import BonPaymentAddDialog
 
+        order_id = int(bon.get("Order_ID") or 0)
         btype = str(bon.get("Bond_Type") or "BON_VERSEMENT").upper()
         title_map = {
             "BON_VERSEMENT": tr("versement.add_dialog_title"),
@@ -2352,6 +2389,7 @@ class CaisseRecentBonsHub(QWidget):
         )
         if dlg.exec() == QDialog.Accepted:
             self._after_bon_mutated()
+            self._select_bon_by_order_id(order_id)
             res = getattr(dlg, "result_data", None) or {}
             if (
                 btype == "BON_VERSEMENT"
