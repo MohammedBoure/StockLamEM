@@ -393,3 +393,147 @@ def test_workflow_tab_forwards_all_order_bon_signals_to_caisse_refresh(qapp):
             assert mock_caisse_refresh.call_count == 4
     finally:
         wf.deleteLater()
+
+
+@pytest.mark.parametrize("orig_bond_type", ["BON_LIVRAISON", "BON_VERSEMENT", "BON_CREDIT"])
+def test_caisse_full_amount_always_switches_pending_bon_to_pc(qapp, orig_bond_type):
+    from ui.widgets.appliance_desks.cashier_desk_view import CashierDeskWidget
+
+    dm = MagicMock()
+    dm.current_user = {"User_ID": 3, "Role": "Caissier"}
+    dm.bonds.get_client_wallet.return_value = {
+        "current_balance": 20000.0,
+        "real_deposit_balance": 20000.0,
+        "virtual_credit_balance": 0.0,
+    }
+    dm.bonds.get_caisse_order_queue.return_value = [
+        {
+            "Order_ID": 88,
+            "Order_Number": "3-PL-26-0088",
+            "Client_ID": 8,
+            "Client_Name": "Sami Haddad",
+            "Bond_Type": orig_bond_type,
+            "Total_Amount_TTC": 100000.0,
+            "Status": "CONFIRMED_PENDING_PAYMENT",
+            "Amount_Remaining_Credit": 100000.0,
+            "Delivery_Mode": "WITHOUT_DELIVERY",
+            "lines": [],
+        }
+    ]
+    caisse = CashierDeskWidget(data_manager=dm)
+    try:
+        caisse.queue_table.selectRow(0)
+        caisse._on_order_selected()
+        assert caisse._effective_bond_type() == orig_bond_type
+
+        # Typing full amount manually (100000) automatically converts pending bon to PC (BON_C)
+        caisse.txt_cash.setText("100000")
+        qapp.processEvents()
+        assert caisse._effective_bond_type() == "BON_C"
+        assert caisse.bon_mode_buttons["BON_C"].isChecked() is True
+        assert not caisse.btn_val_bon_c.isHidden()
+
+        # Split cash (80000) + wallet (20000) == 100000 -> also triggers PC (BON_C)
+        caisse.txt_cash.setText("80000")
+        qapp.processEvents()
+        caisse.cb_wallet.setChecked(True)
+        qapp.processEvents()
+        assert caisse._effective_bond_type() == "BON_C"
+
+        with patch("ui.widgets.appliance_desks.cashier_desk_view.QMessageBox.information"):
+            caisse.btn_val_bon_c.click()
+
+        dm.bonds.validate_bon_c_cash.assert_called_once()
+        kw = dm.bonds.validate_bon_c_cash.call_args.kwargs
+        assert kw["order_id"] == 88
+        assert kw["target_bond_type"] == "BON_C"
+    finally:
+        caisse.deleteLater()
+
+
+def test_caisse_pl_automatically_sets_livraison_mode_in_ui_and_db(qapp):
+    from ui.widgets.appliance_desks.cashier_desk_view import CashierDeskWidget
+
+    executed_sql = []
+
+    def handler(sql, params, cur):
+        up = " ".join(sql.split()).upper()
+        executed_sql.append((up, params))
+        if up.startswith("SHOW COLUMNS FROM"):
+            return [{"Field": "col", "Type": "enum('BON_C','BON_CREDIT','BON_LIVRAISON','BON_VERSEMENT','VERSEMENT','Partial')"}]
+        if "SELECT ORDER_ID, CLIENT_ID, BOND_TYPE, TOTAL_AMOUNT_TTC, STATUS FROM SALES_ORDERS_THEORETICAL" in up:
+            return [{
+                "Order_ID": 95,
+                "Client_ID": 8,
+                "Bond_Type": "BON_C",
+                "Total_Amount_TTC": Decimal("80000.00"),
+                "Status": "CONFIRMED_PENDING_PAYMENT",
+            }]
+        if "SELECT COALESCE(MAX(" in up or "MAX(CAST(" in up or "SELECT ORDER_NUMBER FROM SALES_ORDERS_THEORETICAL" in up:
+            return []
+        return []
+
+    bond_mgr = BondLifecycleManager(_FakeDB(handler))
+    res = bond_mgr.validate_bon_livraison_advance(
+        order_id=95,
+        cashier_user_id=3,
+        cash_session_id=None,
+        advance_cash=Decimal("20000.00"),
+        target_bond_type="BON_LIVRAISON",
+    )
+    assert res["bond_type"] == "BON_LIVRAISON"
+    assert any(
+        "DELIVERY_MODE = CASE WHEN %S = 'BON_LIVRAISON' THEN 'WITH_DELIVERY'" in sql
+        for sql, _ in executed_sql
+    )
+    assert any(
+        "SET STATUS = 'APPROVED_LIVRAISON_PENDING_DISPATCH', DELIVERY_MODE = 'WITH_DELIVERY'" in sql
+        for sql, _ in executed_sql
+    )
+
+    # UI side: switching a prefilled PC order to PL resets cash and tags Delivery_Mode = WITH_DELIVERY
+    dm = MagicMock()
+    dm.current_user = {"User_ID": 3, "Role": "Caissier"}
+    dm.bonds.get_client_wallet.return_value = {"current_balance": 0.0, "real_deposit_balance": 0.0, "virtual_credit_balance": 0.0}
+    dm.bonds.get_caisse_order_queue.return_value = [
+        {
+            "Order_ID": 95,
+            "Order_Number": "1-PC-26-0095",
+            "Client_ID": 8,
+            "Client_Name": "Sami Haddad",
+            "Bond_Type": "BON_C",
+            "Total_Amount_TTC": 80000.0,
+            "Status": "CONFIRMED_PENDING_PAYMENT",
+            "Amount_Remaining_Credit": 80000.0,
+            "Delivery_Mode": "WITHOUT_DELIVERY",
+            "lines": [],
+        }
+    ]
+    caisse = CashierDeskWidget(data_manager=dm)
+    try:
+        caisse.queue_table.selectRow(0)
+        caisse._on_order_selected()
+        assert caisse.txt_cash.text() == "80000"
+
+        caisse.bon_mode_buttons["BON_LIVRAISON"].click()
+        qapp.processEvents()
+        assert caisse._effective_bond_type() == "BON_LIVRAISON"
+        assert caisse.txt_cash.text() == "0"
+        assert caisse._selected_order["Delivery_Mode"] == "WITH_DELIVERY"
+    finally:
+        caisse.deleteLater()
+
+    # OrderDeskWidget clicking btn_livraison automatically toggles WITH_DELIVERY
+    mgr, _ = _build_recording_bond_manager()
+    odm = _make_dm(mgr)
+    desk = OrderDeskWidget(odm)
+    try:
+        desk.btn_livraison.click()
+        qapp.processEvents()
+        sdata = desk._sessions[desk._active_session_id]
+        assert sdata["selected_bond_type"] == "BON_LIVRAISON"
+        assert sdata["delivery_details"]["delivery_mode"] == "WITH_DELIVERY"
+        assert desk.btn_with_delivery.isChecked() is True
+    finally:
+        desk.deleteLater()
+

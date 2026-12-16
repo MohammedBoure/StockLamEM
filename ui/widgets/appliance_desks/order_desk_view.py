@@ -2849,7 +2849,27 @@ class OrderDeskWidget(QWidget):
     def _on_bond_type_selected(self, bond_type: str) -> None:
         sid = getattr(self, "_active_session_id", None)
         if sid and sid in self._sessions:
-            self._sessions[sid]["selected_bond_type"] = self._normalize_bond_type(bond_type)
+            norm = self._normalize_bond_type(bond_type)
+            sdata = self._sessions[sid]
+            sdata["selected_bond_type"] = norm
+            if norm == "BON_LIVRAISON":
+                det = sdata.get("delivery_details")
+                if not isinstance(det, dict) or det.get("delivery_mode") != "WITH_DELIVERY":
+                    sdata["delivery_details"] = {
+                        "delivery_mode": "WITH_DELIVERY",
+                        "delivery_cost_payer": "CLIENT",
+                        "delivery_schedule_type": "ON_CALL",
+                        "delivery_requested_at": None,
+                        "delivery_requested_display": tr("desks.order.delivery_on_call_short"),
+                        "delivery_address": str(sdata.get("delivery_address") or "").strip(),
+                        "note": "",
+                        "delivery_notes_text": " | ".join([
+                            tr("desks.order.btn_with_delivery"),
+                            tr("desks.order.delivery_payer_client"),
+                            tr("desks.order.delivery_on_call_short"),
+                        ]),
+                    }
+                    self._sync_delivery_bar_from_session(sid)
 
     def _sync_bond_type_from_session(self, sid: Optional[str] = None) -> None:
         target_sid = sid or getattr(self, "_active_session_id", None)
@@ -5122,7 +5142,26 @@ class OrderDeskWidget(QWidget):
         client_label = str(client_info.get("client_name") or "").strip() or tr("desks.order.client_walkin")
         deliv_phone = str(client_info.get("client_phone") or "").strip() or None
         deliv_det = sdata.get("delivery_details") or {}
-        deliv_mode = deliv_det.get("delivery_mode") or "WITHOUT_DELIVERY"
+        if bond_type == "BON_LIVRAISON":
+            deliv_mode = "WITH_DELIVERY"
+            if not isinstance(sdata.get("delivery_details"), dict) or deliv_det.get("delivery_mode") != "WITH_DELIVERY":
+                deliv_det = {
+                    "delivery_mode": "WITH_DELIVERY",
+                    "delivery_cost_payer": str(deliv_det.get("delivery_cost_payer") or "CLIENT").upper(),
+                    "delivery_schedule_type": str(deliv_det.get("delivery_schedule_type") or "ON_CALL").upper(),
+                    "delivery_requested_at": deliv_det.get("delivery_requested_at"),
+                    "delivery_notes_text": str(
+                        deliv_det.get("delivery_notes_text")
+                        or " | ".join([
+                            tr("desks.order.btn_with_delivery"),
+                            tr("desks.order.delivery_payer_client"),
+                            tr("desks.order.delivery_on_call_short"),
+                        ])
+                    ),
+                }
+                sdata["delivery_details"] = deliv_det
+        else:
+            deliv_mode = deliv_det.get("delivery_mode") or "WITHOUT_DELIVERY"
         explicit_deliv_addr = str(deliv_det.get("delivery_address") or "").strip()
         confirmed_deliv_addr = str(client_info.get("delivery_address") or "").strip()
         if deliv_mode == "WITH_DELIVERY":

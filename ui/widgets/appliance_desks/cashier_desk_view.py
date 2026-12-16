@@ -2482,11 +2482,29 @@ class CashierDeskWidget(QWidget):
             return str(self._selected_order.get("Bond_Type") or "BON_C").upper()
         return "BON_C"
 
+    def _ensure_livraison_delivery_mode(self, order_dict: Optional[Dict[str, Any]]) -> None:
+        """Rule: any PL (BON_LIVRAISON) order is automatically tagged WITH_DELIVERY (livraison)."""
+        if isinstance(order_dict, dict):
+            order_dict["Delivery_Mode"] = "WITH_DELIVERY"
+
     def _on_bon_mode_clicked(self, btn: QPushButton) -> None:
         if not self._selected_order:
             return
         code = str(btn.property("bon_mode_code") or "BON_C").upper()
         self._target_bond_type = code
+        if code == "BON_LIVRAISON":
+            self._ensure_livraison_delivery_mode(self._selected_order)
+        # Rule: any full amount in all cases is PC (BON_C).
+        # If switching from PC (which pre-fills full amount) to a non-PC mode while full amount is entered, reset cash to 0.
+        if code != "BON_C":
+            base_due = self._get_active_base_due()
+            w_ded = self._get_wallet_deduction()
+            cash_val = self._parse_cash_input()
+            if base_due > 0.01 and (cash_val + w_ded) >= (base_due - 0.01):
+                if hasattr(self, "txt_cash"):
+                    self.txt_cash.blockSignals(True)
+                    self.txt_cash.setText("0")
+                    self.txt_cash.blockSignals(False)
         self._refresh_selected_order_labels()
         self._update_action_buttons_for_order()
         self._recalculate_amounts()
@@ -2864,6 +2882,8 @@ class CashierDeskWidget(QWidget):
 
         self._selected_order = ord_item
         self._target_bond_type = str(ord_item.get("Bond_Type") or "BON_C").upper()
+        if self._target_bond_type == "BON_LIVRAISON":
+            self._ensure_livraison_delivery_mode(ord_item)
         cid = int(ord_item.get("Client_ID") or 1)
 
         if self.data_manager and hasattr(self.data_manager, "bonds"):
@@ -3549,6 +3569,18 @@ class CashierDeskWidget(QWidget):
         rem_after_payment = max(0.0, net_due - cash_val)
         self._remaining_after_payment = rem_after_payment
 
+        # Rule: any full amount in all cases on a pending bon is PC (BON_C).
+        if (
+            raw_st.upper() == "CONFIRMED_PENDING_PAYMENT"
+            and base_due > 0.01
+            and rem_after_payment <= 0.01
+            and self._effective_bond_type() != "BON_C"
+        ):
+            self._target_bond_type = "BON_C"
+            self._sync_bon_mode_strip()
+            self._refresh_selected_order_labels()
+            self._update_action_buttons_for_order()
+
         if hasattr(self, "lbl_total_montant"):
             self.lbl_total_montant.setText(f"{format_money(tot)} DA")
 
@@ -3583,6 +3615,8 @@ class CashierDeskWidget(QWidget):
             return
         bon_copy = dict(order_snapshot)
         bon_copy["Bond_Type"] = effective_bond_type
+        if effective_bond_type == "BON_LIVRAISON":
+            self._ensure_livraison_delivery_mode(bon_copy)
         bon_copy["Amount_Paid_So_Far"] = round(float(paid_amount), 2)
         bon_copy["Amount_Remaining_Credit"] = max(0.0, round(float(remaining_amount), 2))
         print_bon_directly(self.data_manager, bon_copy, parent_widget=self)
@@ -3620,6 +3654,16 @@ class CashierDeskWidget(QWidget):
             return
 
         pay_method = self.selected_payment_method()
+
+        # Rule: any full amount in all cases on a pending bon is PC (BON_C).
+        status_upper = str(order_snapshot.get("Status") or "").upper()
+        if (
+            status_upper == "CONFIRMED_PENDING_PAYMENT"
+            and tot > 0.01
+            and (cash_val + w_ded) >= (tot - 0.01)
+        ):
+            b_type = "BON_C"
+            self._target_bond_type = "BON_C"
 
         if b_type == "BON_VERSEMENT":
             if cash_val + w_ded <= 0:
@@ -3731,6 +3775,15 @@ class CashierDeskWidget(QWidget):
 
         dp_cash = self._parse_cash_input()
         dp_wallet = self._get_wallet_deduction()
+        status_upper = str(order_snapshot.get("Status") or "").upper()
+        if (
+            status_upper == "CONFIRMED_PENDING_PAYMENT"
+            and tot > 0.01
+            and (dp_cash + dp_wallet) >= (tot - 0.01)
+        ):
+            self._target_bond_type = "BON_C"
+            return self._finalize_bon_c()
+
         rem_credit = max(0.0, tot - dp_cash - dp_wallet)
 
         modal = AdminAuthModal(
@@ -3792,6 +3845,7 @@ class CashierDeskWidget(QWidget):
             return
 
         order_snapshot = dict(self._selected_order)
+        self._ensure_livraison_delivery_mode(order_snapshot)
         order_id = int(order_snapshot["Order_ID"])
         order_num = str(order_snapshot["Order_Number"])
         orig_type = str(order_snapshot.get("Bond_Type") or "BON_LIVRAISON").upper()
@@ -3822,6 +3876,9 @@ class CashierDeskWidget(QWidget):
                 )
             else:
                 tot_ttc = float(order_snapshot.get("Total_Amount_TTC") or 0.0)
+                if tot_ttc > 0.01 and (cash_val + w_ded) >= (tot_ttc - 0.01):
+                    self._target_bond_type = "BON_C"
+                    return self._finalize_bon_c()
                 if tot_ttc > 0.0 and (cash_val + w_ded) <= 0:
                     QMessageBox.warning(
                         self,
@@ -3886,6 +3943,7 @@ class CashierDeskWidget(QWidget):
             self._sync_cod_later_button_state()
             return
         order_snapshot = dict(self._selected_order)
+        self._ensure_livraison_delivery_mode(order_snapshot)
         order_id = int(order_snapshot["Order_ID"])
         order_num = str(order_snapshot["Order_Number"])
         orig_type = str(order_snapshot.get("Bond_Type") or "BON_LIVRAISON").upper()

@@ -93,12 +93,15 @@ class BondCaisseMixin:
             SET Bond_Type = %s,
                 Order_Number = %s,
                 Payment_Method_Requested = %s,
+                Delivery_Mode = CASE WHEN %s = 'BON_LIVRAISON' THEN 'WITH_DELIVERY' ELSE Delivery_Mode END,
                 Delivery_Notes = TRIM(CONCAT(COALESCE(Delivery_Notes, ''), %s)),
                 Updated_At = NOW()
             WHERE Order_ID = %s
             """,
-            (norm_target, new_order_num, new_pay_req, f" | {audit_tag}"[:250], int(order_row["Order_ID"])),
+            (norm_target, new_order_num, new_pay_req, norm_target, f" | {audit_tag}"[:250], int(order_row["Order_ID"])),
         )
+        if norm_target == "BON_LIVRAISON":
+            order_row["Delivery_Mode"] = "WITH_DELIVERY"
         order_row["Bond_Type"] = norm_target
         order_row["Order_Number"] = new_order_num
         order_row["Payment_Method_Requested"] = new_pay_req
@@ -876,7 +879,8 @@ class BondCaisseMixin:
             cursor.execute(
                 """
                 UPDATE Sales_Orders_Theoretical
-                SET Status = 'APPROVED_LIVRAISON_PENDING_DISPATCH'
+                SET Status = 'APPROVED_LIVRAISON_PENDING_DISPATCH',
+                    Delivery_Mode = 'WITH_DELIVERY'
                 WHERE Order_ID = %s
                 """,
                 (int(order_id),),

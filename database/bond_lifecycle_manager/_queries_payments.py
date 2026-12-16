@@ -46,7 +46,8 @@ class BondQueriesAndPaymentsMixin:
                         COALESCE(c.Current_Debt, 0.00) AS Current_Debt,
                         o.Bond_Type, o.Total_Amount_HT, o.Total_Amount_TTC,
                         o.Status, o.Payment_Method_Requested, o.Order_Date,
-                        o.Delivery_Address, o.Delivery_Phone,
+                        o.Delivery_Address, o.Delivery_Phone, o.Delivery_Notes,
+                        o.Delivery_Mode, o.Delivery_Cost_Payer,
                         i.Invoice_ID, i.Invoice_No,
                         COALESCE(i.Amount_Paid_Cash, 0.00) + COALESCE(i.Amount_Paid_Wallet, 0.00) AS Amount_Paid_So_Far,
                         CASE
