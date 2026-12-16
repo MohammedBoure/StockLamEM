@@ -261,7 +261,7 @@ class SupplierManager:
                             cursor.execute(
                                 """
                                 UPDATE POS_Cash_Sessions
-                                SET Expected_Cash = GREATEST(0.00, COALESCE(Expected_Cash, 0.00) - %s)
+                                SET Expected_Cash = COALESCE(Expected_Cash, 0.00) - %s
                                 WHERE Status = 'Open'
                                 ORDER BY Opened_At DESC, Cash_Session_ID DESC
                                 LIMIT 1

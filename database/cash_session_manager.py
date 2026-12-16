@@ -820,7 +820,7 @@ class CashSessionManager:
                     if session.get("Closing_Left_In_Caisse") is not None:
                         left = round(float(session.get("Closing_Left_In_Caisse") or 0.0), 2)
                     else:
-                        left = round(max(0.0, current_balance - ht), 2)
+                        left = round(current_balance - ht, 2)
                     result["hand_transfer_amount"] = ht
                     result["left_in_caisse"] = left
                 else:
@@ -841,8 +841,6 @@ class CashSessionManager:
     ) -> Tuple[bool, Dict[str, Any]]:
         """Opens the morning Caisse session with 0 DA or an initial change float (fond de caisse)."""
         amt = round(float(opening_amount or 0.0), 2)
-        if amt < 0:
-            return False, {"message": "Le fond de caisse initial ne peut pas être négatif."}
 
         if not terminal_id:
             terminals = self.get_terminals()
@@ -879,11 +877,9 @@ class CashSessionManager:
         status_before = self.get_daily_caisse_status()
         available = round(float(status_before.get("current_balance") or 0.0), 2)
         if left_in_caisse is None:
-            left = round(max(0.0, available - ht), 2)
+            left = round(available - ht, 2)
         else:
             left = round(float(left_in_caisse or 0.0), 2)
-            if left < 0:
-                return False, {"message": "Le solde laissé en caisse ne peut pas être négatif."}
 
         counted_total = round(ht + left, 2)
         cash_diff = round(counted_total - available, 2)

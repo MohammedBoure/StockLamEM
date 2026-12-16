@@ -841,7 +841,7 @@ class _CloseCaisseDialog(QDialog):
     def _on_hand_transfer_changed(self, val: float) -> None:
         if not self._manual_left_override:
             self.spn_left_in_caisse.blockSignals(True)
-            self.spn_left_in_caisse.setValue(max(0.0, round(self._available - float(val), 2)))
+            self.spn_left_in_caisse.setValue(round(self._available - float(val), 2))
             self.spn_left_in_caisse.blockSignals(False)
         self._update_diff_warning()
 

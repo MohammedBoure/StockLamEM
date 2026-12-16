@@ -1174,8 +1174,8 @@ class BondCaisseMixin:
                     cursor.execute(
                         """
                         UPDATE POS_Cash_Sessions
-                        SET Expected_Cash = GREATEST(0.00, COALESCE(Expected_Cash, 0.00) - %s),
-                            Expected_Card = GREATEST(0.00, COALESCE(Expected_Card, 0.00) - %s)
+                        SET Expected_Cash = COALESCE(Expected_Cash, 0.00) - %s,
+                            Expected_Card = COALESCE(Expected_Card, 0.00) - %s
                         WHERE Cash_Session_ID = %s
                         """,
                         (inv_cash_refund, paid_card, int(cs_id)),
