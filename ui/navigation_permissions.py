@@ -128,6 +128,16 @@ NAVIGATION_PERMISSION_FALLBACKS = {
         "tab_sav_irreparable",
         "tab_desk_sav",
     ),
+    "nav_bons": (
+        "nav_versement",
+        "nav_paiement_livraison",
+        "nav_credit",
+        "tab_clients",
+        "tab_desk_caisse",
+        "tab_desk_dispatch",
+        "CREDIT_INITIATE",
+        "CREDIT_ADMIN_AUTHORIZE",
+    ),
     "nav_versement": (
         "tab_clients",
         "tab_desk_caisse",

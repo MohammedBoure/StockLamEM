@@ -8,13 +8,15 @@ add & edit payment actions.
 import logging
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QEvent, QObject, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QDate, QEvent, QObject, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QBoxLayout,
     QButtonGroup,
+    QCheckBox,
     QComboBox,
+    QDateEdit,
     QDialog,
     QFrame,
     QGridLayout,
@@ -147,12 +149,14 @@ class BonPaymentsWorkspaceWidget(QWidget):
         add_button_key: Optional[str] = None,
         add_dialog_title_key: Optional[str] = None,
         manage_dialog_title_key: Optional[str] = None,
+        read_only: bool = False,
         parent: Optional[QWidget] = None,
     ):
         super().__init__(parent)
         self.data_manager = data_manager
         self.current_user = current_user or {}
         self.bond_type = (bond_type or "BON_VERSEMENT").strip().upper()
+        self.read_only = bool(read_only)
         self._title_text = title
         self._subtitle_text = subtitle
         self._icon_name = icon_name
@@ -322,8 +326,12 @@ class BonPaymentsWorkspaceWidget(QWidget):
 
         toolbar = QFrame()
         toolbar.setObjectName("ToolbarCard")
-        self._tb_lay = QBoxLayout(QBoxLayout.LeftToRight, toolbar)
-        self._tb_lay.setContentsMargins(12, 8, 12, 8)
+        tb_outer = QVBoxLayout(toolbar)
+        tb_outer.setContentsMargins(12, 8, 12, 8)
+        tb_outer.setSpacing(6)
+
+        self._tb_lay = QBoxLayout(QBoxLayout.LeftToRight)
+        self._tb_lay.setContentsMargins(0, 0, 0, 0)
         self._tb_lay.setSpacing(8)
 
         self.txt_search = QLineEdit()
@@ -361,6 +369,55 @@ class BonPaymentsWorkspaceWidget(QWidget):
         chips_row.addWidget(self.btn_filter_pending)
         chips_row.addWidget(self.btn_filter_paid)
         self._tb_lay.addLayout(chips_row)
+        tb_outer.addLayout(self._tb_lay)
+
+        date_row = QHBoxLayout()
+        date_row.setContentsMargins(0, 0, 0, 0)
+        date_row.setSpacing(6)
+
+        self.chk_date_filter = QCheckBox(tr("desks.caisse.recent_bons.filter_date_chk"))
+        self.chk_date_filter.setChecked(False)
+        self.chk_date_filter.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        self.chk_date_filter.toggled.connect(self._on_date_filter_toggled)
+        date_row.addWidget(self.chk_date_filter)
+
+        self.lbl_date_from = QLabel(tr("desks.caisse.recent_bons.filter_date_from"))
+        self.lbl_date_from.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #64748B;")
+        date_row.addWidget(self.lbl_date_from)
+
+        self.date_from = QDateEdit(QDate.currentDate().addDays(-30))
+        self.date_from.setCalendarPopup(True)
+        self.date_from.setDisplayFormat("yyyy-MM-dd")
+        self.date_from.setFixedHeight(32)
+        self.date_from.setEnabled(False)
+        self.date_from.dateChanged.connect(self._apply_filters)
+        date_row.addWidget(self.date_from)
+
+        self.lbl_date_to = QLabel(tr("desks.caisse.recent_bons.filter_date_to"))
+        self.lbl_date_to.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #64748B;")
+        date_row.addWidget(self.lbl_date_to)
+
+        self.date_to = QDateEdit(QDate.currentDate())
+        self.date_to.setCalendarPopup(True)
+        self.date_to.setDisplayFormat("yyyy-MM-dd")
+        self.date_to.setFixedHeight(32)
+        self.date_to.setEnabled(False)
+        self.date_to.dateChanged.connect(self._apply_filters)
+        date_row.addWidget(self.date_to)
+
+        date_row.addStretch(1)
+
+        self.btn_reset_filters = QPushButton(tr("versement.workspace.btn_empty_reset"))
+        self.btn_reset_filters.setFixedHeight(32)
+        self.btn_reset_filters.setCursor(Qt.PointingHandCursor)
+        self.btn_reset_filters.setStyleSheet(
+            "QPushButton { background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 6px; padding: 0 10px; font-size: 11.5px; font-weight: 600; color: #475569; }"
+            "QPushButton:hover { background: #F1F5F9; color: #0F172A; }"
+        )
+        self.btn_reset_filters.clicked.connect(self._reset_filters)
+        date_row.addWidget(self.btn_reset_filters)
+        tb_outer.addLayout(date_row)
+
         tc_lay.addWidget(toolbar)
 
         # 4. Bons Table
@@ -533,6 +590,11 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self.lbl_kpi_rem_title.setText(tr("versement.workspace.kpi_rem"))
 
         self.txt_search.setPlaceholderText(tr("versement.workspace.search_placeholder"))
+        if hasattr(self, "chk_date_filter"):
+            self.chk_date_filter.setText(tr("desks.caisse.recent_bons.filter_date_chk"))
+            self.lbl_date_from.setText(tr("desks.caisse.recent_bons.filter_date_from"))
+            self.lbl_date_to.setText(tr("desks.caisse.recent_bons.filter_date_to"))
+            self.btn_reset_filters.setText(tr("versement.workspace.btn_empty_reset"))
         col3_header = (
             tr("versement.workspace.col_transporter")
             if self.bond_type == "BON_LIVRAISON"
@@ -552,11 +614,15 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 tr("versement.workspace.col_actions"),
             ]
         )
+        if self.read_only:
+            self.bons_table.setColumnHidden(9, True)
         self._refresh_transporter_filter_options()
         self.es_title.setText(tr("versement.workspace.empty_title"))
         self.es_desc.setText(tr("versement.workspace.empty_desc"))
         self.btn_empty_reset.setText(tr("versement.workspace.btn_empty_reset"))
-        self.lbl_hints.setText(tr("versement.workspace.footer_hints"))
+        self.lbl_hints.setText("" if self.read_only else tr("versement.workspace.footer_hints"))
+        if self.read_only:
+            self.lbl_hints.setVisible(False)
 
         self._update_kpis()
         self._populate_table()
@@ -749,6 +815,13 @@ class BonPaymentsWorkspaceWidget(QWidget):
         combo.setCurrentIndex(idx if idx >= 0 else 0)
         combo.blockSignals(False)
 
+    def _on_date_filter_toggled(self, checked: bool) -> None:
+        if hasattr(self, "date_from"):
+            self.date_from.setEnabled(bool(checked))
+        if hasattr(self, "date_to"):
+            self.date_to.setEnabled(bool(checked))
+        self._apply_filters()
+
     def _reset_filters(self) -> None:
         self._active_status_filter = "ALL"
         if hasattr(self, "btn_filter_all"):
@@ -757,6 +830,8 @@ class BonPaymentsWorkspaceWidget(QWidget):
             self.txt_search.clear()
         if hasattr(self, "cbo_transporter_filter"):
             self.cbo_transporter_filter.setCurrentIndex(0)
+        if hasattr(self, "chk_date_filter"):
+            self.chk_date_filter.setChecked(False)
         self._apply_filters()
         if hasattr(self, "txt_search"):
             self.txt_search.setFocus()
@@ -786,6 +861,9 @@ class BonPaymentsWorkspaceWidget(QWidget):
         q = (self.txt_search.text() or "").strip().lower()
         sf = self._active_status_filter
         tf = self.cbo_transporter_filter.currentData() if hasattr(self, "cbo_transporter_filter") else "__ALL__"
+        use_date = bool(getattr(self, "chk_date_filter", None) and self.chk_date_filter.isChecked())
+        d_from = self.date_from.date().toString("yyyy-MM-dd") if use_date and hasattr(self, "date_from") else ""
+        d_to = self.date_to.date().toString("yyyy-MM-dd") if use_date and hasattr(self, "date_to") else ""
 
         filtered: List[Dict[str, Any]] = []
         for bon in self._all_bons:
@@ -799,6 +877,11 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 continue
             if sf == "PAID" and state != "PAID":
                 continue
+
+            if use_date:
+                bon_dt = str(bon.get("Order_Date") or bon.get("Invoice_Date") or "")[:10]
+                if not bon_dt or (d_from and bon_dt < d_from) or (d_to and bon_dt > d_to):
+                    continue
 
             if self.bond_type == "BON_LIVRAISON" and tf and tf != "__ALL__":
                 t_name = str(bon.get("Transporter_Name") or "").strip()
@@ -817,6 +900,8 @@ class BonPaymentsWorkspaceWidget(QWidget):
                         "Client_Name",
                         "Client_Phone",
                         "Delivery_Address",
+                        "Delivery_Phone",
+                        "Delivery_Notes",
                         "Transporter_Name",
                         "Transporter_Phone",
                     )
@@ -1007,123 +1092,34 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 item.setToolTip(row_tooltip)
 
             # Direct per-row action buttons: '+ <Versement>' and 'Modifier'
-            action_cell = QWidget()
-            action_cell.setStyleSheet("background: transparent;")
-            a_lay = QHBoxLayout(action_cell)
-            a_lay.setContentsMargins(4, 4, 4, 4)
-            a_lay.setSpacing(6)
-            a_lay.setAlignment(Qt.AlignVCenter)
+            if not self.read_only:
+                action_cell = QWidget()
+                action_cell.setStyleSheet("background: transparent;")
+                a_lay = QHBoxLayout(action_cell)
+                a_lay.setContentsMargins(4, 4, 4, 4)
+                a_lay.setSpacing(6)
+                a_lay.setAlignment(Qt.AlignVCenter)
 
-            add_btn_lbl = tr(self._add_button_key) if self._add_button_key else self._add_button_text
-            btn_add = QPushButton(tr("versement.workspace.btn_row_add_fmt", label=add_btn_lbl))
-            btn_add.setObjectName("btn_row_add")
-            btn_add.setFixedHeight(28)
-            btn_add.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            btn_add.setCursor(Qt.PointingHandCursor)
-            btn_add.setIcon(get_duotone_icon("payment_white", 16))
-            btn_add.setIconSize(QSize(14, 14))
-            btn_add.setEnabled(remaining > 0.01)
-            if remaining > 0.01:
-                btn_add.setToolTip(tr("versement.workspace.btn_row_add_tip_open"))
-            elif total_ttc > 0.0:
-                btn_add.setToolTip(tr("versement.workspace.btn_row_add_tip_paid"))
-            else:
-                btn_add.setToolTip(tr("versement.workspace.btn_row_add_tip_zero"))
-            btn_add.setStyleSheet(
-                """
-                QPushButton#btn_row_add {
-                    background-color: #0E7471;
-                    border: 1px solid #0E7471;
-                    border-radius: 5px;
-                    color: #FFFFFF;
-                    font-size: 11px;
-                    font-weight: 700;
-                    padding: 0px 10px;
-                    min-height: 26px;
-                    max-height: 26px;
-                }
-                QPushButton#btn_row_add:hover:enabled { background-color: #0A5C59; border-color: #0A5C59; }
-                QPushButton#btn_row_add:disabled {
-                    background-color: #F1F5F9;
-                    color: #475569;
-                    border: 1px solid #CBD5E1;
-                }
-                """
-            )
-            btn_add.clicked.connect(lambda _=False, b=bon: self.open_add_payment_for_bon(b))
-
-            btn_edit = QPushButton(tr("versement.workspace.btn_row_edit"))
-            btn_edit.setObjectName("btn_row_edit")
-            btn_edit.setFixedHeight(28)
-            btn_edit.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-            btn_edit.setCursor(Qt.PointingHandCursor)
-            btn_edit.setIcon(get_duotone_icon("edit", 14))
-            btn_edit.setIconSize(QSize(14, 14))
-            btn_edit.setToolTip(tr("versement.workspace.btn_row_edit_tip"))
-            btn_edit.setStyleSheet(
-                """
-                QPushButton#btn_row_edit {
-                    background-color: #FFFFFF;
-                    border: 1px solid #CBD5E1;
-                    border-radius: 5px;
-                    color: #334155;
-                    font-size: 11px;
-                    font-weight: 600;
-                    padding: 0px 10px;
-                    min-height: 26px;
-                    max-height: 26px;
-                }
-                QPushButton#btn_row_edit:hover {
-                    border-color: #94A3B8;
-                    color: #0F172A;
-                    background-color: #F8FAFC;
-                }
-                """
-            )
-            btn_edit.clicked.connect(lambda _=False, b=bon: self.open_manage_payments_for_bon(b))
-
-            btn_edit_products = QPushButton(tr("versement.workspace.btn_row_products"))
-            btn_edit_products.setObjectName("btn_row_edit_products")
-            btn_edit_products.setIcon(get_duotone_icon("box_product", 14))
-            btn_edit_products.setIconSize(QSize(14, 14))
-            btn_edit_products.setFixedHeight(28)
-            btn_edit_products.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-            btn_edit_products.setCursor(Qt.PointingHandCursor)
-            btn_edit_products.setToolTip(tr("versement.workspace.btn_row_products_tip"))
-            btn_edit_products.setStyleSheet(
-                """
-                QPushButton#btn_row_edit_products {
-                    background-color: #FFFFFF;
-                    border: 1px solid #0E7471;
-                    border-radius: 5px;
-                    color: #0E7471;
-                    font-size: 11px;
-                    font-weight: 700;
-                    padding: 0px 8px;
-                    min-height: 26px;
-                    max-height: 26px;
-                }
-                QPushButton#btn_row_edit_products:hover {
-                    background-color: #CCFBF1;
-                }
-                """
-            )
-            btn_edit_products.clicked.connect(lambda _=False, b=bon: self.open_edit_products_for_bon(b))
-
-            if self.bond_type == "BON_VERSEMENT" and total_ttc > 0.0 and remaining <= 0.01:
-                btn_pc_pdf = QPushButton(tr("versement.workspace.btn_row_pc_pdf"))
-                btn_pc_pdf.setObjectName("btn_row_pc_pdf")
-                btn_pc_pdf.setFixedHeight(28)
-                btn_pc_pdf.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-                btn_pc_pdf.setCursor(Qt.PointingHandCursor)
-                btn_pc_pdf.setIcon(get_duotone_icon("print_white", 14))
-                btn_pc_pdf.setIconSize(QSize(14, 14))
-                btn_pc_pdf.setToolTip(tr("versement.workspace.btn_row_pc_pdf_tip"))
-                btn_pc_pdf.setStyleSheet(
+                add_btn_lbl = tr(self._add_button_key) if self._add_button_key else self._add_button_text
+                btn_add = QPushButton(tr("versement.workspace.btn_row_add_fmt", label=add_btn_lbl))
+                btn_add.setObjectName("btn_row_add")
+                btn_add.setFixedHeight(28)
+                btn_add.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+                btn_add.setCursor(Qt.PointingHandCursor)
+                btn_add.setIcon(get_duotone_icon("payment_white", 16))
+                btn_add.setIconSize(QSize(14, 14))
+                btn_add.setEnabled(remaining > 0.01)
+                if remaining > 0.01:
+                    btn_add.setToolTip(tr("versement.workspace.btn_row_add_tip_open"))
+                elif total_ttc > 0.0:
+                    btn_add.setToolTip(tr("versement.workspace.btn_row_add_tip_paid"))
+                else:
+                    btn_add.setToolTip(tr("versement.workspace.btn_row_add_tip_zero"))
+                btn_add.setStyleSheet(
                     """
-                    QPushButton#btn_row_pc_pdf {
-                        background-color: #15803D;
-                        border: 1px solid #15803D;
+                    QPushButton#btn_row_add {
+                        background-color: #0E7471;
+                        border: 1px solid #0E7471;
                         border-radius: 5px;
                         color: #FFFFFF;
                         font-size: 11px;
@@ -1132,20 +1128,114 @@ class BonPaymentsWorkspaceWidget(QWidget):
                         min-height: 26px;
                         max-height: 26px;
                     }
-                    QPushButton#btn_row_pc_pdf:hover { background-color: #166534; border-color: #166534; }
+                    QPushButton#btn_row_add:hover:enabled { background-color: #0A5C59; border-color: #0A5C59; }
+                    QPushButton#btn_row_add:disabled {
+                        background-color: #F1F5F9;
+                        color: #475569;
+                        border: 1px solid #CBD5E1;
+                    }
                     """
                 )
-                btn_pc_pdf.clicked.connect(lambda _=False, b=bon: self.export_pc_pdf_for_bon(b))
-                a_lay.addWidget(btn_pc_pdf)
-            else:
-                a_lay.addWidget(btn_add)
-            a_lay.addWidget(btn_edit)
-            a_lay.addWidget(btn_edit_products)
-            self.bons_table.setCellWidget(row_idx, 9, action_cell)
+                btn_add.clicked.connect(lambda _=False, b=bon: self.open_add_payment_for_bon(b))
 
+                btn_edit = QPushButton(tr("versement.workspace.btn_row_edit"))
+                btn_edit.setObjectName("btn_row_edit")
+                btn_edit.setFixedHeight(28)
+                btn_edit.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+                btn_edit.setCursor(Qt.PointingHandCursor)
+                btn_edit.setIcon(get_duotone_icon("edit", 14))
+                btn_edit.setIconSize(QSize(14, 14))
+                btn_edit.setToolTip(tr("versement.workspace.btn_row_edit_tip"))
+                btn_edit.setStyleSheet(
+                    """
+                    QPushButton#btn_row_edit {
+                        background-color: #FFFFFF;
+                        border: 1px solid #CBD5E1;
+                        border-radius: 5px;
+                        color: #334155;
+                        font-size: 11px;
+                        font-weight: 600;
+                        padding: 0px 10px;
+                        min-height: 26px;
+                        max-height: 26px;
+                    }
+                    QPushButton#btn_row_edit:hover {
+                        border-color: #94A3B8;
+                        color: #0F172A;
+                        background-color: #F8FAFC;
+                    }
+                    """
+                )
+                btn_edit.clicked.connect(lambda _=False, b=bon: self.open_manage_payments_for_bon(b))
+
+                btn_edit_products = QPushButton(tr("versement.workspace.btn_row_products"))
+                btn_edit_products.setObjectName("btn_row_edit_products")
+                btn_edit_products.setIcon(get_duotone_icon("box_product", 14))
+                btn_edit_products.setIconSize(QSize(14, 14))
+                btn_edit_products.setFixedHeight(28)
+                btn_edit_products.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+                btn_edit_products.setCursor(Qt.PointingHandCursor)
+                btn_edit_products.setToolTip(tr("versement.workspace.btn_row_products_tip"))
+                btn_edit_products.setStyleSheet(
+                    """
+                    QPushButton#btn_row_edit_products {
+                        background-color: #FFFFFF;
+                        border: 1px solid #0E7471;
+                        border-radius: 5px;
+                        color: #0E7471;
+                        font-size: 11px;
+                        font-weight: 700;
+                        padding: 0px 8px;
+                        min-height: 26px;
+                        max-height: 26px;
+                    }
+                    QPushButton#btn_row_edit_products:hover {
+                        background-color: #CCFBF1;
+                    }
+                    """
+                )
+                btn_edit_products.clicked.connect(lambda _=False, b=bon: self.open_edit_products_for_bon(b))
+
+                if self.bond_type == "BON_VERSEMENT" and total_ttc > 0.0 and remaining <= 0.01:
+                    btn_pc_pdf = QPushButton(tr("versement.workspace.btn_row_pc_pdf"))
+                    btn_pc_pdf.setObjectName("btn_row_pc_pdf")
+                    btn_pc_pdf.setFixedHeight(28)
+                    btn_pc_pdf.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+                    btn_pc_pdf.setCursor(Qt.PointingHandCursor)
+                    btn_pc_pdf.setIcon(get_duotone_icon("print_white", 14))
+                    btn_pc_pdf.setIconSize(QSize(14, 14))
+                    btn_pc_pdf.setToolTip(tr("versement.workspace.btn_row_pc_pdf_tip"))
+                    btn_pc_pdf.setStyleSheet(
+                        """
+                        QPushButton#btn_row_pc_pdf {
+                            background-color: #15803D;
+                            border: 1px solid #15803D;
+                            border-radius: 5px;
+                            color: #FFFFFF;
+                            font-size: 11px;
+                            font-weight: 700;
+                            padding: 0px 10px;
+                            min-height: 26px;
+                            max-height: 26px;
+                        }
+                        QPushButton#btn_row_pc_pdf:hover { background-color: #166534; border-color: #166534; }
+                        """
+                    )
+                    btn_pc_pdf.clicked.connect(lambda _=False, b=bon: self.export_pc_pdf_for_bon(b))
+                    a_lay.addWidget(btn_pc_pdf)
+                else:
+                    a_lay.addWidget(btn_add)
+                a_lay.addWidget(btn_edit)
+                a_lay.addWidget(btn_edit_products)
+                self.bons_table.setCellWidget(row_idx, 9, action_cell)
+
+        if self.read_only:
+            self.bons_table.setColumnHidden(9, True)
         self._adjust_table_columns()
 
     def _on_row_double_clicked(self, row: int, _col: int) -> None:
+        if self.read_only:
+            return
         if 0 <= row < len(self._filtered_bons):
             self.open_manage_payments_for_bon(self._filtered_bons[row])
 

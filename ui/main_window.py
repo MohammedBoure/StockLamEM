@@ -81,9 +81,7 @@ class MainWindow(QMainWindow):
             2: "nav.procurement",
             3: "nav.inventory",
             14: "nav.bureaux",
-            17: "nav.versement",
-            18: "nav.paiement_livraison",
-            21: "nav.credit",
+            17: "nav.bons",
             19: "nav.treasury",
             20: "nav.decharges",
             15: "nav.sav",
@@ -94,9 +92,7 @@ class MainWindow(QMainWindow):
         self.nav_tooltip_keys = {
             14: "nav.tooltip_bureaux",
             15: "nav.tooltip_sav",
-            17: "nav.tooltip_versement",
-            18: "nav.tooltip_paiement_livraison",
-            21: "nav.tooltip_credit",
+            17: "nav.tooltip_bons",
             19: "nav.tooltip_treasury",
         }
         self.button_tooltips = {
@@ -154,9 +150,7 @@ class MainWindow(QMainWindow):
                 3: "nav_inventory",
                 7: "nav_history",
                 14: "nav_appliance_workflow",
-                17: "nav_versement",
-                18: "nav_paiement_livraison",
-                21: "nav_credit",
+                17: "nav_bons",
                 19: "nav_treasury",
                 20: "nav_decharges",
                 15: "nav_sav",
@@ -351,9 +345,7 @@ class MainWindow(QMainWindow):
             (2, tr("nav.procurement"), "procurement"),
             (3, tr("nav.inventory"), "inventory"),
             (14, tr("nav.bureaux"), "barcode_scan"),
-            (17, tr("nav.versement"), "kpi_wallet"),
-            (18, tr("nav.paiement_livraison"), "truck_delivery"),
-            (21, tr("nav.credit"), "shield_admin"),
+            (17, tr("nav.bons"), "kpi_wallet"),
             (19, tr("nav.treasury"), "treasury"),
             (20, tr("nav.decharges"), "return_arrow"),
             (15, tr("nav.sav"), "wrench_sav"),
@@ -579,9 +571,7 @@ class MainWindow(QMainWindow):
             2: "nav_procurement",
             3: "nav_inventory",
             14: "nav_appliance_workflow",
-            17: "nav_versement",
-            18: "nav_paiement_livraison",
-            21: "nav_credit",
+            17: "nav_bons",
             19: "nav_treasury",
             20: "nav_decharges",
             15: "nav_sav",
@@ -789,20 +779,10 @@ class MainWindow(QMainWindow):
             from .widgets.clients import ClientsTab
             widget = ClientsTab(self.data_manager)
 
-        # --- 17. Versement ---
+        # --- 17. Bons (Versement, Paiement Livraison, Crédit — Lecture Seule & Filtres) ---
         elif page_id == 17:
-            from .widgets.versement import VersementTab
-            widget = VersementTab(self.data_manager, current_user=self.current_user)
-
-        # --- 18. Paiement Livraison ---
-        elif page_id == 18:
-            from .widgets.paiement_livraison import PaiementLivraisonTab
-            widget = PaiementLivraisonTab(self.data_manager, current_user=self.current_user)
-
-        # --- 21. Crédit ---
-        elif page_id == 21:
-            from .widgets.credit import CreditTab
-            widget = CreditTab(self.data_manager, current_user=self.current_user)
+            from .widgets.bons import BonsHubTab
+            widget = BonsHubTab(self.data_manager, current_user=self.current_user)
 
         # --- 19. Trésorerie ---
         elif page_id == 19:
@@ -838,6 +818,15 @@ class MainWindow(QMainWindow):
             self.switch_page(4)
             return
 
+        # Redirect legacy page IDs (18 = Paiement Livraison, 21 = Crédit) into unified Bons hub (17)
+        target_bons_tab = None
+        if page_id == 18:
+            page_id = 17
+            target_bons_tab = "paiement_livraison"
+        elif page_id == 21:
+            page_id = 17
+            target_bons_tab = "credit"
+
         # خريطة لربط رقم الصفحة بمفتاح الصلاحية المطلوب
         mapping = {
             0: "nav_dashboard",
@@ -846,9 +835,7 @@ class MainWindow(QMainWindow):
             2: "nav_procurement",
             3: "nav_inventory",
             14: "nav_appliance_workflow",
-            17: "nav_versement",
-            18: "nav_paiement_livraison",
-            21: "nav_credit",
+            17: "nav_bons",
             19: "nav_treasury",
             20: "nav_decharges",
             15: "nav_sav",
@@ -862,6 +849,11 @@ class MainWindow(QMainWindow):
         if required_perm and not self.has_navigation_permission(required_perm):
             logging.warning(f"Unauthorized access attempt to page {page_id}")
             return
+
+        if target_bons_tab is not None:
+            hub = self.loaded_pages.get(17) or self._load_page(17)
+            if hub is not None and hasattr(hub, "select_tab_by_key"):
+                hub.select_tab_by_key(target_bons_tab)
 
         already_loaded = page_id in self.loaded_pages
         widget = self._load_page(page_id)

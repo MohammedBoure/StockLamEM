@@ -16,6 +16,7 @@ class VersementTab(BonPaymentsWorkspaceWidget):
         self,
         data_manager: Any = None,
         current_user: Optional[Dict[str, Any]] = None,
+        read_only: bool = False,
         parent: Optional[QWidget] = None,
     ):
         super().__init__(
@@ -33,5 +34,6 @@ class VersementTab(BonPaymentsWorkspaceWidget):
             add_button_key="versement.add_button_text",
             add_dialog_title_key="versement.add_dialog_title",
             manage_dialog_title_key="versement.manage_dialog_title",
+            read_only=read_only,
             parent=parent,
         )

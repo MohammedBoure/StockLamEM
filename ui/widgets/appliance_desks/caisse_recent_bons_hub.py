@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPushButton,
     QSizePolicy,
@@ -2116,7 +2117,7 @@ class CaisseRecentBonsHub(QWidget):
             it_st.setData(Qt.UserRole + 1, raw_st)
             self.table.setItem(row_idx, 8, it_st)
 
-            # 9. Direct 1-click Print + Admin Cancel/Refund buttons
+            # 9. Single unified Actions button opening all possible operations for this bon
             act_box = QWidget()
             act_box.setObjectName("RecentBonPrintCell")
             act_box.setStyleSheet("QWidget#RecentBonPrintCell { background: transparent; }")
@@ -2125,58 +2126,32 @@ class CaisseRecentBonsHub(QWidget):
             a_lay.setSpacing(4)
             a_lay.setAlignment(Qt.AlignCenter)
 
-            btn_p = QPushButton(tr("desks.caisse.recent_bons.btn_row_print"))
-            btn_p.setObjectName("BtnRecentBonRowPrint")
-            btn_p.setIcon(get_duotone_icon("print", 13))
-            btn_p.setIconSize(QSize(13, 13))
-            btn_p.setCursor(Qt.PointingHandCursor)
-            btn_p.setFixedHeight(30)
-            btn_p.setMinimumWidth(82)
-            btn_p.setStyleSheet("""
-                QPushButton#BtnRecentBonRowPrint {
+            btn_act = QPushButton(tr("desks.caisse.recent_bons.btn_row_actions"))
+            btn_act.setObjectName("BtnRecentBonRowActions")
+            btn_act.setCursor(Qt.PointingHandCursor)
+            btn_act.setFixedHeight(30)
+            btn_act.setMinimumWidth(104)
+            btn_act.setStyleSheet("""
+                QPushButton#BtnRecentBonRowActions {
                     background-color: #F0FDFA;
                     color: #0F766E;
                     border: 1.5px solid #0E7471;
                     border-radius: 6px;
-                    padding: 0 8px;
-                    font-size: 11px;
+                    padding: 0 10px;
+                    font-size: 11.5px;
                     font-weight: 700;
                 }
-                QPushButton#BtnRecentBonRowPrint:hover {
+                QPushButton#BtnRecentBonRowActions:hover {
                     background-color: #0E7471;
                     color: #FFFFFF;
                 }
-                QPushButton#BtnRecentBonRowPrint:pressed {
+                QPushButton#BtnRecentBonRowActions:pressed {
                     background-color: #0A5C59;
                     color: #FFFFFF;
                 }
             """)
-            btn_p.clicked.connect(lambda _=False, b=bon: self._print_bon(b))
-            a_lay.addWidget(btn_p)
-
-            if raw_st != "CANCELLED" and bon.get("Order_ID"):
-                btn_cancel = QPushButton()
-                btn_cancel.setObjectName("BtnRecentBonRowCancel")
-                btn_cancel.setIcon(get_duotone_icon("trash", 13))
-                btn_cancel.setIconSize(QSize(13, 13))
-                btn_cancel.setCursor(Qt.PointingHandCursor)
-                btn_cancel.setFixedSize(32, 30)
-                btn_cancel.setToolTip(tr("desks.caisse.recent_bons.btn_cancel_refund_tip"))
-                btn_cancel.setStyleSheet("""
-                    QPushButton#BtnRecentBonRowCancel {
-                        background-color: #FEF2F2;
-                        color: #DC2626;
-                        border: 1px solid #FCA5A5;
-                        border-radius: 6px;
-                        padding: 0px;
-                    }
-                    QPushButton#BtnRecentBonRowCancel:hover {
-                        background-color: #FEE2E2;
-                        border-color: #DC2626;
-                    }
-                """)
-                btn_cancel.clicked.connect(lambda _=False, b=bon: self._cancel_and_refund_bon(b))
-                a_lay.addWidget(btn_cancel)
+            btn_act.clicked.connect(lambda _=False, b=bon, btn=btn_act: self._open_bon_actions_menu(b, btn))
+            a_lay.addWidget(btn_act)
 
             self.table.setCellWidget(row_idx, 9, act_box)
 
@@ -2263,6 +2238,174 @@ class CaisseRecentBonsHub(QWidget):
                 p.refresh_queue()
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
+
+    def _normalize_bon_payload(self, bon: Dict[str, Any]) -> Dict[str, Any]:
+        payload = dict(bon or {})
+        paid = float(payload.get("Amount_Paid_So_Far") if payload.get("Amount_Paid_So_Far") is not None else (payload.get("Total_Paid") or 0.0))
+        tot = float(payload.get("Total_Amount_TTC") or 0.0)
+        rem = float(
+            payload.get("Amount_Remaining_Credit")
+            if payload.get("Amount_Remaining_Credit") is not None
+            else (payload.get("Remaining_Amount") if payload.get("Remaining_Amount") is not None else max(0.0, tot - paid))
+        )
+        payload["Amount_Paid_So_Far"] = paid
+        payload["Total_Paid"] = paid
+        payload["Amount_Remaining_Credit"] = rem
+        payload["Remaining_Amount"] = rem
+        return payload
+
+    def _after_bon_mutated(self) -> None:
+        self.refresh_bons()
+        self.refresh_caisse_status()
+        p = self.parent()
+        if p is not None and hasattr(p, "refresh_queue"):
+            p.refresh_queue()
+
+    def _open_bon_actions_menu(self, bon: Dict[str, Any], anchor_btn: QPushButton) -> None:
+        """Opens a unified contextual menu listing all possible operations for the selected bon."""
+        b_norm = self._normalize_bon_payload(bon)
+        btype = str(b_norm.get("Bond_Type") or "BON_C").upper()
+        raw_st = str(b_norm.get("Status") or "").upper()
+        tot = float(b_norm.get("Total_Amount_TTC") or 0.0)
+        rem = float(b_norm.get("Amount_Remaining_Credit") or 0.0)
+        has_oid = bool(b_norm.get("Order_ID"))
+        not_cancelled = (raw_st != "CANCELLED") and has_oid
+
+        menu = QMenu(self)
+        menu.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        menu.setStyleSheet("""
+            QMenu {
+                background-color: #FFFFFF;
+                border: 1px solid #CBD5E1;
+                border-radius: 8px;
+                padding: 4px;
+                font-size: 12px;
+                color: #0F172A;
+            }
+            QMenu::item {
+                padding: 7px 14px;
+                border-radius: 5px;
+                font-weight: 600;
+            }
+            QMenu::item:selected {
+                background-color: #E6F4F1;
+                color: #0F766E;
+            }
+            QMenu::separator {
+                height: 1px;
+                background: #E2E8F0;
+                margin: 4px 8px;
+            }
+        """)
+
+        # 1. Print & PDF actions
+        act_print = menu.addAction(get_duotone_icon("print", 14), tr("desks.caisse.recent_bons.act_print"))
+        act_print.triggered.connect(lambda _=False, b=b_norm: self._print_bon(b))
+
+        act_pdf = menu.addAction(get_duotone_icon("print", 14), tr("desks.caisse.recent_bons.act_pdf"))
+        act_pdf.triggered.connect(lambda _=False, b=b_norm: export_order_bon_to_pdf(self.data_manager, b, parent_widget=self))
+
+        if btype == "BON_VERSEMENT" and tot > 0.0 and rem <= 0.01:
+            act_pc_pdf = menu.addAction(get_duotone_icon("print", 14), tr("desks.caisse.recent_bons.act_pc_pdf"))
+            act_pc_pdf.triggered.connect(lambda _=False, b=b_norm: self._export_bon_pc_pdf(b))
+
+        if callable(self._on_view_articles_cb):
+            act_items = menu.addAction(get_duotone_icon("box_product", 14), tr("desks.caisse.recent_bons.act_view_items"))
+            act_items.triggered.connect(lambda _=False, b=b_norm: self._on_view_articles_cb(b))
+
+        # 2. Write / Payment / Product Edit actions (centralized in Caisse)
+        if not_cancelled:
+            menu.addSeparator()
+            if rem > 0.01 or btype in ("BON_VERSEMENT", "BON_LIVRAISON", "BON_CREDIT"):
+                act_add_pay = menu.addAction(get_duotone_icon("kpi_wallet", 14), tr("desks.caisse.recent_bons.act_add_payment"))
+                act_add_pay.setEnabled(rem > 0.01)
+                act_add_pay.triggered.connect(lambda _=False, b=b_norm: self._add_payment_to_bon(b))
+
+            act_manage_pay = menu.addAction(get_duotone_icon("edit", 14), tr("desks.caisse.recent_bons.act_manage_payments"))
+            act_manage_pay.triggered.connect(lambda _=False, b=b_norm: self._manage_bon_payments(b))
+
+            act_edit_prod = menu.addAction(get_duotone_icon("box_product", 14), tr("desks.caisse.recent_bons.act_edit_products"))
+            act_edit_prod.triggered.connect(lambda _=False, b=b_norm: self._edit_bon_products(b))
+
+            menu.addSeparator()
+            act_cancel = menu.addAction(get_duotone_icon("trash", 14), tr("desks.caisse.recent_bons.act_cancel_refund"))
+            act_cancel.triggered.connect(lambda _=False, b=b_norm: self._cancel_and_refund_bon(b))
+
+        pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
+        menu.exec(pos)
+
+    def _add_payment_to_bon(self, bon: Dict[str, Any]) -> None:
+        from ui.widgets.versement.bon_payments_dialogs import BonPaymentAddDialog
+
+        btype = str(bon.get("Bond_Type") or "BON_VERSEMENT").upper()
+        title_map = {
+            "BON_VERSEMENT": tr("versement.add_dialog_title"),
+            "BON_LIVRAISON": tr("paiement_livraison.add_dialog_title"),
+            "BON_CREDIT": tr("credit.add_dialog_title"),
+        }
+        dlg = BonPaymentAddDialog(
+            data_manager=self.data_manager,
+            bon_data=bon,
+            current_user=getattr(self.data_manager, "current_user", None) or {},
+            dialog_title=title_map.get(btype, tr("versement.add_dialog_title")),
+            parent=self,
+        )
+        if dlg.exec() == QDialog.Accepted:
+            self._after_bon_mutated()
+            res = getattr(dlg, "result_data", None) or {}
+            if (
+                btype == "BON_VERSEMENT"
+                and float(res.get("remaining_amount") if res.get("remaining_amount") is not None else 1.0) <= 0.01
+            ):
+                reply = QMessageBox.question(
+                    self,
+                    tr("versement.workspace.msg_pc_title"),
+                    tr("versement.workspace.msg_pc_body", order_ref=bon.get("Order_Number") or bon.get("Order_ID")),
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.Yes,
+                )
+                if reply == QMessageBox.Yes:
+                    self._export_bon_pc_pdf(bon)
+
+    def _manage_bon_payments(self, bon: Dict[str, Any]) -> None:
+        from ui.widgets.versement.bon_payments_dialogs import BonPaymentsManageDialog
+
+        order_id = int(bon.get("Order_ID") or 0)
+        if not order_id:
+            return
+        btype = str(bon.get("Bond_Type") or "BON_VERSEMENT").upper()
+        title_map = {
+            "BON_VERSEMENT": tr("versement.manage_dialog_title"),
+            "BON_LIVRAISON": tr("paiement_livraison.manage_dialog_title"),
+            "BON_CREDIT": tr("credit.manage_dialog_title"),
+        }
+        dlg = BonPaymentsManageDialog(
+            data_manager=self.data_manager,
+            order_id=order_id,
+            current_user=getattr(self.data_manager, "current_user", None) or {},
+            dialog_title=title_map.get(btype, tr("versement.manage_dialog_title")),
+            parent=self,
+        )
+        dlg.exec()
+        if getattr(dlg, "has_changes", False):
+            self._after_bon_mutated()
+
+    def _edit_bon_products(self, bon: Dict[str, Any]) -> None:
+        from ui.widgets.versement.bon_products_edit_dialog import BonProductsEditDialog
+
+        dlg = BonProductsEditDialog(
+            data_manager=self.data_manager,
+            bon_data=bon,
+            current_user=getattr(self.data_manager, "current_user", None) or {},
+            parent=self,
+        )
+        if dlg.exec() == QDialog.Accepted:
+            self._after_bon_mutated()
+
+    def _export_bon_pc_pdf(self, bon: Dict[str, Any]) -> None:
+        pc_payload = dict(bon or {})
+        pc_payload["Bond_Type"] = "BON_C"
+        export_order_bon_to_pdf(self.data_manager, pc_payload, parent_widget=self)
 
     def _print_bon(self, bon: Dict[str, Any]) -> None:
         print_bon_directly(self.data_manager, bon, parent_widget=self)

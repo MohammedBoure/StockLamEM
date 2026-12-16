@@ -16,6 +16,7 @@ class CreditTab(BonPaymentsWorkspaceWidget):
         self,
         data_manager: Any = None,
         current_user: Optional[Dict[str, Any]] = None,
+        read_only: bool = False,
         parent: Optional[QWidget] = None,
     ):
         super().__init__(
@@ -33,5 +34,6 @@ class CreditTab(BonPaymentsWorkspaceWidget):
             add_button_key="credit.add_button_text",
             add_dialog_title_key="credit.add_dialog_title",
             manage_dialog_title_key="credit.manage_dialog_title",
+            read_only=read_only,
             parent=parent,
         )
