@@ -1115,6 +1115,24 @@ SCHEMA_QUERIES = [
         Is_Active BOOLEAN NOT NULL DEFAULT TRUE,
         Updated_At DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;""",
+    """CREATE TABLE IF NOT EXISTS Client_Bon_Sequences (
+        Client_Key INT NOT NULL PRIMARY KEY,
+        Last_Seq INT UNSIGNED NOT NULL DEFAULT 0,
+        Updated_At DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;""",
+    """CREATE TABLE IF NOT EXISTS Bon_History_Log (
+        History_ID BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        Order_ID INT UNSIGNED NOT NULL,
+        Order_Number VARCHAR(64) NULL,
+        Event_Type VARCHAR(64) NOT NULL,
+        Old_Value TEXT NULL,
+        New_Value TEXT NULL,
+        Summary TEXT NULL,
+        User_ID INT UNSIGNED NULL,
+        User_Name VARCHAR(120) NULL,
+        Created_At DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_bon_hist_order (Order_ID, Created_At)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;""",
 ]
 
 INDEX_QUERIES = [

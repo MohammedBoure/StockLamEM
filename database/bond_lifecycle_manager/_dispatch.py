@@ -920,6 +920,17 @@ class BondDispatchMixin:
                         (next_status, int(order_id)),
                     )
 
+                self.log_bon_event(
+                    cursor,
+                    order_id=int(order_id),
+                    order_number=order_row.get("Order_Number"),
+                    event_type="DISPATCHED",
+                    old_value=str(order_row.get("Status") or ""),
+                    new_value=f"{next_status} ({exit_num})",
+                    summary=f"Sortie Magasin {exit_num} : {len(items_to_dispatch)} article(s)" + (f" • Transporteur: {t_name}" if t_name else ""),
+                    user_id=storekeeper_user_id,
+                )
+
                 conn.commit()
                 return {
                     "success": True,
@@ -1127,6 +1138,17 @@ class BondDispatchMixin:
                 WHERE Order_ID = %s
                 """,
                 (reason_clean[:255], int(order_id)),
+            )
+
+            self.log_bon_event(
+                cursor,
+                order_id=int(order_id),
+                order_number=order_num,
+                event_type="DISPATCH_CANCELLED",
+                old_value=str(order.get("Status") or ""),
+                new_value="CANCELLED",
+                summary=f"Annulation sortie + retour {returned_units} u. • Remb.: {refunded_amount} DA ({reason_clean})",
+                user_id=actor_uid,
             )
 
             conn.commit()

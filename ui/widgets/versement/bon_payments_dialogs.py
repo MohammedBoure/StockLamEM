@@ -913,14 +913,45 @@ class BonPaymentsManageDialog(QDialog):
             a_lay.setContentsMargins(6, 4, 6, 4)
             a_lay.setSpacing(6)
             a_lay.setAlignment(Qt.AlignCenter)
-            lbl_locked = QLabel(tr("versement.manage_dialog.lbl_locked"))
-            lbl_locked.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748B;")
-            a_lay.addWidget(lbl_locked)
+
+            if entry.get("editable"):
+                btn_ed = QPushButton()
+                btn_ed.setIcon(get_duotone_icon("edit", 14))
+                btn_ed.setIconSize(QSize(14, 14))
+                btn_ed.setFixedSize(28, 28)
+                btn_ed.setCursor(Qt.PointingHandCursor)
+                btn_ed.setToolTip(tr("common.edit"))
+                btn_ed.setStyleSheet(
+                    "QPushButton { background:#EFF6FF; border:1px solid #BFDBFE; border-radius:5px; }"
+                    "QPushButton:hover { background:#DBEAFE; }"
+                )
+                btn_ed.clicked.connect(lambda _=False, e=entry: self._start_inline_edit(e))
+                a_lay.addWidget(btn_ed)
+
+            if entry.get("deletable") and entry.get("payment_id"):
+                btn_rm = QPushButton()
+                btn_rm.setIcon(get_duotone_icon("trash", 14))
+                btn_rm.setIconSize(QSize(14, 14))
+                btn_rm.setFixedSize(28, 28)
+                btn_rm.setCursor(Qt.PointingHandCursor)
+                btn_rm.setToolTip(tr("common.delete"))
+                btn_rm.setStyleSheet(
+                    "QPushButton { background:#FEF2F2; border:1px solid #FECACA; border-radius:5px; }"
+                    "QPushButton:hover { background:#FEE2E2; }"
+                )
+                btn_rm.clicked.connect(lambda _=False, pid=int(entry["payment_id"]): self._delete_payment(pid))
+                a_lay.addWidget(btn_rm)
+
+            if not entry.get("editable") and not entry.get("deletable"):
+                lbl_locked = QLabel("—")
+                lbl_locked.setStyleSheet("font-size: 11px; font-weight: 700; color: #94A3B8;")
+                a_lay.addWidget(lbl_locked)
+
             self.table.setCellWidget(row_idx, 5, action_cell)
 
     def _on_row_double_clicked(self, row: int, _col: int) -> None:
-        # Video 10: Payments are immutable once recorded; double-clicking does not open inline edit.
-        return
+        if 0 <= row < len(self._payments) and self._payments[row].get("editable"):
+            self._start_inline_edit(self._payments[row])
 
     def _start_inline_edit(self, entry: Dict[str, Any]) -> None:
         self._editing_entry = dict(entry)
@@ -950,6 +981,7 @@ class BonPaymentsManageDialog(QDialog):
         new_method = str(self.edit_method.currentData() or self.edit_method.currentText() or "Cash")
         new_date = self.edit_date.date().toString("yyyy-MM-dd")
         new_notes = self.edit_notes.text().strip()
+        uid = int(self.current_user.get("User_ID") or 1)
 
         try:
             self._bonds_mgr.update_bon_payment(
@@ -960,6 +992,7 @@ class BonPaymentsManageDialog(QDialog):
                 payment_method=new_method,
                 payment_date=new_date,
                 notes=new_notes,
+                user_id=uid,
             )
             self.has_changes = True
             self._hide_inline_edit()
@@ -978,8 +1011,9 @@ class BonPaymentsManageDialog(QDialog):
         )
         if confirm != QMessageBox.Yes:
             return
+        uid = int(self.current_user.get("User_ID") or 1)
         try:
-            self._bonds_mgr.delete_bon_payment(self.order_id, int(payment_id))
+            self._bonds_mgr.delete_bon_payment(self.order_id, int(payment_id), user_id=uid)
             self.has_changes = True
             self._hide_inline_edit()
             self.refresh_data()

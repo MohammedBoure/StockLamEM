@@ -3070,11 +3070,11 @@ class CashierDeskWidget(QWidget):
             """)
             return
 
-        first_char = raw[0]
-        is_comptant = first_char == "1" or raw.upper().startswith(("PC-", "1-PC", "BC-", "1-BC"))
-        is_credit = first_char == "2" or raw.upper().startswith(("CR-", "2-CR", "BCR-", "2-BCR"))
-        is_livraison = first_char == "3" or raw.upper().startswith(("PL-", "3-PL", "BLV-", "3-BLV"))
-        is_versement = first_char == "4" or raw.upper().startswith(("VER-", "4-VER", "VRS-", "4-VRS"))
+        up = raw.upper()
+        is_comptant = up == "1" or up.startswith(("PC-", "1-PC", "BC-", "1-BC"))
+        is_credit = up == "2" or up.startswith(("CR-", "2-CR", "BCR-", "2-BCR"))
+        is_livraison = up == "3" or up.startswith(("PL-", "3-PL", "BLV-", "3-BLV"))
+        is_versement = up == "4" or up.startswith(("VER-", "4-VER", "VRS-", "4-VRS"))
 
         if is_comptant:
             self.lbl_scan_type_badge.setText(tr("desks.caisse.desk.badge_type_1"))
@@ -3158,13 +3158,13 @@ class CashierDeskWidget(QWidget):
             if not q:
                 show = True
             elif q == "1":
-                show = b_type == "BON_C" or ord_num.startswith("1") or ord_num.startswith("BC-")
+                show = b_type == "BON_C" or ("1" in ord_num) or ord_num.startswith("BC-")
             elif q == "2":
-                show = b_type == "BON_CREDIT" or ord_num.startswith("2") or ord_num.startswith("BCR-")
+                show = b_type == "BON_CREDIT" or ("2" in ord_num) or ord_num.startswith("BCR-")
             elif q == "3":
-                show = b_type == "BON_LIVRAISON" or ord_num.startswith("3") or ord_num.startswith("BLV-")
+                show = b_type == "BON_LIVRAISON" or ("3" in ord_num) or ord_num.startswith("BLV-")
             elif q == "4":
-                show = b_type == "BON_VERSEMENT" or ord_num.startswith("4") or ord_num.startswith("VRS-")
+                show = b_type == "BON_VERSEMENT" or ("4" in ord_num) or ord_num.startswith("VRS-")
             else:
                 line_codes = " ".join(
                     f"{ln.get('Barcode', '')} {ln.get('Manuf_Cat_No', '')}"

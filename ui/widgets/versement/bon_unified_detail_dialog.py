@@ -1,0 +1,1139 @@
+# -*- coding: utf-8 -*-
+"""
+Unified 3-Tab Bon Card Dialog (`BonUnifiedDetailDialog`)
+Consolidates into a single clean workspace:
+  Tab 1: Produits, Client & Livraison (full unrestricted editing across all states)
+  Tab 2: Argent & Paiements (explicit +Encaisser, -Rembourser Caisse, Surplus -> Avoir, manage installments)
+  Tab 3: Historique Complet (full chronological audit trail from Bon_History_Log)
+"""
+
+import logging
+from decimal import Decimal
+from typing import Any, Dict, List, Optional
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QAbstractSpinBox,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDoubleSpinBox,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from i18n import get_translator, is_rtl, tr
+from ui.formatting import format_money_ltr
+from ui.icons import get_duotone_icon
+from ui.theme_tokens import fit_dialog_to_screen
+from ui.widgets.flow_layout import FlowLayout
+from .bon_money_choice_dialog import BonMoneyChoiceDialog
+from .bon_payments_dialogs import BonPaymentAddDialog, BonPaymentsManageDialog, _resolve_bonds_manager
+
+logger = logging.getLogger("StockLam.UI.BonUnifiedDetailDialog")
+
+
+class BonUnifiedDetailDialog(QDialog):
+    """Unified 3-Tab Card for any Bon (Order, Caisse, Dispatch, Money, History)."""
+
+    def __init__(
+        self,
+        data_manager: Any,
+        bon_data: Dict[str, Any],
+        current_user: Optional[Dict[str, Any]] = None,
+        read_only: bool = False,
+        initial_tab: int = 0,
+        parent: Optional[QWidget] = None,
+    ):
+        super().__init__(parent)
+        self.data_manager = data_manager
+        self._bonds_mgr = _resolve_bonds_manager(data_manager)
+        self.bon_data = dict(bon_data or {})
+        self.current_user = current_user or (getattr(data_manager, "current_user", None) or {})
+        self.order_id = int(self.bon_data.get("Order_ID") or 0)
+        self.read_only = bool(read_only)
+        self._initial_tab = max(0, min(2, int(initial_tab)))
+        self.has_changes = False
+        self.was_deleted = False
+
+        self._order_full: Dict[str, Any] = {}
+        self._pay_summary: Dict[str, Any] = {}
+        self._payments: List[Dict[str, Any]] = []
+        self._history_rows: List[Dict[str, Any]] = []
+        self._catalog_items: List[Dict[str, Any]] = []
+        self._filtered_catalog: List[Dict[str, Any]] = []
+        self._bon_lines: List[Dict[str, Any]] = []
+        self._clients_list: List[Dict[str, Any]] = []
+
+        self._total_paid = 0.0
+        self._ord_num = str(self.bon_data.get("Order_Number") or f"#{self.order_id}")
+
+        self.setModal(True)
+        self.resize(1140, 720)
+        self.setMinimumSize(760, 500)
+
+        self._load_catalog_and_clients()
+        self._init_ui()
+        self._reload_bon_state()
+        self.tabs.setCurrentIndex(self._initial_tab)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+        fit_dialog_to_screen(self, center=True)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        fit_dialog_to_screen(self, center=True)
+
+    # ------------------------------------------------------------------
+    # Data Loading
+    # ------------------------------------------------------------------
+    def _load_catalog_and_clients(self) -> None:
+        if not self.data_manager:
+            return
+        if not self.read_only:
+            try:
+                if hasattr(self.data_manager, "serials") and hasattr(self.data_manager.serials, "get_order_desk_catalog_with_availability"):
+                    self._catalog_items = list(self.data_manager.serials.get_order_desk_catalog_with_availability() or [])
+                elif hasattr(self.data_manager, "inventory") and hasattr(self.data_manager.inventory, "get_all_products_summary"):
+                    self._catalog_items = list(self.data_manager.inventory.get_all_products_summary() or [])
+            except Exception as err:
+                logger.warning(f"Catalog load skipped: {err}")
+        try:
+            if hasattr(self.data_manager, "clients") and hasattr(self.data_manager.clients, "get_all_clients"):
+                self._clients_list = list(self.data_manager.clients.get_all_clients() or [])
+        except Exception as err:
+            logger.warning(f"Clients load skipped: {err}")
+
+    def _reload_bon_state(self) -> None:
+        if self._bonds_mgr and self.order_id:
+            try:
+                fetched = self._bonds_mgr.get_order_by_id(self.order_id)
+                if isinstance(fetched, dict):
+                    self._order_full = fetched
+            except Exception as err:
+                logger.error(f"Error loading order #{self.order_id}: {err}")
+            try:
+                pdata = self._bonds_mgr.get_bon_payments(self.order_id) or {}
+                self._pay_summary = dict(pdata.get("bon") or {})
+                self._payments = list(pdata.get("payments") or [])
+            except Exception as err:
+                logger.error(f"Error loading payments #{self.order_id}: {err}")
+            try:
+                if hasattr(self._bonds_mgr, "get_bon_history"):
+                    self._history_rows = list(self._bonds_mgr.get_bon_history(self.order_id) or [])
+            except Exception as err:
+                logger.error(f"Error loading history #{self.order_id}: {err}")
+
+        if not self._order_full:
+            self._order_full = dict(self.bon_data)
+
+        self._ord_num = str(self._order_full.get("Order_Number") or self.bon_data.get("Order_Number") or f"#{self.order_id}")
+        self._total_paid = float(
+            self._pay_summary.get("Total_Paid")
+            if self._pay_summary.get("Total_Paid") is not None
+            else (
+                self._order_full.get("Amount_Paid_So_Far")
+                or self.bon_data.get("Total_Paid")
+                or self.bon_data.get("Amount_Paid_So_Far")
+                or 0.0
+            )
+        )
+
+        # Populate editable lines
+        raw_lines = self._order_full.get("lines") or []
+        if not raw_lines and self._bonds_mgr and hasattr(self._bonds_mgr, "get_order_lines") and self.order_id:
+            try:
+                raw_lines = self._bonds_mgr.get_order_lines(self.order_id) or []
+            except Exception:
+                raw_lines = []
+        self._bon_lines = []
+        for ln in raw_lines:
+            self._bon_lines.append(
+                {
+                    "product_id": int(ln.get("Product_ID") or 0),
+                    "name": str(ln.get("Product_Name") or f"Produit #{ln.get('Product_ID', '')}"),
+                    "brand": str(ln.get("Brand_Mark") or ""),
+                    "color": str(ln.get("Color_Finish") or ln.get("Requested_Color") or ""),
+                    "barcode": str(ln.get("Barcode") or ""),
+                    "quantity": max(1, int(ln.get("Quantity_Ordered") or 1)),
+                    "dispatched": int(ln.get("Quantity_Dispatched") or 0),
+                    "unit_price_ttc": float(ln.get("Unit_Price_TTC") or 0.0),
+                }
+            )
+
+        # Populate client & delivery controls
+        cur_cid = int(self._order_full.get("Client_ID") or self.bon_data.get("Client_ID") or 0)
+        if hasattr(self, "cmb_client"):
+            self.cmb_client.blockSignals(True)
+            idx = self.cmb_client.findData(cur_cid)
+            if idx < 0 and cur_cid > 0:
+                cname = str(self._order_full.get("Client_Name") or f"Client #{cur_cid}")
+                self.cmb_client.addItem(f"{cname} (#{cur_cid})", cur_cid)
+                idx = self.cmb_client.findData(cur_cid)
+            self.cmb_client.setCurrentIndex(max(0, idx))
+            self.cmb_client.blockSignals(False)
+
+        if hasattr(self, "chk_delivery"):
+            dmode = str(self._order_full.get("Delivery_Mode") or "").upper()
+            btype = str(self._order_full.get("Bond_Type") or "").upper()
+            self.chk_delivery.setChecked(dmode == "WITH_DELIVERY" or btype == "BON_LIVRAISON")
+            self.txt_deliv_addr.setText(str(self._order_full.get("Delivery_Address") or ""))
+            self.txt_deliv_phone.setText(str(self._order_full.get("Delivery_Phone") or ""))
+            self.txt_deliv_notes.setText(str(self._order_full.get("Delivery_Notes") or ""))
+
+        self._refresh_header_badges()
+        self._filter_catalog()
+        self._rebuild_lines_table()
+        self._render_money_tab()
+        self._render_history_tab()
+
+    # ------------------------------------------------------------------
+    # UI Construction
+    # ------------------------------------------------------------------
+    def _init_ui(self) -> None:
+        self.setObjectName("BonUnifiedDetailDialog")
+        self.setStyleSheet(
+            """
+            QDialog#BonUnifiedDetailDialog { background-color: #F8FAFC; color: #0F172A; }
+            QFrame#UnifiedCard { background-color: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; }
+            QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
+                background-color: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 6px;
+                padding: 4px 8px; color: #0F172A; font-size: 12px; font-weight: 600;
+            }
+            QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
+                border: 1.5px solid #0E7471;
+            }
+            QTabWidget::pane { border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; top: -1px; }
+            QTabBar::tab {
+                background: #E2E8F0; color: #475569; padding: 9px 18px; margin-right: 4px;
+                border-top-left-radius: 8px; border-top-right-radius: 8px;
+                font-size: 12.5px; font-weight: 700;
+            }
+            QTabBar::tab:selected { background: #FFFFFF; color: #0E7471; border-bottom: 2px solid #0E7471; }
+            QTableWidget {
+                background: #FFFFFF; alternate-background-color: #F8FAFC;
+                border: 1px solid #E2E8F0; border-radius: 6px; gridline-color: #F1F5F9;
+            }
+            QTableWidget QHeaderView::section {
+                background: #F8FAFC; color: #334155; font-weight: 700; font-size: 11.5px;
+                border: none; border-bottom: 2px solid #0E7471; padding: 6px 8px;
+            }
+            """
+        )
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
+
+        # Header Card
+        hdr = QFrame()
+        hdr.setObjectName("UnifiedCard")
+        hdr_lay = FlowLayout(margin=12, h_spacing=14, v_spacing=8)
+
+        self.lbl_bon_title = QLabel()
+        self.lbl_bon_title.setStyleSheet("font-size: 16px; font-weight: 900; color: #0E7471;")
+        hdr_lay.addWidget(self.lbl_bon_title)
+
+        self.lbl_client_hdr = QLabel()
+        self.lbl_client_hdr.setStyleSheet("font-size: 13px; font-weight: 700; color: #1E293B;")
+        hdr_lay.addWidget(self.lbl_client_hdr)
+
+        self.lbl_pay_badge = QLabel()
+        self.lbl_pay_badge.setStyleSheet("padding: 4px 10px; border-radius: 10px; font-size: 11.5px; font-weight: 800;")
+        hdr_lay.addWidget(self.lbl_pay_badge)
+
+        self.lbl_stock_badge = QLabel()
+        self.lbl_stock_badge.setStyleSheet("padding: 4px 10px; border-radius: 10px; font-size: 11.5px; font-weight: 800;")
+        hdr_lay.addWidget(self.lbl_stock_badge)
+
+        hdr.setLayout(hdr_lay)
+        root.addWidget(hdr)
+
+        # 3-Tab Body
+        self.tabs = QTabWidget()
+        self.tab_products = self._build_products_tab()
+        self.tab_money = self._build_money_tab()
+        self.tab_history = self._build_history_tab()
+        self.tabs.addTab(self.tab_products, "")
+        self.tabs.addTab(self.tab_money, "")
+        self.tabs.addTab(self.tab_history, "")
+        root.addWidget(self.tabs, 1)
+
+        # Footer Bar
+        foot = QHBoxLayout()
+        foot.setSpacing(8)
+
+        self.btn_print = QPushButton()
+        self.btn_print.setIcon(get_duotone_icon("printer", 15))
+        self.btn_print.setFixedHeight(36)
+        self.btn_print.setCursor(Qt.PointingHandCursor)
+        self.btn_print.clicked.connect(self._print_bon)
+        foot.addWidget(self.btn_print)
+
+        self.btn_pdf = QPushButton()
+        self.btn_pdf.setIcon(get_duotone_icon("pdf_file", 15))
+        self.btn_pdf.setFixedHeight(36)
+        self.btn_pdf.setCursor(Qt.PointingHandCursor)
+        self.btn_pdf.clicked.connect(self._export_pdf)
+        foot.addWidget(self.btn_pdf)
+
+        self.btn_delete_bon = QPushButton()
+        self.btn_delete_bon.setIcon(get_duotone_icon("trash", 15))
+        self.btn_delete_bon.setFixedHeight(36)
+        self.btn_delete_bon.setCursor(Qt.PointingHandCursor)
+        self.btn_delete_bon.setStyleSheet(
+            "QPushButton { background:#FEF2F2; color:#DC2626; border:1px solid #FCA5A5; border-radius:7px; padding:0 14px; font-weight:700; }"
+            "QPushButton:hover { background:#FEE2E2; border-color:#DC2626; }"
+        )
+        self.btn_delete_bon.clicked.connect(self._delete_bon)
+        self.btn_delete_bon.setVisible(not self.read_only)
+        foot.addWidget(self.btn_delete_bon)
+
+        foot.addStretch()
+
+        self.btn_close = QPushButton()
+        self.btn_close.setFixedHeight(36)
+        self.btn_close.setCursor(Qt.PointingHandCursor)
+        self.btn_close.setStyleSheet(
+            "QPushButton { background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; border-radius:7px; padding:0 18px; font-weight:700; }"
+            "QPushButton:hover { background:#F1F5F9; }"
+        )
+        self.btn_close.clicked.connect(self.accept)
+        foot.addWidget(self.btn_close)
+        root.addLayout(foot)
+
+    # ------------------------------------------------------------------
+    # Tab 1: Products, Client & Delivery
+    # ------------------------------------------------------------------
+    def _build_products_tab(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setSpacing(10)
+
+        # Top Bar: Client + Delivery Meta
+        meta_frame = QFrame()
+        meta_frame.setStyleSheet("QFrame { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; }")
+        m_lay = FlowLayout(margin=10, h_spacing=10, v_spacing=8)
+
+        self.lbl_client_sel = QLabel()
+        self.lbl_client_sel.setStyleSheet("font-weight:700; color:#334155;")
+        m_lay.addWidget(self.lbl_client_sel)
+
+        self.cmb_client = QComboBox()
+        self.cmb_client.setEditable(True)
+        self.cmb_client.setInsertPolicy(QComboBox.NoInsert)
+        self.cmb_client.setMinimumWidth(230)
+        self.cmb_client.setFixedHeight(34)
+        self.cmb_client.addItem("Client Comptoir (0)", 1)
+        for cl in self._clients_list:
+            cid = int(cl.get("Client_ID") or 0)
+            if cid <= 0:
+                continue
+            cname = str(cl.get("Client_Name") or "")
+            cph = str(cl.get("Phone") or "").strip()
+            lbl = f"{cname} ({cph})" if cph else cname
+            if cid != 1 or cname.lower() != "client comptoir":
+                self.cmb_client.addItem(f"{lbl} [#{cid}]", cid)
+        self.cmb_client.setEnabled(not self.read_only)
+        m_lay.addWidget(self.cmb_client)
+
+        self.chk_delivery = QCheckBox()
+        self.chk_delivery.setEnabled(not self.read_only)
+        m_lay.addWidget(self.chk_delivery)
+
+        self.txt_deliv_addr = QLineEdit()
+        self.txt_deliv_addr.setFixedHeight(34)
+        self.txt_deliv_addr.setMinimumWidth(180)
+        self.txt_deliv_addr.setReadOnly(self.read_only)
+        m_lay.addWidget(self.txt_deliv_addr)
+
+        self.txt_deliv_phone = QLineEdit()
+        self.txt_deliv_phone.setFixedHeight(34)
+        self.txt_deliv_phone.setMaximumWidth(140)
+        self.txt_deliv_phone.setReadOnly(self.read_only)
+        m_lay.addWidget(self.txt_deliv_phone)
+
+        self.txt_deliv_notes = QLineEdit()
+        self.txt_deliv_notes.setFixedHeight(34)
+        self.txt_deliv_notes.setMinimumWidth(160)
+        self.txt_deliv_notes.setReadOnly(self.read_only)
+        m_lay.addWidget(self.txt_deliv_notes)
+
+        meta_frame.setLayout(m_lay)
+        lay.addWidget(meta_frame)
+
+        # Splitter: Left Catalog (hidden in read_only), Right Lines
+        splitter = QSplitter(Qt.Horizontal)
+        splitter.setChildrenCollapsible(False)
+
+        self.left_cat_panel = QFrame()
+        l_lay = QVBoxLayout(self.left_cat_panel)
+        l_lay.setContentsMargins(0, 0, 6, 0)
+        l_lay.setSpacing(6)
+
+        self.txt_cat_search = QLineEdit()
+        self.txt_cat_search.setFixedHeight(36)
+        self.txt_cat_search.setClearButtonEnabled(True)
+        self.txt_cat_search.textChanged.connect(self._filter_catalog)
+        l_lay.addWidget(self.txt_cat_search)
+
+        self.cat_table = QTableWidget(0, 4)
+        self.cat_table.verticalHeader().setVisible(False)
+        self.cat_table.verticalHeader().setDefaultSectionSize(40)
+        self.cat_table.setAlternatingRowColors(True)
+        self.cat_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.cat_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.cat_table.doubleClicked.connect(self._on_catalog_double_click)
+        ch = self.cat_table.horizontalHeader()
+        ch.setSectionResizeMode(0, QHeaderView.Stretch)
+        ch.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        ch.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        ch.setSectionResizeMode(3, QHeaderView.Fixed)
+        self.cat_table.setColumnWidth(3, 84)
+        l_lay.addWidget(self.cat_table, 1)
+        self.left_cat_panel.setVisible(not self.read_only)
+        splitter.addWidget(self.left_cat_panel)
+
+        right_panel = QFrame()
+        r_lay = QVBoxLayout(right_panel)
+        r_lay.setContentsMargins(6 if not self.read_only else 0, 0, 0, 0)
+        r_lay.setSpacing(8)
+
+        self.lines_table = QTableWidget(0, 6 if not self.read_only else 5)
+        self.lines_table.verticalHeader().setVisible(False)
+        self.lines_table.verticalHeader().setDefaultSectionSize(44)
+        self.lines_table.setAlternatingRowColors(True)
+        self.lines_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.lines_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        lh = self.lines_table.horizontalHeader()
+        lh.setSectionResizeMode(0, QHeaderView.Stretch)
+        lh.setSectionResizeMode(1, QHeaderView.Fixed)
+        self.lines_table.setColumnWidth(1, 86)
+        lh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        lh.setSectionResizeMode(3, QHeaderView.Fixed)
+        self.lines_table.setColumnWidth(3, 120)
+        lh.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        if not self.read_only:
+            lh.setSectionResizeMode(5, QHeaderView.Fixed)
+            self.lines_table.setColumnWidth(5, 52)
+        r_lay.addWidget(self.lines_table, 1)
+
+        save_bar = QHBoxLayout()
+        self.lbl_edit_totals = QLabel()
+        self.lbl_edit_totals.setStyleSheet("font-size: 13px; font-weight: 800; color: #0F172A;")
+        save_bar.addWidget(self.lbl_edit_totals)
+        save_bar.addStretch()
+
+        self.btn_save_products = QPushButton()
+        self.btn_save_products.setIcon(get_duotone_icon("check", 15))
+        self.btn_save_products.setFixedHeight(38)
+        self.btn_save_products.setCursor(Qt.PointingHandCursor)
+        self.btn_save_products.setStyleSheet(
+            "QPushButton { background:#0E7471; color:#FFFFFF; border:none; border-radius:7px; padding:0 18px; font-weight:700; }"
+            "QPushButton:hover { background:#0A5C59; }"
+        )
+        self.btn_save_products.clicked.connect(self._save_products_changes)
+        self.btn_save_products.setVisible(not self.read_only)
+        save_bar.addWidget(self.btn_save_products)
+        r_lay.addLayout(save_bar)
+
+        splitter.addWidget(right_panel)
+        splitter.setStretchFactor(0, 4)
+        splitter.setStretchFactor(1, 5)
+        lay.addWidget(splitter, 1)
+        return w
+
+    # ------------------------------------------------------------------
+    # Tab 2: Money & Payments
+    # ------------------------------------------------------------------
+    def _build_money_tab(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setSpacing(10)
+
+        # KPI Strip
+        kpi_row = QHBoxLayout()
+        kpi_row.setSpacing(10)
+
+        self.lbl_m_total = QLabel()
+        self.lbl_m_paid = QLabel()
+        self.lbl_m_balance = QLabel()
+        for lbl, bg, fg in (
+            (self.lbl_m_total, "#F1F5F9", "#0F172A"),
+            (self.lbl_m_paid, "#ECFDF5", "#15803D"),
+            (self.lbl_m_balance, "#FEF3C7", "#B45309"),
+        ):
+            lbl.setAlignment(Qt.AlignCenter)
+            lbl.setStyleSheet(
+                f"background:{bg}; color:{fg}; border:1px solid #E2E8F0; border-radius:8px; padding:10px; font-size:13.5px; font-weight:800;"
+            )
+            kpi_row.addWidget(lbl, 1)
+        lay.addLayout(kpi_row)
+
+        # Explicit Manual Financial Actions
+        act_row = FlowLayout(margin=0, h_spacing=8, v_spacing=8)
+        self.btn_add_cash = QPushButton()
+        self.btn_add_cash.setIcon(get_duotone_icon("payment_white", 15))
+        self.btn_add_cash.setFixedHeight(36)
+        self.btn_add_cash.setCursor(Qt.PointingHandCursor)
+        self.btn_add_cash.setStyleSheet(
+            "QPushButton { background:#0E7471; color:#FFFFFF; border:none; border-radius:7px; padding:0 14px; font-weight:700; }"
+            "QPushButton:hover { background:#0A5C59; }"
+        )
+        self.btn_add_cash.clicked.connect(self._on_add_payment)
+        act_row.addWidget(self.btn_add_cash)
+
+        self.btn_refund_caisse = QPushButton()
+        self.btn_refund_caisse.setIcon(get_duotone_icon("wallet_out", 15))
+        self.btn_refund_caisse.setFixedHeight(36)
+        self.btn_refund_caisse.setCursor(Qt.PointingHandCursor)
+        self.btn_refund_caisse.setStyleSheet(
+            "QPushButton { background:#FEF2F2; color:#B91C1C; border:1px solid #FCA5A5; border-radius:7px; padding:0 14px; font-weight:700; }"
+            "QPushButton:hover { background:#FEE2E2; }"
+        )
+        self.btn_refund_caisse.clicked.connect(lambda: self._on_manual_money_adjustment("REFUND_CAISSE"))
+        act_row.addWidget(self.btn_refund_caisse)
+
+        self.btn_to_avoir = QPushButton()
+        self.btn_to_avoir.setIcon(get_duotone_icon("wallet", 15))
+        self.btn_to_avoir.setFixedHeight(36)
+        self.btn_to_avoir.setCursor(Qt.PointingHandCursor)
+        self.btn_to_avoir.setStyleSheet(
+            "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1px solid #93C5FD; border-radius:7px; padding:0 14px; font-weight:700; }"
+            "QPushButton:hover { background:#DBEAFE; }"
+        )
+        self.btn_to_avoir.clicked.connect(lambda: self._on_manual_money_adjustment("CLIENT_AVOIR"))
+        act_row.addWidget(self.btn_to_avoir)
+
+        self.btn_manage_pay_full = QPushButton()
+        self.btn_manage_pay_full.setIcon(get_duotone_icon("edit", 15))
+        self.btn_manage_pay_full.setFixedHeight(36)
+        self.btn_manage_pay_full.setCursor(Qt.PointingHandCursor)
+        self.btn_manage_pay_full.clicked.connect(self._on_manage_payments_dialog)
+        act_row.addWidget(self.btn_manage_pay_full)
+
+        act_wrap = QWidget()
+        act_wrap.setLayout(act_row)
+        act_wrap.setVisible(not self.read_only)
+        lay.addWidget(act_wrap)
+
+        self.money_table = QTableWidget(0, 5)
+        self.money_table.verticalHeader().setVisible(False)
+        self.money_table.verticalHeader().setDefaultSectionSize(40)
+        self.money_table.setAlternatingRowColors(True)
+        self.money_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        mh = self.money_table.horizontalHeader()
+        mh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        mh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        mh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        mh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        mh.setSectionResizeMode(4, QHeaderView.Stretch)
+        lay.addWidget(self.money_table, 1)
+        return w
+
+    # ------------------------------------------------------------------
+    # Tab 3: Complete History
+    # ------------------------------------------------------------------
+    def _build_history_tab(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setSpacing(8)
+
+        top = QHBoxLayout()
+        self.lbl_hist_sub = QLabel()
+        self.lbl_hist_sub.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #475569;")
+        top.addWidget(self.lbl_hist_sub)
+        top.addStretch()
+        self.btn_hist_refresh = QPushButton()
+        self.btn_hist_refresh.setIcon(get_duotone_icon("refresh", 14))
+        self.btn_hist_refresh.setFixedHeight(32)
+        self.btn_hist_refresh.clicked.connect(self._reload_bon_state)
+        top.addWidget(self.btn_hist_refresh)
+        lay.addLayout(top)
+
+        self.hist_table = QTableWidget(0, 6)
+        self.hist_table.verticalHeader().setVisible(False)
+        self.hist_table.verticalHeader().setDefaultSectionSize(42)
+        self.hist_table.setAlternatingRowColors(True)
+        self.hist_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.hist_table.setWordWrap(True)
+        hh = self.hist_table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(5, QHeaderView.Stretch)
+        lay.addWidget(self.hist_table, 1)
+        return w
+
+    # ------------------------------------------------------------------
+    # Rendering & Retranslation
+    # ------------------------------------------------------------------
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.caisse.unified.card_window_title", order_num=self._ord_num))
+        self.tabs.setTabText(0, tr("desks.caisse.unified.tab_products"))
+        self.tabs.setTabText(1, tr("desks.caisse.unified.tab_money"))
+        self.tabs.setTabText(2, tr("desks.caisse.unified.tab_history"))
+
+        self.lbl_client_sel.setText(tr("desks.caisse.unified.lbl_client"))
+        self.chk_delivery.setText(tr("desks.caisse.unified.chk_delivery"))
+        self.txt_deliv_addr.setPlaceholderText(tr("desks.caisse.unified.ph_deliv_addr"))
+        self.txt_deliv_phone.setPlaceholderText(tr("desks.caisse.unified.ph_deliv_phone"))
+        self.txt_deliv_notes.setPlaceholderText(tr("desks.caisse.unified.ph_deliv_notes"))
+        self.txt_cat_search.setPlaceholderText(tr("versement.products_dialog.search_placeholder"))
+
+        self.cat_table.setHorizontalHeaderLabels([
+            tr("versement.products_dialog.col_product"),
+            tr("versement.products_dialog.col_ref"),
+            tr("versement.products_dialog.col_stock"),
+            "",
+        ])
+        line_hdrs = [
+            tr("versement.products_dialog.col_line_product"),
+            tr("versement.products_dialog.col_qty"),
+            tr("desks.caisse.unified.col_dispatched"),
+            tr("versement.products_dialog.col_unit_price"),
+            tr("versement.products_dialog.col_line_total"),
+        ]
+        if not self.read_only:
+            line_hdrs.append(tr("versement.products_dialog.col_remove"))
+        self.lines_table.setHorizontalHeaderLabels(line_hdrs)
+
+        self.btn_save_products.setText(tr("desks.caisse.unified.btn_save_changes"))
+        self.btn_add_cash.setText(tr("desks.caisse.unified.btn_add_cash"))
+        self.btn_refund_caisse.setText(tr("desks.caisse.unified.btn_refund_caisse"))
+        self.btn_to_avoir.setText(tr("desks.caisse.unified.btn_to_avoir"))
+        self.btn_manage_pay_full.setText(tr("desks.caisse.recent_bons.act_manage_payments"))
+
+        self.money_table.setHorizontalHeaderLabels([
+            tr("versement.manage_dialog.col_date"),
+            tr("versement.manage_dialog.col_source"),
+            tr("versement.manage_dialog.col_mode"),
+            tr("versement.manage_dialog.col_amount"),
+            tr("versement.manage_dialog.col_notes"),
+        ])
+        self.lbl_hist_sub.setText(tr("desks.caisse.unified.hist_subtitle"))
+        self.btn_hist_refresh.setText(tr("common.refresh"))
+        self.hist_table.setHorizontalHeaderLabels([
+            tr("desks.caisse.unified.hcol_date"),
+            tr("desks.caisse.unified.hcol_user"),
+            tr("desks.caisse.unified.hcol_event"),
+            tr("desks.caisse.unified.hcol_old"),
+            tr("desks.caisse.unified.hcol_new"),
+            tr("desks.caisse.unified.hcol_summary"),
+        ])
+        self.btn_print.setText(tr("desks.caisse.recent_bons.btn_row_print"))
+        self.btn_pdf.setText(tr("desks.caisse.recent_bons.btn_save_pdf"))
+        self.btn_delete_bon.setText(tr("desks.caisse.recent_bons.act_cancel_refund"))
+        self.btn_close.setText(tr("common.close"))
+
+        self._refresh_header_badges()
+        self._update_edit_totals()
+        self._render_money_tab()
+        self._render_history_tab()
+
+    def _refresh_header_badges(self) -> None:
+        self.lbl_bon_title.setText(f"Bon {self._ord_num}")
+        cname = str(self._order_full.get("Client_Name") or self.bon_data.get("Client_Name") or "Client Comptoir")
+        cphone = str(self._order_full.get("Client_Phone") or self.bon_data.get("Client_Phone") or "").strip()
+        self.lbl_client_hdr.setText(f"{cname} ({cphone})" if cphone else cname)
+
+        tot = float(self._order_full.get("Total_Amount_TTC") or self.bon_data.get("Total_Amount_TTC") or 0.0)
+        rem = max(0.0, round(tot - self._total_paid, 2))
+        surplus = max(0.0, round(self._total_paid - tot, 2))
+        if surplus > 0.01:
+            p_txt = tr("desks.caisse.unified.badge_surplus", amount=format_money_ltr(surplus))
+            p_css = "background:#DCFCE7; color:#15803D; border:1px solid #86EFAC; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        elif rem <= 0.01 and tot > 0.0:
+            p_txt = tr("desks.caisse.unified.badge_paid")
+            p_css = "background:#DCFCE7; color:#15803D; border:1px solid #86EFAC; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        elif self._total_paid > 0.01:
+            p_txt = tr("desks.caisse.unified.badge_partial", rem=format_money_ltr(rem))
+            p_css = "background:#FEF3C7; color:#B45309; border:1px solid #FDE68A; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        else:
+            p_txt = tr("desks.caisse.unified.badge_unpaid")
+            p_css = "background:#FEE2E2; color:#B91C1C; border:1px solid #FCA5A5; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        self.lbl_pay_badge.setText(p_txt)
+        self.lbl_pay_badge.setStyleSheet(p_css)
+
+        q_ord = sum(int(ln.get("quantity") or 0) for ln in self._bon_lines)
+        q_disp = sum(int(ln.get("dispatched") or 0) for ln in self._bon_lines)
+        st_up = str(self._order_full.get("Status") or "").upper()
+        if st_up == "CANCELLED":
+            s_txt = tr("desks.caisse.unified.stock_cancelled")
+            s_css = "background:#F1F5F9; color:#64748B; border:1px solid #CBD5E1; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        elif q_ord > 0 and q_disp >= q_ord:
+            s_txt = tr("desks.caisse.unified.stock_dispatched")
+            s_css = "background:#CCFBF1; color:#0F766E; border:1px solid #99F6E4; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        elif q_disp > 0 or st_up == "PARTIALLY_DISPATCHED":
+            s_txt = tr("desks.caisse.unified.stock_partial", disp=q_disp, tot=q_ord)
+            s_css = "background:#FEF3C7; color:#B45309; border:1px solid #FDE68A; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        else:
+            s_txt = tr("desks.caisse.unified.stock_pending")
+            s_css = "background:#E0F2FE; color:#0369A1; border:1px solid #BAE6FD; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        self.lbl_stock_badge.setText(s_txt)
+        self.lbl_stock_badge.setStyleSheet(s_css)
+
+    # ------------------------------------------------------------------
+    # Catalog & Line Editing
+    # ------------------------------------------------------------------
+    def _filter_catalog(self) -> None:
+        if not hasattr(self, "cat_table"):
+            return
+        q = self.txt_cat_search.text().strip().lower()
+        res: List[Dict[str, Any]] = []
+        for p in self._catalog_items:
+            if q:
+                hay = " ".join([
+                    str(p.get("Product_Name") or ""),
+                    str(p.get("Manuf_Cat_No") or ""),
+                    str(p.get("Barcode") or ""),
+                    str(p.get("Brand_Mark") or ""),
+                    str(p.get("Color_Finish") or ""),
+                ]).lower()
+                if q not in hay:
+                    continue
+            res.append(p)
+        self._filtered_catalog = res[:80]
+        self.cat_table.setRowCount(0)
+        for row_idx, p in enumerate(self._filtered_catalog):
+            self.cat_table.insertRow(row_idx)
+            it_name = QTableWidgetItem(str(p.get("Product_Name") or ""))
+            self.cat_table.setItem(row_idx, 0, it_name)
+
+            ref_c = str(p.get("Manuf_Cat_No") or p.get("Barcode") or "—")
+            it_ref = QTableWidgetItem(ref_c)
+            it_ref.setTextAlignment(Qt.AlignCenter)
+            self.cat_table.setItem(row_idx, 1, it_ref)
+
+            avail = int(p.get("Available_Theoretical_Qty") if p.get("Available_Theoretical_Qty") is not None else (p.get("Physical_Stock_Qty") or 0))
+            phys_q = int(p.get("Physical_Stock_Qty") or 0)
+            it_stk = QTableWidgetItem(str(avail))
+            it_stk.setTextAlignment(Qt.AlignCenter)
+            it_stk.setForeground(QColor("#15803D" if avail > 0 else ("#D97706" if phys_q > 0 else "#DC2626")))
+            self.cat_table.setItem(row_idx, 2, it_stk)
+
+            btn_add = QPushButton("+")
+            btn_add.setFixedSize(64, 28)
+            btn_add.setEnabled((avail > 0 or phys_q > 0) and not self.read_only)
+            btn_add.setCursor(Qt.PointingHandCursor)
+            btn_add.setStyleSheet(
+                "QPushButton { background:#CCFBF1; color:#0F766E; border:1px solid #99F6E4; border-radius:5px; font-weight:800; }"
+                "QPushButton:hover:enabled { background:#0F766E; color:#FFFFFF; }"
+            )
+            btn_add.clicked.connect(lambda _=False, prod=p: self._add_product(prod))
+            wrap = QWidget()
+            hl = QHBoxLayout(wrap)
+            hl.setContentsMargins(2, 2, 2, 2)
+            hl.setAlignment(Qt.AlignCenter)
+            hl.addWidget(btn_add)
+            self.cat_table.setCellWidget(row_idx, 3, wrap)
+
+    def _on_catalog_double_click(self, index) -> None:
+        if self.read_only:
+            return
+        r = index.row()
+        if 0 <= r < len(self._filtered_catalog):
+            self._add_product(self._filtered_catalog[r])
+
+    def _add_product(self, prod: Dict[str, Any]) -> None:
+        if self.read_only:
+            return
+        avail = int(prod.get("Available_Theoretical_Qty") if prod.get("Available_Theoretical_Qty") is not None else (prod.get("Physical_Stock_Qty") or 0))
+        phys_q = int(prod.get("Physical_Stock_Qty") or 0)
+        if avail <= 0 and phys_q <= 0:
+            return
+        pid = int(prod.get("Product_ID") or 0)
+        if pid <= 0:
+            return
+        for ln in self._bon_lines:
+            if ln["product_id"] == pid:
+                ln["quantity"] += 1
+                self._rebuild_lines_table()
+                return
+        raw_pr = prod.get("Retail_Selling_Price_TTC") or prod.get("Unit_Price_TTC") or prod.get("Selling_Price") or 0.0
+        self._bon_lines.append(
+            {
+                "product_id": pid,
+                "name": str(prod.get("Product_Name") or f"Produit #{pid}"),
+                "brand": str(prod.get("Brand_Mark") or ""),
+                "color": str(prod.get("Color_Finish") or ""),
+                "barcode": str(prod.get("Barcode") or ""),
+                "quantity": 1,
+                "dispatched": 0,
+                "unit_price_ttc": float(raw_pr),
+            }
+        )
+        self._rebuild_lines_table()
+
+    def _rebuild_lines_table(self) -> None:
+        if not hasattr(self, "lines_table"):
+            return
+        self.lines_table.setRowCount(0)
+        bold = QFont("Segoe UI", 9, QFont.Bold)
+        for idx, ln in enumerate(self._bon_lines):
+            self.lines_table.insertRow(idx)
+            it_n = QTableWidgetItem(ln["name"])
+            it_n.setFont(bold)
+            self.lines_table.setItem(idx, 0, it_n)
+
+            if self.read_only:
+                it_q = QTableWidgetItem(str(int(ln["quantity"])))
+                it_q.setTextAlignment(Qt.AlignCenter)
+                self.lines_table.setItem(idx, 1, it_q)
+            else:
+                sp_q = QSpinBox()
+                sp_q.setButtonSymbols(QAbstractSpinBox.NoButtons)
+                sp_q.setAlignment(Qt.AlignCenter)
+                sp_q.setRange(1, 9999)
+                sp_q.setValue(int(ln["quantity"]))
+                sp_q.setFixedHeight(30)
+                sp_q.valueChanged.connect(lambda val, i=idx: self._on_qty_changed(i, val))
+                self.lines_table.setCellWidget(idx, 1, sp_q)
+
+            disp_q = int(ln.get("dispatched") or 0)
+            it_d = QTableWidgetItem(f"{disp_q} / {int(ln['quantity'])}")
+            it_d.setTextAlignment(Qt.AlignCenter)
+            it_d.setForeground(QColor("#0F766E" if disp_q >= int(ln["quantity"]) else "#B45309"))
+            self.lines_table.setItem(idx, 2, it_d)
+
+            if self.read_only:
+                it_p = QTableWidgetItem(format_money_ltr(float(ln["unit_price_ttc"]), currency="DA"))
+                it_p.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                self.lines_table.setItem(idx, 3, it_p)
+            else:
+                sp_p = QDoubleSpinBox()
+                sp_p.setButtonSymbols(QAbstractSpinBox.NoButtons)
+                sp_p.setAlignment(Qt.AlignCenter)
+                sp_p.setRange(0.0, 99999999.0)
+                sp_p.setDecimals(2)
+                sp_p.setValue(float(ln["unit_price_ttc"]))
+                sp_p.setFixedHeight(30)
+                sp_p.valueChanged.connect(lambda val, i=idx: self._on_price_changed(i, val))
+                self.lines_table.setCellWidget(idx, 3, sp_p)
+
+            ltot = float(ln["quantity"]) * float(ln["unit_price_ttc"])
+            it_t = QTableWidgetItem(format_money_ltr(ltot, currency="DA"))
+            it_t.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_t.setFont(bold)
+            self.lines_table.setItem(idx, 4, it_t)
+
+            if not self.read_only:
+                btn_rm = QPushButton()
+                btn_rm.setIcon(get_duotone_icon("trash", 14))
+                btn_rm.setFixedSize(28, 28)
+                btn_rm.setCursor(Qt.PointingHandCursor)
+                btn_rm.setStyleSheet(
+                    "QPushButton { background:#FEF2F2; border:1px solid #FCA5A5; border-radius:5px; }"
+                    "QPushButton:hover { background:#FEE2E2; }"
+                )
+                btn_rm.clicked.connect(lambda _=False, i=idx: self._remove_line(i))
+                wrap = QWidget()
+                wl = QHBoxLayout(wrap)
+                wl.setContentsMargins(2, 2, 2, 2)
+                wl.setAlignment(Qt.AlignCenter)
+                wl.addWidget(btn_rm)
+                self.lines_table.setCellWidget(idx, 5, wrap)
+        self._update_edit_totals()
+
+    def _on_qty_changed(self, idx: int, val: int) -> None:
+        if 0 <= idx < len(self._bon_lines):
+            self._bon_lines[idx]["quantity"] = int(val)
+            ltot = float(val) * float(self._bon_lines[idx]["unit_price_ttc"])
+            it_t = self.lines_table.item(idx, 4)
+            if it_t:
+                it_t.setText(format_money_ltr(ltot, currency="DA"))
+            self._update_edit_totals()
+
+    def _on_price_changed(self, idx: int, val: float) -> None:
+        if 0 <= idx < len(self._bon_lines):
+            self._bon_lines[idx]["unit_price_ttc"] = float(val)
+            ltot = float(self._bon_lines[idx]["quantity"]) * float(val)
+            it_t = self.lines_table.item(idx, 4)
+            if it_t:
+                it_t.setText(format_money_ltr(ltot, currency="DA"))
+            self._update_edit_totals()
+
+    def _remove_line(self, idx: int) -> None:
+        if 0 <= idx < len(self._bon_lines):
+            self._bon_lines.pop(idx)
+            self._rebuild_lines_table()
+
+    def _update_edit_totals(self) -> None:
+        if not hasattr(self, "lbl_edit_totals"):
+            return
+        new_tot = sum(float(ln["quantity"]) * float(ln["unit_price_ttc"]) for ln in self._bon_lines)
+        rem = max(0.0, new_tot - self._total_paid)
+        surplus = max(0.0, self._total_paid - new_tot)
+        if surplus > 0.01:
+            bal_str = tr("desks.caisse.unified.lbl_surplus_preview", amount=format_money_ltr(surplus))
+        else:
+            bal_str = tr("versement.products_dialog.lbl_new_rem", amount=format_money_ltr(rem))
+        self.lbl_edit_totals.setText(
+            f"{tr('versement.products_dialog.lbl_new_total', amount=format_money_ltr(new_tot))}   •   {bal_str}"
+        )
+        if hasattr(self, "btn_save_products"):
+            self.btn_save_products.setEnabled(bool(self._bon_lines) and not self.read_only)
+
+    def _save_products_changes(self) -> None:
+        if self.read_only or not self._bon_lines or not self._bonds_mgr:
+            return
+        client_id = int(self.cmb_client.currentData() or self._order_full.get("Client_ID") or 1)
+        is_deliv = self.chk_delivery.isChecked()
+        bond_type = "BON_LIVRAISON" if is_deliv else str(self._order_full.get("Bond_Type") or "BON_C")
+        if not is_deliv and bond_type == "BON_LIVRAISON":
+            bond_type = "BON_C"
+        uid = int(self.current_user.get("User_ID") or 1)
+
+        items_payload = [
+            {
+                "product_id": int(ln["product_id"]),
+                "quantity": int(ln["quantity"]),
+                "unit_price_ttc": Decimal(str(ln["unit_price_ttc"])).quantize(Decimal("0.01")),
+                "color": ln.get("color") or None,
+            }
+            for ln in self._bon_lines
+        ]
+        try:
+            res = self._bonds_mgr.update_sales_order_draft(
+                order_id=self.order_id,
+                client_id=client_id,
+                bond_type=bond_type,
+                items=items_payload,
+                delivery_address=self.txt_deliv_addr.text().strip() or None,
+                user_id=uid,
+                delivery_mode="WITH_DELIVERY" if is_deliv else "WITHOUT_DELIVERY",
+                delivery_cost_payer=self._order_full.get("Delivery_Cost_Payer"),
+                delivery_schedule_type=self._order_full.get("Delivery_Schedule_Type"),
+                delivery_requested_at=self._order_full.get("Delivery_Requested_At"),
+                delivery_notes=self.txt_deliv_notes.text().strip() or None,
+                delivery_phone=self.txt_deliv_phone.text().strip() or None,
+            )
+            self.has_changes = True
+            surplus = float((res or {}).get("surplus") or 0.0)
+            if surplus > 0.01 and hasattr(self._bonds_mgr, "record_bon_money_adjustment"):
+                choice = BonMoneyChoiceDialog(
+                    order_number=self._ord_num,
+                    amount=surplus,
+                    context_mode="SURPLUS",
+                    client_name=str(self._order_full.get("Client_Name") or ""),
+                    parent=self,
+                )
+                if choice.exec() == QDialog.Accepted and choice.chosen_action in ("REFUND_CAISSE", "CLIENT_AVOIR"):
+                    self._bonds_mgr.record_bon_money_adjustment(
+                        order_id=self.order_id,
+                        user_id=uid,
+                        action=choice.chosen_action,
+                        amount=Decimal(str(surplus)).quantize(Decimal("0.01")),
+                        reason=choice.reason_text or f"Surplus modif {self._ord_num}",
+                    )
+            self._reload_bon_state()
+            QMessageBox.information(self, tr("common.success"), tr("desks.caisse.unified.msg_saved"))
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
+
+    # ------------------------------------------------------------------
+    # Tab 2: Money Rendering & Actions
+    # ------------------------------------------------------------------
+    def _render_money_tab(self) -> None:
+        if not hasattr(self, "money_table"):
+            return
+        tot = float(self._order_full.get("Total_Amount_TTC") or self.bon_data.get("Total_Amount_TTC") or 0.0)
+        rem = max(0.0, round(tot - self._total_paid, 2))
+        surplus = max(0.0, round(self._total_paid - tot, 2))
+
+        self.lbl_m_total.setText(f"{tr('desks.caisse.recent_bons.col_total')}\n{format_money_ltr(tot, currency='DA')}")
+        self.lbl_m_paid.setText(f"{tr('desks.caisse.recent_bons.col_paid')}\n{format_money_ltr(self._total_paid, currency='DA')}")
+        if surplus > 0.01:
+            self.lbl_m_balance.setText(tr("desks.caisse.unified.kpi_surplus", amount=format_money_ltr(surplus)))
+            self.lbl_m_balance.setStyleSheet(
+                "background:#DCFCE7; color:#15803D; border:1px solid #86EFAC; border-radius:8px; padding:10px; font-size:13.5px; font-weight:800;"
+            )
+        else:
+            self.lbl_m_balance.setText(f"{tr('desks.caisse.recent_bons.col_remaining')}\n{format_money_ltr(rem, currency='DA')}")
+            self.lbl_m_balance.setStyleSheet(
+                "background:#FEF3C7; color:#B45309; border:1px solid #FDE68A; border-radius:8px; padding:10px; font-size:13.5px; font-weight:800;"
+            )
+
+        if hasattr(self, "btn_refund_caisse"):
+            self.btn_refund_caisse.setEnabled(self._total_paid > 0.01)
+            self.btn_to_avoir.setEnabled(self._total_paid > 0.01)
+
+        self.money_table.setRowCount(0)
+        for row_idx, entry in enumerate(self._payments):
+            self.money_table.insertRow(row_idx)
+            amt = float(entry.get("amount") or 0.0)
+            self.money_table.setItem(row_idx, 0, QTableWidgetItem(str(entry.get("payment_date") or "")))
+            self.money_table.setItem(row_idx, 1, QTableWidgetItem(str(entry.get("entry_type") or "")))
+            self.money_table.setItem(row_idx, 2, QTableWidgetItem(str(entry.get("payment_method") or "")))
+            it_a = QTableWidgetItem(format_money_ltr(amt, currency="DA"))
+            it_a.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_a.setForeground(QColor("#15803D" if amt >= 0 else "#DC2626"))
+            self.money_table.setItem(row_idx, 3, it_a)
+            self.money_table.setItem(row_idx, 4, QTableWidgetItem(str(entry.get("notes") or "")))
+
+    def _on_add_payment(self) -> None:
+        if self.read_only:
+            return
+        payload = dict(self._order_full)
+        payload["Total_Paid"] = self._total_paid
+        payload["Remaining_Amount"] = max(0.0, float(payload.get("Total_Amount_TTC") or 0.0) - self._total_paid)
+        dlg = BonPaymentAddDialog(
+            data_manager=self.data_manager,
+            bon_data=payload,
+            current_user=self.current_user,
+            parent=self,
+        )
+        if dlg.exec() == QDialog.Accepted:
+            self.has_changes = True
+            self._reload_bon_state()
+
+    def _on_manual_money_adjustment(self, action: str) -> None:
+        if self.read_only or not self._bonds_mgr or not hasattr(self._bonds_mgr, "record_bon_money_adjustment"):
+            return
+        tot = float(self._order_full.get("Total_Amount_TTC") or 0.0)
+        surplus = max(0.0, round(self._total_paid - tot, 2))
+        default_amt = surplus if surplus > 0.01 else self._total_paid
+        if default_amt <= 0.01:
+            return
+        amt_val, ok = QInputDialog.getDouble(
+            self,
+            tr("desks.caisse.unified.btn_refund_caisse") if action == "REFUND_CAISSE" else tr("desks.caisse.unified.btn_to_avoir"),
+            tr("desks.caisse.unified.prompt_money_amount", max_amt=format_money_ltr(self._total_paid)),
+            default_amt,
+            0.01,
+            max(default_amt, self._total_paid),
+            2,
+        )
+        if not ok or amt_val <= 0.0:
+            return
+        uid = int(self.current_user.get("User_ID") or 1)
+        try:
+            self._bonds_mgr.record_bon_money_adjustment(
+                order_id=self.order_id,
+                user_id=uid,
+                action=action,
+                amount=Decimal(str(amt_val)).quantize(Decimal("0.01")),
+            )
+            self.has_changes = True
+            self._reload_bon_state()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
+
+    def _on_manage_payments_dialog(self) -> None:
+        dlg = BonPaymentsManageDialog(
+            data_manager=self.data_manager,
+            order_id=self.order_id,
+            current_user=self.current_user,
+            parent=self,
+        )
+        dlg.exec()
+        if getattr(dlg, "has_changes", False):
+            self.has_changes = True
+            self._reload_bon_state()
+
+    # ------------------------------------------------------------------
+    # Tab 3: Complete History
+    # ------------------------------------------------------------------
+    def _render_history_tab(self) -> None:
+        if not hasattr(self, "hist_table"):
+            return
+        self.hist_table.setRowCount(0)
+        for row_idx, h in enumerate(self._history_rows):
+            self.hist_table.insertRow(row_idx)
+            dt_str = str(h.get("Created_At") or "")[:19]
+            uname = str(h.get("User_Name") or f"User #{h.get('User_ID') or ''}")
+            ev = str(h.get("Event_Type") or "")
+            ev_lbl = tr(f"desks.caisse.unified.events.{ev}", default=ev)
+
+            self.hist_table.setItem(row_idx, 0, QTableWidgetItem(dt_str))
+            self.hist_table.setItem(row_idx, 1, QTableWidgetItem(uname))
+            it_ev = QTableWidgetItem(ev_lbl)
+            it_ev.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            it_ev.setForeground(QColor("#DC2626" if "CANCEL" in ev or "REFUND" in ev or "DELETE" in ev else "#0E7471"))
+            self.hist_table.setItem(row_idx, 2, it_ev)
+            self.hist_table.setItem(row_idx, 3, QTableWidgetItem(str(h.get("Old_Value") or "—")))
+            self.hist_table.setItem(row_idx, 4, QTableWidgetItem(str(h.get("New_Value") or "—")))
+            self.hist_table.setItem(row_idx, 5, QTableWidgetItem(str(h.get("Summary") or "")))
+
+    # ------------------------------------------------------------------
+    # Footer Actions (Print, PDF, Unified Delete)
+    # ------------------------------------------------------------------
+    def _print_bon(self) -> None:
+        from ui.widgets.appliance_desks.bon_pdf_export import print_bon_directly
+
+        payload = dict(self._order_full)
+        payload["Amount_Paid_So_Far"] = self._total_paid
+        payload["Amount_Remaining_Credit"] = max(0.0, float(payload.get("Total_Amount_TTC") or 0.0) - self._total_paid)
+        payload["Amount_Surplus"] = max(0.0, self._total_paid - float(payload.get("Total_Amount_TTC") or 0.0))
+        print_bon_directly(self.data_manager, payload, parent_widget=self)
+
+    def _export_pdf(self) -> None:
+        from ui.widgets.appliance_desks.bon_pdf_export import export_order_bon_to_pdf
+
+        payload = dict(self._order_full)
+        payload["Amount_Paid_So_Far"] = self._total_paid
+        payload["Amount_Remaining_Credit"] = max(0.0, float(payload.get("Total_Amount_TTC") or 0.0) - self._total_paid)
+        payload["Amount_Surplus"] = max(0.0, self._total_paid - float(payload.get("Total_Amount_TTC") or 0.0))
+        export_order_bon_to_pdf(self.data_manager, payload, parent_widget=self)
+
+    def _delete_bon(self) -> None:
+        if self.read_only or not self._bonds_mgr:
+            return
+        uid = int(self.current_user.get("User_ID") or 1)
+        money_action = "NONE"
+        reason = ""
+        if self._total_paid > 0.01:
+            choice = BonMoneyChoiceDialog(
+                order_number=self._ord_num,
+                amount=self._total_paid,
+                context_mode="DELETE",
+                client_name=str(self._order_full.get("Client_Name") or ""),
+                parent=self,
+            )
+            if choice.exec() != QDialog.Accepted:
+                return
+            money_action = choice.chosen_action or "NONE"
+            reason = choice.reason_text or ""
+        else:
+            confirm = QMessageBox.question(
+                self,
+                tr("desks.caisse.recent_bons.act_cancel_refund"),
+                tr("desks.caisse.unified.confirm_delete_bon", order_num=self._ord_num),
+                QMessageBox.Yes | QMessageBox.No,
+            )
+            if confirm != QMessageBox.Yes:
+                return
+
+        try:
+            self._bonds_mgr.cancel_or_delete_bon_unified(
+                order_id=self.order_id,
+                user_id=uid,
+                money_action=money_action,
+                reason=reason or f"Suppression {self._ord_num}",
+            )
+            self.has_changes = True
+            self.was_deleted = True
+            self.accept()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))

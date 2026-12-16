@@ -67,43 +67,34 @@ class BondCaisseMixin:
             "BON_LIVRAISON": "LIVRAISON_COD",
             "BON_VERSEMENT": "VERSEMENT",
         }
-        prefix_map = {
-            "BON_C": "1-PC",
-            "BON_CREDIT": "2-CR",
-            "BON_LIVRAISON": "3-PL",
-            "BON_VERSEMENT": "4-VR",
-        }
         new_pay_req = pay_req_map.get(norm_target, "CASH")
-        new_prefix = prefix_map.get(norm_target, "1-PC")
         old_order_num = str(order_row.get("Order_Number") or "").strip()
-        new_order_num, _, _ = next_sequential_code(
-            cursor,
-            "Sales_Orders_Theoretical",
-            "Order_Number",
-            new_prefix,
-        )
         note_clean = str(reason or "").strip()
-        audit_tag = f"[Caisse Conversion {prev_type} ({old_order_num})->{norm_target} ({new_order_num}) by User#{int(cashier_user_id)}]"
-        if note_clean:
-            audit_tag = f"{audit_tag} {note_clean}"
 
         cursor.execute(
             """
             UPDATE Sales_Orders_Theoretical
             SET Bond_Type = %s,
-                Order_Number = %s,
                 Payment_Method_Requested = %s,
                 Delivery_Mode = CASE WHEN %s = 'BON_LIVRAISON' THEN 'WITH_DELIVERY' ELSE Delivery_Mode END,
-                Delivery_Notes = TRIM(CONCAT(COALESCE(Delivery_Notes, ''), %s)),
                 Updated_At = NOW()
             WHERE Order_ID = %s
             """,
-            (norm_target, new_order_num, new_pay_req, norm_target, f" | {audit_tag}"[:250], int(order_row["Order_ID"])),
+            (norm_target, new_pay_req, norm_target, int(order_row["Order_ID"])),
+        )
+        self.log_bon_event(
+            cursor,
+            order_id=int(order_row["Order_ID"]),
+            order_number=old_order_num,
+            event_type="MODE_CHANGED",
+            old_value=prev_type,
+            new_value=norm_target,
+            summary=f"Changement de mode ({prev_type} -> {norm_target})" + (f" : {note_clean}" if note_clean else ""),
+            user_id=cashier_user_id,
         )
         if norm_target == "BON_LIVRAISON":
             order_row["Delivery_Mode"] = "WITH_DELIVERY"
         order_row["Bond_Type"] = norm_target
-        order_row["Order_Number"] = new_order_num
         order_row["Payment_Method_Requested"] = new_pay_req
         return prev_type
 
@@ -184,7 +175,7 @@ class BondCaisseMixin:
 
             cursor.execute(
                 """
-                SELECT Order_ID, Client_ID, Bond_Type, Total_Amount_TTC, Status
+                SELECT Order_ID, Order_Number, Client_ID, Bond_Type, Total_Amount_TTC, Status
                 FROM Sales_Orders_Theoretical
                 WHERE Order_ID = %s
                 FOR UPDATE
@@ -277,10 +268,21 @@ class BondCaisseMixin:
             cursor.execute(
                 """
                 UPDATE Sales_Orders_Theoretical
-                SET Status = 'PAID_PENDING_DISPATCH'
+                SET Status = 'PAID_PENDING_DISPATCH', Updated_At = NOW()
                 WHERE Order_ID = %s
                 """,
                 (int(order_id),),
+            )
+
+            self.log_bon_event(
+                cursor,
+                order_id=int(order_id),
+                order_number=order.get("Order_Number"),
+                event_type="SETTLED_FULL",
+                old_value="CONFIRMED_PENDING_PAYMENT",
+                new_value=f"PAID_PENDING_DISPATCH ({total_ttc} DA)",
+                summary=f"Paiement complet validé en Caisse : {net_cash_retained + card_dec + wallet_dec} DA ({norm_method})",
+                user_id=cashier_user_id,
             )
 
             conn.commit()
@@ -328,7 +330,7 @@ class BondCaisseMixin:
 
             cursor.execute(
                 """
-                SELECT Order_ID, Client_ID, Bond_Type, Total_Amount_TTC, Status
+                SELECT Order_ID, Order_Number, Client_ID, Bond_Type, Total_Amount_TTC, Status
                 FROM Sales_Orders_Theoretical
                 WHERE Order_ID = %s
                 FOR UPDATE
@@ -438,6 +440,17 @@ class BondCaisseMixin:
                 (int(order_id),),
             )
 
+            self.log_bon_event(
+                cursor,
+                order_id=int(order_id),
+                order_number=order.get("Order_Number"),
+                event_type="SETTLED_PARTIAL" if remaining_credit > Decimal("0.00") else "SETTLED_FULL",
+                old_value="CONFIRMED_PENDING_PAYMENT",
+                new_value=f"Payé: {applied_total} DA | Reste: {remaining_credit} DA",
+                summary=f"Versement initial en Caisse : {applied_total} DA ({norm_method})",
+                user_id=cashier_user_id,
+            )
+
             conn.commit()
             return {
                 "success": True,
@@ -535,7 +548,7 @@ class BondCaisseMixin:
             # 2. Lock Order & Client Record (SELECT ... FOR UPDATE)
             cursor.execute(
                 """
-                SELECT o.Order_ID, o.Client_ID, o.Bond_Type, o.Total_Amount_TTC, o.Status,
+                SELECT o.Order_ID, o.Order_Number, o.Client_ID, o.Bond_Type, o.Total_Amount_TTC, o.Status,
                        c.Credit_Limit, COALESCE(c.Current_Debt, 0.00) AS Current_Debt
                 FROM Sales_Orders_Theoretical o
                 JOIN Clients c ON o.Client_ID = c.Client_ID
@@ -714,10 +727,21 @@ class BondCaisseMixin:
             cursor.execute(
                 """
                 UPDATE Sales_Orders_Theoretical
-                SET Status = 'APPROVED_CREDIT_PENDING_DISPATCH'
+                SET Status = 'APPROVED_CREDIT_PENDING_DISPATCH', Updated_At = NOW()
                 WHERE Order_ID = %s
                 """,
                 (int(order_id),),
+            )
+
+            self.log_bon_event(
+                cursor,
+                order_id=int(order_id),
+                order_number=res.get("Order_Number"),
+                event_type="CREDIT_APPROVED",
+                old_value=str(res.get("Status") or "CONFIRMED_PENDING_PAYMENT"),
+                new_value=f"Acompte: {total_downpayment} DA | Crédit: {remaining_credit} DA",
+                summary=f"Crédit autorisé ({remaining_credit} DA) • {admin_notes or ''}".strip(),
+                user_id=admin_user_id or cashier_user_id,
             )
 
             conn.commit()
@@ -765,7 +789,7 @@ class BondCaisseMixin:
 
             cursor.execute(
                 """
-                SELECT Order_ID, Client_ID, Bond_Type, Total_Amount_TTC, Status
+                SELECT Order_ID, Order_Number, Client_ID, Bond_Type, Total_Amount_TTC, Status
                 FROM Sales_Orders_Theoretical
                 WHERE Order_ID = %s
                 FOR UPDATE
@@ -880,10 +904,22 @@ class BondCaisseMixin:
                 """
                 UPDATE Sales_Orders_Theoretical
                 SET Status = 'APPROVED_LIVRAISON_PENDING_DISPATCH',
-                    Delivery_Mode = 'WITH_DELIVERY'
+                    Delivery_Mode = 'WITH_DELIVERY',
+                    Updated_At = NOW()
                 WHERE Order_ID = %s
                 """,
                 (int(order_id),),
+            )
+
+            self.log_bon_event(
+                cursor,
+                order_id=int(order_id),
+                order_number=order.get("Order_Number"),
+                event_type="LIVRAISON_VALIDATED",
+                old_value=str(order.get("Status") or "CONFIRMED_PENDING_PAYMENT"),
+                new_value=f"Avance: {total_advance} DA | COD restant: {remaining_cod} DA",
+                summary=f"Bon Livraison validé en Caisse ({norm_method})",
+                user_id=cashier_user_id,
             )
 
             conn.commit()
@@ -983,10 +1019,24 @@ class BondCaisseMixin:
                 cursor.execute(
                     """
                     UPDATE Sales_Orders_Theoretical
-                    SET Status = 'COMPLETED'
+                    SET Status = 'COMPLETED', Updated_At = NOW()
                     WHERE Order_ID = %s
                     """,
                     (int(inv["Order_ID"]),),
+                )
+                cursor.execute(
+                    "SELECT Order_Number FROM Sales_Orders_Theoretical WHERE Order_ID = %s LIMIT 1",
+                    (int(inv["Order_ID"]),),
+                )
+                o_num_row = cursor.fetchone() or {}
+                self.log_bon_event(
+                    cursor,
+                    order_id=int(inv["Order_ID"]),
+                    order_number=o_num_row.get("Order_Number"),
+                    event_type="PAYMENT_RECEIVED",
+                    new_value=f"+{rem_due} DA ({norm_method})",
+                    summary=f"Règlement COD livraison complété ({rem_due} DA)",
+                    user_id=cashier_user_id,
                 )
 
             conn.commit()
@@ -1090,10 +1140,21 @@ class BondCaisseMixin:
             cursor.execute(
                 """
                 UPDATE Sales_Orders_Theoretical
-                SET Status = 'CANCELLED', Cancellation_Reason = %s
+                SET Status = 'CANCELLED', Cancellation_Reason = %s, Updated_At = NOW()
                 WHERE Order_ID = %s
                 """,
                 (reason, int(order_id)),
+            )
+
+            self.log_bon_event(
+                cursor,
+                order_id=int(order_id),
+                order_number=order.get("Order_Number"),
+                event_type="CANCELLED",
+                old_value=current_status,
+                new_value="CANCELLED",
+                summary=f"Annulation en Caisse : {reason}",
+                user_id=user_id,
             )
 
             conn.commit()

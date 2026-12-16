@@ -162,6 +162,13 @@ class _RecentBadgeDelegate(QStyledItemDelegate):
         "APPROVED_CREDIT_PENDING_DISPATCH": (QColor("#E0F2FE"), QColor("#0369A1"), QColor("#BAE6FD")),
         "APPROVED_LIVRAISON_PENDING_DISPATCH": (QColor("#CCFBF1"), QColor("#0F766E"), QColor("#99F6E4")),
         "VERSEMENT_PC": (QColor("#DCFCE7"), QColor("#15803D"), QColor("#86EFAC")),
+        "PAY_PAID": (QColor("#DCFCE7"), QColor("#15803D"), QColor("#86EFAC")),
+        "PAY_SURPLUS": (QColor("#DBEAFE"), QColor("#1D4ED8"), QColor("#93C5FD")),
+        "PAY_PARTIAL": (QColor("#FEF3C7"), QColor("#B45309"), QColor("#FDE68A")),
+        "PAY_UNPAID": (QColor("#FEE2E2"), QColor("#B91C1C"), QColor("#FCA5A5")),
+        "STOCK_DISPATCHED": (QColor("#CCFBF1"), QColor("#0F766E"), QColor("#99F6E4")),
+        "STOCK_PARTIAL": (QColor("#FEF3C7"), QColor("#B45309"), QColor("#FDE68A")),
+        "STOCK_PENDING": (QColor("#E0F2FE"), QColor("#0369A1"), QColor("#BAE6FD")),
     }
 
     def _font(self, option: QStyleOptionViewItem) -> QFont:
@@ -1469,7 +1476,7 @@ class CaisseRecentBonsHub(QWidget):
         self._status_group = QButtonGroup(self)
         self._status_group.setExclusive(True)
         self._status_btns: Dict[str, QPushButton] = {}
-        for idx, st_key in enumerate(("ALL", "PENDING", "DONE")):
+        for idx, st_key in enumerate(("ALL", "PENDING", "SURPLUS", "DONE")):
             btn = QPushButton()
             btn.setObjectName("RecentStatusPill")
             btn.setCheckable(True)
@@ -1567,7 +1574,7 @@ class CaisseRecentBonsHub(QWidget):
         self.table.setColumnWidth(9, 148)
 
         self.table.itemSelectionChanged.connect(self._sync_toolbar_selection_state)
-        self.table.cellDoubleClicked.connect(lambda r, _c: self._on_view_selected_items())
+        self.table.cellDoubleClicked.connect(lambda _r, _c: self._open_unified_card_selected())
 
         # Empty State
         self.empty_box = QFrame()
@@ -1992,12 +1999,18 @@ class CaisseRecentBonsHub(QWidget):
                     continue
             type_scoped.append(b)
 
-        # Update status pill counts within active type
+        # Update status pill counts within active scope
         cnt_all = len(type_scoped)
-        cnt_pend = sum(1 for b in type_scoped if self._is_pending(b))
-        cnt_done = cnt_all - cnt_pend
+        cnt_surplus = sum(1 for b in type_scoped if float(b.get("Amount_Surplus") or 0.0) > 0.01)
+        cnt_pend = sum(
+            1 for b in type_scoped
+            if float(b.get("Amount_Remaining_Credit") or 0.0) > 0.01 or self._is_pending(b)
+        )
+        cnt_done = max(0, cnt_all - cnt_pend - cnt_surplus)
         self._status_btns["ALL"].setText(tr("desks.caisse.recent_bons.status_all", count=cnt_all))
         self._status_btns["PENDING"].setText(tr("desks.caisse.recent_bons.status_pending", count=cnt_pend))
+        if "SURPLUS" in self._status_btns:
+            self._status_btns["SURPLUS"].setText(tr("desks.caisse.unified.filter_surplus", count=cnt_surplus))
         self._status_btns["DONE"].setText(tr("desks.caisse.recent_bons.status_done", count=cnt_done))
 
         # Section banner
@@ -2012,10 +2025,14 @@ class CaisseRecentBonsHub(QWidget):
 
         filtered: List[Dict[str, Any]] = []
         for b in type_scoped:
-            is_p = self._is_pending(b)
+            surplus_val = float(b.get("Amount_Surplus") or 0.0)
+            rem_val = float(b.get("Amount_Remaining_Credit") or 0.0)
+            is_p = (rem_val > 0.01) or self._is_pending(b)
             if self._status_filter == "PENDING" and not is_p:
                 continue
-            if self._status_filter == "DONE" and is_p:
+            if self._status_filter == "SURPLUS" and surplus_val <= 0.01:
+                continue
+            if self._status_filter == "DONE" and (is_p or surplus_val > 0.01):
                 continue
             if q:
                 fields = [
@@ -2024,6 +2041,7 @@ class CaisseRecentBonsHub(QWidget):
                     b.get("Client_Name") or "",
                     b.get("Client_Phone") or "",
                     b.get("Delivery_Address") or "",
+                    b.get("Delivery_Phone") or "",
                 ]
                 for ln in b.get("lines") or []:
                     fields.extend([ln.get("Product_Name") or "", ln.get("Brand_Mark") or "", ln.get("Barcode") or ""])
@@ -2070,16 +2088,27 @@ class CaisseRecentBonsHub(QWidget):
             it_dt.setForeground(QColor("#475569"))
             self.table.setItem(row_idx, 1, it_dt)
 
-            # 2. Type pill
-            btype = str(bon.get("Bond_Type") or "BON_C").upper()
-            is_vrs_pc = self._is_versement_pc_completed(bon)
-            if is_vrs_pc:
-                it_type = QTableWidgetItem(tr("desks.caisse.recent_bons.type_versement_pc"))
-                it_type.setData(Qt.UserRole + 1, "VERSEMENT_PC")
+            tot = float(bon.get("Total_Amount_TTC") or 0.0)
+            paid = float(bon.get("Amount_Paid_So_Far") or 0.0)
+            rem = float(bon.get("Amount_Remaining_Credit") or 0.0)
+            surplus = float(bon.get("Amount_Surplus") if bon.get("Amount_Surplus") is not None else max(0.0, paid - tot))
+
+            # 2. Financial Status pill
+            if surplus > 0.01:
+                p_lbl = tr("desks.caisse.unified.badge_surplus_short")
+                p_code = "PAY_SURPLUS"
+            elif rem <= 0.01 and tot > 0.0:
+                p_lbl = tr("desks.caisse.unified.badge_paid")
+                p_code = "PAY_PAID"
+            elif paid > 0.01:
+                p_lbl = tr("versement.workspace.status_partial")
+                p_code = "PAY_PARTIAL"
             else:
-                it_type = QTableWidgetItem(tr(f"desks.caisse.bond_types.{btype}", default=btype))
-                it_type.setData(Qt.UserRole + 1, btype)
-            self.table.setItem(row_idx, 2, it_type)
+                p_lbl = tr("versement.workspace.status_unpaid")
+                p_code = "PAY_UNPAID"
+            it_pay_st = QTableWidgetItem(p_lbl)
+            it_pay_st.setData(Qt.UserRole + 1, p_code)
+            self.table.setItem(row_idx, 2, it_pay_st)
 
             # 3. Client
             cname = str(bon.get("Client_Name") or "")
@@ -2106,38 +2135,44 @@ class CaisseRecentBonsHub(QWidget):
             self.table.setItem(row_idx, 4, it_prod)
 
             # 5. Total TTC
-            tot = float(bon.get("Total_Amount_TTC") or 0.0)
             it_tot = QTableWidgetItem(_fmt_money_rtl(tot, "DA"))
             it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_tot.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
             self.table.setItem(row_idx, 5, it_tot)
 
             # 6. Paid
-            paid = float(bon.get("Amount_Paid_So_Far") or 0.0)
             it_paid = QTableWidgetItem(_fmt_money_rtl(paid, "DA"))
             it_paid.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_paid.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
             it_paid.setForeground(QColor("#16A34A" if paid > 0.01 else "#94A3B8"))
             self.table.setItem(row_idx, 6, it_paid)
 
-            # 7. Remaining
-            rem = float(bon.get("Amount_Remaining_Credit") or 0.0)
-            it_rem = QTableWidgetItem(_fmt_money_rtl(rem, "DA"))
+            # 7. Solde (Reste / Surplus)
+            if surplus > 0.01:
+                it_rem = QTableWidgetItem(f"+{_fmt_money_rtl(surplus, 'DA')}")
+                it_rem.setForeground(QColor("#1D4ED8"))
+            else:
+                it_rem = QTableWidgetItem(_fmt_money_rtl(rem, "DA"))
+                it_rem.setForeground(QColor("#DC2626" if rem > 0.01 else "#64748B"))
             it_rem.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_rem.setFont(QFont("Segoe UI", 9, QFont.Bold))
-            it_rem.setForeground(QColor("#DC2626" if rem > 0.01 else "#64748B"))
             self.table.setItem(row_idx, 7, it_rem)
 
-            # 8. Status pill
+            # 8. Stock Status pill
             raw_st = str(bon.get("Status") or "CONFIRMED_PENDING_PAYMENT").upper()
-            if is_vrs_pc:
-                st_lbl = tr("desks.caisse.recent_bons.status_versement_pc")
-                it_st = QTableWidgetItem(st_lbl)
-                it_st.setData(Qt.UserRole + 1, "COMPLETED")
+            q_ord = int(bon.get("Qty_Ordered_Total") or sum(int(ln.get("Quantity_Ordered") or 0) for ln in lines))
+            q_disp = int(bon.get("Qty_Dispatched_Total") or sum(int(ln.get("Quantity_Dispatched") or 0) for ln in lines))
+            if q_ord > 0 and q_disp >= q_ord:
+                st_lbl = tr("desks.caisse.unified.stock_dispatched")
+                st_code = "STOCK_DISPATCHED"
+            elif q_disp > 0 or raw_st == "PARTIALLY_DISPATCHED":
+                st_lbl = tr("desks.caisse.unified.stock_partial", disp=q_disp, tot=q_ord)
+                st_code = "STOCK_PARTIAL"
             else:
-                st_lbl = tr(f"desks.caisse.recent_bons.status_labels.{raw_st}", default=raw_st)
-                it_st = QTableWidgetItem(st_lbl)
-                it_st.setData(Qt.UserRole + 1, raw_st)
+                st_lbl = tr("desks.caisse.unified.stock_pending")
+                st_code = "STOCK_PENDING"
+            it_st = QTableWidgetItem(st_lbl)
+            it_st.setData(Qt.UserRole + 1, st_code)
             self.table.setItem(row_idx, 8, it_st)
 
             # 9. Single unified Actions button opening all possible operations for this bon
@@ -2211,54 +2246,81 @@ class CaisseRecentBonsHub(QWidget):
         self.btn_save_pdf.setToolTip("" if has_sel else tr("desks.caisse.recent_bons.btn_print_disabled_tip"))
         self.btn_view_items.setToolTip("" if has_sel else tr("desks.caisse.recent_bons.btn_items_disabled_tip"))
 
+    def _open_unified_card_selected(self, initial_tab: int = 0) -> None:
+        bon = self._selected_bon()
+        if bon:
+            self._open_unified_card_bon(bon, initial_tab=initial_tab)
+
+    def _open_unified_card_bon(self, bon: Dict[str, Any], initial_tab: int = 0) -> None:
+        from ui.widgets.versement.bon_unified_detail_dialog import BonUnifiedDetailDialog
+
+        oid = int(bon.get("Order_ID") or 0)
+        dlg = BonUnifiedDetailDialog(
+            data_manager=self.data_manager,
+            bon_data=bon,
+            current_user=getattr(self.data_manager, "current_user", None) or {},
+            read_only=False,
+            initial_tab=initial_tab,
+            parent=self,
+        )
+        dlg.exec()
+        if getattr(dlg, "has_changes", False):
+            self._after_bon_mutated()
+            if not getattr(dlg, "was_deleted", False) and oid:
+                self._select_bon_by_order_id(oid)
+
     def _cancel_and_refund_bon(self, bon: Dict[str, Any]) -> None:
-        """Video 6: Admin-authorized soft-cancellation + refund for Caisse bon."""
+        """Unified non-admin soft-delete with explicit 3-way money decision when funds were collected."""
         order_id = bon.get("Order_ID")
         if not order_id:
             return
         ord_num = str(bon.get("Order_Number") or f"#{order_id}")
         paid_amt = float(bon.get("Amount_Paid_So_Far") or 0.0)
-        from .cashier_desk_view import AdminAuthModal
+        money_action = "NONE"
+        reason_clean = tr("desks.caisse.recent_bons.cancel_reason_default")
 
-        modal = AdminAuthModal(
-            data_manager=self.data_manager,
-            client_name=str(bon.get("Client_Name") or ""),
-            requested_credit=paid_amt,
-            credit_limit=0.0,
-            current_debt=0.0,
-            parent=self,
-        )
-        if modal.exec() != QDialog.Accepted:
-            return
-        reason, ok = QInputDialog.getText(
-            self,
-            tr("desks.caisse.recent_bons.cancel_reason_title"),
-            tr("desks.caisse.recent_bons.cancel_reason_prompt", order_num=ord_num),
-        )
-        if not ok:
-            return
-        reason_clean = str(reason or "").strip() or tr("desks.caisse.recent_bons.cancel_reason_default")
+        if paid_amt > 0.01:
+            from ui.widgets.versement.bon_money_choice_dialog import BonMoneyChoiceDialog
+
+            choice = BonMoneyChoiceDialog(
+                order_number=ord_num,
+                amount=paid_amt,
+                context_mode="DELETE",
+                client_name=str(bon.get("Client_Name") or ""),
+                parent=self,
+            )
+            if choice.exec() != QDialog.Accepted:
+                return
+            money_action = choice.chosen_action or "NONE"
+            if choice.reason_text:
+                reason_clean = choice.reason_text
+        else:
+            confirm = QMessageBox.question(
+                self,
+                tr("desks.caisse.recent_bons.act_cancel_refund"),
+                tr("desks.caisse.unified.confirm_delete_bon", order_num=ord_num),
+                QMessageBox.Yes | QMessageBox.No,
+            )
+            if confirm != QMessageBox.Yes:
+                return
+
         if not self.data_manager or not hasattr(self.data_manager, "bonds"):
             return
         try:
             uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
-            res = self.data_manager.bonds.cancel_paid_caisse_bon_and_refund(
+            res = self.data_manager.bonds.cancel_or_delete_bon_unified(
                 order_id=int(order_id),
                 user_id=uid,
-                admin_user_id=getattr(modal, "authorized_admin_id", None) or uid,
+                money_action=money_action,
                 reason=reason_clean,
             )
-            refund_val = float((res or {}).get("refunded_amount") or 0.0)
+            handled_val = float((res or {}).get("handled_amount") or 0.0)
             QMessageBox.information(
                 self,
                 tr("desks.caisse.recent_bons.cancel_ok_title"),
-                tr("desks.caisse.recent_bons.cancel_ok_body", order_num=ord_num, refund=_fmt_money_rtl(refund_val, "DA")),
+                tr("desks.caisse.recent_bons.cancel_ok_body", order_num=ord_num, refund=_fmt_money_rtl(handled_val, "DA")),
             )
-            self.refresh_bons()
-            self.refresh_caisse_status()
-            p = self.parent()
-            if p is not None and hasattr(p, "refresh_queue"):
-                p.refresh_queue()
+            self._after_bon_mutated()
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
 
@@ -2275,6 +2337,7 @@ class CaisseRecentBonsHub(QWidget):
         payload["Total_Paid"] = paid
         payload["Amount_Remaining_Credit"] = rem
         payload["Remaining_Amount"] = rem
+        payload["Amount_Surplus"] = float(payload.get("Amount_Surplus") if payload.get("Amount_Surplus") is not None else max(0.0, paid - tot))
         return payload
 
     def _after_bon_mutated(self) -> None:
@@ -2287,10 +2350,9 @@ class CaisseRecentBonsHub(QWidget):
     def _open_bon_actions_menu(self, bon: Dict[str, Any], anchor_btn: QPushButton) -> None:
         """Opens a unified contextual menu listing all possible operations for the selected bon."""
         b_norm = self._normalize_bon_payload(bon)
-        btype = str(b_norm.get("Bond_Type") or "BON_C").upper()
         raw_st = str(b_norm.get("Status") or "").upper()
-        tot = float(b_norm.get("Total_Amount_TTC") or 0.0)
         rem = float(b_norm.get("Amount_Remaining_Credit") or 0.0)
+        surplus = float(b_norm.get("Amount_Surplus") or 0.0)
         has_oid = bool(b_norm.get("Order_ID"))
         not_cancelled = (raw_st != "CANCELLED") and has_oid
 
@@ -2321,34 +2383,40 @@ class CaisseRecentBonsHub(QWidget):
             }
         """)
 
-        # 1. Print & PDF actions
+        if has_oid:
+            act_open = menu.addAction(get_duotone_icon("edit", 14), tr("desks.caisse.unified.act_open_card"))
+            act_open.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
+
+            act_hist = menu.addAction(get_duotone_icon("clock", 14), tr("desks.caisse.unified.act_view_history"))
+            act_hist.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=2))
+            menu.addSeparator()
+
+        # Print & PDF actions
         act_print = menu.addAction(get_duotone_icon("print", 14), tr("desks.caisse.recent_bons.act_print"))
         act_print.triggered.connect(lambda _=False, b=b_norm: self._print_bon(b))
 
         act_pdf = menu.addAction(get_duotone_icon("print", 14), tr("desks.caisse.recent_bons.act_pdf"))
         act_pdf.triggered.connect(lambda _=False, b=b_norm: export_order_bon_to_pdf(self.data_manager, b, parent_widget=self))
 
-        if btype == "BON_VERSEMENT" and tot > 0.0 and rem <= 0.01:
-            act_pc_pdf = menu.addAction(get_duotone_icon("print", 14), tr("desks.caisse.recent_bons.act_pc_pdf"))
-            act_pc_pdf.triggered.connect(lambda _=False, b=b_norm: self._export_bon_pc_pdf(b))
-
         if callable(self._on_view_articles_cb):
             act_items = menu.addAction(get_duotone_icon("box_product", 14), tr("desks.caisse.recent_bons.act_view_items"))
             act_items.triggered.connect(lambda _=False, b=b_norm: self._on_view_articles_cb(b))
 
-        # 2. Write / Payment / Product Edit actions (centralized in Caisse)
+        # Write / Money / Product Edit actions (enabled in ALL non-cancelled states)
         if not_cancelled:
             menu.addSeparator()
-            if rem > 0.01 or btype in ("BON_VERSEMENT", "BON_LIVRAISON", "BON_CREDIT"):
+            if rem > 0.01:
                 act_add_pay = menu.addAction(get_duotone_icon("kpi_wallet", 14), tr("desks.caisse.recent_bons.act_add_payment"))
-                act_add_pay.setEnabled(rem > 0.01)
                 act_add_pay.triggered.connect(lambda _=False, b=b_norm: self._add_payment_to_bon(b))
+            if surplus > 0.01:
+                act_settle_surp = menu.addAction(get_duotone_icon("wallet", 14), tr("desks.caisse.unified.act_handle_surplus"))
+                act_settle_surp.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=1))
 
             act_manage_pay = menu.addAction(get_duotone_icon("edit", 14), tr("desks.caisse.recent_bons.act_manage_payments"))
-            act_manage_pay.triggered.connect(lambda _=False, b=b_norm: self._manage_bon_payments(b))
+            act_manage_pay.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=1))
 
             act_edit_prod = menu.addAction(get_duotone_icon("box_product", 14), tr("desks.caisse.recent_bons.act_edit_products"))
-            act_edit_prod.triggered.connect(lambda _=False, b=b_norm: self._edit_bon_products(b))
+            act_edit_prod.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
 
             menu.addSeparator()
             act_cancel = menu.addAction(get_duotone_icon("trash", 14), tr("desks.caisse.recent_bons.act_cancel_refund"))
@@ -2495,13 +2563,13 @@ class CaisseRecentBonsHub(QWidget):
         self.table.setHorizontalHeaderLabels([
             tr("desks.caisse.recent_bons.headers.bon_no"),
             tr("desks.caisse.recent_bons.headers.date"),
-            tr("desks.caisse.recent_bons.headers.type"),
+            tr("desks.caisse.unified.col_pay_status"),
             tr("desks.caisse.recent_bons.headers.client"),
             tr("desks.caisse.recent_bons.headers.products"),
             tr("desks.caisse.recent_bons.headers.total"),
             tr("desks.caisse.recent_bons.headers.paid"),
-            tr("desks.caisse.recent_bons.headers.remaining"),
-            tr("desks.caisse.recent_bons.headers.status"),
+            tr("desks.caisse.unified.col_balance"),
+            tr("desks.caisse.unified.col_stock_status"),
             tr("desks.caisse.recent_bons.headers.actions"),
         ])
 

@@ -68,7 +68,11 @@ class BonProductsEditDialog(QDialog):
         self._catalog_items: List[Dict[str, Any]] = []
         self._filtered_catalog: List[Dict[str, Any]] = []
         self._bon_lines: List[Dict[str, Any]] = []
-        self._already_paid = float(self.bon_data.get("Total_Paid") or 0.0)
+        self._already_paid = float(
+            self.bon_data.get("Total_Paid")
+            if self.bon_data.get("Total_Paid") is not None
+            else (self.bon_data.get("Amount_Paid_So_Far") or 0.0)
+        )
 
         self._ord_num = str(self.bon_data.get("Order_Number") or f"#{self.order_id}")
         self.setModal(True)
@@ -76,19 +80,12 @@ class BonProductsEditDialog(QDialog):
         self.setMinimumSize(680, 440)
 
         self._load_initial_data()
-        pay_state = str(self.bon_data.get("Payment_State") or "").upper()
         status_up = str(self._order_full.get("Status") or self.bon_data.get("Status") or "").upper()
-        tot_ttc = float(self.bon_data.get("Total_Amount_TTC") or self._order_full.get("Total_Amount_TTC") or 0.0)
-        rem_amt = float(
-            self.bon_data.get("Remaining_Amount")
-            if self.bon_data.get("Remaining_Amount") is not None
-            else max(0.0, tot_ttc - self._already_paid)
+        self._already_paid = max(
+            self._already_paid,
+            float(self._order_full.get("Amount_Paid_So_Far") or 0.0),
         )
-        self._is_paid_readonly = (
-            pay_state == "PAID"
-            or (self._already_paid > 0.01 and rem_amt <= 0.01)
-            or status_up in ("PAID", "PAID_PENDING_DISPATCH", "COMPLETED")
-        )
+        self._is_paid_readonly = (status_up == "CANCELLED")
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
@@ -475,9 +472,10 @@ class BonProductsEditDialog(QDialog):
             self.cat_table.setItem(row_idx, 1, it_ref)
 
             avail = int(p.get("Available_Theoretical_Qty") if p.get("Available_Theoretical_Qty") is not None else (p.get("Physical_Stock_Qty") or 0))
+            phys_q = int(p.get("Physical_Stock_Qty") or 0)
             it_stk = QTableWidgetItem(str(avail))
             it_stk.setTextAlignment(Qt.AlignCenter)
-            it_stk.setForeground(QColor("#15803D" if avail > 0 else "#DC2626"))
+            it_stk.setForeground(QColor("#15803D" if avail > 0 else ("#D97706" if phys_q > 0 else "#DC2626")))
             self.cat_table.setItem(row_idx, 2, it_stk)
 
             price_ttc = self._resolve_product_price_ttc(p)
@@ -489,11 +487,11 @@ class BonProductsEditDialog(QDialog):
             btn_add.setObjectName("BtnBonCatalogAdd")
             btn_add.setFixedHeight(32)
             btn_add.setCursor(Qt.PointingHandCursor)
-            can_add = (avail > 0) and (not self._is_paid_readonly)
+            can_add = (avail > 0 or phys_q > 0) and (not self._is_paid_readonly)
             btn_add.setEnabled(can_add)
             if self._is_paid_readonly:
                 btn_add.setToolTip(tr("versement.products_dialog.readonly_paid_notice"))
-            elif avail <= 0:
+            elif avail <= 0 and phys_q <= 0:
                 btn_add.setToolTip(tr("versement.products_dialog.out_of_stock_tip"))
             btn_add.setStyleSheet(
                 "QPushButton#BtnBonCatalogAdd { background:#CCFBF1; color:#0F766E; border:1px solid #99F6E4; "
@@ -526,7 +524,8 @@ class BonProductsEditDialog(QDialog):
             if prod.get("Available_Theoretical_Qty") is not None
             else (prod.get("Physical_Stock_Qty") or 0)
         )
-        if avail <= 0:
+        phys_q = int(prod.get("Physical_Stock_Qty") or 0)
+        if avail <= 0 and phys_q <= 0:
             return
         pid = int(prod.get("Product_ID") or 0)
         if pid <= 0:
@@ -651,19 +650,19 @@ class BonProductsEditDialog(QDialog):
     def _recalculate_totals(self) -> None:
         new_total = sum(float(ln["quantity"]) * float(ln["unit_price_ttc"]) for ln in self._bon_lines)
         new_rem = max(0.0, new_total - self._already_paid)
+        new_surplus = max(0.0, self._already_paid - new_total)
 
         self.lbl_new_total.setText(tr("versement.products_dialog.lbl_new_total", amount=format_money_ltr(new_total)))
-        self.lbl_new_rem.setText(tr("versement.products_dialog.lbl_new_rem", amount=format_money_ltr(new_rem)))
+        if new_surplus > 0.01:
+            self.lbl_new_rem.setText(tr("desks.caisse.unified.lbl_surplus_preview", amount=format_money_ltr(new_surplus)))
+            self.lbl_new_rem.setStyleSheet("font-size: 12.5px; font-weight: 800; color: #15803D; padding: 3px 0px;")
+        else:
+            self.lbl_new_rem.setText(tr("versement.products_dialog.lbl_new_rem", amount=format_money_ltr(new_rem)))
+            self.lbl_new_rem.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #B45309; padding: 3px 0px;")
 
         err = ""
         if not self._bon_lines:
             err = tr("versement.products_dialog.err_empty_lines")
-        elif new_total + 0.01 < self._already_paid:
-            err = tr(
-                "versement.products_dialog.err_below_paid",
-                new_total=format_money_ltr(new_total),
-                paid=format_money_ltr(self._already_paid),
-            )
 
         self.lbl_validation_err.setText(err)
         self.lbl_validation_err.setVisible(bool(err))
@@ -686,8 +685,14 @@ class BonProductsEditDialog(QDialog):
             return
 
         client_id = int(self._order_full.get("Client_ID") or self.bon_data.get("Client_ID") or 1)
-        bond_type = str(self._order_full.get("Bond_Type") or self.bon_data.get("Bond_Type") or "BON_VERSEMENT")
-        deliv_addr = self._order_full.get("Delivery_Address") or self.bon_data.get("Delivery_Address")
+        bond_type = str(self._order_full.get("Bond_Type") or self.bon_data.get("Bond_Type") or "BON_C")
+        deliv_addr = self._order_full.get("Delivery_Address") if self._order_full.get("Delivery_Address") is not None else self.bon_data.get("Delivery_Address")
+        deliv_mode = self._order_full.get("Delivery_Mode") or self.bon_data.get("Delivery_Mode")
+        deliv_payer = self._order_full.get("Delivery_Cost_Payer") or self.bon_data.get("Delivery_Cost_Payer")
+        deliv_sched = self._order_full.get("Delivery_Schedule_Type") or self.bon_data.get("Delivery_Schedule_Type")
+        deliv_req = self._order_full.get("Delivery_Requested_At") or self.bon_data.get("Delivery_Requested_At")
+        deliv_notes = self._order_full.get("Delivery_Notes") or self.bon_data.get("Delivery_Notes")
+        deliv_phone = self._order_full.get("Delivery_Phone") or self.bon_data.get("Delivery_Phone")
         uid = int(self.current_user.get("User_ID") or 1)
 
         items_payload = [
@@ -701,14 +706,39 @@ class BonProductsEditDialog(QDialog):
         ]
 
         try:
-            self._bonds_mgr.update_sales_order_draft(
+            res = self._bonds_mgr.update_sales_order_draft(
                 order_id=self.order_id,
                 client_id=client_id,
                 bond_type=bond_type,
                 items=items_payload,
                 delivery_address=deliv_addr,
                 user_id=uid,
+                delivery_mode=deliv_mode,
+                delivery_cost_payer=deliv_payer,
+                delivery_schedule_type=deliv_sched,
+                delivery_requested_at=deliv_req,
+                delivery_notes=deliv_notes,
+                delivery_phone=deliv_phone,
             )
+            surplus = float((res or {}).get("surplus") or 0.0)
+            if surplus > 0.01 and hasattr(self._bonds_mgr, "record_bon_money_adjustment"):
+                from .bon_money_choice_dialog import BonMoneyChoiceDialog
+
+                choice_dlg = BonMoneyChoiceDialog(
+                    order_number=self._ord_num,
+                    amount=surplus,
+                    context_mode="SURPLUS",
+                    client_name=getattr(self, "_client_name", ""),
+                    parent=self,
+                )
+                if choice_dlg.exec() == QDialog.Accepted and choice_dlg.chosen_action in ("REFUND_CAISSE", "CLIENT_AVOIR"):
+                    self._bonds_mgr.record_bon_money_adjustment(
+                        order_id=self.order_id,
+                        user_id=uid,
+                        action=choice_dlg.chosen_action,
+                        amount=Decimal(str(surplus)).quantize(Decimal("0.01")),
+                        reason=choice_dlg.reason_text or f"Surplus modif {self._ord_num}",
+                    )
             self.has_changes = True
             self.accept()
         except Exception as err:

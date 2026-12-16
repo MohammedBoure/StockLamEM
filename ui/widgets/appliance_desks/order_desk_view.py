@@ -5302,17 +5302,11 @@ class OrderDeskWidget(QWidget):
                     )
             else:
                 total_val = sum(Decimal(str(i["unit_price_ttc"])) * int(i["quantity"]) for i in cart)
-                sim_prefixes = {
-                    "BON_C": "1-PC",
-                    "BON_CREDIT": "2-CR",
-                    "BON_LIVRAISON": "3-PL",
-                    "BON_VERSEMENT": "4-VER",
-                }
-                pfx = sim_prefixes.get(bond_type, "1-PC")
+                cid_key = 0 if (not client_id or client_id == 1) else int(client_id)
                 res = {
                     "success": True,
                     "order_id": 900,
-                    "order_number": f"{pfx}-SIM-900",
+                    "order_number": f"{cid_key}-0900",
                     "bond_type": bond_type,
                     "total_ttc": float(total_val),
                     "scanner_session_id": self._active_session_id,

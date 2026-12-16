@@ -318,12 +318,13 @@ def _serialize_dispatch_order(order: Dict[str, Any]) -> Dict[str, Any]:
         if order.get("Total_Dispatched_Qty") is not None
         else sum_dispatched
     )
+    st_upper = str(order.get("Status") or "").upper()
+    has_remaining_qty = total_ordered_val > 0 and total_dispatched_val < total_ordered_val
     is_comp = (
-        bool(order.get("Is_Completed"))
-        or str(order.get("Exit_Status") or "").upper() == "VALIDATED_EXIT"
-        or str(order.get("Status") or "").upper() in ("COMPLETED", "DISPATCHED_PENDING_COD")
+        st_upper in ("COMPLETED", "DISPATCHED_PENDING_COD")
+        or (bool(order.get("Is_Completed")) and not has_remaining_qty and st_upper != "PARTIALLY_DISPATCHED")
     )
-    exit_status_val = "VALIDATED_EXIT" if is_comp else str(order.get("Exit_Status") or "PENDING_EXIT")
+    exit_status_val = "VALIDATED_EXIT" if is_comp else ("PARTIAL_EXIT" if total_dispatched_val > 0 else "PENDING_EXIT")
 
     return {
         "order_id": int(order.get("Order_ID") or 0),

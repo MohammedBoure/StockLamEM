@@ -248,13 +248,11 @@ def export_order_bon_to_pdf(
         delivery_mode_badge = doc_tr("pdf_docs.delivery_none", doc_lang)
     raw_date = str(full_order.get("Order_Date") or datetime.now().strftime("%Y-%m-%d %H:%M"))
     total_ttc = float(full_order.get("Total_Amount_TTC") or full_order.get("total_ttc") or 0.0)
-    paid_so_far = float(full_order.get("Amount_Paid_So_Far") or 0.0)
-    if full_order.get("Amount_Remaining_Credit") is not None:
-        rem_credit = float(full_order.get("Amount_Remaining_Credit") or 0.0)
-    elif bond_type == "BON_C":
-        rem_credit = 0.0
-    else:
-        rem_credit = max(0.0, total_ttc - paid_so_far)
+    paid_so_far = float(full_order.get("Amount_Paid_So_Far") or full_order.get("Total_Paid") or 0.0)
+    rem_credit = max(0.0, round(total_ttc - paid_so_far, 2))
+    surplus_amt = max(0.0, round(paid_so_far - total_ttc, 2))
+    if full_order.get("Amount_Remaining_Credit") is not None and surplus_amt <= 0.01:
+        rem_credit = max(0.0, float(full_order.get("Amount_Remaining_Credit") or 0.0))
     lines = full_order.get("lines") or []
 
     path = output_path or _resolve_save_path(
@@ -407,10 +405,16 @@ def export_order_bon_to_pdf(
                 make_paragraph(format_doc_money(total_ttc, doc_lang), styles["total_value"], bold=True),
             ]
         ]
-        if paid_so_far > 0 or bond_type in ("BON_LIVRAISON", "BON_CREDIT", "BON_VERSEMENT"):
+        if paid_so_far > 0 or rem_credit > 0 or bond_type in ("BON_LIVRAISON", "BON_CREDIT", "BON_VERSEMENT"):
             tot_rows_raw.append([
                 make_paragraph(doc_tr("pdf_docs.advance_paid", doc_lang), styles["body"], bold=True),
                 make_paragraph(format_doc_money(paid_so_far, doc_lang), styles["tbl_cell_num"], bold=True),
+            ])
+        if surplus_amt > 0.01:
+            surplus_lbl = "فائض / رصيد" if doc_lang == "ar" else "Surplus / Avoir"
+            tot_rows_raw.append([
+                make_paragraph(surplus_lbl, styles["body"], bold=True),
+                make_paragraph(format_doc_money(surplus_amt, doc_lang), styles["tbl_cell_num"], bold=True),
             ])
 
         tot_rows = [rtl_row(r, doc_lang) for r in tot_rows_raw]

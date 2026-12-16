@@ -14,6 +14,7 @@ from ._common import (
     logger,
 )
 from ._dispatch import BondDispatchMixin
+from ._history import BondHistoryMixin
 from ._order_desk import BondOrderDeskMixin
 from ._queries_payments import BondQueriesAndPaymentsMixin
 from ._wallet import BondWalletMixin
@@ -21,6 +22,7 @@ from ._wallet import BondWalletMixin
 
 class BondLifecycleManager(
     BondLifecycleBaseMixin,
+    BondHistoryMixin,
     BondOrderDeskMixin,
     BondWalletMixin,
     BondCaisseMixin,
@@ -33,6 +35,7 @@ class BondLifecycleManager(
         self.db = db_instance
         self._enum_schema_verified = False
         self._transporter_schema_verified = False
+        self._bon_history_schema_verified = False
 
 
 TheoreticalSalesService = BondLifecycleManager

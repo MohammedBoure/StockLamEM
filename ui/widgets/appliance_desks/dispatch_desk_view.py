@@ -618,8 +618,14 @@ class DispatchDeskWidget(QWidget):
                 st_text = tr("desks.dispatch.status_completed_fmt", doc_tag=doc_tag, exit_part=exit_part)
                 st_color = "#B91C1C" if order.get("Exit_Doc_Type") == "BON_ROUGE" else "#15803D"
             else:
-                st_text = tr("desks.dispatch.status_pending")
-                st_color = "#D97706"
+                q_ord_tot = sum(int(ln.get("Quantity_Ordered") or 0) for ln in lines)
+                q_disp_tot = sum(int(ln.get("Quantity_Dispatched") or 0) for ln in lines)
+                if q_disp_tot > 0 or str(order.get("Status") or "").upper() == "PARTIALLY_DISPATCHED":
+                    st_text = tr("desks.caisse.unified.dispatch_new_items", disp=q_disp_tot, tot=q_ord_tot)
+                    st_color = "#B45309"
+                else:
+                    st_text = tr("desks.dispatch.status_pending")
+                    st_color = "#D97706"
 
             it_st = QTableWidgetItem(st_text)
             it_st.setTextAlignment(Qt.AlignCenter)

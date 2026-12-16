@@ -753,6 +753,7 @@ class ClientActivityWorkspace(QWidget):
         bh.setSectionResizeMode(7, QHeaderView.Stretch)
         bh.setSectionResizeMode(8, QHeaderView.ResizeToContents)
         self.bons_table.itemSelectionChanged.connect(self._on_bon_selected)
+        self.bons_table.cellDoubleClicked.connect(self._on_bon_double_clicked)
 
         self.bons_empty = self._make_empty_state(self._reset_bons_filters)
         self.bons_stack.addWidget(self.bons_table)
@@ -1498,6 +1499,32 @@ class ClientActivityWorkspace(QWidget):
             self._render_bon_detail(bon)
         else:
             self._render_bon_detail(None)
+
+    def _on_bon_double_clicked(self, row: int, _col: int) -> None:
+        if 0 <= row < len(self._filtered_bons):
+            bon = self._filtered_bons[row]
+            oid = int(bon.get("order_id") or bon.get("Order_ID") or 0)
+            if oid <= 0:
+                return
+            from ui.widgets.versement.bon_unified_detail_dialog import BonUnifiedDetailDialog
+
+            payload = {
+                "Order_ID": oid,
+                "Order_Number": bon.get("bon_number") or bon.get("Order_Number"),
+                "Client_ID": bon.get("client_id") or bon.get("Client_ID") or self._active_client_id,
+                "Client_Name": (self._client_info or {}).get("Client_Name") or "",
+                "Total_Amount_TTC": bon.get("total_ttc") or 0.0,
+                "Amount_Paid_So_Far": bon.get("total_paid") or 0.0,
+            }
+            dlg = BonUnifiedDetailDialog(
+                data_manager=self.data_manager,
+                bon_data=payload,
+                current_user=getattr(self.data_manager, "current_user", None) or {},
+                read_only=True,
+                initial_tab=2,
+                parent=self,
+            )
+            dlg.exec()
 
     def _render_bon_detail(self, bon: Optional[Dict[str, Any]]) -> None:
         cur = tr("clients.tab.currency")

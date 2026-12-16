@@ -1080,20 +1080,7 @@ class OrderDeskBonsDialog(QDialog):
     def _is_editable(self, bon: Optional[Dict[str, Any]]) -> bool:
         if not bon:
             return False
-        st = str(bon.get("Status") or "")
-        b_type = str(bon.get("Bond_Type") or "")
-        lines = bon.get("lines") or []
-        if any(int(l.get("Quantity_Dispatched") or 0) > 0 for l in lines):
-            return False
-        if bon.get("Invoice_ID") is not None:
-            return False
-        if float(bon.get("Amount_Paid_So_Far") or 0.0) > 0.01:
-            return False
-        if st == "CONFIRMED_PENDING_PAYMENT":
-            return True
-        if b_type == "BON_LIVRAISON" and st == "APPROVED_LIVRAISON_PENDING_DISPATCH":
-            return True
-        return False
+        return str(bon.get("Status") or "").upper() != "CANCELLED"
 
     def _on_selection_changed(self) -> None:
         bon = self._selected_bon()
@@ -1126,24 +1113,30 @@ class OrderDeskBonsDialog(QDialog):
         if not bon:
             return
         if not self._is_editable(bon):
-            QMessageBox.information(
-                self,
-                tr("desks.order_bons.msg_not_editable_title"),
-                tr("desks.order_bons.msg_not_editable_body"),
-            )
             return
-        if self._inline_edit:
+        lines = bon.get("lines") or []
+        has_financial_or_stock = (
+            bon.get("Invoice_ID") is not None
+            or float(bon.get("Amount_Paid_So_Far") or 0.0) > 0.01
+            or any(int(l.get("Quantity_Dispatched") or 0) > 0 for l in lines)
+            or str(bon.get("Status") or "").upper() != "CONFIRMED_PENDING_PAYMENT"
+        )
+        if self._inline_edit and not has_financial_or_stock:
             self.editBonRequested.emit(bon)
             self.accept()
             return
-        dlg = OrderBonEditDialog(
+        from ui.widgets.versement.bon_unified_detail_dialog import BonUnifiedDetailDialog
+
+        dlg = BonUnifiedDetailDialog(
             data_manager=self.data_manager,
-            order_data=bon,
-            catalog_items=self.catalog_items,
-            clients_list=self.clients_list,
+            bon_data=bon,
+            current_user=getattr(self.data_manager, "current_user", None) or {},
+            read_only=False,
+            initial_tab=0,
             parent=self,
         )
-        if dlg.exec() == QDialog.Accepted and dlg.updated_result:
+        dlg.exec()
+        if getattr(dlg, "has_changes", False):
             self.was_modified = True
             self.refresh_bons()
 

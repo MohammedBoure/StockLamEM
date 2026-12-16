@@ -191,10 +191,21 @@ class BondQueriesAndPaymentsMixin:
                     sub_paid = float(ord_item.get("Subsequent_Paid") or 0.0)
                     total_paid = round(paid_init + sub_paid, 2)
                     remaining = max(0.0, round(total_ttc - total_paid, 2))
+                    surplus = max(0.0, round(total_paid - total_ttc, 2))
+
+                    ord_lines = lines_by_order.get(oid, [])
+                    qty_ord_sum = sum(int(ln.get("Quantity_Ordered") or 0) for ln in ord_lines)
+                    qty_disp_sum = sum(int(ln.get("Quantity_Dispatched") or 0) for ln in ord_lines)
+                    st_up = str(ord_item.get("Status") or "").upper()
+                    if qty_disp_sum <= 0 and st_up in ("COMPLETED", "DISPATCHED_PENDING_COD") and str(ord_item.get("Bond_Type") or "").upper() != "BON_VERSEMENT":
+                        qty_disp_sum = qty_ord_sum
 
                     ord_item["Amount_Paid_So_Far"] = total_paid
                     ord_item["Amount_Remaining_Credit"] = remaining
-                    ord_item["lines"] = lines_by_order.get(oid, [])
+                    ord_item["Amount_Surplus"] = surplus
+                    ord_item["Qty_Ordered_Total"] = qty_ord_sum
+                    ord_item["Qty_Dispatched_Total"] = qty_disp_sum
+                    ord_item["lines"] = ord_lines
                 return orders
         except Exception as err:
             logger.error(f"Error fetching recent Caisse bons: {err}")
@@ -409,27 +420,30 @@ class BondQueriesAndPaymentsMixin:
 
     def get_bons_with_payments(
         self,
-        bond_type: str = "BON_VERSEMENT",
+        bond_type: str = "ALL",
         search: str = "",
         status_filter: str = "ALL",
     ) -> List[Dict[str, Any]]:
         """
-        Returns all non-cancelled bons of a specific Bond_Type (e.g. BON_VERSEMENT
-        or BON_LIVRAISON) with aggregated paid amounts, remaining balance, and payment counts.
+        Returns non-cancelled bons (all types if bond_type='ALL', or filtered to one Bond_Type)
+        with aggregated paid amounts, remaining balance, surplus, stock dispatch state, and payment counts.
         """
-        norm_type = (bond_type or "BON_VERSEMENT").strip().upper()
+        norm_type = (bond_type or "ALL").strip().upper()
         try:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
                 self._ensure_transporter_schema(cursor, conn)
+                type_clause = "1=1" if norm_type == "ALL" else "o.Bond_Type = %s"
+                params: Tuple = () if norm_type == "ALL" else (norm_type,)
                 cursor.execute(
-                    """
+                    f"""
                     SELECT
                         o.Order_ID, o.Order_Number, o.Client_ID,
                         COALESCE(c.Client_Name, 'Client Comptoir') AS Client_Name,
                         COALESCE(c.Phone, '') AS Client_Phone,
                         o.Bond_Type, o.Total_Amount_HT, o.Total_Amount_TTC,
                         o.Status, o.Order_Date, o.Delivery_Address, o.Delivery_Phone,
+                        o.Delivery_Notes,
                         COALESCE(o.Delivery_Mode, 'WITHOUT_DELIVERY') AS Delivery_Mode,
                         o.Transporter_ID,
                         COALESCE(t.Full_Name, o.Transporter_Name, '') AS Transporter_Name,
@@ -447,17 +461,35 @@ class BondQueriesAndPaymentsMixin:
                             SELECT COUNT(*)
                             FROM Client_Payments cp
                             WHERE cp.Invoice_ID = i.Invoice_ID
-                        ), 0) AS Subsequent_Count
+                              AND cp.Amount > 0
+                        ), 0) AS Subsequent_Count,
+                        COALESCE((
+                            SELECT SUM(l.Quantity_Ordered)
+                            FROM Sales_Order_Lines_Theoretical l
+                            WHERE l.Order_ID = o.Order_ID
+                        ), 0) AS Qty_Ordered_Total,
+                        COALESCE((
+                            SELECT SUM(l.Quantity_Dispatched)
+                            FROM Sales_Order_Lines_Theoretical l
+                            WHERE l.Order_ID = o.Order_ID
+                        ), 0) AS Qty_Dispatched_Total
                     FROM Sales_Orders_Theoretical o
                     LEFT JOIN Clients c ON o.Client_ID = c.Client_ID
                     LEFT JOIN Transporters t ON o.Transporter_ID = t.Transporter_ID
-                    LEFT JOIN Sales_Invoices i ON o.Order_ID = i.Order_ID AND i.Status != 'Cancelled'
-                    WHERE o.Bond_Type = %s
+                    LEFT JOIN Sales_Invoices i
+                        ON i.Invoice_ID = (
+                            SELECT i2.Invoice_ID
+                            FROM Sales_Invoices i2
+                            WHERE i2.Order_ID = o.Order_ID AND i2.Status != 'Cancelled'
+                            ORDER BY i2.Invoice_ID DESC
+                            LIMIT 1
+                        )
+                    WHERE {type_clause}
                       AND o.Status != 'CANCELLED'
                     ORDER BY o.Order_Date DESC, o.Order_ID DESC
-                    LIMIT 400
+                    LIMIT 600
                     """,
-                    (norm_type,),
+                    params,
                 )
                 rows = cursor.fetchall() or []
 
@@ -474,30 +506,50 @@ class BondQueriesAndPaymentsMixin:
                 sub_paid = float(item.get("Subsequent_Paid") or 0.0)
                 total_paid = round(initial_paid + sub_paid, 2)
                 remaining = max(0.0, round(total_ttc - total_paid, 2))
+                surplus = max(0.0, round(total_paid - total_ttc, 2))
                 sub_count = int(item.get("Subsequent_Count") or 0)
                 has_initial = 1 if (paid_cash + paid_card) > 0.009 else 0
                 has_wallet = 1 if paid_wallet > 0.009 else 0
                 pay_count = sub_count + has_initial + has_wallet
 
-                if remaining <= 0.01:
+                if surplus > 0.01:
+                    pay_state = "SURPLUS"
+                elif remaining <= 0.01:
                     pay_state = "PAID"
                 elif total_paid > 0.01:
                     pay_state = "PARTIAL"
                 else:
                     pay_state = "UNPAID"
 
+                qty_ord = int(item.get("Qty_Ordered_Total") or 0)
+                qty_disp = int(item.get("Qty_Dispatched_Total") or 0)
+                st_up = str(item.get("Status") or "").upper()
+                b_up = str(item.get("Bond_Type") or "BON_C").upper()
+                if qty_disp <= 0 and st_up in ("COMPLETED", "DISPATCHED_PENDING_COD") and b_up != "BON_VERSEMENT":
+                    qty_disp = qty_ord
+                if qty_ord > 0 and qty_disp >= qty_ord:
+                    stock_state = "DISPATCHED"
+                elif qty_disp > 0 or st_up == "PARTIALLY_DISPATCHED":
+                    stock_state = "PARTIAL"
+                else:
+                    stock_state = "PENDING"
+
                 item["Initial_Paid"] = initial_paid
                 item["Subsequent_Paid"] = round(sub_paid, 2)
                 item["Total_Paid"] = total_paid
                 item["Remaining_Amount"] = remaining
+                item["Surplus_Amount"] = surplus
                 item["Payments_Count"] = pay_count
                 item["Payment_State"] = pay_state
+                item["Stock_State"] = stock_state
                 item["Transporter_Name"] = str(item.get("Transporter_Name") or "").strip()
                 item["Transporter_Phone"] = str(item.get("Transporter_Phone") or "").strip()
 
-                if sf == "UNPAID_PARTIAL" and pay_state == "PAID":
+                if sf == "UNPAID_PARTIAL" and pay_state in ("PAID", "SURPLUS"):
                     continue
                 if sf == "PAID" and pay_state != "PAID":
+                    continue
+                if sf == "SURPLUS" and pay_state != "SURPLUS":
                     continue
 
                 if q:
@@ -509,6 +561,8 @@ class BondQueriesAndPaymentsMixin:
                             "Client_Name",
                             "Client_Phone",
                             "Delivery_Address",
+                            "Delivery_Phone",
+                            "Delivery_Notes",
                             "Transporter_Name",
                             "Transporter_Phone",
                         )
@@ -620,16 +674,18 @@ class BondQueriesAndPaymentsMixin:
                                 "payment_method": str(cp.get("Payment_Method") or "Cash"),
                                 "reference": str(cp.get("Reference") or ""),
                                 "notes": str(cp.get("Notes") or ""),
-                                "editable": True,
-                                "deletable": True,
+                                "editable": amt > 0.0,
+                                "deletable": amt > 0.0,
                             }
                         )
 
                 total_ttc = float(bon.get("Total_Amount_TTC") or 0.0)
                 total_paid = round(initial_cash_card + paid_wallet + sub_paid, 2)
                 remaining = max(0.0, round(total_ttc - total_paid, 2))
+                surplus = max(0.0, round(total_paid - total_ttc, 2))
                 bon["Total_Paid"] = total_paid
                 bon["Remaining_Amount"] = remaining
+                bon["Surplus_Amount"] = surplus
                 return {"bon": bon, "payments": payments}
         except Exception as err:
             logger.error(f"Error fetching payments for order #{order_id}: {err}")
@@ -879,6 +935,16 @@ class BondQueriesAndPaymentsMixin:
                     (applied, int(cash_session_id)),
                 )
 
+            self.log_bon_event(
+                cursor,
+                order_id=int(order_id),
+                order_number=order.get("Order_Number"),
+                event_type="PAYMENT_ADDED",
+                new_value=f"+{applied} DA ({norm_method}) | Reste: {rem} DA",
+                summary=f"Paiement ajouté : {applied} DA ({norm_method})" + (f" • {note_clean}" if note_clean else ""),
+                user_id=user_id,
+            )
+
             conn.commit()
             return {
                 "success": True,
@@ -907,6 +973,7 @@ class BondQueriesAndPaymentsMixin:
         payment_method: str = "Cash",
         payment_date: Optional[str] = None,
         notes: str = "",
+        user_id: int = 1,
     ) -> Dict[str, Any]:
         """
         Modifies an existing payment entry on a Bon (either a Client_Payments installment
@@ -928,7 +995,7 @@ class BondQueriesAndPaymentsMixin:
 
             cursor.execute(
                 """
-                SELECT Order_ID, Client_ID, Bond_Type, Total_Amount_TTC, Status
+                SELECT Order_ID, Order_Number, Client_ID, Bond_Type, Total_Amount_TTC, Status
                 FROM Sales_Orders_Theoretical
                 WHERE Order_ID = %s
                 FOR UPDATE
@@ -983,19 +1050,15 @@ class BondQueriesAndPaymentsMixin:
                     raise ValueError("Paiement introuvable pour ce bon.")
                 old_amt = Decimal(str(target.get("Amount") or "0.00")).quantize(Decimal("0.01"))
                 other_paid = (init_cash_card + init_wallet + sub_total - old_amt).quantize(Decimal("0.01"))
-                if other_paid + new_dec > total_ttc + Decimal("0.01"):
-                    max_allowed = max(Decimal("0.00"), (total_ttc - other_paid).quantize(Decimal("0.01")))
-                    raise ValueError(
-                        f"Le nouveau montant dépasse le total du bon (max autorisé : {max_allowed} DA)."
-                    )
-                new_applied = min(new_dec, max(Decimal("0.00"), total_ttc - other_paid)).quantize(Decimal("0.01"))
+                new_applied = new_dec
+                cp_method = norm_method if norm_method in ("Espèce", "Chèque", "Virement", "Versement", "Autre") else "Espèce"
                 cursor.execute(
                     """
                     UPDATE Client_Payments
                     SET Amount = %s, Payment_Method = %s, Payment_Date = %s, Notes = %s
                     WHERE Payment_ID = %s
                     """,
-                    (new_applied, norm_method, pay_date_str, note_clean, int(payment_id)),
+                    (new_applied, cp_method, pay_date_str, note_clean, int(payment_id)),
                 )
                 delta = (new_applied - old_amt).quantize(Decimal("0.01"))
                 new_rem = max(Decimal("0.00"), (total_ttc - (other_paid + new_applied)).quantize(Decimal("0.01")))
@@ -1007,12 +1070,7 @@ class BondQueriesAndPaymentsMixin:
             elif etype == "INVOICE_INITIAL":
                 old_amt = init_cash_card
                 other_paid = (init_wallet + sub_total).quantize(Decimal("0.01"))
-                if other_paid + new_dec > total_ttc + Decimal("0.01"):
-                    max_allowed = max(Decimal("0.00"), (total_ttc - other_paid).quantize(Decimal("0.01")))
-                    raise ValueError(
-                        f"Le nouveau montant dépasse le total du bon (max autorisé : {max_allowed} DA)."
-                    )
-                new_applied = min(new_dec, max(Decimal("0.00"), total_ttc - other_paid)).quantize(Decimal("0.01"))
+                new_applied = new_dec
                 paid_cash_col = new_applied if norm_method in ("Cash", "Espèce") else Decimal("0.00")
                 paid_card_col = new_applied if norm_method not in ("Cash", "Espèce") else Decimal("0.00")
                 delta = (new_applied - old_amt).quantize(Decimal("0.01"))
@@ -1039,6 +1097,17 @@ class BondQueriesAndPaymentsMixin:
                     (delta, int(order["Client_ID"])),
                 )
 
+            self.log_bon_event(
+                cursor,
+                order_id=int(order_id),
+                order_number=order.get("Order_Number"),
+                event_type="PAYMENT_UPDATED",
+                old_value=f"{old_amt} DA",
+                new_value=f"{new_applied} DA ({norm_method})",
+                summary=f"Paiement modifié : {old_amt} DA -> {new_applied} DA",
+                user_id=user_id,
+            )
+
             conn.commit()
             return {
                 "success": True,
@@ -1057,7 +1126,7 @@ class BondQueriesAndPaymentsMixin:
             if hasattr(self.db, "get_raw_connection"):
                 conn.close()
 
-    def delete_bon_payment(self, order_id: int, payment_id: int) -> Dict[str, Any]:
+    def delete_bon_payment(self, order_id: int, payment_id: int, user_id: int = 1) -> Dict[str, Any]:
         """Deletes a subsequent Client_Payments installment from a Bon and restores remaining balance."""
         conn = self._get_connection()
         cursor = conn.cursor(dictionary=True)
@@ -1066,7 +1135,7 @@ class BondQueriesAndPaymentsMixin:
 
             cursor.execute(
                 """
-                SELECT Order_ID, Client_ID, Bond_Type, Total_Amount_TTC
+                SELECT Order_ID, Order_Number, Client_ID, Bond_Type, Total_Amount_TTC
                 FROM Sales_Orders_Theoretical
                 WHERE Order_ID = %s
                 FOR UPDATE
@@ -1132,6 +1201,17 @@ class BondQueriesAndPaymentsMixin:
                     (old_amt, int(order["Client_ID"])),
                 )
 
+            self.log_bon_event(
+                cursor,
+                order_id=int(order_id),
+                order_number=order.get("Order_Number"),
+                event_type="PAYMENT_DELETED",
+                old_value=f"{old_amt} DA",
+                new_value=f"Reste: {new_rem} DA",
+                summary=f"Paiement supprimé : -{old_amt} DA",
+                user_id=user_id,
+            )
+
             conn.commit()
             return {
                 "success": True,
@@ -1148,4 +1228,521 @@ class BondQueriesAndPaymentsMixin:
             cursor.close()
             if hasattr(self.db, "get_raw_connection"):
                 conn.close()
+
+    def record_bon_money_adjustment(
+        self,
+        order_id: int,
+        user_id: int = 1,
+        action: str = "REFUND_CAISSE",
+        amount: Optional[Decimal] = None,
+        payment_method: str = "Cash",
+        reason: str = "",
+        cash_session_id: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Explicitly settles or returns money from an active Bon without blocking stock edits:
+        - action='REFUND_CAISSE': Records cash-out refund in Treasury_Movements + POS_Cash_Sessions
+          and inserts an offsetting negative entry in Client_Payments.
+        - action='CLIENT_AVOIR': Credits Client_Wallets (non-cash Avoir) and inserts an offsetting
+          negative entry in Client_Payments.
+        - action='NONE': Records that user deferred the surplus movement.
+        """
+        act = str(action or "NONE").strip().upper()
+        if act == "NONE":
+            return {"success": True, "order_id": int(order_id), "action": "NONE", "amount": 0.0}
+        if act not in ("REFUND_CAISSE", "CLIENT_AVOIR"):
+            raise ValueError(f"Action financière invalide : {action}")
+
+        conn = self._get_connection()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            self._safe_start_transaction(conn)
+
+            cursor.execute(
+                """
+                SELECT Order_ID, Order_Number, Client_ID, Bond_Type, Total_Amount_TTC, Status
+                FROM Sales_Orders_Theoretical
+                WHERE Order_ID = %s
+                FOR UPDATE
+                """,
+                (int(order_id),),
+            )
+            order = cursor.fetchone()
+            if not order:
+                raise ValueError("Bon introuvable.")
+            order_num = str(order.get("Order_Number") or f"#{order_id}")
+            client_id = int(order.get("Client_ID") or 0)
+            total_ttc = Decimal(str(order.get("Total_Amount_TTC") or "0.00")).quantize(Decimal("0.01"))
+
+            cursor.execute(
+                """
+                SELECT Invoice_ID, Invoice_No, Cash_Session_ID,
+                       COALESCE(Amount_Paid_Cash, 0.00) AS Amount_Paid_Cash,
+                       COALESCE(Amount_Paid_Card, 0.00) AS Amount_Paid_Card,
+                       COALESCE(Amount_Paid_Wallet, 0.00) AS Amount_Paid_Wallet,
+                       COALESCE(Amount_Remaining_Credit, 0.00) AS Amount_Remaining_Credit
+                FROM Sales_Invoices
+                WHERE Order_ID = %s AND Status != 'Cancelled'
+                ORDER BY Invoice_ID DESC
+                LIMIT 1
+                FOR UPDATE
+                """,
+                (int(order_id),),
+            )
+            inv = cursor.fetchone()
+            if not inv:
+                raise ValueError("Aucun règlement enregistré sur ce bon.")
+            invoice_id = int(inv["Invoice_ID"])
+
+            cursor.execute(
+                "SELECT COALESCE(SUM(Amount), 0.00) AS SubTotal FROM Client_Payments WHERE Invoice_ID = %s",
+                (invoice_id,),
+            )
+            sub_paid = Decimal(str((cursor.fetchone() or {}).get("SubTotal") or "0.00")).quantize(Decimal("0.01"))
+            init_paid = (
+                Decimal(str(inv.get("Amount_Paid_Cash") or "0.00"))
+                + Decimal(str(inv.get("Amount_Paid_Card") or "0.00"))
+                + Decimal(str(inv.get("Amount_Paid_Wallet") or "0.00"))
+            ).quantize(Decimal("0.01"))
+            total_paid = (init_paid + sub_paid).quantize(Decimal("0.01"))
+            surplus_avail = max(Decimal("0.00"), (total_paid - total_ttc).quantize(Decimal("0.01")))
+
+            if amount is None:
+                adj_dec = surplus_avail if surplus_avail > Decimal("0.00") else total_paid
+            else:
+                adj_dec = Decimal(str(amount or "0.00")).quantize(Decimal("0.01"))
+
+            if adj_dec <= Decimal("0.00"):
+                raise ValueError("Le montant de l'opération doit être supérieur à 0 DA.")
+            if adj_dec > total_paid + Decimal("0.01"):
+                raise ValueError(
+                    f"Montant demandé ({adj_dec} DA) supérieur au total encaissé ({total_paid} DA)."
+                )
+            adj_dec = min(adj_dec, total_paid).quantize(Decimal("0.01"))
+
+            reason_clean = (reason or "").strip()
+            cp_method = "Espèce" if act == "REFUND_CAISSE" else "Autre"
+            ref_prefix = "REMB" if act == "REFUND_CAISSE" else "AVOIR"
+            ref_code = f"{ref_prefix}-{order_id}-{int(datetime.now().timestamp())}"
+            note_txt = (
+                f"Remboursement Caisse ({reason_clean or order_num})"
+                if act == "REFUND_CAISSE"
+                else f"Transfert vers Avoir Client ({reason_clean or order_num})"
+            )
+
+            cursor.execute(
+                """
+                INSERT INTO Client_Payments (
+                    Client_ID, Invoice_ID, Payment_Date, Amount,
+                    Payment_Method, Reference, Notes, Created_By
+                ) VALUES (%s, %s, CURDATE(), %s, %s, %s, %s, %s)
+                """,
+                (
+                    client_id,
+                    invoice_id,
+                    -adj_dec,
+                    cp_method,
+                    ref_code,
+                    note_txt,
+                    int(user_id or 1),
+                ),
+            )
+
+            new_total_paid = max(Decimal("0.00"), (total_paid - adj_dec).quantize(Decimal("0.01")))
+            old_rem = Decimal(str(inv.get("Amount_Remaining_Credit") or "0.00")).quantize(Decimal("0.01"))
+            new_rem = max(Decimal("0.00"), (total_ttc - new_total_paid).quantize(Decimal("0.01")))
+            new_surplus = max(Decimal("0.00"), (new_total_paid - total_ttc).quantize(Decimal("0.01")))
+            inv_status = "Paid" if new_rem <= Decimal("0.00") else ("Partial" if new_total_paid > Decimal("0.00") else "Validated")
+
+            cursor.execute(
+                "UPDATE Sales_Invoices SET Amount_Remaining_Credit = %s, Status = %s, Updated_At = NOW() WHERE Invoice_ID = %s",
+                (new_rem, inv_status, invoice_id),
+            )
+
+            if str(order.get("Bond_Type") or "").upper() != "BON_LIVRAISON":
+                debt_delta = (new_rem - old_rem).quantize(Decimal("0.01"))
+                if debt_delta != Decimal("0.00") and client_id > 0:
+                    cursor.execute(
+                        "UPDATE Clients SET Current_Debt = GREATEST(0.00, COALESCE(Current_Debt, 0.00) + %s) WHERE Client_ID = %s",
+                        (debt_delta, client_id),
+                    )
+
+            if act == "REFUND_CAISSE":
+                resolved_cs = self._resolve_cash_session_id(cursor, cash_session_id or inv.get("Cash_Session_ID"))
+                if resolved_cs:
+                    cursor.execute(
+                        "UPDATE POS_Cash_Sessions SET Expected_Cash = COALESCE(Expected_Cash, 0.00) - %s WHERE Cash_Session_ID = %s",
+                        (adj_dec, int(resolved_cs)),
+                    )
+                tr_code, _, _ = next_sequential_code(cursor, "Treasury_Movements", "Movement_Code", "TR-OUT")
+                norm_pm = self._normalize_bon_payment_method(payment_method, cursor)
+                cursor.execute(
+                    """
+                    INSERT INTO Treasury_Movements (
+                        Movement_Code, Direction, Operation_Type, Payment_Method,
+                        Amount, Category, Reason, Reference, Notes, Movement_Date, Created_By
+                    ) VALUES (%s, 'OUT', 'REFUND', %s, %s, %s, %s, %s, %s, NOW(), %s)
+                    """,
+                    (
+                        tr_code,
+                        norm_pm,
+                        adj_dec,
+                        "Remboursement",
+                        f"Remboursement sur Bon {order_num}" + (f" ({reason_clean})" if reason_clean else ""),
+                        order_num[:120],
+                        f"Ajustement manuel par User#{int(user_id or 1)}",
+                        int(user_id or 1),
+                    ),
+                )
+                self.log_bon_event(
+                    cursor,
+                    order_id=int(order_id),
+                    order_number=order_num,
+                    event_type="REFUND_CAISSE",
+                    old_value=f"Encaissé: {total_paid} DA",
+                    new_value=f"-{adj_dec} DA | Encaissé: {new_total_paid} DA",
+                    summary=f"Remboursement Caisse : {adj_dec} DA ({norm_pm})",
+                    user_id=user_id,
+                )
+            elif act == "CLIENT_AVOIR":
+                if client_id <= 0:
+                    raise ValueError("Impossible d'accorder un Avoir à un client inconnu.")
+                wallet = self._get_or_create_wallet_locked(cursor, client_id)
+                bal_before = wallet["Current_Balance"]
+                bal_after = (bal_before + adj_dec).quantize(Decimal("0.01"))
+                real_after = (wallet["Real_Deposit_Balance"] + adj_dec).quantize(Decimal("0.01"))
+                cursor.execute(
+                    "UPDATE Client_Wallets SET Current_Balance = %s, Real_Deposit_Balance = %s WHERE Wallet_ID = %s",
+                    (bal_after, real_after, wallet["Wallet_ID"]),
+                )
+                cursor.execute(
+                    """
+                    INSERT INTO Client_Wallet_Transactions (
+                        Wallet_ID, Client_ID, Transaction_Type, Amount,
+                        Balance_Before, Balance_After, Source_Document_Type,
+                        Source_Document_ID, Authorized_By_User_ID,
+                        Affects_Physical_Caisse, Transaction_Notes
+                    ) VALUES (%s, %s, 'ADMIN_ADJUSTMENT', %s, %s, %s, 'SALES_INVOICE', %s, %s, FALSE, %s)
+                    """,
+                    (
+                        wallet["Wallet_ID"],
+                        client_id,
+                        adj_dec,
+                        bal_before,
+                        bal_after,
+                        invoice_id,
+                        int(user_id or 1),
+                        f"Avoir suite modification Bon {order_num}",
+                    ),
+                )
+                self.log_bon_event(
+                    cursor,
+                    order_id=int(order_id),
+                    order_number=order_num,
+                    event_type="TRANSFERRED_TO_AVOIR",
+                    old_value=f"Solde client: {bal_before} DA",
+                    new_value=f"+{adj_dec} DA Avoir | Solde client: {bal_after} DA",
+                    summary=f"Surplus {adj_dec} DA transféré vers Avoir Client",
+                    user_id=user_id,
+                )
+
+            conn.commit()
+            return {
+                "success": True,
+                "order_id": int(order_id),
+                "action": act,
+                "amount": float(adj_dec),
+                "total_paid": float(new_total_paid),
+                "remaining_amount": float(new_rem),
+                "surplus": float(new_surplus),
+            }
+        except Exception as err:
+            conn.rollback()
+            logger.error(f"Error recording money adjustment on bon #{order_id}: {err}")
+            raise
+        finally:
+            cursor.close()
+            if hasattr(self.db, "get_raw_connection"):
+                conn.close()
+
+    def cancel_or_delete_bon_unified(
+        self,
+        order_id: int,
+        user_id: int = 1,
+        money_action: str = "NONE",
+        refund_method: str = "Cash",
+        reason: str = "",
+    ) -> Dict[str, Any]:
+        """
+        Soft-deletes (Status = 'CANCELLED') any Bon regardless of state (no Admin PIN needed):
+        - Restores all dispatched serials & units to physical stock (IN_STOCK).
+        - Releases all remaining un-dispatched theoretical reservations.
+        - Reverses client debt related to unpaid invoice balances.
+        - Handles already-paid funds strictly per user choice:
+          'REFUND_CAISSE' (Treasury OUT + cash session decrement),
+          'CLIENT_AVOIR' (credit Client_Wallets without cash-out), or
+          'NONE' (cancel without touching Caisse / Avoir now).
+        - Logs full audit trail in Bon_History_Log.
+        """
+        act = str(money_action or "NONE").strip().upper()
+        if act not in ("NONE", "REFUND_CAISSE", "CLIENT_AVOIR"):
+            act = "NONE"
+        reason_clean = str(reason or "").strip() or "Suppression du bon"
+        actor_uid = int(user_id or 1)
+
+        conn = self._get_connection()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            self._safe_start_transaction(conn)
+            cursor.execute(
+                """
+                SELECT Order_ID, Order_Number, Client_ID, Bond_Type, Total_Amount_TTC, Status
+                FROM Sales_Orders_Theoretical
+                WHERE Order_ID = %s
+                FOR UPDATE
+                """,
+                (int(order_id),),
+            )
+            order = cursor.fetchone()
+            if not order:
+                raise ValueError(f"Bon #{order_id} introuvable.")
+            if str(order.get("Status") or "").upper() == "CANCELLED":
+                raise ValueError("Ce bon est déjà annulé/supprimé.")
+
+            order_num = str(order.get("Order_Number") or f"#{order_id}")
+            client_id = int(order.get("Client_ID") or 0)
+            old_status = str(order.get("Status") or "")
+
+            # 1. Inspect active invoices
+            cursor.execute(
+                """
+                SELECT Invoice_ID, Invoice_No, Cash_Session_ID,
+                       COALESCE(Amount_Paid_Cash, 0.00) AS Amount_Paid_Cash,
+                       COALESCE(Amount_Paid_Card, 0.00) AS Amount_Paid_Card,
+                       COALESCE(Amount_Paid_Wallet, 0.00) AS Amount_Paid_Wallet,
+                       COALESCE(Amount_Remaining_Credit, 0.00) AS Amount_Remaining_Credit
+                FROM Sales_Invoices
+                WHERE Order_ID = %s AND Status != 'Cancelled'
+                FOR UPDATE
+                """,
+                (int(order_id),),
+            )
+            invoices = cursor.fetchall() or []
+            inv_ids = [int(r["Invoice_ID"]) for r in invoices]
+
+            # 2. Return dispatched serials + physical stock
+            returned_serial_counts: Dict[int, int] = {}
+            returned_units = 0
+            if inv_ids:
+                placeholders = ", ".join(["%s"] * len(inv_ids))
+                cursor.execute(
+                    f"""
+                    SELECT Serial_ID, Serial_Number, Product_ID, Batch_ID
+                    FROM Product_Serials
+                    WHERE Original_Sales_Invoice_ID IN ({placeholders})
+                      AND Status = 'SOLD_DISPATCHED'
+                    FOR UPDATE
+                    """,
+                    tuple(inv_ids),
+                )
+                for s_row in (cursor.fetchall() or []):
+                    pid = int(s_row["Product_ID"])
+                    bid = int(s_row["Batch_ID"])
+                    cursor.execute(
+                        "UPDATE Product_Serials SET Status = 'IN_STOCK', Original_Sales_Invoice_ID = NULL WHERE Serial_ID = %s",
+                        (s_row["Serial_ID"],),
+                    )
+                    cursor.execute(
+                        "UPDATE Inventory_Batches SET Quantity_Current = Quantity_Current + 1 WHERE Batch_ID = %s",
+                        (bid,),
+                    )
+                    returned_serial_counts[pid] = returned_serial_counts.get(pid, 0) + 1
+                    returned_units += 1
+
+            cursor.execute(
+                """
+                SELECT Line_ID, Product_ID, Quantity_Ordered, COALESCE(Quantity_Dispatched, 0) AS Quantity_Dispatched
+                FROM Sales_Order_Lines_Theoretical
+                WHERE Order_ID = %s
+                """,
+                (int(order_id),),
+            )
+            for line in (cursor.fetchall() or []):
+                pid = int(line["Product_ID"])
+                q_ord = int(line.get("Quantity_Ordered") or 0)
+                q_disp = int(line.get("Quantity_Dispatched") or 0)
+                if q_disp <= 0 and old_status.upper() in ("COMPLETED", "DISPATCHED_PENDING_COD") and str(order.get("Bond_Type") or "").upper() != "BON_VERSEMENT":
+                    q_disp = q_ord
+                unrestored_disp = max(0, q_disp - returned_serial_counts.get(pid, 0))
+                if unrestored_disp > 0:
+                    cursor.execute(
+                        """
+                        SELECT Batch_ID FROM Inventory_Batches
+                        WHERE Product_ID = %s
+                        ORDER BY Batch_ID DESC
+                        LIMIT 1
+                        FOR UPDATE
+                        """,
+                        (pid,),
+                    )
+                    b_row = cursor.fetchone()
+                    if b_row:
+                        cursor.execute(
+                            "UPDATE Inventory_Batches SET Quantity_Current = Quantity_Current + %s WHERE Batch_ID = %s",
+                            (unrestored_disp, int(b_row["Batch_ID"])),
+                        )
+                    returned_units += unrestored_disp
+
+                rem_reserved = max(0, q_ord - q_disp)
+                if rem_reserved > 0:
+                    cursor.execute(
+                        """
+                        SELECT Batch_ID, COALESCE(Theoretical_Reserved_Qty, 0) AS Theoretical_Reserved_Qty
+                        FROM Inventory_Batches
+                        WHERE Product_ID = %s AND Theoretical_Reserved_Qty > 0
+                        ORDER BY Batch_ID DESC
+                        FOR UPDATE
+                        """,
+                        (pid,),
+                    )
+                    for b in (cursor.fetchall() or []):
+                        alloc = min(rem_reserved, int(b["Theoretical_Reserved_Qty"]))
+                        cursor.execute(
+                            "UPDATE Inventory_Batches SET Theoretical_Reserved_Qty = GREATEST(0, Theoretical_Reserved_Qty - %s) WHERE Batch_ID = %s",
+                            (alloc, b["Batch_ID"]),
+                        )
+                        rem_reserved -= alloc
+                        if rem_reserved <= 0:
+                            break
+
+            # 3. Compute paid & debt totals and cancel invoices
+            total_paid_cash_card = Decimal("0.00")
+            total_paid_wallet = Decimal("0.00")
+            total_rem_debt = Decimal("0.00")
+            last_cs_id = None
+            for inv in invoices:
+                inv_id = int(inv["Invoice_ID"])
+                if inv.get("Cash_Session_ID"):
+                    last_cs_id = int(inv["Cash_Session_ID"])
+                paid_cash = Decimal(str(inv.get("Amount_Paid_Cash") or "0.00")).quantize(Decimal("0.01"))
+                paid_card = Decimal(str(inv.get("Amount_Paid_Card") or "0.00")).quantize(Decimal("0.01"))
+                paid_wallet = Decimal(str(inv.get("Amount_Paid_Wallet") or "0.00")).quantize(Decimal("0.01"))
+                total_rem_debt += Decimal(str(inv.get("Amount_Remaining_Credit") or "0.00")).quantize(Decimal("0.01"))
+
+                cursor.execute(
+                    "SELECT COALESCE(SUM(Amount), 0.00) AS SubTotal FROM Client_Payments WHERE Invoice_ID = %s",
+                    (inv_id,),
+                )
+                sub_paid = Decimal(str((cursor.fetchone() or {}).get("SubTotal") or "0.00")).quantize(Decimal("0.01"))
+                total_paid_cash_card += paid_cash + paid_card + sub_paid
+                total_paid_wallet += paid_wallet
+                cursor.execute("UPDATE Sales_Invoices SET Status = 'Cancelled' WHERE Invoice_ID = %s", (inv_id,))
+
+            if total_rem_debt > Decimal("0.00") and client_id > 0 and str(order.get("Bond_Type") or "").upper() != "BON_LIVRAISON":
+                cursor.execute(
+                    "UPDATE Clients SET Current_Debt = GREATEST(0.00, COALESCE(Current_Debt, 0.00) - %s) WHERE Client_ID = %s",
+                    (total_rem_debt, client_id),
+                )
+
+            total_paid_all = max(Decimal("0.00"), (total_paid_cash_card + total_paid_wallet).quantize(Decimal("0.01")))
+            handled_amount = Decimal("0.00")
+            if total_paid_all > Decimal("0.00"):
+                if act == "REFUND_CAISSE":
+                    handled_amount = total_paid_all
+                    resolved_cs = self._resolve_cash_session_id(cursor, last_cs_id)
+                    if resolved_cs:
+                        cursor.execute(
+                            "UPDATE POS_Cash_Sessions SET Expected_Cash = COALESCE(Expected_Cash, 0.00) - %s WHERE Cash_Session_ID = %s",
+                            (handled_amount, int(resolved_cs)),
+                        )
+                    tr_code, _, _ = next_sequential_code(cursor, "Treasury_Movements", "Movement_Code", "TR-OUT")
+                    norm_pm = self._normalize_bon_payment_method(refund_method, cursor)
+                    cursor.execute(
+                        """
+                        INSERT INTO Treasury_Movements (
+                            Movement_Code, Direction, Operation_Type, Payment_Method,
+                            Amount, Category, Reason, Reference, Notes, Movement_Date, Created_By
+                        ) VALUES (%s, 'OUT', 'REFUND', %s, %s, %s, %s, %s, %s, NOW(), %s)
+                        """,
+                        (
+                            tr_code,
+                            norm_pm,
+                            handled_amount,
+                            "Remboursement",
+                            f"Annulation & Remboursement {order_num} ({reason_clean})"[:255],
+                            order_num[:120],
+                            f"Suppression unifiée par User#{actor_uid}",
+                            actor_uid,
+                        ),
+                    )
+                elif act == "CLIENT_AVOIR" and client_id > 0:
+                    handled_amount = total_paid_all
+                    wallet = self._get_or_create_wallet_locked(cursor, client_id)
+                    bal_before = wallet["Current_Balance"]
+                    bal_after = (bal_before + handled_amount).quantize(Decimal("0.01"))
+                    real_after = (wallet["Real_Deposit_Balance"] + handled_amount).quantize(Decimal("0.01"))
+                    cursor.execute(
+                        "UPDATE Client_Wallets SET Current_Balance = %s, Real_Deposit_Balance = %s WHERE Wallet_ID = %s",
+                        (bal_after, real_after, wallet["Wallet_ID"]),
+                    )
+                    cursor.execute(
+                        """
+                        INSERT INTO Client_Wallet_Transactions (
+                            Wallet_ID, Client_ID, Transaction_Type, Amount,
+                            Balance_Before, Balance_After, Source_Document_Type,
+                            Source_Document_ID, Authorized_By_User_ID,
+                            Affects_Physical_Caisse, Transaction_Notes
+                        ) VALUES (%s, %s, 'ADMIN_ADJUSTMENT', %s, %s, %s, 'MANUAL_OVERRIDE', %s, %s, FALSE, %s)
+                        """,
+                        (
+                            wallet["Wallet_ID"],
+                            client_id,
+                            handled_amount,
+                            bal_before,
+                            bal_after,
+                            int(order_id),
+                            actor_uid,
+                            f"Avoir suite suppression Bon {order_num}",
+                        ),
+                    )
+
+            cursor.execute(
+                """
+                UPDATE Sales_Orders_Theoretical
+                SET Status = 'CANCELLED', Cancellation_Reason = %s, Updated_At = NOW()
+                WHERE Order_ID = %s
+                """,
+                (reason_clean[:255], int(order_id)),
+            )
+
+            self.log_bon_event(
+                cursor,
+                order_id=int(order_id),
+                order_number=order_num,
+                event_type="CANCELLED",
+                old_value=f"{old_status} | Encaissé: {total_paid_all} DA",
+                new_value=f"CANCELLED | Choix argent: {act} ({handled_amount} DA)",
+                summary=f"Suppression du bon : retour stock {returned_units} u. • Argent: {act} ({handled_amount} DA) • {reason_clean}",
+                user_id=actor_uid,
+            )
+
+            conn.commit()
+            return {
+                "success": True,
+                "order_id": int(order_id),
+                "order_number": order_num,
+                "status": "CANCELLED",
+                "returned_units": returned_units,
+                "money_action": act,
+                "handled_amount": float(handled_amount),
+            }
+        except Exception as err:
+            conn.rollback()
+            logger.error(f"Error unified-deleting bon #{order_id}: {err}")
+            raise
+        finally:
+            cursor.close()
+            if hasattr(self.db, "get_raw_connection"):
+                conn.close()
+
 

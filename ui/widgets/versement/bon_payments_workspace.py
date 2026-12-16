@@ -58,6 +58,7 @@ class BonStatusBadgeDelegate(QStyledItemDelegate):
     _PILL_STYLES = {
         "PARTIAL": (QColor("#FEF3C7"), QColor("#B45309")),
         "UNPAID": (QColor("#FEE2E2"), QColor("#B91C1C")),
+        "SURPLUS": (QColor("#DBEAFE"), QColor("#1D4ED8")),
         "Partiel": (QColor("#FEF3C7"), QColor("#B45309")),
         "Non payé": (QColor("#FEE2E2"), QColor("#B91C1C")),
     }
@@ -345,15 +346,27 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self.txt_search.textChanged.connect(self._apply_filters)
         self._tb_lay.addWidget(self.txt_search, 1)
 
-        if self.bond_type == "BON_LIVRAISON":
+        if self.bond_type in ("BON_LIVRAISON", "ALL"):
             self.cbo_transporter_filter = QComboBox()
             self.cbo_transporter_filter.setObjectName("FilterTransporterCombo")
             self.cbo_transporter_filter.setFixedHeight(36)
-            self.cbo_transporter_filter.setMinimumWidth(180)
+            self.cbo_transporter_filter.setMinimumWidth(165)
             self.cbo_transporter_filter.addItem(tr("versement.workspace.filter_all_transporters"), "__ALL__")
             self.cbo_transporter_filter.addItem(tr("versement.workspace.filter_no_transporter"), "__NONE__")
             self.cbo_transporter_filter.currentIndexChanged.connect(self._apply_filters)
             self._tb_lay.addWidget(self.cbo_transporter_filter)
+
+        if self.bond_type == "ALL":
+            self.cbo_stock_filter = QComboBox()
+            self.cbo_stock_filter.setObjectName("FilterStockStateCombo")
+            self.cbo_stock_filter.setFixedHeight(36)
+            self.cbo_stock_filter.setMinimumWidth(150)
+            self.cbo_stock_filter.addItem(tr("desks.caisse.unified.filter_stock_all"), "__ALL__")
+            self.cbo_stock_filter.addItem(tr("desks.caisse.unified.stock_pending"), "PENDING")
+            self.cbo_stock_filter.addItem(tr("desks.caisse.unified.stock_partial_short"), "PARTIAL")
+            self.cbo_stock_filter.addItem(tr("desks.caisse.unified.stock_dispatched"), "DISPATCHED")
+            self.cbo_stock_filter.currentIndexChanged.connect(self._apply_filters)
+            self._tb_lay.addWidget(self.cbo_stock_filter)
 
         chips_row = QHBoxLayout()
         chips_row.setContentsMargins(0, 0, 0, 0)
@@ -363,10 +376,12 @@ class BonPaymentsWorkspaceWidget(QWidget):
 
         self.btn_filter_all = self._create_filter_chip("Tous", "ALL", checked=True)
         self.btn_filter_pending = self._create_filter_chip("Reste à payer", "UNPAID_PARTIAL")
+        self.btn_filter_surplus = self._create_filter_chip("Surplus", "SURPLUS")
         self.btn_filter_paid = self._create_filter_chip("Soldés", "PAID")
 
         chips_row.addWidget(self.btn_filter_all)
         chips_row.addWidget(self.btn_filter_pending)
+        chips_row.addWidget(self.btn_filter_surplus)
         chips_row.addWidget(self.btn_filter_paid)
         self._tb_lay.addLayout(chips_row)
         tb_outer.addLayout(self._tb_lay)
@@ -598,7 +613,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
         col3_header = (
             tr("versement.workspace.col_transporter")
             if self.bond_type == "BON_LIVRAISON"
-            else tr("versement.workspace.col_invoice")
+            else (tr("desks.caisse.unified.col_stock_delivery") if self.bond_type == "ALL" else tr("versement.workspace.col_invoice"))
         )
         self.bons_table.setHorizontalHeaderLabels(
             [
@@ -830,6 +845,8 @@ class BonPaymentsWorkspaceWidget(QWidget):
             self.txt_search.clear()
         if hasattr(self, "cbo_transporter_filter"):
             self.cbo_transporter_filter.setCurrentIndex(0)
+        if hasattr(self, "cbo_stock_filter"):
+            self.cbo_stock_filter.setCurrentIndex(0)
         if hasattr(self, "chk_date_filter"):
             self.chk_date_filter.setChecked(False)
         self._apply_filters()
@@ -837,7 +854,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
             self.txt_search.setFocus()
 
     def refresh_bons(self) -> None:
-        """Reloads bons of the configured Bond_Type from BondLifecycleManager."""
+        """Reloads bons of the configured Bond_Type (or ALL) from BondLifecycleManager."""
         if self._bonds_mgr is None:
             self._bonds_mgr = _resolve_bonds_manager(self.data_manager)
 
@@ -861,6 +878,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
         q = (self.txt_search.text() or "").strip().lower()
         sf = self._active_status_filter
         tf = self.cbo_transporter_filter.currentData() if hasattr(self, "cbo_transporter_filter") else "__ALL__"
+        skf = self.cbo_stock_filter.currentData() if hasattr(self, "cbo_stock_filter") else "__ALL__"
         use_date = bool(getattr(self, "chk_date_filter", None) and self.chk_date_filter.isChecked())
         d_from = self.date_from.date().toString("yyyy-MM-dd") if use_date and hasattr(self, "date_from") else ""
         d_to = self.date_to.date().toString("yyyy-MM-dd") if use_date and hasattr(self, "date_to") else ""
@@ -871,11 +889,14 @@ class BonPaymentsWorkspaceWidget(QWidget):
             if not state:
                 rem = float(bon.get("Remaining_Amount") or 0.0)
                 paid = float(bon.get("Total_Paid") or 0.0)
-                state = "PAID" if rem <= 0.01 else ("PARTIAL" if paid > 0.01 else "UNPAID")
+                tot = float(bon.get("Total_Amount_TTC") or 0.0)
+                state = "SURPLUS" if (paid - tot) > 0.01 else ("PAID" if rem <= 0.01 else ("PARTIAL" if paid > 0.01 else "UNPAID"))
 
-            if sf == "UNPAID_PARTIAL" and state == "PAID":
+            if sf == "UNPAID_PARTIAL" and state in ("PAID", "SURPLUS"):
                 continue
             if sf == "PAID" and state != "PAID":
+                continue
+            if sf == "SURPLUS" and state != "SURPLUS":
                 continue
 
             if use_date:
@@ -883,12 +904,16 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 if not bon_dt or (d_from and bon_dt < d_from) or (d_to and bon_dt > d_to):
                     continue
 
-            if self.bond_type == "BON_LIVRAISON" and tf and tf != "__ALL__":
+            if self.bond_type in ("BON_LIVRAISON", "ALL") and tf and tf != "__ALL__":
                 t_name = str(bon.get("Transporter_Name") or "").strip()
                 if tf == "__NONE__":
                     if t_name:
                         continue
                 elif t_name.lower() != str(tf).strip().lower():
+                    continue
+
+            if self.bond_type == "ALL" and skf and skf != "__ALL__":
+                if str(bon.get("Stock_State") or "PENDING").upper() != str(skf).upper():
                     continue
 
             if q:
@@ -930,19 +955,25 @@ class BonPaymentsWorkspaceWidget(QWidget):
         # Update segmented filter chip counts across all loaded bons
         total_all = len(self._all_bons)
         pending_count = 0
+        surplus_count = 0
         paid_count = 0
         for bon in self._all_bons:
             state = str(bon.get("Payment_State") or "").upper()
             if not state:
                 rem = float(bon.get("Remaining_Amount") or 0.0)
                 paid = float(bon.get("Total_Paid") or 0.0)
-                state = "PAID" if rem <= 0.01 else ("PARTIAL" if paid > 0.01 else "UNPAID")
-            if state == "PAID":
+                tot = float(bon.get("Total_Amount_TTC") or 0.0)
+                state = "SURPLUS" if (paid - tot) > 0.01 else ("PAID" if rem <= 0.01 else ("PARTIAL" if paid > 0.01 else "UNPAID"))
+            if state == "SURPLUS":
+                surplus_count += 1
+            elif state == "PAID":
                 paid_count += 1
             else:
                 pending_count += 1
         self.btn_filter_all.setText(tr("versement.workspace.filter_all_count", count=total_all))
         self.btn_filter_pending.setText(tr("versement.workspace.filter_pending_count", count=pending_count))
+        if hasattr(self, "btn_filter_surplus"):
+            self.btn_filter_surplus.setText(tr("desks.caisse.unified.filter_surplus", count=surplus_count))
         self.btn_filter_paid.setText(tr("versement.workspace.filter_paid_count", count=paid_count))
 
     def _populate_table(self) -> None:
@@ -969,9 +1000,13 @@ class BonPaymentsWorkspaceWidget(QWidget):
             total_ttc = float(bon.get("Total_Amount_TTC") or 0.0)
             total_paid = float(bon.get("Total_Paid") or 0.0)
             remaining = max(0.0, float(bon.get("Remaining_Amount") if bon.get("Remaining_Amount") is not None else max(0.0, total_ttc - total_paid)))
+            surplus = max(0.0, float(bon.get("Surplus_Amount") if bon.get("Surplus_Amount") is not None else max(0.0, total_paid - total_ttc)))
             pay_count = int(bon.get("Payments_Count") or 0)
 
-            if remaining <= 0.01:
+            if surplus > 0.01:
+                status_code = "SURPLUS"
+                status_text = tr("desks.caisse.unified.badge_surplus_short")
+            elif remaining <= 0.01:
                 status_code = "PAID"
                 if self.bond_type == "BON_VERSEMENT" and total_ttc > 0.0:
                     status_text = tr("versement.workspace.status_paid_pc")
@@ -997,7 +1032,19 @@ class BonPaymentsWorkspaceWidget(QWidget):
             it_client.setToolTip(client_display)
             it_client.setTextAlignment((Qt.AlignRight if is_rtl() else Qt.AlignLeft) | Qt.AlignVCenter)
 
-            if self.bond_type == "BON_LIVRAISON":
+            if self.bond_type == "ALL":
+                sk = str(bon.get("Stock_State") or "PENDING").upper()
+                sk_lbl = (
+                    tr("desks.caisse.unified.stock_dispatched")
+                    if sk == "DISPATCHED"
+                    else (tr("desks.caisse.unified.stock_partial_short") if sk == "PARTIAL" else tr("desks.caisse.unified.stock_pending"))
+                )
+                t_name = str(bon.get("Transporter_Name") or "").strip()
+                col3_disp = f"{sk_lbl} • {t_name}" if t_name else sk_lbl
+                it_inv = QTableWidgetItem(col3_disp)
+                it_inv.setTextAlignment(Qt.AlignCenter)
+                it_inv.setForeground(QColor("#0F766E" if sk == "DISPATCHED" else ("#B45309" if sk == "PARTIAL" else "#0369A1")))
+            elif self.bond_type == "BON_LIVRAISON":
                 t_name = str(bon.get("Transporter_Name") or "").strip()
                 t_phone = str(bon.get("Transporter_Phone") or "").strip()
                 d_mode = str(bon.get("Delivery_Mode") or "").upper()
@@ -1057,10 +1104,14 @@ class BonPaymentsWorkspaceWidget(QWidget):
             it_paid.setFont(bold_font)
             it_paid.setForeground(QColor("#0E7471"))
 
-            it_rem = QTableWidgetItem(format_money_ltr(remaining, currency="DA"))
+            if surplus > 0.01:
+                it_rem = QTableWidgetItem(f"+{format_money_ltr(surplus, currency='DA')}")
+                it_rem.setForeground(QColor("#1D4ED8"))
+            else:
+                it_rem = QTableWidgetItem(format_money_ltr(remaining, currency="DA"))
+                it_rem.setForeground(QColor("#D97706") if remaining > 0.01 else QColor("#16A34A"))
             it_rem.setTextAlignment((Qt.AlignLeft if is_rtl() else Qt.AlignRight) | Qt.AlignVCenter)
             it_rem.setFont(bold_font)
-            it_rem.setForeground(QColor("#D97706") if remaining > 0.01 else QColor("#16A34A"))
 
             it_status = QTableWidgetItem(status_text)
             it_status.setData(Qt.UserRole, status_code)
@@ -1237,10 +1288,22 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self._adjust_table_columns()
 
     def _on_row_double_clicked(self, row: int, _col: int) -> None:
-        if self.read_only:
-            return
         if 0 <= row < len(self._filtered_bons):
-            self.open_manage_payments_for_bon(self._filtered_bons[row])
+            bon = self._filtered_bons[row]
+            if self.read_only:
+                from ui.widgets.versement.bon_unified_detail_dialog import BonUnifiedDetailDialog
+
+                dlg = BonUnifiedDetailDialog(
+                    data_manager=self.data_manager,
+                    bon_data=bon,
+                    current_user=self.current_user,
+                    read_only=True,
+                    initial_tab=2,
+                    parent=self,
+                )
+                dlg.exec()
+                return
+            self.open_manage_payments_for_bon(bon)
 
     def open_add_payment_for_bon(self, bon_data: Dict[str, Any]) -> bool:
         add_title = tr(self._add_dialog_title_key) if self._add_dialog_title_key else self._add_dialog_title
