@@ -5124,11 +5124,14 @@ class OrderDeskWidget(QWidget):
         deliv_det = sdata.get("delivery_details") or {}
         deliv_mode = deliv_det.get("delivery_mode") or "WITHOUT_DELIVERY"
         explicit_deliv_addr = str(deliv_det.get("delivery_address") or "").strip()
+        confirmed_deliv_addr = str(client_info.get("delivery_address") or "").strip()
         if deliv_mode == "WITH_DELIVERY":
-            deliv_addr = explicit_deliv_addr or str(client_info.get("delivery_address") or "").strip() or None
+            deliv_addr = confirmed_deliv_addr or explicit_deliv_addr or None
+            if isinstance(sdata.get("delivery_details"), dict) and deliv_addr:
+                sdata["delivery_details"]["delivery_address"] = deliv_addr
         else:
             # Order delivery_address is strictly independent from Clients.Address
-            deliv_addr = str(client_info.get("delivery_address") or "").strip() or None
+            deliv_addr = confirmed_deliv_addr or None
 
         sdata["client_id"] = client_id
         sdata["client_name"] = client_label
@@ -5146,7 +5149,7 @@ class OrderDeskWidget(QWidget):
 
         payment_req_map = {
             "BON_C": "CASH",
-            "BON_CREDIT": "CREDIT_APPROVAL_REQUIRED",
+            "BON_CREDIT": "CREDIT",
             "BON_LIVRAISON": "LIVRAISON_COD",
             "BON_VERSEMENT": "VERSEMENT",
         }
@@ -5174,6 +5177,7 @@ class OrderDeskWidget(QWidget):
                             delivery_schedule_type=deliv_sched_type,
                             delivery_requested_at=deliv_req_at,
                             delivery_notes=deliv_notes,
+                            delivery_phone=deliv_phone,
                         )
                     except TypeError:
                         res = self.data_manager.bonds.update_sales_order_draft(
@@ -5248,9 +5252,17 @@ class OrderDeskWidget(QWidget):
                 "Order_Number": order_num,
                 "Client_ID": client_id,
                 "Client_Name": client_label,
+                "Client_Phone": deliv_phone or "",
+                "Client_Address": str(client_info.get("client_address") or ""),
                 "Bond_Type": bond_type,
                 "Total_Amount_TTC": total_ttc,
                 "Delivery_Address": deliv_addr or "",
+                "Delivery_Phone": deliv_phone or "",
+                "Delivery_Mode": deliv_mode,
+                "Delivery_Cost_Payer": deliv_payer or "",
+                "Delivery_Schedule_Type": deliv_sched_type or "",
+                "Delivery_Requested_At": deliv_req_at,
+                "Delivery_Notes": deliv_notes or "",
                 "lines": [
                     {
                         "Product_ID": it["product_id"],
@@ -5391,11 +5403,13 @@ class OrderDeskWidget(QWidget):
 
         sid = self._create_new_session()
         sdata = self._sessions[sid]
+        norm_bond = self._normalize_bond_type(bon.get("Bond_Type"))
         sdata["edit_order"] = {
             "order_id": oid,
             "order_number": order_num,
-            "bond_type": str(bon.get("Bond_Type") or "BON_C"),
+            "bond_type": norm_bond,
         }
+        sdata["selected_bond_type"] = norm_bond
         sdata["label"] = tr("desks.order.edit_session_prefix", order_num=order_num)
         sdata["client_id"] = int(bon.get("Client_ID") or 1)
         sdata["client_name"] = str(bon.get("Client_Name") or "")
@@ -5404,6 +5418,17 @@ class OrderDeskWidget(QWidget):
             bon.get("Client_Address") or self._resolve_session_client_address(sdata["client_id"]) or ""
         )
         sdata["delivery_address"] = str(bon.get("Delivery_Address") or "")
+        if str(bon.get("Delivery_Mode") or "").upper() == "WITH_DELIVERY":
+            sdata["delivery_details"] = {
+                "delivery_mode": "WITH_DELIVERY",
+                "delivery_cost_payer": str(bon.get("Delivery_Cost_Payer") or "CLIENT").upper(),
+                "delivery_schedule_type": str(bon.get("Delivery_Schedule_Type") or "ON_CALL").upper(),
+                "delivery_requested_at": bon.get("Delivery_Requested_At"),
+                "delivery_address": sdata["delivery_address"],
+                "delivery_notes_text": str(bon.get("Delivery_Notes") or ""),
+            }
+        else:
+            sdata["delivery_details"] = None
         sdata["cart"] = cart_items
 
         if hasattr(self, "session_tab_bar"):

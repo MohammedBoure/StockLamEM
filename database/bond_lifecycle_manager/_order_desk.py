@@ -255,6 +255,8 @@ class BondOrderDeskMixin:
                         o.Bond_Type, o.Total_Amount_HT, o.Total_Amount_TTC,
                         o.Status, o.Payment_Method_Requested, o.Order_Date,
                         o.Delivery_Address, o.Delivery_Phone, o.Delivery_Notes,
+                        o.Delivery_Mode, o.Delivery_Cost_Payer,
+                        o.Delivery_Schedule_Type, o.Delivery_Requested_At,
                         o.Transporter_ID,
                         COALESCE(o.Transporter_Name, '') AS Transporter_Name,
                         COALESCE(o.Transporter_Phone, '') AS Transporter_Phone,
@@ -336,6 +338,8 @@ class BondOrderDeskMixin:
                         o.Bond_Type, o.Total_Amount_HT, o.Total_Amount_TTC,
                         o.Status, o.Payment_Method_Requested, o.Order_Date,
                         o.Delivery_Address, o.Delivery_Phone, o.Delivery_Notes,
+                        o.Delivery_Mode, o.Delivery_Cost_Payer,
+                        o.Delivery_Schedule_Type, o.Delivery_Requested_At,
                         i.Invoice_ID, i.Invoice_No,
                         COALESCE(i.Amount_Paid_Cash, 0.00) + COALESCE(i.Amount_Paid_Wallet, 0.00) AS Amount_Paid_So_Far,
                         CASE
@@ -377,6 +381,7 @@ class BondOrderDeskMixin:
         delivery_schedule_type: Optional[str] = None,
         delivery_requested_at: Optional[Any] = None,
         delivery_notes: Optional[str] = None,
+        delivery_phone: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Atomically modifies an existing Order Desk bon (client, type, delivery address, and lines)
@@ -568,6 +573,7 @@ class BondOrderDeskMixin:
                     Total_Amount_HT = %s,
                     Total_Amount_TTC = %s,
                     Delivery_Address = %s,
+                    Delivery_Phone = COALESCE(%s, Delivery_Phone),
                     Delivery_Mode = COALESCE(%s, Delivery_Mode),
                     Delivery_Cost_Payer = %s,
                     Delivery_Schedule_Type = %s,
@@ -582,6 +588,7 @@ class BondOrderDeskMixin:
                     total_ht,
                     total_ttc,
                     delivery_address,
+                    delivery_phone,
                     delivery_mode,
                     delivery_cost_payer,
                     delivery_schedule_type,
