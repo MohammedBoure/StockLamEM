@@ -90,7 +90,11 @@ class QuickAddDialog(QDialog):
         self.inp_sell_price_4.setValue(float(d.get('Selling_Price_HT_4') or 0))
         self.chk_sell_tva.setChecked(float(d.get('Selling_TVA_Percent') or 0) > 0)
 
-        self.inp_observation.setText(d.get('Reception_Note') or d.get('Batch_Note') or '')
+        self.inp_observation.setText(d.get('Batch_Observation') or d.get('Batch_Note') or '')
+        raw_recl = str(d.get('Reception_Note') or '').strip()
+        if raw_recl.lower().startswith('réclamation:'):
+            raw_recl = raw_recl[len('réclamation:'):].strip()
+        self.inp_reclamation.setText(raw_recl)
         self.inp_barcode.setText(d.get('External_Barcode') or '')
         if hasattr(self, 'inp_bl_number'):
             self.inp_bl_number.setText(d.get('BL_Number') or d.get('Supplier_BL_Ref') or '')

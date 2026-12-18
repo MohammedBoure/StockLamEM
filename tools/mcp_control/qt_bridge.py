@@ -1317,6 +1317,20 @@ class QtMcpBridge:
                 "action": act,
             }
 
+            def _safe_click(target_btn: QAbstractButton) -> None:
+                try:
+                    if self._is_alive(dlg) and self._is_alive(target_btn):
+                        target_btn.click()
+                except RuntimeError:
+                    pass
+
+            def _safe_dialog_action(method_name: str) -> None:
+                try:
+                    if self._is_alive(dlg):
+                        getattr(dlg, method_name)()
+                except RuntimeError:
+                    pass
+
             if act == "click_button" and button_text:
                 needle = str(button_text).strip().lower()
                 btn = None
@@ -1328,23 +1342,23 @@ class QtMcpBridge:
                 if btn is None:
                     raise ValueError(f"Dialog button matching '{button_text}' not found.")
                 info["button_clicked"] = _clean_text(btn.text().replace("&", ""))
-                QTimer.singleShot(0, btn.click)
+                QTimer.singleShot(0, lambda b=btn: _safe_click(b))
             elif act == "accept":
                 if isinstance(dlg, QMessageBox):
                     btn = dlg.defaultButton() or (dlg.buttons()[0] if dlg.buttons() else None)
-                    if btn is not None:
-                        QTimer.singleShot(0, btn.click)
+                    if btn is not None and self._is_alive(btn):
+                        QTimer.singleShot(0, lambda b=btn: _safe_click(b))
                     else:
-                        QTimer.singleShot(0, dlg.accept)
+                        QTimer.singleShot(0, lambda: _safe_dialog_action("accept"))
                 elif isinstance(dlg, QDialog):
-                    QTimer.singleShot(0, dlg.accept)
+                    QTimer.singleShot(0, lambda: _safe_dialog_action("accept"))
                 else:
-                    QTimer.singleShot(0, dlg.close)
+                    QTimer.singleShot(0, lambda: _safe_dialog_action("close"))
             elif act == "reject":
                 if isinstance(dlg, QDialog):
-                    QTimer.singleShot(0, dlg.reject)
+                    QTimer.singleShot(0, lambda: _safe_dialog_action("reject"))
                 else:
-                    QTimer.singleShot(0, dlg.close)
+                    QTimer.singleShot(0, lambda: _safe_dialog_action("close"))
             else:
                 raise ValueError("action must be 'accept', 'reject', or 'click_button'.")
             return info

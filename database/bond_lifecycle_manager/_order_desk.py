@@ -177,14 +177,13 @@ class BondOrderDeskMixin:
                 batches = cursor.fetchall() or []
 
                 total_phys = sum(int(b["Quantity_Current"] or 0) for b in batches)
-                total_avail = sum(
-                    int(b["Quantity_Current"]) - int(b.get("Theoretical_Reserved_Qty") or 0)
-                    for b in batches
-                )
-                if total_phys <= 0 and total_avail < req_qty:
+                total_res = sum(int(b.get("Theoretical_Reserved_Qty") or 0) for b in batches)
+                total_avail = total_phys - total_res
+                if total_avail < req_qty:
+                    prod_lbl = str(item.get("name") or f"#{prod_id}")
                     raise ValueError(
-                        f"Insufficient theoretical stock for Product ID {prod_id}. "
-                        f"Requested: {req_qty}, Available: {total_avail}"
+                        f"المخزون المتاح غير كافٍ للمنتج '{prod_lbl}' "
+                        f"(المطلوب: {req_qty}، المتاح: {max(0, total_avail)}، الفعلي: {total_phys}، المحجوز: {total_res})."
                     )
 
                 remaining_to_reserve = req_qty
@@ -204,15 +203,11 @@ class BondOrderDeskMixin:
                     remaining_to_reserve -= alloc
                     if remaining_to_reserve == 0:
                         break
-                if remaining_to_reserve > 0 and batches:
-                    target_batch = next((b for b in batches if int(b.get("Quantity_Current") or 0) > 0), batches[0])
-                    cursor.execute(
-                        """
-                        UPDATE Inventory_Batches
-                        SET Theoretical_Reserved_Qty = COALESCE(Theoretical_Reserved_Qty, 0) + %s
-                        WHERE Batch_ID = %s
-                        """,
-                        (remaining_to_reserve, target_batch["Batch_ID"]),
+                if remaining_to_reserve > 0:
+                    prod_lbl = str(item.get("name") or f"#{prod_id}")
+                    raise ValueError(
+                        f"المخزون المتاح غير كافٍ للمنتج '{prod_lbl}' "
+                        f"(تبقّى {remaining_to_reserve} بدون تغطية)."
                     )
 
                 cursor.execute(
@@ -468,8 +463,6 @@ class BondOrderDeskMixin:
                 pid = int(ol["Product_ID"])
                 q_ord = int(ol.get("Quantity_Ordered") or 0)
                 q_disp = int(ol.get("Quantity_Dispatched") or 0)
-                if q_disp <= 0 and status in ("COMPLETED", "DISPATCHED_PENDING_COD") and str(order.get("Bond_Type") or "").upper() != "BON_VERSEMENT":
-                    q_disp = q_ord
                 old_ord_by_pid[pid] = old_ord_by_pid.get(pid, 0) + q_ord
                 old_disp_by_pid[pid] = old_disp_by_pid.get(pid, 0) + q_disp
 
@@ -659,13 +652,13 @@ class BondOrderDeskMixin:
                     )
                     batches = cursor.fetchall() or []
                     total_phys = sum(int(b["Quantity_Current"] or 0) for b in batches)
-                    total_avail = sum(
-                        int(b["Quantity_Current"]) - int(b.get("Theoretical_Reserved_Qty") or 0)
-                        for b in batches
-                    )
-                    if total_phys <= 0 and total_avail < need_to_reserve:
+                    total_res = sum(int(b.get("Theoretical_Reserved_Qty") or 0) for b in batches)
+                    total_avail = total_phys - total_res
+                    if total_avail < need_to_reserve:
+                        prod_lbl = str(it.get("name") or f"#{prod_id}")
                         raise ValueError(
-                            f"Stock théorique insuffisant pour le produit #{prod_id} (Demandé: {need_to_reserve}, Dispo: {total_avail})."
+                            f"المخزون المتاح غير كافٍ للمنتج '{prod_lbl}' "
+                            f"(المطلوب: {need_to_reserve}، المتاح: {max(0, total_avail)}، الفعلي: {total_phys}، المحجوز: {total_res})."
                         )
 
                     rem_res = need_to_reserve
@@ -685,15 +678,11 @@ class BondOrderDeskMixin:
                         rem_res -= alloc
                         if rem_res == 0:
                             break
-                    if rem_res > 0 and batches:
-                        target_batch = next((b for b in batches if int(b.get("Quantity_Current") or 0) > 0), batches[0])
-                        cursor.execute(
-                            """
-                            UPDATE Inventory_Batches
-                            SET Theoretical_Reserved_Qty = COALESCE(Theoretical_Reserved_Qty, 0) + %s
-                            WHERE Batch_ID = %s
-                            """,
-                            (rem_res, target_batch["Batch_ID"]),
+                    if rem_res > 0:
+                        prod_lbl = str(it.get("name") or f"#{prod_id}")
+                        raise ValueError(
+                            f"المخزون المتاح غير كافٍ للمنتج '{prod_lbl}' "
+                            f"(تبقّى {rem_res} بدون تغطية)."
                         )
 
                 cursor.execute(

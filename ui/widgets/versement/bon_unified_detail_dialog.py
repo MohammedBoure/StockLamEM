@@ -107,10 +107,13 @@ class BonUnifiedDetailDialog(QDialog):
             return
         if not self.read_only:
             try:
-                if hasattr(self.data_manager, "serials") and hasattr(self.data_manager.serials, "get_order_desk_catalog_with_availability"):
-                    self._catalog_items = list(self.data_manager.serials.get_order_desk_catalog_with_availability() or [])
-                elif hasattr(self.data_manager, "inventory") and hasattr(self.data_manager.inventory, "get_all_products_summary"):
-                    self._catalog_items = list(self.data_manager.inventory.get_all_products_summary() or [])
+                serials = getattr(self.data_manager, "serials", None)
+                if serials is not None and hasattr(serials, "get_catalog_with_theoretical_stock"):
+                    try:
+                        raw_cat = serials.get_catalog_with_theoretical_stock(only_available=False)
+                    except TypeError:
+                        raw_cat = serials.get_catalog_with_theoretical_stock()
+                    self._catalog_items = list(raw_cat or [])
             except Exception as err:
                 logger.warning(f"Catalog load skipped: {err}")
         try:
@@ -292,6 +295,18 @@ class BonUnifiedDetailDialog(QDialog):
         self.btn_pdf.clicked.connect(self._export_pdf)
         foot.addWidget(self.btn_pdf)
 
+        self.btn_unlock_edit = QPushButton()
+        self.btn_unlock_edit.setIcon(get_duotone_icon("edit", 15))
+        self.btn_unlock_edit.setFixedHeight(36)
+        self.btn_unlock_edit.setCursor(Qt.PointingHandCursor)
+        self.btn_unlock_edit.setStyleSheet(
+            "QPushButton { background:#F0FDFA; color:#0E7471; border:1px solid #99F6E4; border-radius:7px; padding:0 14px; font-weight:700; }"
+            "QPushButton:hover { background:#CCFBF1; border-color:#0E7471; }"
+        )
+        self.btn_unlock_edit.clicked.connect(self._enable_editing_mode)
+        self.btn_unlock_edit.setVisible(self.read_only and self._bonds_mgr is not None)
+        foot.addWidget(self.btn_unlock_edit)
+
         self.btn_delete_bon = QPushButton()
         self.btn_delete_bon.setIcon(get_duotone_icon("trash", 15))
         self.btn_delete_bon.setFixedHeight(36)
@@ -340,7 +355,9 @@ class BonUnifiedDetailDialog(QDialog):
         self.cmb_client.setInsertPolicy(QComboBox.NoInsert)
         self.cmb_client.setMinimumWidth(230)
         self.cmb_client.setFixedHeight(34)
-        self.cmb_client.addItem("Client Comptoir (0)", 1)
+        has_client_1 = any(int(cl.get("Client_ID") or 0) == 1 for cl in self._clients_list)
+        if not has_client_1:
+            self.cmb_client.addItem("Client Comptoir (0)", 1)
         for cl in self._clients_list:
             cid = int(cl.get("Client_ID") or 0)
             if cid <= 0:
@@ -348,8 +365,7 @@ class BonUnifiedDetailDialog(QDialog):
             cname = str(cl.get("Client_Name") or "")
             cph = str(cl.get("Phone") or "").strip()
             lbl = f"{cname} ({cph})" if cph else cname
-            if cid != 1 or cname.lower() != "client comptoir":
-                self.cmb_client.addItem(f"{lbl} [#{cid}]", cid)
+            self.cmb_client.addItem(f"{lbl} [#{cid}]", cid)
         self.cmb_client.setEnabled(not self.read_only)
         m_lay.addWidget(self.cmb_client)
 
@@ -421,17 +437,19 @@ class BonUnifiedDetailDialog(QDialog):
         self.lines_table.setAlternatingRowColors(True)
         self.lines_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.lines_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.lines_table.setWordWrap(True)
         lh = self.lines_table.horizontalHeader()
+        lh.setMinimumSectionSize(38)
         lh.setSectionResizeMode(0, QHeaderView.Stretch)
         lh.setSectionResizeMode(1, QHeaderView.Fixed)
-        self.lines_table.setColumnWidth(1, 86)
+        self.lines_table.setColumnWidth(1, 68)
         lh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         lh.setSectionResizeMode(3, QHeaderView.Fixed)
-        self.lines_table.setColumnWidth(3, 120)
+        self.lines_table.setColumnWidth(3, 98)
         lh.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         if not self.read_only:
             lh.setSectionResizeMode(5, QHeaderView.Fixed)
-            self.lines_table.setColumnWidth(5, 52)
+            self.lines_table.setColumnWidth(5, 44)
         r_lay.addWidget(self.lines_table, 1)
 
         save_bar = QHBoxLayout()
@@ -454,8 +472,8 @@ class BonUnifiedDetailDialog(QDialog):
         r_lay.addLayout(save_bar)
 
         splitter.addWidget(right_panel)
-        splitter.setStretchFactor(0, 4)
-        splitter.setStretchFactor(1, 5)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 6)
         lay.addWidget(splitter, 1)
         return w
 
@@ -532,6 +550,7 @@ class BonUnifiedDetailDialog(QDialog):
         act_wrap = QWidget()
         act_wrap.setLayout(act_row)
         act_wrap.setVisible(not self.read_only)
+        self._money_act_wrap = act_wrap
         lay.addWidget(act_wrap)
 
         self.money_table = QTableWidget(0, 5)
@@ -600,23 +619,23 @@ class BonUnifiedDetailDialog(QDialog):
         self.txt_deliv_addr.setPlaceholderText(tr("desks.caisse.unified.ph_deliv_addr"))
         self.txt_deliv_phone.setPlaceholderText(tr("desks.caisse.unified.ph_deliv_phone"))
         self.txt_deliv_notes.setPlaceholderText(tr("desks.caisse.unified.ph_deliv_notes"))
-        self.txt_cat_search.setPlaceholderText(tr("versement.products_dialog.search_placeholder"))
+        self.txt_cat_search.setPlaceholderText(tr("versement.products_dialog.catalog_search_placeholder"))
 
         self.cat_table.setHorizontalHeaderLabels([
-            tr("versement.products_dialog.col_product"),
-            tr("versement.products_dialog.col_ref"),
-            tr("versement.products_dialog.col_stock"),
+            tr("versement.products_dialog.cat_col_product"),
+            tr("versement.products_dialog.cat_col_ref"),
+            tr("versement.products_dialog.cat_col_stock"),
             "",
         ])
         line_hdrs = [
-            tr("versement.products_dialog.col_line_product"),
-            tr("versement.products_dialog.col_qty"),
+            tr("versement.products_dialog.lines_col_product"),
+            tr("versement.products_dialog.lines_col_qty"),
             tr("desks.caisse.unified.col_dispatched"),
-            tr("versement.products_dialog.col_unit_price"),
-            tr("versement.products_dialog.col_line_total"),
+            tr("versement.products_dialog.lines_col_unit_price"),
+            tr("versement.products_dialog.lines_col_total_ttc"),
         ]
         if not self.read_only:
-            line_hdrs.append(tr("versement.products_dialog.col_remove"))
+            line_hdrs.append(tr("versement.products_dialog.lines_col_remove"))
         self.lines_table.setHorizontalHeaderLabels(line_hdrs)
 
         self.btn_save_products.setText(tr("desks.caisse.unified.btn_save_changes"))
@@ -644,6 +663,8 @@ class BonUnifiedDetailDialog(QDialog):
         ])
         self.btn_print.setText(tr("desks.caisse.recent_bons.btn_row_print"))
         self.btn_pdf.setText(tr("desks.caisse.recent_bons.btn_save_pdf"))
+        if hasattr(self, "btn_unlock_edit"):
+            self.btn_unlock_edit.setText(tr("desks.caisse.unified.btn_unlock_edit"))
         self.btn_delete_bon.setText(tr("desks.caisse.recent_bons.act_cancel_refund"))
         self.btn_close.setText(tr("common.close"))
 
@@ -652,7 +673,42 @@ class BonUnifiedDetailDialog(QDialog):
         self._render_money_tab()
         self._render_history_tab()
 
+    def _enable_editing_mode(self) -> None:
+        """Unlocks the unified card from read-only consultation into edit/return mode."""
+        if not self.read_only:
+            return
+        self.read_only = False
+        if hasattr(self, "btn_unlock_edit"):
+            self.btn_unlock_edit.setVisible(False)
+        if hasattr(self, "btn_delete_bon"):
+            self.btn_delete_bon.setVisible(True)
+        if hasattr(self, "btn_save_products"):
+            self.btn_save_products.setVisible(True)
+        if hasattr(self, "left_cat_panel"):
+            self.left_cat_panel.setVisible(True)
+        if hasattr(self, "_money_act_wrap"):
+            self._money_act_wrap.setVisible(True)
+        if hasattr(self, "cmb_client"):
+            self.cmb_client.setEnabled(True)
+        if hasattr(self, "chk_delivery"):
+            self.chk_delivery.setEnabled(True)
+        for txt in (getattr(self, "txt_deliv_addr", None), getattr(self, "txt_deliv_phone", None), getattr(self, "txt_deliv_notes", None)):
+            if txt is not None:
+                txt.setReadOnly(False)
+        if hasattr(self, "lines_table"):
+            self.lines_table.setColumnCount(6)
+            lh = self.lines_table.horizontalHeader()
+            lh.setSectionResizeMode(5, QHeaderView.Fixed)
+            self.lines_table.setColumnWidth(5, 44)
+        self._load_catalog_and_clients()
+        self._filter_catalog()
+        self._rebuild_lines_table()
+        self.retranslate_ui()
+
     def _refresh_header_badges(self) -> None:
+        if hasattr(self, "btn_unlock_edit"):
+            st_up_chk = str(self._order_full.get("Status") or "").upper()
+            self.btn_unlock_edit.setVisible(self.read_only and self._bonds_mgr is not None and st_up_chk != "CANCELLED")
         self.lbl_bon_title.setText(f"Bon {self._ord_num}")
         cname = str(self._order_full.get("Client_Name") or self.bon_data.get("Client_Name") or "Client Comptoir")
         cphone = str(self._order_full.get("Client_Phone") or self.bon_data.get("Client_Phone") or "").strip()
@@ -706,9 +762,13 @@ class BonUnifiedDetailDialog(QDialog):
             if q:
                 hay = " ".join([
                     str(p.get("Product_Name") or ""),
+                    str(p.get("Primary_Ref") or ""),
+                    str(p.get("All_Refs") or ""),
                     str(p.get("Manuf_Cat_No") or ""),
                     str(p.get("Barcode") or ""),
+                    str(p.get("Split_Partner_Barcode") or ""),
                     str(p.get("Brand_Mark") or ""),
+                    str(p.get("Category_Name") or ""),
                     str(p.get("Color_Finish") or ""),
                 ]).lower()
                 if q not in hay:
@@ -721,13 +781,14 @@ class BonUnifiedDetailDialog(QDialog):
             it_name = QTableWidgetItem(str(p.get("Product_Name") or ""))
             self.cat_table.setItem(row_idx, 0, it_name)
 
-            ref_c = str(p.get("Manuf_Cat_No") or p.get("Barcode") or "—")
+            ref_c = str(p.get("Primary_Ref") or p.get("Manuf_Cat_No") or p.get("Barcode") or "—")
             it_ref = QTableWidgetItem(ref_c)
             it_ref.setTextAlignment(Qt.AlignCenter)
             self.cat_table.setItem(row_idx, 1, it_ref)
 
-            avail = int(p.get("Available_Theoretical_Qty") if p.get("Available_Theoretical_Qty") is not None else (p.get("Physical_Stock_Qty") or 0))
-            phys_q = int(p.get("Physical_Stock_Qty") or 0)
+            phys_raw = p.get("Physical_Qty") if p.get("Physical_Qty") is not None else p.get("Physical_Stock_Qty")
+            phys_q = int(phys_raw or 0)
+            avail = int(p.get("Available_Theoretical_Qty") if p.get("Available_Theoretical_Qty") is not None else phys_q)
             it_stk = QTableWidgetItem(str(avail))
             it_stk.setTextAlignment(Qt.AlignCenter)
             it_stk.setForeground(QColor("#15803D" if avail > 0 else ("#D97706" if phys_q > 0 else "#DC2626")))
@@ -759,8 +820,9 @@ class BonUnifiedDetailDialog(QDialog):
     def _add_product(self, prod: Dict[str, Any]) -> None:
         if self.read_only:
             return
-        avail = int(prod.get("Available_Theoretical_Qty") if prod.get("Available_Theoretical_Qty") is not None else (prod.get("Physical_Stock_Qty") or 0))
-        phys_q = int(prod.get("Physical_Stock_Qty") or 0)
+        phys_raw = prod.get("Physical_Qty") if prod.get("Physical_Qty") is not None else prod.get("Physical_Stock_Qty")
+        phys_q = int(phys_raw or 0)
+        avail = int(prod.get("Available_Theoretical_Qty") if prod.get("Available_Theoretical_Qty") is not None else phys_q)
         if avail <= 0 and phys_q <= 0:
             return
         pid = int(prod.get("Product_ID") or 0)
@@ -891,6 +953,7 @@ class BonUnifiedDetailDialog(QDialog):
             bal_str = tr("versement.products_dialog.lbl_new_rem", amount=format_money_ltr(rem))
         self.lbl_edit_totals.setText(
             f"{tr('versement.products_dialog.lbl_new_total', amount=format_money_ltr(new_tot))}   •   {bal_str}"
+            + (f"   •   {tr('desks.caisse.unified.hint_empty_lines_delete')}" if not self._bon_lines and not self.read_only else "")
         )
         if hasattr(self, "btn_save_products"):
             self.btn_save_products.setEnabled(bool(self._bon_lines) and not self.read_only)
@@ -962,15 +1025,15 @@ class BonUnifiedDetailDialog(QDialog):
         rem = max(0.0, round(tot - self._total_paid, 2))
         surplus = max(0.0, round(self._total_paid - tot, 2))
 
-        self.lbl_m_total.setText(f"{tr('desks.caisse.recent_bons.col_total')}\n{format_money_ltr(tot, currency='DA')}")
-        self.lbl_m_paid.setText(f"{tr('desks.caisse.recent_bons.col_paid')}\n{format_money_ltr(self._total_paid, currency='DA')}")
+        self.lbl_m_total.setText(f"{tr('desks.caisse.recent_bons.headers.total')}\n{format_money_ltr(tot, currency='DA')}")
+        self.lbl_m_paid.setText(f"{tr('desks.caisse.recent_bons.headers.paid')}\n{format_money_ltr(self._total_paid, currency='DA')}")
         if surplus > 0.01:
             self.lbl_m_balance.setText(tr("desks.caisse.unified.kpi_surplus", amount=format_money_ltr(surplus)))
             self.lbl_m_balance.setStyleSheet(
                 "background:#DCFCE7; color:#15803D; border:1px solid #86EFAC; border-radius:8px; padding:10px; font-size:13.5px; font-weight:800;"
             )
         else:
-            self.lbl_m_balance.setText(f"{tr('desks.caisse.recent_bons.col_remaining')}\n{format_money_ltr(rem, currency='DA')}")
+            self.lbl_m_balance.setText(f"{tr('desks.caisse.recent_bons.headers.remaining')}\n{format_money_ltr(rem, currency='DA')}")
             self.lbl_m_balance.setStyleSheet(
                 "background:#FEF3C7; color:#B45309; border:1px solid #FDE68A; border-radius:8px; padding:10px; font-size:13.5px; font-weight:800;"
             )
@@ -1103,6 +1166,7 @@ class BonUnifiedDetailDialog(QDialog):
         uid = int(self.current_user.get("User_ID") or 1)
         money_action = "NONE"
         reason = ""
+        return_condition = "GOOD"
         if self._total_paid > 0.01:
             choice = BonMoneyChoiceDialog(
                 order_number=self._ord_num,
@@ -1115,6 +1179,7 @@ class BonUnifiedDetailDialog(QDialog):
                 return
             money_action = choice.chosen_action or "NONE"
             reason = choice.reason_text or ""
+            return_condition = getattr(choice, "return_condition", "GOOD") or "GOOD"
         else:
             confirm = QMessageBox.question(
                 self,
@@ -1126,12 +1191,21 @@ class BonUnifiedDetailDialog(QDialog):
                 return
 
         try:
-            self._bonds_mgr.cancel_or_delete_bon_unified(
-                order_id=self.order_id,
-                user_id=uid,
-                money_action=money_action,
-                reason=reason or f"Suppression {self._ord_num}",
-            )
+            try:
+                self._bonds_mgr.cancel_or_delete_bon_unified(
+                    order_id=self.order_id,
+                    user_id=uid,
+                    money_action=money_action,
+                    reason=reason or f"Suppression {self._ord_num}",
+                    return_condition=return_condition,
+                )
+            except TypeError:
+                self._bonds_mgr.cancel_or_delete_bon_unified(
+                    order_id=self.order_id,
+                    user_id=uid,
+                    money_action=money_action,
+                    reason=reason or f"Suppression {self._ord_num}",
+                )
             self.has_changes = True
             self.was_deleted = True
             self.accept()

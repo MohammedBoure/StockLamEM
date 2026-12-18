@@ -45,16 +45,27 @@ class ClientLedgerMixin:
                                   AND p.Payment_Method != 'Credit' 
                                   AND i.Invoice_Date < %s
                             ) - (
+                                SELECT COALESCE(SUM(COALESCE(i2.Amount_Paid_Cash, 0) + COALESCE(i2.Amount_Paid_Card, 0) + COALESCE(i2.Amount_Paid_Wallet, 0)), 0)
+                                FROM Sales_Invoices i2
+                                WHERE i2.Client_ID = %s
+                                  AND i2.Status NOT IN ('Cancelled', 'Draft')
+                                  AND i2.Invoice_No NOT LIKE 'DEV-%'
+                                  AND i2.Invoice_No NOT LIKE 'BC-%'
+                                  AND NOT EXISTS (SELECT 1 FROM POS_Sale_Payments pp2 WHERE pp2.Invoice_ID = i2.Invoice_ID)
+                                  AND i2.Invoice_Date < %s
+                            ) - (
                                 SELECT COALESCE(SUM(Amount), 0)
                                 FROM Client_Payments
-                                WHERE Client_ID = %s AND Payment_Date < %s
+                                WHERE Client_ID = %s
+                                  AND COALESCE(Payment_Method, '') != 'Versement'
+                                  AND Payment_Date < %s
                             ) - (
                                 SELECT COALESCE(SUM(Total_Amount_TTC), 0)
                                 FROM Client_Credit_Notes
                                 WHERE Client_ID = %s AND Status != 'Cancelled' AND Return_Date < %s
                             ) AS prior_balance
                         """,
-                        (client_id, start_date, client_id, start_date, client_id, start_date, client_id, start_date),
+                        (client_id, start_date, client_id, start_date, client_id, start_date, client_id, start_date, client_id, start_date),
                     )
                     row = cursor.fetchone()
                     initial_balance = float(row.get("prior_balance") or 0.0) if row else 0.0
@@ -64,7 +75,10 @@ class ClientLedgerMixin:
                 # 1. Factures dans la période
                 inv_query = """
                     SELECT Invoice_ID, Invoice_No, Invoice_Date AS op_date, Total_Amount_TTC, Sale_Type, Status,
-                           Bond_Settlement_Type, Amount_Paid_Cash, Amount_Paid_Card, Amount_Paid_Wallet
+                           Bond_Settlement_Type, Amount_Paid_Cash, Amount_Paid_Card, Amount_Paid_Wallet,
+                           EXISTS (
+                               SELECT 1 FROM POS_Sale_Payments pp WHERE pp.Invoice_ID = Sales_Invoices.Invoice_ID
+                           ) AS has_pos_payments
                     FROM Sales_Invoices
                     WHERE Client_ID = %s AND Status != 'Cancelled'
                 """
@@ -126,13 +140,15 @@ class ClientLedgerMixin:
                         }
                     )
 
-                    # Si facture Bureaux avec paiement Caisse / Portefeuille enregistré sur la facture
+                    # Si facture Bureaux avec paiement Caisse / Portefeuille enregistré UNIQUEMENT sur l'en-tête
+                    # (évite le double comptage avec POS_Sale_Payments / LEGACY_BACKFILL)
+                    has_pos_pay = bool(r.get("has_pos_payments"))
                     b_paid = (
                         float(r.get("Amount_Paid_Cash") or 0.0)
                         + float(r.get("Amount_Paid_Card") or 0.0)
                         + float(r.get("Amount_Paid_Wallet") or 0.0)
                     )
-                    if not is_quote_or_draft and b_paid > 0.009:
+                    if not is_quote_or_draft and not has_pos_pay and b_paid > 0.009:
                         transactions.append(
                             {
                                 "date": str(r["op_date"]),
@@ -153,7 +169,11 @@ class ClientLedgerMixin:
                     SELECT p.Payment_ID, p.Payment_Method, p.Amount, p.Reference, i.Invoice_No, i.Invoice_Date AS op_date
                     FROM POS_Sale_Payments p
                     JOIN Sales_Invoices i ON i.Invoice_ID = p.Invoice_ID
-                    WHERE i.Client_ID = %s AND i.Status != 'Cancelled' AND p.Payment_Method != 'Credit'
+                    WHERE i.Client_ID = %s
+                      AND i.Status NOT IN ('Cancelled', 'Draft')
+                      AND i.Invoice_No NOT LIKE 'DEV-%'
+                      AND i.Invoice_No NOT LIKE 'BC-%'
+                      AND p.Payment_Method != 'Credit'
                 """
                 pos_pay_params = [client_id]
                 if start_date:
@@ -164,7 +184,13 @@ class ClientLedgerMixin:
                     pos_pay_params.append(end_date)
                 cursor.execute(pos_pay_query, tuple(pos_pay_params))
                 for r in cursor.fetchall():
-                    ref = r.get("Reference") or r.get("Invoice_No") or f"PAY-{r['Payment_ID']}"
+                    raw_ref = str(r.get("Reference") or "").strip()
+                    inv_no = str(r.get("Invoice_No") or "").strip()
+                    is_legacy = raw_ref == "LEGACY_BACKFILL"
+                    ref = (inv_no or raw_ref) if is_legacy else (raw_ref or inv_no or f"PAY-{r['Payment_ID']}")
+                    pay_note = (
+                        f"Paiement direct sur {inv_no}" if is_legacy and inv_no else "Paiement direct à la vente"
+                    )
                     transactions.append(
                         {
                             "date": str(r["op_date"]),
@@ -172,11 +198,11 @@ class ClientLedgerMixin:
                             "reference": ref,
                             "debit": 0.0,
                             "credit": float(r["Amount"] or 0.0),
-                            "notes": "Paiement direct à la vente",
+                            "notes": pay_note,
                             "doc_id": r.get("Payment_ID"),
                             "doc_category": "pos_payment",
                             "payment_method": r.get("Payment_Method"),
-                            "invoice_no": r.get("Invoice_No"),
+                            "invoice_no": inv_no or r.get("Invoice_No"),
                         }
                     )
 
@@ -238,8 +264,8 @@ class ClientLedgerMixin:
                         }
                     )
 
-                # Tri chronologique des transactions
-                transactions.sort(key=lambda x: x["date"])
+                # Tri chronologique des transactions (débit avant crédit à date identique)
+                transactions.sort(key=lambda x: (x["date"], 0 if x["debit"] > 0 else 1))
 
                 # Calcul du solde progressif
                 current_running = initial_balance

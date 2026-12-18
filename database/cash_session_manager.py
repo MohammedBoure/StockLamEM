@@ -606,13 +606,16 @@ class CashSessionManager:
                     time_cond_inv += " AND COALESCE(i.Created_At, CONCAT(i.Invoice_Date, ' 23:59:59')) <= %s"
                     time_params_inv.append(win_end)
 
-                # 5a. Cash sales inflows (excluding BON_VERSEMENT which is counted under versements_in)
+                # 5a. Cash sales inflows (include Cancelled invoices so cash physically collected
+                # stays counted and REFUND_CAISSE nets to 0 instead of double-subtracting; exclude Draft/DEV/BC)
                 inv_cash_sales = self._safe_scalar(
                     cursor,
                     f"""
                     SELECT COALESCE(SUM(i.Amount_Paid_Cash), 0.00) AS total
                     FROM Sales_Invoices i
-                    WHERE i.Status != 'Cancelled'
+                    WHERE i.Status != 'Draft'
+                      AND i.Invoice_No NOT LIKE 'DEV-%%'
+                      AND i.Invoice_No NOT LIKE 'BC-%%'
                       AND COALESCE(i.Amount_Paid_Cash, 0.00) > 0
                       AND COALESCE(i.Bond_Settlement_Type, '') != 'BON_VERSEMENT'
                       AND (COALESCE(i.Amount_Paid_Card, 0.00) > 0 OR LOWER(COALESCE(i.Payment_Method, 'Cash')) NOT IN ('baridimob', 'tpe', 'ccp'))
@@ -633,7 +636,9 @@ class CashSessionManager:
                     SELECT COALESCE(SUM(p.Amount), 0.00) AS total
                     FROM POS_Sale_Payments p
                     JOIN Sales_Invoices i ON i.Invoice_ID = p.Invoice_ID
-                    WHERE i.Status != 'Cancelled'
+                    WHERE i.Status != 'Draft'
+                      AND i.Invoice_No NOT LIKE 'DEV-%%'
+                      AND i.Invoice_No NOT LIKE 'BC-%%'
                       AND COALESCE(i.Amount_Paid_Cash, 0.00) = 0
                       AND COALESCE(i.Amount_Paid_Card, 0.00) = 0
                       AND LOWER(COALESCE(p.Payment_Method, 'Cash')) IN ('cash', 'caisse', 'espèces', 'especes', 'espèce', 'espece')
@@ -650,7 +655,9 @@ class CashSessionManager:
                     f"""
                     SELECT COALESCE(SUM(i.Amount_Paid_Cash), 0.00) AS total
                     FROM Sales_Invoices i
-                    WHERE i.Status != 'Cancelled'
+                    WHERE i.Status != 'Draft'
+                      AND i.Invoice_No NOT LIKE 'DEV-%%'
+                      AND i.Invoice_No NOT LIKE 'BC-%%'
                       AND COALESCE(i.Amount_Paid_Cash, 0.00) > 0
                       AND i.Bond_Settlement_Type = 'BON_VERSEMENT'
                       AND (COALESCE(i.Amount_Paid_Card, 0.00) > 0 OR LOWER(COALESCE(i.Payment_Method, 'Cash')) NOT IN ('baridimob', 'tpe', 'ccp'))
@@ -671,7 +678,7 @@ class CashSessionManager:
                     SELECT COALESCE(SUM(cp.Amount), 0.00) AS total
                     FROM Client_Payments cp
                     LEFT JOIN Sales_Invoices i ON cp.Invoice_ID = i.Invoice_ID
-                    WHERE (cp.Invoice_ID IS NULL OR i.Status != 'Cancelled')
+                    WHERE (cp.Invoice_ID IS NULL OR (i.Status != 'Draft' AND i.Invoice_No NOT LIKE 'DEV-%%' AND i.Invoice_No NOT LIKE 'BC-%%'))
                       AND cp.Amount > 0
                       AND LOWER(COALESCE(cp.Payment_Method, 'Cash')) IN ('cash', 'caisse', 'espèces', 'especes', 'espèce', 'espece', 'versement', '')
                       AND {time_cond_cp}

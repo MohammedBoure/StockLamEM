@@ -48,7 +48,7 @@ from ._export       import (
 )
 from ._combos       import (
     populate_families, populate_manufacturers, populate_automates,
-    populate_suppliers,
+    populate_suppliers, refresh_filter_combos,
 )
 from ._context_menu import show_context_menu
 from ._permissions  import apply_role_permissions
@@ -158,6 +158,7 @@ class BatchesTab(QWidget):
     populate_manufacturers = populate_manufacturers
     populate_automates     = populate_automates
     populate_suppliers     = populate_suppliers
+    refresh_filter_combos  = refresh_filter_combos
 
     # قائمة السياق
     show_context_menu = show_context_menu

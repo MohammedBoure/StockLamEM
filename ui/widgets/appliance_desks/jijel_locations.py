@@ -636,6 +636,15 @@ class JijelLocationPicker(QWidget):
             self.line_edit.setText(commune)
 
     def text(self) -> str:
+        raw = self.line_edit.text().strip()
+        if not self.commune_only:
+            commune = self.cbo_commune.currentData()
+            if isinstance(commune, str) and commune.strip():
+                c_clean = commune.strip()
+                if not raw:
+                    return c_clean
+                if not raw.startswith(c_clean):
+                    return f"{c_clean} - {raw}"
         return self.line_edit.text()
 
     def setText(self, value: str) -> None:

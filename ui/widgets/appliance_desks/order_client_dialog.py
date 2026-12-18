@@ -570,8 +570,8 @@ class OrderClientDialog(QDialog):
     def _on_confirm(self) -> None:
         name = self.txt_client_name.text().strip()
         phone = self.txt_client_phone.text().strip()
-        client_addr = self.txt_client_addr.text().strip()
-        delivery_addr = self.txt_delivery_addr.text().strip()
+        client_addr = self.client_location_picker.text().strip()
+        delivery_addr = self.location_picker.text().strip()
         selected_cid = self.cbo_client.currentData()
         selected_rec = self._find_client_record(selected_cid)
 

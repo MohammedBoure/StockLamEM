@@ -38,6 +38,17 @@ class BatchReceptionMixin:
             return False
 
 
+    def _ensure_batch_observation_column(self, cursor) -> bool:
+        """التأكد من وجود عمود الملاحظة العامة (Batch_Observation) في جدول Inventory_Batches."""
+        try:
+            cursor.execute("SHOW COLUMNS FROM Inventory_Batches LIKE 'Batch_Observation'")
+            if not cursor.fetchall():
+                cursor.execute("ALTER TABLE Inventory_Batches ADD COLUMN Batch_Observation TEXT NULL")
+            return True
+        except Exception:
+            return False
+
+
     def _has_theoretical_reserved_column(self, cursor) -> bool:
         """Checks whether Theoretical_Reserved_Qty exists on Inventory_Batches."""
         try:
@@ -250,13 +261,17 @@ class BatchReceptionMixin:
             tva_pct = float(data.get('Tax_Rate_Percent', 0.0))
             disc_pct = float(data.get('Discount_Percent', 0.0))
 
+            recl_note = str(data.get('Reclamation_Note') or '').strip()
+            batch_obs = str(data.get('Batch_Note') or '').strip()
+            reception_note_val = f"Réclamation: {recl_note}" if recl_note else ""
+
             params = (
                 data['Product_ID'], data['Location_ID'], data['Lot_Number'], data.get('Expiry_Date'),
                 qty_val, qty_val, po_id, br_id,
                 unit_ht, tva_pct, disc_pct,
                 data.get('Selling_Price_HT', 0.0), data.get('Selling_Price_HT_2', 0.0),
                 data.get('Selling_Price_HT_3', 0.0), data.get('Selling_Price_HT_4', 0.0),
-                data.get('Selling_TVA_Percent', 0.0), data.get('Batch_Note', ''),
+                data.get('Selling_TVA_Percent', 0.0), reception_note_val,
                 supplier_id, str(data.get('External_Barcode') or '').strip(), final_barcode,
             )
 
@@ -281,7 +296,7 @@ class BatchReceptionMixin:
                     (
                         ext_id, batch_id, data['Location_ID'], data['Lot_Number'], data.get('Expiry_Date'),
                         qty_val, qty_val, po_id, br_id,
-                        data.get('Batch_Note', ''), supplier_id, ext_barcode,
+                        reception_note_val, supplier_id, ext_barcode,
                     ),
                 )
                 ext_batch_id = cursor.lastrowid
@@ -333,13 +348,10 @@ class BatchReceptionMixin:
                     ext_ref_code = (split_pair.get('ext_ref') if split_pair else '') or ref_code
                     cursor.execute("UPDATE Inventory_Batches SET Ref_Code = %s WHERE Batch_ID = %s", (ext_ref_code, ext_batch_id))
 
-            recl_note = str(data.get('Reclamation_Note') or '').strip()
-            if recl_note:
-                base_note = str(data.get('Batch_Note') or '').strip()
-                combined_note = f"{base_note} | Réclamation: {recl_note}" if base_note else f"Réclamation: {recl_note}"
-                cursor.execute("UPDATE Inventory_Batches SET Reception_Note = %s WHERE Batch_ID = %s", (combined_note, batch_id))
+            if batch_obs and self._ensure_batch_observation_column(cursor):
+                cursor.execute("UPDATE Inventory_Batches SET Batch_Observation = %s WHERE Batch_ID = %s", (batch_obs, batch_id))
                 if ext_batch_id:
-                    cursor.execute("UPDATE Inventory_Batches SET Reception_Note = %s WHERE Batch_ID = %s", (combined_note, ext_batch_id))
+                    cursor.execute("UPDATE Inventory_Batches SET Batch_Observation = %s WHERE Batch_ID = %s", (batch_obs, ext_batch_id))
 
             cursor.execute("""
                 INSERT INTO Stock_Movement_Log
@@ -444,45 +456,62 @@ class BatchReceptionMixin:
             if not data.get('Location_ID'):
                 data['Location_ID'] = (old_loc_id if old_loc_id else self._resolve_default_location_id(cursor))
 
+            has_obs_col = self._ensure_batch_observation_column(cursor)
+            has_recl_key = 'Reclamation_Note' in data
+            recl_val = str(data.get('Reclamation_Note') or '').strip()
+            reception_note_upd = (f"Réclamation: {recl_val}" if recl_val else "")
+            batch_obs_upd = str(data.get('Batch_Note') or '').strip()
+
             if has_br:
-                query = """
-                    UPDATE Inventory_Batches SET
-                    Location_ID = %s, Lot_Number = %s, Expiry_Date = %s,
-                    Selling_Price_HT = %s, Selling_Price_HT_2 = %s, Selling_Price_HT_3 = %s, Selling_Price_HT_4 = %s,
-                    Selling_TVA_Percent = %s, Reception_Note = %s, External_Barcode = %s
-                    WHERE Batch_ID = %s
-                """
-                params = (
+                set_clauses = [
+                    "Location_ID = %s", "Lot_Number = %s", "Expiry_Date = %s",
+                    "Selling_Price_HT = %s", "Selling_Price_HT_2 = %s",
+                    "Selling_Price_HT_3 = %s", "Selling_Price_HT_4 = %s",
+                    "Selling_TVA_Percent = %s", "External_Barcode = %s",
+                ]
+                params_list = [
                     data['Location_ID'], data['Lot_Number'], data['Expiry_Date'],
                     data.get('Selling_Price_HT', 0.0), data.get('Selling_Price_HT_2', 0.0),
                     data.get('Selling_Price_HT_3', 0.0), data.get('Selling_Price_HT_4', 0.0),
-                    data.get('Selling_TVA_Percent', 0.0), data.get('Batch_Note', ''),
-                    data.get('External_Barcode', '').strip(),
-                    batch_id,
-                )
-                cursor.execute(query, params)
+                    data.get('Selling_TVA_Percent', 0.0), data.get('External_Barcode', '').strip(),
+                ]
+                if has_obs_col:
+                    set_clauses.append("Batch_Observation = %s")
+                    params_list.append(batch_obs_upd or None)
+                if has_recl_key:
+                    set_clauses.append("Reception_Note = %s")
+                    params_list.append(reception_note_upd)
+                params_list.append(batch_id)
+                query = f"UPDATE Inventory_Batches SET {', '.join(set_clauses)} WHERE Batch_ID = %s"
+                cursor.execute(query, tuple(params_list))
                 movement_note = "Modification opérationnelle du lot (valeurs initiales verrouillées — BR)"
             else:
-                query = """
-                    UPDATE Inventory_Batches SET
-                    Product_ID = %s, Location_ID = %s, Lot_Number = %s, Expiry_Date = %s,
-                    Quantity_Initial = %s, Quantity_Current = %s,
-                    Unit_Price_Received = %s, Tax_Rate_Percent = %s, Discount_Percent = %s,
-                    Selling_Price_HT = %s, Selling_Price_HT_2 = %s, Selling_Price_HT_3 = %s, Selling_Price_HT_4 = %s,
-                    Selling_TVA_Percent = %s, Reception_Note = %s, Supplier_ID = %s, External_Barcode = %s
-                    WHERE Batch_ID = %s
-                """
-                params = (
+                set_clauses = [
+                    "Product_ID = %s", "Location_ID = %s", "Lot_Number = %s", "Expiry_Date = %s",
+                    "Quantity_Initial = %s", "Quantity_Current = %s",
+                    "Unit_Price_Received = %s", "Tax_Rate_Percent = %s", "Discount_Percent = %s",
+                    "Selling_Price_HT = %s", "Selling_Price_HT_2 = %s",
+                    "Selling_Price_HT_3 = %s", "Selling_Price_HT_4 = %s",
+                    "Selling_TVA_Percent = %s", "Supplier_ID = %s", "External_Barcode = %s",
+                ]
+                params_list = [
                     data['Product_ID'], data['Location_ID'], data['Lot_Number'], data['Expiry_Date'],
                     data['Quantity'], data['Quantity'],
                     data.get('Unit_Price_HT', 0.0), data.get('Tax_Rate_Percent', 19.0), data.get('Discount_Percent', 0.0),
                     data.get('Selling_Price_HT', 0.0), data.get('Selling_Price_HT_2', 0.0),
                     data.get('Selling_Price_HT_3', 0.0), data.get('Selling_Price_HT_4', 0.0),
-                    data.get('Selling_TVA_Percent', 19.0), data.get('Batch_Note', ''), data.get('Supplier_ID'),
+                    data.get('Selling_TVA_Percent', 19.0), data.get('Supplier_ID'),
                     data.get('External_Barcode', '').strip(),
-                    batch_id,
-                )
-                cursor.execute(query, params)
+                ]
+                if has_obs_col:
+                    set_clauses.append("Batch_Observation = %s")
+                    params_list.append(batch_obs_upd or None)
+                if has_recl_key:
+                    set_clauses.append("Reception_Note = %s")
+                    params_list.append(reception_note_upd)
+                params_list.append(batch_id)
+                query = f"UPDATE Inventory_Batches SET {', '.join(set_clauses)} WHERE Batch_ID = %s"
+                cursor.execute(query, tuple(params_list))
 
                 bl_number = str(data.get('BL_Number') or '').strip()
                 if 'BL_Number' in data and self._ensure_bl_number_column(cursor):
@@ -535,29 +564,28 @@ class BatchReceptionMixin:
                 if comp_row:
                     comp_bid = comp_row[0]
                     if has_br:
-                        cursor.execute(
-                            """
-                            UPDATE Inventory_Batches
-                            SET Location_ID = %s, Lot_Number = %s, Expiry_Date = %s, Reception_Note = %s
-                            WHERE Batch_ID = %s
-                            """,
-                            (data['Location_ID'], data['Lot_Number'], data['Expiry_Date'], data.get('Batch_Note', ''), comp_bid),
-                        )
+                        comp_sets = ["Location_ID = %s", "Lot_Number = %s", "Expiry_Date = %s"]
+                        comp_vals = [data['Location_ID'], data['Lot_Number'], data['Expiry_Date']]
                     else:
-                        cursor.execute(
-                            """
-                            UPDATE Inventory_Batches
-                            SET Location_ID = %s, Lot_Number = %s, Expiry_Date = %s,
-                                Quantity_Initial = %s, Quantity_Current = %s,
-                                Reception_Note = %s, Supplier_ID = %s
-                            WHERE Batch_ID = %s
-                            """,
-                            (
-                                data['Location_ID'], data['Lot_Number'], data['Expiry_Date'],
-                                data['Quantity'], data['Quantity'],
-                                data.get('Batch_Note', ''), data.get('Supplier_ID'), comp_bid,
-                            ),
-                        )
+                        comp_sets = [
+                            "Location_ID = %s", "Lot_Number = %s", "Expiry_Date = %s",
+                            "Quantity_Initial = %s", "Quantity_Current = %s", "Supplier_ID = %s",
+                        ]
+                        comp_vals = [
+                            data['Location_ID'], data['Lot_Number'], data['Expiry_Date'],
+                            data['Quantity'], data['Quantity'], data.get('Supplier_ID'),
+                        ]
+                    if has_obs_col:
+                        comp_sets.append("Batch_Observation = %s")
+                        comp_vals.append(batch_obs_upd or None)
+                    if has_recl_key:
+                        comp_sets.append("Reception_Note = %s")
+                        comp_vals.append(reception_note_upd)
+                    comp_vals.append(comp_bid)
+                    cursor.execute(
+                        f"UPDATE Inventory_Batches SET {', '.join(comp_sets)} WHERE Batch_ID = %s",
+                        tuple(comp_vals),
+                    )
 
             color_finish = str(data.get('Color_Finish') or '').strip()
             if color_finish:

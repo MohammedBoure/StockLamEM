@@ -1039,6 +1039,19 @@ class _CashSessionsHistoryDialog(QDialog):
         if not rows:
             return
 
+        live_status: Dict[str, Any] = {}
+        if (
+            self.data_manager is not None
+            and hasattr(self.data_manager, "cash_sessions")
+            and hasattr(self.data_manager.cash_sessions, "get_daily_caisse_status")
+        ):
+            try:
+                ls = self.data_manager.cash_sessions.get_daily_caisse_status()
+                if isinstance(ls, dict):
+                    live_status = ls
+            except Exception:
+                live_status = {}
+
         for r_idx, s in enumerate(rows):
             self.table.insertRow(r_idx)
             raw_st = str(s.get("Status") or "Open").upper()
@@ -1049,6 +1062,13 @@ class _CashSessionsHistoryDialog(QDialog):
             )
             opening = float(s.get("Opening_Amount") or 0.0)
             expected = float(s.get("Expected_Cash") or 0.0)
+            if raw_st == "OPEN":
+                # Open sessions store net cash delta in Expected_Cash; display full drawer balance
+                # matching the Daily Caisse panel (Opening + Net Delta).
+                if live_status.get("session_id") and int(live_status["session_id"]) == int(s.get("Cash_Session_ID") or 0):
+                    expected = float(live_status.get("current_balance") or (opening + expected))
+                else:
+                    expected = round(opening + expected, 2)
             ht = float(s.get("Hand_Transfer_Amount") or 0.0)
             left_val = s.get("Closing_Left_In_Caisse")
             left_str = _fmt_money_rtl(float(left_val), "DA") if left_val is not None else "—"

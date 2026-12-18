@@ -447,7 +447,7 @@ class ReceptionDialogLogicMixin:
             self.table_items.item(row, 0).setData(Qt.UserRole, meta)
 
         self.update_totals()
-        self.table_items.setSortingEnabled(True)
+        self.table_items.setSortingEnabled(False)
 
     def load_items_from_db(self):
         """تحديث الجدول من قاعدة البيانات مباشرة لضمان المزامنة."""
@@ -610,12 +610,17 @@ class ReceptionDialogLogicMixin:
             if hasattr(self, 'inp_sell_price'):
                 self.inp_sell_price.setValue(float(meta.get('Selling_Price_HT', 0.0)))
 
-            if float(meta.get('Discount_Percent', 0)) > 0:
+            disc_pct = float(meta.get('Discount_Percent', 0) or 0.0)
+            disc_val = float(meta.get('Discount_Val', 0.0) or 0.0)
+            if disc_pct > 0 and abs(disc_pct - round(disc_pct, 2)) <= 1e-4:
                 self.cb_remise_type.setCurrentText("%")
-                self.inp_remise.setValue(float(meta['Discount_Percent']))
-            else:
+                self.inp_remise.setValue(disc_pct)
+            elif disc_val > 0:
                 self.cb_remise_type.setCurrentText("DZD")
-                self.inp_remise.setValue(float(meta.get('Discount_Val', 0.0)))
+                self.inp_remise.setValue(round(disc_val, 2))
+            else:
+                self.cb_remise_type.setCurrentText("%")
+                self.inp_remise.setValue(0.0)
 
             self.inp_lot.setText(str(meta.get('Lot_Number', '')))
             exp_date_str = str(meta.get('Expiry_Date', ''))
@@ -663,6 +668,8 @@ class ReceptionDialogLogicMixin:
             if success:
                 mgr._recalculate_reception_totals(self.br_id)
                 self.load_items_from_db()
+                if self.current_editing_row != -1:
+                    self.clear_inputs()
             else:
                 QMessageBox.warning(self, tr("procurement.reception_dialog.msg_action_impossible_title"), msg)
 

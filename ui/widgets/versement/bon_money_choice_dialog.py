@@ -7,6 +7,7 @@ or when a Bon with prior payments is deleted/cancelled.
 from typing import Optional
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -46,6 +47,7 @@ class BonMoneyChoiceDialog(QDialog):
         self.client_name = str(client_name or "").strip()
         self.chosen_action: Optional[str] = None
         self.reason_text: str = ""
+        self.return_condition: str = "GOOD"
 
         self.setModal(True)
         self.setMinimumWidth(460)
@@ -108,6 +110,13 @@ class BonMoneyChoiceDialog(QDialog):
         )
         root.addWidget(self.txt_reason)
 
+        self.chk_defective = QCheckBox(tr("desks.caisse.unified.chk_defective_return"))
+        self.chk_defective.setStyleSheet(
+            "QCheckBox { font-size: 12px; font-weight: 700; color: #B45309; padding: 4px 2px; }"
+        )
+        self.chk_defective.setVisible(self.context_mode == "DELETE")
+        root.addWidget(self.chk_defective)
+
         # 3 Explicit Action Buttons
         btn_refund = QPushButton(tr("desks.caisse.unified.choice_refund_caisse"))
         btn_refund.setIcon(get_duotone_icon("wallet_out", 16))
@@ -154,4 +163,5 @@ class BonMoneyChoiceDialog(QDialog):
     def _pick(self, action: str) -> None:
         self.chosen_action = action
         self.reason_text = self.txt_reason.text().strip()
+        self.return_condition = "DEFECTIVE" if (hasattr(self, "chk_defective") and self.chk_defective.isChecked()) else "GOOD"
         self.accept()

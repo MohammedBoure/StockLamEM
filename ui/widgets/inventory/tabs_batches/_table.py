@@ -278,6 +278,11 @@ def _fill_row(table, r, b, hide_fin):
         main_names = ", ".join(str(m.get("Product_Name") or "") for m in linked_mains)
         link_tip = tr("inventory.batches.table.tip_linked_main", names=main_names)
 
+    batch_obs = str(b.get('Batch_Observation') or '').strip()
+    if batch_obs:
+        obs_line = f"{tr('inventory.batches.quick_add.lbl_obs')} {batch_obs}"
+        link_tip = f"{link_tip}\n{obs_line}" if link_tip else obs_line
+
     # 0. Désignation Produit
     prod_item = _make_item(
         display_name,

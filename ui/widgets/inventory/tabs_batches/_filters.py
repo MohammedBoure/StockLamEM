@@ -18,6 +18,9 @@ from ui.formatting import format_money, format_quantity, quantity_to_int
 def load_data(self):
     """جلب كامل البيانات من قاعدة البيانات ثم تطبيق الفلاتر"""
     try:
+        from ._combos import refresh_filter_combos
+        refresh_filter_combos(self)
+
         status_code = self.combo_status.currentData()
         status_txt  = self.combo_status.currentText()
         search_text = self.search_input.text().strip()

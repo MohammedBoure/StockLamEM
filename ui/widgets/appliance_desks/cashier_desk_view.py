@@ -3359,6 +3359,14 @@ class CashierDeskWidget(QWidget):
             self._custom_wallet_amount = 0.0
             if hasattr(self, "applied_versement_row"):
                 self.applied_versement_row.setVisible(False)
+        elif self._selected_order is not None and hasattr(self, "txt_cash"):
+            # Automatically cap/zero the tendered field so Avoir + BaridiMob/Cash don't double-charge
+            base_due = self._get_active_base_due()
+            w_ded = self._get_wallet_deduction()
+            net_due = max(0.0, round(base_due - w_ded, 2))
+            cur_cash = self._parse_cash_input()
+            if net_due <= 0.01 or (cur_cash + w_ded) > (base_due + 0.01):
+                self.txt_cash.setText(str(int(net_due)) if net_due.is_integer() else f"{net_due:.2f}")
         self._recalculate_amounts()
 
     def _clear_custom_versement(self) -> None:
@@ -3406,12 +3414,10 @@ class CashierDeskWidget(QWidget):
             )
             self.applied_versement_row.setVisible(True)
 
-        b_type = str((self._selected_order or {}).get("Bond_Type") or "BON_C").upper()
-        if b_type == "BON_C":
-            cur_cash = self._parse_cash_input()
-            if abs(cur_cash - base_due) <= 0.01:
-                new_cash = max(0.0, base_due - applied)
-                self.txt_cash.setText(str(int(new_cash)) if new_cash.is_integer() else f"{new_cash:.2f}")
+        cur_cash = self._parse_cash_input()
+        new_cash = max(0.0, round(base_due - applied, 2))
+        if new_cash <= 0.01 or (cur_cash + applied) > (base_due + 0.01):
+            self.txt_cash.setText(str(int(new_cash)) if new_cash.is_integer() else f"{new_cash:.2f}")
 
         self._recalculate_amounts()
 
@@ -3723,8 +3729,11 @@ class CashierDeskWidget(QWidget):
         try:
             if self.data_manager and hasattr(self.data_manager, "bonds"):
                 uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+                non_cash_due = max(0.0, round(tot - w_ded, 2))
                 paid_cash_dec = Decimal(str(cash_val)) if pay_method == "Cash" else Decimal("0.00")
-                paid_card_dec = Decimal(str(cash_val)) if pay_method != "Cash" else Decimal("0.00")
+                paid_card_dec = (
+                    Decimal(str(min(cash_val, non_cash_due))) if pay_method != "Cash" else Decimal("0.00")
+                )
                 bon_c_kwargs = {
                     "order_id": order_id,
                     "cashier_user_id": uid,

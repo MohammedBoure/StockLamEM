@@ -48,6 +48,7 @@ class ReceptionQueriesMixin:
                     LEFT JOIN Locations l ON b.Location_ID = l.Location_ID
                     LEFT JOIN Manufacturers m ON p.Manuf_ID = m.Manuf_ID 
                     WHERE b.BR_ID = %s AND b.Quantity_Initial > 0
+                    ORDER BY b.Batch_ID ASC
                 """
                 cursor.execute(query_batches, (br_id,))
                 batches = cursor.fetchall()
@@ -104,6 +105,7 @@ class ReceptionQueriesMixin:
                                 AND b_main.Quantity_Initial > 0
                           )
                       )
+                    ORDER BY b.Batch_ID ASC
                 """
                 cursor.execute(query_batches, (br_id,))
                 batches = cursor.fetchall()
@@ -181,6 +183,7 @@ class ReceptionQueriesMixin:
                     JOIN Products_Master pm ON ib.Product_ID = pm.Product_ID
                     LEFT JOIN Locations l ON ib.Location_ID = l.Location_ID
                     WHERE ib.BR_ID = %s AND ib.Quantity_Initial > 0
+                    ORDER BY ib.Batch_ID ASC
                 """
                 cursor.execute(batches_query, (br_id,))
                 return {'Header': header, 'Batches': cursor.fetchall()}

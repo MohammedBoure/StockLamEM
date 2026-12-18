@@ -6,6 +6,7 @@ add & edit payment actions.
 """
 
 import logging
+import time
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QDate, QEvent, QObject, QRect, QSize, Qt, Signal
@@ -174,6 +175,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self._all_bons: List[Dict[str, Any]] = []
         self._filtered_bons: List[Dict[str, Any]] = []
         self._active_status_filter = "ALL"
+        self._last_refresh_monotonic = 0.0
 
         self._init_ui()
         self.retranslate_ui()
@@ -378,11 +380,13 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self.btn_filter_pending = self._create_filter_chip("Reste à payer", "UNPAID_PARTIAL")
         self.btn_filter_surplus = self._create_filter_chip("Surplus", "SURPLUS")
         self.btn_filter_paid = self._create_filter_chip("Soldés", "PAID")
+        self.btn_filter_cancelled = self._create_filter_chip("Annulés", "CANCELLED")
 
         chips_row.addWidget(self.btn_filter_all)
         chips_row.addWidget(self.btn_filter_pending)
         chips_row.addWidget(self.btn_filter_surplus)
         chips_row.addWidget(self.btn_filter_paid)
+        chips_row.addWidget(self.btn_filter_cancelled)
         self._tb_lay.addLayout(chips_row)
         tb_outer.addLayout(self._tb_lay)
 
@@ -745,6 +749,8 @@ class BonPaymentsWorkspaceWidget(QWidget):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self._apply_responsive_layout()
+        if (time.monotonic() - getattr(self, "_last_refresh_monotonic", 0.0)) >= 1.5:
+            self.refresh_bons()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -855,13 +861,17 @@ class BonPaymentsWorkspaceWidget(QWidget):
 
     def refresh_bons(self) -> None:
         """Reloads bons of the configured Bond_Type (or ALL) from BondLifecycleManager."""
+        self._last_refresh_monotonic = time.monotonic()
         if self._bonds_mgr is None:
             self._bonds_mgr = _resolve_bonds_manager(self.data_manager)
 
         raw_rows: Any = []
         if self._bonds_mgr is not None and hasattr(self._bonds_mgr, "get_bons_with_payments"):
             try:
-                raw_rows = self._bonds_mgr.get_bons_with_payments(bond_type=self.bond_type)
+                try:
+                    raw_rows = self._bonds_mgr.get_bons_with_payments(bond_type=self.bond_type, include_cancelled=True)
+                except TypeError:
+                    raw_rows = self._bonds_mgr.get_bons_with_payments(bond_type=self.bond_type)
             except Exception as err:
                 logger.error(f"Failed loading bons for {self.bond_type}: {err}")
                 raw_rows = []
@@ -887,16 +897,24 @@ class BonPaymentsWorkspaceWidget(QWidget):
         for bon in self._all_bons:
             state = str(bon.get("Payment_State") or "").upper()
             if not state:
-                rem = float(bon.get("Remaining_Amount") or 0.0)
-                paid = float(bon.get("Total_Paid") or 0.0)
-                tot = float(bon.get("Total_Amount_TTC") or 0.0)
-                state = "SURPLUS" if (paid - tot) > 0.01 else ("PAID" if rem <= 0.01 else ("PARTIAL" if paid > 0.01 else "UNPAID"))
+                if str(bon.get("Status") or "").upper() == "CANCELLED":
+                    state = "CANCELLED"
+                else:
+                    rem = float(bon.get("Remaining_Amount") or 0.0)
+                    paid = float(bon.get("Total_Paid") or 0.0)
+                    tot = float(bon.get("Total_Amount_TTC") or 0.0)
+                    state = "SURPLUS" if (paid - tot) > 0.01 else ("PAID" if rem <= 0.01 else ("PARTIAL" if paid > 0.01 else "UNPAID"))
 
-            if sf == "UNPAID_PARTIAL" and state in ("PAID", "SURPLUS"):
+            if sf == "CANCELLED":
+                if state != "CANCELLED":
+                    continue
+            elif state == "CANCELLED":
                 continue
-            if sf == "PAID" and state != "PAID":
+            elif sf == "UNPAID_PARTIAL" and state in ("PAID", "SURPLUS"):
                 continue
-            if sf == "SURPLUS" and state != "SURPLUS":
+            elif sf == "PAID" and state != "PAID":
+                continue
+            elif sf == "SURPLUS" and state != "SURPLUS":
                 continue
 
             if use_date:
@@ -953,17 +971,25 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self.lbl_footer_info.setText(tr("versement.workspace.footer_count", count=count))
 
         # Update segmented filter chip counts across all loaded bons
-        total_all = len(self._all_bons)
+        total_all = 0
         pending_count = 0
         surplus_count = 0
         paid_count = 0
+        cancelled_count = 0
         for bon in self._all_bons:
             state = str(bon.get("Payment_State") or "").upper()
             if not state:
-                rem = float(bon.get("Remaining_Amount") or 0.0)
-                paid = float(bon.get("Total_Paid") or 0.0)
-                tot = float(bon.get("Total_Amount_TTC") or 0.0)
-                state = "SURPLUS" if (paid - tot) > 0.01 else ("PAID" if rem <= 0.01 else ("PARTIAL" if paid > 0.01 else "UNPAID"))
+                if str(bon.get("Status") or "").upper() == "CANCELLED":
+                    state = "CANCELLED"
+                else:
+                    rem = float(bon.get("Remaining_Amount") or 0.0)
+                    paid = float(bon.get("Total_Paid") or 0.0)
+                    tot = float(bon.get("Total_Amount_TTC") or 0.0)
+                    state = "SURPLUS" if (paid - tot) > 0.01 else ("PAID" if rem <= 0.01 else ("PARTIAL" if paid > 0.01 else "UNPAID"))
+            if state == "CANCELLED":
+                cancelled_count += 1
+                continue
+            total_all += 1
             if state == "SURPLUS":
                 surplus_count += 1
             elif state == "PAID":
@@ -975,6 +1001,8 @@ class BonPaymentsWorkspaceWidget(QWidget):
         if hasattr(self, "btn_filter_surplus"):
             self.btn_filter_surplus.setText(tr("desks.caisse.unified.filter_surplus", count=surplus_count))
         self.btn_filter_paid.setText(tr("versement.workspace.filter_paid_count", count=paid_count))
+        if hasattr(self, "btn_filter_cancelled"):
+            self.btn_filter_cancelled.setText(tr("versement.workspace.filter_cancelled_count", count=cancelled_count))
 
     def _populate_table(self) -> None:
         self.bons_table.setRowCount(0)
@@ -1003,7 +1031,10 @@ class BonPaymentsWorkspaceWidget(QWidget):
             surplus = max(0.0, float(bon.get("Surplus_Amount") if bon.get("Surplus_Amount") is not None else max(0.0, total_paid - total_ttc)))
             pay_count = int(bon.get("Payments_Count") or 0)
 
-            if surplus > 0.01:
+            if str(bon.get("Payment_State") or "").upper() == "CANCELLED" or str(bon.get("Status") or "").upper() == "CANCELLED":
+                status_code = "CANCELLED"
+                status_text = tr("versement.workspace.status_cancelled")
+            elif surplus > 0.01:
                 status_code = "SURPLUS"
                 status_text = tr("desks.caisse.unified.badge_surplus_short")
             elif remaining <= 0.01:
@@ -1298,10 +1329,13 @@ class BonPaymentsWorkspaceWidget(QWidget):
                     bon_data=bon,
                     current_user=self.current_user,
                     read_only=True,
-                    initial_tab=2,
+                    initial_tab=0,
                     parent=self,
                 )
                 dlg.exec()
+                if getattr(dlg, "has_changes", False):
+                    self.refresh_bons()
+                    self.paymentUpdated.emit(int(bon.get("Order_ID") or 0))
                 return
             self.open_manage_payments_for_bon(bon)
 

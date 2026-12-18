@@ -224,7 +224,8 @@ class ReceptionDialogUIMixin:
         
         self.table_items.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table_items.setAlternatingRowColors(True)
-        self.table_items.setSortingEnabled(True)
+        # Keep lines in DB insertion order (Batch_ID ASC) so adding/editing/deleting never shifts rows.
+        self.table_items.setSortingEnabled(False)
         
         # --- الإصلاح هنا: استخدام horizontalHeader() بدلاً من header() ---
         h_header = self.table_items.horizontalHeader()

@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 
 import logging
+import time
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QTableWidget, QTableWidgetItem,
     QHeaderView, QPushButton, QHBoxLayout, QMessageBox, QLineEdit,
@@ -42,12 +43,18 @@ class ClientsTab(QWidget):
         self._has_more = True
         self._loaded_ids = set()
         self._initialized = False
+        self._last_load_monotonic = 0.0
 
         self.init_ui()
         self.retranslate_ui()
         self._initialized = True
         get_translator().connect_retranslate(self, self.retranslate_ui)
         self.load_clients_data(reset=True)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if (time.monotonic() - self._last_load_monotonic) >= 2.0:
+            self.load_clients_data(reset=True)
 
     def init_ui(self):
         root_layout = QVBoxLayout(self)
@@ -564,6 +571,7 @@ class ClientsTab(QWidget):
             self._has_more = True
             self._loaded_ids.clear()
             self.clients_table.setRowCount(0)
+        self._last_load_monotonic = time.monotonic()
 
         self.load_more_clients()
 
@@ -713,27 +721,42 @@ class ClientsTab(QWidget):
             # 8. Plafond Crédit
             limit_val = float(c.get('Credit_Limit') or 0.0)
             item_limit = QTableWidgetItem(f"{format_money(limit_val)} {currency}" if limit_val > 0 else tr("clients.tab.unlimited"))
-            item_limit.setData(Qt.EditRole, limit_val)
+            item_limit.setData(Qt.UserRole, limit_val)
             item_limit.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             self.clients_table.setItem(row_idx, 8, item_limit)
 
-            # 9. Solde Actuel avec Badge Pastel
+            # 9. Solde Actuel avec Badge Pastel (incluant Avoir / Portefeuille)
             bal_val = float(c.get('Current_Balance') or 0.0)
-            item_bal = QTableWidgetItem(f"{format_money(bal_val)} {currency}")
-            item_bal.setData(Qt.EditRole, bal_val)
-            item_bal.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            item_bal.setFont(QFont("Segoe UI", 9, QFont.Bold))
-
-            # Soft pastel green if Solde <= Limit, soft pastel red if exceeding limit
-            if limit_val > 0 and bal_val > limit_val:
-                item_bal.setBackground(QBrush(QColor("#FEE2E2")))
-                item_bal.setForeground(QBrush(QColor("#DC2626")))
-            elif bal_val > 0:
+            wallet_val = float(c.get('Wallet_Balance') or 0.0)
+            if wallet_val > 0.01 and bal_val <= 0.01:
+                bal_text = tr("clients.tab.avoir_badge", amount=format_money(wallet_val), currency=currency)
+                item_bal = QTableWidgetItem(bal_text)
+                item_bal.setData(Qt.UserRole, -wallet_val)
+                item_bal.setBackground(QBrush(QColor("#E0F2FE")))
+                item_bal.setForeground(QBrush(QColor("#0369A1")))
+            elif wallet_val > 0.01 and bal_val > 0.01:
+                avoir_str = tr("clients.tab.avoir_badge", amount=format_money(wallet_val), currency=currency)
+                item_bal = QTableWidgetItem(f"{format_money(bal_val)} {currency} | {avoir_str}")
+                item_bal.setData(Qt.UserRole, bal_val)
                 item_bal.setBackground(QBrush(QColor("#FEF3C7")))
                 item_bal.setForeground(QBrush(QColor("#D97706")))
             else:
-                item_bal.setBackground(QBrush(QColor("#DCFCE7")))
-                item_bal.setForeground(QBrush(QColor("#16A34A")))
+                item_bal = QTableWidgetItem(f"{format_money(bal_val)} {currency}")
+                item_bal.setData(Qt.UserRole, bal_val)
+                if limit_val > 0 and bal_val > limit_val:
+                    item_bal.setBackground(QBrush(QColor("#FEE2E2")))
+                    item_bal.setForeground(QBrush(QColor("#DC2626")))
+                elif bal_val > 0:
+                    item_bal.setBackground(QBrush(QColor("#FEF3C7")))
+                    item_bal.setForeground(QBrush(QColor("#D97706")))
+                else:
+                    item_bal.setBackground(QBrush(QColor("#DCFCE7")))
+                    item_bal.setForeground(QBrush(QColor("#16A34A")))
+
+            item_bal.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            item_bal.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            if wallet_val > 0.01:
+                item_bal.setToolTip(tr("clients.tab.avoir_badge", amount=format_money(wallet_val), currency=currency))
 
             self.clients_table.setItem(row_idx, 9, item_bal)
 

@@ -196,9 +196,6 @@ class BondQueriesAndPaymentsMixin:
                     ord_lines = lines_by_order.get(oid, [])
                     qty_ord_sum = sum(int(ln.get("Quantity_Ordered") or 0) for ln in ord_lines)
                     qty_disp_sum = sum(int(ln.get("Quantity_Dispatched") or 0) for ln in ord_lines)
-                    st_up = str(ord_item.get("Status") or "").upper()
-                    if qty_disp_sum <= 0 and st_up in ("COMPLETED", "DISPATCHED_PENDING_COD") and str(ord_item.get("Bond_Type") or "").upper() != "BON_VERSEMENT":
-                        qty_disp_sum = qty_ord_sum
 
                     ord_item["Amount_Paid_So_Far"] = total_paid
                     ord_item["Amount_Remaining_Credit"] = remaining
@@ -423,17 +420,28 @@ class BondQueriesAndPaymentsMixin:
         bond_type: str = "ALL",
         search: str = "",
         status_filter: str = "ALL",
+        include_cancelled: bool = False,
     ) -> List[Dict[str, Any]]:
         """
-        Returns non-cancelled bons (all types if bond_type='ALL', or filtered to one Bond_Type)
+        Returns bons (all types if bond_type='ALL', or filtered to one Bond_Type)
         with aggregated paid amounts, remaining balance, surplus, stock dispatch state, and payment counts.
+        Cancelled orders are included only when include_cancelled=True or status_filter='CANCELLED'.
         """
         norm_type = (bond_type or "ALL").strip().upper()
+        sf = (status_filter or "ALL").strip().upper()
+        with_cancelled = bool(include_cancelled) or sf == "CANCELLED"
         try:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
                 self._ensure_transporter_schema(cursor, conn)
                 type_clause = "1=1" if norm_type == "ALL" else "o.Bond_Type = %s"
+                status_clause = "1=1" if with_cancelled else "o.Status != 'CANCELLED'"
+                inv_order_clause = (
+                    "ORDER BY (CASE WHEN i2.Status != 'Cancelled' THEN 0 ELSE 1 END), i2.Invoice_ID DESC"
+                    if with_cancelled
+                    else "ORDER BY i2.Invoice_ID DESC"
+                )
+                inv_where_clause = "i2.Order_ID = o.Order_ID" if with_cancelled else "i2.Order_ID = o.Order_ID AND i2.Status != 'Cancelled'"
                 params: Tuple = () if norm_type == "ALL" else (norm_type,)
                 cursor.execute(
                     f"""
@@ -480,12 +488,12 @@ class BondQueriesAndPaymentsMixin:
                         ON i.Invoice_ID = (
                             SELECT i2.Invoice_ID
                             FROM Sales_Invoices i2
-                            WHERE i2.Order_ID = o.Order_ID AND i2.Status != 'Cancelled'
-                            ORDER BY i2.Invoice_ID DESC
+                            WHERE {inv_where_clause}
+                            {inv_order_clause}
                             LIMIT 1
                         )
                     WHERE {type_clause}
-                      AND o.Status != 'CANCELLED'
+                      AND {status_clause}
                     ORDER BY o.Order_Date DESC, o.Order_ID DESC
                     LIMIT 600
                     """,
@@ -494,7 +502,6 @@ class BondQueriesAndPaymentsMixin:
                 rows = cursor.fetchall() or []
 
             q = (search or "").strip().lower()
-            sf = (status_filter or "ALL").strip().upper()
             results: List[Dict[str, Any]] = []
             for row in rows:
                 item = dict(row)
@@ -512,7 +519,10 @@ class BondQueriesAndPaymentsMixin:
                 has_wallet = 1 if paid_wallet > 0.009 else 0
                 pay_count = sub_count + has_initial + has_wallet
 
-                if surplus > 0.01:
+                st_up = str(item.get("Status") or "").upper()
+                if st_up == "CANCELLED":
+                    pay_state = "CANCELLED"
+                elif surplus > 0.01:
                     pay_state = "SURPLUS"
                 elif remaining <= 0.01:
                     pay_state = "PAID"
@@ -523,10 +533,6 @@ class BondQueriesAndPaymentsMixin:
 
                 qty_ord = int(item.get("Qty_Ordered_Total") or 0)
                 qty_disp = int(item.get("Qty_Dispatched_Total") or 0)
-                st_up = str(item.get("Status") or "").upper()
-                b_up = str(item.get("Bond_Type") or "BON_C").upper()
-                if qty_disp <= 0 and st_up in ("COMPLETED", "DISPATCHED_PENDING_COD") and b_up != "BON_VERSEMENT":
-                    qty_disp = qty_ord
                 if qty_ord > 0 and qty_disp >= qty_ord:
                     stock_state = "DISPATCHED"
                 elif qty_disp > 0 or st_up == "PARTIALLY_DISPATCHED":
@@ -545,11 +551,13 @@ class BondQueriesAndPaymentsMixin:
                 item["Transporter_Name"] = str(item.get("Transporter_Name") or "").strip()
                 item["Transporter_Phone"] = str(item.get("Transporter_Phone") or "").strip()
 
-                if sf == "UNPAID_PARTIAL" and pay_state in ("PAID", "SURPLUS"):
+                if sf == "UNPAID_PARTIAL" and pay_state in ("PAID", "SURPLUS", "CANCELLED"):
                     continue
                 if sf == "PAID" and pay_state != "PAID":
                     continue
                 if sf == "SURPLUS" and pay_state != "SURPLUS":
+                    continue
+                if sf == "CANCELLED" and pay_state != "CANCELLED":
                     continue
 
                 if q:
@@ -1465,6 +1473,35 @@ class BondQueriesAndPaymentsMixin:
             if hasattr(self.db, "get_raw_connection"):
                 conn.close()
 
+    @staticmethod
+    def _insert_return_stock_log_locked(
+        cursor,
+        product_id: int,
+        batch_id: Optional[int],
+        movement_type: str,
+        qty_change: int,
+        notes: str,
+        user_id: int,
+    ) -> None:
+        """Records a stock return or defective return movement into Stock_Movement_Log."""
+        try:
+            cursor.execute(
+                "SELECT COALESCE(SUM(Quantity_Current), 0) AS Total_Stock FROM Inventory_Batches WHERE Product_ID = %s",
+                (int(product_id),),
+            )
+            stk_after = int((cursor.fetchone() or {}).get("Total_Stock") or 0)
+            cursor.execute(
+                """
+                INSERT INTO Stock_Movement_Log (
+                    Product_ID, Batch_ID, Movement_Type, Qty_Change, Unit_Used,
+                    Notes, User_ID, Transaction_Date, Stock_After
+                ) VALUES (%s, %s, %s, %s, 'Pièce', %s, %s, NOW(), %s)
+                """,
+                (int(product_id), batch_id, movement_type, int(qty_change), notes, int(user_id or 1), stk_after),
+            )
+        except Exception as log_err:
+            logger.debug(f"Stock_Movement_Log return log skipped: {log_err}")
+
     def cancel_or_delete_bon_unified(
         self,
         order_id: int,
@@ -1472,21 +1509,24 @@ class BondQueriesAndPaymentsMixin:
         money_action: str = "NONE",
         refund_method: str = "Cash",
         reason: str = "",
+        return_condition: str = "GOOD",
     ) -> Dict[str, Any]:
         """
         Soft-deletes (Status = 'CANCELLED') any Bon regardless of state (no Admin PIN needed):
-        - Restores all dispatched serials & units to physical stock (IN_STOCK).
+        - Restores dispatched serials & units to physical stock ('IN_STOCK' when return_condition='GOOD'),
+          or marks serials 'SCRAPPED' & logs 'Waste' without incrementing sellable stock when 'DEFECTIVE'.
         - Releases all remaining un-dispatched theoretical reservations.
         - Reverses client debt related to unpaid invoice balances.
         - Handles already-paid funds strictly per user choice:
           'REFUND_CAISSE' (Treasury OUT + cash session decrement),
           'CLIENT_AVOIR' (credit Client_Wallets without cash-out), or
           'NONE' (cancel without touching Caisse / Avoir now).
-        - Logs full audit trail in Bon_History_Log.
+        - Logs full audit trail in Bon_History_Log and Stock_Movement_Log.
         """
         act = str(money_action or "NONE").strip().upper()
         if act not in ("NONE", "REFUND_CAISSE", "CLIENT_AVOIR"):
             act = "NONE"
+        ret_cond = "DEFECTIVE" if str(return_condition or "GOOD").strip().upper() == "DEFECTIVE" else "GOOD"
         reason_clean = str(reason or "").strip() or "Suppression du bon"
         actor_uid = int(user_id or 1)
 
@@ -1548,14 +1588,30 @@ class BondQueriesAndPaymentsMixin:
                 for s_row in (cursor.fetchall() or []):
                     pid = int(s_row["Product_ID"])
                     bid = int(s_row["Batch_ID"])
-                    cursor.execute(
-                        "UPDATE Product_Serials SET Status = 'IN_STOCK', Original_Sales_Invoice_ID = NULL WHERE Serial_ID = %s",
-                        (s_row["Serial_ID"],),
-                    )
-                    cursor.execute(
-                        "UPDATE Inventory_Batches SET Quantity_Current = Quantity_Current + 1 WHERE Batch_ID = %s",
-                        (bid,),
-                    )
+                    if ret_cond == "DEFECTIVE":
+                        cursor.execute(
+                            "UPDATE Product_Serials SET Status = 'SCRAPPED', Original_Sales_Invoice_ID = NULL WHERE Serial_ID = %s",
+                            (s_row["Serial_ID"],),
+                        )
+                        self._insert_return_stock_log_locked(
+                            cursor, pid, bid, "Waste", 0,
+                            f"Suppression Bon {order_num} - Retour défectueux S/N: {s_row.get('Serial_Number') or ''} ({reason_clean})",
+                            actor_uid,
+                        )
+                    else:
+                        cursor.execute(
+                            "UPDATE Product_Serials SET Status = 'IN_STOCK', Original_Sales_Invoice_ID = NULL WHERE Serial_ID = %s",
+                            (s_row["Serial_ID"],),
+                        )
+                        cursor.execute(
+                            "UPDATE Inventory_Batches SET Quantity_Current = Quantity_Current + 1 WHERE Batch_ID = %s",
+                            (bid,),
+                        )
+                        self._insert_return_stock_log_locked(
+                            cursor, pid, bid, "Sale_Return", 1,
+                            f"Suppression Bon {order_num} - Retour S/N: {s_row.get('Serial_Number') or ''}",
+                            actor_uid,
+                        )
                     returned_serial_counts[pid] = returned_serial_counts.get(pid, 0) + 1
                     returned_units += 1
 
@@ -1571,8 +1627,6 @@ class BondQueriesAndPaymentsMixin:
                 pid = int(line["Product_ID"])
                 q_ord = int(line.get("Quantity_Ordered") or 0)
                 q_disp = int(line.get("Quantity_Dispatched") or 0)
-                if q_disp <= 0 and old_status.upper() in ("COMPLETED", "DISPATCHED_PENDING_COD") and str(order.get("Bond_Type") or "").upper() != "BON_VERSEMENT":
-                    q_disp = q_ord
                 unrestored_disp = max(0, q_disp - returned_serial_counts.get(pid, 0))
                 if unrestored_disp > 0:
                     cursor.execute(
@@ -1586,10 +1640,23 @@ class BondQueriesAndPaymentsMixin:
                         (pid,),
                     )
                     b_row = cursor.fetchone()
-                    if b_row:
-                        cursor.execute(
-                            "UPDATE Inventory_Batches SET Quantity_Current = Quantity_Current + %s WHERE Batch_ID = %s",
-                            (unrestored_disp, int(b_row["Batch_ID"])),
+                    bid = int(b_row["Batch_ID"]) if b_row else None
+                    if ret_cond == "DEFECTIVE":
+                        self._insert_return_stock_log_locked(
+                            cursor, pid, bid, "Waste", 0,
+                            f"Suppression Bon {order_num} - Retour défectueux ({unrestored_disp} u.) ({reason_clean})",
+                            actor_uid,
+                        )
+                    else:
+                        if bid:
+                            cursor.execute(
+                                "UPDATE Inventory_Batches SET Quantity_Current = Quantity_Current + %s WHERE Batch_ID = %s",
+                                (unrestored_disp, bid),
+                            )
+                        self._insert_return_stock_log_locked(
+                            cursor, pid, bid, "Sale_Return", unrestored_disp,
+                            f"Suppression Bon {order_num} - Retour stock",
+                            actor_uid,
                         )
                     returned_units += unrestored_disp
 

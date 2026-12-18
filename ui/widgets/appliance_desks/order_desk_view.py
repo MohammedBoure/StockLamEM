@@ -2924,6 +2924,7 @@ class OrderDeskWidget(QWidget):
         sdata["client_phone"] = str(client_info.get("client_phone") or "").strip()
         sdata["client_address"] = str(client_info.get("client_address") or "").strip()
         sdata["delivery_address"] = str(client_info.get("delivery_address") or "").strip()
+        sdata["client_confirmed"] = True
         if sdata["client_name"] and not sdata.get("edit_order"):
             sdata["label"] = sdata["client_name"]
             if hasattr(self, "lbl_cart_header"):
@@ -3614,6 +3615,7 @@ class OrderDeskWidget(QWidget):
                 sdata["delivery_address"] = ""
                 sdata["source"] = "desktop"
                 sdata["created_by"] = ""
+                sdata["client_confirmed"] = False
                 if not sdata.get("has_custom_label"):
                     s_num = sdata.get("session_num")
                     sdata["label"] = sdata.get("default_label") or (
@@ -4182,7 +4184,7 @@ class OrderDeskWidget(QWidget):
             avail = int(ep.get("Available_Theoretical_Qty") or 0)
             existing = next((it for it in cart if int(it["product_id"]) == epid), None)
             new_total = (int(existing["quantity"]) if existing else 0) + eqty
-            if phys <= 0 and avail <= 0:
+            if avail <= 0:
                 msg = tr("desks.order.mobile_out_of_stock", name=ep.get("Product_Name"))
                 if show_dialogs:
                     QMessageBox.warning(
@@ -4191,7 +4193,7 @@ class OrderDeskWidget(QWidget):
                         f"{tr('desks.order.msg_out_of_stock_body')}\n({ep.get('Product_Name')})",
                     )
                 return False, msg
-            if phys <= 0 and new_total > avail:
+            if new_total > avail:
                 msg = tr("desks.order.mobile_insufficient_stock", avail=avail)
                 if show_dialogs:
                     QMessageBox.warning(
@@ -4267,7 +4269,18 @@ class OrderDeskWidget(QWidget):
             return
         if session_id == self._active_session_id:
             self._refresh_cart_ui()
-            if any(float(it.get("unit_price_ttc") or 0.0) <= 0.0 for it in entries):
+            added_main_pids = {
+                int(ent["prod"]["Product_ID"])
+                for ent in entries
+                if not ent.get("is_companion") and ent.get("prod", {}).get("Product_ID")
+            }
+            cart_items = self._sessions[session_id]["cart"]
+            if any(
+                int(c.get("product_id") or 0) in added_main_pids
+                and not c.get("linked_main_product_id")
+                and float(c.get("unit_price_ttc") or 0.0) <= 0.0
+                for c in cart_items
+            ):
                 self._show_cart_price_error(tr("desks.order.warn_zero_price_line"))
         self._update_tab_label(session_id)
 
@@ -4494,12 +4507,10 @@ class OrderDeskWidget(QWidget):
             msg = tr("desks.order.mobile_item_removed", name=item.get("name"))
         else:
             avail = int(item.get("max_avail") or 0)
-            cat_prod = next((p for p in getattr(self, "_catalog_cache", []) if int(p.get("Product_ID") or 0) == pid), None)
-            phys = int(cat_prod.get("Physical_Qty") or cat_prod.get("Physical_Stock_Qty") or 0) if cat_prod else 0
-            if phys <= 0 and avail > 0 and new_qty > avail:
+            if delta > 0 and new_qty > max(0, avail):
                 return {
                     "success": False,
-                    "message": tr("desks.order.mobile_insufficient_stock", avail=avail),
+                    "message": tr("desks.order.mobile_insufficient_stock", avail=max(0, avail)),
                 }
             item["quantity"] = new_qty
             msg = tr("desks.order.mobile_item_qty_updated", name=item.get("name"), qty=new_qty)
@@ -5073,6 +5084,7 @@ class OrderDeskWidget(QWidget):
                 sdata["delivery_details"] = None
                 sdata["source"] = "desktop"
                 sdata["created_by"] = ""
+                sdata["client_confirmed"] = False
                 if not sdata.get("has_custom_label"):
                     s_num = sdata.get("session_num")
                     sdata["label"] = sdata.get("default_label") or (
@@ -5169,9 +5181,22 @@ class OrderDeskWidget(QWidget):
                 QMessageBox.warning(self, tr("desks.order.msg_price_forbidden_title"), msg)
                 return
 
-        client_info = self._prompt_order_client(sdata, bond_type=bond_type)
-        if not client_info:
-            return
+        if (
+            sdata.get("source", "desktop") != "mobile"
+            and sdata.get("client_confirmed")
+            and int(sdata.get("client_id") or 0) > 0
+        ):
+            client_info = {
+                "client_id": int(sdata["client_id"]),
+                "client_name": str(sdata.get("client_name") or "").strip(),
+                "client_phone": str(sdata.get("client_phone") or "").strip(),
+                "client_address": str(sdata.get("client_address") or "").strip(),
+                "delivery_address": str(sdata.get("delivery_address") or "").strip(),
+            }
+        else:
+            client_info = self._prompt_order_client(sdata, bond_type=bond_type)
+            if not client_info:
+                return
 
         client_id = int(client_info.get("client_id") or 1)
         client_label = str(client_info.get("client_name") or "").strip() or tr("desks.order.client_walkin")
@@ -5414,6 +5439,7 @@ class OrderDeskWidget(QWidget):
                 tr("desks.order.msg_create_error_title"),
                 tr("desks.order.msg_create_error_body", err=err),
             )
+            self.refresh_catalog()
 
     def open_bon_in_edit_session(self, bon: Dict[str, Any]) -> str:
         """Opens an existing editable Bon inside a dedicated 'تعديل' session in the main Order Desk."""
@@ -5852,7 +5878,7 @@ class OrderDeliveryDetailsDialog(QDialog):
         self.txt_delivery_addr = self.location_picker.line_edit
         self.txt_delivery_addr.setPlaceholderText(tr("desks.order.delivery_dest_ph"))
         if self._existing_delivery_address:
-            self.txt_delivery_addr.setText(self._existing_delivery_address)
+            self.location_picker.setText(self._existing_delivery_address)
         dest_top.addWidget(self.location_picker, 1)
 
         self.btn_same_client_addr = QPushButton(tr("desks.order.delivery_same_client_addr"))
@@ -5865,7 +5891,7 @@ class OrderDeliveryDetailsDialog(QDialog):
             "QPushButton:hover:enabled { background: #F0FDFA; }"
             "QPushButton:disabled { color: #94A3B8; border-color: #E2E8F0; }"
         )
-        self.btn_same_client_addr.clicked.connect(lambda: self.txt_delivery_addr.setText(self._client_address))
+        self.btn_same_client_addr.clicked.connect(lambda: self.location_picker.setText(self._client_address))
         dest_top.addWidget(self.btn_same_client_addr)
         lay_dest.addLayout(dest_top)
         lay.addWidget(grp_dest)
@@ -5941,7 +5967,7 @@ class OrderDeliveryDetailsDialog(QDialog):
             "delivery_schedule_type": sched_type,
             "delivery_requested_at": req_at,
             "delivery_requested_display": req_disp,
-            "delivery_address": self.txt_delivery_addr.text().strip(),
+            "delivery_address": self.location_picker.text().strip(),
             "note": note_txt,
             "delivery_notes_text": " | ".join(notes_parts),
         }

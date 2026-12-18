@@ -206,8 +206,16 @@ class BondCaisseMixin:
                     f"Paid amount ({total_tendered} DA) is less than total TTC ({total_ttc} DA)."
                 )
 
-            change_due = max(Decimal("0.00"), (total_tendered - total_ttc).quantize(Decimal("0.01")))
-            net_cash_retained = max(Decimal("0.00"), (cash_dec - change_due).quantize(Decimal("0.01")))
+            # Allocate tenders strictly without overcharging electronic/card or wallet beyond total TTC:
+            # 1) Wallet (Avoir) up to total_ttc
+            # 2) Card/Electronic (BaridiMob/TPE/CCP) up to remaining after wallet (no cash change on card)
+            # 3) Cash up to remaining after card; any excess cash is returned as change_due
+            wallet_applied = min(max(Decimal("0.00"), wallet_dec), total_ttc)
+            rem_after_wallet = max(Decimal("0.00"), (total_ttc - wallet_applied).quantize(Decimal("0.01")))
+            card_applied = min(max(Decimal("0.00"), card_dec), rem_after_wallet)
+            rem_after_card = max(Decimal("0.00"), (rem_after_wallet - card_applied).quantize(Decimal("0.01")))
+            net_cash_retained = min(max(Decimal("0.00"), cash_dec), rem_after_card)
+            change_due = max(Decimal("0.00"), (cash_dec - net_cash_retained).quantize(Decimal("0.01")))
 
             invoice_num = format_invoice_number("FAC-C", order_id)
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
@@ -235,26 +243,26 @@ class BondCaisseMixin:
                     int(cash_session_id) if cash_session_id else None,
                     norm_method,
                     net_cash_retained,
-                    card_dec,
-                    wallet_dec,
+                    card_applied,
+                    wallet_applied,
                 ),
             )
             invoice_id = cursor.lastrowid
 
             # Debit client wallet if wallet balance was applied
-            if wallet_dec > Decimal("0.00"):
+            if wallet_applied > Decimal("0.00"):
                 self._debit_client_wallet_locked(
                     cursor,
                     int(order["Client_ID"]),
-                    wallet_dec,
+                    wallet_applied,
                     invoice_id,
                     int(cashier_user_id),
                     f"Déduction portefeuille sur Bon C #{invoice_num}",
                     wallet_source=wallet_source,
                 )
 
-            # Update physical cash session for net cash retained
-            if cash_session_id and net_cash_retained > Decimal("0.00"):
+            # Update physical cash session for net cash retained / card applied
+            if cash_session_id and (net_cash_retained > Decimal("0.00") or card_applied > Decimal("0.00")):
                 cursor.execute(
                     """
                     UPDATE POS_Cash_Sessions
@@ -262,7 +270,7 @@ class BondCaisseMixin:
                         Expected_Card = COALESCE(Expected_Card, 0.00) + %s
                     WHERE Cash_Session_ID = %s
                     """,
-                    (net_cash_retained, card_dec, int(cash_session_id)),
+                    (net_cash_retained, card_applied, int(cash_session_id)),
                 )
 
             cursor.execute(
@@ -281,7 +289,7 @@ class BondCaisseMixin:
                 event_type="SETTLED_FULL",
                 old_value="CONFIRMED_PENDING_PAYMENT",
                 new_value=f"PAID_PENDING_DISPATCH ({total_ttc} DA)",
-                summary=f"Paiement complet validé en Caisse : {net_cash_retained + card_dec + wallet_dec} DA ({norm_method})",
+                summary=f"Paiement complet validé en Caisse : {net_cash_retained + card_applied + wallet_applied} DA ({norm_method})",
                 user_id=cashier_user_id,
             )
 
@@ -291,7 +299,8 @@ class BondCaisseMixin:
                 "invoice_id": invoice_id,
                 "invoice_number": invoice_num,
                 "net_cash_retained": float(net_cash_retained),
-                "wallet_debited": float(wallet_dec),
+                "card_retained": float(card_applied),
+                "wallet_debited": float(wallet_applied),
                 "change_due": float(change_due),
                 "bond_type": order.get("Bond_Type") or "BON_C",
                 "converted_from": converted_from,
@@ -1016,13 +1025,33 @@ class BondCaisseMixin:
                 )
 
             if inv.get("Order_ID"):
+                ord_id_int = int(inv["Order_ID"])
+                cursor.execute(
+                    """
+                    SELECT
+                        COALESCE(SUM(Quantity_Ordered), 0) AS Qty_Ordered,
+                        COALESCE(SUM(Quantity_Dispatched), 0) AS Qty_Dispatched
+                    FROM Sales_Order_Lines_Theoretical
+                    WHERE Order_ID = %s
+                    """,
+                    (ord_id_int,),
+                )
+                line_tot = cursor.fetchone() or {}
+                qty_ord_tot = int(line_tot.get("Qty_Ordered") or 0)
+                qty_disp_tot = int(line_tot.get("Qty_Dispatched") or 0)
+                if qty_ord_tot <= 0 or qty_disp_tot >= qty_ord_tot:
+                    next_ord_status = "COMPLETED"
+                elif qty_disp_tot > 0:
+                    next_ord_status = "PARTIALLY_DISPATCHED"
+                else:
+                    next_ord_status = "PAID_PENDING_DISPATCH"
                 cursor.execute(
                     """
                     UPDATE Sales_Orders_Theoretical
-                    SET Status = 'COMPLETED', Updated_At = NOW()
+                    SET Status = %s, Updated_At = NOW()
                     WHERE Order_ID = %s
                     """,
-                    (int(inv["Order_ID"]),),
+                    (next_ord_status, ord_id_int),
                 )
                 cursor.execute(
                     "SELECT Order_Number FROM Sales_Orders_Theoretical WHERE Order_ID = %s LIMIT 1",

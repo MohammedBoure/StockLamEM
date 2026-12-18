@@ -30,7 +30,9 @@ class BatchQueriesPricingMixin:
                 if ProductManager.heal_unlinked_split_pairs(cursor):
                     conn.commit()
                 has_ref_col = self._ensure_ref_code_column(cursor)
+                has_obs_col = self._ensure_batch_observation_column(cursor) if hasattr(self, '_ensure_batch_observation_column') else False
                 has_res_col = self._has_theoretical_reserved_column(cursor)
+                obs_select = "B.Batch_Observation" if has_obs_col else "NULL AS Batch_Observation"
                 reserved_select = (
                     "COALESCE(B.Theoretical_Reserved_Qty, 0) AS Theoretical_Reserved_Qty, "
                     "GREATEST(0, B.Quantity_Current - COALESCE(B.Theoretical_Reserved_Qty, 0)) AS Available_Qty"
@@ -136,7 +138,8 @@ class BatchQueriesPricingMixin:
                             WHERE SML_W.Batch_ID = B.Batch_ID AND SML_W.Movement_Type = 'Waste'
                         ) AS Has_Waste,
                         B.Created_At AS Date_Received,
-                        B.Reception_Note
+                        B.Reception_Note,
+                        {obs_select}
                     FROM
                         Inventory_Batches B
                     INNER JOIN

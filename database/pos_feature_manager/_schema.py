@@ -229,8 +229,28 @@ class POSSchemaMixin:
                         if err.errno not in (1061, 1022):
                             logging.warning("POS index warning: %s", err)
 
-                # Backfill only invoices that have no payment lines.  This is
-                # deliberately insert-only and therefore safe for old data.
+                # Heal any prior LEGACY_BACKFILL rows that used Total_Amount_TTC instead of actual paid amount
+                cursor.execute(
+                    """
+                    UPDATE POS_Sale_Payments p
+                    JOIN Sales_Invoices i ON i.Invoice_ID = p.Invoice_ID
+                    SET p.Amount = (COALESCE(i.Amount_Paid_Cash, 0) + COALESCE(i.Amount_Paid_Card, 0) + COALESCE(i.Amount_Paid_Wallet, 0)),
+                        p.Tendered_Amount = (COALESCE(i.Amount_Paid_Cash, 0) + COALESCE(i.Amount_Paid_Card, 0) + COALESCE(i.Amount_Paid_Wallet, 0))
+                    WHERE p.Reference = 'LEGACY_BACKFILL'
+                      AND p.Amount <> (COALESCE(i.Amount_Paid_Cash, 0) + COALESCE(i.Amount_Paid_Card, 0) + COALESCE(i.Amount_Paid_Wallet, 0))
+                      AND (COALESCE(i.Amount_Paid_Cash, 0) + COALESCE(i.Amount_Paid_Card, 0) + COALESCE(i.Amount_Paid_Wallet, 0)) > 0
+                    """
+                )
+                cursor.execute(
+                    """
+                    DELETE p FROM POS_Sale_Payments p
+                    JOIN Sales_Invoices i ON i.Invoice_ID = p.Invoice_ID
+                    WHERE p.Reference = 'LEGACY_BACKFILL'
+                      AND (COALESCE(i.Amount_Paid_Cash, 0) + COALESCE(i.Amount_Paid_Card, 0) + COALESCE(i.Amount_Paid_Wallet, 0)) <= 0
+                    """
+                )
+
+                # Backfill only invoices that have actual direct payments recorded on the header.
                 cursor.execute(
                     """
                     INSERT INTO POS_Sale_Payments
@@ -238,13 +258,15 @@ class POSSchemaMixin:
                          Tendered_Amount, Change_Amount, Reference, Payment_UUID)
                     SELECT i.Invoice_ID, 1,
                            COALESCE(NULLIF(TRIM(i.Payment_Method), ''), 'Cash'),
-                           i.Total_Amount_TTC,
-                           i.Total_Amount_TTC, 0, 'LEGACY_BACKFILL',
+                           (COALESCE(i.Amount_Paid_Cash, 0) + COALESCE(i.Amount_Paid_Card, 0) + COALESCE(i.Amount_Paid_Wallet, 0)),
+                           (COALESCE(i.Amount_Paid_Cash, 0) + COALESCE(i.Amount_Paid_Card, 0) + COALESCE(i.Amount_Paid_Wallet, 0)),
+                           0, 'LEGACY_BACKFILL',
                            CONCAT('legacy:', i.Invoice_ID)
                     FROM Sales_Invoices i
                     LEFT JOIN POS_Sale_Payments p ON p.Invoice_ID = i.Invoice_ID
                     WHERE p.Payment_ID IS NULL
                       AND i.Status IN ('Validated', 'Paid')
+                      AND (COALESCE(i.Amount_Paid_Cash, 0) + COALESCE(i.Amount_Paid_Card, 0) + COALESCE(i.Amount_Paid_Wallet, 0)) > 0
                     """
                 )
         except Exception as exc:

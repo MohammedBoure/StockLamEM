@@ -68,8 +68,9 @@ class TreasurySnapshotMixin:
                 LEFT JOIN Sales_Orders_Theoretical o ON i.Order_ID = o.Order_ID
                 LEFT JOIN Clients c ON i.Client_ID = c.Client_ID
                 LEFT JOIN Users u ON i.Created_By = u.User_ID
-                WHERE i.Status != 'Cancelled'
-                  AND (COALESCE(i.Amount_Paid_Cash, 0.00) > 0 OR COALESCE(i.Amount_Paid_Card, 0.00) > 0)
+                -- Historical inflows remain in Treasury even if the invoice is later cancelled;
+                -- cash refunds offset them via explicit Treasury_Movements OUT rows, while Avoir keeps cash in Caisse.
+                WHERE (COALESCE(i.Amount_Paid_Cash, 0.00) > 0 OR COALESCE(i.Amount_Paid_Card, 0.00) > 0)
                 """,
             )
             settlement_labels = {
@@ -178,8 +179,7 @@ class TreasurySnapshotMixin:
                 JOIN Sales_Invoices i ON i.Invoice_ID = p.Invoice_ID
                 LEFT JOIN Clients c ON i.Client_ID = c.Client_ID
                 LEFT JOIN Users u ON COALESCE(p.Created_By, i.Created_By) = u.User_ID
-                WHERE i.Status != 'Cancelled'
-                  AND COALESCE(i.Amount_Paid_Cash, 0.00) = 0
+                WHERE COALESCE(i.Amount_Paid_Cash, 0.00) = 0
                   AND COALESCE(i.Amount_Paid_Card, 0.00) = 0
                   AND p.Payment_Method NOT IN ('Credit', 'Versement')
                   AND p.Amount > 0
@@ -240,8 +240,7 @@ class TreasurySnapshotMixin:
                 LEFT JOIN Sales_Invoices i ON cp.Invoice_ID = i.Invoice_ID
                 LEFT JOIN Clients c ON cp.Client_ID = c.Client_ID
                 LEFT JOIN Users u ON cp.Created_By = u.User_ID
-                WHERE (cp.Invoice_ID IS NULL OR i.Status != 'Cancelled')
-                  AND cp.Amount > 0
+                WHERE cp.Amount > 0
                 """,
             )
             for row in cp_rows:

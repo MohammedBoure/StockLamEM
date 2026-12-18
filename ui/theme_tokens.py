@@ -517,9 +517,12 @@ def install_dialog_screen_fit_filter(app=None):
 
     class _DialogScreenFitFilter(QObject):
         def eventFilter(self, obj, event):
-            if event.type() == QEvent.Show and isinstance(obj, QDialog):
-                if not isinstance(obj, (QFileDialog, QColorDialog, QFontDialog)):
-                    fit_dialog_to_screen(obj)
+            try:
+                if obj is not None and event.type() == QEvent.Show and isinstance(obj, QDialog):
+                    if not isinstance(obj, (QFileDialog, QColorDialog, QFontDialog)):
+                        fit_dialog_to_screen(obj)
+            except RuntimeError:
+                return False
             return False
 
     flt = _DialogScreenFitFilter(target_app)

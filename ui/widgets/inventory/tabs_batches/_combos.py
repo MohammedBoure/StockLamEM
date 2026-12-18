@@ -71,3 +71,28 @@ def populate_suppliers(self):
     except Exception as e:
         print(f"Error loading suppliers: {e}")
 
+
+def refresh_filter_combos(self):
+    """إعادة تعبئة فلاتر العائلات والعلامات والموردين دون فقدان الاختيار الحالي."""
+    combos_and_loaders = (
+        ("combo_family", populate_families),
+        ("combo_manuf", populate_manufacturers),
+        ("combo_automate", populate_automates),
+        ("combo_supplier", populate_suppliers),
+    )
+    for attr, loader in combos_and_loaders:
+        combo = getattr(self, attr, None)
+        if combo is None:
+            continue
+        prev_data = combo.currentData()
+        combo.blockSignals(True)
+        try:
+            loader(self)
+            if prev_data is not None:
+                idx = combo.findData(prev_data)
+                if idx >= 0:
+                    combo.setCurrentIndex(idx)
+        finally:
+            combo.blockSignals(False)
+
+

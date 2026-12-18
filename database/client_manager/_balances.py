@@ -46,6 +46,12 @@ _BALANCE_JOINS_SQL = """
         WHERE Status != 'Cancelled' AND Client_ID IS NOT NULL
         GROUP BY Client_ID
     ) cn ON c.Client_ID = cn.Client_ID
+    LEFT JOIN (
+        SELECT Client_ID, SUM(Current_Balance) AS wallet_balance
+        FROM Client_Wallets
+        WHERE Client_ID IS NOT NULL
+        GROUP BY Client_ID
+    ) cw ON c.Client_ID = cw.Client_ID
 """
 
 _BALANCE_SELECT_COLUMNS_SQL = """
@@ -55,6 +61,7 @@ _BALANCE_SELECT_COLUMNS_SQL = """
     COALESCE(inv.total_invoiced, 0.00) AS total_invoiced,
     COALESCE(pos_pay.pos_paid, 0.00) + COALESCE(cl_pay.client_paid, 0.00) AS total_paid,
     COALESCE(cn.total_credit_notes, 0.00) AS total_credit_notes,
+    COALESCE(cw.wallet_balance, 0.00) AS Wallet_Balance,
     ROUND(
         COALESCE(inv.total_invoiced, 0.00) 
         - (COALESCE(pos_pay.pos_paid, 0.00) + COALESCE(cl_pay.client_paid, 0.00)) 
@@ -196,6 +203,16 @@ class ClientBalancesMixin:
                 total_credit_notes = float(cursor.fetchone()["total_cn"] or 0.0)
 
                 current_balance = round(total_invoiced - total_paid - total_credit_notes, 2)
+                wallet_balance = 0.0
+                try:
+                    cursor.execute(
+                        "SELECT COALESCE(SUM(Current_Balance), 0) AS wb FROM Client_Wallets WHERE Client_ID = %s",
+                        (client_id,),
+                    )
+                    wb_row = cursor.fetchone()
+                    wallet_balance = float((wb_row or {}).get("wb") or 0.0)
+                except Exception:
+                    wallet_balance = 0.0
                 credit_limit = float(client.get("Credit_Limit") or 0.0)
                 available_credit = max(0.0, round(credit_limit - current_balance, 2)) if credit_limit > 0 else 0.0
 
@@ -207,6 +224,7 @@ class ClientBalancesMixin:
                     "total_invoiced": total_invoiced,
                     "total_paid": total_paid,
                     "total_credit_notes": total_credit_notes,
+                    "wallet_balance": wallet_balance,
                     "current_balance": current_balance,
                     "available_credit": available_credit,
                 }
