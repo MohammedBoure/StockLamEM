@@ -111,7 +111,7 @@ _BON_SHORT_CODES = {
     "BON_C": "PC",
     "BON_CREDIT": "CR",
     "BON_LIVRAISON": "PL",
-    "BON_VERSEMENT": "VER",
+    "BON_VERSEMENT": "V",
 }
 
 _PAYMENT_METHOD_TOOLTIP_KEYS = {

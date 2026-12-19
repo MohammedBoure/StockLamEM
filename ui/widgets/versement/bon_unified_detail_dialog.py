@@ -47,6 +47,20 @@ from .bon_payments_dialogs import BonPaymentAddDialog, BonPaymentsManageDialog, 
 
 logger = logging.getLogger("StockLam.UI.BonUnifiedDetailDialog")
 
+_UNIFIED_BON_TYPES = (
+    ("BON_C", "PC"),
+    ("BON_LIVRAISON", "PL"),
+    ("BON_VERSEMENT", "V"),
+    ("BON_CREDIT", "CR"),
+)
+
+_UNIFIED_BON_TYPE_STYLE = {
+    "BON_C": ("#DCFCE7", "#15803D", "#86EFAC"),
+    "BON_LIVRAISON": ("#E0F2FE", "#0369A1", "#BAE6FD"),
+    "BON_VERSEMENT": ("#EEF2FF", "#4338CA", "#C7D2FE"),
+    "BON_CREDIT": ("#FEF3C7", "#B45309", "#FDE68A"),
+}
+
 
 class BonUnifiedDetailDialog(QDialog):
     """Unified 3-Tab Card for any Bon (Order, Caisse, Dispatch, Money, History)."""
@@ -263,6 +277,15 @@ class BonUnifiedDetailDialog(QDialog):
         self.lbl_client_hdr = QLabel()
         self.lbl_client_hdr.setStyleSheet("font-size: 13px; font-weight: 700; color: #1E293B;")
         hdr_lay.addWidget(self.lbl_client_hdr)
+
+        self.cmb_bon_type = QComboBox()
+        self.cmb_bon_type.setObjectName("CmbUnifiedBonType")
+        self.cmb_bon_type.setFixedHeight(30)
+        self.cmb_bon_type.setMinimumWidth(148)
+        for b_code, b_short in _UNIFIED_BON_TYPES:
+            self.cmb_bon_type.addItem(f"{b_short} — {tr(f'desks.caisse.bond_types.{b_code}', default=b_short)}", b_code)
+        self.cmb_bon_type.currentIndexChanged.connect(self._on_bon_type_changed)
+        hdr_lay.addWidget(self.cmb_bon_type)
 
         self.lbl_pay_badge = QLabel()
         self.lbl_pay_badge.setStyleSheet("padding: 4px 10px; border-radius: 10px; font-size: 11.5px; font-weight: 800;")
@@ -737,6 +760,38 @@ class BonUnifiedDetailDialog(QDialog):
         cphone = str(self._order_full.get("Client_Phone") or self.bon_data.get("Client_Phone") or "").strip()
         self.lbl_client_hdr.setText(f"{cname} ({cphone})" if cphone else cname)
 
+        btype_cur = str(self._order_full.get("Bond_Type") or self.bon_data.get("Bond_Type") or "BON_C").upper()
+        st_up_raw = str(self._order_full.get("Status") or "").upper()
+        if hasattr(self, "cmb_bon_type"):
+            self.cmb_bon_type.blockSignals(True)
+            for idx_t, (b_code, b_short) in enumerate(_UNIFIED_BON_TYPES):
+                self.cmb_bon_type.setItemText(
+                    idx_t,
+                    f"{b_short} — {tr(f'desks.caisse.bond_types.{b_code}', default=b_short)}",
+                )
+            cur_idx = self.cmb_bon_type.findData(btype_cur)
+            if cur_idx >= 0:
+                self.cmb_bon_type.setCurrentIndex(cur_idx)
+            can_change_type = (
+                not self.read_only
+                and self._bonds_mgr is not None
+                and hasattr(self._bonds_mgr, "convert_caisse_bon_type")
+                and st_up_raw == "CONFIRMED_PENDING_PAYMENT"
+            )
+            self.cmb_bon_type.setEnabled(can_change_type)
+            bg_h, fg_h, bc_h = _UNIFIED_BON_TYPE_STYLE.get(btype_cur, ("#F1F5F9", "#334155", "#CBD5E1"))
+            self.cmb_bon_type.setStyleSheet(
+                f"QComboBox#CmbUnifiedBonType {{ background-color:{bg_h}; color:{fg_h}; border:1.5px solid {bc_h}; "
+                f"border-radius:8px; padding:2px 10px; font-size:11.5px; font-weight:800; }}"
+            )
+            if can_change_type:
+                self.cmb_bon_type.setToolTip(tr("desks.caisse.unified.lbl_bon_type"))
+            else:
+                self.cmb_bon_type.setToolTip(
+                    tr("desks.caisse.unified.type_switch_locked_tip", status=st_up_raw or "—")
+                )
+            self.cmb_bon_type.blockSignals(False)
+
         tot = float(self._order_full.get("Total_Amount_TTC") or self.bon_data.get("Total_Amount_TTC") or 0.0)
         rem = max(0.0, round(tot - self._total_paid, 2))
         surplus = max(0.0, round(self._total_paid - tot, 2))
@@ -772,6 +827,26 @@ class BonUnifiedDetailDialog(QDialog):
             s_css = "background:#E0F2FE; color:#0369A1; border:1px solid #BAE6FD; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
         self.lbl_stock_badge.setText(s_txt)
         self.lbl_stock_badge.setStyleSheet(s_css)
+
+    def _on_bon_type_changed(self, _idx: int) -> None:
+        if self.read_only or not self._bonds_mgr or not hasattr(self._bonds_mgr, "convert_caisse_bon_type"):
+            return
+        new_type = str(self.cmb_bon_type.currentData() or "").upper()
+        old_type = str(self._order_full.get("Bond_Type") or self.bon_data.get("Bond_Type") or "BON_C").upper()
+        if not new_type or new_type == old_type:
+            return
+        uid = int(self.current_user.get("User_ID") or 1)
+        try:
+            self._bonds_mgr.convert_caisse_bon_type(
+                order_id=self.order_id,
+                target_bond_type=new_type,
+                cashier_user_id=uid,
+            )
+            self.has_changes = True
+            self._reload_bon_state()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
+            self._refresh_header_badges()
 
     # ------------------------------------------------------------------
     # Catalog & Line Editing

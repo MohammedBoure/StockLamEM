@@ -4588,7 +4588,9 @@
         "mode_chip_BON_VERSEMENT_tip": "Convertir / valider en Versement partiel",
         "mode_chip_BON_CREDIT": "Crédit (CR)",
         "mode_chip_BON_CREDIT_tip": "Convertir / valider en Paiement à Crédit (CR)",
-        "converted_from_tag": "Modifié depuis {orig}"
+        "converted_from_tag": "Modifié depuis {orig}",
+        "type_filter_all": "Tous ({count})",
+        "type_chip_fmt": "{code} ({count})"
       },
       "recent_bons": {
         "card_bon_c_title": "Paiement Complet (PC)",
@@ -4767,6 +4769,10 @@
         "stock_cancelled": "Annulé",
         "filter_surplus": "Surplus ({count})",
         "filter_stock_all": "Tous états stock",
+        "col_type": "Type",
+        "lbl_bon_type": "Type :",
+        "type_switch_locked_tip": "Impossible de modifier le type après validation ou clôture ({status}).",
+        "type_switch_ok": "Type du bon modifié de {old} vers {new}.",
         "lbl_surplus_preview": "Surplus client : +{amount} DA",
         "kpi_surplus": "Surplus Client\n+{amount} DA",
         "msg_saved": "Modifications enregistrées avec réconciliation stock et historique.",

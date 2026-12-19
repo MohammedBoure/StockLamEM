@@ -51,7 +51,14 @@ from .bon_pdf_export import export_order_bon_to_pdf
 
 logger = logging.getLogger("StockLam.UI.CaisseRecentBonsHub")
 
-BON_TYPE_ORDER = ("BON_C", "BON_LIVRAISON", "BON_VERSEMENT")
+BON_TYPE_ORDER = ("BON_C", "BON_LIVRAISON", "BON_VERSEMENT", "BON_CREDIT")
+
+BON_TYPE_SHORT_CODES: Dict[str, str] = {
+    "BON_C": "PC",
+    "BON_LIVRAISON": "PL",
+    "BON_VERSEMENT": "V",
+    "BON_CREDIT": "CR",
+}
 
 BON_TYPE_THEME: Dict[str, Dict[str, str]] = {
     "BON_C": {
@@ -83,6 +90,16 @@ BON_TYPE_THEME: Dict[str, Dict[str, str]] = {
         "pill_bc": "#C7D2FE",
         "icon": "kpi_wallet",
         "title_key": "desks.caisse.recent_bons.card_bon_versement_title",
+    },
+    "BON_CREDIT": {
+        "accent": "#B45309",
+        "bg": "#FFFBEB",
+        "border": "#FDE68A",
+        "pill_bg": "#FEF3C7",
+        "pill_fg": "#B45309",
+        "pill_bc": "#FDE68A",
+        "icon": "shield_admin",
+        "title_key": "desks.caisse.recent_bons.card_bon_credit_title",
     },
 }
 
@@ -1532,10 +1549,79 @@ class CaisseRecentBonsHub(QWidget):
 
         c_lay.addLayout(tb_row)
 
+        # 2b-bis. Bon Type Filter Pills (ALL / PC / PL / V / CR)
+        type_row = QHBoxLayout()
+        type_row.setContentsMargins(0, 0, 0, 0)
+        type_row.setSpacing(6)
+        self.lbl_type_filter = QLabel(tr("desks.caisse.unified.lbl_bon_type"))
+        self.lbl_type_filter.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #475569; border: none;")
+        type_row.addWidget(self.lbl_type_filter)
+
+        self._type_filter_group = QButtonGroup(self)
+        self._type_filter_group.setExclusive(True)
+        self._type_filter_btns: Dict[str, QPushButton] = {}
+        for idx, t_key in enumerate(("ALL",) + BON_TYPE_ORDER):
+            t_btn = QPushButton()
+            t_btn.setObjectName(f"RecentTypePill_{t_key}")
+            t_btn.setCheckable(True)
+            t_btn.setChecked(t_key == "ALL")
+            t_btn.setCursor(Qt.PointingHandCursor)
+            t_btn.setFixedHeight(28)
+            t_btn.setProperty("bond_type_key", t_key)
+            if t_key in BON_TYPE_THEME:
+                th = BON_TYPE_THEME[t_key]
+                t_btn.setToolTip(tr(th["title_key"]))
+                t_btn.setStyleSheet(f"""
+                    QPushButton {{
+                        background-color: #FFFFFF;
+                        color: {th['pill_fg']};
+                        border: 1px solid {th['pill_bc']};
+                        border-radius: 14px;
+                        padding: 0 12px;
+                        font-size: 11.5px;
+                        font-weight: 800;
+                    }}
+                    QPushButton:hover:!checked {{
+                        background-color: {th['bg']};
+                    }}
+                    QPushButton:checked {{
+                        background-color: {th['accent']};
+                        color: #FFFFFF;
+                        border-color: {th['accent']};
+                    }}
+                """)
+            else:
+                t_btn.setStyleSheet("""
+                    QPushButton {
+                        background-color: #F8FAFC;
+                        color: #475569;
+                        border: 1px solid #CBD5E1;
+                        border-radius: 14px;
+                        padding: 0 12px;
+                        font-size: 11.5px;
+                        font-weight: 700;
+                    }
+                    QPushButton:hover:!checked {
+                        background-color: #F1F5F9;
+                        color: #0F172A;
+                    }
+                    QPushButton:checked {
+                        background-color: #0E7471;
+                        color: #FFFFFF;
+                        border-color: #0E7471;
+                    }
+                """)
+            self._type_filter_group.addButton(t_btn, idx)
+            self._type_filter_btns[t_key] = t_btn
+            type_row.addWidget(t_btn)
+        self._type_filter_group.buttonClicked.connect(lambda b: self.select_bon_type(str(b.property("bond_type_key") or "ALL")))
+        type_row.addStretch(1)
+        c_lay.addLayout(type_row)
+
         # 2c. Full-Width Recent Bons Table + Empty State Stack
         self.table_stack = QStackedWidget()
 
-        self.table = QTableWidget(0, 10)
+        self.table = QTableWidget(0, 11)
         self.table.setObjectName("CaisseRecentBonsTable")
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -1547,8 +1633,9 @@ class CaisseRecentBonsHub(QWidget):
         self.table.setShowGrid(False)
         self.table.setItemDelegate(_RecentTextDelegate(self.table))
         badge_del = _RecentBadgeDelegate(self.table)
-        self.table.setItemDelegateForColumn(2, badge_del)
-        self.table.setItemDelegateForColumn(8, badge_del)
+        self.table.setItemDelegateForColumn(1, badge_del)
+        self.table.setItemDelegateForColumn(3, badge_del)
+        self.table.setItemDelegateForColumn(9, badge_del)
         self.table.setStyleSheet("""
             QTableWidget#CaisseRecentBonsTable {
                 background-color: #FFFFFF;
@@ -1583,15 +1670,16 @@ class CaisseRecentBonsHub(QWidget):
         hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(3, QHeaderView.Interactive)
-        self.table.setColumnWidth(3, 175)
-        hh.setSectionResizeMode(4, QHeaderView.Stretch)
-        hh.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(4, QHeaderView.Interactive)
+        self.table.setColumnWidth(4, 175)
+        hh.setSectionResizeMode(5, QHeaderView.Stretch)
         hh.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(7, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(8, QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(9, QHeaderView.Fixed)
-        self.table.setColumnWidth(9, 148)
+        hh.setSectionResizeMode(9, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(10, QHeaderView.Fixed)
+        self.table.setColumnWidth(10, 148)
 
         self.table.itemSelectionChanged.connect(self._sync_toolbar_selection_state)
         self.table.cellDoubleClicked.connect(lambda _r, _c: self._open_unified_card_selected())
@@ -1664,7 +1752,7 @@ class CaisseRecentBonsHub(QWidget):
         if not bons and fallback_orders:
             bons = [dict(o) for o in fallback_orders]
 
-        # Keep only the 3 supported Bon types in this hub (exclude BON_CREDIT)
+        # Include all 4 Bon types (PC / PL / V / CR)
         bons = [
             b for b in bons
             if str(b.get("Bond_Type") or "BON_C").upper() in BON_TYPE_ORDER
@@ -1917,6 +2005,11 @@ class CaisseRecentBonsHub(QWidget):
         self._active_type = norm if norm in BON_TYPE_ORDER else "ALL"
         for btype, card in self.type_cards.items():
             card.set_active(btype == self._active_type)
+        if hasattr(self, "_type_filter_btns"):
+            for btype, btn in self._type_filter_btns.items():
+                btn.blockSignals(True)
+                btn.setChecked(btype == self._active_type)
+                btn.blockSignals(False)
         self.btn_show_all_types.setChecked(self._active_type == "ALL")
         self._apply_filters()
 
@@ -2005,19 +2098,28 @@ class CaisseRecentBonsHub(QWidget):
             d_from_str, d_to_str = d_to_str, d_from_str
 
         type_scoped: List[Dict[str, Any]] = []
+        date_scoped: List[Dict[str, Any]] = []
         for b in self._all_bons:
             b_type = str(b.get("Bond_Type") or "BON_C").upper()
-            if self._active_type != "ALL":
-                if self._active_type == "BON_C":
-                    if b_type != "BON_C" and not self._is_versement_pc_completed(b):
-                        continue
-                elif b_type != self._active_type:
-                    continue
             if date_active:
                 dt_raw = str(b.get("Order_Date") or "").strip()[:10]
                 if not dt_raw or dt_raw < d_from_str or dt_raw > d_to_str:
                     continue
+            date_scoped.append(b)
+            if self._active_type != "ALL" and b_type != self._active_type:
+                continue
             type_scoped.append(b)
+
+        # Update PC / PL / V / CR type filter pill counts
+        if hasattr(self, "_type_filter_btns"):
+            self._type_filter_btns["ALL"].setText(
+                tr("desks.caisse.desk.type_filter_all", count=len(date_scoped))
+            )
+            for btype in BON_TYPE_ORDER:
+                cnt_t = sum(1 for x in date_scoped if str(x.get("Bond_Type") or "BON_C").upper() == btype)
+                self._type_filter_btns[btype].setText(
+                    tr("desks.caisse.desk.type_chip_fmt", code=BON_TYPE_SHORT_CODES[btype], count=cnt_t)
+                )
 
         # Update status pill counts within active scope
         cnt_all = len(type_scoped)
@@ -2101,19 +2203,27 @@ class CaisseRecentBonsHub(QWidget):
             it_no.setForeground(QColor("#0E7471"))
             self.table.setItem(row_idx, 0, it_no)
 
-            # 1. Date
+            # 1. Bon Type pill (PC / PL / V / CR)
+            b_type = str(bon.get("Bond_Type") or "BON_C").upper()
+            b_short = BON_TYPE_SHORT_CODES.get(b_type, b_type)
+            it_type = QTableWidgetItem(b_short)
+            it_type.setData(Qt.UserRole + 1, b_type)
+            it_type.setToolTip(tr(BON_TYPE_THEME.get(b_type, {}).get("title_key", f"desks.caisse.bond_types.{b_type}")))
+            self.table.setItem(row_idx, 1, it_type)
+
+            # 2. Date
             dt_str = str(bon.get("Order_Date") or "")[:16]
             it_dt = QTableWidgetItem(dt_str)
             it_dt.setTextAlignment(Qt.AlignCenter)
             it_dt.setForeground(QColor("#475569"))
-            self.table.setItem(row_idx, 1, it_dt)
+            self.table.setItem(row_idx, 2, it_dt)
 
             tot = float(bon.get("Total_Amount_TTC") or 0.0)
             paid = float(bon.get("Amount_Paid_So_Far") or 0.0)
             rem = float(bon.get("Amount_Remaining_Credit") or 0.0)
             surplus = float(bon.get("Amount_Surplus") if bon.get("Amount_Surplus") is not None else max(0.0, paid - tot))
 
-            # 2. Financial Status pill
+            # 3. Financial Status pill
             if surplus > 0.01:
                 p_lbl = tr("desks.caisse.unified.badge_surplus_short")
                 p_code = "PAY_SURPLUS"
@@ -2128,18 +2238,18 @@ class CaisseRecentBonsHub(QWidget):
                 p_code = "PAY_UNPAID"
             it_pay_st = QTableWidgetItem(p_lbl)
             it_pay_st.setData(Qt.UserRole + 1, p_code)
-            self.table.setItem(row_idx, 2, it_pay_st)
+            self.table.setItem(row_idx, 3, it_pay_st)
 
-            # 3. Client
+            # 4. Client
             cname = str(bon.get("Client_Name") or "")
             cphone = str(bon.get("Client_Phone") or "").strip()
             clabel = f"{cname} ({cphone})" if cphone else cname
             it_cli = QTableWidgetItem(clabel)
             it_cli.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
             it_cli.setToolTip(clabel)
-            self.table.setItem(row_idx, 3, it_cli)
+            self.table.setItem(row_idx, 4, it_cli)
 
-            # 4. Products summary
+            # 5. Products summary
             lines = bon.get("lines") or []
             if lines:
                 first_name = str(lines[0].get("Product_Name") or "").strip()
@@ -2152,22 +2262,22 @@ class CaisseRecentBonsHub(QWidget):
             it_prod = QTableWidgetItem(prod_txt)
             it_prod.setForeground(QColor("#334155" if lines else "#94A3B8"))
             it_prod.setToolTip("\n".join(f"• {ln.get('Product_Name', '')} (x{int(float(ln.get('Quantity_Ordered') or 0))})" for ln in lines))
-            self.table.setItem(row_idx, 4, it_prod)
+            self.table.setItem(row_idx, 5, it_prod)
 
-            # 5. Total TTC
+            # 6. Total TTC
             it_tot = QTableWidgetItem(_fmt_money_rtl(tot, "DA"))
             it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_tot.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
-            self.table.setItem(row_idx, 5, it_tot)
+            self.table.setItem(row_idx, 6, it_tot)
 
-            # 6. Paid
+            # 7. Paid
             it_paid = QTableWidgetItem(_fmt_money_rtl(paid, "DA"))
             it_paid.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_paid.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
             it_paid.setForeground(QColor("#16A34A" if paid > 0.01 else "#94A3B8"))
-            self.table.setItem(row_idx, 6, it_paid)
+            self.table.setItem(row_idx, 7, it_paid)
 
-            # 7. Solde (Reste / Surplus)
+            # 8. Solde (Reste / Surplus)
             if surplus > 0.01:
                 it_rem = QTableWidgetItem(f"+{_fmt_money_rtl(surplus, 'DA')}")
                 it_rem.setForeground(QColor("#1D4ED8"))
@@ -2176,9 +2286,9 @@ class CaisseRecentBonsHub(QWidget):
                 it_rem.setForeground(QColor("#DC2626" if rem > 0.01 else "#64748B"))
             it_rem.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_rem.setFont(QFont("Segoe UI", 9, QFont.Bold))
-            self.table.setItem(row_idx, 7, it_rem)
+            self.table.setItem(row_idx, 8, it_rem)
 
-            # 8. Stock Status pill
+            # 9. Stock Status pill
             raw_st = str(bon.get("Status") or "CONFIRMED_PENDING_PAYMENT").upper()
             q_ord = int(bon.get("Qty_Ordered_Total") or sum(int(ln.get("Quantity_Ordered") or 0) for ln in lines))
             q_disp = int(bon.get("Qty_Dispatched_Total") or sum(int(ln.get("Quantity_Dispatched") or 0) for ln in lines))
@@ -2193,7 +2303,7 @@ class CaisseRecentBonsHub(QWidget):
                 st_code = "STOCK_PENDING"
             it_st = QTableWidgetItem(st_lbl)
             it_st.setData(Qt.UserRole + 1, st_code)
-            self.table.setItem(row_idx, 8, it_st)
+            self.table.setItem(row_idx, 9, it_st)
 
             # 9. Single unified Actions button opening all possible operations for this bon
             act_box = QWidget()
@@ -2231,7 +2341,7 @@ class CaisseRecentBonsHub(QWidget):
             btn_act.clicked.connect(lambda _=False, b=bon, btn=btn_act: self._open_bon_actions_menu(b, btn))
             a_lay.addWidget(btn_act)
 
-            self.table.setCellWidget(row_idx, 9, act_box)
+            self.table.setCellWidget(row_idx, 10, act_box)
 
         shown_tot = sum(float(b.get("Total_Amount_TTC") or 0.0) for b in self._filtered_bons)
         self.lbl_footer.setText(
@@ -2580,8 +2690,15 @@ class CaisseRecentBonsHub(QWidget):
         self.btn_view_items.setText(tr("desks.caisse.recent_bons.btn_view_items"))
         self.btn_empty_reset.setText(tr("desks.caisse.recent_bons.btn_reset_filters"))
 
+        if hasattr(self, "lbl_type_filter"):
+            self.lbl_type_filter.setText(tr("desks.caisse.unified.lbl_bon_type"))
+        if hasattr(self, "_type_filter_btns"):
+            for btype in BON_TYPE_ORDER:
+                self._type_filter_btns[btype].setToolTip(tr(BON_TYPE_THEME[btype]["title_key"]))
+
         self.table.setHorizontalHeaderLabels([
             tr("desks.caisse.recent_bons.headers.bon_no"),
+            tr("desks.caisse.recent_bons.headers.type"),
             tr("desks.caisse.recent_bons.headers.date"),
             tr("desks.caisse.unified.col_pay_status"),
             tr("desks.caisse.recent_bons.headers.client"),

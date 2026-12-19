@@ -4588,7 +4588,9 @@
         "mode_chip_BON_VERSEMENT_tip": "تحويل وتأكيد كـ دفعة مالية (Versement)",
         "mode_chip_BON_CREDIT": "آجل (CR)",
         "mode_chip_BON_CREDIT_tip": "تحويل وتأكيد كـ دفع بالآجل (CR)",
-        "converted_from_tag": "محول من {orig}"
+        "converted_from_tag": "محول من {orig}",
+        "type_filter_all": "الكل ({count})",
+        "type_chip_fmt": "{code} ({count})"
       },
       "recent_bons": {
         "card_bon_c_title": "سندات دفع كامل (PC)",
@@ -4767,6 +4769,10 @@
         "stock_cancelled": "ملغى",
         "filter_surplus": "فائض ({count})",
         "filter_stock_all": "كل حالات المخزن",
+        "col_type": "النوع",
+        "lbl_bon_type": "نوع السند :",
+        "type_switch_locked_tip": "لا يمكن تغيير نوع السند بعد التحصيل أو الإغلاق ({status}).",
+        "type_switch_ok": "تم تغيير نوع السند من {old} إلى {new}.",
         "lbl_surplus_preview": "فائض للزبون: +{amount} دج",
         "kpi_surplus": "فائض للزبون\n+{amount} دج",
         "msg_saved": "تم حفظ التعديلات وتسوية المخزون وسجل الأحداث بنجاح.",
