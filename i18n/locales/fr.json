@@ -4578,6 +4578,8 @@
         "mode_queue": "Encaissement & File ({count})",
         "mode_recent": "Bons récents & Impression ({count})",
         "mode_caisse_status": "État de Caisse & Ouverture/Fermeture",
+        "btn_new_wallet_versement": "+ Dépôt Client (Versement)",
+        "btn_new_wallet_versement_tip": "Enregistrer un versement / dépôt d'espèces dans le portefeuille client sans produit",
         "lbl_bon_mode": "Type de validation en Caisse :",
         "chk_auto_print": "Imprimer après validation",
         "chk_auto_print_tip": "Ouvre automatiquement le bon PDF mis à jour juste après l'encaissement",

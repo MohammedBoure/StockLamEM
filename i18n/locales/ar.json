@@ -4578,6 +4578,8 @@
         "mode_queue": "التحصيل وقائمة الانتظار ({count})",
         "mode_recent": "السندات الأخيرة والطباعة ({count})",
         "mode_caisse_status": "حالة الصندوق والفتح/الغلق",
+        "btn_new_wallet_versement": "+ إيداع زبون (Versement)",
+        "btn_new_wallet_versement_tip": "تسجيل دفعة مالية / إيداع نقدي لزبون في رصيده دون طلب منتج",
         "lbl_bon_mode": "تحديد نوع الوصل في الصندوق :",
         "chk_auto_print": "طباعة الوصل بعد التأكيد",
         "chk_auto_print_tip": "فتح/طباعة ملف PDF للوصل بالنوع الجديد فور تأكيد الدفع",

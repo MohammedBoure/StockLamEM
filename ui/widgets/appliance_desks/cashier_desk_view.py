@@ -1601,6 +1601,33 @@ class CashierDeskWidget(QWidget):
         mt_lay.addWidget(self.btn_mode_caisse_status)
         mode_row.addWidget(mode_track)
         mode_row.addStretch(1)
+
+        self.btn_new_wallet_versement = QPushButton()
+        self.btn_new_wallet_versement.setObjectName("BtnNewWalletVersement")
+        self.btn_new_wallet_versement.setIcon(get_duotone_icon("kpi_wallet", 15))
+        self.btn_new_wallet_versement.setIconSize(QSize(15, 15))
+        self.btn_new_wallet_versement.setCursor(Qt.PointingHandCursor)
+        self.btn_new_wallet_versement.setFixedHeight(34)
+        self.btn_new_wallet_versement.setStyleSheet("""
+            QPushButton#BtnNewWalletVersement {
+                background-color: #FFFFFF;
+                color: #0E7471;
+                border: 1.5px solid #0E7471;
+                border-radius: 7px;
+                padding: 0 14px;
+                font-size: 12px;
+                font-weight: 800;
+            }
+            QPushButton#BtnNewWalletVersement:hover {
+                background-color: #E6F4F1;
+            }
+            QPushButton#BtnNewWalletVersement:pressed {
+                background-color: #CCFBF1;
+            }
+        """)
+        self.btn_new_wallet_versement.clicked.connect(self._open_versement_dialog)
+        mode_row.addWidget(self.btn_new_wallet_versement)
+
         root_layout.addLayout(mode_row)
 
         self.main_stack = QStackedWidget()
@@ -2341,6 +2368,9 @@ class CashierDeskWidget(QWidget):
             self.btn_mode_recent.setText(tr("desks.caisse.desk.mode_recent", count=r_cnt).replace("&", "&&"))
         if hasattr(self, "btn_mode_caisse_status"):
             self.btn_mode_caisse_status.setText(tr("desks.caisse.desk.mode_caisse_status").replace("&", "&&"))
+        if hasattr(self, "btn_new_wallet_versement"):
+            self.btn_new_wallet_versement.setText(tr("desks.caisse.desk.btn_new_wallet_versement"))
+            self.btn_new_wallet_versement.setToolTip(tr("desks.caisse.desk.btn_new_wallet_versement_tip"))
 
     def _print_selected_queue_bon(self) -> None:
         if not self._selected_order:
@@ -4071,6 +4101,8 @@ class CashierDeskWidget(QWidget):
                 ),
             )
             self._on_order_selected()
+            if hasattr(self, "recent_bons_hub") and self.recent_bons_hub is not None:
+                self.recent_bons_hub.refresh_caisse_status()
 
     def _open_retour_dialog(self) -> None:
         dlg = BonRetourDialog(self.data_manager, self)
