@@ -54,6 +54,7 @@ from ui.widgets.appliance_desks.dispatch_bon_scan_dialog import (
     DispatchBonScanDialog,
     OrderDeliveryInfoDialog,
 )
+from ui.widgets.versement.bon_revision_dialogs import RevisionBarcodePromptDialog
 
 logger = logging.getLogger("StockLam.UI.DispatchDesk")
 
@@ -816,6 +817,29 @@ class DispatchDeskWidget(QWidget):
         oid = int(order_data.get("Order_ID") or 0)
         if oid:
             self._last_interacted_order_id = oid
+
+        # Gate modified bons: if a bon has a revision chain (Current_Revision_Code),
+        # require scanning its 2nd 6-digit barcode so only the latest valid printed copy passes.
+        bonds_mgr = getattr(self.data_manager, "bonds", None) if self.data_manager else None
+        needs_rev = bool(str(order_data.get("Current_Revision_Code") or "").strip())
+        if oid and bonds_mgr and hasattr(bonds_mgr, "verify_bon_revision_code"):
+            chk = bonds_mgr.verify_bon_revision_code(oid, None)
+            needs_rev = bool(chk.get("expected_required"))
+
+        if needs_rev:
+            rev_dlg = RevisionBarcodePromptDialog(
+                data_manager=self.data_manager,
+                order_id=oid,
+                order_number=str(order_data.get("Order_Number") or f"#{oid}"),
+                parent=self,
+            )
+            self._active_dialog = rev_dlg
+            try:
+                if rev_dlg.exec() != RevisionBarcodePromptDialog.Accepted or not rev_dlg.verified:
+                    return
+            finally:
+                self._active_dialog = None
+
         dlg = DispatchBonScanDialog(self.data_manager, order_data, parent=self)
         self._active_dialog = dlg
         try:

@@ -22,6 +22,7 @@ from ui.widgets.settings.pdf.pdf_document_service import (
     format_doc_money,
     get_doc_metrics,
     has_top_banner,
+    make_barcode_block,
     make_doc_styles,
     make_modern_table_style,
     make_paragraph,
@@ -310,6 +311,45 @@ def export_order_bon_to_pdf(
             )
         )
         elements.append(Spacer(1, metrics["spacer_sm"]))
+
+        # Second Code128 Barcode for modified bons (6-digit unique revision code required at Dispatch)
+        rev_code = str(full_order.get("Current_Revision_Code") or full_order.get("revision_code") or "").strip()
+        if rev_code:
+            rev_label = (
+                f"رمز التحقق للنسخة الصالحة (الإخراج) : {rev_code}"
+                if doc_lang == "ar"
+                else f"Code de vérification — Version valide (Sortie) : {rev_code}"
+            )
+            rev_bc = make_barcode_block(
+                rev_code,
+                max_width_pt=metrics["avail_w"] * 0.56,
+                metrics=metrics,
+                styles=styles,
+                caption=rev_code,
+                accent_hex="#B45309",
+                show_caption=True,
+            )
+            if rev_bc is not None:
+                rev_txt_p = make_paragraph(rev_label, styles["body"], max_width_pt=metrics["avail_w"] * 0.40, bold=True)
+                rev_row = rtl_row([rev_txt_p, rev_bc], doc_lang)
+                rev_widths = rtl_widths([metrics["avail_w"] * 0.42, metrics["avail_w"] * 0.58], doc_lang)
+                rev_tbl = Table([rev_row], colWidths=rev_widths)
+                rev_tbl.setStyle(
+                    TableStyle(
+                        [
+                            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FFFBEB")),
+                            ("BOX", (0, 0), (-1, -1), 1.4, colors.HexColor("#D97706")),
+                            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                            ("LEFTPADDING", (0, 0), (-1, -1), pad + 4),
+                            ("RIGHTPADDING", (0, 0), (-1, -1), pad + 4),
+                            ("TOPPADDING", (0, 0), (-1, -1), pad + 2),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), pad + 2),
+                        ]
+                    )
+                )
+                elements.append(rev_tbl)
+                elements.append(Spacer(1, metrics["spacer_sm"]))
 
         c_col0 = max(40.0, metrics["avail_w"] * 0.56 - 2 * pad)
         c_col1 = max(40.0, metrics["avail_w"] * 0.44 - 2 * pad)

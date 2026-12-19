@@ -248,6 +248,8 @@ class BondOrderDeskMixin:
         try:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
+                if hasattr(self, "_ensure_bon_history_schema"):
+                    self._ensure_bon_history_schema(cursor)
                 cursor.execute(
                     """
                     SELECT
@@ -256,6 +258,7 @@ class BondOrderDeskMixin:
                         COALESCE(c.Phone, '') AS Client_Phone,
                         COALESCE(c.Address, '') AS Client_Address,
                         o.Bond_Type, o.Total_Amount_HT, o.Total_Amount_TTC,
+                        o.Current_Revision_Code, o.Revision_Count,
                         o.Status, o.Payment_Method_Requested, o.Order_Date,
                         o.Delivery_Address, o.Delivery_Phone, o.Delivery_Notes,
                         o.Delivery_Mode, o.Delivery_Cost_Payer,

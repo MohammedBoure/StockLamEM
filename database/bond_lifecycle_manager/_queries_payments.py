@@ -38,6 +38,8 @@ class BondQueriesAndPaymentsMixin:
                 cursor = conn.cursor(dictionary=True)
                 if hasattr(self, "_ensure_delivery_details_schema"):
                     self._ensure_delivery_details_schema(cursor)
+                if hasattr(self, "_ensure_bon_history_schema"):
+                    self._ensure_bon_history_schema(cursor)
                 cursor.execute(
                     """
                     SELECT
@@ -47,6 +49,7 @@ class BondQueriesAndPaymentsMixin:
                         COALESCE(c.Credit_Limit, 0.00) AS Credit_Limit,
                         COALESCE(c.Current_Debt, 0.00) AS Current_Debt,
                         o.Bond_Type, o.Total_Amount_HT, o.Total_Amount_TTC,
+                        o.Current_Revision_Code, o.Revision_Count,
                         o.Status, o.Payment_Method_Requested, o.Order_Date,
                         o.Delivery_Address, o.Delivery_Phone, o.Delivery_Notes,
                         o.Delivery_Mode, o.Delivery_Cost_Payer,
@@ -114,6 +117,8 @@ class BondQueriesAndPaymentsMixin:
                 cursor = conn.cursor(dictionary=True)
                 if hasattr(self, "_ensure_delivery_details_schema"):
                     self._ensure_delivery_details_schema(cursor)
+                if hasattr(self, "_ensure_bon_history_schema"):
+                    self._ensure_bon_history_schema(cursor)
                 cursor.execute(
                     """
                     SELECT
@@ -123,6 +128,7 @@ class BondQueriesAndPaymentsMixin:
                         COALESCE(c.Credit_Limit, 0.00) AS Credit_Limit,
                         COALESCE(c.Current_Debt, 0.00) AS Current_Debt,
                         o.Bond_Type, o.Total_Amount_HT, o.Total_Amount_TTC,
+                        o.Current_Revision_Code, o.Revision_Count,
                         o.Status, o.Payment_Method_Requested, o.Order_Date,
                         o.Delivery_Address, o.Delivery_Phone, o.Delivery_Notes,
                         o.Delivery_Mode, o.Delivery_Cost_Payer,
@@ -264,6 +270,8 @@ class BondQueriesAndPaymentsMixin:
                 self._ensure_transporter_schema(cursor, conn)
                 if hasattr(self, "_ensure_delivery_details_schema"):
                     self._ensure_delivery_details_schema(cursor)
+                if hasattr(self, "_ensure_bon_history_schema"):
+                    self._ensure_bon_history_schema(cursor)
                 status_filter = (
                     """
                     o.Status IN (
@@ -299,6 +307,7 @@ class BondQueriesAndPaymentsMixin:
                         o.Delivery_Schedule_Type,
                         o.Delivery_Requested_At,
                         o.Bond_Type, o.Total_Amount_TTC, o.Status, o.Order_Date, o.Updated_At,
+                        o.Current_Revision_Code, o.Revision_Count,
                         o.Transporter_ID,
                         COALESCE(o.Transporter_Name, '') AS Transporter_Name,
                         COALESCE(o.Transporter_Phone, '') AS Transporter_Phone,

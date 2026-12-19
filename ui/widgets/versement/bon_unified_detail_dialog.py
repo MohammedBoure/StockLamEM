@@ -44,6 +44,7 @@ from ui.theme_tokens import fit_dialog_to_screen
 from ui.widgets.flow_layout import FlowLayout
 from .bon_money_choice_dialog import BonMoneyChoiceDialog
 from .bon_payments_dialogs import BonPaymentAddDialog, BonPaymentsManageDialog, _resolve_bonds_manager
+from .bon_revision_dialogs import BonStageSnapshotDialog
 
 logger = logging.getLogger("StockLam.UI.BonUnifiedDetailDialog")
 
@@ -294,6 +295,11 @@ class BonUnifiedDetailDialog(QDialog):
         self.lbl_stock_badge = QLabel()
         self.lbl_stock_badge.setStyleSheet("padding: 4px 10px; border-radius: 10px; font-size: 11.5px; font-weight: 800;")
         hdr_lay.addWidget(self.lbl_stock_badge)
+
+        self.lbl_rev_code_badge = QLabel()
+        self.lbl_rev_code_badge.setObjectName("LblCurrentRevisionBadge")
+        self.lbl_rev_code_badge.setVisible(False)
+        hdr_lay.addWidget(self.lbl_rev_code_badge)
 
         hdr.setLayout(hdr_lay)
         root.addWidget(hdr)
@@ -634,19 +640,24 @@ class BonUnifiedDetailDialog(QDialog):
         top.addWidget(self.btn_hist_refresh)
         lay.addLayout(top)
 
-        self.hist_table = QTableWidget(0, 6)
+        self.hist_table = QTableWidget(0, 8)
         self.hist_table.verticalHeader().setVisible(False)
         self.hist_table.verticalHeader().setDefaultSectionSize(42)
         self.hist_table.setAlternatingRowColors(True)
         self.hist_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.hist_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.hist_table.setWordWrap(True)
+        self.hist_table.cellDoubleClicked.connect(lambda r, _c: self._open_history_snapshot(r))
         hh = self.hist_table.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(5, QHeaderView.Stretch)
+        hh.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(6, QHeaderView.Stretch)
+        hh.setSectionResizeMode(7, QHeaderView.Fixed)
+        self.hist_table.setColumnWidth(7, 118)
         lay.addWidget(self.hist_table, 1)
         return w
 
@@ -701,11 +712,13 @@ class BonUnifiedDetailDialog(QDialog):
         self.btn_hist_refresh.setText(tr("common.refresh"))
         self.hist_table.setHorizontalHeaderLabels([
             tr("desks.caisse.unified.hcol_date"),
+            tr("desks.revision.hcol_code"),
             tr("desks.caisse.unified.hcol_user"),
             tr("desks.caisse.unified.hcol_event"),
             tr("desks.caisse.unified.hcol_old"),
             tr("desks.caisse.unified.hcol_new"),
             tr("desks.caisse.unified.hcol_summary"),
+            tr("desks.revision.hcol_details"),
         ])
         self.btn_print.setText(tr("desks.caisse.recent_bons.btn_row_print"))
         self.btn_pdf.setText(tr("desks.caisse.recent_bons.btn_save_pdf"))
@@ -827,6 +840,18 @@ class BonUnifiedDetailDialog(QDialog):
             s_css = "background:#E0F2FE; color:#0369A1; border:1px solid #BAE6FD; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
         self.lbl_stock_badge.setText(s_txt)
         self.lbl_stock_badge.setStyleSheet(s_css)
+
+        if hasattr(self, "lbl_rev_code_badge"):
+            cur_rev = str(self._order_full.get("Current_Revision_Code") or "").strip()
+            if cur_rev:
+                self.lbl_rev_code_badge.setText(tr("desks.revision.badge_valid", code=cur_rev))
+                self.lbl_rev_code_badge.setStyleSheet(
+                    "background:#FFFBEB; color:#B45309; border:1.5px solid #FDE68A; "
+                    "padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+                )
+                self.lbl_rev_code_badge.setVisible(True)
+            else:
+                self.lbl_rev_code_badge.setVisible(False)
 
     def _on_bon_type_changed(self, _idx: int) -> None:
         if self.read_only or not self._bonds_mgr or not hasattr(self._bonds_mgr, "convert_caisse_bon_type"):
@@ -1216,26 +1241,63 @@ class BonUnifiedDetailDialog(QDialog):
     # ------------------------------------------------------------------
     # Tab 3: Complete History
     # ------------------------------------------------------------------
+    def _open_history_snapshot(self, row_idx: int) -> None:
+        if 0 <= row_idx < len(self._history_rows):
+            h = self._history_rows[row_idx]
+            cur_rev = str(self._order_full.get("Current_Revision_Code") or "").strip()
+            row_rev = str(h.get("Revision_Code") or "").strip()
+            is_cur = bool(cur_rev and row_rev == cur_rev)
+            dlg = BonStageSnapshotDialog(h, is_current_revision=is_cur, parent=self)
+            dlg.exec()
+
     def _render_history_tab(self) -> None:
         if not hasattr(self, "hist_table"):
             return
+        cur_rev = str(self._order_full.get("Current_Revision_Code") or "").strip()
         self.hist_table.setRowCount(0)
         for row_idx, h in enumerate(self._history_rows):
             self.hist_table.insertRow(row_idx)
             dt_str = str(h.get("Created_At") or "")[:19]
+            row_rev = str(h.get("Revision_Code") or "").strip()
             uname = str(h.get("User_Name") or f"User #{h.get('User_ID') or ''}")
             ev = str(h.get("Event_Type") or "")
             ev_lbl = tr(f"desks.caisse.unified.events.{ev}", default=ev)
 
             self.hist_table.setItem(row_idx, 0, QTableWidgetItem(dt_str))
-            self.hist_table.setItem(row_idx, 1, QTableWidgetItem(uname))
+
+            it_rev = QTableWidgetItem(row_rev or "—")
+            it_rev.setTextAlignment(Qt.AlignCenter)
+            if row_rev:
+                it_rev.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
+                if cur_rev and row_rev == cur_rev:
+                    it_rev.setForeground(QColor("#15803D"))
+                    it_rev.setToolTip(tr("desks.revision.badge_valid", code=row_rev))
+                else:
+                    it_rev.setForeground(QColor("#B91C1C"))
+                    it_rev.setToolTip(tr("desks.revision.badge_old", code=row_rev))
+            else:
+                it_rev.setForeground(QColor("#94A3B8"))
+            self.hist_table.setItem(row_idx, 1, it_rev)
+
+            self.hist_table.setItem(row_idx, 2, QTableWidgetItem(uname))
             it_ev = QTableWidgetItem(ev_lbl)
             it_ev.setFont(QFont("Segoe UI", 9, QFont.Bold))
             it_ev.setForeground(QColor("#DC2626" if "CANCEL" in ev or "REFUND" in ev or "DELETE" in ev else "#0E7471"))
-            self.hist_table.setItem(row_idx, 2, it_ev)
-            self.hist_table.setItem(row_idx, 3, QTableWidgetItem(str(h.get("Old_Value") or "—")))
-            self.hist_table.setItem(row_idx, 4, QTableWidgetItem(str(h.get("New_Value") or "—")))
-            self.hist_table.setItem(row_idx, 5, QTableWidgetItem(str(h.get("Summary") or "")))
+            self.hist_table.setItem(row_idx, 3, it_ev)
+            self.hist_table.setItem(row_idx, 4, QTableWidgetItem(str(h.get("Old_Value") or "—")))
+            self.hist_table.setItem(row_idx, 5, QTableWidgetItem(str(h.get("New_Value") or "—")))
+            self.hist_table.setItem(row_idx, 6, QTableWidgetItem(str(h.get("Summary") or "")))
+
+            btn_snap = QPushButton(tr("desks.revision.btn_view_stage"))
+            btn_snap.setCursor(Qt.PointingHandCursor)
+            btn_snap.setFixedHeight(28)
+            btn_snap.setStyleSheet(
+                "QPushButton { background:#F0FDFA; color:#0E7471; border:1px solid #99F6E4; "
+                "border-radius:5px; font-size:11px; font-weight:700; padding:0 8px; }"
+                "QPushButton:hover { background:#0E7471; color:#FFFFFF; }"
+            )
+            btn_snap.clicked.connect(lambda _=False, r=row_idx: self._open_history_snapshot(r))
+            self.hist_table.setCellWidget(row_idx, 7, btn_snap)
 
     # ------------------------------------------------------------------
     # Footer Actions (Print, PDF, Unified Delete)
