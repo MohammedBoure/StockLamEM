@@ -107,6 +107,20 @@ from ui.widgets.appliance_desks.order_desk_view import (
 
 logger = logging.getLogger(__name__)
 
+_BON_SHORT_CODES = {
+    "BON_C": "PC",
+    "BON_CREDIT": "CR",
+    "BON_LIVRAISON": "PL",
+    "BON_VERSEMENT": "VER",
+}
+
+_PAYMENT_METHOD_TOOLTIP_KEYS = {
+    "Cash": "desks.caisse.desk.pm_cash_tooltip",
+    "BaridiMob": "desks.caisse.desk.pm_baridimob_tooltip",
+    "TPE": "desks.caisse.desk.pm_tpe_tooltip",
+    "CCP": "desks.caisse.desk.pm_ccp_tooltip",
+}
+
 
 class AdminAuthModal(QDialog):
     """Dual-custody supervisor authentication dialog required to authorize a Bon Crédit."""
@@ -1788,18 +1802,19 @@ class CashierDeskWidget(QWidget):
 
         r_scroll = QScrollArea(right_panel)
         r_scroll.setWidgetResizable(True)
+        r_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         r_scroll.setFrameShape(QFrame.NoFrame)
         r_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
         QScroller.grabGesture(r_scroll.viewport(), QScroller.LeftMouseButtonGesture)
         r_content = QWidget()
         r_content.setStyleSheet("background: transparent;")
         r_layout = QVBoxLayout(r_content)
-        r_layout.setContentsMargins(10, 8, 10, 8)
-        r_layout.setSpacing(6)
+        r_layout.setContentsMargins(10, 6, 10, 6)
+        r_layout.setSpacing(5)
         r_scroll.setWidget(r_content)
-        r_outer.addWidget(r_scroll)
+        r_outer.addWidget(r_scroll, 1)
 
-        # 2a. Console Header + Active Bon Type Pill
+        # 2a. Console Header (action buttons stay unclipped regardless of bon type badge length)
         s_hdr = QHBoxLayout()
         s_hdr.setSpacing(8)
         w_ic = QLabel()
@@ -1808,19 +1823,15 @@ class CashierDeskWidget(QWidget):
         self.lbl_settle = QLabel()
         self.lbl_settle.setStyleSheet(f"font-size: 14px; font-weight: 800; color: {TEXT_PRIMARY};")
         s_hdr.addWidget(self.lbl_settle)
-
-        self.lbl_order_type_pill = QLabel("")
-        self.lbl_order_type_pill.setVisible(False)
-        s_hdr.addWidget(self.lbl_order_type_pill)
         s_hdr.addStretch()
 
         self.btn_view_articles = QPushButton()
         self.btn_view_articles.setIcon(get_duotone_icon("statement", 16))
         self.btn_view_articles.setIconSize(QSize(16, 16))
         self.btn_view_articles.setCursor(Qt.PointingHandCursor)
-        self.btn_view_articles.setFixedHeight(38)
+        self.btn_view_articles.setFixedHeight(36)
         self.btn_view_articles.setEnabled(False)
-        self.btn_view_articles.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 11.5px; padding: 0 12px; }")
+        self.btn_view_articles.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 11.5px; padding: 0 10px; }")
         self.btn_view_articles.clicked.connect(self._show_order_articles_dialog)
         s_hdr.addWidget(self.btn_view_articles)
 
@@ -1829,14 +1840,14 @@ class CashierDeskWidget(QWidget):
         self.btn_print_selected_bon.setIcon(get_duotone_icon("print", 15))
         self.btn_print_selected_bon.setIconSize(QSize(15, 15))
         self.btn_print_selected_bon.setCursor(Qt.PointingHandCursor)
-        self.btn_print_selected_bon.setFixedHeight(38)
+        self.btn_print_selected_bon.setFixedHeight(36)
         self.btn_print_selected_bon.setEnabled(False)
-        self.btn_print_selected_bon.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 11.5px; padding: 0 12px; }")
+        self.btn_print_selected_bon.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 11.5px; padding: 0 10px; }")
         self.btn_print_selected_bon.clicked.connect(self._print_selected_queue_bon)
         s_hdr.addWidget(self.btn_print_selected_bon)
         r_layout.addLayout(s_hdr)
 
-        # 2b. Flat Selected Order Band
+        # 2b. Flat Selected Order Band (houses the compact active bon type badge)
         self.selected_card = QFrame()
         self.selected_card.setObjectName("SelectedOrderSummaryCard")
         self.selected_card.setStyleSheet(f"""
@@ -1852,8 +1863,13 @@ class CashierDeskWidget(QWidget):
             }}
         """)
         sel_layout = QVBoxLayout(self.selected_card)
-        sel_layout.setContentsMargins(12, 8, 12, 8)
-        sel_layout.setSpacing(4)
+        sel_layout.setContentsMargins(10, 6, 10, 6)
+        sel_layout.setSpacing(3)
+
+        self.lbl_order_type_pill = QLabel("")
+        self.lbl_order_type_pill.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        self.lbl_order_type_pill.setVisible(False)
+        sel_layout.addWidget(self.lbl_order_type_pill)
 
         self.lbl_selected_info = QLabel()
         self.lbl_selected_info.setWordWrap(True)
@@ -1876,8 +1892,8 @@ class CashierDeskWidget(QWidget):
             }}
         """)
         w_layout = QVBoxLayout(wallet_box)
-        w_layout.setContentsMargins(12, 8, 12, 8)
-        w_layout.setSpacing(6)
+        w_layout.setContentsMargins(10, 6, 10, 6)
+        w_layout.setSpacing(4)
 
         w_header_row = QHBoxLayout()
         w_header_row.setSpacing(8)
@@ -1957,8 +1973,8 @@ class CashierDeskWidget(QWidget):
             }}
         """)
         hero_outer = QVBoxLayout(hero_due_card)
-        hero_outer.setContentsMargins(14, 10, 14, 10)
-        hero_outer.setSpacing(6)
+        hero_outer.setContentsMargins(12, 7, 12, 7)
+        hero_outer.setSpacing(4)
 
         hero_metrics_row = QHBoxLayout()
         hero_metrics_row.setSpacing(12)
@@ -2123,8 +2139,8 @@ class CashierDeskWidget(QWidget):
             }}
         """)
         numpad_grid = QGridLayout(self.touch_numpad_frame)
-        numpad_grid.setContentsMargins(4, 4, 4, 4)
-        numpad_grid.setSpacing(4)
+        numpad_grid.setContentsMargins(4, 3, 4, 3)
+        numpad_grid.setSpacing(3)
         self.touch_numpad_buttons: List[QPushButton] = []
         _numpad_rows = [
             ("7", "8", "9", "⌫"),
@@ -2152,6 +2168,22 @@ class CashierDeskWidget(QWidget):
         # Quick cash increment chips removed per UX request; keep attribute for compatibility
         self.quick_cash_buttons = []
 
+        r_layout.addStretch(1)
+
+        # Pinned footer keeps bon mode switcher and primary CTA always visible without scrolling
+        r_footer = QFrame(right_panel)
+        r_footer.setObjectName("CaisseSettlementFooter")
+        r_footer.setStyleSheet(f"""
+            QFrame#CaisseSettlementFooter {{
+                background-color: {CARD_BG};
+                border: none;
+                border-top: 1px solid {BORDER_SUBTLE};
+            }}
+        """)
+        f_layout = QVBoxLayout(r_footer)
+        f_layout.setContentsMargins(10, 8, 10, 10)
+        f_layout.setSpacing(6)
+
         # 2e-bis. Dynamic Bon Mode Switcher (PC / PL / Versement / Crédit) without leaving Caisse
         self.bon_mode_strip = QFrame()
         self.bon_mode_strip.setObjectName("CaisseBonModeStrip")
@@ -2170,8 +2202,8 @@ class CashierDeskWidget(QWidget):
                 color: {TEXT_BODY};
                 border: 1px solid {BORDER_CONTROL};
                 border-radius: 5px;
-                padding: 4px 8px;
-                font-size: 11.5px;
+                padding: 4px 6px;
+                font-size: 11px;
                 font-weight: 700;
             }}
             QFrame#CaisseBonModeStrip QPushButton:hover:!checked {{
@@ -2212,7 +2244,7 @@ class CashierDeskWidget(QWidget):
             m_btn = QPushButton()
             m_btn.setObjectName(f"BtnBonMode_{b_code}")
             m_btn.setCheckable(True)
-            m_btn.setFixedHeight(34)
+            m_btn.setFixedHeight(32)
             m_btn.setCursor(Qt.PointingHandCursor)
             m_btn.setProperty("bon_mode_code", b_code)
             self.bon_mode_group.addButton(m_btn)
@@ -2220,11 +2252,9 @@ class CashierDeskWidget(QWidget):
             bm_row.addWidget(m_btn, 1)
         self.bon_mode_group.buttonClicked.connect(self._on_bon_mode_clicked)
         bm_outer.addLayout(bm_row)
-        r_layout.addWidget(self.bon_mode_strip)
+        f_layout.addWidget(self.bon_mode_strip)
 
-        r_layout.addStretch(1)
-
-        # 2f. Dynamic Primary Settlement CTA Buttons (Touch-Sized 52px)
+        # 2f. Dynamic Primary Settlement CTA Buttons
         self.btn_val_bon_c = QPushButton()
         self.btn_val_bon_c.setIcon(get_duotone_icon("payment_white", 18))
         self.btn_val_bon_c.setIconSize(QSize(18, 18))
@@ -2232,7 +2262,7 @@ class CashierDeskWidget(QWidget):
         self.btn_val_bon_c.setFixedHeight(44)
         self.btn_val_bon_c.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 44px; font-size: 13.5px; font-weight: 800; }")
         self.btn_val_bon_c.clicked.connect(self._finalize_bon_c)
-        r_layout.addWidget(self.btn_val_bon_c)
+        f_layout.addWidget(self.btn_val_bon_c)
 
         self.btn_val_credit = QPushButton()
         self.btn_val_credit.setIcon(get_duotone_icon("shield_admin", 18))
@@ -2241,7 +2271,7 @@ class CashierDeskWidget(QWidget):
         self.btn_val_credit.setStyleSheet(SECONDARY_OUTLINE_QSS + "QPushButton { min-height: 44px; font-size: 13px; font-weight: 700; }")
         self.btn_val_credit.setFixedHeight(44)
         self.btn_val_credit.clicked.connect(self._authorize_bon_credit)
-        r_layout.addWidget(self.btn_val_credit)
+        f_layout.addWidget(self.btn_val_credit)
 
         self.btn_val_livraison = QPushButton()
         self.btn_val_livraison.setIcon(get_duotone_icon("truck_delivery_white", 18))
@@ -2250,7 +2280,7 @@ class CashierDeskWidget(QWidget):
         self.btn_val_livraison.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 44px; font-size: 13px; font-weight: 800; }")
         self.btn_val_livraison.setFixedHeight(44)
         self.btn_val_livraison.clicked.connect(self._handle_bon_livraison)
-        r_layout.addWidget(self.btn_val_livraison)
+        f_layout.addWidget(self.btn_val_livraison)
 
         self.btn_val_livraison_cod_later = QPushButton()
         self.btn_val_livraison_cod_later.setIcon(get_duotone_icon("truck_delivery", 18))
@@ -2259,7 +2289,9 @@ class CashierDeskWidget(QWidget):
         self.btn_val_livraison_cod_later.setStyleSheet(AMBER_OUTLINE_QSS + "QPushButton { min-height: 44px; font-size: 13px; font-weight: 700; }")
         self.btn_val_livraison_cod_later.setFixedHeight(44)
         self.btn_val_livraison_cod_later.clicked.connect(self._handle_bon_livraison_cod_later)
-        r_layout.addWidget(self.btn_val_livraison_cod_later)
+        f_layout.addWidget(self.btn_val_livraison_cod_later)
+
+        r_outer.addWidget(r_footer)
 
         self.splitter.addWidget(left_panel)
         self.splitter.addWidget(right_panel)
@@ -2783,12 +2815,14 @@ class CashierDeskWidget(QWidget):
 
         if b_type == "BON_C":
             self.btn_val_bon_c.setText(tr("desks.caisse.desk.btn_val_bon_c"))
+            self.btn_val_bon_c.setToolTip(tr("desks.caisse.desk.btn_val_bon_c_tooltip"))
             self.btn_val_bon_c.setVisible(True)
             self.btn_val_credit.setVisible(False)
             self.btn_val_livraison.setVisible(False)
             self.btn_val_livraison_cod_later.setVisible(False)
         elif b_type == "BON_VERSEMENT":
             self.btn_val_bon_c.setText(tr("desks.caisse.desk.btn_val_bon_versement"))
+            self.btn_val_bon_c.setToolTip(tr("desks.caisse.desk.btn_val_bon_versement_tooltip"))
             self.btn_val_bon_c.setVisible(True)
             self.btn_val_credit.setVisible(False)
             self.btn_val_livraison.setVisible(False)
@@ -2949,8 +2983,14 @@ class CashierDeskWidget(QWidget):
         if hasattr(self, "lbl_order_type_pill"):
             pill_lbl = tr(f"desks.caisse.bond_types.{b_type}", default=badge["label"])
             if b_type != orig_type:
-                orig_short = BOND_TYPE_BADGES.get(orig_type, {}).get("short", orig_type)
-                pill_lbl = f"{pill_lbl} ({tr('desks.caisse.desk.converted_from_tag', orig=orig_short)})"
+                orig_code = _BON_SHORT_CODES.get(orig_type, orig_type)
+                orig_full = tr(f"desks.caisse.bond_types.{orig_type}", default=orig_code)
+                pill_lbl = f"{pill_lbl} ({tr('desks.caisse.desk.converted_from_tag', orig=orig_code)})"
+                self.lbl_order_type_pill.setToolTip(
+                    tr("desks.caisse.desk.converted_from_tag", orig=orig_full)
+                )
+            else:
+                self.lbl_order_type_pill.setToolTip("")
             self.lbl_order_type_pill.setText(pill_lbl)
             self.lbl_order_type_pill.setStyleSheet(f"""
                 background-color: {badge['bg']};
@@ -3515,10 +3555,13 @@ class CashierDeskWidget(QWidget):
                 kbtn.setToolTip("")
 
         allow_method = has_order and not is_settled and base_due > 0.01
-        for pm_btn in getattr(self, "payment_method_buttons", {}).values():
+        for pm_code, pm_btn in getattr(self, "payment_method_buttons", {}).items():
             pm_btn.setEnabled(allow_method)
             if not allow_method and cash_tip:
                 pm_btn.setToolTip(cash_tip)
+            else:
+                tip_key = _PAYMENT_METHOD_TOOLTIP_KEYS.get(pm_code)
+                pm_btn.setToolTip(tr(tip_key) if tip_key else "")
 
         allow_wallet = has_order and not is_settled and base_due > 0.01 and wallet_bal > 0.01
         if hasattr(self, "cb_wallet"):

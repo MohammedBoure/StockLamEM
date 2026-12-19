@@ -4503,6 +4503,7 @@
         "btn_val_bon_c": "Valider Paiement complet",
         "btn_val_bon_c_tooltip": "Valider Paiement complet (Encaissement Direct -> Sortie)",
         "btn_val_bon_versement": "Valider Versement",
+        "btn_val_bon_versement_tooltip": "Enregistrer le versement partiel en Caisse (sans envoi automatique en Sortie)",
         "btn_val_credit": "Autoriser Paiement à crédit (Validation Admin)",
         "btn_val_livraison": "Valider Paiement à la livraison",
         "btn_val_livraison_tooltip": "Valider Paiement à la livraison (Acompte maintenant / Solde après livraison)",

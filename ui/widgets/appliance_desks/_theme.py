@@ -131,9 +131,10 @@ TOUCH_NUMPAD_BTN_QSS = f"""
         color: {TEXT_PRIMARY};
         border: 1px solid {BORDER_SUBTLE};
         border-radius: 8px;
-        font-size: 17px;
+        font-size: 16px;
         font-weight: 700;
-        min-height: 46px;
+        padding: 0px;
+        min-height: 36px;
     }}
     QPushButton:hover {{
         background-color: {SUBTLE_BG};
@@ -157,9 +158,10 @@ TOUCH_NUMPAD_ACCENT_BTN_QSS = f"""
         color: {TEXT_BODY};
         border: 1px solid {BORDER_CONTROL};
         border-radius: 8px;
-        font-size: 14px;
+        font-size: 13px;
         font-weight: 700;
-        min-height: 46px;
+        padding: 0px;
+        min-height: 36px;
     }}
     QPushButton:hover {{
         background-color: {BRAND_TEAL_TINT};
