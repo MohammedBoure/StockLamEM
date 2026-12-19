@@ -36,6 +36,8 @@ class BondQueriesAndPaymentsMixin:
         try:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
+                if hasattr(self, "_ensure_delivery_details_schema"):
+                    self._ensure_delivery_details_schema(cursor)
                 cursor.execute(
                     """
                     SELECT
@@ -110,6 +112,8 @@ class BondQueriesAndPaymentsMixin:
         try:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
+                if hasattr(self, "_ensure_delivery_details_schema"):
+                    self._ensure_delivery_details_schema(cursor)
                 cursor.execute(
                     """
                     SELECT

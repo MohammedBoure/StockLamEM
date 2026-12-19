@@ -740,9 +740,9 @@ class DispatchDeskWidget(QWidget):
         modal = AdminAuthModal(
             data_manager=self.data_manager,
             client_name=str(order.get("Client_Name") or ""),
-            requested_credit=float(order.get("Total_Amount_TTC") or 0.0),
+            requested_amount=float(order.get("Total_Amount_TTC") or 0.0),
             credit_limit=0.0,
-            current_debt=0.0,
+            prior_debt=0.0,
             parent=self,
         )
         if modal.exec() != QDialog.Accepted:
