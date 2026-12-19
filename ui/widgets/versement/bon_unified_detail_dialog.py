@@ -1284,9 +1284,15 @@ class BonUnifiedDetailDialog(QDialog):
             it_ev.setFont(QFont("Segoe UI", 9, QFont.Bold))
             it_ev.setForeground(QColor("#DC2626" if "CANCEL" in ev or "REFUND" in ev or "DELETE" in ev else "#0E7471"))
             self.hist_table.setItem(row_idx, 3, it_ev)
-            self.hist_table.setItem(row_idx, 4, QTableWidgetItem(str(h.get("Old_Value") or "—")))
-            self.hist_table.setItem(row_idx, 5, QTableWidgetItem(str(h.get("New_Value") or "—")))
-            self.hist_table.setItem(row_idx, 6, QTableWidgetItem(str(h.get("Summary") or "")))
+            rtl_mode = is_rtl()
+            def _iso_val(raw_val: Any) -> str:
+                txt = str(raw_val or "—")
+                if rtl_mode and txt != "—" and any("A" <= ch <= "Z" or "a" <= ch <= "z" for ch in txt):
+                    return f"\u2066{txt}\u2069"
+                return txt
+            self.hist_table.setItem(row_idx, 4, QTableWidgetItem(_iso_val(h.get("Old_Value"))))
+            self.hist_table.setItem(row_idx, 5, QTableWidgetItem(_iso_val(h.get("New_Value"))))
+            self.hist_table.setItem(row_idx, 6, QTableWidgetItem(_iso_val(h.get("Summary"))))
 
             btn_snap = QPushButton(tr("desks.revision.btn_view_stage"))
             btn_snap.setCursor(Qt.PointingHandCursor)

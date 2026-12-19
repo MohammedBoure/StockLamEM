@@ -16,8 +16,10 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLayout,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -28,6 +30,14 @@ from i18n import is_rtl, tr
 from ui.formatting import format_money_ltr
 from ui.icons import get_duotone_icon
 from ui.theme_tokens import fit_dialog_to_screen
+
+
+def _iso_ltr(text: str) -> str:
+    """Isolate Latin/numeric codes (e.g. '10-0004') so RTL BiDi never flips hyphens."""
+    s = str(text or "")
+    if not s or not is_rtl():
+        return s
+    return f"\u2066{s}\u2069"
 
 
 class RevisionBarcodePromptDialog(QDialog):
@@ -52,9 +62,10 @@ class RevisionBarcodePromptDialog(QDialog):
 
         self.setObjectName("RevisionBarcodePromptDialog")
         self.setModal(True)
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(480)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
-        self.setWindowTitle(tr("desks.revision.prompt_title", order_num=self.order_number))
+        disp_ord = _iso_ltr(self.order_number)
+        self.setWindowTitle(tr("desks.revision.prompt_title", order_num=disp_ord))
         self.setStyleSheet(
             """
             QDialog#RevisionBarcodePromptDialog { background-color: #FFFFFF; color: #0F172A; }
@@ -65,26 +76,32 @@ class RevisionBarcodePromptDialog(QDialog):
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 18)
         root.setSpacing(12)
+        root.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
 
         hdr = QHBoxLayout()
         hdr.setSpacing(10)
         ic = QLabel()
         ic.setPixmap(get_duotone_icon("shield_admin", 28).pixmap(28, 28))
         hdr.addWidget(ic)
-        title = QLabel(tr("desks.revision.prompt_heading", order_num=self.order_number))
+        title = QLabel(tr("desks.revision.prompt_heading", order_num=disp_ord))
+        title.setWordWrap(True)
         title.setStyleSheet("font-size: 15px; font-weight: 800; color: #B45309;")
         hdr.addWidget(title, 1)
         root.addLayout(hdr)
 
         banner = QFrame()
+        banner.setObjectName("RevInfoBanner")
+        banner.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.MinimumExpanding)
         banner.setStyleSheet(
-            "QFrame { background-color: #FFFBEB; border: 1px solid #FDE68A; border-radius: 8px; }"
+            "QFrame#RevInfoBanner { background-color: #FFFBEB; border: 1px solid #FDE68A; border-radius: 8px; }"
         )
         b_lay = QVBoxLayout(banner)
-        b_lay.setContentsMargins(12, 10, 12, 10)
+        b_lay.setContentsMargins(14, 12, 14, 12)
         desc = QLabel(tr("desks.revision.prompt_body"))
         desc.setWordWrap(True)
-        desc.setStyleSheet("font-size: 12.5px; color: #78350F; font-weight: 600;")
+        desc.setMinimumWidth(408)
+        desc.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.MinimumExpanding)
+        desc.setStyleSheet("font-size: 12.5px; color: #78350F; font-weight: 600; border: none; background: transparent;")
         b_lay.addWidget(desc)
         root.addWidget(banner)
 
@@ -120,10 +137,12 @@ class RevisionBarcodePromptDialog(QDialog):
 
         self.lbl_error = QLabel("")
         self.lbl_error.setWordWrap(True)
+        self.lbl_error.setMinimumWidth(408)
+        self.lbl_error.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.lbl_error.setVisible(False)
         self.lbl_error.setStyleSheet(
             "background-color: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA; "
-            "border-radius: 6px; padding: 8px 10px; font-size: 12px; font-weight: 700;"
+            "border-radius: 6px; padding: 8px 12px; font-size: 12px; font-weight: 700;"
         )
         root.addWidget(self.lbl_error)
 
@@ -186,6 +205,8 @@ class RevisionBarcodePromptDialog(QDialog):
     def _show_error(self, msg: str) -> None:
         self.lbl_error.setText(msg)
         self.lbl_error.setVisible(True)
+        self.layout().activate()
+        self.adjustSize()
 
 
 class BonStageSnapshotDialog(QDialog):
@@ -215,12 +236,13 @@ class BonStageSnapshotDialog(QDialog):
 
         rev_code = str(self.history_row.get("Revision_Code") or self.snapshot.get("revision_code") or "").strip()
         ord_num = str(self.history_row.get("Order_Number") or self.snapshot.get("order_number") or "")
+        disp_ord = _iso_ltr(ord_num)
         self.setObjectName("BonStageSnapshotDialog")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         self.setWindowTitle(
             tr(
                 "desks.revision.snapshot_title",
-                order_num=ord_num,
+                order_num=disp_ord,
                 rev=rev_code or "—",
             )
         )
@@ -230,11 +252,12 @@ class BonStageSnapshotDialog(QDialog):
             """
             QDialog#BonStageSnapshotDialog { background-color: #F8FAFC; color: #0F172A; }
             QFrame#SnapCard { background-color: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; }
-            QLabel { border: none; background: transparent; }
+            QLabel { border: none; background: transparent; color: #0F172A; }
             QTableWidget {
-                background-color: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 6px;
+                background-color: #FFFFFF; color: #0F172A; border: 1px solid #E2E8F0; border-radius: 6px;
                 alternate-background-color: #F8FAFC;
             }
+            QTableWidget::item { color: #0F172A; }
             QTableWidget QHeaderView::section {
                 background-color: #F8FAFC; color: #334155; font-weight: 700; font-size: 11.5px;
                 border: none; border-bottom: 2px solid #0E7471; padding: 6px 8px;
@@ -257,7 +280,7 @@ class BonStageSnapshotDialog(QDialog):
         ev_lbl = tr(f"desks.caisse.unified.events.{ev}", default=ev)
         dt_str = str(self.history_row.get("Created_At") or "")[:19]
         uname = str(self.history_row.get("User_Name") or "")
-        lbl_ev = QLabel(f"{ord_num}  •  {ev_lbl}")
+        lbl_ev = QLabel(f"{disp_ord}  •  {ev_lbl}")
         lbl_ev.setStyleSheet("font-size: 15px; font-weight: 800; color: #0F172A;")
         h_lay.addWidget(lbl_ev, 1)
 
@@ -288,9 +311,9 @@ class BonStageSnapshotDialog(QDialog):
         if self.snapshot:
             det = QFrame()
             det.setObjectName("SnapCard")
-            d_lay = QHBoxLayout(det)
+            d_lay = QVBoxLayout(det)
             d_lay.setContentsMargins(14, 10, 14, 10)
-            d_lay.setSpacing(18)
+            d_lay.setSpacing(6)
 
             btype = str(self.snapshot.get("bond_type") or "")
             btype_lbl = tr(f"desks.caisse.bond_types.{btype}", default=btype)
@@ -308,7 +331,7 @@ class BonStageSnapshotDialog(QDialog):
             lbl_info = QLabel(info_txt)
             lbl_info.setWordWrap(True)
             lbl_info.setStyleSheet("font-size: 12.5px; color: #1E293B;")
-            d_lay.addWidget(lbl_info, 1)
+            d_lay.addWidget(lbl_info)
 
             money_txt = (
                 f"<b>{tr('desks.revision.lbl_total')}</b> {format_money_ltr(tot_ttc)}  •  "

@@ -32,7 +32,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from ui.widgets.flow_layout import FlowLayout
 
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
@@ -135,8 +134,10 @@ class DispatchDeskWidget(QWidget):
         header_v.setContentsMargins(4, 4, 4, 10)
         header_v.setSpacing(8)
 
-        # Row 1: Title + Status Filter Chips + Refresh (responsive FlowLayout on narrow screens)
-        top_row = FlowLayout(margin=0, h_spacing=8, v_spacing=6)
+        # Row 1: Title + Status Filter Chips + Refresh
+        top_row = QHBoxLayout()
+        top_row.setContentsMargins(0, 0, 0, 0)
+        top_row.setSpacing(8)
 
         title_wrap = QWidget()
         title_wrap.setStyleSheet("background: transparent;")
@@ -175,6 +176,8 @@ class DispatchDeskWidget(QWidget):
         self.btn_status_pending.setChecked(True)
         self._status_filter_group.buttonClicked.connect(lambda _b: self._apply_order_filters())
 
+        top_row.addStretch(1)
+
         self.lbl_status = QLabel()
         self.lbl_status.setStyleSheet(
             f"font-size: 11.5px; font-weight: 700; color: {BRAND_TEAL}; background-color: {BRAND_TEAL_TINT}; "
@@ -193,8 +196,10 @@ class DispatchDeskWidget(QWidget):
         top_row.addWidget(self.btn_refresh)
         header_v.addLayout(top_row)
 
-        # Row 2: Type Filter Chips (Tous / PC / PL / CR) + Search Input (wraps gracefully on narrow screens)
-        f_layout = FlowLayout(margin=0, h_spacing=8, v_spacing=6)
+        # Row 2: Type Filter Chips (Tous / PC / PL / CR) + Search Input
+        f_layout = QHBoxLayout()
+        f_layout.setContentsMargins(0, 0, 0, 0)
+        f_layout.setSpacing(8)
 
         self._type_filter_group = QButtonGroup(self)
         self._type_filter_group.setExclusive(True)
@@ -232,7 +237,7 @@ class DispatchDeskWidget(QWidget):
         )
         self.txt_order_search.textChanged.connect(self._apply_order_filters)
         self.txt_order_search.returnPressed.connect(self._on_search_enter)
-        f_layout.addWidget(self.txt_order_search)
+        f_layout.addWidget(self.txt_order_search, 1)
         header_v.addLayout(f_layout)
         layout.addWidget(header)
 
@@ -268,11 +273,15 @@ class DispatchDeskWidget(QWidget):
         hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(6, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(7, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(6, QHeaderView.Interactive)
+        self.table.setColumnWidth(6, 155)
+        hdr.setSectionResizeMode(7, QHeaderView.Interactive)
+        self.table.setColumnWidth(7, 125)
         hdr.setSectionResizeMode(8, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(9, QHeaderView.Fixed)
-        self.table.setColumnWidth(9, 200)
+        self.table.setColumnWidth(9, 185)
+        self.table.setWordWrap(False)
+        self.table.setTextElideMode(Qt.ElideRight)
         layout.addWidget(self.table, 1)
 
         # Empty State
@@ -491,6 +500,8 @@ class DispatchDeskWidget(QWidget):
         has_rows = len(self._dispatch_orders) > 0
         self.table.setVisible(has_rows)
         self.dispatch_empty_state.setVisible(not has_rows)
+        has_completed = any(self._is_order_completed(o) for o in self._dispatch_orders)
+        self.table.setColumnWidth(9, 250 if has_completed else 185)
 
         bold_font = QFont("Segoe UI", 10, QFont.Bold)
         for row_idx, order in enumerate(self._dispatch_orders):

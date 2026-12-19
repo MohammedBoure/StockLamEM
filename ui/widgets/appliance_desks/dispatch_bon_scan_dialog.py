@@ -275,7 +275,8 @@ class DispatchAdminForceModal(QDialog):
         self.lbl_header.setText(tr("desks.dispatch_scan.force_modal.header_title"))
         self.lbl_warn_desc.setText(tr("desks.dispatch_scan.force_modal.warn_desc"))
         self.lbl_cap_bon.setText(tr("desks.dispatch_scan.force_modal.lbl_bon"))
-        self.lbl_val_bon.setText(f"<b>{self._order_num}</b>")
+        disp_ord = f"\u2066{self._order_num}\u2069" if (is_rtl() and self._order_num) else self._order_num
+        self.lbl_val_bon.setText(f"<b>{disp_ord}</b>")
         self.lbl_cap_client.setText(tr("desks.dispatch_scan.force_modal.lbl_client"))
         self.lbl_val_client.setText(f"<b>{self._client_name}</b>")
         self.lbl_cap_rem.setText(tr("desks.dispatch_scan.force_modal.lbl_remaining"))
@@ -1014,8 +1015,9 @@ class DispatchBonScanDialog(QDialog):
 
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
-        self.setWindowTitle(tr("desks.dispatch_scan.window_title", order_num=self._ord_num))
-        self.lbl_bon.setText(tr("desks.dispatch_scan.lbl_bon", order_num=self._ord_num))
+        disp_ord = f"\u2066{self._ord_num}\u2069" if (is_rtl() and self._ord_num) else self._ord_num
+        self.setWindowTitle(tr("desks.dispatch_scan.window_title", order_num=disp_ord))
+        self.lbl_bon.setText(tr("desks.dispatch_scan.lbl_bon", order_num=disp_ord))
 
         b_type = str(self.order_data.get("Bond_Type") or "BON_C").upper()
         type_key = f"desks.dispatch_scan.type_{b_type}"
@@ -1080,6 +1082,7 @@ class DispatchBonScanDialog(QDialog):
 
         if self.done_banner is not None:
             exit_no = str(self.order_data.get("Exit_Bond_Number") or "—")
+            disp_exit_no = f"\u2066{exit_no}\u2069" if (is_rtl() and exit_no != "—") else exit_no
             doc_t = tr(
                 "desks.dispatch_scan.doc_bon_rouge"
                 if self.order_data.get("Exit_Doc_Type") == "BON_ROUGE"
@@ -1088,7 +1091,7 @@ class DispatchBonScanDialog(QDialog):
             ts = str(self.order_data.get("Exit_Timestamp") or "")[:16]
             ts_part = tr("desks.dispatch_scan.done_banner_ts", ts=ts) if ts else ""
             self.done_banner.setText(
-                tr("desks.dispatch_scan.done_banner", doc_t=doc_t, exit_no=exit_no, ts_part=ts_part)
+                tr("desks.dispatch_scan.done_banner", doc_t=doc_t, exit_no=disp_exit_no, ts_part=ts_part)
             )
 
         if not self.is_completed:
