@@ -1147,7 +1147,43 @@ class ClientStatementDialog(QDialog):
             return f"\u200f\u2066{formatted}\u2069 {currency}"
         return f"{formatted} {currency}"
 
-    def _create_type_badge(self, type_label, is_non_binding):
+    def _format_statement_type(self, tx: dict) -> str:
+        code = str(tx.get("doc_code") or "").upper()
+        if not code:
+            raw_t = str(tx.get("type") or "")
+            if "Paiement Complet" in raw_t or "(PC)" in raw_t:
+                code = "BON_C"
+            elif "Livraison" in raw_t or "(PL)" in raw_t:
+                code = "BON_LIVRAISON"
+            elif "Crédit" in raw_t or "(CR)" in raw_t:
+                code = "BON_CREDIT"
+            elif raw_t == "Versement":
+                code = "BON_VERSEMENT"
+            elif "Paiement" in raw_t or "Règlement" in raw_t:
+                code = "PAYMENT"
+            elif "Avoir" in raw_t:
+                code = "CREDIT_NOTE"
+        if code == "PAYMENT":
+            raw_m = str(tx.get("payment_method") or "Cash").strip()
+            m_base = raw_m.split("_")[0]
+            m_lbl = tr(f"clients.statement.methods.{m_base}", default=raw_m)
+            return tr("clients.statement.doc_types.PAYMENT", method=m_lbl)
+        if code:
+            return tr(f"clients.statement.doc_types.{code}", default=str(tx.get("type") or code))
+        return str(tx.get("type") or "")
+
+    def _format_statement_note(self, tx: dict) -> str:
+        raw_note = str(tx.get("notes") or "").strip()
+        if tx.get("doc_category") == "invoice":
+            st_raw = str(tx.get("status") or "").strip()
+            st_lbl = tr(f"clients.statement.status_notes.{st_raw}", default=st_raw)
+            return st_lbl or raw_note
+        if raw_note.startswith("Paiement direct sur ") or raw_note.startswith("Encaissement sur ") or raw_note == "Paiement direct à la vente":
+            ref_disp = str(tx.get("order_number") or tx.get("reference") or "").strip()
+            return tr("clients.statement.direct_payment_note", ref=ref_disp)
+        return raw_note
+
+    def _create_type_badge(self, type_label, is_non_binding, doc_code: str = ""):
         w = QWidget()
         w.setObjectName("StatementTypeBadgeCell")
         w.setStyleSheet("QWidget#StatementTypeBadgeCell { background: transparent; }")
@@ -1157,16 +1193,23 @@ class ClientStatementDialog(QDialog):
         lbl = QLabel(type_label)
         lbl.setObjectName("StatementTypeBadge")
         lbl.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        code_up = (doc_code or "").upper()
         if is_non_binding:
             bg, fg, bc = "#F1F5F9", "#64748B", "#CBD5E1"
+        elif code_up == "BON_C":
+            bg, fg, bc = "#DCFCE7", "#15803D", "#86EFAC"
+        elif code_up == "BON_LIVRAISON":
+            bg, fg, bc = "#E0F2FE", "#0369A1", "#BAE6FD"
+        elif code_up == "BON_VERSEMENT":
+            bg, fg, bc = "#EEF2FF", "#4338CA", "#C7D2FE"
+        elif code_up == "BON_CREDIT":
+            bg, fg, bc = "#FEF3C7", "#B45309", "#FDE68A"
+        elif code_up == "PAYMENT" or "تسديد" in type_label or "Paiement" in type_label or "Règlement" in type_label:
+            bg, fg, bc = "#DCFCE7", "#15803D", "#BBF7D0"
+        elif code_up == "CREDIT_NOTE" or "Avoir" in type_label:
+            bg, fg, bc = "#F3E8FF", "#7E22CE", "#E9D5FF"
         elif "Gros" in type_label or "Wholesale" in type_label:
             bg, fg, bc = "#E0F2FE", "#0369A1", "#BAE6FD"
-        elif "BL" in type_label:
-            bg, fg, bc = "#CCFBF1", "#0F766E", "#99F6E4"
-        elif "Paiement" in type_label or "Règlement" in type_label:
-            bg, fg, bc = "#DCFCE7", "#15803D", "#BBF7D0"
-        elif "Avoir" in type_label:
-            bg, fg, bc = "#F3E8FF", "#7E22CE", "#E9D5FF"
         else:
             bg, fg, bc = "#F0FDF4", "#0E7471", "#BCE3DC"
 
@@ -1246,14 +1289,14 @@ class ClientStatementDialog(QDialog):
             date_item.setTextAlignment(Qt.AlignCenter)
             self.table.setItem(row_idx, 0, date_item)
 
-            # 1. Type with colored badge
-            type_label = t['type']
+            # 1. Type with localized PC/PL/V/CR badge
+            type_label = self._format_statement_type(t)
             is_non_binding = t.get('is_non_binding', False)
             off_tag = tr("clients.statement.off_balance_tag")
             if is_non_binding and "[Hors bilan]" not in type_label and off_tag not in type_label:
                 type_label += f" {off_tag}"
 
-            badge_widget = self._create_type_badge(type_label, is_non_binding)
+            badge_widget = self._create_type_badge(type_label, is_non_binding, doc_code=str(t.get("doc_code") or ""))
             self.table.setCellWidget(row_idx, 1, badge_widget)
             badge_lbl = badge_widget.findChild(QLabel, "StatementTypeBadge")
             if badge_lbl is not None:
@@ -1261,10 +1304,14 @@ class ClientStatementDialog(QDialog):
                 badge_w = max(badge_widget.sizeHint().width(), badge_lbl.sizeHint().width() + 20)
                 max_badge_w = max(max_badge_w, badge_w)
 
-            # 2. Reference
-            ref_item = QTableWidgetItem(t['reference'])
+            # 2. Reference (real Bon Number like 9-0007; internal invoice/payment ref in tooltip)
+            disp_ref = str(t.get("order_number") or t.get("reference") or "")
+            ref_item = QTableWidgetItem(disp_ref)
             ref_item.setTextAlignment(Qt.AlignCenter)
             ref_item.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
+            internal_ref = str(t.get("internal_ref") or "").strip()
+            if internal_ref and internal_ref != disp_ref:
+                ref_item.setToolTip(f"{disp_ref}  ({internal_ref})")
             if is_non_binding:
                 ref_item.setForeground(QColor("#64748B"))
             else:
@@ -1311,8 +1358,8 @@ class ClientStatementDialog(QDialog):
                 bal_item.setForeground(QColor("#475569"))
             self.table.setItem(row_idx, 5, bal_item)
 
-            # 6. Notes
-            note_str = t.get('notes') or ""
+            # 6. Notes (localized, no raw French status leaks)
+            note_str = self._format_statement_note(t)
             if is_non_binding and "Hors bilan" not in note_str:
                 note_str = f"{tr('clients.statement.off_balance_note')} | {note_str}".strip(" |")
             note_item = QTableWidgetItem(note_str)

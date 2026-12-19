@@ -1842,19 +1842,44 @@
       "btn_export_pdf": "Exporter en PDF (A4)",
       "btn_close": "✕ Fermer",
       "kpi_initial": "Solde Antérieur",
-      "kpi_debit": "Total Débit (Factures & BL)",
-      "kpi_credit": "Total Crédit (Règlements)",
-      "kpi_final": "Nouveau Solde Dû",
+      "kpi_debit": "Total Achats (À payer)",
+      "kpi_credit": "Total Payé (Versements)",
+      "kpi_final": "Reste dû actuel",
       "headers": {
         "date": "Date",
-        "type": "Type de Document",
-        "ref": "Référence",
-        "debit": "Débit (+)",
-        "credit": "Crédit (-)",
-        "balance": "Solde Progressif",
+        "type": "Type",
+        "ref": "N° Bon",
+        "debit": "À payer (Achats)",
+        "credit": "Payé (Versements)",
+        "balance": "Reste dû",
         "notes": "Notes",
-        "actions": "Actions"
+        "actions": "Détails"
       },
+      "doc_types": {
+        "BON_C": "PC — Complet",
+        "BON_LIVRAISON": "PL — Livraison",
+        "BON_VERSEMENT": "V — Versement",
+        "BON_CREDIT": "CR — Crédit",
+        "PAYMENT": "Paiement ({method})",
+        "CREDIT_NOTE": "Avoir / Retour",
+        "WHOLESALE": "Facture gros",
+        "POS": "Vente POS",
+        "DEVIS": "Devis",
+        "BC": "Commande"
+      },
+      "methods": {
+        "Cash": "Cash",
+        "BaridiMob": "BaridiMob",
+        "TPE": "TPE",
+        "CCP": "CCP"
+      },
+      "status_notes": {
+        "Paid": "Soldé",
+        "Validated": "Validé — reste à payer",
+        "Pending": "En attente",
+        "Draft": "Brouillon"
+      },
+      "direct_payment_note": "Paiement direct sur le bon {ref}",
       "legend": "Double-cliquez sur une ligne pour consulter sa fiche. Les Devis et BC brouillon sont [Hors bilan].",
       "unknown_client": "Client inconnu",
       "client_meta": "Tél: {contact} | Ville: {city} | Catégorie: {tier} | Plafond Crédit: {limit} DA",

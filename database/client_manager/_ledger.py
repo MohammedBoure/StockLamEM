@@ -72,51 +72,65 @@ class ClientLedgerMixin:
 
                 transactions = []
 
-                # 1. Factures dans la période
+                # 1. Factures dans la période (avec numéro de bon quotidien Order_Number)
                 inv_query = """
-                    SELECT Invoice_ID, Invoice_No, Invoice_Date AS op_date, Total_Amount_TTC, Sale_Type, Status,
-                           Bond_Settlement_Type, Amount_Paid_Cash, Amount_Paid_Card, Amount_Paid_Wallet,
+                    SELECT s.Invoice_ID, s.Invoice_No, s.Invoice_Date AS op_date, s.Total_Amount_TTC, s.Sale_Type, s.Status,
+                           s.Bond_Settlement_Type, s.Amount_Paid_Cash, s.Amount_Paid_Card, s.Amount_Paid_Wallet,
+                           o.Order_Number, o.Bond_Type,
                            EXISTS (
-                               SELECT 1 FROM POS_Sale_Payments pp WHERE pp.Invoice_ID = Sales_Invoices.Invoice_ID
+                               SELECT 1 FROM POS_Sale_Payments pp WHERE pp.Invoice_ID = s.Invoice_ID
                            ) AS has_pos_payments
-                    FROM Sales_Invoices
-                    WHERE Client_ID = %s AND Status != 'Cancelled'
+                    FROM Sales_Invoices s
+                    LEFT JOIN Sales_Orders_Theoretical o ON o.Order_ID = s.Order_ID
+                    WHERE s.Client_ID = %s AND s.Status != 'Cancelled'
                 """
                 inv_params = [client_id]
                 if start_date:
-                    inv_query += " AND Invoice_Date >= %s"
+                    inv_query += " AND s.Invoice_Date >= %s"
                     inv_params.append(start_date)
                 if end_date:
-                    inv_query += " AND Invoice_Date <= %s"
+                    inv_query += " AND s.Invoice_Date <= %s"
                     inv_params.append(end_date)
                 cursor.execute(inv_query, tuple(inv_params))
                 for r in cursor.fetchall():
-                    ref = r.get("Invoice_No") or f"FAC-{r['Invoice_ID']}"
+                    inv_no = r.get("Invoice_No") or f"FAC-{r['Invoice_ID']}"
+                    ord_no = str(r.get("Order_Number") or "").strip()
+                    ref = ord_no or inv_no
                     status_raw = r.get("Status") or "Validated"
-                    is_quote_or_draft = (status_raw == "Draft") or ref.startswith("DEV-") or ref.startswith("BC-")
+                    is_quote_or_draft = (status_raw == "Draft") or inv_no.startswith("DEV-") or inv_no.startswith("BC-")
                     bond_st = str(r.get("Bond_Settlement_Type") or "").upper()
+                    ord_bond_type = str(r.get("Bond_Type") or "").upper()
 
-                    if bond_st == "BON_C_CASH" or ref.startswith("FAC-BC-"):
+                    if ord_bond_type == "BON_C" or bond_st == "BON_C_CASH" or inv_no.startswith("FAC-BC-"):
                         label = "Paiement Complet (PC)"
-                    elif bond_st == "BON_CREDIT" or ref.startswith("FAC-BCR-"):
+                        doc_code = "BON_C"
+                    elif ord_bond_type == "BON_CREDIT" or bond_st == "BON_CREDIT" or inv_no.startswith("FAC-BCR-"):
                         label = "Paiement à Crédit (CR)"
-                    elif bond_st == "BON_LIVRAISON" or ref.startswith("FAC-BL-") or ref.startswith("BL-"):
+                        doc_code = "BON_CREDIT"
+                    elif ord_bond_type == "BON_LIVRAISON" or bond_st == "BON_LIVRAISON" or inv_no.startswith("FAC-BL-") or inv_no.startswith("BL-"):
                         label = "Paiement à la Livraison (PL)"
+                        doc_code = "BON_LIVRAISON"
                     elif (
-                        bond_st == "BON_VERSEMENT"
-                        or ref.startswith("FAC-VRS-")
-                        or ref.startswith("4-VER")
-                        or ref.startswith("4-VRS")
+                        ord_bond_type == "BON_VERSEMENT"
+                        or bond_st == "BON_VERSEMENT"
+                        or inv_no.startswith("FAC-VRS-")
+                        or inv_no.startswith("4-VER")
+                        or inv_no.startswith("4-VRS")
                     ):
                         label = "Versement"
-                    elif ref.startswith("DEV-"):
+                        doc_code = "BON_VERSEMENT"
+                    elif inv_no.startswith("DEV-"):
                         label = "Devis"
-                    elif ref.startswith("BC-"):
+                        doc_code = "DEVIS"
+                    elif inv_no.startswith("BC-"):
                         label = "Bon de Commande (BC)"
+                        doc_code = "BC"
                     elif r.get("Sale_Type") == "Wholesale":
                         label = "Facture (Vente Gros)"
+                        doc_code = "WHOLESALE"
                     else:
                         label = "Facture (Vente POS)"
+                        doc_code = "POS"
 
                     # Strict accounting segregation:
                     # Devis (DEV) and draft orders (BC) do NOT impact debt/solde
@@ -127,7 +141,10 @@ class ClientLedgerMixin:
                         {
                             "date": str(r["op_date"]),
                             "type": label,
+                            "doc_code": doc_code,
                             "reference": ref,
+                            "internal_ref": inv_no,
+                            "order_number": ord_no,
                             "debit": debit,
                             "credit": 0.0,
                             "is_non_binding": is_quote_or_draft,
@@ -153,22 +170,27 @@ class ClientLedgerMixin:
                             {
                                 "date": str(r["op_date"]),
                                 "type": "Règlement Caisse (Bureaux)",
+                                "doc_code": "PAYMENT",
                                 "reference": ref,
+                                "internal_ref": inv_no,
+                                "order_number": ord_no,
                                 "debit": 0.0,
                                 "credit": round(b_paid, 2),
-                                "notes": f"Encaissement sur {label}",
+                                "notes": f"Encaissement sur {ref}",
                                 "doc_id": r.get("Invoice_ID"),
                                 "doc_category": "pos_payment",
-                                "payment_method": "Caisse / Portefeuille",
-                                "invoice_no": ref,
+                                "payment_method": "Cash",
+                                "invoice_no": inv_no,
                             }
                         )
 
                 # 2. Paiements au comptant lors de la vente dans la période
                 pos_pay_query = """
-                    SELECT p.Payment_ID, p.Payment_Method, p.Amount, p.Reference, i.Invoice_No, i.Invoice_Date AS op_date
+                    SELECT p.Payment_ID, p.Payment_Method, p.Amount, p.Reference,
+                           i.Invoice_No, i.Invoice_Date AS op_date, o.Order_Number
                     FROM POS_Sale_Payments p
                     JOIN Sales_Invoices i ON i.Invoice_ID = p.Invoice_ID
+                    LEFT JOIN Sales_Orders_Theoretical o ON o.Order_ID = i.Order_ID
                     WHERE i.Client_ID = %s
                       AND i.Status NOT IN ('Cancelled', 'Draft')
                       AND i.Invoice_No NOT LIKE 'DEV-%'
@@ -186,16 +208,20 @@ class ClientLedgerMixin:
                 for r in cursor.fetchall():
                     raw_ref = str(r.get("Reference") or "").strip()
                     inv_no = str(r.get("Invoice_No") or "").strip()
+                    ord_no = str(r.get("Order_Number") or "").strip()
                     is_legacy = raw_ref == "LEGACY_BACKFILL"
-                    ref = (inv_no or raw_ref) if is_legacy else (raw_ref or inv_no or f"PAY-{r['Payment_ID']}")
+                    ref = ord_no or ((inv_no or raw_ref) if is_legacy else (raw_ref or inv_no or f"PAY-{r['Payment_ID']}"))
                     pay_note = (
-                        f"Paiement direct sur {inv_no}" if is_legacy and inv_no else "Paiement direct à la vente"
+                        f"Paiement direct sur {ref}" if is_legacy and ref else "Paiement direct à la vente"
                     )
                     transactions.append(
                         {
                             "date": str(r["op_date"]),
                             "type": f"Paiement Caisse ({r['Payment_Method']})",
+                            "doc_code": "PAYMENT",
                             "reference": ref,
+                            "internal_ref": inv_no or raw_ref,
+                            "order_number": ord_no,
                             "debit": 0.0,
                             "credit": float(r["Amount"] or 0.0),
                             "notes": pay_note,
@@ -208,25 +234,34 @@ class ClientLedgerMixin:
 
                 # 3. Règlements ultérieurs (Client_Payments hors dépôts portefeuille Versement)
                 cl_pay_query = """
-                    SELECT Payment_ID, Payment_Date AS op_date, Amount, Payment_Method, Reference, Notes
-                    FROM Client_Payments
-                    WHERE Client_ID = %s AND COALESCE(Payment_Method, '') != 'Versement'
+                    SELECT cp.Payment_ID, cp.Payment_Date AS op_date, cp.Amount, cp.Payment_Method,
+                           cp.Reference, cp.Notes, i.Invoice_No, o.Order_Number
+                    FROM Client_Payments cp
+                    LEFT JOIN Sales_Invoices i ON i.Invoice_ID = cp.Invoice_ID
+                    LEFT JOIN Sales_Orders_Theoretical o ON o.Order_ID = i.Order_ID
+                    WHERE cp.Client_ID = %s AND COALESCE(cp.Payment_Method, '') != 'Versement'
                 """
                 cl_pay_params = [client_id]
                 if start_date:
-                    cl_pay_query += " AND Payment_Date >= %s"
+                    cl_pay_query += " AND cp.Payment_Date >= %s"
                     cl_pay_params.append(start_date)
                 if end_date:
-                    cl_pay_query += " AND Payment_Date <= %s"
+                    cl_pay_query += " AND cp.Payment_Date <= %s"
                     cl_pay_params.append(end_date)
                 cursor.execute(cl_pay_query, tuple(cl_pay_params))
                 for r in cursor.fetchall():
-                    ref = r.get("Reference") or f"REG-{r['Payment_ID']}"
+                    raw_ref = str(r.get("Reference") or f"REG-{r['Payment_ID']}").strip()
+                    ord_no = str(r.get("Order_Number") or "").strip()
+                    inv_no = str(r.get("Invoice_No") or "").strip()
+                    ref = ord_no or inv_no or raw_ref
                     transactions.append(
                         {
                             "date": str(r["op_date"]),
                             "type": f"Règlement ({r.get('Payment_Method', 'Espèce')})",
+                            "doc_code": "PAYMENT",
                             "reference": ref,
+                            "internal_ref": raw_ref,
+                            "order_number": ord_no,
                             "debit": 0.0,
                             "credit": float(r["Amount"] or 0.0),
                             "notes": r.get("Notes") or "",
@@ -255,7 +290,10 @@ class ClientLedgerMixin:
                         {
                             "date": str(r["op_date"]),
                             "type": "Avoir / Retour Produit",
+                            "doc_code": "CREDIT_NOTE",
                             "reference": f"AVR-{r['Credit_Note_ID']}",
+                            "internal_ref": f"AVR-{r['Credit_Note_ID']}",
+                            "order_number": "",
                             "debit": 0.0,
                             "credit": float(r["Total_Amount_TTC"] or 0.0),
                             "notes": r.get("Notes") or "",
