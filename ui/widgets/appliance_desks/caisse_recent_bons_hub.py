@@ -1132,11 +1132,13 @@ class CaisseRecentBonsHub(QWidget):
         self,
         data_manager: Any = None,
         on_view_articles: Optional[Callable[[Dict[str, Any]], None]] = None,
+        embed_status_panel: bool = True,
         parent: Optional[QWidget] = None,
     ):
         super().__init__(parent)
         self.data_manager = data_manager
         self._on_view_articles_cb = on_view_articles
+        self._embed_status_panel = bool(embed_status_panel)
         self._all_bons: List[Dict[str, Any]] = []
         self._filtered_bons: List[Dict[str, Any]] = []
         self._active_type: str = "ALL"
@@ -1172,7 +1174,16 @@ class CaisseRecentBonsHub(QWidget):
         root.setContentsMargins(6, 4, 6, 6)
         root.setSpacing(10)
 
-        # 1. Top 2-Card Strip: Décharges + La Caisse only
+        # 1. Caisse Status Panel (Décharges + La Caisse + Open/Close/Hand-transfer strip)
+        # Can be embedded above the table or mounted as its own dedicated inner tab.
+        self.caisse_status_panel = QWidget(self if self._embed_status_panel else None)
+        self.caisse_status_panel.setObjectName("CaisseStatusTabPanel")
+        self.caisse_status_panel.setAttribute(Qt.WA_StyledBackground, True)
+        self.caisse_status_panel.setStyleSheet("QWidget#CaisseStatusTabPanel { background-color: #F8FAFC; }")
+        sp_lay = QVBoxLayout(self.caisse_status_panel)
+        sp_lay.setContentsMargins(0 if self._embed_status_panel else 6, 0 if self._embed_status_panel else 4, 0 if self._embed_status_panel else 6, 0 if self._embed_status_panel else 6)
+        sp_lay.setSpacing(10)
+
         cards_row = QHBoxLayout()
         cards_row.setSpacing(10)
         self.type_cards: Dict[str, _BonTypeCard] = {}
@@ -1203,7 +1214,7 @@ class CaisseRecentBonsHub(QWidget):
         )
         self.la_caisse_card.clicked.connect(self._on_caisse_cycle_action_clicked)
         cards_row.addWidget(self.la_caisse_card, 1)
-        root.addLayout(cards_row)
+        sp_lay.addLayout(cards_row)
 
         # 1b. Daily Caisse Cycle Strip (Ouverture matin / Disponible / Transfert à main / Laissé en caisse)
         self.daily_caisse_bar = QFrame()
@@ -1280,7 +1291,11 @@ class CaisseRecentBonsHub(QWidget):
         self.btn_caisse_cycle_action.clicked.connect(self._on_caisse_cycle_action_clicked)
         dc_lay.addWidget(self.btn_caisse_cycle_action)
 
-        root.addWidget(self.daily_caisse_bar)
+        sp_lay.addWidget(self.daily_caisse_bar)
+        if not self._embed_status_panel:
+            sp_lay.addStretch(1)
+        else:
+            root.addWidget(self.caisse_status_panel)
 
         # 2. Main Bons Listing Card
         main_card = QFrame()
@@ -2664,6 +2679,10 @@ class CaisseRecentBonsHub(QWidget):
     def retranslate_ui(self) -> None:
         rtl = is_rtl()
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight)
+        if hasattr(self, "caisse_status_panel") and self.caisse_status_panel is not None:
+            self.caisse_status_panel.setLayoutDirection(
+                Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight
+            )
         for card in self.type_cards.values():
             card.apply_alignment(rtl)
         self.decharges_card.apply_alignment(rtl)

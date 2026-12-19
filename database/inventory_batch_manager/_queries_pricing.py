@@ -35,7 +35,7 @@ class BatchQueriesPricingMixin:
                 obs_select = "B.Batch_Observation" if has_obs_col else "NULL AS Batch_Observation"
                 reserved_select = (
                     "COALESCE(B.Theoretical_Reserved_Qty, 0) AS Theoretical_Reserved_Qty, "
-                    "GREATEST(0, B.Quantity_Current - COALESCE(B.Theoretical_Reserved_Qty, 0)) AS Available_Qty"
+                    "GREATEST(0, CAST(B.Quantity_Current AS SIGNED) - CAST(COALESCE(B.Theoretical_Reserved_Qty, 0) AS SIGNED)) AS Available_Qty"
                     if has_res_col
                     else "0 AS Theoretical_Reserved_Qty, B.Quantity_Current AS Available_Qty"
                 )

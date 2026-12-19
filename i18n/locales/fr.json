@@ -4577,6 +4577,7 @@
         "btn_print_bon_disabled_tip": "Sélectionnez d’abord un bon dans la liste pour l’imprimer",
         "mode_queue": "Encaissement & File ({count})",
         "mode_recent": "Bons récents & Impression ({count})",
+        "mode_caisse_status": "État de Caisse & Ouverture/Fermeture",
         "lbl_bon_mode": "Type de validation en Caisse :",
         "chk_auto_print": "Imprimer après validation",
         "chk_auto_print_tip": "Ouvre automatiquement le bon PDF mis à jour juste après l'encaissement",

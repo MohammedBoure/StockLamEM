@@ -1582,12 +1582,23 @@ class CashierDeskWidget(QWidget):
         self.btn_mode_recent.setFixedHeight(32)
         self.btn_mode_recent.setStyleSheet(mode_btn_qss)
 
+        self.btn_mode_caisse_status = QPushButton()
+        self.btn_mode_caisse_status.setObjectName("CaisseModeBtn")
+        self.btn_mode_caisse_status.setIcon(get_duotone_icon("kpi_wallet", 14))
+        self.btn_mode_caisse_status.setIconSize(QSize(14, 14))
+        self.btn_mode_caisse_status.setCheckable(True)
+        self.btn_mode_caisse_status.setCursor(Qt.PointingHandCursor)
+        self.btn_mode_caisse_status.setFixedHeight(32)
+        self.btn_mode_caisse_status.setStyleSheet(mode_btn_qss)
+
         self._caisse_mode_group.addButton(self.btn_mode_queue, 0)
         self._caisse_mode_group.addButton(self.btn_mode_recent, 1)
+        self._caisse_mode_group.addButton(self.btn_mode_caisse_status, 2)
         self._caisse_mode_group.idClicked.connect(self._on_caisse_mode_changed)
 
         mt_lay.addWidget(self.btn_mode_queue)
         mt_lay.addWidget(self.btn_mode_recent)
+        mt_lay.addWidget(self.btn_mode_caisse_status)
         mode_row.addWidget(mode_track)
         mode_row.addStretch(1)
         root_layout.addLayout(mode_row)
@@ -2303,12 +2314,14 @@ class CashierDeskWidget(QWidget):
         self.recent_bons_hub = CaisseRecentBonsHub(
             data_manager=self.data_manager,
             on_view_articles=self._show_articles_for_bon,
+            embed_status_panel=False,
             parent=self,
         )
         self.recent_bons_hub.bonsCountChanged.connect(self._update_mode_switcher_counts)
 
         self.main_stack.addWidget(self.splitter)
         self.main_stack.addWidget(self.recent_bons_hub)
+        self.main_stack.addWidget(self.recent_bons_hub.caisse_status_panel)
         root_layout.addWidget(self.main_stack, 1)
 
     def _on_caisse_mode_changed(self, mode_idx: int) -> None:
@@ -2316,6 +2329,8 @@ class CashierDeskWidget(QWidget):
             self.main_stack.setCurrentIndex(mode_idx)
         if mode_idx == 1 and hasattr(self, "recent_bons_hub"):
             self.recent_bons_hub.refresh_bons(fallback_orders=self._orders_queue)
+        elif mode_idx == 2 and hasattr(self, "recent_bons_hub"):
+            self.recent_bons_hub.refresh_caisse_status()
 
     def _update_mode_switcher_counts(self, recent_count: Optional[int] = None) -> None:
         if hasattr(self, "btn_mode_queue"):
@@ -2324,6 +2339,8 @@ class CashierDeskWidget(QWidget):
         if hasattr(self, "btn_mode_recent"):
             r_cnt = recent_count if recent_count is not None else len(getattr(self.recent_bons_hub, "_all_bons", []))
             self.btn_mode_recent.setText(tr("desks.caisse.desk.mode_recent", count=r_cnt).replace("&", "&&"))
+        if hasattr(self, "btn_mode_caisse_status"):
+            self.btn_mode_caisse_status.setText(tr("desks.caisse.desk.mode_caisse_status").replace("&", "&&"))
 
     def _print_selected_queue_bon(self) -> None:
         if not self._selected_order:

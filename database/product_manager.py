@@ -966,7 +966,7 @@ class ProductManager:
                         COALESCE(p.Barcode, '') AS Barcode,
                         COALESCE(p.Manuf_Cat_No, '') AS Manuf_Cat_No,
                         COALESCE(SUM(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN b.Quantity_Current ELSE 0 END), 0) AS Stock_Qty,
-                        COALESCE(SUM(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN GREATEST(0, b.Quantity_Current - COALESCE(b.Theoretical_Reserved_Qty, 0)) ELSE 0 END), 0) AS Available_Qty,
+                        COALESCE(SUM(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN GREATEST(0, CAST(b.Quantity_Current AS SIGNED) - CAST(COALESCE(b.Theoretical_Reserved_Qty, 0) AS SIGNED)) ELSE 0 END), 0) AS Available_Qty,
                         COALESCE(MAX(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN b.Unit_Price_Received ELSE 0 END), 0) AS Buy_Price,
                         COALESCE(MAX(CASE WHEN b.Status IN ('Available', 'ACTIVE') THEN b.Selling_Price_HT ELSE p.Default_Selling_Price_HT END), 0) AS Sell_Price
                     FROM Products_Master p
