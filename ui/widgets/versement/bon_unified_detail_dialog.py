@@ -84,8 +84,16 @@ class BonUnifiedDetailDialog(QDialog):
         self._ord_num = str(self.bon_data.get("Order_Number") or f"#{self.order_id}")
 
         self.setModal(True)
-        self.resize(1140, 720)
+        self.setWindowFlags(
+            self.windowFlags()
+            | Qt.Window
+            | Qt.WindowMinimizeButtonHint
+            | Qt.WindowMaximizeButtonHint
+            | Qt.WindowCloseButtonHint
+        )
+        self.resize(1280, 800)
         self.setMinimumSize(760, 500)
+        self.setWindowState(self.windowState() | Qt.WindowMaximized)
 
         self._load_catalog_and_clients()
         self._init_ui()
@@ -93,11 +101,11 @@ class BonUnifiedDetailDialog(QDialog):
         self.tabs.setCurrentIndex(self._initial_tab)
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        fit_dialog_to_screen(self, center=True)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        fit_dialog_to_screen(self, center=True)
+        if not (self.windowState() & Qt.WindowMaximized):
+            self.setWindowState(self.windowState() | Qt.WindowMaximized)
 
     # ------------------------------------------------------------------
     # Data Loading
@@ -341,20 +349,29 @@ class BonUnifiedDetailDialog(QDialog):
         lay.setContentsMargins(12, 10, 12, 10)
         lay.setSpacing(10)
 
-        # Top Bar: Client + Delivery Meta
+        # Top Bar: Client + Delivery Meta (clean 2-row layout, zero clipping)
         meta_frame = QFrame()
-        meta_frame.setStyleSheet("QFrame { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; }")
-        m_lay = FlowLayout(margin=10, h_spacing=10, v_spacing=8)
+        meta_frame.setStyleSheet(
+            "QFrame { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; }"
+            "QLabel { border:none; background:transparent; }"
+            "QCheckBox { border:none; background:transparent; font-weight:700; color:#0F172A; }"
+        )
+        m_lay = QVBoxLayout(meta_frame)
+        m_lay.setContentsMargins(12, 10, 12, 10)
+        m_lay.setSpacing(8)
+
+        row_top = QHBoxLayout()
+        row_top.setSpacing(10)
 
         self.lbl_client_sel = QLabel()
         self.lbl_client_sel.setStyleSheet("font-weight:700; color:#334155;")
-        m_lay.addWidget(self.lbl_client_sel)
+        row_top.addWidget(self.lbl_client_sel)
 
         self.cmb_client = QComboBox()
         self.cmb_client.setEditable(True)
         self.cmb_client.setInsertPolicy(QComboBox.NoInsert)
-        self.cmb_client.setMinimumWidth(230)
-        self.cmb_client.setFixedHeight(34)
+        self.cmb_client.setMinimumWidth(260)
+        self.cmb_client.setFixedHeight(36)
         has_client_1 = any(int(cl.get("Client_ID") or 0) == 1 for cl in self._clients_list)
         if not has_client_1:
             self.cmb_client.addItem("Client Comptoir (0)", 1)
@@ -367,31 +384,36 @@ class BonUnifiedDetailDialog(QDialog):
             lbl = f"{cname} ({cph})" if cph else cname
             self.cmb_client.addItem(f"{lbl} [#{cid}]", cid)
         self.cmb_client.setEnabled(not self.read_only)
-        m_lay.addWidget(self.cmb_client)
+        row_top.addWidget(self.cmb_client, 2)
 
         self.chk_delivery = QCheckBox()
         self.chk_delivery.setEnabled(not self.read_only)
-        m_lay.addWidget(self.chk_delivery)
-
-        self.txt_deliv_addr = QLineEdit()
-        self.txt_deliv_addr.setFixedHeight(34)
-        self.txt_deliv_addr.setMinimumWidth(180)
-        self.txt_deliv_addr.setReadOnly(self.read_only)
-        m_lay.addWidget(self.txt_deliv_addr)
+        row_top.addWidget(self.chk_delivery)
 
         self.txt_deliv_phone = QLineEdit()
-        self.txt_deliv_phone.setFixedHeight(34)
-        self.txt_deliv_phone.setMaximumWidth(140)
+        self.txt_deliv_phone.setFixedHeight(36)
+        self.txt_deliv_phone.setMinimumWidth(145)
+        self.txt_deliv_phone.setMaximumWidth(190)
         self.txt_deliv_phone.setReadOnly(self.read_only)
-        m_lay.addWidget(self.txt_deliv_phone)
+        row_top.addWidget(self.txt_deliv_phone)
+        m_lay.addLayout(row_top)
+
+        row_bot = QHBoxLayout()
+        row_bot.setSpacing(10)
+
+        self.txt_deliv_addr = QLineEdit()
+        self.txt_deliv_addr.setFixedHeight(36)
+        self.txt_deliv_addr.setMinimumWidth(240)
+        self.txt_deliv_addr.setReadOnly(self.read_only)
+        row_bot.addWidget(self.txt_deliv_addr, 2)
 
         self.txt_deliv_notes = QLineEdit()
-        self.txt_deliv_notes.setFixedHeight(34)
-        self.txt_deliv_notes.setMinimumWidth(160)
+        self.txt_deliv_notes.setFixedHeight(36)
+        self.txt_deliv_notes.setMinimumWidth(280)
         self.txt_deliv_notes.setReadOnly(self.read_only)
-        m_lay.addWidget(self.txt_deliv_notes)
+        row_bot.addWidget(self.txt_deliv_notes, 3)
+        m_lay.addLayout(row_bot)
 
-        meta_frame.setLayout(m_lay)
         lay.addWidget(meta_frame)
 
         # Splitter: Left Catalog (hidden in read_only), Right Lines
@@ -417,11 +439,12 @@ class BonUnifiedDetailDialog(QDialog):
         self.cat_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.cat_table.doubleClicked.connect(self._on_catalog_double_click)
         ch = self.cat_table.horizontalHeader()
+        ch.setMinimumSectionSize(36)
         ch.setSectionResizeMode(0, QHeaderView.Stretch)
         ch.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         ch.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         ch.setSectionResizeMode(3, QHeaderView.Fixed)
-        self.cat_table.setColumnWidth(3, 84)
+        self.cat_table.setColumnWidth(3, 52)
         l_lay.addWidget(self.cat_table, 1)
         self.left_cat_panel.setVisible(not self.read_only)
         splitter.addWidget(self.left_cat_panel)
@@ -472,7 +495,7 @@ class BonUnifiedDetailDialog(QDialog):
         r_lay.addLayout(save_bar)
 
         splitter.addWidget(right_panel)
-        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(0, 5)
         splitter.setStretchFactor(1, 6)
         lay.addWidget(splitter, 1)
         return w
@@ -795,7 +818,7 @@ class BonUnifiedDetailDialog(QDialog):
             self.cat_table.setItem(row_idx, 2, it_stk)
 
             btn_add = QPushButton("+")
-            btn_add.setFixedSize(64, 28)
+            btn_add.setFixedSize(36, 28)
             btn_add.setEnabled((avail > 0 or phys_q > 0) and not self.read_only)
             btn_add.setCursor(Qt.PointingHandCursor)
             btn_add.setStyleSheet(
