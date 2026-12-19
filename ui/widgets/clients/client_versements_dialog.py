@@ -6,7 +6,7 @@ Minimalist, container-free dialog displaying a client's past Versements and curr
 import logging
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
+from ui.icons import get_duotone_icon
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,8 @@ TX_TYPE_KEYS = (
 
 class ClientVersementsDialog(QDialog):
     """Sleek, clutter-free dialog showing past Versement operations and current client balance."""
+
+    clientChanged = Signal(int)
 
     def __init__(
         self,
@@ -125,6 +128,27 @@ class ClientVersementsDialog(QDialog):
         self.lbl_balance_summary.setStyleSheet("font-size: 13px; color: #334155;")
         top_row.addWidget(self.lbl_balance_summary)
 
+        self.btn_new_deposit = QPushButton()
+        self.btn_new_deposit.setObjectName("BtnClientWalletDeposit")
+        self.btn_new_deposit.setIcon(get_duotone_icon("kpi_wallet", 15))
+        self.btn_new_deposit.setIconSize(QSize(15, 15))
+        self.btn_new_deposit.setFixedHeight(36)
+        self.btn_new_deposit.setCursor(Qt.PointingHandCursor)
+        self.btn_new_deposit.setStyleSheet("""
+            QPushButton#BtnClientWalletDeposit {
+                background-color: #007572;
+                color: #FFFFFF;
+                border: none;
+                border-radius: 6px;
+                padding: 0 14px;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            QPushButton#BtnClientWalletDeposit:hover { background-color: #005A57; }
+        """)
+        self.btn_new_deposit.clicked.connect(self._open_new_deposit_dialog)
+        top_row.addWidget(self.btn_new_deposit)
+
         layout.addLayout(top_row)
 
         # Clean single Table for Versements history
@@ -199,6 +223,9 @@ class ClientVersementsDialog(QDialog):
             tr("clients.versements.headers.balance_after"),
         ])
         self.btn_close.setText(tr("clients.versements.btn_close"))
+        if hasattr(self, "btn_new_deposit"):
+            self.btn_new_deposit.setText(tr("desks.caisse.desk.btn_new_wallet_versement"))
+            self.btn_new_deposit.setToolTip(tr("desks.caisse.desk.btn_new_wallet_versement_tip"))
         if self._initialized:
             self.refresh_wallet_data()
         else:
@@ -237,8 +264,22 @@ class ClientVersementsDialog(QDialog):
         self.cbo_client.blockSignals(False)
         self.refresh_wallet_data()
 
+    def _open_new_deposit_dialog(self) -> None:
+        from ui.widgets.appliance_desks.cashier_desk_view import VersementDialog
+
+        cid_default = self.cbo_client.currentData()
+        dlg = VersementDialog(
+            self.data_manager,
+            default_client_id=int(cid_default) if cid_default else None,
+            parent=self,
+        )
+        if dlg.exec() == QDialog.Accepted:
+            self.refresh_wallet_data()
+
     def refresh_wallet_data(self) -> None:
         cid = self.cbo_client.currentData()
+        if cid:
+            self.clientChanged.emit(int(cid))
         if not cid or not self._bonds_mgr:
             self.lbl_balance_summary.setText(tr("clients.versements.balance_empty"))
             self.table.setRowCount(0)

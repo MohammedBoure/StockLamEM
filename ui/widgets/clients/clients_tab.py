@@ -42,6 +42,7 @@ class ClientsTab(QWidget):
         self._is_loading = False
         self._has_more = True
         self._loaded_ids = set()
+        self._active_client_id = None
         self._initialized = False
         self._last_load_monotonic = 0.0
 
@@ -189,69 +190,6 @@ class ClientsTab(QWidget):
         self.add_button.clicked.connect(self.open_add_dialog)
         t_layout.addWidget(self.add_button)
 
-        self.btn_statement_top = QPushButton()
-        self.btn_statement_top.setIcon(get_duotone_icon("statement", 14))
-        self.btn_statement_top.setIconSize(QSize(14, 14))
-        self.btn_statement_top.setCursor(Qt.PointingHandCursor)
-        self.btn_statement_top.setFixedHeight(36)
-        self.btn_statement_top.setStyleSheet("""
-            QPushButton {
-                background-color: #FFFFFF;
-                color: #007572;
-                border: 1.5px solid #007572;
-                font-weight: 700;
-                font-size: 12px;
-                padding: 0 14px;
-                border-radius: 5px;
-            }
-            QPushButton:hover { background-color: #E6F4F1; border-color: #005A57; color: #005A57; }
-            QPushButton:pressed { background-color: #CCEBE6; }
-        """)
-        self.btn_statement_top.clicked.connect(self.open_statement_dialog)
-        t_layout.addWidget(self.btn_statement_top)
-
-        self.btn_versements = QPushButton()
-        self.btn_versements.setIcon(get_duotone_icon("kpi_wallet", 14))
-        self.btn_versements.setIconSize(QSize(14, 14))
-        self.btn_versements.setCursor(Qt.PointingHandCursor)
-        self.btn_versements.setFixedHeight(36)
-        self.btn_versements.setStyleSheet("""
-            QPushButton {
-                background-color: #FFFFFF;
-                color: #007572;
-                border: 1.5px solid #007572;
-                font-weight: 700;
-                font-size: 12px;
-                padding: 0 14px;
-                border-radius: 5px;
-            }
-            QPushButton:hover { background-color: #E6F4F1; border-color: #005A57; color: #005A57; }
-            QPushButton:pressed { background-color: #CCEBE6; }
-        """)
-        self.btn_versements.clicked.connect(self.open_versements_dialog)
-        t_layout.addWidget(self.btn_versements)
-
-        self.btn_activity = QPushButton()
-        self.btn_activity.setIcon(get_duotone_icon("sales_history", 14))
-        self.btn_activity.setIconSize(QSize(14, 14))
-        self.btn_activity.setCursor(Qt.PointingHandCursor)
-        self.btn_activity.setFixedHeight(36)
-        self.btn_activity.setStyleSheet("""
-            QPushButton {
-                background-color: #FFFFFF;
-                color: #007572;
-                border: 1.5px solid #007572;
-                font-weight: 700;
-                font-size: 12px;
-                padding: 0 14px;
-                border-radius: 5px;
-            }
-            QPushButton:hover { background-color: #E6F4F1; border-color: #005A57; color: #005A57; }
-            QPushButton:pressed { background-color: #CCEBE6; }
-        """)
-        self.btn_activity.clicked.connect(self.open_activity_tab)
-        t_layout.addWidget(self.btn_activity)
-
         self.refresh_button = QPushButton()
         self.refresh_button.setIcon(get_duotone_icon("refresh", 14))
         self.refresh_button.setIconSize(QSize(14, 14))
@@ -392,26 +330,6 @@ class ClientsTab(QWidget):
 
         actions_layout.addStretch()
 
-        self.statement_button = QPushButton()
-        self.statement_button.setIcon(get_duotone_icon("statement", 13))
-        self.statement_button.setIconSize(QSize(13, 13))
-        self.statement_button.setCursor(Qt.PointingHandCursor)
-        self.statement_button.setFixedHeight(34)
-        self.statement_button.setStyleSheet("""
-            QPushButton {
-                background-color: #FFFFFF;
-                color: #007572;
-                border: 1.5px solid #007572;
-                font-weight: 700;
-                font-size: 11px;
-                padding: 0 14px;
-                border-radius: 4px;
-            }
-            QPushButton:hover { background-color: #E6F4F1; border-color: #005A57; color: #005A57; }
-        """)
-        self.statement_button.clicked.connect(self.open_statement_dialog)
-        actions_layout.addWidget(self.statement_button)
-
         self.edit_button = QPushButton()
         self.edit_button.setIcon(get_duotone_icon("edit", 13))
         self.edit_button.setIconSize(QSize(13, 13))
@@ -456,6 +374,7 @@ class ClientsTab(QWidget):
 
         self.statement_tab = ClientStatementDialog(self.data_manager, client_id=None, parent=self, embedded=True)
         self.versements_tab = ClientVersementsDialog(self.data_manager, client_id=None, parent=self, embedded=True)
+        self.versements_tab.clientChanged.connect(self._sync_active_client_from_tab)
         self.activity_tab = ClientActivityWorkspace(self.data_manager, client_id=None, parent=self)
 
         self.main_tabs.addTab(self.clients_list_page, get_duotone_icon("clients", 15), "")
@@ -482,10 +401,34 @@ class ClientsTab(QWidget):
         except (TypeError, ValueError):
             return None
 
+    def _resolve_active_client_id(self):
+        cid = self._selected_client_id()
+        if cid is not None:
+            self._active_client_id = cid
+            return cid
+        if self._active_client_id is not None:
+            return self._active_client_id
+        if self.clients_table.rowCount() > 0:
+            first_item = self.clients_table.item(0, 0)
+            if first_item:
+                try:
+                    raw = first_item.data(Qt.EditRole)
+                    cid = int(float(raw if raw is not None else first_item.text()))
+                    self._active_client_id = cid
+                    return cid
+                except (TypeError, ValueError):
+                    pass
+        return None
+
+    def _sync_active_client_from_tab(self, client_id: int) -> None:
+        if client_id:
+            self._active_client_id = int(client_id)
+
     def _on_client_selection_changed(self):
         cid = self._selected_client_id()
         if cid is None:
             return
+        self._active_client_id = cid
         cur = self.main_tabs.currentWidget()
         if cur is self.statement_tab:
             self.statement_tab.set_client(cid)
@@ -496,12 +439,14 @@ class ClientsTab(QWidget):
 
     def _on_main_tab_changed(self, idx: int):
         w = self.main_tabs.widget(idx)
-        cid = self._selected_client_id()
-        if w is self.statement_tab and cid is not None:
+        cid = self._resolve_active_client_id()
+        if cid is None:
+            return
+        if w is self.statement_tab:
             self.statement_tab.set_client(cid)
-        elif w is self.versements_tab and cid is not None:
+        elif w is self.versements_tab:
             self.versements_tab.set_client(cid)
-        elif w is self.activity_tab and cid is not None:
+        elif w is self.activity_tab:
             self.activity_tab.set_client(cid)
 
     def retranslate_ui(self):
@@ -514,11 +459,6 @@ class ClientsTab(QWidget):
         self.lbl_title.setText(tr("clients.tab.title"))
         self.search_input.setPlaceholderText(tr("clients.tab.search_placeholder"))
         self.add_button.setText(tr("clients.tab.btn_add"))
-        self.btn_statement_top.setText(tr("clients.tab.btn_statement"))
-        self.btn_versements.setText(tr("clients.tab.btn_versements"))
-        self.btn_versements.setToolTip(tr("clients.tab.btn_versements_tip"))
-        self.btn_activity.setText(tr("clients.tab.btn_activity").replace("&", "&&"))
-        self.btn_activity.setToolTip(tr("clients.tab.btn_activity_tip"))
         self.refresh_button.setText(tr("clients.tab.btn_refresh"))
         self.clients_table.setHorizontalHeaderLabels([
             tr("clients.tab.headers.id"),
@@ -535,7 +475,6 @@ class ClientsTab(QWidget):
             tr("clients.tab.headers.rc"),
         ])
         self.btn_load_more.setText(tr("clients.tab.btn_load_more"))
-        self.statement_button.setText(tr("clients.tab.btn_statement"))
         self.edit_button.setText(tr("clients.tab.btn_edit"))
         self.delete_button.setText(tr("clients.tab.btn_delete"))
         if self._initialized and (self._loaded_ids or self._total_count > 0):
