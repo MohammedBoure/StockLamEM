@@ -984,75 +984,87 @@ class BondCaisseMixin:
             cash_session_id = self._resolve_cash_session_id(cursor, cash_session_id)
             rem_due = Decimal(str(inv.get("Amount_Remaining_Credit") or "0.00")).quantize(Decimal("0.01"))
             cash_in = Decimal(str(collected_cash)).quantize(Decimal("0.01"))
-            if cash_in < rem_due:
-                raise ValueError(f"Collected COD cash ({cash_in}) is less than remaining balance ({rem_due}).")
+            if cash_in <= Decimal("0.00"):
+                raise ValueError("Le montant encaissé doit être supérieur à zéro.")
+
+            applied = min(cash_in, rem_due) if rem_due > Decimal("0.00") else Decimal("0.00")
+            new_rem = max(Decimal("0.00"), (rem_due - applied).quantize(Decimal("0.01")))
+            is_fully_paid = (new_rem <= Decimal("0.00"))
+            inv_status = "Paid" if is_fully_paid else "Partial"
+            deliv_status = "DELIVERED_PAID" if is_fully_paid else "PARTIALLY_PAID"
 
             norm_method = self._normalize_bon_payment_method(payment_method, cursor)
             if norm_method == "Cash":
                 cursor.execute(
                     """
                     UPDATE Sales_Invoices
-                    SET Status = 'Paid',
+                    SET Status = %s,
                         Amount_Paid_Cash = COALESCE(Amount_Paid_Cash, 0.00) + %s,
-                        Amount_Remaining_Credit = 0.00,
-                        Delivery_Status = 'DELIVERED_PAID'
+                        Amount_Remaining_Credit = %s,
+                        Delivery_Status = %s
                     WHERE Invoice_ID = %s
                     """,
-                    (rem_due, int(invoice_id)),
+                    (inv_status, applied, new_rem, deliv_status, int(invoice_id)),
                 )
             else:
                 cursor.execute(
                     """
                     UPDATE Sales_Invoices
-                    SET Status = 'Paid',
+                    SET Status = %s,
                         Amount_Paid_Card = COALESCE(Amount_Paid_Card, 0.00) + %s,
                         Payment_Method = %s,
-                        Amount_Remaining_Credit = 0.00,
-                        Delivery_Status = 'DELIVERED_PAID'
+                        Amount_Remaining_Credit = %s,
+                        Delivery_Status = %s
                     WHERE Invoice_ID = %s
                     """,
-                    (rem_due, norm_method, int(invoice_id)),
+                    (inv_status, applied, norm_method, new_rem, deliv_status, int(invoice_id)),
                 )
 
-            if cash_session_id and rem_due > Decimal("0.00"):
+            if cash_session_id and applied > Decimal("0.00"):
                 cursor.execute(
                     """
                     UPDATE POS_Cash_Sessions
                     SET Expected_Cash = COALESCE(Expected_Cash, 0.00) + %s
                     WHERE Cash_Session_ID = %s
                     """,
-                    (rem_due, int(cash_session_id)),
+                    (applied, int(cash_session_id)),
                 )
 
             if inv.get("Order_ID"):
                 ord_id_int = int(inv["Order_ID"])
-                cursor.execute(
-                    """
-                    SELECT
-                        COALESCE(SUM(Quantity_Ordered), 0) AS Qty_Ordered,
-                        COALESCE(SUM(Quantity_Dispatched), 0) AS Qty_Dispatched
-                    FROM Sales_Order_Lines_Theoretical
-                    WHERE Order_ID = %s
-                    """,
-                    (ord_id_int,),
-                )
-                line_tot = cursor.fetchone() or {}
-                qty_ord_tot = int(line_tot.get("Qty_Ordered") or 0)
-                qty_disp_tot = int(line_tot.get("Qty_Dispatched") or 0)
-                if qty_ord_tot <= 0 or qty_disp_tot >= qty_ord_tot:
-                    next_ord_status = "COMPLETED"
-                elif qty_disp_tot > 0:
-                    next_ord_status = "PARTIALLY_DISPATCHED"
+                if is_fully_paid:
+                    cursor.execute(
+                        """
+                        SELECT
+                            COALESCE(SUM(Quantity_Ordered), 0) AS Qty_Ordered,
+                            COALESCE(SUM(Quantity_Dispatched), 0) AS Qty_Dispatched
+                        FROM Sales_Order_Lines_Theoretical
+                        WHERE Order_ID = %s
+                        """,
+                        (ord_id_int,),
+                    )
+                    line_tot = cursor.fetchone() or {}
+                    qty_ord_tot = int(line_tot.get("Qty_Ordered") or 0)
+                    qty_disp_tot = int(line_tot.get("Qty_Dispatched") or 0)
+                    if qty_ord_tot <= 0 or qty_disp_tot >= qty_ord_tot:
+                        next_ord_status = "COMPLETED"
+                    elif qty_disp_tot > 0:
+                        next_ord_status = "PARTIALLY_DISPATCHED"
+                    else:
+                        next_ord_status = "PAID_PENDING_DISPATCH"
+                    cursor.execute(
+                        """
+                        UPDATE Sales_Orders_Theoretical
+                        SET Status = %s, Updated_At = NOW()
+                        WHERE Order_ID = %s
+                        """,
+                        (next_ord_status, ord_id_int),
+                    )
                 else:
-                    next_ord_status = "PAID_PENDING_DISPATCH"
-                cursor.execute(
-                    """
-                    UPDATE Sales_Orders_Theoretical
-                    SET Status = %s, Updated_At = NOW()
-                    WHERE Order_ID = %s
-                    """,
-                    (next_ord_status, ord_id_int),
-                )
+                    cursor.execute(
+                        "UPDATE Sales_Orders_Theoretical SET Updated_At = NOW() WHERE Order_ID = %s",
+                        (ord_id_int,),
+                    )
                 cursor.execute(
                     "SELECT Order_Number FROM Sales_Orders_Theoretical WHERE Order_ID = %s LIMIT 1",
                     (int(inv["Order_ID"]),),
@@ -1063,8 +1075,12 @@ class BondCaisseMixin:
                     order_id=int(inv["Order_ID"]),
                     order_number=o_num_row.get("Order_Number"),
                     event_type="PAYMENT_RECEIVED",
-                    new_value=f"+{rem_due} DA ({norm_method})",
-                    summary=f"Règlement COD livraison complété ({rem_due} DA)",
+                    new_value=f"+{applied} DA ({norm_method})",
+                    summary=(
+                        f"Règlement COD livraison complété ({applied} DA)"
+                        if is_fully_paid
+                        else f"Paiement partiel COD ({applied} DA, reste {new_rem} DA)"
+                    ),
                     user_id=cashier_user_id,
                 )
 
@@ -1072,7 +1088,9 @@ class BondCaisseMixin:
             return {
                 "success": True,
                 "invoice_id": int(invoice_id),
-                "settled_cod_amount": float(rem_due),
+                "settled_cod_amount": float(applied),
+                "remaining_due": float(new_rem),
+                "is_fully_paid": is_fully_paid,
                 "delivery_status": "DELIVERED_PAID",
             }
         except Exception as err:
