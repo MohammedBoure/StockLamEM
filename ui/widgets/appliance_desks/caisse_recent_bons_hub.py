@@ -1636,7 +1636,7 @@ class CaisseRecentBonsHub(QWidget):
         # 2c. Full-Width Recent Bons Table + Empty State Stack
         self.table_stack = QStackedWidget()
 
-        self.table = QTableWidget(0, 11)
+        self.table = QTableWidget(0, 10)
         self.table.setObjectName("CaisseRecentBonsTable")
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -1650,7 +1650,7 @@ class CaisseRecentBonsHub(QWidget):
         badge_del = _RecentBadgeDelegate(self.table)
         self.table.setItemDelegateForColumn(1, badge_del)
         self.table.setItemDelegateForColumn(3, badge_del)
-        self.table.setItemDelegateForColumn(9, badge_del)
+        self.table.setItemDelegateForColumn(8, badge_del)
         self.table.setStyleSheet("""
             QTableWidget#CaisseRecentBonsTable {
                 background-color: #FFFFFF;
@@ -1686,15 +1686,13 @@ class CaisseRecentBonsHub(QWidget):
         hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(4, QHeaderView.Interactive)
-        self.table.setColumnWidth(4, 175)
-        hh.setSectionResizeMode(5, QHeaderView.Stretch)
+        hh.setSectionResizeMode(4, QHeaderView.Stretch)
+        hh.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(7, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(8, QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(9, QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(10, QHeaderView.Fixed)
-        self.table.setColumnWidth(10, 148)
+        hh.setSectionResizeMode(9, QHeaderView.Fixed)
+        self.table.setColumnWidth(9, 148)
 
         self.table.itemSelectionChanged.connect(self._sync_toolbar_selection_state)
         self.table.cellDoubleClicked.connect(lambda _r, _c: self._open_unified_card_selected())
@@ -2255,44 +2253,37 @@ class CaisseRecentBonsHub(QWidget):
             it_pay_st.setData(Qt.UserRole + 1, p_code)
             self.table.setItem(row_idx, 3, it_pay_st)
 
-            # 4. Client
+            # 4. Client (products summary kept in tooltip)
+            lines = bon.get("lines") or []
             cname = str(bon.get("Client_Name") or "")
             cphone = str(bon.get("Client_Phone") or "").strip()
             clabel = f"{cname} ({cphone})" if cphone else cname
             it_cli = QTableWidgetItem(clabel)
             it_cli.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
-            it_cli.setToolTip(clabel)
+            if lines:
+                prod_lines_tip = "\n".join(
+                    f"• {ln.get('Product_Name', '')} (x{int(float(ln.get('Quantity_Ordered') or 0))})"
+                    for ln in lines
+                )
+                it_cli.setToolTip(f"{clabel}\n{prod_lines_tip}")
+            else:
+                it_cli.setToolTip(clabel)
             self.table.setItem(row_idx, 4, it_cli)
 
-            # 5. Products summary
-            lines = bon.get("lines") or []
-            if lines:
-                first_name = str(lines[0].get("Product_Name") or "").strip()
-                if first_name:
-                    prod_txt = tr("desks.caisse.recent_bons.products_summary", count=len(lines), first=first_name)
-                else:
-                    prod_txt = tr("desks.caisse.recent_bons.products_count_only", count=len(lines))
-            else:
-                prod_txt = tr("desks.caisse.recent_bons.products_none")
-            it_prod = QTableWidgetItem(prod_txt)
-            it_prod.setForeground(QColor("#334155" if lines else "#94A3B8"))
-            it_prod.setToolTip("\n".join(f"• {ln.get('Product_Name', '')} (x{int(float(ln.get('Quantity_Ordered') or 0))})" for ln in lines))
-            self.table.setItem(row_idx, 5, it_prod)
-
-            # 6. Total TTC
+            # 5. Total TTC
             it_tot = QTableWidgetItem(_fmt_money_rtl(tot, "DA"))
             it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_tot.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
-            self.table.setItem(row_idx, 6, it_tot)
+            self.table.setItem(row_idx, 5, it_tot)
 
-            # 7. Paid
+            # 6. Paid
             it_paid = QTableWidgetItem(_fmt_money_rtl(paid, "DA"))
             it_paid.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_paid.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
             it_paid.setForeground(QColor("#16A34A" if paid > 0.01 else "#94A3B8"))
-            self.table.setItem(row_idx, 7, it_paid)
+            self.table.setItem(row_idx, 6, it_paid)
 
-            # 8. Solde (Reste / Surplus)
+            # 7. Solde (Reste / Surplus)
             if surplus > 0.01:
                 it_rem = QTableWidgetItem(f"+{_fmt_money_rtl(surplus, 'DA')}")
                 it_rem.setForeground(QColor("#1D4ED8"))
@@ -2301,9 +2292,9 @@ class CaisseRecentBonsHub(QWidget):
                 it_rem.setForeground(QColor("#DC2626" if rem > 0.01 else "#64748B"))
             it_rem.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_rem.setFont(QFont("Segoe UI", 9, QFont.Bold))
-            self.table.setItem(row_idx, 8, it_rem)
+            self.table.setItem(row_idx, 7, it_rem)
 
-            # 9. Stock Status pill
+            # 8. Stock Status pill
             raw_st = str(bon.get("Status") or "CONFIRMED_PENDING_PAYMENT").upper()
             q_ord = int(bon.get("Qty_Ordered_Total") or sum(int(ln.get("Quantity_Ordered") or 0) for ln in lines))
             q_disp = int(bon.get("Qty_Dispatched_Total") or sum(int(ln.get("Quantity_Dispatched") or 0) for ln in lines))
@@ -2318,7 +2309,7 @@ class CaisseRecentBonsHub(QWidget):
                 st_code = "STOCK_PENDING"
             it_st = QTableWidgetItem(st_lbl)
             it_st.setData(Qt.UserRole + 1, st_code)
-            self.table.setItem(row_idx, 9, it_st)
+            self.table.setItem(row_idx, 8, it_st)
 
             # 9. Single unified Actions button opening all possible operations for this bon
             act_box = QWidget()
@@ -2356,7 +2347,7 @@ class CaisseRecentBonsHub(QWidget):
             btn_act.clicked.connect(lambda _=False, b=bon, btn=btn_act: self._open_bon_actions_menu(b, btn))
             a_lay.addWidget(btn_act)
 
-            self.table.setCellWidget(row_idx, 10, act_box)
+            self.table.setCellWidget(row_idx, 9, act_box)
 
         shown_tot = sum(float(b.get("Total_Amount_TTC") or 0.0) for b in self._filtered_bons)
         self.lbl_footer.setText(
@@ -2721,7 +2712,6 @@ class CaisseRecentBonsHub(QWidget):
             tr("desks.caisse.recent_bons.headers.date"),
             tr("desks.caisse.unified.col_pay_status"),
             tr("desks.caisse.recent_bons.headers.client"),
-            tr("desks.caisse.recent_bons.headers.products"),
             tr("desks.caisse.recent_bons.headers.total"),
             tr("desks.caisse.recent_bons.headers.paid"),
             tr("desks.caisse.unified.col_balance"),
