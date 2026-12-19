@@ -1091,7 +1091,7 @@ class BondCaisseMixin:
                 "settled_cod_amount": float(applied),
                 "remaining_due": float(new_rem),
                 "is_fully_paid": is_fully_paid,
-                "delivery_status": "DELIVERED_PAID",
+                "delivery_status": deliv_status,
             }
         except Exception as err:
             conn.rollback()
