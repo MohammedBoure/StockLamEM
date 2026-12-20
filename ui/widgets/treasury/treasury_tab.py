@@ -1526,6 +1526,25 @@ class TreasuryTab(QWidget):
             return
         code = str(movement.get("movement_code") or f"#{mov_id}")
         amt = float(movement.get("amount") or 0.0)
+
+        from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=str(movement.get("label") or movement.get("category") or code),
+            requested_amount=amt,
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="Autorisation Administrateur — Annulation Trésorerie",
+            header_title="Validation Administrateur Requise (Annulation mouvement caisse)",
+            amount_label="Montant mouvement :",
+            confirm_text="Autoriser l’annulation",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        authorized_uid = int(getattr(modal, "admin_user_id", None) or 0)
+
         reply = QMessageBox.question(
             self,
             tr("treasury.msg_cancel_title"),
@@ -1536,7 +1555,7 @@ class TreasuryTab(QWidget):
         if reply != QMessageBox.Yes:
             return
         try:
-            uid = int(self.current_user.get("User_ID") or 1) if isinstance(self.current_user, dict) else 1
+            uid = authorized_uid or (int(self.current_user.get("User_ID") or 1) if isinstance(self.current_user, dict) else 1)
             self._treasury_mgr.cancel_manual_movement(int(mov_id), user_id=uid)
             self.refresh_data()
             self.movementRecorded.emit()

@@ -981,7 +981,24 @@ class BonPaymentsManageDialog(QDialog):
         new_method = str(self.edit_method.currentData() or self.edit_method.currentText() or "Cash")
         new_date = self.edit_date.date().toString("yyyy-MM-dd")
         new_notes = self.edit_notes.text().strip()
-        uid = int(self.current_user.get("User_ID") or 1)
+
+        from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=str(self._bon_summary.get("Client_Name") or ""),
+            requested_amount=float(new_amt),
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="Autorisation Administrateur — Modification de paiement",
+            header_title="Validation Administrateur Requise (Modification de paiement)",
+            amount_label="Nouveau montant :",
+            confirm_text="Autoriser la modification",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        uid = int(getattr(modal, "admin_user_id", None) or self.current_user.get("User_ID") or 1)
 
         try:
             self._bonds_mgr.update_bon_payment(
@@ -1003,6 +1020,24 @@ class BonPaymentsManageDialog(QDialog):
     def _delete_payment(self, payment_id: int) -> None:
         if self._bonds_mgr is None:
             return
+        from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=str(self._bon_summary.get("Client_Name") or ""),
+            requested_amount=float(self._bon_summary.get("Total_Paid") or 0.0),
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="Autorisation Administrateur — Suppression de paiement",
+            header_title="Validation Administrateur Requise (Suppression d’encaissement)",
+            amount_label="Total encaissé :",
+            confirm_text="Autoriser la suppression",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        authorized_uid = int(getattr(modal, "admin_user_id", None) or 0)
+
         confirm = QMessageBox.question(
             self,
             tr("versement.manage_dialog.msg_confirm_title"),
@@ -1011,7 +1046,7 @@ class BonPaymentsManageDialog(QDialog):
         )
         if confirm != QMessageBox.Yes:
             return
-        uid = int(self.current_user.get("User_ID") or 1)
+        uid = authorized_uid or int(self.current_user.get("User_ID") or 1)
         try:
             self._bonds_mgr.delete_bon_payment(self.order_id, int(payment_id), user_id=uid)
             self.has_changes = True

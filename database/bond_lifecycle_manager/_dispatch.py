@@ -1938,6 +1938,11 @@ class BondDispatchMixin:
             if not order:
                 raise ValueError(f"Bon #{order_id} introuvable.")
             order_num = str(order.get("Order_Number") or f"#{order_id}")
+            st_up = str(order.get("Status") or "").upper()
+            if st_up not in ("COMPLETED", "DISPATCHED_PENDING_COD"):
+                raise ValueError(
+                    f"Impossible de marquer le bon {order_num} comme délivré : la marchandise n'a pas encore quitté le magasin ({st_up})."
+                )
 
             disp_dt = parsed_dt.strftime("%d/%m/%Y %H:%M")
             parts = [f"[DÉLIVRÉ] Livré manuellement le {disp_dt}"]
@@ -1980,6 +1985,69 @@ class BondDispatchMixin:
         except Exception as err:
             conn.rollback()
             logger.error(f"Error marking delivery delivered for order #{order_id}: {err}")
+            raise
+        finally:
+            cursor.close()
+            if hasattr(self.db, "get_raw_connection"):
+                conn.close()
+
+    def set_bring_up_to_shop(
+        self,
+        order_id: int,
+        enabled: bool = True,
+        user_id: int = 1,
+    ) -> Dict[str, Any]:
+        """Flag/unflag a bon so the downstairs warehouse brings it up to the shop."""
+        tag = "[MONTER_MAGASIN]"
+        actor_uid = int(user_id or 1)
+        conn = self._get_connection()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            if hasattr(self, "_ensure_delivery_details_schema"):
+                self._ensure_delivery_details_schema(cursor)
+            self._safe_start_transaction(conn)
+            cursor.execute(
+                """
+                SELECT Order_ID, Order_Number, Delivery_Notes
+                FROM Sales_Orders_Theoretical
+                WHERE Order_ID = %s
+                FOR UPDATE
+                """,
+                (int(order_id),),
+            )
+            order = cursor.fetchone()
+            if not order:
+                raise ValueError(f"Bon #{order_id} introuvable.")
+            order_num = str(order.get("Order_Number") or f"#{order_id}")
+            existing = str(order.get("Delivery_Notes") or "").strip()
+            lines = [ln.strip() for ln in existing.splitlines() if ln.strip() and tag not in ln]
+            if enabled:
+                lines.append(tag)
+            merged = "\n".join(lines).strip()
+            cursor.execute(
+                """
+                UPDATE Sales_Orders_Theoretical
+                SET Delivery_Notes = %s,
+                    Updated_At = NOW()
+                WHERE Order_ID = %s
+                """,
+                (merged or None, int(order_id)),
+            )
+            self.log_bon_event(
+                cursor,
+                order_id=int(order_id),
+                order_number=order_num,
+                event_type="BRING_UP_FLAGGED" if enabled else "BRING_UP_CLEARED",
+                old_value="YES" if (tag in existing) else "NO",
+                new_value="YES" if enabled else "NO",
+                summary="À monter au magasin (du sous-sol)" if enabled else "Retiré de 'À monter au magasin'",
+                user_id=actor_uid,
+            )
+            conn.commit()
+            return {"success": True, "order_id": int(order_id), "bring_up": bool(enabled)}
+        except Exception as err:
+            conn.rollback()
+            logger.error(f"Error setting bring-up flag for order #{order_id}: {err}")
             raise
         finally:
             cursor.close()

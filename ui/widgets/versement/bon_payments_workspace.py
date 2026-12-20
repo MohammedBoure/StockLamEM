@@ -467,74 +467,6 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self._tb_lay.addLayout(chips_row)
         tb_outer.addLayout(self._tb_lay)
 
-        if self.bond_type == "ALL":
-            type_chips_row = QHBoxLayout()
-            type_chips_row.setContentsMargins(0, 0, 0, 0)
-            type_chips_row.setSpacing(6)
-            self.lbl_bon_type_filter = QLabel(tr("desks.caisse.unified.lbl_bon_type"))
-            self.lbl_bon_type_filter.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #475569;")
-            type_chips_row.addWidget(self.lbl_bon_type_filter)
-
-            self._type_filter_group = QButtonGroup(self)
-            self._type_filter_group.setExclusive(True)
-            self._type_filter_btns: Dict[str, QPushButton] = {}
-            for idx, t_key in enumerate(("ALL",) + BON_TYPE_ORDER_ALL):
-                t_btn = QPushButton()
-                t_btn.setObjectName(f"BonsTypeChip_{t_key}")
-                t_btn.setCheckable(True)
-                t_btn.setChecked(t_key == "ALL")
-                t_btn.setCursor(Qt.PointingHandCursor)
-                t_btn.setFixedHeight(28)
-                t_btn.setProperty("bond_type_key", t_key)
-                if t_key in BON_TYPE_PILL_COLORS:
-                    fill_hex, fg_hex, bc_hex, accent_hex = BON_TYPE_PILL_COLORS[t_key]
-                    t_btn.setToolTip(tr(f"desks.caisse.bond_types.{t_key}", default=BON_TYPE_CODES[t_key]))
-                    t_btn.setStyleSheet(
-                        f"""
-                        QPushButton {{
-                            background-color: #FFFFFF;
-                            color: {fg_hex};
-                            border: 1px solid {bc_hex};
-                            border-radius: 14px;
-                            padding: 0 12px;
-                            font-size: 11.5px;
-                            font-weight: 800;
-                        }}
-                        QPushButton:hover:!checked {{ background-color: {fill_hex}; }}
-                        QPushButton:checked {{
-                            background-color: {accent_hex};
-                            color: #FFFFFF;
-                            border-color: {accent_hex};
-                        }}
-                        """
-                    )
-                else:
-                    t_btn.setStyleSheet(
-                        """
-                        QPushButton {
-                            background-color: #F8FAFC;
-                            color: #475569;
-                            border: 1px solid #CBD5E1;
-                            border-radius: 14px;
-                            padding: 0 12px;
-                            font-size: 11.5px;
-                            font-weight: 700;
-                        }
-                        QPushButton:hover:!checked { background-color: #F1F5F9; color: #0F172A; }
-                        QPushButton:checked {
-                            background-color: #0E7471;
-                            color: #FFFFFF;
-                            border-color: #0E7471;
-                        }
-                        """
-                    )
-                self._type_filter_group.addButton(t_btn, idx)
-                self._type_filter_btns[t_key] = t_btn
-                type_chips_row.addWidget(t_btn)
-            self._type_filter_group.buttonClicked.connect(self._on_type_filter_clicked)
-            type_chips_row.addStretch(1)
-            tb_outer.addLayout(type_chips_row)
-
         date_row = QHBoxLayout()
         date_row.setContentsMargins(0, 0, 0, 0)
         date_row.setSpacing(6)
@@ -1088,11 +1020,6 @@ class BonPaymentsWorkspaceWidget(QWidget):
                     paid = float(bon.get("Total_Paid") or 0.0)
                     tot = float(bon.get("Total_Amount_TTC") or 0.0)
                     state = "SURPLUS" if (paid - tot) > 0.01 else ("PAID" if rem <= 0.01 else ("PARTIAL" if paid > 0.01 else "UNPAID"))
-
-            if self.bond_type == "ALL" and self._active_type_filter != "ALL":
-                b_type_val = str(bon.get("Bond_Type") or "BON_C").upper()
-                if b_type_val != self._active_type_filter:
-                    continue
 
             btype = str(bon.get("Bond_Type") or "").strip().upper()
             if sf == "CANCELLED":

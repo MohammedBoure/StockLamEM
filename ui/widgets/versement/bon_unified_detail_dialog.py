@@ -1089,7 +1089,28 @@ class BonUnifiedDetailDialog(QDialog):
         bond_type = "BON_LIVRAISON" if is_deliv else str(self._order_full.get("Bond_Type") or "BON_C")
         if not is_deliv and bond_type == "BON_LIVRAISON":
             bond_type = "BON_C"
-        uid = int(self.current_user.get("User_ID") or 1)
+
+        new_total_ttc = sum(
+            float(ln.get("unit_price_ttc") or 0.0) * int(ln.get("quantity") or 0)
+            for ln in self._bon_lines
+        )
+        from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=str(self._order_full.get("Client_Name") or ""),
+            requested_amount=new_total_ttc,
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="Autorisation Administrateur — Modification produits/prix",
+            header_title="Validation Administrateur Requise (Modification du Bon)",
+            amount_label="Nouveau Total TTC :",
+            confirm_text="Autoriser la modification",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        uid = int(getattr(modal, "admin_user_id", None) or self.current_user.get("User_ID") or 1)
 
         items_payload = [
             {
@@ -1202,6 +1223,25 @@ class BonUnifiedDetailDialog(QDialog):
         default_amt = surplus if surplus > 0.01 else self._total_paid
         if default_amt <= 0.01:
             return
+
+        from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=str(self._order_full.get("Client_Name") or ""),
+            requested_amount=default_amt,
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="Autorisation Administrateur — Retour / Remboursement d’argent",
+            header_title="Validation Administrateur Requise (Remboursement / Avoir)",
+            amount_label="Montant concerné :",
+            confirm_text="Autoriser l’opération",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        authorized_uid = int(getattr(modal, "admin_user_id", None) or 0)
+
         amt_val, ok = QInputDialog.getDouble(
             self,
             tr("desks.caisse.unified.btn_refund_caisse") if action == "REFUND_CAISSE" else tr("desks.caisse.unified.btn_to_avoir"),
@@ -1213,7 +1253,7 @@ class BonUnifiedDetailDialog(QDialog):
         )
         if not ok or amt_val <= 0.0:
             return
-        uid = int(self.current_user.get("User_ID") or 1)
+        uid = authorized_uid or int(self.current_user.get("User_ID") or 1)
         try:
             self._bonds_mgr.record_bon_money_adjustment(
                 order_id=self.order_id,
@@ -1329,7 +1369,25 @@ class BonUnifiedDetailDialog(QDialog):
     def _delete_bon(self) -> None:
         if self.read_only or not self._bonds_mgr:
             return
-        uid = int(self.current_user.get("User_ID") or 1)
+
+        from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+        tot_amt = float(self._order_full.get("Total_Amount_TTC") or self._total_paid or 0.0)
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=str(self._order_full.get("Client_Name") or ""),
+            requested_amount=self._total_paid if self._total_paid > 0.01 else tot_amt,
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="Autorisation Administrateur — Suppression / Annulation de Bon",
+            header_title="Validation Administrateur Requise (Annulation / Suppression de Bon)",
+            amount_label="Montant encaissé :" if self._total_paid > 0.01 else "Montant du Bon :",
+            confirm_text="Autoriser l’annulation",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        uid = int(getattr(modal, "admin_user_id", None) or self.current_user.get("User_ID") or 1)
         money_action = "NONE"
         reason = ""
         return_condition = "GOOD"

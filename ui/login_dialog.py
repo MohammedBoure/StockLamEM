@@ -13,10 +13,10 @@ class SessionManager:
 
     @staticmethod
     def save_session(username, password):
-        """حفظ بيانات الدخول محلياً"""
-        data = {"username": username, "password": password}
+        """حفظ اسم المستخدم فقط محلياً (دون تخزين كلمة المرور بنص صريح)"""
+        data = {"username": username}
         try:
-            with open(SessionManager.SESSION_FILE, 'w') as f:
+            with open(SessionManager.SESSION_FILE, 'w', encoding='utf-8') as f:
                 json.dump(data, f)
         except Exception as e:
             print(f"Erreur sauvegarde session: {e}")

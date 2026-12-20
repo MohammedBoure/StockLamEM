@@ -877,6 +877,24 @@ class DechargesTab(QWidget):
             self.refresh_data()
 
     def _cancel_decharge(self, decharge_id: int, code: str) -> None:
+        from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=f"Décharge {code}",
+            requested_amount=0.0,
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="Autorisation Administrateur — Annulation Décharge",
+            header_title="Validation Administrateur Requise (Annulation de décharge)",
+            amount_label="Montant :",
+            confirm_text="Autoriser l’annulation",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        authorized_uid = int(getattr(modal, "admin_user_id", None) or 0)
+
         ans = QMessageBox.question(
             self,
             tr("decharges.msg_cancel_title"),
@@ -885,6 +903,6 @@ class DechargesTab(QWidget):
             QMessageBox.No,
         )
         if ans == QMessageBox.Yes:
-            uid = int(self.current_user.get("User_ID") or 1) if isinstance(self.current_user, dict) else 1
+            uid = authorized_uid or (int(self.current_user.get("User_ID") or 1) if isinstance(self.current_user, dict) else 1)
             if self._mgr.cancel_decharge(decharge_id, user_id=uid):
                 self.refresh_data()

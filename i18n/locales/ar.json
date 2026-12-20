@@ -4223,7 +4223,13 @@
       "admin_auth_cancel_title": "موافقة المشرف — إلغاء الخروج وإرجاع السلعة",
       "admin_auth_cancel_header": "موافقة الأدمن مطلوبة (إلغاء وإرجاع للمخزن)",
       "admin_auth_cancel_confirm": "السماح بالإلغاء",
-      "delivered_dialog_title": "تأكيد التسليم — {order_num}"
+      "delivered_dialog_title": "تأكيد التسليم — {order_num}",
+      "type_bring_up": "⬆ طلع للمحل ({count})",
+      "badge_bring_up": "⬆ طلع للمحل",
+      "badge_bring_up_tip": "سلعة خفيفة يجب إخراجها من المخزن السفلي ورفعها إلى المحل للزبون",
+      "chk_sound_basement": "🔊 تنبيه صوتي (المخزن السفلي)",
+      "chk_sound_basement_tip": "تفعيل/إيقاف التنبيه الصوتي كل 30 ثانية على هذا الجهاز فقط (إعداد محلي خاص بكل حاسوب)",
+      "delivered_not_dispatched_err": "لا يمكن تأكيد التسليم: السلعة لم تخرج من المخزن بعد."
     },
     "dispatch_scan": {
       "window_title": "إخراج المخزن — {order_num}",
@@ -4702,7 +4708,9 @@
         "mode_chip_BON_CREDIT_tip": "تحويل وتأكيد كـ دفع بالآجل (CR)",
         "converted_from_tag": "محول من {orig}",
         "type_filter_all": "الكل ({count})",
-        "type_chip_fmt": "{code} ({count})"
+        "type_chip_fmt": "{code} ({count})",
+        "chk_bring_up": "⬆ يُطلع للمحل (من المخزن السفلي)",
+        "chk_bring_up_tip": "يرسل تنبيهاً صوتياً وشارة واضحة للمكلف بالمخزن لرفع السلعة إلى المحل"
       },
       "recent_bons": {
         "card_bon_c_title": "سندات دفع كامل (PC)",

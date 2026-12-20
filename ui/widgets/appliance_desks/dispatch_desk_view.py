@@ -94,6 +94,12 @@ class DispatchDeskWidget(QWidget):
         get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_dispatch_queue()
 
+        # Repeat loud sound reminder every 30s only on basement Sortie Magasin PC
+        self._bring_up_reminder_timer = QTimer(self)
+        self._bring_up_reminder_timer.setInterval(30_000)
+        self._bring_up_reminder_timer.timeout.connect(self._check_bring_up_reminder)
+        self._bring_up_reminder_timer.start()
+
     def showEvent(self, event) -> None:
         super().showEvent(event)
         QTimer.singleShot(0, self._focus_primary_input)
@@ -189,6 +195,26 @@ class DispatchDeskWidget(QWidget):
         )
         top_row.addWidget(self.lbl_status)
 
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QCheckBox
+        self._sound_settings = QSettings("StockLam", "DispatchDesk")
+        sound_enabled = self._sound_settings.value("bring_up_sound_enabled", True, type=bool)
+        self.chk_bring_up_sound = QCheckBox(tr("desks.dispatch.chk_sound_basement"))
+        self.chk_bring_up_sound.setObjectName("ChkDispatchBringUpSound")
+        self.chk_bring_up_sound.setChecked(bool(sound_enabled))
+        self.chk_bring_up_sound.setCursor(Qt.PointingHandCursor)
+        self.chk_bring_up_sound.setFixedHeight(32)
+        self.chk_bring_up_sound.setToolTip(tr("desks.dispatch.chk_sound_basement_tip"))
+        self.chk_bring_up_sound.setStyleSheet(
+            "QCheckBox#ChkDispatchBringUpSound { background:#F5F3FF; color:#6D28D9; "
+            "border:1px solid #C4B5FD; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:700; }"
+            "QCheckBox#ChkDispatchBringUpSound:checked { background:#EDE9FE; border-color:#6D28D9; }"
+        )
+        self.chk_bring_up_sound.toggled.connect(
+            lambda checked: self._sound_settings.setValue("bring_up_sound_enabled", bool(checked))
+        )
+        top_row.addWidget(self.chk_bring_up_sound)
+
         self.btn_refresh = QPushButton()
         self.btn_refresh.setIcon(get_duotone_icon("refresh", 16))
         self.btn_refresh.setIconSize(QSize(16, 16))
@@ -212,17 +238,27 @@ class DispatchDeskWidget(QWidget):
         self.btn_filter_pc = QPushButton()
         self.btn_filter_pl = QPushButton()
         self.btn_filter_cr = QPushButton()
+        self.btn_filter_bring_up = QPushButton()
 
         for btn, code in [
             (self.btn_filter_all, "ALL"),
             (self.btn_filter_pc, "PC"),
             (self.btn_filter_pl, "PL"),
             (self.btn_filter_cr, "CR"),
+            (self.btn_filter_bring_up, "BRING_UP"),
         ]:
             btn.setCheckable(True)
             btn.setFixedHeight(32)
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setStyleSheet(FILTER_CHIP_QSS)
+            if code == "BRING_UP":
+                btn.setStyleSheet(
+                    "QPushButton { background:#F5F3FF; color:#6D28D9; border:1.5px solid #C4B5FD; "
+                    "border-radius:16px; padding:0 12px; font-size:12px; font-weight:800; }"
+                    "QPushButton:checked { background:#6D28D9; color:#FFFFFF; border-color:#5B21B6; }"
+                    "QPushButton:hover:!checked { background:#EDE9FE; }"
+                )
+            else:
+                btn.setStyleSheet(FILTER_CHIP_QSS)
             btn.setProperty("filter_code", code)
             self._type_filter_group.addButton(btn)
             f_layout.addWidget(btn)
@@ -391,8 +427,63 @@ class DispatchDeskWidget(QWidget):
             o for o in orders
             if str(o.get("Bond_Type") or "").upper() != "BON_VERSEMENT"
         ]
+        current_bring_up_ids = {
+            int(o.get("Order_ID"))
+            for o in self._all_dispatch_orders
+            if (
+                o.get("Order_ID")
+                and not self._is_order_completed(o)
+                and self._order_short_type(o) == "PC"
+                and self._is_bring_up_order(o)
+            )
+        }
+        seen_ids = getattr(self, "_seen_bring_up_ids", None)
+        if seen_ids is None:
+            self._seen_bring_up_ids = set(current_bring_up_ids)
+        else:
+            new_ids = current_bring_up_ids - seen_ids
+            self._seen_bring_up_ids = set(current_bring_up_ids)
+            if new_ids and self.isVisible() and self._is_bring_up_sound_enabled():
+                self._play_bring_up_chime()
         self._update_filter_counts()
         self._apply_order_filters()
+
+    def _is_bring_up_sound_enabled(self) -> bool:
+        chk = getattr(self, "chk_bring_up_sound", None)
+        return bool(chk.isChecked()) if chk is not None else True
+
+    def _check_bring_up_reminder(self) -> None:
+        if not self.isVisible() or not self._is_bring_up_sound_enabled():
+            return
+        has_pending_up = any(
+            not self._is_order_completed(o)
+            and self._order_short_type(o) == "PC"
+            and self._is_bring_up_order(o)
+            for o in self._all_dispatch_orders
+        )
+        if has_pending_up:
+            self._play_bring_up_chime()
+
+    @staticmethod
+    def _is_bring_up_order(order: Dict[str, Any]) -> bool:
+        return "[MONTER_MAGASIN]" in str(order.get("Delivery_Notes") or "")
+
+    @staticmethod
+    def _play_bring_up_chime() -> None:
+        import threading
+        def _beep() -> None:
+            try:
+                import winsound
+                winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
+                for freq, dur in ((1200, 220), (1600, 260), (1200, 220), (1800, 360)):
+                    winsound.Beep(freq, dur)
+            except Exception:
+                try:
+                    from PySide6.QtWidgets import QApplication
+                    QApplication.beep()
+                except Exception:
+                    pass
+        threading.Thread(target=_beep, daemon=True).start()
 
     @staticmethod
     def _order_short_type(order: Dict[str, Any]) -> str:
@@ -428,10 +519,17 @@ class DispatchDeskWidget(QWidget):
         pc_cnt = sum(1 for o in orders if self._order_short_type(o) == "PC")
         pl_cnt = sum(1 for o in orders if self._order_short_type(o) == "PL")
         cr_cnt = sum(1 for o in orders if self._order_short_type(o) == "CR")
+        up_cnt = sum(
+            1
+            for o in orders
+            if self._order_short_type(o) == "PC" and self._is_bring_up_order(o)
+        )
         self.btn_filter_all.setText(tr("desks.dispatch.type_all", count=len(orders)))
         self.btn_filter_pc.setText(tr("desks.dispatch.type_pc", count=pc_cnt))
         self.btn_filter_pl.setText(tr("desks.dispatch.type_pl", count=pl_cnt))
         self.btn_filter_cr.setText(tr("desks.dispatch.type_cr", count=cr_cnt))
+        if hasattr(self, "btn_filter_bring_up"):
+            self.btn_filter_bring_up.setText(tr("desks.dispatch.type_bring_up", count=up_cnt))
 
     def _apply_order_filters(self) -> None:
         orders = self._all_dispatch_orders
@@ -455,7 +553,10 @@ class DispatchDeskWidget(QWidget):
                 continue
 
             short_t = self._order_short_type(o)
-            if type_code != "ALL" and short_t != type_code:
+            if type_code == "BRING_UP":
+                if not (short_t == "PC" and self._is_bring_up_order(o)):
+                    continue
+            elif type_code != "ALL" and short_t != type_code:
                 continue
 
             if q:
@@ -571,7 +672,11 @@ class DispatchDeskWidget(QWidget):
             d_addr = str(order.get("Delivery_Address") or "").strip()
             d_phone = str(order.get("Delivery_Phone") or "").strip()
             d_notes = str(order.get("Delivery_Notes") or "").strip()
-            if d_mode == "WITH_DELIVERY":
+            if self._is_bring_up_order(order):
+                deliv_short = tr("desks.dispatch.badge_bring_up")
+                deliv_tip = tr("desks.dispatch.badge_bring_up_tip")
+                deliv_color = "#6D28D9"
+            elif d_mode == "WITH_DELIVERY":
                 payer_lbl = tr("desks.order.delivery_payer_magasin") if d_payer == "MAGASIN" else tr("desks.order.delivery_payer_client")
                 sched_lbl = (
                     tr("desks.order.delivery_on_call_short")
@@ -689,22 +794,23 @@ class DispatchDeskWidget(QWidget):
                 )
                 cell_lay.addWidget(btn_resched)
 
-                btn_deliv_done = QPushButton(tr("desks.dispatch.mode_delivered"))
-                btn_deliv_done.setObjectName("BtnDispatchDelivered")
-                btn_deliv_done.setIcon(qta.icon("fa5s.check-double", color="#047857"))
-                btn_deliv_done.setIconSize(QSize(13, 13))
-                btn_deliv_done.setFixedHeight(32)
-                btn_deliv_done.setCursor(Qt.PointingHandCursor)
-                btn_deliv_done.setToolTip(tr("desks.dispatch.delivered_manual_hint"))
-                btn_deliv_done.setStyleSheet(
-                    "QPushButton#BtnDispatchDelivered { background:#ECFDF5; color:#047857; "
-                    "border:1px solid #6EE7B7; border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
-                    "QPushButton#BtnDispatchDelivered:hover { background:#D1FAE5; border-color:#059669; }"
-                )
-                btn_deliv_done.clicked.connect(
-                    lambda _=False, o=order, comp=is_comp: self._mark_delivery_delivered(o, is_completed=comp)
-                )
-                cell_lay.addWidget(btn_deliv_done)
+                if is_comp:
+                    btn_deliv_done = QPushButton(tr("desks.dispatch.mode_delivered"))
+                    btn_deliv_done.setObjectName("BtnDispatchDelivered")
+                    btn_deliv_done.setIcon(qta.icon("fa5s.check-double", color="#047857"))
+                    btn_deliv_done.setIconSize(QSize(13, 13))
+                    btn_deliv_done.setFixedHeight(32)
+                    btn_deliv_done.setCursor(Qt.PointingHandCursor)
+                    btn_deliv_done.setToolTip(tr("desks.dispatch.delivered_manual_hint"))
+                    btn_deliv_done.setStyleSheet(
+                        "QPushButton#BtnDispatchDelivered { background:#ECFDF5; color:#047857; "
+                        "border:1px solid #6EE7B7; border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
+                        "QPushButton#BtnDispatchDelivered:hover { background:#D1FAE5; border-color:#059669; }"
+                    )
+                    btn_deliv_done.clicked.connect(
+                        lambda _=False, o=order, comp=is_comp: self._mark_delivery_delivered(o, is_completed=comp)
+                    )
+                    cell_lay.addWidget(btn_deliv_done)
 
             btn_open = QPushButton(tr("desks.dispatch.btn_view_pdf") if is_comp else tr("desks.dispatch.btn_scan_bon"))
             btn_open.setIcon(get_duotone_icon("print" if is_comp else "barcode_scan_white", 15))
@@ -838,34 +944,18 @@ class DispatchDeskWidget(QWidget):
             QMessageBox.warning(self, tr("common.error"), str(err))
 
     def _mark_delivery_delivered(self, order: Dict[str, Any], is_completed: bool = False) -> None:
-        """Standalone button handler to manually confirm delivery (Délivré)."""
+        """Standalone button handler to manually confirm delivery (Délivré) — ONLY after exit."""
         order_id = order.get("Order_ID")
         if not order_id:
             return
+        if not is_completed:
+            QMessageBox.warning(
+                self,
+                tr("common.error"),
+                tr("desks.dispatch.delivered_not_dispatched_err"),
+            )
+            return
         self._last_interacted_order_id = int(order_id)
-        authorized_admin_id = None
-        if is_completed:
-            from PySide6.QtWidgets import QDialog
-            from .cashier_desk_view import AdminAuthModal
-
-            modal = AdminAuthModal(
-                data_manager=self.data_manager,
-                client_name=str(order.get("Client_Name") or ""),
-                requested_amount=float(order.get("Total_Amount_TTC") or 0.0),
-                credit_limit=0.0,
-                prior_debt=0.0,
-                parent=self,
-                window_title=tr("desks.dispatch.admin_auth_modify_title"),
-                header_title=tr("desks.dispatch.admin_auth_modify_header"),
-                amount_label=tr("desks.dispatch.admin_auth_amount_label"),
-                confirm_text=tr("desks.dispatch.delivered_confirm"),
-                show_credit_limit=False,
-            )
-            if modal.exec() != QDialog.Accepted:
-                return
-            authorized_admin_id = getattr(modal, "admin_user_id", None) or getattr(
-                modal, "authorized_admin_id", None
-            )
 
         dlg = RescheduleDeliveryDialog(
             order,
@@ -882,8 +972,7 @@ class DispatchDeskWidget(QWidget):
         p = dlg.result_payload
         try:
             uid = int(
-                authorized_admin_id
-                or (getattr(self.data_manager, "current_user", None) or {}).get("User_ID")
+                (getattr(self.data_manager, "current_user", None) or {}).get("User_ID")
                 or 1
             )
             res = self.data_manager.bonds.mark_delivery_delivered(
@@ -1090,6 +1179,27 @@ class DispatchDeskWidget(QWidget):
                     for st in dlg._line_states
                     for c in st.get("scanned_codes", [])
                 ]
+                # Auto-mark as Délivré when a PC 'À monter au magasin' item is scanned out
+                # (the client takes the item immediately from the shop upstairs).
+                if (
+                    self._order_short_type(order_data) == "PC"
+                    and self._is_bring_up_order(order_data)
+                    and order_data.get("Order_ID")
+                    and self.data_manager
+                    and hasattr(self.data_manager, "bonds")
+                    and hasattr(self.data_manager.bonds, "mark_delivery_delivered")
+                ):
+                    try:
+                        from datetime import datetime
+                        uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+                        self.data_manager.bonds.mark_delivery_delivered(
+                            order_id=int(order_data["Order_ID"]),
+                            delivered_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                            notes="Remis directement au client au magasin (auto sortie)",
+                            user_id=uid,
+                        )
+                    except Exception as auto_err:
+                        logger.warning(f"Auto-deliver skipped for bring-up bon {ord_num}: {auto_err}")
                 self.stockDispatched.emit(ord_num, codes)
                 self.refresh_dispatch_queue()
             elif getattr(dlg, "transporter_updated", False):

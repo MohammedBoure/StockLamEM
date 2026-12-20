@@ -501,9 +501,25 @@ class BonRetourDialog(QDialog):
                 tr("desks.caisse.bon_retour.msg_missing_body"),
             )
             return
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=str((self._serial_detected or {}).get("client") or f"Client #{self.spn_client.value()}"),
+            requested_amount=float(self.spn_val.value()),
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="Autorisation Administrateur — Bon de Retour",
+            header_title="Validation Administrateur Requise (Retour Produit & Avoir)",
+            amount_label="Valeur de retour :",
+            confirm_text="Autoriser le retour",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        authorized_uid = int(getattr(modal, "admin_user_id", None) or 0)
         try:
             if self.data_manager and hasattr(self.data_manager, "bonds"):
-                uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+                uid = authorized_uid or int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
                 self.result_data = self.data_manager.bonds.process_bon_retour(
                     original_invoice_id=self.spn_inv.value(),
                     client_id=self.spn_client.value(),
@@ -2312,6 +2328,31 @@ class CashierDeskWidget(QWidget):
         bm_outer.addLayout(bm_row)
         f_layout.addWidget(self.bon_mode_strip)
 
+        # 2e-bis. Toggle: light item to bring up from basement warehouse to shop
+        self.chk_bring_up = QCheckBox()
+        self.chk_bring_up.setObjectName("ChkCaisseBringUp")
+        self.chk_bring_up.setCursor(Qt.PointingHandCursor)
+        self.chk_bring_up.setFixedHeight(36)
+        self.chk_bring_up.setStyleSheet(
+            """
+            QCheckBox#ChkCaisseBringUp {
+                background-color: #F5F3FF;
+                border: 1.5px solid #C4B5FD;
+                border-radius: 8px;
+                padding: 4px 12px;
+                font-size: 12.5px;
+                font-weight: 800;
+                color: #6D28D9;
+            }
+            QCheckBox#ChkCaisseBringUp:checked {
+                background-color: #6D28D9;
+                border-color: #5B21B6;
+                color: #FFFFFF;
+            }
+            """
+        )
+        f_layout.addWidget(self.chk_bring_up)
+
         # 2f. Dynamic Primary Settlement CTA Buttons
         self.btn_val_bon_c = QPushButton()
         self.btn_val_bon_c.setIcon(get_duotone_icon("payment_white", 18))
@@ -2486,6 +2527,9 @@ class CashierDeskWidget(QWidget):
         self.btn_val_livraison.setText(tr("desks.caisse.desk.btn_val_livraison"))
         self.btn_val_livraison.setToolTip(tr("desks.caisse.desk.btn_val_livraison_tooltip"))
         self.btn_val_livraison_cod_later.setText(tr("desks.caisse.desk.btn_val_livraison_cod_later"))
+        if hasattr(self, "chk_bring_up"):
+            self.chk_bring_up.setText(tr("desks.caisse.desk.chk_bring_up"))
+            self.chk_bring_up.setToolTip(tr("desks.caisse.desk.chk_bring_up_tip"))
         self.btn_val_livraison_cod_later.setToolTip(tr("desks.caisse.desk.btn_val_livraison_cod_later_tooltip"))
 
         if hasattr(self, "lbl_bon_mode"):
@@ -2874,11 +2918,19 @@ class CashierDeskWidget(QWidget):
             self.btn_val_livraison.setVisible(False)
             if hasattr(self, "btn_val_livraison_cod_later"):
                 self.btn_val_livraison_cod_later.setVisible(False)
+            if hasattr(self, "chk_bring_up"):
+                self.chk_bring_up.setChecked(False)
+                self.chk_bring_up.setVisible(False)
             return
 
         b_type = self._effective_bond_type()
         status = str(self._selected_order.get("Status") or "").upper()
         self._sync_bon_mode_strip()
+        if hasattr(self, "chk_bring_up"):
+            is_pc_mode = b_type == "BON_C"
+            self.chk_bring_up.setVisible(is_pc_mode)
+            if not is_pc_mode:
+                self.chk_bring_up.setChecked(False)
 
         if b_type == "BON_C":
             self.btn_val_bon_c.setText(tr("desks.caisse.desk.btn_val_bon_c"))
@@ -3399,8 +3451,26 @@ class CashierDeskWidget(QWidget):
 
         order_num = str(self._selected_order.get("Order_Number") or "")
         client_name = str(self._selected_order.get("Client_Name") or "Client")
-        tot_str = format_money(float(self._selected_order.get("Total_Amount_TTC") or 0.0))
+        tot_amt = float(self._selected_order.get("Total_Amount_TTC") or 0.0)
+        tot_str = format_money(tot_amt)
         order_id = int(self._selected_order.get("Order_ID") or 0)
+
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=client_name,
+            requested_amount=tot_amt,
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="Autorisation Administrateur — Retirer / Annuler Bon",
+            header_title="Validation Administrateur Requise (Retrait de la Caisse)",
+            amount_label="Montant du Bon :",
+            confirm_text="Autoriser le retrait",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        authorized_uid = int(getattr(modal, "admin_user_id", None) or 0)
 
         reply = QMessageBox.question(
             self,
@@ -3419,7 +3489,7 @@ class CashierDeskWidget(QWidget):
 
         try:
             if self.data_manager and hasattr(self.data_manager, "bonds"):
-                uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+                uid = authorized_uid or int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
                 self.data_manager.bonds.cancel_or_remove_caisse_order(
                     order_id=order_id,
                     user_id=uid,
@@ -3741,6 +3811,19 @@ class CashierDeskWidget(QWidget):
     # 1. BON C VALIDATION (بيع مباشر)
     # =========================================================================
 
+    def _persist_bring_up_flag(self, order_data: Optional[Dict[str, Any]], user_id: int = 1) -> None:
+        if not hasattr(self, "chk_bring_up") or not self.chk_bring_up.isChecked():
+            return
+        oid = (order_data or {}).get("Order_ID")
+        if not oid or not self.data_manager or not hasattr(self.data_manager, "bonds"):
+            return
+        try:
+            self.data_manager.bonds.set_bring_up_to_shop(int(oid), enabled=True, user_id=int(user_id or 1))
+        except Exception as err:
+            logger.warning(f"Could not save bring-up flag for order #{oid}: {err}")
+        finally:
+            self.chk_bring_up.setChecked(False)
+
     def _finalize_bon_c(self) -> None:
         if not self._selected_order:
             QMessageBox.warning(
@@ -3805,6 +3888,7 @@ class CashierDeskWidget(QWidget):
                     if b_type != orig_type:
                         vrs_kwargs["target_bond_type"] = "BON_VERSEMENT"
                     self.data_manager.bonds.validate_bon_versement(**vrs_kwargs)
+                self._persist_bring_up_flag(self._selected_order, uid)
                 self.orderSettled.emit(order_num, "BON_VERSEMENT_PAID")
                 eff_paid = min(tot, cash_val + w_ded) if tot > 0 else (cash_val + w_ded)
                 self._maybe_print_settled_bon(order_snapshot, "BON_VERSEMENT", eff_paid, max(0.0, tot - eff_paid))
@@ -3858,6 +3942,7 @@ class CashierDeskWidget(QWidget):
                 if b_type != orig_type:
                     bon_c_kwargs["target_bond_type"] = "BON_C"
                 self.data_manager.bonds.validate_bon_c_cash(**bon_c_kwargs)
+            self._persist_bring_up_flag(order_snapshot, uid)
             self.orderSettled.emit(order_num, "BON_C_PAID")
             self._maybe_print_settled_bon(order_snapshot, "BON_C", tot, 0.0)
             QMessageBox.information(
@@ -3933,6 +4018,7 @@ class CashierDeskWidget(QWidget):
                     if orig_type != "BON_CREDIT":
                         cr_kwargs["target_bond_type"] = "BON_CREDIT"
                     self.data_manager.bonds.authorize_bon_credit(**cr_kwargs)
+                self._persist_bring_up_flag(self._selected_order, uid)
                 self.orderSettled.emit(order_num, "BON_CREDIT_APPROVED")
                 self._maybe_print_settled_bon(order_snapshot, "BON_CREDIT", dp_cash + dp_wallet, rem_credit)
                 QMessageBox.information(
@@ -3985,6 +4071,7 @@ class CashierDeskWidget(QWidget):
                         collected_cash=Decimal(str(cash_val)),
                         payment_method=pay_method,
                     )
+                self._persist_bring_up_flag(self._selected_order, uid)
                 self.orderSettled.emit(order_num, "BON_LIVRAISON_COD_SETTLED")
                 tot_ttc = float(order_snapshot.get("Total_Amount_TTC") or 0.0)
                 self._maybe_print_settled_bon(order_snapshot, "BON_LIVRAISON", tot_ttc, 0.0)
@@ -4020,6 +4107,7 @@ class CashierDeskWidget(QWidget):
                     if orig_type != "BON_LIVRAISON":
                         bl_kwargs["target_bond_type"] = "BON_LIVRAISON"
                     adv_res = self.data_manager.bonds.validate_bon_livraison_advance(**bl_kwargs) or {}
+                self._persist_bring_up_flag(self._selected_order, uid)
                 self.orderSettled.emit(order_num, "BON_LIVRAISON_ADVANCE")
                 paid_eff = float(adv_res.get("advance_paid", min(tot_ttc, cash_val + w_ded)))
                 change_due = float(adv_res.get("change_due", max(0.0, (cash_val + w_ded) - tot_ttc)))
@@ -4079,6 +4167,7 @@ class CashierDeskWidget(QWidget):
                 if orig_type != "BON_LIVRAISON":
                     bl_later_kwargs["target_bond_type"] = "BON_LIVRAISON"
                 self.data_manager.bonds.validate_bon_livraison_advance(**bl_later_kwargs)
+            self._persist_bring_up_flag(self._selected_order, uid)
             self.orderSettled.emit(order_num, "BON_LIVRAISON_COD_DEFERRED")
             tot_ttc = float(order_snapshot.get("Total_Amount_TTC") or 0.0)
             self._maybe_print_settled_bon(order_snapshot, "BON_LIVRAISON", 0.0, tot_ttc)

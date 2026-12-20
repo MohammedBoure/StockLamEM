@@ -4223,7 +4223,13 @@
       "admin_auth_cancel_title": "Autorisation Administrateur — Annulation Sortie & Retour",
       "admin_auth_cancel_header": "Validation Administrateur Requise (Annulation & Retour Stock)",
       "admin_auth_cancel_confirm": "Autoriser l’annulation",
-      "delivered_dialog_title": "Confirmer la livraison — {order_num}"
+      "delivered_dialog_title": "Confirmer la livraison — {order_num}",
+      "type_bring_up": "⬆ À monter ({count})",
+      "badge_bring_up": "⬆ À monter au magasin",
+      "badge_bring_up_tip": "Article léger à monter du sous-sol vers le magasin pour le client",
+      "chk_sound_basement": "🔊 Alerte sonore (sous-sol)",
+      "chk_sound_basement_tip": "Active/désactive le bip toutes les 30s sur cet ordinateur uniquement (réglage local par PC)",
+      "delivered_not_dispatched_err": "Impossible de marquer comme délivré : la marchandise n’a pas encore quitté le magasin."
     },
     "dispatch_scan": {
       "window_title": "Sortie Magasin — {order_num}",
@@ -4702,7 +4708,9 @@
         "mode_chip_BON_CREDIT_tip": "Convertir / valider en Paiement à Crédit (CR)",
         "converted_from_tag": "Modifié depuis {orig}",
         "type_filter_all": "Tous ({count})",
-        "type_chip_fmt": "{code} ({count})"
+        "type_chip_fmt": "{code} ({count})",
+        "chk_bring_up": "⬆ À monter au magasin (du sous-sol)",
+        "chk_bring_up_tip": "Envoie un signal sonore et visuel au magasinier pour monter cet article au magasin"
       },
       "recent_bons": {
         "card_bon_c_title": "Paiement Complet (PC)",

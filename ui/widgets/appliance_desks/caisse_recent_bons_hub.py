@@ -2406,12 +2406,32 @@ class CaisseRecentBonsHub(QWidget):
                 self._select_bon_by_order_id(oid)
 
     def _cancel_and_refund_bon(self, bon: Dict[str, Any]) -> None:
-        """Unified non-admin soft-delete with explicit 3-way money decision when funds were collected."""
+        """Admin-authorized soft-delete / cancellation with explicit 3-way money decision."""
         order_id = bon.get("Order_ID")
         if not order_id:
             return
         ord_num = str(bon.get("Order_Number") or f"#{order_id}")
         paid_amt = float(bon.get("Amount_Paid_So_Far") or 0.0)
+        tot_amt = float(bon.get("Total_Amount_TTC") or paid_amt or 0.0)
+
+        from .cashier_desk_view import AdminAuthModal
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=str(bon.get("Client_Name") or ""),
+            requested_amount=paid_amt if paid_amt > 0.01 else tot_amt,
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="Autorisation Administrateur — Annulation / Suppression Bon",
+            header_title="Validation Administrateur Requise (Annulation / Retour d’argent)",
+            amount_label="Montant encaissé :" if paid_amt > 0.01 else "Montant du Bon :",
+            confirm_text="Autoriser l’annulation",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        authorized_uid = int(getattr(modal, "admin_user_id", None) or 1)
+
         money_action = "NONE"
         reason_clean = tr("desks.caisse.recent_bons.cancel_reason_default")
 
@@ -2443,7 +2463,7 @@ class CaisseRecentBonsHub(QWidget):
         if not self.data_manager or not hasattr(self.data_manager, "bonds"):
             return
         try:
-            uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+            uid = authorized_uid or int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
             res = self.data_manager.bonds.cancel_or_delete_bon_unified(
                 order_id=int(order_id),
                 user_id=uid,
