@@ -133,10 +133,15 @@ class AdminAuthModal(QDialog):
         credit_limit: float = 500000.0,
         data_manager=None,
         parent=None,
+        window_title: Optional[str] = None,
+        header_title: Optional[str] = None,
+        amount_label: Optional[str] = None,
+        confirm_text: Optional[str] = None,
+        show_credit_limit: bool = True,
     ):
         super().__init__(parent)
-        self.resize(480, 410)
-        self.setMinimumSize(360, 320)
+        self.resize(480, 410 if show_credit_limit else 360)
+        self.setMinimumSize(360, 300)
         self.setStyleSheet("""
             QDialog {
                 background-color: #FFFFFF;
@@ -152,6 +157,11 @@ class AdminAuthModal(QDialog):
         self._requested_amount = requested_amount
         self._prior_debt = prior_debt
         self._credit_limit = credit_limit
+        self._window_title_override = window_title
+        self._header_title_override = header_title
+        self._amount_label_override = amount_label
+        self._confirm_text_override = confirm_text
+        self._show_credit_limit = bool(show_credit_limit)
         self.approved = False
         self.admin_user_id = 1
         self.admin_secret = ""
@@ -241,13 +251,21 @@ class AdminAuthModal(QDialog):
 
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
-        self.setWindowTitle(tr("desks.caisse.admin_auth.window_title"))
-        self.lbl_warn.setText(tr("desks.caisse.admin_auth.header_title"))
+        self.setWindowTitle(
+            self._window_title_override or tr("desks.caisse.admin_auth.window_title")
+        )
+        self.lbl_warn.setText(
+            self._header_title_override or tr("desks.caisse.admin_auth.header_title")
+        )
         self.lbl_info_client_cap.setText(tr("desks.caisse.admin_auth.lbl_client"))
         self.lbl_info_client_val.setText(f"<b>{self._client_name}</b>")
-        self.lbl_info_credit_cap.setText(tr("desks.caisse.admin_auth.lbl_credit_requested"))
+        self.lbl_info_credit_cap.setText(
+            self._amount_label_override or tr("desks.caisse.admin_auth.lbl_credit_requested")
+        )
         amt_txt = tr("desks.caisse.admin_auth.amount_da", amount=format_money(self._requested_amount))
         self.lbl_info_credit_val.setText(f"<b style='color:#DC2626;'>{amt_txt}</b>")
+        self.lbl_info_limit_cap.setVisible(self._show_credit_limit)
+        self.lbl_info_limit_val.setVisible(self._show_credit_limit)
         self.lbl_info_limit_cap.setText(tr("desks.caisse.admin_auth.lbl_encours_limit"))
         self.lbl_info_limit_val.setText(
             tr(
@@ -260,7 +278,9 @@ class AdminAuthModal(QDialog):
         self.lbl_admin_pin.setText(tr("desks.caisse.admin_auth.lbl_admin_pin"))
         self.txt_pin.setPlaceholderText(tr("desks.caisse.admin_auth.pin_placeholder"))
         self.btn_cancel.setText(tr("desks.caisse.admin_auth.btn_cancel"))
-        self.btn_auth.setText(tr("desks.caisse.admin_auth.btn_auth"))
+        self.btn_auth.setText(
+            self._confirm_text_override or tr("desks.caisse.admin_auth.btn_auth")
+        )
 
     def _verify_credentials(self) -> None:
         secret = self.txt_pin.text().strip()

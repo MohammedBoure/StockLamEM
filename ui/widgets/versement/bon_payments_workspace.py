@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money, format_money_ltr
+import qtawesome as qta
 from ui.icons import get_duotone_icon
 from .bon_payments_dialogs import (
     BonPaymentAddDialog,
@@ -433,21 +434,36 @@ class BonPaymentsWorkspaceWidget(QWidget):
 
         chips_row = QHBoxLayout()
         chips_row.setContentsMargins(0, 0, 0, 0)
-        chips_row.setSpacing(6)
+        chips_row.setSpacing(8)
         self.filter_group = QButtonGroup(self)
         self.filter_group.setExclusive(True)
 
-        self.btn_filter_all = self._create_filter_chip("Tous", "ALL", checked=True)
-        self.btn_filter_pending = self._create_filter_chip("Reste à payer", "UNPAID_PARTIAL")
-        self.btn_filter_surplus = self._create_filter_chip("Surplus", "SURPLUS")
-        self.btn_filter_paid = self._create_filter_chip("Soldés", "PAID")
-        self.btn_filter_cancelled = self._create_filter_chip("Annulés", "CANCELLED")
+        if self.bond_type == "ALL":
+            self.btn_filter_all = self._create_filter_chip("Tous", "ALL", checked=True, icon_name="fa5s.layer-group", accent="#0E7471", tint="#E6F4F1")
+            self.btn_filter_pc = self._create_filter_chip("PC", "BON_C", icon_name="fa5s.check-circle", accent="#047857", tint="#ECFDF5")
+            self.btn_filter_pl = self._create_filter_chip("PL", "BON_LIVRAISON", icon_name="fa5s.truck", accent="#B45309", tint="#FFFBEB")
+            self.btn_filter_cr = self._create_filter_chip("CR", "BON_CREDIT", icon_name="fa5s.file-invoice-dollar", accent="#1D4ED8", tint="#EFF6FF")
+            self.btn_filter_vrs = self._create_filter_chip("Versement", "BON_VERSEMENT", icon_name="fa5s.wallet", accent="#6D28D9", tint="#F5F3FF")
+            self.btn_filter_cancelled = self._create_filter_chip("Annulés", "CANCELLED", icon_name="fa5s.ban", accent="#DC2626", tint="#FEF2F2")
 
-        chips_row.addWidget(self.btn_filter_all)
-        chips_row.addWidget(self.btn_filter_pending)
-        chips_row.addWidget(self.btn_filter_surplus)
-        chips_row.addWidget(self.btn_filter_paid)
-        chips_row.addWidget(self.btn_filter_cancelled)
+            chips_row.addWidget(self.btn_filter_all)
+            chips_row.addWidget(self.btn_filter_pc)
+            chips_row.addWidget(self.btn_filter_pl)
+            chips_row.addWidget(self.btn_filter_cr)
+            chips_row.addWidget(self.btn_filter_vrs)
+            chips_row.addWidget(self.btn_filter_cancelled)
+        else:
+            self.btn_filter_all = self._create_filter_chip("Tous", "ALL", checked=True, icon_name="fa5s.layer-group", accent="#0E7471", tint="#E6F4F1")
+            self.btn_filter_pending = self._create_filter_chip("Reste à payer", "UNPAID_PARTIAL", icon_name="fa5s.hourglass-half", accent="#B45309", tint="#FFFBEB")
+            self.btn_filter_surplus = self._create_filter_chip("Surplus", "SURPLUS", icon_name="fa5s.plus-circle", accent="#1D4ED8", tint="#EFF6FF")
+            self.btn_filter_paid = self._create_filter_chip("Soldés", "PAID", icon_name="fa5s.check-circle", accent="#047857", tint="#ECFDF5")
+            self.btn_filter_cancelled = self._create_filter_chip("Annulés", "CANCELLED", icon_name="fa5s.ban", accent="#DC2626", tint="#FEF2F2")
+
+            chips_row.addWidget(self.btn_filter_all)
+            chips_row.addWidget(self.btn_filter_pending)
+            chips_row.addWidget(self.btn_filter_surplus)
+            chips_row.addWidget(self.btn_filter_paid)
+            chips_row.addWidget(self.btn_filter_cancelled)
         self._tb_lay.addLayout(chips_row)
         tb_outer.addLayout(self._tb_lay)
 
@@ -922,36 +938,52 @@ class BonPaymentsWorkspaceWidget(QWidget):
         lay.addWidget(lbl_val)
         return lbl_val, card, lbl_name
 
-    def _create_filter_chip(self, label: str, code: str, checked: bool = False) -> QPushButton:
+    def _create_filter_chip(
+        self,
+        label: str,
+        code: str,
+        checked: bool = False,
+        *,
+        icon_name: str = "",
+        accent: str = "#0E7471",
+        tint: str = "#E6F4F1",
+    ) -> QPushButton:
         btn = QPushButton(label)
         btn.setObjectName("BonsFilterChip")
         btn.setCheckable(True)
         btn.setChecked(checked)
-        btn.setFixedHeight(36)
+        btn.setFixedHeight(44)
         btn.setCursor(Qt.PointingHandCursor)
+        if icon_name:
+            try:
+                btn.setIcon(qta.icon(icon_name, color=accent))
+                btn.setIconSize(QSize(18, 18))
+            except Exception:
+                pass
         btn.setStyleSheet(
-            """
-            QPushButton#BonsFilterChip {
+            f"""
+            QPushButton#BonsFilterChip {{
                 background-color: #FFFFFF;
-                border: 1px solid #CBD5E1;
-                border-radius: 6px;
-                color: #334155;
-                font-size: 12px;
-                font-weight: 600;
-                padding: 0px 14px;
-                min-height: 36px;
-                max-height: 36px;
-            }
-            QPushButton#BonsFilterChip:checked {
-                background-color: #CCFBF1;
-                border: 1.5px solid #0E7471;
-                color: #0E7471;
+                border: 1.5px solid #CBD5E1;
+                border-radius: 22px;
+                color: #1E293B;
+                font-size: 14px;
                 font-weight: 700;
-            }
-            QPushButton#BonsFilterChip:hover:!checked {
+                padding: 0px 18px;
+                min-height: 44px;
+                max-height: 44px;
+            }}
+            QPushButton#BonsFilterChip:checked {{
+                background-color: {tint};
+                border: 2px solid {accent};
+                color: {accent};
+                font-weight: 800;
+            }}
+            QPushButton#BonsFilterChip:hover:!checked {{
                 background-color: #F8FAFC;
-                border-color: #94A3B8;
-            }
+                border-color: {accent};
+                color: {accent};
+            }}
             """
         )
         btn.clicked.connect(lambda _=False, c=code: self._set_status_filter(c))
@@ -1062,11 +1094,15 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 if b_type_val != self._active_type_filter:
                     continue
 
+            btype = str(bon.get("Bond_Type") or "").strip().upper()
             if sf == "CANCELLED":
                 if state != "CANCELLED":
                     continue
             elif state == "CANCELLED":
                 continue
+            elif sf in ("BON_C", "BON_LIVRAISON", "BON_CREDIT", "BON_VERSEMENT"):
+                if btype != sf:
+                    continue
             elif sf == "UNPAID_PARTIAL" and state in ("PAID", "SURPLUS"):
                 continue
             elif sf == "PAID" and state != "PAID":
@@ -1133,6 +1169,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
         surplus_count = 0
         paid_count = 0
         cancelled_count = 0
+        type_counts = {"BON_C": 0, "BON_LIVRAISON": 0, "BON_CREDIT": 0, "BON_VERSEMENT": 0}
         for bon in self._all_bons:
             state = str(bon.get("Payment_State") or "").upper()
             if not state:
@@ -1147,6 +1184,9 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 cancelled_count += 1
                 continue
             total_all += 1
+            bt = str(bon.get("Bond_Type") or "").strip().upper()
+            if bt in type_counts:
+                type_counts[bt] += 1
             if state == "SURPLUS":
                 surplus_count += 1
             elif state == "PAID":
@@ -1164,10 +1204,16 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 )
 
         self.btn_filter_all.setText(tr("versement.workspace.filter_all_count", count=total_all))
-        self.btn_filter_pending.setText(tr("versement.workspace.filter_pending_count", count=pending_count))
-        if hasattr(self, "btn_filter_surplus"):
-            self.btn_filter_surplus.setText(tr("desks.caisse.unified.filter_surplus", count=surplus_count))
-        self.btn_filter_paid.setText(tr("versement.workspace.filter_paid_count", count=paid_count))
+        if self.bond_type == "ALL":
+            self.btn_filter_pc.setText(f"PC ({type_counts['BON_C']})")
+            self.btn_filter_pl.setText(f"PL ({type_counts['BON_LIVRAISON']})")
+            self.btn_filter_cr.setText(f"CR ({type_counts['BON_CREDIT']})")
+            self.btn_filter_vrs.setText(f"Versement ({type_counts['BON_VERSEMENT']})")
+        else:
+            self.btn_filter_pending.setText(tr("versement.workspace.filter_pending_count", count=pending_count))
+            if hasattr(self, "btn_filter_surplus"):
+                self.btn_filter_surplus.setText(tr("desks.caisse.unified.filter_surplus", count=surplus_count))
+            self.btn_filter_paid.setText(tr("versement.workspace.filter_paid_count", count=paid_count))
         if hasattr(self, "btn_filter_cancelled"):
             self.btn_filter_cancelled.setText(tr("versement.workspace.filter_cancelled_count", count=cancelled_count))
 

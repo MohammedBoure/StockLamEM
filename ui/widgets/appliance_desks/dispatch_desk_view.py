@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.hardware.raw_input_filter import MultiScannerHIDManager
+import qtawesome as qta
 from ui.icons import get_duotone_icon
 from ui.widgets.appliance_desks._theme import (
     BORDER_SUBTLE,
@@ -54,6 +55,9 @@ from ui.widgets.appliance_desks.dispatch_bon_scan_dialog import (
     OrderDeliveryInfoDialog,
 )
 from ui.widgets.versement.bon_revision_dialogs import RevisionBarcodePromptDialog
+from ui.widgets.appliance_desks.reschedule_delivery_dialog import (
+    RescheduleDeliveryDialog,
+)
 
 logger = logging.getLogger("StockLam.UI.DispatchDesk")
 
@@ -667,6 +671,41 @@ class DispatchDeskWidget(QWidget):
             )
             cell_lay.addWidget(btn_deliv_info)
 
+            if order.get("Order_ID"):
+                btn_resched = QPushButton(tr("desks.dispatch.btn_modify"))
+                btn_resched.setObjectName("BtnDispatchReschedule")
+                btn_resched.setIcon(qta.icon("fa5s.edit", color="#1D4ED8"))
+                btn_resched.setIconSize(QSize(13, 13))
+                btn_resched.setFixedHeight(32)
+                btn_resched.setCursor(Qt.PointingHandCursor)
+                btn_resched.setToolTip(tr("desks.dispatch.btn_modify_tip"))
+                btn_resched.setStyleSheet(
+                    "QPushButton#BtnDispatchReschedule { background:#EFF6FF; color:#1D4ED8; "
+                    "border:1px solid #93C5FD; border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
+                    "QPushButton#BtnDispatchReschedule:hover { background:#DBEAFE; border-color:#2563EB; }"
+                )
+                btn_resched.clicked.connect(
+                    lambda _=False, o=order, comp=is_comp: self._reschedule_delivery(o, is_completed=comp)
+                )
+                cell_lay.addWidget(btn_resched)
+
+                btn_deliv_done = QPushButton(tr("desks.dispatch.mode_delivered"))
+                btn_deliv_done.setObjectName("BtnDispatchDelivered")
+                btn_deliv_done.setIcon(qta.icon("fa5s.check-double", color="#047857"))
+                btn_deliv_done.setIconSize(QSize(13, 13))
+                btn_deliv_done.setFixedHeight(32)
+                btn_deliv_done.setCursor(Qt.PointingHandCursor)
+                btn_deliv_done.setToolTip(tr("desks.dispatch.delivered_manual_hint"))
+                btn_deliv_done.setStyleSheet(
+                    "QPushButton#BtnDispatchDelivered { background:#ECFDF5; color:#047857; "
+                    "border:1px solid #6EE7B7; border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
+                    "QPushButton#BtnDispatchDelivered:hover { background:#D1FAE5; border-color:#059669; }"
+                )
+                btn_deliv_done.clicked.connect(
+                    lambda _=False, o=order, comp=is_comp: self._mark_delivery_delivered(o, is_completed=comp)
+                )
+                cell_lay.addWidget(btn_deliv_done)
+
             btn_open = QPushButton(tr("desks.dispatch.btn_view_pdf") if is_comp else tr("desks.dispatch.btn_scan_bon"))
             btn_open.setIcon(get_duotone_icon("print" if is_comp else "barcode_scan_white", 15))
             btn_open.setIconSize(QSize(15, 15))
@@ -756,6 +795,11 @@ class DispatchDeskWidget(QWidget):
             credit_limit=0.0,
             prior_debt=0.0,
             parent=self,
+            window_title=tr("desks.dispatch.admin_auth_cancel_title"),
+            header_title=tr("desks.dispatch.admin_auth_cancel_header"),
+            amount_label=tr("desks.dispatch.admin_auth_amount_label"),
+            confirm_text=tr("desks.dispatch.admin_auth_cancel_confirm"),
+            show_credit_limit=False,
         )
         if modal.exec() != QDialog.Accepted:
             return
@@ -789,6 +833,190 @@ class DispatchDeskWidget(QWidget):
                     refund=f"{format_money(ref_amt)} DA",
                 ),
             )
+            self.refresh_dispatch_queue()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
+
+    def _mark_delivery_delivered(self, order: Dict[str, Any], is_completed: bool = False) -> None:
+        """Standalone button handler to manually confirm delivery (Délivré)."""
+        order_id = order.get("Order_ID")
+        if not order_id:
+            return
+        self._last_interacted_order_id = int(order_id)
+        authorized_admin_id = None
+        if is_completed:
+            from PySide6.QtWidgets import QDialog
+            from .cashier_desk_view import AdminAuthModal
+
+            modal = AdminAuthModal(
+                data_manager=self.data_manager,
+                client_name=str(order.get("Client_Name") or ""),
+                requested_amount=float(order.get("Total_Amount_TTC") or 0.0),
+                credit_limit=0.0,
+                prior_debt=0.0,
+                parent=self,
+                window_title=tr("desks.dispatch.admin_auth_modify_title"),
+                header_title=tr("desks.dispatch.admin_auth_modify_header"),
+                amount_label=tr("desks.dispatch.admin_auth_amount_label"),
+                confirm_text=tr("desks.dispatch.delivered_confirm"),
+                show_credit_limit=False,
+            )
+            if modal.exec() != QDialog.Accepted:
+                return
+            authorized_admin_id = getattr(modal, "admin_user_id", None) or getattr(
+                modal, "authorized_admin_id", None
+            )
+
+        dlg = RescheduleDeliveryDialog(
+            order,
+            is_completed=bool(is_completed),
+            transporters_cache=getattr(self, "_transporters_cache", []),
+            initial_mode=RescheduleDeliveryDialog.MODE_DELIVERED,
+            show_mode_tabs=False,
+            parent=self,
+        )
+        if dlg.exec() != RescheduleDeliveryDialog.Accepted or not dlg.result_payload:
+            return
+        if not self.data_manager or not hasattr(self.data_manager, "bonds"):
+            return
+        p = dlg.result_payload
+        try:
+            uid = int(
+                authorized_admin_id
+                or (getattr(self.data_manager, "current_user", None) or {}).get("User_ID")
+                or 1
+            )
+            res = self.data_manager.bonds.mark_delivery_delivered(
+                order_id=int(order_id),
+                delivered_at=p.get("delivered_at") or p["new_datetime"],
+                notes=p["notes"],
+                user_id=uid,
+            )
+            ord_num = str(res.get("order_number") or order.get("Order_Number") or f"#{order_id}")
+            del_dt = str(res.get("delivered_at") or "")[:16]
+            QMessageBox.information(
+                self,
+                tr("desks.dispatch.delivered_ok_title"),
+                tr("desks.dispatch.delivered_ok_body", order_num=ord_num, dt=del_dt),
+            )
+            self.refresh_dispatch_queue()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
+
+    def _reschedule_delivery(self, order: Dict[str, Any], is_completed: bool = False) -> None:
+        """Open unified Modifier / Reporter / Délivré dialog for the order.
+
+        Any modification after the merchandise has exited (is_completed=True)
+        requires supervisor/admin authorization via AdminAuthModal.
+        """
+        order_id = order.get("Order_ID")
+        if not order_id:
+            return
+        self._last_interacted_order_id = int(order_id)
+        authorized_admin_id = None
+        if is_completed:
+            from PySide6.QtWidgets import QDialog
+            from .cashier_desk_view import AdminAuthModal
+
+            modal = AdminAuthModal(
+                data_manager=self.data_manager,
+                client_name=str(order.get("Client_Name") or ""),
+                requested_amount=float(order.get("Total_Amount_TTC") or 0.0),
+                credit_limit=0.0,
+                prior_debt=0.0,
+                parent=self,
+                window_title=tr("desks.dispatch.admin_auth_modify_title"),
+                header_title=tr("desks.dispatch.admin_auth_modify_header"),
+                amount_label=tr("desks.dispatch.admin_auth_amount_label"),
+                confirm_text=tr("desks.dispatch.admin_auth_modify_confirm"),
+                show_credit_limit=False,
+            )
+            if modal.exec() != QDialog.Accepted:
+                return
+            authorized_admin_id = getattr(modal, "admin_user_id", None) or getattr(
+                modal, "authorized_admin_id", None
+            )
+
+        dlg = RescheduleDeliveryDialog(
+            order,
+            is_completed=bool(is_completed),
+            transporters_cache=getattr(self, "_transporters_cache", []),
+            parent=self,
+        )
+        if dlg.exec() != RescheduleDeliveryDialog.Accepted or not dlg.result_payload:
+            return
+        if not self.data_manager or not hasattr(self.data_manager, "bonds"):
+            return
+        p = dlg.result_payload
+        mode = p.get("mode", RescheduleDeliveryDialog.MODE_RESCHEDULE)
+        try:
+            uid = int(
+                authorized_admin_id
+                or (getattr(self.data_manager, "current_user", None) or {}).get("User_ID")
+                or 1
+            )
+            if mode == RescheduleDeliveryDialog.MODE_MODIFY:
+                res = self.data_manager.bonds.update_delivery_details(
+                    order_id=int(order_id),
+                    delivery_address=p.get("delivery_address"),
+                    delivery_phone=p.get("delivery_phone"),
+                    delivery_cost_payer=p.get("delivery_cost_payer"),
+                    transporter_id=p["transporter_id"],
+                    transporter_name=p["transporter_name"],
+                    transporter_phone=p["transporter_phone"],
+                    keep_transporter=p["keep_transporter"],
+                    notes=p["notes"],
+                    user_id=uid,
+                )
+                ord_num = str(res.get("order_number") or order.get("Order_Number") or f"#{order_id}")
+                QMessageBox.information(
+                    self,
+                    tr("desks.dispatch.modify_ok_title"),
+                    tr("desks.dispatch.modify_ok_body", order_num=ord_num),
+                )
+            elif mode == RescheduleDeliveryDialog.MODE_DELIVERED:
+                res = self.data_manager.bonds.mark_delivery_delivered(
+                    order_id=int(order_id),
+                    delivered_at=p.get("delivered_at") or p["new_datetime"],
+                    notes=p["notes"],
+                    user_id=uid,
+                )
+                ord_num = str(res.get("order_number") or order.get("Order_Number") or f"#{order_id}")
+                del_dt = str(res.get("delivered_at") or "")[:16]
+                QMessageBox.information(
+                    self,
+                    tr("desks.dispatch.delivered_ok_title"),
+                    tr("desks.dispatch.delivered_ok_body", order_num=ord_num, dt=del_dt),
+                )
+            else:
+                res = self.data_manager.bonds.reschedule_delivery(
+                    order_id=int(order_id),
+                    new_datetime=p["new_datetime"],
+                    reason=p["reason"],
+                    notes=p["notes"],
+                    user_id=uid,
+                    return_stock_now=p["return_stock_now"],
+                    transporter_id=p["transporter_id"],
+                    transporter_name=p["transporter_name"],
+                    transporter_phone=p["transporter_phone"],
+                    keep_transporter=p["keep_transporter"],
+                    delivery_address=p.get("delivery_address"),
+                    delivery_phone=p.get("delivery_phone"),
+                    delivery_cost_payer=p.get("delivery_cost_payer"),
+                )
+                ord_num = str(res.get("order_number") or order.get("Order_Number") or f"#{order_id}")
+                new_dt_disp = str(res.get("delivery_requested_at") or p["new_datetime"])[:16]
+                ret_u = int(res.get("returned_units") or 0)
+                body_key = (
+                    "desks.dispatch.reschedule_ok_body_with_return"
+                    if ret_u > 0
+                    else "desks.dispatch.reschedule_ok_body"
+                )
+                QMessageBox.information(
+                    self,
+                    tr("desks.dispatch.reschedule_ok_title"),
+                    tr(body_key, order_num=ord_num, new_dt=new_dt_disp, units=ret_u),
+                )
             self.refresh_dispatch_queue()
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
