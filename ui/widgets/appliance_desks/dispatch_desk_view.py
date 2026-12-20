@@ -207,7 +207,8 @@ class DispatchDeskWidget(QWidget):
         self.chk_bring_up_sound.setToolTip(tr("desks.dispatch.chk_sound_basement_tip"))
         self.chk_bring_up_sound.setStyleSheet(
             "QCheckBox#ChkDispatchBringUpSound { background:#F5F3FF; color:#6D28D9; "
-            "border:1px solid #C4B5FD; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:700; }"
+            "border:1px solid #C4B5FD; border-radius:6px; padding:0 10px 0 8px; "
+            "spacing:6px; font-size:11.5px; font-weight:700; }"
             "QCheckBox#ChkDispatchBringUpSound:checked { background:#EDE9FE; border-color:#6D28D9; }"
         )
         self.chk_bring_up_sound.toggled.connect(
@@ -319,7 +320,7 @@ class DispatchDeskWidget(QWidget):
         self.table.setColumnWidth(7, 125)
         hdr.setSectionResizeMode(8, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(9, QHeaderView.Fixed)
-        self.table.setColumnWidth(9, 185)
+        self.table.setColumnWidth(9, 280)
         self.table.setWordWrap(False)
         self.table.setTextElideMode(Qt.ElideRight)
         layout.addWidget(self.table, 1)
@@ -606,8 +607,7 @@ class DispatchDeskWidget(QWidget):
         self.table.setVisible(has_rows)
         self.dispatch_empty_state.setVisible(not has_rows)
         has_completed = any(self._is_order_completed(o) for o in self._dispatch_orders)
-        self.table.setColumnWidth(9, 250 if has_completed else 185)
-
+        max_action_w = 460 if has_completed else 270
         bold_font = QFont("Segoe UI", 10, QFont.Bold)
         for row_idx, order in enumerate(self._dispatch_orders):
             self.table.insertRow(row_idx)
@@ -838,6 +838,9 @@ class DispatchDeskWidget(QWidget):
                 cell_lay.addWidget(btn_cancel_ret)
 
             self.table.setCellWidget(row_idx, 9, cell_w)
+            max_action_w = max(max_action_w, cell_w.sizeHint().width() + 12)
+
+        self.table.setColumnWidth(9, max_action_w)
 
         if has_rows:
             self.table.selectRow(0)
@@ -1146,13 +1149,17 @@ class DispatchDeskWidget(QWidget):
         if oid:
             self._last_interacted_order_id = oid
 
-        # Gate modified bons: if a bon has a revision chain (Current_Revision_Code),
-        # require scanning its 2nd 6-digit barcode so only the latest valid printed copy passes.
+        # Gate modified bons ONLY before/during dispatch exit (En attente):
+        # already-completed bons opened via "Voir / PDF" should be viewable without
+        # re-scanning the 6-digit revision barcode.
+        is_completed_order = self._is_order_completed(order_data)
         bonds_mgr = getattr(self.data_manager, "bonds", None) if self.data_manager else None
-        needs_rev = bool(str(order_data.get("Current_Revision_Code") or "").strip())
-        if oid and bonds_mgr and hasattr(bonds_mgr, "verify_bon_revision_code"):
-            chk = bonds_mgr.verify_bon_revision_code(oid, None)
-            needs_rev = bool(chk.get("expected_required"))
+        needs_rev = False
+        if not is_completed_order:
+            needs_rev = bool(str(order_data.get("Current_Revision_Code") or "").strip())
+            if oid and bonds_mgr and hasattr(bonds_mgr, "verify_bon_revision_code"):
+                chk = bonds_mgr.verify_bon_revision_code(oid, None)
+                needs_rev = bool(chk.get("expected_required"))
 
         if needs_rev:
             rev_dlg = RevisionBarcodePromptDialog(

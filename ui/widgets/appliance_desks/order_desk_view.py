@@ -1404,7 +1404,7 @@ class OrderDeskWidget(QWidget):
 
         # 1. Search Bar FIRST with generous expanding space (no truncated placeholder!)
         self.txt_search = QLineEdit()
-        self.txt_search.setFixedHeight(34)
+        self.txt_search.setFixedHeight(40)
         self.txt_search.setMinimumWidth(210)
         self.txt_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.txt_search.setPlaceholderText(tr("desks.order.search_placeholder"))
@@ -1433,7 +1433,7 @@ class OrderDeskWidget(QWidget):
         # 2. Marque Filter (compact capped width)
         self.lbl_mark_filter = make_filter_lbl(tr("desks.order.lbl_mark"))
         self.cbo_mark = QComboBox()
-        self.cbo_mark.setFixedHeight(34)
+        self.cbo_mark.setFixedHeight(40)
         self.cbo_mark.setMinimumWidth(92)
         self.cbo_mark.setMaximumWidth(128)
         self.populate_manufacturers()
@@ -1443,7 +1443,7 @@ class OrderDeskWidget(QWidget):
         # 3. Catégorie Filter (compact capped width)
         self.lbl_category_filter = make_filter_lbl(tr("desks.order.lbl_category"))
         self.cbo_category = QComboBox()
-        self.cbo_category.setFixedHeight(34)
+        self.cbo_category.setFixedHeight(40)
         self.cbo_category.setMinimumWidth(98)
         self.cbo_category.setMaximumWidth(138)
         self.populate_families()
@@ -1490,7 +1490,7 @@ class OrderDeskWidget(QWidget):
             btn_reset.setIcon(get_duotone_icon("return_arrow", 14))
         btn_reset.setIconSize(QSize(13, 13))
         btn_reset.setCursor(Qt.PointingHandCursor)
-        btn_reset.setFixedSize(34, 34)
+        btn_reset.setFixedSize(40, 40)
         btn_reset.setStyleSheet("""
             QPushButton#BtnResetFilter {
                 background-color: #FFFFFF;
@@ -1890,8 +1890,8 @@ class OrderDeskWidget(QWidget):
         self.table.setItemDelegate(_OrderCellTextDelegate(self.table))
         self.table.setItemDelegateForColumn(6, _OrderStockBadgeDelegate(self.table))
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(44)
-        self.table.horizontalHeader().setFixedHeight(38)
+        self.table.verticalHeader().setDefaultSectionSize(52)
+        self.table.horizontalHeader().setFixedHeight(40)
         self.table.horizontalHeader().setMinimumSectionSize(46)
         self.table.setShowGrid(False)
         self.table.setAlternatingRowColors(True)
@@ -2004,6 +2004,43 @@ class OrderDeskWidget(QWidget):
 
         self.catalog_empty_state.setVisible(False)
         layout.addWidget(self.catalog_empty_state, 1)
+
+        # Large, eye-friendly ⭐ Top Ventes card grid placed BELOW the catalog table
+        self.top_ventes_section = QFrame()
+        self.top_ventes_section.setObjectName("OrderTopVentesSection")
+        self.top_ventes_section.setStyleSheet("""
+            QFrame#OrderTopVentesSection {
+                background-color: #F8FAFC;
+                border: none;
+                border-top: 1px solid #E2E8F0;
+            }
+            QFrame#OrderTopVentesSection QLabel {
+                border: none;
+                background: transparent;
+            }
+        """)
+        tv_sec_lay = QVBoxLayout(self.top_ventes_section)
+        tv_sec_lay.setContentsMargins(12, 8, 12, 10)
+        tv_sec_lay.setSpacing(6)
+
+        tv_hdr = QHBoxLayout()
+        tv_hdr.setContentsMargins(0, 0, 0, 0)
+        lbl_tv_title = QLabel("⭐ الأكثر مبيعاً — Top Ventes")
+        lbl_tv_title.setStyleSheet("font-size: 12.5px; font-weight: 800; color: #0F172A;")
+        tv_hdr.addWidget(lbl_tv_title)
+        tv_hdr.addStretch(1)
+        lbl_tv_hint = QLabel("اضغط على المربع لإضافته مباشرة إلى السلة")
+        lbl_tv_hint.setStyleSheet("font-size: 11px; font-weight: 600; color: #64748B;")
+        tv_hdr.addWidget(lbl_tv_hint)
+        tv_sec_lay.addLayout(tv_hdr)
+
+        self._top_ventes_container = QWidget()
+        self._top_ventes_container.setStyleSheet("background: transparent;")
+        self._top_ventes_grid = QGridLayout(self._top_ventes_container)
+        self._top_ventes_grid.setContentsMargins(0, 0, 0, 0)
+        self._top_ventes_grid.setSpacing(8)
+        tv_sec_lay.addWidget(self._top_ventes_container)
+        layout.addWidget(self.top_ventes_section)
 
         # Bottom summary information bar matching Stock & Magasin -> Stock Actuel
         self.catalog_bottom_bar = self._create_catalog_bottom_bar()
@@ -3191,8 +3228,176 @@ class OrderDeskWidget(QWidget):
 
         # Update filter metrics & summary information matching Stock & Magasin -> Stock Actuel
         self._update_catalog_filter_metrics()
+        self._refresh_quick_sale_strip()
 
         self._load_next_catalog_chunk()
+
+    def _clear_layout_widgets(self, lay: QHBoxLayout) -> None:
+        while lay.count():
+            item = lay.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+
+    def _select_quick_brand(self, brand_name: str) -> None:
+        if not hasattr(self, "cbo_mark"):
+            return
+        if not brand_name or brand_name == "ALL":
+            self.cbo_mark.setCurrentIndex(0)
+            return
+        target_low = brand_name.strip().lower()
+        for idx in range(self.cbo_mark.count()):
+            txt = self.cbo_mark.itemText(idx).strip().lower()
+            data = str(self.cbo_mark.itemData(idx) or "").strip().lower()
+            if target_low in txt or (data and target_low == data):
+                self.cbo_mark.setCurrentIndex(idx)
+                return
+
+    def _fetch_top_selling_product_ids(self, limit: int = 10) -> List[int]:
+        if not self.data_manager or not hasattr(self.data_manager, "db"):
+            return []
+        try:
+            with self.data_manager.db.get_db_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    """
+                    SELECT l.Product_ID, SUM(l.Quantity_Ordered) AS qty_sold
+                    FROM Sales_Order_Lines_Theoretical l
+                    JOIN Sales_Orders_Theoretical o ON o.Order_ID = l.Order_ID
+                    WHERE o.Status != 'CANCELLED'
+                      AND o.Order_Date >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+                    GROUP BY l.Product_ID
+                    ORDER BY qty_sold DESC
+                    LIMIT %s
+                    """,
+                    (int(limit),),
+                )
+                return [int(r[0]) for r in (cur.fetchall() or []) if r and r[0]]
+        except Exception:
+            return []
+
+    @staticmethod
+    def _pick_category_icon_style(category: str, name: str):
+        hay = f"{category} {name}".lower()
+        if any(k in hay for k in ("climat", "split", "btu", "congel", "réfrig", "refrig", "frigo")):
+            return "fa5s.snowflake", "#0284C7", "#E0F2FE"
+        if any(k in hay for k in ("aspirat", "hotte")):
+            return "fa5s.wind", "#0E7471", "#E6F4F1"
+        if any(k in hay for k in ("lave-linge", "machine", "sèche", "seche")):
+            return "fa5s.tshirt", "#6D28D9", "#F3E8FF"
+        if any(k in hay for k in ("lave-vaiss", "micro", "robot", "mixeur", "plaque", "cuisin", "four")):
+            return "fa5s.utensils", "#B45309", "#FEF3C7"
+        if any(k in hay for k in ("fer ", "chauff", "radiat")):
+            return "fa5s.fire", "#DC2626", "#FEE2E2"
+        return "fa5s.box-open", "#0E7471", "#E6F4F1"
+
+    def _clear_grid_widgets(self, grid: QGridLayout) -> None:
+        while grid.count():
+            item = grid.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+
+    def _refresh_quick_sale_strip(self) -> None:
+        if not hasattr(self, "_top_ventes_grid"):
+            return
+        catalog = list(getattr(self, "_catalog_cache", None) or getattr(self, "_catalog_filtered_items", None) or [])
+        if not catalog:
+            return
+
+        # Top Ventes large visual cards below the catalog table (4 cols × 2 rows)
+        in_stock_by_id = {
+            int(it.get("Product_ID")): it
+            for it in catalog
+            if it.get("Product_ID") and int(it.get("Available_Theoretical_Qty") or it.get("Physical_Qty") or 0) > 0
+        }
+        top_ids = self._fetch_top_selling_product_ids(limit=12)
+        picks: List[Dict[str, Any]] = []
+        seen = set()
+        for pid in top_ids:
+            if pid in in_stock_by_id and pid not in seen:
+                picks.append(in_stock_by_id[pid])
+                seen.add(pid)
+            if len(picks) >= 8:
+                break
+        if len(picks) < 8:
+            for it in catalog:
+                pid = int(it.get("Product_ID") or 0)
+                if pid in in_stock_by_id and pid not in seen:
+                    picks.append(it)
+                    seen.add(pid)
+                if len(picks) >= 8:
+                    break
+
+        self._clear_grid_widgets(self._top_ventes_grid)
+        cols = 4
+        for idx, prod in enumerate(picks):
+            pname = str(prod.get("Product_Name") or "").strip()
+            pcat = str(prod.get("Category_Name") or "").strip()
+            price = float(prod.get("Unit_Price_TTC") or 0.0)
+            avail = int(prod.get("Available_Theoretical_Qty") or prod.get("Physical_Qty") or 0)
+            icon_name, fg_col, bg_col = self._pick_category_icon_style(pcat, pname)
+
+            card = QFrame()
+            card.setObjectName("TopVenteCard")
+            card.setCursor(Qt.PointingHandCursor)
+            card.setFixedHeight(106)
+            card.setToolTip(f"{pname}\nPrix : {format_money(price)} DA\nDispo : {avail}")
+            card.setStyleSheet(f"""
+                QFrame#TopVenteCard {{
+                    background-color: #FFFFFF;
+                    border: 1.5px solid #E2E8F0;
+                    border-radius: 12px;
+                }}
+                QFrame#TopVenteCard:hover {{
+                    background-color: #F0FDFA;
+                    border: 1.5px solid #0E7471;
+                }}
+                QFrame#TopVenteCard QLabel {{
+                    border: none;
+                    background: transparent;
+                }}
+            """)
+            cl = QVBoxLayout(card)
+            cl.setContentsMargins(10, 8, 10, 8)
+            cl.setSpacing(4)
+
+            top_row = QHBoxLayout()
+            top_row.setContentsMargins(0, 0, 0, 0)
+            ic_lbl = QLabel()
+            ic_lbl.setFixedSize(34, 34)
+            ic_lbl.setAlignment(Qt.AlignCenter)
+            ic_lbl.setStyleSheet(
+                f"background-color: {bg_col}; border-radius: 17px; border: none;"
+            )
+            if qta:
+                ic_lbl.setPixmap(qta.icon(icon_name, color=fg_col).pixmap(18, 18))
+            top_row.addWidget(ic_lbl)
+            top_row.addStretch(1)
+
+            stock_lbl = QLabel(f"{avail}")
+            stock_lbl.setAlignment(Qt.AlignCenter)
+            stock_lbl.setStyleSheet(
+                "background-color: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; "
+                "border-radius: 9px; padding: 1px 7px; font-size: 11px; font-weight: 800;"
+            )
+            top_row.addWidget(stock_lbl)
+            cl.addLayout(top_row)
+
+            name_lbl = QLabel(pname)
+            name_lbl.setWordWrap(True)
+            name_lbl.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #0F172A;")
+            name_lbl.setMaximumHeight(32)
+            cl.addWidget(name_lbl)
+
+            price_lbl = QLabel(f"{format_money(price)} DA")
+            price_lbl.setStyleSheet("font-size: 12.5px; font-weight: 800; color: #0E7471;")
+            cl.addWidget(price_lbl)
+
+            card.mousePressEvent = (
+                lambda _ev, p=prod: self._add_product_to_session(self._active_session_id, p)
+            )
+            self._top_ventes_grid.addWidget(card, idx // cols, idx % cols)
 
     def _load_next_catalog_chunk(self) -> None:
         """Appends the next chunk of catalog rows into the table (lazy loading)."""

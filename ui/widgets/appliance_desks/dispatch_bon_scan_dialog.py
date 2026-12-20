@@ -179,9 +179,10 @@ class DispatchAdminForceModal(QDialog):
         form.addRow(self.lbl_cap_rem, self.lbl_val_rem)
         layout.addWidget(summary)
 
-        # Exit document type selector (Bon de Sortie vs Bon Rouge)
+        # Exit document type selector (Bon de Sortie only)
         self.lbl_doc_type = QLabel()
         self.lbl_doc_type.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        self.lbl_doc_type.setVisible(False)
         layout.addWidget(self.lbl_doc_type)
 
         doc_row = QHBoxLayout()
@@ -194,16 +195,9 @@ class DispatchAdminForceModal(QDialog):
         self.btn_doc_sortie.setFixedHeight(32)
         self.btn_doc_sortie.setCursor(Qt.PointingHandCursor)
         self.btn_doc_sortie.setStyleSheet(FILTER_CHIP_QSS)
+        self.btn_doc_sortie.setVisible(False)
         self._doc_group.addButton(self.btn_doc_sortie)
         doc_row.addWidget(self.btn_doc_sortie)
-
-        self.btn_doc_rouge = QPushButton()
-        self.btn_doc_rouge.setCheckable(True)
-        self.btn_doc_rouge.setFixedHeight(32)
-        self.btn_doc_rouge.setCursor(Qt.PointingHandCursor)
-        self.btn_doc_rouge.setStyleSheet(FILTER_CHIP_QSS)
-        self._doc_group.addButton(self.btn_doc_rouge)
-        doc_row.addWidget(self.btn_doc_rouge)
         doc_row.addStretch(1)
         layout.addLayout(doc_row)
 
@@ -288,7 +282,6 @@ class DispatchAdminForceModal(QDialog):
         self.lbl_val_rem.setText(f"<b style='color:#B45309;'>{rem_txt}</b>")
         self.lbl_doc_type.setText(tr("desks.dispatch_scan.force_modal.lbl_doc_type"))
         self.btn_doc_sortie.setText(tr("desks.dispatch_scan.force_modal.doc_sortie"))
-        self.btn_doc_rouge.setText(tr("desks.dispatch_scan.force_modal.doc_rouge"))
         self.lbl_reason.setText(tr("desks.dispatch_scan.force_modal.lbl_reason"))
         self.txt_reason.setPlaceholderText(tr("desks.dispatch_scan.force_modal.reason_placeholder"))
         self.lbl_admin_user.setText(tr("desks.dispatch_scan.force_modal.lbl_admin_user"))
@@ -324,7 +317,7 @@ class DispatchAdminForceModal(QDialog):
                 self.approved = True
                 self.admin_user_id = int(user.get("User_ID") or 1)
                 self.admin_secret = secret
-                self.selected_doc_type = "BON_ROUGE" if self.btn_doc_rouge.isChecked() else "BON_SORTIE"
+                self.selected_doc_type = "BON_SORTIE"
                 self.force_reason = self.txt_reason.text().strip() or tr("desks.dispatch_scan.force_modal.default_reason")
                 self.accept()
                 return
@@ -972,15 +965,6 @@ class DispatchBonScanDialog(QDialog):
             self.btn_reprint_sortie.setStyleSheet(PRIMARY_CTA_QSS)
             self.btn_reprint_sortie.clicked.connect(lambda: self._export_completed_pdf("BON_SORTIE"))
             footer.addWidget(self.btn_reprint_sortie)
-
-            self.btn_reprint_rouge = QPushButton()
-            self.btn_reprint_rouge.setIcon(get_duotone_icon("print_white", 16))
-            self.btn_reprint_rouge.setIconSize(QSize(16, 16))
-            self.btn_reprint_rouge.setFixedHeight(42)
-            self.btn_reprint_rouge.setCursor(Qt.PointingHandCursor)
-            self.btn_reprint_rouge.setStyleSheet(BON_ROUGE_CTA_QSS)
-            self.btn_reprint_rouge.clicked.connect(lambda: self._export_completed_pdf("BON_ROUGE"))
-            footer.addWidget(self.btn_reprint_rouge)
         else:
             self.btn_force_admin_exit = QPushButton()
             self.btn_force_admin_exit.setIcon(get_duotone_icon("shield_admin", 16))
@@ -1000,16 +984,6 @@ class DispatchBonScanDialog(QDialog):
             self.btn_confirm_sortie.setEnabled(False)
             self.btn_confirm_sortie.clicked.connect(lambda: self._confirm_dispatch("BON_SORTIE"))
             footer.addWidget(self.btn_confirm_sortie)
-
-            self.btn_confirm_rouge = QPushButton()
-            self.btn_confirm_rouge.setIcon(get_duotone_icon("print_white", 16))
-            self.btn_confirm_rouge.setIconSize(QSize(16, 16))
-            self.btn_confirm_rouge.setFixedHeight(42)
-            self.btn_confirm_rouge.setCursor(Qt.PointingHandCursor)
-            self.btn_confirm_rouge.setStyleSheet(BON_ROUGE_CTA_QSS)
-            self.btn_confirm_rouge.setEnabled(False)
-            self.btn_confirm_rouge.clicked.connect(lambda: self._confirm_dispatch("BON_ROUGE"))
-            footer.addWidget(self.btn_confirm_rouge)
 
         root.addLayout(footer)
 
@@ -1119,11 +1093,9 @@ class DispatchBonScanDialog(QDialog):
         self._refresh_transporter_badge()
         if self.is_completed:
             self.btn_reprint_sortie.setText(tr("desks.dispatch_scan.btn_reprint_sortie"))
-            self.btn_reprint_rouge.setText(tr("desks.dispatch_scan.btn_reprint_rouge"))
         else:
             self.btn_force_admin_exit.setText(tr("desks.dispatch_scan.btn_force_admin_exit"))
             self.btn_confirm_sortie.setText(tr("desks.dispatch_scan.btn_confirm_sortie"))
-            self.btn_confirm_rouge.setText(tr("desks.dispatch_scan.btn_confirm_rouge"))
         self._refresh_table()
 
     def _load_transporters(self, select_id: Optional[int] = None, select_name: Optional[str] = None) -> None:
@@ -1427,6 +1399,27 @@ class DispatchBonScanDialog(QDialog):
                 )
             return False
 
+        # Enforce unique serial scan when the product has IN_STOCK serials registered in Product_Serials
+        if (
+            not is_serial
+            and self.data_manager
+            and hasattr(self.data_manager, "serials")
+            and hasattr(self.data_manager.serials, "get_all_serials")
+        ):
+            try:
+                in_stock_serials = self.data_manager.serials.get_all_serials(
+                    product_id=int(matched_line["product_id"]),
+                    status="IN_STOCK",
+                )
+                if in_stock_serials:
+                    self._set_feedback(
+                        tr("desks.dispatch_scan.feedback_serial_required", product=matched_line["product_name"]),
+                        "error",
+                    )
+                    return False
+            except Exception:
+                pass
+
         matched_line["scanned_codes"].append(code_part)
         matched_line["last_scan_time"] = datetime.now().strftime("%H:%M:%S")
         if is_serial:
@@ -1522,10 +1515,6 @@ class DispatchBonScanDialog(QDialog):
             self.btn_confirm_sortie.setEnabled(all_complete)
             self.btn_confirm_sortie.setToolTip(
                 tr("desks.dispatch_scan.tip_confirm_sortie") if all_complete else tip_disabled
-            )
-            self.btn_confirm_rouge.setEnabled(all_complete)
-            self.btn_confirm_rouge.setToolTip(
-                tr("desks.dispatch_scan.tip_confirm_rouge") if all_complete else tip_disabled
             )
             self.btn_force_admin_exit.setEnabled(total_req > 0 and not all_complete)
             self.btn_force_admin_exit.setToolTip(

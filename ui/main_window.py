@@ -24,7 +24,11 @@ from .widgets.users import UserManagementTab
 from .widgets.history import MovementHistoryTab
 from .widgets.appliance_desks import ApplianceWorkflowTab
 from .hardware.raw_input_filter import MultiScannerHIDManager, WindowsRawInputFilter
-from .navigation_permissions import has_permission as check_permission, has_navigation_permission as check_navigation_permission
+from .navigation_permissions import (
+    can_view_purchase_price,
+    has_permission as check_permission,
+    has_navigation_permission as check_navigation_permission,
+)
 from database.auto_backup_worker import AutoBackupWorker
 from database import active_user_id
 from i18n import get_translator, is_rtl, set_language as set_app_language, tr
@@ -643,7 +647,7 @@ class MainWindow(QMainWindow):
             widget.tabs.setIconSize(QSize(16, 16))
             if self.has_permission("tab_dash_overview"):
                 widget.tabs.addTab(widget.page_overview, get_duotone_icon("dashboard", 16), tr("tabs_main.dashboard.overview"))
-            if self.has_permission("tab_dash_overview"):
+            if self.has_permission("tab_dash_overview") and can_view_purchase_price(self.current_user):
                 widget.tabs.addTab(widget.page_monthly_profit, get_duotone_icon("profit_chart", 16), tr("tabs_main.dashboard.monthly_profit"))
             if self.has_permission("tab_dash_alerts"):
                 widget.tabs.addTab(widget.page_alerts, get_duotone_icon("alert_warning", 16), tr("tabs_main.dashboard.alerts"))

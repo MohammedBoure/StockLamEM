@@ -359,6 +359,15 @@ def _build_table(self):
     self.table.setColumnHidden(17, True)  # Réf PO masquée (réceptions autonomes)
     self.table.setColumnHidden(23, True)  # Groupe Vente supprimé
 
+    try:
+        from ui.navigation_permissions import can_view_purchase_price
+        _cur_user = getattr(self.data_manager, "current_user", None) if getattr(self, "data_manager", None) else None
+        if not can_view_purchase_price(_cur_user):
+            self.table.setColumnHidden(4, True)  # Prix d'Achat (réservé Admin / Stock)
+            self.table.setColumnHidden(5, True)  # Valeur (DA) dérivée du Prix d'Achat
+    except Exception:
+        pass
+
     header = self.table.horizontalHeader()
     for c in range(len(cols)):
         header.setSectionResizeMode(c, QHeaderView.ResizeToContents)

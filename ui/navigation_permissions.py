@@ -219,3 +219,23 @@ def has_navigation_permission(user, permission):
         return True
 
     return has_permission(user, permission)
+
+
+def can_view_purchase_price(user) -> bool:
+    """Return True strictly for Admin or Stock users (or explicit act_view_purchase_price permission)."""
+    if not isinstance(user, dict):
+        return False
+    username = str(user.get("Username") or user.get("username") or "").strip().lower()
+    role = str(user.get("Role") or user.get("role") or "").strip().lower()
+    if username in ("admin", "stock"):
+        return True
+    if role in (
+        "admin",
+        "administrateur",
+        "stock",
+        "stockiste",
+        "magasinier",
+        "gestionnaire stock",
+    ):
+        return True
+    return bool(has_permission(user, "act_view_purchase_price"))

@@ -23,6 +23,7 @@ DEFAULT_DECHARGE_TYPES = [
     ("Transport & Livraison", "Frais de transport, carburant et livraisons"),
     ("Fournitures & Bureau", "Consommables de bureau et emballage"),
     ("Maintenance & Réparation", "Entretien du local et équipements"),
+    ("Retrait personnel", "Prélèvement personnel (déduit de la caisse, hors bénéfice net)"),
     ("Divers", "Autres dépenses et sorties de caisse"),
 ]
 

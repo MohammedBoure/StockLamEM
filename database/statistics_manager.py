@@ -814,17 +814,23 @@ class StatisticsManager:
                             "sales_count": int(row.get("sales_count") or 0),
                         })
 
-                # Deduct active Décharges per month
+                # Deduct active business Décharges per month (excluding personal withdrawals)
                 try:
                     cursor.execute(
                         """
                         SELECT
-                            MONTH(Decharge_Date) AS m_num,
-                            COALESCE(SUM(Amount), 0) AS decharges
-                        FROM Decharges
-                        WHERE YEAR(Decharge_Date) = %s
-                          AND Status = 'ACTIVE'
-                        GROUP BY MONTH(Decharge_Date)
+                            MONTH(d.Decharge_Date) AS m_num,
+                            COALESCE(SUM(d.Amount), 0) AS decharges
+                        FROM Decharges d
+                        LEFT JOIN Decharge_Types dt ON dt.Type_ID = d.Type_ID
+                        WHERE YEAR(d.Decharge_Date) = %s
+                          AND d.Status = 'ACTIVE'
+                          AND COALESCE(LOWER(dt.Type_Name), '') NOT LIKE '%%retrait personnel%%'
+                          AND COALESCE(LOWER(dt.Type_Name), '') NOT LIKE '%%prelevement personnel%%'
+                          AND COALESCE(LOWER(dt.Type_Name), '') NOT LIKE '%%prélèvement personnel%%'
+                          AND COALESCE(dt.Type_Name, '') NOT LIKE '%%سحب شخصي%%'
+                          AND COALESCE(dt.Type_Name, '') NOT LIKE '%%مسحوبات شخصية%%'
+                        GROUP BY MONTH(d.Decharge_Date)
                         """,
                         (int(year),),
                     )
@@ -911,17 +917,23 @@ class StatisticsManager:
                         "sales_count": int(row.get("sales_count") or 0),
                     }
 
-                # Deduct active Décharges per day
+                # Deduct active business Décharges per day (excluding personal withdrawals)
                 try:
                     cursor.execute(
                         """
                         SELECT
-                            DATE_FORMAT(DATE(Decharge_Date), '%Y-%m-%d') AS d_str,
-                            COALESCE(SUM(Amount), 0) AS decharges
-                        FROM Decharges
-                        WHERE DATE(Decharge_Date) BETWEEN %s AND %s
-                          AND Status = 'ACTIVE'
-                        GROUP BY DATE(Decharge_Date)
+                            DATE_FORMAT(DATE(d.Decharge_Date), '%Y-%m-%d') AS d_str,
+                            COALESCE(SUM(d.Amount), 0) AS decharges
+                        FROM Decharges d
+                        LEFT JOIN Decharge_Types dt ON dt.Type_ID = d.Type_ID
+                        WHERE DATE(d.Decharge_Date) BETWEEN %s AND %s
+                          AND d.Status = 'ACTIVE'
+                          AND COALESCE(LOWER(dt.Type_Name), '') NOT LIKE '%%retrait personnel%%'
+                          AND COALESCE(LOWER(dt.Type_Name), '') NOT LIKE '%%prelevement personnel%%'
+                          AND COALESCE(LOWER(dt.Type_Name), '') NOT LIKE '%%prélèvement personnel%%'
+                          AND COALESCE(dt.Type_Name, '') NOT LIKE '%%سحب شخصي%%'
+                          AND COALESCE(dt.Type_Name, '') NOT LIKE '%%مسحوبات شخصية%%'
+                        GROUP BY DATE(d.Decharge_Date)
                         ORDER BY d_str ASC
                         """,
                         (start_date, end_date),

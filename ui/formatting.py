@@ -81,10 +81,8 @@ def format_quantity(value, suffix=None, dash_zero=False):
 
 
 def format_money(value, currency=None):
-    amount = _to_decimal(value)
-    formatted = f"{amount:,.2f}"
-    int_part, dec_part = formatted.split(".")
-    text = f"{int_part.replace(',', ' ')},{dec_part}"
+    amount = _to_decimal(value).to_integral_value(rounding=ROUND_HALF_UP)
+    text = f"{amount:,.0f}".replace(",", " ")
     if _is_rtl_active():
         if currency:
             cur_str = str(currency)

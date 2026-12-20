@@ -4325,7 +4325,8 @@
         "msg_required_body": "Veuillez saisir le mot de passe / PIN Administrateur pour forcer la sortie physique.",
         "msg_denied_title": "Accès Administrateur Refusé",
         "msg_denied_body": "Identifiants invalides ou compte non autorisé à forcer la sortie physique."
-      }
+      },
+      "feedback_serial_required": "Ce produit possède des codes-barres uniques (S/N) : scannez le code unique de chaque unité."
     },
     "serial_batch": {
       "btn_save_product": "+ Enregistrer le Produit",

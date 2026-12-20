@@ -351,6 +351,13 @@ class MovementHistoryTab(QWidget):
                 "Stock", "Emplacement", "Utilisateur", "Notes", "Bénéfice",
             ])
 
+        try:
+            from ui.navigation_permissions import can_view_purchase_price
+            _cur_user = getattr(self.data_manager, "current_user", None) if getattr(self, "data_manager", None) else None
+            self.table.setColumnHidden(10, not can_view_purchase_price(_cur_user))
+        except Exception:
+            pass
+
         if self.raw_data:
             self.table.setRowCount(0)
             self._append_rows_to_table(self.raw_data)

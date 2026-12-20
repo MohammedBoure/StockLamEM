@@ -17,16 +17,16 @@ class UIFormattingTests(unittest.TestCase):
         self.assertEqual(format_quantity("7.4"), "7")
         self.assertEqual(format_quantity("7.5"), "8")
 
-    def test_money_keeps_two_decimals(self):
-        self.assertEqual(format_money("10"), "10,00")
-        self.assertEqual(format_money("1234.5", "DA"), "1 234,50 DA")
-        self.assertEqual(format_money("29950.00"), "29 950,00")
-        self.assertEqual(format_money("100000.23"), "100 000,23")
+    def test_money_is_displayed_without_decimals(self):
+        self.assertEqual(format_money("10"), "10")
+        self.assertEqual(format_money("1234.5", "DA"), "1 235 DA")
+        self.assertEqual(format_money("29950.00"), "29 950")
+        self.assertEqual(format_money("100000.23"), "100 000")
 
     def test_number_parsing_accepts_decimal_and_thousand_commas(self):
         self.assertEqual(quantity_to_int("12,0"), 12)
-        self.assertEqual(format_money("1 234,50"), "1 234,50")
-        self.assertEqual(format_money("1,234.50"), "1 234,50")
+        self.assertEqual(format_money("1 234,00"), "1 234")
+        self.assertEqual(format_money("1,234.00"), "1 234")
         self.assertEqual(_to_decimal("29 950,00"), Decimal("29950.00"))
         self.assertEqual(_to_decimal("100 000,23"), Decimal("100000.23"))
         self.assertEqual(_to_decimal("Total TTC: 29 950,00 DA"), Decimal("29950.00"))
@@ -34,15 +34,15 @@ class UIFormattingTests(unittest.TestCase):
     def test_rtl_money_and_quantity_isolate_bidi_and_parse_roundtrip(self):
         set_language("ar", apply_qt=False)
         try:
-            self.assertEqual(format_money(10000), "\u206610 000,00\u2069")
-            self.assertEqual(format_money(10000, "دج"), "\u206610 000,00\u2069 دج")
-            self.assertEqual(format_money(10000, "DA"), "\u206610 000,00 DA\u2069")
+            self.assertEqual(format_money(10000), "\u206610 000\u2069")
+            self.assertEqual(format_money(10000, "دج"), "\u206610 000\u2069 دج")
+            self.assertEqual(format_money(10000, "DA"), "\u206610 000 DA\u2069")
             self.assertEqual(format_quantity(-15), "\u2066-15\u2069")
             self.assertEqual(
                 format_money_ltr(10000, "DA", prefix="+"),
-                "\u2066+10 000,00 DA\u2069",
+                "\u2066+10 000 DA\u2069",
             )
-            self.assertEqual(_to_decimal("\u206610 000,00\u2069"), Decimal("10000.00"))
+            self.assertEqual(_to_decimal("\u206610 000\u2069"), Decimal("10000"))
             self.assertEqual(quantity_to_int("\u2066-15\u2069"), -15)
         finally:
             set_language("fr", apply_qt=False)
