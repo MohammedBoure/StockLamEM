@@ -2650,21 +2650,27 @@ class CaisseRecentBonsHub(QWidget):
 
         # When converting a 'Sans livraison' bon into delivery, ask for the 3 essential fields
         if d_mode_up != "WITH_DELIVERY":
-            from PySide6.QtWidgets import QDialog, QDialogButtonBox, QComboBox
+            from PySide6.QtWidgets import QDialog, QDialogButtonBox
             from ui.widgets.appliance_desks.jijel_locations import JijelLocationPicker
 
             client_name = str(b_norm.get("Client_Name") or "Client").strip()
             default_addr = str(b_norm.get("Delivery_Address") or b_norm.get("Client_Address") or "").strip()
             default_phone = str(b_norm.get("Delivery_Phone") or b_norm.get("Client_Phone") or "").strip()
             cid = int(b_norm.get("Client_ID") or 0)
-            if (not default_addr or not default_phone) and cid and hasattr(self.data_manager, "clients"):
+            if (not default_addr or not default_phone) and cid and hasattr(self.data_manager, "db"):
                 try:
-                    c_info = self.data_manager.clients.get_client_by_id(cid)
-                    if isinstance(c_info, dict):
-                        if not default_phone:
-                            default_phone = str(c_info.get("Phone") or c_info.get("Phone_Number") or "").strip()
-                        if not default_addr:
-                            default_addr = str(c_info.get("Address") or "").strip()
+                    with self.data_manager.db.get_db_connection() as conn:
+                        cur = conn.cursor(dictionary=True)
+                        cur.execute(
+                            "SELECT Phone, Address, City FROM Clients WHERE Client_ID = %s LIMIT 1",
+                            (cid,),
+                        )
+                        c_info = cur.fetchone() or {}
+                        cur.close()
+                    if not default_phone:
+                        default_phone = str(c_info.get("Phone") or "").strip()
+                    if not default_addr:
+                        default_addr = str(c_info.get("Address") or c_info.get("City") or "").strip()
                 except Exception:
                     pass
 
@@ -2673,11 +2679,10 @@ class CaisseRecentBonsHub(QWidget):
             dlg.setMinimumWidth(560)
             dlg.setStyleSheet(
                 "QDialog { background:#FFFFFF; }"
-                "QLabel.FieldLbl { font-size:12px; color:#334155; font-weight:800; }"
-                "QLineEdit, QComboBox { min-height:38px; border:1.5px solid #CBD5E1; border-radius:7px; "
-                "padding:0 12px; font-size:13px; background:#F8FAFC; color:#0F172A; font-weight:600; }"
-                "QLineEdit:focus, QComboBox:focus { border-color:#0E7471; background:#FFFFFF; }"
-                "QLineEdit:disabled, QComboBox:disabled { background:#F1F5F9; color:#334155; border-color:#E2E8F0; }"
+                "QLabel#QuickDelivLbl { font-size:12.5px; color:#334155; font-weight:800; }"
+                "QLineEdit { min-height:40px; border:1.5px solid #CBD5E1; border-radius:7px; "
+                "padding:0 12px; font-size:13.5px; background:#FFFFFF; color:#0F172A; font-weight:700; }"
+                "QLineEdit:focus { border-color:#0E7471; }"
             )
             lay = QVBoxLayout(dlg)
             lay.setContentsMargins(20, 18, 20, 16)
@@ -2692,18 +2697,18 @@ class CaisseRecentBonsHub(QWidget):
                 f"background:{'#FEF2F2' if is_urgent else '#ECFDF5'}; "
                 f"color:{'#B91C1C' if is_urgent else '#047857'}; "
                 f"border:1.5px solid {'#FCA5A5' if is_urgent else '#6EE7B7'}; "
-                "border-radius:8px; padding:9px 14px; font-size:13.5px; font-weight:800;"
+                "border-radius:8px; padding:10px 14px; font-size:13.5px; font-weight:800;"
             )
             lay.addWidget(lbl_hdr)
 
-            # Clean client summary card
+            # Client summary card
             client_card = QFrame()
             client_card.setStyleSheet(
                 "QFrame { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; }"
-                "QLabel { border:none; background:transparent; color:#0F172A; font-size:12.5px; font-weight:700; }"
+                "QLabel { border:none; background:transparent; color:#0F172A; font-size:13px; font-weight:700; }"
             )
             cc_lay = QHBoxLayout(client_card)
-            cc_lay.setContentsMargins(12, 9, 12, 9)
+            cc_lay.setContentsMargins(14, 10, 14, 10)
             cc_lay.setSpacing(10)
             lbl_cli = QLabel(f"الزبون : {client_name}")
             lbl_cli_tel = QLabel(f"☎ {default_phone}" if default_phone else "☎ غير مسجل")
@@ -2714,70 +2719,76 @@ class CaisseRecentBonsHub(QWidget):
             cc_lay.addWidget(lbl_cli_tel)
             lay.addWidget(client_card)
 
-            btn_change_dest = QPushButton("تغيير جهة الإرسال / العنوان")
+            # Phone field (ALWAYS editable & pre-filled with client's saved phone)
+            lbl_phone = QLabel("رقم الهاتف للتوصيل :")
+            lbl_phone.setObjectName("QuickDelivLbl")
+            lay.addWidget(lbl_phone)
+            txt_phone = QLineEdit(default_phone)
+            txt_phone.setPlaceholderText("أدخل رقم الهاتف (05 / 06 / 07)...")
+            txt_phone.setMinimumHeight(40)
+            lay.addWidget(txt_phone)
+
+            # Destination address toggle + full-width picker
+            addr_hdr = QHBoxLayout()
+            lbl_addr = QLabel("جهة الإرسال / العنوان :")
+            lbl_addr.setObjectName("QuickDelivLbl")
+            btn_change_dest = QPushButton("تغيير جهة الإرسال")
             btn_change_dest.setCheckable(True)
             btn_change_dest.setChecked(not bool(default_addr))
             btn_change_dest.setCursor(Qt.PointingHandCursor)
-            btn_change_dest.setFixedHeight(34)
+            btn_change_dest.setFixedHeight(30)
             btn_change_dest.setStyleSheet(
-                "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1.5px solid #93C5FD; "
-                "border-radius:7px; padding:0 12px; font-size:12.5px; font-weight:700; }"
+                "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1px solid #93C5FD; "
+                "border-radius:6px; padding:0 12px; font-size:12px; font-weight:700; }"
                 "QPushButton:checked { background:#1D4ED8; color:#FFFFFF; border-color:#1E40AF; }"
             )
-            lay.addWidget(btn_change_dest)
+            addr_hdr.addWidget(lbl_addr, 1)
+            addr_hdr.addWidget(btn_change_dest)
+            lay.addLayout(addr_hdr)
 
-            # Full-width clean vertical address picker
-            lbl_addr = QLabel("البلدية / العنوان :")
-            lbl_addr.setProperty("class", "FieldLbl")
-            lay.addWidget(lbl_addr)
             addr_picker = JijelLocationPicker(dlg, commune_only=False)
             addr_picker.setMinimumHeight(40)
             addr_picker.cbo_commune.setMinimumHeight(36)
             addr_picker.setText(default_addr)
             lay.addWidget(addr_picker)
 
-            # Clean side-by-side row for Phone + Transport Payer
-            row2 = QHBoxLayout()
-            row2.setSpacing(12)
-
-            phone_col = QVBoxLayout()
-            phone_col.setSpacing(5)
-            lbl_phone = QLabel("رقم الهاتف :")
-            lbl_phone.setProperty("class", "FieldLbl")
-            txt_phone = QLineEdit(default_phone)
-            txt_phone.setPlaceholderText("05 / 06 / 07 ...")
-            txt_phone.setMinimumHeight(38)
-            phone_col.addWidget(lbl_phone)
-            phone_col.addWidget(txt_phone)
-            row2.addLayout(phone_col, 1)
-
-            payer_col = QVBoxLayout()
-            payer_col.setSpacing(5)
-            lbl_payer = QLabel("مصاريف النقل :")
-            lbl_payer.setProperty("class", "FieldLbl")
-            cmb_payer = QComboBox()
-            cmb_payer.setMinimumHeight(38)
-            cmb_payer.addItem("الزبون (Client)", "CLIENT")
-            cmb_payer.addItem("المحل (Magasin)", "MAGASIN")
+            # Clear 2-button toggle for Transport Payer (replaces cramped QComboBox)
+            lbl_payer = QLabel("مصاريف النقل (التوصيل) :")
+            lbl_payer.setObjectName("QuickDelivLbl")
+            lay.addWidget(lbl_payer)
+            payer_row = QHBoxLayout()
+            payer_row.setSpacing(10)
+            btn_pay_client = QPushButton("على الزبون (Client)")
+            btn_pay_magasin = QPushButton("على المحل (Magasin)")
+            for b in (btn_pay_client, btn_pay_magasin):
+                b.setCheckable(True)
+                b.setAutoExclusive(True)
+                b.setCursor(Qt.PointingHandCursor)
+                b.setFixedHeight(42)
+                b.setStyleSheet(
+                    "QPushButton { background:#F8FAFC; color:#334155; border:1.5px solid #CBD5E1; "
+                    "border-radius:8px; font-size:13px; font-weight:800; }"
+                    "QPushButton:hover:!checked { background:#F0FDFA; border-color:#0E7471; color:#0E7471; }"
+                    "QPushButton:checked { background:#0E7471; color:#FFFFFF; border-color:#0A5C59; }"
+                )
             cur_payer = str(b_norm.get("Delivery_Cost_Payer") or "CLIENT").upper()
-            cmb_payer.setCurrentIndex(1 if cur_payer == "MAGASIN" else 0)
-            payer_col.addWidget(lbl_payer)
-            payer_col.addWidget(cmb_payer)
-            row2.addLayout(payer_col, 1)
-
-            lay.addLayout(row2)
+            if cur_payer == "MAGASIN":
+                btn_pay_magasin.setChecked(True)
+            else:
+                btn_pay_client.setChecked(True)
+            payer_row.addWidget(btn_pay_client, 1)
+            payer_row.addWidget(btn_pay_magasin, 1)
+            lay.addLayout(payer_row)
 
             def _sync_dest_enabled(editable: bool) -> None:
                 addr_picker.setEnabled(editable)
-                txt_phone.setEnabled(editable)
                 if editable and not addr_picker.text().strip():
                     addr_picker.cbo_commune.setFocus()
                 btn_change_dest.setText(
-                    "الرجوع لعنوان الزبون الأصلي" if editable and bool(default_addr) else "تغيير جهة الإرسال / العنوان"
+                    "رجوع للعنوان الأصلي" if (editable and bool(default_addr)) else "تغيير جهة الإرسال"
                 )
                 if not editable:
                     addr_picker.setText(default_addr)
-                    txt_phone.setText(default_phone)
 
             btn_change_dest.toggled.connect(_sync_dest_enabled)
             _sync_dest_enabled(not bool(default_addr))
@@ -2785,11 +2796,11 @@ class CaisseRecentBonsHub(QWidget):
             btn_box = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
             btn_box.button(QDialogButtonBox.Save).setText("حفظ وإرسال للمخزن")
             btn_box.button(QDialogButtonBox.Cancel).setText("إلغاء")
-            btn_box.button(QDialogButtonBox.Save).setFixedHeight(38)
-            btn_box.button(QDialogButtonBox.Cancel).setFixedHeight(38)
+            btn_box.button(QDialogButtonBox.Save).setFixedHeight(40)
+            btn_box.button(QDialogButtonBox.Cancel).setFixedHeight(40)
             btn_box.button(QDialogButtonBox.Save).setStyleSheet(
                 "QPushButton { background:#0E7471; color:#FFFFFF; border:none; border-radius:7px; "
-                "padding:0 18px; font-size:13px; font-weight:800; }"
+                "padding:0 20px; font-size:13px; font-weight:800; }"
                 "QPushButton:hover { background:#0A5C59; }"
             )
             btn_box.button(QDialogButtonBox.Cancel).setStyleSheet(
@@ -2806,7 +2817,7 @@ class CaisseRecentBonsHub(QWidget):
                 return
             delivery_address = addr_picker.text().strip()
             delivery_phone = txt_phone.text().strip()
-            delivery_cost_payer = str(cmb_payer.currentData() or "CLIENT")
+            delivery_cost_payer = "MAGASIN" if btn_pay_magasin.isChecked() else "CLIENT"
 
         uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
         try:
