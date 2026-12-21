@@ -1,282 +1,310 @@
 /* ============================================================
-   LIMS MANAGER - ULTIMATE MODERN THEME (SAAS STYLE)
+   STOCKLAM — MODERN 2026 SAAS ERP DESIGN SYSTEM
    ------------------------------------------------------------
-   Theme:           Clean White & Teal
-   Primary Color:   #007572 (Teal)
-   Background:      #f4f7fa (Very Light Blue-Gray)
-   Text Main:       #2c3e50 (Dark Blue-Gray)
-   Text Muted:      #7f8c8d (Gray)
-   Sidebar:         #ffffff (White)
+   Theme:           Airy White & Modern Teal
+   Primary Color:   #0D9488 (Teal-600) / #0F766E (Teal-700)
+   Canvas BG:       #F3F6FA (Clean Cool Slate)
+   Text Primary:    #0F172A (Slate-900)
+   Text Muted:      #64748B (Slate-500)
+   Sidebar:         #FFFFFF with Soft Pill Active State
    ============================================================ */
 
-/* --- 1. GLOBAL RESET & FONTS --- */
+/* --- 1. GLOBAL RESET, FONTS & TOOLTIPS --- */
 * {
     outline: none;
 }
 
 QMainWindow, QDialog {
-    background-color: #f8fafc;
+    background-color: #F3F6FA;
 }
 
 QWidget {
     font-family: "Cairo", "Segoe UI", "Tahoma", "Roboto", "Helvetica Neue", sans-serif;
     font-size: 14px;
-    color: #2c3e50;
+    color: #0F172A;
+}
+
+QToolTip {
+    background-color: #FFFFFF;
+    color: #0F172A;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QMenu {
+    background-color: #FFFFFF;
+    color: #0F172A;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    padding: 6px;
+}
+
+QMenu::item {
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #1E293B;
+}
+
+QMenu::item:selected {
+    background-color: #F0FDFA;
+    color: #0F766E;
+}
+
+QMenu::separator {
+    height: 1px;
+    background: #E2E8F0;
+    margin: 4px 8px;
 }
 
 /* ============================================================
-   2. SIDEBAR (القائمة الجانبية - تصميم أبيض عصري)
-   ============================================================ */
-/* الحاوية الرئيسية */
-QFrame#sidebar_container {
-    background-color: #ffffff;
-    border: none;
-    border-right: 1px solid #e0e0e0;
-}
-
-/* منطقة الشعار */
-QWidget#sidebar_header {
-    background-color: #ffffff;
-    border-bottom: 2px solid #f0f0f0; /* فاصل خفيف جداً */
-}
-
-/* ============================================================
-   3. TABLES (الجداول - النسخة المصححة والمحسنة)
+   2. TABLES (Modern High-Contrast Data Grids)
    ============================================================ */
 QTableWidget, QTableView {
-    background-color: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 6px;
-    gridline-color: #f1f5f9;
-    selection-background-color: #e6f4f3;
-    selection-color: #007572;
-    alternate-background-color: #fafbfc;
+    background-color: #FFFFFF;
+    border: 1px solid #D8E1EC;
+    border-radius: 10px;
+    gridline-color: #EEF2F7;
+    selection-background-color: #CCFBF1;
+    selection-color: #115E59;
+    alternate-background-color: #F8FAFC;
 }
 
-/* --- رؤوس الجداول العامة --- */
 QHeaderView {
-    background-color: #ffffff;
+    background-color: #F8FAFC;
     border: none;
 }
 
-/* الزاوية العلوية اليسرى الفاصلة بين الأعمدة والأسطر */
 QTableCornerButton::section {
-    background-color: #f8f9fa;
+    background-color: #F8FAFC;
     border: none;
-    border-right: 1px solid #cfd8dc;
-    border-bottom: 2px solid #007572;
+    border-right: 1px solid #E2E8F0;
+    border-bottom: 2px solid #0D9488;
 }
 
-/* --- الرؤوس الأفقية (الأعمدة) --- */
 QHeaderView::section:horizontal {
-    background-color: #ffffff;
-    padding: 8px 8px;
-    min-height: 28px;
+    background-color: #F8FAFC;
+    padding: 9px 10px;
+    min-height: 30px;
     border: none;
-    border-bottom: 2px solid #007572; /* الخط الأخضر المميز */
-    border-right: 1px solid #f0f0f0;  /* فاصل عمودي خفيف */
-    color: #007572;
+    border-bottom: 2px solid #0D9488;
+    border-right: 1px solid #E2E8F0;
+    color: #0F766E;
     font-weight: 700;
-    font-size: 14px;
-    text-transform: uppercase;
+    font-size: 13px;
     text-align: center;
 }
 
-/* --- الرؤوس العمودية (أرقام الأسطر) - الحل الجذري --- */
-QHeaderView::section:vertical {
-    background-color: #f8f9fa; /* خلفية رمادية فاتحة */
-    color: #607d8b;            /* لون الرقم رمادي غامق */
-    border: none;
-    border-right: 1px solid #cfd8dc; /* خط فاصل عن البيانات */
-    border-bottom: 1px solid #f0f0f0;
-
-    padding-left: 0px;   /* إزالة الحشو الداخلي */
-    padding-right: 0px;
-
-    font-size: 12px;
-    font-weight: 600;
-    min-width: 35px;     /* هام: عرض أدنى كافٍ لظهور الرقمين */
-    max-width: 45px;
-    text-align: center;  /* توسيط الرقم */
+QHeaderView::section:horizontal:last {
+    border-right: none;
 }
 
-/* --- محتوى الخلايا --- */
+QHeaderView::section:vertical {
+    background-color: #F8FAFC;
+    color: #64748B;
+    border: none;
+    border-right: 1px solid #E2E8F0;
+    border-bottom: 1px solid #F1F5F9;
+    padding-left: 0px;
+    padding-right: 0px;
+    font-size: 11.5px;
+    font-weight: 600;
+    min-width: 35px;
+    max-width: 45px;
+    text-align: center;
+}
+
 QTableWidget::item, QTableView::item {
-    padding: 8px;
-    border-bottom: 1px solid #f5f5f5;
-    color: #2c3e50;
+    padding: 8px 10px;
+    border-bottom: 1px solid #F1F5F9;
+    color: #0F172A;
 }
 
 QTableWidget::item:selected, QTableView::item:selected {
-    background-color: #e0f2f1;
-    color: #007572;
+    background-color: #CCFBF1;
+    color: #115E59;
+}
+
+QTableWidget::item:hover:!selected, QTableView::item:hover:!selected {
+    background-color: #F0FDFA;
 }
 
 /* ============================================================
-   4. BUTTONS (الأزرار)
+   3. BUTTONS (Clean Rounded Tactile Controls)
    ============================================================ */
 QPushButton {
-    background-color: #ffffff;
-    color: #007572;
-    border: 1px solid #007572;
-    padding: 9px 18px;
-    border-radius: 6px;
+    background-color: #FFFFFF;
+    color: #0F766E;
+    border: 1px solid #0D9488;
+    padding: 8px 18px;
+    border-radius: 8px;
     font-weight: 600;
-    font-size: 14px;
+    font-size: 13.5px;
 }
 
 QPushButton:hover {
-    background-color: #007572;
-    color: #ffffff;
+    background-color: #0D9488;
+    border-color: #0F766E;
+    color: #FFFFFF;
 }
 
 QPushButton:pressed {
-    background-color: #005f5c;
-    color: #ffffff;
-    border-color: #005f5c;
+    background-color: #115E59;
+    color: #FFFFFF;
+    border-color: #115E59;
 }
 
 QPushButton:disabled {
-    background-color: #f1f5f9;
-    color: #475569;
-    border: 1px solid #cbd5e1;
+    background-color: #F1F5F9;
+    color: #64748B;
+    border: 1px solid #CBD5E1;
 }
 
-/* أزرار الإجراءات الخاصة */
 QPushButton[text^="Actualiser"], QPushButton[text^="Modifier"], QPushButton[text^="Imprimer"], QPushButton[text^="Exporter"] {
-    background-color: #ffffff;
-    color: #007572;
-    border: 1px solid #b2dfdb; /* حدود أخف قليلاً */
+    background-color: #FFFFFF;
+    color: #0F766E;
+    border: 1px solid #99F6E4;
 }
 
-QPushButton[text^="Actualiser"]:hover, QPushButton[text^="Modifier"]:hover {
-    border-color: #007572;
-    background-color: #e0f2f1;
-    color: #007572;
+QPushButton[text^="Actualiser"]:hover, QPushButton[text^="Modifier"]:hover, QPushButton[text^="Imprimer"]:hover, QPushButton[text^="Exporter"]:hover {
+    border-color: #0D9488;
+    background-color: #F0FDFA;
+    color: #0F766E;
 }
 
-/* أزرار الحذف والخطر */
 QPushButton[text^="Supprimer"], QPushButton[text^="Annuler"], QPushButton[text^="Mettre au Rebut"] {
-    color: #e74c3c;
-    border: 1px solid #e74c3c;
-    background-color: #ffffff;
+    color: #DC2626;
+    border: 1px solid #FCA5A5;
+    background-color: #FFFFFF;
 }
 
 QPushButton[text^="Supprimer"]:hover, QPushButton[text^="Annuler"]:hover, QPushButton[text^="Mettre au Rebut"]:hover {
-    background-color: #e74c3c;
-    color: #ffffff;
+    background-color: #DC2626;
+    border-color: #DC2626;
+    color: #FFFFFF;
 }
 
 /* ============================================================
-   5. INPUTS (حقول الإدخال)
+   4. INPUTS & FORM CONTROLS
    ============================================================ */
-QLineEdit, QComboBox, QDateEdit, QSpinBox, QDoubleSpinBox, QTextEdit {
-    background-color: #ffffff;
-    border: 1px solid #cfd8dc;
-    border-radius: 6px;
-    padding: 8px 12px;
-    font-size: 14px;
-    color: #2c3e50;
-    selection-background-color: #007572;
+QLineEdit, QComboBox, QDateEdit, QSpinBox, QDoubleSpinBox, QTextEdit, QPlainTextEdit {
+    background-color: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 13.5px;
+    color: #0F172A;
+    selection-background-color: #0D9488;
+    selection-color: #FFFFFF;
 }
 
-/* تأثير التركيز (Focus Glow) */
-QLineEdit:focus, QComboBox:focus, QDateEdit:focus, QSpinBox:focus, QTextEdit:focus {
-    border: 2px solid #007572;
-    background-color: #ffffff;
+QLineEdit:hover, QComboBox:hover, QDateEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover {
+    border-color: #94A3B8;
 }
 
-/* الحقول المعطلة */
+QLineEdit:focus, QComboBox:focus, QDateEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QTextEdit:focus, QPlainTextEdit:focus {
+    border: 1.5px solid #0D9488;
+    background-color: #FFFFFF;
+}
+
 QLineEdit:read-only, QLineEdit:disabled, QComboBox:disabled {
-    background-color: #f1f3f5;
-    color: #64748b;
-    border: 1px solid #cbd5e1;
+    background-color: #F1F5F9;
+    color: #64748B;
+    border: 1px solid #CBD5E1;
 }
 
-/* مربعات الاختيار (CheckBox) - حدود واضحة على كل الخلفيات */
+/* CheckBoxes */
 QCheckBox {
     spacing: 8px;
-    color: #1e293b;
+    color: #0F172A;
     background: transparent;
 }
 
 QCheckBox:disabled {
-    color: #64748b;
+    color: #64748B;
 }
 
 QCheckBox::indicator {
-    width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    border: 1.5px solid #64748b;
-    background-color: #ffffff;
+    width: 17px;
+    height: 17px;
+    border-radius: 5px;
+    border: 1.5px solid #94A3B8;
+    background-color: #FFFFFF;
 }
 
 QCheckBox::indicator:hover:enabled {
-    border-color: #007572;
-    background-color: #f0fdfa;
+    border-color: #0D9488;
+    background-color: #F0FDFA;
 }
 
 QCheckBox::indicator:checked {
-    background-color: #007572;
-    border: 1.5px solid #007572;
+    background-color: #0D9488;
+    border: 1.5px solid #0D9488;
     image: url(ui/assets/icons/check_white.svg);
 }
 
 QCheckBox::indicator:checked:hover:enabled {
-    background-color: #005a57;
-    border-color: #005a57;
+    background-color: #0F766E;
+    border-color: #0F766E;
 }
 
 QCheckBox::indicator:disabled {
-    background-color: #f1f5f9;
-    border: 1.5px solid #94a3b8;
+    background-color: #F1F5F9;
+    border: 1.5px solid #94A3B8;
 }
 
 QCheckBox::indicator:checked:disabled {
-    background-color: #94a3b8;
-    border: 1.5px solid #94a3b8;
+    background-color: #94A3B8;
+    border: 1.5px solid #94A3B8;
     image: url(ui/assets/icons/check_white.svg);
 }
 
 /* ============================================================
-   6. TABS & CONTAINERS (التبويبات والحاويات)
+   5. TABS & CONTAINERS
    ============================================================ */
 QTabWidget::pane {
     border: none;
-    border-top: 1px solid #e2e8f0;
-    background: #ffffff;
+    border-top: 1px solid #E2E8F0;
+    background: #FFFFFF;
     top: -1px;
 }
 
 QTabBar::tab {
     background: transparent;
-    color: #64748b;
+    color: #64748B;
     border: none;
-    border-bottom: 2px solid transparent;
-    padding: 7px 12px;
-    margin-right: 2px;
+    border-bottom: 2.5px solid transparent;
+    padding: 8px 16px;
+    margin-right: 4px;
     font-weight: 600;
+    font-size: 13px;
 }
 
 QTabBar::tab:selected {
-    background: transparent;
-    color: #007572;
-    border-bottom: 2px solid #007572;
+    background: #F0FDFA;
+    color: #0F766E;
+    border-bottom: 2.5px solid #0D9488;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
     font-weight: 700;
 }
 
 QTabBar::tab:hover:!selected {
-    background: #f1f5f9;
-    color: #1e293b;
+    background: #F1F5F9;
+    color: #0F172A;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
 }
 
-/* المجموعات (GroupBox) */
 QGroupBox {
-    background-color: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 6px;
-    margin-top: 20px;
+    background-color: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    margin-top: 18px;
     padding-top: 14px;
     font-weight: 700;
 }
@@ -285,29 +313,29 @@ QGroupBox::title {
     subcontrol-origin: margin;
     subcontrol-position: top left;
     left: 12px;
-    padding: 0 6px;
-    color: #007572;
+    padding: 0 8px;
+    color: #0F766E;
 }
 
 /* ============================================================
-   7. SCROLLBARS (أشرطة التمرير)
+   6. SCROLLBARS (Sleek Minimal)
    ============================================================ */
 QScrollBar:vertical {
     border: none;
-    background: #f4f7fa;
-    width: 9px;
-    border-radius: 4px;
-    margin: 0px;
+    background: transparent;
+    width: 7px;
+    border-radius: 3px;
+    margin: 2px;
 }
 
 QScrollBar::handle:vertical {
-    background: #b0bec5;
-    min-height: 25px;
-    border-radius: 4px;
+    background: #CBD5E1;
+    min-height: 28px;
+    border-radius: 3px;
 }
 
 QScrollBar::handle:vertical:hover {
-    background: #007572;
+    background: #0D9488;
 }
 
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
@@ -316,20 +344,20 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
 
 QScrollBar:horizontal {
     border: none;
-    background: #f4f7fa;
-    height: 9px;
-    border-radius: 4px;
-    margin: 0px;
+    background: transparent;
+    height: 7px;
+    border-radius: 3px;
+    margin: 2px;
 }
 
 QScrollBar::handle:horizontal {
-    background: #b0bec5;
-    min-width: 25px;
-    border-radius: 4px;
+    background: #CBD5E1;
+    min-width: 28px;
+    border-radius: 3px;
 }
 
 QScrollBar::handle:horizontal:hover {
-    background: #007572;
+    background: #0D9488;
 }
 
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
@@ -337,10 +365,8 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 }
 
 /* ============================================================
-   8. TABLE WIDGET INPUTS (تصميم Excel - تفاعل مباشر)
+   7. TABLE WIDGET INPUTS
    ============================================================ */
-
-/* جعل الحقول تملأ الخلية تماماً وتختفي حدودها */
 QTableWidget QLineEdit,
 QTableWidget QComboBox,
 QTableWidget QSpinBox,
@@ -349,23 +375,23 @@ QTableWidget QDateEdit {
     background-color: transparent;
     border: none;
     border-radius: 0px;
-    padding: 5px 8px;             /* زدنا الـ padding العلوي والسفلي من 0 إلى 5 */
+    padding: 5px 8px;
     margin: 0px;
-    color: #2c3e50;
+    color: #0F172A;
     font-size: 13px;
     font-weight: 600;
-    min-height: 32px;             /* إضافة حد أدنى للارتفاع لضمان عدم ضيق الحقل */
+    min-height: 32px;
 }
 
-/* عند الضغط على الخلية للكتابة */
 QTableWidget QLineEdit:focus,
 QTableWidget QComboBox:focus,
 QTableWidget QSpinBox:focus,
 QTableWidget QDoubleSpinBox:focus,
 QTableWidget QDateEdit:focus {
-    background-color: #ffffff;
-    border: 1px solid #007572;    /* تقليل السمك من 2px إلى 1px ليكون أنعم */
-    color: #000000;
+    background-color: #FFFFFF;
+    border: 1.5px solid #0D9488;
+    border-radius: 4px;
+    color: #0F172A;
 }
 
 QTableWidget QComboBox::drop-down {
@@ -374,8 +400,6 @@ QTableWidget QComboBox::drop-down {
     width: 20px;
 }
 
-/* إخفاء الأزرار الصغيرة (الأسهم) للأرقام داخل الجدول لتوفير المساحة */
-/* (اختياري: إذا أردت إخفاءها تماماً والاعتماد على الكتابة أو الأسهم في الكيبورد) */
 QTableWidget QAbstractSpinBox::up-button,
 QTableWidget QAbstractSpinBox::down-button {
     width: 0px;
@@ -384,214 +408,191 @@ QTableWidget QAbstractSpinBox::down-button {
 }
 
 /* ============================================================
-   9. POPUP FIXES (إصلاح ألوان القوائم والتقويم)
+   8. POPUPS & CALENDAR
    ============================================================ */
-
-/* --- 1. القائمة المنسدلة (ComboBox Popup) --- */
 QComboBox QAbstractItemView {
-    background-color: #ffffff;        /* خلفية بيضاء */
-    color: #2c3e50;                   /* نص داكن */
-    border: 1px solid #007572;        /* حدود خضراء */
-    selection-background-color: #007572; /* لون التحديد */
-    selection-color: #ffffff;         /* نص التحديد */
+    background-color: #FFFFFF;
+    color: #0F172A;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    selection-background-color: #F0FDFA;
+    selection-color: #0F766E;
+    padding: 4px;
     outline: none;
 }
 
-/* --- 2. تقويم التاريخ (Calendar Widget) --- */
-
-/* حاوية التقويم المنبثق للحقول */
 QWidget#qt_datetimedit_calendar {
-    background-color: #ffffff;
-    border: 1px solid #cfd8dc;
-    border-radius: 8px;
+    background-color: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 10px;
 }
 
-/* الحاوية العامة لعنصر التقويم */
 QCalendarWidget {
-    background-color: #ffffff;
+    background-color: #FFFFFF;
     min-width: 320px;
     min-height: 270px;
 }
 
-/* الخلفية العامة للعناصر الداخلية */
 QCalendarWidget QWidget {
-    background-color: #ffffff;
-    color: #2c3e50;
+    background-color: #FFFFFF;
+    color: #0F172A;
     font-size: 13px;
 }
 
-/* شريط التنقل العلوي (الشهر والسنة) */
 QCalendarWidget QWidget#qt_calendar_navigationbar {
-    background-color: #f8fbfb;
-    border-bottom: 1px solid #e0e0e0;
-    min-height: 38px;
-    max-height: 38px;
+    background-color: #F8FAFC;
+    border-bottom: 1px solid #E2E8F0;
+    min-height: 40px;
+    max-height: 40px;
     padding: 2px 6px;
 }
 
-/* أزرار التنقل بين الأشهر (السابق والقادم) */
-QCalendarWidget QToolButton#qt_calendar_prevmonth {
-    border: none;
-    background-color: transparent;
-    border-radius: 4px;
-    min-width: 28px;
-    max-width: 28px;
-    min-height: 28px;
-    max-height: 28px;
-    qproperty-icon: url(ui/assets/icons/chevron_left.svg);
-    icon-size: 16px;
-}
-
+QCalendarWidget QToolButton#qt_calendar_prevmonth,
 QCalendarWidget QToolButton#qt_calendar_nextmonth {
     border: none;
     background-color: transparent;
-    border-radius: 4px;
+    border-radius: 6px;
     min-width: 28px;
     max-width: 28px;
     min-height: 28px;
     max-height: 28px;
-    qproperty-icon: url(ui/assets/icons/chevron_right.svg);
     icon-size: 16px;
+}
+
+QCalendarWidget QToolButton#qt_calendar_prevmonth {
+    qproperty-icon: url(ui/assets/icons/chevron_left.svg);
+}
+
+QCalendarWidget QToolButton#qt_calendar_nextmonth {
+    qproperty-icon: url(ui/assets/icons/chevron_right.svg);
 }
 
 QCalendarWidget QToolButton#qt_calendar_prevmonth:hover,
 QCalendarWidget QToolButton#qt_calendar_nextmonth:hover {
-    background-color: #e0f2f1;
+    background-color: #F0FDFA;
 }
 
-/* أزرار اختيار الشهر والسنة */
 QCalendarWidget QToolButton#qt_calendar_monthbutton,
 QCalendarWidget QToolButton#qt_calendar_yearbutton {
-    color: #007572;
+    color: #0F766E;
     font-size: 14px;
     font-weight: 700;
     background-color: transparent;
     border: 1px solid transparent;
-    border-radius: 4px;
+    border-radius: 6px;
     padding: 4px 8px;
     margin: 0px 2px;
 }
 
 QCalendarWidget QToolButton#qt_calendar_monthbutton:hover,
 QCalendarWidget QToolButton#qt_calendar_yearbutton:hover {
-    background-color: #e0f2f1;
-    border: 1px solid #b2dfdb;
+    background-color: #F0FDFA;
+    border: 1px solid #99F6E4;
 }
 
-/* إزالة سهم القائمة الافتراضي المشوه فوق نص الشهر */
 QCalendarWidget QToolButton::menu-indicator {
     image: none;
     width: 0px;
 }
 
-/* حقل تعديل السنة */
 QCalendarWidget QSpinBox#qt_calendar_yearedit {
-    background-color: #ffffff;
-    color: #2c3e50;
+    background-color: #FFFFFF;
+    color: #0F172A;
     font-size: 13px;
     font-weight: 600;
-    border: 1px solid #007572;
-    border-radius: 4px;
+    border: 1px solid #0D9488;
+    border-radius: 6px;
     padding: 2px 4px;
-    selection-background-color: #007572;
-    selection-color: #ffffff;
+    selection-background-color: #0D9488;
+    selection-color: #FFFFFF;
 }
 
-/* قائمة اختيار الأشهر */
 QCalendarWidget QMenu {
-    background-color: #ffffff;
-    border: 1px solid #cfd8dc;
-    border-radius: 6px;
+    background-color: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
     padding: 4px;
 }
 
 QCalendarWidget QMenu::item {
     padding: 6px 18px;
-    border-radius: 4px;
-    color: #2c3e50;
+    border-radius: 6px;
+    color: #0F172A;
     font-size: 13px;
 }
 
 QCalendarWidget QMenu::item:selected {
-    background-color: #e0f2f1;
-    color: #007572;
+    background-color: #F0FDFA;
+    color: #0F766E;
     font-weight: 600;
 }
 
-/* جدول الأيام - إزالة الحدود والشبكة الافتراضية */
 QCalendarWidget QTableView {
-    background-color: #ffffff;
+    background-color: #FFFFFF;
     border: none;
     border-radius: 0px;
     gridline-color: transparent;
     selection-background-color: transparent;
-    selection-color: #ffffff;
+    selection-color: #FFFFFF;
     outline: none;
 }
 
-/* رؤوس أيام الأسبوع (اثنين، ثلاثاء / lun, mar...) */
 QCalendarWidget QHeaderView {
-    background-color: #ffffff;
+    background-color: #FFFFFF;
     border: none;
 }
 
 QCalendarWidget QHeaderView::section:horizontal {
-    background-color: #ffffff;
-    color: #78909c;
+    background-color: #FFFFFF;
+    color: #64748B;
     font-size: 11px;
     font-weight: 600;
     text-transform: none;
     text-align: center;
     padding: 4px 0px;
     border: none;
-    border-bottom: 1px solid #eceff1;
+    border-bottom: 1px solid #E2E8F0;
     height: 26px;
 }
 
-/* أرقام الأسابيع (الرأس العمودي) */
 QCalendarWidget QHeaderView::section:vertical {
-    background-color: #fafbfc;
-    color: #b0bec5;
+    background-color: #F8FAFC;
+    color: #94A3B8;
     font-size: 10px;
     font-weight: 500;
     text-align: center;
     padding: 0px;
     border: none;
-    border-right: 1px solid #eceff1;
+    border-right: 1px solid #E2E8F0;
     min-width: 22px;
     max-width: 22px;
 }
 
-/* خلايا الأيام - تجاوز الحشو الافتراضي QTableView::item الذي كان يسبب ظهور النقاط (...) */
 QCalendarWidget QTableView::item {
     border: none;
-    border-bottom: none;
-    border-radius: 5px;
+    border-radius: 6px;
     padding: 0px;
     margin: 1px;
-    color: #2c3e50;
+    color: #0F172A;
     font-size: 12px;
     font-weight: 500;
 }
 
 QCalendarWidget QTableView::item:hover {
-    background-color: #e0f2f1;
-    color: #007572;
+    background-color: #F0FDFA;
+    color: #0F766E;
 }
 
 QCalendarWidget QTableView::item:selected {
-    background-color: #007572;
-    color: #ffffff;
+    background-color: #0D9488;
+    color: #FFFFFF;
     font-weight: 700;
 }
 
-/* الأيام غير المفعلة (من الشهر السابق أو القادم) */
 QCalendarWidget QAbstractItemView:disabled {
-    color: #cfd8dc;
+    color: #CBD5E1;
 }
 
-
-/* --- تخصيص زر القائمة المنسدلة --- */
 QComboBox::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: top right;
@@ -600,7 +601,6 @@ QComboBox::drop-down {
     background-color: transparent;
 }
 
-/* --- تصميم السهم نفسه --- */
 QComboBox::down-arrow {
     image: url(ui/assets/icons/chevron_down.svg);
     width: 12px;
@@ -608,29 +608,21 @@ QComboBox::down-arrow {
     margin-right: 8px;
 }
 
-QComboBox:hover {
-    border: 1px solid #007572;
-    background-color: #ffffff;
-}
-
-
-/* --- تصميم أزرار الزيادة والنقصان --- */
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
-    background-color: #f8f9fa;
+    background-color: #F8FAFC;
     width: 24px;
-    border-left: 1px solid #cfd8dc;
+    border-left: 1px solid #E2E8F0;
 }
 
 QAbstractSpinBox::up-button {
-    border-top-right-radius: 6px;
+    border-top-right-radius: 8px;
 }
 
 QAbstractSpinBox::down-button {
-    border-bottom-right-radius: 6px;
-    border-top: 1px solid #f0f0f0; /* فاصل بين الزرين */
+    border-bottom-right-radius: 8px;
+    border-top: 1px solid #F1F5F9;
 }
 
-/* --- تصميم الأسهم الداخلية --- */
 QAbstractSpinBox::up-arrow {
     image: url(ui/assets/icons/chevron_up.svg);
     width: 10px;
@@ -643,19 +635,14 @@ QAbstractSpinBox::down-arrow {
     height: 10px;
 }
 
-/* تأثير التمرير للأزرار */
 QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {
-    background-color: #e0f2f1;
+    background-color: #F0FDFA;
 }
 
-/* حالة الضغط */
 QAbstractSpinBox::up-button:pressed, QAbstractSpinBox::down-button:pressed {
-    background-color: #b2dfdb;
+    background-color: #CCFBF1;
 }
 
-/* --- حقل التاريخ (QDateEdit) بنمط Minimalist --- */
-
-/* في حال كان الحقل يستخدم أسهم الزيادة والنقصان (مثل SpinBox) */
 QDateEdit::up-button, QDateEdit::down-button {
     background-color: transparent;
     width: 18px;
@@ -667,10 +654,9 @@ QDateEdit::up-arrow {
     image: none;
     border-left: 4px solid transparent;
     border-right: 4px solid transparent;
-    border-bottom: 4px solid #007572; /* مثلث صغير للأعلى */
+    border-bottom: 4px solid #0D9488;
 }
 
-/* في حال تفعيل خاصية التقويم المنبثق (Calendar Popup) */
 QDateEdit::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: top right;
@@ -687,249 +673,196 @@ QDateEdit::down-arrow {
     margin-right: 8px;
 }
 
-/* تحسين شكل الحقل عند التفاعل */
-QDateEdit:hover {
-    border: 1px solid #007572;
-    background-color: #ffffff;
-}
-
-/* توحيد المسافات الداخلية لضمان استواء النص داخل الحقول */
-QLineEdit, QSpinBox, QDoubleSpinBox, QPlainTextEdit {
-    padding: 8px 12px;
-    margin: 0px;
-    border: 1px solid #cfd8dc;
-    border-radius: 6px;
-}
-
 QComboBox {
-    padding: 8px 26px 8px 10px;
-    margin: 0px;
-    border: 1px solid #cfd8dc;
-    border-radius: 6px;
+    padding: 7px 26px 7px 12px;
 }
 
 QDateEdit {
-    padding: 8px 24px 8px 8px;
-    margin: 0px;
-    border: 1px solid #cfd8dc;
-    border-radius: 6px;
+    padding: 7px 24px 7px 10px;
 }
 
-/* التأكد من أن التسميات (Labels) في الفورم متمركزة */
+QSpinBox, QDoubleSpinBox {
+    padding: 5px 8px;
+}
+
 QFormLayout QLabel {
-    margin-bottom: 2px; /* تعديل طفيف جداً لرفع التسمية إذا بدت منخفضة */
+    margin-bottom: 2px;
     font-weight: 600;
+    color: #334155;
 }
 
 /* ============================================================
-   2. SIDEBAR (تصميم "Text Only" - بدون أشرطة)
+   9. MODERN SIDEBAR (Soft Pill Navigation)
    ============================================================ */
-
 QFrame#sidebar_container {
-    background-color: #ffffff;
-    border-right: 1px solid #ebf0f5;
+    background-color: #FFFFFF;
+    border: none;
+    border-right: 1px solid #E2E8F0;
 }
 
-/* --- الهيدر (تحسين تموضع اللوغو) --- */
-/* في الوضع الصغير، نضمن توسط العناصر */
-QFrame[state="compact"] QWidget#header_container {
-    /* لا شيء خاص هنا لأننا قمنا بضبط الهوامش في بايثون */
+QWidget#header_container {
+    background-color: #FFFFFF;
 }
 
-/* --- أزرار التنقل (النمط العام) --- */
 QPushButton[class="nav_button"] {
     background-color: transparent;
-    color: #607d8b;            /* رمادي هادئ */
-    border: none;              /* لا حدود أبداً */
-    border-radius: 6px;
-    font-size: 14px;
-    font-weight: 500;          /* خط عادي */
+    color: #475569;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-size: 13.5px;
+    font-weight: 600;
     text-align: left;
     padding: 0px;
 }
 
-/* --- التفاعل عند التمرير (Hover) --- */
 QPushButton[class="nav_button"]:hover {
-    color: #007572;            /* يتغير لون النص للـ Teal */
-    background-color: transparent;
+    color: #0F172A;
+    background-color: #F1F5F9;
 }
 
-/* ==========================================================
-   الحالة النشطة (Selected) - التعديل المطلوب
-   ========================================================== */
 QPushButton[class="nav_button"]:checked {
-    /* 1. لا شريط جانبي */
-    border: none;
-
-    /* 2. لا خلفية (أو شفافة تماماً) */
-    background-color: transparent;
-
-    /* 3. النص يصبح أغمق وأغلظ */
-    color: #007572;      /* لون الـ Teal الغامق */
-    font-weight: 800;    /* خط سميك جداً (Extra Bold) */
+    border: 1px solid #99F6E4;
+    background-color: #F0FDFA;
+    color: #0F766E;
+    font-weight: 800;
 }
 
-/* ==========================================================
-   الوضع الكبير (Expanded)
-   ========================================================== */
 QFrame[state="expanded"] QPushButton[class="nav_button"] {
-    padding: 7px 14px;
-    margin: 1px 10px;
+    padding: 8px 14px;
+    margin: 2px 10px;
     text-align: left;
 }
 
-/* في الوضع الكبير: فقط النص يتغير */
 QFrame[state="expanded"] QPushButton[class="nav_button"]:checked {
-    padding: 7px 14px;
-    margin: 1px 10px;
+    padding: 8px 14px;
+    margin: 2px 10px;
 }
 
-/* ==========================================================
-   الوضع الصغير (Compact)
-   ========================================================== */
 QFrame[state="compact"] QPushButton[class="nav_button"] {
     padding: 0px;
-    margin: 3px 8px;
+    margin: 3px 10px;
     text-align: center;
-    height: 36px;
-    border-radius: 6px;
+    height: 40px;
+    border-radius: 10px;
 }
 
-QFrame[state="compact"] QPushButton[class="nav_button"]:hover {
-    background-color: transparent;
-}
-
-/* في الوضع الصغير: الأيقونة تصبح خضراء (بفضل كود بايثون) */
-QFrame[state="compact"] QPushButton[class="nav_button"]:checked {
-    background-color: transparent;
-}
-
-
-/* ==========================================================
-   بقية الأزرار
-   ========================================================== */
 QPushButton[class="logout_button"] {
-    color: #e74c3c;
-    border: none;
-    font-weight: 600;
+    color: #DC2626;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-weight: 700;
     background-color: transparent;
 }
 
 QFrame[state="expanded"] QPushButton[class="logout_button"] {
     text-align: left;
-    padding: 8px 14px;
-    margin: 2px 10px 4px 10px;
+    padding: 9px 14px;
+    margin: 4px 10px 8px 10px;
 }
 
 QFrame[state="compact"] QPushButton[class="logout_button"] {
     text-align: center;
     padding: 0px;
-    margin: 3px 8px 4px 8px;
-    height: 36px;
+    margin: 4px 10px 8px 10px;
+    height: 40px;
 }
 
 QPushButton[class="logout_button"]:hover {
-    background-color: #fdf2f2;
+    background-color: #FEF2F2;
+    border-color: #FECACA;
+    color: #B91C1C;
 }
 
 QPushButton#btn_sidebar_toggle {
-    background-color: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 6px;
+    background-color: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
     padding: 0px;
 }
 
 QPushButton#btn_sidebar_toggle:hover {
-    background-color: #f1f5f9;
-    border-color: #cbd5e1;
+    background-color: #F0FDFA;
+    border-color: #99F6E4;
 }
 
 QPushButton#btn_sidebar_toggle:pressed {
-    background-color: #e2e8f0;
+    background-color: #CCFBF1;
 }
 
 /* ============================================================
-   10. SALES TAB (POS & HISTORY)
+   10. SALES & POS CARDS
    ============================================================ */
-
-/* Frames & Grouping */
 #CartFrame, #SummaryFrame, #FilterFrame, #MainFrame, #DetailFrame {
-    background-color: #ffffff;
-    border-radius: 8px;
-    border: 1px solid #cfd8dc;
+    background-color: #FFFFFF;
+    border-radius: 12px;
+    border: 1px solid #D8E1EC;
 }
 
-/* Custom Search Input in POS */
 QLineEdit#ScanSearchInput {
-    border: 2px solid #b2dfdb;
-    border-radius: 8px;
+    border: 2px solid #99F6E4;
+    border-radius: 10px;
     padding: 10px 14px;
     font-size: 15px;
     font-weight: 600;
-    background-color: #ffffff;
-}
-QLineEdit#ScanSearchInput:focus {
-    border: 2px solid #007572;
-    background-color: #f0f7f7;
+    background-color: #FFFFFF;
 }
 
-/* POS Specific Labels */
+QLineEdit#ScanSearchInput:focus {
+    border: 2px solid #0D9488;
+    background-color: #F0FDFA;
+}
+
 #TotalLabel {
     font-size: 28px;
     font-weight: 900;
-    color: #007572;
+    color: #0F766E;
     margin-top: 20px;
-    padding: 10px;
-    background-color: #e0f2f1;
-    border-radius: 8px;
-    border: 1px solid #007572;
+    padding: 12px;
+    background-color: #F0FDFA;
+    border-radius: 10px;
+    border: 1.5px solid #0D9488;
 }
 
 #SubTotalLabel {
     font-size: 16px;
     font-weight: 600;
-    color: #607d8b;
+    color: #64748B;
     padding: 5px 0;
 }
 
-/* POS Table Adjustments */
 QTableWidget#POSCartTable {
     border: none;
-    background-color: #ffffff;
-    gridline-color: #f1f5f9;
-    selection-background-color: #e0f2f1;
-    selection-color: #2c3e50;
+    background-color: #FFFFFF;
+    gridline-color: #F1F5F9;
+    selection-background-color: #CCFBF1;
+    selection-color: #0F172A;
     font-size: 13px;
-    alternate-background-color: #fafbfc;
-}
-QTableWidget#POSCartTable::item {
-    padding: 10px 9px;
-    border-bottom: 1px solid #f5f5f5;
+    alternate-background-color: #F8FAFC;
 }
 
-/* History Specific Labels */
+QTableWidget#POSCartTable::item {
+    padding: 10px 10px;
+    border-bottom: 1px solid #F1F5F9;
+}
+
 #ProfitLabel {
-    color: #007572;
-    font-weight: bold;
+    color: #059669;
+    font-weight: 700;
 }
 
 #TitleLabel {
-    font-size: 16px;
+    font-size: 17px;
     font-weight: 800;
-    color: #2c3e50;
-    margin-bottom: 5px;
+    color: #0F172A;
+    margin-bottom: 6px;
 }
 
 /* ============================================================
    11. RTL & MULTILINGUAL ADJUSTMENTS
    ============================================================ */
-QSpinBox, QDoubleSpinBox {
-    padding: 4px 6px;
-}
-
 QFrame#sidebar_container[rtl="true"] {
     border-right: none;
-    border-left: 1px solid #ebf0f5;
+    border-left: 1px solid #E2E8F0;
 }
 
 QFrame[rtl="true"] QPushButton[class="nav_button"],
@@ -944,5 +877,5 @@ QFrame[state="compact"][rtl="true"] QPushButton[class="logout_button"] {
 }
 
 QWidget[rtl="true"] QComboBox {
-    padding: 8px 10px 8px 26px;
+    padding: 7px 12px 7px 26px;
 }

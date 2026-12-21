@@ -314,9 +314,9 @@ class MainWindow(QMainWindow):
         text_layout.setContentsMargins(0, 2, 0, 2)
         text_layout.setSpacing(0)
         lbl_title = QLabel(get_app_name())
-        lbl_title.setStyleSheet("font-family: 'Cairo', 'Segoe UI', sans-serif; font-size: 16px; font-weight: 800; color: #2c3e50;")
+        lbl_title.setStyleSheet("font-family: 'Cairo', 'Segoe UI', sans-serif; font-size: 17px; font-weight: 900; color: #0F172A; letter-spacing: 0.2px;")
         self.lbl_sub = QLabel(tr("nav.subtitle"))
-        self.lbl_sub.setStyleSheet("font-size: 10px; font-weight: 600; color: #007572; letter-spacing: 1px;")
+        self.lbl_sub.setStyleSheet("font-size: 10px; font-weight: 700; color: #0D9488; letter-spacing: 0.8px;")
         text_layout.addWidget(lbl_title)
         text_layout.addWidget(self.lbl_sub)
 
@@ -334,10 +334,10 @@ class MainWindow(QMainWindow):
 
         line = QFrame()
         line.setFrameShape(QFrame.HLine)
-        line.setStyleSheet("background-color: #f0f2f5; margin: 0px 10px;")
+        line.setStyleSheet("background-color: #E2E8F0; margin: 0px 14px;")
         line.setFixedHeight(1)
         sidebar_layout.addWidget(line)
-        sidebar_layout.addSpacing(10)
+        sidebar_layout.addSpacing(8)
 
         self.nav_group = QButtonGroup(self)
         self.nav_group.idClicked.connect(self.switch_page)
@@ -370,15 +370,16 @@ class MainWindow(QMainWindow):
         nav_widget.setObjectName("sidebar_nav_widget")
         nav_widget.setStyleSheet("QWidget#sidebar_nav_widget { background: transparent; border: none; }")
         nav_layout = QVBoxLayout(nav_widget)
-        nav_layout.setContentsMargins(0, 0, 0, 0)
-        nav_layout.setSpacing(2)
+        nav_layout.setContentsMargins(0, 2, 0, 2)
+        nav_layout.setSpacing(3)
 
         for btn_id, text, icon_key in buttons_info:
             icon = get_duotone_icon(icon_key, size=64)
             btn = QPushButton(text)
             btn.setIcon(icon)
-            btn.setIconSize(QSize(22, 22))
+            btn.setIconSize(QSize(21, 21))
             btn.setCheckable(True)
+            btn.setMinimumHeight(40)
             btn.setProperty("class", "nav_button")
             btn.setCursor(Qt.PointingHandCursor)
             self.button_texts[btn] = text

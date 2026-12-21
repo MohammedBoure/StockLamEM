@@ -12,20 +12,20 @@ _CHECK_ICON_PATH = (
 ).as_posix()
 
 # ---------------------------------------------------------------------------
-# Color & Typography Tokens
+# Color & Typography Tokens (Modern 2026 SaaS ERP Palette)
 # ---------------------------------------------------------------------------
-BRAND_TEAL = "#007572"
-BRAND_TEAL_ALT = "#0E7471"
-BRAND_TEAL_HOVER = "#005A57"
-BRAND_TEAL_PRESSED = "#003D3A"
-BRAND_TEAL_TINT = "#E6F4F1"
-BRAND_TEAL_BORDER = "#A7DFD9"
+BRAND_TEAL = "#0D9488"
+BRAND_TEAL_ALT = "#0F766E"
+BRAND_TEAL_HOVER = "#0F766E"
+BRAND_TEAL_PRESSED = "#115E59"
+BRAND_TEAL_TINT = "#F0FDFA"
+BRAND_TEAL_BORDER = "#99F6E4"
 
-CANVAS_BG = "#F5F7FA"
+CANVAS_BG = "#F3F6FA"
 CARD_BG = "#FFFFFF"
 SUBTLE_BG = "#F8FAFC"
-SURFACE_MUTED = "#F1F5F9"
-BORDER_SUBTLE = "#DDE3EA"
+SURFACE_MUTED = "#EFF4F8"
+BORDER_SUBTLE = "#D8E1EC"
 BORDER_HAIRLINE = "#E2E8F0"
 BORDER_CONTROL = "#CBD5E1"
 
@@ -33,15 +33,15 @@ TEXT_PRIMARY = "#0F172A"
 TEXT_BODY = "#334155"
 TEXT_MUTED = "#64748B"
 
-STATUS_SUCCESS = "#047857"
+STATUS_SUCCESS = "#059669"
 STATUS_SUCCESS_BG = "#ECFDF5"
 STATUS_SUCCESS_BORDER = "#A7F3D0"
 
-STATUS_INFO = "#1D4ED8"
+STATUS_INFO = "#2563EB"
 STATUS_INFO_BG = "#EFF6FF"
 STATUS_INFO_BORDER = "#BFDBFE"
 
-STATUS_WARN = "#B45309"
+STATUS_WARN = "#D97706"
 STATUS_WARN_BG = "#FFFBEB"
 STATUS_WARN_BORDER = "#FDE68A"
 
@@ -65,34 +65,34 @@ CLEAN_TABLE_QSS = f"""
         background-color: {CARD_BG};
         alternate-background-color: {SUBTLE_BG};
         border: 1px solid {BORDER_SUBTLE};
-        border-radius: 6px;
-        gridline-color: #EEF2F6;
+        border-radius: 10px;
+        gridline-color: #EEF2F7;
         color: {TEXT_PRIMARY};
-        font-size: 12px;
-        selection-background-color: {BRAND_TEAL_TINT};
+        font-size: 12.5px;
+        selection-background-color: #CCFBF1;
         selection-color: {TEXT_PRIMARY};
         outline: 0;
     }}
     QTableWidget::item {{
-        padding: 4px 8px;
+        padding: 6px 10px;
         border-bottom: 1px solid #F1F5F9;
     }}
     QTableWidget::item:selected {{
-        background-color: {BRAND_TEAL_TINT};
-        color: {TEXT_PRIMARY};
+        background-color: #CCFBF1;
+        color: {BRAND_TEAL_PRESSED};
     }}
     QTableWidget::item:hover:!selected {{
-        background-color: #F8FAFC;
+        background-color: #F0FDFA;
     }}
     QHeaderView::section {{
         background-color: {SUBTLE_BG};
-        color: #1E293B;
+        color: {TEXT_BODY};
         font-weight: 700;
         font-size: 11.5px;
         border: none;
         border-right: 1px solid #E2E8F0;
         border-bottom: 2px solid {BRAND_TEAL};
-        padding: 6px 8px;
+        padding: 8px 10px;
     }}
     QHeaderView::section:last {{
         border-right: none;
@@ -100,30 +100,30 @@ CLEAN_TABLE_QSS = f"""
     QScrollBar:horizontal {{
         border: none;
         background: #F1F5F9;
-        height: 8px;
+        height: 7px;
         margin: 0px;
-        border-radius: 4px;
+        border-radius: 3px;
     }}
     QScrollBar::handle:horizontal {{
-        background: {BRAND_TEAL};
+        background: #94A3B8;
         min-width: 36px;
-        border-radius: 4px;
+        border-radius: 3px;
     }}
-    QScrollBar::handle:horizontal:hover {{ background: {BRAND_TEAL_HOVER}; }}
+    QScrollBar::handle:horizontal:hover {{ background: {BRAND_TEAL}; }}
     QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0px; height: 0px; }}
     QScrollBar:vertical {{
         border: none;
         background: #F1F5F9;
-        width: 8px;
+        width: 7px;
         margin: 0px;
-        border-radius: 4px;
+        border-radius: 3px;
     }}
     QScrollBar::handle:vertical {{
-        background: {BRAND_TEAL};
+        background: #94A3B8;
         min-height: 36px;
-        border-radius: 4px;
+        border-radius: 3px;
     }}
-    QScrollBar::handle:vertical:hover {{ background: {BRAND_TEAL_HOVER}; }}
+    QScrollBar::handle:vertical:hover {{ background: {BRAND_TEAL}; }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ width: 0px; height: 0px; }}
 """
 
@@ -131,8 +131,8 @@ INPUT_QSS = f"""
     QLineEdit {{
         background-color: {CARD_BG};
         border: 1px solid {BORDER_CONTROL};
-        border-radius: 6px;
-        padding: 4px 10px;
+        border-radius: 8px;
+        padding: 6px 12px;
         font-size: 12.5px;
         color: {TEXT_PRIMARY};
     }}
@@ -149,8 +149,8 @@ COMBO_QSS = f"""
     QComboBox {{
         background-color: {CARD_BG};
         border: 1px solid {BORDER_CONTROL};
-        border-radius: 6px;
-        padding: 4px 10px;
+        border-radius: 8px;
+        padding: 6px 12px;
         font-size: 12.5px;
         color: {TEXT_PRIMARY};
     }}
@@ -162,34 +162,34 @@ COMBO_QSS = f"""
     }}
     QComboBox::drop-down {{
         border: none;
-        width: 22px;
+        width: 24px;
     }}
     QComboBox QAbstractItemView {{
         background-color: {CARD_BG};
         border: 1px solid {BORDER_CONTROL};
-        border-radius: 6px;
+        border-radius: 8px;
         selection-background-color: {BRAND_TEAL_TINT};
-        selection-color: {BRAND_TEAL};
+        selection-color: {BRAND_TEAL_ALT};
         padding: 4px;
-        font-size: 12px;
+        font-size: 12.5px;
         color: {TEXT_PRIMARY};
     }}
 """
 
 FILTER_CHIP_QSS = f"""
     QPushButton {{
-        background-color: {SUBTLE_BG};
+        background-color: {CARD_BG};
         color: {TEXT_BODY};
         border: 1px solid {BORDER_CONTROL};
-        border-radius: 6px;
-        padding: 4px 11px;
+        border-radius: 8px;
+        padding: 5px 13px;
         font-size: 11.5px;
         font-weight: 700;
     }}
     QPushButton:hover {{
         border-color: {BRAND_TEAL};
-        color: {BRAND_TEAL};
-        background-color: #F0FDFA;
+        color: {BRAND_TEAL_ALT};
+        background-color: {BRAND_TEAL_TINT};
     }}
     QPushButton:checked {{
         background-color: {BRAND_TEAL};
@@ -204,8 +204,8 @@ PRIMARY_CTA_QSS = f"""
         color: #FFFFFF;
         font-weight: 700;
         font-size: 12.5px;
-        padding: 0 16px;
-        border-radius: 6px;
+        padding: 0 18px;
+        border-radius: 8px;
         border: 1px solid {BRAND_TEAL_HOVER};
     }}
     QPushButton:hover:enabled {{
@@ -217,7 +217,7 @@ PRIMARY_CTA_QSS = f"""
     }}
     QPushButton:disabled {{
         background-color: #F1F5F9;
-        color: #475569;
+        color: #64748B;
         border: 1px solid {BORDER_CONTROL};
     }}
 """
@@ -225,24 +225,24 @@ PRIMARY_CTA_QSS = f"""
 SECONDARY_OUTLINE_QSS = f"""
     QPushButton {{
         background-color: {CARD_BG};
-        color: {BRAND_TEAL};
+        color: {BRAND_TEAL_ALT};
         border: 1.5px solid {BRAND_TEAL};
         font-weight: 700;
         font-size: 12px;
-        padding: 0 14px;
-        border-radius: 6px;
+        padding: 0 15px;
+        border-radius: 8px;
     }}
     QPushButton:hover:enabled {{
         background-color: {BRAND_TEAL_TINT};
         border-color: {BRAND_TEAL_HOVER};
-        color: {BRAND_TEAL_HOVER};
+        color: {BRAND_TEAL_PRESSED};
     }}
     QPushButton:pressed:enabled {{
-        background-color: #CCEBE6;
+        background-color: #CCFBF1;
     }}
     QPushButton:disabled {{
         background-color: #F1F5F9;
-        color: #475569;
+        color: #64748B;
         border: 1px solid {BORDER_CONTROL};
     }}
 """
@@ -254,8 +254,8 @@ SLATE_OUTLINE_QSS = f"""
         border: 1px solid {BORDER_CONTROL};
         font-weight: 700;
         font-size: 12px;
-        padding: 0 12px;
-        border-radius: 6px;
+        padding: 0 13px;
+        border-radius: 8px;
     }}
     QPushButton:hover:enabled {{
         background-color: #F1F5F9;
@@ -267,7 +267,7 @@ SLATE_OUTLINE_QSS = f"""
     }}
     QPushButton:disabled {{
         background-color: #F1F5F9;
-        color: #475569;
+        color: #64748B;
         border: 1px solid {BORDER_CONTROL};
     }}
 """
@@ -279,8 +279,8 @@ DANGER_OUTLINE_QSS = f"""
         border: 1px solid {STATUS_DANGER_BORDER};
         font-weight: 700;
         font-size: 12px;
-        padding: 0 12px;
-        border-radius: 6px;
+        padding: 0 13px;
+        border-radius: 8px;
     }}
     QPushButton:hover:enabled {{
         background-color: {STATUS_DANGER_BG};
@@ -292,7 +292,7 @@ DANGER_OUTLINE_QSS = f"""
     }}
     QPushButton:disabled {{
         background-color: #F1F5F9;
-        color: #475569;
+        color: #64748B;
         border: 1px solid {BORDER_CONTROL};
     }}
 """
@@ -305,18 +305,18 @@ AMBER_OUTLINE_QSS = f"""
         font-weight: 700;
         font-size: 12px;
         padding: 0 14px;
-        border-radius: 6px;
+        border-radius: 8px;
     }}
     QPushButton:hover:enabled {{
         background-color: #FEF3C7;
-        border-color: {STATUS_WARN};
+        border-color: #B45309;
     }}
     QPushButton:pressed:enabled {{
         background-color: #FDE68A;
     }}
     QPushButton:disabled {{
         background-color: #F1F5F9;
-        color: #475569;
+        color: #64748B;
         border: 1px solid {BORDER_CONTROL};
     }}
 """
@@ -383,15 +383,18 @@ FLAT_SUBTABS_QSS = f"""
         background: transparent;
         color: {TEXT_MUTED};
         border: none;
-        border-bottom: 2px solid transparent;
-        padding: 8px 14px;
+        border-bottom: 2.5px solid transparent;
+        padding: 9px 16px;
         font-weight: 600;
         font-size: 12.5px;
     }}
     QTabBar::tab:selected {{
-        color: {BRAND_TEAL};
-        border-bottom: 2px solid {BRAND_TEAL};
+        color: {BRAND_TEAL_ALT};
+        border-bottom: 2.5px solid {BRAND_TEAL};
         font-weight: 700;
+        background: {BRAND_TEAL_TINT};
+        border-top-left-radius: 6px;
+        border-top-right-radius: 6px;
     }}
     QTabBar::tab:hover:!selected {{
         color: {TEXT_PRIMARY};
