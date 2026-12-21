@@ -1674,6 +1674,13 @@ class BondDispatchMixin:
             trace_line = " | ".join(trace_parts)
 
             existing_notes = str(order.get("Delivery_Notes") or "").strip()
+            # Rescheduling (Reporter) cancels the Urgent priority flag so it moves cleanly to Scheduled
+            cleaned_lines = [
+                ln.strip()
+                for ln in existing_notes.splitlines()
+                if ln.strip() and "[URGENT]" not in ln and not ("[CLIENT_APPELÉ]" in ln and "URGENT" in ln)
+            ]
+            existing_notes = "\n".join(cleaned_lines).strip()
             merged_notes = f"{existing_notes}\n{trace_line}" if existing_notes else trace_line
 
             # Transporter update
