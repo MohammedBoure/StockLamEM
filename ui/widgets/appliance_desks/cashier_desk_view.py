@@ -2969,6 +2969,7 @@ class CashierDeskWidget(QWidget):
             self._on_order_selected()
         else:
             self._selected_order = None
+            self._current_remaining_due = 0.0
             if hasattr(self, "lbl_selected_info"):
                 self.lbl_selected_info.setText(tr("desks.caisse.desk.lbl_empty_queue"))
             if hasattr(self, "lbl_order_type_pill"):
@@ -2978,6 +2979,17 @@ class CashierDeskWidget(QWidget):
                 self.chk_caisse_urgent.setChecked(False)
                 self.chk_caisse_urgent.setVisible(False)
                 self._syncing_urgent_chk = False
+            if hasattr(self, "txt_cash_received"):
+                self.txt_cash_received.blockSignals(True)
+                self.txt_cash_received.setText("0")
+                self.txt_cash_received.blockSignals(False)
+            if hasattr(self, "btn_view_articles"):
+                self.btn_view_articles.setEnabled(False)
+                self.btn_view_articles.setText(tr("desks.caisse.desk.btn_view_articles"))
+            if hasattr(self, "btn_print_selected_bon"):
+                self.btn_print_selected_bon.setEnabled(False)
+            if hasattr(self, "btn_remove_bon"):
+                self.btn_remove_bon.setEnabled(False)
             self._update_action_buttons_for_order()
             self._recalculate_amounts()
 
