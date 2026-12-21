@@ -753,6 +753,46 @@ class ClientsTab(QWidget):
         client_id = int(self.clients_table.item(row, 0).text())
         client_name = self.clients_table.item(row, 1).text()
 
+        # 1. Strictly block deleting any client with debt, wallet balance, invoices, or active bons
+        if hasattr(self.client_manager, "get_client_deletion_blockers"):
+            blockers = self.client_manager.get_client_deletion_blockers(client_id)
+            reasons = []
+            if blockers.get("debt", 0.0) > 0.01:
+                reasons.append(f"• لديه دين (Crédit): {format_money(blockers['debt'])} DA")
+            if blockers.get("wallet_balance", 0.0) > 0.01:
+                reasons.append(f"• لديه رصيد في المحفظة (Portefeuille): {format_money(blockers['wallet_balance'])} DA")
+            if blockers.get("invoices", 0) > 0:
+                reasons.append(f"• لديه فواتير مسجلة: {blockers['invoices']}")
+            if blockers.get("active_orders", 0) > 0:
+                reasons.append(f"• لديه بونات/طلبيات غير ملغاة: {blockers['active_orders']}")
+            if reasons:
+                QMessageBox.warning(
+                    self,
+                    "ممنوع حذف الزبون",
+                    f"لا يمكن حذف الزبون «{client_name}» أبداً للأسباب التالية:\n\n" + "\n".join(reasons),
+                )
+                return
+
+        # 2. Even for a clean client (0 debt / 0 wallet / 0 bons), require Admin authorization
+        from PySide6.QtWidgets import QDialog
+        from ui.widgets.appliance_desks.admin_auth_modal import AdminAuthModal
+        dm = getattr(self, "data_manager", None)
+        modal = AdminAuthModal(
+            data_manager=dm,
+            client_name=client_name,
+            requested_amount=0.0,
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="موافقة الأدمن — حذف زبون",
+            header_title="مطلوب موافقة الأدمن لحذف الزبون (أرشفة فقط)",
+            amount_label="الرصيد / الدين :",
+            confirm_text="تأكيد الحذف",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+
         confirm = QMessageBox.question(
             self,
             tr("clients.tab.title_confirm"),

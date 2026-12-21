@@ -192,20 +192,86 @@ class ClientCrudMixin:
             logging.error(f"Error fetching client {client_id}: {e}")
             raise
 
+    def get_client_deletion_blockers(self, client_id):
+        """
+        Return dict of financial/operational reasons preventing soft-deletion of a client.
+        """
+        blockers = {
+            "debt": 0.0,
+            "wallet_balance": 0.0,
+            "invoices": 0,
+            "active_orders": 0,
+        }
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+
+                cursor.execute(
+                    "SELECT Current_Debt FROM Clients WHERE Client_ID = %s LIMIT 1",
+                    (client_id,),
+                )
+                cli = cursor.fetchone() or {}
+                blockers["debt"] = float(cli.get("Current_Debt") or 0.0)
+
+                cursor.execute(
+                    "SELECT COUNT(*) AS cnt FROM Sales_Invoices WHERE Client_ID = %s",
+                    (client_id,),
+                )
+                blockers["invoices"] = int((cursor.fetchone() or {}).get("cnt") or 0)
+
+                try:
+                    cursor.execute(
+                        """
+                        SELECT COUNT(*) AS cnt
+                        FROM Sales_Orders_Theoretical
+                        WHERE Client_ID = %s AND Status != 'CANCELLED'
+                        """,
+                        (client_id,),
+                    )
+                    blockers["active_orders"] = int((cursor.fetchone() or {}).get("cnt") or 0)
+                except mysql.connector.Error:
+                    pass
+
+                try:
+                    cursor.execute(
+                        """
+                        SELECT COALESCE(Current_Balance, 0) AS cur_bal,
+                               COALESCE(Real_Deposit_Balance, 0) AS dep_bal,
+                               COALESCE(Virtual_Credit_Balance, 0) AS virt_bal
+                        FROM Client_Wallets
+                        WHERE Client_ID = %s
+                        LIMIT 1
+                        """,
+                        (client_id,),
+                    )
+                    w = cursor.fetchone() or {}
+                    blockers["wallet_balance"] = max(
+                        float(w.get("cur_bal") or 0.0),
+                        float(w.get("dep_bal") or 0.0) + float(w.get("virt_bal") or 0.0),
+                    )
+                except mysql.connector.Error:
+                    pass
+                cursor.close()
+        except mysql.connector.Error as e:
+            logging.error(f"Database error checking blockers for client {client_id}: {e}")
+        return blockers
+
     def soft_delete_client(self, client_id):
         """
-        حذف منطقي (Soft Delete) لعميل.
+        حذف منطقي (Soft Delete) لعميل — ممنوع تماماً إذا كان عليه ديون أو رصيد محفظة أو فواتير أو بونات نشطة.
         """
+        blockers = self.get_client_deletion_blockers(client_id)
+        if (
+            blockers["debt"] > 0.01
+            or blockers["wallet_balance"] > 0.01
+            or blockers["invoices"] > 0
+            or blockers["active_orders"] > 0
+        ):
+            logging.error(f"Cannot soft delete client {client_id}. Blockers: {blockers}")
+            return False
         try:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor()
-
-                # التحقق مما إذا كان العميل مرتبطاً بفواتير
-                cursor.execute("SELECT COUNT(*) FROM Sales_Invoices WHERE Client_ID = %s", (client_id,))
-                if cursor.fetchone()[0] > 0:
-                    logging.error(f"Cannot soft delete client {client_id}. They have associated sales invoices.")
-                    return False
-
                 query = "UPDATE Clients SET Deleted_At = %s WHERE Client_ID = %s AND Deleted_At IS NULL"
                 params = (datetime.now(), client_id)
                 cursor.execute(query, params)
