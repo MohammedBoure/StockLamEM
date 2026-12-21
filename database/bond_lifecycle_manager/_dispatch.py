@@ -2134,7 +2134,7 @@ class BondDispatchMixin:
 
             cursor.execute(
                 """
-                SELECT Order_ID, Order_Number, Status, Delivery_Mode, Delivery_Schedule_Type,
+                SELECT Order_ID, Order_Number, Bond_Type, Status, Delivery_Mode, Delivery_Schedule_Type,
                        Delivery_Requested_At, Delivery_Notes
                 FROM Sales_Orders_Theoretical
                 WHERE Order_ID = %s
@@ -2150,6 +2150,24 @@ class BondDispatchMixin:
             if st_up in ("CANCELLED", "COMPLETED", "DISPATCHED_PENDING_COD"):
                 raise ValueError(f"Action non disponible pour le bon {order_num} ({st_up}).")
 
+            old_btype = str(order.get("Bond_Type") or "").upper()
+            new_btype = old_btype
+            new_status = st_up
+            converted_v_to_pl = False
+            if old_btype == "BON_VERSEMENT":
+                # Keep Order_Number and ALL existing data untouched; only convert type V -> PL and queue for Sortie Magasin
+                new_btype = "BON_LIVRAISON"
+                if st_up not in (
+                    "PAID_PENDING_DISPATCH",
+                    "APPROVED_CREDIT_PENDING_DISPATCH",
+                    "APPROVED_LIVRAISON_PENDING_DISPATCH",
+                    "PARTIALLY_DISPATCHED",
+                ):
+                    new_status = "APPROVED_LIVRAISON_PENDING_DISPATCH"
+                converted_v_to_pl = True
+
+            old_dmode = str(order.get("Delivery_Mode") or "").upper()
+            new_dmode = "WITH_DELIVERY"
             old_sched = str(order.get("Delivery_Schedule_Type") or "").upper()
             new_sched = "DATETIME" if old_sched in ("", "ON_CALL", "ON_STORE_CALL") else old_sched
             now_dt = datetime.now()
@@ -2166,28 +2184,41 @@ class BondDispatchMixin:
             if is_urgent:
                 lines.insert(0, "[URGENT]")
             tag_label = "URGENT — " if is_urgent else ""
-            lines.append(f"[CLIENT_APPELÉ] {tag_label}Client a appelé le {now_dt.strftime('%d/%m/%Y %H:%M')}")
+            conv_note = " (V → PL)" if converted_v_to_pl else ""
+            lines.append(f"[CLIENT_APPELÉ] {tag_label}Client a appelé le {now_dt.strftime('%d/%m/%Y %H:%M')}{conv_note}")
             merged_notes = "\n".join(lines).strip()
 
             cursor.execute(
                 """
                 UPDATE Sales_Orders_Theoretical
-                SET Delivery_Schedule_Type = %s,
+                SET Bond_Type = %s,
+                    Status = %s,
+                    Delivery_Mode = %s,
+                    Delivery_Schedule_Type = %s,
                     Delivery_Requested_At = %s,
                     Delivery_Notes = %s,
                     Updated_At = NOW()
                 WHERE Order_ID = %s
                 """,
-                (new_sched, req_at, merged_notes, int(order_id)),
+                (new_btype, new_status, new_dmode, new_sched, req_at, merged_notes, int(order_id)),
+            )
+            summary_txt = (
+                "🚨 مستعجل — Urgent (تحويل V → PL، نفس رقم البون)"
+                if (converted_v_to_pl and is_urgent)
+                else (
+                    "📞 اتصل الزبون — تحويل V → PL (نفس رقم البون)"
+                    if converted_v_to_pl
+                    else ("🚨 مستعجل — Urgent (جاهز للخروج)" if is_urgent else "📞 اتصل الزبون — جاهز للخروج")
+                )
             )
             self.log_bon_event(
                 cursor,
                 order_id=int(order_id),
                 order_number=order_num,
                 event_type="DELIVERY_URGENT" if is_urgent else "CLIENT_CALLED",
-                old_value=old_sched or "ON_CALL",
-                new_value="URGENT" if is_urgent else "READY",
-                summary="🚨 مستعجل — Urgent (جاهز للخروج)" if is_urgent else "📞 اتصل الزبون — جاهز للخروج",
+                old_value=f"{old_btype}/{old_dmode or 'NONE'}",
+                new_value=f"{new_btype}/{new_dmode}",
+                summary=summary_txt,
                 user_id=actor_uid,
             )
             conn.commit()
@@ -2195,6 +2226,8 @@ class BondDispatchMixin:
                 "success": True,
                 "order_id": int(order_id),
                 "order_number": order_num,
+                "bond_type": new_btype,
+                "converted_v_to_pl": converted_v_to_pl,
                 "is_urgent": bool(is_urgent),
                 "delivery_schedule_type": new_sched,
             }

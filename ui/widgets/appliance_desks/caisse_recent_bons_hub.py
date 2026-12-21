@@ -2588,17 +2588,24 @@ class CaisseRecentBonsHub(QWidget):
 
         # Write / Money / Product Edit actions (enabled in ALL non-cancelled states)
         if not_cancelled:
-            d_mode_up = str(b_norm.get("Delivery_Mode") or "").upper()
             b_type_up = str(b_norm.get("Bond_Type") or "").upper()
-            if raw_st not in ("COMPLETED", "DISPATCHED_PENDING_COD") and (
-                d_mode_up == "WITH_DELIVERY" or b_type_up == "BON_LIVRAISON"
-            ):
+            if raw_st not in ("COMPLETED", "DISPATCHED_PENDING_COD"):
                 menu.addSeparator()
-                act_called = menu.addAction("📞 إرسال للخروج (اتصل الزبون)")
+                lbl_called = (
+                    "📞 تحويل إلى PL وإرسال للخروج (اتصل الزبون)"
+                    if b_type_up == "BON_VERSEMENT"
+                    else "📞 إرسال للخروج (اتصل الزبون)"
+                )
+                act_called = menu.addAction(lbl_called)
                 act_called.triggered.connect(
                     lambda _=False, b=b_norm: self._mark_bon_client_called(b, is_urgent=False)
                 )
-                act_urgent = menu.addAction("🚨 تحويل إلى مستعجل (Urgent)")
+                lbl_urg = (
+                    "🚨 تحويل إلى PL مستعجل (Urgent)"
+                    if b_type_up == "BON_VERSEMENT"
+                    else "🚨 تحويل إلى مستعجل (Urgent)"
+                )
+                act_urgent = menu.addAction(lbl_urg)
                 act_urgent.triggered.connect(
                     lambda _=False, b=b_norm: self._mark_bon_client_called(b, is_urgent=True)
                 )
