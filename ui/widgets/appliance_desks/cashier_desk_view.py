@@ -1726,6 +1726,7 @@ class CashierDeskWidget(QWidget):
         self.btn_remove_bon.setFixedHeight(40)
         self.btn_remove_bon.setStyleSheet(DANGER_OUTLINE_QSS)
         self.btn_remove_bon.clicked.connect(self._remove_selected_bon)
+        self.btn_remove_bon.setVisible(False)
         top_q.addWidget(self.btn_remove_bon)
         l_layout.addLayout(top_q)
 
@@ -3170,7 +3171,7 @@ class CashierDeskWidget(QWidget):
             "QMenu::item { padding:8px 14px; border-radius:6px; font-weight:700; color:#DC2626; }"
             "QMenu::item:selected { background:#FEE2E2; }"
         )
-        act_del = menu.addAction(get_duotone_icon("trash", 14), "Supprimer / Retirer le bon")
+        act_del = menu.addAction(get_duotone_icon("trash", 14), "حذف البون (Supprimer — غير مدفوع)")
         if menu.exec(self.queue_table.viewport().mapToGlobal(pos)) == act_del:
             self._remove_selected_bon()
 
@@ -3253,14 +3254,7 @@ class CashierDeskWidget(QWidget):
             self.chk_caisse_urgent.setChecked("[URGENT]" in str(ord_item.get("Delivery_Notes") or ""))
             self._syncing_urgent_chk = False
         if hasattr(self, "btn_remove_bon"):
-            paid_amt = float(ord_item.get("Amount_Paid_Total") or ord_item.get("Paid_Amount") or ord_item.get("Deposit_Paid") or 0.0)
-            is_unpaid = paid_amt <= 0.01
-            self.btn_remove_bon.setEnabled(is_unpaid)
-            self.btn_remove_bon.setToolTip(
-                tr("desks.caisse.desk.btn_remove_bon_tooltip")
-                if is_unpaid
-                else "هذا البون مخلّص جزئياً أو كلياً — يُلغى/يُرجع من تبويب Bons récents & Impression"
-            )
+            self.btn_remove_bon.setVisible(False)
         if self._target_bond_type == "BON_LIVRAISON":
             self._ensure_livraison_delivery_mode(ord_item)
         cid = int(ord_item.get("Client_ID") or 1)
