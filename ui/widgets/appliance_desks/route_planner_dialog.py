@@ -63,12 +63,18 @@ class RoutePlannerDialog(QDialog):
         self.setObjectName("RoutePlannerDialog")
         self.setWindowTitle("تنظيم جولات الهاربين — الانطلاق من الطاهير (وسط المدينة)")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.setMinimumSize(1000, 640)
+        self.setMinimumSize(1180, 720)
+        self.resize(1440, 860)
         self.setStyleSheet(
-            "QDialog#RoutePlannerDialog { background:#F8FAFC; }"
+            "QDialog#RoutePlannerDialog { background:#F1F5F9; }"
             "QLabel { color:#0F172A; }"
-            "QComboBox { min-height:34px; border:1px solid #CBD5E1; border-radius:6px; "
-            "padding:0 10px; background:#FFFFFF; color:#0F172A; font-weight:700; }"
+            "QComboBox { min-height:38px; border:1.5px solid #CBD5E1; border-radius:7px; "
+            "padding:0 12px; background:#FFFFFF; color:#0F172A; font-size:13px; font-weight:700; }"
+            "QTableWidget { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:8px; "
+            "gridline-color:#E2E8F0; font-size:12.5px; }"
+            "QTableWidget::item { padding:4px 8px; }"
+            "QHeaderView::section { background:#F8FAFC; color:#334155; font-weight:800; "
+            "font-size:12px; padding:7px 8px; border:none; border-bottom:1.5px solid #CBD5E1; }"
         )
         self._init_ui()
         self._rebuild_routes()
@@ -86,8 +92,8 @@ class RoutePlannerDialog(QDialog):
         h_lay.setContentsMargins(14, 10, 14, 10)
         h_lay.setSpacing(12)
 
-        lbl_title = QLabel("🚚 جولات الهاربين المقترحة  •  الانطلاق : الطاهير (وسط المدينة)")
-        lbl_title.setStyleSheet("font-size:14px; font-weight:800; color:#0F766E; border:none;")
+        lbl_title = QLabel("🚚 تنظيم جولات الهاربين  •  نقطة الانطلاق : الطاهير (وسط المدينة)")
+        lbl_title.setStyleSheet("font-size:16px; font-weight:900; color:#0F766E; border:none;")
         h_lay.addWidget(lbl_title, 1)
 
         lbl_cap = QLabel("سعة الهاربين :")
@@ -112,8 +118,37 @@ class RoutePlannerDialog(QDialog):
 
         root.addWidget(hdr)
 
+        # Big clear KPI summary strip
+        self.kpi_row = QHBoxLayout()
+        self.kpi_row.setSpacing(10)
+        self._kpi_labels: Dict[str, QLabel] = {}
+        for k, title, fg, bg, br in (
+            ("ready", "الطلبيات الجاهزة", "#0F766E", "#F0FDFA", "#5EEAD4"),
+            ("routes", "جولات الهاربين", "#1D4ED8", "#EFF6FF", "#93C5FD"),
+            ("pts", "مجموع الحجم", "#6D28D9", "#F5F3FF", "#C4B5FD"),
+            ("cod", "مجموع تحصيل PL", "#B91C1C", "#FEF2F2", "#FCA5A5"),
+            ("overflow", "لجولة لاحقة", "#B45309", "#FFFBEB", "#FCD34D"),
+        ):
+            box = QFrame()
+            box.setStyleSheet(
+                f"QFrame {{ background:{bg}; border:1.5px solid {br}; border-radius:9px; }}"
+                "QLabel { border:none; background:transparent; }"
+            )
+            bl = QVBoxLayout(box)
+            bl.setContentsMargins(12, 8, 12, 8)
+            bl.setSpacing(2)
+            t_lbl = QLabel(title)
+            t_lbl.setStyleSheet(f"font-size:11.5px; font-weight:700; color:{fg};")
+            v_lbl = QLabel("—")
+            v_lbl.setStyleSheet(f"font-size:16px; font-weight:900; color:{fg};")
+            bl.addWidget(t_lbl)
+            bl.addWidget(v_lbl)
+            self._kpi_labels[k] = v_lbl
+            self.kpi_row.addWidget(box, 1)
+        root.addLayout(self.kpi_row)
+
         self.lbl_summary = QLabel("")
-        self.lbl_summary.setStyleSheet("font-size:12px; font-weight:700; color:#475569; padding:0 4px;")
+        self.lbl_summary.setVisible(False)
         root.addWidget(self.lbl_summary)
 
         self.scroll = QScrollArea()
@@ -156,11 +191,13 @@ class RoutePlannerDialog(QDialog):
         routes = plan["routes"]
         overflow = plan["unassigned_orders"]
 
-        self.lbl_summary.setText(
-            f"الطلبيات الجاهزة : {plan['total_ready']}  •  "
-            f"جولات الهاربين المقترحة : {len(routes)}  •  "
-            f"تنتظر جولة لاحقة : {len(overflow)}"
-        )
+        tot_pts = round(sum(float(r["used_pts"]) for r in routes), 1)
+        tot_cod = sum(float(r["cod_total"]) for r in routes)
+        self._kpi_labels["ready"].setText(f"{plan['total_ready']} طلبية")
+        self._kpi_labels["routes"].setText(f"{len(routes)} جولة")
+        self._kpi_labels["pts"].setText(f"{tot_pts} نقطة")
+        self._kpi_labels["cod"].setText(f"{format_money(tot_cod)} DA")
+        self._kpi_labels["overflow"].setText(f"{len(overflow)} طلبية")
 
         if not routes:
             lbl_empty = QLabel(
@@ -244,7 +281,7 @@ class RoutePlannerDialog(QDialog):
         lay.addLayout(top)
 
         orders = route["orders"]
-        tbl = QTableWidget(len(orders), 7)
+        tbl = QTableWidget(len(orders), 9)
         tbl.setHorizontalHeaderLabels([
             "المحطة",
             "التحميل",
@@ -252,12 +289,17 @@ class RoutePlannerDialog(QDialog):
             "رقم البون",
             "الزبون والهاتف",
             "العنوان الكامل",
+            "المنتجات المطلوبة",
+            "الدفع والموعد",
             "نقاط",
         ])
         tbl.verticalHeader().setVisible(False)
+        tbl.verticalHeader().setDefaultSectionSize(46)
+        tbl.horizontalHeader().setFixedHeight(38)
         tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
         tbl.setSelectionBehavior(QAbstractItemView.SelectRows)
-        tbl.setFixedHeight(min(240, 36 + len(orders) * 34))
+        tbl.setWordWrap(True)
+        tbl.setFixedHeight(min(360, 44 + len(orders) * 48))
         hh = tbl.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -265,24 +307,26 @@ class RoutePlannerDialog(QDialog):
         hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(4, QHeaderView.Stretch)
         hh.setSectionResizeMode(5, QHeaderView.Stretch)
-        hh.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(6, QHeaderView.Stretch)
+        hh.setSectionResizeMode(7, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(8, QHeaderView.ResizeToContents)
 
         for r_i, o in enumerate(orders):
-            grp_tag = " (مجمّع)" if o.get("_is_grouped") else ""
+            grp_tag = "\n(مجمّع)" if o.get("_is_grouped") else ""
             it_stop = QTableWidgetItem(f"محطة {o['_stop_seq']}{grp_tag}")
             it_stop.setTextAlignment(Qt.AlignCenter)
-            it_stop.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            it_stop.setFont(QFont("Segoe UI", 10, QFont.Bold))
             tbl.setItem(r_i, 0, it_stop)
 
             it_load = QTableWidgetItem(f"يُحمَّل #{o['_load_seq']}")
             it_load.setTextAlignment(Qt.AlignCenter)
             it_load.setForeground(QColor("#6D28D9"))
-            it_load.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            it_load.setFont(QFont("Segoe UI", 10, QFont.Bold))
             tbl.setItem(r_i, 1, it_load)
 
             z_lbl = str(o.get("_zone_label") or "")
             if o.get("_is_topup"):
-                z_lbl = f"➕ تكملة: {z_lbl}"
+                z_lbl = f"➕ تكملة\n{z_lbl}"
             it_z = QTableWidgetItem(z_lbl)
             it_z.setTextAlignment(Qt.AlignCenter)
             if o.get("_is_topup"):
@@ -294,20 +338,51 @@ class RoutePlannerDialog(QDialog):
             is_u = "[URGENT]" in str(o.get("Delivery_Notes") or "")
             it_no = QTableWidgetItem(f"🚨 {ord_no}" if is_u else ord_no)
             it_no.setTextAlignment(Qt.AlignCenter)
-            it_no.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            it_no.setFont(QFont("Segoe UI", 10, QFont.Bold))
             if is_u:
                 it_no.setForeground(QColor("#DC2626"))
             tbl.setItem(r_i, 3, it_no)
 
             cli = str(o.get("Client_Name") or "")
             tel = str(o.get("Delivery_Phone") or o.get("Client_Phone") or "").strip()
-            tbl.setItem(r_i, 4, QTableWidgetItem(f"{cli} ({tel})" if tel else cli))
+            tbl.setItem(r_i, 4, QTableWidgetItem(f"{cli}\n☎ {tel}" if tel else cli))
             tbl.setItem(r_i, 5, QTableWidgetItem(str(o.get("Delivery_Address") or "—")))
+
+            # Detailed remaining products list
+            p_parts = []
+            for ln in (o.get("lines") or []):
+                rem_q = max(0, int(ln.get("Quantity_Ordered") or 0) - int(ln.get("Quantity_Dispatched") or 0))
+                if rem_q > 0:
+                    p_parts.append(f"{ln.get('Product_Name') or ''} ×{rem_q}")
+            p_txt = " • ".join(p_parts) if p_parts else "—"
+            it_prods = QTableWidgetItem(p_txt)
+            it_prods.setToolTip("\n".join(p_parts))
+            tbl.setItem(r_i, 6, it_prods)
+
+            # Payment + scheduled time + payer
+            b_type = str(o.get("Bond_Type") or "").upper()
+            payer = "المحل" if str(o.get("Delivery_Cost_Payer") or "").upper() == "MAGASIN" else "الزبون"
+            if b_type == "BON_LIVRAISON":
+                tot_ttc = float(o.get("Total_Amount_TTC") or 0.0)
+                paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
+                rem_amt = max(0.0, tot_ttc - paid)
+                pay_line = f"PL ({format_money(rem_amt)} DA)" if rem_amt > 0.01 else "PL (خالص)"
+            else:
+                pay_line = "PC (خالص)"
+            d_req = str(o.get("Delivery_Requested_At") or "").strip()[:16]
+            t_part = d_req[11:16] if len(d_req) >= 16 else ""
+            meta_txt = f"{pay_line}\nالنقل: {payer}" + (f" • {t_part}" if t_part else "")
+            it_meta = QTableWidgetItem(meta_txt)
+            it_meta.setTextAlignment(Qt.AlignCenter)
+            if b_type == "BON_LIVRAISON":
+                it_meta.setForeground(QColor("#B91C1C"))
+                it_meta.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            tbl.setItem(r_i, 7, it_meta)
 
             it_pts = QTableWidgetItem(f"{o['_vol_pts']}")
             it_pts.setTextAlignment(Qt.AlignCenter)
-            it_pts.setFont(QFont("Segoe UI", 9, QFont.Bold))
-            tbl.setItem(r_i, 6, it_pts)
+            it_pts.setFont(QFont("Segoe UI", 10, QFont.Bold))
+            tbl.setItem(r_i, 8, it_pts)
 
         lay.addWidget(tbl)
 
