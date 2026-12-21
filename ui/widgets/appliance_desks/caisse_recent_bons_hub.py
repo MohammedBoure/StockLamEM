@@ -2805,9 +2805,23 @@ class CaisseRecentBonsHub(QWidget):
                     chosen_hour[0] = int(h_dlg.selected_hour)
                     btn_pick_hr.setText(f"الساعة {chosen_hour[0]:02d}:00")
 
+            def _clear_exit_hour() -> None:
+                chosen_hour[0] = None
+                btn_pick_hr.setText("الآن (فوري)")
+
             btn_pick_hr.clicked.connect(_pick_exit_hour)
+            btn_hr_now = QPushButton("فوري")
+            btn_hr_now.setCursor(Qt.PointingHandCursor)
+            btn_hr_now.setFixedHeight(36)
+            btn_hr_now.setStyleSheet(
+                "QPushButton { background:#F1F5F9; color:#334155; border:1px solid #CBD5E1; "
+                "border-radius:7px; padding:0 10px; font-size:12px; font-weight:700; }"
+                "QPushButton:hover { background:#E2E8F0; }"
+            )
+            btn_hr_now.clicked.connect(_clear_exit_hour)
             hr_row.addWidget(lbl_hr, 1)
             hr_row.addWidget(btn_pick_hr)
+            hr_row.addWidget(btn_hr_now)
             lay.addLayout(hr_row)
 
             def _sync_dest_enabled(editable: bool) -> None:
@@ -2850,6 +2864,19 @@ class CaisseRecentBonsHub(QWidget):
             delivery_cost_payer = "MAGASIN" if btn_pay_magasin.isChecked() else "CLIENT"
             if chosen_hour[0] is not None:
                 scheduled_datetime = f"{_dt.now().strftime('%Y-%m-%d')} {chosen_hour[0]:02d}:00:00"
+        elif not is_urgent:
+            # For orders already WITH_DELIVERY, let user pick the scheduled exit hour (07:00 → 21:00)
+            from datetime import datetime as _dt
+            from PySide6.QtWidgets import QDialog
+            from ui.widgets.appliance_desks.order_desk_view import DeliveryHourPickerDialog
+
+            cur_h = max(7, min(21, _dt.now().hour))
+            h_dlg = DeliveryHourPickerDialog(selected_hour=cur_h, parent=self)
+            h_dlg.setWindowTitle(f"وقت الخروج المبرمج — {ord_num}")
+            if h_dlg.exec() == QDialog.Accepted:
+                scheduled_datetime = f"{_dt.now().strftime('%Y-%m-%d')} {int(h_dlg.selected_hour):02d}:00:00"
+            else:
+                return
 
         uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
         try:
