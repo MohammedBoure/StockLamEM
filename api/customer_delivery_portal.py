@@ -189,7 +189,7 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
           <select id='slotSelect'>{slots_html}</select>
           <label class='urgent-box'>
             <input type='checkbox' id='isUrgent' />
-            <span>🚨 توصيل مستعجل الآن (2 000 DA) / Livraison urgente immédiate</span>
+            <span>🚨 توصيل مستعجل الآن (يُحدَّد السعر عند الاتصال) / Livraison urgente (tarif confirmé par appel)</span>
           </label>
           <button type='submit' id='submitBtn'>تأكيد وطلب التوصيل / Confirmer</button>
           <div id='msg'></div>
