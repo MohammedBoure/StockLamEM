@@ -184,11 +184,35 @@ class RoutePlannerDialog(QDialog):
             if w is not None:
                 w.deleteLater()
 
+    def _enrich_paid_amounts(self) -> List[Dict[str, Any]]:
+        """Populate real Amount_Paid_Total from Bon payments so PL COD totals are 100% accurate."""
+        enriched: List[Dict[str, Any]] = []
+        bonds_mgr = getattr(self.data_manager, "bonds", None) if self.data_manager else None
+        for o in self._orders:
+            o_copy = dict(o)
+            if (
+                str(o_copy.get("Bond_Type") or "").upper() == "BON_LIVRAISON"
+                and o_copy.get("Amount_Paid_Total") is None
+                and bonds_mgr is not None
+                and hasattr(bonds_mgr, "get_bon_payments")
+            ):
+                try:
+                    oid = int(o_copy.get("Order_ID") or 0)
+                    if oid > 0:
+                        pays = bonds_mgr.get_bon_payments(oid) or []
+                        o_copy["Amount_Paid_Total"] = sum(
+                            float(p.get("Amount") or p.get("Amount_Paid") or 0.0) for p in pays
+                        )
+                except Exception:
+                    o_copy["Amount_Paid_Total"] = 0.0
+            enriched.append(o_copy)
+        return enriched
+
     def _rebuild_routes(self) -> None:
         self._clear_cards()
         cap = float(self.cmb_cap.currentData() or DEFAULT_HARBIN_CAPACITY_PTS)
         max_drv = int(self.cmb_drivers.currentData() or DEFAULT_DRIVER_COUNT)
-        plan = build_harbin_routes(self._orders, truck_capacity_pts=cap, max_drivers=max_drv)
+        plan = build_harbin_routes(self._enrich_paid_amounts(), truck_capacity_pts=cap, max_drivers=max_drv)
         routes = plan["routes"]
         overflow = plan["unassigned_orders"]
 

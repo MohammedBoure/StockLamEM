@@ -933,61 +933,6 @@ def export_exit_bon_to_pdf(
         sig_tbl.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 1), (-1, 1), 16)]))
         elements.append(sig_tbl)
 
-        # Customer QR Code block for instant delivery confirmation by phone camera
-        try:
-            oid_qr = int(order_data.get("Order_ID") or 0)
-            ord_no_qr = str(order_data.get("Order_Number") or "")
-            if oid_qr > 0:
-                import socket
-                from reportlab.graphics.barcode import qr as _rl_qr
-                from reportlab.graphics.shapes import Drawing as _rl_drawing
-                from api.customer_delivery_portal import make_order_token
-
-                try:
-                    _s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                    _s.connect(("8.8.8.8", 80))
-                    _lan_ip = _s.getsockname()[0]
-                    _s.close()
-                except Exception:
-                    _lan_ip = "127.0.0.1"
-                _port = os.getenv("INVENTORY_MOBILE_API_PORT", "8787")
-                _tok = make_order_token(oid_qr, ord_no_qr)
-                _portal_url = f"http://{_lan_ip}:{_port}/livraison/{_tok}"
-
-                _qr_w = _rl_qr.QrCodeWidget(_portal_url)
-                _b = _qr_w.getBounds()
-                _size = 64
-                _d = _rl_drawing(_size, _size, transform=[_size / (_b[2] - _b[0]), 0, 0, _size / (_b[3] - _b[1]), 0, 0])
-                _d.add(_qr_w)
-                _qr_caption = (
-                    "امسح الرمز لتأكيد التوصيل وتتبع طلبيتك"
-                    if doc_lang == "ar"
-                    else "Scannez ce QR pour confirmer votre livraison et suivre votre commande"
-                )
-                _qr_cw = float(metrics.get("content_w") or 520)
-                _qr_text_col = [
-                    make_paragraph(_qr_caption, styles["body"], max_width_pt=_qr_cw - 84, bold=True),
-                    make_paragraph(_portal_url, styles["small"] if "small" in styles else styles["body"], max_width_pt=_qr_cw - 84),
-                ]
-                _qr_tbl = Table(
-                    [[_d, _qr_text_col]],
-                    colWidths=[74, max(120, _qr_cw - 74)],
-                )
-                _qr_tbl.setStyle(TableStyle([
-                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                    ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
-                    ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#CBD5E1")),
-                    ("TOPPADDING", (0, 0), (-1, -1), 6),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                ]))
-                elements.append(Spacer(1, 14))
-                elements.append(_qr_tbl)
-        except Exception as _qr_err:
-            import logging as _lg
-            _lg.warning(f"QR block skipped in bon PDF: {_qr_err}")
-
         banner_drawer = make_stamp_header_drawer(prefs, metrics, accent_hex=accent_hex)
         doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
         _open_pdf_if_interactive(path)
@@ -1142,61 +1087,6 @@ def export_sav_bon_to_pdf(
                 doc_tr("pdf_docs.sign_client_sav", doc_lang),
             )
         )
-
-        # Customer QR Code block for instant delivery confirmation by phone camera
-        try:
-            oid_qr = int(order_data.get("Order_ID") or 0)
-            ord_no_qr = str(order_data.get("Order_Number") or "")
-            if oid_qr > 0:
-                import socket
-                from reportlab.graphics.barcode import qr as _rl_qr
-                from reportlab.graphics.shapes import Drawing as _rl_drawing
-                from api.customer_delivery_portal import make_order_token
-
-                try:
-                    _s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                    _s.connect(("8.8.8.8", 80))
-                    _lan_ip = _s.getsockname()[0]
-                    _s.close()
-                except Exception:
-                    _lan_ip = "127.0.0.1"
-                _port = os.getenv("INVENTORY_MOBILE_API_PORT", "8787")
-                _tok = make_order_token(oid_qr, ord_no_qr)
-                _portal_url = f"http://{_lan_ip}:{_port}/livraison/{_tok}"
-
-                _qr_w = _rl_qr.QrCodeWidget(_portal_url)
-                _b = _qr_w.getBounds()
-                _size = 64
-                _d = _rl_drawing(_size, _size, transform=[_size / (_b[2] - _b[0]), 0, 0, _size / (_b[3] - _b[1]), 0, 0])
-                _d.add(_qr_w)
-                _qr_caption = (
-                    "امسح الرمز لتأكيد التوصيل وتتبع طلبيتك"
-                    if doc_lang == "ar"
-                    else "Scannez ce QR pour confirmer votre livraison et suivre votre commande"
-                )
-                _qr_cw = float(metrics.get("content_w") or 520)
-                _qr_text_col = [
-                    make_paragraph(_qr_caption, styles["body"], max_width_pt=_qr_cw - 84, bold=True),
-                    make_paragraph(_portal_url, styles["small"] if "small" in styles else styles["body"], max_width_pt=_qr_cw - 84),
-                ]
-                _qr_tbl = Table(
-                    [[_d, _qr_text_col]],
-                    colWidths=[74, max(120, _qr_cw - 74)],
-                )
-                _qr_tbl.setStyle(TableStyle([
-                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                    ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
-                    ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#CBD5E1")),
-                    ("TOPPADDING", (0, 0), (-1, -1), 6),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                ]))
-                elements.append(Spacer(1, 14))
-                elements.append(_qr_tbl)
-        except Exception as _qr_err:
-            import logging as _lg
-            _lg.warning(f"QR block skipped in bon PDF: {_qr_err}")
 
         banner_drawer = make_stamp_header_drawer(prefs, metrics, accent_hex=accent_hex)
         doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
