@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -385,6 +386,80 @@ class RoutePlannerDialog(QDialog):
             tbl.setItem(r_i, 8, it_pts)
 
         lay.addWidget(tbl)
+
+        # Live transport profitability & driver settlement calculator bar
+        prof_bar = QFrame()
+        prof_bar.setStyleSheet(
+            "QFrame { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; }"
+            "QLabel { border:none; background:transparent; font-size:12px; font-weight:700; color:#334155; }"
+            "QSpinBox { min-height:30px; border:1px solid #CBD5E1; border-radius:6px; "
+            "padding:0 6px; background:#FFFFFF; color:#0F172A; font-size:12px; font-weight:800; }"
+        )
+        pb = QHBoxLayout(prof_bar)
+        pb.setContentsMargins(10, 7, 10, 7)
+        pb.setSpacing(10)
+
+        cli_cnt = int(route.get("client_paid_count") or 0)
+        str_cnt = int(route.get("store_paid_count") or 0)
+
+        pb.addWidget(QLabel("تكلفة السائق:"))
+        spn_drv = QSpinBox()
+        spn_drv.setRange(0, 50000)
+        spn_drv.setSingleStep(100)
+        spn_drv.setValue(int(route.get("default_driver_cost") or 1200))
+        spn_drv.setSuffix(" DA")
+        pb.addWidget(spn_drv)
+
+        pb.addWidget(QLabel(f"رسوم كل زبون ({cli_cnt} على الزبون / {str_cnt} على المحل):"))
+        spn_fee = QSpinBox()
+        spn_fee.setRange(0, 20000)
+        spn_fee.setSingleStep(100)
+        spn_fee.setValue(int(route.get("default_client_fee") or 800))
+        spn_fee.setSuffix(" DA")
+        pb.addWidget(spn_fee)
+
+        lbl_net = QLabel("")
+        lbl_net.setAlignment(Qt.AlignCenter)
+        pb.addWidget(lbl_net)
+        pb.addStretch()
+
+        lbl_settle = QLabel("")
+        lbl_settle.setStyleSheet("color:#0F172A; font-size:12px; font-weight:800;")
+        pb.addWidget(lbl_settle)
+
+        def _recalc_profit() -> None:
+            drv_cost = int(spn_drv.value())
+            fee_each = int(spn_fee.value())
+            collected_fees = cli_cnt * fee_each
+            net = collected_fees - drv_cost
+            if net > 0:
+                lbl_net.setText(f"✅ ربح النقل: +{format_money(net)} DA")
+                lbl_net.setStyleSheet(
+                    "background:#D1FAE5; color:#065F46; border:1px solid #6EE7B7; "
+                    "border-radius:6px; padding:4px 10px; font-size:12px; font-weight:800;"
+                )
+            elif net == 0:
+                lbl_net.setText("⚖ متوازن: 0 DA")
+                lbl_net.setStyleSheet(
+                    "background:#DBEAFE; color:#1E40AF; border:1px solid #93C5FD; "
+                    "border-radius:6px; padding:4px 10px; font-size:12px; font-weight:800;"
+                )
+            else:
+                lbl_net.setText(f"⚠ خسارة: {format_money(net)} DA — يُنصح بتجميعة")
+                lbl_net.setStyleSheet(
+                    "background:#FEE2E2; color:#991B1B; border:1px solid #FCA5A5; "
+                    "border-radius:6px; padding:4px 10px; font-size:12px; font-weight:800;"
+                )
+            if route["cod_total"] > 0.01:
+                to_hand_in = route["cod_total"] - drv_cost
+                lbl_settle.setText(f"صافي تسوية الكاس (PL - السائق): {format_money(to_hand_in)} DA")
+            else:
+                lbl_settle.setText("")
+
+        spn_drv.valueChanged.connect(_recalc_profit)
+        spn_fee.valueChanged.connect(_recalc_profit)
+        _recalc_profit()
+        lay.addWidget(prof_bar)
 
         bot = QHBoxLayout()
         bot.setSpacing(8)

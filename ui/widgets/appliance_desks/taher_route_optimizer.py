@@ -34,6 +34,8 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "bg": "#CCFBF1",
         "border": "#5EEAD4",
         "base_travel_min": 15,
+        "default_driver_cost": 600,
+        "default_client_fee": 400,
         "stops": [
             (0, "الطاهير وسط المدينة", ["taher", "الطاهير", "طاهر", "centre ville taher", "بوزعرورة", "bouzaraa"]),
         ],
@@ -44,6 +46,8 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "bg": "#DBEAFE",
         "border": "#93C5FD",
         "base_travel_min": 35,
+        "default_driver_cost": 1800,
+        "default_client_fee": 1000,
         "stops": [
             (1, "الأمير عبد القادر / تاسوست", ["emir abdelkader", "الأمير عبد القادر", "تاسوست", "tassoust"]),
             (2, "شرق جيجل (المدخل)", ["mezghitane", "مزغيطان", "rabta", "الرابطة", "kantara", "القنطرة", "قنطرة", "camp chevalier", "كامب شوفاليي", "ayouf", "أيوف", "harratene", "حراثن"]),
@@ -59,8 +63,9 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "bg": "#EDE9FE",
         "border": "#C4B5FD",
         "base_travel_min": 30,
+        "default_driver_cost": 1200,
+        "default_client_fee": 800,
         "stops": [
-            (1, "قاوس (وسط المدينة)", ["kaous", "قاوس"]),
             (2, "قاوس (بني صابر / بني أحمد)", ["beni saber", "بني صابر", "beni ahmed", "بني أحمد"]),
             (3, "تاكسنة", ["texenna", "تاكسنة"]),
             (4, "جيملة", ["djimla", "جيملة"]),
@@ -73,6 +78,8 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "bg": "#FEF3C7",
         "border": "#FCD34D",
         "base_travel_min": 30,
+        "default_driver_cost": 1200,
+        "default_client_fee": 800,
         "stops": [
             (1, "حي جيمار (الشقفة)", ["djimmar", "djimar", "جيمار", "حي جيمار"]),
             (2, "الشقفة (وسط المدينة)", ["chekfa", "الشقفة", "شقفة"]),
@@ -87,6 +94,8 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "bg": "#FFE4E6",
         "border": "#FDA4AF",
         "base_travel_min": 50,
+        "default_driver_cost": 2500,
+        "default_client_fee": 1200,
         "stops": [
             (1, "وجانة / الشحنة", ["oudjana", "وجانة", "chahna", "الشحنة"]),
             (2, "العنصر / السطارة", ["el ancer", "العنصر", "settara", "السطارة"]),
@@ -257,6 +266,13 @@ def _finalize_trip(
     est_duration_min = base_min + (unique_stops * 10) + heavy_bonus_min
     fill_pct = min(100, int(round((used_pts / cap) * 100)))
 
+    client_paid_count = sum(
+        1 for o in trip_orders if str(o.get("Delivery_Cost_Payer") or "CLIENT").upper() != "MAGASIN"
+    )
+    store_paid_count = len(trip_orders) - client_paid_count
+    default_driver_cost = int(c_info.get("default_driver_cost") or 1200)
+    default_client_fee = int(c_info.get("default_client_fee") or 800)
+
     return {
         "corridor_key": c_key,
         "corridor_label": c_info["label"],
@@ -272,6 +288,10 @@ def _finalize_trip(
         "cod_total": cod_total,
         "has_urgent": has_urgent,
         "has_topup": has_topup,
+        "client_paid_count": client_paid_count,
+        "store_paid_count": store_paid_count,
+        "default_driver_cost": default_driver_cost,
+        "default_client_fee": default_client_fee,
     }
 
 
