@@ -2641,12 +2641,90 @@ class CaisseRecentBonsHub(QWidget):
         oid = int(b_norm.get("Order_ID") or 0)
         if not oid or not self.data_manager or not hasattr(self.data_manager, "bonds"):
             return
+        d_mode_up = str(b_norm.get("Delivery_Mode") or "").upper()
+        b_type_up = str(b_norm.get("Bond_Type") or "").upper()
+        ord_num = str(b_norm.get("Order_Number") or f"#{oid}")
+        delivery_address = None
+        delivery_phone = None
+        delivery_cost_payer = None
+
+        # When converting a 'Sans livraison' bon into delivery, ask for the 3 essential fields
+        if d_mode_up != "WITH_DELIVERY":
+            from PySide6.QtWidgets import QDialog, QFormLayout, QDialogButtonBox
+
+            dlg = QDialog(self)
+            dlg.setWindowTitle(f"تفعيل التوصيل — {ord_num}")
+            dlg.setMinimumWidth(400)
+            dlg.setStyleSheet(
+                "QDialog { background:#FFFFFF; }"
+                "QLabel { font-size:12.5px; color:#0F172A; font-weight:700; }"
+                "QLineEdit, QComboBox { min-height:36px; border:1px solid #CBD5E1; border-radius:6px; "
+                "padding:0 10px; font-size:12.5px; background:#F8FAFC; color:#0F172A; }"
+            )
+            lay = QVBoxLayout(dlg)
+            lay.setContentsMargins(16, 16, 16, 14)
+            lay.setSpacing(12)
+
+            badge_txt = "🚨 مستعجل — Urgent" if is_urgent else "📞 اتصل الزبون — جاهز للخروج"
+            if b_type_up == "BON_VERSEMENT":
+                badge_txt += "  (V → PL)"
+            lbl_hdr = QLabel(f"{ord_num}  •  {badge_txt}")
+            lbl_hdr.setStyleSheet(
+                f"background:{'#FEF2F2' if is_urgent else '#ECFDF5'}; "
+                f"color:{'#B91C1C' if is_urgent else '#047857'}; "
+                f"border:1px solid {'#FCA5A5' if is_urgent else '#6EE7B7'}; "
+                "border-radius:8px; padding:8px 12px; font-size:13px; font-weight:800;"
+            )
+            lay.addWidget(lbl_hdr)
+
+            form = QFormLayout()
+            form.setSpacing(10)
+            txt_addr = QLineEdit(str(b_norm.get("Delivery_Address") or b_norm.get("Client_Address") or "").strip())
+            txt_addr.setPlaceholderText("مثال: جيجل وسط المدينة، قاوس، الطاهير...")
+            txt_phone = QLineEdit(str(b_norm.get("Delivery_Phone") or b_norm.get("Client_Phone") or "").strip())
+            txt_phone.setPlaceholderText("05 / 06 / 07 ...")
+            cmb_payer = QComboBox()
+            cmb_payer.addItem("الزبون (Client)", "CLIENT")
+            cmb_payer.addItem("المحل (Magasin)", "MAGASIN")
+            cur_payer = str(b_norm.get("Delivery_Cost_Payer") or "CLIENT").upper()
+            cmb_payer.setCurrentIndex(1 if cur_payer == "MAGASIN" else 0)
+
+            form.addRow("البلدية / العنوان :", txt_addr)
+            form.addRow("رقم الهاتف :", txt_phone)
+            form.addRow("مصاريف النقل :", cmb_payer)
+            lay.addLayout(form)
+
+            btn_box = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+            btn_box.button(QDialogButtonBox.Save).setText("حفظ وإرسال للمخزن")
+            btn_box.button(QDialogButtonBox.Cancel).setText("إلغاء")
+            btn_box.button(QDialogButtonBox.Save).setStyleSheet(
+                "QPushButton { background:#0E7471; color:#FFFFFF; border:none; border-radius:6px; "
+                "padding:8px 16px; font-size:12.5px; font-weight:800; }"
+                "QPushButton:hover { background:#0A5C59; }"
+            )
+            btn_box.button(QDialogButtonBox.Cancel).setStyleSheet(
+                "QPushButton { background:#F1F5F9; color:#334155; border:1px solid #CBD5E1; border-radius:6px; "
+                "padding:8px 14px; font-size:12.5px; font-weight:700; }"
+            )
+            btn_box.accepted.connect(dlg.accept)
+            btn_box.rejected.connect(dlg.reject)
+            lay.addWidget(btn_box)
+
+            if dlg.exec() != QDialog.Accepted:
+                return
+            delivery_address = txt_addr.text().strip()
+            delivery_phone = txt_phone.text().strip()
+            delivery_cost_payer = str(cmb_payer.currentData() or "CLIENT")
+
         uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
         try:
             self.data_manager.bonds.mark_delivery_client_called(
                 order_id=oid,
                 is_urgent=is_urgent,
                 user_id=uid,
+                delivery_address=delivery_address,
+                delivery_phone=delivery_phone,
+                delivery_cost_payer=delivery_cost_payer,
             )
             self._after_bon_mutated()
         except Exception as err:

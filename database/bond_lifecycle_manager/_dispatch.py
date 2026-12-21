@@ -2122,6 +2122,9 @@ class BondDispatchMixin:
         order_id: int,
         is_urgent: bool = False,
         user_id: int = 1,
+        delivery_address: Optional[str] = None,
+        delivery_phone: Optional[str] = None,
+        delivery_cost_payer: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Mark delivery order as client-called (ready to dispatch), optionally URGENT."""
         actor_uid = int(user_id or 1)
@@ -2135,7 +2138,7 @@ class BondDispatchMixin:
             cursor.execute(
                 """
                 SELECT Order_ID, Order_Number, Bond_Type, Status, Delivery_Mode, Delivery_Schedule_Type,
-                       Delivery_Requested_At, Delivery_Notes
+                       Delivery_Requested_At, Delivery_Address, Delivery_Phone, Delivery_Cost_Payer, Delivery_Notes
                 FROM Sales_Orders_Theoretical
                 WHERE Order_ID = %s
                 FOR UPDATE
@@ -2184,6 +2187,23 @@ class BondDispatchMixin:
             lines.append(f"[CLIENT_APPELÉ] {tag_label}Client a appelé le {now_dt.strftime('%d/%m/%Y %H:%M')}{conv_note}")
             merged_notes = "\n".join(lines).strip()
 
+            new_addr = (
+                str(delivery_address).strip()
+                if delivery_address is not None
+                else str(order.get("Delivery_Address") or "").strip()
+            )
+            new_phone = (
+                str(delivery_phone).strip()
+                if delivery_phone is not None
+                else str(order.get("Delivery_Phone") or "").strip()
+            )
+            raw_payer = (
+                str(delivery_cost_payer).strip().upper()
+                if delivery_cost_payer is not None
+                else str(order.get("Delivery_Cost_Payer") or "CLIENT").strip().upper()
+            )
+            new_payer = raw_payer if raw_payer in ("CLIENT", "MAGASIN") else "CLIENT"
+
             cursor.execute(
                 """
                 UPDATE Sales_Orders_Theoretical
@@ -2192,11 +2212,25 @@ class BondDispatchMixin:
                     Delivery_Mode = %s,
                     Delivery_Schedule_Type = %s,
                     Delivery_Requested_At = %s,
+                    Delivery_Address = %s,
+                    Delivery_Phone = %s,
+                    Delivery_Cost_Payer = %s,
                     Delivery_Notes = %s,
                     Updated_At = NOW()
                 WHERE Order_ID = %s
                 """,
-                (new_btype, new_status, new_dmode, new_sched, req_at, merged_notes, int(order_id)),
+                (
+                    new_btype,
+                    new_status,
+                    new_dmode,
+                    new_sched,
+                    req_at,
+                    new_addr or None,
+                    new_phone or None,
+                    new_payer,
+                    merged_notes,
+                    int(order_id),
+                ),
             )
             summary_txt = (
                 "🚨 مستعجل — Urgent (تحويل V → PL، نفس رقم البون)"
