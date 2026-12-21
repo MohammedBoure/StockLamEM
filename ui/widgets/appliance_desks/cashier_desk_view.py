@@ -1949,6 +1949,18 @@ class CashierDeskWidget(QWidget):
         self.lbl_selected_info.setWordWrap(True)
         self.lbl_selected_info.setStyleSheet(f"font-size: 12.5px; color: {TEXT_BODY}; line-height: 1.4;")
         sel_layout.addWidget(self.lbl_selected_info)
+
+        self.chk_caisse_urgent = QCheckBox("🚨 مستعجل (Urgent — يظهر في الأعلى في Sortie Magasin)")
+        self.chk_caisse_urgent.setObjectName("ChkCaisseUrgent")
+        self.chk_caisse_urgent.setCursor(Qt.PointingHandCursor)
+        self.chk_caisse_urgent.setVisible(False)
+        self.chk_caisse_urgent.setStyleSheet(
+            "QCheckBox#ChkCaisseUrgent { background:#FEF2F2; color:#DC2626; "
+            "border:1px solid #FCA5A5; border-radius:6px; padding:5px 10px; font-size:12px; font-weight:800; }"
+            "QCheckBox#ChkCaisseUrgent:checked { background:#DC2626; color:#FFFFFF; border-color:#B91C1C; }"
+        )
+        self.chk_caisse_urgent.toggled.connect(self._on_caisse_urgent_toggled)
+        sel_layout.addWidget(self.chk_caisse_urgent)
         r_layout.addWidget(self.selected_card)
 
         # 2c. Customer Wallet Strip (Calm Minimalist Card)
@@ -3120,6 +3132,25 @@ class CashierDeskWidget(QWidget):
             else tr("desks.caisse.desk.btn_val_livraison_cod_later_tooltip")
         )
 
+    def _on_caisse_urgent_toggled(self, checked: bool) -> None:
+        if getattr(self, "_syncing_urgent_chk", False):
+            return
+        order = self._selected_order or {}
+        oid = int(order.get("Order_ID") or 0)
+        if not oid or not self.data_manager or not hasattr(self.data_manager, "bonds"):
+            return
+        uid = int((self.current_user or {}).get("User_ID") or 1)
+        try:
+            self.data_manager.bonds.set_delivery_urgent_flag(oid, enabled=bool(checked), user_id=uid)
+            notes = str(order.get("Delivery_Notes") or "")
+            lines = [ln.strip() for ln in notes.splitlines() if ln.strip() and "[URGENT]" not in ln]
+            if checked:
+                lines.insert(0, "[URGENT]")
+            order["Delivery_Notes"] = "\n".join(lines).strip()
+            self.queueUpdated.emit()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
+
     def _on_order_selected(self) -> None:
         row = self.queue_table.currentRow()
         if row < 0 and self.queue_table.selectionModel():
@@ -3162,6 +3193,17 @@ class CashierDeskWidget(QWidget):
 
         self._selected_order = ord_item
         self._target_bond_type = str(ord_item.get("Bond_Type") or "BON_C").upper()
+        if hasattr(self, "chk_caisse_urgent"):
+            st_up = str(ord_item.get("Status") or "").upper()
+            d_mode_up = str(ord_item.get("Delivery_Mode") or "").upper()
+            show_urg = (
+                st_up not in ("CANCELLED", "COMPLETED", "DISPATCHED_PENDING_COD")
+                and (d_mode_up == "WITH_DELIVERY" or self._target_bond_type == "BON_LIVRAISON")
+            )
+            self._syncing_urgent_chk = True
+            self.chk_caisse_urgent.setVisible(show_urg)
+            self.chk_caisse_urgent.setChecked("[URGENT]" in str(ord_item.get("Delivery_Notes") or ""))
+            self._syncing_urgent_chk = False
         if self._target_bond_type == "BON_LIVRAISON":
             self._ensure_livraison_delivery_mode(ord_item)
         cid = int(ord_item.get("Client_ID") or 1)

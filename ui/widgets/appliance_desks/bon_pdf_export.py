@@ -162,6 +162,12 @@ def _build_delivery_card_rows(
     ])
 
     if d_mode == "WITH_DELIVERY":
+        if "[URGENT]" in d_notes:
+            urg_lbl = "URGENT — مستعجل" if doc_lang == "ar" else "🚨 URGENT — مستعجل"
+            rows.append([
+                make_paragraph(f"<font color='#DC2626'><b>{urg_lbl}</b></font>", styles["body"], max_width_pt=c_col0, bold=True),
+                make_paragraph("", styles["body"], max_width_pt=c_col1),
+            ])
         sched_txt = ""
         if d_sched == "ON_CALL":
             sched_lbl = "Sur appel client" if doc_lang != "ar" else "حتى يتصل العميل"

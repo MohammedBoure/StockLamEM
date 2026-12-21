@@ -186,6 +186,9 @@ class _RecentBadgeDelegate(QStyledItemDelegate):
         "STOCK_DELIVERED": (QColor("#A7F3D0"), QColor("#064E3B"), QColor("#10B981")),
         "STOCK_IN_DELIVERY": (QColor("#BFDBFE"), QColor("#1E3A8A"), QColor("#3B82F6")),
         "STOCK_DISPATCHED": (QColor("#99F6E4"), QColor("#115E59"), QColor("#14B8A6")),
+        "STOCK_URGENT": (QColor("#FEE2E2"), QColor("#991B1B"), QColor("#EF4444")),
+        "STOCK_READY_CALLED": (QColor("#D1FAE5"), QColor("#065F46"), QColor("#10B981")),
+        "STOCK_WAIT_CALL": (QColor("#FEF3C7"), QColor("#92400E"), QColor("#F59E0B")),
         "STOCK_PARTIAL": (QColor("#FDE68A"), QColor("#92400E"), QColor("#F59E0B")),
         "STOCK_PENDING": (QColor("#BAE6FD"), QColor("#075985"), QColor("#0EA5E9")),
     }
@@ -2317,8 +2320,21 @@ class CaisseRecentBonsHub(QWidget):
                 st_lbl = f"◐ {tr('desks.caisse.unified.stock_partial', disp=q_disp, tot=q_ord)}"
                 st_code = "STOCK_PARTIAL"
             else:
-                st_lbl = f"⏳ {tr('desks.caisse.unified.stock_pending')}"
-                st_code = "STOCK_PENDING"
+                d_sched_up = str(bon.get("Delivery_Schedule_Type") or "").upper()
+                b_type_up = str(bon.get("Bond_Type") or "").upper()
+                is_deliv = (d_mode_up == "WITH_DELIVERY" or b_type_up == "BON_LIVRAISON")
+                if is_deliv and "[URGENT]" in d_notes_str:
+                    st_lbl = "🚨 مستعجل"
+                    st_code = "STOCK_URGENT"
+                elif is_deliv and "[CLIENT_APPELÉ]" in d_notes_str:
+                    st_lbl = "✓ جاهز (اتصل)"
+                    st_code = "STOCK_READY_CALLED"
+                elif is_deliv and d_sched_up == "ON_CALL":
+                    st_lbl = "⏳ انتظار اتصال"
+                    st_code = "STOCK_WAIT_CALL"
+                else:
+                    st_lbl = f"⏳ {tr('desks.caisse.unified.stock_pending')}"
+                    st_code = "STOCK_PENDING"
             it_st = QTableWidgetItem(st_lbl)
             it_st.setData(Qt.UserRole + 1, st_code)
             self.table.setItem(row_idx, 8, it_st)
@@ -2572,6 +2588,21 @@ class CaisseRecentBonsHub(QWidget):
 
         # Write / Money / Product Edit actions (enabled in ALL non-cancelled states)
         if not_cancelled:
+            d_mode_up = str(b_norm.get("Delivery_Mode") or "").upper()
+            b_type_up = str(b_norm.get("Bond_Type") or "").upper()
+            if raw_st not in ("COMPLETED", "DISPATCHED_PENDING_COD") and (
+                d_mode_up == "WITH_DELIVERY" or b_type_up == "BON_LIVRAISON"
+            ):
+                menu.addSeparator()
+                act_called = menu.addAction("📞 إرسال للخروج (اتصل الزبون)")
+                act_called.triggered.connect(
+                    lambda _=False, b=b_norm: self._mark_bon_client_called(b, is_urgent=False)
+                )
+                act_urgent = menu.addAction("🚨 تحويل إلى مستعجل (Urgent)")
+                act_urgent.triggered.connect(
+                    lambda _=False, b=b_norm: self._mark_bon_client_called(b, is_urgent=True)
+                )
+
             menu.addSeparator()
             if rem > 0.01:
                 act_add_pay = menu.addAction(get_duotone_icon("kpi_wallet", 14), tr("desks.caisse.recent_bons.act_add_payment"))
@@ -2592,6 +2623,21 @@ class CaisseRecentBonsHub(QWidget):
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
+
+    def _mark_bon_client_called(self, b_norm: Dict[str, Any], is_urgent: bool = False) -> None:
+        oid = int(b_norm.get("Order_ID") or 0)
+        if not oid or not self.data_manager or not hasattr(self.data_manager, "bonds"):
+            return
+        uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+        try:
+            self.data_manager.bonds.mark_delivery_client_called(
+                order_id=oid,
+                is_urgent=is_urgent,
+                user_id=uid,
+            )
+            self._after_bon_mutated()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
 
     def _select_bon_by_order_id(self, order_id: int) -> None:
         if not order_id:

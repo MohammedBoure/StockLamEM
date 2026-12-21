@@ -2054,4 +2054,157 @@ class BondDispatchMixin:
             if hasattr(self.db, "get_raw_connection"):
                 conn.close()
 
+    def set_delivery_urgent_flag(
+        self,
+        order_id: int,
+        enabled: bool,
+        user_id: int = 1,
+    ) -> Dict[str, Any]:
+        """Toggle [URGENT] flag in Delivery_Notes without touching schedule or schema."""
+        actor_uid = int(user_id or 1)
+        conn = self._get_connection()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            if hasattr(self, "_ensure_delivery_details_schema"):
+                self._ensure_delivery_details_schema(cursor)
+            self._safe_start_transaction(conn)
+
+            cursor.execute(
+                """
+                SELECT Order_ID, Order_Number, Status, Delivery_Notes
+                FROM Sales_Orders_Theoretical
+                WHERE Order_ID = %s
+                FOR UPDATE
+                """,
+                (int(order_id),),
+            )
+            order = cursor.fetchone()
+            if not order:
+                raise ValueError(f"Bon #{order_id} introuvable.")
+            order_num = str(order.get("Order_Number") or f"#{order_id}")
+            existing = str(order.get("Delivery_Notes") or "").strip()
+            lines = [ln.strip() for ln in existing.splitlines() if ln.strip() and "[URGENT]" not in ln]
+            if enabled:
+                lines.insert(0, "[URGENT]")
+            merged = "\n".join(lines).strip()
+            cursor.execute(
+                """
+                UPDATE Sales_Orders_Theoretical
+                SET Delivery_Notes = %s,
+                    Updated_At = NOW()
+                WHERE Order_ID = %s
+                """,
+                (merged or None, int(order_id)),
+            )
+            self.log_bon_event(
+                cursor,
+                order_id=int(order_id),
+                order_number=order_num,
+                event_type="DELIVERY_URGENT" if enabled else "DELIVERY_URGENT_CLEARED",
+                old_value="YES" if ("[URGENT]" in existing) else "NO",
+                new_value="YES" if enabled else "NO",
+                summary="🚨 مستعجل — Urgent" if enabled else "إلغاء حالة مستعجل",
+                user_id=actor_uid,
+            )
+            conn.commit()
+            return {"success": True, "order_id": int(order_id), "urgent": bool(enabled)}
+        except Exception as err:
+            conn.rollback()
+            logger.error(f"Error setting urgent flag for order #{order_id}: {err}")
+            raise
+        finally:
+            cursor.close()
+            if hasattr(self.db, "get_raw_connection"):
+                conn.close()
+
+    def mark_delivery_client_called(
+        self,
+        order_id: int,
+        is_urgent: bool = False,
+        user_id: int = 1,
+    ) -> Dict[str, Any]:
+        """Mark delivery order as client-called (ready to dispatch), optionally URGENT."""
+        actor_uid = int(user_id or 1)
+        conn = self._get_connection()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            if hasattr(self, "_ensure_delivery_details_schema"):
+                self._ensure_delivery_details_schema(cursor)
+            self._safe_start_transaction(conn)
+
+            cursor.execute(
+                """
+                SELECT Order_ID, Order_Number, Status, Delivery_Mode, Delivery_Schedule_Type,
+                       Delivery_Requested_At, Delivery_Notes
+                FROM Sales_Orders_Theoretical
+                WHERE Order_ID = %s
+                FOR UPDATE
+                """,
+                (int(order_id),),
+            )
+            order = cursor.fetchone()
+            if not order:
+                raise ValueError(f"Bon #{order_id} introuvable.")
+            order_num = str(order.get("Order_Number") or f"#{order_id}")
+            st_up = str(order.get("Status") or "").upper()
+            if st_up in ("CANCELLED", "COMPLETED", "DISPATCHED_PENDING_COD"):
+                raise ValueError(f"Action non disponible pour le bon {order_num} ({st_up}).")
+
+            old_sched = str(order.get("Delivery_Schedule_Type") or "").upper()
+            new_sched = "DATETIME" if old_sched in ("", "ON_CALL", "ON_STORE_CALL") else old_sched
+            now_dt = datetime.now()
+            req_at = order.get("Delivery_Requested_At")
+            if not req_at or old_sched in ("", "ON_CALL", "ON_STORE_CALL"):
+                req_at = now_dt
+
+            existing_notes = str(order.get("Delivery_Notes") or "").strip()
+            lines = [
+                ln.strip()
+                for ln in existing_notes.splitlines()
+                if ln.strip() and "[URGENT]" not in ln and "[CLIENT_APPELÉ]" not in ln
+            ]
+            if is_urgent:
+                lines.insert(0, "[URGENT]")
+            tag_label = "URGENT — " if is_urgent else ""
+            lines.append(f"[CLIENT_APPELÉ] {tag_label}Client a appelé le {now_dt.strftime('%d/%m/%Y %H:%M')}")
+            merged_notes = "\n".join(lines).strip()
+
+            cursor.execute(
+                """
+                UPDATE Sales_Orders_Theoretical
+                SET Delivery_Schedule_Type = %s,
+                    Delivery_Requested_At = %s,
+                    Delivery_Notes = %s,
+                    Updated_At = NOW()
+                WHERE Order_ID = %s
+                """,
+                (new_sched, req_at, merged_notes, int(order_id)),
+            )
+            self.log_bon_event(
+                cursor,
+                order_id=int(order_id),
+                order_number=order_num,
+                event_type="DELIVERY_URGENT" if is_urgent else "CLIENT_CALLED",
+                old_value=old_sched or "ON_CALL",
+                new_value="URGENT" if is_urgent else "READY",
+                summary="🚨 مستعجل — Urgent (جاهز للخروج)" if is_urgent else "📞 اتصل الزبون — جاهز للخروج",
+                user_id=actor_uid,
+            )
+            conn.commit()
+            return {
+                "success": True,
+                "order_id": int(order_id),
+                "order_number": order_num,
+                "is_urgent": bool(is_urgent),
+                "delivery_schedule_type": new_sched,
+            }
+        except Exception as err:
+            conn.rollback()
+            logger.error(f"Error marking client called for order #{order_id}: {err}")
+            raise
+        finally:
+            cursor.close()
+            if hasattr(self.db, "get_raw_connection"):
+                conn.close()
+
 

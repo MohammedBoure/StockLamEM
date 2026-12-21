@@ -265,6 +265,7 @@ class DispatchDeskWidget(QWidget):
         self.btn_filter_pl = QPushButton()
         self.btn_filter_cr = QPushButton()
         self.btn_filter_bring_up = QPushButton()
+        self.btn_filter_urgent = QPushButton()
 
         for btn, code in [
             (self.btn_filter_all, "ALL"),
@@ -272,6 +273,7 @@ class DispatchDeskWidget(QWidget):
             (self.btn_filter_pl, "PL"),
             (self.btn_filter_cr, "CR"),
             (self.btn_filter_bring_up, "BRING_UP"),
+            (self.btn_filter_urgent, "URGENT"),
         ]:
             btn.setCheckable(True)
             btn.setFixedHeight(32)
@@ -282,6 +284,13 @@ class DispatchDeskWidget(QWidget):
                     "border-radius:16px; padding:0 12px; font-size:12px; font-weight:800; }"
                     "QPushButton:checked { background:#6D28D9; color:#FFFFFF; border-color:#5B21B6; }"
                     "QPushButton:hover:!checked { background:#EDE9FE; }"
+                )
+            elif code == "URGENT":
+                btn.setStyleSheet(
+                    "QPushButton { background:#FEF2F2; color:#DC2626; border:1.5px solid #FCA5A5; "
+                    "border-radius:16px; padding:0 12px; font-size:12px; font-weight:800; }"
+                    "QPushButton:checked { background:#DC2626; color:#FFFFFF; border-color:#B91C1C; }"
+                    "QPushButton:hover:!checked { background:#FEE2E2; }"
                 )
             else:
                 btn.setStyleSheet(FILTER_CHIP_QSS)
@@ -480,6 +489,23 @@ class DispatchDeskWidget(QWidget):
             self._seen_bring_up_ids = set(current_bring_up_ids)
             if new_ids and self._is_bring_up_sound_enabled():
                 self._notify_bring_up_orders(new_ids)
+        current_urgent_ids = {
+            int(o.get("Order_ID"))
+            for o in self._all_dispatch_orders
+            if (
+                o.get("Order_ID")
+                and not self._is_order_completed(o)
+                and self._is_urgent_order(o)
+            )
+        }
+        seen_urg = getattr(self, "_seen_urgent_ids", None)
+        if seen_urg is None:
+            self._seen_urgent_ids = set(current_urgent_ids)
+        else:
+            new_urg = current_urgent_ids - seen_urg
+            self._seen_urgent_ids = set(current_urgent_ids)
+            if new_urg and self._is_bring_up_sound_enabled():
+                self._notify_bring_up_orders(new_urg)
         self._update_filter_counts()
         self._apply_order_filters()
 
@@ -650,18 +676,28 @@ class DispatchDeskWidget(QWidget):
     def _check_bring_up_reminder(self) -> None:
         if not self._is_bring_up_sound_enabled():
             return
-        has_pending_up = any(
+        has_pending_alert = any(
             not self._is_order_completed(o)
-            and self._order_short_type(o) == "PC"
-            and self._is_bring_up_order(o)
+            and (
+                (self._order_short_type(o) == "PC" and self._is_bring_up_order(o))
+                or self._is_urgent_order(o)
+            )
             for o in self._all_dispatch_orders
         )
-        if has_pending_up:
+        if has_pending_alert:
             self._play_bring_up_chime()
 
     @staticmethod
     def _is_bring_up_order(order: Dict[str, Any]) -> bool:
         return "[MONTER_MAGASIN]" in str(order.get("Delivery_Notes") or "")
+
+    @staticmethod
+    def _is_urgent_order(order: Dict[str, Any]) -> bool:
+        return "[URGENT]" in str(order.get("Delivery_Notes") or "")
+
+    @staticmethod
+    def _is_client_called_order(order: Dict[str, Any]) -> bool:
+        return "[CLIENT_APPELÉ]" in str(order.get("Delivery_Notes") or "")
 
     @staticmethod
     def _is_delivery_delivered(order: Dict[str, Any]) -> bool:
@@ -743,6 +779,9 @@ class DispatchDeskWidget(QWidget):
         self.btn_filter_cr.setText(tr("desks.dispatch.type_cr", count=cr_cnt))
         if hasattr(self, "btn_filter_bring_up"):
             self.btn_filter_bring_up.setText(tr("desks.dispatch.type_bring_up", count=up_cnt))
+        if hasattr(self, "btn_filter_urgent"):
+            urg_cnt = sum(1 for o in orders if self._is_urgent_order(o))
+            self.btn_filter_urgent.setText(f"مستعجل ({urg_cnt})")
 
     def _apply_order_filters(self) -> None:
         orders = self._all_dispatch_orders
@@ -768,6 +807,9 @@ class DispatchDeskWidget(QWidget):
             short_t = self._order_short_type(o)
             if type_code == "BRING_UP":
                 if not (short_t == "PC" and self._is_bring_up_order(o)):
+                    continue
+            elif type_code == "URGENT":
+                if not self._is_urgent_order(o):
                     continue
             elif type_code != "ALL" and short_t != type_code:
                 continue
@@ -808,7 +850,16 @@ class DispatchDeskWidget(QWidget):
 
         if self._last_interacted_order_id:
             last_id = int(self._last_interacted_order_id)
-            filtered.sort(key=lambda o: 0 if int(o.get("Order_ID") or 0) == last_id else 1)
+            filtered.sort(
+                key=lambda o: (
+                    0 if (not self._is_order_completed(o) and self._is_urgent_order(o)) else 1,
+                    0 if int(o.get("Order_ID") or 0) == last_id else 1,
+                )
+            )
+        else:
+            filtered.sort(
+                key=lambda o: 0 if (not self._is_order_completed(o) and self._is_urgent_order(o)) else 1
+            )
 
         self._dispatch_orders = filtered
         self._populate_bons_table()
@@ -819,7 +870,7 @@ class DispatchDeskWidget(QWidget):
         self.table.setVisible(has_rows)
         self.dispatch_empty_state.setVisible(not has_rows)
         has_completed = any(self._is_order_completed(o) for o in self._dispatch_orders)
-        min_action_w = 460 if has_completed else 270
+        min_action_w = 350 if has_completed else 270
         max_action_w = min_action_w
         bold_font = QFont("Segoe UI", 10, QFont.Bold)
         for row_idx, order in enumerate(self._dispatch_orders):
@@ -927,6 +978,16 @@ class DispatchDeskWidget(QWidget):
                     deliv_color = "#1D4ED8"
                     deliv_bg = "#DBEAFE"
                     deliv_border = "#93C5FD"
+                elif self._is_urgent_order(order):
+                    deliv_pill_text = "🚨 مستعجل"
+                    deliv_color = "#B91C1C"
+                    deliv_bg = "#FEE2E2"
+                    deliv_border = "#F87171"
+                elif self._is_client_called_order(order):
+                    deliv_pill_text = "✓ جاهز للخروج"
+                    deliv_color = "#047857"
+                    deliv_bg = "#D1FAE5"
+                    deliv_border = "#6EE7B7"
                 elif d_sched == "ON_CALL":
                     deliv_pill_text = "⏳ حتى يتصل العميل"
                     deliv_color = "#B45309"
@@ -1052,22 +1113,23 @@ class DispatchDeskWidget(QWidget):
             cell_lay.addWidget(btn_deliv_info)
 
             if order.get("Order_ID"):
-                btn_resched = QPushButton(tr("desks.dispatch.btn_modify"))
-                btn_resched.setObjectName("BtnDispatchReschedule")
-                btn_resched.setIcon(qta.icon("fa5s.edit", color="#1D4ED8"))
-                btn_resched.setIconSize(QSize(13, 13))
-                btn_resched.setFixedHeight(32)
-                btn_resched.setCursor(Qt.PointingHandCursor)
-                btn_resched.setToolTip(tr("desks.dispatch.btn_modify_tip"))
-                btn_resched.setStyleSheet(
-                    "QPushButton#BtnDispatchReschedule { background:#EFF6FF; color:#1D4ED8; "
-                    "border:1px solid #93C5FD; border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
-                    "QPushButton#BtnDispatchReschedule:hover { background:#DBEAFE; border-color:#2563EB; }"
-                )
-                btn_resched.clicked.connect(
-                    lambda _=False, o=order, comp=is_comp: self._reschedule_delivery(o, is_completed=comp)
-                )
-                cell_lay.addWidget(btn_resched)
+                if not is_comp:
+                    btn_resched = QPushButton(tr("desks.dispatch.btn_modify"))
+                    btn_resched.setObjectName("BtnDispatchReschedule")
+                    btn_resched.setIcon(qta.icon("fa5s.edit", color="#1D4ED8"))
+                    btn_resched.setIconSize(QSize(13, 13))
+                    btn_resched.setFixedHeight(32)
+                    btn_resched.setCursor(Qt.PointingHandCursor)
+                    btn_resched.setToolTip(tr("desks.dispatch.btn_modify_tip"))
+                    btn_resched.setStyleSheet(
+                        "QPushButton#BtnDispatchReschedule { background:#EFF6FF; color:#1D4ED8; "
+                        "border:1px solid #93C5FD; border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
+                        "QPushButton#BtnDispatchReschedule:hover { background:#DBEAFE; border-color:#2563EB; }"
+                    )
+                    btn_resched.clicked.connect(
+                        lambda _=False, o=order, comp=is_comp: self._reschedule_delivery(o, is_completed=comp)
+                    )
+                    cell_lay.addWidget(btn_resched)
 
                 if is_comp:
                     already_deliv = self._is_delivery_delivered(order)
@@ -1111,20 +1173,22 @@ class DispatchDeskWidget(QWidget):
             cell_lay.addWidget(btn_open)
 
             if is_comp and order.get("Order_ID"):
-                btn_cancel_ret = QPushButton(tr("desks.dispatch.btn_cancel_return"))
-                btn_cancel_ret.setObjectName("BtnDispatchCancelReturn")
-                btn_cancel_ret.setIcon(get_duotone_icon("return_arrow", 14))
-                btn_cancel_ret.setIconSize(QSize(14, 14))
-                btn_cancel_ret.setFixedHeight(32)
-                btn_cancel_ret.setCursor(Qt.PointingHandCursor)
-                btn_cancel_ret.setToolTip(tr("desks.dispatch.btn_cancel_return_tip"))
-                btn_cancel_ret.setStyleSheet(
-                    "QPushButton#BtnDispatchCancelReturn { background:#FEF2F2; color:#DC2626; "
-                    "border:1px solid #FCA5A5; border-radius:6px; padding:0 8px; font-size:11px; font-weight:700; }"
-                    "QPushButton#BtnDispatchCancelReturn:hover { background:#FEE2E2; border-color:#DC2626; }"
+                btn_manage = QPushButton("إدارة ▾")
+                btn_manage.setObjectName("BtnDispatchManage")
+                btn_manage.setIcon(qta.icon("fa5s.sliders-h", color="#334155"))
+                btn_manage.setIconSize(QSize(12, 12))
+                btn_manage.setFixedHeight(32)
+                btn_manage.setCursor(Qt.PointingHandCursor)
+                btn_manage.setToolTip("تعديل التوصيل أو إلغاء/إرجاع البون (بموافقة الأدمن)")
+                btn_manage.setStyleSheet(
+                    "QPushButton#BtnDispatchManage { background:#F8FAFC; color:#334155; "
+                    "border:1px solid #CBD5E1; border-radius:6px; padding:0 10px; font-size:11px; font-weight:700; }"
+                    "QPushButton#BtnDispatchManage:hover { background:#E2E8F0; border-color:#94A3B8; color:#0F172A; }"
                 )
-                btn_cancel_ret.clicked.connect(lambda _=False, o=order: self._cancel_completed_bon(o))
-                cell_lay.addWidget(btn_cancel_ret)
+                btn_manage.clicked.connect(
+                    lambda _=False, o=order, btn=btn_manage: self._open_completed_manage_menu(o, btn)
+                )
+                cell_lay.addWidget(btn_manage)
 
             self.table.setCellWidget(row_idx, 9, cell_w)
             hint_w = cell_w.sizeHint().width() + 14
@@ -1137,6 +1201,25 @@ class DispatchDeskWidget(QWidget):
             self.table.selectRow(0)
             self.table.setCurrentCell(0, 0)
             self.table.scrollToTop()
+
+    def _open_completed_manage_menu(self, order: Dict[str, Any], anchor_btn: QPushButton) -> None:
+        from PySide6.QtWidgets import QMenu
+
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:8px; padding:4px; font-size:12px; color:#0F172A; }"
+            "QMenu::item { padding:8px 14px; border-radius:6px; font-weight:700; }"
+            "QMenu::item:selected { background:#F1F5F9; }"
+            "QMenu::separator { height:1px; background:#E2E8F0; margin:4px 8px; }"
+        )
+        act_mod = menu.addAction(qta.icon("fa5s.edit", color="#1D4ED8"), tr("desks.dispatch.btn_modify"))
+        menu.addSeparator()
+        act_ret = menu.addAction(get_duotone_icon("return_arrow", 14), tr("desks.dispatch.btn_cancel_return"))
+        chosen = menu.exec(anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft()))
+        if chosen == act_mod:
+            self._reschedule_delivery(order, is_completed=True)
+        elif chosen == act_ret:
+            self._cancel_completed_bon(order)
 
     def _load_transporters_cache(self) -> None:
         transporters: List[Dict[str, Any]] = []
