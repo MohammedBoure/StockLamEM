@@ -298,6 +298,32 @@ class ClientsTab(QWidget):
         # Lazy Loading trigger on scroll
         self.clients_table.verticalScrollBar().valueChanged.connect(self._on_table_scroll)
 
+        # --- Overdue Debt Alert Banner ---
+        self.overdue_banner = QFrame()
+        self.overdue_banner.setObjectName("ClientsOverdueBanner")
+        self.overdue_banner.setVisible(False)
+        self.overdue_banner.setStyleSheet(
+            "QFrame#ClientsOverdueBanner { background:#FEF2F2; border:1.5px solid #FCA5A5; "
+            "border-radius:8px; }"
+            "QLabel { border:none; background:transparent; color:#991B1B; font-size:12.5px; font-weight:800; }"
+        )
+        ob_lay = QHBoxLayout(self.overdue_banner)
+        ob_lay.setContentsMargins(14, 8, 14, 8)
+        ob_lay.setSpacing(12)
+        self.lbl_overdue_banner = QLabel("")
+        self.btn_view_overdue = QPushButton("عرض المتأخرين")
+        self.btn_view_overdue.setCursor(Qt.PointingHandCursor)
+        self.btn_view_overdue.setFixedHeight(30)
+        self.btn_view_overdue.setStyleSheet(
+            "QPushButton { background:#DC2626; color:#FFFFFF; border:none; border-radius:6px; "
+            "padding:0 14px; font-size:12px; font-weight:800; }"
+            "QPushButton:hover { background:#B91C1C; }"
+        )
+        self.btn_view_overdue.clicked.connect(self._show_overdue_clients_dialog)
+        ob_lay.addWidget(self.lbl_overdue_banner, 1)
+        ob_lay.addWidget(self.btn_view_overdue)
+        main_layout.addWidget(self.overdue_banner)
+
         main_layout.addWidget(self.clients_table, 1)
 
         # --- Bottom Status & Actions Bar ---
@@ -503,10 +529,66 @@ class ClientsTab(QWidget):
             if not self._is_loading and self._has_more:
                 self.load_more_clients()
 
+    def _refresh_overdue_banner(self) -> None:
+        if not hasattr(self, "overdue_banner") or not hasattr(self.client_manager, "get_debtor_clients_summary"):
+            return
+        try:
+            debtors = self.client_manager.get_debtor_clients_summary() or []
+            overdue_list = [d for d in debtors if int(d.get("Overdue_Count") or 0) > 0 and float(d.get("Current_Balance") or 0.0) > 0.01]
+            self._overdue_clients_cache = overdue_list
+            if not overdue_list:
+                self.overdue_banner.setVisible(False)
+                return
+            tot_overdue = sum(float(d.get("Current_Balance") or 0.0) for d in overdue_list)
+            self.lbl_overdue_banner.setText(
+                f"⚠ تنبيه ديون متأخرة : {len(overdue_list)} زبائن  •  المجموع المتأخر : {format_money(tot_overdue)} DA"
+            )
+            self.overdue_banner.setVisible(True)
+        except Exception:
+            self.overdue_banner.setVisible(False)
+
+    def _show_overdue_clients_dialog(self) -> None:
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox
+        overdue = list(getattr(self, "_overdue_clients_cache", []) or [])
+        dlg = QDialog(self)
+        dlg.setWindowTitle("الزبائن المتأخرون في السداد")
+        dlg.setMinimumSize(640, 360)
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(16, 16, 16, 14)
+        lay.setSpacing(10)
+
+        lbl = QLabel(f"قائمة الزبائن المتأخرين ({len(overdue)}) — مرتّبة حسب أعلى مبلغ:")
+        lbl.setStyleSheet("font-size:13px; font-weight:800; color:#991B1B;")
+        lay.addWidget(lbl)
+
+        tbl = QTableWidget(len(overdue), 4)
+        tbl.setHorizontalHeaderLabels(["الزبون", "الهاتف", "عدد الفواتير المتأخرة", "الدين المتبقي (DA)"])
+        tbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        tbl.verticalHeader().setVisible(False)
+        tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        tbl.setSelectionBehavior(QAbstractItemView.SelectRows)
+        for r_idx, d in enumerate(overdue):
+            tbl.setItem(r_idx, 0, QTableWidgetItem(str(d.get("Client_Name") or "")))
+            tbl.setItem(r_idx, 1, self._create_centered_item(str(d.get("Phone") or "—")))
+            tbl.setItem(r_idx, 2, self._create_centered_item(str(int(d.get("Overdue_Count") or 0))))
+            it_amt = QTableWidgetItem(f"{format_money(float(d.get('Current_Balance') or 0.0))} DA")
+            it_amt.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_amt.setForeground(QBrush(QColor("#DC2626")))
+            it_amt.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            tbl.setItem(r_idx, 3, it_amt)
+        lay.addWidget(tbl, 1)
+
+        bb = QDialogButtonBox(QDialogButtonBox.Close)
+        bb.button(QDialogButtonBox.Close).setText("إغلاق")
+        bb.rejected.connect(dlg.reject)
+        lay.addWidget(bb)
+        dlg.exec()
+
     def load_clients_data(self, reset=True):
         """Loads client data via Lazy Loading."""
         if reset:
             self._current_offset = 0
+            self._refresh_overdue_banner()
             self._has_more = True
             self._loaded_ids.clear()
             self.clients_table.setRowCount(0)
