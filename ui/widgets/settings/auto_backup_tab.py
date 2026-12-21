@@ -70,6 +70,12 @@ class AutoBackupTab(QWidget):
 
         self.chk_auto_backup = QCheckBox()
         self.chk_auto_backup.setChecked(bool(self.settings.get("auto_backup_enabled", False)))
+        self.chk_auto_backup.toggled.connect(lambda _c: self._update_readiness_banner())
+
+        self.lbl_readiness_banner = QLabel()
+        self.lbl_readiness_banner.setObjectName("AutoBackupReadinessBanner")
+        self.lbl_readiness_banner.setWordWrap(True)
+        auto_backup_layout.addWidget(self.lbl_readiness_banner)
 
         self.spin_auto_interval = QDoubleSpinBox()
         self.spin_auto_interval.setRange(0.1, 1440.0)
@@ -185,6 +191,46 @@ class AutoBackupTab(QWidget):
         self.lbl_manual_desc.setText(tr("settings.auto_backup.manual_desc"))
         self.btn_backup.setText(tr("settings.auto_backup.btn_backup_excel"))
         self.btn_restore.setText(tr("settings.auto_backup.btn_restore"))
+        self._update_readiness_banner()
+
+    def _update_readiness_banner(self):
+        if not hasattr(self, "lbl_readiness_banner"):
+            return
+        enabled = self.chk_auto_backup.isChecked()
+        paths = [self.list_backup_paths.item(i).text().strip() for i in range(self.list_backup_paths.count())]
+        missing = [p for p in paths if p and not os.path.isdir(p)]
+        rtl = is_rtl()
+        if not enabled:
+            msg = (
+                "⚠ النسخ الاحتياطي التلقائي مُعطّل حالياً. يُنصح بتفعيله واختيار مجلد محفوظ ومستقر."
+                if rtl else
+                "⚠ La sauvegarde automatique est désactivée. Il est recommandé de l'activer avec un dossier valide."
+            )
+            qss = "background:#FFFBEB; color:#B45309; border:1px solid #FCD34D; border-radius:6px; padding:8px 10px; font-weight:700;"
+        elif not paths:
+            msg = (
+                "⚠ لم يتم تحديد أي مجلد للنسخ الاحتياطي التلقائي."
+                if rtl else
+                "⚠ Aucun dossier de sauvegarde automatique n'est configuré."
+            )
+            qss = "background:#FEF2F2; color:#B91C1C; border:1px solid #FCA5A5; border-radius:6px; padding:8px 10px; font-weight:700;"
+        elif missing:
+            joined = "، ".join(missing) if rtl else ", ".join(missing)
+            msg = (
+                f"⚠ مسارات نسخ احتياطي غير موجودة حالياً: {joined}"
+                if rtl else
+                f"⚠ Dossiers de sauvegarde introuvables : {joined}"
+            )
+            qss = "background:#FEF2F2; color:#B91C1C; border:1px solid #FCA5A5; border-radius:6px; padding:8px 10px; font-weight:700;"
+        else:
+            msg = (
+                f"✓ النسخ الاحتياطي التلقائي جاهز ({len(paths)} مسار صالح)."
+                if rtl else
+                f"✓ Sauvegarde automatique prête ({len(paths)} dossier(s) valide(s))."
+            )
+            qss = "background:#ECFDF5; color:#047857; border:1px solid #6EE7B7; border-radius:6px; padding:8px 10px; font-weight:700;"
+        self.lbl_readiness_banner.setText(msg)
+        self.lbl_readiness_banner.setStyleSheet(qss)
 
     # --- Actions Auto-Backup ---
     def add_backup_path(self):
@@ -193,6 +239,7 @@ class AutoBackupTab(QWidget):
             existing_paths = [self.list_backup_paths.item(i).text() for i in range(self.list_backup_paths.count())]
             if folder_path not in existing_paths:
                 self.list_backup_paths.addItem(folder_path)
+                self._update_readiness_banner()
 
     def remove_backup_path(self):
         selected_items = self.list_backup_paths.selectedItems()
@@ -200,6 +247,7 @@ class AutoBackupTab(QWidget):
             return
         for item in selected_items:
             self.list_backup_paths.takeItem(self.list_backup_paths.row(item))
+        self._update_readiness_banner()
 
     def force_manual_backup(self):
         paths = [self.list_backup_paths.item(i).text() for i in range(self.list_backup_paths.count())]

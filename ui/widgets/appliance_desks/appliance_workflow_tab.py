@@ -13,7 +13,7 @@ Unified Multi-Desk Operational Workflow Hub:
 import logging
 from typing import Optional, Set
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -73,6 +73,7 @@ class ApplianceWorkflowTab(QWidget):
         self.user_permissions = user_permissions
         self.hid_manager = hid_manager or MultiScannerHIDManager()
 
+        self._last_sync_sig: Optional[str] = None
         self.setObjectName("ApplianceWorkflowTab")
         self.setStyleSheet(f"QWidget#ApplianceWorkflowTab {{ background-color: {CANVAS_BG}; }}")
         self._build_ui()
@@ -80,6 +81,12 @@ class ApplianceWorkflowTab(QWidget):
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
         self.apply_rbac_permissions(self.user_permissions)
+
+        # Lightweight cross-PC live sync watcher across Commandes, Caisse, and Sortie Magasin
+        self._cross_pc_sync_timer = QTimer(self)
+        self._cross_pc_sync_timer.setInterval(3_000)
+        self._cross_pc_sync_timer.timeout.connect(self._poll_cross_pc_sync)
+        self._cross_pc_sync_timer.start()
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -155,6 +162,7 @@ class ApplianceWorkflowTab(QWidget):
             hid_manager=self.hid_manager,
             parent=self,
         )
+        self.dispatch_desk._sync_managed_by_parent = True
         self.batch_registry_desk = None
 
         self.desk_tabs.addTab(
@@ -278,6 +286,49 @@ class ApplianceWorkflowTab(QWidget):
         self.order_desk.refresh_catalog()
         if self.batch_registry_desk and hasattr(self.batch_registry_desk, "refresh_traceability"):
             self.batch_registry_desk.refresh_traceability()
+
+    def _poll_cross_pc_sync(self) -> None:
+        """Poll a tiny DB signature every 3s and refresh desks only when data changed."""
+        from PySide6.QtWidgets import QApplication
+        if QApplication.activeModalWidget() is not None:
+            return
+        if not self.data_manager or not hasattr(self.data_manager, "bonds"):
+            return
+        bonds = self.data_manager.bonds
+        get_sig = getattr(bonds, "get_sync_signature", None)
+        if not callable(get_sig):
+            return
+        sig = get_sig()
+        if not isinstance(sig, str) or not sig:
+            return
+        if self._last_sync_sig is None:
+            self._last_sync_sig = sig
+            return
+        if sig == self._last_sync_sig:
+            return
+        self._last_sync_sig = sig
+
+        # Keep Caisse synchronized only when idle (not typing scan code or cash amount)
+        if hasattr(self.cashier_desk, "refresh_queue"):
+            scan_txt = getattr(self.cashier_desk, "txt_scan_bon", None)
+            cash_txt = getattr(self.cashier_desk, "txt_cash", None)
+            caisse_busy = self.cashier_desk.isVisible() and (
+                (scan_txt is not None and bool(scan_txt.text().strip()))
+                or (cash_txt is not None and cash_txt.hasFocus())
+            )
+            if not caisse_busy:
+                self.cashier_desk.refresh_queue()
+
+        # Keep Sortie Magasin & basement [MONTER_MAGASIN] sound alerts synchronized even when hidden
+        if hasattr(self.dispatch_desk, "refresh_dispatch_queue"):
+            d_active = getattr(self.dispatch_desk, "_active_dialog", None)
+            d_search = getattr(self.dispatch_desk, "txt_order_search", None)
+            if d_active is None and not (self.dispatch_desk.isVisible() and d_search is not None and d_search.text().strip()):
+                if hasattr(self.dispatch_desk, "_refresh_target_pc_state"):
+                    self.dispatch_desk._refresh_target_pc_state()
+                self.dispatch_desk.refresh_dispatch_queue()
+
+        self._sync_desk_tab_badges()
 
     def refresh_all_desks(self) -> None:
         self.order_desk.refresh_catalog()

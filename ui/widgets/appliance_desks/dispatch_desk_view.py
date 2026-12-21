@@ -89,18 +89,22 @@ class DispatchDeskWidget(QWidget):
         self._dispatch_orders: List[Dict[str, Any]] = []
         self._last_interacted_order_id: Optional[int] = None
         self._active_dialog: Optional[DispatchBonScanDialog] = None
+        self._sync_managed_by_parent: bool = False
+        self._last_sync_sig: Optional[str] = None
+        self._cached_target_device: Optional[Dict[str, str]] = None
+        self._target_device_loaded: bool = False
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_dispatch_queue()
 
-        # Auto-poll DB every 10s so [MONTER_MAGASIN] alerts sent from another PC arrive automatically
+        # Lightweight standalone cross-PC change poll (skipped if ApplianceWorkflowTab coordinates sync)
         self._bring_up_poll_timer = QTimer(self)
-        self._bring_up_poll_timer.setInterval(10_000)
+        self._bring_up_poll_timer.setInterval(4_000)
         self._bring_up_poll_timer.timeout.connect(self._poll_bring_up_updates)
         self._bring_up_poll_timer.start()
 
-        # Repeat loud sound reminder every 30s on enabled Sortie Magasin PC even if another tab is active
+        # Repeat loud sound reminder every 30s ONLY on the targeted basement Sortie PC
         self._bring_up_reminder_timer = QTimer(self)
         self._bring_up_reminder_timer.setInterval(30_000)
         self._bring_up_reminder_timer.timeout.connect(self._check_bring_up_reminder)
@@ -204,7 +208,20 @@ class DispatchDeskWidget(QWidget):
         from PySide6.QtCore import QSettings
         from PySide6.QtWidgets import QCheckBox
         self._sound_settings = QSettings("StockLam", "DispatchDesk")
-        sound_enabled = self._sound_settings.value("bring_up_sound_enabled", True, type=bool)
+        # Default False (opt-in) so non-target Sortie PCs never ring accidentally
+        sound_enabled = self._sound_settings.value("bring_up_sound_enabled", False, type=bool)
+        self.btn_target_pc = QPushButton()
+        self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
+        self.btn_target_pc.setCursor(Qt.PointingHandCursor)
+        self.btn_target_pc.setFixedHeight(32)
+        self.btn_target_pc.setStyleSheet(
+            "QPushButton#BtnDispatchTargetPC { background:#FFFFFF; color:#475569; "
+            "border:1px solid #CBD5E1; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:700; }"
+            "QPushButton#BtnDispatchTargetPC:hover { background:#F1F5F9; border-color:#94A3B8; }"
+        )
+        self.btn_target_pc.clicked.connect(self._on_toggle_target_pc)
+        top_row.addWidget(self.btn_target_pc)
+
         self.chk_bring_up_sound = QCheckBox(tr("desks.dispatch.chk_sound_basement"))
         self.chk_bring_up_sound.setObjectName("ChkDispatchBringUpSound")
         self.chk_bring_up_sound.setChecked(bool(sound_enabled))
@@ -215,11 +232,13 @@ class DispatchDeskWidget(QWidget):
             "QCheckBox#ChkDispatchBringUpSound { background:#F5F3FF; color:#6D28D9; "
             "border:1px solid #C4B5FD; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:700; }"
             "QCheckBox#ChkDispatchBringUpSound:checked { background:#EDE9FE; border-color:#6D28D9; }"
+            "QCheckBox#ChkDispatchBringUpSound:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
         )
         self.chk_bring_up_sound.toggled.connect(
             lambda checked: self._sound_settings.setValue("bring_up_sound_enabled", bool(checked))
         )
         top_row.addWidget(self.chk_bring_up_sound)
+        self._refresh_target_pc_state()
 
         self.btn_refresh = QPushButton()
         self.btn_refresh.setIcon(get_duotone_icon("refresh", 16))
@@ -413,6 +432,10 @@ class DispatchDeskWidget(QWidget):
         self.lbl_dispatch_empty_title.setText(tr("desks.dispatch.empty_title"))
         self.lbl_dispatch_empty_desc.setText(tr("desks.dispatch.empty_desc"))
         self.btn_empty_reset.setText(tr("desks.dispatch.btn_empty_reset"))
+        if hasattr(self, "chk_bring_up_sound"):
+            self.chk_bring_up_sound.setText(tr("desks.dispatch.chk_sound_basement"))
+        if hasattr(self, "btn_target_pc"):
+            self._update_target_pc_ui()
 
         self._update_filter_counts()
         self._populate_bons_table()
@@ -455,15 +478,152 @@ class DispatchDeskWidget(QWidget):
         self._apply_order_filters()
 
     def _poll_bring_up_updates(self) -> None:
-        """Periodically fetch dispatch orders from DB so cross-PC bring-up alerts arrive automatically."""
+        """Periodically check lightweight DB sync signature so cross-PC updates arrive automatically."""
+        from PySide6.QtWidgets import QApplication
+        if getattr(self, "_sync_managed_by_parent", False):
+            return
+        if QApplication.activeModalWidget() is not None:
+            return
         if getattr(self, "_active_dialog", None) is not None:
             return
         if not self.data_manager or not hasattr(self.data_manager, "bonds"):
             return
-        # Skip polling if the operator is actively typing a search query in this view
         if self.isVisible() and hasattr(self, "txt_order_search") and self.txt_order_search.text().strip():
             return
+        self._refresh_target_pc_state()
+        bonds = self.data_manager.bonds
+        get_sig = getattr(bonds, "get_sync_signature", None)
+        if callable(get_sig):
+            sig = get_sig()
+            if isinstance(sig, str) and sig:
+                if sig == self._last_sync_sig:
+                    return
+                self._last_sync_sig = sig
         self.refresh_dispatch_queue()
+
+    @staticmethod
+    def _local_device_identity() -> Dict[str, str]:
+        try:
+            from database.company_settings_manager import get_local_device_identity
+            return get_local_device_identity()
+        except Exception:
+            import socket
+            import uuid
+            host = socket.gethostname() or "StockLam PC"
+            return {"hostname": host, "device_id": f"{host}-{uuid.getnode():012x}"}
+
+    def _refresh_target_pc_state(self) -> None:
+        """Reload centrally stored basement target PC from Company_Settings."""
+        target = None
+        if self.data_manager and hasattr(self.data_manager, "company_settings"):
+            getter = getattr(self.data_manager.company_settings, "get_bring_up_target_device", None)
+            if callable(getter):
+                try:
+                    raw = getter()
+                    if isinstance(raw, dict) and (raw.get("device_id") or raw.get("hostname")):
+                        target = raw
+                except Exception:
+                    target = None
+        self._cached_target_device = target
+        self._target_device_loaded = True
+        self._update_target_pc_ui()
+
+    def _is_this_pc_bring_up_target(self) -> bool:
+        """Return True only if this PC matches the central target (or if no target is configured)."""
+        if not self._target_device_loaded:
+            self._refresh_target_pc_state()
+        target = self._cached_target_device
+        if not isinstance(target, dict):
+            return True
+        local = self._local_device_identity()
+        t_id = str(target.get("device_id") or "").strip()
+        t_host = str(target.get("hostname") or "").strip().lower()
+        if t_id:
+            return t_id == local["device_id"]
+        return bool(t_host) and t_host == local["hostname"].lower()
+
+    def _update_target_pc_ui(self) -> None:
+        btn = getattr(self, "btn_target_pc", None)
+        chk = getattr(self, "chk_bring_up_sound", None)
+        if btn is None:
+            return
+        local = self._local_device_identity()
+        target = self._cached_target_device if isinstance(self._cached_target_device, dict) else None
+        btn.setToolTip(tr("desks.dispatch.btn_target_pc_tip", local_id=local["device_id"]))
+
+        if target is None:
+            btn.setText(tr("desks.dispatch.btn_target_pc_set"))
+            btn.setStyleSheet(
+                "QPushButton#BtnDispatchTargetPC { background:#FFFFFF; color:#475569; "
+                "border:1px solid #CBD5E1; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:700; }"
+                "QPushButton#BtnDispatchTargetPC:hover { background:#F1F5F9; border-color:#94A3B8; }"
+            )
+            if chk is not None:
+                chk.setEnabled(True)
+                chk.setToolTip(tr("desks.dispatch.chk_sound_basement_tip"))
+        elif self._is_this_pc_bring_up_target():
+            btn.setText(tr("desks.dispatch.btn_target_pc_active"))
+            btn.setStyleSheet(
+                "QPushButton#BtnDispatchTargetPC { background:#ECFDF5; color:#047857; "
+                "border:1.5px solid #34D399; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
+                "QPushButton#BtnDispatchTargetPC:hover { background:#D1FAE5; }"
+            )
+            if chk is not None:
+                chk.setEnabled(True)
+                chk.setToolTip(tr("desks.dispatch.chk_sound_basement_tip"))
+        else:
+            host = str(target.get("label") or target.get("hostname") or target.get("device_id") or "")
+            btn.setText(tr("desks.dispatch.btn_target_pc_other", host=host))
+            btn.setStyleSheet(
+                "QPushButton#BtnDispatchTargetPC { background:#FFFBEB; color:#B45309; "
+                "border:1px solid #FCD34D; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:700; }"
+                "QPushButton#BtnDispatchTargetPC:hover { background:#FEF3C7; }"
+            )
+            if chk is not None:
+                chk.setEnabled(False)
+                chk.setToolTip(tr("desks.dispatch.btn_target_pc_other", host=host))
+
+    def _on_toggle_target_pc(self) -> None:
+        if not self.data_manager or not hasattr(self.data_manager, "company_settings"):
+            QMessageBox.warning(self, tr("common.warning"), tr("desks.dispatch.target_pc_save_err"))
+            return
+        setter = getattr(self.data_manager.company_settings, "set_bring_up_target_device", None)
+        if not callable(setter):
+            QMessageBox.warning(self, tr("common.warning"), tr("desks.dispatch.target_pc_save_err"))
+            return
+
+        local = self._local_device_identity()
+        target = self._cached_target_device if isinstance(self._cached_target_device, dict) else None
+        if target is None:
+            msg = tr("desks.dispatch.target_pc_confirm_msg", host=local["hostname"], local_id=local["device_id"])
+            new_val = {"device_id": local["device_id"], "hostname": local["hostname"], "label": local["hostname"]}
+            done_msg = tr("desks.dispatch.target_pc_set_ok", host=local["hostname"])
+        elif self._is_this_pc_bring_up_target():
+            msg = tr("desks.dispatch.target_pc_clear_msg", host=local["hostname"])
+            new_val = None
+            done_msg = tr("desks.dispatch.target_pc_clear_ok")
+        else:
+            cur_host = str(target.get("label") or target.get("hostname") or target.get("device_id") or "")
+            msg = tr("desks.dispatch.target_pc_reassign_msg", current_host=cur_host, host=local["hostname"])
+            new_val = {"device_id": local["device_id"], "hostname": local["hostname"], "label": local["hostname"]}
+            done_msg = tr("desks.dispatch.target_pc_set_ok", host=local["hostname"])
+
+        ans = QMessageBox.question(
+            self,
+            tr("desks.dispatch.target_pc_confirm_title"),
+            msg,
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes,
+        )
+        if ans != QMessageBox.Yes:
+            return
+        if not setter(new_val):
+            QMessageBox.critical(self, tr("common.error"), tr("desks.dispatch.target_pc_save_err"))
+            return
+        if new_val is not None and hasattr(self, "chk_bring_up_sound"):
+            self.chk_bring_up_sound.setChecked(True)
+        self._refresh_target_pc_state()
+        QMessageBox.information(self, tr("common.success"), done_msg)
 
     def _notify_bring_up_orders(self, new_ids: set) -> None:
         """Play audible alert and flash taskbar when new [MONTER_MAGASIN] bons arrive."""
@@ -478,7 +638,8 @@ class DispatchDeskWidget(QWidget):
 
     def _is_bring_up_sound_enabled(self) -> bool:
         chk = getattr(self, "chk_bring_up_sound", None)
-        return bool(chk.isChecked()) if chk is not None else True
+        local_on = bool(chk.isChecked()) if chk is not None else False
+        return local_on and self._is_this_pc_bring_up_target()
 
     def _check_bring_up_reminder(self) -> None:
         if not self._is_bring_up_sound_enabled():
@@ -634,7 +795,8 @@ class DispatchDeskWidget(QWidget):
         self.table.setVisible(has_rows)
         self.dispatch_empty_state.setVisible(not has_rows)
         has_completed = any(self._is_order_completed(o) for o in self._dispatch_orders)
-        self.table.setColumnWidth(9, 250 if has_completed else 185)
+        min_action_w = 430 if has_completed else 245
+        max_action_w = min_action_w
 
         bold_font = QFont("Segoe UI", 10, QFont.Bold)
         for row_idx, order in enumerate(self._dispatch_orders):
@@ -866,6 +1028,11 @@ class DispatchDeskWidget(QWidget):
                 cell_lay.addWidget(btn_cancel_ret)
 
             self.table.setCellWidget(row_idx, 9, cell_w)
+            hint_w = cell_w.sizeHint().width() + 14
+            if hint_w > max_action_w:
+                max_action_w = hint_w
+
+        self.table.setColumnWidth(9, max_action_w)
 
         if has_rows:
             self.table.selectRow(0)

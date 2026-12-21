@@ -365,17 +365,17 @@ class TreasuryUITests(unittest.TestCase):
 
         tab = TreasuryTab(data_manager=dm, current_user=dm.current_user)
         self.assertEqual(tab.table.rowCount(), 2)
-        self.assertIn("20 000,00 DA", tab.lbl_bal_baridimob.text())
-        self.assertIn("20 000,00 DA", tab.lbl_bal_total.text())
+        self.assertIn("20 000,00 DA", tab.lbl_bal_baridimob.text().replace("\u2066", "").replace("\u2069", ""))
+        self.assertIn("20 000,00 DA", tab.lbl_bal_total.text().replace("\u2066", "").replace("\u2069", ""))
 
         # Row 0 is newest (manual OUT) -> Annuler enabled
         w0 = tab.table.cellWidget(0, 9)
-        void_btn_0 = [b for b in w0.findChildren(type(tab.btn_entry)) if b.text() == "Annuler"][0]
+        void_btn_0 = [b for b in w0.findChildren(type(tab.btn_entry)) if b.text() in ("Annuler", "إلغاء")][0]
         self.assertTrue(void_btn_0.isEnabled())
 
         # Row 1 is Caisse invoice -> Annuler disabled with explanatory tooltip
         w1 = tab.table.cellWidget(1, 9)
-        void_btn_1 = [b for b in w1.findChildren(type(tab.btn_entry)) if b.text() == "Annuler"][0]
+        void_btn_1 = [b for b in w1.findChildren(type(tab.btn_entry)) if b.text() in ("Annuler", "إلغاء")][0]
         self.assertFalse(void_btn_1.isEnabled())
         self.assertTrue(bool(void_btn_1.toolTip().strip()))
 
@@ -418,8 +418,10 @@ class TreasuryUITests(unittest.TestCase):
         self.assertIn("nav_treasury", perms)
         self.assertTrue(all(k.startswith("nav_") or k.startswith("tab_") for k in perms))
 
-        admin = {"Role": "Admin", "Permissions": {}}
+        # Explicit RBAC policy: role names alone do not grant implicit navigation permissions
+        admin = {"Role": "Admin", "Permissions": {"nav_treasury": True}}
         self.assertTrue(has_navigation_permission(admin, "nav_treasury"))
+        self.assertFalse(has_navigation_permission({"Role": "Admin", "Permissions": {}}, "nav_treasury"))
         self.assertFalse(has_navigation_permission({"Permissions": {"nav_treasury": False, "tab_desk_caisse": True}}, "nav_treasury"))
 
         dm, _db, _mgr = self._make_dm()
@@ -437,7 +439,7 @@ class TreasuryUITests(unittest.TestCase):
             win = MainWindow(data_manager=dm, current_user=admin)
             btn_19 = win.nav_group.button(19)
             self.assertIsNotNone(btn_19)
-            self.assertEqual(btn_19.text(), "Trésorerie")
+            self.assertIn(btn_19.text(), ("Trésorerie", "الخزينة"))
             self.assertFalse(btn_19.icon().isNull())
 
             win.switch_page(19)

@@ -81,15 +81,15 @@ def test_sortie_magasin_shortcuts_empty_state_and_disabled_tooltip(qapp):
     dm = _make_dispatch_dm(orders)
     desk = DispatchDeskWidget(data_manager=dm)
 
-    # Disabled emit button explains why
-    assert not desk.btn_emit_sortie.isEnabled()
-    assert "N° de Série" in desk.btn_emit_sortie.toolTip()
+    # Action column fits row widgets cleanly without clipping
+    cell_w = desk.table.cellWidget(0, 9)
+    assert cell_w is not None
+    assert desk.table.columnWidth(9) >= cell_w.sizeHint().width()
 
     # Filter with no match -> Empty State visible
     desk.txt_order_search.setText("NO_MATCH_999")
     assert not desk.dispatch_empty_state.isHidden()
     assert desk.table.isHidden()
-    assert "Sélectionnez un bon" in desk.btn_emit_sortie.toolTip()
 
     # Esc resets filter and restores table
     desk._shortcut_esc.activated.emit()
@@ -124,8 +124,8 @@ def test_versement_shortcuts_empty_state_alignment_and_dialogs(qapp):
     dm = _make_versement_dm(bons)
     tab = VersementTab(data_manager=dm)
 
-    # Right-aligned monetary headers
-    for col in (4, 5, 6):
+    # Right-aligned monetary headers (Total TTC, Paid, Remaining = cols 5, 6, 7)
+    for col in (5, 6, 7):
         assert bool(tab.bons_table.horizontalHeaderItem(col).textAlignment() & Qt.AlignRight)
 
     # Empty state on unmatched filter + Esc reset
@@ -148,7 +148,8 @@ def test_versement_shortcuts_empty_state_alignment_and_dialogs(qapp):
     assert dlg.table.verticalHeader().defaultSectionSize() >= 44
     assert dlg.table.rowHeight(0) >= 44
     assert not dlg.btn_add_payment.isEnabled()
-    assert "soldé" in dlg.btn_add_payment.toolTip().lower()
+    tip_low = dlg.btn_add_payment.toolTip().lower()
+    assert ("soldé" in tip_low) or ("مسدد" in tip_low)
     btns = dlg.table.cellWidget(0, 5).findChildren(QPushButton)
     assert all(b.height() == 28 for b in btns)
 
@@ -156,7 +157,8 @@ def test_versement_shortcuts_empty_state_alignment_and_dialogs(qapp):
     add_dlg = BonPaymentAddDialog(data_manager=dm, bon_data=bons[0])
     add_dlg.txt_amount.setValue(0.0)
     assert not add_dlg.btn_save.isEnabled()
-    assert "montant" in add_dlg.btn_save.toolTip().lower()
+    save_tip = add_dlg.btn_save.toolTip().lower()
+    assert ("montant" in save_tip) or ("مبلغ" in save_tip)
 
 
 def test_stock_actuel_monetary_right_alignment_shortcuts_and_empty_state(qapp):

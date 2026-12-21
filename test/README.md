@@ -16,6 +16,8 @@ This test suite enforces strict software quality gatekeeping across:
 ## 2. Itemized Breakdown of Test Files & Harness Modules
 
 ### 2.1. Specialized Appliance Retail, Concurrency & Security Gatekeeping
+- **`test_sync_target_pc_and_dispatch_ui.py`**:
+  - *Scope*: Verifies lightweight cross-PC `get_sync_signature()` polling inside `ApplianceWorkflowTab`, central single-target basement Sortie PC enforcement via `Company_Settings` (silencing non-target Sortie PCs even if local sound toggle is checked), dynamic non-clipped Action column sizing in `DispatchDeskWidget` (completed & pending tabs), and the `AutoBackupTab` readiness warning banner.
 - **`test_versement_products_edit_ui_fixes.py`**:
   - *Scope*: Verifies visual & layout fixes in `BonProductsEditDialog` and `BonPaymentsManageDialog` under Arabic RTL (unclipped search bar `#BonCatalogSearch`, padded `QSpinBox`/`QDoubleSpinBox` inside `48px` rows, visible trash icon on `#BtnBonLineDelete`, `FlowLayout` inline payment editor, and LTR-isolated BiDi monetary displays).
 - **`test_versement_dialogs_design_rtl.py`**:

@@ -36,10 +36,25 @@ class AutoBackupWorker(QThread):
                 if not backup_paths and config.get("backup_path"):
                     backup_paths = [config["backup_path"]]
 
-                # إذا كان مغلقاً أو لا يوجد مسار محدد، انتظر دقيقة وتحقق مجدداً
-                if not is_enabled or not backup_paths:
+                if not is_enabled:
+                    logging.warning("⚠️ Data readiness: auto-backup is DISABLED in local settings.")
                     self._sleep_check(60)
                     continue
+
+                if not backup_paths:
+                    logging.warning("⚠️ Data readiness: auto-backup is enabled but no backup folder is configured.")
+                    self._sleep_check(60)
+                    continue
+
+                import os
+                missing_paths = [p for p in backup_paths if not os.path.isdir(str(p))]
+                if len(missing_paths) == len(backup_paths):
+                    logging.warning(f"⚠️ Data readiness: none of the configured backup paths exist: {missing_paths}")
+                    self._sleep_check(60)
+                    continue
+                if missing_paths:
+                    logging.warning(f"⚠️ Data readiness: some backup paths are missing and will be skipped: {missing_paths}")
+                backup_paths = [p for p in backup_paths if os.path.isdir(str(p))]
 
                 # 3. تنفيذ عملية الحفظ
                 # (تم تصحيح الاستدعاء هنا)

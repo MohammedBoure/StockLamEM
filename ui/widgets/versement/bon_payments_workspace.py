@@ -9,7 +9,7 @@ import logging
 import time
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QDate, QEvent, QObject, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QDate, QEvent, QObject, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -238,10 +238,39 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self._active_status_filter = "ALL"
         self._active_type_filter = "ALL"
         self._last_refresh_monotonic = 0.0
+        self._last_sync_sig: Optional[str] = None
 
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
+        self.refresh_bons()
+
+        self._sync_timer = QTimer(self)
+        self._sync_timer.setInterval(4_000)
+        self._sync_timer.timeout.connect(self._poll_sync_updates)
+        self._sync_timer.start()
+
+    def _poll_sync_updates(self) -> None:
+        """Refresh Bons list automatically when another PC mutates orders while this view is visible."""
+        from PySide6.QtWidgets import QApplication
+        if not self.isVisible() or not self._bonds_mgr:
+            return
+        if QApplication.activeModalWidget() is not None:
+            return
+        if hasattr(self, "txt_search") and self.txt_search.hasFocus():
+            return
+        get_sig = getattr(self._bonds_mgr, "get_sync_signature", None)
+        if not callable(get_sig):
+            return
+        sig = get_sig()
+        if not isinstance(sig, str) or not sig:
+            return
+        if self._last_sync_sig is None:
+            self._last_sync_sig = sig
+            return
+        if sig == self._last_sync_sig:
+            return
+        self._last_sync_sig = sig
         self.refresh_bons()
 
     def _init_ui(self) -> None:
@@ -724,6 +753,17 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 tr("versement.workspace.col_actions"),
             ]
         )
+        for col_idx, align in (
+            (5, Qt.AlignRight | Qt.AlignVCenter),
+            (6, Qt.AlignRight | Qt.AlignVCenter),
+            (7, Qt.AlignRight | Qt.AlignVCenter),
+            (8, Qt.AlignCenter),
+            (9, Qt.AlignCenter),
+            (10, Qt.AlignCenter),
+        ):
+            hdr_it = self.bons_table.horizontalHeaderItem(col_idx)
+            if hdr_it is not None:
+                hdr_it.setTextAlignment(align)
         if self.bond_type != "ALL":
             self.bons_table.setColumnHidden(1, True)
         if self.read_only:
