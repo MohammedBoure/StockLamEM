@@ -134,6 +134,40 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
 
         try:
+            # 0. Public Customer Delivery Confirmation Portal (HMAC token-gated)
+            if path.startswith("/livraison/"):
+                from api.customer_delivery_portal import (
+                    fetch_order_for_portal,
+                    render_portal_html,
+                    verify_order_token,
+                )
+                tok = path.split("/livraison/", 1)[1].strip("/")
+                parsed_tok = verify_order_token(tok)
+                if not parsed_tok:
+                    raw = "<html><body dir='rtl' style='font-family:Arial;padding:30px;text-align:center'><h2>رابط غير صالح / Lien invalide</h2></body></html>".encode("utf-8")
+                    self.send_response(HTTPStatus.NOT_FOUND)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+                order = fetch_order_for_portal(self.data_manager, parsed_tok[0])
+                if not order:
+                    raw = "<html><body dir='rtl' style='font-family:Arial;padding:30px;text-align:center'><h2>البون غير موجود / Bon introuvable</h2></body></html>".encode("utf-8")
+                    self.send_response(HTTPStatus.NOT_FOUND)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+                raw = render_portal_html(order, tok).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
             # 1. Health & Capabilities
             if path == "/api/health":
                 self._send_json(HTTPStatus.OK, {
@@ -321,12 +355,31 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
     # POST Endpoints
     # =========================================================================
     def do_POST(self):
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+
+        # 0. Public Customer Delivery Confirmation endpoint (HMAC token + phone last-4 gated)
+        if path.startswith("/api/public/delivery/") and path.endswith("/confirm"):
+            from api.customer_delivery_portal import handle_confirm_delivery, verify_order_token
+            tok = path[len("/api/public/delivery/"):-len("/confirm")].strip("/")
+            parsed_tok = verify_order_token(tok)
+            if not parsed_tok:
+                self._send_json(HTTPStatus.FORBIDDEN, {"success": False, "error": "Lien invalide / رابط غير صالح"})
+                return
+            if not self.data_manager:
+                self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "error": "StockLam indisponible"})
+                return
+            try:
+                body = self._read_body()
+            except Exception:
+                body = {}
+            status_code, resp = handle_confirm_delivery(self.data_manager, parsed_tok[0], body or {})
+            self._send_json(status_code, resp)
+            return
+
         if not self._is_authorized():
             self._send_error(HTTPStatus.UNAUTHORIZED, "Clé API non autorisée (X-API-Key invalide).")
             return
-
-        parsed = urlparse(self.path)
-        path = parsed.path.rstrip("/") or "/"
 
         if not self.data_manager:
             self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Gestionnaire de données StockLam indisponible.")
