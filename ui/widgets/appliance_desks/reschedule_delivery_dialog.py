@@ -306,7 +306,7 @@ class RescheduleDeliveryDialog(QDialog):
         root.addLayout(self.form)
 
         # --- Urgent priority checkbox (Modifier & Reporter) ---
-        self.chk_urgent = QCheckBox("🚨 مستعجل — Urgent (يظهر في أعلى Sortie Magasin)")
+        self.chk_urgent = QCheckBox("🚨 مستعجل — خروج الآن فوراً (Urgent)")
         self.chk_urgent.setObjectName("ChkDeliveryUrgent")
         self.chk_urgent.setChecked("[URGENT]" in str(self.order.get("Delivery_Notes") or ""))
         self.chk_urgent.setCursor(Qt.PointingHandCursor)
@@ -315,6 +315,7 @@ class RescheduleDeliveryDialog(QDialog):
             "border:1px solid #FCA5A5; border-radius:7px; padding:6px 12px; font-size:12.5px; font-weight:800; }"
             "QCheckBox#ChkDeliveryUrgent:checked { background:#DC2626; color:#FFFFFF; border-color:#B91C1C; }"
         )
+        self.chk_urgent.toggled.connect(self._on_urgent_toggled)
         root.addWidget(self.chk_urgent)
 
         # --- Return stock checkbox (Reporter only, when completed) ---
@@ -389,6 +390,19 @@ class RescheduleDeliveryDialog(QDialog):
             self.time_edit.setTime(QTime(h, 0))
             self.btn_time_picker.setText(f"{h:02d}:00")
 
+    def _on_urgent_toggled(self, checked: bool) -> None:
+        if checked:
+            now_t = QTime.currentTime()
+            self.date_edit.setDate(QDate.currentDate())
+            self.time_edit.setTime(now_t)
+            if hasattr(self, "btn_time_picker"):
+                self.btn_time_picker.setText("الآن")
+            if hasattr(self, "btn_mode_modify") and self.btn_mode_reschedule.isChecked():
+                self.btn_mode_modify.setChecked(True)
+        self.dt_widget.setEnabled(not checked)
+        if hasattr(self, "quick_widget"):
+            self.quick_widget.setEnabled(not checked)
+
     def current_mode(self) -> str:
         if self.btn_mode_reschedule.isChecked():
             return self.MODE_RESCHEDULE
@@ -436,6 +450,8 @@ class RescheduleDeliveryDialog(QDialog):
             self.txt_notes.setPlaceholderText(tr("desks.dispatch.delivered_notes_ph"))
             self.btn_confirm.setText(tr("desks.dispatch.delivered_confirm"))
         elif is_res:
+            if hasattr(self, "chk_urgent") and self.chk_urgent.isChecked():
+                self.chk_urgent.setChecked(False)
             self.lbl_datetime.setText(tr("desks.dispatch.reschedule_datetime_label"))
             self.date_edit.setDate(QDate.currentDate().addDays(2))
             self.time_edit.setTime(QTime(10, 0))

@@ -1018,7 +1018,7 @@ class DispatchDeskWidget(QWidget):
                     deliv_bg = "#DBEAFE"
                     deliv_border = "#93C5FD"
                 elif self._is_urgent_order(order):
-                    deliv_pill_text = f"🚨 مستعجل • {d_day_label}" if d_day_label else "🚨 مستعجل"
+                    deliv_pill_text = "🚨 مستعجل • الآن"
                     deliv_color = "#B91C1C"
                     deliv_bg = "#FEE2E2"
                     deliv_border = "#F87171"
