@@ -1,6 +1,18 @@
 import json
 import logging
+import socket
+import uuid
 from .base import Database
+
+
+def get_local_device_identity() -> dict:
+    """Return stable local PC identity matching api/server.py format."""
+    hostname = socket.gethostname() or "StockLam PC"
+    return {
+        "hostname": hostname,
+        "device_id": f"{hostname}-{uuid.getnode():012x}",
+    }
+
 
 class CompanySettingsManager:
     def __init__(self, db_instance: Database):
@@ -307,3 +319,31 @@ class CompanySettingsManager:
         except Exception as e:
             logging.error(f"Error deleting company stamp: {e}")
             return False
+
+    def get_bring_up_target_device(self):
+        """Return the centrally designated basement Sortie PC dict, or None if unset."""
+        settings = self.get_settings() or {}
+        target = settings.get("bring_up_target_device")
+        if isinstance(target, dict) and (target.get("device_id") or target.get("hostname")):
+            return {
+                "device_id": str(target.get("device_id") or "").strip(),
+                "hostname": str(target.get("hostname") or "").strip(),
+                "label": str(target.get("label") or target.get("hostname") or "").strip(),
+            }
+        return None
+
+    def set_bring_up_target_device(self, device_info=None):
+        """Designate (or clear with None) the single Sortie PC targeted for [MONTER_MAGASIN] sound alerts."""
+        settings = dict(self.get_settings() or {})
+        if device_info is None:
+            settings.pop("bring_up_target_device", None)
+        else:
+            dev_id = str(device_info.get("device_id") or "").strip()
+            host = str(device_info.get("hostname") or "").strip()
+            label = str(device_info.get("label") or host or dev_id).strip()
+            settings["bring_up_target_device"] = {
+                "device_id": dev_id,
+                "hostname": host,
+                "label": label,
+            }
+        return self.update_settings(settings)

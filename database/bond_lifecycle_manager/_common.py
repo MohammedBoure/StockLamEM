@@ -399,3 +399,50 @@ class BondLifecycleBaseMixin:
             logger.warning(f"_ensure_split_dispatch_lines_for_order skipped for order #{order_id}: {err}")
         return added
 
+    def get_sync_signature(self) -> Optional[str]:
+        """Return a lightweight cross-PC change signature for orders, dispatches, and bon history."""
+        conn = None
+        cursor = None
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor(dictionary=True)
+            parts: List[str] = []
+
+            cursor.execute(
+                """
+                SELECT COUNT(*) AS cnt,
+                       COALESCE(MAX(Order_ID), 0) AS max_id,
+                       COALESCE(MAX(Updated_At), '') AS max_ts
+                FROM Sales_Orders_Theoretical
+                """
+            )
+            row = cursor.fetchone() or {}
+            parts.append(f"o:{row.get('cnt', 0)}:{row.get('max_id', 0)}:{row.get('max_ts', '')}")
+
+            for label, sql in (
+                ("d", "SELECT COUNT(*) AS cnt, COALESCE(MAX(Exit_Bond_ID), 0) AS max_id FROM Delivery_Exit_Bonds"),
+                ("h", "SELECT COUNT(*) AS cnt, COALESCE(MAX(History_ID), 0) AS max_id FROM Bon_History_Log"),
+            ):
+                try:
+                    cursor.execute(sql)
+                    sub = cursor.fetchone() or {}
+                    parts.append(f"{label}:{sub.get('cnt', 0)}:{sub.get('max_id', 0)}")
+                except Exception:
+                    parts.append(f"{label}:na")
+
+            return "|".join(parts)
+        except Exception as err:
+            logger.debug(f"get_sync_signature skipped: {err}")
+            return None
+        finally:
+            if cursor is not None:
+                try:
+                    cursor.close()
+                except Exception:
+                    pass
+            if conn is not None and hasattr(self.db, "get_raw_connection"):
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+

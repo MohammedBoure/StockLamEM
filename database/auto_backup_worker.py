@@ -20,6 +20,7 @@ class AutoBackupWorker(QThread):
             return
 
         logging.info("🔄 Auto-backup worker started in background.")
+        last_warn_key = None
 
         while self.running:
             try:
@@ -36,10 +37,39 @@ class AutoBackupWorker(QThread):
                 if not backup_paths and config.get("backup_path"):
                     backup_paths = [config["backup_path"]]
 
-                # إذا كان مغلقاً أو لا يوجد مسار محدد، انتظر دقيقة وتحقق مجدداً
-                if not is_enabled or not backup_paths:
+                if not is_enabled:
+                    warn_key = "disabled"
+                    if last_warn_key != warn_key:
+                        logging.warning("⚠️ Data readiness: auto-backup is DISABLED in local settings.")
+                        last_warn_key = warn_key
                     self._sleep_check(60)
                     continue
+
+                if not backup_paths:
+                    warn_key = "no_paths"
+                    if last_warn_key != warn_key:
+                        logging.warning("⚠️ Data readiness: auto-backup is enabled but no backup folder is configured.")
+                        last_warn_key = warn_key
+                    self._sleep_check(60)
+                    continue
+
+                import os
+                missing_paths = [p for p in backup_paths if not os.path.isdir(str(p))]
+                if len(missing_paths) == len(backup_paths):
+                    warn_key = ("all_missing", tuple(missing_paths))
+                    if last_warn_key != warn_key:
+                        logging.warning(f"⚠️ Data readiness: none of the configured backup paths exist: {missing_paths}")
+                        last_warn_key = warn_key
+                    self._sleep_check(60)
+                    continue
+                if missing_paths:
+                    warn_key = ("some_missing", tuple(missing_paths))
+                    if last_warn_key != warn_key:
+                        logging.warning(f"⚠️ Data readiness: some backup paths are missing and will be skipped: {missing_paths}")
+                        last_warn_key = warn_key
+                else:
+                    last_warn_key = None
+                backup_paths = [p for p in backup_paths if os.path.isdir(str(p))]
 
                 # 3. تنفيذ عملية الحفظ
                 # (تم تصحيح الاستدعاء هنا)
