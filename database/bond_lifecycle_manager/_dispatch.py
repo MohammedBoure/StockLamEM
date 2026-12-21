@@ -2150,8 +2150,8 @@ class BondDispatchMixin:
             old_btype = str(order.get("Bond_Type") or "").upper()
             if st_up == "CANCELLED":
                 raise ValueError(f"Action non disponible pour le bon annulé {order_num}.")
-            if st_up in ("COMPLETED", "DISPATCHED_PENDING_COD") and old_btype != "BON_VERSEMENT":
-                raise ValueError(f"Action non disponible pour le bon {order_num} ({st_up}).")
+            if "[DÉLIVRÉ]" in str(order.get("Delivery_Notes") or ""):
+                raise ValueError(f"Le bon {order_num} est déjà délivré au client.")
 
             new_btype = old_btype
             new_status = st_up
