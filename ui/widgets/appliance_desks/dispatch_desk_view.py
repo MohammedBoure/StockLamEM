@@ -1113,22 +1113,23 @@ class DispatchDeskWidget(QWidget):
             cell_lay.addWidget(btn_deliv_info)
 
             if order.get("Order_ID"):
-                btn_resched = QPushButton(tr("desks.dispatch.btn_modify"))
-                btn_resched.setObjectName("BtnDispatchReschedule")
-                btn_resched.setIcon(qta.icon("fa5s.edit", color="#1D4ED8"))
-                btn_resched.setIconSize(QSize(13, 13))
-                btn_resched.setFixedHeight(32)
-                btn_resched.setCursor(Qt.PointingHandCursor)
-                btn_resched.setToolTip(tr("desks.dispatch.btn_modify_tip"))
-                btn_resched.setStyleSheet(
-                    "QPushButton#BtnDispatchReschedule { background:#EFF6FF; color:#1D4ED8; "
-                    "border:1px solid #93C5FD; border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
-                    "QPushButton#BtnDispatchReschedule:hover { background:#DBEAFE; border-color:#2563EB; }"
-                )
-                btn_resched.clicked.connect(
-                    lambda _=False, o=order, comp=is_comp: self._reschedule_delivery(o, is_completed=comp)
-                )
-                cell_lay.addWidget(btn_resched)
+                if not is_comp:
+                    btn_resched = QPushButton(tr("desks.dispatch.btn_modify"))
+                    btn_resched.setObjectName("BtnDispatchReschedule")
+                    btn_resched.setIcon(qta.icon("fa5s.edit", color="#1D4ED8"))
+                    btn_resched.setIconSize(QSize(13, 13))
+                    btn_resched.setFixedHeight(32)
+                    btn_resched.setCursor(Qt.PointingHandCursor)
+                    btn_resched.setToolTip(tr("desks.dispatch.btn_modify_tip"))
+                    btn_resched.setStyleSheet(
+                        "QPushButton#BtnDispatchReschedule { background:#EFF6FF; color:#1D4ED8; "
+                        "border:1px solid #93C5FD; border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
+                        "QPushButton#BtnDispatchReschedule:hover { background:#DBEAFE; border-color:#2563EB; }"
+                    )
+                    btn_resched.clicked.connect(
+                        lambda _=False, o=order, comp=is_comp: self._reschedule_delivery(o, is_completed=comp)
+                    )
+                    cell_lay.addWidget(btn_resched)
 
                 if is_comp:
                     already_deliv = self._is_delivery_delivered(order)
