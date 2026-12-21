@@ -887,7 +887,7 @@ SCHEMA_QUERIES = [
         Payment_Method_Requested ENUM('CASH', 'CREDIT', 'LIVRAISON_COD', 'CARD', 'WALLET_AVOIR', 'MIXED', 'VERSEMENT') NOT NULL DEFAULT 'CASH',
         Delivery_Address VARCHAR(255) NULL,
         Delivery_Phone VARCHAR(50) NULL,
-        Delivery_Notes VARCHAR(255) NULL,
+        Delivery_Notes TEXT NULL,
         Cancellation_Reason VARCHAR(255) NULL,
         Updated_At DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;""",
