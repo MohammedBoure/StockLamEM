@@ -1783,6 +1783,7 @@ class BondDispatchMixin:
         keep_transporter: bool = True,
         notes: str = "",
         user_id: int = 1,
+        is_urgent: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """Update delivery address, phone, cost payer, transporter, and notes without changing schedule/stock."""
         notes_clean = str(notes or "").strip()
@@ -1856,6 +1857,17 @@ class BondDispatchMixin:
             trace_line = " | ".join(parts)
 
             existing_notes = str(order.get("Delivery_Notes") or "").strip()
+            # Converting to delivery clears [MONTER_MAGASIN] so basement alarm stops ringing
+            n_lines = [
+                ln.strip()
+                for ln in existing_notes.splitlines()
+                if ln.strip() and "[MONTER_MAGASIN]" not in ln
+            ]
+            if is_urgent is not None:
+                n_lines = [ln for ln in n_lines if "[URGENT]" not in ln]
+                if is_urgent:
+                    n_lines.insert(0, "[URGENT]")
+            existing_notes = "\n".join(n_lines).strip()
             merged_notes = f"{existing_notes}\n{trace_line}" if existing_notes else trace_line
 
             cursor.execute(
@@ -1911,6 +1923,7 @@ class BondDispatchMixin:
         delivered_at: str,
         notes: str = "",
         user_id: int = 1,
+        is_urgent: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """Manually record that an order was delivered to the client (no schema change)."""
         dt_str = str(delivered_at or "").strip()
@@ -1958,6 +1971,17 @@ class BondDispatchMixin:
             trace_line = " | ".join(parts)
 
             existing_notes = str(order.get("Delivery_Notes") or "").strip()
+            # Converting to delivery clears [MONTER_MAGASIN] so basement alarm stops ringing
+            n_lines = [
+                ln.strip()
+                for ln in existing_notes.splitlines()
+                if ln.strip() and "[MONTER_MAGASIN]" not in ln
+            ]
+            if is_urgent is not None:
+                n_lines = [ln for ln in n_lines if "[URGENT]" not in ln]
+                if is_urgent:
+                    n_lines.insert(0, "[URGENT]")
+            existing_notes = "\n".join(n_lines).strip()
             merged_notes = f"{existing_notes}\n{trace_line}" if existing_notes else trace_line
 
             cursor.execute(

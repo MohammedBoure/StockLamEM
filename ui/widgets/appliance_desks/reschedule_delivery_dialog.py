@@ -305,6 +305,18 @@ class RescheduleDeliveryDialog(QDialog):
 
         root.addLayout(self.form)
 
+        # --- Urgent priority checkbox (Modifier & Reporter) ---
+        self.chk_urgent = QCheckBox("🚨 مستعجل — Urgent (يظهر في أعلى Sortie Magasin)")
+        self.chk_urgent.setObjectName("ChkDeliveryUrgent")
+        self.chk_urgent.setChecked("[URGENT]" in str(self.order.get("Delivery_Notes") or ""))
+        self.chk_urgent.setCursor(Qt.PointingHandCursor)
+        self.chk_urgent.setStyleSheet(
+            "QCheckBox#ChkDeliveryUrgent { background:#FEF2F2; color:#DC2626; "
+            "border:1px solid #FCA5A5; border-radius:7px; padding:6px 12px; font-size:12.5px; font-weight:800; }"
+            "QCheckBox#ChkDeliveryUrgent:checked { background:#DC2626; color:#FFFFFF; border-color:#B91C1C; }"
+        )
+        root.addWidget(self.chk_urgent)
+
         # --- Return stock checkbox (Reporter only, when completed) ---
         self.chk_return_stock = QCheckBox(tr("desks.dispatch.reschedule_return_stock"))
         self.chk_return_stock.setObjectName("RescheduleReturnStockChk")
@@ -409,6 +421,8 @@ class RescheduleDeliveryDialog(QDialog):
             w.setVisible(is_mod or is_res)
 
         self.chk_return_stock.setVisible(is_res)
+        if hasattr(self, "chk_urgent"):
+            self.chk_urgent.setVisible(is_mod or is_res)
         self.lbl_return_hint.setVisible(is_res and self.is_completed)
         self.lbl_delivered_hint.setVisible(is_del)
 
@@ -467,5 +481,6 @@ class RescheduleDeliveryDialog(QDialog):
             "delivery_address": self.txt_address.text().strip(),
             "delivery_phone": self.txt_phone.text().strip(),
             "delivery_cost_payer": self.cmb_payer.currentData(),
+            "is_urgent": bool(self.chk_urgent.isChecked()) if hasattr(self, "chk_urgent") else None,
         }
         self.accept()

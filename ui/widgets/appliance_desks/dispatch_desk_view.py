@@ -1440,6 +1440,7 @@ class DispatchDeskWidget(QWidget):
                     keep_transporter=p["keep_transporter"],
                     notes=p["notes"],
                     user_id=uid,
+                    is_urgent=p.get("is_urgent"),
                 )
                 ord_num = str(res.get("order_number") or order.get("Order_Number") or f"#{order_id}")
                 QMessageBox.information(
