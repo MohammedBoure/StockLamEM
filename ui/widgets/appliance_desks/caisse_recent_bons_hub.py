@@ -2650,60 +2650,122 @@ class CaisseRecentBonsHub(QWidget):
 
         # When converting a 'Sans livraison' bon into delivery, ask for the 3 essential fields
         if d_mode_up != "WITH_DELIVERY":
-            from PySide6.QtWidgets import QDialog, QFormLayout, QDialogButtonBox, QComboBox
+            from PySide6.QtWidgets import QDialog, QDialogButtonBox, QComboBox
             from ui.widgets.appliance_desks.jijel_locations import JijelLocationPicker
+
+            client_name = str(b_norm.get("Client_Name") or "Client").strip()
+            default_addr = str(b_norm.get("Delivery_Address") or b_norm.get("Client_Address") or "").strip()
+            default_phone = str(b_norm.get("Delivery_Phone") or b_norm.get("Client_Phone") or "").strip()
+            cid = int(b_norm.get("Client_ID") or 0)
+            if (not default_addr or not default_phone) and cid and hasattr(self.data_manager, "clients"):
+                try:
+                    c_info = self.data_manager.clients.get_client_by_id(cid)
+                    if isinstance(c_info, dict):
+                        if not default_phone:
+                            default_phone = str(c_info.get("Phone") or c_info.get("Phone_Number") or "").strip()
+                        if not default_addr:
+                            default_addr = str(c_info.get("Address") or "").strip()
+                except Exception:
+                    pass
 
             dlg = QDialog(self)
             dlg.setWindowTitle(f"تفعيل التوصيل — {ord_num}")
-            dlg.setMinimumWidth(520)
+            dlg.setMinimumWidth(560)
             dlg.setStyleSheet(
                 "QDialog { background:#FFFFFF; }"
-                "QLabel { font-size:12.5px; color:#0F172A; font-weight:700; }"
-                "QLineEdit, QComboBox { min-height:36px; border:1px solid #CBD5E1; border-radius:6px; "
-                "padding:0 10px; font-size:12.5px; background:#F8FAFC; color:#0F172A; }"
+                "QLabel.FieldLbl { font-size:12px; color:#334155; font-weight:800; }"
+                "QLineEdit, QComboBox { min-height:38px; border:1.5px solid #CBD5E1; border-radius:7px; "
+                "padding:0 12px; font-size:13px; background:#F8FAFC; color:#0F172A; font-weight:600; }"
+                "QLineEdit:focus, QComboBox:focus { border-color:#0E7471; background:#FFFFFF; }"
+                "QLineEdit:disabled, QComboBox:disabled { background:#F1F5F9; color:#334155; border-color:#E2E8F0; }"
             )
             lay = QVBoxLayout(dlg)
-            lay.setContentsMargins(16, 16, 16, 14)
+            lay.setContentsMargins(20, 18, 20, 16)
             lay.setSpacing(12)
 
             badge_txt = "🚨 مستعجل — Urgent" if is_urgent else "📞 اتصل الزبون — جاهز للخروج"
             if b_type_up == "BON_VERSEMENT":
                 badge_txt += "  (V → PL)"
             lbl_hdr = QLabel(f"{ord_num}  •  {badge_txt}")
+            lbl_hdr.setAlignment(Qt.AlignCenter)
             lbl_hdr.setStyleSheet(
                 f"background:{'#FEF2F2' if is_urgent else '#ECFDF5'}; "
                 f"color:{'#B91C1C' if is_urgent else '#047857'}; "
-                f"border:1px solid {'#FCA5A5' if is_urgent else '#6EE7B7'}; "
-                "border-radius:8px; padding:8px 12px; font-size:13px; font-weight:800;"
+                f"border:1.5px solid {'#FCA5A5' if is_urgent else '#6EE7B7'}; "
+                "border-radius:8px; padding:9px 14px; font-size:13.5px; font-weight:800;"
             )
             lay.addWidget(lbl_hdr)
 
-            default_addr = str(b_norm.get("Delivery_Address") or b_norm.get("Client_Address") or "").strip()
-            default_phone = str(b_norm.get("Delivery_Phone") or b_norm.get("Client_Phone") or "").strip()
+            # Clean client summary card
+            client_card = QFrame()
+            client_card.setStyleSheet(
+                "QFrame { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; }"
+                "QLabel { border:none; background:transparent; color:#0F172A; font-size:12.5px; font-weight:700; }"
+            )
+            cc_lay = QHBoxLayout(client_card)
+            cc_lay.setContentsMargins(12, 9, 12, 9)
+            cc_lay.setSpacing(10)
+            lbl_cli = QLabel(f"الزبون : {client_name}")
+            lbl_cli_tel = QLabel(f"☎ {default_phone}" if default_phone else "☎ غير مسجل")
+            lbl_cli_tel.setStyleSheet(
+                "color:#0F766E; font-weight:800;" if default_phone else "color:#B45309; font-weight:700;"
+            )
+            cc_lay.addWidget(lbl_cli, 1)
+            cc_lay.addWidget(lbl_cli_tel)
+            lay.addWidget(client_card)
 
             btn_change_dest = QPushButton("تغيير جهة الإرسال / العنوان")
             btn_change_dest.setCheckable(True)
             btn_change_dest.setChecked(not bool(default_addr))
             btn_change_dest.setCursor(Qt.PointingHandCursor)
-            btn_change_dest.setFixedHeight(32)
+            btn_change_dest.setFixedHeight(34)
             btn_change_dest.setStyleSheet(
-                "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1px solid #93C5FD; "
-                "border-radius:6px; padding:0 12px; font-size:12px; font-weight:700; }"
+                "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1.5px solid #93C5FD; "
+                "border-radius:7px; padding:0 12px; font-size:12.5px; font-weight:700; }"
                 "QPushButton:checked { background:#1D4ED8; color:#FFFFFF; border-color:#1E40AF; }"
             )
             lay.addWidget(btn_change_dest)
 
-            form = QFormLayout()
-            form.setSpacing(10)
+            # Full-width clean vertical address picker
+            lbl_addr = QLabel("البلدية / العنوان :")
+            lbl_addr.setProperty("class", "FieldLbl")
+            lay.addWidget(lbl_addr)
             addr_picker = JijelLocationPicker(dlg, commune_only=False)
+            addr_picker.setMinimumHeight(40)
+            addr_picker.cbo_commune.setMinimumHeight(36)
             addr_picker.setText(default_addr)
+            lay.addWidget(addr_picker)
+
+            # Clean side-by-side row for Phone + Transport Payer
+            row2 = QHBoxLayout()
+            row2.setSpacing(12)
+
+            phone_col = QVBoxLayout()
+            phone_col.setSpacing(5)
+            lbl_phone = QLabel("رقم الهاتف :")
+            lbl_phone.setProperty("class", "FieldLbl")
             txt_phone = QLineEdit(default_phone)
             txt_phone.setPlaceholderText("05 / 06 / 07 ...")
+            txt_phone.setMinimumHeight(38)
+            phone_col.addWidget(lbl_phone)
+            phone_col.addWidget(txt_phone)
+            row2.addLayout(phone_col, 1)
+
+            payer_col = QVBoxLayout()
+            payer_col.setSpacing(5)
+            lbl_payer = QLabel("مصاريف النقل :")
+            lbl_payer.setProperty("class", "FieldLbl")
             cmb_payer = QComboBox()
+            cmb_payer.setMinimumHeight(38)
             cmb_payer.addItem("الزبون (Client)", "CLIENT")
             cmb_payer.addItem("المحل (Magasin)", "MAGASIN")
             cur_payer = str(b_norm.get("Delivery_Cost_Payer") or "CLIENT").upper()
             cmb_payer.setCurrentIndex(1 if cur_payer == "MAGASIN" else 0)
+            payer_col.addWidget(lbl_payer)
+            payer_col.addWidget(cmb_payer)
+            row2.addLayout(payer_col, 1)
+
+            lay.addLayout(row2)
 
             def _sync_dest_enabled(editable: bool) -> None:
                 addr_picker.setEnabled(editable)
@@ -2720,25 +2782,24 @@ class CaisseRecentBonsHub(QWidget):
             btn_change_dest.toggled.connect(_sync_dest_enabled)
             _sync_dest_enabled(not bool(default_addr))
 
-            form.addRow("البلدية / العنوان :", addr_picker)
-            form.addRow("رقم الهاتف :", txt_phone)
-            form.addRow("مصاريف النقل :", cmb_payer)
-            lay.addLayout(form)
-
             btn_box = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
             btn_box.button(QDialogButtonBox.Save).setText("حفظ وإرسال للمخزن")
             btn_box.button(QDialogButtonBox.Cancel).setText("إلغاء")
+            btn_box.button(QDialogButtonBox.Save).setFixedHeight(38)
+            btn_box.button(QDialogButtonBox.Cancel).setFixedHeight(38)
             btn_box.button(QDialogButtonBox.Save).setStyleSheet(
-                "QPushButton { background:#0E7471; color:#FFFFFF; border:none; border-radius:6px; "
-                "padding:8px 16px; font-size:12.5px; font-weight:800; }"
+                "QPushButton { background:#0E7471; color:#FFFFFF; border:none; border-radius:7px; "
+                "padding:0 18px; font-size:13px; font-weight:800; }"
                 "QPushButton:hover { background:#0A5C59; }"
             )
             btn_box.button(QDialogButtonBox.Cancel).setStyleSheet(
-                "QPushButton { background:#F1F5F9; color:#334155; border:1px solid #CBD5E1; border-radius:6px; "
-                "padding:8px 14px; font-size:12.5px; font-weight:700; }"
+                "QPushButton { background:#F1F5F9; color:#334155; border:1px solid #CBD5E1; border-radius:7px; "
+                "padding:0 16px; font-size:12.5px; font-weight:700; }"
+                "QPushButton:hover { background:#E2E8F0; }"
             )
             btn_box.accepted.connect(dlg.accept)
             btn_box.rejected.connect(dlg.reject)
+            lay.addSpacing(4)
             lay.addWidget(btn_box)
 
             if dlg.exec() != QDialog.Accepted:
