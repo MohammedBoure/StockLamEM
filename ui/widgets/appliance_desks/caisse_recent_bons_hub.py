@@ -2650,7 +2650,7 @@ class CaisseRecentBonsHub(QWidget):
 
         # When converting a 'Sans livraison' bon into delivery, ask for the 3 essential fields
         if d_mode_up != "WITH_DELIVERY":
-            from PySide6.QtWidgets import QDialog, QFormLayout, QDialogButtonBox
+            from PySide6.QtWidgets import QDialog, QFormLayout, QDialogButtonBox, QComboBox
 
             dlg = QDialog(self)
             dlg.setWindowTitle(f"تفعيل التوصيل — {ord_num}")
