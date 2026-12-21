@@ -2194,7 +2194,10 @@ class BondDispatchMixin:
             lines = [
                 ln.strip()
                 for ln in existing_notes.splitlines()
-                if ln.strip() and "[URGENT]" not in ln and "[CLIENT_APPELÉ]" not in ln
+                if ln.strip()
+                and "[URGENT]" not in ln
+                and "[CLIENT_APPELÉ]" not in ln
+                and "[MONTER_MAGASIN]" not in ln
             ]
             if is_urgent:
                 lines.insert(0, "[URGENT]")
