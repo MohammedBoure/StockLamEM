@@ -985,6 +985,28 @@ class DispatchDeskWidget(QWidget):
                     tip_parts.append(d_notes)
                 deliv_tip = "\n".join(tip_parts)
                 d_hhmm = d_req[11:16] if len(d_req) >= 16 and ":" in d_req[11:16] else ""
+                d_day_label = ""
+                d_is_overdue = False
+                if len(d_req) >= 10 and d_req[4] == "-" and d_req[7] == "-":
+                    try:
+                        from datetime import date as _d_cls
+                        _tgt = _d_cls.fromisoformat(d_req[:10])
+                        _delta = (_tgt - _d_cls.today()).days
+                        if _delta == 0:
+                            d_day_label = f"اليوم {d_hhmm}".strip()
+                        elif _delta == 1:
+                            d_day_label = f"غداً {d_hhmm}".strip()
+                        elif _delta == 2:
+                            d_day_label = f"بعد غد {d_hhmm}".strip()
+                        elif _delta < 0:
+                            d_day_label = f"{_tgt.strftime('%d/%m')} • {d_hhmm}".strip(" •")
+                            d_is_overdue = True
+                        else:
+                            d_day_label = f"{_tgt.strftime('%d/%m')} • {d_hhmm}".strip(" •")
+                    except Exception:
+                        d_day_label = d_hhmm
+                else:
+                    d_day_label = d_hhmm
                 if is_comp and self._is_delivery_delivered(order):
                     deliv_pill_text = "✓ وصل للزبون"
                     deliv_color = "#047857"
@@ -996,12 +1018,12 @@ class DispatchDeskWidget(QWidget):
                     deliv_bg = "#DBEAFE"
                     deliv_border = "#93C5FD"
                 elif self._is_urgent_order(order):
-                    deliv_pill_text = f"🚨 مستعجل • {d_hhmm}" if d_hhmm else "🚨 مستعجل"
+                    deliv_pill_text = f"🚨 مستعجل • {d_day_label}" if d_day_label else "🚨 مستعجل"
                     deliv_color = "#B91C1C"
                     deliv_bg = "#FEE2E2"
                     deliv_border = "#F87171"
                 elif self._is_client_called_order(order):
-                    deliv_pill_text = f"✓ جاهز • {d_hhmm}" if d_hhmm else "✓ جاهز للخروج"
+                    deliv_pill_text = f"✓ جاهز • {d_day_label}" if d_day_label else "✓ جاهز للخروج"
                     deliv_color = "#047857"
                     deliv_bg = "#D1FAE5"
                     deliv_border = "#6EE7B7"
@@ -1010,8 +1032,13 @@ class DispatchDeskWidget(QWidget):
                     deliv_color = "#B45309"
                     deliv_bg = "#FEF3C7"
                     deliv_border = "#FCD34D"
+                elif d_is_overdue and d_day_label:
+                    deliv_pill_text = f"⚠ متأخر {d_day_label}"
+                    deliv_color = "#C2410C"
+                    deliv_bg = "#FFEDD5"
+                    deliv_border = "#FB923C"
                 else:
-                    deliv_pill_text = f"⏰ مبرمج {d_hhmm}" if d_hhmm else "Avec livraison"
+                    deliv_pill_text = f"⏰ {d_day_label}" if d_day_label else "Avec livraison"
                     deliv_color = "#0F766E"
                     deliv_bg = "#CCFBF1"
                     deliv_border = "#5EEAD4"
