@@ -2678,17 +2678,47 @@ class CaisseRecentBonsHub(QWidget):
             )
             lay.addWidget(lbl_hdr)
 
+            default_addr = str(b_norm.get("Delivery_Address") or b_norm.get("Client_Address") or "").strip()
+            default_phone = str(b_norm.get("Delivery_Phone") or b_norm.get("Client_Phone") or "").strip()
+
+            btn_change_dest = QPushButton("تغيير جهة الإرسال / العنوان")
+            btn_change_dest.setCheckable(True)
+            btn_change_dest.setChecked(not bool(default_addr))
+            btn_change_dest.setCursor(Qt.PointingHandCursor)
+            btn_change_dest.setFixedHeight(32)
+            btn_change_dest.setStyleSheet(
+                "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1px solid #93C5FD; "
+                "border-radius:6px; padding:0 12px; font-size:12px; font-weight:700; }"
+                "QPushButton:checked { background:#1D4ED8; color:#FFFFFF; border-color:#1E40AF; }"
+            )
+            lay.addWidget(btn_change_dest)
+
             form = QFormLayout()
             form.setSpacing(10)
             addr_picker = JijelLocationPicker(dlg, commune_only=False)
-            addr_picker.setText(str(b_norm.get("Delivery_Address") or b_norm.get("Client_Address") or "").strip())
-            txt_phone = QLineEdit(str(b_norm.get("Delivery_Phone") or b_norm.get("Client_Phone") or "").strip())
+            addr_picker.setText(default_addr)
+            txt_phone = QLineEdit(default_phone)
             txt_phone.setPlaceholderText("05 / 06 / 07 ...")
             cmb_payer = QComboBox()
             cmb_payer.addItem("الزبون (Client)", "CLIENT")
             cmb_payer.addItem("المحل (Magasin)", "MAGASIN")
             cur_payer = str(b_norm.get("Delivery_Cost_Payer") or "CLIENT").upper()
             cmb_payer.setCurrentIndex(1 if cur_payer == "MAGASIN" else 0)
+
+            def _sync_dest_enabled(editable: bool) -> None:
+                addr_picker.setEnabled(editable)
+                txt_phone.setEnabled(editable)
+                if editable and not addr_picker.text().strip():
+                    addr_picker.cbo_commune.setFocus()
+                btn_change_dest.setText(
+                    "الرجوع لعنوان الزبون الأصلي" if editable and bool(default_addr) else "تغيير جهة الإرسال / العنوان"
+                )
+                if not editable:
+                    addr_picker.setText(default_addr)
+                    txt_phone.setText(default_phone)
+
+            btn_change_dest.toggled.connect(_sync_dest_enabled)
+            _sync_dest_enabled(not bool(default_addr))
 
             form.addRow("البلدية / العنوان :", addr_picker)
             form.addRow("رقم الهاتف :", txt_phone)
