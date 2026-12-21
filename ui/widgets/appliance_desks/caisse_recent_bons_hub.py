@@ -2783,45 +2783,48 @@ class CaisseRecentBonsHub(QWidget):
             payer_row.addWidget(btn_pay_magasin, 1)
             lay.addLayout(payer_row)
 
-            # Optional scheduled exit hour (07:00 → 21:00)
+            # Clear 2-button toggle for Exit Timing: Immediate vs Scheduled hour (07:00 → 21:00)
             chosen_hour = [None]
-            hr_row = QHBoxLayout()
-            lbl_hr = QLabel("وقت الخروج المبرمج :")
+            lbl_hr = QLabel("وقت الخروج :")
             lbl_hr.setObjectName("QuickDelivLbl")
-            btn_pick_hr = QPushButton("الآن (فوري)")
-            btn_pick_hr.setCursor(Qt.PointingHandCursor)
-            btn_pick_hr.setFixedHeight(36)
-            btn_pick_hr.setMinimumWidth(140)
-            btn_pick_hr.setStyleSheet(
-                "QPushButton { background:#F0FDFA; color:#0F766E; border:1.5px solid #5EEAD4; "
-                "border-radius:7px; padding:0 12px; font-size:12.5px; font-weight:800; }"
-                "QPushButton:hover { background:#CCFBF1; }"
-            )
+            lay.addWidget(lbl_hr)
+            hr_row = QHBoxLayout()
+            hr_row.setSpacing(10)
+
+            btn_exit_now = QPushButton("خروج الآن (فوري)")
+            btn_exit_sched = QPushButton("وقت خروج مبرمج")
+            for b in (btn_exit_now, btn_exit_sched):
+                b.setCheckable(True)
+                b.setAutoExclusive(True)
+                b.setCursor(Qt.PointingHandCursor)
+                b.setFixedHeight(42)
+                b.setStyleSheet(
+                    "QPushButton { background:#F8FAFC; color:#334155; border:1.5px solid #CBD5E1; "
+                    "border-radius:8px; font-size:13px; font-weight:800; }"
+                    "QPushButton:hover:!checked { background:#F0FDFA; border-color:#0E7471; color:#0E7471; }"
+                    "QPushButton:checked { background:#0E7471; color:#FFFFFF; border-color:#0A5C59; }"
+                )
+            btn_exit_now.setChecked(True)
+
+            def _select_exit_now() -> None:
+                chosen_hour[0] = None
+                btn_exit_sched.setText("وقت خروج مبرمج")
 
             def _pick_exit_hour() -> None:
                 cur_h = chosen_hour[0] if chosen_hour[0] is not None else max(7, min(21, _dt.now().hour))
                 h_dlg = DeliveryHourPickerDialog(selected_hour=cur_h, parent=dlg)
+                h_dlg.setWindowTitle(f"وقت الخروج المبرمج — {ord_num}")
                 if h_dlg.exec() == QDialog.Accepted:
                     chosen_hour[0] = int(h_dlg.selected_hour)
-                    btn_pick_hr.setText(f"الساعة {chosen_hour[0]:02d}:00")
+                    btn_exit_sched.setText(f"مبرمج : {chosen_hour[0]:02d}:00")
+                    btn_exit_sched.setChecked(True)
+                elif chosen_hour[0] is None:
+                    btn_exit_now.setChecked(True)
 
-            def _clear_exit_hour() -> None:
-                chosen_hour[0] = None
-                btn_pick_hr.setText("الآن (فوري)")
-
-            btn_pick_hr.clicked.connect(_pick_exit_hour)
-            btn_hr_now = QPushButton("فوري")
-            btn_hr_now.setCursor(Qt.PointingHandCursor)
-            btn_hr_now.setFixedHeight(36)
-            btn_hr_now.setStyleSheet(
-                "QPushButton { background:#F1F5F9; color:#334155; border:1px solid #CBD5E1; "
-                "border-radius:7px; padding:0 10px; font-size:12px; font-weight:700; }"
-                "QPushButton:hover { background:#E2E8F0; }"
-            )
-            btn_hr_now.clicked.connect(_clear_exit_hour)
-            hr_row.addWidget(lbl_hr, 1)
-            hr_row.addWidget(btn_pick_hr)
-            hr_row.addWidget(btn_hr_now)
+            btn_exit_now.clicked.connect(_select_exit_now)
+            btn_exit_sched.clicked.connect(_pick_exit_hour)
+            hr_row.addWidget(btn_exit_now, 1)
+            hr_row.addWidget(btn_exit_sched, 1)
             lay.addLayout(hr_row)
 
             def _sync_dest_enabled(editable: bool) -> None:
