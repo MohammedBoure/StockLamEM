@@ -2589,7 +2589,15 @@ class CaisseRecentBonsHub(QWidget):
         # Write / Money / Product Edit actions (enabled in ALL non-cancelled states)
         if not_cancelled:
             b_type_up = str(b_norm.get("Bond_Type") or "").upper()
-            if raw_st not in ("COMPLETED", "DISPATCHED_PENDING_COD"):
+            lines_chk = b_norm.get("lines") or []
+            q_ord_chk = int(b_norm.get("Qty_Ordered_Total") or sum(int(ln.get("Quantity_Ordered") or 0) for ln in lines_chk))
+            q_disp_chk = int(b_norm.get("Qty_Dispatched_Total") or sum(int(ln.get("Quantity_Dispatched") or 0) for ln in lines_chk))
+            not_fully_dispatched = (q_ord_chk == 0) or (q_disp_chk < q_ord_chk)
+            can_call_dispatch = not_fully_dispatched and (
+                b_type_up == "BON_VERSEMENT"
+                or raw_st not in ("COMPLETED", "DISPATCHED_PENDING_COD")
+            )
+            if can_call_dispatch:
                 menu.addSeparator()
                 lbl_called = (
                     "📞 تحويل إلى PL وإرسال للخروج (اتصل الزبون)"

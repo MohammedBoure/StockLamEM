@@ -2147,23 +2147,19 @@ class BondDispatchMixin:
                 raise ValueError(f"Bon #{order_id} introuvable.")
             order_num = str(order.get("Order_Number") or f"#{order_id}")
             st_up = str(order.get("Status") or "").upper()
-            if st_up in ("CANCELLED", "COMPLETED", "DISPATCHED_PENDING_COD"):
+            old_btype = str(order.get("Bond_Type") or "").upper()
+            if st_up == "CANCELLED":
+                raise ValueError(f"Action non disponible pour le bon annulé {order_num}.")
+            if st_up in ("COMPLETED", "DISPATCHED_PENDING_COD") and old_btype != "BON_VERSEMENT":
                 raise ValueError(f"Action non disponible pour le bon {order_num} ({st_up}).")
 
-            old_btype = str(order.get("Bond_Type") or "").upper()
             new_btype = old_btype
             new_status = st_up
             converted_v_to_pl = False
             if old_btype == "BON_VERSEMENT":
                 # Keep Order_Number and ALL existing data untouched; only convert type V -> PL and queue for Sortie Magasin
                 new_btype = "BON_LIVRAISON"
-                if st_up not in (
-                    "PAID_PENDING_DISPATCH",
-                    "APPROVED_CREDIT_PENDING_DISPATCH",
-                    "APPROVED_LIVRAISON_PENDING_DISPATCH",
-                    "PARTIALLY_DISPATCHED",
-                ):
-                    new_status = "APPROVED_LIVRAISON_PENDING_DISPATCH"
+                new_status = "APPROVED_LIVRAISON_PENDING_DISPATCH"
                 converted_v_to_pl = True
 
             old_dmode = str(order.get("Delivery_Mode") or "").upper()
