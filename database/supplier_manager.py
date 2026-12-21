@@ -109,31 +109,70 @@ class SupplierManager:
             logging.error(f"Error fetching suppliers: {e}")
             raise
 
+    def get_supplier_deletion_blockers(self, supplier_id):
+        """
+        Return dict of financial/operational reasons preventing soft-deletion of a supplier.
+        """
+        blockers = {
+            "purchase_orders": 0,
+            "payments": 0,
+            "credit_notes": 0,
+        }
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+
+                cursor.execute(
+                    """
+                    SELECT COUNT(*) AS cnt FROM Purchase_Orders
+                    WHERE Supplier_ID = %s AND Status != 'Cancelled'
+                    """,
+                    (supplier_id,),
+                )
+                blockers["purchase_orders"] = int((cursor.fetchone() or {}).get("cnt") or 0)
+
+                try:
+                    cursor.execute(
+                        "SELECT COUNT(*) AS cnt FROM Supplier_Payments WHERE Supplier_ID = %s",
+                        (supplier_id,),
+                    )
+                    blockers["payments"] = int((cursor.fetchone() or {}).get("cnt") or 0)
+                except mysql.connector.Error:
+                    pass
+
+                try:
+                    cursor.execute(
+                        "SELECT COUNT(*) AS cnt FROM Supplier_Credit_Notes WHERE Supplier_ID = %s",
+                        (supplier_id,),
+                    )
+                    blockers["credit_notes"] = int((cursor.fetchone() or {}).get("cnt") or 0)
+                except mysql.connector.Error:
+                    pass
+
+                cursor.close()
+        except mysql.connector.Error as e:
+            logging.error(f"Database error checking blockers for supplier {supplier_id}: {e}")
+        return blockers
+
     def soft_delete_supplier(self, supplier_id):
         """
-        حذف منطقي (Soft Delete) لمورد عن طريق تحديد تاريخ الحذف.
-        يمنع الحذف إذا كان المورد مرتبطًا بطلبات شراء نشطة (Draft/Sent/Partial_Received).
+        حذف منطقي (Soft Delete) لمورد — ممنوع تماماً إذا كان مرتبطاً بطلبات شراء أو دفعات أو إشعارات دائنة.
         """
+        blockers = self.get_supplier_deletion_blockers(supplier_id)
+        if (
+            blockers["purchase_orders"] > 0
+            or blockers["payments"] > 0
+            or blockers["credit_notes"] > 0
+        ):
+            logging.error(f"Cannot soft delete supplier {supplier_id}. Blockers: {blockers}")
+            return False
         try:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor()
-                
-                # 1. التحقق من وجود طلبات شراء نشطة
-                cursor.execute("""
-                    SELECT COUNT(*) FROM Purchase_Orders 
-                    WHERE Supplier_ID = %s 
-                    AND Status IN ('Draft', 'Pending_Approval', 'Approved', 'Sent', 'Partial_Received')
-                """, (supplier_id,))
-                
-                if cursor.fetchone()[0] > 0:
-                    logging.error(f"Cannot soft delete supplier {supplier_id}. It is currently linked to active Purchase Orders.")
-                    return False
-                
-                # 2. تنفيذ الحذف المنطقي
                 query = "UPDATE Suppliers SET Deleted_At = %s WHERE Supplier_ID = %s AND Deleted_At IS NULL"
                 params = (datetime.now(), supplier_id)
                 cursor.execute(query, params)
-                
+
                 if cursor.rowcount > 0:
                     logging.info(f"Supplier {supplier_id} soft deleted successfully.")
                     return True

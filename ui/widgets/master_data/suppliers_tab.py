@@ -217,13 +217,54 @@ class SuppliersTab(QWidget):
             return
 
         current_data = self.suppliers_table.item(row, 0).data(Qt.UserRole)
-        confirm = QMessageBox.question(self, tr("master_data.suppliers.title_delete_confirm"), 
-                                     tr("master_data.suppliers.msg_delete_confirm", name=current_data['Supplier_Name']),
+        supplier_id = int(current_data['Supplier_ID'])
+        supplier_name = str(current_data.get('Supplier_Name') or '')
+
+        # 1. Strictly block deleting any supplier with purchase orders, payments, or credit notes
+        if hasattr(self.supplier_manager, "get_supplier_deletion_blockers"):
+            blockers = self.supplier_manager.get_supplier_deletion_blockers(supplier_id)
+            reasons = []
+            if blockers.get("purchase_orders", 0) > 0:
+                reasons.append(f"• لديه طلبات شراء غير ملغاة: {blockers['purchase_orders']}")
+            if blockers.get("payments", 0) > 0:
+                reasons.append(f"• لديه دفعات مسجلة: {blockers['payments']}")
+            if blockers.get("credit_notes", 0) > 0:
+                reasons.append(f"• لديه إشعارات دائنة (Avoirs): {blockers['credit_notes']}")
+            if reasons:
+                QMessageBox.warning(
+                    self,
+                    "ممنوع حذف المورد",
+                    f"لا يمكن حذف المورد «{supplier_name}» أبداً للأسباب التالية:\n\n" + "\n".join(reasons),
+                )
+                return
+
+        # 2. Even for a clean supplier, require Admin authorization before soft-deleting
+        from PySide6.QtWidgets import QDialog
+        from ui.widgets.appliance_desks.admin_auth_modal import AdminAuthModal
+        dm = getattr(self, "data_manager", None)
+        modal = AdminAuthModal(
+            data_manager=dm,
+            client_name=supplier_name,
+            requested_amount=0.0,
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="موافقة الأدمن — حذف مورد",
+            header_title="مطلوب موافقة الأدمن لحذف المورد (أرشفة فقط)",
+            amount_label="الرصيد / الدين :",
+            confirm_text="تأكيد الحذف",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+
+        confirm = QMessageBox.question(self, tr("master_data.suppliers.title_delete_confirm"),
+                                     tr("master_data.suppliers.msg_delete_confirm", name=supplier_name),
                                      QMessageBox.Yes | QMessageBox.No)
         if confirm == QMessageBox.Yes:
             try:
                 # استخدام دالة الحذف المنطقي الأصلية
-                success = self.supplier_manager.soft_delete_supplier(current_data['Supplier_ID'])
+                success = self.supplier_manager.soft_delete_supplier(supplier_id)
                 if success:
                     self.load_suppliers_data()
                 else:
