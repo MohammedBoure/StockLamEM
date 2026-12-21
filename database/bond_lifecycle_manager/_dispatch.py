@@ -1674,11 +1674,15 @@ class BondDispatchMixin:
             trace_line = " | ".join(trace_parts)
 
             existing_notes = str(order.get("Delivery_Notes") or "").strip()
-            # Rescheduling (Reporter) clears Urgent and prior client-called tags so it displays cleanly as Scheduled
+            # Rescheduling (Reporter) clears Urgent, prior client-called, and [MONTER_MAGASIN] tags
+            # so the order displays cleanly as Scheduled delivery and stops the basement alarm.
             cleaned_lines = [
                 ln.strip()
                 for ln in existing_notes.splitlines()
-                if ln.strip() and "[URGENT]" not in ln and "[CLIENT_APPELÉ]" not in ln
+                if ln.strip()
+                and "[URGENT]" not in ln
+                and "[CLIENT_APPELÉ]" not in ln
+                and "[MONTER_MAGASIN]" not in ln
             ]
             existing_notes = "\n".join(cleaned_lines).strip()
             merged_notes = f"{existing_notes}\n{trace_line}" if existing_notes else trace_line
