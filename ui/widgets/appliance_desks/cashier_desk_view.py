@@ -3672,25 +3672,35 @@ class CashierDeskWidget(QWidget):
         order_num = str(self._selected_order.get("Order_Number") or "")
         client_name = str(self._selected_order.get("Client_Name") or "Client")
         tot_amt = float(self._selected_order.get("Total_Amount_TTC") or 0.0)
+        paid_amt = float(
+            self._selected_order.get("Amount_Paid_Total")
+            or self._selected_order.get("Paid_Amount")
+            or self._selected_order.get("Deposit_Paid")
+            or 0.0
+        )
         tot_str = format_money(tot_amt)
         order_id = int(self._selected_order.get("Order_ID") or 0)
 
-        modal = AdminAuthModal(
-            data_manager=self.data_manager,
-            client_name=client_name,
-            requested_amount=tot_amt,
-            credit_limit=0.0,
-            prior_debt=0.0,
-            parent=self,
-            window_title="Autorisation Administrateur — Retirer / Annuler Bon",
-            header_title="Validation Administrateur Requise (Retrait de la Caisse)",
-            amount_label="Montant du Bon :",
-            confirm_text="Autoriser le retrait",
-            show_credit_limit=False,
-        )
-        if modal.exec() != QDialog.Accepted:
-            return
-        authorized_uid = int(getattr(modal, "admin_user_id", None) or 0)
+        # Unpaid bons in Encaissement can be deleted directly by the cashier (no money collected)
+        if paid_amt > 0.01:
+            modal = AdminAuthModal(
+                data_manager=self.data_manager,
+                client_name=client_name,
+                requested_amount=tot_amt,
+                credit_limit=0.0,
+                prior_debt=0.0,
+                parent=self,
+                window_title="Autorisation Administrateur — Retirer / Annuler Bon",
+                header_title="Validation Administrateur Requise (Retrait de la Caisse)",
+                amount_label="Montant du Bon :",
+                confirm_text="Autoriser le retrait",
+                show_credit_limit=False,
+            )
+            if modal.exec() != QDialog.Accepted:
+                return
+            authorized_uid = int(getattr(modal, "admin_user_id", None) or 0)
+        else:
+            authorized_uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
 
         reply = QMessageBox.question(
             self,
