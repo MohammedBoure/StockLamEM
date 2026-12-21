@@ -1851,6 +1851,8 @@ class CashierDeskWidget(QWidget):
 
         self.queue_table.itemSelectionChanged.connect(self._on_order_selected)
         self.queue_table.cellDoubleClicked.connect(self._on_table_cell_double_clicked)
+        self.queue_table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.queue_table.customContextMenuRequested.connect(self._on_queue_context_menu)
         l_layout.addWidget(self.queue_table, 1)
 
         # =====================================================================
@@ -3132,6 +3134,29 @@ class CashierDeskWidget(QWidget):
             else tr("desks.caisse.desk.btn_val_livraison_cod_later_tooltip")
         )
 
+    def _on_queue_context_menu(self, pos) -> None:
+        idx = self.queue_table.indexAt(pos)
+        if not idx.isValid():
+            return
+        self.queue_table.selectRow(idx.row())
+        self._on_order_selected()
+        order = self._selected_order
+        if not order:
+            return
+        paid = float(order.get("Amount_Paid_Total") or order.get("Paid_Amount") or order.get("Deposit_Paid") or 0.0)
+        if paid > 0.01:
+            return
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:8px; padding:4px; font-size:12.5px; }"
+            "QMenu::item { padding:8px 14px; border-radius:6px; font-weight:700; color:#DC2626; }"
+            "QMenu::item:selected { background:#FEE2E2; }"
+        )
+        act_del = menu.addAction(get_duotone_icon("trash", 14), "Supprimer / Retirer le bon")
+        if menu.exec(self.queue_table.viewport().mapToGlobal(pos)) == act_del:
+            self._remove_selected_bon()
+
     def _on_caisse_urgent_toggled(self, checked: bool) -> None:
         if getattr(self, "_syncing_urgent_chk", False):
             return
@@ -3195,15 +3220,20 @@ class CashierDeskWidget(QWidget):
         self._target_bond_type = str(ord_item.get("Bond_Type") or "BON_C").upper()
         if hasattr(self, "chk_caisse_urgent"):
             st_up = str(ord_item.get("Status") or "").upper()
-            d_mode_up = str(ord_item.get("Delivery_Mode") or "").upper()
-            show_urg = (
-                st_up not in ("CANCELLED", "COMPLETED", "DISPATCHED_PENDING_COD")
-                and (d_mode_up == "WITH_DELIVERY" or self._target_bond_type == "BON_LIVRAISON")
-            )
+            show_urg = st_up not in ("CANCELLED", "COMPLETED", "DISPATCHED_PENDING_COD")
             self._syncing_urgent_chk = True
             self.chk_caisse_urgent.setVisible(show_urg)
             self.chk_caisse_urgent.setChecked("[URGENT]" in str(ord_item.get("Delivery_Notes") or ""))
             self._syncing_urgent_chk = False
+        if hasattr(self, "btn_remove_bon"):
+            paid_amt = float(ord_item.get("Amount_Paid_Total") or ord_item.get("Paid_Amount") or ord_item.get("Deposit_Paid") or 0.0)
+            is_unpaid = paid_amt <= 0.01
+            self.btn_remove_bon.setEnabled(is_unpaid)
+            self.btn_remove_bon.setToolTip(
+                tr("desks.caisse.desk.btn_remove_bon_tooltip")
+                if is_unpaid
+                else "هذا البون مخلّص جزئياً أو كلياً — يُلغى/يُرجع من تبويب Bons récents & Impression"
+            )
         if self._target_bond_type == "BON_LIVRAISON":
             self._ensure_livraison_delivery_mode(ord_item)
         cid = int(ord_item.get("Client_ID") or 1)
