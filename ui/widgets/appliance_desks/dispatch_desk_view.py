@@ -968,6 +968,7 @@ class DispatchDeskWidget(QWidget):
                 if d_notes:
                     tip_parts.append(d_notes)
                 deliv_tip = "\n".join(tip_parts)
+                d_hhmm = d_req[11:16] if len(d_req) >= 16 and ":" in d_req[11:16] else ""
                 if is_comp and self._is_delivery_delivered(order):
                     deliv_pill_text = "✓ وصل للزبون"
                     deliv_color = "#047857"
@@ -979,12 +980,12 @@ class DispatchDeskWidget(QWidget):
                     deliv_bg = "#DBEAFE"
                     deliv_border = "#93C5FD"
                 elif self._is_urgent_order(order):
-                    deliv_pill_text = "🚨 مستعجل"
+                    deliv_pill_text = f"🚨 مستعجل • {d_hhmm}" if d_hhmm else "🚨 مستعجل"
                     deliv_color = "#B91C1C"
                     deliv_bg = "#FEE2E2"
                     deliv_border = "#F87171"
                 elif self._is_client_called_order(order):
-                    deliv_pill_text = "✓ جاهز للخروج"
+                    deliv_pill_text = f"✓ جاهز • {d_hhmm}" if d_hhmm else "✓ جاهز للخروج"
                     deliv_color = "#047857"
                     deliv_bg = "#D1FAE5"
                     deliv_border = "#6EE7B7"
@@ -994,7 +995,7 @@ class DispatchDeskWidget(QWidget):
                     deliv_bg = "#FEF3C7"
                     deliv_border = "#FCD34D"
                 else:
-                    deliv_pill_text = "Avec livraison"
+                    deliv_pill_text = f"⏰ مبرمج {d_hhmm}" if d_hhmm else "Avec livraison"
                     deliv_color = "#0F766E"
                     deliv_bg = "#CCFBF1"
                     deliv_border = "#5EEAD4"

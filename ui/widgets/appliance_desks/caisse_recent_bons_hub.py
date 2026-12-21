@@ -2647,11 +2647,14 @@ class CaisseRecentBonsHub(QWidget):
         delivery_address = None
         delivery_phone = None
         delivery_cost_payer = None
+        scheduled_datetime = None
 
-        # When converting a 'Sans livraison' bon into delivery, ask for the 3 essential fields
+        # When converting a 'Sans livraison' bon into delivery, ask for the 3 essential fields + optional exit hour
         if d_mode_up != "WITH_DELIVERY":
+            from datetime import datetime as _dt
             from PySide6.QtWidgets import QDialog, QDialogButtonBox
             from ui.widgets.appliance_desks.jijel_locations import JijelLocationPicker
+            from ui.widgets.appliance_desks.order_desk_view import DeliveryHourPickerDialog
 
             client_name = str(b_norm.get("Client_Name") or "Client").strip()
             default_addr = str(b_norm.get("Delivery_Address") or b_norm.get("Client_Address") or "").strip()
@@ -2780,6 +2783,33 @@ class CaisseRecentBonsHub(QWidget):
             payer_row.addWidget(btn_pay_magasin, 1)
             lay.addLayout(payer_row)
 
+            # Optional scheduled exit hour (07:00 → 21:00)
+            chosen_hour = [None]
+            hr_row = QHBoxLayout()
+            lbl_hr = QLabel("وقت الخروج المبرمج :")
+            lbl_hr.setObjectName("QuickDelivLbl")
+            btn_pick_hr = QPushButton("الآن (فوري)")
+            btn_pick_hr.setCursor(Qt.PointingHandCursor)
+            btn_pick_hr.setFixedHeight(36)
+            btn_pick_hr.setMinimumWidth(140)
+            btn_pick_hr.setStyleSheet(
+                "QPushButton { background:#F0FDFA; color:#0F766E; border:1.5px solid #5EEAD4; "
+                "border-radius:7px; padding:0 12px; font-size:12.5px; font-weight:800; }"
+                "QPushButton:hover { background:#CCFBF1; }"
+            )
+
+            def _pick_exit_hour() -> None:
+                cur_h = chosen_hour[0] if chosen_hour[0] is not None else max(7, min(21, _dt.now().hour))
+                h_dlg = DeliveryHourPickerDialog(selected_hour=cur_h, parent=dlg)
+                if h_dlg.exec() == QDialog.Accepted:
+                    chosen_hour[0] = int(h_dlg.selected_hour)
+                    btn_pick_hr.setText(f"الساعة {chosen_hour[0]:02d}:00")
+
+            btn_pick_hr.clicked.connect(_pick_exit_hour)
+            hr_row.addWidget(lbl_hr, 1)
+            hr_row.addWidget(btn_pick_hr)
+            lay.addLayout(hr_row)
+
             def _sync_dest_enabled(editable: bool) -> None:
                 addr_picker.setEnabled(editable)
                 if editable and not addr_picker.text().strip():
@@ -2818,6 +2848,8 @@ class CaisseRecentBonsHub(QWidget):
             delivery_address = addr_picker.text().strip()
             delivery_phone = txt_phone.text().strip()
             delivery_cost_payer = "MAGASIN" if btn_pay_magasin.isChecked() else "CLIENT"
+            if chosen_hour[0] is not None:
+                scheduled_datetime = f"{_dt.now().strftime('%Y-%m-%d')} {chosen_hour[0]:02d}:00:00"
 
         uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
         try:
@@ -2828,6 +2860,7 @@ class CaisseRecentBonsHub(QWidget):
                 delivery_address=delivery_address,
                 delivery_phone=delivery_phone,
                 delivery_cost_payer=delivery_cost_payer,
+                scheduled_datetime=scheduled_datetime,
             )
             self._after_bon_mutated()
         except Exception as err:

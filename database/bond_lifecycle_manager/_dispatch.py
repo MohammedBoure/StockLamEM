@@ -2125,6 +2125,7 @@ class BondDispatchMixin:
         delivery_address: Optional[str] = None,
         delivery_phone: Optional[str] = None,
         delivery_cost_payer: Optional[str] = None,
+        scheduled_datetime: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Mark delivery order as client-called (ready to dispatch), optionally URGENT."""
         actor_uid = int(user_id or 1)
@@ -2171,7 +2172,15 @@ class BondDispatchMixin:
             new_sched = "DATETIME" if old_sched in ("", "ON_CALL", "ON_STORE_CALL") else old_sched
             now_dt = datetime.now()
             req_at = order.get("Delivery_Requested_At")
-            if not req_at or old_sched in ("", "ON_CALL", "ON_STORE_CALL"):
+            if scheduled_datetime:
+                dt_s = str(scheduled_datetime).strip()
+                if len(dt_s) == 16:
+                    dt_s = f"{dt_s}:00"
+                try:
+                    req_at = datetime.strptime(dt_s[:19], "%Y-%m-%d %H:%M:%S")
+                except Exception:
+                    req_at = now_dt
+            elif not req_at or old_sched in ("", "ON_CALL", "ON_STORE_CALL"):
                 req_at = now_dt
 
             existing_notes = str(order.get("Delivery_Notes") or "").strip()
