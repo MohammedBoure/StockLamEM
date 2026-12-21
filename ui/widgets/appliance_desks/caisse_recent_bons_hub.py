@@ -2651,10 +2651,11 @@ class CaisseRecentBonsHub(QWidget):
         # When converting a 'Sans livraison' bon into delivery, ask for the 3 essential fields
         if d_mode_up != "WITH_DELIVERY":
             from PySide6.QtWidgets import QDialog, QFormLayout, QDialogButtonBox, QComboBox
+            from ui.widgets.appliance_desks.jijel_locations import JijelLocationPicker
 
             dlg = QDialog(self)
             dlg.setWindowTitle(f"تفعيل التوصيل — {ord_num}")
-            dlg.setMinimumWidth(400)
+            dlg.setMinimumWidth(520)
             dlg.setStyleSheet(
                 "QDialog { background:#FFFFFF; }"
                 "QLabel { font-size:12.5px; color:#0F172A; font-weight:700; }"
@@ -2679,8 +2680,8 @@ class CaisseRecentBonsHub(QWidget):
 
             form = QFormLayout()
             form.setSpacing(10)
-            txt_addr = QLineEdit(str(b_norm.get("Delivery_Address") or b_norm.get("Client_Address") or "").strip())
-            txt_addr.setPlaceholderText("مثال: جيجل وسط المدينة، قاوس، الطاهير...")
+            addr_picker = JijelLocationPicker(dlg, commune_only=False)
+            addr_picker.setText(str(b_norm.get("Delivery_Address") or b_norm.get("Client_Address") or "").strip())
             txt_phone = QLineEdit(str(b_norm.get("Delivery_Phone") or b_norm.get("Client_Phone") or "").strip())
             txt_phone.setPlaceholderText("05 / 06 / 07 ...")
             cmb_payer = QComboBox()
@@ -2689,7 +2690,7 @@ class CaisseRecentBonsHub(QWidget):
             cur_payer = str(b_norm.get("Delivery_Cost_Payer") or "CLIENT").upper()
             cmb_payer.setCurrentIndex(1 if cur_payer == "MAGASIN" else 0)
 
-            form.addRow("البلدية / العنوان :", txt_addr)
+            form.addRow("البلدية / العنوان :", addr_picker)
             form.addRow("رقم الهاتف :", txt_phone)
             form.addRow("مصاريف النقل :", cmb_payer)
             lay.addLayout(form)
@@ -2712,7 +2713,7 @@ class CaisseRecentBonsHub(QWidget):
 
             if dlg.exec() != QDialog.Accepted:
                 return
-            delivery_address = txt_addr.text().strip()
+            delivery_address = addr_picker.text().strip()
             delivery_phone = txt_phone.text().strip()
             delivery_cost_payer = str(cmb_payer.currentData() or "CLIENT")
 
