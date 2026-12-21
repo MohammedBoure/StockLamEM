@@ -848,18 +848,34 @@ class DispatchDeskWidget(QWidget):
                     continue
             filtered.append(o)
 
-        if self._last_interacted_order_id:
-            last_id = int(self._last_interacted_order_id)
-            filtered.sort(
-                key=lambda o: (
-                    0 if (not self._is_order_completed(o) and self._is_urgent_order(o)) else 1,
-                    0 if int(o.get("Order_ID") or 0) == last_id else 1,
-                )
-            )
-        else:
-            filtered.sort(
-                key=lambda o: 0 if (not self._is_order_completed(o) and self._is_urgent_order(o)) else 1
-            )
+        def _priority_key(o: Dict[str, Any]):
+            is_c = self._is_order_completed(o)
+            d_mode = str(o.get("Delivery_Mode") or "").upper()
+            d_sched = str(o.get("Delivery_Schedule_Type") or "").upper()
+            d_req_str = str(o.get("Delivery_Requested_At") or "").strip()[:19]
+            oid = int(o.get("Order_ID") or 0)
+            if is_c:
+                # Completed: In-delivery first, then delivered (newest first)
+                deliv_rank = 1 if self._is_delivery_delivered(o) else 0
+                return (1, deliv_rank, "", -oid)
+            # Pending: 1=Urgent, 2=Bring-up, 3=Client called, 4=Scheduled delivery, 5=Sans livraison, 6=ON_CALL
+            if self._is_urgent_order(o):
+                p_rank = 0
+            elif self._is_bring_up_order(o):
+                p_rank = 1
+            elif self._is_client_called_order(o):
+                p_rank = 2
+            elif d_mode == "WITH_DELIVERY" and d_sched != "ON_CALL":
+                p_rank = 3
+            elif d_sched == "ON_CALL":
+                p_rank = 5
+            else:
+                p_rank = 4
+            # Earlier scheduled time first (orders without a time sort after timed ones within same priority)
+            time_key = d_req_str if d_req_str else "9999-99-99 99:99:99"
+            return (0, p_rank, time_key, oid)
+
+        filtered.sort(key=_priority_key)
 
         self._dispatch_orders = filtered
         self._populate_bons_table()
