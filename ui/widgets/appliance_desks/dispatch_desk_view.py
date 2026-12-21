@@ -1113,23 +1113,22 @@ class DispatchDeskWidget(QWidget):
             cell_lay.addWidget(btn_deliv_info)
 
             if order.get("Order_ID"):
-                if not is_comp:
-                    btn_resched = QPushButton(tr("desks.dispatch.btn_modify"))
-                    btn_resched.setObjectName("BtnDispatchReschedule")
-                    btn_resched.setIcon(qta.icon("fa5s.edit", color="#1D4ED8"))
-                    btn_resched.setIconSize(QSize(13, 13))
-                    btn_resched.setFixedHeight(32)
-                    btn_resched.setCursor(Qt.PointingHandCursor)
-                    btn_resched.setToolTip(tr("desks.dispatch.btn_modify_tip"))
-                    btn_resched.setStyleSheet(
-                        "QPushButton#BtnDispatchReschedule { background:#EFF6FF; color:#1D4ED8; "
-                        "border:1px solid #93C5FD; border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
-                        "QPushButton#BtnDispatchReschedule:hover { background:#DBEAFE; border-color:#2563EB; }"
-                    )
-                    btn_resched.clicked.connect(
-                        lambda _=False, o=order, comp=is_comp: self._reschedule_delivery(o, is_completed=comp)
-                    )
-                    cell_lay.addWidget(btn_resched)
+                btn_resched = QPushButton(tr("desks.dispatch.btn_modify"))
+                btn_resched.setObjectName("BtnDispatchReschedule")
+                btn_resched.setIcon(qta.icon("fa5s.edit", color="#1D4ED8"))
+                btn_resched.setIconSize(QSize(13, 13))
+                btn_resched.setFixedHeight(32)
+                btn_resched.setCursor(Qt.PointingHandCursor)
+                btn_resched.setToolTip(tr("desks.dispatch.btn_modify_tip"))
+                btn_resched.setStyleSheet(
+                    "QPushButton#BtnDispatchReschedule { background:#EFF6FF; color:#1D4ED8; "
+                    "border:1px solid #93C5FD; border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
+                    "QPushButton#BtnDispatchReschedule:hover { background:#DBEAFE; border-color:#2563EB; }"
+                )
+                btn_resched.clicked.connect(
+                    lambda _=False, o=order, comp=is_comp: self._reschedule_delivery(o, is_completed=comp)
+                )
+                cell_lay.addWidget(btn_resched)
 
                 if is_comp:
                     already_deliv = self._is_delivery_delivered(order)
@@ -1172,24 +1171,6 @@ class DispatchDeskWidget(QWidget):
             btn_open.clicked.connect(lambda _=False, o=order: self.open_bon_scan_dialog(o))
             cell_lay.addWidget(btn_open)
 
-            if is_comp and order.get("Order_ID"):
-                btn_manage = QPushButton("إدارة ▾")
-                btn_manage.setObjectName("BtnDispatchManage")
-                btn_manage.setIcon(qta.icon("fa5s.sliders-h", color="#334155"))
-                btn_manage.setIconSize(QSize(12, 12))
-                btn_manage.setFixedHeight(32)
-                btn_manage.setCursor(Qt.PointingHandCursor)
-                btn_manage.setToolTip("تعديل التوصيل أو إلغاء/إرجاع البون (بموافقة الأدمن)")
-                btn_manage.setStyleSheet(
-                    "QPushButton#BtnDispatchManage { background:#F8FAFC; color:#334155; "
-                    "border:1px solid #CBD5E1; border-radius:6px; padding:0 10px; font-size:11px; font-weight:700; }"
-                    "QPushButton#BtnDispatchManage:hover { background:#E2E8F0; border-color:#94A3B8; color:#0F172A; }"
-                )
-                btn_manage.clicked.connect(
-                    lambda _=False, o=order, btn=btn_manage: self._open_completed_manage_menu(o, btn)
-                )
-                cell_lay.addWidget(btn_manage)
-
             self.table.setCellWidget(row_idx, 9, cell_w)
             hint_w = cell_w.sizeHint().width() + 14
             if hint_w > max_action_w:
@@ -1201,25 +1182,6 @@ class DispatchDeskWidget(QWidget):
             self.table.selectRow(0)
             self.table.setCurrentCell(0, 0)
             self.table.scrollToTop()
-
-    def _open_completed_manage_menu(self, order: Dict[str, Any], anchor_btn: QPushButton) -> None:
-        from PySide6.QtWidgets import QMenu
-
-        menu = QMenu(self)
-        menu.setStyleSheet(
-            "QMenu { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:8px; padding:4px; font-size:12px; color:#0F172A; }"
-            "QMenu::item { padding:8px 14px; border-radius:6px; font-weight:700; }"
-            "QMenu::item:selected { background:#F1F5F9; }"
-            "QMenu::separator { height:1px; background:#E2E8F0; margin:4px 8px; }"
-        )
-        act_mod = menu.addAction(qta.icon("fa5s.edit", color="#1D4ED8"), tr("desks.dispatch.btn_modify"))
-        menu.addSeparator()
-        act_ret = menu.addAction(get_duotone_icon("return_arrow", 14), tr("desks.dispatch.btn_cancel_return"))
-        chosen = menu.exec(anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft()))
-        if chosen == act_mod:
-            self._reschedule_delivery(order, is_completed=True)
-        elif chosen == act_ret:
-            self._cancel_completed_bon(order)
 
     def _load_transporters_cache(self) -> None:
         transporters: List[Dict[str, Any]] = []
