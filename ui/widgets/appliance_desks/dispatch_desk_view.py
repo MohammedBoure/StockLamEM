@@ -94,7 +94,13 @@ class DispatchDeskWidget(QWidget):
         get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_dispatch_queue()
 
-        # Repeat loud sound reminder every 30s only on basement Sortie Magasin PC
+        # Auto-poll DB every 10s so [MONTER_MAGASIN] alerts sent from another PC arrive automatically
+        self._bring_up_poll_timer = QTimer(self)
+        self._bring_up_poll_timer.setInterval(10_000)
+        self._bring_up_poll_timer.timeout.connect(self._poll_bring_up_updates)
+        self._bring_up_poll_timer.start()
+
+        # Repeat loud sound reminder every 30s on enabled Sortie Magasin PC even if another tab is active
         self._bring_up_reminder_timer = QTimer(self)
         self._bring_up_reminder_timer.setInterval(30_000)
         self._bring_up_reminder_timer.timeout.connect(self._check_bring_up_reminder)
@@ -443,17 +449,39 @@ class DispatchDeskWidget(QWidget):
         else:
             new_ids = current_bring_up_ids - seen_ids
             self._seen_bring_up_ids = set(current_bring_up_ids)
-            if new_ids and self.isVisible() and self._is_bring_up_sound_enabled():
-                self._play_bring_up_chime()
+            if new_ids and self._is_bring_up_sound_enabled():
+                self._notify_bring_up_orders(new_ids)
         self._update_filter_counts()
         self._apply_order_filters()
+
+    def _poll_bring_up_updates(self) -> None:
+        """Periodically fetch dispatch orders from DB so cross-PC bring-up alerts arrive automatically."""
+        if getattr(self, "_active_dialog", None) is not None:
+            return
+        if not self.data_manager or not hasattr(self.data_manager, "bonds"):
+            return
+        # Skip polling if the operator is actively typing a search query in this view
+        if self.isVisible() and hasattr(self, "txt_order_search") and self.txt_order_search.text().strip():
+            return
+        self.refresh_dispatch_queue()
+
+    def _notify_bring_up_orders(self, new_ids: set) -> None:
+        """Play audible alert and flash taskbar when new [MONTER_MAGASIN] bons arrive."""
+        self._play_bring_up_chime()
+        try:
+            from PySide6.QtWidgets import QApplication
+            win = self.window()
+            if win is not None:
+                QApplication.alert(win, 0)
+        except Exception:
+            pass
 
     def _is_bring_up_sound_enabled(self) -> bool:
         chk = getattr(self, "chk_bring_up_sound", None)
         return bool(chk.isChecked()) if chk is not None else True
 
     def _check_bring_up_reminder(self) -> None:
-        if not self.isVisible() or not self._is_bring_up_sound_enabled():
+        if not self._is_bring_up_sound_enabled():
             return
         has_pending_up = any(
             not self._is_order_completed(o)
