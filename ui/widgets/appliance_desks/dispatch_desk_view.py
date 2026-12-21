@@ -210,6 +210,19 @@ class DispatchDeskWidget(QWidget):
         self._sound_settings = QSettings("StockLam", "DispatchDesk")
         # Default False (opt-in) so non-target Sortie PCs never ring accidentally
         sound_enabled = self._sound_settings.value("bring_up_sound_enabled", False, type=bool)
+        self.btn_route_planner = QPushButton("🗺️ جولات السائقين")
+        self.btn_route_planner.setObjectName("BtnDispatchRoutePlanner")
+        self.btn_route_planner.setCursor(Qt.PointingHandCursor)
+        self.btn_route_planner.setFixedHeight(32)
+        self.btn_route_planner.setToolTip("اقتراح أفضل جولات الهاربين من الطاهير (وسط المدينة) حسب المحور والأولوية")
+        self.btn_route_planner.setStyleSheet(
+            "QPushButton#BtnDispatchRoutePlanner { background:#F0FDFA; color:#0F766E; "
+            "border:1.5px solid #5EEAD4; border-radius:6px; padding:0 12px; font-size:11.5px; font-weight:800; }"
+            "QPushButton#BtnDispatchRoutePlanner:hover { background:#CCFBF1; border-color:#0F766E; }"
+        )
+        self.btn_route_planner.clicked.connect(self._open_route_planner)
+        top_row.addWidget(self.btn_route_planner)
+
         self.btn_target_pc = QPushButton()
         self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
         self.btn_target_pc.setCursor(Qt.PointingHandCursor)
@@ -1494,6 +1507,20 @@ class DispatchDeskWidget(QWidget):
             self.refresh_dispatch_queue()
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
+
+    def _open_route_planner(self) -> None:
+        from ui.widgets.appliance_desks.route_planner_dialog import RoutePlannerDialog
+
+        self._load_transporters_cache()
+        dlg = RoutePlannerDialog(
+            orders=self._all_dispatch_orders,
+            data_manager=self.data_manager,
+            transporters=getattr(self, "_transporters_cache", []),
+            parent=self,
+        )
+        dlg.exec()
+        if getattr(dlg, "any_assigned", False):
+            self.refresh_dispatch_queue()
 
     def _open_delivery_info(self, order: Dict[str, Any]) -> None:
         oid = int(order.get("Order_ID") or 0)
