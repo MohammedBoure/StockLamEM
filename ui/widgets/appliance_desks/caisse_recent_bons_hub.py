@@ -2652,7 +2652,7 @@ class CaisseRecentBonsHub(QWidget):
         # When converting a 'Sans livraison' bon into delivery, ask for the 3 essential fields + optional exit hour
         if d_mode_up != "WITH_DELIVERY":
             from datetime import datetime as _dt
-            from PySide6.QtWidgets import QDialog, QDialogButtonBox
+            from PySide6.QtWidgets import QDialog, QDialogButtonBox, QButtonGroup
             from ui.widgets.appliance_desks.jijel_locations import JijelLocationPicker
             from ui.widgets.appliance_desks.order_desk_view import DeliveryHourPickerDialog
 
@@ -2763,9 +2763,12 @@ class CaisseRecentBonsHub(QWidget):
             payer_row.setSpacing(10)
             btn_pay_client = QPushButton("على الزبون (Client)")
             btn_pay_magasin = QPushButton("على المحل (Magasin)")
+            grp_payer = QButtonGroup(dlg)
+            grp_payer.setExclusive(True)
             for b in (btn_pay_client, btn_pay_magasin):
                 b.setCheckable(True)
-                b.setAutoExclusive(True)
+                b.setAutoExclusive(False)
+                grp_payer.addButton(b)
                 b.setCursor(Qt.PointingHandCursor)
                 b.setFixedHeight(42)
                 b.setStyleSheet(
@@ -2793,9 +2796,12 @@ class CaisseRecentBonsHub(QWidget):
 
             btn_exit_now = QPushButton("خروج الآن (فوري)")
             btn_exit_sched = QPushButton("وقت خروج مبرمج")
+            grp_exit = QButtonGroup(dlg)
+            grp_exit.setExclusive(True)
             for b in (btn_exit_now, btn_exit_sched):
                 b.setCheckable(True)
-                b.setAutoExclusive(True)
+                b.setAutoExclusive(False)
+                grp_exit.addButton(b)
                 b.setCursor(Qt.PointingHandCursor)
                 b.setFixedHeight(42)
                 b.setStyleSheet(
