@@ -2973,6 +2973,11 @@ class CashierDeskWidget(QWidget):
                 self.lbl_selected_info.setText(tr("desks.caisse.desk.lbl_empty_queue"))
             if hasattr(self, "lbl_order_type_pill"):
                 self.lbl_order_type_pill.setVisible(False)
+            if hasattr(self, "chk_caisse_urgent"):
+                self._syncing_urgent_chk = True
+                self.chk_caisse_urgent.setChecked(False)
+                self.chk_caisse_urgent.setVisible(False)
+                self._syncing_urgent_chk = False
             self._update_action_buttons_for_order()
             self._recalculate_amounts()
 
@@ -3164,7 +3169,7 @@ class CashierDeskWidget(QWidget):
         oid = int(order.get("Order_ID") or 0)
         if not oid or not self.data_manager or not hasattr(self.data_manager, "bonds"):
             return
-        uid = int((self.current_user or {}).get("User_ID") or 1)
+        uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
         try:
             self.data_manager.bonds.set_delivery_urgent_flag(oid, enabled=bool(checked), user_id=uid)
             notes = str(order.get("Delivery_Notes") or "")
@@ -3187,6 +3192,11 @@ class CashierDeskWidget(QWidget):
             self._target_bond_type = None
             self._current_remaining_due = 0.0
             self._refresh_selected_order_labels()
+            if hasattr(self, "chk_caisse_urgent"):
+                self._syncing_urgent_chk = True
+                self.chk_caisse_urgent.setChecked(False)
+                self.chk_caisse_urgent.setVisible(False)
+                self._syncing_urgent_chk = False
             if hasattr(self, "lbl_change_due"):
                 self.lbl_change_due.setVisible(False)
             self._update_action_buttons_for_order()
@@ -3210,6 +3220,11 @@ class CashierDeskWidget(QWidget):
             self._target_bond_type = None
             self._current_remaining_due = 0.0
             self._refresh_selected_order_labels()
+            if hasattr(self, "chk_caisse_urgent"):
+                self._syncing_urgent_chk = True
+                self.chk_caisse_urgent.setChecked(False)
+                self.chk_caisse_urgent.setVisible(False)
+                self._syncing_urgent_chk = False
             if hasattr(self, "lbl_change_due"):
                 self.lbl_change_due.setVisible(False)
             self._update_action_buttons_for_order()
