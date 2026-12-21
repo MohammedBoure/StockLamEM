@@ -5,12 +5,15 @@ ui/widgets/appliance_desks/taher_route_optimizer.py
 Practical delivery route clustering & Harbin mini-truck bin-packing optimizer
 centered on **Taher Centre Ville (الطاهير — وسط المدينة)**, Wilaya de Jijel (18).
 
-- Places **Djimmar / جيمار** inside the **Chekfa (الشقفة)** eastern axis.
-- Groups ready pending delivery orders into coherent road corridors.
-- Estimates appliance volume points (no schema change required).
-- Respects Harbin truck capacity (default: 8 points) and up to 3 drivers.
-- Orders stops nearest-to-farthest from Taher and returns LIFO loading order
-  (farthest stop loaded FIRST at the back of the truck).
+Features:
+- Neighborhood-level (Quartiers) sub-ranks for accurate ordering inside Jijel,
+  Taher, Chekfa/Djimmar, and Kaous.
+- **Djimmar / جيمار** explicitly placed in the **Chekfa (الشقفة)** eastern axis.
+- **Harbin Top-Up (تكملة الهاربين):** automatically adds fitting `LOCAL_TAHER`
+  orders onto an outgoing Harbin that still has spare capacity.
+- **Same-client / same-neighborhood stop grouping:** merges nearby stops into a
+  single stop sequence and estimates total trip duration in minutes.
+- **LIFO truck loading order:** farthest stop loaded #1 (deepest in truck).
 """
 
 from __future__ import annotations
@@ -23,28 +26,31 @@ DEFAULT_HARBIN_CAPACITY_PTS = 8.0
 DEFAULT_DRIVER_COUNT = 3
 
 
-# Each corridor: key -> {label, color, stops: [(rank_from_taher, [keywords...])]}
+# Each corridor: key -> {label, color, bg, border, base_travel_min, stops: [(rank, zone_label, [keywords...])]}
 CORRIDORS: Dict[str, Dict[str, Any]] = {
     "LOCAL_TAHER": {
         "label": "الطاهير (محلي)",
         "color": "#0F766E",
         "bg": "#CCFBF1",
         "border": "#5EEAD4",
+        "base_travel_min": 15,
         "stops": [
-            (0, ["taher", "الطاهير", "طاهر", "centre ville taher", "بوزعرورة", "bouzaraa", "تاسوست"]),
+            (0, "الطاهير وسط المدينة", ["taher", "الطاهير", "طاهر", "centre ville taher", "بوزعرورة", "bouzaraa"]),
         ],
     },
     "WEST_JIJEL": {
-        "label": "الغرب (الأمير عبد القادر ← تاسوست ← جيجل)",
+        "label": "الغرب (الأمير عبد القادر ← تاسوست ← شرق جيجل ← وسط/غرب جيجل)",
         "color": "#1D4ED8",
         "bg": "#DBEAFE",
         "border": "#93C5FD",
+        "base_travel_min": 35,
         "stops": [
-            (1, ["emir abdelkader", "الأمير عبد القادر", "تاسوست", "tassoust"]),
-            (2, ["jijel", "جيجل", "40 hectares", "40 هكتار", "300 log", "1000 log", "موسى", "moussa", "5 juillet", "5 جويلية", "mezghitane", "مزغيطان", "camp chevalier", "كامب شوفاليي", "el akabi", "العقيبة", "haddada", "الحدادة", "kantra", "قنطرة", "rabta", "الرابطة"]),
-            (3, ["el aouana", "العوانة", "kissir", "كيسير", "aftis", "أفتيس"]),
-            (4, ["ziama", "زيامة", "mansouriah", "منصورية", "taza", "تاذة"]),
-            (5, ["erraguene", "إيراقن", "selma", "سلمى"]),
+            (1, "الأمير عبد القادر / تاسوست", ["emir abdelkader", "الأمير عبد القادر", "تاسوست", "tassoust"]),
+            (2, "شرق جيجل (المدخل)", ["mezghitane", "مزغيطان", "rabta", "الرابطة", "kantara", "القنطرة", "قنطرة", "camp chevalier", "كامب شوفاليي", "ayouf", "أيوف", "harratene", "حراثن"]),
+            (3, "وسط/غرب جيجل", ["40 hectares", "40 هكتار", "300 log", "300 مسكن", "1000 log", "1000 مسكن", "moussa", "موسى", "5 juillet", "5 جويلية", "el akabi", "العقيبة", "haddada", "الحدادة", "ouled aïssa", "ouled aissa", "أولاد عيسى", "kotama", "كتامة", "jijel", "جيجل"]),
+            (4, "العوانة", ["el aouana", "العوانة", "kissir", "كيسير", "aftis", "أفتيس"]),
+            (5, "زيامة منصورية", ["ziama", "زيامة", "mansouriah", "منصورية", "taza", "تاذة"]),
+            (6, "إيراقن / سلمى بن زيادة", ["erraguene", "إيراقن", "selma", "سلمى"]),
         ],
     },
     "SW_KAOUS": {
@@ -52,23 +58,27 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "color": "#6D28D9",
         "bg": "#EDE9FE",
         "border": "#C4B5FD",
+        "base_travel_min": 30,
         "stops": [
-            (1, ["kaous", "قاوس", "beni saber", "بني صابر", "beni ahmed", "بني أحمد"]),
-            (2, ["texenna", "تاكسنة"]),
-            (3, ["djimla", "جيملة"]),
-            (4, ["boudriaa", "بودريعة", "beni yadjis", "بني ياجيس"]),
+            (1, "قاوس (وسط المدينة)", ["kaous", "قاوس"]),
+            (2, "قاوس (بني صابر / بني أحمد)", ["beni saber", "بني صابر", "beni ahmed", "بني أحمد"]),
+            (3, "تاكسنة", ["texenna", "تاكسنة"]),
+            (4, "جيملة", ["djimla", "جيملة"]),
+            (5, "بودريعة بني ياجيس", ["boudriaa", "بودريعة", "beni yadjis", "بني ياجيس"]),
         ],
     },
     "EAST_CHEKFA": {
-        "label": "الشرق (الشقفة / جيمار ← القنار ← سيدي عبد العزيز)",
+        "label": "الشرق (جيمار / الشقفة ← القنار ← سيدي عبد العزيز)",
         "color": "#B45309",
         "bg": "#FEF3C7",
         "border": "#FCD34D",
+        "base_travel_min": 30,
         "stops": [
-            (1, ["chekfa", "الشقفة", "شقفة", "djimmar", "djimar", "جيمار", "حي جيمار"]),
-            (2, ["kennar", "القنار", "nouchfi", "نوشفي", "bordj t'har", "برج الطهر", "bouraoui", "بوراوي"]),
-            (3, ["sidi abdelaziz", "سيدي عبد العزيز"]),
-            (4, ["kheiri", "خيري", "oued adjoul", "واد عجول"]),
+            (1, "حي جيمار (الشقفة)", ["djimmar", "djimar", "جيمار", "حي جيمار"]),
+            (2, "الشقفة (وسط المدينة)", ["chekfa", "الشقفة", "شقفة"]),
+            (3, "القنار نوشفي / برج الطهر", ["kennar", "القنار", "nouchfi", "نوشفي", "bordj t'har", "برج الطهر", "bouraoui", "بوراوي"]),
+            (4, "سيدي عبد العزيز", ["sidi abdelaziz", "سيدي عبد العزيز"]),
+            (5, "خيري واد عجول", ["kheiri", "خيري", "oued adjoul", "واد عجول"]),
         ],
     },
     "SE_ELMILIA": {
@@ -76,18 +86,19 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "color": "#BE123C",
         "bg": "#FFE4E6",
         "border": "#FDA4AF",
+        "base_travel_min": 50,
         "stops": [
-            (1, ["oudjana", "وجانة", "chahna", "الشحنة"]),
-            (2, ["el ancer", "العنصر", "settara", "السطارة"]),
-            (3, ["el milia", "الميلية", "ouled yahia", "أولاد يحيى"]),
-            (4, ["sidi maarouf", "سيدي معروف", "ouled rabah", "أولاد رابح"]),
+            (1, "وجانة / الشحنة", ["oudjana", "وجانة", "chahna", "الشحنة"]),
+            (2, "العنصر / السطارة", ["el ancer", "العنصر", "settara", "السطارة"]),
+            (3, "الميلية", ["el milia", "الميلية", "ouled yahia", "أولاد يحيى"]),
+            (4, "سيدي معروف / أولاد رابح", ["sidi maarouf", "سيدي معروف", "ouled rabah", "أولاد رابح"]),
         ],
     },
 }
 
 
-def classify_order_corridor(order: Dict[str, Any]) -> Tuple[str, int]:
-    """Return (corridor_key, distance_rank_from_taher) for an order."""
+def classify_order_location(order: Dict[str, Any]) -> Tuple[str, int, str]:
+    """Return (corridor_key, distance_rank_from_taher, zone_label) for an order."""
     addr = " ".join([
         str(order.get("Delivery_Address") or ""),
         str(order.get("Client_Address") or ""),
@@ -95,17 +106,23 @@ def classify_order_corridor(order: Dict[str, Any]) -> Tuple[str, int]:
     ]).strip().lower()
 
     if not addr:
-        return ("LOCAL_TAHER", 0)
+        return ("LOCAL_TAHER", 0, "الطاهير وسط المدينة")
 
-    # Check Djimmar / Chekfa / Kaous / West / SE first before generic Taher match
+    # Specific neighborhoods/axes checked before generic Taher match
     check_order = ("EAST_CHEKFA", "SW_KAOUS", "SE_ELMILIA", "WEST_JIJEL", "LOCAL_TAHER")
     for key in check_order:
-        for rank, keywords in CORRIDORS[key]["stops"]:
+        for rank, zone_label, keywords in CORRIDORS[key]["stops"]:
             for kw in keywords:
                 if kw.lower() in addr:
-                    return (key, int(rank))
+                    return (key, int(rank), zone_label)
 
-    return ("LOCAL_TAHER", 99)
+    return ("LOCAL_TAHER", 99, "منطقة غير محددة")
+
+
+def classify_order_corridor(order: Dict[str, Any]) -> Tuple[str, int]:
+    """Backward-compatible helper returning (corridor_key, distance_rank_from_taher)."""
+    c_key, rank, _ = classify_order_location(order)
+    return (c_key, rank)
 
 
 def estimate_item_points(product_name: str, qty: int) -> float:
@@ -191,6 +208,73 @@ def is_order_ready_for_routing(order: Dict[str, Any]) -> bool:
     return True
 
 
+def _finalize_trip(
+    c_key: str,
+    trip_orders: List[Dict[str, Any]],
+    cap: float,
+) -> Dict[str, Any]:
+    """Sort stops nearest-to-farthest, group same client/neighborhood, compute LIFO load order & duration."""
+    c_info = CORRIDORS.get(c_key, CORRIDORS["LOCAL_TAHER"])
+    trip_orders.sort(key=lambda x: (0 if x.get("_is_topup") else 1, x["_dist_rank"], x["_zone_label"], x["_prio"]))
+
+    # Group orders by same client OR same neighborhood zone label into logical stops
+    group_key_to_stop: Dict[str, int] = {}
+    group_counts: Dict[str, int] = {}
+    for item in trip_orders:
+        cid = int(item.get("Client_ID") or 0)
+        z_lbl = str(item.get("_zone_label") or "").strip()
+        g_key = f"C:{cid}" if (cid and sum(1 for o in trip_orders if int(o.get("Client_ID") or 0) == cid) > 1) else f"Z:{z_lbl}"
+        if g_key not in group_key_to_stop:
+            group_key_to_stop[g_key] = len(group_key_to_stop) + 1
+        item["_stop_group_key"] = g_key
+        group_counts[g_key] = group_counts.get(g_key, 0) + 1
+
+    unique_stops = len(group_key_to_stop)
+    used_pts = round(sum(float(x["_vol_pts"]) for x in trip_orders), 1)
+    cod_total = 0.0
+    has_urgent = False
+    has_topup = False
+    heavy_bonus_min = 0
+
+    for item in trip_orders:
+        gk = item["_stop_group_key"]
+        item["_stop_seq"] = group_key_to_stop[gk]
+        item["_is_grouped"] = group_counts[gk] > 1
+        item["_load_seq"] = unique_stops - item["_stop_seq"] + 1  # LIFO: farthest stop loaded #1
+        if "[URGENT]" in str(item.get("Delivery_Notes") or ""):
+            has_urgent = True
+        if item.get("_is_topup"):
+            has_topup = True
+        if float(item["_vol_pts"]) >= 2.0:
+            heavy_bonus_min += 5
+        b_type = str(item.get("Bond_Type") or "").upper()
+        if b_type == "BON_LIVRAISON":
+            tot_ttc = float(item.get("Total_Amount_TTC") or 0.0)
+            paid = float(item.get("Amount_Paid_Total") or item.get("Deposit_Paid") or 0.0)
+            cod_total += max(0.0, tot_ttc - paid)
+
+    base_min = int(c_info.get("base_travel_min") or 30)
+    est_duration_min = base_min + (unique_stops * 10) + heavy_bonus_min
+    fill_pct = min(100, int(round((used_pts / cap) * 100)))
+
+    return {
+        "corridor_key": c_key,
+        "corridor_label": c_info["label"],
+        "color": c_info["color"],
+        "bg": c_info["bg"],
+        "border": c_info["border"],
+        "orders": trip_orders,
+        "unique_stops": unique_stops,
+        "used_pts": used_pts,
+        "capacity_pts": cap,
+        "fill_pct": fill_pct,
+        "est_duration_min": est_duration_min,
+        "cod_total": cod_total,
+        "has_urgent": has_urgent,
+        "has_topup": has_topup,
+    }
+
+
 def build_harbin_routes(
     orders: List[Dict[str, Any]],
     truck_capacity_pts: float = DEFAULT_HARBIN_CAPACITY_PTS,
@@ -198,42 +282,39 @@ def build_harbin_routes(
 ) -> Dict[str, Any]:
     """
     Build up to `max_drivers` optimized Harbin routes departing from Taher Centre Ville.
-
-    Returns dict with:
-      - routes: list of route dicts sorted by urgency & stop count
-      - unassigned_orders: orders that couldn't fit in the current `max_drivers` wave
-      - depot: "الطاهير — وسط المدينة"
+    Applies neighborhood ordering, LIFO load sequencing, and automatic LOCAL_TAHER Top-Up.
     """
     cap = max(2.0, float(truck_capacity_pts or DEFAULT_HARBIN_CAPACITY_PTS))
     ready = [o for o in (orders or []) if is_order_ready_for_routing(o)]
 
-    # Bucket ready orders by road corridor
     buckets: Dict[str, List[Dict[str, Any]]] = {}
     for o in ready:
-        c_key, d_rank = classify_order_corridor(o)
+        c_key, d_rank, z_lbl = classify_order_location(o)
         o_meta = dict(o)
         o_meta["_corridor_key"] = c_key
         o_meta["_dist_rank"] = d_rank
+        o_meta["_zone_label"] = z_lbl
         o_meta["_vol_pts"] = estimate_order_points(o)
         o_meta["_prio"] = _order_priority_tuple(o)
+        o_meta["_is_topup"] = False
         buckets.setdefault(c_key, []).append(o_meta)
 
-    # Sort corridors by highest priority order first, then largest order count
+    # Sort non-local corridors first by highest priority then size; local Taher last so it can top up outgoing Harbins
     corridor_scores = []
     for c_key, items in buckets.items():
         items.sort(key=lambda x: x["_prio"])
+        if c_key == "LOCAL_TAHER":
+            continue
         best_prio = items[0]["_prio"][0]
         corridor_scores.append((best_prio, -len(items), c_key))
     corridor_scores.sort()
 
     routes: List[Dict[str, Any]] = []
     overflow: List[Dict[str, Any]] = []
+    local_pool = list(buckets.get("LOCAL_TAHER", []))
 
     for _, _, c_key in corridor_scores:
-        items = buckets[c_key]
-        c_info = CORRIDORS.get(c_key, CORRIDORS["LOCAL_TAHER"])
-        # Pack items into Harbin trips (best-fit greedy in priority order)
-        remaining = list(items)
+        remaining = list(buckets[c_key])
         while remaining:
             trip_orders: List[Dict[str, Any]] = []
             used_pts = 0.0
@@ -251,35 +332,39 @@ def build_harbin_routes(
                 overflow.extend(trip_orders)
                 continue
 
-            # Delivery order: nearest to Taher first; LIFO loading order is the reverse
-            trip_orders.sort(key=lambda x: (x["_dist_rank"], x["_prio"]))
-            cod_total = 0.0
-            has_urgent = False
-            for idx, item in enumerate(trip_orders, start=1):
-                item["_stop_seq"] = idx
-                item["_load_seq"] = len(trip_orders) - idx + 1  # LIFO: farthest loaded #1
-                if "[URGENT]" in str(item.get("Delivery_Notes") or ""):
-                    has_urgent = True
-                b_type = str(item.get("Bond_Type") or "").upper()
-                if b_type == "BON_LIVRAISON":
-                    tot_ttc = float(item.get("Total_Amount_TTC") or 0.0)
-                    paid = float(item.get("Amount_Paid_Total") or item.get("Deposit_Paid") or 0.0)
-                    cod_total += max(0.0, tot_ttc - paid)
+            # Automatic Top-Up (تكملة الهاربين) from LOCAL_TAHER if spare capacity remains
+            still_local: List[Dict[str, Any]] = []
+            for loc_item in local_pool:
+                pts = float(loc_item["_vol_pts"])
+                if used_pts + pts <= cap + 0.001:
+                    loc_copy = dict(loc_item)
+                    loc_copy["_is_topup"] = True
+                    loc_copy["_dist_rank"] = 0
+                    trip_orders.append(loc_copy)
+                    used_pts = round(used_pts + pts, 1)
+                else:
+                    still_local.append(loc_item)
+            local_pool = still_local
 
-            fill_pct = min(100, int(round((used_pts / cap) * 100)))
-            routes.append({
-                "corridor_key": c_key,
-                "corridor_label": c_info["label"],
-                "color": c_info["color"],
-                "bg": c_info["bg"],
-                "border": c_info["border"],
-                "orders": trip_orders,
-                "used_pts": used_pts,
-                "capacity_pts": cap,
-                "fill_pct": fill_pct,
-                "cod_total": cod_total,
-                "has_urgent": has_urgent,
-            })
+            routes.append(_finalize_trip(c_key, trip_orders, cap))
+
+    # Any remaining LOCAL_TAHER orders get their own local Harbin trip(s)
+    while local_pool:
+        trip_orders = []
+        used_pts = 0.0
+        skipped = []
+        for item in local_pool:
+            pts = float(item["_vol_pts"])
+            if not trip_orders or used_pts + pts <= cap + 0.001:
+                trip_orders.append(item)
+                used_pts = round(used_pts + pts, 1)
+            else:
+                skipped.append(item)
+        local_pool = skipped
+        if len(routes) >= max(1, int(max_drivers)):
+            overflow.extend(trip_orders)
+            continue
+        routes.append(_finalize_trip("LOCAL_TAHER", trip_orders, cap))
 
     return {
         "depot": "الطاهير — وسط المدينة",

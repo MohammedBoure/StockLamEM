@@ -3,20 +3,25 @@
 ui/widgets/appliance_desks/route_planner_dialog.py
 ==================================================
 Clean dialog showing optimized Harbin delivery routes departing from
-Taher Centre Ville (الطاهير — وسط المدينة) for up to 3 drivers.
-Allows one-click driver assignment for an entire route.
+Taher Centre Ville (الطاهير — وسط المدينة) for up to 3 drivers,
+with neighborhood grouping, Top-Up tags, estimated duration, one-click
+driver assignment, and Arabic RTL PDF Route & Loading Sheet export.
 """
 
 from __future__ import annotations
 
+import os
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QTextDocument
+from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QDialog,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -56,9 +61,9 @@ class RoutePlannerDialog(QDialog):
         self.any_assigned = False
 
         self.setObjectName("RoutePlannerDialog")
-        self.setWindowTitle("تنظيم جولات التوصيل — الانطلاق من الطاهير (وسط المدينة)")
+        self.setWindowTitle("تنظيم جولات الهاربين — الانطلاق من الطاهير (وسط المدينة)")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.setMinimumSize(940, 620)
+        self.setMinimumSize(1000, 640)
         self.setStyleSheet(
             "QDialog#RoutePlannerDialog { background:#F8FAFC; }"
             "QLabel { color:#0F172A; }"
@@ -73,7 +78,6 @@ class RoutePlannerDialog(QDialog):
         root.setContentsMargins(16, 14, 16, 14)
         root.setSpacing(12)
 
-        # Header controls
         hdr = QFrame()
         hdr.setStyleSheet(
             "QFrame { background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px; }"
@@ -82,7 +86,7 @@ class RoutePlannerDialog(QDialog):
         h_lay.setContentsMargins(14, 10, 14, 10)
         h_lay.setSpacing(12)
 
-        lbl_title = QLabel("🚚 جولات هاربين المقترحة  •  نقطة الانطلاق : الطاهير (وسط المدينة)")
+        lbl_title = QLabel("🚚 جولات الهاربين المقترحة  •  الانطلاق : الطاهير (وسط المدينة)")
         lbl_title.setStyleSheet("font-size:14px; font-weight:800; color:#0F766E; border:none;")
         h_lay.addWidget(lbl_title, 1)
 
@@ -91,7 +95,7 @@ class RoutePlannerDialog(QDialog):
         self.cmb_cap = QComboBox()
         for pts in (6, 8, 10, 12):
             self.cmb_cap.addItem(f"{pts} نقاط", float(pts))
-        self.cmb_cap.setCurrentIndex(1)  # 8 pts default
+        self.cmb_cap.setCurrentIndex(1)
         self.cmb_cap.currentIndexChanged.connect(self._rebuild_routes)
         h_lay.addWidget(lbl_cap)
         h_lay.addWidget(self.cmb_cap)
@@ -112,7 +116,6 @@ class RoutePlannerDialog(QDialog):
         self.lbl_summary.setStyleSheet("font-size:12px; font-weight:700; color:#475569; padding:0 4px;")
         root.addWidget(self.lbl_summary)
 
-        # Scroll area for route cards
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setStyleSheet("QScrollArea { border:none; background:transparent; }")
@@ -124,7 +127,6 @@ class RoutePlannerDialog(QDialog):
         self.scroll.setWidget(self.cards_host)
         root.addWidget(self.scroll, 1)
 
-        # Footer
         foot = QHBoxLayout()
         foot.addStretch()
         btn_close = QPushButton("إغلاق")
@@ -155,8 +157,8 @@ class RoutePlannerDialog(QDialog):
         overflow = plan["unassigned_orders"]
 
         self.lbl_summary.setText(
-            f"إجمالي الطلبيات الجاهزة للتوصيل : {plan['total_ready']}  •  "
-            f"الجولات المقترحة : {len(routes)}  •  "
+            f"الطلبيات الجاهزة : {plan['total_ready']}  •  "
+            f"جولات الهاربين المقترحة : {len(routes)}  •  "
             f"تنتظر جولة لاحقة : {len(overflow)}"
         )
 
@@ -201,9 +203,8 @@ class RoutePlannerDialog(QDialog):
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(10)
 
-        # Card header
         top = QHBoxLayout()
-        top.setSpacing(10)
+        top.setSpacing(8)
         urg_prefix = "🚨 " if route["has_urgent"] else ""
         lbl_r = QLabel(f"{urg_prefix}الجولة {route_idx} — {route['corridor_label']}")
         lbl_r.setStyleSheet(
@@ -212,12 +213,19 @@ class RoutePlannerDialog(QDialog):
         )
         top.addWidget(lbl_r)
 
+        lbl_meta = QLabel(f"📍 {route['unique_stops']} محطة  •  ⏱ ~{route['est_duration_min']} د")
+        lbl_meta.setStyleSheet(
+            "background:#F1F5F9; color:#334155; border-radius:6px; padding:4px 9px; "
+            "font-size:11.5px; font-weight:800;"
+        )
+        top.addWidget(lbl_meta)
+
         bar = QProgressBar()
         bar.setRange(0, 100)
         bar.setValue(int(route["fill_pct"]))
-        bar.setFormat(f"الهـاربين : {route['used_pts']}/{route['capacity_pts']} نقطة ({route['fill_pct']}%)")
+        bar.setFormat(f"{route['used_pts']}/{route['capacity_pts']} نقطة ({route['fill_pct']}%)")
         bar.setFixedHeight(24)
-        bar.setMinimumWidth(200)
+        bar.setMinimumWidth(155)
         bar.setStyleSheet(
             "QProgressBar { border:1px solid #CBD5E1; border-radius:6px; background:#F1F5F9; "
             "text-align:center; font-size:11px; font-weight:800; color:#0F172A; }"
@@ -235,31 +243,33 @@ class RoutePlannerDialog(QDialog):
             top.addWidget(lbl_cod)
         lay.addLayout(top)
 
-        # Orders table (Delivery order + LIFO load order)
         orders = route["orders"]
-        tbl = QTableWidget(len(orders), 6)
+        tbl = QTableWidget(len(orders), 7)
         tbl.setHorizontalHeaderLabels([
-            "ترتيب التوصيل",
-            "ترتيب التحميل",
+            "المحطة",
+            "التحميل",
+            "الحي / المنطقة",
             "رقم البون",
             "الزبون والهاتف",
-            "العنوان",
-            "الحجم (نقاط)",
+            "العنوان الكامل",
+            "نقاط",
         ])
         tbl.verticalHeader().setVisible(False)
         tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
         tbl.setSelectionBehavior(QAbstractItemView.SelectRows)
-        tbl.setFixedHeight(min(220, 36 + len(orders) * 34))
+        tbl.setFixedHeight(min(240, 36 + len(orders) * 34))
         hh = tbl.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(3, QHeaderView.Stretch)
+        hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(4, QHeaderView.Stretch)
-        hh.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(5, QHeaderView.Stretch)
+        hh.setSectionResizeMode(6, QHeaderView.ResizeToContents)
 
         for r_i, o in enumerate(orders):
-            it_stop = QTableWidgetItem(f"محطة {o['_stop_seq']}")
+            grp_tag = " (مجمّع)" if o.get("_is_grouped") else ""
+            it_stop = QTableWidgetItem(f"محطة {o['_stop_seq']}{grp_tag}")
             it_stop.setTextAlignment(Qt.AlignCenter)
             it_stop.setFont(QFont("Segoe UI", 9, QFont.Bold))
             tbl.setItem(r_i, 0, it_stop)
@@ -270,6 +280,16 @@ class RoutePlannerDialog(QDialog):
             it_load.setFont(QFont("Segoe UI", 9, QFont.Bold))
             tbl.setItem(r_i, 1, it_load)
 
+            z_lbl = str(o.get("_zone_label") or "")
+            if o.get("_is_topup"):
+                z_lbl = f"➕ تكملة: {z_lbl}"
+            it_z = QTableWidgetItem(z_lbl)
+            it_z.setTextAlignment(Qt.AlignCenter)
+            if o.get("_is_topup"):
+                it_z.setForeground(QColor("#0F766E"))
+                it_z.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            tbl.setItem(r_i, 2, it_z)
+
             ord_no = str(o.get("Order_Number") or "")
             is_u = "[URGENT]" in str(o.get("Delivery_Notes") or "")
             it_no = QTableWidgetItem(f"🚨 {ord_no}" if is_u else ord_no)
@@ -277,29 +297,28 @@ class RoutePlannerDialog(QDialog):
             it_no.setFont(QFont("Segoe UI", 9, QFont.Bold))
             if is_u:
                 it_no.setForeground(QColor("#DC2626"))
-            tbl.setItem(r_i, 2, it_no)
+            tbl.setItem(r_i, 3, it_no)
 
             cli = str(o.get("Client_Name") or "")
             tel = str(o.get("Delivery_Phone") or o.get("Client_Phone") or "").strip()
-            tbl.setItem(r_i, 3, QTableWidgetItem(f"{cli} ({tel})" if tel else cli))
-            tbl.setItem(r_i, 4, QTableWidgetItem(str(o.get("Delivery_Address") or "—")))
+            tbl.setItem(r_i, 4, QTableWidgetItem(f"{cli} ({tel})" if tel else cli))
+            tbl.setItem(r_i, 5, QTableWidgetItem(str(o.get("Delivery_Address") or "—")))
 
             it_pts = QTableWidgetItem(f"{o['_vol_pts']}")
             it_pts.setTextAlignment(Qt.AlignCenter)
             it_pts.setFont(QFont("Segoe UI", 9, QFont.Bold))
-            tbl.setItem(r_i, 5, it_pts)
+            tbl.setItem(r_i, 6, it_pts)
 
         lay.addWidget(tbl)
 
-        # Assign driver bar
         bot = QHBoxLayout()
-        bot.setSpacing(10)
-        lbl_hint = QLabel("💡 التحميل بالعكس: #1 يوضع في عمق الشاحنة (الأبعد) حتى يُفرّغ القريب أولاً.")
+        bot.setSpacing(8)
+        lbl_hint = QLabel("💡 #1 يُحمَّل أولاً في عمق الهاربين (الأبعد) • ➕ تكملة = مضافة من الطاهير لاستغلال المساحة الفارغة.")
         lbl_hint.setStyleSheet("font-size:11px; color:#64748B; font-weight:600;")
         bot.addWidget(lbl_hint, 1)
 
         cmb_tr = QComboBox()
-        cmb_tr.setMinimumWidth(210)
+        cmb_tr.setMinimumWidth(195)
         cmb_tr.addItem("— اختر السائق —", None)
         for t in self._transporters:
             tname = str(t.get("Full_Name") or "").strip()
@@ -308,7 +327,20 @@ class RoutePlannerDialog(QDialog):
                 cmb_tr.addItem(f"{tname} ({tphone})" if tphone else tname, t)
         bot.addWidget(cmb_tr)
 
-        btn_assign = QPushButton("اعتماد وتعيين السائق للجولة")
+        btn_pdf = QPushButton("🖨️ ورقة الطريق PDF")
+        btn_pdf.setFixedHeight(34)
+        btn_pdf.setCursor(Qt.PointingHandCursor)
+        btn_pdf.setStyleSheet(
+            "QPushButton { background:#F8FAFC; color:#0F172A; border:1px solid #CBD5E1; "
+            "border-radius:7px; padding:0 12px; font-size:12px; font-weight:700; }"
+            "QPushButton:hover { background:#E2E8F0; }"
+        )
+        btn_pdf.clicked.connect(
+            lambda _=False, idx=route_idx, r=route, c=cmb_tr: self._export_route_pdf(idx, r, c)
+        )
+        bot.addWidget(btn_pdf)
+
+        btn_assign = QPushButton("اعتماد وتعيين السائق")
         btn_assign.setFixedHeight(34)
         btn_assign.setCursor(Qt.PointingHandCursor)
         btn_assign.setStyleSheet(
@@ -323,6 +355,85 @@ class RoutePlannerDialog(QDialog):
         lay.addLayout(bot)
 
         return card
+
+    def _export_route_pdf(self, route_idx: int, route: Dict[str, Any], combo: QComboBox) -> None:
+        sel = combo.currentData()
+        drv_name = str(sel.get("Full_Name") or "").strip() if isinstance(sel, dict) else "غير معيّن"
+        drv_phone = str(sel.get("Phone") or "").strip() if isinstance(sel, dict) else ""
+        default_name = f"Feuille_Route_G{route_idx}_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf"
+        out_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "حفظ ورقة الطريق والتحميل (PDF)",
+            os.path.join(os.path.expanduser("~"), "Desktop", default_name),
+            "PDF Files (*.pdf)",
+        )
+        if not out_path:
+            return
+
+        rows_html = []
+        for o in route["orders"]:
+            ord_no = str(o.get("Order_Number") or "")
+            cli = str(o.get("Client_Name") or "")
+            tel = str(o.get("Delivery_Phone") or o.get("Client_Phone") or "—")
+            addr = str(o.get("Delivery_Address") or "—")
+            zone = str(o.get("_zone_label") or "")
+            b_type = str(o.get("Bond_Type") or "").upper()
+            if b_type == "BON_LIVRAISON":
+                tot_ttc = float(o.get("Total_Amount_TTC") or 0.0)
+                paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
+                rem = max(0.0, tot_ttc - paid)
+                pay_txt = f"PL — تحصيل {format_money(rem)} DA" if rem > 0.01 else "PL (خالص)"
+            else:
+                pay_txt = "PC (خالص)"
+            rows_html.append(
+                f"<tr>"
+                f"<td align='center'>☐</td>"
+                f"<td align='center'><b>محطة {o['_stop_seq']}</b></td>"
+                f"<td align='center'><b>#{o['_load_seq']}</b></td>"
+                f"<td align='center'><b>{ord_no}</b></td>"
+                f"<td>{zone}</td>"
+                f"<td>{cli}<br/>{tel}</td>"
+                f"<td>{addr}</td>"
+                f"<td align='center'>{pay_txt}</td>"
+                f"</tr>"
+            )
+
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+        html = f"""
+        <html dir='rtl'>
+        <body style='font-family: Segoe UI, Arial; font-size: 10pt; color: #0F172A;'>
+          <h2 style='margin:0; color:#0F766E;'>ورقة الطريق والتحميل — الجولة {route_idx}</h2>
+          <p style='margin:4px 0;'>
+            <b>نقطة الانطلاق:</b> الطاهير (وسط المدينة) &nbsp;|&nbsp;
+            <b>المحور:</b> {route['corridor_label']} &nbsp;|&nbsp;
+            <b>التاريخ:</b> {now_str}
+          </p>
+          <p style='margin:4px 0;'>
+            <b>السائق:</b> {drv_name} {f'({drv_phone})' if drv_phone else ''} &nbsp;|&nbsp;
+            <b>الامتلاء:</b> {route['used_pts']}/{route['capacity_pts']} نقطة ({route['fill_pct']}%) &nbsp;|&nbsp;
+            <b>الوقت التقديري:</b> ~{route['est_duration_min']} دقيقة &nbsp;|&nbsp;
+            <b>مجموع تحصيل PL:</b> {format_money(route['cod_total'])} DA
+          </p>
+          <table width='100%' border='1' cellspacing='0' cellpadding='5' style='border-collapse:collapse; margin-top:10px;'>
+            <tr style='background:#E6F4F1;'>
+              <th>تم</th><th>المحطة</th><th>التحميل</th><th>البون</th>
+              <th>الحي / المنطقة</th><th>الزبون والهاتف</th><th>العنوان</th><th>الدفع</th>
+            </tr>
+            {''.join(rows_html)}
+          </table>
+          <p style='margin-top:10px; font-size:9pt; color:#475569;'>
+            * التحميل بالعكس: القطعة رقم <b>#1</b> تُحمَّل أولاً في عمق الهاربين (الأبعد)، وآخر رقم عند الباب (الأقرب للطاهير).
+          </p>
+        </body>
+        </html>
+        """
+        printer = QPrinter(QPrinter.HighResolution)
+        printer.setOutputFormat(QPrinter.PdfFormat)
+        printer.setOutputFileName(out_path)
+        doc = QTextDocument()
+        doc.setHtml(html)
+        doc.print_(printer)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(out_path))
 
     def _assign_route_driver(self, route: Dict[str, Any], combo: QComboBox) -> None:
         sel = combo.currentData()
