@@ -90,7 +90,7 @@ def fetch_order_for_portal(data_manager: Any, order_id: int) -> Optional[Dict[st
             """
             SELECT l.Quantity_Ordered, l.Quantity_Dispatched,
                    COALESCE(p.Product_Name, 'Article') AS Product_Name
-            FROM Sales_Order_Details l
+            FROM Sales_Order_Lines_Theoretical l
             LEFT JOIN Products_Master p ON p.Product_ID = l.Product_ID
             WHERE l.Order_ID = %s
             """,
@@ -100,11 +100,9 @@ def fetch_order_for_portal(data_manager: Any, order_id: int) -> Optional[Dict[st
 
         paid = 0.0
         try:
-            cur.execute(
-                "SELECT COALESCE(SUM(Amount), 0) AS total_paid FROM Bon_Payments WHERE Order_ID = %s",
-                (int(order_id),),
-            )
-            paid = float((cur.fetchone() or {}).get("total_paid") or 0.0)
+            if hasattr(data_manager, "bonds") and hasattr(data_manager.bonds, "get_bon_payments"):
+                pays = data_manager.bonds.get_bon_payments(int(order_id)) or []
+                paid = sum(float(p.get("Amount") or p.get("Amount_Paid") or 0.0) for p in pays)
         except Exception:
             paid = 0.0
         order["Amount_Paid_Total"] = paid
