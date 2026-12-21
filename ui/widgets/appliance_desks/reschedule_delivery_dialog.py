@@ -217,9 +217,21 @@ class RescheduleDeliveryDialog(QDialog):
         self.time_edit.setTime(QTime(10, 0))
         self.time_edit.setMinimumHeight(34)
         self.time_edit.setStyleSheet(INPUT_QSS)
+        self.time_edit.setVisible(False)
+
+        self.btn_time_picker = QPushButton("10:00")
+        self.btn_time_picker.setObjectName("RescheduleHourPickerBtn")
+        self.btn_time_picker.setCursor(Qt.PointingHandCursor)
+        self.btn_time_picker.setMinimumHeight(34)
+        self.btn_time_picker.setStyleSheet(
+            "QPushButton#RescheduleHourPickerBtn { background:#FFFFFF; color:#0F172A; "
+            "border:1.5px solid #CBD5E1; border-radius:6px; font-size:13.5px; font-weight:800; padding:0 12px; }"
+            "QPushButton#RescheduleHourPickerBtn:hover { background:#F0FDFA; border-color:#007572; color:#007572; }"
+        )
+        self.btn_time_picker.clicked.connect(self._open_hour_picker)
 
         dt_lay.addWidget(self.date_edit, 2)
-        dt_lay.addWidget(self.time_edit, 1)
+        dt_lay.addWidget(self.btn_time_picker, 1)
         self.form.addRow(self.lbl_datetime, self.dt_widget)
 
         # --- Transporter (Modifier & Reporter) ---
@@ -356,6 +368,15 @@ class RescheduleDeliveryDialog(QDialog):
             self.btn_mode_modify.setChecked(True)
         self._apply_mode_ui()
 
+    def _open_hour_picker(self) -> None:
+        from ui.widgets.appliance_desks.order_desk_view import DeliveryHourPickerDialog
+        cur_h = self.time_edit.time().hour()
+        dlg = DeliveryHourPickerDialog(selected_hour=cur_h, parent=self)
+        if dlg.exec() == QDialog.Accepted:
+            h = int(dlg.selected_hour)
+            self.time_edit.setTime(QTime(h, 0))
+            self.btn_time_picker.setText(f"{h:02d}:00")
+
     def current_mode(self) -> str:
         if self.btn_mode_reschedule.isChecked():
             return self.MODE_RESCHEDULE
@@ -393,14 +414,19 @@ class RescheduleDeliveryDialog(QDialog):
 
         if is_del:
             self.lbl_datetime.setText(tr("desks.dispatch.delivered_datetime_label"))
+            now_t = QTime.currentTime()
             self.date_edit.setDate(QDate.currentDate())
-            self.time_edit.setTime(QTime.currentTime())
+            self.time_edit.setTime(now_t)
+            if hasattr(self, "btn_time_picker"):
+                self.btn_time_picker.setText(now_t.toString("HH:mm"))
             self.txt_notes.setPlaceholderText(tr("desks.dispatch.delivered_notes_ph"))
             self.btn_confirm.setText(tr("desks.dispatch.delivered_confirm"))
         elif is_res:
             self.lbl_datetime.setText(tr("desks.dispatch.reschedule_datetime_label"))
             self.date_edit.setDate(QDate.currentDate().addDays(2))
             self.time_edit.setTime(QTime(10, 0))
+            if hasattr(self, "btn_time_picker"):
+                self.btn_time_picker.setText("10:00")
             self.txt_notes.setPlaceholderText(tr("desks.dispatch.reschedule_notes_ph"))
             self.btn_confirm.setText(tr("desks.dispatch.reschedule_confirm"))
         else:

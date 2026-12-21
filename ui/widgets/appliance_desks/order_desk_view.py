@@ -2029,7 +2029,7 @@ class OrderDeskWidget(QWidget):
         lbl_tv_title.setStyleSheet("font-size: 12.5px; font-weight: 800; color: #0F172A;")
         tv_hdr.addWidget(lbl_tv_title)
         tv_hdr.addStretch(1)
-        lbl_tv_hint = QLabel("اضغط على المربع لإضافته مباشرة إلى السلة")
+        lbl_tv_hint = QLabel("اضغط لإضافته للسلة • كليك يمين لتغيير الأيقونة أو الصورة")
         lbl_tv_hint.setStyleSheet("font-size: 11px; font-weight: 600; color: #64748B;")
         tv_hdr.addWidget(lbl_tv_hint)
         tv_sec_lay.addLayout(tv_hdr)
@@ -2059,12 +2059,12 @@ class OrderDeskWidget(QWidget):
             }
             QPushButton#BtnOrderWithDelivery, QPushButton#BtnOrderWithoutDelivery {
                 background-color: #FFFFFF;
-                color: #334155;
-                border: 1px solid #CBD5E1;
-                border-radius: 6px;
-                padding: 4px 10px;
-                font-size: 11.5px;
-                font-weight: 700;
+                color: #1E293B;
+                border: 1.5px solid #CBD5E1;
+                border-radius: 8px;
+                padding: 4px 18px;
+                font-size: 13.5px;
+                font-weight: 800;
             }
             QPushButton#BtnOrderWithDelivery:checked, QPushButton#BtnOrderWithoutDelivery:checked {
                 background-color: #007572;
@@ -2078,10 +2078,10 @@ class OrderDeskWidget(QWidget):
 
         lay = QHBoxLayout()
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(6)
+        lay.setSpacing(8)
 
         self.lbl_delivery_bar_title = QLabel(tr("desks.order.delivery_bar_title"))
-        self.lbl_delivery_bar_title.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #334155; border: none; background: transparent;")
+        self.lbl_delivery_bar_title.setStyleSheet("font-size: 13.5px; font-weight: 800; color: #0F172A; border: none; background: transparent;")
         lay.addWidget(self.lbl_delivery_bar_title)
 
         self.delivery_mode_group = QButtonGroup(self)
@@ -2091,19 +2091,18 @@ class OrderDeskWidget(QWidget):
         self.btn_with_delivery.setObjectName("BtnOrderWithDelivery")
         self.btn_with_delivery.setCheckable(True)
         self.btn_with_delivery.setCursor(Qt.PointingHandCursor)
-        self.btn_with_delivery.setFixedHeight(28)
+        self.btn_with_delivery.setFixedHeight(44)
         self.delivery_mode_group.addButton(self.btn_with_delivery, 1)
-        lay.addWidget(self.btn_with_delivery)
+        lay.addWidget(self.btn_with_delivery, 1)
 
         self.btn_without_delivery = QPushButton(tr("desks.order.btn_without_delivery"))
         self.btn_without_delivery.setObjectName("BtnOrderWithoutDelivery")
         self.btn_without_delivery.setCheckable(True)
         self.btn_without_delivery.setChecked(True)
         self.btn_without_delivery.setCursor(Qt.PointingHandCursor)
-        self.btn_without_delivery.setFixedHeight(28)
+        self.btn_without_delivery.setFixedHeight(44)
         self.delivery_mode_group.addButton(self.btn_without_delivery, 0)
-        lay.addWidget(self.btn_without_delivery)
-        lay.addStretch(1)
+        lay.addWidget(self.btn_without_delivery, 1)
         outer.addLayout(lay)
 
         summary_row = QHBoxLayout()
@@ -2113,18 +2112,18 @@ class OrderDeskWidget(QWidget):
         self.lbl_delivery_summary = QLabel("")
         self.lbl_delivery_summary.setWordWrap(True)
         self.lbl_delivery_summary.setStyleSheet(
-            "font-size: 11px; font-weight: 700; color: #0F766E; "
-            "background-color: #CCFBF1; border: 1px solid #99F6E4; "
-            "border-radius: 5px; padding: 2px 8px;"
+            "font-size: 12.5px; font-weight: 700; color: #0F766E; "
+            "background-color: #CCFBF1; border: 1.5px solid #5EEAD4; "
+            "border-radius: 6px; padding: 5px 10px;"
         )
         self.lbl_delivery_summary.setVisible(False)
         summary_row.addWidget(self.lbl_delivery_summary, 1)
 
         self.btn_edit_delivery_details = QPushButton(tr("desks.order.btn_edit_delivery"))
         self.btn_edit_delivery_details.setCursor(Qt.PointingHandCursor)
-        self.btn_edit_delivery_details.setFixedHeight(26)
+        self.btn_edit_delivery_details.setFixedHeight(34)
         self.btn_edit_delivery_details.setStyleSheet(
-            "QPushButton { background: #FFFFFF; color: #0F766E; border: 1px solid #99F6E4; border-radius: 5px; padding: 2px 8px; font-size: 11px; font-weight: 700; }"
+            "QPushButton { background: #FFFFFF; color: #0F766E; border: 1.5px solid #5EEAD4; border-radius: 6px; padding: 2px 12px; font-size: 12px; font-weight: 700; }"
             "QPushButton:hover { background: #F0FDFA; }"
         )
         self.btn_edit_delivery_details.setVisible(False)
@@ -3276,6 +3275,21 @@ class OrderDeskWidget(QWidget):
         except Exception:
             return []
 
+    _TOP_VENTES_ICON_GALLERY = [
+        ("تبريد / مكيف / ثلاجة", "fa5s.snowflake", "#0284C7", "#E0F2FE"),
+        ("مكنسة / شفاط / تهوية", "fa5s.wind", "#0E7471", "#E6F4F1"),
+        ("غسالة / ملابس", "fa5s.tshirt", "#6D28D9", "#F3E8FF"),
+        ("مطبخ / غسالة صحون", "fa5s.utensils", "#B45309", "#FEF3C7"),
+        ("مكواة / تدفئة / فرن", "fa5s.fire", "#DC2626", "#FEE2E2"),
+        ("تلفزيون / شاشة", "fa5s.tv", "#1D4ED8", "#DBEAFE"),
+        ("هاتف / أجهزة ذكية", "fa5s.mobile-alt", "#0F766E", "#CCFBF1"),
+        ("قهوة / أجهزة صغيرة", "fa5s.coffee", "#92400E", "#FEF3C7"),
+        ("كهرباء / إضاءة", "fa5s.bolt", "#CA8A04", "#FEF9C3"),
+        ("منزل / أثاث", "fa5s.home", "#4338CA", "#E0E7FF"),
+        ("مميز / عرض خاص", "fa5s.star", "#B45309", "#FEF3C7"),
+        ("صندوق افتراضي", "fa5s.box-open", "#475569", "#F1F5F9"),
+    ]
+
     @staticmethod
     def _pick_category_icon_style(category: str, name: str):
         hay = f"{category} {name}".lower()
@@ -3291,6 +3305,187 @@ class OrderDeskWidget(QWidget):
             return "fa5s.fire", "#DC2626", "#FEE2E2"
         return "fa5s.box-open", "#0E7471", "#E6F4F1"
 
+    def _top_ventes_settings(self):
+        from PySide6.QtCore import QSettings
+        return QSettings("StockLam", "TopVentesIcons")
+
+    def _get_top_vente_visual(self, product_id: int, category: str, name: str):
+        s = self._top_ventes_settings()
+        img_path = str(s.value(f"prod_{product_id}/image", "") or "").strip()
+        if img_path and os.path.isfile(img_path):
+            return ("image", img_path, "#FFFFFF", "#F8FAFC")
+        icon_name = str(s.value(f"prod_{product_id}/icon", "") or "").strip()
+        if icon_name:
+            fg = str(s.value(f"prod_{product_id}/fg", "#0E7471") or "#0E7471")
+            bg = str(s.value(f"prod_{product_id}/bg", "#E6F4F1") or "#E6F4F1")
+            return ("icon", icon_name, fg, bg)
+        icon_name, fg, bg = self._pick_category_icon_style(category, name)
+        return ("icon", icon_name, fg, bg)
+
+    def _open_top_vente_icon_menu(self, global_pos, prod: Dict[str, Any], slot_idx: int = -1) -> None:
+        from PySide6.QtWidgets import QDialog, QFileDialog, QListWidget, QListWidgetItem, QMenu
+        pid = int(prod.get("Product_ID") or 0)
+        if not pid:
+            return
+        menu = QMenu(self)
+        s = self._top_ventes_settings()
+
+        if slot_idx >= 0:
+            act_swap = menu.addAction("تغيير المنتوج في هذا المربع...")
+            if qta:
+                act_swap.setIcon(qta.icon("fa5s.exchange-alt", color="#0E7471"))
+
+            def _pick_product() -> None:
+                all_prods: List[Dict[str, Any]] = []
+                seen_ids = set()
+                for it in (getattr(self, "_catalog_cache", None) or []):
+                    p_id = int(it.get("Product_ID") or 0)
+                    if p_id and p_id not in seen_ids:
+                        all_prods.append(it)
+                        seen_ids.add(p_id)
+                if self.data_manager and hasattr(self.data_manager, "products"):
+                    try:
+                        for row in (self.data_manager.products.get_all_products() or []):
+                            p_id = int(row.get("Product_ID") or 0)
+                            if p_id and p_id not in seen_ids:
+                                all_prods.append(row)
+                                seen_ids.add(p_id)
+                    except Exception:
+                        pass
+                if not all_prods:
+                    return
+                all_prods.sort(key=lambda x: str(x.get("Product_Name") or "").lower())
+
+                dlg = QDialog(self)
+                dlg.setWindowTitle(f"اختيار المنتوج للمربع رقم {slot_idx + 1}")
+                dlg.setMinimumSize(460, 420)
+                dl = QVBoxLayout(dlg)
+                dl.setContentsMargins(14, 14, 14, 14)
+                dl.setSpacing(8)
+                search = QLineEdit()
+                search.setPlaceholderText("ابحث باسم المنتوج أو المرجع أو الباركود...")
+                search.setFixedHeight(38)
+                dl.addWidget(search)
+                lst = QListWidget()
+                dl.addWidget(lst, 1)
+
+                def _populate(q: str = "") -> None:
+                    ql = q.strip().lower()
+                    lst.clear()
+                    for it in all_prods:
+                        nm = str(it.get("Product_Name") or "").strip()
+                        ref = str(it.get("Primary_Ref") or it.get("Manuf_Cat_No") or "").strip()
+                        bc = str(it.get("Barcode") or "").strip()
+                        if ql and ql not in nm.lower() and ql not in ref.lower() and ql not in bc.lower():
+                            continue
+                        price = float(it.get("Unit_Price_TTC") or it.get("Selling_Price_1") or 0.0)
+                        qty = int(it.get("Available_Theoretical_Qty") or it.get("Physical_Qty") or 0)
+                        li = QListWidgetItem(f"{nm}   •   {format_money(price)} DA   ({qty})")
+                        li.setData(Qt.UserRole, int(it["Product_ID"]))
+                        lst.addItem(li)
+
+                _populate("")
+                search.textChanged.connect(_populate)
+                lst.itemDoubleClicked.connect(lambda _it: dlg.accept())
+                btn_ok = QPushButton("تثبيت في هذا المربع")
+                btn_ok.setFixedHeight(38)
+                btn_ok.setCursor(Qt.PointingHandCursor)
+                btn_ok.setStyleSheet(
+                    "QPushButton { background:#0E7471; color:#FFFFFF; border:none; border-radius:8px; font-weight:800; }"
+                )
+                btn_ok.clicked.connect(dlg.accept)
+                dl.addWidget(btn_ok)
+
+                if dlg.exec() == QDialog.Accepted and lst.currentItem() is not None:
+                    chosen_pid = int(lst.currentItem().data(Qt.UserRole) or 0)
+                    if chosen_pid:
+                        s.setValue(f"slot_{slot_idx}/product_id", chosen_pid)
+                        self._refresh_quick_sale_strip()
+
+            act_swap.triggered.connect(_pick_product)
+            menu.addSeparator()
+
+        icon_sub = menu.addMenu("تغيير الأيقونة")
+
+        for label, icon_name, fg, bg in self._TOP_VENTES_ICON_GALLERY:
+            act = icon_sub.addAction(label)
+            if qta:
+                act.setIcon(qta.icon(icon_name, color=fg))
+            act.triggered.connect(
+                lambda _=False, p=pid, ic=icon_name, f=fg, b=bg: (
+                    s.remove(f"prod_{p}/image"),
+                    s.setValue(f"prod_{p}/icon", ic),
+                    s.setValue(f"prod_{p}/fg", f),
+                    s.setValue(f"prod_{p}/bg", b),
+                    self._refresh_quick_sale_strip(),
+                )
+            )
+
+        act_img = menu.addAction("اختيار صورة مخصصة...")
+        if qta:
+            act_img.setIcon(qta.icon("fa5s.image", color="#0E7471"))
+        def _pick_image() -> None:
+            path, _ = QFileDialog.getOpenFileName(
+                self,
+                "اختيار صورة للمنتج",
+                "",
+                "Images (*.png *.jpg *.jpeg *.webp *.bmp)",
+            )
+            if path:
+                s.setValue(f"prod_{pid}/image", path)
+                self._refresh_quick_sale_strip()
+        act_img.triggered.connect(_pick_image)
+
+        act_price = menu.addAction("تحديد سعر ثابت لهذا المربع...")
+        if qta:
+            act_price.setIcon(qta.icon("fa5s.tag", color="#B45309"))
+
+        def _pick_fixed_price() -> None:
+            from PySide6.QtWidgets import QInputDialog
+            cur_raw = s.value(f"prod_{pid}/fixed_price", None)
+            cur_val = float(cur_raw) if cur_raw not in (None, "", "None") else float(prod.get("Unit_Price_TTC") or prod.get("Selling_Price_1") or 0.0)
+            val, ok = QInputDialog.getInt(
+                self,
+                "تحديد سعر ثابت",
+                f"أدخل السعر الثابت (DA) لـ:\n{str(prod.get('Product_Name') or '')}",
+                int(round(cur_val)),
+                0,
+                100_000_000,
+                100,
+            )
+            if ok:
+                s.setValue(f"prod_{pid}/fixed_price", int(val))
+                self._refresh_quick_sale_strip()
+
+        act_price.triggered.connect(_pick_fixed_price)
+
+        menu.addSeparator()
+        act_reset = menu.addAction("إعادة الضبط للافتراضي")
+        if qta:
+            act_reset.setIcon(qta.icon("fa5s.undo", color="#64748B"))
+        act_reset.triggered.connect(
+            lambda _=False, p=pid, sl=slot_idx: (
+                s.remove(f"prod_{p}"),
+                s.remove(f"slot_{sl}") if sl >= 0 else None,
+                self._refresh_quick_sale_strip(),
+            )
+        )
+        menu.exec(global_pos)
+
+    def _on_top_vente_card_press(self, event, prod: Dict[str, Any], slot_idx: int = -1) -> None:
+        if event.button() == Qt.RightButton:
+            self._open_top_vente_icon_menu(event.globalPosition().toPoint(), prod, slot_idx=slot_idx)
+            return
+        if event.button() == Qt.LeftButton:
+            pid_val = int(prod.get("Product_ID") or 0)
+            raw_fp = self._top_ventes_settings().value(f"prod_{pid_val}/fixed_price", None)
+            if raw_fp not in (None, "", "None"):
+                prod_copy = dict(prod)
+                prod_copy["Unit_Price_TTC"] = float(raw_fp)
+                self._add_product_to_session(self._active_session_id, prod_copy)
+            else:
+                self._add_product_to_session(self._active_session_id, prod)
+
     def _clear_grid_widgets(self, grid: QGridLayout) -> None:
         while grid.count():
             item = grid.takeAt(0)
@@ -3305,38 +3500,75 @@ class OrderDeskWidget(QWidget):
         if not catalog:
             return
 
-        # Top Ventes large visual cards below the catalog table (4 cols × 2 rows)
-        in_stock_by_id = {
+        # Build lookup across full catalog (+ all products DB fallback so pinned items stay visible even at 0 stock)
+        all_by_id = {
             int(it.get("Product_ID")): it
             for it in catalog
-            if it.get("Product_ID") and int(it.get("Available_Theoretical_Qty") or it.get("Physical_Qty") or 0) > 0
+            if it.get("Product_ID")
+        }
+        in_stock_by_id = {
+            pid: it
+            for pid, it in all_by_id.items()
+            if int(it.get("Available_Theoretical_Qty") or it.get("Physical_Qty") or 0) > 0
         }
         top_ids = self._fetch_top_selling_product_ids(limit=12)
-        picks: List[Dict[str, Any]] = []
-        seen = set()
+        s_icons = self._top_ventes_settings()
+
+        auto_picks: List[Dict[str, Any]] = []
+        seen_auto = set()
         for pid in top_ids:
-            if pid in in_stock_by_id and pid not in seen:
-                picks.append(in_stock_by_id[pid])
-                seen.add(pid)
-            if len(picks) >= 8:
+            if pid in in_stock_by_id and pid not in seen_auto:
+                auto_picks.append(in_stock_by_id[pid])
+                seen_auto.add(pid)
+            if len(auto_picks) >= 8:
                 break
-        if len(picks) < 8:
+        if len(auto_picks) < 8:
             for it in catalog:
                 pid = int(it.get("Product_ID") or 0)
-                if pid in in_stock_by_id and pid not in seen:
-                    picks.append(it)
-                    seen.add(pid)
-                if len(picks) >= 8:
+                if pid in in_stock_by_id and pid not in seen_auto:
+                    auto_picks.append(it)
+                    seen_auto.add(pid)
+                if len(auto_picks) >= 8:
                     break
+
+        picks: List[Dict[str, Any]] = []
+        used_pids = set()
+        total_slots = max(len(auto_picks), 8 if any(s_icons.value(f"slot_{k}/product_id", None) for k in range(8)) else 0)
+        for slot_i in range(total_slots):
+            raw_pin = s_icons.value(f"slot_{slot_i}/product_id", None)
+            pinned_pid = int(raw_pin) if raw_pin not in (None, "", "None") else 0
+            if pinned_pid and pinned_pid not in all_by_id and self.data_manager and hasattr(self.data_manager, "products"):
+                try:
+                    for row in (self.data_manager.products.get_all_products() or []):
+                        if int(row.get("Product_ID") or 0) == pinned_pid:
+                            all_by_id[pinned_pid] = row
+                            break
+                except Exception:
+                    pass
+            if pinned_pid and pinned_pid in all_by_id:
+                picks.append(all_by_id[pinned_pid])
+                used_pids.add(pinned_pid)
+            elif slot_i < len(auto_picks):
+                cand = auto_picks[slot_i]
+                if int(cand.get("Product_ID") or 0) in used_pids:
+                    for alt in auto_picks:
+                        if int(alt.get("Product_ID") or 0) not in used_pids:
+                            cand = alt
+                            break
+                picks.append(cand)
+                used_pids.add(int(cand.get("Product_ID") or 0))
 
         self._clear_grid_widgets(self._top_ventes_grid)
         cols = 4
         for idx, prod in enumerate(picks):
+            pid_val = int(prod.get("Product_ID") or 0)
             pname = str(prod.get("Product_Name") or "").strip()
             pcat = str(prod.get("Category_Name") or "").strip()
-            price = float(prod.get("Unit_Price_TTC") or 0.0)
+            raw_fp = s_icons.value(f"prod_{pid_val}/fixed_price", None)
+            has_fixed_price = raw_fp not in (None, "", "None")
+            price = float(raw_fp) if has_fixed_price else float(prod.get("Unit_Price_TTC") or prod.get("Selling_Price_1") or 0.0)
             avail = int(prod.get("Available_Theoretical_Qty") or prod.get("Physical_Qty") or 0)
-            icon_name, fg_col, bg_col = self._pick_category_icon_style(pcat, pname)
+            vis_kind, vis_val, fg_col, bg_col = self._get_top_vente_visual(pid_val, pcat, pname)
 
             card = QFrame()
             card.setObjectName("TopVenteCard")
@@ -3365,22 +3597,34 @@ class OrderDeskWidget(QWidget):
             top_row = QHBoxLayout()
             top_row.setContentsMargins(0, 0, 0, 0)
             ic_lbl = QLabel()
-            ic_lbl.setFixedSize(34, 34)
+            ic_lbl.setFixedSize(36, 36)
             ic_lbl.setAlignment(Qt.AlignCenter)
             ic_lbl.setStyleSheet(
-                f"background-color: {bg_col}; border-radius: 17px; border: none;"
+                f"background-color: {bg_col}; border-radius: 10px; border: none;"
             )
-            if qta:
-                ic_lbl.setPixmap(qta.icon(icon_name, color=fg_col).pixmap(18, 18))
+            if vis_kind == "image":
+                pm = QPixmap(vis_val)
+                if not pm.isNull():
+                    ic_lbl.setPixmap(
+                        pm.scaled(32, 32, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                    )
+            elif qta:
+                ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(19, 19))
             top_row.addWidget(ic_lbl)
             top_row.addStretch(1)
 
             stock_lbl = QLabel(f"{avail}")
             stock_lbl.setAlignment(Qt.AlignCenter)
-            stock_lbl.setStyleSheet(
-                "background-color: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; "
-                "border-radius: 9px; padding: 1px 7px; font-size: 11px; font-weight: 800;"
-            )
+            if avail > 0:
+                stock_lbl.setStyleSheet(
+                    "background-color: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; "
+                    "border-radius: 9px; padding: 1px 7px; font-size: 11px; font-weight: 800;"
+                )
+            else:
+                stock_lbl.setStyleSheet(
+                    "background-color: #FEF2F2; color: #DC2626; border: 1px solid #FCA5A5; "
+                    "border-radius: 9px; padding: 1px 7px; font-size: 11px; font-weight: 800;"
+                )
             top_row.addWidget(stock_lbl)
             cl.addLayout(top_row)
 
@@ -3390,12 +3634,15 @@ class OrderDeskWidget(QWidget):
             name_lbl.setMaximumHeight(32)
             cl.addWidget(name_lbl)
 
-            price_lbl = QLabel(f"{format_money(price)} DA")
-            price_lbl.setStyleSheet("font-size: 12.5px; font-weight: 800; color: #0E7471;")
+            price_txt = f"{format_money(price)} DA  📌" if has_fixed_price else f"{format_money(price)} DA"
+            price_lbl = QLabel(price_txt)
+            price_lbl.setStyleSheet(
+                f"font-size: 12.5px; font-weight: 800; color: {'#B45309' if has_fixed_price else '#0E7471'};"
+            )
             cl.addWidget(price_lbl)
 
             card.mousePressEvent = (
-                lambda _ev, p=prod: self._add_product_to_session(self._active_session_id, p)
+                lambda ev, p=prod, sl=idx: self._on_top_vente_card_press(ev, p, slot_idx=sl)
             )
             self._top_ventes_grid.addWidget(card, idx // cols, idx % cols)
 
@@ -6179,11 +6426,11 @@ class OrderDeliveryDetailsDialog(QDialog):
 
 
 class DeliveryHourPickerDialog(QDialog):
-    """Modal dialog displaying 24 integer hour buttons (0..23) for quick touch/click selection."""
+    """Modal dialog displaying clean hour buttons (07:00..21:00) for fast touch/click selection."""
 
-    def __init__(self, selected_hour: int = 0, parent: Optional[QWidget] = None):
+    def __init__(self, selected_hour: int = 10, parent: Optional[QWidget] = None):
         super().__init__(parent)
-        self.selected_hour = max(0, min(23, int(selected_hour)))
+        self.selected_hour = max(7, min(21, int(selected_hour)))
         self.setObjectName("DeliveryHourPickerDialog")
         self.setModal(True)
         self.setWindowTitle(tr("desks.order.delivery_hour_dlg_title"))
@@ -6191,32 +6438,33 @@ class DeliveryHourPickerDialog(QDialog):
         self.setStyleSheet("QDialog#DeliveryHourPickerDialog { background-color: #FFFFFF; }")
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
+        root.setContentsMargins(18, 16, 18, 16)
         root.setSpacing(10)
 
         grid = QGridLayout()
-        grid.setSpacing(8)
+        grid.setSpacing(10)
         self.hour_buttons: Dict[int, QPushButton] = {}
-        for h in range(24):
-            btn = QPushButton(str(h))
+        hours = list(range(7, 22))
+        for idx, h in enumerate(hours):
+            btn = QPushButton(f"{h:02d}:00")
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setFixedSize(56, 44)
+            btn.setFixedSize(82, 48)
             is_sel = (h == self.selected_hour)
             if is_sel:
                 btn.setStyleSheet(
-                    "QPushButton { background-color: #007572; color: #FFFFFF; border: 1.5px solid #007572; "
-                    "border-radius: 8px; font-size: 14px; font-weight: 800; }"
+                    "QPushButton { background-color: #007572; color: #FFFFFF; border: 2px solid #007572; "
+                    "border-radius: 10px; font-size: 15px; font-weight: 800; }"
                     "QPushButton:hover { background-color: #0F766E; }"
                 )
             else:
                 btn.setStyleSheet(
-                    "QPushButton { background-color: #F8FAFC; color: #0F172A; border: 1px solid #CBD5E1; "
-                    "border-radius: 8px; font-size: 14px; font-weight: 700; }"
+                    "QPushButton { background-color: #F8FAFC; color: #0F172A; border: 1.5px solid #CBD5E1; "
+                    "border-radius: 10px; font-size: 15px; font-weight: 700; }"
                     "QPushButton:hover { background-color: #F0FDFA; border-color: #007572; color: #007572; }"
                 )
             btn.clicked.connect(lambda _chk=False, hr=h: self._pick_hour(hr))
             self.hour_buttons[h] = btn
-            grid.addWidget(btn, h // 6, h % 6)
+            grid.addWidget(btn, idx // 5, idx % 5)
         root.addLayout(grid)
 
     def _pick_hour(self, hour: int) -> None:

@@ -94,9 +94,9 @@ class DispatchDeskWidget(QWidget):
         get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_dispatch_queue()
 
-        # Repeat loud sound reminder every 30s only on basement Sortie Magasin PC
+        # Repeat urgent sound reminder every 15s only on basement Sortie Magasin PC
         self._bring_up_reminder_timer = QTimer(self)
-        self._bring_up_reminder_timer.setInterval(30_000)
+        self._bring_up_reminder_timer.setInterval(15_000)
         self._bring_up_reminder_timer.timeout.connect(self._check_bring_up_reminder)
         self._bring_up_reminder_timer.start()
 
@@ -296,7 +296,12 @@ class DispatchDeskWidget(QWidget):
             "Statut Sortie",
             "Action",
         ])
-        self.table.setStyleSheet(BUREAUX_TABLE_QSS)
+        self.table.setStyleSheet(
+            BUREAUX_TABLE_QSS
+            + "QToolTip { background-color:#FFFFFF; color:#0F172A; "
+            "border:1px solid #CBD5E1; border-radius:6px; padding:6px 10px; "
+            "font-size:12px; font-weight:600; }"
+        )
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(46)
         self.table.horizontalHeader().setFixedHeight(38)
@@ -470,14 +475,32 @@ class DispatchDeskWidget(QWidget):
         return "[MONTER_MAGASIN]" in str(order.get("Delivery_Notes") or "")
 
     @staticmethod
+    def _is_delivery_delivered(order: Dict[str, Any]) -> bool:
+        return "[DÉLIVRÉ]" in str(order.get("Delivery_Notes") or "")
+
+    @staticmethod
+    def _delivered_trace_line(order: Dict[str, Any]) -> str:
+        for ln in reversed(str(order.get("Delivery_Notes") or "").splitlines()):
+            if "[DÉLIVRÉ]" in ln:
+                return ln.strip()
+        return ""
+
+    @staticmethod
     def _play_bring_up_chime() -> None:
         import threading
         def _beep() -> None:
             try:
                 import winsound
-                winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
-                for freq, dur in ((1200, 220), (1600, 260), (1200, 220), (1800, 360)):
+                winsound.MessageBeep(winsound.MB_ICONHAND)
+                for freq, dur in (
+                    (1900, 180),
+                    (1100, 140),
+                    (2100, 180),
+                    (1100, 140),
+                    (2300, 260),
+                ):
                     winsound.Beep(freq, dur)
+                winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
             except Exception:
                 try:
                     from PySide6.QtWidgets import QApplication
@@ -672,10 +695,15 @@ class DispatchDeskWidget(QWidget):
             d_addr = str(order.get("Delivery_Address") or "").strip()
             d_phone = str(order.get("Delivery_Phone") or "").strip()
             d_notes = str(order.get("Delivery_Notes") or "").strip()
+            deliv_bg = "#F1F5F9"
+            deliv_border = "#CBD5E1"
+            deliv_bold = True
             if self._is_bring_up_order(order):
                 deliv_short = tr("desks.dispatch.badge_bring_up")
                 deliv_tip = tr("desks.dispatch.badge_bring_up_tip")
                 deliv_color = "#6D28D9"
+                deliv_bg = "#EDE9FE"
+                deliv_border = "#C4B5FD"
             elif d_mode == "WITH_DELIVERY":
                 payer_lbl = tr("desks.order.delivery_payer_magasin") if d_payer == "MAGASIN" else tr("desks.order.delivery_payer_client")
                 sched_lbl = (
@@ -699,18 +727,68 @@ class DispatchDeskWidget(QWidget):
                 if d_notes:
                     tip_parts.append(d_notes)
                 deliv_tip = "\n".join(tip_parts)
-                deliv_color = "#0E7471"
+                if is_comp and self._is_delivery_delivered(order):
+                    deliv_pill_text = "✓ وصل للزبون"
+                    deliv_color = "#047857"
+                    deliv_bg = "#D1FAE5"
+                    deliv_border = "#6EE7B7"
+                elif is_comp:
+                    deliv_pill_text = "قيد التوصيل"
+                    deliv_color = "#1D4ED8"
+                    deliv_bg = "#DBEAFE"
+                    deliv_border = "#93C5FD"
+                elif d_sched == "ON_CALL":
+                    deliv_pill_text = "⏳ حتى يتصل العميل"
+                    deliv_color = "#B45309"
+                    deliv_bg = "#FEF3C7"
+                    deliv_border = "#FCD34D"
+                else:
+                    deliv_pill_text = "Avec livraison"
+                    deliv_color = "#0F766E"
+                    deliv_bg = "#CCFBF1"
+                    deliv_border = "#5EEAD4"
             else:
                 # Never fall back to Clients.Address when Delivery_Mode != WITH_DELIVERY (Video 5 & 9)
                 deliv_short = tr("desks.dispatch.sans_livraison")
+                deliv_pill_text = deliv_short
                 deliv_tip = tr("desks.dispatch.sans_livraison")
-                deliv_color = "#64748B"
-            it_deliv = QTableWidgetItem(deliv_short)
+                deliv_color = "#DC2626"
+                deliv_bg = "#FEF2F2"
+                deliv_border = "#FCA5A5"
+                deliv_bold = True
+            if self._is_bring_up_order(order):
+                if is_comp and self._is_delivery_delivered(order):
+                    deliv_pill_text = "✓ تم التسليم (المحل)"
+                    deliv_color = "#047857"
+                    deliv_bg = "#D1FAE5"
+                    deliv_border = "#6EE7B7"
+                else:
+                    deliv_pill_text = deliv_short
+            it_deliv = QTableWidgetItem("")
             it_deliv.setTextAlignment(Qt.AlignCenter)
-            it_deliv.setForeground(QColor(deliv_color))
             if deliv_tip:
                 it_deliv.setToolTip(deliv_tip)
             self.table.setItem(row_idx, 6, it_deliv)
+
+            deliv_wrap = QWidget()
+            deliv_wrap.setStyleSheet("background: transparent;")
+            deliv_lay = QHBoxLayout(deliv_wrap)
+            deliv_lay.setContentsMargins(6, 4, 6, 4)
+            deliv_lay.setAlignment(Qt.AlignCenter)
+            lbl_deliv_pill = QLabel(deliv_pill_text)
+            lbl_deliv_pill.setAlignment(Qt.AlignCenter)
+            lbl_deliv_pill.setToolTip(deliv_tip)
+            fw = "800" if deliv_bold else "600"
+            lbl_deliv_pill.setStyleSheet(
+                f"QLabel {{ background:{deliv_bg}; color:{deliv_color}; "
+                f"border:1px solid {deliv_border}; border-radius:10px; "
+                f"padding:3px 9px; font-size:11px; font-weight:{fw}; }}"
+                "QToolTip { background-color:#FFFFFF; color:#0F172A; "
+                "border:1px solid #CBD5E1; border-radius:6px; padding:6px 10px; "
+                "font-size:12px; font-weight:600; }"
+            )
+            deliv_lay.addWidget(lbl_deliv_pill)
+            self.table.setCellWidget(row_idx, 6, deliv_wrap)
 
             transporter_name = str(order.get("Transporter_Name") or "").strip()
             transporter_phone = str(order.get("Transporter_Phone") or "").strip()
@@ -736,8 +814,15 @@ class DispatchDeskWidget(QWidget):
                 exit_no = str(order.get("Exit_Bond_Number") or "")
                 doc_tag = tr("desks.dispatch.doc_bon_rouge") if order.get("Exit_Doc_Type") == "BON_ROUGE" else tr("desks.dispatch.doc_bon_sortie")
                 exit_part = f" ({exit_no})" if exit_no else ""
-                st_text = tr("desks.dispatch.status_completed_fmt", doc_tag=doc_tag, exit_part=exit_part)
-                st_color = "#B91C1C" if order.get("Exit_Doc_Type") == "BON_ROUGE" else "#15803D"
+                if self._is_delivery_delivered(order):
+                    st_text = f"✓ تم التسليم{exit_part}"
+                    st_color = "#047857"
+                elif d_mode == "WITH_DELIVERY":
+                    st_text = f"قيد التوصيل{exit_part}"
+                    st_color = "#1D4ED8"
+                else:
+                    st_text = tr("desks.dispatch.status_completed_fmt", doc_tag=doc_tag, exit_part=exit_part)
+                    st_color = "#B91C1C" if order.get("Exit_Doc_Type") == "BON_ROUGE" else "#15803D"
             else:
                 q_ord_tot = sum(int(ln.get("Quantity_Ordered") or 0) for ln in lines)
                 q_disp_tot = sum(int(ln.get("Quantity_Dispatched") or 0) for ln in lines)
@@ -795,21 +880,35 @@ class DispatchDeskWidget(QWidget):
                 cell_lay.addWidget(btn_resched)
 
                 if is_comp:
-                    btn_deliv_done = QPushButton(tr("desks.dispatch.mode_delivered"))
+                    already_deliv = self._is_delivery_delivered(order)
+                    deliv_trace = self._delivered_trace_line(order)
+                    btn_deliv_done = QPushButton("تم التسليم" if already_deliv else "تأكيد الوصول")
                     btn_deliv_done.setObjectName("BtnDispatchDelivered")
-                    btn_deliv_done.setIcon(qta.icon("fa5s.check-double", color="#047857"))
+                    btn_deliv_done.setIcon(
+                        qta.icon("fa5s.check-double", color="#FFFFFF" if already_deliv else "#047857")
+                    )
                     btn_deliv_done.setIconSize(QSize(13, 13))
                     btn_deliv_done.setFixedHeight(32)
-                    btn_deliv_done.setCursor(Qt.PointingHandCursor)
-                    btn_deliv_done.setToolTip(tr("desks.dispatch.delivered_manual_hint"))
-                    btn_deliv_done.setStyleSheet(
-                        "QPushButton#BtnDispatchDelivered { background:#ECFDF5; color:#047857; "
-                        "border:1px solid #6EE7B7; border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
-                        "QPushButton#BtnDispatchDelivered:hover { background:#D1FAE5; border-color:#059669; }"
-                    )
-                    btn_deliv_done.clicked.connect(
-                        lambda _=False, o=order, comp=is_comp: self._mark_delivery_delivered(o, is_completed=comp)
-                    )
+                    btn_deliv_done.setToolTip(deliv_trace or tr("desks.dispatch.delivered_manual_hint"))
+                    if already_deliv:
+                        btn_deliv_done.setEnabled(False)
+                        btn_deliv_done.setCursor(Qt.ArrowCursor)
+                        btn_deliv_done.setStyleSheet(
+                            "QPushButton#BtnDispatchDelivered { background:#059669; color:#FFFFFF; "
+                            "border:1px solid #047857; border-radius:6px; padding:0 10px; font-size:11px; font-weight:800; }"
+                            "QPushButton#BtnDispatchDelivered:disabled { background:#059669; color:#FFFFFF; "
+                            "border:1px solid #047857; }"
+                        )
+                    else:
+                        btn_deliv_done.setCursor(Qt.PointingHandCursor)
+                        btn_deliv_done.setStyleSheet(
+                            "QPushButton#BtnDispatchDelivered { background:#ECFDF5; color:#047857; "
+                            "border:1px solid #6EE7B7; border-radius:6px; padding:0 10px; font-size:11px; font-weight:700; }"
+                            "QPushButton#BtnDispatchDelivered:hover { background:#D1FAE5; border-color:#059669; }"
+                        )
+                        btn_deliv_done.clicked.connect(
+                            lambda _=False, o=order, comp=is_comp: self._mark_delivery_delivered(o, is_completed=comp)
+                        )
                     cell_lay.addWidget(btn_deliv_done)
 
             btn_open = QPushButton(tr("desks.dispatch.btn_view_pdf") if is_comp else tr("desks.dispatch.btn_scan_bon"))

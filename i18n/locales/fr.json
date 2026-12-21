@@ -4228,7 +4228,7 @@
       "badge_bring_up": "⬆ À monter au magasin",
       "badge_bring_up_tip": "Article léger à monter du sous-sol vers le magasin pour le client",
       "chk_sound_basement": "🔊 Alerte sonore (sous-sol)",
-      "chk_sound_basement_tip": "Active/désactive le bip toutes les 30s sur cet ordinateur uniquement (réglage local par PC)",
+      "chk_sound_basement_tip": "Active/désactive le bip toutes les 15s sur cet ordinateur uniquement (réglage local par PC)",
       "delivered_not_dispatched_err": "Impossible de marquer comme délivré : la marchandise n’a pas encore quitté le magasin."
     },
     "dispatch_scan": {

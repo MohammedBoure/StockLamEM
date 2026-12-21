@@ -179,13 +179,15 @@ class _RecentBadgeDelegate(QStyledItemDelegate):
         "APPROVED_CREDIT_PENDING_DISPATCH": (QColor("#E0F2FE"), QColor("#0369A1"), QColor("#BAE6FD")),
         "APPROVED_LIVRAISON_PENDING_DISPATCH": (QColor("#CCFBF1"), QColor("#0F766E"), QColor("#99F6E4")),
         "VERSEMENT_PC": (QColor("#DCFCE7"), QColor("#15803D"), QColor("#86EFAC")),
-        "PAY_PAID": (QColor("#DCFCE7"), QColor("#15803D"), QColor("#86EFAC")),
-        "PAY_SURPLUS": (QColor("#DBEAFE"), QColor("#1D4ED8"), QColor("#93C5FD")),
-        "PAY_PARTIAL": (QColor("#FEF3C7"), QColor("#B45309"), QColor("#FDE68A")),
-        "PAY_UNPAID": (QColor("#FEE2E2"), QColor("#B91C1C"), QColor("#FCA5A5")),
-        "STOCK_DISPATCHED": (QColor("#CCFBF1"), QColor("#0F766E"), QColor("#99F6E4")),
-        "STOCK_PARTIAL": (QColor("#FEF3C7"), QColor("#B45309"), QColor("#FDE68A")),
-        "STOCK_PENDING": (QColor("#E0F2FE"), QColor("#0369A1"), QColor("#BAE6FD")),
+        "PAY_PAID": (QColor("#BBF7D0"), QColor("#065F46"), QColor("#22C55E")),
+        "PAY_SURPLUS": (QColor("#BFDBFE"), QColor("#1E40AF"), QColor("#3B82F6")),
+        "PAY_PARTIAL": (QColor("#FDE68A"), QColor("#92400E"), QColor("#F59E0B")),
+        "PAY_UNPAID": (QColor("#FECACA"), QColor("#991B1B"), QColor("#EF4444")),
+        "STOCK_DELIVERED": (QColor("#A7F3D0"), QColor("#064E3B"), QColor("#10B981")),
+        "STOCK_IN_DELIVERY": (QColor("#BFDBFE"), QColor("#1E3A8A"), QColor("#3B82F6")),
+        "STOCK_DISPATCHED": (QColor("#99F6E4"), QColor("#115E59"), QColor("#14B8A6")),
+        "STOCK_PARTIAL": (QColor("#FDE68A"), QColor("#92400E"), QColor("#F59E0B")),
+        "STOCK_PENDING": (QColor("#BAE6FD"), QColor("#075985"), QColor("#0EA5E9")),
     }
 
     def _font(self, option: QStyleOptionViewItem) -> QFont:
@@ -2298,14 +2300,24 @@ class CaisseRecentBonsHub(QWidget):
             raw_st = str(bon.get("Status") or "CONFIRMED_PENDING_PAYMENT").upper()
             q_ord = int(bon.get("Qty_Ordered_Total") or sum(int(ln.get("Quantity_Ordered") or 0) for ln in lines))
             q_disp = int(bon.get("Qty_Dispatched_Total") or sum(int(ln.get("Quantity_Dispatched") or 0) for ln in lines))
+            d_notes_str = str(bon.get("Delivery_Notes") or "")
+            d_mode_up = str(bon.get("Delivery_Mode") or "").upper()
+            is_delivered_bon = "[DÉLIVRÉ]" in d_notes_str
             if q_ord > 0 and q_disp >= q_ord:
-                st_lbl = tr("desks.caisse.unified.stock_dispatched")
-                st_code = "STOCK_DISPATCHED"
+                if is_delivered_bon:
+                    st_lbl = "✓ تم التسليم"
+                    st_code = "STOCK_DELIVERED"
+                elif d_mode_up == "WITH_DELIVERY":
+                    st_lbl = "↗ قيد التوصيل"
+                    st_code = "STOCK_IN_DELIVERY"
+                else:
+                    st_lbl = f"✓ {tr('desks.caisse.unified.stock_dispatched')}"
+                    st_code = "STOCK_DISPATCHED"
             elif q_disp > 0 or raw_st == "PARTIALLY_DISPATCHED":
-                st_lbl = tr("desks.caisse.unified.stock_partial", disp=q_disp, tot=q_ord)
+                st_lbl = f"◐ {tr('desks.caisse.unified.stock_partial', disp=q_disp, tot=q_ord)}"
                 st_code = "STOCK_PARTIAL"
             else:
-                st_lbl = tr("desks.caisse.unified.stock_pending")
+                st_lbl = f"⏳ {tr('desks.caisse.unified.stock_pending')}"
                 st_code = "STOCK_PENDING"
             it_st = QTableWidgetItem(st_lbl)
             it_st.setData(Qt.UserRole + 1, st_code)
