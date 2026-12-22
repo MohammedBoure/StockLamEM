@@ -331,8 +331,6 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
             <div class='step-hdr'><span class='step-num'>3</span><b>اختر الحي أو المنطقة</b></div>
             <div class='hint' id='quartierHint'>اضغط على أقرب حي إليك</div>
             <div class='chip-grid' id='quartierGrid'></div>
-            <button type='button' class='gps-btn' id='btnGps'>📍 أرسل موقعي الحالي تلقائياً (GPS — اختياري)</button>
-            <div id='gpsStatus' class='hint' style='text-align:center;margin-top:6px;'></div>
             <button type='button' class='toggle-more' id='btnExtraNote'>✏️ أضف علامة أو توضيح (اختياري)</button>
             <input type='text' id='extraNote' class='hidden' placeholder='مثال: بجانب المسجد / العمارة رقم 3...' />
           </div>
@@ -359,7 +357,6 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
         let selectedSlot = "{tmr.isoformat()} 10:00:00";
         let selectedSlotLabel = "غداً صباحاً";
         let selectedUrgent = false;
-        let gpsUrl = "";
 
         const qStep = document.getElementById('quartierStep');
         const qGrid = document.getElementById('quartierGrid');
@@ -367,29 +364,6 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
         const sumAddr = document.getElementById('sumAddr');
         const sumTime = document.getElementById('sumTime');
         const extraNote = document.getElementById('extraNote');
-        const gpsStatus = document.getElementById('gpsStatus');
-
-        document.getElementById('btnGps').addEventListener('click', () => {{
-          if (!navigator.geolocation) {{
-            gpsStatus.textContent = 'الموقع غير مدعوم في هذا المتصفح';
-            return;
-          }}
-          gpsStatus.textContent = 'جاري تحديد موقعك...';
-          navigator.geolocation.getCurrentPosition(
-            (pos) => {{
-              const lat = pos.coords.latitude.toFixed(6);
-              const lng = pos.coords.longitude.toFixed(6);
-              gpsUrl = 'https://maps.google.com/?q=' + lat + ',' + lng;
-              gpsStatus.style.color = '#047857';
-              gpsStatus.textContent = '✓ تم إرفاق موقعك الدقيق للسائق!';
-            }},
-            () => {{
-              gpsStatus.style.color = '#B45309';
-              gpsStatus.textContent = 'لم يتم تفعيل GPS — يكفي اختيار البلدية والحي.';
-            }},
-            {{ enableHighAccuracy: true, timeout: 8000 }}
-          );
-        }});
 
         function updateSummary() {{
           const extra = extraNote.value.trim();
@@ -497,7 +471,6 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
               body: JSON.stringify({{
                 phone_last4: document.getElementById('phoneLast4').value.trim(),
                 delivery_address: finalAddr,
-                gps_url: gpsUrl,
                 scheduled_datetime: selectedUrgent ? '' : selectedSlot,
                 is_urgent: selectedUrgent,
               }})
@@ -560,7 +533,6 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
   .chip-btn:active {{ transform:scale(0.97); }}
   .chip-btn.active {{ background:#CCFBF1; border-color:#0D9488; color:#0F766E; box-shadow:0 0 0 2px rgba(13,148,136,0.18); }}
   .toggle-more {{ width:100%; margin-top:10px; padding:10px; background:#F1F5F9; border:1px dashed #94A3B8; border-radius:10px; color:#334155; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; }}
-  .gps-btn {{ width:100%; margin-top:10px; padding:12px; background:#EFF6FF; border:1.5px solid #93C5FD; border-radius:12px; color:#1D4ED8; font-weight:800; font-size:13.5px; cursor:pointer; font-family:inherit; }}
   .lock-note {{ margin-top:8px; background:#F0FDFA; border:1px solid #99F6E4; color:#0F766E; border-radius:8px; padding:7px 10px; font-size:12px; font-weight:700; text-align:center; }}
   #extraNote {{ margin-top:8px; }}
   .slot-grid {{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }}
@@ -636,7 +608,6 @@ def handle_confirm_delivery(
     # SECURITY: Never let the public web portal replace the registered phone number.
     d_phone = stored_phone or None
     d_addr = str(payload.get("delivery_address") or "").strip()
-    gps_url = str(payload.get("gps_url") or "").strip()
     is_urgent = bool(payload.get("is_urgent"))
     sched_dt = None if is_urgent else (str(payload.get("scheduled_datetime") or "").strip() or None)
 
@@ -652,11 +623,8 @@ def handle_confirm_delivery(
             delivery_phone=d_phone,
             scheduled_datetime=sched_dt,
         )
-        # Lock QR link after 1st confirmation + attach security reminder & optional GPS pin
-        audit_bits = ["[QR_CONFIRMED] — ⚠️ اتصل بالرقم الأصلي قبل الإرسال"]
-        if gps_url.startswith("https://maps.google.com/?q="):
-            audit_bits.append(f"GPS: {gps_url}")
-        audit_line = " | ".join(audit_bits)
+        # Lock QR link after 1st confirmation + attach security reminder
+        audit_line = "[QR_CONFIRMED] — ⚠️ اتصل بالرقم الأصلي قبل الإرسال"
         try:
             with data_manager.db.get_db_connection() as conn:
                 cur = conn.cursor()
