@@ -329,6 +329,24 @@ class DispatchDeskWidget(QWidget):
         header_v.addLayout(f_layout)
         layout.addWidget(header)
 
+        # 1b. Live Notification Banner for Avec livraison / Bring-up / Urgent bons
+        self.delivery_notice_banner = QFrame()
+        self.delivery_notice_banner.setObjectName("DeliveryNoticeBanner")
+        self.delivery_notice_banner.setStyleSheet(
+            "QFrame#DeliveryNoticeBanner { background-color: #FFFBEB; border: 1.5px solid #FCD34D; "
+            "border-left: 4px solid #D97706; border-radius: 8px; }"
+            "QFrame#DeliveryNoticeBanner QLabel { border: none; background: transparent; color: #92400E; }"
+        )
+        dnb_lay = QHBoxLayout(self.delivery_notice_banner)
+        dnb_lay.setContentsMargins(12, 7, 12, 7)
+        dnb_lay.setSpacing(10)
+        self.lbl_delivery_notice = QLabel("")
+        self.lbl_delivery_notice.setWordWrap(True)
+        self.lbl_delivery_notice.setStyleSheet("font-size: 12px; font-weight: 700; color: #92400E;")
+        dnb_lay.addWidget(self.lbl_delivery_notice, 1)
+        self.delivery_notice_banner.setVisible(False)
+        layout.addWidget(self.delivery_notice_banner)
+
         # 2. Bons Table (Pending & Completed)
         self.table = QTableWidget(0, 10)
         self.table.setHorizontalHeaderLabels([
@@ -519,6 +537,26 @@ class DispatchDeskWidget(QWidget):
             self._seen_urgent_ids = set(current_urgent_ids)
             if new_urg and self._is_bring_up_sound_enabled():
                 self._notify_bring_up_orders(new_urg)
+
+        current_delivery_ids = {
+            int(o.get("Order_ID"))
+            for o in self._all_dispatch_orders
+            if (
+                o.get("Order_ID")
+                and not self._is_order_completed(o)
+                and str(o.get("Delivery_Mode") or "").upper() == "WITH_DELIVERY"
+            )
+        }
+        seen_deliv = getattr(self, "_seen_delivery_ids", None)
+        if seen_deliv is None:
+            self._seen_delivery_ids = set(current_delivery_ids)
+        else:
+            new_deliv = current_delivery_ids - seen_deliv
+            self._seen_delivery_ids = set(current_delivery_ids)
+            if new_deliv and self._is_bring_up_sound_enabled():
+                self._notify_bring_up_orders(new_deliv)
+
+        self._update_delivery_notice_banner()
         self._update_filter_counts()
         self._apply_order_filters()
 
@@ -701,6 +739,72 @@ class DispatchDeskWidget(QWidget):
             self._play_bring_up_chime()
 
     @staticmethod
+    def _update_delivery_notice_banner(self) -> None:
+        """Show a live summary note in Sortie Magasin for pending Avec livraison / Bring-up / Urgent bons."""
+        banner = getattr(self, "delivery_notice_banner", None)
+        lbl = getattr(self, "lbl_delivery_notice", None)
+        if banner is None or lbl is None:
+            return
+        pending = [o for o in self._all_dispatch_orders if not self._is_order_completed(o)]
+        deliv_pending = [
+            o for o in pending
+            if str(o.get("Delivery_Mode") or "").upper() == "WITH_DELIVERY"
+        ]
+        bring_up_pending = [o for o in pending if self._is_bring_up_order(o)]
+        urgent_pending = [o for o in pending if self._is_urgent_order(o)]
+        on_call_pending = [
+            o for o in deliv_pending
+            if str(o.get("Delivery_Schedule_Type") or "").upper() == "ON_CALL"
+            and not self._is_client_called_order(o)
+            and not self._is_urgent_order(o)
+        ]
+
+        if not (deliv_pending or bring_up_pending or urgent_pending):
+            banner.setVisible(False)
+            return
+
+        parts = []
+        if deliv_pending:
+            parts.append(f"🚚 توصيل (Avec livraison): {len(deliv_pending)} بانتظار الخروج")
+        if on_call_pending:
+            parts.append(f"⏳ حتى يتصل العميل: {len(on_call_pending)}")
+        if urgent_pending:
+            parts.append(f"🚨 مستعجل: {len(urgent_pending)}")
+        if bring_up_pending:
+            parts.append(f"⬆ للمحل: {len(bring_up_pending)}")
+
+        sample_order = (
+            urgent_pending[0]
+            if urgent_pending
+            else (deliv_pending[0] if deliv_pending else bring_up_pending[0])
+        )
+        o_num = str(sample_order.get("Order_Number") or "").strip()
+        c_name = str(sample_order.get("Client_Name") or "").strip()
+        d_phone = str(sample_order.get("Delivery_Phone") or sample_order.get("Client_Phone") or "").strip()
+        d_addr = str(sample_order.get("Delivery_Address") or "").strip()
+        detail_bits = [b for b in (o_num, c_name, d_phone, d_addr) if b]
+        if detail_bits:
+            parts.append("آخر إشعار: " + " • ".join(detail_bits))
+
+        is_urg = bool(urgent_pending)
+        if is_urg:
+            banner.setStyleSheet(
+                "QFrame#DeliveryNoticeBanner { background-color: #FEF2F2; border: 1.5px solid #FCA5A5; "
+                "border-left: 4px solid #DC2626; border-radius: 8px; }"
+                "QFrame#DeliveryNoticeBanner QLabel { border: none; background: transparent; color: #991B1B; }"
+            )
+            lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #991B1B;")
+        else:
+            banner.setStyleSheet(
+                "QFrame#DeliveryNoticeBanner { background-color: #FFFBEB; border: 1.5px solid #FCD34D; "
+                "border-left: 4px solid #D97706; border-radius: 8px; }"
+                "QFrame#DeliveryNoticeBanner QLabel { border: none; background: transparent; color: #92400E; }"
+            )
+            lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #92400E;")
+
+        lbl.setText("   |   ".join(parts))
+        banner.setVisible(True)
+
     def _is_bring_up_order(order: Dict[str, Any]) -> bool:
         return "[MONTER_MAGASIN]" in str(order.get("Delivery_Notes") or "")
 
@@ -965,16 +1069,11 @@ class DispatchDeskWidget(QWidget):
             d_addr = str(order.get("Delivery_Address") or "").strip()
             d_phone = str(order.get("Delivery_Phone") or "").strip()
             d_notes = str(order.get("Delivery_Notes") or "").strip()
+            is_bring_up = self._is_bring_up_order(order)
             deliv_bg = "#F1F5F9"
             deliv_border = "#CBD5E1"
             deliv_bold = True
-            if self._is_bring_up_order(order):
-                deliv_short = tr("desks.dispatch.badge_bring_up")
-                deliv_tip = tr("desks.dispatch.badge_bring_up_tip")
-                deliv_color = "#6D28D9"
-                deliv_bg = "#EDE9FE"
-                deliv_border = "#C4B5FD"
-            elif d_mode == "WITH_DELIVERY":
+            if d_mode == "WITH_DELIVERY":
                 payer_lbl = tr("desks.order.delivery_payer_magasin") if d_payer == "MAGASIN" else tr("desks.order.delivery_payer_client")
                 sched_lbl = (
                     tr("desks.order.delivery_on_call_short")
@@ -986,6 +1085,8 @@ class DispatchDeskWidget(QWidget):
                     )
                 )
                 parts = [tr("desks.order.btn_with_delivery"), payer_lbl]
+                if is_bring_up:
+                    parts.insert(0, tr("desks.dispatch.badge_bring_up"))
                 if d_addr:
                     parts.append(d_addr)
                 if sched_lbl:
@@ -994,6 +1095,8 @@ class DispatchDeskWidget(QWidget):
                     parts.append(d_phone)
                 deliv_short = " • ".join(p for p in parts if p)
                 tip_parts = list(parts)
+                if is_bring_up:
+                    tip_parts.insert(0, tr("desks.dispatch.badge_bring_up_tip"))
                 if d_notes:
                     tip_parts.append(d_notes)
                 deliv_tip = "\n".join(tip_parts)
@@ -1041,7 +1144,7 @@ class DispatchDeskWidget(QWidget):
                     deliv_bg = "#D1FAE5"
                     deliv_border = "#6EE7B7"
                 elif d_sched == "ON_CALL":
-                    deliv_pill_text = "⏳ حتى يتصل العميل"
+                    deliv_pill_text = "⬆ المحل • حتى يتصل" if is_bring_up else "⏳ حتى يتصل العميل"
                     deliv_color = "#B45309"
                     deliv_bg = "#FEF3C7"
                     deliv_border = "#FCD34D"
@@ -1050,11 +1153,32 @@ class DispatchDeskWidget(QWidget):
                     deliv_color = "#C2410C"
                     deliv_bg = "#FFEDD5"
                     deliv_border = "#FB923C"
+                elif is_bring_up:
+                    deliv_pill_text = f"⬆ المحل • {d_day_label}" if d_day_label else "⬆ المحل • توصيل"
+                    deliv_color = "#6D28D9"
+                    deliv_bg = "#EDE9FE"
+                    deliv_border = "#C4B5FD"
                 else:
                     deliv_pill_text = f"⏰ {d_day_label}" if d_day_label else "Avec livraison"
                     deliv_color = "#0F766E"
                     deliv_bg = "#CCFBF1"
                     deliv_border = "#5EEAD4"
+            elif is_bring_up:
+                deliv_short = tr("desks.dispatch.badge_bring_up")
+                deliv_pill_text = (
+                    "✓ تم التسليم (المحل)"
+                    if (is_comp and self._is_delivery_delivered(order))
+                    else deliv_short
+                )
+                deliv_tip = tr("desks.dispatch.badge_bring_up_tip")
+                if is_comp and self._is_delivery_delivered(order):
+                    deliv_color = "#047857"
+                    deliv_bg = "#D1FAE5"
+                    deliv_border = "#6EE7B7"
+                else:
+                    deliv_color = "#6D28D9"
+                    deliv_bg = "#EDE9FE"
+                    deliv_border = "#C4B5FD"
             else:
                 # Never fall back to Clients.Address when Delivery_Mode != WITH_DELIVERY (Video 5 & 9)
                 deliv_short = tr("desks.dispatch.sans_livraison")
@@ -1064,14 +1188,6 @@ class DispatchDeskWidget(QWidget):
                 deliv_bg = "#FEF2F2"
                 deliv_border = "#FCA5A5"
                 deliv_bold = True
-            if self._is_bring_up_order(order):
-                if is_comp and self._is_delivery_delivered(order):
-                    deliv_pill_text = "✓ تم التسليم (المحل)"
-                    deliv_color = "#047857"
-                    deliv_bg = "#D1FAE5"
-                    deliv_border = "#6EE7B7"
-                else:
-                    deliv_pill_text = deliv_short
             it_deliv = QTableWidgetItem("")
             it_deliv.setTextAlignment(Qt.AlignCenter)
             if deliv_tip:
