@@ -37,8 +37,8 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "default_driver_cost": 600,
         "default_client_fee": 400,
         "stops": [
-            (0, "الطاهير وسط المدينة", ["taher", "الطاهير", "طاهر", "centre ville taher", "بوزعرورة", "bouzaraa"]),
             (1, "الطاهير — دكارة / دكارة الفوق (700 DA)", ["dekkara", "dekara", "دكارة", "دكارة الفوق", "الدكارة"]),
+            (0, "الطاهير وسط المدينة", ["taher", "الطاهير", "طاهر", "centre ville taher", "بوزعرورة", "bouzaraa"]),
         ],
     },
     "WEST_JIJEL": {
