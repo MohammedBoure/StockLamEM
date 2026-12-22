@@ -148,6 +148,7 @@ class RoutePlannerDialog(QDialog):
             ("ready", "الطلبيات الجاهزة", "#0F766E", "#F0FDFA", "#5EEAD4"),
             ("routes", "جولات الهاربين", "#1D4ED8", "#EFF6FF", "#93C5FD"),
             ("pts", "مجموع الحجم", "#6D28D9", "#F5F3FF", "#C4B5FD"),
+            ("drv_total", "مستحقات الناقلين (اليوم)", "#065F46", "#ECFDF5", "#6EE7B7"),
             ("cod", "مجموع تحصيل PL", "#B91C1C", "#FEF2F2", "#FCA5A5"),
             ("overflow", "لجولة لاحقة", "#B45309", "#FFFBEB", "#FCD34D"),
         ):
@@ -271,12 +272,16 @@ class RoutePlannerDialog(QDialog):
         routes = plan["routes"]
         overflow = plan["unassigned_orders"]
 
+        self._route_driver_getters: List[Any] = []
         tot_pts = round(sum(float(r["used_pts"]) for r in routes), 1)
         tot_cod = sum(float(r["cod_total"]) for r in routes)
+        tot_drv = sum(float(r.get("default_driver_cost") or 0.0) for r in routes)
         self._kpi_labels["ready"].setText(f"{plan['total_ready']} طلبية")
         self._kpi_labels["routes"].setText(f"{len(routes)} جولة")
         self._kpi_labels["pts"].setText(f"{tot_pts} نقطة")
-        self._kpi_labels["cod"].setText(f"{format_money(tot_cod)} DA")
+        if "drv_total" in self._kpi_labels:
+            self._kpi_labels["drv_total"].setText(f"\u2066{format_money(tot_drv)} DA\u2069")
+        self._kpi_labels["cod"].setText(f"\u2066{format_money(tot_cod)} DA\u2069")
         self._kpi_labels["overflow"].setText(f"{len(overflow)} طلبية")
 
         if not routes:
@@ -534,6 +539,22 @@ class RoutePlannerDialog(QDialog):
         lbl_settle.setStyleSheet("color:#0F172A; font-size:12px; font-weight:800;")
         pb_outer.addWidget(lbl_settle)
 
+        lbl_auto_formula = QLabel(str(route.get("driver_formula") or ""))
+        lbl_auto_formula.setWordWrap(True)
+        lbl_auto_formula.setStyleSheet("color:#0F766E; font-size:11.5px; font-weight:700;")
+        pb_outer.addWidget(lbl_auto_formula)
+
+        def _current_drv_cost() -> int:
+            return int(spn_drv.value()) + int(spn_extra_km.value()) * 50
+
+        if hasattr(self, "_route_driver_getters"):
+            self._route_driver_getters.append(_current_drv_cost)
+
+        def _update_grand_driver_total() -> None:
+            if "drv_total" in self._kpi_labels and hasattr(self, "_route_driver_getters"):
+                grand = sum(fn() for fn in self._route_driver_getters)
+                self._kpi_labels["drv_total"].setText(f"\u2066{format_money(grand)} DA\u2069")
+
         def _recalc_profit() -> None:
             extra_km = int(spn_extra_km.value())
             extra_surcharge = extra_km * 50  # 50 DA / km anchored on Taher -> Jijel (20 km = 1000 DA)
@@ -569,6 +590,7 @@ class RoutePlannerDialog(QDialog):
             else:
                 lbl_settle.setText("")
                 lbl_settle.setVisible(False)
+            _update_grand_driver_total()
 
         spn_drv.valueChanged.connect(_recalc_profit)
         spn_extra_km.valueChanged.connect(_recalc_profit)

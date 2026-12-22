@@ -107,6 +107,47 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
 }
 
 
+EXTRA_STOP_BONUS_DA = 200
+
+# Real Jijel market tariffs per zone: (driver_course_da, client_fee_da)
+# Anchored on Taher -> Jijel = 1 000 DA, Taher Dekkara = 700 DA, El Ancer = 2 200 DA, El Milia = 3 000 DA
+ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
+    "الطاهير وسط المدينة": (600, 400),
+    "الطاهير — دكارة / دكارة الفوق (700 DA)": (700, 500),
+    "الأمير عبد القادر / تاسوست": (700, 600),
+    "شرق جيجل (المدخل)": (1000, 1000),
+    "وسط/غرب جيجل": (1000, 1000),
+    "العوانة": (1500, 1100),
+    "زيامة منصورية": (2200, 1400),
+    "إيراقن / سلمى بن زيادة": (2800, 1600),
+    "قاوس (بني صابر / بني أحمد)": (900, 700),
+    "تاكسنة": (1300, 900),
+    "جيملة": (1800, 1200),
+    "بودريعة بني ياجيس": (1800, 1200),
+    "حي جيمار (الشقفة)": (900, 700),
+    "الشقفة (وسط المدينة)": (900, 700),
+    "القنار نوشفي / برج الطهر": (1200, 800),
+    "سيدي عبد العزيز": (1500, 1000),
+    "خيري واد عجول": (1500, 1000),
+    "وجانة / الشحنة": (1500, 1000),
+    "العنصر / السطارة": (2200, 1300),
+    "الميلية": (3000, 1500),
+    "سيدي معروف / أولاد رابح": (3500, 1800),
+}
+
+
+def estimate_zone_rates(zone_label: str, corridor_key: str) -> Tuple[int, int]:
+    """Return (driver_course_da, client_fee_da) for a neighborhood zone label."""
+    z = str(zone_label or "").strip()
+    if z in ZONE_TARIFFS:
+        return ZONE_TARIFFS[z]
+    for k, val in ZONE_TARIFFS.items():
+        if k and (k in z or z in k):
+            return val
+    c_info = CORRIDORS.get(corridor_key, CORRIDORS["LOCAL_TAHER"])
+    return (int(c_info.get("default_driver_cost") or 1000), int(c_info.get("default_client_fee") or 700))
+
+
 def classify_order_location(order: Dict[str, Any]) -> Tuple[str, int, str]:
     """Return (corridor_key, distance_rank_from_taher, zone_label) for an order."""
     addr = " ".join([
@@ -271,8 +312,32 @@ def _finalize_trip(
         1 for o in trip_orders if str(o.get("Delivery_Cost_Payer") or "CLIENT").upper() != "MAGASIN"
     )
     store_paid_count = len(trip_orders) - client_paid_count
-    default_driver_cost = int(c_info.get("default_driver_cost") or 1200)
-    default_client_fee = int(c_info.get("default_client_fee") or 800)
+
+    # Automatic zone-based driver payout: farthest stop course + 200 DA per extra stop
+    stop_driver_rates: Dict[str, int] = {}
+    client_fees_total = 0
+    for o in trip_orders:
+        drv_r, cli_r = estimate_zone_rates(o.get("_zone_label") or "", str(o.get("_corridor_key") or c_key))
+        o["_zone_driver_rate"] = drv_r
+        o["_zone_client_rate"] = cli_r
+        gk = str(o.get("_stop_group_key") or "")
+        stop_driver_rates[gk] = max(stop_driver_rates.get(gk, 0), drv_r)
+        if str(o.get("Delivery_Cost_Payer") or "CLIENT").upper() != "MAGASIN":
+            client_fees_total += cli_r
+
+    max_stop_driver = max(stop_driver_rates.values()) if stop_driver_rates else int(c_info.get("default_driver_cost") or 1000)
+    extra_stops = max(0, unique_stops - 1)
+    default_driver_cost = max_stop_driver + (extra_stops * EXTRA_STOP_BONUS_DA)
+    default_client_fee = (
+        int(round(client_fees_total / client_paid_count))
+        if client_paid_count > 0
+        else int(c_info.get("default_client_fee") or 700)
+    )
+    driver_formula = (
+        f"أوتوماتيكي: أبعد محطة {max_stop_driver:,} + {extra_stops} محطة إضافية × {EXTRA_STOP_BONUS_DA} = {default_driver_cost:,} DA".replace(",", " ")
+        if extra_stops > 0
+        else f"أوتوماتيكي: كُورس المحطة {max_stop_driver:,} DA".replace(",", " ")
+    )
 
     return {
         "corridor_key": c_key,
@@ -293,6 +358,9 @@ def _finalize_trip(
         "store_paid_count": store_paid_count,
         "default_driver_cost": default_driver_cost,
         "default_client_fee": default_client_fee,
+        "driver_formula": driver_formula,
+        "extra_stops": extra_stops,
+        "max_stop_driver": max_stop_driver,
     }
 
 
