@@ -92,16 +92,29 @@ def _portal_secret() -> bytes:
     return str(os.getenv("DELIVERY_PORTAL_SECRET") or _DEFAULT_SECRET).encode("utf-8")
 
 
-def make_order_token(order_id: int, order_number: str = "") -> str:
-    """Create a compact URL-safe HMAC-signed token for one order."""
-    payload = f"{int(order_id)}:{str(order_number or '').strip()}"
+def get_order_qr_version(delivery_notes: str) -> int:
+    """Return the active QR version for an order from Delivery_Notes (default 1)."""
+    matches = re.findall(r"\[QR_VER:(\d+)\]", str(delivery_notes or ""))
+    if not matches:
+        return 1
+    try:
+        return max(1, max(int(m) for m in matches))
+    except Exception:
+        return 1
+
+
+def make_order_token(order_id: int, order_number: str = "", version: int = 1) -> str:
+    """Create a compact URL-safe HMAC-signed token for one order (versioned)."""
+    ver = max(1, int(version or 1))
+    base = f"{int(order_id)}:{str(order_number or '').strip()}"
+    payload = base if ver == 1 else f"{base}:v{ver}"
     sig = hmac.new(_portal_secret(), payload.encode("utf-8"), hashlib.sha256).digest()[:12]
     raw = payload.encode("utf-8") + b"|" + sig
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
-def verify_order_token(token: str) -> Optional[Tuple[int, str]]:
-    """Verify token and return (order_id, order_number) or None if invalid/tampered."""
+def verify_order_token_with_version(token: str) -> Optional[Tuple[int, str, int]]:
+    """Verify token and return (order_id, order_number, version) or None if invalid/tampered."""
     try:
         tok = str(token or "").strip()
         if not tok:
@@ -114,10 +127,24 @@ def verify_order_token(token: str) -> Optional[Tuple[int, str]]:
         expected = hmac.new(_portal_secret(), payload_bytes, hashlib.sha256).digest()[:12]
         if not hmac.compare_digest(sig, expected):
             return None
-        oid_s, ord_num = payload_bytes.decode("utf-8").split(":", 1)
-        return (int(oid_s), ord_num)
+        decoded = payload_bytes.decode("utf-8")
+        parts = decoded.split(":")
+        oid = int(parts[0])
+        ver = 1
+        if len(parts) >= 3 and parts[-1].startswith("v") and parts[-1][1:].isdigit():
+            ver = max(1, int(parts[-1][1:]))
+            ord_num = ":".join(parts[1:-1])
+        else:
+            ord_num = ":".join(parts[1:])
+        return (oid, ord_num, ver)
     except Exception:
         return None
+
+
+def verify_order_token(token: str) -> Optional[Tuple[int, str]]:
+    """Verify token and return (order_id, order_number) or None if invalid/tampered."""
+    res = verify_order_token_with_version(token)
+    return (res[0], res[1]) if res else None
 
 
 def _digits_only(s: str) -> str:
@@ -581,6 +608,7 @@ def handle_confirm_delivery(
     data_manager: Any,
     order_id: int,
     payload: Dict[str, Any],
+    token_version: int = 1,
 ) -> Tuple[int, Dict[str, Any]]:
     """Validate phone suffix and apply customer delivery confirmation via BondLifecycleManager."""
     order = fetch_order_for_portal(data_manager, order_id)
@@ -588,6 +616,9 @@ def handle_confirm_delivery(
         return (404, {"success": False, "error": "البون غير موجود / Bon introuvable"})
     st = str(order.get("Status") or "").upper()
     existing_notes = str(order.get("Delivery_Notes") or "")
+    cur_qr_ver = get_order_qr_version(existing_notes)
+    if int(token_version or 1) < cur_qr_ver:
+        return (403, {"success": False, "error": "🔒 تم استبدال هذه الورقة القديمة بنسخة جديدة — يرجى مسح الـ QR الجديد."})
     if st == "CANCELLED" or "[DÉLIVRÉ]" in existing_notes:
         return (400, {"success": False, "error": "هذا البون مكتمل أو ملغى / Action non disponible"})
     if "[QR_REVOKED]" in existing_notes:

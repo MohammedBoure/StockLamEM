@@ -611,7 +611,7 @@ def export_order_bon_to_pdf(
                 import socket
                 from reportlab.graphics.barcode import qr as _rl_qr
                 from reportlab.graphics.shapes import Drawing as _rl_drawing
-                from api.customer_delivery_portal import make_order_token
+                from api.customer_delivery_portal import get_order_qr_version, make_order_token
 
                 try:
                     _s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -621,7 +621,30 @@ def export_order_bon_to_pdf(
                 except Exception:
                     _lan_ip = "127.0.0.1"
                 _port = os.getenv("INVENTORY_MOBILE_API_PORT", "8787")
-                _tok = make_order_token(oid_qr, ord_no_qr)
+
+                # If the bon's QR was revoked (lost paper), automatically issue a new QR version on reprint
+                _raw_notes_qr = str(order_data.get("Delivery_Notes") or "")
+                _qr_ver = get_order_qr_version(_raw_notes_qr)
+                if "[QR_REVOKED]" in _raw_notes_qr and data_manager and hasattr(data_manager, "db"):
+                    _new_ver = _qr_ver + 1
+                    _updated_notes = _raw_notes_qr.replace("[QR_REVOKED]", f"[QR_VER:{_new_ver}] [QR_REPLACED]")
+                    try:
+                        with data_manager.db.get_db_connection() as _conn_qr:
+                            _cur_qr = _conn_qr.cursor()
+                            try:
+                                _cur_qr.execute(
+                                    "UPDATE Sales_Orders_Theoretical SET Delivery_Notes = %s WHERE Order_ID = %s",
+                                    (_updated_notes, oid_qr),
+                                )
+                                _conn_qr.commit()
+                                _qr_ver = _new_ver
+                                order_data["Delivery_Notes"] = _updated_notes
+                            finally:
+                                _cur_qr.close()
+                    except Exception:
+                        pass
+
+                _tok = make_order_token(oid_qr, ord_no_qr, version=_qr_ver)
                 _portal_url = f"http://{_lan_ip}:{_port}/livraison/{_tok}"
 
                 _qr_cw = float(metrics.get("avail_w") or metrics.get("content_w") or 360.0)

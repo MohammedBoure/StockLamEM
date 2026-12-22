@@ -138,11 +138,12 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
             if path.startswith("/livraison/"):
                 from api.customer_delivery_portal import (
                     fetch_order_for_portal,
+                    get_order_qr_version,
                     render_portal_html,
-                    verify_order_token,
+                    verify_order_token_with_version,
                 )
                 tok = path.split("/livraison/", 1)[1].strip("/")
-                parsed_tok = verify_order_token(tok)
+                parsed_tok = verify_order_token_with_version(tok)
                 if not parsed_tok:
                     raw = "<html><body dir='rtl' style='font-family:Arial;padding:30px;text-align:center'><h2>رابط غير صالح / Lien invalide</h2></body></html>".encode("utf-8")
                     self.send_response(HTTPStatus.NOT_FOUND)
@@ -155,6 +156,14 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                 if not order:
                     raw = "<html><body dir='rtl' style='font-family:Arial;padding:30px;text-align:center'><h2>البون غير موجود / Bon introuvable</h2></body></html>".encode("utf-8")
                     self.send_response(HTTPStatus.NOT_FOUND)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+                if parsed_tok[2] < get_order_qr_version(order.get("Delivery_Notes") or ""):
+                    raw = "<html><body dir='rtl' style='font-family:Arial;padding:36px;text-align:center;background:#FEF2F2;color:#991B1B'><h2>🔒 تم إيقاف هذه الورقة القديمة</h2><p>تم إصدار نسخة بديلة بكود QR جديد. يرجى مسح النسخة الجديدة أو الاتصال بالمحل.</p></body></html>".encode("utf-8")
+                    self.send_response(HTTPStatus.FORBIDDEN)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
                     self.send_header("Content-Length", str(len(raw)))
                     self.end_headers()
@@ -360,9 +369,9 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
 
         # 0. Public Customer Delivery Confirmation endpoint (HMAC token + phone last-4 gated)
         if path.startswith("/api/public/delivery/") and path.endswith("/confirm"):
-            from api.customer_delivery_portal import handle_confirm_delivery, verify_order_token
+            from api.customer_delivery_portal import handle_confirm_delivery, verify_order_token_with_version
             tok = path[len("/api/public/delivery/"):-len("/confirm")].strip("/")
-            parsed_tok = verify_order_token(tok)
+            parsed_tok = verify_order_token_with_version(tok)
             if not parsed_tok:
                 self._send_json(HTTPStatus.FORBIDDEN, {"success": False, "error": "Lien invalide / رابط غير صالح"})
                 return
@@ -373,7 +382,9 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                 body = self._read_body()
             except Exception:
                 body = {}
-            status_code, resp = handle_confirm_delivery(self.data_manager, parsed_tok[0], body or {})
+            status_code, resp = handle_confirm_delivery(
+                self.data_manager, parsed_tok[0], body or {}, token_version=parsed_tok[2]
+            )
             self._send_json(status_code, resp)
             return
 
