@@ -375,7 +375,7 @@ class DispatchDeskWidget(QWidget):
             "font-size:12px; font-weight:600; }"
         )
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(46)
+        self.table.verticalHeader().setDefaultSectionSize(52)
         self.table.horizontalHeader().setFixedHeight(38)
         self.table.setShowGrid(True)
         self.table.setAlternatingRowColors(True)
@@ -392,7 +392,7 @@ class DispatchDeskWidget(QWidget):
         hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(6, QHeaderView.Interactive)
-        self.table.setColumnWidth(6, 195)
+        self.table.setColumnWidth(6, 220)
         hdr.setSectionResizeMode(7, QHeaderView.Interactive)
         self.table.setColumnWidth(7, 125)
         hdr.setSectionResizeMode(8, QHeaderView.ResizeToContents)
@@ -1131,42 +1131,49 @@ class DispatchDeskWidget(QWidget):
                 else:
                     d_day_label = d_hhmm
                 if is_comp and self._is_delivery_delivered(order):
-                    deliv_pill_text = "✓ وصل للزبون"
+                    deliv_pill_text = "Avec livraison\n✓ وصل للزبون"
                     deliv_color = "#047857"
                     deliv_bg = "#D1FAE5"
                     deliv_border = "#6EE7B7"
                 elif is_comp:
-                    deliv_pill_text = "قيد التوصيل"
+                    deliv_pill_text = "Avec livraison\nقيد التوصيل"
                     deliv_color = "#1D4ED8"
                     deliv_bg = "#DBEAFE"
                     deliv_border = "#93C5FD"
                 elif self._is_urgent_order(order):
-                    deliv_pill_text = "🚨 مستعجل • الآن"
+                    deliv_pill_text = "Avec livraison\n🚨 مستعجل • الآن"
                     deliv_color = "#B91C1C"
                     deliv_bg = "#FEE2E2"
                     deliv_border = "#F87171"
                 elif self._is_client_called_order(order):
-                    deliv_pill_text = f"✓ جاهز • {d_day_label}" if d_day_label else "✓ جاهز للخروج"
+                    _sub = f"✓ جاهز • {d_day_label}" if d_day_label else "✓ جاهز للخروج"
+                    deliv_pill_text = f"Avec livraison\n{_sub}"
                     deliv_color = "#047857"
                     deliv_bg = "#D1FAE5"
                     deliv_border = "#6EE7B7"
                 elif d_sched == "ON_CALL":
-                    deliv_pill_text = "⬆ المحل • حتى يتصل" if is_bring_up else "⏳ حتى يتصل العميل"
+                    _sub = "⬆ المحل • حتى يتصل" if is_bring_up else "⏳ حتى يتصل العميل"
+                    deliv_pill_text = f"Avec livraison • غير مبرمجة\n{_sub}"
                     deliv_color = "#B45309"
                     deliv_bg = "#FEF3C7"
                     deliv_border = "#FCD34D"
                 elif d_is_overdue and d_day_label:
-                    deliv_pill_text = f"⚠ متأخر {d_day_label}"
+                    deliv_pill_text = f"Avec livraison • مبرمجة\n⚠ متأخر {d_day_label}"
                     deliv_color = "#C2410C"
                     deliv_bg = "#FFEDD5"
                     deliv_border = "#FB923C"
                 elif is_bring_up:
-                    deliv_pill_text = f"⬆ المحل • {d_day_label}" if d_day_label else "⬆ المحل • توصيل"
+                    _sub = f"⬆ المحل • {d_day_label}" if d_day_label else "⬆ المحل • توصيل"
+                    _tag = "مبرمجة" if d_day_label else "غير مبرمجة"
+                    deliv_pill_text = f"Avec livraison • {_tag}\n{_sub}"
                     deliv_color = "#6D28D9"
                     deliv_bg = "#EDE9FE"
                     deliv_border = "#C4B5FD"
                 else:
-                    deliv_pill_text = f"⏰ {d_day_label}" if d_day_label else "Avec livraison"
+                    if d_day_label:
+                        deliv_pill_text = f"Avec livraison • مبرمجة\n⏰ {d_day_label}"
+                    else:
+                        deliv_pill_text = "Avec livraison\nغير مبرمجة"
                     deliv_color = "#0F766E"
                     deliv_bg = "#CCFBF1"
                     deliv_border = "#5EEAD4"
