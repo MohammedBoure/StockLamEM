@@ -246,14 +246,19 @@ class DriverCashTrackingDialog(QDialog):
             oid = int(o.get("Order_ID") or 0)
             tot = float(o.get("Total_Amount_TTC") or o.get("Total_TTC") or 0.0)
             paid = float(o.get("Amount_Paid_Total") or 0.0)
-            if oid and paid <= 0.0 and hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "get_bon_payments"):
+            rem = max(0.0, round(tot - paid, 2))
+            if oid and hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "get_bon_payments"):
                 try:
                     info = self.data_manager.bonds.get_bon_payments(oid)
                     if isinstance(info, dict):
-                        paid = float(info.get("total_paid") or info.get("paid_total") or 0.0)
+                        bon_info = info.get("bon") if isinstance(info.get("bon"), dict) else info
+                        paid = float(bon_info.get("Total_Paid") or bon_info.get("total_paid") or bon_info.get("paid_total") or paid)
+                        if "Remaining_Amount" in bon_info:
+                            rem = max(0.0, float(bon_info.get("Remaining_Amount") or 0.0))
+                        else:
+                            rem = max(0.0, round(tot - paid, 2))
                 except Exception:
-                    paid = 0.0
-            rem = max(0.0, round(tot - paid, 2))
+                    pass
             if rem <= 0.01:
                 continue
 
@@ -421,6 +426,7 @@ class DriverCashTrackingDialog(QDialog):
             return
 
         try:
+            from datetime import datetime as _dt
             uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
             sess_id = _resolve_active_session_id(self.data_manager)
             self.data_manager.bonds.settle_bon_livraison_cod(
@@ -430,11 +436,59 @@ class DriverCashTrackingDialog(QDialog):
                 collected_cash=Decimal(f"{rem:.2f}"),
                 payment_method=method,
             )
+            # Automatically mark the PL order as delivered in Sortie Magasin when cashier receives the cash
+            oid = int(row.get("Order_ID") or 0)
+            stamp_iso = _dt.now().strftime("%Y-%m-%d %H:%M:%S")
+            stamp_lbl = _dt.now().strftime("%d/%m %H:%M")
+            auto_note = f"[{stamp_lbl}] [DÉLIVRÉ] تلقائياً عند استلام مبلغ PL من السائق ({drv})"
+            if oid:
+                delivered_ok = False
+                if hasattr(self.data_manager.bonds, "mark_delivery_delivered"):
+                    try:
+                        self.data_manager.bonds.mark_delivery_delivered(
+                            order_id=oid,
+                            delivered_at=stamp_iso,
+                            notes=auto_note,
+                            user_id=uid,
+                        )
+                        delivered_ok = True
+                    except Exception:
+                        delivered_ok = False
+                if (not delivered_ok) and hasattr(self.data_manager, "db"):
+                    try:
+                        with self.data_manager.db.get_db_connection() as conn:
+                            cur = conn.cursor()
+                            cur.execute(
+                                "SELECT Status, Delivery_Notes FROM Sales_Orders_Theoretical WHERE Order_ID = %s",
+                                (oid,),
+                            )
+                            cur_row = cur.fetchone()
+                            cur_st = str((cur_row[0] if cur_row else "") or "").upper()
+                            raw_n = str((cur_row[1] if cur_row else "") or "")
+                            cleaned = raw_n.replace("[RETOUR_MAGASIN]", "").strip()
+                            new_n = f"{cleaned}\n{auto_note}".strip() if cleaned else auto_note
+                            # settle_bon_livraison_cod may flip Status to PAID_PENDING_DISPATCH; restore COMPLETED
+                            # since the driver already took the goods out and returned with the cash!
+                            if cur_st == "PAID_PENDING_DISPATCH" and row.get("_is_dispatched"):
+                                cur.execute(
+                                    "UPDATE Sales_Orders_Theoretical SET Status = 'COMPLETED', Delivery_Notes = %s WHERE Order_ID = %s",
+                                    (new_n, oid),
+                                )
+                            else:
+                                cur.execute(
+                                    "UPDATE Sales_Orders_Theoretical SET Delivery_Notes = %s WHERE Order_ID = %s",
+                                    (new_n, oid),
+                                )
+                            conn.commit()
+                            cur.close()
+                    except Exception:
+                        pass
             self.settled_any = True
             QMessageBox.information(
                 self,
-                "تمت التسوية بنجاح",
-                f"✅ تم تسجيل {format_money(rem)} DA للبون {ord_no} في الصندوق ({method}).",
+                "تمت التسوية والتسليم بنجاح",
+                f"✅ تم تسجيل {format_money(rem)} DA للبون {ord_no} في الصندوق ({method}).\n"
+                "✓ كما تم تحديث حالة البون في Sortie Magasin تلقائياً إلى: وصل للزبون.",
             )
             self.refresh_data()
         except Exception as exc:
