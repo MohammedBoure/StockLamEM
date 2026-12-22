@@ -239,6 +239,19 @@ class DispatchDeskWidget(QWidget):
         self.btn_route_planner.clicked.connect(self._open_route_planner)
         tools_row.addWidget(self.btn_route_planner)
 
+        self.btn_driver_cash = QPushButton("💰 أموال السائقين PL")
+        self.btn_driver_cash.setObjectName("BtnDispatchDriverCash")
+        self.btn_driver_cash.setCursor(Qt.PointingHandCursor)
+        self.btn_driver_cash.setFixedHeight(30)
+        self.btn_driver_cash.setToolTip("متابعة المبالغ المعلقة عند السائقين لوصولات الدفع عند الاستلام (PL) وتسويتها")
+        self.btn_driver_cash.setStyleSheet(
+            "QPushButton#BtnDispatchDriverCash { background:#FFFBEB; color:#B45309; "
+            "border:1.5px solid #FCD34D; border-radius:6px; padding:0 12px; font-size:11.5px; font-weight:800; }"
+            "QPushButton#BtnDispatchDriverCash:hover { background:#FEF3C7; border-color:#D97706; }"
+        )
+        self.btn_driver_cash.clicked.connect(self._open_driver_cash_dialog)
+        tools_row.addWidget(self.btn_driver_cash)
+
         self.btn_target_pc = QPushButton()
         self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
         self.btn_target_pc.setCursor(Qt.PointingHandCursor)
@@ -743,6 +756,10 @@ class DispatchDeskWidget(QWidget):
         return "[DÉLIVRÉ]" in str(order.get("Delivery_Notes") or "")
 
     @staticmethod
+    def _is_returned_to_shop(order: Dict[str, Any]) -> bool:
+        return "[RETOUR_MAGASIN]" in str(order.get("Delivery_Notes") or "")
+
+    @staticmethod
     def _delivered_trace_line(order: Dict[str, Any]) -> str:
         for ln in reversed(str(order.get("Delivery_Notes") or "").splitlines()):
             if "[DÉLIVRÉ]" in ln:
@@ -1050,6 +1067,11 @@ class DispatchDeskWidget(QWidget):
                     deliv_color = "#047857"
                     deliv_bg = "#D1FAE5"
                     deliv_border = "#6EE7B7"
+                elif self._is_returned_to_shop(order):
+                    deliv_pill_text = "Avec livraison\n↩ عاد للمحل — أعد البرمجة"
+                    deliv_color = "#B45309"
+                    deliv_bg = "#FEF3C7"
+                    deliv_border = "#F59E0B"
                 elif is_comp:
                     deliv_pill_text = "Avec livraison\nقيد التوصيل"
                     deliv_color = "#1D4ED8"
@@ -1243,7 +1265,7 @@ class DispatchDeskWidget(QWidget):
             cell_lay.addWidget(btn_deliv_info)
 
             if order.get("Order_ID"):
-                if not is_comp:
+                if (not is_comp) or self._is_returned_to_shop(order):
                     btn_resched = QPushButton(tr("desks.dispatch.btn_modify"))
                     btn_resched.setObjectName("BtnDispatchReschedule")
                     btn_resched.setIcon(qta.icon("fa5s.edit", color="#1D4ED8"))
@@ -1292,6 +1314,22 @@ class DispatchDeskWidget(QWidget):
                             lambda _=False, o=order, comp=is_comp: self._mark_delivery_delivered(o, is_completed=comp)
                         )
                     cell_lay.addWidget(btn_deliv_done)
+
+                    if not already_deliv and d_mode == "WITH_DELIVERY" and not self._is_returned_to_shop(order):
+                        btn_ret_shop = QPushButton("↩ عاد للمحل")
+                        btn_ret_shop.setObjectName("BtnDispatchReturnShop")
+                        btn_ret_shop.setFixedHeight(32)
+                        btn_ret_shop.setCursor(Qt.PointingHandCursor)
+                        btn_ret_shop.setToolTip("تسجيل عودة السلعة للمحل (لم يرد الزبون / مؤجل) بدون إلغاء البون")
+                        btn_ret_shop.setStyleSheet(
+                            "QPushButton#BtnDispatchReturnShop { background:#FFFBEB; color:#B45309; "
+                            "border:1px solid #FCD34D; border-radius:6px; padding:0 9px; font-size:11px; font-weight:800; }"
+                            "QPushButton#BtnDispatchReturnShop:hover { background:#FEF3C7; border-color:#D97706; }"
+                        )
+                        btn_ret_shop.clicked.connect(
+                            lambda _=False, o=order: self._mark_returned_to_shop(o)
+                        )
+                        cell_lay.addWidget(btn_ret_shop)
 
             btn_open = QPushButton(tr("desks.dispatch.btn_view_pdf") if is_comp else tr("desks.dispatch.btn_scan_bon"))
             btn_open.setIcon(get_duotone_icon("print" if is_comp else "barcode_scan_white", 15))
@@ -1580,6 +1618,70 @@ class DispatchDeskWidget(QWidget):
             self.refresh_dispatch_queue()
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
+
+    def _open_driver_cash_dialog(self) -> None:
+        from ui.widgets.appliance_desks.driver_cash_dialog import DriverCashTrackingDialog
+        dlg = DriverCashTrackingDialog(data_manager=self.data_manager, parent=self)
+        dlg.exec()
+        if getattr(dlg, "settled_any", False):
+            self.refresh_dispatch_queue()
+
+    def _mark_returned_to_shop(self, order: Dict[str, Any]) -> None:
+        """Record that a dispatched WITH_DELIVERY bon came back to the shop without cancelling it."""
+        from datetime import datetime as _dt
+        from PySide6.QtWidgets import QInputDialog
+
+        oid = int(order.get("Order_ID") or 0)
+        ord_no = str(order.get("Order_Number") or f"#{oid}")
+        if not oid or not self.data_manager or not hasattr(self.data_manager, "db"):
+            return
+
+        reasons = [
+            "الزبون لم يرد على الهاتف",
+            "الهاتف مغلق / خارج التغطية",
+            "الزبون طلب تأجيل الموعد",
+            "الزبون غير موجود بالمنزل",
+            "العنوان غير واضح",
+            "سبب آخر",
+        ]
+        reason, ok = QInputDialog.getItem(
+            self,
+            "↩ عاد للمحل — لم يُسلَّم",
+            f"اختر سبب عودة البون {ord_no} للمحل\n(لن يتم إلغاء البون أو إرجاع الستوك — فقط لإعادة البرمجة):",
+            reasons,
+            0,
+            True,
+        )
+        if not ok:
+            return
+        reason = str(reason or "").strip() or "عاد للمحل"
+        stamp = _dt.now().strftime("%d/%m %H:%M")
+        line = f"[{stamp}] [RETOUR_MAGASIN] لم يُسلَّم — {reason}"
+
+        raw_notes = str(order.get("Delivery_Notes") or "")
+        # Clear active ready/urgent markers so it clearly needs rescheduling
+        cleaned = raw_notes.replace("[CLIENT_APPELÉ]", "").replace("[URGENT]", "").strip()
+        new_notes = f"{cleaned}\n{line}".strip() if cleaned else line
+
+        try:
+            with self.data_manager.db.get_db_connection() as conn:
+                cur = conn.cursor()
+                try:
+                    cur.execute(
+                        "UPDATE Sales_Orders_Theoretical SET Delivery_Notes = %s WHERE Order_ID = %s",
+                        (new_notes, oid),
+                    )
+                    conn.commit()
+                finally:
+                    cur.close()
+            QMessageBox.information(
+                self,
+                "تم التسجيل",
+                f"↩ تم تسجيل عودة البون {ord_no} للمحل.\nيمكنك الآن الضغط على «Modifier» لإعادة برمجة موعد التوصيل.",
+            )
+            self.refresh_dispatch_queue()
+        except Exception as exc:
+            QMessageBox.warning(self, tr("common.error"), str(exc))
 
     def _open_route_planner(self) -> None:
         from ui.widgets.appliance_desks.route_planner_dialog import RoutePlannerDialog
