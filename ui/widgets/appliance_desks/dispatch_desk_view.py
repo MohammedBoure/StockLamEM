@@ -357,7 +357,7 @@ class DispatchDeskWidget(QWidget):
             "font-size:12px; font-weight:600; }"
         )
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(58)
+        self.table.verticalHeader().setDefaultSectionSize(68)
         self.table.horizontalHeader().setFixedHeight(38)
         self.table.setShowGrid(True)
         self.table.setAlternatingRowColors(True)
@@ -374,7 +374,7 @@ class DispatchDeskWidget(QWidget):
         hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(6, QHeaderView.Interactive)
-        self.table.setColumnWidth(6, 240)
+        self.table.setColumnWidth(6, 245)
         hdr.setSectionResizeMode(7, QHeaderView.Interactive)
         self.table.setColumnWidth(7, 125)
         hdr.setSectionResizeMode(8, QHeaderView.ResizeToContents)
@@ -1126,22 +1126,50 @@ class DispatchDeskWidget(QWidget):
             deliv_wrap = QWidget()
             deliv_wrap.setStyleSheet("background: transparent;")
             deliv_lay = QHBoxLayout(deliv_wrap)
-            deliv_lay.setContentsMargins(4, 3, 4, 3)
+            deliv_lay.setContentsMargins(6, 4, 6, 4)
             deliv_lay.setAlignment(Qt.AlignCenter)
-            lbl_deliv_pill = QLabel(deliv_pill_text)
-            lbl_deliv_pill.setAlignment(Qt.AlignCenter)
-            lbl_deliv_pill.setToolTip(deliv_tip)
-            fw = "800" if deliv_bold else "600"
-            lbl_deliv_pill.setStyleSheet(
-                f"QLabel {{ background:{deliv_bg}; color:{deliv_color}; "
-                f"border:1.5px solid {deliv_border}; border-radius:11px; "
-                f"padding:5px 12px; font-size:12px; font-weight:{fw}; }}"
+
+            pill_frame = QFrame()
+            pill_frame.setObjectName("DispatchDelivPill")
+            pill_frame.setToolTip(deliv_tip)
+            pill_frame.setStyleSheet(
+                f"QFrame#DispatchDelivPill {{ background:{deliv_bg}; "
+                f"border:1.5px solid {deliv_border}; border-radius:10px; }}"
+                "QFrame#DispatchDelivPill QLabel { border:none; background:transparent; padding:0px; margin:0px; }"
                 "QToolTip { background-color:#FFFFFF; color:#0F172A; "
                 "border:1px solid #CBD5E1; border-radius:6px; padding:6px 10px; "
                 "font-size:12px; font-weight:600; }"
             )
-            deliv_lay.addWidget(lbl_deliv_pill)
+            pill_v = QVBoxLayout(pill_frame)
+            pill_v.setContentsMargins(12, 6, 12, 7)
+            pill_v.setSpacing(3)
+            pill_v.setAlignment(Qt.AlignCenter)
+
+            pill_lines = [ln.strip() for ln in str(deliv_pill_text or "").splitlines() if ln.strip()]
+            if not pill_lines:
+                pill_lines = [""]
+            for li, ln_txt in enumerate(pill_lines):
+                sub_lbl = QLabel(ln_txt)
+                sub_lbl.setAlignment(Qt.AlignCenter)
+                sub_lbl.setMinimumHeight(19)
+                sub_lbl.setToolTip(deliv_tip)
+                if len(pill_lines) == 1:
+                    sub_lbl.setStyleSheet(
+                        f"color:{deliv_color}; font-size:12px; font-weight:800;"
+                    )
+                elif li == 0:
+                    sub_lbl.setStyleSheet(
+                        f"color:{deliv_color}; font-size:11px; font-weight:800;"
+                    )
+                else:
+                    sub_lbl.setStyleSheet(
+                        f"color:{deliv_color}; font-size:11.5px; font-weight:700;"
+                    )
+                pill_v.addWidget(sub_lbl)
+
+            deliv_lay.addWidget(pill_frame)
             self.table.setCellWidget(row_idx, 6, deliv_wrap)
+            self.table.setRowHeight(row_idx, 68)
 
             transporter_name = str(order.get("Transporter_Name") or "").strip()
             transporter_phone = str(order.get("Transporter_Phone") or "").strip()
@@ -1275,7 +1303,7 @@ class DispatchDeskWidget(QWidget):
             cell_lay.addWidget(btn_open)
 
             self.table.setCellWidget(row_idx, 9, cell_w)
-            hint_w = cell_w.sizeHint().width() + 14
+            hint_w = cell_w.sizeHint().width() + 30
             if hint_w > max_action_w:
                 max_action_w = hint_w
 
