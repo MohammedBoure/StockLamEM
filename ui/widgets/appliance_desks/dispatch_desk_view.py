@@ -1635,8 +1635,25 @@ class DispatchDeskWidget(QWidget):
         if not ok:
             return
         reason = str(reason or "").strip() or "عاد للمحل"
+        drv_name = str(order.get("Transporter_Name") or "").strip()
+        attempt_tag = ""
+        if drv_name:
+            reached = QMessageBox.question(
+                self,
+                "أجرة محاولة السائق",
+                f"هل وصل السائق ({drv_name}) إلى عنوان الزبون فعلاً؟\n\n"
+                "• نعم = يُحتسب له تلقائياً +200 DA (محاولة فاشلة) في La Caisse.\n"
+                "• لا (رجع قبل الانطلاق) = 0 DA.",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes,
+            )
+            if reached == QMessageBox.Yes:
+                attempt_tag = f" [ATTEMPT_DUE:200 — {drv_name}]"
+            else:
+                attempt_tag = " [ATTEMPT_ZERO]"
+
         stamp = _dt.now().strftime("%d/%m %H:%M")
-        line = f"[{stamp}] [RETOUR_MAGASIN] لم يُسلَّم — {reason}"
+        line = f"[{stamp}] [RETOUR_MAGASIN] لم يُسلَّم — {reason}{attempt_tag}"
 
         raw_notes = str(order.get("Delivery_Notes") or "")
         # Clear active ready/urgent markers so it clearly needs rescheduling

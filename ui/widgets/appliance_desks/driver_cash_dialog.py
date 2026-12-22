@@ -413,7 +413,8 @@ class DriverCashTrackingDialog(QDialog):
             self.table.setCellWidget(row_idx, 8, wrap)
 
     def _pay_driver_decharge_auto(self) -> None:
-        """Auto-calculate unpaid driver route payout inside La Caisse and record it in Décharge Transport."""
+        """Auto-calculate unpaid driver route payout + failed-attempt fees inside La Caisse and record in Décharge Transport."""
+        import re
         from datetime import datetime as _dt
         from PySide6.QtWidgets import QInputDialog
         from ui.widgets.appliance_desks.taher_route_optimizer import build_harbin_routes
@@ -428,18 +429,37 @@ class DriverCashTrackingDialog(QDialog):
             QMessageBox.warning(self, "خطأ", str(exc))
             return
 
-        # Eligible: WITH_DELIVERY orders assigned to a driver and NOT yet paid ([DRV_PAID:])
+        # 1) Regular unpaid deliveries assigned to a driver
         unpaid_by_driver: Dict[str, List[Dict[str, Any]]] = {}
+        # 2) Unpaid failed-attempt tags [ATTEMPT_DUE:200 — Driver Name]
+        attempts_by_driver: Dict[str, List[Dict[str, Any]]] = {}
+        attempt_re = re.compile(r"\[ATTEMPT_DUE:(\d+)\s*—\s*([^\]]+)\]")
+
         for o in all_orders:
             st = str(o.get("Status") or "").upper()
             notes = str(o.get("Delivery_Notes") or "")
             d_mode = str(o.get("Delivery_Mode") or "").upper()
             drv_name = str(o.get("Transporter_Name") or "").strip()
+
+            for m in attempt_re.finditer(notes):
+                a_amt = int(m.group(1))
+                a_drv = m.group(2).strip()
+                if a_drv and a_amt > 0:
+                    attempts_by_driver.setdefault(a_drv, []).append({
+                        "order": o,
+                        "amount": a_amt,
+                        "raw_tag": m.group(0),
+                    })
+
             if st == "CANCELLED" or d_mode != "WITH_DELIVERY" or not drv_name or "[DRV_PAID:" in notes:
+                continue
+            if "[RETOUR_MAGASIN]" in notes and "[ATTEMPT_DUE:" not in notes:
+                # Returned before dispatch or cancelled attempt -> handled separately / 0 DA
                 continue
             unpaid_by_driver.setdefault(drv_name, []).append(o)
 
-        if not unpaid_by_driver:
+        all_drivers = sorted(set(unpaid_by_driver.keys()) | set(attempts_by_driver.keys()))
+        if not all_drivers:
             QMessageBox.information(
                 self,
                 "لا توجد مستحقات غير مدفوعة",
@@ -447,45 +467,57 @@ class DriverCashTrackingDialog(QDialog):
             )
             return
 
-        # Pre-select filtered driver if active
-        choices = sorted(unpaid_by_driver.keys())
-        default_idx = choices.index(self._selected_driver) if self._selected_driver in choices else 0
+        default_idx = all_drivers.index(self._selected_driver) if self._selected_driver in all_drivers else 0
         drv_name, ok = QInputDialog.getItem(
             self,
             "💸 دفع أجرة السائق (Décharge Transport)",
             "اختر السائق الذي تريد حساب ودفع مستحقاته تلقائياً:",
-            choices,
+            all_drivers,
             default_idx,
             False,
         )
         if not ok or not drv_name:
             return
 
-        drv_orders = unpaid_by_driver[drv_name]
-        # Copy orders with pending-dispatch status ONLY for pricing so already-dispatched/completed
-        # deliveries are included in build_harbin_routes' automatic zone + extra-stop calculation.
-        pricing_copies = []
-        for _o in drv_orders:
-            _cp = dict(_o)
-            _cp["Status"] = "PAID_PENDING_DISPATCH"
-            _cp["Is_Completed"] = False
-            # Strip temporary hold tags so pricing never skips an order the driver actually delivered
-            _cp["Delivery_Notes"] = (
-                str(_cp.get("Delivery_Notes") or "")
-                .replace("[MONTER_MAGASIN]", "")
-                .replace("[DÉLIVRÉ]", "")
-            )
-            _cp["Delivery_Schedule_Type"] = "DATETIME"
-            pricing_copies.append(_cp)
-        plan = build_harbin_routes(pricing_copies, truck_capacity_pts=99.0, max_drivers=10)
-        routes = plan.get("routes") or []
-        auto_total = int(sum(float(r.get("default_driver_cost") or 0.0) for r in routes))
+        drv_orders = [o for o in unpaid_by_driver.get(drv_name, []) if "[RETOUR_MAGASIN]" not in str(o.get("Delivery_Notes") or "")]
+        drv_attempts = attempts_by_driver.get(drv_name, [])
+
+        route_total = 0
+        formulas_list: List[str] = []
+        if drv_orders:
+            pricing_copies = []
+            for _o in drv_orders:
+                _cp = dict(_o)
+                _cp["Status"] = "PAID_PENDING_DISPATCH"
+                _cp["Is_Completed"] = False
+                _cp["Delivery_Notes"] = (
+                    str(_cp.get("Delivery_Notes") or "")
+                    .replace("[MONTER_MAGASIN]", "")
+                    .replace("[DÉLIVRÉ]", "")
+                )
+                _cp["Delivery_Schedule_Type"] = "DATETIME"
+                pricing_copies.append(_cp)
+            plan = build_harbin_routes(pricing_copies, truck_capacity_pts=99.0, max_drivers=10)
+            routes = plan.get("routes") or []
+            route_total = int(sum(float(r.get("default_driver_cost") or 0.0) for r in routes))
+            formulas_list.extend(str(r.get("driver_formula") or "") for r in routes if r.get("driver_formula"))
+
+        attempt_total = sum(int(a["amount"]) for a in drv_attempts)
+        if drv_attempts:
+            formulas_list.append(f"محاولات فاشلة (عاد للمحل): {len(drv_attempts)} × 200 = {attempt_total} DA")
+
+        auto_total = route_total + attempt_total
         if auto_total <= 0:
             auto_total = 600
 
-        ord_nums = [str(o.get("Order_Number") or "") for o in drv_orders if o.get("Order_Number")]
+        ord_nums_set = {
+            str(o.get("Order_Number") or "")
+            for o in (drv_orders + [a["order"] for a in drv_attempts])
+            if o.get("Order_Number")
+        }
+        ord_nums = sorted(ord_nums_set)
         ref_str = ", ".join(ord_nums)[:60]
-        formulas = " | ".join(str(r.get("driver_formula") or "") for r in routes if r.get("driver_formula"))
+        formulas = " | ".join(formulas_list)
 
         final_amount, ok_amt = QInputDialog.getInt(
             self,
@@ -528,6 +560,7 @@ class DriverCashTrackingDialog(QDialog):
             paid_tag = f"[{stamp}] [DRV_PAID:{final_amount} DA — {drv_name}]"
             with self.data_manager.db.get_db_connection() as conn:
                 cur = conn.cursor()
+                # Mark delivered orders as paid
                 for o in drv_orders:
                     oid = int(o.get("Order_ID") or 0)
                     if oid > 0:
@@ -536,6 +569,23 @@ class DriverCashTrackingDialog(QDialog):
                             "SET Delivery_Notes = CONCAT(COALESCE(Delivery_Notes, ''), %s) "
                             "WHERE Order_ID = %s",
                             (f"\n{paid_tag}", oid),
+                        )
+                # Convert [ATTEMPT_DUE:...] -> [ATTEMPT_PAID:...] so it's never paid twice AND tomorrow's driver stays clean
+                for a in drv_attempts:
+                    ao = a["order"]
+                    aoid = int(ao.get("Order_ID") or 0)
+                    if aoid > 0:
+                        cur.execute(
+                            "SELECT Delivery_Notes FROM Sales_Orders_Theoretical WHERE Order_ID = %s",
+                            (aoid,),
+                        )
+                        row_n = cur.fetchone()
+                        cur_n = str((row_n[0] if row_n else "") or "")
+                        paid_att = a["raw_tag"].replace("[ATTEMPT_DUE:", "[ATTEMPT_PAID:")
+                        new_n = cur_n.replace(a["raw_tag"], paid_att)
+                        cur.execute(
+                            "UPDATE Sales_Orders_Theoretical SET Delivery_Notes = %s WHERE Order_ID = %s",
+                            (new_n, aoid),
                         )
                 conn.commit()
                 cur.close()
