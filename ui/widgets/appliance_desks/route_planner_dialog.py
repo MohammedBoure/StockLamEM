@@ -658,31 +658,6 @@ class RoutePlannerDialog(QDialog):
             lambda _=False, r=route, c=cmb_tr: self._assign_route_driver(r, c)
         )
         bot.addWidget(btn_assign)
-
-        btn_pay_drv = QPushButton("💸 دفع السائق (Décharge)")
-        btn_pay_drv.setFixedHeight(34)
-        btn_pay_drv.setCursor(Qt.PointingHandCursor)
-        btn_pay_drv.setToolTip("تسجيل دفع مستحقات السائق أوتوماتيكياً كـ Décharge Transport & Livraison")
-        already_paid = all("[DRV_PAID:" in str(o.get("Delivery_Notes") or "") for o in (route.get("orders") or []))
-        if already_paid and (route.get("orders") or []):
-            btn_pay_drv.setText("✓ تم دفع السائق")
-            btn_pay_drv.setEnabled(False)
-            btn_pay_drv.setStyleSheet(
-                "QPushButton { background:#D1FAE5; color:#065F46; border:1px solid #6EE7B7; "
-                "border-radius:7px; padding:0 12px; font-size:12px; font-weight:800; }"
-            )
-        else:
-            btn_pay_drv.setStyleSheet(
-                "QPushButton { background:#FFFBEB; color:#B45309; border:1.5px solid #F59E0B; "
-                "border-radius:7px; padding:0 12px; font-size:12px; font-weight:800; }"
-                "QPushButton:hover { background:#FEF3C7; border-color:#D97706; }"
-            )
-            btn_pay_drv.clicked.connect(
-                lambda _=False, idx=route_idx, r=route, c=cmb_tr, fn_cost=_current_drv_cost, b=btn_pay_drv: self._pay_driver_decharge(
-                    idx, r, c, fn_cost(), b
-                )
-            )
-        bot.addWidget(btn_pay_drv)
         bot_wrap.addLayout(bot)
         lay.addLayout(bot_wrap)
 
@@ -830,103 +805,6 @@ class RoutePlannerDialog(QDialog):
         doc.setHtml(html)
         doc.print_(printer)
         QDesktopServices.openUrl(QUrl.fromLocalFile(out_path))
-
-    def _pay_driver_decharge(
-        self,
-        route_idx: int,
-        route: Dict[str, Any],
-        cmb_tr: QComboBox,
-        amount_da: int,
-        btn: QPushButton,
-    ) -> None:
-        """Pay the driver automatically via Décharge Transport & Livraison so no manual calculation is needed."""
-        drv = cmb_tr.currentData()
-        if not isinstance(drv, dict):
-            QMessageBox.warning(self, "تنبيه", "اختر السائق أولاً من القائمة قبل دفع مستحقاته.")
-            return
-        if amount_da <= 0:
-            QMessageBox.warning(self, "تنبيه", "مبلغ الجولة يساوي 0 DA.")
-            return
-        if not self.data_manager or not hasattr(self.data_manager, "decharges"):
-            QMessageBox.warning(self, "تنبيه", "نظام Décharges غير متاح حالياً.")
-            return
-
-        drv_name = str(drv.get("Full_Name") or "").strip()
-        ord_nums = [str(o.get("Order_Number") or "") for o in (route.get("orders") or []) if o.get("Order_Number")]
-        ref_str = ", ".join(ord_nums)[:60]
-        formula_str = str(route.get("driver_formula") or "")
-
-        ans = QMessageBox.question(
-            self,
-            "تأكيد دفع مستحقات السائق (Décharge Transport)",
-            f"سيتم إخراج المبلغ التالي تلقائياً من:\n"
-            f"• الصنف: Transport & Livraison (Décharge)\n"
-            f"• السائق: {drv_name}\n"
-            f"• المبلغ: {format_money(amount_da)} DA\n"
-            f"• الجولة: {route_idx} — {route['corridor_label']}\n"
-            f"• الوصولات: {ref_str}\n\n"
-            "هل تريد تأكيد الدفع؟",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.Yes,
-        )
-        if ans != QMessageBox.Yes:
-            return
-
-        try:
-            types = self.data_manager.decharges.get_all_types() or []
-            transport_type = next(
-                (t for t in types if "transport" in str(t.get("Type_Name") or "").lower() or "livraison" in str(t.get("Type_Name") or "").lower()),
-                None,
-            )
-            type_id = int(transport_type["Type_ID"]) if transport_type else 4
-            uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
-            reason = f"أجرة جولة هاربين #{route_idx} — {route['corridor_label']} ({len(ord_nums)} بون)"
-            notes = f"{formula_str} | الوصولات: {ref_str}".strip(" |")
-            res = self.data_manager.decharges.create_decharge(
-                type_id=type_id,
-                payment_method="Cash",
-                amount=float(amount_da),
-                reason=reason,
-                beneficiary=drv_name,
-                reference=ref_str,
-                notes=notes,
-                user_id=uid,
-            )
-            # Mark each order in this route so the same driver is never accidentally paid twice
-            stamp = datetime.now().strftime("%d/%m %H:%M")
-            paid_tag = f"[{stamp}] [DRV_PAID:{amount_da} DA — {drv_name}]"
-            if hasattr(self.data_manager, "db"):
-                with self.data_manager.db.get_db_connection() as conn:
-                    cur = conn.cursor()
-                    for o in (route.get("orders") or []):
-                        oid = int(o.get("Order_ID") or 0)
-                        if oid > 0:
-                            cur.execute(
-                                "UPDATE Sales_Orders_Theoretical "
-                                "SET Delivery_Notes = CONCAT(COALESCE(Delivery_Notes, ''), %s) "
-                                "WHERE Order_ID = %s",
-                                (f"\n{paid_tag}", oid),
-                            )
-                            o["Delivery_Notes"] = f"{o.get('Delivery_Notes') or ''}\n{paid_tag}".strip()
-                    conn.commit()
-                    cur.close()
-
-            btn.setText("✓ تم دفع السائق")
-            btn.setEnabled(False)
-            btn.setStyleSheet(
-                "QPushButton { background:#D1FAE5; color:#065F46; border:1px solid #6EE7B7; "
-                "border-radius:7px; padding:0 12px; font-size:12px; font-weight:800; }"
-            )
-            dech_no = str((res or {}).get("decharge_number") or (res or {}).get("Decharge_ID") or "")
-            QMessageBox.information(
-                self,
-                "تم الدفع وتسجيل الـ Décharge",
-                f"✅ تم دفع {format_money(amount_da)} DA للسائق {drv_name}\n"
-                f"وتسجيلها تلقائياً في Décharge Transport & Livraison"
-                + (f" ({dech_no})" if dech_no else "") + ".",
-            )
-        except Exception as exc:
-            QMessageBox.warning(self, "تعذّر تسجيل الدفع", str(exc))
 
     def _assign_route_driver(self, route: Dict[str, Any], combo: QComboBox) -> None:
         sel = combo.currentData()

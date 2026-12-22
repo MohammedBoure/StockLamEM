@@ -135,6 +135,19 @@ class DriverCashTrackingDialog(QDialog):
         hl.addWidget(lbl_m)
         hl.addWidget(self.cmb_method)
 
+        btn_pay_drv = QPushButton("💸 دفع أجرة السائق (Décharge)")
+        btn_pay_drv.setObjectName("BtnCaissePayDriverDecharge")
+        btn_pay_drv.setFixedHeight(34)
+        btn_pay_drv.setCursor(Qt.PointingHandCursor)
+        btn_pay_drv.setToolTip("حساب ودفع أجرة السائق أوتوماتيكياً من Décharge Transport & Livraison")
+        btn_pay_drv.setStyleSheet(
+            "QPushButton#BtnCaissePayDriverDecharge { background:#FFFBEB; color:#B45309; "
+            "border:1.5px solid #F59E0B; border-radius:8px; padding:0 14px; font-size:12px; font-weight:800; }"
+            "QPushButton#BtnCaissePayDriverDecharge:hover { background:#FEF3C7; border-color:#D97706; }"
+        )
+        btn_pay_drv.clicked.connect(self._pay_driver_decharge_auto)
+        hl.addWidget(btn_pay_drv)
+
         btn_ref = QPushButton("🔄 تحديث")
         btn_ref.setFixedHeight(34)
         btn_ref.setCursor(Qt.PointingHandCursor)
@@ -398,6 +411,132 @@ class DriverCashTrackingDialog(QDialog):
                 btn_settle.setStyleSheet(SLATE_OUTLINE_QSS)
             wl.addWidget(btn_settle)
             self.table.setCellWidget(row_idx, 8, wrap)
+
+    def _pay_driver_decharge_auto(self) -> None:
+        """Auto-calculate unpaid driver route payout inside La Caisse and record it in Décharge Transport."""
+        from datetime import datetime as _dt
+        from PySide6.QtWidgets import QInputDialog
+        from ui.widgets.appliance_desks.taher_route_optimizer import build_harbin_routes
+
+        if not self.data_manager or not hasattr(self.data_manager, "bonds") or not hasattr(self.data_manager, "decharges"):
+            QMessageBox.warning(self, "تنبيه", "نظام الوصولات أو Décharges غير متاح حالياً.")
+            return
+
+        try:
+            all_orders = self.data_manager.bonds.get_dispatch_order_queue(include_completed=True) or []
+        except Exception as exc:
+            QMessageBox.warning(self, "خطأ", str(exc))
+            return
+
+        # Eligible: WITH_DELIVERY orders assigned to a driver and NOT yet paid ([DRV_PAID:])
+        unpaid_by_driver: Dict[str, List[Dict[str, Any]]] = {}
+        for o in all_orders:
+            st = str(o.get("Status") or "").upper()
+            notes = str(o.get("Delivery_Notes") or "")
+            d_mode = str(o.get("Delivery_Mode") or "").upper()
+            drv_name = str(o.get("Transporter_Name") or "").strip()
+            if st == "CANCELLED" or d_mode != "WITH_DELIVERY" or not drv_name or "[DRV_PAID:" in notes:
+                continue
+            unpaid_by_driver.setdefault(drv_name, []).append(o)
+
+        if not unpaid_by_driver:
+            QMessageBox.information(
+                self,
+                "لا توجد مستحقات غير مدفوعة",
+                "✅ كل السائقين الذين لديهم طلبيات معيّنة قد تم دفعهم مسبقاً أو لا توجد طلبيات معيّنة حالياً.",
+            )
+            return
+
+        # Pre-select filtered driver if active
+        choices = sorted(unpaid_by_driver.keys())
+        default_idx = choices.index(self._selected_driver) if self._selected_driver in choices else 0
+        drv_name, ok = QInputDialog.getItem(
+            self,
+            "💸 دفع أجرة السائق (Décharge Transport)",
+            "اختر السائق الذي تريد حساب ودفع مستحقاته تلقائياً:",
+            choices,
+            default_idx,
+            False,
+        )
+        if not ok or not drv_name:
+            return
+
+        drv_orders = unpaid_by_driver[drv_name]
+        plan = build_harbin_routes(drv_orders, truck_capacity_pts=99.0, max_drivers=10)
+        routes = plan.get("routes") or []
+        auto_total = int(sum(float(r.get("default_driver_cost") or 0.0) for r in routes))
+        if auto_total <= 0:
+            auto_total = 600
+
+        ord_nums = [str(o.get("Order_Number") or "") for o in drv_orders if o.get("Order_Number")]
+        ref_str = ", ".join(ord_nums)[:60]
+        formulas = " | ".join(str(r.get("driver_formula") or "") for r in routes if r.get("driver_formula"))
+
+        final_amount, ok_amt = QInputDialog.getInt(
+            self,
+            "تأكيد المبلغ (محسوب تلقائياً)",
+            f"• السائق: {drv_name}\n"
+            f"• الوصولات ({len(ord_nums)}): {ref_str}\n"
+            f"• الحساب الآلي: {formulas}\n\n"
+            "يمكنك تأكيد المبلغ الآلي أو تعديله عند الضرورة (DA):",
+            auto_total,
+            0,
+            200000,
+            100,
+        )
+        if not ok_amt or final_amount <= 0:
+            return
+
+        try:
+            method = self.cmb_method.currentText() or "Cash"
+            types = self.data_manager.decharges.get_all_types() or []
+            transport_type = next(
+                (t for t in types if "transport" in str(t.get("Type_Name") or "").lower() or "livraison" in str(t.get("Type_Name") or "").lower()),
+                None,
+            )
+            type_id = int(transport_type["Type_ID"]) if transport_type else 4
+            uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+            reason = f"أجرة توصيل السائق {drv_name} ({len(ord_nums)} بون)"
+            notes = f"{formulas} | الوصولات: {ref_str}".strip(" |")
+
+            res = self.data_manager.decharges.create_decharge(
+                type_id=type_id,
+                payment_method=method,
+                amount=float(final_amount),
+                reason=reason,
+                beneficiary=drv_name,
+                reference=ref_str,
+                notes=notes,
+                user_id=uid,
+            )
+            stamp = _dt.now().strftime("%d/%m %H:%M")
+            paid_tag = f"[{stamp}] [DRV_PAID:{final_amount} DA — {drv_name}]"
+            with self.data_manager.db.get_db_connection() as conn:
+                cur = conn.cursor()
+                for o in drv_orders:
+                    oid = int(o.get("Order_ID") or 0)
+                    if oid > 0:
+                        cur.execute(
+                            "UPDATE Sales_Orders_Theoretical "
+                            "SET Delivery_Notes = CONCAT(COALESCE(Delivery_Notes, ''), %s) "
+                            "WHERE Order_ID = %s",
+                            (f"\n{paid_tag}", oid),
+                        )
+                conn.commit()
+                cur.close()
+
+            self.settled_any = True
+            dech_no = str((res or {}).get("decharge_number") or (res or {}).get("Decharge_ID") or "")
+            QMessageBox.information(
+                self,
+                "تم الدفع بنجاح",
+                f"✅ تم دفع {format_money(final_amount)} DA للسائق {drv_name} ({method})\n"
+                f"وتسجيلها تلقائياً في Décharge → Transport & Livraison"
+                + (f" ({dech_no})" if dech_no else "") + ".",
+            )
+            self.refresh_data()
+        except Exception as exc:
+            QMessageBox.warning(self, "تعذّر تسجيل الدفع", str(exc))
 
     def _settle_row(self, row: Dict[str, Any]) -> None:
         ord_no = str(row.get("Order_Number") or "")
