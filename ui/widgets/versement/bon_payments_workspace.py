@@ -443,7 +443,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
             self.cbo_transporter_filter = QComboBox()
             self.cbo_transporter_filter.setObjectName("FilterTransporterCombo")
             self.cbo_transporter_filter.setFixedHeight(36)
-            self.cbo_transporter_filter.setMinimumWidth(165)
+            self.cbo_transporter_filter.setMinimumWidth(195)
             self.cbo_transporter_filter.addItem(tr("versement.workspace.filter_all_transporters"), "__ALL__")
             self.cbo_transporter_filter.addItem(tr("versement.workspace.filter_no_transporter"), "__NONE__")
             self.cbo_transporter_filter.currentIndexChanged.connect(self._apply_filters)
@@ -453,7 +453,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
             self.cbo_stock_filter = QComboBox()
             self.cbo_stock_filter.setObjectName("FilterStockStateCombo")
             self.cbo_stock_filter.setFixedHeight(36)
-            self.cbo_stock_filter.setMinimumWidth(150)
+            self.cbo_stock_filter.setMinimumWidth(175)
             self.cbo_stock_filter.addItem(tr("desks.caisse.unified.filter_stock_all"), "__ALL__")
             self.cbo_stock_filter.addItem(tr("desks.caisse.unified.stock_pending"), "PENDING")
             self.cbo_stock_filter.addItem(tr("desks.caisse.unified.stock_partial_short"), "PARTIAL")
@@ -493,8 +493,9 @@ class BonPaymentsWorkspaceWidget(QWidget):
             chips_row.addWidget(self.btn_filter_surplus)
             chips_row.addWidget(self.btn_filter_paid)
             chips_row.addWidget(self.btn_filter_cancelled)
-        self._tb_lay.addLayout(chips_row)
+        chips_row.addStretch(1)
         tb_outer.addLayout(self._tb_lay)
+        tb_outer.addLayout(chips_row)
 
         date_row = QHBoxLayout()
         date_row.setContentsMargins(0, 0, 0, 0)
@@ -722,6 +723,28 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self.lbl_kpi_rem_title.setText(tr("versement.workspace.kpi_rem"))
 
         self.txt_search.setPlaceholderText(tr("versement.workspace.search_placeholder"))
+        if hasattr(self, "cbo_transporter_filter"):
+            self.cbo_transporter_filter.blockSignals(True)
+            for idx_t in range(self.cbo_transporter_filter.count()):
+                val = self.cbo_transporter_filter.itemData(idx_t)
+                if val == "__ALL__":
+                    self.cbo_transporter_filter.setItemText(idx_t, tr("versement.workspace.filter_all_transporters"))
+                elif val == "__NONE__":
+                    self.cbo_transporter_filter.setItemText(idx_t, tr("versement.workspace.filter_no_transporter"))
+            self.cbo_transporter_filter.blockSignals(False)
+        if hasattr(self, "cbo_stock_filter"):
+            self.cbo_stock_filter.blockSignals(True)
+            _stock_keys = {
+                "__ALL__": "desks.caisse.unified.filter_stock_all",
+                "PENDING": "desks.caisse.unified.stock_pending",
+                "PARTIAL": "desks.caisse.unified.stock_partial_short",
+                "DISPATCHED": "desks.caisse.unified.stock_dispatched",
+            }
+            for idx_s in range(self.cbo_stock_filter.count()):
+                val = self.cbo_stock_filter.itemData(idx_s)
+                if val in _stock_keys:
+                    self.cbo_stock_filter.setItemText(idx_s, tr(_stock_keys[val]))
+            self.cbo_stock_filter.blockSignals(False)
         if hasattr(self, "chk_date_filter"):
             self.chk_date_filter.setText(tr("desks.caisse.recent_bons.filter_date_chk"))
             self.lbl_date_from.setText(tr("desks.caisse.recent_bons.filter_date_from"))

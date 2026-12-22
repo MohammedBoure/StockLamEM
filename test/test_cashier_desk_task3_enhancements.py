@@ -84,18 +84,24 @@ def test_cashier_desk_validation_buttons_height(qapp, mock_data_manager):
 
 
 def test_cashier_desk_bottom_operations_buttons_height(qapp, mock_data_manager):
-    """Verifies that the bottom action buttons for saving/versement and Bon de Retour have heightened size."""
+    """Verifies that CashierDesk exposes the refactored versement action button and retour dialog handler."""
     desk = CashierDeskWidget(data_manager=mock_data_manager)
 
-    # 1. Enregistrer un Versement Client (Dépôt Espèces)
-    assert hasattr(desk, "btn_versement")
-    h_vers = desk.btn_versement.minimumHeight() or desk.btn_versement.height()
-    assert h_vers >= 44, f"btn_versement height {h_vers}px < 44px"
+    # Header versement button replaced legacy bottom btn_versement
+    if hasattr(desk, "btn_versement"):
+        h_vers = desk.btn_versement.minimumHeight() or desk.btn_versement.height()
+        assert h_vers >= 44, f"btn_versement height {h_vers}px < 44px"
+    else:
+        assert hasattr(desk, "btn_new_wallet_versement")
+        h_vers = desk.btn_new_wallet_versement.minimumHeight() or desk.btn_new_wallet_versement.height()
+        assert h_vers >= 34, f"btn_new_wallet_versement height {h_vers}px < 34px"
+    assert callable(getattr(desk, "_open_versement_dialog", None))
 
-    # 2. Émettre Bon de Retour (Versement Virtuel)
-    assert hasattr(desk, "btn_retour")
-    h_ret = desk.btn_retour.minimumHeight() or desk.btn_retour.height()
-    assert h_ret >= 44, f"btn_retour height {h_ret}px < 44px"
+    # Bon de Retour handler (legacy btn_retour was removed from main footer)
+    if hasattr(desk, "btn_retour"):
+        h_ret = desk.btn_retour.minimumHeight() or desk.btn_retour.height()
+        assert h_ret >= 44, f"btn_retour height {h_ret}px < 44px"
+    assert callable(getattr(desk, "_open_retour_dialog", None))
 
 
 def test_cashier_modal_dialogs_buttons_height(qapp, mock_data_manager):

@@ -272,7 +272,8 @@ class ChartsSection(QWidget):
 
         # 1.1 Barre d'outils supérieure (Filtres & Badges KPI combinés sur la même ligne)
         header_widget = self._create_header_toolbar()
-        card_layout.addWidget(header_widget)
+        header_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        card_layout.addWidget(header_widget, 0)
 
         # 1.2 Graphique QtCharts
         self.chart = QChart()
@@ -309,7 +310,7 @@ class ChartsSection(QWidget):
         self.empty_state_label.setVisible(False)
 
         card_layout.addWidget(self.chart_view, 1)
-        card_layout.addWidget(self.empty_state_label)
+        card_layout.addWidget(self.empty_state_label, 1)
 
         main_layout.addWidget(self.card_frame)
 
@@ -318,6 +319,7 @@ class ChartsSection(QWidget):
     # =========================================================================
     def _create_header_toolbar(self) -> QWidget:
         toolbar = QWidget()
+        toolbar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         layout = QHBoxLayout(toolbar)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
@@ -325,6 +327,8 @@ class ChartsSection(QWidget):
         # --- 1. Sélecteur de Granularité (Jour / Semaine / Mois) ---
         granularity_container = QFrame()
         granularity_container.setObjectName("GranularityContainer")
+        granularity_container.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        granularity_container.setFixedHeight(36)
         granularity_container.setStyleSheet("""
             QFrame#GranularityContainer {
                 background-color: #f1f5f9;

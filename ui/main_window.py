@@ -731,7 +731,7 @@ class MainWindow(QMainWindow):
             if self.has_permission("tab_set_pdf") and hasattr(widget, 'tab_pdf_config'):
                 widget.tabs.addTab(widget.tab_pdf_config, get_duotone_icon("pdf_doc", 16), tr("settings.tabs.pdf_config"))
             if (self.has_permission("tab_set_system") or self.has_permission("tab_config")) and hasattr(widget, 'tab_mcp'):
-                widget.tabs.addTab(widget.tab_mcp, get_duotone_icon("settings", 16), tr("settings.tabs.mcp"))
+                widget.tabs.addTab(widget.tab_mcp, get_duotone_icon("settings", 16), tr("settings.tabs.mcp").replace("&&", "&").replace("&", "&&"))
 
         # --- 5. Users ---
         elif page_id == 5:

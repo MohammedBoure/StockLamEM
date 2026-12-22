@@ -153,8 +153,11 @@ def _build_delivery_card_rows(
     d_req = str(order_dict.get("Delivery_Requested_At") or "").strip()[:16]
     d_notes = str(order_dict.get("Delivery_Notes") or "").strip()
 
-    addr_detail = f"{delivery_mode_badge}  •  {delivery_addr}" if delivery_addr else delivery_mode_badge
-    addr_cell_txt = f"{doc_tr(addr_label_key, doc_lang)} {addr_detail}"
+    if doc_lang == "ar" and delivery_addr:
+        addr_cell_txt = f"{doc_tr(addr_label_key, doc_lang)} {delivery_mode_badge}\n{delivery_addr}"
+    else:
+        addr_detail = f"{delivery_mode_badge}  •  {delivery_addr}" if delivery_addr else delivery_mode_badge
+        addr_cell_txt = f"{doc_tr(addr_label_key, doc_lang)} {addr_detail}"
     deliv_phone_txt = f"{doc_tr('pdf_docs.tel', doc_lang)} {d_phone}" if (d_mode == "WITH_DELIVERY" and d_phone) else ""
     rows.append([
         make_paragraph(addr_cell_txt, styles["body"], max_width_pt=c_col0),
@@ -163,9 +166,15 @@ def _build_delivery_card_rows(
 
     if d_mode == "WITH_DELIVERY":
         if "[URGENT]" in d_notes:
-            urg_lbl = "URGENT — مستعجل" if doc_lang == "ar" else "🚨 URGENT — مستعجل"
+            urg_lbl = "URGENT — مستعجل"
+            from reportlab.lib.styles import ParagraphStyle as _PStyle
+            urg_style = _PStyle(
+                f"{getattr(styles['body'], 'name', 'Body')}__Urgent",
+                parent=styles["body"],
+                textColor=colors.HexColor("#DC2626"),
+            )
             rows.append([
-                make_paragraph(f"<font color='#DC2626'><b>{urg_lbl}</b></font>", styles["body"], max_width_pt=c_col0, bold=True),
+                make_paragraph(urg_lbl, urg_style, max_width_pt=c_col0, bold=True),
                 make_paragraph("", styles["body"], max_width_pt=c_col1),
             ])
         sched_txt = ""
@@ -401,7 +410,7 @@ def export_order_bon_to_pdf(
         elements.append(Spacer(1, metrics["spacer_md"]))
 
         # Articles Table (scaled & ordered cleanly for A4/A5 and FR/AR; without Marque & Couleur)
-        base_weights = [0.8, 6.2, 2.8, 1.1, 2.5, 2.6]
+        base_weights = [0.8, 5.75, 2.7, 1.65, 2.5, 2.6]
         col_widths = rtl_widths(scale_widths(base_weights, metrics["avail_w"]), doc_lang)
         w_ltr = scale_widths(base_weights, metrics["avail_w"])
 
@@ -613,35 +622,59 @@ def export_order_bon_to_pdf(
                 _tok = make_order_token(oid_qr, ord_no_qr)
                 _portal_url = f"http://{_lan_ip}:{_port}/livraison/{_tok}"
 
+                _qr_cw = float(metrics.get("avail_w") or metrics.get("content_w") or 360.0)
+                _qr_size = 58.0 if _qr_cw < 430.0 else 64.0
+                _qr_col_w = _qr_size + 14.0
+                _qr_txt_w = max(120.0, _qr_cw - _qr_col_w)
+                _qr_inner_txt_w = max(100.0, _qr_txt_w - 16.0)
+
                 _qr_w = _rl_qr.QrCodeWidget(_portal_url)
                 _b = _qr_w.getBounds()
-                _size = 64
-                _d = _rl_drawing(_size, _size, transform=[_size / (_b[2] - _b[0]), 0, 0, _size / (_b[3] - _b[1]), 0, 0])
+                _d = _rl_drawing(
+                    _qr_size,
+                    _qr_size,
+                    transform=[_qr_size / (_b[2] - _b[0]), 0, 0, _qr_size / (_b[3] - _b[1]), 0, 0],
+                )
                 _d.add(_qr_w)
                 _qr_caption = (
                     "امسح الرمز لتأكيد التوصيل وتتبع طلبيتك"
                     if doc_lang == "ar"
                     else "Scannez ce QR pour confirmer votre livraison et suivre votre commande"
                 )
-                _qr_cw = float(metrics.get("content_w") or 520)
+                from reportlab.lib.styles import ParagraphStyle as _QrPStyle
+                from reportlab.lib.enums import TA_LEFT as _TA_LEFT
+                from reportlab.platypus import Paragraph as _QrParagraph
+                _url_style = _QrPStyle(
+                    f"{getattr(styles['body'], 'name', 'Body')}__QrUrl",
+                    parent=styles.get("small", styles["body"]),
+                    fontSize=6.8,
+                    leading=9.0,
+                    textColor=colors.HexColor("#475569"),
+                    alignment=_TA_LEFT,
+                    wordWrap="CJK",
+                )
                 _qr_text_col = [
-                    make_paragraph(_qr_caption, styles["body"], max_width_pt=_qr_cw - 84, bold=True),
-                    make_paragraph(_portal_url, styles["small"] if "small" in styles else styles["body"], max_width_pt=_qr_cw - 84),
+                    make_paragraph(_qr_caption, styles["body"], max_width_pt=_qr_inner_txt_w, bold=True),
+                    Spacer(1, 3),
+                    _QrParagraph(_portal_url, _url_style),
                 ]
+                _qr_cells = rtl_row([_d, _qr_text_col], doc_lang)
+                _qr_widths = rtl_widths([_qr_col_w, _qr_txt_w], doc_lang)
                 _qr_tbl = Table(
-                    [[_d, _qr_text_col]],
-                    colWidths=[74, max(120, _qr_cw - 74)],
+                    [_qr_cells],
+                    colWidths=_qr_widths,
                 )
                 _qr_tbl.setStyle(TableStyle([
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
                     ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
                     ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#CBD5E1")),
                     ("TOPPADDING", (0, 0), (-1, -1), 6),
                     ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 7),
                 ]))
-                elements.append(Spacer(1, 14))
+                elements.append(Spacer(1, 12))
                 elements.append(_qr_tbl)
         except Exception as _qr_err:
             import logging as _lg

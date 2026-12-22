@@ -660,7 +660,7 @@ class McpSettingsTab(QWidget):
             tr("settings.mcp.btn_hide_token") if self.btn_toggle_token.isChecked() else tr("settings.mcp.btn_toggle_token")
         )
         self.btn_gen_token.setText(tr("settings.mcp.btn_gen_token"))
-        self.btn_apply_mcp.setText(tr("settings.mcp.btn_apply"))
+        self.btn_apply_mcp.setText(tr("settings.mcp.btn_apply").replace("&&", "&").replace("&", "&&"))
 
         self.lbl_conn_title.setText(tr("settings.mcp.card_connect_title"))
         self.lbl_conn_hint.setText(tr("settings.mcp.connect_hint"))

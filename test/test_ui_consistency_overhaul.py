@@ -33,11 +33,11 @@ def qapp():
 
 
 def test_theme_tokens_and_scoped_helpers(qapp):
-    assert BRAND_TEAL == "#007572"
-    assert CANVAS_BG == "#F5F7FA"
+    assert BRAND_TEAL == "#0D9488"
+    assert CANVAS_BG == "#F3F6FA"
     assert CARD_BG == "#FFFFFF"
     assert "QHeaderView::section" in CLEAN_TABLE_QSS
-    assert "#007572" in PRIMARY_CTA_QSS
+    assert "#0D9488" in PRIMARY_CTA_QSS
     assert "#DC2626" in DANGER_OUTLINE_QSS
     assert "#CBD5E1" in SLATE_OUTLINE_QSS
 

@@ -200,59 +200,10 @@ class DispatchDeskWidget(QWidget):
 
         self.lbl_status = QLabel()
         self.lbl_status.setStyleSheet(
-            f"font-size: 11.5px; font-weight: 700; color: {BRAND_TEAL}; background-color: {BRAND_TEAL_TINT}; "
-            f"border: none; border-radius: 6px; padding: 5px 10px;"
+            f"font-size: 11px; font-weight: 700; color: {BRAND_TEAL}; background-color: {BRAND_TEAL_TINT}; "
+            f"border: none; border-radius: 6px; padding: 4px 9px;"
         )
         top_row.addWidget(self.lbl_status)
-
-        from PySide6.QtCore import QSettings
-        from PySide6.QtWidgets import QCheckBox
-        self._sound_settings = QSettings("StockLam", "DispatchDesk")
-        # Default False (opt-in) so non-target Sortie PCs never ring accidentally
-        sound_enabled = self._sound_settings.value("bring_up_sound_enabled", False, type=bool)
-        self.btn_route_planner = QPushButton("🗺️ جولات السائقين")
-        self.btn_route_planner.setObjectName("BtnDispatchRoutePlanner")
-        self.btn_route_planner.setCursor(Qt.PointingHandCursor)
-        self.btn_route_planner.setFixedHeight(32)
-        self.btn_route_planner.setToolTip("اقتراح أفضل جولات الهاربين من الطاهير (وسط المدينة) حسب المحور والأولوية")
-        self.btn_route_planner.setStyleSheet(
-            "QPushButton#BtnDispatchRoutePlanner { background:#F0FDFA; color:#0F766E; "
-            "border:1.5px solid #5EEAD4; border-radius:6px; padding:0 12px; font-size:11.5px; font-weight:800; }"
-            "QPushButton#BtnDispatchRoutePlanner:hover { background:#CCFBF1; border-color:#0F766E; }"
-        )
-        self.btn_route_planner.clicked.connect(self._open_route_planner)
-        top_row.addWidget(self.btn_route_planner)
-
-        self.btn_target_pc = QPushButton()
-        self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
-        self.btn_target_pc.setCursor(Qt.PointingHandCursor)
-        self.btn_target_pc.setFixedHeight(32)
-        self.btn_target_pc.setStyleSheet(
-            "QPushButton#BtnDispatchTargetPC { background:#FFFFFF; color:#475569; "
-            "border:1px solid #CBD5E1; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:700; }"
-            "QPushButton#BtnDispatchTargetPC:hover { background:#F1F5F9; border-color:#94A3B8; }"
-        )
-        self.btn_target_pc.clicked.connect(self._on_toggle_target_pc)
-        top_row.addWidget(self.btn_target_pc)
-
-        self.chk_bring_up_sound = QCheckBox(tr("desks.dispatch.chk_sound_basement"))
-        self.chk_bring_up_sound.setObjectName("ChkDispatchBringUpSound")
-        self.chk_bring_up_sound.setChecked(bool(sound_enabled))
-        self.chk_bring_up_sound.setCursor(Qt.PointingHandCursor)
-        self.chk_bring_up_sound.setFixedHeight(32)
-        self.chk_bring_up_sound.setToolTip(tr("desks.dispatch.chk_sound_basement_tip"))
-        self.chk_bring_up_sound.setStyleSheet(
-            "QCheckBox#ChkDispatchBringUpSound { background:#F5F3FF; color:#6D28D9; "
-            "border:1px solid #C4B5FD; border-radius:6px; padding:0 10px 0 8px; "
-            "spacing:6px; font-size:11.5px; font-weight:700; }"
-            "QCheckBox#ChkDispatchBringUpSound:checked { background:#EDE9FE; border-color:#6D28D9; }"
-            "QCheckBox#ChkDispatchBringUpSound:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
-        )
-        self.chk_bring_up_sound.toggled.connect(
-            lambda checked: self._sound_settings.setValue("bring_up_sound_enabled", bool(checked))
-        )
-        top_row.addWidget(self.chk_bring_up_sound)
-        self._refresh_target_pc_state()
 
         self.btn_refresh = QPushButton()
         self.btn_refresh.setIcon(get_duotone_icon("refresh", 16))
@@ -264,6 +215,62 @@ class DispatchDeskWidget(QWidget):
         self.btn_refresh.setVisible(False)  # Avoid duplicate refresh CTA alongside tab-corner refresh
         top_row.addWidget(self.btn_refresh)
         header_v.addLayout(top_row)
+
+        # Row 1b: Dispatch action tools (unclipped on 1280px in both FR & AR)
+        tools_row = QHBoxLayout()
+        tools_row.setContentsMargins(0, 0, 0, 0)
+        tools_row.setSpacing(8)
+
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QCheckBox
+        self._sound_settings = QSettings("StockLam", "DispatchDesk")
+        # Default False (opt-in) so non-target Sortie PCs never ring accidentally
+        sound_enabled = self._sound_settings.value("bring_up_sound_enabled", False, type=bool)
+        self.btn_route_planner = QPushButton("🗺️ جولات السائقين")
+        self.btn_route_planner.setObjectName("BtnDispatchRoutePlanner")
+        self.btn_route_planner.setCursor(Qt.PointingHandCursor)
+        self.btn_route_planner.setFixedHeight(30)
+        self.btn_route_planner.setToolTip("اقتراح أفضل جولات الهاربين من الطاهير (وسط المدينة) حسب المحور والأولوية")
+        self.btn_route_planner.setStyleSheet(
+            "QPushButton#BtnDispatchRoutePlanner { background:#F0FDFA; color:#0F766E; "
+            "border:1.5px solid #5EEAD4; border-radius:6px; padding:0 12px; font-size:11.5px; font-weight:800; }"
+            "QPushButton#BtnDispatchRoutePlanner:hover { background:#CCFBF1; border-color:#0F766E; }"
+        )
+        self.btn_route_planner.clicked.connect(self._open_route_planner)
+        tools_row.addWidget(self.btn_route_planner)
+
+        self.btn_target_pc = QPushButton()
+        self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
+        self.btn_target_pc.setCursor(Qt.PointingHandCursor)
+        self.btn_target_pc.setFixedHeight(30)
+        self.btn_target_pc.setStyleSheet(
+            "QPushButton#BtnDispatchTargetPC { background:#FFFFFF; color:#475569; "
+            "border:1px solid #CBD5E1; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:700; }"
+            "QPushButton#BtnDispatchTargetPC:hover { background:#F1F5F9; border-color:#94A3B8; }"
+        )
+        self.btn_target_pc.clicked.connect(self._on_toggle_target_pc)
+        tools_row.addWidget(self.btn_target_pc)
+
+        self.chk_bring_up_sound = QCheckBox(tr("desks.dispatch.chk_sound_basement"))
+        self.chk_bring_up_sound.setObjectName("ChkDispatchBringUpSound")
+        self.chk_bring_up_sound.setChecked(bool(sound_enabled))
+        self.chk_bring_up_sound.setCursor(Qt.PointingHandCursor)
+        self.chk_bring_up_sound.setFixedHeight(30)
+        self.chk_bring_up_sound.setToolTip(tr("desks.dispatch.chk_sound_basement_tip"))
+        self.chk_bring_up_sound.setStyleSheet(
+            "QCheckBox#ChkDispatchBringUpSound { background:#F5F3FF; color:#6D28D9; "
+            "border:1px solid #C4B5FD; border-radius:6px; padding:0 10px 0 8px; "
+            "spacing:6px; font-size:11.5px; font-weight:700; }"
+            "QCheckBox#ChkDispatchBringUpSound:checked { background:#EDE9FE; border-color:#6D28D9; }"
+            "QCheckBox#ChkDispatchBringUpSound:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
+        )
+        self.chk_bring_up_sound.toggled.connect(
+            lambda checked: self._sound_settings.setValue("bring_up_sound_enabled", bool(checked))
+        )
+        tools_row.addWidget(self.chk_bring_up_sound)
+        tools_row.addStretch(1)
+        self._refresh_target_pc_state()
+        header_v.addLayout(tools_row)
 
         # Row 2: Type Filter Chips (Tous / PC / PL / CR) + Search Input
         f_layout = QHBoxLayout()
@@ -385,7 +392,7 @@ class DispatchDeskWidget(QWidget):
         hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(6, QHeaderView.Interactive)
-        self.table.setColumnWidth(6, 155)
+        self.table.setColumnWidth(6, 195)
         hdr.setSectionResizeMode(7, QHeaderView.Interactive)
         self.table.setColumnWidth(7, 125)
         hdr.setSectionResizeMode(8, QHeaderView.ResizeToContents)

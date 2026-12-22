@@ -59,7 +59,6 @@ def test_format_invoice_number_compact():
 
 def test_bond_lifecycle_retries_on_1062_and_produces_compact_sequential_codes():
     _reset_mem_seq()
-    yy = datetime.now().strftime("%y")
 
     mock_db = MagicMock()
     mock_conn = MagicMock()
@@ -68,22 +67,30 @@ def test_bond_lifecycle_retries_on_1062_and_produces_compact_sequential_codes():
     mock_conn.cursor.return_value = mock_cursor
     mock_cursor.lastrowid = 12
 
-    # First INSERT raises 1062 (collision), second succeeds
-    insert_attempts = {"count": 0}
+    # Track Client_Bon_Sequences state and raise 1062 on first INSERT
+    state = {"insert_attempts": 0, "last_seq": 0}
 
     def _exec(sql, params=None):
         q = " ".join(str(sql).split())
-        if q.startswith("SELECT GET_LOCK"):
-            mock_cursor.fetchone.return_value = (1,)
+        if q.startswith("SELECT Client_Name FROM Clients"):
+            mock_cursor.fetchone.return_value = {"Client_Name": "Client Test"}
+        elif q.startswith("SELECT Last_Seq FROM Client_Bon_Sequences"):
+            mock_cursor.fetchone.return_value = {"Last_Seq": state["last_seq"]}
         elif q.startswith("SELECT Order_Number FROM Sales_Orders_Theoretical"):
-            mock_cursor.fetchall.return_value = [(f"1-BC-{yy}00009",)]
+            mock_cursor.fetchall.return_value = [{"Order_Number": "1-0009"}]
+        elif q.startswith("SELECT 1 FROM Sales_Orders_Theoretical WHERE Order_Number"):
+            mock_cursor.fetchone.return_value = None
+        elif "Product_Linked_Companions" in q:
+            mock_cursor.fetchall.return_value = []
+        elif q.startswith("UPDATE Client_Bon_Sequences SET Last_Seq"):
+            state["last_seq"] = int(params[0])
         elif q.startswith("SELECT Batch_ID, Quantity_Current"):
             mock_cursor.fetchall.return_value = [
                 {"Batch_ID": 1, "Quantity_Current": 10, "Theoretical_Reserved_Qty": 0}
             ]
         elif q.startswith("INSERT INTO Sales_Orders_Theoretical"):
-            insert_attempts["count"] += 1
-            if insert_attempts["count"] == 1:
+            state["insert_attempts"] += 1
+            if state["insert_attempts"] == 1:
                 raise mysql.connector.IntegrityError(msg="Duplicate entry", errno=1062)
 
     mock_cursor.execute.side_effect = _exec
@@ -95,9 +102,8 @@ def test_bond_lifecycle_retries_on_1062_and_produces_compact_sequential_codes():
         items=[{"product_id": 10, "quantity": 1, "unit_price_ttc": "15000.00"}],
         bond_type="BON_C",
     )
-    assert insert_attempts["count"] == 2
-    assert res["order_number"] == f"1-BC-{yy}00011"
-    assert len(res["order_number"]) == 12
+    assert state["insert_attempts"] == 2
+    assert res["order_number"] == "1-0011"
 
 
 def test_sav_checkin_pairs_ticket_and_brep_and_lookup_is_dash_tolerant():
