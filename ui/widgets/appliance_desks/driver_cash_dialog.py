@@ -462,7 +462,22 @@ class DriverCashTrackingDialog(QDialog):
             return
 
         drv_orders = unpaid_by_driver[drv_name]
-        plan = build_harbin_routes(drv_orders, truck_capacity_pts=99.0, max_drivers=10)
+        # Copy orders with pending-dispatch status ONLY for pricing so already-dispatched/completed
+        # deliveries are included in build_harbin_routes' automatic zone + extra-stop calculation.
+        pricing_copies = []
+        for _o in drv_orders:
+            _cp = dict(_o)
+            _cp["Status"] = "PAID_PENDING_DISPATCH"
+            _cp["Is_Completed"] = False
+            # Strip temporary hold tags so pricing never skips an order the driver actually delivered
+            _cp["Delivery_Notes"] = (
+                str(_cp.get("Delivery_Notes") or "")
+                .replace("[MONTER_MAGASIN]", "")
+                .replace("[DÉLIVRÉ]", "")
+            )
+            _cp["Delivery_Schedule_Type"] = "DATETIME"
+            pricing_copies.append(_cp)
+        plan = build_harbin_routes(pricing_copies, truck_capacity_pts=99.0, max_drivers=10)
         routes = plan.get("routes") or []
         auto_total = int(sum(float(r.get("default_driver_cost") or 0.0) for r in routes))
         if auto_total <= 0:
