@@ -128,6 +128,16 @@ class RoutePlannerDialog(QDialog):
         h_lay.addWidget(lbl_drv)
         h_lay.addWidget(self.cmb_drivers)
 
+        lbl_per = QLabel("الفترة :")
+        lbl_per.setStyleSheet("font-size:12px; font-weight:700; color:#334155; border:none;")
+        self.cmb_period = QComboBox()
+        self.cmb_period.addItem("كل اليوم", "ALL")
+        self.cmb_period.addItem("🌅 الصباحية (08–12)", "MORNING")
+        self.cmb_period.addItem("🌇 المسائية (13–21)", "AFTERNOON")
+        self.cmb_period.currentIndexChanged.connect(self._rebuild_routes)
+        h_lay.addWidget(lbl_per)
+        h_lay.addWidget(self.cmb_period)
+
         root.addWidget(hdr)
 
         # Big clear KPI summary strip
@@ -228,11 +238,36 @@ class RoutePlannerDialog(QDialog):
             enriched.append(o_copy)
         return enriched
 
+    def _filter_orders_by_period(self, orders: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        period = str(self.cmb_period.currentData() or "ALL") if hasattr(self, "cmb_period") else "ALL"
+        if period == "ALL":
+            return orders
+        out: List[Dict[str, Any]] = []
+        for o in orders:
+            notes = str(o.get("Delivery_Notes") or "")
+            # Urgent orders always stay visible in both shifts so they are never missed
+            if "[URGENT]" in notes:
+                out.append(o)
+                continue
+            d_req = str(o.get("Delivery_Requested_At") or "").strip()
+            hour = None
+            if len(d_req) >= 13 and ":" in d_req[11:16]:
+                try:
+                    hour = int(d_req[11:13])
+                except Exception:
+                    hour = None
+            if period == "MORNING" and (hour is None or hour < 13):
+                out.append(o)
+            elif period == "AFTERNOON" and (hour is not None and hour >= 13):
+                out.append(o)
+        return out
+
     def _rebuild_routes(self) -> None:
         self._clear_cards()
         cap = float(self.cmb_cap.currentData() or DEFAULT_HARBIN_CAPACITY_PTS)
         max_drv = int(self.cmb_drivers.currentData() or DEFAULT_DRIVER_COUNT)
-        plan = build_harbin_routes(self._enrich_paid_amounts(), truck_capacity_pts=cap, max_drivers=max_drv)
+        enriched = self._filter_orders_by_period(self._enrich_paid_amounts())
+        plan = build_harbin_routes(enriched, truck_capacity_pts=cap, max_drivers=max_drv)
         routes = plan["routes"]
         overflow = plan["unassigned_orders"]
 
@@ -549,6 +584,20 @@ class RoutePlannerDialog(QDialog):
                 cmb_tr.addItem(f"{tname} ({tphone})" if tphone else tname, t)
         bot.addWidget(cmb_tr)
 
+        btn_wa = QPushButton("💬 WhatsApp للسائق")
+        btn_wa.setFixedHeight(34)
+        btn_wa.setCursor(Qt.PointingHandCursor)
+        btn_wa.setToolTip("نسخ ملخص الجولة وفتحه مباشرةً في WhatsApp لإرساله للسائق")
+        btn_wa.setStyleSheet(
+            "QPushButton { background:#DCFCE7; color:#166534; border:1.5px solid #86EFAC; "
+            "border-radius:7px; padding:0 12px; font-size:12px; font-weight:800; }"
+            "QPushButton:hover { background:#BBF7D0; border-color:#16A34A; }"
+        )
+        btn_wa.clicked.connect(
+            lambda _=False, idx=route_idx, r=route, c=cmb_tr: self._send_route_whatsapp(idx, r, c)
+        )
+        bot.addWidget(btn_wa)
+
         btn_pdf = QPushButton("🖨️ ورقة الطريق PDF")
         btn_pdf.setFixedHeight(34)
         btn_pdf.setCursor(Qt.PointingHandCursor)
@@ -578,6 +627,63 @@ class RoutePlannerDialog(QDialog):
         lay.addLayout(bot_wrap)
 
         return card
+
+    def _send_route_whatsapp(self, route_idx: int, route: Dict[str, Any], cmb_tr: QComboBox) -> None:
+        """Copy formatted Arabic route sheet to clipboard and open WhatsApp Web/App for the selected driver."""
+        from urllib.parse import quote
+        from PySide6.QtWidgets import QApplication
+
+        period_lbl = self.cmb_period.currentText() if hasattr(self, "cmb_period") else "كل اليوم"
+        lines = [
+            f"🚚 *جولة {route_idx} — {route['corridor_label']}* ({period_lbl})",
+            f"📍 الانطلاق: الطاهير وسط المدينة",
+            f"📌 {route['unique_stops']} محطة • ⏱ ~{route['est_duration_min']} د • الحجم: {route['used_pts']}/{route['capacity_pts']} نقطة",
+        ]
+        if float(route.get("cod_total") or 0.0) > 0.01:
+            lines.append(f"💰 *مجموع تحصيل PL: {format_money(route['cod_total'])} DA*")
+        lines.append("──────────────")
+
+        for o in route.get("orders") or []:
+            ord_no = str(o.get("Order_Number") or "")
+            cli = str(o.get("Client_Name") or "")
+            tel = str(o.get("Delivery_Phone") or o.get("Client_Phone") or "").strip()
+            addr = str(o.get("Delivery_Address") or "—").strip()
+            zone = str(o.get("_zone_label") or "").strip()
+            urg = " 🚨 مستعجل" if "[URGENT]" in str(o.get("Delivery_Notes") or "") else ""
+            b_type = str(o.get("Bond_Type") or "").upper()
+            if b_type == "BON_LIVRAISON":
+                tot = float(o.get("Total_Amount_TTC") or 0.0)
+                paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
+                rem = max(0.0, tot - paid)
+                pay_s = f"PL تحصيل: {format_money(rem)} DA" if rem > 0.01 else "PL (خالص)"
+            else:
+                pay_s = "PC (خالص)"
+            lines.append(f"*{o['_stop_seq']}. {ord_no}*{urg} (تحميل #{o['_load_seq']})")
+            lines.append(f"   📍 {zone + ' — ' if zone else ''}{addr}")
+            lines.append(f"   👤 {cli}" + (f" • ☎ {tel}" if tel else ""))
+            lines.append(f"   💳 {pay_s}")
+
+        msg = "\n".join(lines)
+        QApplication.clipboard().setText(msg)
+
+        drv = cmb_tr.currentData()
+        raw_phone = str((drv or {}).get("Phone") or "") if isinstance(drv, dict) else ""
+        digits = "".join(ch for ch in raw_phone if ch.isdigit())
+        if digits.startswith("0") and len(digits) == 10:
+            digits = "213" + digits[1:]
+        elif digits.startswith("213"):
+            pass
+        else:
+            digits = ""
+
+        wa_url = f"https://wa.me/{digits}?text={quote(msg)}" if digits else f"https://wa.me/?text={quote(msg)}"
+        QDesktopServices.openUrl(QUrl(wa_url))
+        QMessageBox.information(
+            self,
+            "تم تجهيز رسالة WhatsApp",
+            "✅ تم نسخ تفاصيل الجولة إلى الحافظة وفتح WhatsApp.\n"
+            + (f"المستلم: {drv.get('Full_Name')} ({raw_phone})" if digits else "اختر السائق من WhatsApp ثم اضغط إرسال."),
+        )
 
     def _export_route_pdf(self, route_idx: int, route: Dict[str, Any], combo: QComboBox) -> None:
         sel = combo.currentData()
