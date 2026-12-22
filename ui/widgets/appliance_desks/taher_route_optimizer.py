@@ -59,8 +59,21 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
             (7, "إيراقن / سلمى بن زيادة", ["erraguene", "إيراقن", "selma", "سلمى"]),
         ],
     },
+    "SOUTH_OUDJANA": {
+        "label": "الجنوب (وجانة ← الشحنة)",
+        "color": "#0284C7",
+        "bg": "#E0F2FE",
+        "border": "#7DD3FC",
+        "base_travel_min": 25,
+        "default_driver_cost": 1200,
+        "default_client_fee": 900,
+        "stops": [
+            (1, "وجانة", ["oudjana", "وجانة"]),
+            (2, "الشحنة", ["chahna", "الشحنة"]),
+        ],
+    },
     "SW_KAOUS": {
-        "label": "الجنوب الغربي (قاوس ← تاكسنة)",
+        "label": "الجنوب الغربي (قاوس ← تاكسنة ← جيملة)",
         "color": "#6D28D9",
         "bg": "#EDE9FE",
         "border": "#C4B5FD",
@@ -68,10 +81,10 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "default_driver_cost": 900,
         "default_client_fee": 700,
         "stops": [
-            (2, "قاوس (بني صابر / بني أحمد)", ["beni saber", "بني صابر", "beni ahmed", "بني أحمد"]),
-            (3, "تاكسنة", ["texenna", "تاكسنة"]),
-            (4, "جيملة", ["djimla", "جيملة"]),
-            (5, "بودريعة بني ياجيس", ["boudriaa", "بودريعة", "beni yadjis", "بني ياجيس"]),
+            (1, "قاوس (بني صابر / بني أحمد)", ["kaous", "قاوس", "beni saber", "بني صابر", "beni ahmed", "بني أحمد"]),
+            (2, "تاكسنة", ["texenna", "تاكسنة"]),
+            (3, "جيملة", ["djimla", "جيملة"]),
+            (4, "بودريعة بني ياجيس", ["boudriaa", "بودريعة", "beni yadjis", "بني ياجيس"]),
         ],
     },
     "EAST_CHEKFA": {
@@ -91,7 +104,7 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         ],
     },
     "SE_ELMILIA": {
-        "label": "الجنوب الشرقي (وجانة ← العنصر ← الميلية)",
+        "label": "الشرق البعيد RN43 (سيدي عبد العزيز ← العنصر ← الميلية)",
         "color": "#BE123C",
         "bg": "#FFE4E6",
         "border": "#FDA4AF",
@@ -99,10 +112,9 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "default_driver_cost": 3000,
         "default_client_fee": 1500,
         "stops": [
-            (1, "وجانة / الشحنة", ["oudjana", "وجانة", "chahna", "الشحنة"]),
-            (2, "العنصر / السطارة", ["el ancer", "العنصر", "settara", "السطارة"]),
-            (3, "الميلية", ["el milia", "الميلية", "ouled yahia", "أولاد يحيى"]),
-            (4, "سيدي معروف / أولاد رابح", ["sidi maarouf", "سيدي معروف", "ouled rabah", "أولاد رابح"]),
+            (1, "العنصر / السطارة", ["el ancer", "العنصر", "settara", "السطارة"]),
+            (2, "الميلية", ["el milia", "الميلية", "ouled yahia", "أولاد يحيى"]),
+            (3, "سيدي معروف / أولاد رابح", ["sidi maarouf", "سيدي معروف", "ouled rabah", "أولاد رابح"]),
         ],
     },
 }
@@ -131,6 +143,8 @@ ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
     "القنار نوشفي / برج الطهر": (1200, 800),
     "سيدي عبد العزيز": (1500, 1000),
     "خيري واد عجول": (1500, 1000),
+    "وجانة": (1200, 900),
+    "الشحنة": (1500, 1000),
     "وجانة / الشحنة": (1500, 1000),
     "العنصر / السطارة": (2200, 1300),
     "الميلية": (3000, 1500),
@@ -162,7 +176,7 @@ def classify_order_location(order: Dict[str, Any]) -> Tuple[str, int, str]:
         return ("LOCAL_TAHER", 0, "الطاهير وسط المدينة")
 
     # Specific neighborhoods/axes checked before generic Taher match
-    check_order = ("EAST_CHEKFA", "SW_KAOUS", "SE_ELMILIA", "WEST_JIJEL", "LOCAL_TAHER")
+    check_order = ("EAST_CHEKFA", "SOUTH_OUDJANA", "SW_KAOUS", "SE_ELMILIA", "WEST_JIJEL", "LOCAL_TAHER")
     for key in check_order:
         for rank, zone_label, keywords in CORRIDORS[key]["stops"]:
             for kw in keywords:
