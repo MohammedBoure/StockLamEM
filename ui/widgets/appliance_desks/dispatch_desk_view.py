@@ -336,24 +336,6 @@ class DispatchDeskWidget(QWidget):
         header_v.addLayout(f_layout)
         layout.addWidget(header)
 
-        # 1b. Live Notification Banner for Avec livraison / Bring-up / Urgent bons
-        self.delivery_notice_banner = QFrame()
-        self.delivery_notice_banner.setObjectName("DeliveryNoticeBanner")
-        self.delivery_notice_banner.setStyleSheet(
-            "QFrame#DeliveryNoticeBanner { background-color: #FFFBEB; border: 1.5px solid #FCD34D; "
-            "border-left: 4px solid #D97706; border-radius: 8px; }"
-            "QFrame#DeliveryNoticeBanner QLabel { border: none; background: transparent; color: #92400E; }"
-        )
-        dnb_lay = QHBoxLayout(self.delivery_notice_banner)
-        dnb_lay.setContentsMargins(12, 7, 12, 7)
-        dnb_lay.setSpacing(10)
-        self.lbl_delivery_notice = QLabel("")
-        self.lbl_delivery_notice.setWordWrap(True)
-        self.lbl_delivery_notice.setStyleSheet("font-size: 12px; font-weight: 700; color: #92400E;")
-        dnb_lay.addWidget(self.lbl_delivery_notice, 1)
-        self.delivery_notice_banner.setVisible(False)
-        layout.addWidget(self.delivery_notice_banner)
-
         # 2. Bons Table (Pending & Completed)
         self.table = QTableWidget(0, 10)
         self.table.setHorizontalHeaderLabels([
@@ -375,7 +357,7 @@ class DispatchDeskWidget(QWidget):
             "font-size:12px; font-weight:600; }"
         )
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(52)
+        self.table.verticalHeader().setDefaultSectionSize(58)
         self.table.horizontalHeader().setFixedHeight(38)
         self.table.setShowGrid(True)
         self.table.setAlternatingRowColors(True)
@@ -392,7 +374,7 @@ class DispatchDeskWidget(QWidget):
         hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(6, QHeaderView.Interactive)
-        self.table.setColumnWidth(6, 220)
+        self.table.setColumnWidth(6, 240)
         hdr.setSectionResizeMode(7, QHeaderView.Interactive)
         self.table.setColumnWidth(7, 125)
         hdr.setSectionResizeMode(8, QHeaderView.ResizeToContents)
@@ -563,7 +545,6 @@ class DispatchDeskWidget(QWidget):
             if new_deliv and self._is_bring_up_sound_enabled():
                 self._notify_bring_up_orders(new_deliv)
 
-        self._update_delivery_notice_banner()
         self._update_filter_counts()
         self._apply_order_filters()
 
@@ -744,72 +725,6 @@ class DispatchDeskWidget(QWidget):
         )
         if has_pending_alert:
             self._play_bring_up_chime()
-
-    def _update_delivery_notice_banner(self) -> None:
-        """Show a live summary note in Sortie Magasin for pending Avec livraison / Bring-up / Urgent bons."""
-        banner = getattr(self, "delivery_notice_banner", None)
-        lbl = getattr(self, "lbl_delivery_notice", None)
-        if banner is None or lbl is None:
-            return
-        pending = [o for o in self._all_dispatch_orders if not self._is_order_completed(o)]
-        deliv_pending = [
-            o for o in pending
-            if str(o.get("Delivery_Mode") or "").upper() == "WITH_DELIVERY"
-        ]
-        bring_up_pending = [o for o in pending if self._is_bring_up_order(o)]
-        urgent_pending = [o for o in pending if self._is_urgent_order(o)]
-        on_call_pending = [
-            o for o in deliv_pending
-            if str(o.get("Delivery_Schedule_Type") or "").upper() == "ON_CALL"
-            and not self._is_client_called_order(o)
-            and not self._is_urgent_order(o)
-        ]
-
-        if not (deliv_pending or bring_up_pending or urgent_pending):
-            banner.setVisible(False)
-            return
-
-        parts = []
-        if deliv_pending:
-            parts.append(f"🚚 توصيل (Avec livraison): {len(deliv_pending)} بانتظار الخروج")
-        if on_call_pending:
-            parts.append(f"⏳ حتى يتصل العميل: {len(on_call_pending)}")
-        if urgent_pending:
-            parts.append(f"🚨 مستعجل: {len(urgent_pending)}")
-        if bring_up_pending:
-            parts.append(f"⬆ للمحل: {len(bring_up_pending)}")
-
-        sample_order = (
-            urgent_pending[0]
-            if urgent_pending
-            else (deliv_pending[0] if deliv_pending else bring_up_pending[0])
-        )
-        o_num = str(sample_order.get("Order_Number") or "").strip()
-        c_name = str(sample_order.get("Client_Name") or "").strip()
-        d_phone = str(sample_order.get("Delivery_Phone") or sample_order.get("Client_Phone") or "").strip()
-        d_addr = str(sample_order.get("Delivery_Address") or "").strip()
-        detail_bits = [b for b in (o_num, c_name, d_phone, d_addr) if b]
-        if detail_bits:
-            parts.append("آخر إشعار: " + " • ".join(detail_bits))
-
-        is_urg = bool(urgent_pending)
-        if is_urg:
-            banner.setStyleSheet(
-                "QFrame#DeliveryNoticeBanner { background-color: #FEF2F2; border: 1.5px solid #FCA5A5; "
-                "border-left: 4px solid #DC2626; border-radius: 8px; }"
-                "QFrame#DeliveryNoticeBanner QLabel { border: none; background: transparent; color: #991B1B; }"
-            )
-            lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #991B1B;")
-        else:
-            banner.setStyleSheet(
-                "QFrame#DeliveryNoticeBanner { background-color: #FFFBEB; border: 1.5px solid #FCD34D; "
-                "border-left: 4px solid #D97706; border-radius: 8px; }"
-                "QFrame#DeliveryNoticeBanner QLabel { border: none; background: transparent; color: #92400E; }"
-            )
-            lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #92400E;")
-
-        lbl.setText("   |   ".join(parts))
-        banner.setVisible(True)
 
     @staticmethod
     def _is_bring_up_order(order: Dict[str, Any]) -> bool:
@@ -1211,7 +1126,7 @@ class DispatchDeskWidget(QWidget):
             deliv_wrap = QWidget()
             deliv_wrap.setStyleSheet("background: transparent;")
             deliv_lay = QHBoxLayout(deliv_wrap)
-            deliv_lay.setContentsMargins(6, 4, 6, 4)
+            deliv_lay.setContentsMargins(4, 3, 4, 3)
             deliv_lay.setAlignment(Qt.AlignCenter)
             lbl_deliv_pill = QLabel(deliv_pill_text)
             lbl_deliv_pill.setAlignment(Qt.AlignCenter)
@@ -1219,8 +1134,8 @@ class DispatchDeskWidget(QWidget):
             fw = "800" if deliv_bold else "600"
             lbl_deliv_pill.setStyleSheet(
                 f"QLabel {{ background:{deliv_bg}; color:{deliv_color}; "
-                f"border:1px solid {deliv_border}; border-radius:10px; "
-                f"padding:3px 9px; font-size:11px; font-weight:{fw}; }}"
+                f"border:1.5px solid {deliv_border}; border-radius:11px; "
+                f"padding:5px 12px; font-size:12px; font-weight:{fw}; }}"
                 "QToolTip { background-color:#FFFFFF; color:#0F172A; "
                 "border:1px solid #CBD5E1; border-radius:6px; padding:6px 10px; "
                 "font-size:12px; font-weight:600; }"
