@@ -90,7 +90,7 @@ _TARIFF_RULES: List[Tuple[List[str], int, int]] = [
     (["sidi maarouf", "سيدي معروف", "ouled rabah", "أولاد رابح"], 1800, 3500),
     (["el ancer", "العنصر", "settara", "السطارة"], 1300, 2200),
     (["erraguene", "إيراقن", "selma", "سلمى"], 1600, 2800),
-    (["ziama", "زيامة", "mansouriah", "منصورية", "taza", "تاذة"], 1400, 2200),
+    (["ziama", "زيامة", "mansouriah", "منصورية", "taza", "تاذة"], 1600, 3000),
     (["djimla", "جيملة", "boudriaa", "بودريعة", "beni yadjis", "بني ياجيس"], 1200, 1800),
     (["el aouana", "العوانة", "kissir", "كيسير", "aftis", "أفتيس"], 1100, 1500),
     (["sidi abdelaziz", "سيدي عبد العزيز", "kheiri", "خيري", "oued adjoul", "واد عجول"], 1000, 1500),
@@ -107,12 +107,28 @@ _TARIFF_RULES: List[Tuple[List[str], int, int]] = [
 ]
 
 
+def _neighborhood_surcharge(address: str, is_urgent: bool = False) -> int:
+    """Return 3-tier surcharge: Centre Ville=0, near suburb=+100, far village/hill=+200 (+300 urgent)."""
+    t = str(address or "").lower()
+    if any(k in t for k in ("dekkara", "dekara", "دكارة", "لغريفت", "المنارة", "بوخنوس", "أولاد يحيى", "تانفدور", "تاذة", "بوبلاطن", "السطارة", "بوغدير")):
+        return 300 if is_urgent else 200
+    if any(k in t for k in ("centre ville", "وسط المدينة", "centre-ville")):
+        return 0
+    return 100
+
+
 def _estimate_delivery_tariff(address: str, is_urgent: bool = False) -> Tuple[int, int]:
-    """Return (scheduled_fee_da, urgent_solo_fee_da) for any Jijel address."""
+    """Return (scheduled_fee_da, urgent_solo_fee_da) for any Jijel address + neighborhood surcharge."""
     txt = str(address or "").lower()
     for kws, sched_fee, urg_fee in _TARIFF_RULES:
         if any(kw.lower() in txt for kw in kws):
-            return (sched_fee, urg_fee)
+            # Dekkara already includes its hill tariff directly
+            if any(k in txt for k in ("dekkara", "dekara", "دكارة")):
+                return (sched_fee, urg_fee)
+            return (
+                sched_fee + _neighborhood_surcharge(txt, False),
+                urg_fee + _neighborhood_surcharge(txt, True),
+            )
     return (700, 1000)
 
 
@@ -403,11 +419,23 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
         const sumStrip = document.getElementById('summaryStrip');
         const extraNote = document.getElementById('extraNote');
 
+        function calcSurcharge(addrText, isUrg) {{
+          const t = String(addrText || "").toLowerCase();
+          if (["dekkara","dekara","دكارة","لغريفت","المنارة","بوخنوس","أولاد يحيى","تانفدور","تاذة","بوبلاطن","السطارة","بوغدير"].some(k => t.includes(k))) {{
+            return isUrg ? 300 : 200;
+          }}
+          if (["centre ville","وسط المدينة","centre-ville"].some(k => t.includes(k))) return 0;
+          return 100;
+        }}
+
         function calcTariff(addrText) {{
           const t = String(addrText || "").toLowerCase();
           for (const [kws, schedFee, urgFee] of TARIFF_RULES) {{
             if (kws.some(kw => t.includes(String(kw).toLowerCase()))) {{
-              return [schedFee, urgFee];
+              if (["dekkara","dekara","دكارة"].some(k => t.includes(k))) {{
+                return [schedFee, urgFee];
+              }}
+              return [schedFee + calcSurcharge(t, false), urgFee + calcSurcharge(t, true)];
             }}
           }}
           return [700, 1000];
@@ -434,7 +462,9 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
             sumAddr.textContent = "📍 اضغط لاختيار البلدية";
           }}
           sumTime.textContent = (selectedUrgent ? "🚨 " : "⏰ ") + selectedSlotLabel;
-          if (activeAddr) {{
+          // Only reveal the delivery price AFTER the customer picks a neighborhood OR Urgent
+          const canShowPrice = Boolean(selectedQuartier) || (selectedUrgent && Boolean(activeAddr));
+          if (canShowPrice) {{
             const [schedFee, urgFee] = calcTariff(activeAddr);
             if (selectedUrgent) {{
               sumPrice.textContent = "🚨 سعر التوصيل المستعجل (كُورس كامل): " + fmtDa(urgFee);
@@ -443,8 +473,11 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
               sumPrice.textContent = "🚚 سعر التوصيل (مبرمج / مساعد): " + fmtDa(schedFee);
               sumStrip.classList.remove('urg');
             }}
+          }} else if (selectedCommuneKey) {{
+            sumPrice.textContent = "🏘️ اضغط على الحي (أو مستعجل) لإظهار السعر";
+            sumStrip.classList.remove('urg');
           }} else {{
-            sumPrice.textContent = "🚚 اختر البلدية لمعرفة سعر التوصيل";
+            sumPrice.textContent = "🚚 اختر البلدية والحي لإظهار سعر التوصيل";
             sumStrip.classList.remove('urg');
           }}
         }}
