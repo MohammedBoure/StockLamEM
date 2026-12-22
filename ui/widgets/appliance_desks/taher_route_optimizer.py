@@ -46,7 +46,7 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "bg": "#DBEAFE",
         "border": "#93C5FD",
         "base_travel_min": 35,
-        "default_driver_cost": 1800,
+        "default_driver_cost": 1000,
         "default_client_fee": 1000,
         "stops": [
             (1, "الأمير عبد القادر / تاسوست", ["emir abdelkader", "الأمير عبد القادر", "تاسوست", "tassoust"]),
@@ -63,8 +63,8 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "bg": "#EDE9FE",
         "border": "#C4B5FD",
         "base_travel_min": 30,
-        "default_driver_cost": 1200,
-        "default_client_fee": 800,
+        "default_driver_cost": 900,
+        "default_client_fee": 700,
         "stops": [
             (2, "قاوس (بني صابر / بني أحمد)", ["beni saber", "بني صابر", "beni ahmed", "بني أحمد"]),
             (3, "تاكسنة", ["texenna", "تاكسنة"]),
@@ -78,8 +78,8 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "bg": "#FEF3C7",
         "border": "#FCD34D",
         "base_travel_min": 30,
-        "default_driver_cost": 1200,
-        "default_client_fee": 800,
+        "default_driver_cost": 900,
+        "default_client_fee": 700,
         "stops": [
             (1, "حي جيمار (الشقفة)", ["djimmar", "djimar", "جيمار", "حي جيمار"]),
             (2, "الشقفة (وسط المدينة)", ["chekfa", "الشقفة", "شقفة"]),
@@ -94,8 +94,8 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "bg": "#FFE4E6",
         "border": "#FDA4AF",
         "base_travel_min": 50,
-        "default_driver_cost": 2500,
-        "default_client_fee": 1200,
+        "default_driver_cost": 3000,
+        "default_client_fee": 1500,
         "stops": [
             (1, "وجانة / الشحنة", ["oudjana", "وجانة", "chahna", "الشحنة"]),
             (2, "العنصر / السطارة", ["el ancer", "العنصر", "settara", "السطارة"]),
