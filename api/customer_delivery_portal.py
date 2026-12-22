@@ -154,7 +154,7 @@ def fetch_order_for_portal(data_manager: Any, order_id: int) -> Optional[Dict[st
                     """
                     SELECT l.Quantity_Ordered, p.Product_Name
                     FROM Sales_Order_Lines_Theoretical l
-                    LEFT JOIN Product_Catalog p ON p.Product_ID = l.Product_ID
+                    LEFT JOIN Products_Master p ON p.Product_ID = l.Product_ID
                     WHERE l.Order_ID = %s
                     """,
                     (int(order_id),),
