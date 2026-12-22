@@ -1384,6 +1384,29 @@ class CaisseRecentBonsHub(QWidget):
                 border-color: #E2E8F0;
             }
         """)
+        self.btn_driver_cash = QPushButton("💰 أموال السائقين PL")
+        self.btn_driver_cash.setObjectName("BtnCaisseDriverCash")
+        self.btn_driver_cash.setCursor(Qt.PointingHandCursor)
+        self.btn_driver_cash.setFixedHeight(34)
+        self.btn_driver_cash.setToolTip("متابعة المبالغ المعلقة عند السائقين لوصولات الدفع عند الاستلام (PL) واستلامها في الصندوق")
+        self.btn_driver_cash.setStyleSheet("""
+            QPushButton#BtnCaisseDriverCash {
+                background-color: #FFFBEB;
+                color: #B45309;
+                border: 1.5px solid #FCD34D;
+                border-radius: 6px;
+                padding: 0 12px;
+                font-size: 12px;
+                font-weight: 800;
+            }
+            QPushButton#BtnCaisseDriverCash:hover {
+                background-color: #FEF3C7;
+                border-color: #D97706;
+            }
+        """)
+        self.btn_driver_cash.clicked.connect(self._open_driver_cash_dialog)
+        hdr_row.addWidget(self.btn_driver_cash)
+
         self.btn_view_items.clicked.connect(self._on_view_selected_items)
         hdr_row.addWidget(self.btn_view_items)
 
@@ -2642,6 +2665,13 @@ class CaisseRecentBonsHub(QWidget):
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
+
+    def _open_driver_cash_dialog(self) -> None:
+        from ui.widgets.appliance_desks.driver_cash_dialog import DriverCashTrackingDialog
+        dlg = DriverCashTrackingDialog(data_manager=self.data_manager, parent=self)
+        dlg.exec()
+        if getattr(dlg, "settled_any", False):
+            self.refresh()
 
     def _revoke_bon_qr_link(self, b_norm: Dict[str, Any]) -> None:
         """Disable the customer QR link immediately when a paper bon is reported lost."""

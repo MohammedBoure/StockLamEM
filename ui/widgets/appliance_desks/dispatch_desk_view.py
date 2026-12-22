@@ -239,19 +239,6 @@ class DispatchDeskWidget(QWidget):
         self.btn_route_planner.clicked.connect(self._open_route_planner)
         tools_row.addWidget(self.btn_route_planner)
 
-        self.btn_driver_cash = QPushButton("💰 أموال السائقين PL")
-        self.btn_driver_cash.setObjectName("BtnDispatchDriverCash")
-        self.btn_driver_cash.setCursor(Qt.PointingHandCursor)
-        self.btn_driver_cash.setFixedHeight(30)
-        self.btn_driver_cash.setToolTip("متابعة المبالغ المعلقة عند السائقين لوصولات الدفع عند الاستلام (PL) وتسويتها")
-        self.btn_driver_cash.setStyleSheet(
-            "QPushButton#BtnDispatchDriverCash { background:#FFFBEB; color:#B45309; "
-            "border:1.5px solid #FCD34D; border-radius:6px; padding:0 12px; font-size:11.5px; font-weight:800; }"
-            "QPushButton#BtnDispatchDriverCash:hover { background:#FEF3C7; border-color:#D97706; }"
-        )
-        self.btn_driver_cash.clicked.connect(self._open_driver_cash_dialog)
-        tools_row.addWidget(self.btn_driver_cash)
-
         self.btn_target_pc = QPushButton()
         self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
         self.btn_target_pc.setCursor(Qt.PointingHandCursor)
@@ -1618,13 +1605,6 @@ class DispatchDeskWidget(QWidget):
             self.refresh_dispatch_queue()
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
-
-    def _open_driver_cash_dialog(self) -> None:
-        from ui.widgets.appliance_desks.driver_cash_dialog import DriverCashTrackingDialog
-        dlg = DriverCashTrackingDialog(data_manager=self.data_manager, parent=self)
-        dlg.exec()
-        if getattr(dlg, "settled_any", False):
-            self.refresh_dispatch_queue()
 
     def _mark_returned_to_shop(self, order: Dict[str, Any]) -> None:
         """Record that a dispatched WITH_DELIVERY bon came back to the shop without cancelling it."""
