@@ -161,16 +161,16 @@ class SuppliersTab(QWidget):
                 self.suppliers_table.setItem(row, 1, self._create_centered_item(supplier.get('Supplier_Name', '')))
                 
                 # 2. Contact
-                self.suppliers_table.setItem(row, 2, self._create_centered_item(supplier.get('Contact_Person', '---')))
+                self.suppliers_table.setItem(row, 2, self._create_centered_item(supplier.get('Contact_Person') or '—'))
                 
                 # 3. Téléphone
-                self.suppliers_table.setItem(row, 3, self._create_centered_item(supplier.get('Phone', '---')))
+                self.suppliers_table.setItem(row, 3, self._create_centered_item(supplier.get('Phone') or '—'))
                 
                 # 4. Email
-                self.suppliers_table.setItem(row, 4, self._create_centered_item(supplier.get('Email', '---')))
+                self.suppliers_table.setItem(row, 4, self._create_centered_item(supplier.get('Email') or '—'))
                 
                 # 5. Ville
-                self.suppliers_table.setItem(row, 5, self._create_centered_item(supplier.get('City', '---')))
+                self.suppliers_table.setItem(row, 5, self._create_centered_item(supplier.get('City') or '—'))
 
             # إعادة تفعيل الترتيب
             self.suppliers_table.setSortingEnabled(True)

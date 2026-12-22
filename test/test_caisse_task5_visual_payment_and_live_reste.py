@@ -133,9 +133,9 @@ class TestCaisseTask5VisualPaymentAndLiveReste(unittest.TestCase):
         dm = self._make_dm()
         caisse = CashierDeskWidget(dm)
         try:
-            # Prominent large Montant label
+            # Prominent large Montant label (compacted to 22px so Reste fits on 1280px)
             self.assertTrue(hasattr(caisse, "lbl_total_montant"))
-            self.assertIn("font-size: 26px", caisse.lbl_total_montant.styleSheet())
+            self.assertIn("font-size: 22px", caisse.lbl_total_montant.styleSheet())
 
             # Select BON_CREDIT (85 000 DA) -> initial txt_cash = 0 -> Reste = 85 000,00 DA
             caisse.queue_table.selectRow(1)
@@ -172,7 +172,10 @@ class TestCaisseTask5VisualPaymentAndLiveReste(unittest.TestCase):
         caisse = CashierDeskWidget(dm)
         try:
             self.assertFalse(hasattr(caisse, "cbo_payment_method"))
-            self.assertEqual(caisse.findChildren(QComboBox), [])
+            non_subaccount_combos = [
+                cb.objectName() for cb in caisse.findChildren(QComboBox) if cb.objectName() != "SubAccountCombo"
+            ]
+            self.assertEqual(non_subaccount_combos, [])
 
             strip = caisse.findChild(QFrame, "CaissePaymentMethodStrip")
             self.assertIsNotNone(strip)

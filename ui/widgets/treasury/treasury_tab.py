@@ -530,14 +530,17 @@ class TreasuryTab(QWidget):
         ic = QLabel()
         ic.setPixmap(get_duotone_icon(icon_name, 16).pixmap(16, 16))
         lbl_name = QLabel(title)
+        lbl_name.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
         lbl_name.setStyleSheet(
             f"font-size: 11px; font-weight: 700; color: {'#0E7471' if is_hero else '#64748B'};"
         )
         top.addWidget(ic)
-        top.addWidget(lbl_name, 1)
+        top.addWidget(lbl_name)
+        top.addStretch(1)
         lay.addLayout(top)
 
         lbl_val = QLabel(value_text)
+        lbl_val.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
         lbl_val.setStyleSheet(f"font-size: 17px; font-weight: 800; color: {value_color};")
         lay.addWidget(lbl_val)
         return lbl_val, card, lbl_name

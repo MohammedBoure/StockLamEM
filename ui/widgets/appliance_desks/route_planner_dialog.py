@@ -64,37 +64,48 @@ class RoutePlannerDialog(QDialog):
         self.setObjectName("RoutePlannerDialog")
         self.setWindowTitle("تنظيم جولات الهاربين — الانطلاق من الطاهير (وسط المدينة)")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.setMinimumSize(1180, 720)
-        self.resize(1440, 860)
+        self.setMinimumSize(960, 620)
+        try:
+            scr = parent.screen() if parent is not None else None
+            if scr is None:
+                from PySide6.QtGui import QGuiApplication
+                scr = QGuiApplication.primaryScreen()
+            avail = scr.availableGeometry() if scr is not None else None
+            ref_w = max(int(avail.width()) if avail else 0, int(parent.width()) if parent else 0, 1200)
+            ref_h = max(int(avail.height()) if avail else 0, int(parent.height()) if parent else 0, 760)
+            self.resize(min(1220, max(960, ref_w - 40)), min(800, max(620, ref_h - 40)))
+        except Exception:
+            self.resize(1200, 780)
         self.setStyleSheet(
             "QDialog#RoutePlannerDialog { background:#F1F5F9; }"
             "QLabel { color:#0F172A; }"
-            "QComboBox { min-height:38px; border:1.5px solid #CBD5E1; border-radius:7px; "
-            "padding:0 12px; background:#FFFFFF; color:#0F172A; font-size:13px; font-weight:700; }"
+            "QComboBox { min-height:34px; border:1.5px solid #CBD5E1; border-radius:7px; "
+            "padding:0 10px; background:#FFFFFF; color:#0F172A; font-size:12.5px; font-weight:700; }"
             "QTableWidget { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:8px; "
-            "gridline-color:#E2E8F0; font-size:12.5px; }"
-            "QTableWidget::item { padding:4px 8px; }"
+            "gridline-color:#E2E8F0; font-size:11.5px; }"
+            "QTableWidget::item { padding:3px 6px; }"
             "QHeaderView::section { background:#F8FAFC; color:#334155; font-weight:800; "
-            "font-size:12px; padding:7px 8px; border:none; border-bottom:1.5px solid #CBD5E1; }"
+            "font-size:11px; padding:5px 4px; border:none; border-bottom:1.5px solid #CBD5E1; }"
         )
         self._init_ui()
         self._rebuild_routes()
 
     def _init_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(12)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
 
         hdr = QFrame()
         hdr.setStyleSheet(
             "QFrame { background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px; }"
         )
         h_lay = QHBoxLayout(hdr)
-        h_lay.setContentsMargins(14, 10, 14, 10)
-        h_lay.setSpacing(12)
+        h_lay.setContentsMargins(12, 8, 12, 8)
+        h_lay.setSpacing(10)
 
-        lbl_title = QLabel("🚚 تنظيم جولات الهاربين  •  نقطة الانطلاق : الطاهير (وسط المدينة)")
-        lbl_title.setStyleSheet("font-size:16px; font-weight:900; color:#0F766E; border:none;")
+        lbl_title = QLabel("🚚 تنظيم جولات الهاربين  •  الطاهير (وسط المدينة)")
+        lbl_title.setWordWrap(True)
+        lbl_title.setStyleSheet("font-size:14.5px; font-weight:900; color:#0F766E; border:none;")
         h_lay.addWidget(lbl_title, 1)
 
         lbl_cap = QLabel("سعة الهاربين :")
@@ -136,12 +147,12 @@ class RoutePlannerDialog(QDialog):
                 "QLabel { border:none; background:transparent; }"
             )
             bl = QVBoxLayout(box)
-            bl.setContentsMargins(12, 8, 12, 8)
+            bl.setContentsMargins(10, 6, 10, 6)
             bl.setSpacing(2)
             t_lbl = QLabel(title)
-            t_lbl.setStyleSheet(f"font-size:11.5px; font-weight:700; color:{fg};")
+            t_lbl.setStyleSheet(f"font-size:11px; font-weight:700; color:{fg};")
             v_lbl = QLabel("—")
-            v_lbl.setStyleSheet(f"font-size:16px; font-weight:900; color:{fg};")
+            v_lbl.setStyleSheet(f"font-size:15px; font-weight:900; color:{fg};")
             bl.addWidget(t_lbl)
             bl.addWidget(v_lbl)
             self._kpi_labels[k] = v_lbl
@@ -154,11 +165,12 @@ class RoutePlannerDialog(QDialog):
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.scroll.setStyleSheet("QScrollArea { border:none; background:transparent; }")
         self.cards_host = QWidget()
         self.cards_host.setStyleSheet("background:transparent;")
         self.cards_lay = QVBoxLayout(self.cards_host)
-        self.cards_lay.setContentsMargins(0, 0, 0, 0)
+        self.cards_lay.setContentsMargins(0, 0, 2, 0)
         self.cards_lay.setSpacing(12)
         self.scroll.setWidget(self.cards_host)
         root.addWidget(self.scroll, 1)
@@ -265,44 +277,49 @@ class RoutePlannerDialog(QDialog):
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(10)
 
-        top = QHBoxLayout()
-        top.setSpacing(8)
+        top = QVBoxLayout()
+        top.setSpacing(6)
         urg_prefix = "🚨 " if route["has_urgent"] else ""
         lbl_r = QLabel(f"{urg_prefix}الجولة {route_idx} — {route['corridor_label']}")
+        lbl_r.setWordWrap(True)
         lbl_r.setStyleSheet(
             f"background:{route['bg']}; color:{route['color']}; border-radius:6px; "
-            "padding:4px 10px; font-size:12.5px; font-weight:800;"
+            "padding:4px 10px; font-size:12px; font-weight:800;"
         )
         top.addWidget(lbl_r)
 
+        top_meta = QHBoxLayout()
+        top_meta.setSpacing(8)
         lbl_meta = QLabel(f"📍 {route['unique_stops']} محطة  •  ⏱ ~{route['est_duration_min']} د")
         lbl_meta.setStyleSheet(
-            "background:#F1F5F9; color:#334155; border-radius:6px; padding:4px 9px; "
-            "font-size:11.5px; font-weight:800;"
+            "background:#F1F5F9; color:#334155; border-radius:6px; padding:3px 8px; "
+            "font-size:11px; font-weight:800;"
         )
-        top.addWidget(lbl_meta)
+        top_meta.addWidget(lbl_meta)
 
         bar = QProgressBar()
         bar.setRange(0, 100)
         bar.setValue(int(route["fill_pct"]))
         bar.setFormat(f"{route['used_pts']}/{route['capacity_pts']} نقطة ({route['fill_pct']}%)")
-        bar.setFixedHeight(24)
-        bar.setMinimumWidth(155)
+        bar.setFixedHeight(22)
+        bar.setMinimumWidth(140)
+        bar.setMaximumWidth(240)
         bar.setStyleSheet(
             "QProgressBar { border:1px solid #CBD5E1; border-radius:6px; background:#F1F5F9; "
-            "text-align:center; font-size:11px; font-weight:800; color:#0F172A; }"
+            "text-align:center; font-size:10.5px; font-weight:800; color:#0F172A; }"
             f"QProgressBar::chunk {{ background:{route['color']}; border-radius:5px; }}"
         )
-        top.addWidget(bar)
-        top.addStretch()
+        top_meta.addWidget(bar)
+        top_meta.addStretch()
 
         if route["cod_total"] > 0.01:
             lbl_cod = QLabel(f"تحصيل PL : {format_money(route['cod_total'])} DA")
             lbl_cod.setStyleSheet(
-                "background:#FEF2F2; color:#B91C1C; border-radius:6px; padding:4px 10px; "
-                "font-size:12px; font-weight:800;"
+                "background:#FEF2F2; color:#B91C1C; border-radius:6px; padding:3px 9px; "
+                "font-size:11.5px; font-weight:800;"
             )
-            top.addWidget(lbl_cod)
+            top_meta.addWidget(lbl_cod)
+        top.addLayout(top_meta)
         lay.addLayout(top)
 
         orders = route["orders"]
@@ -311,24 +328,24 @@ class RoutePlannerDialog(QDialog):
             "المحطة",
             "التحميل",
             "الحي / المنطقة",
-            "رقم البون",
+            "البون",
             "الزبون والهاتف",
-            "العنوان الكامل",
-            "المنتجات المطلوبة",
+            "العنوان",
+            "المنتجات",
             "الدفع والموعد",
             "نقاط",
         ])
         tbl.verticalHeader().setVisible(False)
-        tbl.verticalHeader().setDefaultSectionSize(46)
-        tbl.horizontalHeader().setFixedHeight(38)
+        tbl.verticalHeader().setDefaultSectionSize(64)
+        tbl.horizontalHeader().setFixedHeight(36)
         tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
         tbl.setSelectionBehavior(QAbstractItemView.SelectRows)
         tbl.setWordWrap(True)
-        tbl.setFixedHeight(min(360, 44 + len(orders) * 48))
+        tbl.setFixedHeight(min(440, 42 + len(orders) * 66))
         hh = tbl.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(2, QHeaderView.Stretch)
         hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(4, QHeaderView.Stretch)
         hh.setSectionResizeMode(5, QHeaderView.Stretch)
@@ -409,19 +426,29 @@ class RoutePlannerDialog(QDialog):
             it_pts.setFont(QFont("Segoe UI", 10, QFont.Bold))
             tbl.setItem(r_i, 8, it_pts)
 
+        tbl.resizeRowsToContents()
+        for r_i in range(len(orders)):
+            if tbl.rowHeight(r_i) < 62:
+                tbl.setRowHeight(r_i, 62)
+        total_rows_h = sum(tbl.rowHeight(r_i) for r_i in range(len(orders)))
+        tbl.setFixedHeight(min(480, 44 + total_rows_h))
+
         lay.addWidget(tbl)
 
-        # Live transport profitability & driver settlement calculator bar
+        # Live transport profitability & driver settlement calculator bar (2 clean rows, never clips)
         prof_bar = QFrame()
         prof_bar.setStyleSheet(
             "QFrame { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; }"
             "QLabel { border:none; background:transparent; font-size:12px; font-weight:700; color:#334155; }"
-            "QSpinBox { min-height:30px; border:1px solid #CBD5E1; border-radius:6px; "
+            "QSpinBox { min-height:30px; min-width:96px; border:1px solid #CBD5E1; border-radius:6px; "
             "padding:0 6px; background:#FFFFFF; color:#0F172A; font-size:12px; font-weight:800; }"
         )
-        pb = QHBoxLayout(prof_bar)
-        pb.setContentsMargins(10, 7, 10, 7)
-        pb.setSpacing(10)
+        pb_outer = QVBoxLayout(prof_bar)
+        pb_outer.setContentsMargins(10, 7, 10, 7)
+        pb_outer.setSpacing(6)
+
+        pb = QHBoxLayout()
+        pb.setSpacing(8)
 
         cli_cnt = int(route.get("client_paid_count") or 0)
         str_cnt = int(route.get("store_paid_count") or 0)
@@ -434,7 +461,7 @@ class RoutePlannerDialog(QDialog):
         spn_drv.setSuffix(" DA")
         pb.addWidget(spn_drv)
 
-        pb.addWidget(QLabel(f"رسوم كل زبون ({cli_cnt} على الزبون / {str_cnt} على المحل):"))
+        pb.addWidget(QLabel(f"رسوم الزبون ({cli_cnt} على الزبون / {str_cnt} على المحل):"))
         spn_fee = QSpinBox()
         spn_fee.setRange(0, 20000)
         spn_fee.setSingleStep(100)
@@ -442,14 +469,16 @@ class RoutePlannerDialog(QDialog):
         spn_fee.setSuffix(" DA")
         pb.addWidget(spn_fee)
 
+        pb.addStretch()
         lbl_net = QLabel("")
         lbl_net.setAlignment(Qt.AlignCenter)
         pb.addWidget(lbl_net)
-        pb.addStretch()
+        pb_outer.addLayout(pb)
 
         lbl_settle = QLabel("")
+        lbl_settle.setWordWrap(True)
         lbl_settle.setStyleSheet("color:#0F172A; font-size:12px; font-weight:800;")
-        pb.addWidget(lbl_settle)
+        pb_outer.addWidget(lbl_settle)
 
         def _recalc_profit() -> None:
             drv_cost = int(spn_drv.value())
@@ -477,22 +506,29 @@ class RoutePlannerDialog(QDialog):
             if route["cod_total"] > 0.01:
                 to_hand_in = route["cod_total"] - drv_cost
                 lbl_settle.setText(f"صافي تسوية الكاس (PL - السائق): {format_money(to_hand_in)} DA")
+                lbl_settle.setVisible(True)
             else:
                 lbl_settle.setText("")
+                lbl_settle.setVisible(False)
 
         spn_drv.valueChanged.connect(_recalc_profit)
         spn_fee.valueChanged.connect(_recalc_profit)
         _recalc_profit()
         lay.addWidget(prof_bar)
 
+        bot_wrap = QVBoxLayout()
+        bot_wrap.setSpacing(6)
+        lbl_hint = QLabel("💡 #1 يُحمَّل أولاً في عمق الهاربين (الأبعد) • ➕ تكملة = مضافة من الطاهير لاستغلال المساحة الفارغة.")
+        lbl_hint.setWordWrap(True)
+        lbl_hint.setStyleSheet("font-size:11px; color:#64748B; font-weight:600;")
+        bot_wrap.addWidget(lbl_hint)
+
         bot = QHBoxLayout()
         bot.setSpacing(8)
-        lbl_hint = QLabel("💡 #1 يُحمَّل أولاً في عمق الهاربين (الأبعد) • ➕ تكملة = مضافة من الطاهير لاستغلال المساحة الفارغة.")
-        lbl_hint.setStyleSheet("font-size:11px; color:#64748B; font-weight:600;")
-        bot.addWidget(lbl_hint, 1)
+        bot.addStretch()
 
         cmb_tr = QComboBox()
-        cmb_tr.setMinimumWidth(195)
+        cmb_tr.setMinimumWidth(175)
         cmb_tr.addItem("— اختر السائق —", None)
         for t in self._transporters:
             tname = str(t.get("Full_Name") or "").strip()
@@ -526,7 +562,8 @@ class RoutePlannerDialog(QDialog):
             lambda _=False, r=route, c=cmb_tr: self._assign_route_driver(r, c)
         )
         bot.addWidget(btn_assign)
-        lay.addLayout(bot)
+        bot_wrap.addLayout(bot)
+        lay.addLayout(bot_wrap)
 
         return card
 
@@ -559,6 +596,12 @@ class RoutePlannerDialog(QDialog):
                 pay_txt = f"PL — تحصيل {format_money(rem)} DA" if rem > 0.01 else "PL (خالص)"
             else:
                 pay_txt = "PC (خالص)"
+            p_parts = []
+            for ln in (o.get("lines") or []):
+                rem_q = max(0, int(ln.get("Quantity_Ordered") or 0) - int(ln.get("Quantity_Dispatched") or 0))
+                if rem_q > 0:
+                    p_parts.append(f"{ln.get('Product_Name') or ''} ×{rem_q}")
+            prods_txt = "<br/>".join(p_parts) if p_parts else "—"
             rows_html.append(
                 f"<tr>"
                 f"<td align='center'>☐</td>"
@@ -568,6 +611,7 @@ class RoutePlannerDialog(QDialog):
                 f"<td>{zone}</td>"
                 f"<td>{cli}<br/>{tel}</td>"
                 f"<td>{addr}</td>"
+                f"<td>{prods_txt}</td>"
                 f"<td align='center'>{pay_txt}</td>"
                 f"</tr>"
             )
@@ -575,7 +619,7 @@ class RoutePlannerDialog(QDialog):
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
         html = f"""
         <html dir='rtl'>
-        <body style='font-family: Segoe UI, Arial; font-size: 10pt; color: #0F172A;'>
+        <body style='font-family: Cairo, Segoe UI, Arial; font-size: 9.5pt; color: #0F172A;'>
           <h2 style='margin:0; color:#0F766E;'>ورقة الطريق والتحميل — الجولة {route_idx}</h2>
           <p style='margin:4px 0;'>
             <b>نقطة الانطلاق:</b> الطاهير (وسط المدينة) &nbsp;|&nbsp;
@@ -591,7 +635,7 @@ class RoutePlannerDialog(QDialog):
           <table width='100%' border='1' cellspacing='0' cellpadding='5' style='border-collapse:collapse; margin-top:10px;'>
             <tr style='background:#E6F4F1;'>
               <th>تم</th><th>المحطة</th><th>التحميل</th><th>البون</th>
-              <th>الحي / المنطقة</th><th>الزبون والهاتف</th><th>العنوان</th><th>الدفع</th>
+              <th>الحي / المنطقة</th><th>الزبون والهاتف</th><th>العنوان</th><th>المنتجات</th><th>الدفع</th>
             </tr>
             {''.join(rows_html)}
           </table>

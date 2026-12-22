@@ -587,7 +587,7 @@ class SettingsTab(QWidget):
             if widget is not None:
                 idx = self.tabs.indexOf(widget)
                 if idx != -1:
-                    self.tabs.setTabText(idx, tr(key))
+                    self.tabs.setTabText(idx, tr(key).replace("&&", "&").replace("&", "&&"))
 
     def retranslate_ui(self):
         direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight

@@ -236,12 +236,16 @@ def _build_right_filters(self):
 
     self.date_from = QDateEdit(QDate.currentDate())
     self.date_from.setCalendarPopup(True)
+    self.date_from.setDisplayFormat("yyyy-MM-dd")
+    self.date_from.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
     self.date_from.setEnabled(False)
     self.date_from.setFixedWidth(124)
     self.date_from.dateChanged.connect(self.apply_filters_local)
 
     self.date_to = QDateEdit(QDate.currentDate().addYears(1))
     self.date_to.setCalendarPopup(True)
+    self.date_to.setDisplayFormat("yyyy-MM-dd")
+    self.date_to.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
     self.date_to.setEnabled(False)
     self.date_to.setFixedWidth(124)
     self.date_to.dateChanged.connect(self.apply_filters_local)
@@ -267,12 +271,16 @@ def _build_right_filters(self):
 
     self.date_in_from = QDateEdit(QDate.currentDate().addMonths(-1))
     self.date_in_from.setCalendarPopup(True)
+    self.date_in_from.setDisplayFormat("yyyy-MM-dd")
+    self.date_in_from.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
     self.date_in_from.setEnabled(False)
     self.date_in_from.setFixedWidth(124)
     self.date_in_from.dateChanged.connect(self.apply_filters_local)
 
     self.date_in_to = QDateEdit(QDate.currentDate())
     self.date_in_to.setCalendarPopup(True)
+    self.date_in_to.setDisplayFormat("yyyy-MM-dd")
+    self.date_in_to.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
     self.date_in_to.setEnabled(False)
     self.date_in_to.setFixedWidth(124)
     self.date_in_to.dateChanged.connect(self.apply_filters_local)
@@ -661,7 +669,7 @@ def retranslate_ui(self):
     self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
     self.setStyleSheet(_batches_tab_qss())
 
-    self.filter_group.setTitle(tr("inventory.batches.filters.group_title"))
+    self.filter_group.setTitle(tr("inventory.batches.filters.group_title").replace("&&", "&").replace("&", "&&"))
     self.search_input.setPlaceholderText(tr("inventory.batches.filters.search_placeholder"))
     self.loc_filter.setPlaceholderText(tr("inventory.batches.filters.location_placeholder"))
 

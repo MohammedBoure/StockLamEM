@@ -80,8 +80,18 @@ class SalesSchemaHelpersMixin:
             "ALTER TABLE Sales_Invoices ADD COLUMN Cash_Session_ID BIGINT UNSIGNED NULL;",
             "ALTER TABLE Sales_Invoices ADD COLUMN Sale_UUID VARCHAR(64) NULL;",
             "ALTER TABLE Sales_Invoices ADD COLUMN Payment_Method VARCHAR(64) NOT NULL DEFAULT 'Cash';",
-            "ALTER TABLE Sales_Invoices ADD CONSTRAINT fk_sales_terminal FOREIGN KEY (Terminal_ID) REFERENCES POS_Terminals(Terminal_ID) ON DELETE SET NULL;",
-            "ALTER TABLE Sales_Invoices ADD CONSTRAINT fk_sales_cash_session FOREIGN KEY (Cash_Session_ID) REFERENCES POS_Cash_Sessions(Cash_Session_ID) ON DELETE SET NULL;",
+        ]
+        fk_constraints = [
+            (
+                "Sales_Invoices",
+                "fk_sales_terminal",
+                "ALTER TABLE Sales_Invoices ADD CONSTRAINT fk_sales_terminal FOREIGN KEY (Terminal_ID) REFERENCES POS_Terminals(Terminal_ID) ON DELETE SET NULL;",
+            ),
+            (
+                "Sales_Invoices",
+                "fk_sales_cash_session",
+                "ALTER TABLE Sales_Invoices ADD CONSTRAINT fk_sales_cash_session FOREIGN KEY (Cash_Session_ID) REFERENCES POS_Cash_Sessions(Cash_Session_ID) ON DELETE SET NULL;",
+            ),
         ]
         try:
             with self.db.get_db_connection() as conn:
@@ -91,6 +101,30 @@ class SalesSchemaHelpersMixin:
                         cursor.execute(query)
                     except mysql.connector.Error as err:
                         if err.errno in (1060, 1061, 1022, 1826):
+                            continue
+                        logging.warning(f"Sales POS schema warning: {err}")
+
+                for tbl, fk_name, fk_sql in fk_constraints:
+                    try:
+                        cursor.execute(
+                            """
+                            SELECT 1
+                            FROM information_schema.TABLE_CONSTRAINTS
+                            WHERE CONSTRAINT_SCHEMA = DATABASE()
+                              AND TABLE_NAME = %s
+                              AND CONSTRAINT_NAME = %s
+                              AND CONSTRAINT_TYPE = 'FOREIGN KEY'
+                            LIMIT 1
+                            """,
+                            (tbl, fk_name),
+                        )
+                        if cursor.fetchone():
+                            continue
+                        cursor.execute(fk_sql)
+                    except mysql.connector.Error as err:
+                        if err.errno in (1061, 1022, 1826) or (
+                            err.errno == 1005 and "errno: 121" in str(err).lower()
+                        ):
                             continue
                         logging.warning(f"Sales POS schema warning: {err}")
 

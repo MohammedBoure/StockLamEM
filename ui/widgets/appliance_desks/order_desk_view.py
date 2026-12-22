@@ -929,10 +929,10 @@ class CartPriceEditor(QWidget):
 
 
 def _fmt_order_money(amount: float, suffix: str = "DA") -> str:
-    """Format currency string keeping sign & digits intact in RTL while preserving natural reading order."""
+    """Format currency string keeping sign, digits, and suffix in exact LTR reading order even in RTL."""
     formatted = format_money(amount)
     if is_rtl():
-        return f"\u200f\u2066{formatted}\u2069 {suffix}"
+        return f"\u2066{formatted} {suffix}\u2069"
     return f"{formatted} {suffix}"
 
 
@@ -1393,8 +1393,8 @@ class OrderDeskWidget(QWidget):
             }
         """)
         layout = QHBoxLayout(panel)
-        layout.setContentsMargins(12, 8, 12, 8)
-        layout.setSpacing(8)
+        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setSpacing(6)
 
         # Hidden filter_icon & filter_badge kept for compatibility
         self.lbl_filter_icon = QLabel()
@@ -1404,8 +1404,8 @@ class OrderDeskWidget(QWidget):
 
         # 1. Search Bar FIRST with generous expanding space (no truncated placeholder!)
         self.txt_search = QLineEdit()
-        self.txt_search.setFixedHeight(40)
-        self.txt_search.setMinimumWidth(210)
+        self.txt_search.setFixedHeight(36)
+        self.txt_search.setMinimumWidth(140)
         self.txt_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.txt_search.setPlaceholderText(tr("desks.order.search_placeholder"))
         self.txt_search.setClearButtonEnabled(True)
@@ -1417,7 +1417,7 @@ class OrderDeskWidget(QWidget):
 
         def make_filter_lbl(txt: str) -> QWidget:
             lbl = QLabel(txt)
-            lbl.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #64748B; background: transparent; border: none;")
+            lbl.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748B; background: transparent; border: none;")
             return lbl
 
         def _pair_widget(lbl: QWidget, ctrl: QWidget) -> QWidget:
@@ -1425,7 +1425,7 @@ class OrderDeskWidget(QWidget):
             w.setStyleSheet("background: transparent;")
             hl = QHBoxLayout(w)
             hl.setContentsMargins(0, 0, 0, 0)
-            hl.setSpacing(4)
+            hl.setSpacing(3)
             hl.addWidget(lbl)
             hl.addWidget(ctrl)
             return w
@@ -1433,9 +1433,9 @@ class OrderDeskWidget(QWidget):
         # 2. Marque Filter (compact capped width)
         self.lbl_mark_filter = make_filter_lbl(tr("desks.order.lbl_mark"))
         self.cbo_mark = QComboBox()
-        self.cbo_mark.setFixedHeight(40)
-        self.cbo_mark.setMinimumWidth(92)
-        self.cbo_mark.setMaximumWidth(128)
+        self.cbo_mark.setFixedHeight(36)
+        self.cbo_mark.setMinimumWidth(76)
+        self.cbo_mark.setMaximumWidth(104)
         self.populate_manufacturers()
         self.cbo_mark.currentIndexChanged.connect(self.refresh_catalog)
         layout.addWidget(_pair_widget(self.lbl_mark_filter, self.cbo_mark))
@@ -1443,9 +1443,9 @@ class OrderDeskWidget(QWidget):
         # 3. Catégorie Filter (compact capped width)
         self.lbl_category_filter = make_filter_lbl(tr("desks.order.lbl_category"))
         self.cbo_category = QComboBox()
-        self.cbo_category.setFixedHeight(40)
-        self.cbo_category.setMinimumWidth(98)
-        self.cbo_category.setMaximumWidth(138)
+        self.cbo_category.setFixedHeight(36)
+        self.cbo_category.setMinimumWidth(82)
+        self.cbo_category.setMaximumWidth(112)
         self.populate_families()
         self.cbo_category.currentIndexChanged.connect(self.refresh_catalog)
         layout.addWidget(_pair_widget(self.lbl_category_filter, self.cbo_category))
@@ -1917,23 +1917,23 @@ class OrderDeskWidget(QWidget):
         h = self.table.horizontalHeader()
         h.setStretchLastSection(False)
         h.setSectionResizeMode(0, QHeaderView.Interactive)
-        self.table.setColumnWidth(0, 96)
+        self.table.setColumnWidth(0, 74)
         h.setSectionResizeMode(1, QHeaderView.Stretch)
         h.setSectionResizeMode(2, QHeaderView.Interactive)
-        self.table.setColumnWidth(2, 128)
+        self.table.setColumnWidth(2, 92)
         h.setSectionResizeMode(3, QHeaderView.Interactive)
-        self.table.setColumnWidth(3, 108)
+        self.table.setColumnWidth(3, 84)
         h.setSectionResizeMode(4, QHeaderView.Interactive)
         self.table.setColumnWidth(4, 100)
         # Hide duplicate Barcode column visually (barcode stays searchable, in col 4 data, and in col 3 fallback/tooltip)
         self.table.setColumnHidden(4, True)
         h.setSectionResizeMode(5, QHeaderView.Fixed)
-        self.table.setColumnWidth(5, 50)
+        self.table.setColumnWidth(5, 42)
         h.setSectionResizeMode(6, QHeaderView.Fixed)
-        self.table.setColumnWidth(6, 58)
+        self.table.setColumnWidth(6, 48)
         h.setSectionResizeMode(7, QHeaderView.ResizeToContents)
         h.setSectionResizeMode(8, QHeaderView.Fixed)
-        self.table.setColumnWidth(8, 54)
+        self.table.setColumnWidth(8, 42)
 
         self.table.cellClicked.connect(self._on_catalog_cell_clicked)
         self.table.cellDoubleClicked.connect(self._on_catalog_cell_double_clicked)
@@ -2029,9 +2029,13 @@ class OrderDeskWidget(QWidget):
         lbl_tv_title.setStyleSheet("font-size: 12.5px; font-weight: 800; color: #0F172A;")
         tv_hdr.addWidget(lbl_tv_title)
         tv_hdr.addStretch(1)
-        lbl_tv_hint = QLabel("اضغط لإضافته للسلة • كليك يمين لتغيير الأيقونة أو الصورة")
-        lbl_tv_hint.setStyleSheet("font-size: 11px; font-weight: 600; color: #64748B;")
-        tv_hdr.addWidget(lbl_tv_hint)
+        self.lbl_tv_hint = QLabel(
+            "اضغط لإضافته للسلة • كليك يمين لتغيير الأيقونة أو الصورة"
+            if is_rtl()
+            else "Cliquez pour ajouter au panier • Clic droit pour personnaliser"
+        )
+        self.lbl_tv_hint.setStyleSheet("font-size: 11px; font-weight: 600; color: #64748B;")
+        tv_hdr.addWidget(self.lbl_tv_hint)
         tv_sec_lay.addLayout(tv_hdr)
 
         self._top_ventes_container = QWidget()
@@ -3573,7 +3577,7 @@ class OrderDeskWidget(QWidget):
             card = QFrame()
             card.setObjectName("TopVenteCard")
             card.setCursor(Qt.PointingHandCursor)
-            card.setFixedHeight(106)
+            card.setMinimumHeight(122)
             card.setToolTip(f"{pname}\nPrix : {format_money(price)} DA\nDispo : {avail}")
             card.setStyleSheet(f"""
                 QFrame#TopVenteCard {{
@@ -3597,19 +3601,19 @@ class OrderDeskWidget(QWidget):
             top_row = QHBoxLayout()
             top_row.setContentsMargins(0, 0, 0, 0)
             ic_lbl = QLabel()
-            ic_lbl.setFixedSize(36, 36)
+            ic_lbl.setFixedSize(34, 34)
             ic_lbl.setAlignment(Qt.AlignCenter)
             ic_lbl.setStyleSheet(
-                f"background-color: {bg_col}; border-radius: 10px; border: none;"
+                f"background-color: {bg_col}; border-radius: 9px; border: none;"
             )
             if vis_kind == "image":
                 pm = QPixmap(vis_val)
                 if not pm.isNull():
                     ic_lbl.setPixmap(
-                        pm.scaled(32, 32, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                        pm.scaled(30, 30, Qt.KeepAspectRatio, Qt.SmoothTransformation)
                     )
             elif qta:
-                ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(19, 19))
+                ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(18, 18))
             top_row.addWidget(ic_lbl)
             top_row.addStretch(1)
 
@@ -3630,9 +3634,11 @@ class OrderDeskWidget(QWidget):
 
             name_lbl = QLabel(pname)
             name_lbl.setWordWrap(True)
-            name_lbl.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #0F172A;")
-            name_lbl.setMaximumHeight(32)
-            cl.addWidget(name_lbl)
+            name_lbl.setAlignment(Qt.AlignLeading | Qt.AlignTop)
+            name_lbl.setStyleSheet("font-size: 11px; font-weight: 700; color: #0F172A;")
+            name_lbl.setMinimumHeight(34)
+            name_lbl.setMaximumHeight(44)
+            cl.addWidget(name_lbl, 1)
 
             price_txt = f"{format_money(price)} DA  📌" if has_fixed_price else f"{format_money(price)} DA"
             price_lbl = QLabel(price_txt)
@@ -6013,7 +6019,15 @@ class OrderDeskWidget(QWidget):
         self._apply_session_bar_style()
         if hasattr(self, "btn_new_session"):
             self.btn_new_session.setText(tr("desks.order.btn_new_session"))
+        if hasattr(self, "lbl_tv_hint"):
+            self.lbl_tv_hint.setText(
+                "اضغط لإضافته للسلة • كليك يمين لتغيير الأيقونة أو الصورة"
+                if is_rtl()
+                else "Cliquez pour ajouter au panier • Clic droit pour personnaliser"
+            )
         self._update_tab_close_buttons()
+        if hasattr(self, "lbl_cart_count_pill") and self._active_session_id in self._sessions:
+            self._refresh_cart_ui()
 
         for sid, sdata in self._sessions.items():
             if not sdata.get("has_custom_label") and not sdata.get("edit_order") and not sdata.get("client_name"):

@@ -481,7 +481,7 @@ class ClientsTab(QWidget):
             self.main_tabs.setTabText(0, tr("clients.tab.tab_list"))
             self.main_tabs.setTabText(1, tr("clients.tab.tab_statement"))
             self.main_tabs.setTabText(2, tr("clients.tab.tab_versements"))
-            self.main_tabs.setTabText(3, tr("clients.tab.tab_activity"))
+            self.main_tabs.setTabText(3, tr("clients.tab.tab_activity").replace("&&", "&").replace("&", "&&"))
         self.lbl_title.setText(tr("clients.tab.title"))
         self.search_input.setPlaceholderText(tr("clients.tab.search_placeholder"))
         self.add_button.setText(tr("clients.tab.btn_add"))
@@ -534,14 +534,35 @@ class ClientsTab(QWidget):
             return
         try:
             debtors = self.client_manager.get_debtor_clients_summary() or []
-            overdue_list = [d for d in debtors if int(d.get("Overdue_Count") or 0) > 0 and float(d.get("Current_Balance") or 0.0) > 0.01]
+            overdue_list = [
+                d for d in debtors
+                if int(d.get("Overdue_Count") or 0) > 0 and float(d.get("Current_Balance") or 0.0) > 0.01
+            ]
+            seen_ids = {int(d.get("Client_ID") or 0) for d in overdue_list}
+
+            # Fallback: include clients with direct Clients.Current_Debt > 0 not yet backed by Sales_Invoices
+            if hasattr(self.client_manager, "get_all_clients"):
+                for c in (self.client_manager.get_all_clients() or []):
+                    cid = int(c.get("Client_ID") or 0)
+                    raw_debt = float(c.get("Current_Debt") or 0.0)
+                    if cid and cid not in seen_ids and raw_debt > 0.01:
+                        overdue_list.append({
+                            "Client_ID": cid,
+                            "Client_Name": c.get("Client_Name") or "",
+                            "Phone": c.get("Phone") or "",
+                            "Overdue_Count": 0,
+                            "Current_Balance": raw_debt,
+                        })
+                        seen_ids.add(cid)
+
+            overdue_list.sort(key=lambda d: float(d.get("Current_Balance") or 0.0), reverse=True)
             self._overdue_clients_cache = overdue_list
             if not overdue_list:
                 self.overdue_banner.setVisible(False)
                 return
             tot_overdue = sum(float(d.get("Current_Balance") or 0.0) for d in overdue_list)
             self.lbl_overdue_banner.setText(
-                f"⚠ تنبيه ديون متأخرة : {len(overdue_list)} زبائن  •  المجموع المتأخر : {format_money(tot_overdue)} DA"
+                f"⚠ تنبيه ديون مستحقة/متأخرة : {len(overdue_list)} زبائن  •  المجموع : \u2066{format_money(tot_overdue)} DA\u2069"
             )
             self.overdue_banner.setVisible(True)
         except Exception:
