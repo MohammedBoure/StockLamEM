@@ -43,7 +43,7 @@ from ui.theme_tokens import (
     TEXT_PRIMARY,
     fit_dialog_to_screen,
 )
-from ui.widgets.appliance_desks.money_format import format_money
+from ui.formatting import format_money
 
 
 def _resolve_active_session_id(data_manager: Any) -> Optional[int]:
