@@ -2,19 +2,22 @@
 """
 api/customer_delivery_portal.py
 ===============================
-Lightweight, mobile-first bilingual (Arabic + French) Customer Delivery
+Secure, bilingual (AR/FR) tap-friendly Customer QR Delivery Tracking &
 Confirmation Web Portal mounted on StockLam's existing LAN HTTP server (8787).
+
+Designed for zero-friction mobile use: customers tap big icon buttons for
+Commune -> Neighborhood (Quartier) -> Delivery Time Slot (or Urgent NOW)
+without having to type their address.
 
 Security:
 - Access is gated by an HMAC-SHA256 signed per-order token (no sequential IDs).
 - Confirming/modifying delivery requires matching the last 4 digits of the
-  registered client phone number (if a phone is on file).
-- Zero direct database exposure from the browser; updates go through
-  `data_manager.bonds.mark_delivery_client_called(...)`.
+  client's stored phone number (when a phone number exists on file).
 """
 
 from __future__ import annotations
 
+import ast
 import base64
 import hashlib
 import hmac
@@ -23,17 +26,77 @@ import json
 import os
 import re
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+_DEFAULT_SECRET = "stocklam-jijel-delivery-portal-v1"
+_JIJEL_CACHE: Optional[Dict[str, List[str]]] = None
 
-_SECRET = os.getenv("STOCKLAM_PORTAL_SECRET", "StockLam-Taher-Delivery-Portal-v1").encode("utf-8")
+# 6 most popular communes shown upfront as big icon tap-cards
+_FEATURED_COMMUNE_KEYS = [
+    "Taher (الطاهير)",
+    "Chekfa (الشقفة)",
+    "Kaous (قاوس)",
+    "Jijel (جيجل)",
+    "Emir Abdelkader (الأمير عبد القادر)",
+    "El Milia (الميلية)",
+]
+
+
+def _load_jijel_communes() -> Dict[str, List[str]]:
+    """Load all 28 Jijel communes & neighborhoods via AST (no Qt dependency)."""
+    global _JIJEL_CACHE
+    if _JIJEL_CACHE is not None:
+        return _JIJEL_CACHE
+
+    fallback: Dict[str, List[str]] = {
+        "Taher (الطاهير)": ["Centre Ville (وسط المدينة)", "Bazoul (بازول)", "Nouvelle Ville Tassift (المدينة الجديدة تاسيفت)"],
+        "Chekfa (الشقفة)": ["Djimmar (جيمار)", "Centre Ville (وسط المدينة)", "Amazit (أمازيت)"],
+        "Kaous (قاوس)": ["Centre Ville (وسط المدينة)", "Beni Ahmed (بني أحمد)", "Beni Saber (بني صابر)"],
+        "Jijel (جيجل)": ["Centre Ville (وسط المدينة)", "Cité Moussa (حي موسى)", "El Kantara (القنطرة)"],
+        "Emir Abdelkader (الأمير عبد القادر)": ["Tassoust (تاسوست)", "Centre Ville (وسط المدينة)", "El Achouat (الأشواط)"],
+        "El Milia (الميلية)": ["Centre Ville (وسط المدينة)", "Bellara (بلارة)", "Tanafdour (تانفدور)"],
+    }
+
+    try:
+        loc_path = Path(__file__).resolve().parent.parent / "ui" / "widgets" / "appliance_desks" / "jijel_locations.py"
+        if loc_path.exists():
+            src = loc_path.read_text(encoding="utf-8")
+            tree = ast.parse(src)
+            for node in tree.body:
+                if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", "") == "JIJEL_COMMUNES_MAP":
+                    data = ast.literal_eval(node.value)
+                    if isinstance(data, dict) and data:
+                        cleaned: Dict[str, List[str]] = {}
+                        for k, v in data.items():
+                            items = [str(x) for x in (v or [])]
+                            if "Chekfa" in str(k) and not any("جيمار" in q or "Djim" in q for q in items):
+                                items.insert(0, "Djimmar (جيمار)")
+                            cleaned[str(k)] = items
+                        _JIJEL_CACHE = cleaned
+                        return cleaned
+    except Exception:
+        pass
+
+    _JIJEL_CACHE = fallback
+    return fallback
+
+
+def _short_ar_label(full_label: str) -> str:
+    """Extract clean Arabic label from 'French (العربية)' strings for friendly buttons."""
+    m = re.search(r"\(([^)]+)\)", str(full_label or ""))
+    return m.group(1).strip() if m else str(full_label or "").strip()
+
+
+def _portal_secret() -> bytes:
+    return str(os.getenv("DELIVERY_PORTAL_SECRET") or _DEFAULT_SECRET).encode("utf-8")
 
 
 def make_order_token(order_id: int, order_number: str = "") -> str:
     """Create a compact URL-safe HMAC-signed token for one order."""
-    payload = f"{int(order_id)}:{str(order_number or '').strip()}".encode("utf-8")
-    sig = hmac.new(_SECRET, payload, hashlib.sha256).digest()[:12]
-    raw = payload + b"|" + sig
+    payload = f"{int(order_id)}:{str(order_number or '').strip()}"
+    sig = hmac.new(_portal_secret(), payload.encode("utf-8"), hashlib.sha256).digest()[:12]
+    raw = payload.encode("utf-8") + b"|" + sig
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
@@ -43,91 +106,90 @@ def verify_order_token(token: str) -> Optional[Tuple[int, str]]:
         tok = str(token or "").strip()
         if not tok:
             return None
-        pad = "=" * ((4 - len(tok) % 4) % 4)
+        pad = "=" * (-len(tok) % 4)
         raw = base64.urlsafe_b64decode(tok + pad)
         if b"|" not in raw:
             return None
-        payload, sig = raw.rsplit(b"|", 1)
-        expected = hmac.new(_SECRET, payload, hashlib.sha256).digest()[:12]
+        payload_bytes, sig = raw.rsplit(b"|", 1)
+        expected = hmac.new(_portal_secret(), payload_bytes, hashlib.sha256).digest()[:12]
         if not hmac.compare_digest(sig, expected):
             return None
-        oid_str, ord_num = payload.decode("utf-8").split(":", 1)
-        return (int(oid_str), ord_num)
+        oid_s, ord_num = payload_bytes.decode("utf-8").split(":", 1)
+        return (int(oid_s), ord_num)
     except Exception:
         return None
 
 
 def _digits_only(s: str) -> str:
-    return re.sub(r"\D+", "", str(s or ""))
+    return "".join(ch for ch in str(s or "") if ch.isdigit())
 
 
 def fetch_order_for_portal(data_manager: Any, order_id: int) -> Optional[Dict[str, Any]]:
-    """Fetch order header + lines + paid total safely via data_manager.db."""
-    if not data_manager or not getattr(data_manager, "db", None):
+    """Fetch order header + lines + computed paid total safely."""
+    if not data_manager or not hasattr(data_manager, "db"):
         return None
-    with data_manager.db.get_db_connection() as conn:
-        cur = conn.cursor(dictionary=True)
-        cur.execute(
-            """
-            SELECT o.Order_ID, o.Order_Number, o.Client_ID, o.Bond_Type, o.Status,
-                   o.Total_Amount_TTC, o.Delivery_Mode, o.Delivery_Schedule_Type,
-                   o.Delivery_Requested_At, o.Delivery_Address, o.Delivery_Phone,
-                   o.Delivery_Cost_Payer, o.Delivery_Notes,
-                   c.Client_Name, c.Phone AS Client_Phone, c.Address AS Client_Address, c.City AS Client_City
-            FROM Sales_Orders_Theoretical o
-            LEFT JOIN Clients c ON c.Client_ID = o.Client_ID
-            WHERE o.Order_ID = %s
-            LIMIT 1
-            """,
-            (int(order_id),),
-        )
-        order = cur.fetchone()
-        if not order:
-            cur.close()
-            return None
-
-        cur.execute(
-            """
-            SELECT l.Quantity_Ordered, l.Quantity_Dispatched,
-                   COALESCE(p.Product_Name, 'Article') AS Product_Name
-            FROM Sales_Order_Lines_Theoretical l
-            LEFT JOIN Products_Master p ON p.Product_ID = l.Product_ID
-            WHERE l.Order_ID = %s
-            """,
-            (int(order_id),),
-        )
-        order["lines"] = cur.fetchall() or []
-
-        paid = 0.0
+    try:
+        with data_manager.db.get_db_connection() as conn:
+            cur = conn.cursor(dictionary=True)
+            try:
+                cur.execute(
+                    """
+                    SELECT
+                        o.Order_ID, o.Order_Number, o.Bond_Type, o.Status,
+                        o.Order_Date, o.Total_Amount_TTC,
+                        o.Delivery_Mode, o.Delivery_Cost_Payer,
+                        o.Delivery_Schedule_Type, o.Delivery_Requested_At,
+                        o.Delivery_Address, o.Delivery_Phone, o.Delivery_Notes,
+                        c.Client_Name, c.Phone AS Client_Phone, c.Address AS Client_Address, c.City AS Client_City
+                    FROM Sales_Orders_Theoretical o
+                    LEFT JOIN Clients c ON c.Client_ID = o.Client_ID
+                    WHERE o.Order_ID = %s
+                    """,
+                    (int(order_id),),
+                )
+                order = cur.fetchone()
+                if not order:
+                    return None
+                cur.execute(
+                    """
+                    SELECT l.Quantity_Ordered, p.Product_Name
+                    FROM Sales_Order_Lines_Theoretical l
+                    LEFT JOIN Product_Catalog p ON p.Product_ID = l.Product_ID
+                    WHERE l.Order_ID = %s
+                    """,
+                    (int(order_id),),
+                )
+                order["lines"] = cur.fetchall() or []
+            finally:
+                cur.close()
+        paid_total = 0.0
         try:
             if hasattr(data_manager, "bonds") and hasattr(data_manager.bonds, "get_bon_payments"):
-                pays = data_manager.bonds.get_bon_payments(int(order_id)) or []
-                paid = sum(float(p.get("Amount") or p.get("Amount_Paid") or 0.0) for p in pays)
+                for p in (data_manager.bonds.get_bon_payments(int(order_id)) or []):
+                    paid_total += float(p.get("Amount_Paid") or p.get("Amount") or 0.0)
         except Exception:
-            paid = 0.0
-        order["Amount_Paid_Total"] = paid
-        cur.close()
+            paid_total = 0.0
+        order["Amount_Paid_Total"] = paid_total
         return order
+    except Exception:
+        return None
 
 
 def _status_badge_info(order: Dict[str, Any]) -> Tuple[str, str, str, bool]:
     """Return (label_html, fg, bg, can_confirm)."""
     st = str(order.get("Status") or "").upper()
     notes = str(order.get("Delivery_Notes") or "")
-    lines = order.get("lines") or []
-    q_ord = sum(int(ln.get("Quantity_Ordered") or 0) for ln in lines)
-    q_disp = sum(int(ln.get("Quantity_Dispatched") or 0) for ln in lines)
     if st == "CANCELLED":
-        return ("ملغى / Annulé", "#991B1B", "#FEE2E2", False)
+        return ("✕ ملغى / Annulé", "#B91C1C", "#FEE2E2", False)
     if "[DÉLIVRÉ]" in notes:
-        return ("✓ تم التسليم / Livré", "#065F46", "#D1FAE5", False)
-    if q_ord > 0 and q_disp >= q_ord:
+        return ("✓ تم التسليم / Livré", "#047857", "#D1FAE5", False)
+    if st == "COMPLETED":
         return ("🚚 خرج مع السائق / En livraison", "#1E40AF", "#DBEAFE", False)
     if "[URGENT]" in notes:
-        return ("🚨 مستعجل — قيد التجهيز / Urgent", "#B91C1C", "#FEE2E2", True)
+        return ("🚨 مستعجل — قيد التجهيز", "#B91C1C", "#FEE2E2", True)
     if "[CLIENT_APPELÉ]" in notes:
-        return ("✓ تم تأكيد التوصيل / Confirmé", "#047857", "#D1FAE5", True)
-    return ("⏳ في انتظار تأكيد التوصيل / En attente", "#92400E", "#FEF3C7", True)
+        return ("✓ تم تأكيد التوصيل", "#047857", "#D1FAE5", True)
+    return ("⏳ بانتظار تأكيد مكانك", "#92400E", "#FEF3C7", True)
 
 
 def _fmt_int(val: float) -> str:
@@ -135,12 +197,12 @@ def _fmt_int(val: float) -> str:
 
 
 def render_portal_html(order: Dict[str, Any], token: str) -> str:
-    """Render sleek responsive AR/FR HTML page for the customer."""
+    """Render ultra-simple, icon-guided AR/FR tap wizard for the customer."""
     ord_num = html.escape(str(order.get("Order_Number") or ""))
     cli_name = html.escape(str(order.get("Client_Name") or "الزبون"))
-    addr = html.escape(
-        str(order.get("Delivery_Address") or order.get("Client_Address") or order.get("Client_City") or "").strip()
-    )
+    addr_raw = str(
+        order.get("Delivery_Address") or order.get("Client_Address") or order.get("Client_City") or ""
+    ).strip()
     phone_raw = str(order.get("Delivery_Phone") or order.get("Client_Phone") or "").strip()
     phone_masked = html.escape(phone_raw[:-4] + "****" if len(phone_raw) >= 6 else phone_raw)
     has_phone = len(_digits_only(phone_raw)) >= 4
@@ -152,56 +214,226 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
     st_lbl, st_fg, st_bg, can_confirm = _status_badge_info(order)
 
     items_html = "".join(
-        f"<div class='item'><span>{html.escape(str(ln.get('Product_Name') or ''))}</span>"
+        f"<div class='item'><span>📦 {html.escape(str(ln.get('Product_Name') or ''))}</span>"
         f"<b>×{int(ln.get('Quantity_Ordered') or 1)}</b></div>"
         for ln in (order.get("lines") or [])
     )
 
+    communes_map = _load_jijel_communes()
+    # Prepare clean JSON payload for instant tap-based selection (no page reload, no typing)
+    js_communes = {
+        key: {
+            "ar": _short_ar_label(key),
+            "quartiers": [{"full": q, "ar": _short_ar_label(q)} for q in qlist],
+        }
+        for key, qlist in communes_map.items()
+    }
+    featured_keys = [k for k in _FEATURED_COMMUNE_KEYS if k in js_communes]
+    all_keys = sorted(js_communes.keys(), key=lambda k: js_communes[k]["ar"])
+
     today = date.today()
     tmr = today + timedelta(days=1)
-    slot_options = [
-        (f"{today.isoformat()} 10:00:00", "اليوم صباحاً (08:00 – 12:00) / Aujourd'hui matin"),
-        (f"{today.isoformat()} 15:00:00", "اليوم مساءً (14:00 – 18:00) / Aujourd'hui après-midi"),
-        (f"{tmr.isoformat()} 10:00:00", "غداً صباحاً (08:00 – 12:00) / Demain matin"),
-        (f"{tmr.isoformat()} 15:00:00", "غداً مساءً (14:00 – 18:00) / Demain après-midi"),
+    slot_cards = [
+        (f"{today.isoformat()} 10:00:00", "🌅", "اليوم صباحاً", "08:00 – 12:00", False),
+        (f"{today.isoformat()} 15:00:00", "🌇", "اليوم مساءً", "14:00 – 18:00", False),
+        (f"{tmr.isoformat()} 10:00:00", "☀️", "غداً صباحاً", "08:00 – 12:00", False),
+        (f"{tmr.isoformat()} 15:00:00", "🌆", "غداً مساءً", "14:00 – 18:00", False),
+        ("", "🚨", "مستعجل — الآن!", "يُؤكَّد السعر عند الاتصال", True),
     ]
-    slots_html = "".join(f"<option value='{v}'>{html.escape(lbl)}</option>" for v, lbl in slot_options)
+    slots_html = "".join(
+        f"<button type='button' class='slot-btn {'urgent-slot' if is_urg else ''}' "
+        f"data-slot='{html.escape(val)}' data-urgent='{'1' if is_urg else '0'}' "
+        f"data-label='{html.escape(title)}'>"
+        f"<span class='slot-ico'>{ico}</span>"
+        f"<span class='slot-txt'><b>{html.escape(title)}</b><small>{html.escape(sub)}</small></span>"
+        f"</button>"
+        for val, ico, title, sub, is_urg in slot_cards
+    )
+
+    featured_btns_html = "".join(
+        f"<button type='button' class='chip-btn commune-btn' data-key='{html.escape(k)}'>"
+        f"<span>📍</span><b>{html.escape(js_communes[k]['ar'])}</b></button>"
+        for k in featured_keys
+    )
+    other_keys = [k for k in all_keys if k not in featured_keys]
+    other_btns_html = "".join(
+        f"<button type='button' class='chip-btn commune-btn small-chip' data-key='{html.escape(k)}'>"
+        f"<b>{html.escape(js_communes[k]['ar'])}</b></button>"
+        for k in other_keys
+    )
 
     phone_verify_block = (
         f"""
-        <label>آخر 4 أرقام من هاتفك للتأكيد / 4 derniers chiffres du téléphone ({phone_masked})</label>
-        <input type='tel' id='phoneLast4' maxlength='4' placeholder='مثال: 1122' inputmode='numeric' required />
+        <div class='step-card'>
+          <div class='step-hdr'><span class='step-num'>1</span><b>تأكيد رقم هاتفك</b></div>
+          <div class='hint'>أدخل آخر 4 أرقام فقط من الرقم ({phone_masked})</div>
+          <input type='tel' id='phoneLast4' class='pin-input' maxlength='4' placeholder='• • • •' inputmode='numeric' required />
+          <div class='mini-row'>
+            <label for='deliveryPhone'>📞 رقم للتواصل معك:</label>
+            <input type='tel' id='deliveryPhone' value='{html.escape(phone_raw)}' placeholder='05 / 06 / 07 ...' required />
+          </div>
+        </div>
         """
         if has_phone
-        else "<input type='hidden' id='phoneLast4' value='' />"
+        else f"""
+        <div class='step-card'>
+          <div class='step-hdr'><span class='step-num'>1</span><b>رقم هاتفك للتواصل</b></div>
+          <input type='hidden' id='phoneLast4' value='' />
+          <input type='tel' id='deliveryPhone' value='{html.escape(phone_raw)}' placeholder='05 / 06 / 07 ...' required />
+        </div>
+        """
     )
 
     form_html = (
         f"""
-        <form id='confirmForm' class='card'>
-          <h3>تأكيد وطلب التوصيل / Confirmer la livraison</h3>
+        <form id='confirmForm'>
           {phone_verify_block}
-          <label>رقم الهاتف للتوصيل / Téléphone</label>
-          <input type='tel' id='deliveryPhone' value='{html.escape(phone_raw)}' placeholder='05 / 06 / 07 ...' required />
-          <label>البلدية / الحي / العنوان — Commune / Quartier</label>
-          <input type='text' id='deliveryAddress' value='{addr}' placeholder='مثال: الطاهير، جيمار - الشقفة، قاوس، جيجل...' required />
-          <label>وقت التوصيل المفضّل / Créneau souhaité</label>
-          <select id='slotSelect'>{slots_html}</select>
-          <label class='urgent-box'>
-            <input type='checkbox' id='isUrgent' />
-            <span>🚨 توصيل مستعجل الآن (يُحدَّد السعر عند الاتصال) / Livraison urgente (tarif confirmé par appel)</span>
-          </label>
-          <button type='submit' id='submitBtn'>تأكيد وطلب التوصيل / Confirmer</button>
+
+          <div class='step-card'>
+            <div class='step-hdr'><span class='step-num'>2</span><b>اختر البلدية بالضغط</b></div>
+            <div class='hint'>اضغط على اسم بلديتك — لا داعي للكتابة</div>
+            <div class='chip-grid' id='featuredCommunes'>{featured_btns_html}</div>
+            <button type='button' class='toggle-more' id='btnMoreCommunes'>🗺️ عرض باقي بلديات جيجل ({len(other_keys)})</button>
+            <div class='chip-grid more-grid hidden' id='otherCommunes'>{other_btns_html}</div>
+          </div>
+
+          <div class='step-card hidden' id='quartierStep'>
+            <div class='step-hdr'><span class='step-num'>3</span><b>اختر الحي أو المنطقة</b></div>
+            <div class='hint' id='quartierHint'>اضغط على أقرب حي إليك</div>
+            <div class='chip-grid' id='quartierGrid'></div>
+            <button type='button' class='toggle-more' id='btnExtraNote'>✏️ أضف علامة أو توضيح (اختياري)</button>
+            <input type='text' id='extraNote' class='hidden' placeholder='مثال: بجانب المسجد / العمارة رقم 3...' />
+          </div>
+
+          <div class='step-card'>
+            <div class='step-hdr'><span class='step-num'>4</span><b>متى تريد أن تصلك؟</b></div>
+            <div class='slot-grid' id='slotGrid'>{slots_html}</div>
+          </div>
+
+          <div class='summary-strip' id='summaryStrip'>
+            <span id='sumAddr'>📍 لم تختر المكان بعد</span>
+            <span id='sumTime'>⏰ غداً صباحاً</span>
+          </div>
+
+          <button type='submit' id='submitBtn' class='submit-btn'>✅ تأكيد وطلب التوصيل</button>
           <div id='msg'></div>
         </form>
+
         <script>
+        const COMMUNES = {json.dumps(js_communes, ensure_ascii=False)};
+        const INITIAL_ADDR = {json.dumps(addr_raw, ensure_ascii=False)};
+        let selectedCommuneKey = "";
+        let selectedQuartier = "";
+        let selectedSlot = "{tmr.isoformat()} 10:00:00";
+        let selectedSlotLabel = "غداً صباحاً";
+        let selectedUrgent = false;
+
+        const qStep = document.getElementById('quartierStep');
+        const qGrid = document.getElementById('quartierGrid');
+        const qHint = document.getElementById('quartierHint');
+        const sumAddr = document.getElementById('sumAddr');
+        const sumTime = document.getElementById('sumTime');
+        const extraNote = document.getElementById('extraNote');
+
+        function updateSummary() {{
+          const extra = extraNote.value.trim();
+          if (selectedCommuneKey) {{
+            const cAr = COMMUNES[selectedCommuneKey].ar;
+            const qAr = selectedQuartier ? COMMUNES[selectedCommuneKey].quartiers.find(x => x.full === selectedQuartier)?.ar || selectedQuartier : "";
+            let txt = "📍 " + cAr + (qAr ? " — " + qAr : "");
+            if (extra) txt += " (" + extra + ")";
+            sumAddr.textContent = txt;
+          }} else if (INITIAL_ADDR) {{
+            sumAddr.textContent = "📍 " + INITIAL_ADDR;
+          }} else {{
+            sumAddr.textContent = "📍 اضغط لاختيار البلدية";
+          }}
+          sumTime.textContent = (selectedUrgent ? "🚨 " : "⏰ ") + selectedSlotLabel;
+        }}
+
+        function selectCommune(key) {{
+          selectedCommuneKey = key;
+          selectedQuartier = "";
+          document.querySelectorAll('.commune-btn').forEach(b => {{
+            b.classList.toggle('active', b.dataset.key === key);
+          }});
+          const info = COMMUNES[key];
+          qHint.textContent = "أحياء بلدية " + info.ar + " — اضغط على حيك:";
+          qGrid.innerHTML = "";
+          info.quartiers.forEach(q => {{
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'chip-btn q-btn';
+            btn.innerHTML = "<span>🏘️</span><b>" + q.ar + "</b>";
+            btn.addEventListener('click', () => {{
+              selectedQuartier = q.full;
+              document.querySelectorAll('.q-btn').forEach(x => x.classList.remove('active'));
+              btn.classList.add('active');
+              updateSummary();
+            }});
+            qGrid.appendChild(btn);
+          }});
+          qStep.classList.remove('hidden');
+          updateSummary();
+          qStep.scrollIntoView({{ behavior: 'smooth', block: 'nearest' }});
+        }}
+
+        document.querySelectorAll('.commune-btn').forEach(btn => {{
+          btn.addEventListener('click', () => selectCommune(btn.dataset.key));
+        }});
+
+        document.getElementById('btnMoreCommunes').addEventListener('click', (e) => {{
+          const grid = document.getElementById('otherCommunes');
+          const hidden = grid.classList.toggle('hidden');
+          e.target.textContent = hidden ? '🗺️ عرض باقي بلديات جيجل' : '▲ إخفاء باقي البلديات';
+        }});
+
+        document.getElementById('btnExtraNote').addEventListener('click', () => {{
+          extraNote.classList.toggle('hidden');
+          if (!extraNote.classList.contains('hidden')) extraNote.focus();
+        }});
+        extraNote.addEventListener('input', updateSummary);
+
+        document.querySelectorAll('.slot-btn').forEach(btn => {{
+          if (btn.dataset.slot === selectedSlot && btn.dataset.urgent === '0') btn.classList.add('active');
+          btn.addEventListener('click', () => {{
+            selectedSlot = btn.dataset.slot;
+            selectedSlotLabel = btn.dataset.label;
+            selectedUrgent = btn.dataset.urgent === '1';
+            document.querySelectorAll('.slot-btn').forEach(x => x.classList.remove('active'));
+            btn.classList.add('active');
+            updateSummary();
+          }});
+        }});
+
+        updateSummary();
+
         document.getElementById('confirmForm').addEventListener('submit', async (e) => {{
           e.preventDefault();
           const btn = document.getElementById('submitBtn');
           const msg = document.getElementById('msg');
-          btn.disabled = true;
           msg.className = '';
-          msg.textContent = '...';
+
+          let finalAddr = "";
+          if (selectedCommuneKey) {{
+            const cAr = COMMUNES[selectedCommuneKey].ar;
+            const qAr = selectedQuartier ? COMMUNES[selectedCommuneKey].quartiers.find(x => x.full === selectedQuartier)?.ar || selectedQuartier : "";
+            finalAddr = qAr ? (cAr + " — " + qAr) : cAr;
+            const ex = extraNote.value.trim();
+            if (ex) finalAddr += " (" + ex + ")";
+          }} else if (INITIAL_ADDR) {{
+            finalAddr = INITIAL_ADDR;
+          }}
+
+          if (!finalAddr) {{
+            msg.className = 'err';
+            msg.textContent = '⚠️ من فضلك اضغط على بلديتك أولاً في الخطوة 2';
+            document.getElementById('featuredCommunes').scrollIntoView({{ behavior: 'smooth', block: 'center' }});
+            return;
+          }}
+
+          btn.disabled = true;
+          msg.textContent = 'جاري الإرسال...';
           try {{
             const resp = await fetch('/api/public/delivery/{html.escape(token)}/confirm', {{
               method: 'POST',
@@ -209,31 +441,31 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
               body: JSON.stringify({{
                 phone_last4: document.getElementById('phoneLast4').value.trim(),
                 delivery_phone: document.getElementById('deliveryPhone').value.trim(),
-                delivery_address: document.getElementById('deliveryAddress').value.trim(),
-                scheduled_datetime: document.getElementById('slotSelect').value,
-                is_urgent: document.getElementById('isUrgent').checked,
+                delivery_address: finalAddr,
+                scheduled_datetime: selectedUrgent ? '' : selectedSlot,
+                is_urgent: selectedUrgent,
               }})
             }});
             const data = await resp.json();
             if (data.success) {{
               msg.className = 'ok';
-              msg.textContent = '✓ تم تأكيد طلب التوصيل بنجاح! / Livraison confirmée.';
-              setTimeout(() => location.reload(), 1200);
+              msg.textContent = '🎉 تم تسجيل طلب التوصيل بنجاح! سنتصل بك قريباً.';
+              setTimeout(() => location.reload(), 1400);
             }} else {{
               msg.className = 'err';
-              msg.textContent = data.error || 'تعذّر التأكيد';
+              msg.textContent = '❌ ' + (data.error || 'تعذّر التأكيد، تأكد من آخر 4 أرقام');
               btn.disabled = false;
             }}
           }} catch (err) {{
             msg.className = 'err';
-            msg.textContent = 'خطأ في الاتصال / Erreur réseau';
+            msg.textContent = '❌ خطأ في الاتصال بالمحل';
             btn.disabled = false;
           }}
         }});
         </script>
         """
         if can_confirm
-        else "<div class='card'><p class='done-note'>لا يمكن تعديل التوصيل لهذا البون حالياً.</p></div>"
+        else "<div class='step-card'><p class='done-note'>✓ هذا البون خرج للتوصيل أو مكتمل بالفعل.</p></div>"
     )
 
     return f"""<!DOCTYPE html>
@@ -243,43 +475,69 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
 <meta name='viewport' content='width=device-width, initial-scale=1'/>
 <title>StockLam — البون {ord_num}</title>
 <style>
-  body {{ font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background:#F1F5F9; margin:0; padding:14px; color:#0F172A; }}
-  .wrap {{ max-width:520px; margin:0 auto; }}
-  .hdr {{ background:#0E7471; color:#fff; border-radius:14px; padding:16px; text-align:center; margin-bottom:12px; }}
-  .hdr h1 {{ margin:0; font-size:20px; }}
-  .hdr p {{ margin:4px 0 0; font-size:13px; opacity:0.92; }}
-  .badge {{ display:inline-block; background:{st_bg}; color:{st_fg}; padding:6px 14px; border-radius:99px; font-weight:800; font-size:13px; margin-top:10px; }}
-  .card {{ background:#fff; border:1px solid #E2E8F0; border-radius:12px; padding:15px; margin-bottom:12px; box-shadow:0 1px 3px rgba(0,0,0,0.04); }}
-  .card h3 {{ margin:0 0 10px; font-size:15px; color:#0F766E; }}
-  .item {{ display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid #F1F5F9; font-size:13.5px; }}
+  * {{ box-sizing: border-box; }}
+  body {{ font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background:#F3F6FA; margin:0; padding:12px; color:#0F172A; }}
+  .wrap {{ max-width:520px; margin:0 auto; padding-bottom:28px; }}
+  .hdr {{ background:linear-gradient(135deg,#0D9488,#0F766E); color:#fff; border-radius:16px; padding:18px 14px; text-align:center; margin-bottom:12px; box-shadow:0 6px 18px rgba(13,148,136,0.22); }}
+  .hdr h1 {{ margin:0; font-size:21px; font-weight:900; }}
+  .hdr p {{ margin:4px 0 0; font-size:14px; opacity:0.95; font-weight:600; }}
+  .badge {{ display:inline-block; background:{st_bg}; color:{st_fg}; padding:6px 16px; border-radius:99px; font-weight:800; font-size:13px; margin-top:10px; }}
+  .step-card {{ background:#fff; border:1px solid #E2E8F0; border-radius:14px; padding:14px; margin-bottom:12px; box-shadow:0 2px 6px rgba(15,23,42,0.04); }}
+  .step-hdr {{ display:flex; align-items:center; gap:9px; font-size:15.5px; color:#0F172A; margin-bottom:4px; }}
+  .step-num {{ width:26px; height:26px; border-radius:50%; background:#0D9488; color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:13.5px; font-weight:900; flex-shrink:0; }}
+  .hint {{ font-size:12.5px; color:#64748B; margin:0 0 10px 0; }}
+  .item {{ display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid #F1F5F9; font-size:14px; }}
   .totals {{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-top:10px; text-align:center; }}
-  .tbox {{ background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:8px 4px; font-size:11.5px; }}
-  .tbox b {{ display:block; font-size:13.5px; margin-top:2px; }}
+  .tbox {{ background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; padding:8px 4px; font-size:11.5px; color:#475569; }}
+  .tbox b {{ display:block; font-size:14px; margin-top:2px; color:#0F172A; }}
   .tbox.rem {{ background:#FEF2F2; border-color:#FCA5A5; color:#B91C1C; }}
-  label {{ display:block; font-size:12.5px; font-weight:700; margin:10px 0 4px; color:#334155; }}
-  input[type=text], input[type=tel], select {{ width:100%; box-sizing:border-box; padding:10px 12px; border:1.5px solid #CBD5E1; border-radius:8px; font-size:14px; background:#F8FAFC; }}
-  .urgent-box {{ display:flex; align-items:center; gap:8px; background:#FEF2F2; border:1px solid #FCA5A5; color:#B91C1C; padding:10px; border-radius:8px; margin-top:12px; font-weight:800; }}
-  button {{ width:100%; margin-top:14px; padding:13px; background:#0E7471; color:#fff; border:none; border-radius:10px; font-size:15px; font-weight:800; cursor:pointer; }}
-  button:disabled {{ opacity:0.6; }}
-  #msg {{ margin-top:10px; text-align:center; font-weight:800; font-size:13.5px; }}
+  .tbox.rem b {{ color:#B91C1C; }}
+  .pin-input {{ width:100%; padding:13px; font-size:24px; letter-spacing:10px; text-align:center; font-weight:900; border:2px solid #99F6E4; border-radius:12px; background:#F0FDFA; color:#0F766E; }}
+  .mini-row {{ display:flex; align-items:center; gap:8px; margin-top:10px; }}
+  .mini-row label {{ font-size:12.5px; font-weight:700; color:#475569; white-space:nowrap; }}
+  input[type=tel], input[type=text] {{ width:100%; padding:10px 12px; border:1.5px solid #CBD5E1; border-radius:10px; font-size:14.5px; background:#F8FAFC; color:#0F172A; }}
+  input[type=tel]:focus, input[type=text]:focus {{ outline:none; border-color:#0D9488; background:#fff; }}
+  .chip-grid {{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }}
+  .more-grid {{ margin-top:8px; }}
+  .chip-btn {{ display:flex; align-items:center; justify-content:center; gap:6px; padding:13px 10px; background:#F8FAFC; border:1.5px solid #CBD5E1; border-radius:12px; font-size:14.5px; color:#0F172A; cursor:pointer; transition:all .15s; font-family:inherit; }}
+  .chip-btn.small-chip {{ padding:10px 8px; font-size:13px; }}
+  .chip-btn:active {{ transform:scale(0.97); }}
+  .chip-btn.active {{ background:#CCFBF1; border-color:#0D9488; color:#0F766E; box-shadow:0 0 0 2px rgba(13,148,136,0.18); }}
+  .toggle-more {{ width:100%; margin-top:10px; padding:10px; background:#F1F5F9; border:1px dashed #94A3B8; border-radius:10px; color:#334155; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; }}
+  #extraNote {{ margin-top:8px; }}
+  .slot-grid {{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }}
+  .slot-btn {{ display:flex; align-items:center; gap:8px; padding:12px 10px; background:#F8FAFC; border:1.5px solid #CBD5E1; border-radius:12px; text-align:right; cursor:pointer; font-family:inherit; color:#0F172A; }}
+  .slot-btn.urgent-slot {{ grid-column:1 / -1; background:#FEF2F2; border-color:#FCA5A5; color:#B91C1C; justify-content:center; }}
+  .slot-btn.active {{ background:#CCFBF1; border-color:#0D9488; color:#0F766E; box-shadow:0 0 0 2px rgba(13,148,136,0.18); }}
+  .slot-btn.urgent-slot.active {{ background:#DC2626; border-color:#B91C1C; color:#fff; }}
+  .slot-btn.urgent-slot.active small {{ color:#FEE2E2; }}
+  .slot-ico {{ font-size:22px; line-height:1; }}
+  .slot-txt b {{ display:block; font-size:13.5px; }}
+  .slot-txt small {{ display:block; font-size:11px; color:#64748B; margin-top:2px; }}
+  .summary-strip {{ background:#F0FDFA; border:1.5px solid #99F6E4; border-radius:12px; padding:11px 12px; display:flex; flex-direction:column; gap:4px; font-size:13.5px; font-weight:800; color:#0F766E; margin-bottom:10px; text-align:center; }}
+  .submit-btn {{ width:100%; padding:15px; background:#0D9488; color:#fff; border:none; border-radius:14px; font-size:16.5px; font-weight:900; cursor:pointer; box-shadow:0 4px 12px rgba(13,148,136,0.28); font-family:inherit; }}
+  .submit-btn:active {{ transform:scale(0.98); }}
+  .submit-btn:disabled {{ opacity:0.6; }}
+  #msg {{ margin-top:10px; text-align:center; font-weight:800; font-size:14px; }}
   #msg.ok {{ color:#047857; }} #msg.err {{ color:#DC2626; }}
-  .done-note {{ text-align:center; color:#475569; font-weight:700; margin:4px 0; }}
+  .hidden {{ display:none !important; }}
+  .done-note {{ text-align:center; color:#047857; font-weight:800; margin:6px 0; font-size:15px; }}
 </style>
 </head>
 <body>
   <div class='wrap'>
     <div class='hdr'>
       <h1>StockLam • البون {ord_num}</h1>
-      <p>{cli_name}</p>
+      <p>أهلاً {cli_name}</p>
       <div class='badge'>{st_lbl}</div>
     </div>
-    <div class='card'>
-      <h3>تفاصيل الطلبية / Articles</h3>
+    <div class='step-card'>
+      <div class='step-hdr'><b>🛍️ مشترياتك</b></div>
       {items_html}
       <div class='totals'>
-        <div class='tbox'>المجموع / Total<b>{_fmt_int(tot_ttc)} DA</b></div>
-        <div class='tbox'>المدفوع / Payé<b>{_fmt_int(paid)} DA</b></div>
-        <div class='tbox rem'>الباقي PL / Reste<b>{_fmt_int(rem)} DA</b></div>
+        <div class='tbox'>المجموع<b>{_fmt_int(tot_ttc)} DA</b></div>
+        <div class='tbox'>المدفوع<b>{_fmt_int(paid)} DA</b></div>
+        <div class='tbox rem'>الباقي<b>{_fmt_int(rem)} DA</b></div>
       </div>
     </div>
     {form_html}
@@ -313,7 +571,7 @@ def handle_confirm_delivery(
     sched_dt = None if is_urgent else (str(payload.get("scheduled_datetime") or "").strip() or None)
 
     if not d_addr:
-        return (400, {"success": False, "error": "يرجى إدخال العنوان / Adresse requise"})
+        return (400, {"success": False, "error": "يرجى اختيار البلدية أو العنوان / Adresse requise"})
 
     try:
         res = data_manager.bonds.mark_delivery_client_called(
