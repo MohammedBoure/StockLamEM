@@ -738,7 +738,6 @@ class DispatchDeskWidget(QWidget):
         if has_pending_alert:
             self._play_bring_up_chime()
 
-    @staticmethod
     def _update_delivery_notice_banner(self) -> None:
         """Show a live summary note in Sortie Magasin for pending Avec livraison / Bring-up / Urgent bons."""
         banner = getattr(self, "delivery_notice_banner", None)
@@ -805,6 +804,7 @@ class DispatchDeskWidget(QWidget):
         lbl.setText("   |   ".join(parts))
         banner.setVisible(True)
 
+    @staticmethod
     def _is_bring_up_order(order: Dict[str, Any]) -> bool:
         return "[MONTER_MAGASIN]" in str(order.get("Delivery_Notes") or "")
 
