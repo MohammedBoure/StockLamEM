@@ -82,6 +82,40 @@ def _load_jijel_communes() -> Dict[str, List[str]]:
     return fallback
 
 
+# Single-source reference tariff rules: (keywords_list, scheduled_grouped_fee_da, urgent_solo_course_da)
+# Synced with real Jijel market rates (Taher -> Jijel = 1000 DA, Dekkara = 700 DA, El Milia = 3000 DA)
+_TARIFF_RULES: List[Tuple[List[str], int, int]] = [
+    (["dekkara", "dekara", "دكارة", "دكارة الفوق", "الدكارة"], 500, 700),
+    (["el milia", "الميلية", "ouled yahia", "أولاد يحيى"], 1500, 3000),
+    (["sidi maarouf", "سيدي معروف", "ouled rabah", "أولاد رابح"], 1800, 3500),
+    (["el ancer", "العنصر", "settara", "السطارة"], 1300, 2200),
+    (["erraguene", "إيراقن", "selma", "سلمى"], 1600, 2800),
+    (["ziama", "زيامة", "mansouriah", "منصورية", "taza", "تاذة"], 1400, 2200),
+    (["djimla", "جيملة", "boudriaa", "بودريعة", "beni yadjis", "بني ياجيس"], 1200, 1800),
+    (["el aouana", "العوانة", "kissir", "كيسير", "aftis", "أفتيس"], 1100, 1500),
+    (["sidi abdelaziz", "سيدي عبد العزيز", "kheiri", "خيري", "oued adjoul", "واد عجول"], 1000, 1500),
+    (["chahna", "الشحنة"], 1000, 1500),
+    (["oudjana", "وجانة"], 900, 1200),
+    (["texenna", "تاكسنة"], 900, 1300),
+    (["kennar", "القنار", "nouchfi", "نوشفي", "bordj t'har", "برج الطهر", "bouraoui", "بوراوي"], 800, 1200),
+    (["djimmar", "djimar", "جيمار", "chekfa", "الشقفة", "شقفة"], 700, 900),
+    (["kaous", "قاوس", "beni saber", "بني صابر", "beni ahmed", "بني أحمد"], 700, 900),
+    (["jijel", "جيجل", "moussa", "موسى", "5 juillet", "5 جويلية", "kantara", "القنطرة", "kotama", "كتامة", "mezghitane", "مزغيطان", "haddada", "الحدادة", "ouled aissa", "أولاد عيسى"], 1000, 1000),
+    (["tassoust", "تاسوست"], 600, 700),
+    (["emir abdelkader", "الأمير عبد القادر", "الأمير"], 600, 700),
+    (["taher", "الطاهير", "طاهر", "bazoul", "بازول", "tassift", "تاسيفت"], 400, 600),
+]
+
+
+def _estimate_delivery_tariff(address: str, is_urgent: bool = False) -> Tuple[int, int]:
+    """Return (scheduled_fee_da, urgent_solo_fee_da) for any Jijel address."""
+    txt = str(address or "").lower()
+    for kws, sched_fee, urg_fee in _TARIFF_RULES:
+        if any(kw.lower() in txt for kw in kws):
+            return (sched_fee, urg_fee)
+    return (700, 1000)
+
+
 def _short_ar_label(full_label: str) -> str:
     """Extract clean Arabic label from 'French (العربية)' strings for friendly buttons."""
     m = re.search(r"\(([^)]+)\)", str(full_label or ""))
@@ -267,11 +301,11 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
     today = date.today()
     tmr = today + timedelta(days=1)
     slot_cards = [
-        (f"{today.isoformat()} 10:00:00", "🌅", "اليوم صباحاً", "08:00 – 12:00", False),
-        (f"{today.isoformat()} 15:00:00", "🌇", "اليوم مساءً", "14:00 – 18:00", False),
-        (f"{tmr.isoformat()} 10:00:00", "☀️", "غداً صباحاً", "08:00 – 12:00", False),
-        (f"{tmr.isoformat()} 15:00:00", "🌆", "غداً مساءً", "14:00 – 18:00", False),
-        ("", "🚨", "مستعجل — الآن!", "يُؤكَّد السعر عند الاتصال", True),
+        (f"{today.isoformat()} 10:00:00", "🌅", "اليوم صباحاً", "08:00 – 12:00 • سعر مبرمج", False),
+        (f"{today.isoformat()} 15:00:00", "🌇", "اليوم مساءً", "14:00 – 18:00 • سعر مبرمج", False),
+        (f"{tmr.isoformat()} 10:00:00", "☀️", "غداً صباحاً", "08:00 – 12:00 • سعر مبرمج", False),
+        (f"{tmr.isoformat()} 15:00:00", "🌆", "غداً مساءً", "14:00 – 18:00 • سعر مبرمج", False),
+        ("", "🚨", "مستعجل — الآن!", "سعر الكورس الكامل (خاص)", True),
     ]
     slots_html = "".join(
         f"<button type='button' class='slot-btn {'urgent-slot' if is_urg else ''}' "
@@ -343,6 +377,7 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
           <div class='summary-strip' id='summaryStrip'>
             <span id='sumAddr'>📍 لم تختر المكان بعد</span>
             <span id='sumTime'>⏰ غداً صباحاً</span>
+            <span id='sumPrice' class='sum-price'>🚚 اختر البلدية لمعرفة سعر التوصيل</span>
           </div>
 
           <button type='submit' id='submitBtn' class='submit-btn'>✅ تأكيد وطلب التوصيل</button>
@@ -351,6 +386,7 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
 
         <script>
         const COMMUNES = {json.dumps(js_communes, ensure_ascii=False)};
+        const TARIFF_RULES = {json.dumps(_TARIFF_RULES, ensure_ascii=False)};
         const INITIAL_ADDR = {json.dumps(addr_raw, ensure_ascii=False)};
         let selectedCommuneKey = "";
         let selectedQuartier = "";
@@ -363,22 +399,54 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
         const qHint = document.getElementById('quartierHint');
         const sumAddr = document.getElementById('sumAddr');
         const sumTime = document.getElementById('sumTime');
+        const sumPrice = document.getElementById('sumPrice');
+        const sumStrip = document.getElementById('summaryStrip');
         const extraNote = document.getElementById('extraNote');
+
+        function calcTariff(addrText) {{
+          const t = String(addrText || "").toLowerCase();
+          for (const [kws, schedFee, urgFee] of TARIFF_RULES) {{
+            if (kws.some(kw => t.includes(String(kw).toLowerCase()))) {{
+              return [schedFee, urgFee];
+            }}
+          }}
+          return [700, 1000];
+        }}
+
+        function fmtDa(n) {{
+          return String(Math.round(n)).replace(/\\B(?=(\\d{{3}})+(?!\\d))/g, " ") + " DA";
+        }}
 
         function updateSummary() {{
           const extra = extraNote.value.trim();
+          let activeAddr = "";
           if (selectedCommuneKey) {{
             const cAr = COMMUNES[selectedCommuneKey].ar;
             const qAr = selectedQuartier ? COMMUNES[selectedCommuneKey].quartiers.find(x => x.full === selectedQuartier)?.ar || selectedQuartier : "";
+            activeAddr = selectedCommuneKey + " " + (selectedQuartier || "");
             let txt = "📍 " + cAr + (qAr ? " — " + qAr : "");
             if (extra) txt += " (" + extra + ")";
             sumAddr.textContent = txt;
           }} else if (INITIAL_ADDR) {{
+            activeAddr = INITIAL_ADDR;
             sumAddr.textContent = "📍 " + INITIAL_ADDR;
           }} else {{
             sumAddr.textContent = "📍 اضغط لاختيار البلدية";
           }}
           sumTime.textContent = (selectedUrgent ? "🚨 " : "⏰ ") + selectedSlotLabel;
+          if (activeAddr) {{
+            const [schedFee, urgFee] = calcTariff(activeAddr);
+            if (selectedUrgent) {{
+              sumPrice.textContent = "🚨 سعر التوصيل المستعجل (كُورس كامل): " + fmtDa(urgFee);
+              sumStrip.classList.add('urg');
+            }} else {{
+              sumPrice.textContent = "🚚 سعر التوصيل (مبرمج / مساعد): " + fmtDa(schedFee);
+              sumStrip.classList.remove('urg');
+            }}
+          }} else {{
+            sumPrice.textContent = "🚚 اختر البلدية لمعرفة سعر التوصيل";
+            sumStrip.classList.remove('urg');
+          }}
         }}
 
         function selectCommune(key) {{
@@ -544,7 +612,9 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
   .slot-ico {{ font-size:22px; line-height:1; }}
   .slot-txt b {{ display:block; font-size:13.5px; }}
   .slot-txt small {{ display:block; font-size:11px; color:#64748B; margin-top:2px; }}
-  .summary-strip {{ background:#F0FDFA; border:1.5px solid #99F6E4; border-radius:12px; padding:11px 12px; display:flex; flex-direction:column; gap:4px; font-size:13.5px; font-weight:800; color:#0F766E; margin-bottom:10px; text-align:center; }}
+  .summary-strip {{ background:#F0FDFA; border:1.5px solid #99F6E4; border-radius:12px; padding:11px 12px; display:flex; flex-direction:column; gap:5px; font-size:13.5px; font-weight:800; color:#0F766E; margin-bottom:10px; text-align:center; }}
+  .summary-strip.urg {{ background:#FEF2F2; border-color:#FCA5A5; color:#B91C1C; }}
+  .sum-price {{ font-size:15px; font-weight:900; padding-top:4px; border-top:1px dashed currentColor; }}
   .submit-btn {{ width:100%; padding:15px; background:#0D9488; color:#fff; border:none; border-radius:14px; font-size:16.5px; font-weight:900; cursor:pointer; box-shadow:0 4px 12px rgba(13,148,136,0.28); font-family:inherit; }}
   .submit-btn:active {{ transform:scale(0.98); }}
   .submit-btn:disabled {{ opacity:0.6; }}
@@ -623,8 +693,11 @@ def handle_confirm_delivery(
             delivery_phone=d_phone,
             scheduled_datetime=sched_dt,
         )
-        # Lock QR link after 1st confirmation + attach security reminder
-        audit_line = "[QR_CONFIRMED] — ⚠️ اتصل بالرقم الأصلي قبل الإرسال"
+        # Lock QR link after 1st confirmation + attach exact tariff agreed by customer
+        sched_fee, urg_fee = _estimate_delivery_tariff(d_addr, is_urgent=is_urgent)
+        agreed_fee = urg_fee if is_urgent else sched_fee
+        mode_lbl = "مستعجل — كُورس كامل" if is_urgent else "مبرمج — مساعد"
+        audit_line = f"[QR_CONFIRMED] [TARIF_CLIENT: {agreed_fee} DA — {mode_lbl}] — ⚠️ اتصل بالرقم الأصلي قبل الإرسال"
         try:
             with data_manager.db.get_db_connection() as conn:
                 cur = conn.cursor()
