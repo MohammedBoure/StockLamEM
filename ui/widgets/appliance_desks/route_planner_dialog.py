@@ -64,18 +64,18 @@ class RoutePlannerDialog(QDialog):
         self.setObjectName("RoutePlannerDialog")
         self.setWindowTitle("تنظيم جولات الهاربين — الانطلاق من الطاهير (وسط المدينة)")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.setMinimumSize(960, 620)
+        self.setMinimumSize(880, 540)
         try:
             scr = parent.screen() if parent is not None else None
             if scr is None:
                 from PySide6.QtGui import QGuiApplication
                 scr = QGuiApplication.primaryScreen()
             avail = scr.availableGeometry() if scr is not None else None
-            ref_w = max(int(avail.width()) if avail else 0, int(parent.width()) if parent else 0, 1200)
+            ref_w = max(int(avail.width()) if avail else 0, int(parent.width()) if parent else 0, 1280)
             ref_h = max(int(avail.height()) if avail else 0, int(parent.height()) if parent else 0, 760)
-            self.resize(min(1220, max(960, ref_w - 40)), min(800, max(620, ref_h - 40)))
+            self.resize(min(1360, max(960, ref_w - 32)), min(860, max(620, ref_h - 48)))
         except Exception:
-            self.resize(1200, 780)
+            self.resize(1280, 760)
         self.setStyleSheet(
             "QDialog#RoutePlannerDialog { background:#F1F5F9; }"
             "QLabel { color:#0F172A; }"
@@ -211,10 +211,18 @@ class RoutePlannerDialog(QDialog):
                 try:
                     oid = int(o_copy.get("Order_ID") or 0)
                     if oid > 0:
-                        pays = bonds_mgr.get_bon_payments(oid) or []
-                        o_copy["Amount_Paid_Total"] = sum(
-                            float(p.get("Amount") or p.get("Amount_Paid") or 0.0) for p in pays
-                        )
+                        res_p = bonds_mgr.get_bon_payments(oid)
+                        if isinstance(res_p, dict):
+                            bon_d = res_p.get("bon") if isinstance(res_p.get("bon"), dict) else res_p
+                            o_copy["Amount_Paid_Total"] = float(
+                                bon_d.get("Total_Paid") or bon_d.get("total_paid") or 0.0
+                            )
+                        elif isinstance(res_p, list):
+                            o_copy["Amount_Paid_Total"] = sum(
+                                float(p.get("Amount") or p.get("Amount_Paid") or 0.0) for p in res_p
+                            )
+                        else:
+                            o_copy["Amount_Paid_Total"] = 0.0
                 except Exception:
                     o_copy["Amount_Paid_Total"] = 0.0
             enriched.append(o_copy)
@@ -313,7 +321,7 @@ class RoutePlannerDialog(QDialog):
         top_meta.addStretch()
 
         if route["cod_total"] > 0.01:
-            lbl_cod = QLabel(f"تحصيل PL : {format_money(route['cod_total'])} DA")
+            lbl_cod = QLabel(f"تحصيل PL : \u2066{format_money(route['cod_total'])} DA\u2069")
             lbl_cod.setStyleSheet(
                 "background:#FEF2F2; color:#B91C1C; border-radius:6px; padding:3px 9px; "
                 "font-size:11.5px; font-weight:800;"
@@ -440,8 +448,10 @@ class RoutePlannerDialog(QDialog):
         prof_bar.setStyleSheet(
             "QFrame { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; }"
             "QLabel { border:none; background:transparent; font-size:12px; font-weight:700; color:#334155; }"
-            "QSpinBox { min-height:30px; min-width:96px; border:1px solid #CBD5E1; border-radius:6px; "
-            "padding:0 6px; background:#FFFFFF; color:#0F172A; font-size:12px; font-weight:800; }"
+            "QSpinBox { min-height:32px; min-width:118px; border:1.5px solid #CBD5E1; border-radius:7px; "
+            "padding:0 10px; background:#FFFFFF; color:#0F172A; font-size:12.5px; font-weight:800; }"
+            "QSpinBox:focus { border-color:#0D9488; }"
+            "QSpinBox::up-button, QSpinBox::down-button { width:18px; border:none; background:transparent; }"
         )
         pb_outer = QVBoxLayout(prof_bar)
         pb_outer.setContentsMargins(10, 7, 10, 7)
@@ -505,7 +515,9 @@ class RoutePlannerDialog(QDialog):
                 )
             if route["cod_total"] > 0.01:
                 to_hand_in = route["cod_total"] - drv_cost
-                lbl_settle.setText(f"صافي تسوية الكاس (PL - السائق): {format_money(to_hand_in)} DA")
+                lbl_settle.setText(
+                    f"صافي تسوية الكاس (PL − السائق): \u2066{format_money(to_hand_in)} DA\u2069"
+                )
                 lbl_settle.setVisible(True)
             else:
                 lbl_settle.setText("")
