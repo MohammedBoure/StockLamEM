@@ -186,7 +186,11 @@ def _status_badge_info(order: Dict[str, Any]) -> Tuple[str, str, str, bool]:
     if st == "COMPLETED":
         return ("🚚 خرج مع السائق / En livraison", "#1E40AF", "#DBEAFE", False)
     if "[URGENT]" in notes:
+        if "[QR_CONFIRMED]" in notes:
+            return ("🚨 مستعجل — تم التأكيد وقفله للأمان", "#B91C1C", "#FEE2E2", False)
         return ("🚨 مستعجل — قيد التجهيز", "#B91C1C", "#FEE2E2", True)
+    if "[QR_CONFIRMED]" in notes:
+        return ("✓ تم تأكيد التوصيل وقفله للأمان", "#047857", "#D1FAE5", False)
     if "[CLIENT_APPELÉ]" in notes:
         return ("✓ تم تأكيد التوصيل", "#047857", "#D1FAE5", True)
     return ("⏳ بانتظار تأكيد مكانك", "#92400E", "#FEF3C7", True)
@@ -265,21 +269,18 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
     phone_verify_block = (
         f"""
         <div class='step-card'>
-          <div class='step-hdr'><span class='step-num'>1</span><b>تأكيد رقم هاتفك</b></div>
-          <div class='hint'>أدخل آخر 4 أرقام فقط من الرقم ({phone_masked})</div>
+          <div class='step-hdr'><span class='step-num'>1</span><b>تأكيد هويتك (رقمك المسجل)</b></div>
+          <div class='hint'>أدخل آخر 4 أرقام من هاتفك المسجل ({phone_masked}) — لا يمكن تغيير الرقم من هذا الرابط لحمايتك</div>
           <input type='tel' id='phoneLast4' class='pin-input' maxlength='4' placeholder='• • • •' inputmode='numeric' required />
-          <div class='mini-row'>
-            <label for='deliveryPhone'>📞 رقم للتواصل معك:</label>
-            <input type='tel' id='deliveryPhone' value='{html.escape(phone_raw)}' placeholder='05 / 06 / 07 ...' required />
-          </div>
+          <div class='lock-note'>🔒 لحمايتك: أي تغيير في رقم الهاتف يتم عند الكاشير فقط.</div>
         </div>
         """
         if has_phone
-        else f"""
+        else """
         <div class='step-card'>
-          <div class='step-hdr'><span class='step-num'>1</span><b>رقم هاتفك للتواصل</b></div>
+          <div class='step-hdr'><span class='step-num'>1</span><b>حماية الطلب</b></div>
           <input type='hidden' id='phoneLast4' value='' />
-          <input type='tel' id='deliveryPhone' value='{html.escape(phone_raw)}' placeholder='05 / 06 / 07 ...' required />
+          <div class='lock-note'>🔒 لا يمكن تغيير رقم الهاتف من هذا الرابط — سيتصل بك المحل على رقمك المسجل.</div>
         </div>
         """
     )
@@ -301,6 +302,8 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
             <div class='step-hdr'><span class='step-num'>3</span><b>اختر الحي أو المنطقة</b></div>
             <div class='hint' id='quartierHint'>اضغط على أقرب حي إليك</div>
             <div class='chip-grid' id='quartierGrid'></div>
+            <button type='button' class='gps-btn' id='btnGps'>📍 أرسل موقعي الحالي تلقائياً (GPS — اختياري)</button>
+            <div id='gpsStatus' class='hint' style='text-align:center;margin-top:6px;'></div>
             <button type='button' class='toggle-more' id='btnExtraNote'>✏️ أضف علامة أو توضيح (اختياري)</button>
             <input type='text' id='extraNote' class='hidden' placeholder='مثال: بجانب المسجد / العمارة رقم 3...' />
           </div>
@@ -327,6 +330,7 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
         let selectedSlot = "{tmr.isoformat()} 10:00:00";
         let selectedSlotLabel = "غداً صباحاً";
         let selectedUrgent = false;
+        let gpsUrl = "";
 
         const qStep = document.getElementById('quartierStep');
         const qGrid = document.getElementById('quartierGrid');
@@ -334,6 +338,29 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
         const sumAddr = document.getElementById('sumAddr');
         const sumTime = document.getElementById('sumTime');
         const extraNote = document.getElementById('extraNote');
+        const gpsStatus = document.getElementById('gpsStatus');
+
+        document.getElementById('btnGps').addEventListener('click', () => {{
+          if (!navigator.geolocation) {{
+            gpsStatus.textContent = 'الموقع غير مدعوم في هذا المتصفح';
+            return;
+          }}
+          gpsStatus.textContent = 'جاري تحديد موقعك...';
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {{
+              const lat = pos.coords.latitude.toFixed(6);
+              const lng = pos.coords.longitude.toFixed(6);
+              gpsUrl = 'https://maps.google.com/?q=' + lat + ',' + lng;
+              gpsStatus.style.color = '#047857';
+              gpsStatus.textContent = '✓ تم إرفاق موقعك الدقيق للسائق!';
+            }},
+            () => {{
+              gpsStatus.style.color = '#B45309';
+              gpsStatus.textContent = 'لم يتم تفعيل GPS — يكفي اختيار البلدية والحي.';
+            }},
+            {{ enableHighAccuracy: true, timeout: 8000 }}
+          );
+        }});
 
         function updateSummary() {{
           const extra = extraNote.value.trim();
@@ -440,8 +467,8 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
               headers: {{ 'Content-Type': 'application/json' }},
               body: JSON.stringify({{
                 phone_last4: document.getElementById('phoneLast4').value.trim(),
-                delivery_phone: document.getElementById('deliveryPhone').value.trim(),
                 delivery_address: finalAddr,
+                gps_url: gpsUrl,
                 scheduled_datetime: selectedUrgent ? '' : selectedSlot,
                 is_urgent: selectedUrgent,
               }})
@@ -465,7 +492,7 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
         </script>
         """
         if can_confirm
-        else "<div class='step-card'><p class='done-note'>✓ هذا البون خرج للتوصيل أو مكتمل بالفعل.</p></div>"
+        else "<div class='step-card'><p class='done-note'>🔒 تم تأكيد هذا الطلب وقفله للأمان — لأي تعديل يرجى الاتصال بالمحل مباشرةً.</p></div>"
     )
 
     return f"""<!DOCTYPE html>
@@ -504,6 +531,8 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
   .chip-btn:active {{ transform:scale(0.97); }}
   .chip-btn.active {{ background:#CCFBF1; border-color:#0D9488; color:#0F766E; box-shadow:0 0 0 2px rgba(13,148,136,0.18); }}
   .toggle-more {{ width:100%; margin-top:10px; padding:10px; background:#F1F5F9; border:1px dashed #94A3B8; border-radius:10px; color:#334155; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; }}
+  .gps-btn {{ width:100%; margin-top:10px; padding:12px; background:#EFF6FF; border:1.5px solid #93C5FD; border-radius:12px; color:#1D4ED8; font-weight:800; font-size:13.5px; cursor:pointer; font-family:inherit; }}
+  .lock-note {{ margin-top:8px; background:#F0FDFA; border:1px solid #99F6E4; color:#0F766E; border-radius:8px; padding:7px 10px; font-size:12px; font-weight:700; text-align:center; }}
   #extraNote {{ margin-top:8px; }}
   .slot-grid {{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }}
   .slot-btn {{ display:flex; align-items:center; gap:8px; padding:12px 10px; background:#F8FAFC; border:1.5px solid #CBD5E1; border-radius:12px; text-align:right; cursor:pointer; font-family:inherit; color:#0F172A; }}
@@ -556,17 +585,23 @@ def handle_confirm_delivery(
     if not order:
         return (404, {"success": False, "error": "البون غير موجود / Bon introuvable"})
     st = str(order.get("Status") or "").upper()
-    if st == "CANCELLED" or "[DÉLIVRÉ]" in str(order.get("Delivery_Notes") or ""):
+    existing_notes = str(order.get("Delivery_Notes") or "")
+    if st == "CANCELLED" or "[DÉLIVRÉ]" in existing_notes:
         return (400, {"success": False, "error": "هذا البون مكتمل أو ملغى / Action non disponible"})
+    if "[QR_CONFIRMED]" in existing_notes:
+        return (409, {"success": False, "error": "🔒 تم تأكيد هذا البون وقفله مسبقاً — لأي تعديل اتصل بالمحل."})
 
-    stored_digits = _digits_only(order.get("Delivery_Phone") or order.get("Client_Phone") or "")
+    stored_phone = str(order.get("Delivery_Phone") or order.get("Client_Phone") or "").strip()
+    stored_digits = _digits_only(stored_phone)
     if len(stored_digits) >= 4:
         provided = _digits_only(payload.get("phone_last4") or "")
         if provided != stored_digits[-4:]:
             return (403, {"success": False, "error": "آخر 4 أرقام من الهاتف غير مطابقة / Téléphone incorrect"})
 
-    d_phone = str(payload.get("delivery_phone") or "").strip()
+    # SECURITY: Never let the public web portal replace the registered phone number.
+    d_phone = stored_phone or None
     d_addr = str(payload.get("delivery_address") or "").strip()
+    gps_url = str(payload.get("gps_url") or "").strip()
     is_urgent = bool(payload.get("is_urgent"))
     sched_dt = None if is_urgent else (str(payload.get("scheduled_datetime") or "").strip() or None)
 
@@ -579,9 +614,29 @@ def handle_confirm_delivery(
             is_urgent=is_urgent,
             user_id=1,
             delivery_address=d_addr,
-            delivery_phone=d_phone or None,
+            delivery_phone=d_phone,
             scheduled_datetime=sched_dt,
         )
-        return (200, {"success": True, "result": res})
+        # Lock QR link after 1st confirmation + attach security reminder & optional GPS pin
+        audit_bits = ["[QR_CONFIRMED] — ⚠️ اتصل بالرقم الأصلي قبل الإرسال"]
+        if gps_url.startswith("https://maps.google.com/?q="):
+            audit_bits.append(f"GPS: {gps_url}")
+        audit_line = " | ".join(audit_bits)
+        try:
+            with data_manager.db.get_db_connection() as conn:
+                cur = conn.cursor()
+                try:
+                    cur.execute(
+                        "UPDATE Sales_Orders_Theoretical "
+                        "SET Delivery_Notes = CONCAT(COALESCE(Delivery_Notes, ''), %s) "
+                        "WHERE Order_ID = %s",
+                        (f"\n{audit_line}", int(order_id)),
+                    )
+                    conn.commit()
+                finally:
+                    cur.close()
+        except Exception:
+            pass
+        return (200, {"success": True, "result": res, "locked": True})
     except Exception as exc:
         return (400, {"success": False, "error": str(exc)})
