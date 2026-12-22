@@ -506,6 +506,15 @@ class RoutePlannerDialog(QDialog):
         spn_drv.setSuffix(" DA")
         pb.addWidget(spn_drv)
 
+        pb.addWidget(QLabel("زيادة مسافة:"))
+        spn_extra_km = QSpinBox()
+        spn_extra_km.setRange(0, 60)
+        spn_extra_km.setSingleStep(5)
+        spn_extra_km.setValue(0)
+        spn_extra_km.setSuffix(" كم")
+        spn_extra_km.setToolTip("زيادة تلقائية للأحياء البعيدة عن وسط البلدية (+50 DA لكل كيلومتر حسب مرجع جيجل)")
+        pb.addWidget(spn_extra_km)
+
         pb.addWidget(QLabel(f"رسوم الزبون ({cli_cnt} على الزبون / {str_cnt} على المحل):"))
         spn_fee = QSpinBox()
         spn_fee.setRange(0, 20000)
@@ -526,24 +535,27 @@ class RoutePlannerDialog(QDialog):
         pb_outer.addWidget(lbl_settle)
 
         def _recalc_profit() -> None:
-            drv_cost = int(spn_drv.value())
+            extra_km = int(spn_extra_km.value())
+            extra_surcharge = extra_km * 50  # 50 DA / km anchored on Taher -> Jijel (20 km = 1000 DA)
+            drv_cost = int(spn_drv.value()) + extra_surcharge
             fee_each = int(spn_fee.value())
             collected_fees = cli_cnt * fee_each
             net = collected_fees - drv_cost
+            km_tag = f" (+{extra_surcharge} DA مسافة)" if extra_km > 0 else ""
             if net > 0:
-                lbl_net.setText(f"✅ ربح النقل: +{format_money(net)} DA")
+                lbl_net.setText(f"✅ ربح النقل: +{format_money(net)} DA{km_tag}")
                 lbl_net.setStyleSheet(
                     "background:#D1FAE5; color:#065F46; border:1px solid #6EE7B7; "
                     "border-radius:6px; padding:4px 10px; font-size:12px; font-weight:800;"
                 )
             elif net == 0:
-                lbl_net.setText("⚖ متوازن: 0 DA")
+                lbl_net.setText(f"⚖ متوازن: 0 DA{km_tag}")
                 lbl_net.setStyleSheet(
                     "background:#DBEAFE; color:#1E40AF; border:1px solid #93C5FD; "
                     "border-radius:6px; padding:4px 10px; font-size:12px; font-weight:800;"
                 )
             else:
-                lbl_net.setText(f"⚠ خسارة: {format_money(net)} DA — يُنصح بتجميعة")
+                lbl_net.setText(f"⚠ خسارة: {format_money(net)} DA{km_tag} — يُنصح بتجميعة")
                 lbl_net.setStyleSheet(
                     "background:#FEE2E2; color:#991B1B; border:1px solid #FCA5A5; "
                     "border-radius:6px; padding:4px 10px; font-size:12px; font-weight:800;"
@@ -551,7 +563,7 @@ class RoutePlannerDialog(QDialog):
             if route["cod_total"] > 0.01:
                 to_hand_in = route["cod_total"] - drv_cost
                 lbl_settle.setText(
-                    f"صافي تسوية الكاس (PL − السائق): \u2066{format_money(to_hand_in)} DA\u2069"
+                    f"صافي تسوية الكاس (PL − السائق {format_money(drv_cost)} DA): \u2066{format_money(to_hand_in)} DA\u2069"
                 )
                 lbl_settle.setVisible(True)
             else:
@@ -559,6 +571,7 @@ class RoutePlannerDialog(QDialog):
                 lbl_settle.setVisible(False)
 
         spn_drv.valueChanged.connect(_recalc_profit)
+        spn_extra_km.valueChanged.connect(_recalc_profit)
         spn_fee.valueChanged.connect(_recalc_profit)
         _recalc_profit()
         lay.addWidget(prof_bar)
