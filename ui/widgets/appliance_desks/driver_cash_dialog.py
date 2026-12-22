@@ -346,16 +346,16 @@ class DriverCashTrackingDialog(QDialog):
             it_addr = QTableWidgetItem(str(r.get("Delivery_Address") or "—"))
             self.table.setItem(row_idx, 3, it_addr)
 
-            it_tot = QTableWidgetItem(f"{format_money(r['_total'])} DA")
+            it_tot = QTableWidgetItem(f"\u2066{format_money(r['_total'])} DA\u2069")
             it_tot.setTextAlignment(Qt.AlignCenter)
             self.table.setItem(row_idx, 4, it_tot)
 
-            it_paid = QTableWidgetItem(f"{format_money(r['_paid'])} DA")
+            it_paid = QTableWidgetItem(f"\u2066{format_money(r['_paid'])} DA\u2069")
             it_paid.setTextAlignment(Qt.AlignCenter)
             it_paid.setForeground(QColor("#047857"))
             self.table.setItem(row_idx, 5, it_paid)
 
-            it_rem = QTableWidgetItem(f"{format_money(r['_remaining'])} DA")
+            it_rem = QTableWidgetItem(f"\u2066{format_money(r['_remaining'])} DA\u2069")
             it_rem.setTextAlignment(Qt.AlignCenter)
             it_rem.setForeground(QColor("#DC2626"))
             it_rem.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
