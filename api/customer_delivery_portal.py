@@ -181,6 +181,8 @@ def _status_badge_info(order: Dict[str, Any]) -> Tuple[str, str, str, bool]:
     notes = str(order.get("Delivery_Notes") or "")
     if st == "CANCELLED":
         return ("✕ ملغى / Annulé", "#B91C1C", "#FEE2E2", False)
+    if "[QR_REVOKED]" in notes:
+        return ("🔒 تم إيقاف رابط هذا البون (بلاغ ضياع)", "#B91C1C", "#FEE2E2", False)
     if "[DÉLIVRÉ]" in notes:
         return ("✓ تم التسليم / Livré", "#047857", "#D1FAE5", False)
     if st == "COMPLETED":
@@ -588,6 +590,8 @@ def handle_confirm_delivery(
     existing_notes = str(order.get("Delivery_Notes") or "")
     if st == "CANCELLED" or "[DÉLIVRÉ]" in existing_notes:
         return (400, {"success": False, "error": "هذا البون مكتمل أو ملغى / Action non disponible"})
+    if "[QR_REVOKED]" in existing_notes:
+        return (403, {"success": False, "error": "🔒 تم إيقاف رابط هذا البون بناءً على بلاغ ضياع — يرجى التواصل مع المحل."})
     if "[QR_CONFIRMED]" in existing_notes:
         return (409, {"success": False, "error": "🔒 تم تأكيد هذا البون وقفله مسبقاً — لأي تعديل اتصل بالمحل."})
 

@@ -2615,6 +2615,12 @@ class CaisseRecentBonsHub(QWidget):
                 act_urgent.triggered.connect(
                     lambda _=False, b=b_norm: self._mark_bon_client_called(b, is_urgent=True)
                 )
+                d_notes_cur = str(b_norm.get("Delivery_Notes") or "")
+                if "[QR_REVOKED]" not in d_notes_cur:
+                    act_revoke_qr = menu.addAction("🔒 إيقاف رابط QR (بون ضائع)")
+                    act_revoke_qr.triggered.connect(
+                        lambda _=False, b=b_norm: self._revoke_bon_qr_link(b)
+                    )
 
             menu.addSeparator()
             if rem > 0.01:
@@ -2636,6 +2642,46 @@ class CaisseRecentBonsHub(QWidget):
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
+
+    def _revoke_bon_qr_link(self, b_norm: Dict[str, Any]) -> None:
+        """Disable the customer QR link immediately when a paper bon is reported lost."""
+        oid = int(b_norm.get("Order_ID") or 0)
+        ord_no = str(b_norm.get("Order_Number") or "").strip()
+        if not oid or not self.data_manager or not hasattr(self.data_manager, "db"):
+            return
+        reply = QMessageBox.question(
+            self,
+            "🔒 إيقاف رابط QR",
+            f"هل أنت متأكد من إيقاف رابط QR للبون {ord_no}؟\n\n"
+            "لن يستطيع أي شخص يجد الورقة الضائعة استخدامها بعد الآن، "
+            "وسيتم تسجيل تنبيه للتحقق بالاتصال بالرقم الأصلي + CNI.",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if reply != QMessageBox.Yes:
+            return
+        rev_note = "\n[QR_REVOKED] — ⚠️ البون الورقي ضائع — لا تسليم إلا بالاتصال بالرقم الأصلي + CNI"
+        try:
+            with self.data_manager.db.get_db_connection() as conn:
+                cur = conn.cursor()
+                try:
+                    cur.execute(
+                        "UPDATE Sales_Orders_Theoretical "
+                        "SET Delivery_Notes = CONCAT(COALESCE(Delivery_Notes, ''), %s) "
+                        "WHERE Order_ID = %s",
+                        (rev_note, oid),
+                    )
+                    conn.commit()
+                finally:
+                    cur.close()
+            QMessageBox.information(
+                self,
+                "تم الإيقاف",
+                f"🔒 تم إيقاف رابط QR للبون {ord_no} بنجاح.\nلا تسليم إلا بالاتصال بالرقم الأصلي + CNI.",
+            )
+            self.refresh()
+        except Exception as exc:
+            QMessageBox.warning(self, tr("common.error"), f"تعذر إيقاف الرابط: {exc}")
 
     def _mark_bon_client_called(self, b_norm: Dict[str, Any], is_urgent: bool = False) -> None:
         oid = int(b_norm.get("Order_ID") or 0)
