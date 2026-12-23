@@ -16,12 +16,22 @@ from __future__ import annotations
 
 import html
 import logging
+import os
 import subprocess
+import tempfile
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QTimer, Qt, QUrl
 from PySide6.QtGui import QColor, QFont, QTextDocument
+from PySide6.QtMultimedia import (
+    QAudioInput,
+    QAudioOutput,
+    QMediaCaptureSession,
+    QMediaFormat,
+    QMediaPlayer,
+    QMediaRecorder,
+)
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -82,12 +92,22 @@ def ensure_warehouse_tasks_schema(db: Any) -> None:
                     Created_By VARCHAR(120) DEFAULT 'Admin',
                     Created_At DATETIME DEFAULT CURRENT_TIMESTAMP,
                     Done_At DATETIME NULL,
+                    Audio_Blob LONGBLOB NULL,
+                    Audio_Ext VARCHAR(12) NULL,
                     PRIMARY KEY (Task_ID),
                     KEY idx_wt_status (Status),
                     KEY idx_wt_worker (Worker_Name)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """
             )
+            for col_sql in (
+                "ALTER TABLE Warehouse_Tasks ADD COLUMN Audio_Blob LONGBLOB NULL",
+                "ALTER TABLE Warehouse_Tasks ADD COLUMN Audio_Ext VARCHAR(12) NULL",
+            ):
+                try:
+                    cur.execute(col_sql)
+                except Exception:
+                    pass
             conn.commit()
         finally:
             cur.close()
@@ -127,12 +147,112 @@ class WarehouseTaskDialog(QDialog):
         self._selected_worker = ""
         self._selected_deadline_min = 30
         self._worker_btns: List[QPushButton] = []
+        self._rec_file: Optional[str] = None
+        self._rec_seconds = 0
+        self._is_recording = False
+        self._capture_session: Optional[QMediaCaptureSession] = None
+        self._audio_input: Optional[QAudioInput] = None
+        self._recorder: Optional[QMediaRecorder] = None
+        self._player: Optional[QMediaPlayer] = None
+        self._audio_output: Optional[QAudioOutput] = None
+        self._rec_timer = QTimer(self)
+        self._rec_timer.setInterval(1000)
+        self._rec_timer.timeout.connect(self._on_rec_tick)
+        self._init_media()
         self._build_ui()
         self._load_workers()
         self._refresh_history()
-        fit_dialog_to_screen(self, 860, 690)
-        # Auto-focus task box and start Windows voice dictation (Win+H) right on open!
-        QTimer.singleShot(350, self._activate_voice)
+        fit_dialog_to_screen(self, 900, 720)
+
+    def _init_media(self) -> None:
+        try:
+            self._audio_output = QAudioOutput(self)
+            self._player = QMediaPlayer(self)
+            self._player.setAudioOutput(self._audio_output)
+        except Exception as exc:
+            logging.warning("Audio playback unavailable: %s", exc)
+
+    def _toggle_voice_record(self) -> None:
+        if self._is_recording:
+            try:
+                if self._recorder:
+                    self._recorder.stop()
+            except Exception:
+                pass
+            self._rec_timer.stop()
+            self._is_recording = False
+            self.btn_rec.setText("🎙️ إعادة تسجيل")
+            self.btn_rec.setStyleSheet(
+                "QPushButton { background:#FEF2F2; color:#B91C1C; border:2px solid #FCA5A5; "
+                "border-radius:10px; font-size:12px; font-weight:900; padding:0 12px; }"
+            )
+            self.btn_play_preview.setEnabled(True)
+            self.lbl_rec_status.setText(f"✅ تم تسجيل الصوت ({self._rec_seconds} ثانية) — جاهز للإرسال")
+            self.lbl_rec_status.setStyleSheet("color:#059669; font-weight:800; font-size:12px;")
+            return
+
+        try:
+            tmp_path = os.path.join(tempfile.gettempdir(), f"stocklam_task_{datetime.now().strftime('%H%M%S%f')}.m4a")
+            self._rec_file = tmp_path
+            self._audio_input = QAudioInput(self)
+            self._recorder = QMediaRecorder(self)
+            fmt = QMediaFormat()
+            fmt.setFileFormat(QMediaFormat.MPEG4)
+            fmt.setAudioCodec(QMediaFormat.AudioCodec.AAC)
+            self._recorder.setMediaFormat(fmt)
+            self._recorder.setOutputLocation(QUrl.fromLocalFile(tmp_path))
+            self._capture_session = QMediaCaptureSession(self)
+            self._capture_session.setAudioInput(self._audio_input)
+            self._capture_session.setRecorder(self._recorder)
+            self._recorder.record()
+            self._rec_seconds = 0
+            self._is_recording = True
+            self.btn_rec.setText("⏹ إيقاف التسجيل")
+            self.btn_rec.setStyleSheet(
+                "QPushButton { background:#DC2626; color:#FFFFFF; border:none; "
+                "border-radius:10px; font-size:12.5px; font-weight:900; padding:0 12px; }"
+            )
+            self.btn_play_preview.setEnabled(False)
+            self.lbl_rec_status.setText("🔴 جاري التسجيل… 00:00")
+            self.lbl_rec_status.setStyleSheet("color:#DC2626; font-weight:900; font-size:12px;")
+            self._rec_timer.start()
+        except Exception as exc:
+            QMessageBox.warning(self, "الميكروفون غير متاح", f"تعذّر بدء التسجيل الصوتي:\n{exc}")
+
+    def _on_rec_tick(self) -> None:
+        self._rec_seconds += 1
+        m, s = divmod(self._rec_seconds, 60)
+        self.lbl_rec_status.setText(f"🔴 جاري التسجيل… {m:02d}:{s:02d}")
+
+    def _play_local_file(self, path: str) -> None:
+        if not self._player or not path or not os.path.exists(path):
+            return
+        self._player.stop()
+        self._player.setSource(QUrl.fromLocalFile(path))
+        self._player.play()
+
+    def _play_preview(self) -> None:
+        if self._rec_file and os.path.exists(self._rec_file):
+            self._play_local_file(self._rec_file)
+
+    def _play_task_audio(self, task_id: int) -> None:
+        if not self.db:
+            return
+        with self.db.get_db_connection() as conn:
+            cur = conn.cursor(dictionary=True)
+            try:
+                cur.execute("SELECT Audio_Blob, Audio_Ext FROM Warehouse_Tasks WHERE Task_ID=%s", (int(task_id),))
+                row = cur.fetchone()
+            finally:
+                cur.close()
+        if not row or not row.get("Audio_Blob"):
+            QMessageBox.information(self, "لا يوجد تسجيل", "هذه المهمة لا تحتوي على تسجيل صوتي.")
+            return
+        ext = str(row.get("Audio_Ext") or "m4a").lstrip(".")
+        tmp_p = os.path.join(tempfile.gettempdir(), f"stocklam_play_{task_id}.{ext}")
+        with open(tmp_p, "wb") as f:
+            f.write(bytes(row["Audio_Blob"]))
+        self._play_local_file(tmp_p)
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -158,18 +278,6 @@ class WarehouseTaskDialog(QDialog):
         btn_add_w.setCursor(Qt.PointingHandCursor)
         btn_add_w.clicked.connect(self._add_worker_name)
         w_hdr.addWidget(btn_add_w)
-
-        btn_daily_sop = QPushButton("📅 طباعة برنامج اليوم (A4)")
-        btn_daily_sop.setFixedHeight(28)
-        btn_daily_sop.setCursor(Qt.PointingHandCursor)
-        btn_daily_sop.setToolTip("يطبع جدول الروتين اليومي A4 لـ 3 عمال + مسؤول الباركود مع مناوب الغداء والتنظيف تلقائياً حسب اليوم")
-        btn_daily_sop.setStyleSheet(
-            "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1px solid #93C5FD; "
-            "border-radius:7px; padding:0 10px; font-weight:800; font-size:11.5px; }"
-            "QPushButton:hover { background:#DBEAFE; }"
-        )
-        btn_daily_sop.clicked.connect(self._print_daily_program_a4)
-        w_hdr.addWidget(btn_daily_sop)
         root.addLayout(w_hdr)
 
         self.worker_row = QHBoxLayout()
@@ -212,18 +320,45 @@ class WarehouseTaskDialog(QDialog):
         )
         m_row.addWidget(self.txt_task, 1)
 
-        btn_mic = QPushButton("🎤\nتحدّث\n(Win+H)")
-        btn_mic.setFixedSize(96, 66)
+        btn_mic = QPushButton("🎤\nإملاء نصي\n(Win+H)")
+        btn_mic.setFixedSize(88, 66)
         btn_mic.setCursor(Qt.PointingHandCursor)
         btn_mic.setToolTip("يشغّل الكتابة بالصوت تلقائياً (Windows Dictation) داخل خانة المهمة")
         btn_mic.setStyleSheet(
-            "QPushButton { background:#FEF2F2; color:#B91C1C; border:2px solid #FCA5A5; "
-            "border-radius:10px; font-size:12px; font-weight:900; }"
-            "QPushButton:hover { background:#FEE2E2; }"
+            "QPushButton { background:#F1F5F9; color:#334155; border:1.5px solid #CBD5E1; "
+            "border-radius:10px; font-size:11px; font-weight:800; }"
+            "QPushButton:hover { background:#E2E8F0; }"
         )
         btn_mic.clicked.connect(self._activate_voice)
         m_row.addWidget(btn_mic)
         root.addLayout(m_row)
+
+        # 3b. REAL voice note recording row (stored in MySQL -> plays live in Basement Sortie Magasin!)
+        rec_row = QHBoxLayout()
+        rec_row.setSpacing(8)
+        self.btn_rec = QPushButton("🎙️ سجّل صوتياً للمخزن")
+        self.btn_rec.setFixedHeight(38)
+        self.btn_rec.setCursor(Qt.PointingHandCursor)
+        self.btn_rec.setStyleSheet(
+            "QPushButton { background:#FEF2F2; color:#B91C1C; border:2px solid #FCA5A5; "
+            "border-radius:9px; font-size:12.5px; font-weight:900; padding:0 14px; }"
+            "QPushButton:hover { background:#FEE2E2; }"
+        )
+        self.btn_rec.clicked.connect(self._toggle_voice_record)
+        rec_row.addWidget(self.btn_rec)
+
+        self.btn_play_preview = QPushButton("▶ استماع")
+        self.btn_play_preview.setFixedHeight(38)
+        self.btn_play_preview.setEnabled(False)
+        self.btn_play_preview.setCursor(Qt.PointingHandCursor)
+        self.btn_play_preview.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_play_preview.clicked.connect(self._play_preview)
+        rec_row.addWidget(self.btn_play_preview)
+
+        self.lbl_rec_status = QLabel("اختياري: سجّل صوتك مباشرة ليسمعه الماغازيني في الطابق السفلي")
+        self.lbl_rec_status.setStyleSheet("color:#64748B; font-size:11.5px; font-weight:700;")
+        rec_row.addWidget(self.lbl_rec_status, 1)
+        root.addLayout(rec_row)
 
         # 4. Deadline + Printer + Print CTA
         ctrl = QHBoxLayout()
@@ -262,7 +397,7 @@ class WarehouseTaskDialog(QDialog):
             self.cmb_printer.setCurrentText(default_pr)
         ctrl.addWidget(self.cmb_printer, 1)
 
-        btn_print = QPushButton("🖨️ إرسال وطباعة فورية في المخزن")
+        btn_print = QPushButton("📤 إرسال للمخزن (+ طباعة A4)")
         btn_print.setFixedHeight(42)
         btn_print.setCursor(Qt.PointingHandCursor)
         btn_print.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { font-size:13px; padding:0 16px; }")
@@ -271,12 +406,12 @@ class WarehouseTaskDialog(QDialog):
         root.addLayout(ctrl)
 
         # 5. History table (today & pending)
-        h_lbl = QLabel("سجل المهام المرسلة (اضغط «✓ تم» عند إرجاع الورقة):")
+        h_lbl = QLabel("سجل المهام المرسلة (لن تُعتمد المهمة حتى يضغط الماغازيني «✓ تم»):")
         h_lbl.setStyleSheet("font-size:12px; font-weight:800; color:#334155; margin-top:4px;")
         root.addWidget(h_lbl)
 
-        self.tbl = QTableWidget(0, 6)
-        self.tbl.setHorizontalHeaderLabels(["الرمز", "العامل", "المهمة", "الوقت / المهلة", "الحالة", "إجراء"])
+        self.tbl = QTableWidget(0, 7)
+        self.tbl.setHorizontalHeaderLabels(["الرمز", "العامل", "المهمة", "الصوت", "الوقت / المهلة", "الحالة", "إجراء"])
         self.tbl.setStyleSheet(CLEAN_TABLE_QSS)
         self.tbl.verticalHeader().setVisible(False)
         self.tbl.verticalHeader().setDefaultSectionSize(38)
@@ -286,10 +421,12 @@ class WarehouseTaskDialog(QDialog):
         hd.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hd.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         hd.setSectionResizeMode(2, QHeaderView.Stretch)
-        hd.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        hd.setSectionResizeMode(3, QHeaderView.Fixed)
+        self.tbl.setColumnWidth(3, 96)
         hd.setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        hd.setSectionResizeMode(5, QHeaderView.Fixed)
-        self.tbl.setColumnWidth(5, 110)
+        hd.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        hd.setSectionResizeMode(6, QHeaderView.Fixed)
+        self.tbl.setColumnWidth(6, 96)
         root.addWidget(self.tbl, 1)
 
     def _clear_worker_row(self) -> None:
@@ -372,14 +509,24 @@ class WarehouseTaskDialog(QDialog):
         QTimer.singleShot(120, _trigger_windows_dictation)
 
     def _send_and_print(self) -> None:
+        if self._is_recording:
+            self._toggle_voice_record()
         worker = (self._selected_worker or "").strip()
         task_text = self.txt_task.toPlainText().strip()
+        audio_bytes: Optional[bytes] = None
+        audio_ext: Optional[str] = None
+        if self._rec_file and os.path.exists(self._rec_file) and os.path.getsize(self._rec_file) > 100:
+            with open(self._rec_file, "rb") as f:
+                audio_bytes = f.read()
+            audio_ext = "m4a"
         if not worker:
             QMessageBox.warning(self, "اختر العامل", "يرجى اختيار اسم العامل المسؤول أولاً.")
             return
-        if not task_text:
-            QMessageBox.warning(self, "أدخل المهمة", "اضغط زر مهمة جاهزة أو تحدّث بالميكروفون.")
+        if not task_text and not audio_bytes:
+            QMessageBox.warning(self, "أدخل المهمة", "اضغط مهمة جاهزة، اكتب، أو سجّل صوتياً.")
             return
+        if not task_text and audio_bytes:
+            task_text = "🎙️ مهمة صوتية (اضغط استماع)"
 
         mins = int(self.cmb_deadline.currentData() or 30)
         now = datetime.now()
@@ -388,17 +535,19 @@ class WarehouseTaskDialog(QDialog):
         printer_name = str(self.cmb_printer.currentData() or "")
         created_by = str((getattr(self.data_manager, "current_user", None) or {}).get("Full_Name") or "Admin")
 
-        # 1. Log in DB
+        # 1. Log in DB (with voice note blob if recorded!)
         if self.db:
             with self.db.get_db_connection() as conn:
                 cur = conn.cursor()
                 try:
                     cur.execute(
                         """
-                        INSERT INTO Warehouse_Tasks (Task_Code, Worker_Name, Task_Text, Deadline_At, Status, Printer_Name, Created_By)
-                        VALUES (%s, %s, %s, %s, 'PENDING', %s, %s)
+                        INSERT INTO Warehouse_Tasks (
+                            Task_Code, Worker_Name, Task_Text, Deadline_At, Status,
+                            Printer_Name, Created_By, Audio_Blob, Audio_Ext
+                        ) VALUES (%s, %s, %s, %s, 'PENDING', %s, %s, %s, %s)
                         """,
-                        (code, worker, task_text, due, printer_name, created_by),
+                        (code, worker, task_text, due, printer_name, created_by, audio_bytes, audio_ext),
                     )
                     conn.commit()
                 finally:
@@ -442,162 +591,18 @@ class WarehouseTaskDialog(QDialog):
                 QMessageBox.warning(self, "تنبيه الطباعة", f"تم حفظ المهمة لكن تعذّرت الطباعة:\n{exc}")
 
         self.txt_task.clear()
+        self._rec_file = None
+        self._rec_seconds = 0
+        self.btn_play_preview.setEnabled(False)
+        self.btn_rec.setText("🎙️ سجّل صوتياً للمخزن")
+        self.lbl_rec_status.setText("اختياري: سجّل صوتك مباشرة ليسمعه الماغازيني في الطابق السفلي")
+        self.lbl_rec_status.setStyleSheet("color:#64748B; font-size:11.5px; font-weight:700;")
         self._refresh_history()
         QMessageBox.information(
             self,
             "تم الإرسال والطباعة",
             f"✅ أُرسلت المهمة ({code}) باسم «{worker}» وطُبعت على:\n{printer_name or '—'}",
         )
-
-    def build_daily_program_html(self, workers: List[str], now: Optional[datetime] = None) -> str:
-        """Build a crisp 1-page A4 Arabic RTL daily SOP sheet for 1 barcode lead + 3 workers."""
-        dt = now or datetime.now()
-        ar_days = {
-            0: ("الإثنين", 2),
-            1: ("الثلاثاء", 0),
-            2: ("الأربعاء", 1),
-            3: ("الخميس", 2),
-            4: ("الجمعة", 0),
-            5: ("السبت", 0),
-            6: ("الأحد", 1),
-        }
-        day_name, rot_idx = ar_days.get(dt.weekday(), ("اليوم", 0))
-        w_list = [w for w in workers if w.strip()]
-        while len(w_list) < 3:
-            w_list.append(f"العامل {len(w_list) + 1}")
-        w3 = w_list[:3]
-        lunch_duty = w3[rot_idx % 3]
-        others = " + ".join(w for i, w in enumerate(w3) if i != (rot_idx % 3))
-        date_s = f"<span dir='ltr'>\u2066{dt.strftime('%Y-%m-%d')}\u2069</span>"
-
-        return f"""
-        <html dir='rtl' lang='ar'>
-        <head><meta charset='utf-8'/>
-        <style>
-          body {{ font-family:'Segoe UI',Tahoma,Arial; color:#0F172A; font-size:9.5pt; }}
-          h1 {{ color:#0F766E; font-size:16pt; margin:0 0 2px 0; text-align:center; }}
-          .sub {{ text-align:center; color:#475569; font-size:10pt; margin-bottom:10px; }}
-          h2 {{ color:#0F766E; font-size:11pt; margin:10px 0 4px 0; border-bottom:1.5px solid #0D9488; padding-bottom:2px; }}
-          table {{ width:100%; border-collapse:collapse; margin-top:4px; }}
-          th {{ background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; padding:5px; font-size:9.5pt; }}
-          td {{ border:1px solid #CBD5E1; padding:6px 7px; font-size:9.3pt; vertical-align:middle; }}
-          .duty {{ background:#FFFBEB; border:2px solid #F59E0B; padding:9px 12px; margin:8px 0; font-size:10.5pt; }}
-          .lead {{ background:#EFF6FF; border:1.5px solid #93C5FD; padding:8px 10px; margin:6px 0; font-size:9.5pt; }}
-          .sig td {{ width:50%; text-align:center; vertical-align:top; font-weight:bold; }}
-        </style></head>
-        <body>
-          <h1>📅 برنامج العمل اليومي — فريق المخزن (الطابق السفلي)</h1>
-          <div class='sub'><b>اليوم: {day_name}</b> • التاريخ: {date_s} • (1 مسؤول باركود + 3 عمال تنفيذ)</div>
-
-          <div class='lead'>
-            <b>🏷️ مسؤول المخزن والباركود (الماغازيني):</b>
-            تركيز كامل 100% على <b>طباعة ولصق الباركود</b>، ومسح خروج ودخول السلع (Sortie Magasin)، ومراقبة إنجاز هذا الجدول.
-            <b>(معفى من الرفع والتنظيف والغداء حتى لا يخطئ في الباركود.)</b>
-          </div>
-
-          <div class='duty'>
-            <b>🍽️🧹 مناوب الغداء وتنظيف مكان الغداء اليوم ({day_name}):</b>
-            <b style='color:#B45309; font-size:12pt;'> {html.escape(lunch_duty)} </b>
-            &nbsp;•&nbsp; (الباقي في الاستقبال والترتيب: <b>{html.escape(others)}</b>)
-          </div>
-
-          <h2>1. الروتين اليومي الإلزامي (توقيع ☐ عند الإنجاز)</h2>
-          <table>
-            <thead>
-              <tr>
-                <th width='19%'>الفترة</th>
-                <th width='46%'>المهمة الأساسية</th>
-                <th width='22%'>المسؤول</th>
-                <th width='13%'>الحالة</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td align='center'><b>08:00 – 09:00</b><br/>قبل السلعة بساعة</td>
-                <td>ترتيب الرفوف + تفريغ الممر + تجهيز مكان استقبال السلعة الجديدة</td>
-                <td align='center'>العمال الـ 3</td>
-                <td align='center'>☐ تم</td>
-              </tr>
-              <tr>
-                <td align='center'><b>09:00 – 10:30</b><br/>وصول السلعة</td>
-                <td>إنزال وتخزين السلعة الجديدة + تسليم سلع الزبائن + تزويد الطابق العلوي</td>
-                <td align='center'>العمال الـ 3<br/>(الماغازيني: باركود)</td>
-                <td align='center'>☐ تم</td>
-              </tr>
-              <tr>
-                <td align='center'><b>10:30 – 12:30</b><br/>بعد الاستلام</td>
-                <td>إرجاع كل قطعة لمكانها الصحيح + تسوية الرفوف والتنسيق بين الطابقين</td>
-                <td align='center'>العمال الـ 3</td>
-                <td align='center'>☐ تم</td>
-              </tr>
-              <tr style='background:#FFFBEB;'>
-                <td align='center'><b>12:30 – 13:30</b><br/>الغداء + راحة 20 د</td>
-                <td><b>إحضار الغداء</b> + استراحة الفريق (15 إلى 20 دقيقة)</td>
-                <td align='center'><b>{html.escape(lunch_duty)}</b></td>
-                <td align='center'>☐ تم</td>
-              </tr>
-              <tr style='background:#FFFBEB;'>
-                <td align='center'><b>بعد الغداء</b><br/>فترة الهدوء</td>
-                <td><b>تنظيف مكان الغداء جيداً</b> + تنظيف خفيف للمخزن + تحضير طلبيات التوصيل</td>
-                <td align='center'><b>{html.escape(lunch_duty)}</b><br/>+ مساعدة البقية</td>
-                <td align='center'>☐ تم</td>
-              </tr>
-              <tr>
-                <td align='center'><b>بعد العصر ← الإغلاق</b><br/>ذروة البيع</td>
-                <td>تسليم سلع الزبائن + تحميل مركبات التوصيل + ترتيب ختامي وقفل المخزن</td>
-                <td align='center'>العمال الـ 3<br/>(الماغازيني: جرد السكان)</td>
-                <td align='center'>☐ تم</td>
-              </tr>
-            </tbody>
-          </table>
-
-          <h2>2. جدول المناوبة الأسبوعي العادل (يومان لكل عامل)</h2>
-          <table>
-            <thead>
-              <tr>
-                <th>العامل</th>
-                <th>أيام الغداء والتنظيف</th>
-                <th>المنطقة / الملاحظة</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr><td align='center'><b>{html.escape(w3[0])}</b></td><td align='center'>السبت + الثلاثاء</td><td align='center'>&nbsp;</td></tr>
-              <tr><td align='center'><b>{html.escape(w3[1])}</b></td><td align='center'>الأحد + الأربعاء</td><td align='center'>&nbsp;</td></tr>
-              <tr><td align='center'><b>{html.escape(w3[2])}</b></td><td align='center'>الإثنين + الخميس</td><td align='center'>&nbsp;</td></tr>
-            </tbody>
-          </table>
-
-          <h2>3. المصادقة في نهاية اليوم</h2>
-          <table class='sig'>
-            <tr>
-              <td>إمضاء مسؤول المخزن (الماغازيني)<br/><br/><br/>&nbsp;</td>
-              <td>مراجعة وإمضاء الإدارة (الأدمن)<br/><br/><br/>&nbsp;</td>
-            </tr>
-          </table>
-        </body></html>
-        """
-
-    def _print_daily_program_a4(self) -> None:
-        workers = [b.text().replace("👤 ", "").strip() for b in self._worker_btns if b.text().strip()]
-        printer_name = str(self.cmb_printer.currentData() or "")
-        if not printer_name:
-            QMessageBox.warning(self, "لا توجد طابعة", "يرجى اختيار طابعة A4 أولاً.")
-            return
-        doc_html = self.build_daily_program_html(workers)
-        try:
-            pr = QPrinter(QPrinter.HighResolution)
-            pr.setPrinterName(printer_name)
-            pr.setOutputFormat(QPrinter.NativeFormat)
-            doc = QTextDocument()
-            doc.setHtml(doc_html)
-            doc.print_(pr)
-            QMessageBox.information(
-                self,
-                "تمت طباعة برنامج اليوم",
-                f"✅ طُبع جدول الروتين اليومي (A4) بنجاح على:\n{printer_name}",
-            )
-        except Exception as exc:
-            QMessageBox.warning(self, "خطأ في الطباعة", str(exc))
 
     def _mark_done(self, task_id: int) -> None:
         if not self.db:
@@ -623,7 +628,8 @@ class WarehouseTaskDialog(QDialog):
             try:
                 cur.execute(
                     """
-                    SELECT Task_ID, Task_Code, Worker_Name, Task_Text, Deadline_At, Status, Created_At
+                    SELECT Task_ID, Task_Code, Worker_Name, Task_Text, Deadline_At, Status, Created_At,
+                           (Audio_Blob IS NOT NULL) AS Has_Audio
                     FROM Warehouse_Tasks
                     ORDER BY FIELD(Status, 'PENDING', 'DONE'), Task_ID DESC
                     LIMIT 40
@@ -647,11 +653,26 @@ class WarehouseTaskDialog(QDialog):
 
             self.tbl.setItem(ri, 2, QTableWidgetItem(str(r.get("Task_Text") or "")))
 
+            if int(r.get("Has_Audio") or 0) == 1:
+                b_play = QPushButton("▶ استماع")
+                b_play.setFixedHeight(28)
+                b_play.setCursor(Qt.PointingHandCursor)
+                b_play.setStyleSheet(
+                    "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1px solid #93C5FD; "
+                    "border-radius:6px; font-weight:800; font-size:11px; }"
+                )
+                b_play.clicked.connect(lambda _=False, tid=int(r["Task_ID"]): self._play_task_audio(tid))
+                self.tbl.setCellWidget(ri, 3, b_play)
+            else:
+                it_a = QTableWidgetItem("—")
+                it_a.setTextAlignment(Qt.AlignCenter)
+                self.tbl.setItem(ri, 3, it_a)
+
             due_dt = r.get("Deadline_At")
             due_s = due_dt.strftime("%H:%M") if isinstance(due_dt, datetime) else str(due_dt or "")[:16]
             it3 = QTableWidgetItem(f"قبل {due_s}")
             it3.setTextAlignment(Qt.AlignCenter)
-            self.tbl.setItem(ri, 3, it3)
+            self.tbl.setItem(ri, 4, it3)
 
             st = str(r.get("Status") or "PENDING").upper()
             is_late = st == "PENDING" and isinstance(due_dt, datetime) and now > due_dt
@@ -665,7 +686,7 @@ class WarehouseTaskDialog(QDialog):
             it4.setTextAlignment(Qt.AlignCenter)
             it4.setForeground(QColor(st_col))
             it4.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
-            self.tbl.setItem(ri, 4, it4)
+            self.tbl.setItem(ri, 5, it4)
 
             if st == "PENDING":
                 b_done = QPushButton("✓ تم")
@@ -676,8 +697,8 @@ class WarehouseTaskDialog(QDialog):
                     "border-radius:6px; font-weight:800; font-size:11.5px; }"
                 )
                 b_done.clicked.connect(lambda _=False, tid=int(r["Task_ID"]): self._mark_done(tid))
-                self.tbl.setCellWidget(ri, 5, b_done)
+                self.tbl.setCellWidget(ri, 6, b_done)
             else:
                 it5 = QTableWidgetItem("—")
                 it5.setTextAlignment(Qt.AlignCenter)
-                self.tbl.setItem(ri, 5, it5)
+                self.tbl.setItem(ri, 6, it5)

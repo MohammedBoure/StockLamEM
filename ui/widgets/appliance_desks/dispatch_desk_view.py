@@ -110,6 +110,13 @@ class DispatchDeskWidget(QWidget):
         self._bring_up_reminder_timer.timeout.connect(self._check_bring_up_reminder)
         self._bring_up_reminder_timer.start()
 
+        # Live voice/task notification poller for basement Magasinier (every 10s)
+        self._wt_poll_timer = QTimer(self)
+        self._wt_poll_timer.setInterval(10_000)
+        self._wt_poll_timer.timeout.connect(self._refresh_warehouse_tasks_banner)
+        self._wt_poll_timer.start()
+        QTimer.singleShot(1200, self._refresh_warehouse_tasks_banner)
+
     def showEvent(self, event) -> None:
         super().showEvent(event)
         QTimer.singleShot(0, self._focus_primary_input)
@@ -117,6 +124,43 @@ class DispatchDeskWidget(QWidget):
     def _focus_primary_input(self) -> None:
         if hasattr(self, "txt_order_search"):
             self.txt_order_search.setFocus()
+
+    def _refresh_warehouse_tasks_banner(self) -> None:
+        if not hasattr(self, "btn_warehouse_tasks_banner"):
+            return
+        db = getattr(self.data_manager, "db", None)
+        if not db:
+            return
+        try:
+            with db.get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                try:
+                    cur.execute(
+                        "SELECT COUNT(*) AS cnt, "
+                        "SUM(CASE WHEN Audio_Blob IS NOT NULL THEN 1 ELSE 0 END) AS audio_cnt "
+                        "FROM Warehouse_Tasks WHERE Status = 'PENDING'"
+                    )
+                    row = cur.fetchone() or {}
+                finally:
+                    cur.close()
+            cnt = int(row.get("cnt") or 0)
+            audio_cnt = int(row.get("audio_cnt") or 0)
+            if cnt > 0:
+                a_txt = f" (🎙️ {audio_cnt} صوتية)" if audio_cnt > 0 else ""
+                self.btn_warehouse_tasks_banner.setText(
+                    f"🔔 مهام معلّقة للمخزن ({cnt}){a_txt} — اضغط هنا للاستماع والتأكيد (✓ تم)"
+                )
+                self.btn_warehouse_tasks_banner.setVisible(True)
+            else:
+                self.btn_warehouse_tasks_banner.setVisible(False)
+        except Exception:
+            pass
+
+    def _open_warehouse_tasks_from_banner(self) -> None:
+        from ui.widgets.appliance_desks.warehouse_task_dialog import WarehouseTaskDialog
+        dlg = WarehouseTaskDialog(data_manager=self.data_manager, parent=self)
+        dlg.exec()
+        self._refresh_warehouse_tasks_banner()
 
     def _reset_order_filters(self) -> None:
         if hasattr(self, "btn_status_all"):
@@ -135,6 +179,19 @@ class DispatchDeskWidget(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 8, 10, 10)
         layout.setSpacing(10)
+
+        # 0. Live Pending Voice/Task Notification Banner (from Admin upstairs)
+        self.btn_warehouse_tasks_banner = QPushButton("")
+        self.btn_warehouse_tasks_banner.setVisible(False)
+        self.btn_warehouse_tasks_banner.setFixedHeight(38)
+        self.btn_warehouse_tasks_banner.setCursor(Qt.PointingHandCursor)
+        self.btn_warehouse_tasks_banner.setStyleSheet(
+            "QPushButton { background:#FEF3C7; color:#92400E; border:2px solid #F59E0B; "
+            "border-radius:9px; font-size:13px; font-weight:900; padding:0 14px; }"
+            "QPushButton:hover { background:#FDE68A; }"
+        )
+        self.btn_warehouse_tasks_banner.clicked.connect(self._open_warehouse_tasks_from_banner)
+        layout.addWidget(self.btn_warehouse_tasks_banner)
 
         # 1. Flat Top Header + Filters Section
         header = QFrame()
