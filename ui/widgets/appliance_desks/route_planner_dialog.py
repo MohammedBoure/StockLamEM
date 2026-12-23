@@ -627,6 +627,20 @@ class RoutePlannerDialog(QDialog):
                 cmb_tr.addItem(f"{tname} ({tphone})" if tphone else tname, t)
         bot.addWidget(cmb_tr)
 
+        btn_publish = QPushButton("📢 نشر للسائقين")
+        btn_publish.setFixedHeight(34)
+        btn_publish.setCursor(Qt.PointingHandCursor)
+        btn_publish.setToolTip("نشر الجولة على بوابة السائقين (معلومات عامة فقط قبل القبول — أول سائق يقبلها يحجزها فوراً)")
+        btn_publish.setStyleSheet(
+            "QPushButton { background:#0F766E; color:#FFFFFF; border:none; "
+            "border-radius:7px; padding:0 12px; font-weight:800; font-size:11.5px; }"
+            "QPushButton:hover { background:#115E59; }"
+        )
+        btn_publish.clicked.connect(
+            lambda _=False, idx=route_idx, r=route: self._publish_route_to_driver_portal(idx, r)
+        )
+        bot.addWidget(btn_publish)
+
         btn_wa = QPushButton("💬 WhatsApp للسائق")
         btn_wa.setFixedHeight(34)
         btn_wa.setCursor(Qt.PointingHandCursor)
@@ -670,6 +684,63 @@ class RoutePlannerDialog(QDialog):
         lay.addLayout(bot_wrap)
 
         return card
+
+    def _publish_route_to_driver_portal(self, route_idx: int, route: Dict[str, Any]) -> None:
+        """Publish a route to the Driver Portal board (general info only until claimed)."""
+        from PySide6.QtWidgets import QApplication
+        from api.driver_portal import get_lan_ip, publish_route_to_board
+
+        db_obj = getattr(self.data_manager, "db", None)
+        if not db_obj:
+            QMessageBox.warning(self, "تنبيه", "قاعدة البيانات غير متاحة حالياً.")
+            return
+
+        period_lbl = self.cmb_period.currentText() if hasattr(self, "cmb_period") else "كل اليوم"
+        used_pts = float(route.get("used_pts") or 1.0)
+        load_type = "حمولة خفيفة (هاربين)" if used_pts <= 3.0 else ("حمولة متوسطة (هاربين)" if used_pts <= 6.0 else "حمولة ثقيلة")
+
+        private_stops = []
+        for o in route.get("orders") or []:
+            b_type = str(o.get("Bond_Type") or "").upper()
+            if b_type == "BON_LIVRAISON":
+                tot = float(o.get("Total_Amount_TTC") or 0.0)
+                paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
+                rem = max(0.0, tot - paid)
+                pay_s = f"PL تحصيل: {format_money(rem)} DA" if rem > 0.01 else "PL (خالص)"
+            else:
+                pay_s = "خالص (PC)"
+            # PRIVACY: NEVER include CLIENT/MAGASIN payer or store transport fee!
+            private_stops.append({
+                "order_number": str(o.get("Order_Number") or ""),
+                "zone": str(o.get("_zone_label") or ""),
+                "address": str(o.get("Delivery_Address") or "—"),
+                "client_name": str(o.get("Client_Name") or ""),
+                "client_phone": str(o.get("Delivery_Phone") or o.get("Client_Phone") or "").strip(),
+                "pay_label": pay_s,
+            })
+
+        try:
+            res = publish_route_to_board(
+                db_obj,
+                corridor_label=str(route.get("corridor_label") or ""),
+                period_label=period_lbl,
+                stops_count=int(route.get("unique_stops") or len(private_stops) or 1),
+                load_type=load_type,
+                driver_fee_da=int(route.get("default_driver_cost") or 0),
+                cod_total_da=float(route.get("cod_total") or 0.0),
+                private_stops=private_stops,
+            )
+            url = f"http://{get_lan_ip()}:8765/driver"
+            QApplication.clipboard().setText(url)
+            QMessageBox.information(
+                self,
+                "تم نشر الجولة للسائقين",
+                f"✅ تم نشر الجولة بنجاح برمز: {res['route_code']}\n"
+                f"• الأجرة الظاهرة للسائقين: {format_money(route.get('default_driver_cost') or 0)} DA\n"
+                f"• رابط بوابة السائقين (تم نسخه للحافظة):\n{url}",
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "خطأ في النشر", str(exc))
 
     def _send_route_whatsapp(self, route_idx: int, route: Dict[str, Any], cmb_tr: QComboBox) -> None:
         """Copy formatted Arabic route sheet to clipboard and open WhatsApp Web/App for the selected driver."""

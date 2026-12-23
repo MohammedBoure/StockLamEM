@@ -134,6 +134,26 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
 
         try:
+            # 0b. Mobile Driver Dispatch Portal (PWA)
+            if path == "/driver":
+                from api.driver_portal import DRIVER_PORTAL_HTML
+                raw = DRIVER_PORTAL_HTML.encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
+            if path == "/api/driver/routes":
+                from api.driver_portal import list_routes_for_driver
+                phone = (query.get("phone") or [""])[0]
+                if not self.data_manager or not getattr(self.data_manager, "db", None):
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "message": "Database unavailable"})
+                    return
+                self._send_json(HTTPStatus.OK, list_routes_for_driver(self.data_manager.db, phone))
+                return
+
             # 0. Public Customer Delivery Confirmation Portal (HMAC token-gated)
             if path.startswith("/livraison/"):
                 from api.customer_delivery_portal import (
@@ -366,6 +386,34 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
+
+        # 0b. Mobile Driver Dispatch Portal actions (claim / release / complete)
+        if path.startswith("/api/driver/routes/"):
+            from api.driver_portal import claim_route_atomic, complete_route, release_route
+            parts = [p for p in path.split("/") if p]
+            if len(parts) == 5 and parts[3].isdigit():
+                rid = int(parts[3])
+                act = parts[4]
+                try:
+                    body = self._read_body()
+                except Exception:
+                    body = {}
+                db_obj = getattr(self.data_manager, "db", None)
+                if not db_obj:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "message": "Database unavailable"})
+                    return
+                if act == "claim":
+                    res = claim_route_atomic(db_obj, rid, body.get("driver_name") or "", body.get("driver_phone") or "")
+                    self._send_json(res.pop("status_code", 200), res)
+                    return
+                if act == "release":
+                    res = release_route(db_obj, rid, body.get("driver_phone") or "", force=bool(body.get("force")))
+                    self._send_json(res.pop("status_code", 200), res)
+                    return
+                if act == "complete":
+                    res = complete_route(db_obj, rid, body.get("driver_phone") or "")
+                    self._send_json(res.pop("status_code", 200), res)
+                    return
 
         # 0. Public Customer Delivery Confirmation endpoint (HMAC token + phone last-4 gated)
         if path.startswith("/api/public/delivery/") and path.endswith("/confirm"):
