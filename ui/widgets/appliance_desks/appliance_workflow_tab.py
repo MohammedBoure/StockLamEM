@@ -246,10 +246,17 @@ class ApplianceWorkflowTab(QWidget):
         o_idx = self.desk_tabs.indexOf(self.order_desk)
         if o_idx >= 0:
             self.desk_tabs.setTabText(o_idx, tr("desks.workflow.tab_orders"))
+        if getattr(self, "facilite_desk", None) is not None:
+            f_idx = self.desk_tabs.indexOf(self.facilite_desk)
+            if f_idx >= 0:
+                self.desk_tabs.setTabText(f_idx, "4. التقسيط CCP" if rtl else "4. Facilité CCP")
         if getattr(self, "sav_desk", None) is not None:
             s_idx = self.desk_tabs.indexOf(self.sav_desk)
             if s_idx >= 0:
-                self.desk_tabs.setTabText(s_idx, tr("desks.workflow.tab_sav"))
+                sav_lbl = tr("desks.workflow.tab_sav")
+                if getattr(self, "facilite_desk", None) is not None and sav_lbl.startswith("4."):
+                    sav_lbl = "5." + sav_lbl[2:]
+                self.desk_tabs.setTabText(s_idx, sav_lbl)
         self._sync_desk_tab_badges()
 
     def _sync_desk_tab_badges(self) -> None:
@@ -344,6 +351,8 @@ class ApplianceWorkflowTab(QWidget):
         self.order_desk.refresh_catalog()
         self.cashier_desk.refresh_queue()
         self.dispatch_desk.refresh_dispatch_queue()
+        if getattr(self, "facilite_desk", None) is not None and hasattr(self.facilite_desk, "refresh_data"):
+            self.facilite_desk.refresh_data()
         if getattr(self, "sav_desk", None) is not None:
             self.sav_desk.refresh_tickets()
         if self.batch_registry_desk:
@@ -355,7 +364,7 @@ class ApplianceWorkflowTab(QWidget):
     def apply_rbac_permissions(self, permissions: Optional[Set[str]] = None) -> None:
         """
         Restrict access to each desk tab according to the user's tab permissions
-        (tab_desk_order, tab_desk_caisse, tab_desk_dispatch).
+        (tab_desk_order, tab_desk_caisse, tab_desk_dispatch, tab_desk_facilite, tab_desk_sav).
         """
         if permissions is None:
             return
@@ -367,13 +376,22 @@ class ApplianceWorkflowTab(QWidget):
                 self.desk_tabs.setTabVisible(idx, True)
             return
 
-        desk_perm_rules = [
-            (0, {"tab_desk_order"}),
-            (1, {"tab_desk_caisse"}),
-            (2, {"tab_desk_dispatch"}),
-        ]
-        if getattr(self, "include_sav", False) and getattr(self, "sav_desk", None) is not None:
-            desk_perm_rules.append((3, {"tab_desk_sav", "nav_sav"}))
+        desk_perm_rules = []
+        for widget, allowed_set in (
+            (getattr(self, "order_desk", None), {"tab_desk_order"}),
+            (getattr(self, "cashier_desk", None), {"tab_desk_caisse"}),
+            (getattr(self, "dispatch_desk", None), {"tab_desk_dispatch"}),
+            (getattr(self, "facilite_desk", None), {"tab_desk_facilite"}),
+            (
+                getattr(self, "sav_desk", None) if getattr(self, "include_sav", False) else None,
+                {"tab_desk_sav", "nav_sav"},
+            ),
+        ):
+            if widget is None:
+                continue
+            tab_idx = self.desk_tabs.indexOf(widget)
+            if tab_idx >= 0:
+                desk_perm_rules.append((tab_idx, allowed_set))
 
         first_enabled = None
         for tab_idx, allowed_set in desk_perm_rules:

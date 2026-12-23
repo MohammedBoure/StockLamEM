@@ -73,7 +73,7 @@ class RoutePlannerDialog(QDialog):
             avail = scr.availableGeometry() if scr is not None else None
             ref_w = max(int(avail.width()) if avail else 0, int(parent.width()) if parent else 0, 1280)
             ref_h = max(int(avail.height()) if avail else 0, int(parent.height()) if parent else 0, 760)
-            self.resize(min(1360, max(960, ref_w - 32)), min(860, max(620, ref_h - 48)))
+            self.resize(min(1380, max(960, ref_w - 32)), min(940, max(640, ref_h - 48)))
         except Exception:
             self.resize(1280, 760)
         self.setStyleSheet(
@@ -474,12 +474,13 @@ class RoutePlannerDialog(QDialog):
             it_pts.setFont(QFont("Segoe UI", 10, QFont.Bold))
             tbl.setItem(r_i, 8, it_pts)
 
-        tbl.resizeRowsToContents()
+        tbl.verticalHeader().setDefaultSectionSize(54)
         for r_i in range(len(orders)):
-            if tbl.rowHeight(r_i) < 62:
-                tbl.setRowHeight(r_i, 62)
+            o = orders[r_i]
+            has_extra_line = bool(o.get("_is_grouped") or o.get("_is_topup"))
+            tbl.setRowHeight(r_i, 62 if has_extra_line else 54)
         total_rows_h = sum(tbl.rowHeight(r_i) for r_i in range(len(orders)))
-        tbl.setFixedHeight(min(480, 44 + total_rows_h))
+        tbl.setFixedHeight(min(300, 40 + total_rows_h))
 
         lay.addWidget(tbl)
 

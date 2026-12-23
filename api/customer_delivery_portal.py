@@ -92,7 +92,7 @@ _TARIFF_RULES: List[Tuple[List[str], int, int]] = [
     (["erraguene", "إيراقن", "selma", "سلمى"], 1600, 2800),
     (["ziama", "زيامة", "mansouriah", "منصورية", "taza", "تاذة"], 1600, 3000),
     (["djimla", "جيملة", "boudriaa", "بودريعة", "beni yadjis", "بني ياجيس"], 1200, 1800),
-    (["el aouana", "العوانة", "kissir", "كيسير", "aftis", "أفتيس"], 1100, 1500),
+    (["el aouana", "العوانة", "kissir", "كيسير", "aftis", "أفتيس"], 1200, 1500),
     (["sidi abdelaziz", "سيدي عبد العزيز", "kheiri", "خيري", "oued adjoul", "واد عجول"], 1000, 1500),
     (["chahna", "الشحنة"], 1000, 1500),
     (["oudjana", "وجانة"], 900, 1200),
@@ -110,7 +110,21 @@ _TARIFF_RULES: List[Tuple[List[str], int, int]] = [
 def _neighborhood_surcharge(address: str, is_urgent: bool = False) -> int:
     """Return 3-tier surcharge: Centre Ville=0, near suburb=+100, far village/hill=+200 (+300 urgent)."""
     t = str(address or "").lower()
-    if any(k in t for k in ("dekkara", "dekara", "دكارة", "لغريفت", "المنارة", "بوخنوس", "أولاد يحيى", "تانفدور", "تاذة", "بوبلاطن", "السطارة", "بوغدير")):
+    if any(
+        k in t
+        for k in (
+            "dekkara", "dekara", "دكارة",
+            "legrift", "لغريفت",
+            "menara", "المنارة",
+            "boukhennous", "بوخنوس",
+            "ouled yahia", "أولاد يحيى",
+            "tanfedour", "تانفدور",
+            "taza", "تاذة",
+            "boublatene", "بوبلاطن",
+            "settara", "السطارة",
+            "boughdir", "بوغدير",
+        )
+    ):
         return 300 if is_urgent else 200
     if any(k in t for k in ("centre ville", "وسط المدينة", "centre-ville")):
         return 0
@@ -242,8 +256,19 @@ def fetch_order_for_portal(data_manager: Any, order_id: int) -> Optional[Dict[st
         paid_total = 0.0
         try:
             if hasattr(data_manager, "bonds") and hasattr(data_manager.bonds, "get_bon_payments"):
-                for p in (data_manager.bonds.get_bon_payments(int(order_id)) or []):
-                    paid_total += float(p.get("Amount_Paid") or p.get("Amount") or 0.0)
+                res_p = data_manager.bonds.get_bon_payments(int(order_id))
+                if isinstance(res_p, dict):
+                    bon_d = res_p.get("bon") if isinstance(res_p.get("bon"), dict) else res_p
+                    if bon_d.get("Total_Paid") is not None or bon_d.get("total_paid") is not None:
+                        paid_total = float(bon_d.get("Total_Paid") or bon_d.get("total_paid") or 0.0)
+                    else:
+                        for p in (res_p.get("payments") or []):
+                            if isinstance(p, dict):
+                                paid_total += float(p.get("Amount_Paid") or p.get("Amount") or 0.0)
+                elif isinstance(res_p, list):
+                    for p in res_p:
+                        if isinstance(p, dict):
+                            paid_total += float(p.get("Amount_Paid") or p.get("Amount") or 0.0)
         except Exception:
             paid_total = 0.0
         order["Amount_Paid_Total"] = paid_total

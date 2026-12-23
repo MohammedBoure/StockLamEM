@@ -226,11 +226,15 @@ class DispatchDeskWidget(QWidget):
         self._sound_settings = QSettings("StockLam", "DispatchDesk")
         # Default False (opt-in) so non-target Sortie PCs never ring accidentally
         sound_enabled = self._sound_settings.value("bring_up_sound_enabled", False, type=bool)
-        self.btn_route_planner = QPushButton("🗺️ جولات السائقين")
+        self.btn_route_planner = QPushButton("🗺️ جولات السائقين" if is_rtl() else "🗺️ Tournées")
         self.btn_route_planner.setObjectName("BtnDispatchRoutePlanner")
         self.btn_route_planner.setCursor(Qt.PointingHandCursor)
         self.btn_route_planner.setFixedHeight(30)
-        self.btn_route_planner.setToolTip("اقتراح أفضل جولات الهاربين من الطاهير (وسط المدينة) حسب المحور والأولوية")
+        self.btn_route_planner.setToolTip(
+            "اقتراح أفضل جولات الهاربين من الطاهير (وسط المدينة) حسب المحور والأولوية"
+            if is_rtl()
+            else "Optimiser les tournées Harbin depuis Taher (centre-ville)"
+        )
         self.btn_route_planner.setStyleSheet(
             "QPushButton#BtnDispatchRoutePlanner { background:#F0FDFA; color:#0F766E; "
             "border:1.5px solid #5EEAD4; border-radius:6px; padding:0 12px; font-size:11.5px; font-weight:800; }"
@@ -469,6 +473,13 @@ class DispatchDeskWidget(QWidget):
         self.btn_empty_reset.setText(tr("desks.dispatch.btn_empty_reset"))
         if hasattr(self, "chk_bring_up_sound"):
             self.chk_bring_up_sound.setText(tr("desks.dispatch.chk_sound_basement"))
+        if hasattr(self, "btn_route_planner"):
+            self.btn_route_planner.setText("🗺️ جولات السائقين" if is_rtl() else "🗺️ Tournées")
+            self.btn_route_planner.setToolTip(
+                "اقتراح أفضل جولات الهاربين من الطاهير (وسط المدينة) حسب المحور والأولوية"
+                if is_rtl()
+                else "Optimiser les tournées Harbin depuis Taher (centre-ville)"
+            )
         if hasattr(self, "btn_target_pc"):
             self._update_target_pc_ui()
 
@@ -982,7 +993,7 @@ class DispatchDeskWidget(QWidget):
                 it_art.setToolTip("\n".join(tip_lines))
             self.table.setItem(row_idx, 4, it_art)
 
-            it_tot = QTableWidgetItem(f"{format_money(total_ttc)} DA")
+            it_tot = QTableWidgetItem(f"\u2066{format_money(total_ttc)} DA\u2069")
             it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_tot.setFont(bold_font)
             self.table.setItem(row_idx, 5, it_tot)

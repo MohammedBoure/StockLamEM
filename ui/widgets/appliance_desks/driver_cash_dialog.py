@@ -206,7 +206,7 @@ class DriverCashTrackingDialog(QDialog):
         hdr_v.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         hdr_v.setSectionResizeMode(7, QHeaderView.ResizeToContents)
         hdr_v.setSectionResizeMode(8, QHeaderView.Fixed)
-        self.table.setColumnWidth(8, 165)
+        self.table.setColumnWidth(8, 168)
         root.addWidget(self.table, 1)
 
         # Footer
@@ -292,8 +292,8 @@ class DriverCashTrackingDialog(QDialog):
         total_rem = sum(r["_remaining"] for r in self._rows)
         dispatched_rem = sum(r["_remaining"] for r in self._rows if r["_is_dispatched"])
         drivers = {r["_driver_key"] for r in self._rows if r["_driver_key"] != "غير معيّن"}
-        self.kpi_total.findChild(QLabel, "kpiVal").setText(f"{format_money(total_rem)} DA")
-        self.kpi_dispatched.findChild(QLabel, "kpiVal").setText(f"{format_money(dispatched_rem)} DA")
+        self.kpi_total.findChild(QLabel, "kpiVal").setText(f"\u2066{format_money(total_rem)} DA\u2069")
+        self.kpi_dispatched.findChild(QLabel, "kpiVal").setText(f"\u2066{format_money(dispatched_rem)} DA\u2069")
         self.kpi_bons.findChild(QLabel, "kpiVal").setText(str(len(self._rows)))
         self.kpi_drivers.findChild(QLabel, "kpiVal").setText(str(len(drivers)))
 
@@ -312,7 +312,7 @@ class DriverCashTrackingDialog(QDialog):
 
         chips = [("__ALL__", f"الكل ({len(self._rows)})")]
         for dk, amt in sorted(totals_by_drv.items(), key=lambda x: -x[1]):
-            chips.append((dk, f"🚚 {dk}: {format_money(amt)} DA"))
+            chips.append((dk, f"🚚 {dk}: \u2066{format_money(amt)} DA\u2069"))
 
         valid_keys = {k for k, _ in chips}
         if self._selected_driver not in valid_keys:
@@ -361,7 +361,10 @@ class DriverCashTrackingDialog(QDialog):
             it_cli = QTableWidgetItem(f"{cli} ({ph})" if ph else cli)
             self.table.setItem(row_idx, 2, it_cli)
 
-            it_addr = QTableWidgetItem(str(r.get("Delivery_Address") or "—"))
+            addr_txt = str(r.get("Delivery_Address") or "—")
+            it_addr = QTableWidgetItem(f"\u2066{addr_txt}\u2069" if addr_txt != "—" else "—")
+            it_addr.setToolTip(addr_txt)
+            it_addr.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             self.table.setItem(row_idx, 3, it_addr)
 
             it_tot = QTableWidgetItem(f"\u2066{format_money(r['_total'])} DA\u2069")
