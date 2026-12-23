@@ -4129,9 +4129,22 @@ class CashierDeskWidget(QWidget):
         m = re.search(r"\[TRANSPORT_FEE:(\d+)\]", str(notes or ""))
         return int(m.group(1)) if m else 0
 
+    def _is_order_with_delivery(self, ord_item: Optional[Dict[str, Any]]) -> bool:
+        if not ord_item:
+            return False
+        mode = str(ord_item.get("Delivery_Mode") or ord_item.get("Delivery_Method") or "").upper()
+        return mode in ("WITH_DELIVERY", "DELIVERY", "HOME_DELIVERY")
+
     def _sync_transport_fee_from_order(self, ord_item: Optional[Dict[str, Any]]) -> None:
-        fee = self._parse_transport_fee_tag((ord_item or {}).get("Delivery_Notes") or "")
-        self._set_transport_fee(fee)
+        if not ord_item:
+            self._set_transport_fee(0)
+            return
+        payer = str(ord_item.get("Delivery_Cost_Payer") or "").upper()
+        fee = self._parse_transport_fee_tag(ord_item.get("Delivery_Notes") or "")
+        if self._is_order_with_delivery(ord_item) and payer == "MAGASIN" and fee == 0:
+            self._set_transport_fee(0)
+        else:
+            self._set_transport_fee(fee)
 
     def _set_transport_fee(self, amount: int) -> None:
         val = max(0, int(amount or 0))
@@ -4147,18 +4160,31 @@ class CashierDeskWidget(QWidget):
                 self._tf_pill_group.setExclusive(True)
         if not hasattr(self, "lbl_transport_total"):
             return
+        ord_item = self._selected_order or {}
+        is_deliv = self._is_order_with_delivery(ord_item)
+        payer = str(ord_item.get("Delivery_Cost_Payer") or "").upper()
         if val <= 0:
-            self.lbl_transport_total.setText("بدون نقل (0 DA)")
-            self.lbl_transport_total.setStyleSheet("font-size:11px; font-weight:800; color:#64748B;")
+            if is_deliv and payer == "MAGASIN":
+                self.lbl_transport_total.setText("على المحل (توصيل مجاني للزبون)")
+                self.lbl_transport_total.setStyleSheet("font-size:11.5px; font-weight:800; color:#B45309;")
+            elif is_deliv and payer == "CLIENT":
+                self.lbl_transport_total.setText("⚠ على الزبون — اختر مبلغ النقل")
+                self.lbl_transport_total.setStyleSheet("font-size:11.5px; font-weight:900; color:#DC2626;")
+            elif is_deliv:
+                self.lbl_transport_total.setText("توصيل بدون مبلغ (0 DA)")
+                self.lbl_transport_total.setStyleSheet("font-size:11.5px; font-weight:800; color:#64748B;")
+            else:
+                self.lbl_transport_total.setText("بدون توصيل (أخذ من المحل)")
+                self.lbl_transport_total.setStyleSheet("font-size:11.5px; font-weight:800; color:#64748B;")
         else:
-            ord_tot = float((self._selected_order or {}).get("Total_Amount_TTC") or 0.0)
+            ord_tot = float(ord_item.get("Total_Amount_TTC") or 0.0)
             if ord_tot > 0:
                 self.lbl_transport_total.setText(
-                    f"+ \u2066{format_money(val)} DA\u2069  •  مع النقل: \u2066{format_money(ord_tot + val)} DA\u2069"
+                    f"+ \u2066{format_money(val)} DA\u2069 • مع النقل: \u2066{format_money(ord_tot + val)} DA\u2069 (على الزبون)"
                 )
             else:
-                self.lbl_transport_total.setText(f"+ \u2066{format_money(val)} DA\u2069")
-            self.lbl_transport_total.setStyleSheet("font-size:11px; font-weight:900; color:#059669;")
+                self.lbl_transport_total.setText(f"+ \u2066{format_money(val)} DA\u2069 (على الزبون)")
+            self.lbl_transport_total.setStyleSheet("font-size:11.5px; font-weight:900; color:#059669;")
 
     def _prompt_custom_transport_fee(self) -> None:
         from PySide6.QtWidgets import QInputDialog
@@ -4179,18 +4205,28 @@ class CashierDeskWidget(QWidget):
         if not oid or not self.data_manager or not getattr(self.data_manager, "db", None):
             return
         fee = max(0, int(getattr(self, "_transport_fee_da", 0) or 0))
+        is_deliv = self._is_order_with_delivery(order_data)
         import re
         try:
             with self.data_manager.db.get_db_connection() as conn:
                 cur = conn.cursor(dictionary=True)
                 try:
-                    cur.execute("SELECT Delivery_Notes FROM Client_Orders WHERE Order_ID = %s", (int(oid),))
+                    cur.execute(
+                        "SELECT Delivery_Notes, Delivery_Cost_Payer FROM Client_Orders WHERE Order_ID = %s",
+                        (int(oid),),
+                    )
                     row = cur.fetchone() or {}
                     cleaned = re.sub(r"\s*\[TRANSPORT_FEE:\d+\]\s*", " ", str(row.get("Delivery_Notes") or "")).strip()
                     new_notes = f"{cleaned} [TRANSPORT_FEE:{fee}]".strip() if fee > 0 else cleaned
+                    if fee > 0:
+                        new_payer = "CLIENT"
+                    elif is_deliv:
+                        new_payer = "MAGASIN"
+                    else:
+                        new_payer = row.get("Delivery_Cost_Payer")
                     cur.execute(
-                        "UPDATE Client_Orders SET Delivery_Notes = %s WHERE Order_ID = %s",
-                        (new_notes, int(oid)),
+                        "UPDATE Client_Orders SET Delivery_Notes = %s, Delivery_Cost_Payer = %s WHERE Order_ID = %s",
+                        (new_notes, new_payer, int(oid)),
                     )
                     conn.commit()
                 finally:
