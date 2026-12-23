@@ -345,16 +345,39 @@ def _finalize_trip(
 
     max_stop_driver = max(stop_driver_rates.values()) if stop_driver_rates else int(c_info.get("default_driver_cost") or 1000)
     extra_stops = max(0, unique_stops - 1)
-    default_driver_cost = max_stop_driver + (extra_stops * EXTRA_STOP_BONUS_DA)
+    if c_key == "LOCAL_TAHER":
+        local_stops = len({
+            f"C:{int(o.get('Client_ID') or 0)}"
+            if int(o.get("Client_ID") or 0) > 0
+            else f"A:{str(o.get('Delivery_Address') or o.get('Order_ID') or '').strip()}"
+            for o in trip_orders
+        })
+        if local_stops >= 2:
+            # Inside Taher commune itself: 300 DA per distinct client/address (e.g. 2 stops = 300 + 300 = 600 DA)
+            if max_stop_driver > 600:
+                default_driver_cost = max_stop_driver + ((local_stops - 1) * 300)
+                driver_formula = (
+                    f"أوتوماتيكي (الطاهير — مرتفعات): أبعد محطة {max_stop_driver:,} + {local_stops - 1} × 300 = {default_driver_cost:,} DA".replace(",", " ")
+                )
+            else:
+                default_driver_cost = local_stops * 300
+                driver_formula = (
+                    f"أوتوماتيكي (نفس البلدية — الطاهير): {local_stops} محطات × 300 = {default_driver_cost:,} DA".replace(",", " ")
+                )
+        else:
+            default_driver_cost = max_stop_driver
+            driver_formula = f"أوتوماتيكي: كُورس المحطة {max_stop_driver:,} DA".replace(",", " ")
+    else:
+        default_driver_cost = max_stop_driver + (extra_stops * EXTRA_STOP_BONUS_DA)
+        driver_formula = (
+            f"أوتوماتيكي: أبعد محطة {max_stop_driver:,} + {extra_stops} محطة إضافية × {EXTRA_STOP_BONUS_DA} = {default_driver_cost:,} DA".replace(",", " ")
+            if extra_stops > 0
+            else f"أوتوماتيكي: كُورس المحطة {max_stop_driver:,} DA".replace(",", " ")
+        )
     default_client_fee = (
         int(round(client_fees_total / client_paid_count))
         if client_paid_count > 0
         else int(c_info.get("default_client_fee") or 700)
-    )
-    driver_formula = (
-        f"أوتوماتيكي: أبعد محطة {max_stop_driver:,} + {extra_stops} محطة إضافية × {EXTRA_STOP_BONUS_DA} = {default_driver_cost:,} DA".replace(",", " ")
-        if extra_stops > 0
-        else f"أوتوماتيكي: كُورس المحطة {max_stop_driver:,} DA".replace(",", " ")
     )
 
     return {
