@@ -2197,12 +2197,12 @@ class CashierDeskWidget(QWidget):
         cash_input_row.setSpacing(6)
 
         self.txt_cash = QLineEdit("0")
-        self.txt_cash.setMinimumWidth(90)
-        self.txt_cash.setFixedHeight(44)
+        self.txt_cash.setMinimumWidth(110)
+        self.txt_cash.setFixedHeight(56)
         self.txt_cash.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.txt_cash.setStyleSheet(
             INPUT_QSS
-            + f"QLineEdit {{ font-size: 20px; font-weight: 800; color: {TEXT_PRIMARY}; padding: 0 10px; border-radius: 8px; }}"
+            + f"QLineEdit {{ font-size: 26px; font-weight: 900; color: {TEXT_PRIMARY}; padding: 0 12px; border-radius: 10px; }}"
         )
         self.txt_cash.textChanged.connect(self._recalculate_amounts)
         self.txt_cash.returnPressed.connect(self._trigger_primary_validation)
@@ -2210,10 +2210,10 @@ class CashierDeskWidget(QWidget):
 
         self.btn_exact_cash = QPushButton()
         self.btn_exact_cash.setCursor(Qt.PointingHandCursor)
-        self.btn_exact_cash.setFixedHeight(44)
+        self.btn_exact_cash.setFixedHeight(56)
         self.btn_exact_cash.setStyleSheet(
             SECONDARY_OUTLINE_QSS
-            + "QPushButton { padding: 0 12px; font-size: 12.5px; font-weight: 800; border-radius: 8px; }"
+            + "QPushButton { padding: 0 14px; font-size: 14px; font-weight: 800; border-radius: 10px; }"
         )
         self.btn_exact_cash.clicked.connect(self._fill_exact_amount)
         cash_input_row.addWidget(self.btn_exact_cash)
@@ -2306,7 +2306,7 @@ class CashierDeskWidget(QWidget):
                 color: {TEXT_PRIMARY};
                 border: 1.5px solid #CBD5E1;
                 border-radius: 8px;
-                font-size: 19px;
+                font-size: 22px;
                 font-weight: 800;
                 padding: 0;
             }}
@@ -2337,7 +2337,7 @@ class CashierDeskWidget(QWidget):
                 color: #FFFFFF;
                 border: 1.5px solid {BRAND_TEAL};
                 border-radius: 8px;
-                font-size: 17px;
+                font-size: 20px;
                 font-weight: 800;
                 padding: 0;
             }}
@@ -2350,7 +2350,7 @@ class CashierDeskWidget(QWidget):
                 color: #334155;
                 border: 1.5px solid #CBD5E1;
                 border-radius: 8px;
-                font-size: 14px;
+                font-size: 16px;
                 font-weight: 800;
                 padding: 0;
             }
@@ -2364,7 +2364,7 @@ class CashierDeskWidget(QWidget):
                 kbtn.setCursor(Qt.PointingHandCursor)
                 kbtn.setFocusPolicy(Qt.NoFocus)
                 kbtn.setMinimumWidth(0)
-                kbtn.setFixedHeight(40)
+                kbtn.setFixedHeight(48)
                 if key_label in {"⌫", "C"}:
                     kbtn.setStyleSheet(_numpad_danger_qss)
                 elif key_label == "✓":
