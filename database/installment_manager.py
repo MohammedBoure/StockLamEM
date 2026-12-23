@@ -674,6 +674,108 @@ class InstallmentManager:
 
         return summary
 
+    def settle_dossier_early(
+        self,
+        dossier_id: int,
+        payment_method: str = "CASH_MENSUEL",
+        ccp_ref: str = "",
+        discount_amount: float = 0.0,
+        notes: str = "",
+        user_id: int = 1,
+    ) -> Dict[str, Any]:
+        """Settle all remaining unpaid installments of a dossier in one transaction and close it as PAID_OFF."""
+        self.ensure_schema()
+        did = int(dossier_id)
+        disc = max(0.0, float(discount_amount or 0.0))
+        with self.db.get_db_connection() as conn:
+            cur = conn.cursor(dictionary=True)
+            try:
+                cur.execute(
+                    "SELECT Dossier_Number, Status FROM Facilite_Dossiers WHERE Dossier_ID = %s FOR UPDATE",
+                    (did,),
+                )
+                dos = cur.fetchone()
+                if not dos:
+                    raise ValueError("ملف التقسيط غير موجود.")
+                cur.execute(
+                    """
+                    SELECT Installment_ID, Installment_No, Amount_Due, Amount_Paid, Notes
+                    FROM Facilite_Installments
+                    WHERE Dossier_ID = %s AND Status != 'PAID'
+                    ORDER BY Installment_No ASC
+                    FOR UPDATE
+                    """,
+                    (did,),
+                )
+                unpaid = cur.fetchall() or []
+                if not unpaid:
+                    cur.execute(
+                        "UPDATE Facilite_Dossiers SET Status = 'PAID_OFF' WHERE Dossier_ID = %s",
+                        (did,),
+                    )
+                    conn.commit()
+                    return {
+                        "dossier_number": dos["Dossier_Number"],
+                        "installments_settled": 0,
+                        "gross_remaining": 0.0,
+                        "discount": 0.0,
+                        "net_collected": 0.0,
+                    }
+
+                gross_rem = sum(
+                    max(0.0, float(r["Amount_Due"] or 0.0) - float(r["Amount_Paid"] or 0.0))
+                    for r in unpaid
+                )
+                disc_eff = min(disc, gross_rem)
+                net_collected = round(gross_rem - disc_eff, 2)
+                ref_s = (ccp_ref or f"EARLY-{date.today().strftime('%Y%m%d')}").strip()[:100]
+                tag = f"[تسوية مسبقة {date.today().isoformat()}]"
+                if notes.strip():
+                    tag = f"{tag} {notes.strip()}"
+                if disc_eff > 0:
+                    tag = f"{tag} (خصم: {disc_eff:,.0f} DA)"
+
+                # Distribute discount starting from the last unpaid installment (transparent audit trail)
+                disc_left = disc_eff
+                for r in reversed(unpaid):
+                    rem = max(0.0, float(r["Amount_Due"] or 0.0) - float(r["Amount_Paid"] or 0.0))
+                    take_disc = min(disc_left, rem)
+                    disc_left -= take_disc
+                    new_paid = float(r["Amount_Due"] or 0.0) - take_disc
+                    old_note = str(r.get("Notes") or "").strip()
+                    new_note = f"{old_note} | {tag}".strip(" |")[:250]
+                    cur.execute(
+                        """
+                        UPDATE Facilite_Installments
+                        SET Amount_Paid = %s,
+                            Status = 'PAID',
+                            Paid_Date = %s,
+                            Payment_Method = %s,
+                            CCP_Ref = %s,
+                            Notes = %s
+                        WHERE Installment_ID = %s
+                        """,
+                        (new_paid, date.today(), payment_method, ref_s, new_note, int(r["Installment_ID"])),
+                    )
+
+                cur.execute(
+                    "UPDATE Facilite_Dossiers SET Status = 'PAID_OFF' WHERE Dossier_ID = %s",
+                    (did,),
+                )
+                conn.commit()
+                return {
+                    "dossier_number": dos["Dossier_Number"],
+                    "installments_settled": len(unpaid),
+                    "gross_remaining": round(gross_rem, 2),
+                    "discount": round(disc_eff, 2),
+                    "net_collected": net_collected,
+                }
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                cur.close()
+
     def delete_dossier(self, dossier_id: int) -> None:
         self.ensure_schema()
         with self.db.get_db_connection() as conn:

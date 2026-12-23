@@ -5,7 +5,7 @@ import logging
 from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                                QStackedWidget, QLabel, QPushButton, QFrame, QButtonGroup,
                                QTabWidget, QMessageBox, QApplication, QScrollArea)
-from PySide6.QtCore import Qt, QSize, QFile, QTextStream, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup
+from PySide6.QtCore import Qt, QSize, QFile, QTextStream, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QTimer
 from PySide6.QtGui import QPixmap, QIcon
 import qtawesome as qta
 import json
@@ -29,7 +29,7 @@ from .navigation_permissions import (
     has_permission as check_permission,
     has_navigation_permission as check_navigation_permission,
 )
-from database.auto_backup_worker import AutoBackupWorker
+from database.auto_backup_worker import AutoBackupWorker, get_backup_status_summary
 from database import active_user_id
 from i18n import get_translator, is_rtl, set_language as set_app_language, tr
 from branding import (
@@ -183,8 +183,77 @@ class MainWindow(QMainWindow):
             self.auto_backup_thread = AutoBackupWorker(self.data_manager)
             self.auto_backup_thread.start()
 
+        self._setup_backup_status_pill()
+
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def _setup_backup_status_pill(self):
+        """Compact always-visible backup health indicator in the bottom status bar."""
+        self.backup_status_btn = QPushButton("💾 النسخ الاحتياطي...")
+        self.backup_status_btn.setCursor(Qt.PointingHandCursor)
+        self.backup_status_btn.setFixedHeight(22)
+        self.backup_status_btn.clicked.connect(self._on_backup_status_clicked)
+        self.statusBar().addPermanentWidget(self.backup_status_btn)
+        self.refresh_backup_status_pill()
+        self._backup_status_timer = QTimer(self)
+        self._backup_status_timer.setInterval(5 * 60 * 1000)
+        self._backup_status_timer.timeout.connect(self.refresh_backup_status_pill)
+        self._backup_status_timer.start()
+
+    def refresh_backup_status_pill(self):
+        if not hasattr(self, "backup_status_btn") or not self.data_manager:
+            return
+        try:
+            info = get_backup_status_summary(self.data_manager)
+        except Exception as exc:
+            logging.debug(f"Backup status check skipped: {exc}")
+            return
+        self.backup_status_btn.setText(info["short_label"])
+        self.backup_status_btn.setToolTip(info["detail"])
+        palette = {
+            "ok": ("#ECFDF5", "#065F46", "#6EE7B7"),
+            "warn": ("#FFFBEB", "#92400E", "#FCD34D"),
+            "danger": ("#FEF2F2", "#991B1B", "#FCA5A5"),
+        }
+        bg, fg, br = palette.get(info["level"], palette["warn"])
+        self.backup_status_btn.setStyleSheet(
+            f"QPushButton {{ background:{bg}; color:{fg}; border:1px solid {br}; "
+            f"border-radius:10px; padding:0 10px; font-size:11px; font-weight:700; }}"
+            f"QPushButton:hover {{ border-width:1.5px; }}"
+        )
+
+    def _on_backup_status_clicked(self):
+        if not self.data_manager:
+            return
+        info = get_backup_status_summary(self.data_manager)
+        box = QMessageBox(self)
+        box.setWindowTitle("حالة النسخ الاحتياطي (حماية البيانات)")
+        box.setLayoutDirection(Qt.RightToLeft)
+        box.setText(info["detail"])
+        btn_now = None
+        if info["paths"] and getattr(self.data_manager, "db", None):
+            btn_now = box.addButton("💾 نسخ احتياطي الآن", QMessageBox.ActionRole)
+        btn_close = box.addButton("إغلاق", QMessageBox.RejectRole)
+        box.setDefaultButton(btn_close)
+        box.exec()
+        if btn_now and box.clickedButton() == btn_now:
+            try:
+                from ui.widgets.settings.local_settings import get_local_settings_store
+                cfg = get_local_settings_store(self.data_manager).load_general()
+                ok, msg = self.data_manager.db.create_multi_backup(
+                    info["paths"],
+                    cfg.get("auto_backup_password", ""),
+                    is_auto=False,
+                    max_auto_backups=int(cfg.get("auto_backup_max_files", 5)),
+                )
+                if ok:
+                    QMessageBox.information(self, "تم النسخ الاحتياطي", f"✅ تم حفظ نسخة احتياطية جديدة بنجاح:\n{msg}")
+                else:
+                    QMessageBox.warning(self, "فشل النسخ الاحتياطي", str(msg))
+            except Exception as exc:
+                QMessageBox.warning(self, "خطأ", str(exc))
+            self.refresh_backup_status_pill()
 
 
 

@@ -103,3 +103,115 @@ class AutoBackupWorker(QThread):
         """إيقاف الـ Thread بأمان تام"""
         self.running = False
         self.wait()
+
+
+def get_backup_status_summary(data_manager) -> dict:
+    """Inspect local auto-backup configuration and newest backup file on disk.
+
+    Returns a dict with:
+      - level: 'ok' | 'warn' | 'danger'
+      - short_label: compact status pill text
+      - detail: multi-line Arabic summary
+      - latest_file: full path or None
+      - latest_time: datetime or None
+      - age_hours: float or None
+      - enabled: bool
+      - paths: list[str]
+    """
+    import os
+    from datetime import datetime
+
+    store = get_local_settings_store(data_manager)
+    config = store.load_general() if store else {}
+    enabled = bool(config.get("auto_backup_enabled", False))
+    paths = list(config.get("backup_paths") or [])
+    if not paths and config.get("backup_path"):
+        paths = [str(config["backup_path"])]
+    existing_paths = [str(p) for p in paths if p and os.path.isdir(str(p))]
+
+    valid_exts = (".sql", ".zip", ".bak", ".gz", ".enc", ".dump")
+    newest_file = None
+    newest_mtime = 0.0
+    for folder in existing_paths:
+        try:
+            for entry in os.scandir(folder):
+                if entry.is_file() and entry.name.lower().endswith(valid_exts):
+                    mt = entry.stat().st_mtime
+                    if mt > newest_mtime:
+                        newest_mtime = mt
+                        newest_file = entry.path
+        except OSError:
+            continue
+
+    if not paths:
+        return {
+            "level": "danger",
+            "short_label": "⚠ النسخ الاحتياطي غير مُعدّ",
+            "detail": "لم يتم تحديد مجلد للنسخ الاحتياطي بعد.\nيُنصح بشدة باختيار مجلد على قرص خارجي أو USB لحماية بيانات المحل.",
+            "latest_file": None,
+            "latest_time": None,
+            "age_hours": None,
+            "enabled": enabled,
+            "paths": [],
+        }
+
+    if not existing_paths:
+        return {
+            "level": "danger",
+            "short_label": "⚠ مجلد النسخ غير متوفر",
+            "detail": "المجلدات المضبوطة غير متصلة حالياً:\n" + "\n".join(str(p) for p in paths),
+            "latest_file": None,
+            "latest_time": None,
+            "age_hours": None,
+            "enabled": enabled,
+            "paths": paths,
+        }
+
+    if not newest_file:
+        return {
+            "level": "danger",
+            "short_label": "⚠ لا توجد نسخة احتياطية",
+            "detail": "المجلد موجود لكن لا يحتوي على أي نسخة احتياطية بعد.\nاضغط «نسخ احتياطي الآن» لإنشاء أول نسخة.",
+            "latest_file": None,
+            "latest_time": None,
+            "age_hours": None,
+            "enabled": enabled,
+            "paths": existing_paths,
+        }
+
+    dt = datetime.fromtimestamp(newest_mtime)
+    age_hours = max(0.0, (datetime.now() - dt).total_seconds() / 3600.0)
+    if age_hours < 1:
+        age_txt = "منذ أقل من ساعة"
+    elif age_hours < 24:
+        age_txt = f"منذ {int(age_hours)} ساعة"
+    else:
+        age_txt = f"منذ {int(age_hours // 24)} يوم"
+
+    if age_hours <= 24 and enabled:
+        level = "ok"
+        short = f"💾 النسخ الاحتياطي: {age_txt}"
+    elif age_hours <= 72:
+        level = "warn"
+        short = f"⚠ النسخ الاحتياطي: {age_txt}"
+    else:
+        level = "danger"
+        short = f"🚨 النسخ الاحتياطي قديم ({age_txt})"
+
+    mode_txt = "مفعّل تلقائياً" if enabled else "معطّل تلقائياً (يُنصح بتفعيله)"
+    detail = (
+        f"الحالة: {mode_txt}\n"
+        f"آخر نسخة: {os.path.basename(newest_file)}\n"
+        f"التاريخ: {dt.strftime('%Y-%m-%d %H:%M')} ({age_txt})\n"
+        f"المجلدات: {', '.join(existing_paths)}"
+    )
+    return {
+        "level": level,
+        "short_label": short,
+        "detail": detail,
+        "latest_file": newest_file,
+        "latest_time": dt,
+        "age_hours": age_hours,
+        "enabled": enabled,
+        "paths": existing_paths,
+    }

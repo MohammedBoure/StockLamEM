@@ -603,6 +603,19 @@ class FaciliteDeskWidget(QWidget):
         self.btn_auth_pdf.clicked.connect(self._export_autorisation_pdf)
         dh.addWidget(self.btn_auth_pdf)
 
+        self.btn_early_settle = QPushButton("✅ تسوية مسبقة")
+        self.btn_early_settle.setFixedHeight(32)
+        self.btn_early_settle.setEnabled(False)
+        self.btn_early_settle.setCursor(Qt.PointingHandCursor)
+        self.btn_early_settle.setToolTip("تسديد كامل الأقساط المتبقية دفعة واحدة وإغلاق الملف كـ مخلّص (مع خصم اختياري)")
+        self.btn_early_settle.setStyleSheet(
+            "QPushButton { background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
+            "border-radius:7px; padding:0 10px; font-weight:800; font-size:11.5px; }"
+            "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#E2E8F0; }"
+        )
+        self.btn_early_settle.clicked.connect(self._open_early_settlement_dialog)
+        dh.addWidget(self.btn_early_settle)
+
         self.btn_notice_pdf = QPushButton("⚠️ إعذار متأخر PDF")
         self.btn_notice_pdf.setFixedHeight(32)
         self.btn_notice_pdf.setEnabled(False)
@@ -769,6 +782,7 @@ class FaciliteDeskWidget(QWidget):
             self.btn_pdf.setEnabled(False)
             self.btn_auth_pdf.setEnabled(False)
             self.btn_notice_pdf.setEnabled(False)
+            self.btn_early_settle.setEnabled(False)
             self.btn_wa_remind.setEnabled(False)
 
     def _on_dossier_selected(self) -> None:
@@ -785,12 +799,17 @@ class FaciliteDeskWidget(QWidget):
             str(i.get("Effective_Status") or "").upper() == "OVERDUE"
             for i in self._selected_installments
         )
+        has_unpaid = any(
+            str(i.get("Status") or "").upper() != "PAID"
+            for i in self._selected_installments
+        )
         self.lbl_det_title.setText(
             f"جدول أقساط الملف {d['Dossier_Number']} — {d['Client_Name']} ({d['Product_Name']})"
         )
         self.btn_pdf.setEnabled(True)
         self.btn_auth_pdf.setEnabled(True)
         self.btn_notice_pdf.setEnabled(has_overdue)
+        self.btn_early_settle.setEnabled(has_unpaid)
         self.btn_wa_remind.setEnabled(True)
         self._render_installments()
 
@@ -893,6 +912,100 @@ class FaciliteDeskWidget(QWidget):
         dlg = NewFaciliteDossierDialog(self.data_manager, self.manager, parent=self)
         if dlg.exec() == QDialog.Accepted:
             self.refresh_data()
+
+    def _open_early_settlement_dialog(self) -> None:
+        if not self._selected_dossier:
+            return
+        d = self._selected_dossier
+        unpaid = [i for i in self._selected_installments if str(i.get("Status") or "").upper() != "PAID"]
+        if not unpaid:
+            QMessageBox.information(self, "ملف مخلّص", "هذا الملف مسدد بالكامل بالفعل.")
+            return
+        gross_rem = sum(
+            max(0.0, float(i.get("Amount_Due") or 0.0) - float(i.get("Amount_Paid") or 0.0))
+            for i in unpaid
+        )
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"تسوية مسبقة وإغلاق الملف — {d['Dossier_Number']}")
+        dlg.setLayoutDirection(Qt.RightToLeft)
+        dlg.setMinimumWidth(420)
+        lay = QVBoxLayout(dlg)
+        lay.setSpacing(10)
+
+        lbl = QLabel(
+            f"<b>الزبون:</b> {d['Client_Name']}<br/>"
+            f"<b>عدد الأقساط المتبقية:</b> {len(unpaid)} قسط<br/>"
+            f"<b>إجمالي المتبقي:</b> \u2066{format_money(gross_rem)} DA\u2069"
+        )
+        lbl.setStyleSheet(
+            "background:#F0FDFA; border:1px solid #99F6E4; border-radius:8px; padding:10px; font-size:12.5px;"
+        )
+        lay.addWidget(lbl)
+
+        form = QFormLayout()
+        spn_disc = QDoubleSpinBox()
+        spn_disc.setRange(0, gross_rem)
+        spn_disc.setSingleStep(500)
+        spn_disc.setSuffix(" DA")
+        spn_disc.setStyleSheet(INPUT_QSS)
+        form.addRow("خصم تسوية مسبقة (اختياري):", spn_disc)
+
+        cmb_method = QComboBox()
+        cmb_method.setStyleSheet(COMBO_QSS)
+        cmb_method.addItem("💵 دفع نقدي في المحل", "CASH_MENSUEL")
+        cmb_method.addItem("🏦 تحويل CCP / BaridiMob", "CCP_VIREMENT")
+        cmb_method.addItem("🏛️ اقتطاع CCP تجاري", "CCP_PRELEVEMENT")
+        form.addRow("طريقة التسديد:", cmb_method)
+
+        txt_ref = QLineEdit()
+        txt_ref.setStyleSheet(INPUT_QSS)
+        txt_ref.setPlaceholderText("رقم الوصل أو مرجع CCP (اختياري)")
+        form.addRow("المرجع / الوصل:", txt_ref)
+
+        lbl_net = QLabel(f"الصافي المطلوب تحصيله الآن: \u2066{format_money(gross_rem)} DA\u2069")
+        lbl_net.setStyleSheet("font-size:14px; font-weight:900; color:#059669; padding:4px 0;")
+        spn_disc.valueChanged.connect(
+            lambda v: lbl_net.setText(f"الصافي المطلوب تحصيله الآن: \u2066{format_money(max(0.0, gross_rem - v))} DA\u2069")
+        )
+        lay.addLayout(form)
+        lay.addWidget(lbl_net)
+
+        btns = QHBoxLayout()
+        btns.addStretch()
+        b_cancel = QPushButton("إلغاء")
+        b_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
+        b_cancel.setFixedHeight(34)
+        b_cancel.clicked.connect(dlg.reject)
+        b_ok = QPushButton("✅ تأكيد التسوية وإغلاق الملف")
+        b_ok.setStyleSheet(PRIMARY_CTA_QSS)
+        b_ok.setFixedHeight(34)
+        b_ok.clicked.connect(dlg.accept)
+        btns.addWidget(b_cancel)
+        btns.addWidget(b_ok)
+        lay.addLayout(btns)
+
+        if dlg.exec() != QDialog.Accepted:
+            return
+        try:
+            res = self.manager.settle_dossier_early(
+                int(d["Dossier_ID"]),
+                payment_method=str(cmb_method.currentData() or "CASH_MENSUEL"),
+                ccp_ref=txt_ref.text().strip(),
+                discount_amount=spn_disc.value(),
+                notes="إغلاق مبكر بطلب الزبون",
+            )
+            QMessageBox.information(
+                self,
+                "تم إغلاق الملف بنجاح",
+                f"🎉 تم تسديد وإغلاق الملف {res['dossier_number']} بالكامل!\n"
+                f"• الأقساط المغلقة: {res['installments_settled']}\n"
+                f"• الخصم: {format_money(res['discount'])} DA\n"
+                f"• الصافي المحصّل: {format_money(res['net_collected'])} DA",
+            )
+            self.refresh_data()
+        except Exception as exc:
+            QMessageBox.warning(self, "خطأ", str(exc))
 
     def _export_contract_pdf(self) -> None:
         if not self._selected_dossier:
