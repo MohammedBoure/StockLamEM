@@ -158,7 +158,7 @@ class DispatchDeskWidget(QWidget):
 
     def _open_warehouse_tasks_from_banner(self) -> None:
         from ui.widgets.appliance_desks.warehouse_task_dialog import WarehouseTaskDialog
-        dlg = WarehouseTaskDialog(data_manager=self.data_manager, parent=self)
+        dlg = WarehouseTaskDialog(data_manager=self.data_manager, parent=self, inbox_only=True)
         dlg.exec()
         self._refresh_warehouse_tasks_banner()
 

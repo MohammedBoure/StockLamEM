@@ -91,12 +91,13 @@ def ensure_warehouse_tasks_schema(db: Any) -> None:
 class WarehouseTaskDialog(QDialog):
     """Minimal Voice-Only task sender & Magasinier confirmation list."""
 
-    def __init__(self, data_manager: Any = None, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, data_manager: Any = None, parent: Optional[QWidget] = None, inbox_only: bool = False) -> None:
         super().__init__(parent)
         self.data_manager = data_manager
         self.db = getattr(data_manager, "db", None)
+        self.inbox_only = bool(inbox_only)
         ensure_warehouse_tasks_schema(self.db)
-        self.setWindowTitle("🎙️ رسالة صوتية للمخزن")
+        self.setWindowTitle("🔔 رسائل صوتية للمخزن" if self.inbox_only else "🎙️ رسالة صوتية للمخزن")
         self.setLayoutDirection(Qt.RightToLeft)
         self._selected_worker = ""
         self._worker_btns: List[QPushButton] = []
@@ -113,9 +114,10 @@ class WarehouseTaskDialog(QDialog):
         self._rec_timer.timeout.connect(self._on_rec_tick)
         self._init_media()
         self._build_ui()
-        self._load_workers()
+        if not self.inbox_only:
+            self._load_workers()
         self._refresh_history()
-        fit_dialog_to_screen(self, 700, 560)
+        fit_dialog_to_screen(self, 660 if self.inbox_only else 700, 460 if self.inbox_only else 560)
 
     def _init_media(self) -> None:
         try:
@@ -130,66 +132,76 @@ class WarehouseTaskDialog(QDialog):
         root.setContentsMargins(18, 16, 18, 16)
         root.setSpacing(12)
 
-        # 1. Worker row
-        w_hdr = QHBoxLayout()
-        lbl_w = QLabel("1. اختر العامل:")
-        lbl_w.setStyleSheet("font-size:14px; font-weight:900; color:#0F172A;")
-        w_hdr.addWidget(lbl_w)
-        w_hdr.addStretch()
-        btn_add = QPushButton("➕")
-        btn_add.setFixedSize(34, 30)
-        btn_add.setToolTip("إضافة اسم عامل")
-        btn_add.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_add.setCursor(Qt.PointingHandCursor)
-        btn_add.clicked.connect(self._add_worker_name)
-        w_hdr.addWidget(btn_add)
-        root.addLayout(w_hdr)
-
+        # Admin sender controls (hidden in Magasinier inbox_only mode!)
         self.worker_row = QHBoxLayout()
         self.worker_row.setSpacing(8)
         self.worker_group = QButtonGroup(self)
         self.worker_group.setExclusive(True)
-        root.addLayout(self.worker_row)
 
-        # 2. BIG Voice Controls ONLY
-        rec_row = QHBoxLayout()
-        rec_row.setSpacing(10)
+        if self.inbox_only:
+            lbl_in = QLabel("🔔 رسائل صوتية واردة من الإدارة — استمع للرسالة واضغط «✓ تم» بعد التنفيذ")
+            lbl_in.setStyleSheet(
+                "background:#FEF3C7; color:#92400E; border:1.5px solid #F59E0B; "
+                "border-radius:10px; padding:10px 14px; font-size:13.5px; font-weight:900;"
+            )
+            lbl_in.setAlignment(Qt.AlignCenter)
+            root.addWidget(lbl_in)
+        else:
+            # 1. Worker row
+            w_hdr = QHBoxLayout()
+            lbl_w = QLabel("1. اختر العامل:")
+            lbl_w.setStyleSheet("font-size:14px; font-weight:900; color:#0F172A;")
+            w_hdr.addWidget(lbl_w)
+            w_hdr.addStretch()
+            btn_add = QPushButton("➕")
+            btn_add.setFixedSize(34, 30)
+            btn_add.setToolTip("إضافة اسم عامل")
+            btn_add.setStyleSheet(SLATE_OUTLINE_QSS)
+            btn_add.setCursor(Qt.PointingHandCursor)
+            btn_add.clicked.connect(self._add_worker_name)
+            w_hdr.addWidget(btn_add)
+            root.addLayout(w_hdr)
+            root.addLayout(self.worker_row)
 
-        self.btn_rec = QPushButton("🎙️ اضغط للتسجيل الصوتي")
-        self.btn_rec.setFixedHeight(58)
-        self.btn_rec.setCursor(Qt.PointingHandCursor)
-        self.btn_rec.setStyleSheet(
-            "QPushButton { background:#DC2626; color:#FFFFFF; border:none; "
-            "border-radius:12px; font-size:16px; font-weight:900; padding:0 18px; }"
-            "QPushButton:hover { background:#B91C1C; }"
-        )
-        self.btn_rec.clicked.connect(self._toggle_voice_record)
-        rec_row.addWidget(self.btn_rec, 2)
+            # 2. BIG Voice Controls ONLY
+            rec_row = QHBoxLayout()
+            rec_row.setSpacing(10)
 
-        self.btn_play_preview = QPushButton("▶ استماع")
-        self.btn_play_preview.setFixedHeight(58)
-        self.btn_play_preview.setEnabled(False)
-        self.btn_play_preview.setCursor(Qt.PointingHandCursor)
-        self.btn_play_preview.setStyleSheet(
-            "QPushButton { background:#EFF6FF; color:#1D4ED8; border:2px solid #93C5FD; "
-            "border-radius:12px; font-size:14px; font-weight:800; padding:0 14px; }"
-            "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#E2E8F0; }"
-        )
-        self.btn_play_preview.clicked.connect(self._play_preview)
-        rec_row.addWidget(self.btn_play_preview, 1)
+            self.btn_rec = QPushButton("🎙️ اضغط للتسجيل الصوتي")
+            self.btn_rec.setFixedHeight(58)
+            self.btn_rec.setCursor(Qt.PointingHandCursor)
+            self.btn_rec.setStyleSheet(
+                "QPushButton { background:#DC2626; color:#FFFFFF; border:none; "
+                "border-radius:12px; font-size:16px; font-weight:900; padding:0 18px; }"
+                "QPushButton:hover { background:#B91C1C; }"
+            )
+            self.btn_rec.clicked.connect(self._toggle_voice_record)
+            rec_row.addWidget(self.btn_rec, 2)
 
-        self.btn_send = QPushButton("📤 إرسال للمخزن")
-        self.btn_send.setFixedHeight(58)
-        self.btn_send.setCursor(Qt.PointingHandCursor)
-        self.btn_send.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { font-size:15px; border-radius:12px; padding:0 18px; }")
-        self.btn_send.clicked.connect(self._send_voice_task)
-        rec_row.addWidget(self.btn_send, 1)
-        root.addLayout(rec_row)
+            self.btn_play_preview = QPushButton("▶ استماع")
+            self.btn_play_preview.setFixedHeight(58)
+            self.btn_play_preview.setEnabled(False)
+            self.btn_play_preview.setCursor(Qt.PointingHandCursor)
+            self.btn_play_preview.setStyleSheet(
+                "QPushButton { background:#EFF6FF; color:#1D4ED8; border:2px solid #93C5FD; "
+                "border-radius:12px; font-size:14px; font-weight:800; padding:0 14px; }"
+                "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#E2E8F0; }"
+            )
+            self.btn_play_preview.clicked.connect(self._play_preview)
+            rec_row.addWidget(self.btn_play_preview, 1)
 
-        self.lbl_rec_status = QLabel("اضغط الزر الأحمر وتكلّم… ثم اضغط «إرسال للمخزن»")
-        self.lbl_rec_status.setAlignment(Qt.AlignCenter)
-        self.lbl_rec_status.setStyleSheet("color:#64748B; font-size:13px; font-weight:700;")
-        root.addWidget(self.lbl_rec_status)
+            self.btn_send = QPushButton("📤 إرسال للمخزن")
+            self.btn_send.setFixedHeight(58)
+            self.btn_send.setCursor(Qt.PointingHandCursor)
+            self.btn_send.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { font-size:15px; border-radius:12px; padding:0 18px; }")
+            self.btn_send.clicked.connect(self._send_voice_task)
+            rec_row.addWidget(self.btn_send, 1)
+            root.addLayout(rec_row)
+
+            self.lbl_rec_status = QLabel("اضغط الزر الأحمر وتكلّم… ثم اضغط «إرسال للمخزن»")
+            self.lbl_rec_status.setAlignment(Qt.AlignCenter)
+            self.lbl_rec_status.setStyleSheet("color:#64748B; font-size:13px; font-weight:700;")
+            root.addWidget(self.lbl_rec_status)
 
         # 3. Clean task list
         self.tbl = QTableWidget(0, 5)
@@ -209,16 +221,17 @@ class WarehouseTaskDialog(QDialog):
         self.tbl.setColumnWidth(4, 100)
         root.addWidget(self.tbl, 1)
 
-        # Minimal footer: optional A4 daily program print
-        foot = QHBoxLayout()
-        foot.addStretch()
-        btn_sop = QPushButton("📅 طباعة برنامج اليوم (A4)")
-        btn_sop.setFixedHeight(30)
-        btn_sop.setCursor(Qt.PointingHandCursor)
-        btn_sop.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_sop.clicked.connect(self._print_daily_program_a4)
-        foot.addWidget(btn_sop)
-        root.addLayout(foot)
+        # Minimal footer: optional A4 daily program print (Admin only)
+        if not self.inbox_only:
+            foot = QHBoxLayout()
+            foot.addStretch()
+            btn_sop = QPushButton("📅 طباعة برنامج اليوم (A4)")
+            btn_sop.setFixedHeight(30)
+            btn_sop.setCursor(Qt.PointingHandCursor)
+            btn_sop.setStyleSheet(SLATE_OUTLINE_QSS)
+            btn_sop.clicked.connect(self._print_daily_program_a4)
+            foot.addWidget(btn_sop)
+            root.addLayout(foot)
 
     def _clear_worker_row(self) -> None:
         while self.worker_row.count():
