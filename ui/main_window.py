@@ -457,6 +457,27 @@ class MainWindow(QMainWindow):
             self.nav_group.addButton(btn, btn_id)
             nav_layout.addWidget(btn)
 
+        # Admin-only shortcut to the live Carrier GPS Tracking Map
+        _cur_role = str(
+            (self.current_user or {}).get("Role")
+            or (self.current_user or {}).get("role")
+            or ""
+        ).strip().lower()
+        self.btn_admin_drivers_map = QPushButton("🛰️ تتبع الناقلين (Admin)")
+        self.btn_admin_drivers_map.setMinimumHeight(40)
+        self.btn_admin_drivers_map.setProperty("class", "nav_button")
+        self.btn_admin_drivers_map.setCursor(Qt.PointingHandCursor)
+        self.btn_admin_drivers_map.setToolTip("فتح خريطة تتبع الناقلين المعتمدين المباشرة (مخصص للأدمن فقط)")
+        self.btn_admin_drivers_map.setStyleSheet(
+            "QPushButton { background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
+            "border-radius:8px; font-weight:800; font-size:12px; padding:6px 10px; margin-top:4px; }"
+            "QPushButton:hover { background:#D1FAE5; }"
+        )
+        self.btn_admin_drivers_map.clicked.connect(self._open_admin_drivers_map)
+        self.btn_admin_drivers_map.setVisible(_cur_role in ("admin", "superadmin", "administrator"))
+        self.button_texts[self.btn_admin_drivers_map] = "🛰️ تتبع الناقلين"
+        nav_layout.addWidget(self.btn_admin_drivers_map)
+
         nav_layout.addStretch()
         nav_scroll.setWidget(nav_widget)
         sidebar_layout.addWidget(nav_scroll, 1)
@@ -471,6 +492,13 @@ class MainWindow(QMainWindow):
         sidebar_layout.addWidget(self.btn_logout)
 
         self.main_layout.addWidget(self.sidebar_container)
+
+    def _open_admin_drivers_map(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from api.driver_portal import get_lan_ip
+        url = f"http://{get_lan_ip()}:8787/admin/drivers-map"
+        QDesktopServices.openUrl(QUrl(url))
 
     def retranslate_ui(self):
         """Met à jour dynamiquement la direction RTL/LTR et les textes de la fenêtre principale."""
