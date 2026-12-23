@@ -122,10 +122,35 @@ class WarehouseTaskDialog(QDialog):
     def _init_media(self) -> None:
         try:
             self._audio_output = QAudioOutput(self)
+            self._audio_output.setVolume(1.0)
             self._player = QMediaPlayer(self)
             self._player.setAudioOutput(self._audio_output)
+            self._player.errorOccurred.connect(self._on_player_error)
+            self._player.playbackStateChanged.connect(self._on_playback_state_changed)
         except Exception as exc:
             logging.warning("Audio playback unavailable: %s", exc)
+        self._current_play_btn: Optional[QPushButton] = None
+        self._current_play_path: Optional[str] = None
+
+    def _on_player_error(self, _err, err_str: str) -> None:
+        logging.warning("QMediaPlayer error: %s", err_str)
+        # Fallback to native Windows media player if Qt codec stalls
+        if self._current_play_path and os.path.exists(self._current_play_path):
+            try:
+                os.startfile(self._current_play_path)
+            except Exception:
+                QMessageBox.warning(self, "خطأ تشغيل الصوت", f"تعذّر تشغيل التسجيل:\n{err_str}")
+
+    def _on_playback_state_changed(self, state) -> None:
+        if not self._current_play_btn:
+            return
+        try:
+            if state == QMediaPlayer.PlaybackState.PlayingState:
+                self._current_play_btn.setText("⏹ إيقاف")
+            else:
+                self._current_play_btn.setText("▶ استماع")
+        except RuntimeError:
+            self._current_play_btn = None
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -356,19 +381,58 @@ class WarehouseTaskDialog(QDialog):
         m, s = divmod(self._rec_seconds, 60)
         self.btn_rec.setText(f"⏹ إيقاف التسجيل ({m:02d}:{s:02d})")
 
-    def _play_local_file(self, path: str) -> None:
-        if not self._player or not path or not os.path.exists(path):
+    def _play_local_file(self, path: str, btn: Optional[QPushButton] = None) -> None:
+        if not path or not os.path.exists(path):
             return
-        self._player.stop()
-        self._player.setSource(QUrl.fromLocalFile(path))
-        self._player.play()
+        # Clicking the same button while playing -> stop cleanly
+        if (
+            self._player
+            and self._current_play_btn is btn
+            and btn is not None
+            and self._player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        ):
+            self._player.stop()
+            return
+        if self._current_play_btn and self._current_play_btn is not btn:
+            try:
+                self._current_play_btn.setText("▶ استماع")
+            except RuntimeError:
+                pass
+        self._current_play_btn = btn
+        self._current_play_path = path
+        if not self._player:
+            try:
+                os.startfile(path)
+            except Exception as exc:
+                QMessageBox.warning(self, "خطأ تشغيل الصوت", str(exc))
+            return
+        try:
+            self._player.stop()
+            self._player.setSource(QUrl())
+            self._player.setSource(QUrl.fromLocalFile(path))
+            self._player.play()
+        except Exception as exc:
+            logging.warning("Direct Qt playback failed, falling back: %s", exc)
+            try:
+                os.startfile(path)
+            except Exception:
+                QMessageBox.warning(self, "خطأ تشغيل الصوت", str(exc))
 
     def _play_preview(self) -> None:
         if self._rec_file and os.path.exists(self._rec_file):
-            self._play_local_file(self._rec_file)
+            self._play_local_file(self._rec_file, self.btn_play_preview)
 
-    def _play_task_audio(self, task_id: int) -> None:
+    def _play_task_audio(self, task_id: int, btn: Optional[QPushButton] = None) -> None:
         if not self.db:
+            return
+        # If already playing this exact button, stop immediately without re-querying DB
+        if (
+            self._player
+            and self._current_play_btn is btn
+            and btn is not None
+            and self._player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        ):
+            self._player.stop()
             return
         with self.db.get_db_connection() as conn:
             cur = conn.cursor(dictionary=True)
@@ -381,10 +445,12 @@ class WarehouseTaskDialog(QDialog):
             QMessageBox.information(self, "لا يوجد تسجيل", "هذه المهمة بدون تسجيل صوتي.")
             return
         ext = str(row.get("Audio_Ext") or "m4a").lstrip(".")
-        tmp_p = os.path.join(tempfile.gettempdir(), f"stocklam_play_{task_id}.{ext}")
+        # Unique temp filename prevents Windows file-locking crashes on repeat clicks!
+        stamp = datetime.now().strftime("%H%M%S%f")
+        tmp_p = os.path.join(tempfile.gettempdir(), f"stocklam_play_{task_id}_{stamp}.{ext}")
         with open(tmp_p, "wb") as f:
             f.write(bytes(row["Audio_Blob"]))
-        self._play_local_file(tmp_p)
+        self._play_local_file(tmp_p, btn)
 
     def _send_voice_task(self) -> None:
         if self._is_recording:
@@ -481,7 +547,7 @@ class WarehouseTaskDialog(QDialog):
                     "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1px solid #93C5FD; "
                     "border-radius:7px; font-weight:800; font-size:12px; }"
                 )
-                b_play.clicked.connect(lambda _=False, tid=int(r["Task_ID"]): self._play_task_audio(tid))
+                b_play.clicked.connect(lambda _=False, tid=int(r["Task_ID"]), b=b_play: self._play_task_audio(tid, b))
                 self.tbl.setCellWidget(ri, 2, b_play)
             else:
                 it_a = QTableWidgetItem("—")
