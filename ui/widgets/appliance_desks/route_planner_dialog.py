@@ -730,7 +730,7 @@ class RoutePlannerDialog(QDialog):
                 cod_total_da=float(route.get("cod_total") or 0.0),
                 private_stops=private_stops,
             )
-            url = f"http://{get_lan_ip()}:8765/driver"
+            url = f"http://{get_lan_ip()}:8787/driver"
             QApplication.clipboard().setText(url)
             QMessageBox.information(
                 self,
