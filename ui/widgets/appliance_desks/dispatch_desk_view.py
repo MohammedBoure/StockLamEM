@@ -104,11 +104,17 @@ class DispatchDeskWidget(QWidget):
         self._bring_up_poll_timer.timeout.connect(self._poll_bring_up_updates)
         self._bring_up_poll_timer.start()
 
-        # Repeat urgent sound reminder every 15s ONLY on the targeted basement Sortie PC
+        # Repeat bring-up sound reminder every 15s ONLY when [MONTER_MAGASIN] is pending
         self._bring_up_reminder_timer = QTimer(self)
         self._bring_up_reminder_timer.setInterval(15_000)
         self._bring_up_reminder_timer.timeout.connect(self._check_bring_up_reminder)
         self._bring_up_reminder_timer.start()
+
+        # Repeat urgent sortie sound reminder every 5 minutes (300_000 ms) ONLY when [URGENT] is pending
+        self._urgent_reminder_timer = QTimer(self)
+        self._urgent_reminder_timer.setInterval(300_000)
+        self._urgent_reminder_timer.timeout.connect(self._check_urgent_reminder)
+        self._urgent_reminder_timer.start()
 
         # Live voice/task notification poller for basement Magasinier (every 10s)
         self._wt_poll_timer = QTimer(self)
@@ -781,17 +787,28 @@ class DispatchDeskWidget(QWidget):
         return local_on and self._is_this_pc_bring_up_target()
 
     def _check_bring_up_reminder(self) -> None:
+        """Play sound every 15s ONLY if there is a pending bring-up-to-shop ([MONTER_MAGASIN]) order."""
         if not self._is_bring_up_sound_enabled():
             return
-        has_pending_alert = any(
+        has_bring_up = any(
             not self._is_order_completed(o)
-            and (
-                (self._order_short_type(o) == "PC" and self._is_bring_up_order(o))
-                or self._is_urgent_order(o)
-            )
+            and self._order_short_type(o) == "PC"
+            and self._is_bring_up_order(o)
             for o in self._all_dispatch_orders
         )
-        if has_pending_alert:
+        if has_bring_up:
+            self._play_bring_up_chime()
+
+    def _check_urgent_reminder(self) -> None:
+        """Play sound every 5 minutes ONLY if there is a pending urgent sortie ([URGENT]) order."""
+        if not self._is_bring_up_sound_enabled():
+            return
+        has_urgent = any(
+            not self._is_order_completed(o)
+            and self._is_urgent_order(o)
+            for o in self._all_dispatch_orders
+        )
+        if has_urgent:
             self._play_bring_up_chime()
 
     @staticmethod
