@@ -503,33 +503,27 @@ class RoutePlannerDialog(QDialog):
 
         cli_cnt = int(route.get("client_paid_count") or 0)
         str_cnt = int(route.get("store_paid_count") or 0)
+        auto_drv_cost = int(route.get("default_driver_cost") or 1200)
+        auto_fee_each = int(route.get("default_client_fee") or 800)
 
-        pb.addWidget(QLabel("تكلفة السائق:"))
-        spn_drv = QSpinBox()
-        spn_drv.setRange(0, 50000)
-        spn_drv.setSingleStep(100)
-        spn_drv.setValue(int(route.get("default_driver_cost") or 1200))
-        spn_drv.setSuffix(" DA")
-        pb.addWidget(spn_drv)
+        lbl_drv_auto = QLabel(f"🔒 أجرة السائق (أوتوماتيكي): \u2066{format_money(auto_drv_cost)} DA\u2069")
+        lbl_drv_auto.setStyleSheet(
+            "background:#F0FDFA; color:#0F766E; border:1.5px solid #99F6E4; "
+            "border-radius:6px; padding:4px 10px; font-size:12px; font-weight:900;"
+        )
+        pb.addWidget(lbl_drv_auto)
 
-        pb.addWidget(QLabel("زيادة مسافة:"))
-        spn_extra_km = QSpinBox()
-        spn_extra_km.setRange(0, 60)
-        spn_extra_km.setSingleStep(5)
-        spn_extra_km.setValue(0)
-        spn_extra_km.setSuffix(" كم")
-        spn_extra_km.setToolTip("زيادة تلقائية للأحياء البعيدة عن وسط البلدية (+50 DA لكل كيلومتر حسب مرجع جيجل)")
-        pb.addWidget(spn_extra_km)
-
-        pb.addWidget(QLabel(f"رسوم الزبون ({cli_cnt} على الزبون / {str_cnt} على المحل):"))
-        spn_fee = QSpinBox()
-        spn_fee.setRange(0, 20000)
-        spn_fee.setSingleStep(100)
-        spn_fee.setValue(int(route.get("default_client_fee") or 800))
-        spn_fee.setSuffix(" DA")
-        pb.addWidget(spn_fee)
+        lbl_fee_auto = QLabel(f"الزبائن ({cli_cnt} على الزبون / {str_cnt} على المحل)")
+        lbl_fee_auto.setStyleSheet("color:#475569; font-size:11.5px; font-weight:700;")
+        pb.addWidget(lbl_fee_auto)
 
         pb.addStretch()
+        lbl_locked_badge = QLabel("✓ Validé — تلقائي 100%")
+        lbl_locked_badge.setStyleSheet(
+            "background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
+            "border-radius:6px; padding:3px 9px; font-size:11px; font-weight:800;"
+        )
+        pb.addWidget(lbl_locked_badge)
         lbl_net = QLabel("")
         lbl_net.setAlignment(Qt.AlignCenter)
         pb.addWidget(lbl_net)
@@ -546,7 +540,7 @@ class RoutePlannerDialog(QDialog):
         pb_outer.addWidget(lbl_auto_formula)
 
         def _current_drv_cost() -> int:
-            return int(spn_drv.value()) + int(spn_extra_km.value()) * 50
+            return auto_drv_cost
 
         if hasattr(self, "_route_driver_getters"):
             self._route_driver_getters.append(_current_drv_cost)
@@ -568,10 +562,8 @@ class RoutePlannerDialog(QDialog):
             return tot_tag, cnt_tag
 
         def _recalc_profit() -> None:
-            extra_km = int(spn_extra_km.value())
-            extra_surcharge = extra_km * 50  # 50 DA / km anchored on Taher -> Jijel (20 km = 1000 DA)
-            drv_cost = int(spn_drv.value()) + extra_surcharge
-            fee_each = int(spn_fee.value())
+            drv_cost = auto_drv_cost
+            fee_each = auto_fee_each
             caisse_tot, caisse_cnt = _parse_caisse_transport_total()
             if caisse_cnt > 0:
                 untagged_cnt = max(0, cli_cnt - caisse_cnt)
@@ -581,7 +573,7 @@ class RoutePlannerDialog(QDialog):
                 collected_fees = cli_cnt * fee_each
                 src_tag = ""
             net = collected_fees - drv_cost
-            km_tag = f" (+{extra_surcharge} DA مسافة)" if extra_km > 0 else ""
+            km_tag = ""
             if net > 0:
                 lbl_net.setText(f"✅ ربح النقل: +{format_money(net)} DA{src_tag}{km_tag}")
                 lbl_net.setStyleSheet(
@@ -611,9 +603,6 @@ class RoutePlannerDialog(QDialog):
                 lbl_settle.setVisible(False)
             _update_grand_driver_total()
 
-        spn_drv.valueChanged.connect(_recalc_profit)
-        spn_extra_km.valueChanged.connect(_recalc_profit)
-        spn_fee.valueChanged.connect(_recalc_profit)
         _recalc_profit()
         lay.addWidget(prof_bar)
 
