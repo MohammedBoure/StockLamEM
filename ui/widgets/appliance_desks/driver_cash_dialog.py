@@ -540,21 +540,165 @@ class DriverCashTrackingDialog(QDialog):
         else:
             caisse_line = "• النقل المحصّل في لا كيس: غير مسجّل بعد على هذه الوصولات\n"
 
-        final_amount, ok_amt = QInputDialog.getInt(
-            self,
-            "تأكيد المبلغ (محسوب تلقائياً)",
-            f"• السائق: {drv_name}\n"
-            f"• الوصولات ({len(ord_nums)}): {ref_str}\n"
-            f"• الحساب الآلي: {formulas}\n"
-            f"{caisse_line}\n"
-            "يمكنك تأكيد المبلغ الآلي أو تعديله عند الضرورة (DA):",
-            auto_total,
-            0,
-            200000,
-            100,
+        # Clean payout confirmation dialog with optional Admin-approved adjustment (+/-)
+        from PySide6.QtWidgets import QButtonGroup, QComboBox as _QCombo, QLineEdit as _QLine, QSpinBox as _QSpin
+
+        adj_dlg = QDialog(self)
+        adj_dlg.setWindowTitle(f"تأكيد ودفع أجرة السائق — {drv_name}")
+        adj_dlg.setLayoutDirection(Qt.RightToLeft)
+        adj_dlg.setMinimumWidth(470)
+        adj_lay = QVBoxLayout(adj_dlg)
+        adj_lay.setContentsMargins(16, 14, 16, 14)
+        adj_lay.setSpacing(10)
+
+        summary_lbl = QLabel(
+            f"<b>السائق:</b> {drv_name}<br/>"
+            f"<b>الوصولات ({len(ord_nums)}):</b> {ref_str}<br/>"
+            f"<b>الحساب الآلي:</b> {formulas}<br/>"
+            + caisse_line.replace("\n", "<br/>")
         )
-        if not ok_amt or final_amount <= 0:
+        summary_lbl.setWordWrap(True)
+        summary_lbl.setStyleSheet(
+            "background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:10px; font-size:12px;"
+        )
+        adj_lay.addWidget(summary_lbl)
+
+        adj_hdr = QLabel("🔐 تعديل يدوي على الأجرة (يتطلب موافقة الأدمن إذا تغيّر المبلغ):")
+        adj_hdr.setStyleSheet("font-size:12px; font-weight:800; color:#0F766E;")
+        adj_lay.addWidget(adj_hdr)
+
+        pill_row = QHBoxLayout()
+        pill_row.setSpacing(5)
+        spn_adj = _QSpin()
+        spn_adj.setRange(-20000, 20000)
+        spn_adj.setSingleStep(100)
+        spn_adj.setSuffix(" DA")
+        spn_adj.setValue(0)
+        spn_adj.setFixedHeight(32)
+
+        for delta in (-300, -200, 0, 200, 300, 500):
+            lbl_p = "0 (متفق)" if delta == 0 else (f"+{delta}" if delta > 0 else f"{delta}")
+            pb = QPushButton(lbl_p)
+            pb.setFixedHeight(30)
+            pb.setCursor(Qt.PointingHandCursor)
+            col = "#065F46" if delta > 0 else ("#991B1B" if delta < 0 else "#0F766E")
+            bg = "#ECFDF5" if delta > 0 else ("#FEF2F2" if delta < 0 else "#F0FDFA")
+            br = "#6EE7B7" if delta > 0 else ("#FCA5A5" if delta < 0 else "#99F6E4")
+            pb.setStyleSheet(
+                f"QPushButton {{ background:{bg}; color:{col}; border:1px solid {br}; "
+                f"border-radius:6px; font-size:11.5px; font-weight:800; padding:0 6px; }}"
+            )
+            pb.clicked.connect(lambda _=False, v=delta: spn_adj.setValue(v))
+            pill_row.addWidget(pb, 1)
+        adj_lay.addLayout(pill_row)
+
+        adj_ctrl = QHBoxLayout()
+        adj_ctrl.addWidget(QLabel("قيمة التعديل:"))
+        adj_ctrl.addWidget(spn_adj, 1)
+        adj_lay.addLayout(adj_ctrl)
+
+        reason_wrap = QWidget()
+        rw_lay = QVBoxLayout(reason_wrap)
+        rw_lay.setContentsMargins(0, 0, 0, 0)
+        rw_lay.setSpacing(4)
+        cmb_reason = _QCombo()
+        cmb_reason.addItems([
+            "طريق واعرة / حفر",
+            "انتظار طويل عند الزبون",
+            "مسافة إضافية / تحويل عنوان",
+            "تأخير / خصم مخالفة",
+            "سبب آخر…",
+        ])
+        cmb_reason.setFixedHeight(30)
+        txt_custom_reason = _QLine()
+        txt_custom_reason.setPlaceholderText("اكتب سبب التعديل بالتفصيل (إجباري)…")
+        txt_custom_reason.setFixedHeight(30)
+        txt_custom_reason.setVisible(False)
+        cmb_reason.currentTextChanged.connect(lambda t: txt_custom_reason.setVisible(t == "سبب آخر…"))
+        rw_lay.addWidget(QLabel("سبب التعديل (إجباري للتعديل):"))
+        rw_lay.addWidget(cmb_reason)
+        rw_lay.addWidget(txt_custom_reason)
+        reason_wrap.setVisible(False)
+        adj_lay.addWidget(reason_wrap)
+
+        lbl_final_pay = QLabel(f"الإجمالي النهائي للدفع: \u2066{format_money(auto_total)} DA\u2069")
+        lbl_final_pay.setStyleSheet(
+            "background:#F0FDFA; color:#0F766E; border:1.5px solid #99F6E4; "
+            "border-radius:8px; padding:8px; font-size:14px; font-weight:900; qproperty-alignment:AlignCenter;"
+        )
+        adj_lay.addWidget(lbl_final_pay)
+
+        def _refresh_adj_ui(v: int) -> None:
+            new_tot = max(0, auto_total + int(v))
+            reason_wrap.setVisible(int(v) != 0)
+            if int(v) == 0:
+                lbl_final_pay.setText(f"الإجمالي النهائي للدفع: \u2066{format_money(new_tot)} DA\u2069")
+                lbl_final_pay.setStyleSheet(
+                    "background:#F0FDFA; color:#0F766E; border:1.5px solid #99F6E4; "
+                    "border-radius:8px; padding:8px; font-size:14px; font-weight:900; qproperty-alignment:AlignCenter;"
+                )
+            else:
+                sgn = f"+{v}" if v > 0 else f"{v}"
+                lbl_final_pay.setText(
+                    f"الإجمالي بعد التعديل ({sgn} DA): \u2066{format_money(new_tot)} DA\u2069 — 🔒 يتطلب الأدمن"
+                )
+                lbl_final_pay.setStyleSheet(
+                    "background:#FFFBEB; color:#92400E; border:1.5px solid #FCD34D; "
+                    "border-radius:8px; padding:8px; font-size:13px; font-weight:900; qproperty-alignment:AlignCenter;"
+                )
+
+        spn_adj.valueChanged.connect(_refresh_adj_ui)
+
+        btns_row = QHBoxLayout()
+        btns_row.addStretch()
+        b_cancel = QPushButton("إلغاء")
+        b_cancel.setFixedHeight(34)
+        b_cancel.clicked.connect(adj_dlg.reject)
+        b_ok = QPushButton("💸 تأكيد الدفع")
+        b_ok.setFixedHeight(34)
+        b_ok.setStyleSheet(
+            "QPushButton { background:#0F766E; color:#FFFFFF; border:none; border-radius:8px; "
+            "padding:0 16px; font-weight:800; font-size:12.5px; }"
+        )
+        b_ok.clicked.connect(adj_dlg.accept)
+        btns_row.addWidget(b_cancel)
+        btns_row.addWidget(b_ok)
+        adj_lay.addLayout(btns_row)
+
+        if adj_dlg.exec() != QDialog.Accepted:
             return
+
+        adj_delta = int(spn_adj.value())
+        final_amount = max(0, auto_total + adj_delta)
+        if final_amount <= 0:
+            return
+
+        adj_note = ""
+        approved_by = None
+        if adj_delta != 0:
+            picked_r = cmb_reason.currentText().strip()
+            if picked_r == "سبب آخر…":
+                picked_r = txt_custom_reason.text().strip()
+                if not picked_r:
+                    QMessageBox.warning(self, "السبب إجباري", "يرجى كتابة سبب تعديل أجرة السائق.")
+                    return
+            from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+            auth_dlg = AdminAuthModal(
+                client_name=f"السائق: {drv_name} ({picked_r})",
+                requested_amount=float(final_amount),
+                data_manager=self.data_manager,
+                parent=self,
+                window_title="موافقة الأدمن — تعديل أجرة السائق",
+                header_title=f"تعديل أجرة الجولة ({adj_delta:+d} DA) يتطلب موافقة الأدمن",
+                amount_label="المبلغ النهائي للدفع",
+                confirm_text="مصادقة وتأكيد",
+                show_credit_limit=False,
+            )
+            if auth_dlg.exec() != QDialog.Accepted:
+                QMessageBox.information(self, "تم الإلغاء", "لم تتم المصادقة من الأدمن — لم يُسجّل أي دفع.")
+                return
+            approved_by = int(getattr(auth_dlg, "admin_user_id", 1) or 1)
+            adj_note = f" | الأساسي: {auto_total} DA | تعديل (موافقة أدمن #{approved_by}): {adj_delta:+d} DA ({picked_r})"
 
         try:
             method = self.cmb_method.currentText() or "Cash"
@@ -572,7 +716,7 @@ class DriverCashTrackingDialog(QDialog):
                 if caisse_transport_cnt > 0
                 else ""
             )
-            notes = f"{formulas} | الوصولات: {ref_str}{net_note}".strip(" |")
+            notes = f"{formulas} | الوصولات: {ref_str}{net_note}{adj_note}".strip(" |")
 
             res = self.data_manager.decharges.create_decharge(
                 type_id=type_id,
