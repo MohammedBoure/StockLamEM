@@ -556,22 +556,40 @@ class RoutePlannerDialog(QDialog):
                 grand = sum(fn() for fn in self._route_driver_getters)
                 self._kpi_labels["drv_total"].setText(f"\u2066{format_money(grand)} DA\u2069")
 
+        def _parse_caisse_transport_total() -> tuple[int, int]:
+            import re as _re
+            tot_tag = 0
+            cnt_tag = 0
+            for _o in route.get("orders") or []:
+                m = _re.search(r"\[TRANSPORT_FEE:(\d+)\]", str(_o.get("Delivery_Notes") or ""))
+                if m:
+                    tot_tag += int(m.group(1))
+                    cnt_tag += 1
+            return tot_tag, cnt_tag
+
         def _recalc_profit() -> None:
             extra_km = int(spn_extra_km.value())
             extra_surcharge = extra_km * 50  # 50 DA / km anchored on Taher -> Jijel (20 km = 1000 DA)
             drv_cost = int(spn_drv.value()) + extra_surcharge
             fee_each = int(spn_fee.value())
-            collected_fees = cli_cnt * fee_each
+            caisse_tot, caisse_cnt = _parse_caisse_transport_total()
+            if caisse_cnt > 0:
+                untagged_cnt = max(0, cli_cnt - caisse_cnt)
+                collected_fees = caisse_tot + (untagged_cnt * fee_each)
+                src_tag = " [من لا كيس]"
+            else:
+                collected_fees = cli_cnt * fee_each
+                src_tag = ""
             net = collected_fees - drv_cost
             km_tag = f" (+{extra_surcharge} DA مسافة)" if extra_km > 0 else ""
             if net > 0:
-                lbl_net.setText(f"✅ ربح النقل: +{format_money(net)} DA{km_tag}")
+                lbl_net.setText(f"✅ ربح النقل: +{format_money(net)} DA{src_tag}{km_tag}")
                 lbl_net.setStyleSheet(
                     "background:#D1FAE5; color:#065F46; border:1px solid #6EE7B7; "
                     "border-radius:6px; padding:4px 10px; font-size:12px; font-weight:800;"
                 )
             elif net == 0:
-                lbl_net.setText(f"⚖ متوازن: 0 DA{km_tag}")
+                lbl_net.setText(f"⚖ متوازن: 0 DA{src_tag}{km_tag}")
                 lbl_net.setStyleSheet(
                     "background:#DBEAFE; color:#1E40AF; border:1px solid #93C5FD; "
                     "border-radius:6px; padding:4px 10px; font-size:12px; font-weight:800;"

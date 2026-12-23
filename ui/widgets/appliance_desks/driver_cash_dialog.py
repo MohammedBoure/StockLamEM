@@ -522,12 +522,31 @@ class DriverCashTrackingDialog(QDialog):
         ref_str = ", ".join(ord_nums)[:60]
         formulas = " | ".join(formulas_list)
 
+        import re as _re
+        caisse_transport_total = 0
+        caisse_transport_cnt = 0
+        for _o in drv_orders:
+            _m = _re.search(r"\[TRANSPORT_FEE:(\d+)\]", str(_o.get("Delivery_Notes") or ""))
+            if _m:
+                caisse_transport_total += int(_m.group(1))
+                caisse_transport_cnt += 1
+        est_net = caisse_transport_total - auto_total
+        if caisse_transport_cnt > 0:
+            net_lbl = f"+{format_money(est_net)} DA ✅ ربح للمحل" if est_net >= 0 else f"{format_money(est_net)} DA ⚠ دعم من المحل"
+            caisse_line = (
+                f"• النقل المحصّل في لا كيس ({caisse_transport_cnt} بون): {format_money(caisse_transport_total)} DA\n"
+                f"• صافي فرق النقل المتوقع: {net_lbl}\n"
+            )
+        else:
+            caisse_line = "• النقل المحصّل في لا كيس: غير مسجّل بعد على هذه الوصولات\n"
+
         final_amount, ok_amt = QInputDialog.getInt(
             self,
             "تأكيد المبلغ (محسوب تلقائياً)",
             f"• السائق: {drv_name}\n"
             f"• الوصولات ({len(ord_nums)}): {ref_str}\n"
-            f"• الحساب الآلي: {formulas}\n\n"
+            f"• الحساب الآلي: {formulas}\n"
+            f"{caisse_line}\n"
             "يمكنك تأكيد المبلغ الآلي أو تعديله عند الضرورة (DA):",
             auto_total,
             0,
@@ -547,7 +566,13 @@ class DriverCashTrackingDialog(QDialog):
             type_id = int(transport_type["Type_ID"]) if transport_type else 4
             uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
             reason = f"أجرة توصيل السائق {drv_name} ({len(ord_nums)} بون)"
-            notes = f"{formulas} | الوصولات: {ref_str}".strip(" |")
+            final_net = caisse_transport_total - int(final_amount)
+            net_note = (
+                f" | محصّل لا كيس: {caisse_transport_total} DA | الصافي: {final_net:+d} DA"
+                if caisse_transport_cnt > 0
+                else ""
+            )
+            notes = f"{formulas} | الوصولات: {ref_str}{net_note}".strip(" |")
 
             res = self.data_manager.decharges.create_decharge(
                 type_id=type_id,
