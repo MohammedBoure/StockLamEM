@@ -131,6 +131,8 @@ class WarehouseTaskDialog(QDialog):
         self._load_workers()
         self._refresh_history()
         fit_dialog_to_screen(self, 860, 690)
+        # Auto-focus task box and start Windows voice dictation (Win+H) right on open!
+        QTimer.singleShot(350, self._activate_voice)
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -233,7 +235,18 @@ class WarehouseTaskDialog(QDialog):
         printers = [p.printerName() for p in QPrinterInfo.availablePrinters()]
         for pn in printers:
             self.cmb_printer.addItem(pn, pn)
-        if default_pr and default_pr in printers:
+        # Prefer an A4 printer automatically (avoid thermal XP-80C / virtual PDF)
+        a4_pref = next(
+            (
+                pn for pn in printers
+                if any(k in pn.lower() for k in ("brother", "hl-", "laser", "hp ", "canon", "epson", "samsung", "a4"))
+                and "80c" not in pn.lower()
+            ),
+            None,
+        )
+        if a4_pref:
+            self.cmb_printer.setCurrentText(a4_pref)
+        elif default_pr and default_pr in printers:
             self.cmb_printer.setCurrentText(default_pr)
         ctrl.addWidget(self.cmb_printer, 1)
 
