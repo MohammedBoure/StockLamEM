@@ -104,8 +104,9 @@ class NewFaciliteDossierDialog(QDialog):
             "QDialog#NewFaciliteDossierDialog { background:#F3F6FA; color:#0F172A; }"
             "QLabel { background:transparent; border:none; font-size:12.5px; color:#1E293B; }"
             "QGroupBox { background:#FFFFFF; border:1px solid #D8E1EC; border-radius:10px; "
-            "margin-top:14px; padding-top:12px; font-weight:800; color:#0F766E; }"
-            "QGroupBox::title { subcontrol-origin:margin; subcontrol-position:top right; right:12px; padding:0 6px; }"
+            "margin-top:16px; padding-top:14px; font-weight:800; color:#0F766E; }"
+            "QGroupBox::title { subcontrol-origin:margin; subcontrol-position:top right; "
+            "margin-right:16px; padding:0 10px; }"
         )
         self._load_master_data()
         self._init_ui()
@@ -248,7 +249,7 @@ class NewFaciliteDossierDialog(QDialog):
             self.cmb_months.addItem(f"{m} أشهر" if m <= 10 else f"{m} شهراً", m)
         self.cmb_months.setCurrentIndex(1)  # 6 months default
         self.spn_due_day = QSpinBox(); self.spn_due_day.setRange(1, 28); self.spn_due_day.setValue(25); self.spn_due_day.setStyleSheet(INPUT_QSS)
-        self.dt_start = QDateEdit(QDate.currentDate()); self.dt_start.setCalendarPopup(True); self.dt_start.setStyleSheet(INPUT_QSS)
+        self.dt_start = QDateEdit(QDate.currentDate()); self.dt_start.setCalendarPopup(True); self.dt_start.setDisplayFormat("yyyy-MM-dd"); self.dt_start.setLayoutDirection(Qt.LeftToRight); self.dt_start.setStyleSheet(INPUT_QSS)
         self.cmb_mode = QComboBox(); self.cmb_mode.setStyleSheet(COMBO_QSS)
         self.cmb_mode.addItem("🏦 اقتطاع CCP تجاري (Business Cashless)", "CCP_PRELEVEMENT")
         self.cmb_mode.addItem("📲 تحويل CCP / BaridiMob شهري", "CCP_VIREMENT")
@@ -316,7 +317,7 @@ class NewFaciliteDossierDialog(QDialog):
         chk = self.manager.check_client_overdue(c.get("Client_ID"), str(c.get("Phone") or ""))
         if chk.get("has_overdue"):
             self.overdue_banner.setText(
-                f"⚠ تحذير: هذا الزبون لديه {chk['count']} قسط متأخر بقيمة {format_money(chk['amount'])} DA "
+                f"⚠ تحذير: هذا الزبون لديه {chk['count']} قسط متأخر بقيمة \u2066{format_money(chk['amount'])} DA\u2069 "
                 f"في الملفات ({', '.join(chk['dossiers'])}) — يُنصح بعدم فتح ملف جديد قبل التسوية!"
             )
             self.overdue_banner.setVisible(True)
@@ -772,7 +773,9 @@ class FaciliteDeskWidget(QWidget):
 
             ov_cnt = int(d.get("Overdue_Count") or 0)
             ov_amt = float(d.get("Overdue_Amount") or 0.0)
-            it_ov = QTableWidgetItem(f"⚠ {ov_cnt} ({format_money(ov_amt)} DA)" if ov_cnt > 0 else "—")
+            it_ov = QTableWidgetItem(
+                f"⚠ {ov_cnt} (\u2066{format_money(ov_amt)} DA\u2069)" if ov_cnt > 0 else "—"
+            )
             it_ov.setTextAlignment(Qt.AlignCenter)
             it_ov.setForeground(QColor("#DC2626" if ov_cnt > 0 else "#94A3B8"))
             self.tbl_dossiers.setItem(ri, 6, it_ov)
@@ -1097,7 +1100,11 @@ class FaciliteDeskWidget(QWidget):
         spn_disc.setRange(0, gross_rem)
         spn_disc.setSingleStep(500)
         spn_disc.setSuffix(" DA")
-        spn_disc.setStyleSheet(INPUT_QSS)
+        spn_disc.setMinimumHeight(36)
+        spn_disc.setStyleSheet(
+            INPUT_QSS
+            + " QDoubleSpinBox { padding-left: 24px; padding-right: 10px; font-weight: 700; }"
+        )
         form.addRow("خصم تسوية مسبقة (اختياري):", spn_disc)
 
         cmb_method = QComboBox()

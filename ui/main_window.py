@@ -826,7 +826,10 @@ class MainWindow(QMainWindow):
                 except Exception as exc:
                     logging.debug(f"RawInput registration skipped: {exc}")
             user_perm_set = set()
-            for tab_key in ("tab_desk_order", "tab_desk_caisse", "tab_desk_dispatch"):
+            u_role = str((self.current_user or {}).get("Role") or "").strip().lower()
+            if u_role == "admin":
+                user_perm_set.add("admin")
+            for tab_key in ("tab_desk_order", "tab_desk_caisse", "tab_desk_dispatch", "tab_desk_facilite", "tab_desk_sav"):
                 if self.has_permission(tab_key):
                     user_perm_set.add(tab_key)
 

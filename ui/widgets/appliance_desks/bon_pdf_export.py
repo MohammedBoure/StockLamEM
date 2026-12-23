@@ -239,6 +239,30 @@ def export_order_bon_to_pdf(
     order_num = str(full_order.get("Order_Number") or full_order.get("order_number") or f"BON-{order_id or 0}")
     bond_type = str(full_order.get("Bond_Type") or full_order.get("bond_type") or "BON_C").upper()
 
+    # If the bon's QR was revoked (lost paper), upgrade QR version BEFORE drawing header Notes:
+    _raw_notes_early = str(full_order.get("Delivery_Notes") or "")
+    if order_id and "[QR_REVOKED]" in _raw_notes_early and data_manager and hasattr(data_manager, "db"):
+        try:
+            from api.customer_delivery_portal import get_order_qr_version as _get_qr_ver
+            _new_qr_ver = _get_qr_ver(_raw_notes_early) + 1
+            _upgraded_notes = _raw_notes_early.replace(
+                "[QR_REVOKED]", f"[QR_VER:{_new_qr_ver}] [QR_REPLACED]"
+            )
+            with data_manager.db.get_db_connection() as _conn_qr:
+                _cur_qr = _conn_qr.cursor()
+                try:
+                    _cur_qr.execute(
+                        "UPDATE Sales_Orders_Theoretical SET Delivery_Notes = %s WHERE Order_ID = %s",
+                        (_upgraded_notes, int(order_id)),
+                    )
+                    _conn_qr.commit()
+                    full_order["Delivery_Notes"] = _upgraded_notes
+                    order_data["Delivery_Notes"] = _upgraded_notes
+                finally:
+                    _cur_qr.close()
+        except Exception:
+            pass
+
     base_prefs = resolve_pdf_preferences(data_manager, paper_override=paper_size, lang_override=doc_language)
     type_cfg = resolve_doc_type_config(base_prefs, bond_type)
     eff_paper = paper_size or (type_cfg.get("paper_size") or None)
@@ -622,27 +646,9 @@ def export_order_bon_to_pdf(
                     _lan_ip = "127.0.0.1"
                 _port = os.getenv("INVENTORY_MOBILE_API_PORT", "8787")
 
-                # If the bon's QR was revoked (lost paper), automatically issue a new QR version on reprint
-                _raw_notes_qr = str(order_data.get("Delivery_Notes") or "")
+                # Use notes already upgraded before header rendering (ensures PDF header and QR match v2+)
+                _raw_notes_qr = str(full_order.get("Delivery_Notes") or order_data.get("Delivery_Notes") or "")
                 _qr_ver = get_order_qr_version(_raw_notes_qr)
-                if "[QR_REVOKED]" in _raw_notes_qr and data_manager and hasattr(data_manager, "db"):
-                    _new_ver = _qr_ver + 1
-                    _updated_notes = _raw_notes_qr.replace("[QR_REVOKED]", f"[QR_VER:{_new_ver}] [QR_REPLACED]")
-                    try:
-                        with data_manager.db.get_db_connection() as _conn_qr:
-                            _cur_qr = _conn_qr.cursor()
-                            try:
-                                _cur_qr.execute(
-                                    "UPDATE Sales_Orders_Theoretical SET Delivery_Notes = %s WHERE Order_ID = %s",
-                                    (_updated_notes, oid_qr),
-                                )
-                                _conn_qr.commit()
-                                _qr_ver = _new_ver
-                                order_data["Delivery_Notes"] = _updated_notes
-                            finally:
-                                _cur_qr.close()
-                    except Exception:
-                        pass
 
                 _tok = make_order_token(oid_qr, ord_no_qr, version=_qr_ver)
                 _portal_url = f"http://{_lan_ip}:{_port}/livraison/{_tok}"

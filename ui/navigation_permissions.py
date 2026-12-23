@@ -118,6 +118,7 @@ NAVIGATION_PERMISSION_FALLBACKS = {
         "tab_desk_order",
         "tab_desk_caisse",
         "tab_desk_dispatch",
+        "tab_desk_facilite",
     ),
     "nav_sav": (
         "tab_sav_all",
