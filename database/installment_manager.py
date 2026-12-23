@@ -776,6 +776,114 @@ class InstallmentManager:
             finally:
                 cur.close()
 
+    def replace_dossier_serial(
+        self,
+        dossier_id: int,
+        new_serial: str,
+        reason: str = "",
+        new_product_name: str = "",
+    ) -> Dict[str, Any]:
+        """Swap the defective appliance's serial number inside an active installment dossier (keeping CCP contract intact)."""
+        self.ensure_schema()
+        did = int(dossier_id)
+        new_sn = str(new_serial or "").strip()
+        if not new_sn:
+            raise ValueError("يرجى إدخال الرقم التسلسلي الجديد (N° Série).")
+        with self.db.get_db_connection() as conn:
+            cur = conn.cursor(dictionary=True)
+            try:
+                cur.execute(
+                    "SELECT Dossier_Number, Product_Name, Serial_Number, Notes FROM Facilite_Dossiers WHERE Dossier_ID = %s FOR UPDATE",
+                    (did,),
+                )
+                dos = cur.fetchone()
+                if not dos:
+                    raise ValueError("ملف التقسيط غير موجود.")
+                old_sn = str(dos.get("Serial_Number") or "—")
+                old_prod = str(dos.get("Product_Name") or "")
+                eff_prod = str(new_product_name or "").strip() or old_prod
+                reason_s = str(reason or "عيب مصنعي / استبدال تحت الضمان").strip()
+                tag = f"[تبديل جهاز {date.today().isoformat()}] قديم: {old_sn} ← جديد: {new_sn} | {reason_s}"
+                old_note = str(dos.get("Notes") or "").strip()
+                new_note = f"{old_note} | {tag}".strip(" |")[:500]
+                cur.execute(
+                    """
+                    UPDATE Facilite_Dossiers
+                    SET Serial_Number = %s,
+                        Product_Name = %s,
+                        Notes = %s
+                    WHERE Dossier_ID = %s
+                    """,
+                    (new_sn, eff_prod, new_note, did),
+                )
+                conn.commit()
+                return {
+                    "dossier_number": dos["Dossier_Number"],
+                    "old_serial": old_sn,
+                    "new_serial": new_sn,
+                    "product_name": eff_prod,
+                }
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                cur.close()
+
+    def cancel_dossier_and_stop_ccp(
+        self,
+        dossier_id: int,
+        reason: str = "",
+        refund_amount: float = 0.0,
+    ) -> Dict[str, Any]:
+        """Cancel an installment dossier on product return, stop future CCP deductions, and log refund amount."""
+        self.ensure_schema()
+        did = int(dossier_id)
+        ref_amt = max(0.0, float(refund_amount or 0.0))
+        with self.db.get_db_connection() as conn:
+            cur = conn.cursor(dictionary=True)
+            try:
+                cur.execute(
+                    "SELECT Dossier_Number, Status, Apport_Amount, Notes FROM Facilite_Dossiers WHERE Dossier_ID = %s FOR UPDATE",
+                    (did,),
+                )
+                dos = cur.fetchone()
+                if not dos:
+                    raise ValueError("ملف التقسيط غير موجود.")
+                if str(dos.get("Status") or "").upper() == "CANCELLED":
+                    raise ValueError("هذا الملف ملغى مسبقاً.")
+
+                cur.execute(
+                    """
+                    UPDATE Facilite_Installments
+                    SET Status = 'CANCELLED',
+                        Notes = TRIM(BOTH ' |' FROM CONCAT(COALESCE(Notes, ''), ' | [إلغاء ملف وإيقاف CCP ', %s, ']'))
+                    WHERE Dossier_ID = %s AND Status != 'PAID'
+                    """,
+                    (date.today().isoformat(), did),
+                )
+                cancelled_cnt = cur.rowcount or 0
+
+                reason_s = str(reason or "إرجاع المنتج وإلغاء البيع بالتقسيط").strip()
+                tag = f"[ملغى وإيقاف CCP {date.today().isoformat()}] السبب: {reason_s} | مسترجع للزبون: {ref_amt:,.0f} DA"
+                old_note = str(dos.get("Notes") or "").strip()
+                new_note = f"{old_note} | {tag}".strip(" |")[:500]
+                cur.execute(
+                    "UPDATE Facilite_Dossiers SET Status = 'CANCELLED', Notes = %s WHERE Dossier_ID = %s",
+                    (new_note, did),
+                )
+                conn.commit()
+                return {
+                    "dossier_number": dos["Dossier_Number"],
+                    "cancelled_installments": cancelled_cnt,
+                    "refund_amount": ref_amt,
+                    "reason": reason_s,
+                }
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                cur.close()
+
     def delete_dossier(self, dossier_id: int) -> None:
         self.ensure_schema()
         with self.db.get_db_connection() as conn:

@@ -73,6 +73,7 @@ from ui.theme_tokens import (
 )
 from ui.widgets.appliance_desks.facilite_pdf_export import (
     export_ccp_autorisation_pdf,
+    export_ccp_cancellation_pdf,
     export_facilite_contract_pdf,
     export_mise_en_demeure_pdf,
 )
@@ -603,6 +604,28 @@ class FaciliteDeskWidget(QWidget):
         self.btn_auth_pdf.clicked.connect(self._export_autorisation_pdf)
         dh.addWidget(self.btn_auth_pdf)
 
+        self.btn_swap_serial = QPushButton("🔄 تبديل الجهاز")
+        self.btn_swap_serial.setFixedHeight(32)
+        self.btn_swap_serial.setEnabled(False)
+        self.btn_swap_serial.setCursor(Qt.PointingHandCursor)
+        self.btn_swap_serial.setToolTip("استبدال جهاز معيب تحت الضمان وتغيير الرقم التسلسلي (N° Série) مع استمرار عقد التقسيط")
+        self.btn_swap_serial.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_swap_serial.clicked.connect(self._open_swap_serial_dialog)
+        dh.addWidget(self.btn_swap_serial)
+
+        self.btn_cancel_dossier = QPushButton("🚫 إلغاء وإيقاف CCP")
+        self.btn_cancel_dossier.setFixedHeight(32)
+        self.btn_cancel_dossier.setEnabled(False)
+        self.btn_cancel_dossier.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel_dossier.setToolTip("إلغاء الملف بعد إرجاع المنتج وإيقاف الاقتطاعات المستقبلية مع طباعة وثيقة الإلغاء PDF")
+        self.btn_cancel_dossier.setStyleSheet(
+            "QPushButton { background:#F1F5F9; color:#475569; border:1px solid #CBD5E1; "
+            "border-radius:7px; padding:0 10px; font-weight:800; font-size:11.5px; }"
+            "QPushButton:disabled { background:#F8FAFC; color:#CBD5E1; border-color:#E2E8F0; }"
+        )
+        self.btn_cancel_dossier.clicked.connect(self._open_cancel_dossier_dialog)
+        dh.addWidget(self.btn_cancel_dossier)
+
         self.btn_early_settle = QPushButton("✅ تسوية مسبقة")
         self.btn_early_settle.setFixedHeight(32)
         self.btn_early_settle.setEnabled(False)
@@ -762,6 +785,8 @@ class FaciliteDeskWidget(QWidget):
             st = str(d.get("Status") or "ACTIVE")
             if st == "PAID_OFF":
                 st_lbl, st_col = "✓ مخلّص", "#059669"
+            elif st == "CANCELLED":
+                st_lbl, st_col = "🚫 ملغى", "#64748B"
             elif ov_cnt > 0:
                 st_lbl, st_col = "⚠ متأخر", "#DC2626"
             else:
@@ -782,6 +807,8 @@ class FaciliteDeskWidget(QWidget):
             self.btn_pdf.setEnabled(False)
             self.btn_auth_pdf.setEnabled(False)
             self.btn_notice_pdf.setEnabled(False)
+            self.btn_swap_serial.setEnabled(False)
+            self.btn_cancel_dossier.setEnabled(False)
             self.btn_early_settle.setEnabled(False)
             self.btn_wa_remind.setEnabled(False)
 
@@ -799,8 +826,10 @@ class FaciliteDeskWidget(QWidget):
             str(i.get("Effective_Status") or "").upper() == "OVERDUE"
             for i in self._selected_installments
         )
-        has_unpaid = any(
-            str(i.get("Status") or "").upper() != "PAID"
+        d_status = str(d.get("Status") or "ACTIVE").upper()
+        is_active = d_status == "ACTIVE"
+        has_unpaid = is_active and any(
+            str(i.get("Status") or "").upper() not in ("PAID", "CANCELLED")
             for i in self._selected_installments
         )
         self.lbl_det_title.setText(
@@ -808,9 +837,11 @@ class FaciliteDeskWidget(QWidget):
         )
         self.btn_pdf.setEnabled(True)
         self.btn_auth_pdf.setEnabled(True)
-        self.btn_notice_pdf.setEnabled(has_overdue)
+        self.btn_notice_pdf.setEnabled(has_overdue and is_active)
+        self.btn_swap_serial.setEnabled(is_active)
+        self.btn_cancel_dossier.setEnabled(is_active)
         self.btn_early_settle.setEnabled(has_unpaid)
-        self.btn_wa_remind.setEnabled(True)
+        self.btn_wa_remind.setEnabled(is_active)
         self._render_installments()
 
     def _render_installments(self) -> None:
@@ -912,6 +943,124 @@ class FaciliteDeskWidget(QWidget):
         dlg = NewFaciliteDossierDialog(self.data_manager, self.manager, parent=self)
         if dlg.exec() == QDialog.Accepted:
             self.refresh_data()
+
+    def _open_swap_serial_dialog(self) -> None:
+        if not self._selected_dossier:
+            return
+        d = self._selected_dossier
+        old_sn = str(d.get("Serial_Number") or "—")
+        new_sn, ok = QInputDialog.getText(
+            self,
+            f"استبدال الجهاز — {d['Dossier_Number']}",
+            f"الرقم التسلسلي الحالي: {old_sn}\nأدخل الرقم التسلسلي الجديد (N° Série) للجهاز البديل:",
+        )
+        if not ok or not new_sn.strip():
+            return
+        reason, ok2 = QInputDialog.getText(
+            self,
+            "سبب الاستبدال",
+            "سبب تبديل الجهاز (يُحفظ في سجل الملف):",
+            text="عيب مصنعي / استبدال تحت الضمان",
+        )
+        if not ok2:
+            return
+        try:
+            res = self.manager.replace_dossier_serial(
+                int(d["Dossier_ID"]),
+                new_serial=new_sn.strip(),
+                reason=reason.strip(),
+            )
+            QMessageBox.information(
+                self,
+                "تم تبديل الجهاز",
+                f"✅ تم تحديث الرقم التسلسلي للملف {res['dossier_number']} بنجاح:\n"
+                f"القديم: {res['old_serial']} ← الجديد: {res['new_serial']}\n\n"
+                f"عقد التقسيط وجدول اقتطاع CCP مستمران بدون أي تغيير.",
+            )
+            self.refresh_data()
+        except Exception as exc:
+            QMessageBox.warning(self, "خطأ", str(exc))
+
+    def _open_cancel_dossier_dialog(self) -> None:
+        if not self._selected_dossier:
+            return
+        d = self._selected_dossier
+        paid_insts = sum(float(i.get("Amount_Paid") or 0.0) for i in self._selected_installments)
+        suggested_refund = float(d.get("Apport_Amount") or 0.0) + paid_insts
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"إلغاء ملف وإيقاف اقتطاع CCP — {d['Dossier_Number']}")
+        dlg.setLayoutDirection(Qt.RightToLeft)
+        dlg.setMinimumWidth(430)
+        lay = QVBoxLayout(dlg)
+        lay.setSpacing(10)
+
+        warn = QLabel(
+            f"<b>تحذير:</b> سيتم إلغاء الملف <b>{d['Dossier_Number']}</b> وإيقاف جميع الأقساط القادمة في دفعات CCP.<br/>"
+            f"<b>تذكير:</b> الماغازيني يسترجع الجهاز إلى <b>SAV/المعيب</b>، والكاشير يُرجع المبلغ من <b>La Caisse</b>."
+        )
+        warn.setWordWrap(True)
+        warn.setStyleSheet(
+            "background:#FEF2F2; color:#991B1B; border:1px solid #FCA5A5; border-radius:8px; padding:10px; font-size:12px;"
+        )
+        lay.addWidget(warn)
+
+        form = QFormLayout()
+        txt_reason = QLineEdit()
+        txt_reason.setStyleSheet(INPUT_QSS)
+        txt_reason.setText("إرجاع منتج معيب لعدم توفر بديل")
+        form.addRow("سبب الإلغاء:", txt_reason)
+
+        spn_ref = QDoubleSpinBox()
+        spn_ref.setRange(0, 10000000)
+        spn_ref.setSingleStep(500)
+        spn_ref.setSuffix(" DA")
+        spn_ref.setValue(suggested_refund)
+        spn_ref.setStyleSheet(INPUT_QSS)
+        form.addRow("المبلغ المسترجع للزبون:", spn_ref)
+        lay.addLayout(form)
+
+        btns = QHBoxLayout()
+        btns.addStretch()
+        b_no = QPushButton("تراجع")
+        b_no.setStyleSheet(SLATE_OUTLINE_QSS)
+        b_no.setFixedHeight(34)
+        b_no.clicked.connect(dlg.reject)
+        b_yes = QPushButton("🚫 تأكيد الإلغاء وطباعة الوثيقة")
+        b_yes.setStyleSheet(
+            "QPushButton { background:#DC2626; color:#FFFFFF; border:none; border-radius:8px; "
+            "padding:0 14px; font-weight:800; font-size:12px; }"
+        )
+        b_yes.setFixedHeight(34)
+        b_yes.clicked.connect(dlg.accept)
+        btns.addWidget(b_no)
+        btns.addWidget(b_yes)
+        lay.addLayout(btns)
+
+        if dlg.exec() != QDialog.Accepted:
+            return
+        try:
+            res = self.manager.cancel_dossier_and_stop_ccp(
+                int(d["Dossier_ID"]),
+                reason=txt_reason.text().strip(),
+                refund_amount=spn_ref.value(),
+            )
+            export_ccp_cancellation_pdf(
+                d,
+                refund_amount=res["refund_amount"],
+                reason=res["reason"],
+                parent=self,
+                open_after=True,
+            )
+            QMessageBox.information(
+                self,
+                "تم إلغاء الملف",
+                f"تم إلغاء الملف {res['dossier_number']} وإيقاف {res['cancelled_installments']} قسط قادم.\n"
+                f"المبلغ المسجّل للاسترجاع من لاكيس: {format_money(res['refund_amount'])} DA.",
+            )
+            self.refresh_data()
+        except Exception as exc:
+            QMessageBox.warning(self, "خطأ", str(exc))
 
     def _open_early_settlement_dialog(self) -> None:
         if not self._selected_dossier:

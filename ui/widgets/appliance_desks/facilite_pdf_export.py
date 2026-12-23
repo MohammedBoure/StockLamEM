@@ -443,3 +443,101 @@ def export_mise_en_demeure_pdf(
     </html>
     """
     return _write_html_pdf(doc_html, output_path, open_after=open_after)
+
+
+def export_ccp_cancellation_pdf(
+    dossier: Dict[str, Any],
+    refund_amount: float = 0.0,
+    reason: str = "",
+    parent: QWidget | None = None,
+    output_path: str | None = None,
+    open_after: bool = True,
+) -> str | None:
+    """Export a 1-page Arabic RTL Contract Cancellation & CCP Deduction Stop PDF."""
+    d_num = str(dossier.get("Dossier_Number") or "FAC")
+    if not output_path:
+        output_path, _ = QFileDialog.getSaveFileName(
+            parent,
+            "حفظ وثيقة إلغاء العقد وإيقاف الاقتطاع CCP PDF",
+            f"Annulation_CCP_{d_num}.pdf",
+            "PDF Files (*.pdf)",
+        )
+        if not output_path:
+            return None
+
+    cli_name = html.escape(str(dossier.get("Client_Name") or ""))
+    cli_phone = html.escape(str(dossier.get("Client_Phone") or ""))
+    cli_cni = html.escape(str(dossier.get("Client_CNI") or "—"))
+    ccp_acc = html.escape(str(dossier.get("CCP_Account") or "—"))
+    ccp_key = html.escape(str(dossier.get("CCP_Key") or ""))
+    ccp_full = f"\u2066{ccp_acc} / {ccp_key}\u2069" if ccp_key else f"\u2066{ccp_acc}\u2069"
+    rip = compute_rip_from_ccp(ccp_acc) or "—"
+    rip_ltr = f"<span dir='ltr'>\u2066{rip}\u2069</span>"
+    prod = html.escape(str(dossier.get("Product_Name") or ""))
+    serial = html.escape(str(dossier.get("Serial_Number") or "—"))
+    reason_esc = html.escape(str(reason or "إرجاع المنتج وإلغاء عملية البيع بالتقسيط"))
+    today_s = f"\u2066{datetime.now().strftime('%Y-%m-%d')}\u2069"
+
+    doc_html = f"""
+    <html dir='rtl' lang='ar'>
+    <head>
+      <meta charset='utf-8'/>
+      <style>
+        body {{ font-family: 'Segoe UI', Tahoma, Arial; color: #0F172A; font-size: 10.5pt; line-height: 1.55; }}
+        h1 {{ color: #334155; font-size: 15.5pt; margin: 0 0 2px 0; text-align: center; }}
+        .sub {{ text-align: center; color: #475569; font-size: 9.5pt; margin-bottom: 14px; }}
+        h2 {{ color: #334155; font-size: 11pt; margin: 12px 0 4px 0; border-bottom: 1.5px solid #64748B; padding-bottom: 2px; }}
+        table {{ width: 100%; border-collapse: collapse; margin-top: 6px; }}
+        td {{ border: 1px solid #CBD5E1; padding: 6px 8px; font-size: 10pt; }}
+        .box {{ background: #F1F5F9; border: 1.5px solid #64748B; padding: 10px; margin: 12px 0; font-size: 10pt; }}
+        .sig td {{ width: 50%; text-align: center; vertical-align: top; font-weight: bold; }}
+      </style>
+    </head>
+    <body>
+      <h1>وثيقة إلغاء عقد بيع بالتقسيط وإيقاف الاقتطاع (CCP)</h1>
+      <div class='sub'>Attestation d'annulation et d'arrêt de prélèvement — رقم الملف: {html.escape(d_num)} • التاريخ: {today_s}</div>
+
+      <h2>1. بيانات العقد والزبون</h2>
+      <table>
+        <tr>
+          <td><b>الزبون:</b> {cli_name}</td>
+          <td><b>رقم بطاقة التعريف (CNI):</b> {cli_cni}</td>
+        </tr>
+        <tr>
+          <td><b>الهاتف:</b> {cli_phone}</td>
+          <td><b>الحساب البريدي (CCP):</b> {ccp_full}</td>
+        </tr>
+        <tr>
+          <td colspan='2'><b>رقم الـ RIP (20 رقماً):</b> {rip_ltr}</td>
+        </tr>
+      </table>
+
+      <h2>2. تفاصيل الإلغاء والتسوية المالية</h2>
+      <table>
+        <tr>
+          <td><b>السلعة المسترجعة:</b> {prod}</td>
+          <td><b>الرقم التسلسلي (N° Série):</b> {serial}</td>
+        </tr>
+        <tr>
+          <td><b>سبب الإلغاء:</b> {reason_esc}</td>
+          <td><b>المبلغ المسترجع للزبون من لاكيس:</b> {_money_ltr(float(refund_amount or 0.0))}</td>
+        </tr>
+      </table>
+
+      <div class='box'>
+        يُشهد بموجب هذه الوثيقة أنه تم <b>إلغاء عقد البيع بالتقسيط رقم {html.escape(d_num)}</b> بالتراضي بعد استرجاع السلعة المبيّنة أعلاه،
+        كما يُلغى فوراً <b>الترخيص بالاقتطاع الشهري من الحساب البريدي الجاري (CCP)</b> المرتبط بهذا العقد،
+        ولا تترتب على الزبون أي أقساط مستقبلية بعد تاريخ هذه الوثيقة. تمت تصفية المبلغ المسترجع نقداً/رسمياً من <b>الصندوق (La Caisse)</b>.
+      </div>
+
+      <h2>3. الإمضاء والمصادقة</h2>
+      <table class='sig'>
+        <tr>
+          <td>إمضاء وختم المحل (البائع)<br/><br/><br/><br/>&nbsp;</td>
+          <td>إمضاء الزبون وبصمته (تأكيد الاستلام)<br/><br/><br/><br/>&nbsp;</td>
+        </tr>
+      </table>
+    </body>
+    </html>
+    """
+    return _write_html_pdf(doc_html, output_path, open_after=open_after)
