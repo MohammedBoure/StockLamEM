@@ -2493,6 +2493,65 @@ class CashierDeskWidget(QWidget):
         )
         f_layout.addWidget(self.chk_bring_up)
 
+        # 2e-ter. Quick Transport Fee Selector (0..4000 DA pills + custom)
+        self._transport_fee_da = 0
+        self._transport_fee_btns: Dict[int, QPushButton] = {}
+        self.transport_fee_strip = QFrame()
+        self.transport_fee_strip.setObjectName("CaisseTransportFeeStrip")
+        self.transport_fee_strip.setStyleSheet(
+            "QFrame#CaisseTransportFeeStrip { background:#F0FDFA; border:1.5px solid #99F6E4; border-radius:9px; }"
+            "QLabel { border:none; background:transparent; }"
+        )
+        tf_lay = QVBoxLayout(self.transport_fee_strip)
+        tf_lay.setContentsMargins(8, 5, 8, 6)
+        tf_lay.setSpacing(4)
+
+        tf_hdr = QHBoxLayout()
+        tf_hdr.setSpacing(6)
+        lbl_tf_t = QLabel("🚚 النقل (Transport):")
+        lbl_tf_t.setStyleSheet("font-size:11.5px; font-weight:800; color:#0F766E;")
+        tf_hdr.addWidget(lbl_tf_t)
+        tf_hdr.addStretch()
+        self.lbl_transport_total = QLabel("بدون نقل (0 DA)")
+        self.lbl_transport_total.setStyleSheet("font-size:11px; font-weight:800; color:#64748B;")
+        tf_hdr.addWidget(self.lbl_transport_total)
+        tf_lay.addLayout(tf_hdr)
+
+        self._tf_pill_group = QButtonGroup(self)
+        self._tf_pill_group.setExclusive(True)
+        for row_vals in ((0, 500, 1000, 1500, 2000), (2500, 3000, 3500, 4000)):
+            r_h = QHBoxLayout()
+            r_h.setSpacing(4)
+            for amt in row_vals:
+                b = QPushButton("0 (مجاني)" if amt == 0 else f"{amt}")
+                b.setCheckable(True)
+                b.setFixedHeight(26)
+                b.setCursor(Qt.PointingHandCursor)
+                b.setStyleSheet(
+                    "QPushButton { background:#FFFFFF; color:#0F766E; border:1px solid #99F6E4; "
+                    "border-radius:6px; font-size:11px; font-weight:800; padding:0 4px; }"
+                    "QPushButton:hover { background:#CCFBF1; }"
+                    "QPushButton:checked { background:#0F766E; color:#FFFFFF; border-color:#0F766E; }"
+                )
+                b.clicked.connect(lambda _chk=False, v=amt: self._set_transport_fee(v))
+                self._tf_pill_group.addButton(b)
+                self._transport_fee_btns[amt] = b
+                r_h.addWidget(b, 1)
+            if 4000 in row_vals:
+                btn_custom = QPushButton("مبلغ حر…")
+                btn_custom.setFixedHeight(26)
+                btn_custom.setCursor(Qt.PointingHandCursor)
+                btn_custom.setStyleSheet(
+                    "QPushButton { background:#FFFFFF; color:#475569; border:1px dashed #94A3B8; "
+                    "border-radius:6px; font-size:10.5px; font-weight:700; padding:0 4px; }"
+                    "QPushButton:hover { background:#F1F5F9; }"
+                )
+                btn_custom.clicked.connect(self._prompt_custom_transport_fee)
+                r_h.addWidget(btn_custom, 1)
+            tf_lay.addLayout(r_h)
+        self._transport_fee_btns[0].setChecked(True)
+        f_layout.addWidget(self.transport_fee_strip)
+
         # 2f. Dynamic Primary Settlement CTA Buttons
         self.btn_val_bon_c = QPushButton()
         self.btn_val_bon_c.setIcon(get_duotone_icon("payment_white", 18))
@@ -3276,6 +3335,7 @@ class CashierDeskWidget(QWidget):
             self.chk_caisse_urgent.setVisible(show_urg)
             self.chk_caisse_urgent.setChecked("[URGENT]" in str(ord_item.get("Delivery_Notes") or ""))
             self._syncing_urgent_chk = False
+        self._sync_transport_fee_from_order(ord_item)
         if hasattr(self, "btn_remove_bon"):
             self.btn_remove_bon.setVisible(False)
         if self._target_bond_type == "BON_LIVRAISON":
@@ -4064,7 +4124,84 @@ class CashierDeskWidget(QWidget):
     # 1. BON C VALIDATION (بيع مباشر)
     # =========================================================================
 
+    def _parse_transport_fee_tag(self, notes: str) -> int:
+        import re
+        m = re.search(r"\[TRANSPORT_FEE:(\d+)\]", str(notes or ""))
+        return int(m.group(1)) if m else 0
+
+    def _sync_transport_fee_from_order(self, ord_item: Optional[Dict[str, Any]]) -> None:
+        fee = self._parse_transport_fee_tag((ord_item or {}).get("Delivery_Notes") or "")
+        self._set_transport_fee(fee)
+
+    def _set_transport_fee(self, amount: int) -> None:
+        val = max(0, int(amount or 0))
+        self._transport_fee_da = val
+        if hasattr(self, "_transport_fee_btns"):
+            btn = self._transport_fee_btns.get(val)
+            if btn:
+                btn.setChecked(True)
+            else:
+                self._tf_pill_group.setExclusive(False)
+                for b in self._transport_fee_btns.values():
+                    b.setChecked(False)
+                self._tf_pill_group.setExclusive(True)
+        if not hasattr(self, "lbl_transport_total"):
+            return
+        if val <= 0:
+            self.lbl_transport_total.setText("بدون نقل (0 DA)")
+            self.lbl_transport_total.setStyleSheet("font-size:11px; font-weight:800; color:#64748B;")
+        else:
+            ord_tot = float((self._selected_order or {}).get("Total_Amount_TTC") or 0.0)
+            if ord_tot > 0:
+                self.lbl_transport_total.setText(
+                    f"+ \u2066{format_money(val)} DA\u2069  •  مع النقل: \u2066{format_money(ord_tot + val)} DA\u2069"
+                )
+            else:
+                self.lbl_transport_total.setText(f"+ \u2066{format_money(val)} DA\u2069")
+            self.lbl_transport_total.setStyleSheet("font-size:11px; font-weight:900; color:#059669;")
+
+    def _prompt_custom_transport_fee(self) -> None:
+        from PySide6.QtWidgets import QInputDialog
+        val, ok = QInputDialog.getInt(
+            self,
+            "مبلغ النقل (Transport)",
+            "أدخل مبلغ النقل بالدينار الجزائري (DA):",
+            value=int(self._transport_fee_da or 0),
+            minValue=0,
+            maxValue=50000,
+            step=100,
+        )
+        if ok:
+            self._set_transport_fee(val)
+
+    def _persist_transport_fee(self, order_data: Optional[Dict[str, Any]]) -> None:
+        oid = (order_data or {}).get("Order_ID")
+        if not oid or not self.data_manager or not getattr(self.data_manager, "db", None):
+            return
+        fee = max(0, int(getattr(self, "_transport_fee_da", 0) or 0))
+        import re
+        try:
+            with self.data_manager.db.get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                try:
+                    cur.execute("SELECT Delivery_Notes FROM Client_Orders WHERE Order_ID = %s", (int(oid),))
+                    row = cur.fetchone() or {}
+                    cleaned = re.sub(r"\s*\[TRANSPORT_FEE:\d+\]\s*", " ", str(row.get("Delivery_Notes") or "")).strip()
+                    new_notes = f"{cleaned} [TRANSPORT_FEE:{fee}]".strip() if fee > 0 else cleaned
+                    cur.execute(
+                        "UPDATE Client_Orders SET Delivery_Notes = %s WHERE Order_ID = %s",
+                        (new_notes, int(oid)),
+                    )
+                    conn.commit()
+                finally:
+                    cur.close()
+        except Exception as err:
+            logger.warning(f"Could not save transport fee tag for order #{oid}: {err}")
+        finally:
+            self._set_transport_fee(0)
+
     def _persist_bring_up_flag(self, order_data: Optional[Dict[str, Any]], user_id: int = 1) -> None:
+        self._persist_transport_fee(order_data)
         if not hasattr(self, "chk_bring_up") or not self.chk_bring_up.isChecked():
             return
         oid = (order_data or {}).get("Order_ID")
