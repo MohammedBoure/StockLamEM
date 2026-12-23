@@ -2,16 +2,13 @@
 """
 ui/widgets/appliance_desks/warehouse_task_dialog.py
 ===================================================
-Ultra-simple Voice-Only Warehouse Task Dispatcher:
-1. Pick worker name (1 click)
-2. Record voice note (🎙️ سجّل -> ⏹ إيقاف)
-3. Click "📤 إرسال للمخزن" -> stored in MySQL -> live banner in 3. Sortie Magasin!
-   Task stays PENDING until the Magasinier listens and clicks "✓ تم".
+Ultra-clean Voice Message Dispatcher for StockLam Warehouse:
+- Admin mode (inbox_only=False): Pick worker -> Record voice -> Send.
+- Magasinier mode (inbox_only=True): Listen -> Mark Done (✓ تم).
 """
 
 from __future__ import annotations
 
-import html
 import logging
 import os
 import tempfile
@@ -19,7 +16,7 @@ from datetime import datetime, timedelta
 from typing import Any, List, Optional
 
 from PySide6.QtCore import QTimer, Qt, QUrl
-from PySide6.QtGui import QColor, QFont, QTextDocument
+from PySide6.QtGui import QColor, QFont
 from PySide6.QtMultimedia import (
     QAudioInput,
     QAudioOutput,
@@ -28,11 +25,11 @@ from PySide6.QtMultimedia import (
     QMediaPlayer,
     QMediaRecorder,
 )
-from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QButtonGroup,
+    QComboBox,
     QDialog,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
@@ -45,7 +42,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ui.theme_tokens import CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, fit_dialog_to_screen
+from ui.theme_tokens import CLEAN_TABLE_QSS, COMBO_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, fit_dialog_to_screen
 
 
 def ensure_warehouse_tasks_schema(db: Any) -> None:
@@ -89,7 +86,7 @@ def ensure_warehouse_tasks_schema(db: Any) -> None:
 
 
 class WarehouseTaskDialog(QDialog):
-    """Minimal Voice-Only task sender & Magasinier confirmation list."""
+    """Minimal, balanced Voice-Only Dispatcher (Admin) & Inbox (Magasinier)."""
 
     def __init__(self, data_manager: Any = None, parent: Optional[QWidget] = None, inbox_only: bool = False) -> None:
         super().__init__(parent)
@@ -97,10 +94,10 @@ class WarehouseTaskDialog(QDialog):
         self.db = getattr(data_manager, "db", None)
         self.inbox_only = bool(inbox_only)
         ensure_warehouse_tasks_schema(self.db)
-        self.setWindowTitle("🔔 رسائل صوتية للمخزن" if self.inbox_only else "🎙️ رسالة صوتية للمخزن")
+        self.setWindowTitle("🔔 الرسائل الصوتية — المخزن" if self.inbox_only else "🎙️ إرسال رسالة صوتية للمخزن")
         self.setLayoutDirection(Qt.RightToLeft)
-        self._selected_worker = ""
-        self._worker_btns: List[QPushButton] = []
+        self.setStyleSheet("QDialog { background:#F1F5F9; }")
+
         self._rec_file: Optional[str] = None
         self._rec_seconds = 0
         self._is_recording = False
@@ -109,15 +106,18 @@ class WarehouseTaskDialog(QDialog):
         self._recorder: Optional[QMediaRecorder] = None
         self._player: Optional[QMediaPlayer] = None
         self._audio_output: Optional[QAudioOutput] = None
+        self._current_play_btn: Optional[QPushButton] = None
+        self._current_play_path: Optional[str] = None
         self._rec_timer = QTimer(self)
         self._rec_timer.setInterval(1000)
         self._rec_timer.timeout.connect(self._on_rec_tick)
+
         self._init_media()
         self._build_ui()
         if not self.inbox_only:
             self._load_workers()
         self._refresh_history()
-        fit_dialog_to_screen(self, 660 if self.inbox_only else 700, 460 if self.inbox_only else 560)
+        fit_dialog_to_screen(self, 640, 480 if self.inbox_only else 600)
 
     def _init_media(self) -> None:
         try:
@@ -129,17 +129,14 @@ class WarehouseTaskDialog(QDialog):
             self._player.playbackStateChanged.connect(self._on_playback_state_changed)
         except Exception as exc:
             logging.warning("Audio playback unavailable: %s", exc)
-        self._current_play_btn: Optional[QPushButton] = None
-        self._current_play_path: Optional[str] = None
 
     def _on_player_error(self, _err, err_str: str) -> None:
         logging.warning("QMediaPlayer error: %s", err_str)
-        # Fallback to native Windows media player if Qt codec stalls
         if self._current_play_path and os.path.exists(self._current_play_path):
             try:
                 os.startfile(self._current_play_path)
             except Exception:
-                QMessageBox.warning(self, "خطأ تشغيل الصوت", f"تعذّر تشغيل التسجيل:\n{err_str}")
+                QMessageBox.warning(self, "خطأ تشغيل الصوت", str(err_str))
 
     def _on_playback_state_changed(self, state) -> None:
         if not self._current_play_btn:
@@ -152,120 +149,121 @@ class WarehouseTaskDialog(QDialog):
         except RuntimeError:
             self._current_play_btn = None
 
+    def _card(self) -> QFrame:
+        f = QFrame()
+        f.setStyleSheet(
+            "QFrame { background:#FFFFFF; border:1px solid #E2E8F0; border-radius:12px; }"
+            "QLabel { border:none; background:transparent; }"
+        )
+        return f
+
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
         root.setSpacing(12)
 
-        # Admin sender controls (hidden in Magasinier inbox_only mode!)
-        self.worker_row = QHBoxLayout()
-        self.worker_row.setSpacing(8)
-        self.worker_group = QButtonGroup(self)
-        self.worker_group.setExclusive(True)
-
         if self.inbox_only:
-            lbl_in = QLabel("🔔 رسائل صوتية واردة من الإدارة — استمع للرسالة واضغط «✓ تم» بعد التنفيذ")
-            lbl_in.setStyleSheet(
+            hdr = QLabel("🔔 رسائل صوتية للمخزن — استمع وأكّد بـ «✓ تم»")
+            hdr.setAlignment(Qt.AlignCenter)
+            hdr.setStyleSheet(
                 "background:#FEF3C7; color:#92400E; border:1.5px solid #F59E0B; "
                 "border-radius:10px; padding:10px 14px; font-size:13.5px; font-weight:900;"
             )
-            lbl_in.setAlignment(Qt.AlignCenter)
-            root.addWidget(lbl_in)
+            root.addWidget(hdr)
         else:
-            # 1. Worker row
-            w_hdr = QHBoxLayout()
-            lbl_w = QLabel("1. اختر العامل:")
-            lbl_w.setStyleSheet("font-size:14px; font-weight:900; color:#0F172A;")
-            w_hdr.addWidget(lbl_w)
-            w_hdr.addStretch()
-            btn_add = QPushButton("➕")
-            btn_add.setFixedSize(34, 30)
-            btn_add.setToolTip("إضافة اسم عامل")
-            btn_add.setStyleSheet(SLATE_OUTLINE_QSS)
-            btn_add.setCursor(Qt.PointingHandCursor)
-            btn_add.clicked.connect(self._add_worker_name)
-            w_hdr.addWidget(btn_add)
-            root.addLayout(w_hdr)
-            root.addLayout(self.worker_row)
+            # Card 1: Worker selection (single clean dropdown + add button)
+            c1 = self._card()
+            c1_lay = QHBoxLayout(c1)
+            c1_lay.setContentsMargins(14, 12, 14, 12)
+            c1_lay.setSpacing(10)
 
-            # 2. BIG Voice Controls ONLY
-            rec_row = QHBoxLayout()
-            rec_row.setSpacing(10)
+            lbl_w = QLabel("العامل:")
+            lbl_w.setStyleSheet("font-size:14px; font-weight:900; color:#0F172A;")
+            c1_lay.addWidget(lbl_w)
+
+            self.cmb_worker = QComboBox()
+            self.cmb_worker.setFixedHeight(42)
+            self.cmb_worker.setStyleSheet(COMBO_QSS + "QComboBox { font-size:14px; font-weight:700; }")
+            c1_lay.addWidget(self.cmb_worker, 1)
+
+            btn_add = QPushButton("➕ عامل")
+            btn_add.setFixedHeight(42)
+            btn_add.setCursor(Qt.PointingHandCursor)
+            btn_add.setStyleSheet(SLATE_OUTLINE_QSS)
+            btn_add.clicked.connect(self._add_worker_name)
+            c1_lay.addWidget(btn_add)
+            root.addWidget(c1)
+
+            # Card 2: Voice recorder + Listen + Send
+            c2 = self._card()
+            c2_lay = QVBoxLayout(c2)
+            c2_lay.setContentsMargins(14, 14, 14, 14)
+            c2_lay.setSpacing(10)
 
             self.btn_rec = QPushButton("🎙️ اضغط للتسجيل الصوتي")
-            self.btn_rec.setFixedHeight(58)
+            self.btn_rec.setFixedHeight(52)
             self.btn_rec.setCursor(Qt.PointingHandCursor)
             self.btn_rec.setStyleSheet(
                 "QPushButton { background:#DC2626; color:#FFFFFF; border:none; "
-                "border-radius:12px; font-size:16px; font-weight:900; padding:0 18px; }"
+                "border-radius:10px; font-size:15.5px; font-weight:900; }"
                 "QPushButton:hover { background:#B91C1C; }"
             )
             self.btn_rec.clicked.connect(self._toggle_voice_record)
-            rec_row.addWidget(self.btn_rec, 2)
+            c2_lay.addWidget(self.btn_rec)
+
+            self.lbl_rec_status = QLabel("جاهز للتسجيل")
+            self.lbl_rec_status.setAlignment(Qt.AlignCenter)
+            self.lbl_rec_status.setStyleSheet("color:#64748B; font-size:12.5px; font-weight:700;")
+            c2_lay.addWidget(self.lbl_rec_status)
+
+            act_row = QHBoxLayout()
+            act_row.setSpacing(10)
 
             self.btn_play_preview = QPushButton("▶ استماع")
-            self.btn_play_preview.setFixedHeight(58)
+            self.btn_play_preview.setFixedHeight(44)
             self.btn_play_preview.setEnabled(False)
             self.btn_play_preview.setCursor(Qt.PointingHandCursor)
             self.btn_play_preview.setStyleSheet(
-                "QPushButton { background:#EFF6FF; color:#1D4ED8; border:2px solid #93C5FD; "
-                "border-radius:12px; font-size:14px; font-weight:800; padding:0 14px; }"
+                "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1.5px solid #93C5FD; "
+                "border-radius:10px; font-size:14px; font-weight:800; }"
                 "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#E2E8F0; }"
             )
             self.btn_play_preview.clicked.connect(self._play_preview)
-            rec_row.addWidget(self.btn_play_preview, 1)
+            act_row.addWidget(self.btn_play_preview, 1)
 
             self.btn_send = QPushButton("📤 إرسال للمخزن")
-            self.btn_send.setFixedHeight(58)
+            self.btn_send.setFixedHeight(44)
             self.btn_send.setCursor(Qt.PointingHandCursor)
-            self.btn_send.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { font-size:15px; border-radius:12px; padding:0 18px; }")
+            self.btn_send.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { font-size:14.5px; border-radius:10px; }")
             self.btn_send.clicked.connect(self._send_voice_task)
-            rec_row.addWidget(self.btn_send, 1)
-            root.addLayout(rec_row)
+            act_row.addWidget(self.btn_send, 1)
+            c2_lay.addLayout(act_row)
+            root.addWidget(c2)
 
-            self.lbl_rec_status = QLabel("اضغط الزر الأحمر وتكلّم… ثم اضغط «إرسال للمخزن»")
-            self.lbl_rec_status.setAlignment(Qt.AlignCenter)
-            self.lbl_rec_status.setStyleSheet("color:#64748B; font-size:13px; font-weight:700;")
-            root.addWidget(self.lbl_rec_status)
+        # Card 3: Clean 4-column list
+        c3 = self._card()
+        c3_lay = QVBoxLayout(c3)
+        c3_lay.setContentsMargins(10, 10, 10, 10)
+        c3_lay.setSpacing(6)
 
-        # 3. Clean task list
-        self.tbl = QTableWidget(0, 5)
-        self.tbl.setHorizontalHeaderLabels(["العامل", "الوقت", "الصوت", "الحالة", "إجراء"])
+        self.tbl = QTableWidget(0, 4)
+        self.tbl.setHorizontalHeaderLabels(["العامل", "الوقت", "الرسالة", "الحالة"])
         self.tbl.setStyleSheet(CLEAN_TABLE_QSS)
         self.tbl.verticalHeader().setVisible(False)
-        self.tbl.verticalHeader().setDefaultSectionSize(42)
+        self.tbl.verticalHeader().setDefaultSectionSize(44)
         self.tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tbl.setSelectionMode(QAbstractItemView.NoSelection)
         self.tbl.setAlternatingRowColors(True)
         hd = self.tbl.horizontalHeader()
         hd.setSectionResizeMode(0, QHeaderView.Stretch)
-        hd.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        hd.setSectionResizeMode(1, QHeaderView.Fixed)
+        self.tbl.setColumnWidth(1, 72)
         hd.setSectionResizeMode(2, QHeaderView.Fixed)
         self.tbl.setColumnWidth(2, 110)
-        hd.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        hd.setSectionResizeMode(4, QHeaderView.Fixed)
-        self.tbl.setColumnWidth(4, 100)
-        root.addWidget(self.tbl, 1)
-
-        # Minimal footer: optional A4 daily program print (Admin only)
-        if not self.inbox_only:
-            foot = QHBoxLayout()
-            foot.addStretch()
-            btn_sop = QPushButton("📅 طباعة برنامج اليوم (A4)")
-            btn_sop.setFixedHeight(30)
-            btn_sop.setCursor(Qt.PointingHandCursor)
-            btn_sop.setStyleSheet(SLATE_OUTLINE_QSS)
-            btn_sop.clicked.connect(self._print_daily_program_a4)
-            foot.addWidget(btn_sop)
-            root.addLayout(foot)
-
-    def _clear_worker_row(self) -> None:
-        while self.worker_row.count():
-            item = self.worker_row.takeAt(0)
-            w = item.widget()
-            if w:
-                self.worker_group.removeButton(w)
-                w.deleteLater()
-        self._worker_btns.clear()
+        hd.setSectionResizeMode(3, QHeaderView.Fixed)
+        self.tbl.setColumnWidth(3, 96)
+        c3_lay.addWidget(self.tbl, 1)
+        root.addWidget(c3, 1)
 
     def _load_workers(self) -> None:
         names: List[str] = []
@@ -294,40 +292,21 @@ class WarehouseTaskDialog(QDialog):
                 pass
         if not names:
             names = ["أمين", "كريم", "يوسف"]
-        self._render_worker_buttons(names)
-
-    def _render_worker_buttons(self, names: List[str]) -> None:
-        self._clear_worker_row()
-        for idx, nm in enumerate(names[:6]):
-            b = QPushButton(f"👤 {nm}")
-            b.setCheckable(True)
-            b.setFixedHeight(44)
-            b.setCursor(Qt.PointingHandCursor)
-            b.setStyleSheet(
-                "QPushButton { background:#F8FAFC; color:#0F172A; border:1.5px solid #CBD5E1; "
-                "border-radius:10px; font-size:14px; font-weight:800; padding:0 12px; }"
-                "QPushButton:checked { background:#0F766E; color:#FFFFFF; border-color:#0F766E; }"
-            )
-            b.clicked.connect(lambda _=False, n=nm: setattr(self, "_selected_worker", n))
-            self.worker_group.addButton(b)
-            self.worker_row.addWidget(b, 1)
-            self._worker_btns.append(b)
-            if idx == 0 and not self._selected_worker:
-                b.setChecked(True)
-                self._selected_worker = nm
-            elif nm == self._selected_worker:
-                b.setChecked(True)
+        self.cmb_worker.clear()
+        for nm in names:
+            self.cmb_worker.addItem(f"👤 {nm}", nm)
 
     def _add_worker_name(self) -> None:
         nm, ok = QInputDialog.getText(self, "إضافة عامل", "اسم العامل الجديد:")
         if not ok or not nm.strip():
             return
         name = nm.strip()
-        existing = [b.text().replace("👤 ", "").strip() for b in self._worker_btns]
-        if name not in existing:
-            existing.insert(0, name)
-        self._selected_worker = name
-        self._render_worker_buttons(existing)
+        for i in range(self.cmb_worker.count()):
+            if self.cmb_worker.itemData(i) == name:
+                self.cmb_worker.setCurrentIndex(i)
+                return
+        self.cmb_worker.insertItem(0, f"👤 {name}", name)
+        self.cmb_worker.setCurrentIndex(0)
 
     def _toggle_voice_record(self) -> None:
         if self._is_recording:
@@ -341,11 +320,11 @@ class WarehouseTaskDialog(QDialog):
             self.btn_rec.setText("🎙️ إعادة التسجيل")
             self.btn_rec.setStyleSheet(
                 "QPushButton { background:#DC2626; color:#FFFFFF; border:none; "
-                "border-radius:12px; font-size:15px; font-weight:900; padding:0 18px; }"
+                "border-radius:10px; font-size:15px; font-weight:900; }"
             )
             self.btn_play_preview.setEnabled(True)
-            self.lbl_rec_status.setText(f"✅ تم تسجيل الصوت ({self._rec_seconds} ث) — اضغط «إرسال للمخزن»")
-            self.lbl_rec_status.setStyleSheet("color:#059669; font-weight:900; font-size:13px;")
+            self.lbl_rec_status.setText(f"✅ جاهز للإرسال ({self._rec_seconds} ث)")
+            self.lbl_rec_status.setStyleSheet("color:#059669; font-weight:800; font-size:13px;")
             return
 
         try:
@@ -367,10 +346,10 @@ class WarehouseTaskDialog(QDialog):
             self.btn_rec.setText("⏹ إيقاف التسجيل (00:00)")
             self.btn_rec.setStyleSheet(
                 "QPushButton { background:#991B1B; color:#FFFFFF; border:2px solid #FCA5A5; "
-                "border-radius:12px; font-size:15px; font-weight:900; padding:0 18px; }"
+                "border-radius:10px; font-size:15px; font-weight:900; }"
             )
             self.btn_play_preview.setEnabled(False)
-            self.lbl_rec_status.setText("🔴 جاري التسجيل الآن… تكلّم!")
+            self.lbl_rec_status.setText("🔴 جاري التسجيل… تكلّم الآن")
             self.lbl_rec_status.setStyleSheet("color:#DC2626; font-weight:900; font-size:13px;")
             self._rec_timer.start()
         except Exception as exc:
@@ -384,7 +363,6 @@ class WarehouseTaskDialog(QDialog):
     def _play_local_file(self, path: str, btn: Optional[QPushButton] = None) -> None:
         if not path or not os.path.exists(path):
             return
-        # Clicking the same button while playing -> stop cleanly
         if (
             self._player
             and self._current_play_btn is btn
@@ -411,11 +389,10 @@ class WarehouseTaskDialog(QDialog):
             self._player.setSource(QUrl())
             self._player.setSource(QUrl.fromLocalFile(path))
             self._player.play()
-        except Exception as exc:
-            logging.warning("Direct Qt playback failed, falling back: %s", exc)
+        except Exception:
             try:
                 os.startfile(path)
-            except Exception:
+            except Exception as exc:
                 QMessageBox.warning(self, "خطأ تشغيل الصوت", str(exc))
 
     def _play_preview(self) -> None:
@@ -425,7 +402,6 @@ class WarehouseTaskDialog(QDialog):
     def _play_task_audio(self, task_id: int, btn: Optional[QPushButton] = None) -> None:
         if not self.db:
             return
-        # If already playing this exact button, stop immediately without re-querying DB
         if (
             self._player
             and self._current_play_btn is btn
@@ -445,7 +421,6 @@ class WarehouseTaskDialog(QDialog):
             QMessageBox.information(self, "لا يوجد تسجيل", "هذه المهمة بدون تسجيل صوتي.")
             return
         ext = str(row.get("Audio_Ext") or "m4a").lstrip(".")
-        # Unique temp filename prevents Windows file-locking crashes on repeat clicks!
         stamp = datetime.now().strftime("%H%M%S%f")
         tmp_p = os.path.join(tempfile.gettempdir(), f"stocklam_play_{task_id}_{stamp}.{ext}")
         with open(tmp_p, "wb") as f:
@@ -455,12 +430,12 @@ class WarehouseTaskDialog(QDialog):
     def _send_voice_task(self) -> None:
         if self._is_recording:
             self._toggle_voice_record()
-        worker = (self._selected_worker or "").strip()
+        worker = str(self.cmb_worker.currentData() or "").strip()
         if not worker:
             QMessageBox.warning(self, "اختر العامل", "اختر اسم العامل أولاً.")
             return
         if not self._rec_file or not os.path.exists(self._rec_file) or os.path.getsize(self._rec_file) < 100:
-            QMessageBox.warning(self, "سجّل صوتياً أولاً", "اضغط زر «🎙️ اضغط للتسجيل الصوتي» وسجّل الرسالة قبل الإرسال.")
+            QMessageBox.warning(self, "سجّل أولاً", "اضغط الزر الأحمر وسجّل الرسالة الصوتية.")
             return
         with open(self._rec_file, "rb") as f:
             audio_bytes = f.read()
@@ -490,7 +465,7 @@ class WarehouseTaskDialog(QDialog):
         self._rec_seconds = 0
         self.btn_play_preview.setEnabled(False)
         self.btn_rec.setText("🎙️ اضغط للتسجيل الصوتي")
-        self.lbl_rec_status.setText(f"✅ أُرسلت الرسالة الصوتية إلى «{worker}» — ستظهر فوراً في Sortie Magasin!")
+        self.lbl_rec_status.setText(f"✅ أُرسلت إلى «{worker}»")
         self.lbl_rec_status.setStyleSheet("color:#059669; font-weight:900; font-size:13px;")
         self._refresh_history()
 
@@ -555,12 +530,6 @@ class WarehouseTaskDialog(QDialog):
                 self.tbl.setItem(ri, 2, it_a)
 
             st = str(r.get("Status") or "PENDING").upper()
-            it_st = QTableWidgetItem("✓ تم" if st == "DONE" else "⏳ معلّقة")
-            it_st.setTextAlignment(Qt.AlignCenter)
-            it_st.setForeground(QColor("#059669" if st == "DONE" else "#D97706"))
-            it_st.setFont(QFont("Segoe UI", 10, QFont.Bold))
-            self.tbl.setItem(ri, 3, it_st)
-
             if st == "PENDING":
                 b_done = QPushButton("✓ تم")
                 b_done.setFixedHeight(32)
@@ -570,75 +539,10 @@ class WarehouseTaskDialog(QDialog):
                     "border-radius:7px; font-weight:900; font-size:12px; }"
                 )
                 b_done.clicked.connect(lambda _=False, tid=int(r["Task_ID"]): self._mark_done(tid))
-                self.tbl.setCellWidget(ri, 4, b_done)
+                self.tbl.setCellWidget(ri, 3, b_done)
             else:
-                it_e = QTableWidgetItem("—")
-                it_e.setTextAlignment(Qt.AlignCenter)
-                self.tbl.setItem(ri, 4, it_e)
-
-    def build_daily_program_html(self, workers: List[str], now: Optional[datetime] = None) -> str:
-        dt = now or datetime.now()
-        ar_days = {0: ("الإثنين", 2), 1: ("الثلاثاء", 0), 2: ("الأربعاء", 1), 3: ("الخميس", 2), 4: ("الجمعة", 0), 5: ("السبت", 0), 6: ("الأحد", 1)}
-        day_name, rot_idx = ar_days.get(dt.weekday(), ("اليوم", 0))
-        w_list = [w for w in workers if w.strip()]
-        while len(w_list) < 3:
-            w_list.append(f"العامل {len(w_list) + 1}")
-        w3 = w_list[:3]
-        lunch_duty = w3[rot_idx % 3]
-        others = " + ".join(w for i, w in enumerate(w3) if i != (rot_idx % 3))
-        date_s = f"<span dir='ltr'>\u2066{dt.strftime('%Y-%m-%d')}\u2069</span>"
-        return f"""
-        <html dir='rtl' lang='ar'><head><meta charset='utf-8'/>
-        <style>
-          body{{font-family:'Segoe UI',Tahoma,Arial;color:#0F172A;font-size:9.5pt;}}
-          h1{{color:#0F766E;font-size:16pt;margin:0 0 2px;text-align:center;}}
-          .sub{{text-align:center;color:#475569;font-size:10pt;margin-bottom:10px;}}
-          h2{{color:#0F766E;font-size:11pt;margin:10px 0 4px;border-bottom:1.5px solid #0D9488;padding-bottom:2px;}}
-          table{{width:100%;border-collapse:collapse;margin-top:4px;}}
-          th{{background:#F0FDFA;color:#0F766E;border:1px solid #99F6E4;padding:5px;}}
-          td{{border:1px solid #CBD5E1;padding:6px 7px;vertical-align:middle;}}
-          .duty{{background:#FFFBEB;border:2px solid #F59E0B;padding:9px 12px;margin:8px 0;font-size:10.5pt;}}
-          .lead{{background:#EFF6FF;border:1.5px solid #93C5FD;padding:8px 10px;margin:6px 0;}}
-          .sig td{{width:50%;text-align:center;vertical-align:top;font-weight:bold;}}
-        </style></head><body>
-          <h1>📅 برنامج العمل اليومي — فريق المخزن (الطابق السفلي)</h1>
-          <div class='sub'><b>اليوم: {day_name}</b> • التاريخ: {date_s}</div>
-          <div class='lead'><b>🏷️ مسؤول المخزن والباركود:</b> تركيز كامل على الباركود وSortie Magasin (معفى من الرفع والتنظيف والغداء).</div>
-          <div class='duty'><b>🍽️🧹 مناوب الغداء وتنظيف المكان اليوم:</b> <b style='color:#B45309;font-size:12pt;'>{html.escape(lunch_duty)}</b> • الباقي: <b>{html.escape(others)}</b></div>
-          <h2>1. الروتين اليومي</h2>
-          <table><thead><tr><th>الفترة</th><th>المهمة</th><th>المسؤول</th><th>الحالة</th></tr></thead><tbody>
-            <tr><td align='center'>08:00 – 09:00</td><td>ترتيب الرفوف وتهيئة مكان استقبال السلعة</td><td align='center'>العمال الـ 3</td><td align='center'>☐ تم</td></tr>
-            <tr><td align='center'>09:00 – 10:30</td><td>استلام السلعة + تسليم الزبائن + تزويد العلوي</td><td align='center'>العمال الـ 3</td><td align='center'>☐ تم</td></tr>
-            <tr><td align='center'>10:30 – 12:30</td><td>إعادة الترتيب والتنسيق بين الطابقين</td><td align='center'>العمال الـ 3</td><td align='center'>☐ تم</td></tr>
-            <tr style='background:#FFFBEB;'><td align='center'>12:30 – 13:30</td><td><b>إحضار الغداء</b> + استراحة (15–20 د)</td><td align='center'><b>{html.escape(lunch_duty)}</b></td><td align='center'>☐ تم</td></tr>
-            <tr style='background:#FFFBEB;'><td align='center'>بعد الغداء</td><td><b>تنظيف مكان الغداء</b> + تحضير التوصيل</td><td align='center'><b>{html.escape(lunch_duty)}</b></td><td align='center'>☐ تم</td></tr>
-            <tr><td align='center'>بعد العصر ← الإغلاق</td><td>خروج السلع والناقلين + تنظيف ختامي</td><td align='center'>العمال الـ 3</td><td align='center'>☐ تم</td></tr>
-          </tbody></table>
-          <h2>2. المناوبة الأسبوعية</h2>
-          <table><thead><tr><th>العامل</th><th>أيام الغداء والتنظيف</th></tr></thead><tbody>
-            <tr><td align='center'><b>{html.escape(w3[0])}</b></td><td align='center'>السبت + الثلاثاء</td></tr>
-            <tr><td align='center'><b>{html.escape(w3[1])}</b></td><td align='center'>الأحد + الأربعاء</td></tr>
-            <tr><td align='center'><b>{html.escape(w3[2])}</b></td><td align='center'>الإثنين + الخميس</td></tr>
-          </tbody></table>
-          <h2>3. الإمضاء</h2>
-          <table class='sig'><tr><td>مسؤول المخزن<br/><br/><br/>&nbsp;</td><td>الإدارة (الأدمن)<br/><br/><br/>&nbsp;</td></tr></table>
-        </body></html>
-        """
-
-    def _print_daily_program_a4(self) -> None:
-        workers = [b.text().replace("👤 ", "").strip() for b in self._worker_btns if b.text().strip()]
-        printers = [p.printerName() for p in QPrinterInfo.availablePrinters()]
-        a4_pref = next(
-            (pn for pn in printers if any(k in pn.lower() for k in ("brother", "hl-", "laser", "hp ", "canon", "epson", "samsung")) and "80c" not in pn.lower()),
-            QPrinterInfo.defaultPrinter().printerName(),
-        )
-        if not a4_pref:
-            QMessageBox.warning(self, "لا توجد طابعة", "لم يتم العثور على طابعة A4.")
-            return
-        pr = QPrinter(QPrinter.HighResolution)
-        pr.setPrinterName(a4_pref)
-        pr.setOutputFormat(QPrinter.NativeFormat)
-        doc = QTextDocument()
-        doc.setHtml(self.build_daily_program_html(workers))
-        doc.print_(pr)
-        QMessageBox.information(self, "تمت الطباعة", f"✅ طُبع برنامج اليوم على {a4_pref}")
+                it_d = QTableWidgetItem("✓ تم")
+                it_d.setTextAlignment(Qt.AlignCenter)
+                it_d.setForeground(QColor("#059669"))
+                it_d.setFont(QFont("Segoe UI", 10, QFont.Bold))
+                self.tbl.setItem(ri, 3, it_d)
