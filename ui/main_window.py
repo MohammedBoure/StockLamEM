@@ -478,6 +478,22 @@ class MainWindow(QMainWindow):
         self.button_texts[self.btn_admin_drivers_map] = "🛰️ تتبع الناقلين"
         nav_layout.addWidget(self.btn_admin_drivers_map)
 
+        # Quick Warehouse Task Slip button (1-click + voice + instant A4/Thermal print)
+        self.btn_warehouse_tasks = QPushButton("📋 مهام المخزن (🎤)")
+        self.btn_warehouse_tasks.setMinimumHeight(40)
+        self.btn_warehouse_tasks.setProperty("class", "nav_button")
+        self.btn_warehouse_tasks.setCursor(Qt.PointingHandCursor)
+        self.btn_warehouse_tasks.setToolTip("إرسال وطباعة بطاقة مهمة باسم عامل محدد (أزرار جاهزة + كتابة بالصوت Win+H)")
+        self.btn_warehouse_tasks.setStyleSheet(
+            "QPushButton { background:#FFFBEB; color:#92400E; border:1px solid #FCD34D; "
+            "border-radius:8px; font-weight:800; font-size:12px; padding:6px 10px; margin-top:4px; }"
+            "QPushButton:hover { background:#FEF3C7; }"
+        )
+        self.btn_warehouse_tasks.clicked.connect(self._open_warehouse_tasks)
+        self.btn_warehouse_tasks.setVisible(_cur_role in ("admin", "superadmin", "administrator", "manager"))
+        self.button_texts[self.btn_warehouse_tasks] = "📋 مهام المخزن"
+        nav_layout.addWidget(self.btn_warehouse_tasks)
+
         nav_layout.addStretch()
         nav_scroll.setWidget(nav_widget)
         sidebar_layout.addWidget(nav_scroll, 1)
@@ -499,6 +515,11 @@ class MainWindow(QMainWindow):
         from api.driver_portal import get_lan_ip
         url = f"http://{get_lan_ip()}:8787/admin/drivers-map"
         QDesktopServices.openUrl(QUrl(url))
+
+    def _open_warehouse_tasks(self):
+        from ui.widgets.appliance_desks.warehouse_task_dialog import WarehouseTaskDialog
+        dlg = WarehouseTaskDialog(data_manager=self.data_manager, parent=self)
+        dlg.exec()
 
     def retranslate_ui(self):
         """Met à jour dynamiquement la direction RTL/LTR et les textes de la fenêtre principale."""
