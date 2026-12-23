@@ -145,6 +145,37 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                 self.wfile.write(raw)
                 return
 
+            if path == "/admin/drivers-map":
+                from api.driver_portal import ADMIN_MAP_HTML
+                raw = ADMIN_MAP_HTML.encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
+            if path == "/api/admin/drivers-locations":
+                import os
+                from http.cookies import SimpleCookie
+                from api.driver_portal import list_active_driver_locations, verify_admin_session_token
+                secret = getattr(self.server, "_admin_map_secret", None) or os.getenv("STOCKLAM_SECRET_KEY", "")
+                ck_raw = self.headers.get("Cookie") or ""
+                ck = SimpleCookie()
+                try:
+                    ck.load(ck_raw)
+                except Exception:
+                    pass
+                tok = ck["stocklam_admin_map"].value if "stocklam_admin_map" in ck else ""
+                if not secret or not verify_admin_session_token(tok, secret):
+                    self._send_json(HTTPStatus.UNAUTHORIZED, {"success": False, "message": "مطلوب تسجيل دخول الأدمن"})
+                    return
+                if not self.data_manager or not getattr(self.data_manager, "db", None):
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "message": "Database unavailable"})
+                    return
+                self._send_json(HTTPStatus.OK, list_active_driver_locations(self.data_manager.db))
+                return
+
             if path == "/api/driver/routes":
                 from api.driver_portal import list_routes_for_driver
                 phone = (query.get("phone") or [""])[0]
@@ -387,9 +418,54 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
 
-        # 0b. Mobile Driver Dispatch Portal actions (claim / release / complete)
+        # 0c. Admin-only Driver GPS Map Login / Logout
+        if path == "/api/admin/map-login":
+            import os
+            import secrets
+            from api.driver_portal import make_admin_session_token
+            try:
+                body = self._read_body()
+            except Exception:
+                body = {}
+            u = str(body.get("username") or "").strip()
+            p = str(body.get("password") or "")
+            user_info = None
+            if self.data_manager:
+                try:
+                    user_info = authenticate_user(self.data_manager, u, p)
+                except Exception:
+                    user_info = None
+            role = str((user_info or {}).get("Role") or (user_info or {}).get("role") or "").lower()
+            if not user_info or role not in ("admin", "superadmin", "administrator"):
+                self._send_json(HTTPStatus.FORBIDDEN, {"success": False, "message": "هذا القسم مخصص للأدمن فقط — بيانات غير صحيحة"})
+                return
+            secret = getattr(self.server, "_admin_map_secret", None)
+            if not secret:
+                secret = os.getenv("STOCKLAM_SECRET_KEY") or secrets.token_hex(32)
+                setattr(self.server, "_admin_map_secret", secret)
+            tok = make_admin_session_token(u, secret)
+            payload = json.dumps({"success": True, "username": u}, ensure_ascii=False).encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Set-Cookie", f"stocklam_admin_map={tok}; HttpOnly; SameSite=Lax; Path=/")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
+        if path == "/api/admin/map-logout":
+            payload = json.dumps({"success": True}).encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Set-Cookie", "stocklam_admin_map=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
+        # 0b. Mobile Driver Dispatch Portal actions (claim / release / complete / location)
         if path.startswith("/api/driver/routes/"):
-            from api.driver_portal import claim_route_atomic, complete_route, release_route
+            from api.driver_portal import claim_route_atomic, complete_route, release_route, update_driver_location
             parts = [p for p in path.split("/") if p]
             if len(parts) == 5 and parts[3].isdigit():
                 rid = int(parts[3])
@@ -412,6 +488,17 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                     return
                 if act == "complete":
                     res = complete_route(db_obj, rid, body.get("driver_phone") or "")
+                    self._send_json(res.pop("status_code", 200), res)
+                    return
+                if act == "location":
+                    res = update_driver_location(
+                        db_obj,
+                        rid,
+                        body.get("driver_phone") or "",
+                        body.get("lat"),
+                        body.get("lng"),
+                        body.get("accuracy_m"),
+                    )
                     self._send_json(res.pop("status_code", 200), res)
                     return
 
