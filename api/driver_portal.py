@@ -392,6 +392,14 @@ async function loadRoutes(){
   }
 }
 
+function stopCheckKey(routeId, idx){ return `stocklam_stop_${routeId}_${idx}`; }
+function isStopDone(routeId, idx){ return localStorage.getItem(stopCheckKey(routeId, idx)) === '1'; }
+function toggleStopDone(routeId, idx, checked){
+  if(checked) localStorage.setItem(stopCheckKey(routeId, idx), '1');
+  else localStorage.removeItem(stopCheckKey(routeId, idx));
+  loadRoutes();
+}
+
 function renderMy(list){
   const el = document.getElementById('myRoutes');
   if(!list.length){
@@ -399,13 +407,27 @@ function renderMy(list){
     return;
   }
   el.innerHTML = list.map(r => {
-    const stopsHtml = (r.stops||[]).map((s,i)=>`
-      <div class="stop">
-        <b>${i+1}. ${s.order_number||''}</b> — ${s.zone||''}<br/>
+    const stopsArr = r.stops || [];
+    let doneCount = 0;
+    const stopsHtml = stopsArr.map((s,i)=>{
+      const done = isStopDone(r.route_id, i);
+      if(done) doneCount++;
+      return `
+      <div class="stop" style="${done ? 'background:#ECFDF5;border-color:#6EE7B7;' : ''}">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:800;color:${done ? '#065F46' : '#0F172A'};margin-bottom:4px;">
+          <input type="checkbox" ${done ? 'checked' : ''} onchange="toggleStopDone(${r.route_id},${i},this.checked)" style="width:20px;height:20px;margin:0;accent-color:#059669;"/>
+          <span>${done ? '✓ تم التسليم — ' : ''}${i+1}. ${s.order_number||''} — ${s.zone||''}</span>
+        </label>
         📍 ${s.address||'—'}<br/>
         👤 ${s.client_name||''} ${s.client_phone ? `<a class="tel" href="tel:${s.client_phone}">${s.client_phone}</a>`:''}<br/>
         💳 <b>${s.pay_label||''}</b>
-      </div>`).join('');
+      </div>`;
+    }).join('');
+    const allDone = stopsArr.length > 0 && doneCount >= stopsArr.length;
+    const btnDoneAttr = allDone ? '' : 'disabled style="margin-top:10px;opacity:.55;background:#94A3B8;cursor:not-allowed;"';
+    const btnDoneText = allDone
+      ? `✓ تأكيد إنهاء الجولة (${doneCount}/${stopsArr.length})`
+      : `🔒 أكمل تسليم المحطات أولاً (${doneCount}/${stopsArr.length})`;
     return `
       <div class="card mine">
         <div class="row">
@@ -417,7 +439,7 @@ function renderMy(list){
           ${r.cod_total_da>0 ? `<br/>💰 تحصيل PL: <b dir="ltr">${fmt(r.cod_total_da)}</b>`:''}
         </div>
         ${stopsHtml}
-        <button class="btn-primary" style="margin-top:10px;" onclick="doneRoute(${r.route_id})">✓ أنهيت الجولة</button>
+        <button class="btn-primary" ${btnDoneAttr} onclick="doneRoute(${r.route_id}, ${stopsArr.length})">${btnDoneText}</button>
         <button class="btn-sec" onclick="releaseRoute(${r.route_id})">↩ إلغاء الحجز وإعادتها للبقية</button>
       </div>`;
   }).join('');
@@ -453,6 +475,7 @@ async function claimRoute(id){
   loadRoutes();
 }
 async function releaseRoute(id){
+  if(!confirm('هل تريد حقاً إلغاء حجز هذه الجولة وإعادتها لباقي الناقلين؟')) return;
   const res = await fetch('/api/driver/routes/' + id + '/release', {
     method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({driver_phone: profile.phone})
@@ -461,12 +484,16 @@ async function releaseRoute(id){
   showToast(data.message || 'تم');
   loadRoutes();
 }
-async function doneRoute(id){
+async function doneRoute(id, totalStops){
+  if(!confirm('تأكيد نهائي: هل تم تسليم جميع الشحنات (' + (totalStops||'') + ') فعلياً واستلام مبالغ PL؟\nلا يمكن التراجع بعد إنهاء الجولة.')) return;
   const res = await fetch('/api/driver/routes/' + id + '/complete', {
     method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({driver_phone: profile.phone})
   });
   const data = await res.json();
+  if(data.success){
+    for(let i=0;i<(totalStops||0);i++){ localStorage.removeItem(stopCheckKey(id, i)); }
+  }
   showToast(data.message || 'تم');
   loadRoutes();
 }
