@@ -21,6 +21,59 @@ from typing import Any, Dict, List, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 
+def compute_ccp_key(ccp_account: str) -> Optional[str]:
+    """Compute the 2-digit Algérie Poste CCP check key (weighted sum from right starting at 4, mod 100)."""
+    digits = "".join(ch for ch in str(ccp_account or "") if ch.isdigit())
+    if not digits or len(digits) > 10:
+        return None
+    total = sum(int(ch) * (idx + 4) for idx, ch in enumerate(reversed(digits)))
+    return f"{total % 100:02d}"
+
+
+def compute_rip_from_ccp(ccp_account: str) -> Optional[str]:
+    """Generate the official 20-digit Algérie Poste RIP: 007 + 99999 + 10-digit CCP + 2-digit mod-97 key."""
+    digits = "".join(ch for ch in str(ccp_account or "") if ch.isdigit())
+    if not digits or len(digits) > 10:
+        return None
+    ccp_10 = digits.zfill(10)
+    base_18 = f"00799999{ccp_10}"
+    key_rip = 97 - (int(base_18 + "00") % 97)
+    return f"{base_18}{key_rip:02d}"
+
+
+def validate_ccp_account(ccp_account: str, ccp_key: str = "") -> Dict[str, Any]:
+    """Validate an Algérie Poste CCP account number and optional 2-digit key, returning RIP."""
+    digits = "".join(ch for ch in str(ccp_account or "") if ch.isdigit())
+    key_digits = "".join(ch for ch in str(ccp_key or "") if ch.isdigit())
+    if not digits:
+        return {"valid": False, "expected_key": None, "rip": None, "message": "أدخل رقم حساب CCP (أرقام فقط)"}
+    if len(digits) < 4 or len(digits) > 10:
+        return {"valid": False, "expected_key": None, "rip": None, "message": "رقم CCP يجب أن يكون بين 4 و10 أرقام"}
+    expected_key = compute_ccp_key(digits)
+    rip = compute_rip_from_ccp(digits)
+    if key_digits:
+        padded_key = key_digits.zfill(2) if len(key_digits) == 1 else key_digits
+        if padded_key == expected_key:
+            return {
+                "valid": True,
+                "expected_key": expected_key,
+                "rip": rip,
+                "message": f"✓ مفتاح CCP صحيح ({expected_key}) — RIP: {rip}",
+            }
+        return {
+            "valid": False,
+            "expected_key": expected_key,
+            "rip": rip,
+            "message": f"⚠ مفتاح غير مطابق! المتوقع: {expected_key} (أدخلت {padded_key})",
+        }
+    return {
+        "valid": True,
+        "expected_key": expected_key,
+        "rip": rip,
+        "message": f"المفتاح المقترح: {expected_key} — RIP: {rip}",
+    }
+
+
 def _add_months(base_date: date, months: int, due_day: int) -> date:
     """Add `months` to `base_date` and clamp day safely (e.g. Feb 28/29)."""
     year = base_date.year + (base_date.month - 1 + months) // 12
@@ -479,6 +532,147 @@ class InstallmentManager:
                 return cur.fetchall() or []
             finally:
                 cur.close()
+
+    def reconcile_ccp_results_rows(
+        self,
+        rows: List[Dict[str, Any]],
+        default_ref_prefix: str = "CCP-RET",
+    ) -> Dict[str, Any]:
+        """Reconcile an imported Algérie Poste CCP deduction result batch (CSV rows).
+
+        Expected flexible column keys (case-insensitive):
+          - Dossier_Number / dossier / numero_dossier
+          - CCP_Account / ccp
+          - Installment_No / installment / num_echeance
+          - Amount / Amount_Paid / montant / Amount_To_Deduct
+          - Status / statut / etat / result (OK/PAYE/PAID/ACCEPTE/نجاح vs REJET/REFUS/INSUFFISANT/مرفوض)
+          - Ref / CCP_Ref / reference / receipt
+          - Reason / motif / notes
+        """
+        self.ensure_schema()
+        paid_tokens = {"OK", "PAYE", "PAYÉ", "PAID", "SUCCESS", "ACCEPTE", "ACCEPTÉ", "EXECUTED", "VALIDE", "مدفوع", "مقبول", "نجاح"}
+        rej_tokens = {"REJET", "REJETE", "REJETÉ", "REFUS", "REFUSE", "INSUFFISANT", "ECHEC", "ÉCHEC", "FAILED", "REJECTED", "مرفوض", "رصيد", "فشل"}
+
+        summary: Dict[str, Any] = {
+            "matched_paid": 0,
+            "matched_rejected": 0,
+            "skipped_already_paid": 0,
+            "unmatched": 0,
+            "total_amount_paid": 0.0,
+            "details": [],
+        }
+
+        def _pick(d: Dict[str, Any], *keys: str) -> str:
+            low = {str(k or "").strip().lower().lstrip("\ufeff"): v for k, v in d.items()}
+            for k in keys:
+                val = low.get(k.lower())
+                if val is not None and str(val).strip() != "":
+                    return str(val).strip()
+            return ""
+
+        with self.db.get_db_connection() as conn:
+            cur = conn.cursor(dictionary=True)
+            try:
+                cur.execute(
+                    """
+                    SELECT i.Installment_ID, i.Dossier_ID, i.Installment_No, i.Due_Date,
+                           i.Amount_Due, i.Amount_Paid, i.Status, i.Notes,
+                           d.Dossier_Number, d.Client_Name, d.CCP_Account
+                    FROM Facilite_Installments i
+                    JOIN Facilite_Dossiers d ON d.Dossier_ID = i.Dossier_ID
+                    ORDER BY i.Due_Date ASC, i.Installment_No ASC
+                    """
+                )
+                all_insts = cur.fetchall() or []
+            finally:
+                cur.close()
+
+        for row in rows:
+            d_num = _pick(row, "dossier_number", "dossier", "numero_dossier", "رقم الملف")
+            ccp_raw = "".join(ch for ch in _pick(row, "ccp_account", "ccp", "حساب ccp") if ch.isdigit())
+            inst_no_s = _pick(row, "installment_no", "installment", "num_echeance", "القسط")
+            status_s = _pick(row, "status", "statut", "etat", "result", "الحالة", "النتيجة").upper()
+            amt_s = _pick(row, "amount_paid", "amount", "montant", "amount_to_deduct", "المبلغ").replace(",", ".").replace(" ", "")
+            ref_s = _pick(row, "ccp_ref", "ref", "reference", "receipt", "المرجع") or f"{default_ref_prefix}-{date.today().strftime('%Y%m')}"
+            reason_s = _pick(row, "reason", "motif", "notes", "السبب")
+
+            target = None
+            inst_no = int(inst_no_s) if inst_no_s.isdigit() else None
+            for cand in all_insts:
+                if d_num and str(cand.get("Dossier_Number") or "").upper() != d_num.upper():
+                    continue
+                if not d_num and ccp_raw:
+                    cand_ccp = "".join(ch for ch in str(cand.get("CCP_Account") or "") if ch.isdigit())
+                    if cand_ccp.lstrip("0") != ccp_raw.lstrip("0"):
+                        continue
+                if not d_num and not ccp_raw:
+                    continue
+                if inst_no is not None and int(cand.get("Installment_No") or 0) != inst_no:
+                    continue
+                if str(cand.get("Status") or "").upper() == "PAID" and inst_no is None:
+                    continue
+                target = cand
+                break
+
+            if not target:
+                summary["unmatched"] += 1
+                summary["details"].append(f"غير مطابق: {d_num or ccp_raw or '?'} (القسط {inst_no_s or '?'})")
+                continue
+
+            if str(target.get("Status") or "").upper() == "PAID":
+                summary["skipped_already_paid"] += 1
+                summary["details"].append(f"مدفوع مسبقاً: {target['Dossier_Number']} #{target['Installment_No']}")
+                continue
+
+            is_paid = any(tok in status_s for tok in paid_tokens)
+            is_rej = any(tok in status_s for tok in rej_tokens)
+            if not is_paid and not is_rej:
+                is_paid = bool(amt_s) and float(amt_s or 0) > 0
+
+            if is_paid:
+                due_rem = max(0.0, float(target.get("Amount_Due") or 0) - float(target.get("Amount_Paid") or 0))
+                try:
+                    pay_amt = float(amt_s) if amt_s else due_rem
+                except ValueError:
+                    pay_amt = due_rem
+                if pay_amt <= 0:
+                    pay_amt = due_rem
+                self.record_payment(
+                    int(target["Installment_ID"]),
+                    pay_amt,
+                    payment_method="CCP_PRELEVEMENT",
+                    ccp_ref=ref_s,
+                    notes=f"مطابقة تلقائية CCP ({status_s or 'OK'})",
+                )
+                target["Status"] = "PAID"
+                summary["matched_paid"] += 1
+                summary["total_amount_paid"] += pay_amt
+                summary["details"].append(
+                    f"✓ مدفوع: {target['Dossier_Number']} #{target['Installment_No']} ({target['Client_Name']}) — {pay_amt:,.0f} DA"
+                )
+            elif is_rej:
+                note_msg = f"[REJET CCP {date.today().isoformat()}] {reason_s or status_s or 'مرفوض'}"
+                existing_note = str(target.get("Notes") or "").strip()
+                new_note = f"{existing_note} | {note_msg}".strip(" |")
+                with self.db.get_db_connection() as conn:
+                    cur = conn.cursor()
+                    try:
+                        cur.execute(
+                            "UPDATE Facilite_Installments SET Notes = %s WHERE Installment_ID = %s",
+                            (new_note[:250], int(target["Installment_ID"])),
+                        )
+                        conn.commit()
+                    finally:
+                        cur.close()
+                summary["matched_rejected"] += 1
+                summary["details"].append(
+                    f"⚠ مرفوض: {target['Dossier_Number']} #{target['Installment_No']} ({target['Client_Name']}) — {reason_s or status_s}"
+                )
+            else:
+                summary["unmatched"] += 1
+                summary["details"].append(f"حالة غير معروفة: {target['Dossier_Number']} ({status_s or '-'})")
+
+        return summary
 
     def delete_dossier(self, dossier_id: int) -> None:
         self.ensure_schema()

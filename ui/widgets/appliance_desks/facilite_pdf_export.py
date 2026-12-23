@@ -18,6 +18,7 @@ from PySide6.QtGui import QDesktopServices, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import QFileDialog, QWidget
 
+from database.installment_manager import compute_rip_from_ccp
 from ui.formatting import format_money
 
 
@@ -204,3 +205,241 @@ def export_facilite_contract_pdf(
     if open_after and os.path.exists(output_path):
         QDesktopServices.openUrl(QUrl.fromLocalFile(output_path))
     return output_path
+
+
+def _write_html_pdf(doc_html: str, output_path: str, open_after: bool = True) -> str:
+    doc = QTextDocument()
+    doc.setHtml(doc_html)
+    printer = QPrinter(QPrinter.HighResolution)
+    printer.setOutputFormat(QPrinter.PdfFormat)
+    printer.setOutputFileName(output_path)
+    doc.print_(printer)
+    if open_after and os.path.exists(output_path):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(output_path))
+    return output_path
+
+
+def export_ccp_autorisation_pdf(
+    dossier: Dict[str, Any],
+    parent: QWidget | None = None,
+    output_path: str | None = None,
+    open_after: bool = True,
+) -> str | None:
+    """Export a 1-page Arabic RTL Algérie Poste monthly CCP deduction authorization PDF."""
+    d_num = str(dossier.get("Dossier_Number") or "FAC")
+    if not output_path:
+        output_path, _ = QFileDialog.getSaveFileName(
+            parent,
+            "حفظ وثيقة الترخيص بالاقتطاع CCP PDF",
+            f"Autorisation_CCP_{d_num}.pdf",
+            "PDF Files (*.pdf)",
+        )
+        if not output_path:
+            return None
+
+    cli_name = html.escape(str(dossier.get("Client_Name") or ""))
+    cli_phone = html.escape(str(dossier.get("Client_Phone") or ""))
+    cli_cni = html.escape(str(dossier.get("Client_CNI") or "—"))
+    cli_addr = html.escape(str(dossier.get("Client_Address") or "—"))
+    ccp_acc = html.escape(str(dossier.get("CCP_Account") or ""))
+    ccp_key = html.escape(str(dossier.get("CCP_Key") or ""))
+    ccp_full = f"\u2066{ccp_acc} / {ccp_key}\u2069" if ccp_key else f"\u2066{ccp_acc}\u2069"
+    rip = compute_rip_from_ccp(ccp_acc) or "—"
+    rip_ltr = f"<span dir='ltr'>\u2066{rip}\u2069</span>"
+    prod = html.escape(str(dossier.get("Product_Name") or ""))
+    months = int(dossier.get("Months_Count") or 0)
+    monthly = float(dossier.get("Monthly_Installment") or 0.0)
+    total_rem = float(dossier.get("Remaining_Principal") or 0.0)
+    due_day = int(dossier.get("Due_Day") or 25)
+    start_dt = str(dossier.get("Start_Date") or "")[:10]
+    today_s = f"\u2066{datetime.now().strftime('%Y-%m-%d')}\u2069"
+
+    doc_html = f"""
+    <html dir='rtl' lang='ar'>
+    <head>
+      <meta charset='utf-8'/>
+      <style>
+        body {{ font-family: 'Segoe UI', Tahoma, Arial; color: #0F172A; font-size: 10.5pt; line-height: 1.55; }}
+        h1 {{ color: #0F766E; font-size: 15.5pt; margin: 0 0 2px 0; text-align: center; }}
+        .sub {{ text-align: center; color: #475569; font-size: 9.5pt; margin-bottom: 14px; }}
+        h2 {{ color: #0F766E; font-size: 11pt; margin: 12px 0 4px 0; border-bottom: 1.5px solid #0D9488; padding-bottom: 2px; }}
+        table {{ width: 100%; border-collapse: collapse; margin-top: 6px; }}
+        td {{ border: 1px solid #CBD5E1; padding: 6px 8px; font-size: 10pt; }}
+        .box {{ background: #F0FDFA; border: 1.5px solid #0D9488; padding: 10px; margin: 12px 0; font-size: 10pt; }}
+        .sig td {{ width: 50%; text-align: center; vertical-align: top; font-weight: bold; }}
+      </style>
+    </head>
+    <body>
+      <h1>ترخيص بالاقتطاع الشهري من الحساب البريدي الجاري (CCP)</h1>
+      <div class='sub'>Autorisation de Prélèvement Mensuel — رقم الملف: {html.escape(d_num)} • التاريخ: {today_s}</div>
+
+      <h2>1. هوية صاحب الحساب (الزبون)</h2>
+      <table>
+        <tr>
+          <td><b>الاسم واللقب:</b> {cli_name}</td>
+          <td><b>رقم بطاقة التعريف (CNI):</b> {cli_cni}</td>
+        </tr>
+        <tr>
+          <td><b>الهاتف:</b> {cli_phone}</td>
+          <td><b>العنوان:</b> {cli_addr}</td>
+        </tr>
+        <tr>
+          <td><b>رقم الحساب البريدي (CCP):</b> {ccp_full}</td>
+          <td><b>رقم الـ RIP (20 رقماً):</b> {rip_ltr}</td>
+        </tr>
+      </table>
+
+      <h2>2. تفاصيل الاقتطاع المرخّص به</h2>
+      <table>
+        <tr>
+          <td colspan='2'><b>السلعة / العقد المرتبط:</b> {prod} (ملف {html.escape(d_num)})</td>
+        </tr>
+        <tr>
+          <td><b>المبلغ الشهري الثابت:</b> {_money_ltr(monthly)}</td>
+          <td><b>عدد الأقساط:</b> {months} شهر</td>
+        </tr>
+        <tr>
+          <td><b>المبلغ الإجمالي المقسّط:</b> {_money_ltr(total_rem)}</td>
+          <td><b>يوم الاقتطاع وتاريخ البداية:</b> يوم {due_day} ابتداءً من <span dir='ltr'>\u2066{html.escape(start_dt)}\u2069</span></td>
+        </tr>
+      </table>
+
+      <div class='box'>
+        أنا الممضي أسفله، <b>{cli_name}</b>، صاحب الحساب البريدي الجاري المبيّن أعلاه،
+        أرخّص بموجب هذه الوثيقة وبكامل إرادتي لمؤسسة <b>بريد الجزائر</b> وللمحل التجاري المتعاقد
+        باقتطاع مبلغ شهري ثابت قدره <b>{_money_ltr(monthly)}</b> لمدة <b>{months} شهراً</b> متتالياً،
+        وذلك تسديداً لمستحقات عقد البيع بالتقسيط رقم <b>{html.escape(d_num)}</b>.<br/>
+        كما ألتزم بتوفير الرصيد الكافي في حسابي بتاريخ الاستحقاق، ولا يسري هذا الترخيص إلا على المبلغ والمدة المذكورين أعلاه.
+      </div>
+
+      <h2>3. الإمضاء والمصادقة</h2>
+      <table class='sig'>
+        <tr>
+          <td>إمضاء وختم البائع (المحل)<br/><br/><br/><br/>&nbsp;</td>
+          <td>إمضاء صاحب الحساب وبصمته (قرئ وصودق عليه)<br/><br/><br/><br/>&nbsp;</td>
+        </tr>
+      </table>
+    </body>
+    </html>
+    """
+    return _write_html_pdf(doc_html, output_path, open_after=open_after)
+
+
+def export_mise_en_demeure_pdf(
+    dossier: Dict[str, Any],
+    overdue_installments: List[Dict[str, Any]],
+    parent: QWidget | None = None,
+    output_path: str | None = None,
+    open_after: bool = True,
+) -> str | None:
+    """Export a 1-page Arabic RTL formal overdue notice (إعذار رسمي بالتسديد — Mise en demeure)."""
+    d_num = str(dossier.get("Dossier_Number") or "FAC")
+    if not output_path:
+        output_path, _ = QFileDialog.getSaveFileName(
+            parent,
+            "حفظ الإعذار الرسمي PDF",
+            f"Mise_En_Demeure_{d_num}.pdf",
+            "PDF Files (*.pdf)",
+        )
+        if not output_path:
+            return None
+
+    cli_name = html.escape(str(dossier.get("Client_Name") or ""))
+    cli_phone = html.escape(str(dossier.get("Client_Phone") or ""))
+    cli_cni = html.escape(str(dossier.get("Client_CNI") or "—"))
+    cli_addr = html.escape(str(dossier.get("Client_Address") or "—"))
+    g_name = html.escape(str(dossier.get("Guarantor_Name") or "—"))
+    today_s = f"\u2066{datetime.now().strftime('%Y-%m-%d')}\u2069"
+
+    rows_html = []
+    total_due = 0.0
+    for inst in overdue_installments:
+        no = int(inst.get("Installment_No") or 0)
+        due = str(inst.get("Due_Date") or "")[:10]
+        rem = max(0.0, float(inst.get("Amount_Due") or 0.0) - float(inst.get("Amount_Paid") or 0.0))
+        days_late = int(inst.get("Days_Late") or 0)
+        total_due += rem
+        note = html.escape(str(inst.get("Notes") or "—"))
+        rows_html.append(
+            f"<tr>"
+            f"<td align='center'><b>{no}</b></td>"
+            f"<td align='center'><span dir='ltr'>\u2066{html.escape(due)}\u2069</span></td>"
+            f"<td align='center'>{_money_ltr(rem)}</td>"
+            f"<td align='center' style='color:#DC2626;'><b>{days_late} يوم</b></td>"
+            f"<td align='center'>{note}</td>"
+            f"</tr>"
+        )
+
+    doc_html = f"""
+    <html dir='rtl' lang='ar'>
+    <head>
+      <meta charset='utf-8'/>
+      <style>
+        body {{ font-family: 'Segoe UI', Tahoma, Arial; color: #0F172A; font-size: 10pt; line-height: 1.5; }}
+        h1 {{ color: #B91C1C; font-size: 16pt; margin: 0 0 2px 0; text-align: center; }}
+        .sub {{ text-align: center; color: #475569; font-size: 9.5pt; margin-bottom: 12px; }}
+        h2 {{ color: #991B1B; font-size: 11pt; margin: 10px 0 4px 0; border-bottom: 1.5px solid #DC2626; padding-bottom: 2px; }}
+        table {{ width: 100%; border-collapse: collapse; margin-top: 6px; }}
+        th {{ background: #FEF2F2; color: #991B1B; border: 1px solid #FCA5A5; padding: 5px; font-size: 9.5pt; }}
+        td {{ border: 1px solid #CBD5E1; padding: 5px; font-size: 9.5pt; }}
+        .alert {{ background: #FEF2F2; border: 1.5px solid #DC2626; color: #7F1D1D; padding: 10px; margin: 12px 0; font-size: 10pt; }}
+        .sig td {{ width: 50%; text-align: center; vertical-align: top; font-weight: bold; }}
+      </style>
+    </head>
+    <body>
+      <h1>إعذار رسمي بالتسديد (Mise en demeure)</h1>
+      <div class='sub'>عقد البيع بالتقسيط رقم: {html.escape(d_num)} • حرر بتاريخ: {today_s}</div>
+
+      <h2>1. موجّه إلى</h2>
+      <table>
+        <tr>
+          <td><b>السيد(ة):</b> {cli_name}</td>
+          <td><b>الهاتف:</b> {cli_phone}</td>
+        </tr>
+        <tr>
+          <td><b>رقم بطاقة التعريف (CNI):</b> {cli_cni}</td>
+          <td><b>العنوان:</b> {cli_addr}</td>
+        </tr>
+        <tr>
+          <td colspan='2'><b>نسخة إعلام للكفيل / الضامن:</b> {g_name}</td>
+        </tr>
+      </table>
+
+      <h2>2. كشف الأقساط المتأخرة والمستحقة فوراً</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>القسط</th>
+            <th>تاريخ الاستحقاق</th>
+            <th>المبلغ المتأخر</th>
+            <th>مدة التأخير</th>
+            <th>ملاحظة / سبب الرفض</th>
+          </tr>
+        </thead>
+        <tbody>
+          {''.join(rows_html)}
+          <tr style='background:#FEE2E2;'>
+            <td colspan='2' align='center'><b>إجمالي المبلغ المطلوب فوراً</b></td>
+            <td colspan='3' align='center'><b>{_money_ltr(total_due)}</b></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class='alert'>
+        بناءً على عقد البيع بالتقسيط وإقرار بالدين الموقع بيننا تحت رقم <b>{html.escape(d_num)}</b>،
+        ونظراً لتخلفكم عن تسديد الأقساط المبيّنة في الجدول أعلاه رغم حلول آجالها،
+        فإننا نوجه لكم هذا <b>الإعذار الرسمي الودي</b> لتسوية المبلغ المستحق وقدره <b>{_money_ltr(total_due)}</b>
+        في أجل أقصاه <b>ثمانية (08) أيام</b> من تاريخ استلامه، وذلك تفادياً لاتخاذ الإجراءات القانونية اللازمة لاستيفاء الدين.
+      </div>
+
+      <h2>3. الإشعار والاستلام</h2>
+      <table class='sig'>
+        <tr>
+          <td>ختم وإمضاء الدائن (المحل)<br/><br/><br/><br/>&nbsp;</td>
+          <td>إمضاء المستلم وتاريخ الاستلام<br/><br/><br/><br/>&nbsp;</td>
+        </tr>
+      </table>
+    </body>
+    </html>
+    """
+    return _write_html_pdf(doc_html, output_path, open_after=open_after)

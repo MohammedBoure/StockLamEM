@@ -51,7 +51,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from database.installment_manager import InstallmentManager, calculate_installment_plan
+from database.installment_manager import (
+    InstallmentManager,
+    calculate_installment_plan,
+    validate_ccp_account,
+)
 from ui.formatting import format_money
 from ui.theme_tokens import (
     BRAND_TEAL,
@@ -67,7 +71,11 @@ from ui.theme_tokens import (
     TEXT_PRIMARY,
     fit_dialog_to_screen,
 )
-from ui.widgets.appliance_desks.facilite_pdf_export import export_facilite_contract_pdf
+from ui.widgets.appliance_desks.facilite_pdf_export import (
+    export_ccp_autorisation_pdf,
+    export_facilite_contract_pdf,
+    export_mise_en_demeure_pdf,
+)
 
 
 class NewFaciliteDossierDialog(QDialog):
@@ -171,9 +179,23 @@ class NewFaciliteDossierDialog(QDialog):
         ccp_row = QHBoxLayout()
         self.txt_ccp = QLineEdit(); self.txt_ccp.setStyleSheet(INPUT_QSS); self.txt_ccp.setPlaceholderText("رقم حساب CCP")
         self.txt_ccp_key = QLineEdit(); self.txt_ccp_key.setStyleSheet(INPUT_QSS); self.txt_ccp_key.setFixedWidth(72); self.txt_ccp_key.setPlaceholderText("Clé")
+        self.btn_auto_key = QPushButton("حساب")
+        self.btn_auto_key.setFixedHeight(32)
+        self.btn_auto_key.setCursor(Qt.PointingHandCursor)
+        self.btn_auto_key.setToolTip("حساب مفتاح الـ CCP وتوليد الـ RIP آلياً")
+        self.btn_auto_key.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_auto_key.clicked.connect(self._auto_fill_ccp_key)
         ccp_row.addWidget(self.txt_ccp, 1)
         ccp_row.addWidget(self.txt_ccp_key)
+        ccp_row.addWidget(self.btn_auto_key)
         f_cli.addRow("حساب CCP:", ccp_row)
+
+        self.lbl_ccp_status = QLabel("أدخل رقم حساب CCP للتحقق من المفتاح وتوليد RIP تلقائياً")
+        self.lbl_ccp_status.setWordWrap(True)
+        self.lbl_ccp_status.setStyleSheet(f"font-size:11px; font-weight:700; color:{TEXT_MUTED};")
+        f_cli.addRow("", self.lbl_ccp_status)
+        self.txt_ccp.textChanged.connect(self._validate_ccp_live)
+        self.txt_ccp_key.textChanged.connect(self._validate_ccp_live)
 
         self.txt_employer = QLineEdit(); self.txt_employer.setStyleSheet(INPUT_QSS); self.txt_employer.setPlaceholderText("مثال: تربية / صحة / متقاعد / خاص")
         self.spn_income = QDoubleSpinBox(); self.spn_income.setRange(0, 5000000); self.spn_income.setSingleStep(5000); self.spn_income.setSuffix(" DA"); self.spn_income.setStyleSheet(INPUT_QSS)
@@ -341,6 +363,28 @@ class NewFaciliteDossierDialog(QDialog):
             self.lbl_sum_risk.setText(f"أدخل الدخل الشهري لفحص قاعدة الأمان 30%{tip}")
             self.lbl_sum_risk.setStyleSheet("color:#475569; font-size:11.5px; font-weight:700;")
 
+    def _validate_ccp_live(self) -> None:
+        acc = self.txt_ccp.text().strip()
+        key = self.txt_ccp_key.text().strip()
+        if not acc:
+            self.lbl_ccp_status.setText("أدخل رقم حساب CCP للتحقق من المفتاح وتوليد RIP تلقائياً")
+            self.lbl_ccp_status.setStyleSheet(f"font-size:11px; font-weight:700; color:{TEXT_MUTED};")
+            return
+        res = validate_ccp_account(acc, key)
+        self.lbl_ccp_status.setText(res["message"])
+        if res["valid"] and key:
+            self.lbl_ccp_status.setStyleSheet("font-size:11px; font-weight:800; color:#059669;")
+        elif res["valid"]:
+            self.lbl_ccp_status.setStyleSheet("font-size:11px; font-weight:700; color:#0F766E;")
+        else:
+            self.lbl_ccp_status.setStyleSheet("font-size:11px; font-weight:800; color:#DC2626;")
+
+    def _auto_fill_ccp_key(self) -> None:
+        res = validate_ccp_account(self.txt_ccp.text().strip(), "")
+        if res.get("expected_key"):
+            self.txt_ccp_key.setText(res["expected_key"])
+        self._validate_ccp_live()
+
     def _on_save(self) -> None:
         cli_name = self.txt_cli_name.text().strip()
         prod_name = self.txt_prod_name.text().strip()
@@ -350,6 +394,20 @@ class NewFaciliteDossierDialog(QDialog):
         if not prod_name:
             QMessageBox.warning(self, "بيانات ناقصة", "يرجى اختيار أو كتابة اسم المنتج.")
             return
+        ccp_acc = self.txt_ccp.text().strip()
+        ccp_key = self.txt_ccp_key.text().strip()
+        if ccp_acc:
+            ccp_check = validate_ccp_account(ccp_acc, ccp_key)
+            if not ccp_check["valid"]:
+                ans = QMessageBox.warning(
+                    self,
+                    "تنبيه مفتاح CCP / RIP",
+                    f"{ccp_check['message']}\n\nهل تريد المتابعة رغم ذلك؟",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if ans != QMessageBox.Yes:
+                    return
         c = self.cmb_client.currentData()
         p = self.cmb_product.currentData()
         data = {
@@ -452,6 +510,14 @@ class FaciliteDeskWidget(QWidget):
             self._fgroup.addButton(b)
             tb.addWidget(b)
 
+        btn_reconcile = QPushButton("📥 مطابقة كشف CCP")
+        btn_reconcile.setFixedHeight(34)
+        btn_reconcile.setCursor(Qt.PointingHandCursor)
+        btn_reconcile.setToolTip("استيراد ملف النتائج الراجع من بريد الجزائر (CSV) ومطابقة الأقساط المدفوعة والمرفوضة تلقائياً")
+        btn_reconcile.setStyleSheet(SLATE_OUTLINE_QSS)
+        btn_reconcile.clicked.connect(self._import_ccp_reconciliation_csv)
+        tb.addWidget(btn_reconcile)
+
         btn_csv = QPushButton("📤 دفعة اقتطاع CCP")
         btn_csv.setFixedHeight(34)
         btn_csv.setCursor(Qt.PointingHandCursor)
@@ -527,6 +593,28 @@ class FaciliteDeskWidget(QWidget):
         )
         self.btn_wa_remind.clicked.connect(self._send_whatsapp_reminder)
         dh.addWidget(self.btn_wa_remind)
+
+        self.btn_auth_pdf = QPushButton("📄 ترخيص اقتطاع CCP")
+        self.btn_auth_pdf.setFixedHeight(32)
+        self.btn_auth_pdf.setEnabled(False)
+        self.btn_auth_pdf.setCursor(Qt.PointingHandCursor)
+        self.btn_auth_pdf.setToolTip("طباعة وثيقة الترخيص بالاقتطاع الشهري من CCP مع رقم RIP")
+        self.btn_auth_pdf.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_auth_pdf.clicked.connect(self._export_autorisation_pdf)
+        dh.addWidget(self.btn_auth_pdf)
+
+        self.btn_notice_pdf = QPushButton("⚠️ إعذار متأخر PDF")
+        self.btn_notice_pdf.setFixedHeight(32)
+        self.btn_notice_pdf.setEnabled(False)
+        self.btn_notice_pdf.setCursor(Qt.PointingHandCursor)
+        self.btn_notice_pdf.setToolTip("طباعة إعذار رسمي بالتسديد للأقساط المتأخرة (Mise en demeure)")
+        self.btn_notice_pdf.setStyleSheet(
+            "QPushButton { background:#FEF2F2; color:#991B1B; border:1px solid #FCA5A5; "
+            "border-radius:7px; padding:0 10px; font-weight:800; font-size:11.5px; }"
+            "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#E2E8F0; }"
+        )
+        self.btn_notice_pdf.clicked.connect(self._export_mise_en_demeure_pdf)
+        dh.addWidget(self.btn_notice_pdf)
 
         self.btn_pdf = QPushButton("🖨️ عقد وجدول الأقساط PDF")
         self.btn_pdf.setFixedHeight(32)
@@ -679,6 +767,8 @@ class FaciliteDeskWidget(QWidget):
             self.tbl_inst.setRowCount(0)
             self.lbl_det_title.setText("لا توجد ملفات تقسيط حالياً — اضغط «➕ ملف تقسيط جديد» للبدء.")
             self.btn_pdf.setEnabled(False)
+            self.btn_auth_pdf.setEnabled(False)
+            self.btn_notice_pdf.setEnabled(False)
             self.btn_wa_remind.setEnabled(False)
 
     def _on_dossier_selected(self) -> None:
@@ -691,10 +781,16 @@ class FaciliteDeskWidget(QWidget):
         self._selected_dossier = d
         oid = int(d["Dossier_ID"])
         self._selected_installments = self.manager.get_installments(oid) or []
+        has_overdue = any(
+            str(i.get("Effective_Status") or "").upper() == "OVERDUE"
+            for i in self._selected_installments
+        )
         self.lbl_det_title.setText(
             f"جدول أقساط الملف {d['Dossier_Number']} — {d['Client_Name']} ({d['Product_Name']})"
         )
         self.btn_pdf.setEnabled(True)
+        self.btn_auth_pdf.setEnabled(True)
+        self.btn_notice_pdf.setEnabled(has_overdue)
         self.btn_wa_remind.setEnabled(True)
         self._render_installments()
 
@@ -806,6 +902,73 @@ class FaciliteDeskWidget(QWidget):
             self._selected_installments,
             parent=self,
             open_after=True,
+        )
+
+    def _export_autorisation_pdf(self) -> None:
+        if not self._selected_dossier:
+            return
+        export_ccp_autorisation_pdf(
+            self._selected_dossier,
+            parent=self,
+            open_after=True,
+        )
+
+    def _export_mise_en_demeure_pdf(self) -> None:
+        if not self._selected_dossier:
+            return
+        overdue = [
+            i for i in self._selected_installments
+            if str(i.get("Effective_Status") or "").upper() == "OVERDUE"
+        ]
+        if not overdue:
+            QMessageBox.information(self, "لا توجد متأخرات", "هذا الملف لا يحتوي على أقساط متأخرة حالياً.")
+            return
+        export_mise_en_demeure_pdf(
+            self._selected_dossier,
+            overdue,
+            parent=self,
+            open_after=True,
+        )
+
+    def _import_ccp_reconciliation_csv(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "استيراد كشف نتائج اقتطاع بريد الجزائر (CSV)",
+            "",
+            "CSV Files (*.csv *.txt);;All Files (*.*)",
+        )
+        if not path:
+            return
+        content = ""
+        for enc in ("utf-8-sig", "utf-8", "cp1256", "latin-1"):
+            try:
+                with open(path, "r", encoding=enc) as f:
+                    content = f.read()
+                break
+            except UnicodeDecodeError:
+                continue
+        if not content.strip():
+            QMessageBox.warning(self, "ملف فارغ", "تعذر قراءة بيانات من الملف المحدد.")
+            return
+        sample = content.splitlines()[0]
+        delim = ";" if sample.count(";") >= sample.count(",") else ","
+        rows = list(csv.DictReader(content.splitlines(), delimiter=delim))
+        if not rows:
+            QMessageBox.warning(self, "ملف غير صالح", "لم يتم العثور على أسطر صالحة للمطابقة.")
+            return
+        summary = self.manager.reconcile_ccp_results_rows(rows)
+        self.refresh_data()
+        preview = "\n".join(summary["details"][:12])
+        if len(summary["details"]) > 12:
+            preview += f"\n... و{len(summary['details']) - 12} سطر آخر"
+        QMessageBox.information(
+            self,
+            "تقرير المطابقة التلقائية CCP",
+            f"✅ أقساط مدفوعة ومطابقة: {summary['matched_paid']} ({format_money(summary['total_amount_paid'])} DA)\n"
+            f"⚠ أقساط مرفوضة مسجّلة: {summary['matched_rejected']}\n"
+            f"⏭ مدفوعة مسبقاً: {summary['skipped_already_paid']}\n"
+            f"❓ غير مطابقة: {summary['unmatched']}\n\n"
+            f"{preview}",
         )
 
     def _send_whatsapp_reminder(self) -> None:
