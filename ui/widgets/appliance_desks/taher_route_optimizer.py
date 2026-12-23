@@ -98,11 +98,13 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "stops": [
             (1, "حي جيمار (الشقفة)", ["djimmar", "djimar", "جيمار", "حي جيمار"]),
             (2, "الشقفة (وسط المدينة)", ["chekfa", "الشقفة", "شقفة"]),
-            (3, "القنار نوشفي / برج الطهر", ["kennar", "القنار", "nouchfi", "نوشفي", "bordj t'har", "برج الطهر", "bouraoui", "بوراوي"]),
-            (4, "سيدي عبد العزيز", ["sidi abdelaziz", "سيدي عبد العزيز"]),
-            (5, "الجناح", ["el djenah", "djenah", "djennah", "الجناح", "جناح", "دجناح"]),
-            (6, "الجمعة بني حبيبي", ["djemaa beni habibi", "beni habibi", "الجمعة بني حبيبي", "جمعة بني حبيبي", "بني حبيبي"]),
-            (7, "خيري واد عجول", ["kheiri", "خيري", "oued adjoul", "واد عجول"]),
+            (3, "القنار نوشفي / برج الطهر", ["kennar", "القنار", "nouchfi", "نوشفي", "bordj t'har", "bordj tahar", "برج الطهر"]),
+            (4, "بوراوي بلهادف", ["bouraoui belhadef", "bouraoui", "belhadef", "بوراوي بلهادف", "بوراوي"]),
+            (5, "بوسيف أولاد عسكر", ["boussif", "ouled askeur", "ouled asker", "بوسيف أولاد عسكر", "بوسيف", "أولاد عسكر"]),
+            (6, "سيدي عبد العزيز", ["sidi abdelaziz", "سيدي عبد العزيز"]),
+            (7, "الجناح", ["el djenah", "djenah", "djennah", "الجناح", "جناح", "دجناح"]),
+            (8, "الجمعة بني حبيبي", ["djemaa beni habibi", "beni habibi", "الجمعة بني حبيبي", "جمعة بني حبيبي", "بني حبيبي"]),
+            (9, "خيري واد عجول", ["kheiri", "خيري", "oued adjoul", "واد عجول"]),
         ],
     },
     "SE_ELMILIA": {
@@ -115,8 +117,10 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "default_client_fee": 1500,
         "stops": [
             (1, "العنصر / السطارة", ["el ancer", "العنصر", "لانصر", "lancer", "l'ancer", "settara", "السطارة"]),
-            (2, "الميلية", ["el milia", "الميلية", "ouled yahia", "أولاد يحيى"]),
-            (3, "سيدي معروف / أولاد رابح", ["sidi maarouf", "سيدي معروف", "ouled rabah", "أولاد رابح"]),
+            (2, "غبالة", ["ghebala", "غبالة"]),
+            (3, "أولاد يحيى خدروش", ["ouled yahia khadrouche", "ouled yahia", "أولاد يحيى خدروش", "أولاد يحيى"]),
+            (4, "الميلية", ["el milia", "الميلية"]),
+            (5, "سيدي معروف / أولاد رابح", ["sidi maarouf", "سيدي معروف", "ouled rabah", "أولاد رابح"]),
         ],
     },
 }
@@ -143,6 +147,8 @@ ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
     "حي جيمار (الشقفة)": (900, 700),
     "الشقفة (وسط المدينة)": (900, 700),
     "القنار نوشفي / برج الطهر": (1200, 800),
+    "بوراوي بلهادف": (1400, 900),
+    "بوسيف أولاد عسكر": (2000, 1200),
     "سيدي عبد العزيز": (1500, 1000),
     "الجناح": (1700, 1100),
     "الجمعة بني حبيبي": (1800, 1100),
@@ -151,6 +157,8 @@ ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
     "الشحنة": (1500, 1000),
     "وجانة / الشحنة": (1500, 1000),
     "العنصر / السطارة": (2200, 1300),
+    "غبالة": (2600, 1400),
+    "أولاد يحيى خدروش": (2800, 1500),
     "الميلية": (3000, 1500),
     "سيدي معروف / أولاد رابح": (3500, 1800),
 }
@@ -368,13 +376,13 @@ def _finalize_trip(
                 )
         else:
             default_driver_cost = max_stop_driver
-            driver_formula = f"أوتوماتيكي: كُورس المحطة {max_stop_driver:,} DA".replace(",", " ")
+            driver_formula = f"أوتوماتيكي: تعريفة المسار {max_stop_driver:,} DA".replace(",", " ")
     else:
         default_driver_cost = max_stop_driver + (extra_stops * EXTRA_STOP_BONUS_DA)
         driver_formula = (
             f"أوتوماتيكي: أبعد محطة {max_stop_driver:,} + {extra_stops} محطة إضافية × {EXTRA_STOP_BONUS_DA} = {default_driver_cost:,} DA".replace(",", " ")
             if extra_stops > 0
-            else f"أوتوماتيكي: كُورس المحطة {max_stop_driver:,} DA".replace(",", " ")
+            else f"أوتوماتيكي: تعريفة المسار {max_stop_driver:,} DA".replace(",", " ")
         )
     default_client_fee = (
         int(round(client_fees_total / client_paid_count))

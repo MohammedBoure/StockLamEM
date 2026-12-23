@@ -36,7 +36,7 @@ def ensure_driver_portal_schema(db: Any) -> None:
                     Corridor_Label VARCHAR(180) NOT NULL,
                     Period_Label VARCHAR(60) DEFAULT 'كل اليوم',
                     Stops_Count INT DEFAULT 1,
-                    Load_Type VARCHAR(80) DEFAULT 'حمولة خفيفة (هاربين)',
+                    Load_Type VARCHAR(80) DEFAULT 'شحنة خفيفة — توصيل سريع',
                     Driver_Fee_DA INT DEFAULT 0,
                     COD_Total_DA DECIMAL(12,2) DEFAULT 0.00,
                     Private_Stops_JSON TEXT,
@@ -98,7 +98,7 @@ def publish_route_to_board(
                     str(corridor_label or "")[:180],
                     str(period_label or "كل اليوم")[:60],
                     max(1, int(stops_count or 1)),
-                    str(load_type or "حمولة خفيفة (هاربين)")[:80],
+                    str(load_type or "شحنة خفيفة — توصيل سريع")[:80],
                     max(0, int(driver_fee_da or 0)),
                     max(0.0, float(cod_total_da or 0.0)),
                     payload_json,
@@ -287,7 +287,7 @@ DRIVER_PORTAL_HTML = r"""<!doctype html>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"/>
 <meta name="theme-color" content="#0F766E"/>
-<title>بوابة سائقي الهاربين — StockLam</title>
+<title>بوابة الناقلين المعتمدين — StockLam</title>
 <style>
   *{box-sizing:border-box;font-family:'Segoe UI',Tahoma,Arial,sans-serif;}
   body{margin:0;background:#F1F5F9;color:#0F172A;padding-bottom:40px;}
@@ -316,7 +316,7 @@ DRIVER_PORTAL_HTML = r"""<!doctype html>
 </head>
 <body>
 <header>
-  <h1>🚚 بوابة سائقي الهاربين</h1>
+  <h1>🚚 بوابة الناقلين المعتمدين</h1>
   <p>اضغط «أقبل الجولة» لحجزها فوراً — تتحدث القائمة تلقائياً كل 10 ثوانٍ</p>
 </header>
 <div class="wrap">

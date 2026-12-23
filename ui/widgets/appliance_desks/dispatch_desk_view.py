@@ -231,7 +231,7 @@ class DispatchDeskWidget(QWidget):
         self.btn_route_planner.setCursor(Qt.PointingHandCursor)
         self.btn_route_planner.setFixedHeight(30)
         self.btn_route_planner.setToolTip(
-            "اقتراح أفضل جولات الهاربين من الطاهير (وسط المدينة) حسب المحور والأولوية"
+            "اقتراح أفضل جولات الناقلين والتوصيل من الطاهير (وسط المدينة) حسب المحور والأولوية"
             if is_rtl()
             else "Optimiser les tournées Harbin depuis Taher (centre-ville)"
         )
@@ -476,7 +476,7 @@ class DispatchDeskWidget(QWidget):
         if hasattr(self, "btn_route_planner"):
             self.btn_route_planner.setText("🗺️ جولات السائقين" if is_rtl() else "🗺️ Tournées")
             self.btn_route_planner.setToolTip(
-                "اقتراح أفضل جولات الهاربين من الطاهير (وسط المدينة) حسب المحور والأولوية"
+                "اقتراح أفضل جولات الناقلين والتوصيل من الطاهير (وسط المدينة) حسب المحور والأولوية"
                 if is_rtl()
                 else "Optimiser les tournées Harbin depuis Taher (centre-ville)"
             )

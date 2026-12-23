@@ -62,7 +62,7 @@ class RoutePlannerDialog(QDialog):
         self.any_assigned = False
 
         self.setObjectName("RoutePlannerDialog")
-        self.setWindowTitle("تنظيم جولات الهاربين — الانطلاق من الطاهير (وسط المدينة)")
+        self.setWindowTitle("تنظيم جولات الناقلين والتوصيل — الانطلاق من الطاهير (وسط المدينة)")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.setMinimumSize(880, 540)
         try:
@@ -103,12 +103,12 @@ class RoutePlannerDialog(QDialog):
         h_lay.setContentsMargins(12, 8, 12, 8)
         h_lay.setSpacing(10)
 
-        lbl_title = QLabel("🚚 تنظيم جولات الهاربين  •  الطاهير (وسط المدينة)")
+        lbl_title = QLabel("🚚 تنظيم جولات الناقلين والتوصيل  •  الطاهير (وسط المدينة)")
         lbl_title.setWordWrap(True)
         lbl_title.setStyleSheet("font-size:14.5px; font-weight:900; color:#0F766E; border:none;")
         h_lay.addWidget(lbl_title, 1)
 
-        lbl_cap = QLabel("سعة الهاربين :")
+        lbl_cap = QLabel("سعة المركبة :")
         lbl_cap.setStyleSheet("font-size:12px; font-weight:700; color:#334155; border:none;")
         self.cmb_cap = QComboBox()
         for pts in (6, 8, 10, 12):
@@ -146,7 +146,7 @@ class RoutePlannerDialog(QDialog):
         self._kpi_labels: Dict[str, QLabel] = {}
         for k, title, fg, bg, br in (
             ("ready", "الطلبيات الجاهزة", "#0F766E", "#F0FDFA", "#5EEAD4"),
-            ("routes", "جولات الهاربين", "#1D4ED8", "#EFF6FF", "#93C5FD"),
+            ("routes", "جولات الناقلين", "#1D4ED8", "#EFF6FF", "#93C5FD"),
             ("pts", "مجموع الحجم", "#6D28D9", "#F5F3FF", "#C4B5FD"),
             ("drv_total", "مستحقات الناقلين (اليوم)", "#065F46", "#ECFDF5", "#6EE7B7"),
             ("cod", "مجموع تحصيل PL", "#B91C1C", "#FEF2F2", "#FCA5A5"),
@@ -304,7 +304,7 @@ class RoutePlannerDialog(QDialog):
         if overflow:
             names = ", ".join(str(o.get("Order_Number") or "") for o in overflow)
             lbl_ov = QLabel(
-                f"⚠ طلبيات بقيت للجولة القادمة (امتلاء الهاربين / عدد السائقين): {names}"
+                f"⚠ طلبيات بقيت للجولة القادمة (اكتمال سعة المركبات / عدد الناقلين): {names}"
             )
             lbl_ov.setWordWrap(True)
             lbl_ov.setStyleSheet(
@@ -608,7 +608,7 @@ class RoutePlannerDialog(QDialog):
 
         bot_wrap = QVBoxLayout()
         bot_wrap.setSpacing(6)
-        lbl_hint = QLabel("💡 #1 يُحمَّل أولاً في عمق الهاربين (الأبعد) • ➕ تكملة = مضافة من الطاهير لاستغلال المساحة الفارغة.")
+        lbl_hint = QLabel("💡 #1 يُحمَّل أولاً في مؤخرة المركبة (الأبعد) • ➕ تكملة = مضافة من الطاهير لاستغلال المساحة الفارغة.")
         lbl_hint.setWordWrap(True)
         lbl_hint.setStyleSheet("font-size:11px; color:#64748B; font-weight:600;")
         bot_wrap.addWidget(lbl_hint)
@@ -697,7 +697,7 @@ class RoutePlannerDialog(QDialog):
 
         period_lbl = self.cmb_period.currentText() if hasattr(self, "cmb_period") else "كل اليوم"
         used_pts = float(route.get("used_pts") or 1.0)
-        load_type = "حمولة خفيفة (هاربين)" if used_pts <= 3.0 else ("حمولة متوسطة (هاربين)" if used_pts <= 6.0 else "حمولة ثقيلة")
+        load_type = "شحنة خفيفة — توصيل سريع" if used_pts <= 3.0 else ("شحنة متوسطة — توصيل مجمّع" if used_pts <= 6.0 else "شحنة ثقيلة")
 
         private_stops = []
         for o in route.get("orders") or []:
@@ -872,7 +872,7 @@ class RoutePlannerDialog(QDialog):
             {''.join(rows_html)}
           </table>
           <p style='margin-top:10px; font-size:9pt; color:#475569;'>
-            * التحميل بالعكس: القطعة رقم <b>#1</b> تُحمَّل أولاً في عمق الهاربين (الأبعد)، وآخر رقم عند الباب (الأقرب للطاهير).
+            * التحميل بالعكس: القطعة رقم <b>#1</b> تُحمَّل أولاً في مؤخرة المركبة (الأبعد)، وآخر رقم عند الباب (الأقرب للطاهير).
           </p>
         </body>
         </html>
