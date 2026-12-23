@@ -101,15 +101,15 @@ def export_facilite_contract_pdf(
     <head>
       <meta charset='utf-8'/>
       <style>
-        body {{ font-family: 'Segoe UI', Tahoma, Arial; color: #0F172A; font-size: 10pt; }}
-        h1 {{ color: #0F766E; font-size: 16pt; margin: 0 0 4px 0; text-align: center; }}
-        h2 {{ color: #0F766E; font-size: 11.5pt; margin: 12px 0 4px 0; border-bottom: 1.5px solid #0D9488; padding-bottom: 2px; }}
-        table {{ width: 100%; border-collapse: collapse; margin-top: 6px; }}
-        th {{ background: #F0FDFA; color: #0F766E; border: 1px solid #99F6E4; padding: 5px; font-size: 9.5pt; }}
-        td {{ border: 1px solid #CBD5E1; padding: 5px; font-size: 9.5pt; }}
-        .meta {{ background: #F8FAFC; border: 1px solid #CBD5E1; padding: 8px; margin-bottom: 8px; }}
-        .warn {{ background: #FFFBEB; border: 1px solid #FCD34D; color: #92400E; padding: 7px; font-size: 9pt; margin-top: 10px; }}
-        .sig td {{ height: 65px; vertical-align: top; width: 33%; text-align: center; font-weight: bold; }}
+        body {{ font-family: 'Segoe UI', Tahoma, Arial; color: #0F172A; font-size: 9.5pt; }}
+        h1 {{ color: #0F766E; font-size: 15pt; margin: 0 0 2px 0; text-align: center; }}
+        h2 {{ color: #0F766E; font-size: 10.5pt; margin: 8px 0 3px 0; border-bottom: 1.5px solid #0D9488; padding-bottom: 2px; }}
+        table {{ width: 100%; border-collapse: collapse; margin-top: 4px; }}
+        th {{ background: #F0FDFA; color: #0F766E; border: 1px solid #99F6E4; padding: 3px 4px; font-size: 9pt; }}
+        td {{ border: 1px solid #CBD5E1; padding: 3px 4px; font-size: 9pt; }}
+        .meta {{ background: #F8FAFC; border: 1px solid #CBD5E1; padding: 6px; margin-bottom: 6px; }}
+        .warn {{ background: #FFFBEB; border: 1px solid #FCD34D; color: #92400E; padding: 5px 7px; font-size: 8.5pt; margin-top: 7px; }}
+        .sig td {{ vertical-align: top; width: 33%; text-align: center; font-weight: bold; }}
       </style>
     </head>
     <body>
@@ -185,9 +185,9 @@ def export_facilite_contract_pdf(
       <h2>4. التوقيعات والموافقة</h2>
       <table class='sig'>
         <tr>
-          <td>إمضاء وختم البائع (المحل)<br/><br/><br/><br/>&nbsp;</td>
-          <td>إمضاء المشتري وبصمته<br/><br/><br/><br/>&nbsp;</td>
-          <td>إمضاء الكفيل / الضامن<br/><br/><br/><br/>&nbsp;</td>
+          <td>إمضاء وختم البائع (المحل)<br/><br/><br/>&nbsp;</td>
+          <td>إمضاء المشتري وبصمته<br/><br/><br/>&nbsp;</td>
+          <td>إمضاء الكفيل / الضامن<br/><br/><br/>&nbsp;</td>
         </tr>
       </table>
     </body>
