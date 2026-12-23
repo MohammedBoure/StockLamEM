@@ -40,6 +40,7 @@ from ui.widgets.appliance_desks._theme import (
 )
 from ui.widgets.appliance_desks.cashier_desk_view import CashierDeskWidget
 from ui.widgets.appliance_desks.dispatch_desk_view import DispatchDeskWidget
+from ui.widgets.appliance_desks.facilite_desk_view import FaciliteDeskWidget
 from ui.widgets.appliance_desks.order_desk_view import OrderDeskWidget
 from ui.widgets.sav.sav_kanban_view import SAVKanbanWidget
 
@@ -179,6 +180,15 @@ class ApplianceWorkflowTab(QWidget):
             self.dispatch_desk,
             get_duotone_icon("barcode_scan", 18),
             "3. Sortie Magasin",
+        )
+        self.facilite_desk = FaciliteDeskWidget(
+            data_manager=self.data_manager,
+            parent=self,
+        )
+        self.desk_tabs.addTab(
+            self.facilite_desk,
+            get_duotone_icon("debts", 18),
+            "4. التقسيط CCP",
         )
         if getattr(self, "include_sav", False):
             self.sav_desk = SAVKanbanWidget(
