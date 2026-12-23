@@ -120,7 +120,7 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
 }
 
 
-EXTRA_STOP_BONUS_DA = 200
+EXTRA_STOP_BONUS_DA = 400
 
 # Real Jijel market tariffs per zone: (driver_course_da, client_fee_da)
 # Anchored on Taher -> Jijel = 1 000 DA, Taher Dekkara = 700 DA, El Ancer = 2 200 DA, El Milia = 3 000 DA
@@ -131,7 +131,7 @@ ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
     "تاسوست": (700, 600),
     "شرق جيجل (المدخل)": (1000, 1000),
     "وسط/غرب جيجل": (1000, 1000),
-    "العوانة": (1500, 1100),
+    "العوانة": (1500, 1200),
     "زيامة منصورية": (3000, 1600),
     "إيراقن / سلمى بن زيادة": (2800, 1600),
     "قاوس (بني صابر / بني أحمد)": (900, 700),
@@ -329,7 +329,7 @@ def _finalize_trip(
     )
     store_paid_count = len(trip_orders) - client_paid_count
 
-    # Automatic zone-based driver payout: farthest stop course + 200 DA per extra stop
+    # Automatic zone-based driver payout: farthest stop course + 400 DA per extra stop
     stop_driver_rates: Dict[str, int] = {}
     client_fees_total = 0
     for o in trip_orders:
