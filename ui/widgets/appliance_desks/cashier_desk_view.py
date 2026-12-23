@@ -2257,7 +2257,7 @@ class CashierDeskWidget(QWidget):
             qb.setCursor(Qt.PointingHandCursor)
             qb.setFocusPolicy(Qt.NoFocus)
             qb.setMinimumWidth(0)
-            qb.setFixedHeight(34)
+            qb.setFixedHeight(42)
             qb.setStyleSheet(_quick_chip_qss)
             qb.clicked.connect(lambda _=False, v=inc_val: self._add_quick_cash(v))
             quick_cash_row.addWidget(qb, 1)
@@ -2266,11 +2266,11 @@ class CashierDeskWidget(QWidget):
         btn_clear_cash = QPushButton("C")
         btn_clear_cash.setCursor(Qt.PointingHandCursor)
         btn_clear_cash.setFocusPolicy(Qt.NoFocus)
-        btn_clear_cash.setFixedHeight(34)
-        btn_clear_cash.setFixedWidth(40)
+        btn_clear_cash.setFixedHeight(42)
+        btn_clear_cash.setFixedWidth(48)
         btn_clear_cash.setStyleSheet(
             "QPushButton { background:#FEF2F2; color:#DC2626; border:1.5px solid #FCA5A5; "
-            "border-radius:7px; font-size:13px; font-weight:800; padding: 0; }"
+            "border-radius:7px; font-size:15px; font-weight:800; padding: 0; }"
             "QPushButton:hover { background:#FEE2E2; }"
             "QPushButton:pressed { background:#DC2626; color:#FFFFFF; }"
         )
@@ -2306,7 +2306,7 @@ class CashierDeskWidget(QWidget):
                 color: {TEXT_PRIMARY};
                 border: 1.5px solid #CBD5E1;
                 border-radius: 8px;
-                font-size: 16px;
+                font-size: 19px;
                 font-weight: 800;
                 padding: 0;
             }}
@@ -2503,17 +2503,17 @@ class CashierDeskWidget(QWidget):
             "QLabel { border:none; background:transparent; }"
         )
         tf_lay = QVBoxLayout(self.transport_fee_strip)
-        tf_lay.setContentsMargins(8, 5, 8, 6)
-        tf_lay.setSpacing(4)
+        tf_lay.setContentsMargins(10, 8, 10, 8)
+        tf_lay.setSpacing(6)
 
         tf_hdr = QHBoxLayout()
         tf_hdr.setSpacing(6)
         lbl_tf_t = QLabel("🚚 النقل (Transport):")
-        lbl_tf_t.setStyleSheet("font-size:11.5px; font-weight:800; color:#0F766E;")
+        lbl_tf_t.setStyleSheet("font-size:13px; font-weight:800; color:#0F766E;")
         tf_hdr.addWidget(lbl_tf_t)
         tf_hdr.addStretch()
         self.lbl_transport_total = QLabel("بدون نقل (0 DA)")
-        self.lbl_transport_total.setStyleSheet("font-size:11px; font-weight:800; color:#64748B;")
+        self.lbl_transport_total.setStyleSheet("font-size:12.5px; font-weight:800; color:#64748B;")
         tf_hdr.addWidget(self.lbl_transport_total)
         tf_lay.addLayout(tf_hdr)
 
@@ -2521,15 +2521,15 @@ class CashierDeskWidget(QWidget):
         self._tf_pill_group.setExclusive(True)
         for row_vals in ((0, 500, 1000, 1500, 2000), (2500, 3000, 3500, 4000)):
             r_h = QHBoxLayout()
-            r_h.setSpacing(4)
+            r_h.setSpacing(6)
             for amt in row_vals:
                 b = QPushButton("0 (مجاني)" if amt == 0 else f"{amt}")
                 b.setCheckable(True)
-                b.setFixedHeight(26)
+                b.setFixedHeight(40)
                 b.setCursor(Qt.PointingHandCursor)
                 b.setStyleSheet(
-                    "QPushButton { background:#FFFFFF; color:#0F766E; border:1px solid #99F6E4; "
-                    "border-radius:6px; font-size:11px; font-weight:800; padding:0 4px; }"
+                    "QPushButton { background:#FFFFFF; color:#0F766E; border:1.5px solid #99F6E4; "
+                    "border-radius:8px; font-size:13.5px; font-weight:800; padding:0 6px; }"
                     "QPushButton:hover { background:#CCFBF1; }"
                     "QPushButton:checked { background:#0F766E; color:#FFFFFF; border-color:#0F766E; }"
                 )
@@ -2539,11 +2539,11 @@ class CashierDeskWidget(QWidget):
                 r_h.addWidget(b, 1)
             if 4000 in row_vals:
                 btn_custom = QPushButton("مبلغ حر…")
-                btn_custom.setFixedHeight(26)
+                btn_custom.setFixedHeight(40)
                 btn_custom.setCursor(Qt.PointingHandCursor)
                 btn_custom.setStyleSheet(
-                    "QPushButton { background:#FFFFFF; color:#475569; border:1px dashed #94A3B8; "
-                    "border-radius:6px; font-size:10.5px; font-weight:700; padding:0 4px; }"
+                    "QPushButton { background:#FFFFFF; color:#475569; border:1.5px dashed #94A3B8; "
+                    "border-radius:8px; font-size:12.5px; font-weight:800; padding:0 6px; }"
                     "QPushButton:hover { background:#F1F5F9; }"
                 )
                 btn_custom.clicked.connect(self._prompt_custom_transport_fee)
