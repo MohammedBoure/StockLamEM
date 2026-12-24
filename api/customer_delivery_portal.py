@@ -93,7 +93,7 @@ _TARIFF_RULES: List[Tuple[List[str], int, int]] = [
     (["ziama", "زيامة", "mansouriah", "منصورية", "taza", "تاذة"], 1600, 3000),
     (["djimla", "جيملة", "boudriaa", "بودريعة", "beni yadjis", "بني ياجيس"], 1200, 1800),
     (["el aouana", "العوانة", "kissir", "كيسير", "aftis", "أفتيس"], 1200, 1500),
-    (["sidi abdelaziz", "سيدي عبد العزيز", "kheiri", "خيري", "oued adjoul", "واد عجول"], 1000, 1500),
+    (["sidi abdelaziz", "سيدي عبد العزيز", "kheiri", "خيري", "oued adjoul", "واد عجول"], 1000, 1200),
     (["chahna", "الشحنة"], 1000, 1500),
     (["oudjana", "وجانة"], 900, 1200),
     (["texenna", "تاكسنة"], 900, 1300),
@@ -449,7 +449,7 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
           if (["dekkara","dekara","دكارة","لغريفت","المنارة","بوخنوس","أولاد يحيى","تانفدور","تاذة","بوبلاطن","السطارة","بوغدير"].some(k => t.includes(k))) {{
             return isUrg ? 300 : 200;
           }}
-          if (["centre ville","وسط المدينة","centre-ville"].some(k => t.includes(k))) return 0;
+          if (["centre ville","وسط المدينة","centre-ville","centre","سنتر","وسط"].some(k => t.includes(k))) return 0;
           return 100;
         }}
 
@@ -467,7 +467,8 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
         }}
 
         function fmtDa(n) {{
-          return String(Math.round(n)).replace(/\\B(?=(\\d{{3}})+(?!\\d))/g, " ") + " DA";
+          const num = String(Math.round(n)).replace(/\\B(?=(\\d{{3}})+(?!\\d))/g, " ");
+          return '<bdi dir="ltr" style="direction:ltr;unicode-bidi:isolate;font-weight:900;white-space:nowrap;">' + num + ' دج</bdi>';
         }}
 
         function updateSummary() {{
@@ -492,10 +493,10 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
           if (canShowPrice) {{
             const [schedFee, urgFee] = calcTariff(activeAddr);
             if (selectedUrgent) {{
-              sumPrice.textContent = "🚨 سعر التوصيل المستعجل (كُورس كامل): " + fmtDa(urgFee);
+              sumPrice.innerHTML = "🚨 سعر التوصيل المستعجل (كُورس كامل): " + fmtDa(urgFee);
               sumStrip.classList.add('urg');
             }} else {{
-              sumPrice.textContent = "🚚 سعر التوصيل (مبرمج / مساعد): " + fmtDa(schedFee);
+              sumPrice.innerHTML = "🚚 سعر التوصيل (مبرمج / مساعد): " + fmtDa(schedFee);
               sumStrip.classList.remove('urg');
             }}
           }} else if (selectedCommuneKey) {{
