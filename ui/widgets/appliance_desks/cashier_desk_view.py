@@ -2550,6 +2550,7 @@ class CashierDeskWidget(QWidget):
                 r_h.addWidget(btn_custom, 1)
             tf_lay.addLayout(r_h)
         self._transport_fee_btns[0].setChecked(True)
+        self.transport_fee_strip.setVisible(False)
         f_layout.addWidget(self.transport_fee_strip)
 
         # 2f. Dynamic Primary Settlement CTA Buttons
@@ -2848,6 +2849,8 @@ class CashierDeskWidget(QWidget):
         self._target_bond_type = code
         if code == "BON_LIVRAISON":
             self._ensure_livraison_delivery_mode(self._selected_order)
+        if hasattr(self, "_sync_transport_fee_from_order"):
+            self._sync_transport_fee_from_order(self._selected_order)
         # Rule: any full amount in all cases is PC (BON_C).
         # If switching from PC (which pre-fills full amount) to a non-PC mode while full amount is entered, reset cash to 0.
         if code != "BON_C":
@@ -4133,21 +4136,27 @@ class CashierDeskWidget(QWidget):
         if not ord_item:
             return False
         mode = str(ord_item.get("Delivery_Mode") or ord_item.get("Delivery_Method") or "").upper()
-        return mode in ("WITH_DELIVERY", "DELIVERY", "HOME_DELIVERY")
+        b_type = str(ord_item.get("Bond_Type") or "").upper()
+        return mode in ("WITH_DELIVERY", "DELIVERY", "HOME_DELIVERY") or b_type == "BON_LIVRAISON"
 
     def _sync_transport_fee_from_order(self, ord_item: Optional[Dict[str, Any]]) -> None:
-        if not ord_item:
+        is_deliv = self._is_order_with_delivery(ord_item)
+        if hasattr(self, "transport_fee_strip"):
+            self.transport_fee_strip.setVisible(bool(is_deliv))
+        if not ord_item or not is_deliv:
             self._set_transport_fee(0)
             return
         payer = str(ord_item.get("Delivery_Cost_Payer") or "").upper()
         fee = self._parse_transport_fee_tag(ord_item.get("Delivery_Notes") or "")
-        if self._is_order_with_delivery(ord_item) and payer == "MAGASIN" and fee == 0:
+        if payer == "MAGASIN" and fee == 0:
             self._set_transport_fee(0)
         else:
             self._set_transport_fee(fee)
 
     def _set_transport_fee(self, amount: int) -> None:
-        val = max(0, int(amount or 0))
+        ord_item = self._selected_order or {}
+        is_deliv = self._is_order_with_delivery(ord_item)
+        val = max(0, int(amount or 0)) if is_deliv else 0
         self._transport_fee_da = val
         if hasattr(self, "_transport_fee_btns"):
             btn = self._transport_fee_btns.get(val)
@@ -4204,28 +4213,28 @@ class CashierDeskWidget(QWidget):
         oid = (order_data or {}).get("Order_ID")
         if not oid or not self.data_manager or not getattr(self.data_manager, "db", None):
             return
-        fee = max(0, int(getattr(self, "_transport_fee_da", 0) or 0))
         is_deliv = self._is_order_with_delivery(order_data)
+        fee = max(0, int(getattr(self, "_transport_fee_da", 0) or 0)) if is_deliv else 0
         import re
         try:
             with self.data_manager.db.get_db_connection() as conn:
                 cur = conn.cursor(dictionary=True)
                 try:
                     cur.execute(
-                        "SELECT Delivery_Notes, Delivery_Cost_Payer FROM Client_Orders WHERE Order_ID = %s",
+                        "SELECT Delivery_Notes, Delivery_Cost_Payer FROM Sales_Orders_Theoretical WHERE Order_ID = %s",
                         (int(oid),),
                     )
                     row = cur.fetchone() or {}
                     cleaned = re.sub(r"\s*\[TRANSPORT_FEE:\d+\]\s*", " ", str(row.get("Delivery_Notes") or "")).strip()
-                    new_notes = f"{cleaned} [TRANSPORT_FEE:{fee}]".strip() if fee > 0 else cleaned
-                    if fee > 0:
+                    new_notes = f"{cleaned} [TRANSPORT_FEE:{fee}]".strip() if (is_deliv and fee > 0) else cleaned
+                    if is_deliv and fee > 0:
                         new_payer = "CLIENT"
                     elif is_deliv:
                         new_payer = "MAGASIN"
                     else:
                         new_payer = row.get("Delivery_Cost_Payer")
                     cur.execute(
-                        "UPDATE Client_Orders SET Delivery_Notes = %s, Delivery_Cost_Payer = %s WHERE Order_ID = %s",
+                        "UPDATE Sales_Orders_Theoretical SET Delivery_Notes = %s, Delivery_Cost_Payer = %s WHERE Order_ID = %s",
                         (new_notes, new_payer, int(oid)),
                     )
                     conn.commit()
