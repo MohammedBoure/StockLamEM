@@ -2363,8 +2363,9 @@ class CashierDeskWidget(QWidget):
                 kbtn = QPushButton(key_label)
                 kbtn.setCursor(Qt.PointingHandCursor)
                 kbtn.setFocusPolicy(Qt.NoFocus)
-                kbtn.setMinimumWidth(0)
-                kbtn.setFixedHeight(35)
+                kbtn.setMinimumSize(0, 38)
+                kbtn.setMaximumHeight(68)
+                kbtn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
                 if key_label in {"⌫", "C"}:
                     kbtn.setStyleSheet(_numpad_danger_qss)
                 elif key_label == "✓":
@@ -2380,9 +2381,8 @@ class CashierDeskWidget(QWidget):
                 numpad_grid.addWidget(kbtn, r_idx, col_pos, 1, col_span)
                 col_pos += col_span
                 self.touch_numpad_buttons.append(kbtn)
-        r_layout.addWidget(self.touch_numpad_frame)
-
-        r_layout.addStretch(1)
+        self.touch_numpad_frame.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        r_layout.addWidget(self.touch_numpad_frame, 1)
 
         # Pinned footer keeps bon mode switcher and primary CTA always visible without scrolling
         r_footer = QFrame(right_panel)
