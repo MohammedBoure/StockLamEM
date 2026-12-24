@@ -4,7 +4,7 @@ ui/widgets/appliance_desks/branch_transfers_dialog.py
 =====================================================
 Ultra-clean RTL dialog for zero-cash internal transfers between:
   - محل الطاهير (المدخل الغربي — فوق محطة المسافرين)
-  - ديبو ETS Kenioua (أمام مستشفى المزدوج السعيد — الطاهير)
+  - ديبو ETS Kenioua (أمام مستشفى مجذوب السعيد — الطاهير)
   - محل جيجل (مدخل الكازينو)
 
 Supports manual IN/OUT entries, automatic Bon-linked pickups, live KPI summary,
@@ -100,7 +100,7 @@ class BranchTransfersDialog(QDialog):
         lbl_t.setStyleSheet("font-size:15px; font-weight:800; color:#1E3A8A; border:none;")
         lbl_sub = QLabel(
             "المحل: المدخل الغربي للطاهير (فوق محطة المسافرين)  |  "
-            "الديبو الرئيسي: أمام مستشفى المزدوج السعيد  |  "
+            "الديبو الرئيسي: أمام مستشفى مجذوب السعيد  |  "
             "محل جيجل: مدخل الكازينو"
         )
         lbl_sub.setStyleSheet("font-size:11px; color:#475569; border:none;")

@@ -6,7 +6,7 @@ Unified source-of-fulfillment & zero-cash internal branch transfer manager
 for the 3 official locations of the business:
 
   - TAHER        : محل الطاهير — المدخل الغربي لمدينة الطاهير (فوق محطة المسافرين)
-  - ETS_KENIOUA  : ديبو ETS Kenioua — أمام مستشفى المزدوج السعيد (الطاهير)
+  - ETS_KENIOUA  : ديبو ETS Kenioua — أمام مستشفى مجذوب السعيد (الطاهير)
   - JIJEL_CASINO : محل جيجل — مدخل الكازينو (جيجل)
 
 All transfers between these 3 points have **zero cash impact (Δ Caisse = 0 DA)**
@@ -42,7 +42,7 @@ SOURCE_META: Dict[str, Dict[str, str]] = {
     SOURCE_ETS_KENIOUA: {
         "code": SOURCE_ETS_KENIOUA,
         "short": "🏭 ETS Kenioua",
-        "label": "ديبو ETS Kenioua — أمام مستشفى المزدوج السعيد (الطاهير)",
+        "label": "ديبو ETS Kenioua — أمام مستشفى مجذوب السعيد (الطاهير)",
         "prefix": "TR-KEN",
         "color": "#1D4ED8",
         "bg": "#DBEAFE",
@@ -58,7 +58,7 @@ SOURCE_META: Dict[str, Dict[str, str]] = {
 }
 
 # Exact geography-based pickup surcharge rules approved by the owner:
-# [محل جيجل — كازينو] <- غرباً <- [محل الطاهير — فوق محطة المسافرين] -> شرقاً -> [ديبو ETS Kenioua — أمام مستشفى المزدوج السعيد]
+# [محل جيجل — كازينو] <- غرباً <- [محل الطاهير — فوق محطة المسافرين] -> شرقاً -> [ديبو ETS Kenioua — أمام مستشفى مجذوب السعيد]
 WEST_CORRIDORS = {"WEST_JIJEL", "SW_KAOUS"}
 EAST_CORRIDORS = {"EAST_CHEKFA", "SE_ELMILIA"}
 
@@ -114,7 +114,7 @@ def compute_pickup_surcharges(
             notes.append("ديبو ETS Kenioua: 0 DA (في الطريق شرقاً)")
         else:
             extra += 200
-            notes.append("ديبو ETS Kenioua: +200 DA (أمام مستشفى المزدوج السعيد)")
+            notes.append("ديبو ETS Kenioua: +200 DA (أمام مستشفى مجذوب السعيد)")
 
     if SOURCE_JIJEL_CASINO in sources:
         if corridor_key in WEST_CORRIDORS:
@@ -646,7 +646,7 @@ class BranchSourceManager:
             <h1>كشف تصفية التحويلات الداخلية — المخزن الرئيسي ETS Kenioua</h1>
             <div class="meta">
                 المحل: المدخل الغربي لمدينة الطاهير (فوق محطة المسافرين) &nbsp;|&nbsp;
-                الديبو الرئيسي: أمام مستشفى المزدوج السعيد &nbsp;|&nbsp;
+                الديبو الرئيسي: أمام مستشفى مجذوب السعيد &nbsp;|&nbsp;
                 محل جيجل: مدخل الكازينو &nbsp;|&nbsp;
                 تاريخ الطباعة: {now_str} {escape(title_note)}
             </div>
