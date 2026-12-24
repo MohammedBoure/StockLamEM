@@ -32,6 +32,74 @@ BRANCH_LOCATIONS: Dict[str, str] = {
     "BOUCHERGA": "مخزن بوشرقة — أمام مستشفى مجذوب السعيد (الطاهير)",
 }
 
+_SOURCE_SHORT: Dict[str, str] = {
+    "JIJEL_CASINO": "📍 محل جيجل كنيوة",
+    "ETS_KENIOUA": "🏭 مخزن بوشرقة",
+}
+
+
+def compute_pickup_surcharges(
+    corridor_key: str,
+    pickup_sources: List[str],
+    base_driver_cost: int,
+) -> Tuple[int, List[str]]:
+    """
+    Geography-based pickup surcharge rules anchored on:
+      [محل جيجل كنيوة — الكازينو] <- غرباً <- [محل الطاهير — فوق محطة المسافرين] -> شرقاً -> [مخزن بوشرقة — أمام مستشفى مجذوب السعيد]
+    """
+    srcs = {str(s or "").strip().upper() for s in pickup_sources if str(s or "").strip().upper() in ("JIJEL_CASINO", "ETS_KENIOUA")}
+    if not srcs:
+        return 0, []
+    extra = 0
+    notes: List[str] = []
+    if "ETS_KENIOUA" in srcs:
+        if corridor_key in ("EAST_CHEKFA", "SE_ELMILIA"):
+            notes.append("مخزن بوشرقة: 0 DA (في الطريق شرقاً)")
+        else:
+            extra += 200
+            notes.append("مخزن بوشرقة: +200 DA (أمام مستشفى مجذوب السعيد)")
+    if "JIJEL_CASINO" in srcs:
+        if corridor_key in ("WEST_JIJEL", "SW_KAOUS"):
+            notes.append("محل جيجل كنيوة: 0 DA (في الطريق غرباً)")
+        elif corridor_key == "LOCAL_TAHER":
+            needed = max(0, 1000 - int(base_driver_cost + extra))
+            if needed > 0:
+                extra += needed
+                notes.append(f"محل جيجل كنيوة: +{needed} DA (وصول إلى 1 000 DA)")
+            else:
+                notes.append("محل جيجل كنيوة: 0 DA (ضمن حد 1 000 DA)")
+        else:
+            extra += 500
+            notes.append("محل جيجل كنيوة: +500 DA (عبور محور جيجل)")
+    return extra, notes
+
+
+def _fetch_external_sources_map(order_ids: List[int]) -> Dict[int, List[str]]:
+    """Read Fulfillment_Source directly from Sales_Order_Lines_Theoretical (zero extra tables)."""
+    ids = [int(i) for i in order_ids if i]
+    if not ids:
+        return {}
+    out: Dict[int, set] = {}
+    try:
+        from database.base.database import Database
+        with Database().get_db_connection() as conn:
+            cur = conn.cursor(dictionary=True)
+            ph = ",".join(["%s"] * len(ids))
+            cur.execute(
+                f"""
+                SELECT DISTINCT Order_ID, COALESCE(Fulfillment_Source, 'TAHER') AS src
+                FROM Sales_Order_Lines_Theoretical
+                WHERE Order_ID IN ({ph})
+                  AND COALESCE(Fulfillment_Source, 'TAHER') IN ('JIJEL_CASINO', 'ETS_KENIOUA')
+                """,
+                tuple(ids),
+            )
+            for r in cur.fetchall() or []:
+                out.setdefault(int(r["Order_ID"]), set()).add(str(r["src"]).strip().upper())
+    except Exception:
+        return {}
+    return {k: sorted(v) for k, v in out.items()}
+
 
 # Each corridor: key -> {label, color, bg, border, base_travel_min, stops: [(rank, zone_label, [keywords...])]}
 CORRIDORS: Dict[str, Dict[str, Any]] = {
@@ -399,6 +467,26 @@ def _finalize_trip(
         else int(c_info.get("default_client_fee") or 700)
     )
 
+    # Apply geography-based pickup surcharges for محل جيجل كنيوة / مخزن بوشرقة
+    trip_pickup_sources: List[str] = []
+    seen_src = set()
+    for o in trip_orders:
+        for s in (o.get("_pickup_sources") or []):
+            su = str(s or "").strip().upper()
+            if su in ("JIJEL_CASINO", "ETS_KENIOUA") and su not in seen_src:
+                seen_src.add(su)
+                trip_pickup_sources.append(su)
+    pickup_surcharge_da = 0
+    pickup_notes: List[str] = []
+    if trip_pickup_sources:
+        pickup_surcharge_da, pickup_notes = compute_pickup_surcharges(
+            c_key, trip_pickup_sources, default_driver_cost
+        )
+        if pickup_surcharge_da:
+            default_driver_cost += pickup_surcharge_da
+        if pickup_notes:
+            driver_formula = f"{driver_formula} | " + " + ".join(pickup_notes)
+
     return {
         "corridor_key": c_key,
         "corridor_label": c_info["label"],
@@ -421,6 +509,9 @@ def _finalize_trip(
         "driver_formula": driver_formula,
         "extra_stops": extra_stops,
         "max_stop_driver": max_stop_driver,
+        "pickup_sources": trip_pickup_sources,
+        "pickup_surcharge_da": pickup_surcharge_da,
+        "pickup_notes": pickup_notes,
     }
 
 
@@ -436,6 +527,8 @@ def build_harbin_routes(
     cap = max(2.0, float(truck_capacity_pts or DEFAULT_HARBIN_CAPACITY_PTS))
     ready = [o for o in (orders or []) if is_order_ready_for_routing(o)]
 
+    ext_sources_map = _fetch_external_sources_map([int(o["Order_ID"]) for o in ready if o.get("Order_ID")])
+
     buckets: Dict[str, List[Dict[str, Any]]] = {}
     for o in ready:
         c_key, d_rank, z_lbl = classify_order_location(o)
@@ -446,6 +539,8 @@ def build_harbin_routes(
         o_meta["_vol_pts"] = estimate_order_points(o)
         o_meta["_prio"] = _order_priority_tuple(o)
         o_meta["_is_topup"] = False
+        if not o_meta.get("_pickup_sources"):
+            o_meta["_pickup_sources"] = ext_sources_map.get(int(o.get("Order_ID") or 0), [])
         buckets.setdefault(c_key, []).append(o_meta)
 
     # Sort non-local corridors first by highest priority then size; local Taher last so it can top up outgoing Harbins
