@@ -235,6 +235,11 @@ class TransporterManager:
         if not full_name:
             raise ValueError("Le nom complet du responsable transport est obligatoire.")
 
+        phone_clean = self._clean(data.get("Phone"))
+        import secrets
+        raw_pin = str(data.get("Portal_PIN") or "").strip()
+        portal_pin = raw_pin if (raw_pin.isdigit() and 4 <= len(raw_pin) <= 6) else (f"{secrets.randbelow(9000) + 1000}" if phone_clean else None)
+
         conn = self._get_connection()
         if conn is None:
             raise RuntimeError("Connexion base de données indisponible.")
@@ -250,22 +255,30 @@ class TransporterManager:
                     ID_Card_Number = %s,
                     Zone_Area = %s,
                     Notes = %s,
+                    Portal_PIN = %s,
                     Is_Active = %s
                 WHERE Transporter_ID = %s AND Deleted_At IS NULL
                 """,
                 (
                     full_name,
-                    self._clean(data.get("Phone")),
+                    phone_clean,
                     self._clean(data.get("Vehicle_Type")),
                     self._clean(data.get("Vehicle_Plate")),
                     self._clean(data.get("ID_Card_Number")),
                     self._clean(data.get("Zone_Area")),
                     self._clean(data.get("Notes")),
+                    portal_pin,
                     1 if data.get("Is_Active", True) else 0,
                     int(transporter_id),
                 ),
             )
             conn.commit()
+            if phone_clean and portal_pin:
+                try:
+                    from api.driver_portal import set_driver_pin
+                    set_driver_pin(self.db, full_name, phone_clean, portal_pin)
+                except Exception as pin_err:
+                    logger.warning(f"Could not sync updated PIN to Driver_Portal_Accounts: {pin_err}")
             return cursor.rowcount > 0
         except Exception:
             conn.rollback()

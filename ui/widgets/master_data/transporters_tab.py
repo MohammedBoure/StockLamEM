@@ -109,6 +109,12 @@ class _TransporterDialog(QDialog):
         self.txt_notes = QLineEdit(str(self._data.get("Notes") or ""))
         self.txt_notes.setMinimumHeight(36)
 
+        self.lbl_pin = QLabel("🔑 رمز PIN (بوابة الناقل):")
+        self.txt_pin = QLineEdit(str(self._data.get("Portal_PIN") or ""))
+        self.txt_pin.setMaxLength(6)
+        self.txt_pin.setPlaceholderText("4-6 أرقام (اتركه فارغاً للتوليد التلقائي)")
+        self.txt_pin.setMinimumHeight(36)
+
         self._inputs = (
             self.txt_name,
             self.txt_phone,
@@ -117,10 +123,12 @@ class _TransporterDialog(QDialog):
             self.txt_id_card,
             self.txt_zone,
             self.txt_notes,
+            self.txt_pin,
         )
 
         self.form.addRow(self.lbl_name, self.txt_name)
         self.form.addRow(self.lbl_phone, self.txt_phone)
+        self.form.addRow(self.lbl_pin, self.txt_pin)
         self.form.addRow(self.lbl_vehicle, self.txt_vehicle)
         self.form.addRow(self.lbl_plate, self.txt_plate)
         self.form.addRow(self.lbl_id_card, self.txt_id_card)
@@ -197,6 +205,7 @@ class _TransporterDialog(QDialog):
         return {
             "Full_Name": self.txt_name.text().strip(),
             "Phone": self.txt_phone.text().strip(),
+            "Portal_PIN": self.txt_pin.text().strip(),
             "Vehicle_Type": self.txt_vehicle.text().strip(),
             "Vehicle_Plate": self.txt_plate.text().strip(),
             "ID_Card_Number": self.txt_id_card.text().strip(),
@@ -248,7 +257,7 @@ class TransportersTab(QWidget):
         toolbar.addWidget(self.btn_refresh)
         layout.addLayout(toolbar)
 
-        self.table = QTableWidget(0, 8)
+        self.table = QTableWidget(0, 9)
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
         self.table.setColumnHidden(0, True)
         hdr = self.table.horizontalHeader()
@@ -258,7 +267,8 @@ class TransportersTab(QWidget):
         hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(6, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(7, QHeaderView.Stretch)
+        hdr.setSectionResizeMode(7, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(8, QHeaderView.Stretch)
         self.table.verticalHeader().setDefaultSectionSize(40)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setAlternatingRowColors(True)
@@ -294,6 +304,7 @@ class TransportersTab(QWidget):
             tr("master_data.transporters.headers.id"),
             tr("master_data.transporters.headers.name"),
             tr("master_data.transporters.headers.phone"),
+            "PIN 🔑",
             tr("master_data.transporters.headers.vehicle"),
             tr("master_data.transporters.headers.plate"),
             tr("master_data.transporters.headers.id_card"),
@@ -324,11 +335,14 @@ class TransportersTab(QWidget):
             self.table.setItem(row_idx, 0, it_id)
             self.table.setItem(row_idx, 1, QTableWidgetItem(str(r.get("Full_Name") or "")))
             self.table.setItem(row_idx, 2, QTableWidgetItem(str(r.get("Phone") or "")))
-            self.table.setItem(row_idx, 3, QTableWidgetItem(str(r.get("Vehicle_Type") or "")))
-            self.table.setItem(row_idx, 4, QTableWidgetItem(str(r.get("Vehicle_Plate") or "")))
-            self.table.setItem(row_idx, 5, QTableWidgetItem(str(r.get("ID_Card_Number") or "")))
-            self.table.setItem(row_idx, 6, QTableWidgetItem(str(r.get("Zone_Area") or "")))
-            self.table.setItem(row_idx, 7, QTableWidgetItem(str(r.get("Notes") or "")))
+            it_pin = QTableWidgetItem(str(r.get("Portal_PIN") or "—"))
+            it_pin.setTextAlignment(Qt.AlignCenter)
+            self.table.setItem(row_idx, 3, it_pin)
+            self.table.setItem(row_idx, 4, QTableWidgetItem(str(r.get("Vehicle_Type") or "")))
+            self.table.setItem(row_idx, 5, QTableWidgetItem(str(r.get("Vehicle_Plate") or "")))
+            self.table.setItem(row_idx, 6, QTableWidgetItem(str(r.get("ID_Card_Number") or "")))
+            self.table.setItem(row_idx, 7, QTableWidgetItem(str(r.get("Zone_Area") or "")))
+            self.table.setItem(row_idx, 8, QTableWidgetItem(str(r.get("Notes") or "")))
 
     def _selected_row_data(self):
         row = self.table.currentRow()
