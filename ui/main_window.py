@@ -463,37 +463,6 @@ class MainWindow(QMainWindow):
             or (self.current_user or {}).get("role")
             or ""
         ).strip().lower()
-        self.btn_admin_drivers_map = QPushButton("🛰️ تتبع الناقلين (Admin)")
-        self.btn_admin_drivers_map.setMinimumHeight(40)
-        self.btn_admin_drivers_map.setProperty("class", "nav_button")
-        self.btn_admin_drivers_map.setCursor(Qt.PointingHandCursor)
-        self.btn_admin_drivers_map.setToolTip("فتح خريطة تتبع الناقلين المعتمدين المباشرة (مخصص للأدمن فقط)")
-        self.btn_admin_drivers_map.setStyleSheet(
-            "QPushButton { background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
-            "border-radius:8px; font-weight:800; font-size:12px; padding:6px 10px; margin-top:4px; }"
-            "QPushButton:hover { background:#D1FAE5; }"
-        )
-        self.btn_admin_drivers_map.clicked.connect(self._open_admin_drivers_map)
-        self.btn_admin_drivers_map.setVisible(_cur_role in ("admin", "superadmin", "administrator"))
-        self.button_texts[self.btn_admin_drivers_map] = "🛰️ تتبع الناقلين"
-        nav_layout.addWidget(self.btn_admin_drivers_map)
-
-        # Quick Warehouse Task Slip button (1-click + voice + instant A4/Thermal print)
-        self.btn_warehouse_tasks = QPushButton("📋 مهام المخزن (🎤)")
-        self.btn_warehouse_tasks.setMinimumHeight(40)
-        self.btn_warehouse_tasks.setProperty("class", "nav_button")
-        self.btn_warehouse_tasks.setCursor(Qt.PointingHandCursor)
-        self.btn_warehouse_tasks.setToolTip("إرسال وطباعة بطاقة مهمة باسم عامل محدد (أزرار جاهزة + كتابة بالصوت Win+H)")
-        self.btn_warehouse_tasks.setStyleSheet(
-            "QPushButton { background:#FFFBEB; color:#92400E; border:1px solid #FCD34D; "
-            "border-radius:8px; font-weight:800; font-size:12px; padding:6px 10px; margin-top:4px; }"
-            "QPushButton:hover { background:#FEF3C7; }"
-        )
-        self.btn_warehouse_tasks.clicked.connect(self._open_warehouse_tasks)
-        self.btn_warehouse_tasks.setVisible(_cur_role in ("admin", "superadmin", "administrator", "manager"))
-        self.button_texts[self.btn_warehouse_tasks] = "📋 مهام المخزن"
-        nav_layout.addWidget(self.btn_warehouse_tasks)
-
         nav_layout.addStretch()
         nav_scroll.setWidget(nav_widget)
         sidebar_layout.addWidget(nav_scroll, 1)

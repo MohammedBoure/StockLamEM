@@ -1757,6 +1757,54 @@ class CashierDeskWidget(QWidget):
         self.btn_route_planner_caisse.clicked.connect(self._open_route_planner_from_caisse)
         mode_row.addWidget(self.btn_route_planner_caisse)
 
+        _cur_role = str(
+            ((getattr(self.data_manager, "current_user", None) or {}).get("Role"))
+            or ((getattr(self, "current_user", None) or {}).get("Role"))
+            or ""
+        ).strip().lower()
+
+        self.btn_warehouse_tasks_caisse = QPushButton("📋 مهام المخزن")
+        self.btn_warehouse_tasks_caisse.setCursor(Qt.PointingHandCursor)
+        self.btn_warehouse_tasks_caisse.setFixedHeight(34)
+        self.btn_warehouse_tasks_caisse.setStyleSheet("""
+            QPushButton {
+                background-color: #FFFBEB;
+                color: #92400E;
+                border: 1.5px solid #FCD34D;
+                border-radius: 7px;
+                padding: 0 12px;
+                font-size: 12px;
+                font-weight: 800;
+            }
+            QPushButton:hover { background-color: #FEF3C7; }
+        """)
+        self.btn_warehouse_tasks_caisse.clicked.connect(self._open_warehouse_tasks_from_caisse)
+        self.btn_warehouse_tasks_caisse.setVisible(
+            _cur_role in ("admin", "superadmin", "administrator", "manager", "")
+        )
+        mode_row.addWidget(self.btn_warehouse_tasks_caisse)
+
+        self.btn_admin_drivers_map_caisse = QPushButton("🛰️ تتبع الناقلين")
+        self.btn_admin_drivers_map_caisse.setCursor(Qt.PointingHandCursor)
+        self.btn_admin_drivers_map_caisse.setFixedHeight(34)
+        self.btn_admin_drivers_map_caisse.setStyleSheet("""
+            QPushButton {
+                background-color: #ECFDF5;
+                color: #065F46;
+                border: 1.5px solid #6EE7B7;
+                border-radius: 7px;
+                padding: 0 12px;
+                font-size: 12px;
+                font-weight: 800;
+            }
+            QPushButton:hover { background-color: #D1FAE5; }
+        """)
+        self.btn_admin_drivers_map_caisse.clicked.connect(self._open_admin_drivers_map_from_caisse)
+        self.btn_admin_drivers_map_caisse.setVisible(
+            _cur_role in ("admin", "superadmin", "administrator", "")
+        )
+        mode_row.addWidget(self.btn_admin_drivers_map_caisse)
+
         self.btn_new_wallet_versement = QPushButton()
         self.btn_new_wallet_versement.setObjectName("BtnNewWalletVersement")
         self.btn_new_wallet_versement.setIcon(get_duotone_icon("kpi_wallet", 15))
@@ -4947,6 +4995,17 @@ class CashierDeskWidget(QWidget):
             parent=self,
         )
         dlg.exec()
+
+    def _open_warehouse_tasks_from_caisse(self) -> None:
+        from ui.widgets.appliance_desks.warehouse_task_dialog import WarehouseTaskDialog
+        dlg = WarehouseTaskDialog(data_manager=self.data_manager, parent=self)
+        dlg.exec()
+
+    def _open_admin_drivers_map_from_caisse(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from api.driver_portal import get_lan_ip
+        QDesktopServices.openUrl(QUrl(f"http://{get_lan_ip()}:8787/admin/drivers-map"))
 
     def _open_retour_dialog(self) -> None:
         dlg = BonRetourDialog(self.data_manager, self)
