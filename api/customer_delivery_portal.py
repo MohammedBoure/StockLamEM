@@ -85,7 +85,7 @@ def _load_jijel_communes() -> Dict[str, List[str]]:
 # Single-source reference tariff rules: (keywords_list, scheduled_grouped_fee_da, urgent_solo_course_da)
 # Synced with real Jijel market rates (Taher -> Jijel = 1000 DA, Dekkara = 700 DA, El Milia = 3000 DA)
 _TARIFF_RULES: List[Tuple[List[str], int, int]] = [
-    (["dekkara", "dekara", "دكارة", "دكارة الفوق", "الدكارة"], 500, 700),
+    (["dekkara", "dekara", "دكارة", "دكارة الفوق", "الدكارة"], 500, 500),
     (["el milia", "الميلية", "ouled yahia", "أولاد يحيى"], 1500, 3000),
     (["sidi maarouf", "سيدي معروف", "ouled rabah", "أولاد رابح"], 1800, 3500),
     (["el ancer", "العنصر", "settara", "السطارة"], 1300, 2200),
@@ -103,7 +103,7 @@ _TARIFF_RULES: List[Tuple[List[str], int, int]] = [
     (["jijel", "جيجل", "moussa", "موسى", "5 juillet", "5 جويلية", "kantara", "القنطرة", "kotama", "كتامة", "mezghitane", "مزغيطان", "haddada", "الحدادة", "ouled aissa", "أولاد عيسى"], 1000, 1000),
     (["tassoust", "تاسوست"], 600, 700),
     (["emir abdelkader", "الأمير عبد القادر", "الأمير"], 600, 700),
-    (["taher", "الطاهير", "طاهر", "bazoul", "بازول", "tassift", "تاسيفت"], 400, 600),
+    (["taher", "الطاهير", "طاهر", "bazoul", "بازول", "tassift", "تاسيفت"], 400, 400),
 ]
 
 

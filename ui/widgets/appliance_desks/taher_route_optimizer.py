@@ -109,10 +109,10 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "bg": "#CCFBF1",
         "border": "#5EEAD4",
         "base_travel_min": 15,
-        "default_driver_cost": 600,
+        "default_driver_cost": 400,
         "default_client_fee": 400,
         "stops": [
-            (1, "الطاهير — دكارة / دكارة الفوق (700 DA)", ["dekkara", "dekara", "دكارة", "دكارة الفوق", "الدكارة"]),
+            (1, "الطاهير — دكارة / دكارة الفوق (500 DA)", ["dekkara", "dekara", "دكارة", "دكارة الفوق", "الدكارة"]),
             (0, "الطاهير وسط المدينة", ["taher", "الطاهير", "طاهر", "centre ville taher", "بوزعرورة", "bouzaraa"]),
         ],
     },
@@ -207,8 +207,8 @@ EXTRA_STOP_BONUS_DA = 400
 # Real Jijel market tariffs per zone: (driver_course_da, client_fee_da)
 # Anchored on Taher -> Jijel = 1 000 DA, Taher Dekkara = 700 DA, El Ancer = 2 200 DA, El Milia = 3 000 DA
 ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
-    "الطاهير وسط المدينة": (600, 400),
-    "الطاهير — دكارة / دكارة الفوق (700 DA)": (700, 500),
+    "الطاهير وسط المدينة": (400, 400),
+    "الطاهير — دكارة / دكارة الفوق (500 DA)": (500, 500),
     "بازول (الطاهير — شرق)": (700, 600),
     "الأمير عبد القادر": (700, 600),
     "تاسوست": (700, 600),
@@ -486,7 +486,7 @@ def _finalize_trip(
         })
         if local_stops >= 2:
             # Inside Taher commune itself: 300 DA per distinct client/address (e.g. 2 stops = 300 + 300 = 600 DA)
-            if max_stop_driver > 600:
+            if max_stop_driver > 500:
                 default_driver_cost = max_stop_driver + ((local_stops - 1) * 300)
                 driver_formula = (
                     f"أوتوماتيكي (الطاهير — مرتفعات): أبعد محطة {max_stop_driver:,} + {local_stops - 1} × 300 = {default_driver_cost:,} DA".replace(",", " ")
