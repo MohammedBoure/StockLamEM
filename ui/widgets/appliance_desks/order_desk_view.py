@@ -2605,6 +2605,29 @@ class OrderDeskWidget(QWidget):
         """)
         self.btn_select_client.clicked.connect(self._on_pick_session_client)
         cc_lay.addWidget(self.btn_select_client)
+
+        self.btn_quick_comptoir = QPushButton("⚡ زبون عابر")
+        self.btn_quick_comptoir.setObjectName("BtnQuickComptoir")
+        self.btn_quick_comptoir.setCursor(Qt.PointingHandCursor)
+        self.btn_quick_comptoir.setFixedHeight(26)
+        self.btn_quick_comptoir.setToolTip("تحديد الزبون العابر (Client Comptoir) فوراً بدون نافذة اختيار")
+        self.btn_quick_comptoir.setStyleSheet("""
+            QPushButton#BtnQuickComptoir {
+                background-color: #ECFDF5;
+                color: #065F46;
+                border: 1px solid #6EE7B7;
+                border-radius: 5px;
+                padding: 0 9px;
+                font-size: 11px;
+                font-weight: 800;
+            }
+            QPushButton#BtnQuickComptoir:hover {
+                background-color: #D1FAE5;
+                border-color: #059669;
+            }
+        """)
+        self.btn_quick_comptoir.clicked.connect(self._set_session_quick_comptoir)
+        cc_lay.addWidget(self.btn_quick_comptoir)
         layout.addWidget(self.client_context_bar)
 
         # Compact delivery / client badge shown when mobile or session specifies a delivery location
@@ -4741,6 +4764,27 @@ class OrderDeskWidget(QWidget):
             ):
                 self._show_cart_price_error(tr("desks.order.warn_zero_price_line"))
         self._update_tab_label(session_id)
+
+    def _set_session_quick_comptoir(self) -> None:
+        """1-click walk-in checkout shortcut: assigns real Client Comptoir directly to the active session."""
+        sdata = self._current_session()
+        if not sdata:
+            return
+        cid = self._resolve_comptoir_client_id()
+        sdata["client_id"] = cid
+        sdata["client_name"] = "Client Comptoir"
+        sdata["client_phone"] = ""
+        sdata["client_address"] = ""
+        sdata["delivery_address"] = ""
+        sdata["delivery_details"] = None
+        if not sdata.get("edit_order"):
+            sdata["label"] = "Client Comptoir"
+        if hasattr(self, "_refresh_client_context_bar"):
+            self._refresh_client_context_bar()
+        if hasattr(self, "_refresh_session_tabs"):
+            self._refresh_session_tabs()
+        if hasattr(self, "txt_search"):
+            self.txt_search.setFocus()
 
     def _resolve_comptoir_client_id(self) -> int:
         """Return the real Client_ID for 'Client Comptoir' (auto-creates row if missing).
