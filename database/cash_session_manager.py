@@ -161,6 +161,19 @@ class CashSessionManager:
                 )
                 existing = cursor.fetchone()
                 if existing:
+                    # Lock 2: Refuse silently reusing a stale session from a previous calendar day
+                    opened_at = existing.get("Opened_At")
+                    opened_day = opened_at.date() if hasattr(opened_at, "date") else None
+                    if opened_day is not None and opened_day < date.today():
+                        conn.rollback()
+                        return False, {
+                            "error": "STALE_SESSION",
+                            "stale_session": existing,
+                            "message": (
+                                f"يوجد صندوق مفتوح من يوم سابق ({opened_day}) — "
+                                "يجب إغلاقه وجرده أولاً قبل فتح جلسة يوم جديد."
+                            ),
+                        }
                     return True, existing
 
                 today = date.today().strftime("%Y%m%d")
@@ -182,14 +195,13 @@ class CashSessionManager:
                         user_id = active_user_id.get()
                     except Exception:
                         pass
+                # Lock 1: Never fall back to first DB user (often Admin) — require real cashier identity
                 if not user_id:
-                    try:
-                        cursor.execute("SELECT User_ID FROM Users ORDER BY User_ID ASC LIMIT 1")
-                        first_user = cursor.fetchone()
-                        if first_user:
-                            user_id = first_user.get("User_ID")
-                    except Exception:
-                        pass
+                    conn.rollback()
+                    return False, {
+                        "error": "USER_REQUIRED",
+                        "message": "يجب تسجيل الدخول بحساب كاشيير حقيقي قبل فتح لاكاس.",
+                    }
 
                 cursor.execute(
                     """
@@ -280,17 +292,19 @@ class CashSessionManager:
                 expected_other = float(summary.get("Expected_Other") or 0)
                 expected_credit = float(summary.get("Expected_Credit") or 0)
                 opening_amount = float(session.get("Opening_Amount") or 0)
-                counted_card = float(counted_card if counted_card is not None else expected_card)
-                counted_transfer = float(counted_transfer if counted_transfer is not None else expected_transfer)
-                counted_versement = float(counted_versement if counted_versement is not None else expected_versement)
-                counted_other = float(counted_other if counted_other is not None else expected_other)
-                counted_credit = float(counted_credit if counted_credit is not None else expected_credit)
-                cash_difference = float(counted_cash) - (opening_amount + expected_cash)
-                card_difference = counted_card - expected_card
-                transfer_difference = counted_transfer - expected_transfer
-                versement_difference = counted_versement - expected_versement
-                other_difference = counted_other - expected_other
-                credit_difference = counted_credit - expected_credit
+                # Lock 3 (Blind Close): NEVER auto-fill uncounted TPE/Transfer/Versement with expected values!
+                # Unprovided counts default to 0.0 so discrepancies are always exposed honestly.
+                counted_card = float(counted_card if counted_card is not None else 0.0)
+                counted_transfer = float(counted_transfer if counted_transfer is not None else 0.0)
+                counted_versement = float(counted_versement if counted_versement is not None else 0.0)
+                counted_other = float(counted_other if counted_other is not None else 0.0)
+                counted_credit = float(counted_credit if counted_credit is not None else 0.0)
+                cash_difference = round(float(counted_cash) - (opening_amount + expected_cash), 2)
+                card_difference = round(counted_card - expected_card, 2)
+                transfer_difference = round(counted_transfer - expected_transfer, 2)
+                versement_difference = round(counted_versement - expected_versement, 2)
+                other_difference = round(counted_other - expected_other, 2)
+                credit_difference = round(counted_credit - expected_credit, 2)
 
                 if not user_id:
                     try:
@@ -298,8 +312,34 @@ class CashSessionManager:
                         user_id = active_user_id.get()
                     except Exception:
                         pass
+                # Lock 1: Require real authenticated cashier identity on close
                 if not user_id:
-                    user_id = session.get("Opened_By")
+                    conn.rollback()
+                    return False, {
+                        "error": "USER_REQUIRED",
+                        "message": "يجب تسجيل الدخول بحساب كاشيير حقيقي قبل إغلاق لاكاس.",
+                    }
+
+                # Track every non-zero discrepancy for immediate Admin audit
+                discrepancies = []
+                for lbl, dval in (
+                    ("Cash", cash_difference),
+                    ("TPE/Card", card_difference),
+                    ("Transfer", transfer_difference),
+                    ("Versement", versement_difference),
+                    ("Other", other_difference),
+                    ("Credit", credit_difference),
+                ):
+                    if abs(dval) > 0.01:
+                        discrepancies.append(f"{lbl}: {dval:+,.2f} DA")
+                if discrepancies:
+                    disc_msg = " | ".join(discrepancies)
+                    logging.warning(
+                        "CASH SESSION DISCREPANCY [Session #%s, User #%s]: %s",
+                        cash_session_id, user_id, disc_msg,
+                    )
+                    audit_tag = f"[⚠️ فرق جرد: {disc_msg}]"
+                    notes = f"{notes} {audit_tag}".strip() if notes else audit_tag
 
                 cursor.execute(
                     """
@@ -350,6 +390,8 @@ class CashSessionManager:
                     "Versement_Difference": versement_difference,
                     "Other_Difference": other_difference,
                     "Credit_Difference": credit_difference,
+                    "Has_Discrepancy": bool(discrepancies),
+                    "Discrepancies": discrepancies,
                 })
                 return True, summary
         except Exception as e:
