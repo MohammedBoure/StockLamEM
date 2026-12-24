@@ -3855,8 +3855,6 @@ class OrderDeskWidget(QWidget):
             avail = int(it_avail.text()) if it_avail is not None else int(prod.get("Available_Qty") or prod.get("Quantity_In_Stock") or 0)
         except Exception:
             avail = int(prod.get("Available_Qty") or prod.get("Quantity_In_Stock") or 0)
-        if avail <= 0:
-            return
         self._add_product_to_session(self._active_session_id, prod)
 
     def _open_price_tier_menu_for_row(self, row: int) -> None:
@@ -4657,6 +4655,7 @@ class OrderDeskWidget(QWidget):
         cart = self._sessions[session_id]["cart"]
 
         # 1. Atomic stock pre-check for all entries in the linked bundle
+        external_source_choices: Dict[int, str] = {}
         for ent in entries:
             ep = ent["prod"]
             epid = int(ep["Product_ID"])
@@ -4665,14 +4664,30 @@ class OrderDeskWidget(QWidget):
             avail = int(ep.get("Available_Theoretical_Qty") or 0)
             existing = next((it for it in cart if int(it["product_id"]) == epid), None)
             new_total = (int(existing["quantity"]) if existing else 0) + eqty
+            if existing and str(existing.get("fulfillment_source") or "TAHER").upper() != "TAHER":
+                external_source_choices[epid] = str(existing.get("fulfillment_source")).upper()
+                continue
             if avail <= 0:
                 msg = tr("desks.order.mobile_out_of_stock", name=ep.get("Product_Name"))
                 if show_dialogs:
-                    QMessageBox.warning(
-                        self,
-                        tr("desks.order.msg_out_of_stock_title"),
-                        f"{tr('desks.order.msg_out_of_stock_body')}\n({ep.get('Product_Name')})",
+                    box = QMessageBox(self)
+                    box.setIcon(QMessageBox.Question)
+                    box.setWindowTitle("المخزون = 0 في محل الطاهير")
+                    box.setText(
+                        f"المنتج غير متوفر في محل الطاهير:\n<b>{ep.get('Product_Name')}</b>\n\n"
+                        "هل يُحضر مباشرة من مكان آخر؟"
                     )
+                    btn_bouch = box.addButton("🏭 مخزن بوشرقة", QMessageBox.AcceptRole)
+                    btn_jijel = box.addButton("📍 محل جيجل كنيوة", QMessageBox.AcceptRole)
+                    box.addButton("إلغاء", QMessageBox.RejectRole)
+                    box.exec()
+                    clicked = box.clickedButton()
+                    if clicked == btn_bouch:
+                        external_source_choices[epid] = "ETS_KENIOUA"
+                        continue
+                    if clicked == btn_jijel:
+                        external_source_choices[epid] = "JIJEL_CASINO"
+                        continue
                 return False, msg
             if new_total > avail:
                 msg = tr("desks.order.mobile_insufficient_stock", avail=avail)
@@ -4714,9 +4729,11 @@ class OrderDeskWidget(QWidget):
                 purchase_price = self._extract_purchase_price(ep)
 
             ep_phys = int(ep.get("Physical_Qty") or ep.get("Physical_Stock_Qty") or 0)
-            cart_max = max(999, ep_phys, avail) if ep_phys > 0 else max(1, avail)
+            f_src = external_source_choices.get(epid, "TAHER")
+            cart_max = 999 if f_src != "TAHER" else (max(999, ep_phys, avail) if ep_phys > 0 else max(1, avail))
             cart_item = {
                 "product_id": epid,
+                "fulfillment_source": f_src,
                 "mark": str(ep.get("Brand_Mark") or ""),
                 "name": str(ep.get("Product_Name") or ""),
                 "ref": str(

@@ -142,8 +142,9 @@ class BondOrderDeskMixin:
             line_sql = """
                 INSERT INTO Sales_Order_Lines_Theoretical (
                     Order_ID, Product_ID, Requested_Color, Quantity_Ordered,
-                    Unit_Price_HT, Tax_Rate, Unit_Price_TTC, Line_Total_TTC
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    Unit_Price_HT, Tax_Rate, Unit_Price_TTC, Line_Total_TTC,
+                    Fulfillment_Source
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
             """
 
             for item in items:
@@ -162,57 +163,62 @@ class BondOrderDeskMixin:
                 p_ht = (p_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
                 line_ttc = (p_ttc * req_qty).quantize(Decimal("0.01"))
                 req_color = item.get("color") or item.get("coloure")
+                f_src = str(item.get("fulfillment_source") or item.get("Fulfillment_Source") or "TAHER").strip().upper()
+                if f_src not in ("TAHER", "JIJEL_CASINO", "ETS_KENIOUA"):
+                    f_src = "TAHER"
 
-                # Lock active batches with SELECT ... FOR UPDATE
-                cursor.execute(
-                    """
-                    SELECT Batch_ID, Quantity_Current, COALESCE(Theoretical_Reserved_Qty, 0) AS Theoretical_Reserved_Qty
-                    FROM Inventory_Batches
-                    WHERE Product_ID = %s AND Status IN ('Available', 'ACTIVE')
-                    ORDER BY Batch_ID ASC
-                    FOR UPDATE
-                    """,
-                    (prod_id,),
-                )
-                batches = cursor.fetchall() or []
-
-                total_phys = sum(int(b["Quantity_Current"] or 0) for b in batches)
-                total_res = sum(int(b.get("Theoretical_Reserved_Qty") or 0) for b in batches)
-                total_avail = total_phys - total_res
-                if total_avail < req_qty:
-                    prod_lbl = str(item.get("name") or f"#{prod_id}")
-                    raise ValueError(
-                        f"المخزون المتاح غير كافٍ للمنتج '{prod_lbl}' "
-                        f"(المطلوب: {req_qty}، المتاح: {max(0, total_avail)}، الفعلي: {total_phys}، المحجوز: {total_res})."
-                    )
-
-                remaining_to_reserve = req_qty
-                for b in batches:
-                    batch_avail = int(b["Quantity_Current"]) - int(b.get("Theoretical_Reserved_Qty") or 0)
-                    if batch_avail <= 0:
-                        continue
-                    alloc = min(remaining_to_reserve, batch_avail)
+                # Reserve Taher stock ONLY when fulfilled from محل الطاهير
+                if f_src == "TAHER":
+                    # Lock active batches with SELECT ... FOR UPDATE
                     cursor.execute(
                         """
-                        UPDATE Inventory_Batches
-                        SET Theoretical_Reserved_Qty = COALESCE(Theoretical_Reserved_Qty, 0) + %s
-                        WHERE Batch_ID = %s
+                        SELECT Batch_ID, Quantity_Current, COALESCE(Theoretical_Reserved_Qty, 0) AS Theoretical_Reserved_Qty
+                        FROM Inventory_Batches
+                        WHERE Product_ID = %s AND Status IN ('Available', 'ACTIVE')
+                        ORDER BY Batch_ID ASC
+                        FOR UPDATE
                         """,
-                        (alloc, b["Batch_ID"]),
+                        (prod_id,),
                     )
-                    remaining_to_reserve -= alloc
-                    if remaining_to_reserve == 0:
-                        break
-                if remaining_to_reserve > 0:
-                    prod_lbl = str(item.get("name") or f"#{prod_id}")
-                    raise ValueError(
-                        f"المخزون المتاح غير كافٍ للمنتج '{prod_lbl}' "
-                        f"(تبقّى {remaining_to_reserve} بدون تغطية)."
-                    )
+                    batches = cursor.fetchall() or []
+
+                    total_phys = sum(int(b["Quantity_Current"] or 0) for b in batches)
+                    total_res = sum(int(b.get("Theoretical_Reserved_Qty") or 0) for b in batches)
+                    total_avail = total_phys - total_res
+                    if total_avail < req_qty:
+                        prod_lbl = str(item.get("name") or f"#{prod_id}")
+                        raise ValueError(
+                            f"المخزون المتاح غير كافٍ للمنتج '{prod_lbl}' "
+                            f"(المطلوب: {req_qty}، المتاح: {max(0, total_avail)}، الفعلي: {total_phys}، المحجوز: {total_res})."
+                        )
+
+                    remaining_to_reserve = req_qty
+                    for b in batches:
+                        batch_avail = int(b["Quantity_Current"]) - int(b.get("Theoretical_Reserved_Qty") or 0)
+                        if batch_avail <= 0:
+                            continue
+                        alloc = min(remaining_to_reserve, batch_avail)
+                        cursor.execute(
+                            """
+                            UPDATE Inventory_Batches
+                            SET Theoretical_Reserved_Qty = COALESCE(Theoretical_Reserved_Qty, 0) + %s
+                            WHERE Batch_ID = %s
+                            """,
+                            (alloc, b["Batch_ID"]),
+                        )
+                        remaining_to_reserve -= alloc
+                        if remaining_to_reserve == 0:
+                            break
+                    if remaining_to_reserve > 0:
+                        prod_lbl = str(item.get("name") or f"#{prod_id}")
+                        raise ValueError(
+                            f"المخزون المتاح غير كافٍ للمنتج '{prod_lbl}' "
+                            f"(تبقّى {remaining_to_reserve} بدون تغطية)."
+                        )
 
                 cursor.execute(
                     line_sql,
-                    (order_id, prod_id, req_color, req_qty, p_ht, Decimal("19.00"), p_ttc, line_ttc),
+                    (order_id, prod_id, req_color, req_qty, p_ht, Decimal("19.00"), p_ttc, line_ttc, f_src),
                 )
 
             self.log_bon_event(
