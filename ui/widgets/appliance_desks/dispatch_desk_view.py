@@ -323,7 +323,7 @@ class DispatchDeskWidget(QWidget):
         self.chk_bring_up_sound.setChecked(bool(sound_enabled))
         self.chk_bring_up_sound.setCursor(Qt.PointingHandCursor)
         self.chk_bring_up_sound.setFixedHeight(30)
-        self.chk_bring_up_sound.setToolTip(tr("desks.dispatch.chk_sound_basement_tip"))
+        self.chk_bring_up_sound.setToolTip("")
         self.chk_bring_up_sound.setStyleSheet(
             "QCheckBox#ChkDispatchBringUpSound { background:#F5F3FF; color:#6D28D9; "
             "border:1px solid #C4B5FD; border-radius:6px; padding:0 10px 0 8px; "
@@ -694,7 +694,7 @@ class DispatchDeskWidget(QWidget):
             return
         local = self._local_device_identity()
         target = self._cached_target_device if isinstance(self._cached_target_device, dict) else None
-        btn.setToolTip(tr("desks.dispatch.btn_target_pc_tip", local_id=local["device_id"]))
+        btn.setToolTip("")
 
         if target is None:
             btn.setText(tr("desks.dispatch.btn_target_pc_set"))
@@ -705,7 +705,7 @@ class DispatchDeskWidget(QWidget):
             )
             if chk is not None:
                 chk.setEnabled(True)
-                chk.setToolTip(tr("desks.dispatch.chk_sound_basement_tip"))
+                chk.setToolTip("")
         elif self._is_this_pc_bring_up_target():
             btn.setText(tr("desks.dispatch.btn_target_pc_active"))
             btn.setStyleSheet(
@@ -715,7 +715,7 @@ class DispatchDeskWidget(QWidget):
             )
             if chk is not None:
                 chk.setEnabled(True)
-                chk.setToolTip(tr("desks.dispatch.chk_sound_basement_tip"))
+                chk.setToolTip("")
         else:
             host = str(target.get("label") or target.get("hostname") or target.get("device_id") or "")
             btn.setText(tr("desks.dispatch.btn_target_pc_other", host=host))
@@ -726,7 +726,7 @@ class DispatchDeskWidget(QWidget):
             )
             if chk is not None:
                 chk.setEnabled(False)
-                chk.setToolTip(tr("desks.dispatch.btn_target_pc_other", host=host))
+                chk.setToolTip("")
 
     def _on_toggle_target_pc(self) -> None:
         if not self.data_manager or not hasattr(self.data_manager, "company_settings"):

@@ -2763,7 +2763,7 @@ class CashierDeskWidget(QWidget):
             self.chk_bring_up.setText(
                 tr("desks.caisse.desk.chk_bring_up") + "\n" + "تجهيز سريع وإشعار فوري للمخزن (كل 15 ثانية)"
             )
-            self.chk_bring_up.setToolTip(tr("desks.caisse.desk.chk_bring_up_tip"))
+            self.chk_bring_up.setToolTip("")
         self.btn_val_livraison_cod_later.setToolTip(tr("desks.caisse.desk.btn_val_livraison_cod_later_tooltip"))
 
         if hasattr(self, "lbl_bon_mode"):
