@@ -3189,6 +3189,9 @@ class CashierDeskWidget(QWidget):
             if hasattr(self, "chk_bring_up"):
                 self.chk_bring_up.setChecked(False)
                 self.chk_bring_up.setVisible(False)
+            if hasattr(self, "transport_fee_strip"):
+                self.transport_fee_strip.setVisible(False)
+                self._transport_fee_da = 0
             return
 
         b_type = self._effective_bond_type()

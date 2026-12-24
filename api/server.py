@@ -436,7 +436,7 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                 except Exception:
                     user_info = None
             role = str((user_info or {}).get("Role") or (user_info or {}).get("role") or "").lower()
-            if not user_info or role not in ("admin", "superadmin", "administrator"):
+            if not user_info or role not in ("admin", "superadmin", "administrator", "administrateur"):
                 self._send_json(HTTPStatus.FORBIDDEN, {"success": False, "message": "هذا القسم مخصص للأدمن فقط — بيانات غير صحيحة"})
                 return
             secret = getattr(self.server, "_admin_map_secret", None)
