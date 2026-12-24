@@ -2045,7 +2045,46 @@ class CashierDeskWidget(QWidget):
         applied_lay.addWidget(self.btn_clear_applied_versement)
         self.applied_versement_row.setVisible(False)
         w_layout.addWidget(self.applied_versement_row)
-        r_layout.addWidget(wallet_box)
+
+        # Split row 50/50: Portefeuille Client | BIG Tactile Monter au magasin card
+        wallet_bring_row = QHBoxLayout()
+        wallet_bring_row.setContentsMargins(0, 0, 0, 0)
+        wallet_bring_row.setSpacing(8)
+        wallet_bring_row.addWidget(wallet_box, 1)
+
+        self.chk_bring_up = QCheckBox()
+        self.chk_bring_up.setObjectName("ChkCaisseBringUp")
+        self.chk_bring_up.setCursor(Qt.PointingHandCursor)
+        self.chk_bring_up.setMinimumHeight(76)
+        self.chk_bring_up.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.chk_bring_up.setStyleSheet(
+            """
+            QCheckBox#ChkCaisseBringUp {
+                background-color: #F5F3FF;
+                border: 2px solid #C4B5FD;
+                border-radius: 10px;
+                padding: 10px 14px;
+                font-size: 13.5px;
+                font-weight: 800;
+                color: #5B21B6;
+            }
+            QCheckBox#ChkCaisseBringUp:hover {
+                background-color: #EDE9FE;
+                border-color: #7C3AED;
+            }
+            QCheckBox#ChkCaisseBringUp:checked {
+                background-color: #6D28D9;
+                border-color: #4C1D95;
+                color: #FFFFFF;
+            }
+            QCheckBox#ChkCaisseBringUp::indicator {
+                width: 22px;
+                height: 22px;
+            }
+            """
+        )
+        wallet_bring_row.addWidget(self.chk_bring_up, 1)
+        r_layout.addLayout(wallet_bring_row)
 
         # 2d. Clean Montant Hero Display + Live Reste & Change Readout
         hero_due_card = QFrame()
@@ -2468,31 +2507,6 @@ class CashierDeskWidget(QWidget):
         bm_outer.addLayout(bm_row)
         f_layout.addWidget(self.bon_mode_strip)
 
-        # 2e-bis. Toggle: light item to bring up from basement warehouse to shop
-        self.chk_bring_up = QCheckBox()
-        self.chk_bring_up.setObjectName("ChkCaisseBringUp")
-        self.chk_bring_up.setCursor(Qt.PointingHandCursor)
-        self.chk_bring_up.setFixedHeight(30)
-        self.chk_bring_up.setStyleSheet(
-            """
-            QCheckBox#ChkCaisseBringUp {
-                background-color: #F5F3FF;
-                border: 1.5px solid #C4B5FD;
-                border-radius: 8px;
-                padding: 4px 12px;
-                font-size: 12.5px;
-                font-weight: 800;
-                color: #6D28D9;
-            }
-            QCheckBox#ChkCaisseBringUp:checked {
-                background-color: #6D28D9;
-                border-color: #5B21B6;
-                color: #FFFFFF;
-            }
-            """
-        )
-        f_layout.addWidget(self.chk_bring_up)
-
         # 2e-ter. Quick Transport Fee Selector (0..4000 DA pills + custom)
         self._transport_fee_da = 0
         self._transport_fee_btns: Dict[int, QPushButton] = {}
@@ -2740,7 +2754,9 @@ class CashierDeskWidget(QWidget):
                 "يظهر في أعلى قائمة إخراج المخزن" if is_ar else "Apparaît en tête de Sortie Magasin"
             )
         if hasattr(self, "chk_bring_up"):
-            self.chk_bring_up.setText(tr("desks.caisse.desk.chk_bring_up"))
+            self.chk_bring_up.setText(
+                tr("desks.caisse.desk.chk_bring_up") + "\n" + "تجهيز سريع وإشعار فوري للمخزن (كل 15 ثانية)"
+            )
             self.chk_bring_up.setToolTip(tr("desks.caisse.desk.chk_bring_up_tip"))
         self.btn_val_livraison_cod_later.setToolTip(tr("desks.caisse.desk.btn_val_livraison_cod_later_tooltip"))
 
