@@ -1735,6 +1735,28 @@ class CashierDeskWidget(QWidget):
         mode_row.addWidget(mode_track)
         mode_row.addStretch(1)
 
+        self.btn_route_planner_caisse = QPushButton("🗺️ جولات السائقين")
+        self.btn_route_planner_caisse.setObjectName("BtnCaisseRoutePlanner")
+        self.btn_route_planner_caisse.setCursor(Qt.PointingHandCursor)
+        self.btn_route_planner_caisse.setFixedHeight(34)
+        self.btn_route_planner_caisse.setStyleSheet("""
+            QPushButton#BtnCaisseRoutePlanner {
+                background-color: #F0FDFA;
+                color: #0F766E;
+                border: 1.5px solid #5EEAD4;
+                border-radius: 7px;
+                padding: 0 12px;
+                font-size: 12px;
+                font-weight: 800;
+            }
+            QPushButton#BtnCaisseRoutePlanner:hover {
+                background-color: #CCFBF1;
+                border-color: #0F766E;
+            }
+        """)
+        self.btn_route_planner_caisse.clicked.connect(self._open_route_planner_from_caisse)
+        mode_row.addWidget(self.btn_route_planner_caisse)
+
         self.btn_new_wallet_versement = QPushButton()
         self.btn_new_wallet_versement.setObjectName("BtnNewWalletVersement")
         self.btn_new_wallet_versement.setIcon(get_duotone_icon("kpi_wallet", 15))
@@ -4902,6 +4924,29 @@ class CashierDeskWidget(QWidget):
             self._on_order_selected()
             if hasattr(self, "recent_bons_hub") and self.recent_bons_hub is not None:
                 self.recent_bons_hub.refresh_caisse_status()
+
+    def _open_route_planner_from_caisse(self) -> None:
+        from ui.widgets.appliance_desks.route_planner_dialog import RoutePlannerDialog
+        orders: List[Dict[str, Any]] = []
+        transporters: List[Dict[str, Any]] = []
+        if self.data_manager is not None:
+            if hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "get_dispatch_queue"):
+                try:
+                    orders = list(self.data_manager.bonds.get_dispatch_queue() or [])
+                except Exception:
+                    orders = []
+            if hasattr(self.data_manager, "transporters") and hasattr(self.data_manager.transporters, "get_all_transporters"):
+                try:
+                    transporters = list(self.data_manager.transporters.get_all_transporters() or [])
+                except Exception:
+                    transporters = []
+        dlg = RoutePlannerDialog(
+            orders=orders,
+            data_manager=self.data_manager,
+            transporters=transporters,
+            parent=self,
+        )
+        dlg.exec()
 
     def _open_retour_dialog(self) -> None:
         dlg = BonRetourDialog(self.data_manager, self)
