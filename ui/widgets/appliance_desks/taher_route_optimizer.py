@@ -241,6 +241,51 @@ ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
 }
 
 
+def _extract_liters(text: str) -> int:
+    """Extract capacity in liters (e.g. '280L', '320 l', '250 لتر') if mentioned."""
+    import re
+    m = re.search(r"(\d{2,4})\s*(?:l|lt|litres?|لتر)\b", str(text or "").lower())
+    return int(m.group(1)) if m else 0
+
+
+def can_fit_employee_car(order: Dict[str, Any]) -> bool:
+    """
+    Exact owner-approved rule for optional evening employee car delivery:
+      - ALLOWED (fits in car): TV, 4-burner stove, normal washing machine (lave-linge),
+        freezer (congélateur) <= 280L, microwave & small appliances.
+      - FORBIDDEN (Harbin only): refrigerator (frigo/réfrigérateur), freezer > 280L.
+    """
+    items = order.get("items") or order.get("Items") or order.get("lines") or []
+    if not items:
+        names = [str(order.get("Products_Summary") or order.get("Product_Name") or "")]
+    else:
+        names = [
+            str(it.get("Product_Name") or it.get("product_name") or it.get("name") or "")
+            for it in items
+        ]
+    # Too many units for a passenger car
+    total_qty = sum(int(it.get("Quantity_Ordered") or it.get("qty") or it.get("quantity") or 1) for it in items) if items else 1
+    if total_qty > 2:
+        return False
+
+    for raw in names:
+        low = raw.strip().lower()
+        if not low:
+            continue
+        # Refrigerators NEVER fit in an employee car
+        if any(w in low for w in ("refrig", "réfrig", "frigo", "ثلاجة", "فريجو")):
+            return False
+        # Freezers fit ONLY up to 280L
+        if any(w in low for w in ("congel", "congél", "مجمد", "كونجيل")):
+            liters = _extract_liters(low)
+            if liters == 0 or liters > 280:
+                return False
+        # 5-burner / oversized cooking ranges
+        if ("cuisin" in low or "طباخة" in low) and any(x in low for x in ("5 feu", "5 شعل", "90cm", "90 cm")):
+            return False
+    return True
+
+
 def estimate_zone_rates(zone_label: str, corridor_key: str) -> Tuple[int, int]:
     """Return (driver_course_da, client_fee_da) for a neighborhood zone label."""
     z = str(zone_label or "").strip()
@@ -512,6 +557,7 @@ def _finalize_trip(
         "pickup_sources": trip_pickup_sources,
         "pickup_surcharge_da": pickup_surcharge_da,
         "pickup_notes": pickup_notes,
+        "employee_car_eligible": (len(trip_orders) == 1 and can_fit_employee_car(trip_orders[0])),
     }
 
 
