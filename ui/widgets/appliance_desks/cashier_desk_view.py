@@ -2707,16 +2707,20 @@ class CashierDeskWidget(QWidget):
         self._tf_pill_group = QButtonGroup(self)
         self._tf_pill_group.setExclusive(True)
         for row_vals in ((0, 500, 1000, 1500, 2000), (2500, 3000, 3500, 4000)):
-            r_h = QHBoxLayout()
-            r_h.setSpacing(4)
+            r_wrap = QWidget()
+            r_wrap.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            r_h = QHBoxLayout(r_wrap)
+            r_h.setContentsMargins(0, 0, 0, 0)
+            r_h.setSpacing(5)
             for amt in row_vals:
-                b = QPushButton("0 (مجاني)" if amt == 0 else f"{amt}")
+                amt_lbl = "0 (مجاني)" if amt == 0 else f"{amt:,}".replace(",", " ")
+                b = QPushButton(amt_lbl)
                 b.setCheckable(True)
-                b.setFixedHeight(30)
+                b.setFixedHeight(32)
                 b.setCursor(Qt.PointingHandCursor)
                 b.setStyleSheet(
                     "QPushButton { background:#FFFFFF; color:#0F766E; border:1.5px solid #99F6E4; "
-                    "border-radius:7px; font-size:12px; font-weight:800; padding:0 4px; }"
+                    "border-radius:7px; font-size:12.5px; font-weight:800; padding:0 4px; }"
                     "QPushButton:hover { background:#CCFBF1; }"
                     "QPushButton:checked { background:#0F766E; color:#FFFFFF; border-color:#0F766E; }"
                 )
@@ -2726,7 +2730,7 @@ class CashierDeskWidget(QWidget):
                 r_h.addWidget(b, 1)
             if 4000 in row_vals:
                 btn_custom = QPushButton("مبلغ حر…")
-                btn_custom.setFixedHeight(30)
+                btn_custom.setFixedHeight(32)
                 btn_custom.setCursor(Qt.PointingHandCursor)
                 btn_custom.setStyleSheet(
                     "QPushButton { background:#FFFFFF; color:#475569; border:1.5px dashed #94A3B8; "
@@ -2735,7 +2739,7 @@ class CashierDeskWidget(QWidget):
                 )
                 btn_custom.clicked.connect(self._prompt_custom_transport_fee)
                 r_h.addWidget(btn_custom, 1)
-            tf_lay.addLayout(r_h)
+            tf_lay.addWidget(r_wrap)
         self._transport_fee_btns[0].setChecked(True)
         self.transport_fee_strip.setVisible(False)
         f_layout.addWidget(self.transport_fee_strip)
