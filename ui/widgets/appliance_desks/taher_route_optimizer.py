@@ -112,7 +112,7 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "default_driver_cost": 400,
         "default_client_fee": 400,
         "stops": [
-            (1, "الطاهير — دكارة / دكارة الفوق (500 DA)", ["dekkara", "dekara", "دكارة", "دكارة الفوق", "الدكارة"]),
+            (1, "الطاهير — دكارة / دكارة الفوق (700 DA)", ["dekkara", "dekara", "دكارة", "دكارة الفوق", "الدكارة"]),
             (0, "الطاهير وسط المدينة", ["taher", "الطاهير", "طاهر", "centre ville taher", "بوزعرورة", "bouzaraa"]),
         ],
     },
@@ -208,7 +208,7 @@ EXTRA_STOP_BONUS_DA = 400
 # Anchored on Taher -> Jijel = 1 000 DA, Taher Dekkara = 700 DA, El Ancer = 2 200 DA, El Milia = 3 000 DA
 ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
     "الطاهير وسط المدينة": (400, 400),
-    "الطاهير — دكارة / دكارة الفوق (500 DA)": (500, 500),
+    "الطاهير — دكارة / دكارة الفوق (700 DA)": (700, 600),
     "بازول (الطاهير — شرق)": (700, 600),
     "الأمير عبد القادر": (700, 600),
     "تاسوست": (700, 600),
