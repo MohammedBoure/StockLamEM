@@ -694,6 +694,7 @@ class DispatchBonScanDialog(QDialog):
                     "valid_codes": valid_codes,
                     "qty_ordered": qty_ordered,
                     "qty_required": qty_required,
+                    "fulfillment_source": str(line.get("Fulfillment_Source") or "TAHER").strip().upper(),
                     "scanned_codes": [] if not self.is_completed else [tr("desks.dispatch_scan.verified_marker")] * qty_ordered,
                     "unit_price_ttc": float(line.get("Unit_Price_TTC") or 0.0),
                     "last_scan_time": "-" if not self.is_completed else str(self.order_data.get("Exit_Timestamp") or "-")[:16],
@@ -955,6 +956,22 @@ class DispatchBonScanDialog(QDialog):
         footer.addWidget(self.btn_close)
 
         footer.addStretch(1)
+
+        self._has_external_sources = any(
+            str(s.get("fulfillment_source") or "TAHER").upper() != "TAHER"
+            for s in (self._line_states or [])
+        )
+        self.btn_print_external_recup = QPushButton("📄 طباعة وصل الاستلام (جيجل / ETS Kenioua)")
+        self.btn_print_external_recup.setFixedHeight(40)
+        self.btn_print_external_recup.setCursor(Qt.PointingHandCursor)
+        self.btn_print_external_recup.setStyleSheet(
+            "QPushButton { background:#B45309; color:white; border:none; border-radius:8px; "
+            "padding:0 14px; font-weight:800; font-size:12px; } "
+            "QPushButton:hover { background:#92400E; }"
+        )
+        self.btn_print_external_recup.setVisible(self._has_external_sources)
+        self.btn_print_external_recup.clicked.connect(self._print_external_vouchers)
+        footer.addWidget(self.btn_print_external_recup)
 
         if self.is_completed:
             self.btn_reprint_sortie = QPushButton()
@@ -1440,6 +1457,30 @@ class DispatchBonScanDialog(QDialog):
         self._refresh_table()
         return True
 
+    def _print_external_vouchers(self) -> None:
+        import os, tempfile
+        from database.branch_source_manager import BranchSourceManager
+        oid = int(self.order_data.get("Order_ID") or 0)
+        if not oid:
+            return
+        mgr = BranchSourceManager()
+        mgr.sync_order_transfers(oid)
+        rows = [
+            r for r in mgr.list_transfers(include_settled=True)
+            if int(r.get("Order_ID") or 0) == oid and r.get("Status") != "CANCELLED"
+        ]
+        if not rows:
+            QMessageBox.information(self, "وصل الاستلام", "لا توجد وصلات استلام خارجية لهذا البون.")
+            return
+        for r in rows:
+            fd, path = tempfile.mkstemp(prefix="bon_recup_", suffix=".pdf")
+            os.close(fd)
+            mgr.export_transfer_voucher_pdf(path, r)
+            try:
+                os.startfile(path)
+            except Exception:
+                pass
+
     def _refresh_table(self) -> None:
         self.table.setRowCount(0)
         total_req = 0
@@ -1450,7 +1491,9 @@ class DispatchBonScanDialog(QDialog):
             self.table.insertRow(row)
 
             req = st["qty_required"]
-            done = len(st["scanned_codes"])
+            f_src = str(st.get("fulfillment_source") or "TAHER").strip().upper()
+            is_external = f_src != "TAHER"
+            done = req if is_external else len(st["scanned_codes"])
             total_req += req
             total_done += done
             complete = done >= req
@@ -1486,15 +1529,25 @@ class DispatchBonScanDialog(QDialog):
             it_last.setFont(QFont("Consolas", 9, QFont.Bold))
             self.table.setItem(row, 5, it_last)
 
-            st_text = (
-                tr("desks.dispatch_scan.status_completed")
-                if complete
-                else tr("desks.dispatch_scan.status_remaining", rem=req - done)
-            )
-            it_st = QTableWidgetItem(st_text)
-            it_st.setTextAlignment(Qt.AlignCenter)
-            it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
-            it_st.setForeground(QColor("#15803D" if complete else "#D97706"))
+            if is_external:
+                ext_lbl = "📍 جيجل (كازينو) — وصل استلام" if f_src == "JIJEL_CASINO" else "🏭 ETS Kenioua — وصل استلام"
+                ext_bg = "#FEF3C7" if f_src == "JIJEL_CASINO" else "#DBEAFE"
+                ext_fg = "#92400E" if f_src == "JIJEL_CASINO" else "#1E40AF"
+                it_st = QTableWidgetItem(f"{ext_lbl} (لا يحتاج سكان)")
+                it_st.setTextAlignment(Qt.AlignCenter)
+                it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
+                it_st.setBackground(QColor(ext_bg))
+                it_st.setForeground(QColor(ext_fg))
+            else:
+                st_text = (
+                    tr("desks.dispatch_scan.status_completed")
+                    if complete
+                    else tr("desks.dispatch_scan.status_remaining", rem=req - done)
+                )
+                it_st = QTableWidgetItem(st_text)
+                it_st.setTextAlignment(Qt.AlignCenter)
+                it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
+                it_st.setForeground(QColor("#15803D" if complete else "#D97706"))
             self.table.setItem(row, 6, it_st)
 
         all_complete = total_req > 0 and total_done >= total_req

@@ -993,6 +993,16 @@ class OrderArticlesDialog(QDialog):
 
         b_row.addStretch()
 
+        self.btn_print_recup = QPushButton("📄 طباعة وصل الاستلام (جيجل / ETS Kenioua)")
+        self.btn_print_recup.setCursor(Qt.PointingHandCursor)
+        self.btn_print_recup.setStyleSheet(
+            "QPushButton { background:#B45309; color:white; border:none; border-radius:6px; "
+            "padding:7px 14px; font-weight:700; font-size:12px; } "
+            "QPushButton:hover { background:#92400E; }"
+        )
+        self.btn_print_recup.clicked.connect(self._on_print_external_vouchers)
+        b_row.addWidget(self.btn_print_recup)
+
         self.btn_close = QPushButton()
         self.btn_close.setCursor(Qt.PointingHandCursor)
         self.btn_close.setFixedHeight(34)
@@ -1130,6 +1140,39 @@ class OrderArticlesDialog(QDialog):
                 lambda _i, lid=line_id, cb=cmb_src, ln=line: self._on_line_source_changed(lid, cb, ln)
             )
             self.table.setCellWidget(row, 8, cmb_src)
+        self._update_recup_button_visibility()
+
+    def _update_recup_button_visibility(self) -> None:
+        if not hasattr(self, "btn_print_recup"):
+            return
+        ext_cnt = sum(
+            1 for ln in self.lines
+            if str(ln.get("Fulfillment_Source") or "TAHER").strip().upper() != "TAHER"
+        )
+        self.btn_print_recup.setVisible(ext_cnt > 0)
+        if ext_cnt > 0:
+            self.btn_print_recup.setText(f"📄 طباعة وصل الاستلام ({ext_cnt})")
+
+    def _on_print_external_vouchers(self) -> None:
+        import os, tempfile
+        from database.branch_source_manager import BranchSourceManager
+        oid = int(self.order_data.get("Order_ID") or 0)
+        if not oid:
+            return
+        mgr = BranchSourceManager()
+        mgr.sync_order_transfers(oid)
+        rows = [r for r in mgr.list_transfers(include_settled=True) if int(r.get("Order_ID") or 0) == oid and r.get("Status") != "CANCELLED"]
+        if not rows:
+            QMessageBox.information(self, "وصل الاستلام", "لا توجد أسطر معلّمة من جيجل أو ديبو ETS Kenioua في هذا البون.")
+            return
+        for r in rows:
+            fd, path = tempfile.mkstemp(prefix="bon_recup_", suffix=".pdf")
+            os.close(fd)
+            mgr.export_transfer_voucher_pdf(path, r)
+            try:
+                os.startfile(path)
+            except Exception:
+                pass
 
     @staticmethod
     def _style_source_combo(cb: QComboBox, src_code: str) -> None:
@@ -1152,6 +1195,7 @@ class OrderArticlesDialog(QDialog):
             if ok:
                 line["Fulfillment_Source"] = new_src
                 self._style_source_combo(cb, new_src)
+                self._update_recup_button_visibility()
                 self.lbl_summary.setText(f"✅ {msg} (صفر تأثير نقدي على الصندوق)")
             else:
                 cb.blockSignals(True)

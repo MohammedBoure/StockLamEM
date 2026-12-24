@@ -261,10 +261,41 @@ class BranchSourceManager:
                 if int(line["Quantity_Dispatched"] or 0) > 0:
                     return False, "لا يمكن تغيير المصدر بعد خروج القطعة فعلياً."
 
+                old_src = normalize_source(line.get("Fulfillment_Source"))
                 cur.execute(
                     "UPDATE Sales_Order_Lines_Theoretical SET Fulfillment_Source = %s WHERE Line_ID = %s",
                     (src, int(line_id)),
                 )
+                # If moving a line OUT of TAHER (e.g. defective unit found en panne),
+                # automatically release its theoretical reservation in Taher batches.
+                if old_src == SOURCE_TAHER and src != SOURCE_TAHER:
+                    rem = max(0, int(line.get("Quantity_Ordered") or 0) - int(line.get("Quantity_Dispatched") or 0))
+                    if rem > 0:
+                        cur.execute(
+                            """
+                            SELECT Batch_ID, COALESCE(Theoretical_Reserved_Qty, 0) AS res_qty
+                            FROM Inventory_Batches
+                            WHERE Product_ID = %s AND COALESCE(Theoretical_Reserved_Qty, 0) > 0
+                            ORDER BY Batch_ID DESC
+                            FOR UPDATE
+                            """,
+                            (int(line["Product_ID"]),),
+                        )
+                        for b in cur.fetchall() or []:
+                            rel = min(rem, int(b["res_qty"] or 0))
+                            if rel <= 0:
+                                continue
+                            cur.execute(
+                                """
+                                UPDATE Inventory_Batches
+                                SET Theoretical_Reserved_Qty = GREATEST(0, COALESCE(Theoretical_Reserved_Qty, 0) - %s)
+                                WHERE Batch_ID = %s
+                                """,
+                                (rel, int(b["Batch_ID"])),
+                            )
+                            rem -= rel
+                            if rem <= 0:
+                                break
                 conn.commit()
             self.sync_order_transfers(int(line["Order_ID"]), user_id=user_id)
             return True, f"تم تحديث المصدر إلى {source_short_label(src)}"
