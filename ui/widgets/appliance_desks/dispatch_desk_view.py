@@ -1782,7 +1782,11 @@ class DispatchDeskWidget(QWidget):
 
     def _open_branch_transfers(self) -> None:
         from ui.widgets.appliance_desks.branch_transfers_dialog import BranchTransfersDialog
-        dlg = BranchTransfersDialog(parent=self, current_user=getattr(self, "current_user", None))
+        dlg = BranchTransfersDialog(
+            parent=self,
+            current_user=getattr(self, "current_user", None),
+            data_manager=getattr(self, "data_manager", None),
+        )
         dlg.exec()
 
     def _open_route_planner(self) -> None:

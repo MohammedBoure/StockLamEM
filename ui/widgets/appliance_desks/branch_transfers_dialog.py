@@ -52,9 +52,11 @@ class BranchTransfersDialog(QDialog):
         self,
         parent: Optional[QWidget] = None,
         current_user: Optional[Dict[str, Any]] = None,
+        data_manager: Any = None,
     ):
         super().__init__(parent)
         self.current_user = current_user or {}
+        self.data_manager = data_manager
         self.user_id = int(self.current_user.get("User_ID") or 0) or None
         self.mgr = BranchSourceManager()
         self.db = Database()
@@ -310,12 +312,38 @@ class BranchTransfersDialog(QDialog):
         if not pid:
             QMessageBox.warning(self, "تنبيه", "يرجى اختيار المنتج من القائمة.")
             return
+        direction = str(self.cmb_dir.currentData() or "IN").upper()
+        branch = str(self.cmb_branch.currentData())
+        qty = int(self.spn_qty.value())
+        note = self.txt_note.text().strip()
+
+        # Mandatory Admin approval for any OUT transfer leaving the store with 0 DA cash!
+        if direction == "OUT":
+            from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+            prod_label = self.cmb_prod.currentText().strip()
+            branch_label = self.cmb_branch.currentText().strip()
+            auth_dlg = AdminAuthModal(
+                client_name=f"خروج إلى {branch_label}: {prod_label} (×{qty})",
+                requested_amount=0.0,
+                data_manager=self.data_manager,
+                parent=self,
+                window_title="موافقة الأدمن — خروج سلعة بدون دفع (0 دج)",
+                header_title="إخراج سلعة بدون دراهم يتطلب مصادقة الأدمن",
+                amount_label="القيمة النقدية المستلمة (تحويل داخلي)",
+                confirm_text="موافقة وإخراج السلعة",
+            )
+            if auth_dlg.exec() != QDialog.Accepted:
+                return
+            admin_info = getattr(auth_dlg, "authorized_admin", None) or {}
+            admin_name = str(admin_info.get("Username") or admin_info.get("Full_Name") or "Admin")
+            note = f"{note} | [موافقة الأدمن: {admin_name}]".strip(" |")
+
         ok, msg, _ = self.mgr.create_manual_transfer(
-            partner_branch=str(self.cmb_branch.currentData()),
-            direction=str(self.cmb_dir.currentData()),
+            partner_branch=branch,
+            direction=direction,
             product_id=int(pid),
-            quantity=int(self.spn_qty.value()),
-            notes=self.txt_note.text().strip(),
+            quantity=qty,
+            notes=note,
             user_id=self.user_id,
         )
         if ok:

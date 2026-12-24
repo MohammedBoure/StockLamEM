@@ -1731,6 +1731,31 @@ class CashierDeskWidget(QWidget):
         mode_row.addWidget(mode_track)
         mode_row.addStretch(1)
 
+        self.btn_branch_transfers_caisse = QPushButton("🏭 جيجل كنيوة / بوشرقة")
+        self.btn_branch_transfers_caisse.setObjectName("BtnCaisseBranchTransfers")
+        self.btn_branch_transfers_caisse.setCursor(Qt.PointingHandCursor)
+        self.btn_branch_transfers_caisse.setFixedHeight(34)
+        self.btn_branch_transfers_caisse.setToolTip(
+            "إخراج أو استلام سلعة (محل جيجل كنيوة / مخزن بوشرقة) بدون دفع — الخروج يتطلب موافقة الأدمن"
+        )
+        self.btn_branch_transfers_caisse.setStyleSheet("""
+            QPushButton#BtnCaisseBranchTransfers {
+                background-color: #EFF6FF;
+                color: #1D4ED8;
+                border: 1.5px solid #93C5FD;
+                border-radius: 7px;
+                padding: 0 12px;
+                font-size: 12px;
+                font-weight: 800;
+            }
+            QPushButton#BtnCaisseBranchTransfers:hover {
+                background-color: #DBEAFE;
+                border-color: #1D4ED8;
+            }
+        """)
+        self.btn_branch_transfers_caisse.clicked.connect(self._open_branch_transfers_from_caisse)
+        mode_row.addWidget(self.btn_branch_transfers_caisse)
+
         self.btn_new_wallet_versement = QPushButton()
         self.btn_new_wallet_versement.setObjectName("BtnNewWalletVersement")
         self.btn_new_wallet_versement.setIcon(get_duotone_icon("kpi_wallet", 15))
@@ -4909,6 +4934,15 @@ class CashierDeskWidget(QWidget):
             self._on_order_selected()
             if hasattr(self, "recent_bons_hub") and self.recent_bons_hub is not None:
                 self.recent_bons_hub.refresh_caisse_status()
+
+    def _open_branch_transfers_from_caisse(self) -> None:
+        from ui.widgets.appliance_desks.branch_transfers_dialog import BranchTransfersDialog
+        dlg = BranchTransfersDialog(
+            parent=self,
+            current_user=getattr(self, "current_user", None),
+            data_manager=getattr(self, "data_manager", None),
+        )
+        dlg.exec()
 
     def _open_retour_dialog(self) -> None:
         dlg = BonRetourDialog(self.data_manager, self)
