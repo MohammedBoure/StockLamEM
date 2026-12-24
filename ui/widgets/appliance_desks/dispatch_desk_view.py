@@ -420,7 +420,7 @@ class DispatchDeskWidget(QWidget):
         self.table.setStyleSheet(
             BUREAUX_TABLE_QSS
             + "QToolTip { background-color:#FFFFFF; color:#0F172A; "
-            "border:1px solid #CBD5E1; border-radius:6px; padding:6px 10px; "
+            "border:1px solid #CBD5E1; padding:6px 10px; "
             "font-size:12px; font-weight:600; }"
         )
         self.table.verticalHeader().setVisible(False)
@@ -1231,7 +1231,7 @@ class DispatchDeskWidget(QWidget):
                 f"border:1.5px solid {deliv_border}; border-radius:10px; }}"
                 "QFrame#DispatchDelivPill QLabel { border:none; background:transparent; padding:0px; margin:0px; }"
                 "QToolTip { background-color:#FFFFFF; color:#0F172A; "
-                "border:1px solid #CBD5E1; border-radius:6px; padding:6px 10px; "
+                "border:1px solid #CBD5E1; padding:6px 10px; "
                 "font-size:12px; font-weight:600; }"
             )
             pill_v = QVBoxLayout(pill_frame)

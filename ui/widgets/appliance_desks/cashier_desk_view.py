@@ -2704,7 +2704,7 @@ class CashierDeskWidget(QWidget):
         ])
         if self.queue_table.horizontalHeaderItem(3) is not None:
             self.queue_table.horizontalHeaderItem(3).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.queue_table.setToolTip(tr("desks.caisse.desk.queue_table_tooltip"))
+        self.queue_table.setToolTip("")
 
         self.lbl_settle.setText(tr("desks.caisse.desk.settle_title"))
         self.btn_view_articles.setToolTip(tr("desks.caisse.desk.btn_view_articles_tooltip"))

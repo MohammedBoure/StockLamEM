@@ -28,7 +28,6 @@ QToolTip {
     background-color: #FFFFFF;
     color: #0F172A;
     border: 1px solid #CBD5E1;
-    border-radius: 6px;
     padding: 6px 10px;
     font-size: 12px;
     font-weight: 600;
