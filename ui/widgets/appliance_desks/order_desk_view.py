@@ -2628,6 +2628,40 @@ class OrderDeskWidget(QWidget):
         """)
         self.btn_quick_comptoir.clicked.connect(self._set_session_quick_comptoir)
         cc_lay.addWidget(self.btn_quick_comptoir)
+
+        _cur_role = str(
+            ((getattr(self.data_manager, "current_user", None) or {}).get("Role"))
+            or ((getattr(self, "current_user", None) or {}).get("Role"))
+            or ""
+        ).strip().lower()
+
+        self.btn_warehouse_tasks_order = QPushButton("📋 مهام المخزن")
+        self.btn_warehouse_tasks_order.setCursor(Qt.PointingHandCursor)
+        self.btn_warehouse_tasks_order.setFixedHeight(26)
+        self.btn_warehouse_tasks_order.setStyleSheet(
+            "QPushButton { background:#FFFBEB; color:#92400E; border:1px solid #FCD34D; "
+            "border-radius:6px; padding:0 8px; font-size:11px; font-weight:800; }"
+            "QPushButton:hover { background:#FEF3C7; }"
+        )
+        self.btn_warehouse_tasks_order.clicked.connect(self._open_warehouse_tasks_from_order)
+        self.btn_warehouse_tasks_order.setVisible(
+            _cur_role in ("admin", "superadmin", "administrator", "manager", "")
+        )
+        cc_lay.addWidget(self.btn_warehouse_tasks_order)
+
+        self.btn_admin_drivers_map_order = QPushButton("🛰️ تتبع الناقلين")
+        self.btn_admin_drivers_map_order.setCursor(Qt.PointingHandCursor)
+        self.btn_admin_drivers_map_order.setFixedHeight(26)
+        self.btn_admin_drivers_map_order.setStyleSheet(
+            "QPushButton { background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
+            "border-radius:6px; padding:0 8px; font-size:11px; font-weight:800; }"
+            "QPushButton:hover { background:#D1FAE5; }"
+        )
+        self.btn_admin_drivers_map_order.clicked.connect(self._open_admin_drivers_map_from_order)
+        self.btn_admin_drivers_map_order.setVisible(
+            _cur_role in ("admin", "superadmin", "administrator", "")
+        )
+        cc_lay.addWidget(self.btn_admin_drivers_map_order)
         layout.addWidget(self.client_context_bar)
 
         # Compact delivery / client badge shown when mobile or session specifies a delivery location
@@ -4781,6 +4815,17 @@ class OrderDeskWidget(QWidget):
             ):
                 self._show_cart_price_error(tr("desks.order.warn_zero_price_line"))
         self._update_tab_label(session_id)
+
+    def _open_warehouse_tasks_from_order(self) -> None:
+        from ui.widgets.appliance_desks.warehouse_task_dialog import WarehouseTaskDialog
+        dlg = WarehouseTaskDialog(data_manager=self.data_manager, parent=self)
+        dlg.exec()
+
+    def _open_admin_drivers_map_from_order(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from api.driver_portal import get_lan_ip
+        QDesktopServices.openUrl(QUrl(f"http://{get_lan_ip()}:8787/admin/drivers-map"))
 
     def _set_session_quick_comptoir(self) -> None:
         """1-click walk-in checkout shortcut: assigns real Client Comptoir directly to the active session."""
