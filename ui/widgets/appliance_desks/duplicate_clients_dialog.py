@@ -1,0 +1,166 @@
+# -*- coding: utf-8 -*-
+"""
+ui/widgets/appliance_desks/duplicate_clients_dialog.py
+======================================================
+Detects duplicate clients across Arabic <-> French spellings and Phone / Phone_2,
+and lets the Admin merge a duplicate into the primary client in 1 click.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional, Tuple
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from database.base.database import Database
+from database.name_search_utils import matches_bilingual_query, normalize_phone
+
+
+def find_duplicate_client_pairs(clients: List[Dict[str, Any]]) -> List[Tuple[Dict[str, Any], Dict[str, Any], str]]:
+    """Return list of (keep_client, dup_client, reason)."""
+    pairs: List[Tuple[Dict[str, Any], Dict[str, Any], str]] = []
+    n = len(clients)
+    for i in range(n):
+        c1 = clients[i]
+        d1 = {d for d in (normalize_phone(c1.get("Phone")), normalize_phone(c1.get("Phone_2"))) if len(d) >= 8}
+        n1 = str(c1.get("Client_Name") or "").strip()
+        for j in range(i + 1, n):
+            c2 = clients[j]
+            d2 = {d for d in (normalize_phone(c2.get("Phone")), normalize_phone(c2.get("Phone_2"))) if len(d) >= 8}
+            n2 = str(c2.get("Client_Name") or "").strip()
+            if d1 and d2 and (d1 & d2):
+                pairs.append((c1, c2, "نفس رقم الهاتف"))
+            elif n1 and n2 and len(n1) >= 4 and len(n2) >= 4:
+                if matches_bilingual_query(n1, n2) and matches_bilingual_query(n2, n1):
+                    pairs.append((c1, c2, "تشابه الاسم (عربي ⇄ فرنسي)"))
+    return pairs
+
+
+class DuplicateClientsDialog(QDialog):
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.db = Database()
+        self._pairs: List[Tuple[Dict[str, Any], Dict[str, Any], str]] = []
+        self.any_merged = False
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.setWindowTitle("🔍 كشف الزبائن المكررين (عربي ⇄ فرنسي / رقم الهاتف)")
+        self.resize(840, 480)
+        self._build_ui()
+        self._scan()
+
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(10)
+
+        self.lbl_info = QLabel("جاري فحص قاعدة الزبائن...")
+        self.lbl_info.setStyleSheet("font-size:13px; font-weight:800; color:#1E3A8A;")
+        root.addWidget(self.lbl_info)
+
+        self.tbl = QTableWidget(0, 4)
+        self.tbl.setHorizontalHeaderLabels(["الزبون الأول (الاحتفاظ)", "الزبون الثاني (مكرر)", "السبب", "العملية"])
+        self.tbl.verticalHeader().setVisible(False)
+        self.tbl.verticalHeader().setDefaultSectionSize(40)
+        self.tbl.setEditTriggers(QTableWidget.NoEditTriggers)
+        hh = self.tbl.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.Stretch)
+        hh.setSectionResizeMode(1, QHeaderView.Stretch)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        root.addWidget(self.tbl, 1)
+
+        bot = QHBoxLayout()
+        btn_rescan = QPushButton("🔄 إعادة الفحص")
+        btn_rescan.clicked.connect(self._scan)
+        bot.addWidget(btn_rescan)
+        bot.addStretch(1)
+        btn_close = QPushButton("إغلاق")
+        btn_close.clicked.connect(self.accept)
+        bot.addWidget(btn_close)
+        root.addLayout(bot)
+
+    def _scan(self) -> None:
+        try:
+            with self.db.get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                cur.execute(
+                    "SELECT Client_ID, Client_Code, Client_Name, Phone, Phone_2 "
+                    "FROM Clients WHERE Deleted_At IS NULL ORDER BY Client_ID ASC"
+                )
+                clients = cur.fetchall() or []
+        except Exception as exc:
+            self.lbl_info.setText(f"خطأ في الفحص: {exc}")
+            return
+
+        self._pairs = find_duplicate_client_pairs(clients)
+        self.tbl.setRowCount(0)
+        if not self._pairs:
+            self.lbl_info.setText(f"✅ ممتاز! تم فحص {len(clients)} زبون — لا يوجد أي تكرار.")
+            return
+
+        self.lbl_info.setText(f"⚠️ تم العثور على {len(self._pairs)} حالة تشابه محتملة (من أصل {len(clients)} زبون):")
+        for keep, dup, reason in self._pairs:
+            ri = self.tbl.rowCount()
+            self.tbl.insertRow(ri)
+            k_txt = f"#{keep['Client_ID']} — {keep['Client_Name']} ({keep.get('Phone') or '—'})"
+            d_txt = f"#{dup['Client_ID']} — {dup['Client_Name']} ({dup.get('Phone') or '—'})"
+            self.tbl.setItem(ri, 0, QTableWidgetItem(k_txt))
+            self.tbl.setItem(ri, 1, QTableWidgetItem(d_txt))
+            it_r = QTableWidgetItem(reason)
+            it_r.setTextAlignment(Qt.AlignCenter)
+            self.tbl.setItem(ri, 2, it_r)
+
+            btn_m = QPushButton("🔗 دمج")
+            btn_m.setCursor(Qt.PointingHandCursor)
+            btn_m.setStyleSheet(
+                "QPushButton { background:#0F766E; color:white; font-weight:800; "
+                "border-radius:5px; padding:4px 12px; }"
+            )
+            btn_m.clicked.connect(lambda _c=False, k=keep, d=dup: self._merge_pair(k, d))
+            self.tbl.setCellWidget(ri, 3, btn_m)
+
+    def _merge_pair(self, keep: Dict[str, Any], dup: Dict[str, Any]) -> None:
+        kid, did = int(keep["Client_ID"]), int(dup["Client_ID"])
+        ans = QMessageBox.question(
+            self,
+            "تأكيد الدمج",
+            f"سيتم دمج الزبون:\n<b>{dup['Client_Name']}</b> (#{did})\n\n"
+            f"داخل:\n<b>{keep['Client_Name']}</b> (#{kid})\n\n"
+            "• نقل الطلبيات والفواتير والمدفوعات\n• حفظ الهاتف الثاني في Phone_2 إن وُجد\n• أرشفة الحساب المكرر\n\nهل تريد المتابعة؟",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if ans != QMessageBox.Yes:
+            return
+        try:
+            with self.db.get_db_connection() as conn:
+                cur = conn.cursor()
+                # Preserve dup phone as Phone_2 on keep if different
+                k_ph = normalize_phone(keep.get("Phone"))
+                d_ph = str(dup.get("Phone") or "").strip()
+                if d_ph and normalize_phone(d_ph) != k_ph and not str(keep.get("Phone_2") or "").strip():
+                    cur.execute("UPDATE Clients SET Phone_2 = %s WHERE Client_ID = %s", (d_ph, kid))
+                for tbl in ("Sales_Orders_Theoretical", "Sales_Invoices", "Client_Payments"):
+                    try:
+                        cur.execute(f"UPDATE {tbl} SET Client_ID = %s WHERE Client_ID = %s", (kid, did))
+                    except Exception:
+                        pass
+                cur.execute("UPDATE Clients SET Deleted_At = NOW() WHERE Client_ID = %s", (did,))
+                conn.commit()
+            self.any_merged = True
+            QMessageBox.information(self, "تم الدمج", f"تم دمج #{did} داخل #{kid} بنجاح ✅")
+            self._scan()
+        except Exception as exc:
+            QMessageBox.critical(self, "خطأ أثناء الدمج", str(exc))

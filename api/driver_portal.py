@@ -701,8 +701,8 @@ function renderMy(list){
           <input type="checkbox" ${done ? 'checked' : ''} onchange="toggleStopDone(${r.route_id},${i},this.checked)" style="width:20px;height:20px;margin:0;accent-color:#059669;"/>
           <span>${done ? '✓ تم التسليم — ' : ''}${i+1}. ${s.order_number||''} — ${s.zone||''}</span>
         </label>
-        📍 ${s.address||'—'}<br/>
-        👤 ${s.client_name||''} ${s.client_phone ? `<a class="tel" href="tel:${s.client_phone}">${s.client_phone}</a>`:''}<br/>
+        📍 ${s.address||'—'} ${(() => { const q = encodeURIComponent(((s.zone||'') + ' ' + (s.address||'') + ' Jijel Algeria').trim()); return `<a href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" style="display:inline-block;margin-right:6px;background:#DBEAFE;color:#1D4ED8;padding:1px 7px;border-radius:6px;font-size:11px;font-weight:800;text-decoration:none;">🗺️ خريطة</a>`; })()}<br/>
+        👤 ${s.client_name||''} ${s.client_phone ? `<a class="tel" dir="ltr" style="direction:ltr;unicode-bidi:isolate;white-space:nowrap;" href="tel:${s.client_phone}">${s.client_phone}</a>`:''}<br/>
         💳 <b>${s.pay_label||''}</b>
       </div>`;
     }).join('');
@@ -715,11 +715,11 @@ function renderMy(list){
       <div class="card mine">
         <div class="row">
           <span class="badge ok">محجوزة لك • ${r.route_code}</span>
-          <span class="fee">${fmt(r.driver_fee_da)}</span>
+          <span class="fee"><bdi dir="ltr" style="direction:ltr;unicode-bidi:isolate;white-space:nowrap;">${fmt(r.driver_fee_da)}</bdi></span>
         </div>
         <div class="meta"><b>${r.corridor_label}</b><br/>
           📌 ${r.stops_count} محطة • ${r.load_type} • ${r.period_label}
-          ${r.cod_total_da>0 ? `<br/>💰 تحصيل PL: <b dir="ltr">${fmt(r.cod_total_da)}</b>`:''}
+          ${r.cod_total_da>0 ? `<br/>💰 تحصيل PL: <bdi dir="ltr" style="direction:ltr;unicode-bidi:isolate;font-weight:800;">${fmt(r.cod_total_da)}</bdi>`:''}
         </div>
         ${stopsHtml}
         <div id="gpsBox_${r.route_id}" style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#F8FAFC;border:1px solid #CBD5E1;font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;">

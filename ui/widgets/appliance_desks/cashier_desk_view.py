@@ -1805,6 +1805,27 @@ class CashierDeskWidget(QWidget):
         )
         mode_row.addWidget(self.btn_admin_drivers_map_caisse)
 
+        self.btn_monthly_report_caisse = QPushButton("📊 تقرير G50")
+        self.btn_monthly_report_caisse.setCursor(Qt.PointingHandCursor)
+        self.btn_monthly_report_caisse.setFixedHeight(34)
+        self.btn_monthly_report_caisse.setStyleSheet("""
+            QPushButton {
+                background-color: #EFF6FF;
+                color: #1D4ED8;
+                border: 1.5px solid #93C5FD;
+                border-radius: 7px;
+                padding: 0 12px;
+                font-size: 12px;
+                font-weight: 800;
+            }
+            QPushButton:hover { background-color: #DBEAFE; }
+        """)
+        self.btn_monthly_report_caisse.clicked.connect(self._open_monthly_report_from_caisse)
+        self.btn_monthly_report_caisse.setVisible(
+            _cur_role in ("admin", "superadmin", "administrator", "")
+        )
+        mode_row.addWidget(self.btn_monthly_report_caisse)
+
         self.btn_new_wallet_versement = QPushButton()
         self.btn_new_wallet_versement.setObjectName("BtnNewWalletVersement")
         self.btn_new_wallet_versement.setIcon(get_duotone_icon("kpi_wallet", 15))
@@ -5010,6 +5031,11 @@ class CashierDeskWidget(QWidget):
         from PySide6.QtGui import QDesktopServices
         from api.driver_portal import get_lan_ip
         QDesktopServices.openUrl(QUrl(f"http://{get_lan_ip()}:8787/admin/drivers-map"))
+
+    def _open_monthly_report_from_caisse(self) -> None:
+        from ui.widgets.appliance_desks.monthly_report_dialog import MonthlyAccountingDialog
+        dlg = MonthlyAccountingDialog(parent=self, data_manager=self.data_manager)
+        dlg.exec()
 
     def _open_retour_dialog(self) -> None:
         dlg = BonRetourDialog(self.data_manager, self)

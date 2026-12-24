@@ -244,6 +244,12 @@ class OrderClientDialog(QDialog):
         self.btn_quick_client.setCursor(Qt.PointingHandCursor)
         self.btn_quick_client.clicked.connect(self._open_quick_client_dialog)
         header_row.addWidget(self.btn_quick_client)
+
+        self.btn_dup_clients = QPushButton("🔍 مكررين")
+        self.btn_dup_clients.setObjectName("OutlineBtn")
+        self.btn_dup_clients.setCursor(Qt.PointingHandCursor)
+        self.btn_dup_clients.clicked.connect(self._open_duplicate_clients_dialog)
+        header_row.addWidget(self.btn_dup_clients)
         layout.addLayout(header_row)
 
         # Incoming Mobile Data Banner
@@ -558,6 +564,14 @@ class OrderClientDialog(QDialog):
             self.txt_client_name.setText(rec["Client_Name"])
             self.txt_client_phone.setText(rec["Phone"])
             self.client_location_picker.setText(str(rec.get("Address") or ""))
+
+    def _open_duplicate_clients_dialog(self) -> None:
+        from ui.widgets.appliance_desks.duplicate_clients_dialog import DuplicateClientsDialog
+        dlg = DuplicateClientsDialog(parent=self)
+        dlg.exec()
+        if dlg.any_merged:
+            self.clients_cache_updated = True
+            self._reload_client_combo(search_filter=self.txt_client_search.text())
 
     def _open_quick_client_dialog(self) -> None:
         dlg = QuickClientDialog(data_manager=self.data_manager, parent=self)
