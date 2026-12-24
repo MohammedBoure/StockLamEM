@@ -16,6 +16,7 @@ from typing import Any, Dict, Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QHBoxLayout,
@@ -70,6 +71,12 @@ class MonthlyAccountingDialog(QDialog):
         btn_load.setCursor(Qt.PointingHandCursor)
         btn_load.clicked.connect(self._refresh)
         top.addWidget(btn_load)
+
+        self.chk_tpe_only = QCheckBox("💳 G50 على TPE / البنك فقط (بدون Cash)")
+        self.chk_tpe_only.setStyleSheet("font-weight:800; color:#1E40AF; margin-right:8px;")
+        self.chk_tpe_only.toggled.connect(self._refresh)
+        top.addWidget(self.chk_tpe_only)
+
         top.addStretch(1)
         root.addLayout(top)
 
@@ -131,12 +138,15 @@ class MonthlyAccountingDialog(QDialog):
         )
         self._summary = s
         b, c, t = s["bank_tpe"], s["cash"], s["total"]
+        tpe_only = self.chk_tpe_only.isChecked() if hasattr(self, "chk_tpe_only") else False
+        g50_base = b if tpe_only else t
 
         self.lbl_bank.setText(
             f"<div style='font-size:11px;color:#1E40AF;'>💳 البنك (TPE + التحويلات)</div>"
             f"<div style='font-size:16px;font-weight:800;color:#1E40AF;' dir='ltr'>{b['ttc']:,.0f} DA</div>"
             f"<div style='font-size:10px;color:#1E40AF;' dir='ltr'>TVA: {b['tva']:,.0f} DA</div>"
         )
+        self.lbl_cash.setVisible(not tpe_only)
         self.lbl_cash.setText(
             f"<div style='font-size:11px;color:#0F766E;'>💵 الكاش (الدرج)</div>"
             f"<div style='font-size:16px;font-weight:800;color:#0F766E;' dir='ltr'>{c['ttc']:,.0f} DA</div>"
@@ -148,11 +158,14 @@ class MonthlyAccountingDialog(QDialog):
             f"<div style='font-size:10px;color:#92400E;' dir='ltr'>TPE: {s['card_diff_total']:+,.0f}</div>"
         )
 
-        rows = [
-            ("💳 البنك (TPE + تحويلات)", b),
-            ("💵 الكاش (الدرج)", c),
-            ("Σ إجمالي المبيعات (شامل Crédit / Versement)", t),
-        ]
+        if tpe_only:
+            rows = [("💳 أساس G50 (TPE / البنك فقط — بدون Cash)", g50_base)]
+        else:
+            rows = [
+                ("💳 البنك (TPE + تحويلات)", b),
+                ("💵 الكاش (الدرج)", c),
+                ("Σ إجمالي المبيعات (شامل Crédit / Versement)", t),
+            ]
         self.tbl.setRowCount(0)
         for name, grp in rows:
             ri = self.tbl.rowCount()
@@ -172,7 +185,7 @@ class MonthlyAccountingDialog(QDialog):
         fd, path = tempfile.mkstemp(prefix=f"g50_{self._summary.get('period_label', 'month')}_", suffix=".pdf")
         os.close(fd)
         try:
-            export_monthly_accounting_pdf(path, self._summary)
+            export_monthly_accounting_pdf(path, self._summary, tpe_only=self.chk_tpe_only.isChecked())
             os.startfile(path)
         except Exception as exc:
             QMessageBox.warning(self, "طباعة الكشف", f"تعذّر الفتح: {exc}\n{path}")

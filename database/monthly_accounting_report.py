@@ -151,7 +151,7 @@ def build_monthly_accounting_summary(
     }
 
 
-def export_monthly_accounting_pdf(filepath: str, summary: Dict[str, Any]) -> str:
+def export_monthly_accounting_pdf(filepath: str, summary: Dict[str, Any], tpe_only: bool = False) -> str:
     """Export a clean 1-page RTL A4 PDF summary for the Admin & Comptable (G50)."""
     from html import escape
     from PySide6.QtCore import QMarginsF
@@ -159,10 +159,23 @@ def export_monthly_accounting_pdf(filepath: str, summary: Dict[str, Any]) -> str
     from PySide6.QtPrintSupport import QPrinter
 
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
-    t = summary["total"]
+    t = summary["bank_tpe"] if tpe_only else summary["total"]
     b = summary["bank_tpe"]
     c = summary["cash"]
     m = summary["totals_by_method"]
+    mode_badge = " (TPE / البنك فقط — بدون Cash)" if tpe_only else " (شامل الكاش و TPE)"
+
+    cash_row_html = (
+        ""
+        if tpe_only
+        else f"""
+                <tr>
+                    <td><b>💵 الكاش (الدرج)</b></td>
+                    <td dir="ltr" style="text-align:center">{c['ht']:,.2f} DA</td>
+                    <td dir="ltr" style="text-align:center">{c['tva']:,.2f} DA</td>
+                    <td dir="ltr" style="text-align:center"><b>{c['ttc']:,.2f} DA</b></td>
+                </tr>"""
+    )
 
     disc_rows = []
     for sr in summary.get("discrepancy_sessions") or []:
@@ -196,7 +209,7 @@ def export_monthly_accounting_pdf(filepath: str, summary: Dict[str, Any]) -> str
         .box {{ background: #F8FAFC; border: 1.5px solid #1E3A8A; border-radius: 6px; padding: 8px 10px; margin-top: 10px; }}
     </style></head>
     <body>
-        <h1>التقرير الشهري للمحاسبة و G50 — الفترة: {escape(summary['period_label'])}</h1>
+        <h1>التقرير الشهري للمحاسبة و G50 — الفترة: {escape(summary['period_label'])}{mode_badge}</h1>
         <div class="meta">عدد الفواتير: {summary['invoice_count']} &nbsp;|&nbsp; جلسات لاكاس المغلقة: {summary['sessions_count']} &nbsp;|&nbsp; تاريخ الطباعة: {now_str}</div>
 
         <h3>1. ملخص المبيعات حسب القناة (جاهز لتصريح G50)</h3>
@@ -210,15 +223,9 @@ def export_monthly_accounting_pdf(filepath: str, summary: Dict[str, Any]) -> str
                     <td dir="ltr" style="text-align:center">{b['ht']:,.2f} DA</td>
                     <td dir="ltr" style="text-align:center">{b['tva']:,.2f} DA</td>
                     <td dir="ltr" style="text-align:center"><b>{b['ttc']:,.2f} DA</b></td>
-                </tr>
-                <tr>
-                    <td><b>💵 الكاش (الدرج)</b></td>
-                    <td dir="ltr" style="text-align:center">{c['ht']:,.2f} DA</td>
-                    <td dir="ltr" style="text-align:center">{c['tva']:,.2f} DA</td>
-                    <td dir="ltr" style="text-align:center"><b>{c['ttc']:,.2f} DA</b></td>
-                </tr>
+                </tr>{cash_row_html}
                 <tr style="background:#F0FDFA;font-weight:bold;">
-                    <td>إجمالي المبيعات (شامل Crédit / Versement)</td>
+                    <td>{'أساس G50 (TPE / البنك فقط)' if tpe_only else 'إجمالي المبيعات (شامل Crédit / Versement)'}</td>
                     <td dir="ltr" style="text-align:center">{t['ht']:,.2f} DA</td>
                     <td dir="ltr" style="text-align:center">{t['tva']:,.2f} DA</td>
                     <td dir="ltr" style="text-align:center">{t['ttc']:,.2f} DA</td>
