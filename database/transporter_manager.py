@@ -79,6 +79,7 @@ class TransporterManager:
                 ("id_card_number", "ALTER TABLE Transporters ADD COLUMN ID_Card_Number VARCHAR(80) NULL"),
                 ("zone_area", "ALTER TABLE Transporters ADD COLUMN Zone_Area VARCHAR(150) NULL"),
                 ("notes", "ALTER TABLE Transporters ADD COLUMN Notes VARCHAR(255) NULL"),
+                ("portal_pin", "ALTER TABLE Transporters ADD COLUMN Portal_PIN VARCHAR(12) NULL"),
                 ("is_active", "ALTER TABLE Transporters ADD COLUMN Is_Active TINYINT(1) NOT NULL DEFAULT 1"),
                 ("deleted_at", "ALTER TABLE Transporters ADD COLUMN Deleted_At DATETIME NULL"),
                 ("created_at", "ALTER TABLE Transporters ADD COLUMN Created_At DATETIME DEFAULT CURRENT_TIMESTAMP"),
@@ -116,7 +117,7 @@ class TransporterManager:
             cursor.execute(
                 f"""
                 SELECT Transporter_ID, Full_Name, Phone, Vehicle_Type, Vehicle_Plate,
-                       ID_Card_Number, Zone_Area, Notes, Is_Active, Created_At, Updated_At
+                       ID_Card_Number, Zone_Area, Notes, Portal_PIN, Is_Active, Created_At, Updated_At
                 FROM Transporters
                 {where}
                 ORDER BY Full_Name ASC, Transporter_ID DESC
@@ -143,7 +144,7 @@ class TransporterManager:
             cursor.execute(
                 """
                 SELECT Transporter_ID, Full_Name, Phone, Vehicle_Type, Vehicle_Plate,
-                       ID_Card_Number, Zone_Area, Notes, Is_Active, Created_At, Updated_At
+                       ID_Card_Number, Zone_Area, Notes, Portal_PIN, Is_Active, Created_At, Updated_At
                 FROM Transporters
                 WHERE Transporter_ID = %s AND Deleted_At IS NULL
                 LIMIT 1
@@ -180,6 +181,11 @@ class TransporterManager:
         if not full_name:
             raise ValueError("Le nom complet du responsable transport est obligatoire.")
 
+        phone_clean = self._clean(data.get("Phone"))
+        import secrets
+        raw_pin = str(data.get("Portal_PIN") or "").strip()
+        portal_pin = raw_pin if (raw_pin.isdigit() and 4 <= len(raw_pin) <= 6) else f"{secrets.randbelow(9000) + 1000}"
+
         conn = self._get_connection()
         if conn is None:
             raise RuntimeError("Connexion base de données indisponible.")
@@ -188,22 +194,31 @@ class TransporterManager:
             cursor.execute(
                 """
                 INSERT INTO Transporters
-                    (Full_Name, Phone, Vehicle_Type, Vehicle_Plate, ID_Card_Number, Zone_Area, Notes, Is_Active)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    (Full_Name, Phone, Vehicle_Type, Vehicle_Plate, ID_Card_Number, Zone_Area, Notes, Portal_PIN, Is_Active)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     full_name,
-                    self._clean(data.get("Phone")),
+                    phone_clean,
                     self._clean(data.get("Vehicle_Type")),
                     self._clean(data.get("Vehicle_Plate")),
                     self._clean(data.get("ID_Card_Number")),
                     self._clean(data.get("Zone_Area")),
                     self._clean(data.get("Notes")),
+                    portal_pin,
                     1 if data.get("Is_Active", True) else 0,
                 ),
             )
+            new_id = int(cursor.lastrowid)
             conn.commit()
-            return int(cursor.lastrowid)
+            # Auto-provision official Driver Portal login account (phone + hashed PIN)
+            if phone_clean:
+                try:
+                    from api.driver_portal import set_driver_pin
+                    set_driver_pin(self.db, full_name, phone_clean, portal_pin)
+                except Exception as pin_err:
+                    logger.warning(f"Could not sync auto-PIN to Driver_Portal_Accounts: {pin_err}")
+            return new_id
         except Exception:
             conn.rollback()
             raise
