@@ -2257,6 +2257,18 @@ class CashierDeskWidget(QWidget):
         self.btn_exact_cash.clicked.connect(self._fill_exact_amount)
         cash_input_row.addWidget(self.btn_exact_cash)
 
+        self.btn_split_payment = QPushButton("⚖️ مختلط\nCash+TPE")
+        self.btn_split_payment.setCursor(Qt.PointingHandCursor)
+        self.btn_split_payment.setFixedHeight(46)
+        self.btn_split_payment.setToolTip("دفع مختلط في عملية واحدة (مثلاً: 40 000 DA بالـ TPE والباقي تلقائياً Cash)")
+        self.btn_split_payment.setStyleSheet(
+            "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1.5px solid #93C5FD; "
+            "border-radius:9px; padding:0 10px; font-size:11px; font-weight:800; }"
+            "QPushButton:hover { background:#DBEAFE; border-color:#2563EB; }"
+        )
+        self.btn_split_payment.clicked.connect(self._open_split_payment_dialog)
+        cash_input_row.addWidget(self.btn_split_payment)
+
         form.addLayout(cash_input_row, 0, 1)
         r_layout.addLayout(form)
 
@@ -4274,6 +4286,144 @@ class CashierDeskWidget(QWidget):
             logger.warning(f"Could not save bring-up flag for order #{oid}: {err}")
         finally:
             self.chk_bring_up.setChecked(False)
+
+    def _open_split_payment_dialog(self) -> None:
+        """1-click split payment (TPE/BaridiMob/CCP + Cash) via validate_bon_c_cash in one atomic transaction."""
+        if not self._selected_order:
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.desk.msg_select_required_title"),
+                tr("desks.caisse.desk.msg_select_bon_body"),
+            )
+            return
+
+        order_snapshot = dict(self._selected_order)
+        order_id = int(order_snapshot["Order_ID"])
+        order_num = str(order_snapshot["Order_Number"])
+        orig_type = str(order_snapshot.get("Bond_Type") or "BON_C").upper()
+        tot = float(order_snapshot.get("Total_Amount_TTC") or 0.0)
+        w_ded = float(self._get_wallet_deduction() or 0.0)
+        due = max(0.0, round(tot - w_ded, 2))
+        if due <= 0.01:
+            QMessageBox.information(self, "دفع مختلط", "المبلغ المتبقي يساوي صفراً — لا حاجة لدفع مختلط.")
+            return
+
+        from PySide6.QtWidgets import QComboBox as _QCombo, QDoubleSpinBox as _QDouble
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"⚖️ دفع مختلط — {order_num}")
+        dlg.setLayoutDirection(Qt.RightToLeft)
+        dlg.setMinimumWidth(410)
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(10)
+
+        lbl_due = QLabel(
+            f"<b>البون:</b> {order_num}<br/>"
+            f"<b>الإجمالي المطلوب الآن:</b> <span style='color:#0F766E;'>\u2066{format_money(due)} DA\u2069</span>"
+        )
+        lbl_due.setStyleSheet(
+            "background:#F0FDFA; border:1.5px solid #99F6E4; border-radius:8px; padding:10px; font-size:13px;"
+        )
+        lay.addWidget(lbl_due)
+
+        form = QGridLayout()
+        form.setSpacing(8)
+        form.addWidget(QLabel("وسيلة البطاقة / التحويل:"), 0, 0)
+        cmb_card_m = _QCombo()
+        cmb_card_m.setFixedHeight(36)
+        cmb_card_m.addItem("💳 TPE (بطاقة بنكية)", "TPE")
+        cmb_card_m.addItem("📱 BaridiMob", "BaridiMob")
+        cmb_card_m.addItem("🏛️ CCP", "CCP")
+        form.addWidget(cmb_card_m, 0, 1)
+
+        form.addWidget(QLabel("المبلغ بالبطاقة / التحويل:"), 1, 0)
+        spn_card = _QDouble()
+        spn_card.setRange(0.0, due)
+        spn_card.setDecimals(2)
+        spn_card.setSingleStep(1000.0)
+        spn_card.setSuffix(" DA")
+        spn_card.setFixedHeight(38)
+        spn_card.setStyleSheet("font-size:15px; font-weight:800;")
+        try:
+            cur_val = float(self.txt_cash.text().strip().replace(" ", "").replace(",", ".") or "0")
+            if 0 < cur_val < due:
+                spn_card.setValue(cur_val)
+            else:
+                spn_card.setValue(round(due / 2.0, 2))
+        except ValueError:
+            spn_card.setValue(round(due / 2.0, 2))
+        form.addWidget(spn_card, 1, 1)
+        lay.addLayout(form)
+
+        lbl_cash_auto = QLabel("")
+        lbl_cash_auto.setAlignment(Qt.AlignCenter)
+        lbl_cash_auto.setStyleSheet(
+            "background:#ECFDF5; color:#065F46; border:1.5px solid #6EE7B7; "
+            "border-radius:8px; padding:10px; font-size:14.5px; font-weight:900;"
+        )
+        lay.addWidget(lbl_cash_auto)
+
+        def _upd_cash(v: float) -> None:
+            rem = max(0.0, round(due - float(v), 2))
+            lbl_cash_auto.setText(f"💵 الباقي تلقائياً نقداً (Cash): \u2066{format_money(rem)} DA\u2069")
+
+        spn_card.valueChanged.connect(_upd_cash)
+        _upd_cash(spn_card.value())
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        b_cancel = QPushButton("إلغاء")
+        b_cancel.setFixedHeight(36)
+        b_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
+        b_cancel.clicked.connect(dlg.reject)
+        b_ok = QPushButton("✅ تأكيد الدفع المختلط وإصدار Bon")
+        b_ok.setFixedHeight(36)
+        b_ok.setStyleSheet(PRIMARY_CTA_QSS)
+        b_ok.clicked.connect(dlg.accept)
+        btn_row.addWidget(b_cancel)
+        btn_row.addWidget(b_ok)
+        lay.addLayout(btn_row)
+
+        if dlg.exec() != QDialog.Accepted:
+            return
+
+        card_amt = round(float(spn_card.value()), 2)
+        cash_amt = max(0.0, round(due - card_amt, 2))
+        card_method = str(cmb_card_m.currentData() or "TPE")
+        pay_label = card_method if card_amt > 0 and cash_amt == 0 else ("Cash" if cash_amt > 0 and card_amt == 0 else f"Cash + {card_method}")
+
+        try:
+            uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+            if self.data_manager and hasattr(self.data_manager, "bonds"):
+                bon_c_kwargs = {
+                    "order_id": order_id,
+                    "cashier_user_id": uid,
+                    "cash_session_id": _resolve_active_cash_session_id(self.data_manager, uid),
+                    "amount_paid_cash": Decimal(str(cash_amt)),
+                    "amount_paid_card": Decimal(str(card_amt)),
+                    "amount_paid_wallet": Decimal(str(w_ded)),
+                    "payment_method": card_method if card_amt > 0 else "Cash",
+                }
+                if w_ded > 0 and self._custom_wallet_source in ("REAL", "VIRTUAL"):
+                    bon_c_kwargs["wallet_source"] = self._custom_wallet_source
+                if orig_type != "BON_C":
+                    bon_c_kwargs["target_bond_type"] = "BON_C"
+                self.data_manager.bonds.validate_bon_c_cash(**bon_c_kwargs)
+            self._persist_bring_up_flag(order_snapshot, uid)
+            self.orderSettled.emit(order_num, "BON_C_PAID")
+            self._maybe_print_settled_bon(order_snapshot, "BON_C", tot, 0.0)
+            QMessageBox.information(
+                self,
+                "تم الدفع المختلط بنجاح",
+                f"✅ تم تسوية البون {order_num} في عملية واحدة ({pay_label}):\n"
+                f"• {card_method}: {format_money(card_amt)} DA\n"
+                f"• Cash (نقداً في الدرج): {format_money(cash_amt)} DA",
+            )
+            self.refresh_queue()
+            self.focus_scan_input()
+        except Exception as err:
+            QMessageBox.critical(self, "خطأ في الدفع المختلط", str(err))
 
     def _finalize_bon_c(self) -> None:
         if not self._selected_order:
