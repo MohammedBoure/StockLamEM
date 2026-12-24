@@ -306,6 +306,21 @@ class DispatchDeskWidget(QWidget):
         self.btn_route_planner.clicked.connect(self._open_route_planner)
         tools_row.addWidget(self.btn_route_planner)
 
+        self.btn_branch_transfers = QPushButton("🏭 جيجل / ETS Kenioua" if is_rtl() else "🏭 Jijel / ETS Kenioua")
+        self.btn_branch_transfers.setObjectName("BtnBranchTransfers")
+        self.btn_branch_transfers.setCursor(Qt.PointingHandCursor)
+        self.btn_branch_transfers.setFixedHeight(30)
+        self.btn_branch_transfers.setToolTip(
+            "تحويلات الفروع وتصفية المخزن الرئيسي ETS Kenioua (0 دج كاش)"
+        )
+        self.btn_branch_transfers.setStyleSheet(
+            "QPushButton#BtnBranchTransfers { background:#EFF6FF; color:#1D4ED8; "
+            "border:1.5px solid #93C5FD; border-radius:6px; padding:0 12px; font-size:11.5px; font-weight:800; }"
+            "QPushButton#BtnBranchTransfers:hover { background:#DBEAFE; border-color:#1D4ED8; }"
+        )
+        self.btn_branch_transfers.clicked.connect(self._open_branch_transfers)
+        tools_row.addWidget(self.btn_branch_transfers)
+
         self.btn_target_pc = QPushButton()
         self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
         self.btn_target_pc.setCursor(Qt.PointingHandCursor)
@@ -1764,6 +1779,11 @@ class DispatchDeskWidget(QWidget):
             self.refresh_dispatch_queue()
         except Exception as exc:
             QMessageBox.warning(self, tr("common.error"), str(exc))
+
+    def _open_branch_transfers(self) -> None:
+        from ui.widgets.appliance_desks.branch_transfers_dialog import BranchTransfersDialog
+        dlg = BranchTransfersDialog(parent=self, current_user=getattr(self, "current_user", None))
+        dlg.exec()
 
     def _open_route_planner(self) -> None:
         from ui.widgets.appliance_desks.route_planner_dialog import RoutePlannerDialog

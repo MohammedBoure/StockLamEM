@@ -336,6 +336,17 @@ class RoutePlannerDialog(QDialog):
         )
         top.addWidget(lbl_r)
 
+        pickup_srcs = route.get("pickup_sources") or []
+        if pickup_srcs:
+            from database.branch_source_manager import source_short_label
+            p_tags = "  +  ".join(source_short_label(s) for s in pickup_srcs)
+            lbl_pk = QLabel(f"📦 محطة استلام قبل التسليم: {p_tags}")
+            lbl_pk.setStyleSheet(
+                "background:#FEF3C7; color:#92400E; border:1px solid #F59E0B; "
+                "border-radius:6px; padding:3px 10px; font-size:11px; font-weight:800;"
+            )
+            top.addWidget(lbl_pk)
+
         top_meta = QHBoxLayout()
         top_meta.setSpacing(8)
         lbl_meta = QLabel(f"📍 {route['unique_stops']} محطة  •  ⏱ ~{route['est_duration_min']} د")

@@ -959,11 +959,11 @@ class OrderArticlesDialog(QDialog):
         h_layout.addLayout(v_right)
         layout.addWidget(header_card)
 
-        # Products Table
-        self.table = QTableWidget(0, 8)
+        # Products Table (with live 3-source fulfillment selector: Taher / ETS Kenioua / Jijel Casino)
+        self.table = QTableWidget(0, 9)
         self.table.setStyleSheet(TABLE_STYLE)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(36)
+        self.table.verticalHeader().setDefaultSectionSize(38)
         self.table.horizontalHeader().setFixedHeight(36)
         self.table.setShowGrid(True)
         self.table.setAlternatingRowColors(True)
@@ -978,6 +978,7 @@ class OrderArticlesDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.ResizeToContents)
 
         self._populate_lines()
         layout.addWidget(self.table, 1)
@@ -1042,6 +1043,7 @@ class OrderArticlesDialog(QDialog):
             tr("desks.caisse.articles_dialog.col_qty"),
             tr("desks.caisse.articles_dialog.col_unit_price"),
             tr("desks.caisse.articles_dialog.col_total_ttc"),
+            "المصدر (التسليم)",
         ])
 
         nb_lines = len(self.lines)
@@ -1112,6 +1114,53 @@ class OrderArticlesDialog(QDialog):
             it_tot = QTableWidgetItem(f"{format_money(ltot)} DA")
             it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             self.table.setItem(row, 7, it_tot)
+
+            # 8: Live Fulfillment Source selector (TAHER / ETS_KENIOUA / JIJEL_CASINO)
+            line_id = int(line.get("Line_ID") or 0)
+            curr_src = str(line.get("Fulfillment_Source") or "TAHER").strip().upper()
+            cmb_src = QComboBox()
+            cmb_src.addItem("🏪 الطاهير", "TAHER")
+            cmb_src.addItem("🏭 ETS Kenioua", "ETS_KENIOUA")
+            cmb_src.addItem("📍 جيجل (كازينو)", "JIJEL_CASINO")
+            c_idx = cmb_src.findData(curr_src)
+            cmb_src.setCurrentIndex(c_idx if c_idx >= 0 else 0)
+            self._style_source_combo(cmb_src, curr_src)
+            cmb_src.setEnabled(line_id > 0 and int(line.get("Quantity_Dispatched") or 0) == 0)
+            cmb_src.currentIndexChanged.connect(
+                lambda _i, lid=line_id, cb=cmb_src, ln=line: self._on_line_source_changed(lid, cb, ln)
+            )
+            self.table.setCellWidget(row, 8, cmb_src)
+
+    @staticmethod
+    def _style_source_combo(cb: QComboBox, src_code: str) -> None:
+        if src_code == "JIJEL_CASINO":
+            bg, fg, bd = "#FEF3C7", "#92400E", "#F59E0B"
+        elif src_code == "ETS_KENIOUA":
+            bg, fg, bd = "#DBEAFE", "#1E40AF", "#3B82F6"
+        else:
+            bg, fg, bd = "#CCFBF1", "#0F766E", "#14B8A6"
+        cb.setStyleSheet(
+            f"QComboBox {{ background:{bg}; color:{fg}; border:1px solid {bd}; "
+            f"border-radius:4px; padding:2px 6px; font-weight:700; font-size:11px; }}"
+        )
+
+    def _on_line_source_changed(self, line_id: int, cb: QComboBox, line: Dict[str, Any]) -> None:
+        new_src = str(cb.currentData() or "TAHER")
+        try:
+            from database.branch_source_manager import BranchSourceManager
+            ok, msg = BranchSourceManager().set_order_line_source(line_id, new_src)
+            if ok:
+                line["Fulfillment_Source"] = new_src
+                self._style_source_combo(cb, new_src)
+                self.lbl_summary.setText(f"✅ {msg} (صفر تأثير نقدي على الصندوق)")
+            else:
+                cb.blockSignals(True)
+                old_idx = cb.findData(str(line.get("Fulfillment_Source") or "TAHER"))
+                cb.setCurrentIndex(old_idx if old_idx >= 0 else 0)
+                cb.blockSignals(False)
+                QMessageBox.warning(self, "تغيير المصدر", msg)
+        except Exception as exc:
+            QMessageBox.warning(self, "خطأ", str(exc))
 
 
 def _resolve_active_cash_session_id(data_manager: Any, user_id: Optional[int] = None) -> Optional[int]:
