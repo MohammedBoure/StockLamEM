@@ -306,12 +306,12 @@ class DispatchDeskWidget(QWidget):
         self.btn_route_planner.clicked.connect(self._open_route_planner)
         tools_row.addWidget(self.btn_route_planner)
 
-        self.btn_branch_transfers = QPushButton("🏭 جيجل / ETS Kenioua" if is_rtl() else "🏭 Jijel / ETS Kenioua")
+        self.btn_branch_transfers = QPushButton("🏭 مخزن بوشرقة / جيجل كنيوة" if is_rtl() else "🏭 Boucherka / Jijel")
         self.btn_branch_transfers.setObjectName("BtnBranchTransfers")
         self.btn_branch_transfers.setCursor(Qt.PointingHandCursor)
         self.btn_branch_transfers.setFixedHeight(30)
         self.btn_branch_transfers.setToolTip(
-            "تحويلات الفروع وتصفية المخزن الرئيسي ETS Kenioua (0 دج كاش)"
+            "إدارة وتصفية سلع مخزن بوشرقة ومحل جيجل كنيوة مع المخزن الرئيسي ETS Kenioua (0 دج كاش)"
         )
         self.btn_branch_transfers.setStyleSheet(
             "QPushButton#BtnBranchTransfers { background:#EFF6FF; color:#1D4ED8; "

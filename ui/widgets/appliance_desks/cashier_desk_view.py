@@ -993,7 +993,7 @@ class OrderArticlesDialog(QDialog):
 
         b_row.addStretch()
 
-        self.btn_print_recup = QPushButton("📄 طباعة وصل الاستلام (جيجل / ETS Kenioua)")
+        self.btn_print_recup = QPushButton("📄 طباعة وصل السائق (جيجل كنيوة / بوشرقة)")
         self.btn_print_recup.setCursor(Qt.PointingHandCursor)
         self.btn_print_recup.setStyleSheet(
             "QPushButton { background:#B45309; color:white; border:none; border-radius:6px; "
@@ -1129,9 +1129,9 @@ class OrderArticlesDialog(QDialog):
             line_id = int(line.get("Line_ID") or 0)
             curr_src = str(line.get("Fulfillment_Source") or "TAHER").strip().upper()
             cmb_src = QComboBox()
-            cmb_src.addItem("🏪 الطاهير", "TAHER")
-            cmb_src.addItem("🏭 ETS Kenioua", "ETS_KENIOUA")
-            cmb_src.addItem("📍 جيجل (كازينو)", "JIJEL_CASINO")
+            cmb_src.addItem("🏪 محل الطاهير", "TAHER")
+            cmb_src.addItem("🏭 مخزن بوشرقة", "ETS_KENIOUA")
+            cmb_src.addItem("📍 محل جيجل كنيوة", "JIJEL_CASINO")
             c_idx = cmb_src.findData(curr_src)
             cmb_src.setCurrentIndex(c_idx if c_idx >= 0 else 0)
             self._style_source_combo(cmb_src, curr_src)

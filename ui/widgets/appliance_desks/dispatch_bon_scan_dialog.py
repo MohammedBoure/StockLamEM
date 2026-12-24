@@ -961,7 +961,7 @@ class DispatchBonScanDialog(QDialog):
             str(s.get("fulfillment_source") or "TAHER").upper() != "TAHER"
             for s in (self._line_states or [])
         )
-        self.btn_print_external_recup = QPushButton("📄 طباعة وصل الاستلام (جيجل / ETS Kenioua)")
+        self.btn_print_external_recup = QPushButton("📄 طباعة وصل السائق (جيجل كنيوة / بوشرقة)")
         self.btn_print_external_recup.setFixedHeight(40)
         self.btn_print_external_recup.setCursor(Qt.PointingHandCursor)
         self.btn_print_external_recup.setStyleSheet(
@@ -1530,7 +1530,7 @@ class DispatchBonScanDialog(QDialog):
             self.table.setItem(row, 5, it_last)
 
             if is_external:
-                ext_lbl = "📍 جيجل (كازينو) — وصل استلام" if f_src == "JIJEL_CASINO" else "🏭 ETS Kenioua — وصل استلام"
+                ext_lbl = "📍 يُحضر من محل جيجل كنيوة" if f_src == "JIJEL_CASINO" else "🏭 يُحضر من مخزن بوشرقة"
                 ext_bg = "#FEF3C7" if f_src == "JIJEL_CASINO" else "#DBEAFE"
                 ext_fg = "#92400E" if f_src == "JIJEL_CASINO" else "#1E40AF"
                 it_st = QTableWidgetItem(f"{ext_lbl} (لا يحتاج سكان)")

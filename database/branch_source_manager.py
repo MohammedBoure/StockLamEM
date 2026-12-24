@@ -6,8 +6,8 @@ Unified source-of-fulfillment & zero-cash internal branch transfer manager
 for the 3 official locations of the business:
 
   - TAHER        : محل الطاهير — المدخل الغربي لمدينة الطاهير (فوق محطة المسافرين)
-  - ETS_KENIOUA  : ديبو ETS Kenioua — أمام مستشفى مجذوب السعيد (الطاهير)
-  - JIJEL_CASINO : محل جيجل — مدخل الكازينو (جيجل)
+  - ETS_KENIOUA  : مخزن بوشرقة (ETS Kenioua) — أمام مستشفى مجذوب السعيد (الطاهير)
+  - JIJEL_CASINO : محل جيجل كنيوة — مدخل الكازينو (جيجل)
 
 All transfers between these 3 points have **zero cash impact (Δ Caisse = 0 DA)**
 and are settled periodically against the main warehouse (**ETS Kenioua**).
@@ -33,7 +33,7 @@ VALID_SOURCES: Tuple[str, ...] = (SOURCE_TAHER, SOURCE_ETS_KENIOUA, SOURCE_JIJEL
 SOURCE_META: Dict[str, Dict[str, str]] = {
     SOURCE_TAHER: {
         "code": SOURCE_TAHER,
-        "short": "🏪 الطاهير",
+        "short": "🏪 محل الطاهير",
         "label": "محل الطاهير — المدخل الغربي (فوق محطة المسافرين)",
         "prefix": "TR-TAH",
         "color": "#0F766E",
@@ -41,16 +41,16 @@ SOURCE_META: Dict[str, Dict[str, str]] = {
     },
     SOURCE_ETS_KENIOUA: {
         "code": SOURCE_ETS_KENIOUA,
-        "short": "🏭 ETS Kenioua",
-        "label": "ديبو ETS Kenioua — أمام مستشفى مجذوب السعيد (الطاهير)",
+        "short": "🏭 مخزن بوشرقة",
+        "label": "مخزن بوشرقة (أمام مستشفى مجذوب السعيد — الطاهير)",
         "prefix": "TR-KEN",
         "color": "#1D4ED8",
         "bg": "#DBEAFE",
     },
     SOURCE_JIJEL_CASINO: {
         "code": SOURCE_JIJEL_CASINO,
-        "short": "📍 جيجل (كازينو)",
-        "label": "محل جيجل — مدخل الكازينو",
+        "short": "📍 محل جيجل كنيوة",
+        "label": "محل جيجل كنيوة (مدخل الكازينو)",
         "prefix": "TR-JJL",
         "color": "#B45309",
         "bg": "#FEF3C7",
@@ -68,7 +68,11 @@ def normalize_source(value: Any) -> str:
     s = str(value or SOURCE_TAHER).strip().upper()
     if s in VALID_SOURCES:
         return s
-    if "KENIOUA" in s or "كنيو" in s or "DEPOT" in s or "ديبو" in s or "رئيسي" in s:
+    if "KENIOUA" in s or "كنيو" in s:
+        if "جيجل" in s or "JIJEL" in s or "CASINO" in s or "كازينو" in s:
+            return SOURCE_JIJEL_CASINO
+        return SOURCE_ETS_KENIOUA
+    if "بوشرقة" in s or "بوشركة" in s or "BOUCHERKA" in s or "BOUCHERGA" in s or "BOUCHAR" in s or "DEPOT" in s or "ديبو" in s or "رئيسي" in s:
         return SOURCE_ETS_KENIOUA
     if "JIJEL" in s or "CASINO" in s or "جيجل" in s or "كازينو" in s:
         return SOURCE_JIJEL_CASINO
@@ -111,24 +115,24 @@ def compute_pickup_surcharges(
 
     if SOURCE_ETS_KENIOUA in sources:
         if corridor_key in EAST_CORRIDORS:
-            notes.append("ديبو ETS Kenioua: 0 DA (في الطريق شرقاً)")
+            notes.append("مخزن بوشرقة: 0 DA (في الطريق شرقاً)")
         else:
             extra += 200
-            notes.append("ديبو ETS Kenioua: +200 DA (أمام مستشفى مجذوب السعيد)")
+            notes.append("مخزن بوشرقة: +200 DA (أمام مستشفى مجذوب السعيد)")
 
     if SOURCE_JIJEL_CASINO in sources:
         if corridor_key in WEST_CORRIDORS:
-            notes.append("محل جيجل (كازينو): 0 DA (في الطريق غرباً)")
+            notes.append("محل جيجل كنيوة: 0 DA (في الطريق غرباً)")
         elif corridor_key == "LOCAL_TAHER":
             needed = max(0, 1000 - int(base_driver_cost + extra))
             if needed > 0:
                 extra += needed
-                notes.append(f"محل جيجل (كازينو): +{needed} DA (وصول إلى 1 000 DA)")
+                notes.append(f"محل جيجل كنيوة: +{needed} DA (وصول إلى 1 000 DA)")
             else:
-                notes.append("محل جيجل (كازينو): 0 DA (ضمن حد 1 000 DA)")
+                notes.append("محل جيجل كنيوة: 0 DA (ضمن حد 1 000 DA)")
         else:
             extra += 500
-            notes.append("محل جيجل (كازينو): +500 DA (عبور محور جيجل)")
+            notes.append("محل جيجل كنيوة: +500 DA (عبور محور جيجل)")
 
     return extra, notes
 
@@ -677,8 +681,8 @@ class BranchSourceManager:
             <h1>كشف تصفية التحويلات الداخلية — المخزن الرئيسي ETS Kenioua</h1>
             <div class="meta">
                 المحل: المدخل الغربي لمدينة الطاهير (فوق محطة المسافرين) &nbsp;|&nbsp;
-                الديبو الرئيسي: أمام مستشفى مجذوب السعيد &nbsp;|&nbsp;
-                محل جيجل: مدخل الكازينو &nbsp;|&nbsp;
+                الديبو الرئيسي (مخزن بوشرقة): أمام مستشفى مجذوب السعيد &nbsp;|&nbsp;
+                محل جيجل كنيوة: مدخل الكازينو &nbsp;|&nbsp;
                 تاريخ الطباعة: {now_str} {escape(title_note)}
             </div>
             <table>
@@ -747,7 +751,8 @@ class BranchSourceManager:
         notes = str(row.get("Notes") or "").strip()
 
         if is_in:
-            title_ar = "وصل استلام / ريكوبراسيون (Bon de Récupération)"
+            title_ar = "وصل استلام للسائق — أخذ سلعة"
+            driver_order = f"👉 للسائق: توجه إلى {branch_lbl} وخذ هذه القطعة"
             accent = "#B45309"
             soft_bg = "#FEF3C7"
             from_lbl = branch_lbl
@@ -756,7 +761,8 @@ class BranchSourceManager:
             sig2 = "السائق (الناقل)"
             sig3 = "مسؤول محل الطاهير (المستلم)"
         else:
-            title_ar = "وصل خروج / إرسال (Bon de Sortie)"
+            title_ar = "وصل توصيل داخلي — تسليم سلعة"
+            driver_order = f"👉 للسائق: خذ هذه القطعة من محل الطاهير وسلّمها إلى {branch_lbl}"
             accent = "#1D4ED8"
             soft_bg = "#DBEAFE"
             from_lbl = "محل الطاهير — المدخل الغربي (فوق محطة المسافرين)"
@@ -789,7 +795,11 @@ class BranchSourceManager:
                     </tr>
                 </table>
 
-                <table style="width:100%; border-collapse:collapse; margin-top:7px; font-size:8.5pt;">
+                <div style="background:{soft_bg}; border:1.5px solid {accent}; border-radius:4px; padding:6px 8px; margin-top:7px; font-size:10pt; font-weight:bold; color:#0F172A; text-align:center;">
+                    {escape(driver_order)}
+                </div>
+
+                <table style="width:100%; border-collapse:collapse; margin-top:6px; font-size:8.5pt;">
                     <tr>
                         <td style="border:1px solid #CBD5E1; background:#F8FAFC; padding:4px 6px; width:50%;">
                             <b>من:</b> {escape(from_lbl)}

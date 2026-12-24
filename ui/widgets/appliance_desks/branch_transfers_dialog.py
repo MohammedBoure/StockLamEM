@@ -62,7 +62,7 @@ class BranchTransfersDialog(QDialog):
         self._current_rows: List[Dict[str, Any]] = []
 
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.setWindowTitle("تحويلات الفروع — محل جيجل (كازينو) / ديبو ETS Kenioua")
+        self.setWindowTitle("سلع محل جيجل كنيوة / مخزن بوشرقة — تصفية ETS Kenioua")
         self.resize(1020, 660)
         self._load_products()
         self._build_ui()
@@ -100,8 +100,8 @@ class BranchTransfersDialog(QDialog):
         lbl_t.setStyleSheet("font-size:15px; font-weight:800; color:#1E3A8A; border:none;")
         lbl_sub = QLabel(
             "المحل: المدخل الغربي للطاهير (فوق محطة المسافرين)  |  "
-            "الديبو الرئيسي: أمام مستشفى مجذوب السعيد  |  "
-            "محل جيجل: مدخل الكازينو"
+            "مخزن بوشرقة: أمام مستشفى مجذوب السعيد  |  "
+            "محل جيجل كنيوة: مدخل الكازينو"
         )
         lbl_sub.setStyleSheet("font-size:11px; color:#475569; border:none;")
         hl.addWidget(lbl_t)
@@ -129,8 +129,8 @@ class BranchTransfersDialog(QDialog):
         al.setSpacing(8)
 
         self.cmb_branch = QComboBox()
-        self.cmb_branch.addItem("📍 محل جيجل (كازينو)", SOURCE_JIJEL_CASINO)
-        self.cmb_branch.addItem("🏭 ديبو ETS Kenioua", SOURCE_ETS_KENIOUA)
+        self.cmb_branch.addItem("📍 محل جيجل كنيوة", SOURCE_JIJEL_CASINO)
+        self.cmb_branch.addItem("🏭 مخزن بوشرقة", SOURCE_ETS_KENIOUA)
         self.cmb_branch.setFixedWidth(180)
         al.addWidget(self.cmb_branch)
 
@@ -173,9 +173,9 @@ class BranchTransfersDialog(QDialog):
         flt_row = QHBoxLayout()
         flt_row.addWidget(QLabel("تصفية الجهة:"))
         self.cmb_filter = QComboBox()
-        self.cmb_filter.addItem("الكل (جيجل + ETS Kenioua)", None)
-        self.cmb_filter.addItem("📍 محل جيجل (كازينو)", SOURCE_JIJEL_CASINO)
-        self.cmb_filter.addItem("🏭 ديبو ETS Kenioua", SOURCE_ETS_KENIOUA)
+        self.cmb_filter.addItem("الكل (جيجل كنيوة + بوشرقة)", None)
+        self.cmb_filter.addItem("📍 محل جيجل كنيوة", SOURCE_JIJEL_CASINO)
+        self.cmb_filter.addItem("🏭 مخزن بوشرقة", SOURCE_ETS_KENIOUA)
         self.cmb_filter.currentIndexChanged.connect(self._refresh)
         flt_row.addWidget(self.cmb_filter)
 
