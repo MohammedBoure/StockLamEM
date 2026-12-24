@@ -357,25 +357,17 @@ class RoutePlannerDialog(QDialog):
 
         top_meta = QHBoxLayout()
         top_meta.setSpacing(8)
-        lbl_meta = QLabel(f"📍 {route['unique_stops']} محطة  •  ⏱ ~{route['est_duration_min']} د")
+        lbl_meta = QLabel(f"📍 {route['unique_stops']} محطة")
         lbl_meta.setStyleSheet(
             "background:#F1F5F9; color:#334155; border-radius:6px; padding:3px 8px; "
-            "font-size:11px; font-weight:800;"
+            "font-size:11.5px; font-weight:800;"
         )
         top_meta.addWidget(lbl_meta)
 
         bar = QProgressBar()
         bar.setRange(0, 100)
         bar.setValue(int(route["fill_pct"]))
-        bar.setFormat(f"{route['used_pts']}/{route['capacity_pts']} نقطة ({route['fill_pct']}%)")
-        bar.setFixedHeight(22)
-        bar.setMinimumWidth(140)
-        bar.setMaximumWidth(240)
-        bar.setStyleSheet(
-            "QProgressBar { border:1px solid #CBD5E1; border-radius:6px; background:#F1F5F9; "
-            "text-align:center; font-size:10.5px; font-weight:800; color:#0F172A; }"
-            f"QProgressBar::chunk {{ background:{route['color']}; border-radius:5px; }}"
-        )
+        bar.setVisible(False)
         top_meta.addWidget(bar)
         top_meta.addStretch()
 
@@ -419,6 +411,9 @@ class RoutePlannerDialog(QDialog):
         hh.setSectionResizeMode(6, QHeaderView.Stretch)
         hh.setSectionResizeMode(7, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(8, QHeaderView.ResizeToContents)
+        # Hide internal technical columns (LIFO load order & volume points) for maximum clarity
+        tbl.setColumnHidden(1, True)
+        tbl.setColumnHidden(8, True)
 
         for r_i, o in enumerate(orders):
             grp_tag = "\n(مجمّع)" if o.get("_is_grouped") else ""
@@ -525,23 +520,20 @@ class RoutePlannerDialog(QDialog):
         auto_drv_cost = int(route.get("default_driver_cost") or 1200)
         auto_fee_each = int(route.get("default_client_fee") or 800)
 
-        lbl_drv_auto = QLabel(f"🔒 أجرة السائق (أوتوماتيكي): \u2066{format_money(auto_drv_cost)} DA\u2069")
+        lbl_drv_auto = QLabel(f"أجرة السائق: \u2066{format_money(auto_drv_cost)} DA\u2069")
         lbl_drv_auto.setStyleSheet(
             "background:#F0FDFA; color:#0F766E; border:1.5px solid #99F6E4; "
-            "border-radius:6px; padding:4px 10px; font-size:12px; font-weight:900;"
+            "border-radius:6px; padding:5px 12px; font-size:13px; font-weight:900;"
         )
         pb.addWidget(lbl_drv_auto)
 
         lbl_fee_auto = QLabel(f"الزبائن ({cli_cnt} على الزبون / {str_cnt} على المحل)")
-        lbl_fee_auto.setStyleSheet("color:#475569; font-size:11.5px; font-weight:700;")
+        lbl_fee_auto.setVisible(False)
         pb.addWidget(lbl_fee_auto)
 
         pb.addStretch()
-        lbl_locked_badge = QLabel("✓ Validé — تلقائي 100%")
-        lbl_locked_badge.setStyleSheet(
-            "background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
-            "border-radius:6px; padding:3px 9px; font-size:11px; font-weight:800;"
-        )
+        lbl_locked_badge = QLabel("✓ تلقائي")
+        lbl_locked_badge.setVisible(False)
         pb.addWidget(lbl_locked_badge)
         lbl_net = QLabel("")
         lbl_net.setAlignment(Qt.AlignCenter)
@@ -549,13 +541,11 @@ class RoutePlannerDialog(QDialog):
         pb_outer.addLayout(pb)
 
         lbl_settle = QLabel("")
-        lbl_settle.setWordWrap(True)
-        lbl_settle.setStyleSheet("color:#0F172A; font-size:12px; font-weight:800;")
+        lbl_settle.setVisible(False)
         pb_outer.addWidget(lbl_settle)
 
         lbl_auto_formula = QLabel(str(route.get("driver_formula") or ""))
-        lbl_auto_formula.setWordWrap(True)
-        lbl_auto_formula.setStyleSheet("color:#0F766E; font-size:11.5px; font-weight:700;")
+        lbl_auto_formula.setVisible(False)
         pb_outer.addWidget(lbl_auto_formula)
 
         def _current_drv_cost() -> int:
