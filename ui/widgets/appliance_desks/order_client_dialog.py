@@ -460,6 +460,7 @@ class OrderClientDialog(QDialog):
                     search_filter,
                     cname,
                     cphone,
+                    c.get("Phone_2"),
                     c.get("Client_Code"),
                     c.get("City"),
                     c.get("Address"),

@@ -128,7 +128,7 @@ class QuickClientDialog(QDialog):
         self.txt_name = QLineEdit()
         form_grid.addWidget(self.txt_name, 0, 1)
 
-        # 2. Téléphone
+        # 2. Téléphone 1
         self.lbl_phone = QLabel()
         form_grid.addWidget(self.lbl_phone, 1, 0)
         self.txt_phone = QLineEdit()
@@ -136,22 +136,31 @@ class QuickClientDialog(QDialog):
         self.txt_phone.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
         form_grid.addWidget(self.txt_phone, 1, 1)
 
+        # 2b. Téléphone 2 (optionnel)
+        self.lbl_phone_2 = QLabel("الهاتف 2 (اختياري):" if is_rtl() else "Téléphone 2 (optionnel) :")
+        form_grid.addWidget(self.lbl_phone_2, 2, 0)
+        self.txt_phone_2 = QLineEdit()
+        self.txt_phone_2.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.txt_phone_2.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)
+        self.txt_phone_2.setPlaceholderText("05 / 06 / 07 ...")
+        form_grid.addWidget(self.txt_phone_2, 2, 1)
+
         # 3. Commune du client (Commune uniquement)
         self.lbl_address = QLabel()
-        form_grid.addWidget(self.lbl_address, 2, 0)
+        form_grid.addWidget(self.lbl_address, 3, 0)
         self.address_picker = JijelLocationPicker(self, commune_only=True)
         self.txt_address = self.address_picker.line_edit
-        form_grid.addWidget(self.address_picker, 2, 1)
+        form_grid.addWidget(self.address_picker, 3, 1)
 
         # 4. Catégorie Tarifaire
         self.lbl_tier = QLabel()
-        form_grid.addWidget(self.lbl_tier, 3, 0)
+        form_grid.addWidget(self.lbl_tier, 4, 0)
         self.cbo_tier = QComboBox()
         self.cbo_tier.addItem("", "Prix_1")
         self.cbo_tier.addItem("", "Prix_2")
         self.cbo_tier.addItem("", "Prix_3")
         self.cbo_tier.addItem("", "Prix_4")
-        form_grid.addWidget(self.cbo_tier, 3, 1)
+        form_grid.addWidget(self.cbo_tier, 4, 1)
 
         layout.addLayout(form_grid)
 
@@ -214,29 +223,72 @@ class QuickClientDialog(QDialog):
             return
 
         phone = self.txt_phone.text().strip()
-        # Prevent duplicate client accounts (e.g. same phone registered once in Arabic and once in French)
-        if phone:
-            from database.name_search_utils import normalize_phone
-            p_digits = normalize_phone(phone)
-            if len(p_digits) >= 8:
-                try:
-                    from database.base.database import Database
-                    with Database().get_db_connection() as conn:
-                        cur = conn.cursor(dictionary=True)
-                        cur.execute(
-                            "SELECT Client_ID, Client_Name, Phone FROM Clients WHERE Deleted_At IS NULL AND Phone IS NOT NULL"
+        phone_2 = self.txt_phone_2.text().strip()
+        # Prevent duplicate client accounts across BOTH Phone and Phone_2 + smart bilingual name match
+        from database.name_search_utils import normalize_phone, matches_bilingual_query
+        new_digits = [d for d in (normalize_phone(phone), normalize_phone(phone_2)) if len(d) >= 8]
+        try:
+            from database.base.database import Database
+            with Database().get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                cur.execute(
+                    "SELECT Client_ID, Client_Name, Phone, Phone_2, Address, City, Price_Tier "
+                    "FROM Clients WHERE Deleted_At IS NULL"
+                )
+                all_clients = cur.fetchall() or []
+                for ex in all_clients:
+                    ex_digits = {
+                        d for d in (normalize_phone(ex.get("Phone")), normalize_phone(ex.get("Phone_2")))
+                        if len(d) >= 8
+                    }
+                    if any(d in ex_digits for d in new_digits):
+                        QMessageBox.warning(
+                            self,
+                            "زبون مسجّل مسبقاً",
+                            f"رقم الهاتف هذا مسجّل بالفعل باسم:\n\n<b>{ex.get('Client_Name')}</b> ({ex.get('Phone') or ex.get('Phone_2')})\n\n"
+                            "ابحث عنه مباشرة (بالعربية أو الفرنسية) بدل إنشاء حساب مكرر.",
                         )
-                        for ex in cur.fetchall() or []:
-                            if normalize_phone(ex.get("Phone")) == p_digits:
-                                QMessageBox.warning(
-                                    self,
-                                    "زبون مسجّل مسبقاً",
-                                    f"رقم الهاتف هذا مسجّل بالفعل باسم:\n\n<b>{ex.get('Client_Name')}</b> ({ex.get('Phone')})\n\n"
-                                    "ابحث عنه مباشرة (بالعربية أو الفرنسية) بدل إنشاء حساب مكرر.",
-                                )
-                                return
-                except Exception:
-                    pass
+                        return
+
+                # Bilingual name collision check -> offer 1-click attach as Phone_2
+                if name and phone:
+                    same_name = next(
+                        (
+                            ex for ex in all_clients
+                            if ex.get("Client_Name")
+                            and matches_bilingual_query(name, ex.get("Client_Name"))
+                            and matches_bilingual_query(str(ex.get("Client_Name")), name)
+                        ),
+                        None,
+                    )
+                    if same_name:
+                        ans = QMessageBox.question(
+                            self,
+                            "زبون بنفس الاسم موجود مسبقاً",
+                            f"يوجد زبون بنفس الاسم:\n<b>{same_name.get('Client_Name')}</b> (هاتف: {same_name.get('Phone') or '—'})\n\n"
+                            f"هل تريد إضافة الرقم الجديد <b>{phone}</b> كـ <b>هاتف 2</b> له بدل إنشاء حساب مكرر؟",
+                            QMessageBox.Yes | QMessageBox.No,
+                            QMessageBox.Yes,
+                        )
+                        if ans == QMessageBox.Yes:
+                            cur.execute(
+                                "UPDATE Clients SET Phone_2 = %s WHERE Client_ID = %s",
+                                (phone, int(same_name["Client_ID"])),
+                            )
+                            conn.commit()
+                            self.created_client = {
+                                "Client_ID": int(same_name["Client_ID"]),
+                                "Client_Name": str(same_name.get("Client_Name") or ""),
+                                "Phone": str(same_name.get("Phone") or ""),
+                                "Phone_2": phone,
+                                "Address": str(same_name.get("Address") or ""),
+                                "City": str(same_name.get("City") or ""),
+                                "Price_Tier": str(same_name.get("Price_Tier") or "Prix_1"),
+                            }
+                            self.accept()
+                            return
+        except Exception:
+            pass
         address = self.txt_address.text().strip()
         tier = self.cbo_tier.currentData() or "Prix_1"
 
@@ -250,6 +302,15 @@ class QuickClientDialog(QDialog):
                     city=address or None,
                     price_tier=tier,
                 )
+                if client_id and phone_2:
+                    from database.base.database import Database
+                    with Database().get_db_connection() as conn:
+                        cur = conn.cursor()
+                        cur.execute(
+                            "UPDATE Clients SET Phone_2 = %s WHERE Client_ID = %s",
+                            (phone_2, int(client_id)),
+                        )
+                        conn.commit()
             except Exception as err:
                 QMessageBox.critical(
                     self,
@@ -262,6 +323,7 @@ class QuickClientDialog(QDialog):
             "Client_ID": client_id,
             "Client_Name": name,
             "Phone": phone,
+            "Phone_2": phone_2,
             "Address": address,
             "City": address,
             "Price_Tier": tier,
