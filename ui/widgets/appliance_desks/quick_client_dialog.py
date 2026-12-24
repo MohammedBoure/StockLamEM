@@ -214,6 +214,29 @@ class QuickClientDialog(QDialog):
             return
 
         phone = self.txt_phone.text().strip()
+        # Prevent duplicate client accounts (e.g. same phone registered once in Arabic and once in French)
+        if phone:
+            from database.name_search_utils import normalize_phone
+            p_digits = normalize_phone(phone)
+            if len(p_digits) >= 8:
+                try:
+                    from database.base.database import Database
+                    with Database().get_db_connection() as conn:
+                        cur = conn.cursor(dictionary=True)
+                        cur.execute(
+                            "SELECT Client_ID, Client_Name, Phone FROM Clients WHERE Deleted_At IS NULL AND Phone IS NOT NULL"
+                        )
+                        for ex in cur.fetchall() or []:
+                            if normalize_phone(ex.get("Phone")) == p_digits:
+                                QMessageBox.warning(
+                                    self,
+                                    "زبون مسجّل مسبقاً",
+                                    f"رقم الهاتف هذا مسجّل بالفعل باسم:\n\n<b>{ex.get('Client_Name')}</b> ({ex.get('Phone')})\n\n"
+                                    "ابحث عنه مباشرة (بالعربية أو الفرنسية) بدل إنشاء حساب مكرر.",
+                                )
+                                return
+                except Exception:
+                    pass
         address = self.txt_address.text().strip()
         tier = self.cbo_tier.currentData() or "Prix_1"
 

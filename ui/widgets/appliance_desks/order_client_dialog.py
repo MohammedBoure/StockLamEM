@@ -449,14 +449,21 @@ class OrderClientDialog(QDialog):
             )
             self.cbo_client.addItem(manual_label, None)
 
+        from database.name_search_utils import matches_bilingual_query
+
         matched_count = 0
         for c in self.clients_cache:
             cname = str(c.get("Client_Name") or "").strip()
             cphone = str(c.get("Phone") or "").strip()
             if q:
-                name_hit = q in cname.lower()
-                phone_hit = q in cphone.lower() or (bool(q_digits) and q_digits in _norm_digits(cphone))
-                if not name_hit and not phone_hit:
+                if not matches_bilingual_query(
+                    search_filter,
+                    cname,
+                    cphone,
+                    c.get("Client_Code"),
+                    c.get("City"),
+                    c.get("Address"),
+                ):
                     continue
             disp = cname if not cphone else tr("desks.order_client.client_tel_fmt", name=cname, phone=cphone)
             self.cbo_client.addItem(disp, int(c["Client_ID"]))
