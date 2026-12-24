@@ -92,8 +92,7 @@ class BondQueriesAndPaymentsMixin:
                             COALESCE(p.Manuf_Cat_No, '') AS Manuf_Cat_No,
                             NULLIF(TRIM(p.Manuf_Cat_No), '') AS Primary_Ref,
                             l.Quantity_Ordered, l.Quantity_Dispatched, l.Unit_Price_TTC,
-                            l.Line_Total_TTC,
-                            COALESCE(l.Fulfillment_Source, 'TAHER') AS Fulfillment_Source
+                            l.Line_Total_TTC
                         FROM Sales_Order_Lines_Theoretical l
                         LEFT JOIN Products_Master p ON l.Product_ID = p.Product_ID
                         WHERE l.Order_ID = %s
@@ -180,8 +179,7 @@ class BondQueriesAndPaymentsMixin:
                         COALESCE(p.Manuf_Cat_No, '') AS Manuf_Cat_No,
                         NULLIF(TRIM(p.Manuf_Cat_No), '') AS Primary_Ref,
                         l.Quantity_Ordered, l.Quantity_Dispatched, l.Unit_Price_TTC,
-                        l.Line_Total_TTC,
-                        COALESCE(l.Fulfillment_Source, 'TAHER') AS Fulfillment_Source
+                        l.Line_Total_TTC
                     FROM Sales_Order_Lines_Theoretical l
                     LEFT JOIN Products_Master p ON l.Product_ID = p.Product_ID
                     WHERE l.Order_ID IN ({placeholders})
@@ -247,8 +245,7 @@ class BondQueriesAndPaymentsMixin:
                         COALESCE(p.Manuf_Cat_No, '') AS Manuf_Cat_No,
                         NULLIF(TRIM(p.Manuf_Cat_No), '') AS Primary_Ref,
                         l.Quantity_Ordered, l.Quantity_Dispatched, l.Unit_Price_TTC,
-                        l.Line_Total_TTC,
-                        COALESCE(l.Fulfillment_Source, 'TAHER') AS Fulfillment_Source
+                        l.Line_Total_TTC
                     FROM Sales_Order_Lines_Theoretical l
                     LEFT JOIN Products_Master p ON l.Product_ID = p.Product_ID
                     WHERE l.Order_ID = %s
@@ -411,8 +408,7 @@ class BondQueriesAndPaymentsMixin:
                                 ),
                                 ''
                             ) AS Batch_Refs,
-                            l.Quantity_Ordered, l.Quantity_Dispatched, l.Unit_Price_TTC, l.Line_Total_TTC,
-                            COALESCE(l.Fulfillment_Source, 'TAHER') AS Fulfillment_Source
+                            l.Quantity_Ordered, l.Quantity_Dispatched, l.Unit_Price_TTC, l.Line_Total_TTC
                         FROM Sales_Order_Lines_Theoretical l
                         JOIN Products_Master p ON l.Product_ID = p.Product_ID
                         WHERE l.Order_ID = %s

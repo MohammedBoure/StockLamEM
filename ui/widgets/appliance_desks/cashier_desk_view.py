@@ -959,11 +959,11 @@ class OrderArticlesDialog(QDialog):
         h_layout.addLayout(v_right)
         layout.addWidget(header_card)
 
-        # Products Table (with live 3-source fulfillment selector: Taher / ETS Kenioua / Jijel Casino)
-        self.table = QTableWidget(0, 9)
+        # Products Table
+        self.table = QTableWidget(0, 8)
         self.table.setStyleSheet(TABLE_STYLE)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(38)
+        self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.horizontalHeader().setFixedHeight(36)
         self.table.setShowGrid(True)
         self.table.setAlternatingRowColors(True)
@@ -978,7 +978,6 @@ class OrderArticlesDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.ResizeToContents)
 
         self._populate_lines()
         layout.addWidget(self.table, 1)
@@ -992,16 +991,6 @@ class OrderArticlesDialog(QDialog):
         b_row.addWidget(self.lbl_summary)
 
         b_row.addStretch()
-
-        self.btn_print_recup = QPushButton("📄 طباعة وصل السائق (جيجل كنيوة / بوشرقة)")
-        self.btn_print_recup.setCursor(Qt.PointingHandCursor)
-        self.btn_print_recup.setStyleSheet(
-            "QPushButton { background:#B45309; color:white; border:none; border-radius:6px; "
-            "padding:7px 14px; font-weight:700; font-size:12px; } "
-            "QPushButton:hover { background:#92400E; }"
-        )
-        self.btn_print_recup.clicked.connect(self._on_print_external_vouchers)
-        b_row.addWidget(self.btn_print_recup)
 
         self.btn_close = QPushButton()
         self.btn_close.setCursor(Qt.PointingHandCursor)
@@ -1053,7 +1042,6 @@ class OrderArticlesDialog(QDialog):
             tr("desks.caisse.articles_dialog.col_qty"),
             tr("desks.caisse.articles_dialog.col_unit_price"),
             tr("desks.caisse.articles_dialog.col_total_ttc"),
-            "المصدر (التسليم)",
         ])
 
         nb_lines = len(self.lines)
@@ -1124,87 +1112,6 @@ class OrderArticlesDialog(QDialog):
             it_tot = QTableWidgetItem(f"{format_money(ltot)} DA")
             it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             self.table.setItem(row, 7, it_tot)
-
-            # 8: Live Fulfillment Source selector (TAHER / ETS_KENIOUA / JIJEL_CASINO)
-            line_id = int(line.get("Line_ID") or 0)
-            curr_src = str(line.get("Fulfillment_Source") or "TAHER").strip().upper()
-            cmb_src = QComboBox()
-            cmb_src.addItem("🏪 محل الطاهير", "TAHER")
-            cmb_src.addItem("🏭 مخزن بوشرقة", "ETS_KENIOUA")
-            cmb_src.addItem("📍 محل جيجل كنيوة", "JIJEL_CASINO")
-            c_idx = cmb_src.findData(curr_src)
-            cmb_src.setCurrentIndex(c_idx if c_idx >= 0 else 0)
-            self._style_source_combo(cmb_src, curr_src)
-            cmb_src.setEnabled(line_id > 0 and int(line.get("Quantity_Dispatched") or 0) == 0)
-            cmb_src.currentIndexChanged.connect(
-                lambda _i, lid=line_id, cb=cmb_src, ln=line: self._on_line_source_changed(lid, cb, ln)
-            )
-            self.table.setCellWidget(row, 8, cmb_src)
-        self._update_recup_button_visibility()
-
-    def _update_recup_button_visibility(self) -> None:
-        if not hasattr(self, "btn_print_recup"):
-            return
-        ext_cnt = sum(
-            1 for ln in self.lines
-            if str(ln.get("Fulfillment_Source") or "TAHER").strip().upper() != "TAHER"
-        )
-        self.btn_print_recup.setVisible(ext_cnt > 0)
-        if ext_cnt > 0:
-            self.btn_print_recup.setText(f"📄 طباعة وصل الاستلام ({ext_cnt})")
-
-    def _on_print_external_vouchers(self) -> None:
-        import os, tempfile
-        from database.branch_source_manager import BranchSourceManager
-        oid = int(self.order_data.get("Order_ID") or 0)
-        if not oid:
-            return
-        mgr = BranchSourceManager()
-        mgr.sync_order_transfers(oid)
-        rows = [r for r in mgr.list_transfers(include_settled=True) if int(r.get("Order_ID") or 0) == oid and r.get("Status") != "CANCELLED"]
-        if not rows:
-            QMessageBox.information(self, "وصل الاستلام", "لا توجد أسطر معلّمة من جيجل أو ديبو ETS Kenioua في هذا البون.")
-            return
-        for r in rows:
-            fd, path = tempfile.mkstemp(prefix="bon_recup_", suffix=".pdf")
-            os.close(fd)
-            mgr.export_transfer_voucher_pdf(path, r)
-            try:
-                os.startfile(path)
-            except Exception:
-                pass
-
-    @staticmethod
-    def _style_source_combo(cb: QComboBox, src_code: str) -> None:
-        if src_code == "JIJEL_CASINO":
-            bg, fg, bd = "#FEF3C7", "#92400E", "#F59E0B"
-        elif src_code == "ETS_KENIOUA":
-            bg, fg, bd = "#DBEAFE", "#1E40AF", "#3B82F6"
-        else:
-            bg, fg, bd = "#CCFBF1", "#0F766E", "#14B8A6"
-        cb.setStyleSheet(
-            f"QComboBox {{ background:{bg}; color:{fg}; border:1px solid {bd}; "
-            f"border-radius:4px; padding:2px 6px; font-weight:700; font-size:11px; }}"
-        )
-
-    def _on_line_source_changed(self, line_id: int, cb: QComboBox, line: Dict[str, Any]) -> None:
-        new_src = str(cb.currentData() or "TAHER")
-        try:
-            from database.branch_source_manager import BranchSourceManager
-            ok, msg = BranchSourceManager().set_order_line_source(line_id, new_src)
-            if ok:
-                line["Fulfillment_Source"] = new_src
-                self._style_source_combo(cb, new_src)
-                self._update_recup_button_visibility()
-                self.lbl_summary.setText(f"✅ {msg} (صفر تأثير نقدي على الصندوق)")
-            else:
-                cb.blockSignals(True)
-                old_idx = cb.findData(str(line.get("Fulfillment_Source") or "TAHER"))
-                cb.setCurrentIndex(old_idx if old_idx >= 0 else 0)
-                cb.blockSignals(False)
-                QMessageBox.warning(self, "تغيير المصدر", msg)
-        except Exception as exc:
-            QMessageBox.warning(self, "خطأ", str(exc))
 
 
 def _resolve_active_cash_session_id(data_manager: Any, user_id: Optional[int] = None) -> Optional[int]:
@@ -1730,31 +1637,6 @@ class CashierDeskWidget(QWidget):
         mt_lay.addWidget(self.btn_mode_caisse_status)
         mode_row.addWidget(mode_track)
         mode_row.addStretch(1)
-
-        self.btn_branch_transfers_caisse = QPushButton("🏭 جيجل كنيوة / بوشرقة")
-        self.btn_branch_transfers_caisse.setObjectName("BtnCaisseBranchTransfers")
-        self.btn_branch_transfers_caisse.setCursor(Qt.PointingHandCursor)
-        self.btn_branch_transfers_caisse.setFixedHeight(34)
-        self.btn_branch_transfers_caisse.setToolTip(
-            "إخراج أو استلام سلعة (محل جيجل كنيوة / مخزن بوشرقة) بدون دفع — الخروج يتطلب موافقة الأدمن"
-        )
-        self.btn_branch_transfers_caisse.setStyleSheet("""
-            QPushButton#BtnCaisseBranchTransfers {
-                background-color: #EFF6FF;
-                color: #1D4ED8;
-                border: 1.5px solid #93C5FD;
-                border-radius: 7px;
-                padding: 0 12px;
-                font-size: 12px;
-                font-weight: 800;
-            }
-            QPushButton#BtnCaisseBranchTransfers:hover {
-                background-color: #DBEAFE;
-                border-color: #1D4ED8;
-            }
-        """)
-        self.btn_branch_transfers_caisse.clicked.connect(self._open_branch_transfers_from_caisse)
-        mode_row.addWidget(self.btn_branch_transfers_caisse)
 
         self.btn_new_wallet_versement = QPushButton()
         self.btn_new_wallet_versement.setObjectName("BtnNewWalletVersement")
@@ -4934,15 +4816,6 @@ class CashierDeskWidget(QWidget):
             self._on_order_selected()
             if hasattr(self, "recent_bons_hub") and self.recent_bons_hub is not None:
                 self.recent_bons_hub.refresh_caisse_status()
-
-    def _open_branch_transfers_from_caisse(self) -> None:
-        from ui.widgets.appliance_desks.branch_transfers_dialog import BranchTransfersDialog
-        dlg = BranchTransfersDialog(
-            parent=self,
-            current_user=getattr(self, "current_user", None),
-            data_manager=getattr(self, "data_manager", None),
-        )
-        dlg.exec()
 
     def _open_retour_dialog(self) -> None:
         dlg = BonRetourDialog(self.data_manager, self)

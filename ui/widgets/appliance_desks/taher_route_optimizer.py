@@ -25,6 +25,13 @@ from typing import Any, Dict, List, Tuple
 DEFAULT_HARBIN_CAPACITY_PTS = 8.0
 DEFAULT_DRIVER_COUNT = 3
 
+# Official business locations (names only — no transfer workflow)
+BRANCH_LOCATIONS: Dict[str, str] = {
+    "TAHER": "محل الطاهير — المدخل الغربي (فوق محطة المسافرين)",
+    "JIJEL_KENIOUA": "محل جيجل كنيوة — مدخل الكازينو",
+    "BOUCHERGA": "مخزن بوشرقة — أمام مستشفى مجذوب السعيد (الطاهير)",
+}
+
 
 # Each corridor: key -> {label, color, bg, border, base_travel_min, stops: [(rank, zone_label, [keywords...])]}
 CORRIDORS: Dict[str, Dict[str, Any]] = {
@@ -392,27 +399,6 @@ def _finalize_trip(
         else int(c_info.get("default_client_fee") or 700)
     )
 
-    # Apply approved geography-based external pickup surcharges (ETS Kenioua / Jijel Casino)
-    trip_pickup_sources: List[str] = []
-    seen_src = set()
-    for o in trip_orders:
-        for s in (o.get("_pickup_sources") or []):
-            su = str(s or "").strip().upper()
-            if su and su != "TAHER" and su not in seen_src:
-                seen_src.add(su)
-                trip_pickup_sources.append(su)
-    pickup_surcharge_da = 0
-    pickup_notes: List[str] = []
-    if trip_pickup_sources:
-        from database.branch_source_manager import compute_pickup_surcharges
-        pickup_surcharge_da, pickup_notes = compute_pickup_surcharges(
-            c_key, trip_pickup_sources, default_driver_cost
-        )
-        if pickup_surcharge_da:
-            default_driver_cost += pickup_surcharge_da
-        if pickup_notes:
-            driver_formula = f"{driver_formula} | " + " + ".join(pickup_notes)
-
     return {
         "corridor_key": c_key,
         "corridor_label": c_info["label"],
@@ -435,9 +421,6 @@ def _finalize_trip(
         "driver_formula": driver_formula,
         "extra_stops": extra_stops,
         "max_stop_driver": max_stop_driver,
-        "pickup_sources": trip_pickup_sources,
-        "pickup_surcharge_da": pickup_surcharge_da,
-        "pickup_notes": pickup_notes,
     }
 
 
@@ -453,16 +436,6 @@ def build_harbin_routes(
     cap = max(2.0, float(truck_capacity_pts or DEFAULT_HARBIN_CAPACITY_PTS))
     ready = [o for o in (orders or []) if is_order_ready_for_routing(o)]
 
-    # Pre-fetch external fulfillment sources (ETS Kenioua / Jijel Casino) for ready orders
-    ext_sources_map: Dict[int, List[str]] = {}
-    try:
-        from database.branch_source_manager import BranchSourceManager
-        ready_ids = [int(o["Order_ID"]) for o in ready if o.get("Order_ID")]
-        if ready_ids:
-            ext_sources_map = BranchSourceManager().get_order_external_sources(ready_ids)
-    except Exception:
-        ext_sources_map = {}
-
     buckets: Dict[str, List[Dict[str, Any]]] = {}
     for o in ready:
         c_key, d_rank, z_lbl = classify_order_location(o)
@@ -473,8 +446,6 @@ def build_harbin_routes(
         o_meta["_vol_pts"] = estimate_order_points(o)
         o_meta["_prio"] = _order_priority_tuple(o)
         o_meta["_is_topup"] = False
-        if not o_meta.get("_pickup_sources"):
-            o_meta["_pickup_sources"] = ext_sources_map.get(int(o.get("Order_ID") or 0), [])
         buckets.setdefault(c_key, []).append(o_meta)
 
     # Sort non-local corridors first by highest priority then size; local Taher last so it can top up outgoing Harbins
@@ -545,7 +516,7 @@ def build_harbin_routes(
         routes.append(_finalize_trip("LOCAL_TAHER", trip_orders, cap))
 
     return {
-        "depot": "محل الطاهير — المدخل الغربي (فوق محطة المسافرين)",
+        "depot": BRANCH_LOCATIONS["TAHER"],
         "routes": routes,
         "unassigned_orders": overflow,
         "total_ready": len(ready),
