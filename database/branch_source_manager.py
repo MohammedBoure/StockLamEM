@@ -688,3 +688,152 @@ class BranchSourceManager:
         )
         doc.print_(printer)
         return os.path.abspath(filepath)
+
+    @staticmethod
+    def export_transfer_voucher_pdf(filepath: str, row: Dict[str, Any]) -> str:
+        """
+        Render a crisp 1-page A4 RTL voucher split into TWO identical cut-ready halves:
+          - Top half    : نسخة السائق / ترجع لمحل الطاهير موقّعة
+          - Bottom half : نسخة الفرع / الديبو (محل جيجل أو ETS Kenioua)
+        Automatically adapts header/labels for IN (وصل استلام — Récupération) vs OUT (وصل خروج — Sortie).
+        Zero prices/margins shown (safe for driver & branch staff).
+        """
+        from html import escape
+        from PySide6.QtCore import QMarginsF
+        from PySide6.QtGui import QPageLayout, QPageSize, QTextDocument
+        from PySide6.QtPrintSupport import QPrinter
+
+        is_in = str(row.get("Direction") or "IN").upper() == "IN"
+        ref = str(row.get("Transfer_Ref") or "—")
+        branch_lbl = source_full_label(row.get("Partner_Branch"))
+        branch_short = source_short_label(row.get("Partner_Branch"))
+        prod_name = str(row.get("Product_Name") or "—")
+        prod_sku = str(row.get("Product_SKU") or "—")
+        qty = int(row.get("Quantity") or 1)
+        sn = str(row.get("Serial_Number") or "").strip()
+        bon_no = str(row.get("Order_Number") or "تحويل داخلي")
+        dt_str = str(row.get("Created_At") or datetime.now().strftime("%Y-%m-%d %H:%M"))[:16]
+        notes = str(row.get("Notes") or "").strip()
+
+        if is_in:
+            title_ar = "وصل استلام / ريكوبراسيون (Bon de Récupération)"
+            accent = "#B45309"
+            soft_bg = "#FEF3C7"
+            from_lbl = branch_lbl
+            to_lbl = "محل الطاهير — المدخل الغربي (فوق محطة المسافرين)"
+            sig1 = f"مسؤول {branch_short} (المُسلّم)"
+            sig2 = "السائق (الناقل)"
+            sig3 = "مسؤول محل الطاهير (المستلم)"
+        else:
+            title_ar = "وصل خروج / إرسال (Bon de Sortie)"
+            accent = "#1D4ED8"
+            soft_bg = "#DBEAFE"
+            from_lbl = "محل الطاهير — المدخل الغربي (فوق محطة المسافرين)"
+            to_lbl = branch_lbl
+            sig1 = "مسؤول محل الطاهير (المُسلّم)"
+            sig2 = "السائق (الناقل)"
+            sig3 = f"مسؤول {branch_short} (المستلم)"
+
+        sn_cell = escape(sn) if sn else "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"
+        note_html = f"<div style='font-size:8pt; color:#475569; margin-top:4px;'><b>ملاحظة:</b> {escape(notes)}</div>" if notes else ""
+
+        def _half(copy_badge: str) -> str:
+            return f"""
+            <div style="border:1.5px solid {accent}; border-radius:6px; padding:10px 12px; margin-bottom:6px;">
+                <table style="width:100%; border:none; border-collapse:collapse;">
+                    <tr>
+                        <td style="border:none; padding:0;">
+                            <div style="font-size:13pt; font-weight:bold; color:{accent};">{escape(title_ar)}</div>
+                            <div style="font-size:8.5pt; color:#334155; margin-top:2px;">
+                                <b>المرجع:</b> {escape(ref)} &nbsp;|&nbsp;
+                                <b>التاريخ:</b> {escape(dt_str)} &nbsp;|&nbsp;
+                                <b>البون المرتبط:</b> {escape(bon_no)}
+                            </div>
+                        </td>
+                        <td style="border:none; padding:0; text-align:left; width:170px;">
+                            <div style="background:{soft_bg}; color:{accent}; border:1px solid {accent}; border-radius:4px; padding:3px 6px; font-size:8pt; font-weight:bold; text-align:center;">
+                                {escape(copy_badge)}
+                            </div>
+                        </td>
+                    </tr>
+                </table>
+
+                <table style="width:100%; border-collapse:collapse; margin-top:7px; font-size:8.5pt;">
+                    <tr>
+                        <td style="border:1px solid #CBD5E1; background:#F8FAFC; padding:4px 6px; width:50%;">
+                            <b>من:</b> {escape(from_lbl)}
+                        </td>
+                        <td style="border:1px solid #CBD5E1; background:#F8FAFC; padding:4px 6px; width:50%;">
+                            <b>إلى:</b> {escape(to_lbl)}
+                        </td>
+                    </tr>
+                </table>
+
+                <table style="width:100%; border-collapse:collapse; margin-top:7px;">
+                    <thead>
+                        <tr>
+                            <th style="border:1px solid #94A3B8; background:{soft_bg}; color:#0F172A; padding:5px; font-size:8.5pt;">المنتج / التسمية</th>
+                            <th style="border:1px solid #94A3B8; background:{soft_bg}; color:#0F172A; padding:5px; font-size:8.5pt; width:110px;">المرجع / الكود</th>
+                            <th style="border:1px solid #94A3B8; background:{soft_bg}; color:#0F172A; padding:5px; font-size:8.5pt; width:55px;">الكمية</th>
+                            <th style="border:1px solid #94A3B8; background:{soft_bg}; color:#0F172A; padding:5px; font-size:8.5pt; width:180px;">Numéro de Série</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td style="border:1px solid #94A3B8; padding:8px 6px; font-size:9.5pt; font-weight:bold;">{escape(prod_name)}</td>
+                            <td style="border:1px solid #94A3B8; padding:8px 6px; font-size:8.5pt; text-align:center;">{escape(prod_sku)}</td>
+                            <td style="border:1px solid #94A3B8; padding:8px 6px; font-size:10.5pt; font-weight:bold; text-align:center;">{qty}</td>
+                            <td style="border:1px solid #94A3B8; padding:8px 6px; font-size:9pt; text-align:center;">{sn_cell}</td>
+                        </tr>
+                    </tbody>
+                </table>
+                {note_html}
+
+                <table style="width:100%; border-collapse:collapse; margin-top:10px; font-size:8pt;">
+                    <tr>
+                        <td style="border:1px dashed #94A3B8; padding:6px 6px 26px 6px; width:33%; text-align:center; vertical-align:top;">
+                            <b>{escape(sig1)}</b>
+                        </td>
+                        <td style="border:1px dashed #94A3B8; padding:6px 6px 26px 6px; width:34%; text-align:center; vertical-align:top;">
+                            <b>{escape(sig2)}</b>
+                        </td>
+                        <td style="border:1px dashed #94A3B8; padding:6px 6px 26px 6px; width:33%; text-align:center; vertical-align:top;">
+                            <b>{escape(sig3)}</b>
+                        </td>
+                    </tr>
+                </table>
+                <div style="font-size:7pt; color:#64748B; margin-top:4px; text-align:center;">
+                    تحويل داخلي بصفر قيمة نقدية (Δ Caisse = 0 DA) — التصفية الدورية مع المخزن الرئيسي ETS Kenioua.
+                </div>
+            </div>
+            """
+
+        html = f"""
+        <html dir="rtl" lang="ar">
+        <head><meta charset="utf-8">
+        <style>
+            body {{ font-family: "Segoe UI", "Tahoma", sans-serif; color: #0F172A; margin: 0; padding: 0; }}
+        </style></head>
+        <body>
+            {_half("نسخة 1: ترجع لمحل الطاهير موقّعة")}
+            <div style="text-align:center; color:#64748B; font-size:8pt; margin:8px 0; letter-spacing:2px;">
+                ✂ - - - - - - - - - - - - - - - - - - - - - - خط القص - - - - - - - - - - - - - - - - - - - - - - ✂
+            </div>
+            {_half(f"نسخة 2: تبقى عند {branch_short}")}
+        </body></html>
+        """
+
+        doc = QTextDocument()
+        doc.setHtml(html)
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+        printer.setOutputFileName(os.path.abspath(filepath))
+        printer.setPageLayout(
+            QPageLayout(
+                QPageSize(QPageSize.PageSizeId.A4),
+                QPageLayout.Orientation.Portrait,
+                QMarginsF(8, 8, 8, 8),
+            )
+        )
+        doc.print_(printer)
+        return os.path.abspath(filepath)

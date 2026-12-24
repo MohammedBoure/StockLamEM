@@ -208,6 +208,15 @@ class BranchTransfersDialog(QDialog):
 
         # Footer action bar
         bot = QHBoxLayout()
+        btn_voucher = QPushButton("📄 طباعة وصل (استلام / خروج — نسختين)")
+        btn_voucher.setCursor(Qt.PointingHandCursor)
+        btn_voucher.setStyleSheet(
+            "QPushButton { background:#B45309; color:white; font-weight:700; "
+            "border-radius:6px; padding:8px 14px; } QPushButton:hover { background:#92400E; }"
+        )
+        btn_voucher.clicked.connect(self._on_print_voucher)
+        bot.addWidget(btn_voucher)
+
         btn_pdf = QPushButton("🖨️ طباعة كشف تصفية A4")
         btn_pdf.setCursor(Qt.PointingHandCursor)
         btn_pdf.setStyleSheet(
@@ -315,6 +324,28 @@ class BranchTransfersDialog(QDialog):
             self._refresh()
         else:
             QMessageBox.warning(self, "خطأ", msg)
+
+    def _on_print_voucher(self) -> None:
+        sel_row = self.table.currentRow()
+        if sel_row < 0 or sel_row >= len(self._current_rows):
+            if len(self._current_rows) == 1:
+                sel_row = 0
+            else:
+                QMessageBox.information(
+                    self,
+                    "اختيار التحويل",
+                    "يرجى الضغط على السطر المطلوب في الجدول أولاً، ثم اضغط « طباعة وصل ».",
+                )
+                return
+        row = self._current_rows[sel_row]
+        prefix = "bon_recup_" if str(row.get("Direction") or "IN").upper() == "IN" else "bon_sortie_"
+        fd, path = tempfile.mkstemp(prefix=prefix, suffix=".pdf")
+        os.close(fd)
+        try:
+            self.mgr.export_transfer_voucher_pdf(path, row)
+            os.startfile(path)
+        except Exception as exc:
+            QMessageBox.warning(self, "طباعة الوصل", f"تم إنشاء الملف لكن تعذّر الفتح: {exc}\n{path}")
 
     def _on_print_pdf(self) -> None:
         branch = self.cmb_filter.currentData()
