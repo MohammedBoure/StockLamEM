@@ -2492,12 +2492,6 @@ class CashierDeskWidget(QWidget):
         self.lbl_bon_mode = QLabel()
         self.lbl_bon_mode.setStyleSheet(f"font-size: 11.5px; font-weight: 700; color: {TEXT_BODY};")
         bm_hdr.addWidget(self.lbl_bon_mode, 1)
-
-        self.chk_print_after_validate = QCheckBox()
-        self.chk_print_after_validate.setObjectName("ChkCaisseAutoPrint")
-        self.chk_print_after_validate.setCursor(Qt.PointingHandCursor)
-        self.chk_print_after_validate.setStyleSheet(f"font-size: 11.5px; font-weight: 700; color: {BRAND_TEAL};")
-        bm_hdr.addWidget(self.chk_print_after_validate)
         bm_outer.addLayout(bm_hdr)
 
         bm_row = QHBoxLayout()
@@ -2774,9 +2768,6 @@ class CashierDeskWidget(QWidget):
 
         if hasattr(self, "lbl_bon_mode"):
             self.lbl_bon_mode.setText(tr("desks.caisse.desk.lbl_bon_mode"))
-        if hasattr(self, "chk_print_after_validate"):
-            self.chk_print_after_validate.setText(tr("desks.caisse.desk.chk_auto_print"))
-            self.chk_print_after_validate.setToolTip(tr("desks.caisse.desk.chk_auto_print_tip"))
         for b_code, m_btn in getattr(self, "bon_mode_buttons", {}).items():
             m_btn.setText(tr(f"desks.caisse.desk.mode_chip_{b_code}"))
             m_btn.setToolTip(tr(f"desks.caisse.desk.mode_chip_{b_code}_tip"))
@@ -4144,8 +4135,6 @@ class CashierDeskWidget(QWidget):
         paid_amount: float,
         remaining_amount: float,
     ) -> None:
-        if not (hasattr(self, "chk_print_after_validate") and self.chk_print_after_validate.isChecked()):
-            return
         bon_copy = dict(order_snapshot)
         bon_copy["Bond_Type"] = effective_bond_type
         if effective_bond_type == "BON_LIVRAISON":
