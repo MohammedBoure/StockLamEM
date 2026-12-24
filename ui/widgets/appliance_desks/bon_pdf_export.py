@@ -456,6 +456,11 @@ def export_order_bon_to_pdf(
 
         for idx, ln in enumerate(lines, start=1):
             p_name = str(ln.get("Product_Name") or ln.get("name") or "")
+            f_src = str(ln.get("Fulfillment_Source") or ln.get("fulfillment_source") or "TAHER").strip().upper()
+            if f_src == "JIJEL_CASINO":
+                p_name = f"{p_name}  [من محل جيجل كنيوة — مدخل الكازينو]"
+            elif f_src == "ETS_KENIOUA":
+                p_name = f"{p_name}  [من مخزن بوشرقة — أمام مستشفى مجذوب السعيد]"
             bc_str = str(ln.get("Barcode") or ln.get("barcode") or "").strip()
             ref_str = str(ln.get("Manuf_Cat_No") or ln.get("Primary_Ref") or ln.get("ref") or "").strip()
             if bc_str and ref_str and bc_str != ref_str:
@@ -957,11 +962,21 @@ def export_exit_bon_to_pdf(
             if scanned_lines:
                 qty = int(item.get("qty_required") or item.get("qty_ordered") or 1)
                 pname = str(item.get("product_name") or "")
+                f_src = str(item.get("fulfillment_source") or item.get("Fulfillment_Source") or "TAHER").strip().upper()
+                if f_src == "JIJEL_CASINO":
+                    pname = f"{pname}  [من محل جيجل كنيوة — مدخل الكازينو]"
+                elif f_src == "ETS_KENIOUA":
+                    pname = f"{pname}  [من مخزن بوشرقة — أمام مستشفى مجذوب السعيد]"
                 ref_code = str(item.get("code_display") or "—")
                 codes_str = ", ".join(item.get("scanned_codes") or []) or verified_txt
             else:
                 qty = int(item.get("Quantity_Ordered") or 1)
                 pname = str(item.get("Product_Name") or "")
+                f_src = str(item.get("Fulfillment_Source") or item.get("fulfillment_source") or "TAHER").strip().upper()
+                if f_src == "JIJEL_CASINO":
+                    pname = f"{pname}  [من محل جيجل كنيوة — مدخل الكازينو]"
+                elif f_src == "ETS_KENIOUA":
+                    pname = f"{pname}  [من مخزن بوشرقة — أمام مستشفى مجذوب السعيد]"
                 ref_code = str(item.get("Barcode") or item.get("Manuf_Cat_No") or "—")
                 codes_str = verified_txt
             total_units += qty

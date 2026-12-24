@@ -959,11 +959,11 @@ class OrderArticlesDialog(QDialog):
         h_layout.addLayout(v_right)
         layout.addWidget(header_card)
 
-        # Products Table
-        self.table = QTableWidget(0, 8)
+        # Products Table (with inline 3-source dropdown inside Caisse only)
+        self.table = QTableWidget(0, 9)
         self.table.setStyleSheet(TABLE_STYLE)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(36)
+        self.table.verticalHeader().setDefaultSectionSize(38)
         self.table.horizontalHeader().setFixedHeight(36)
         self.table.setShowGrid(True)
         self.table.setAlternatingRowColors(True)
@@ -978,6 +978,7 @@ class OrderArticlesDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.ResizeToContents)
 
         self._populate_lines()
         layout.addWidget(self.table, 1)
@@ -991,6 +992,16 @@ class OrderArticlesDialog(QDialog):
         b_row.addWidget(self.lbl_summary)
 
         b_row.addStretch()
+
+        self.btn_reprint_bon = QPushButton("🖨️ إعادة طباعة البون المحدّث")
+        self.btn_reprint_bon.setCursor(Qt.PointingHandCursor)
+        self.btn_reprint_bon.setStyleSheet(
+            "QPushButton { background:#1D4ED8; color:white; border:none; border-radius:6px; "
+            "padding:7px 14px; font-weight:700; font-size:12px; } "
+            "QPushButton:hover { background:#1E40AF; }"
+        )
+        self.btn_reprint_bon.clicked.connect(self._on_reprint_updated_bon)
+        b_row.addWidget(self.btn_reprint_bon)
 
         self.btn_close = QPushButton()
         self.btn_close.setCursor(Qt.PointingHandCursor)
@@ -1042,6 +1053,7 @@ class OrderArticlesDialog(QDialog):
             tr("desks.caisse.articles_dialog.col_qty"),
             tr("desks.caisse.articles_dialog.col_unit_price"),
             tr("desks.caisse.articles_dialog.col_total_ttc"),
+            "المصدر",
         ])
 
         nb_lines = len(self.lines)
@@ -1112,6 +1124,91 @@ class OrderArticlesDialog(QDialog):
             it_tot = QTableWidgetItem(f"{format_money(ltot)} DA")
             it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             self.table.setItem(row, 7, it_tot)
+
+            # 8: Inline Fulfillment Source selector (TAHER / BOUCHERGA / JIJEL KENIOUA)
+            line_id = int(line.get("Line_ID") or 0)
+            curr_src = str(line.get("Fulfillment_Source") or "TAHER").strip().upper()
+            cmb_src = QComboBox()
+            cmb_src.addItem("🏪 محل الطاهير", "TAHER")
+            cmb_src.addItem("🏭 مخزن بوشرقة", "ETS_KENIOUA")
+            cmb_src.addItem("📍 محل جيجل كنيوة", "JIJEL_CASINO")
+            c_idx = cmb_src.findData(curr_src)
+            cmb_src.setCurrentIndex(c_idx if c_idx >= 0 else 0)
+            self._style_source_combo(cmb_src, curr_src)
+            cmb_src.setEnabled(line_id > 0 and int(line.get("Quantity_Dispatched") or 0) == 0)
+            cmb_src.currentIndexChanged.connect(
+                lambda _i, lid=line_id, cb=cmb_src, ln=line: self._on_line_source_changed(lid, cb, ln)
+            )
+            self.table.setCellWidget(row, 8, cmb_src)
+
+    @staticmethod
+    def _style_source_combo(cb: QComboBox, src_code: str) -> None:
+        if src_code == "JIJEL_CASINO":
+            bg, fg, bd = "#FEF3C7", "#92400E", "#F59E0B"
+        elif src_code == "ETS_KENIOUA":
+            bg, fg, bd = "#DBEAFE", "#1E40AF", "#3B82F6"
+        else:
+            bg, fg, bd = "#CCFBF1", "#0F766E", "#14B8A6"
+        cb.setStyleSheet(
+            f"QComboBox {{ background:{bg}; color:{fg}; border:1px solid {bd}; "
+            f"border-radius:4px; padding:2px 6px; font-weight:700; font-size:11px; }}"
+        )
+
+    def _on_line_source_changed(self, line_id: int, cb: QComboBox, line: Dict[str, Any]) -> None:
+        new_src = str(cb.currentData() or "TAHER")
+        try:
+            from database.base.database import Database
+            with Database().get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                cur.execute(
+                    "SELECT Product_ID, Quantity_Ordered, COALESCE(Quantity_Dispatched, 0) AS disp, "
+                    "COALESCE(Fulfillment_Source, 'TAHER') AS old_src "
+                    "FROM Sales_Order_Lines_Theoretical WHERE Line_ID = %s FOR UPDATE",
+                    (int(line_id),),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return
+                if int(row["disp"] or 0) > 0:
+                    QMessageBox.warning(self, "تغيير المصدر", "لا يمكن تغيير المصدر بعد خروج القطعة فعلياً.")
+                    return
+                old_src = str(row["old_src"] or "TAHER").upper()
+                cur.execute(
+                    "UPDATE Sales_Order_Lines_Theoretical SET Fulfillment_Source = %s WHERE Line_ID = %s",
+                    (new_src, int(line_id)),
+                )
+                # Release Taher theoretical reservation if switched away from TAHER
+                if old_src == "TAHER" and new_src != "TAHER":
+                    rem = max(0, int(row["Quantity_Ordered"] or 0) - int(row["disp"] or 0))
+                    if rem > 0:
+                        cur.execute(
+                            "SELECT Batch_ID, COALESCE(Theoretical_Reserved_Qty, 0) AS rq "
+                            "FROM Inventory_Batches WHERE Product_ID = %s AND COALESCE(Theoretical_Reserved_Qty, 0) > 0 "
+                            "ORDER BY Batch_ID DESC FOR UPDATE",
+                            (int(row["Product_ID"]),),
+                        )
+                        for b in cur.fetchall() or []:
+                            rel = min(rem, int(b["rq"] or 0))
+                            if rel > 0:
+                                cur.execute(
+                                    "UPDATE Inventory_Batches SET Theoretical_Reserved_Qty = GREATEST(0, COALESCE(Theoretical_Reserved_Qty, 0) - %s) WHERE Batch_ID = %s",
+                                    (rel, int(b["Batch_ID"])),
+                                )
+                                rem -= rel
+                                if rem <= 0:
+                                    break
+                conn.commit()
+            line["Fulfillment_Source"] = new_src
+            self._style_source_combo(cb, new_src)
+            self.lbl_summary.setText(f"✅ تم التحديث: {cb.currentText()} — اضغط « إعادة طباعة البون المحدّث »")
+        except Exception as exc:
+            QMessageBox.warning(self, "خطأ", str(exc))
+
+    def _on_reprint_updated_bon(self) -> None:
+        dm = getattr(self.parent(), "data_manager", None) if self.parent() is not None else None
+        bon_copy = dict(self.order_data)
+        bon_copy["items"] = list(self.lines)
+        print_bon_directly(dm, bon_copy, parent_widget=self)
 
 
 def _resolve_active_cash_session_id(data_manager: Any, user_id: Optional[int] = None) -> Optional[int]:

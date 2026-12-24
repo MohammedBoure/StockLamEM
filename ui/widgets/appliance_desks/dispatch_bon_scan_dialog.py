@@ -694,6 +694,7 @@ class DispatchBonScanDialog(QDialog):
                     "valid_codes": valid_codes,
                     "qty_ordered": qty_ordered,
                     "qty_required": qty_required,
+                    "fulfillment_source": str(line.get("Fulfillment_Source") or "TAHER").strip().upper(),
                     "scanned_codes": [] if not self.is_completed else [tr("desks.dispatch_scan.verified_marker")] * qty_ordered,
                     "unit_price_ttc": float(line.get("Unit_Price_TTC") or 0.0),
                     "last_scan_time": "-" if not self.is_completed else str(self.order_data.get("Exit_Timestamp") or "-")[:16],
@@ -1450,7 +1451,9 @@ class DispatchBonScanDialog(QDialog):
             self.table.insertRow(row)
 
             req = st["qty_required"]
-            done = len(st["scanned_codes"])
+            f_src = str(st.get("fulfillment_source") or "TAHER").strip().upper()
+            is_external = f_src != "TAHER"
+            done = req if is_external else len(st["scanned_codes"])
             total_req += req
             total_done += done
             complete = done >= req
@@ -1486,15 +1489,25 @@ class DispatchBonScanDialog(QDialog):
             it_last.setFont(QFont("Consolas", 9, QFont.Bold))
             self.table.setItem(row, 5, it_last)
 
-            st_text = (
-                tr("desks.dispatch_scan.status_completed")
-                if complete
-                else tr("desks.dispatch_scan.status_remaining", rem=req - done)
-            )
-            it_st = QTableWidgetItem(st_text)
-            it_st.setTextAlignment(Qt.AlignCenter)
-            it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
-            it_st.setForeground(QColor("#15803D" if complete else "#D97706"))
+            if is_external:
+                ext_lbl = "📍 يُحضر من محل جيجل كنيوة" if f_src == "JIJEL_CASINO" else "🏭 يُحضر من مخزن بوشرقة"
+                ext_bg = "#FEF3C7" if f_src == "JIJEL_CASINO" else "#DBEAFE"
+                ext_fg = "#92400E" if f_src == "JIJEL_CASINO" else "#1E40AF"
+                it_st = QTableWidgetItem(f"{ext_lbl} (لا يحتاج سكان)")
+                it_st.setTextAlignment(Qt.AlignCenter)
+                it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
+                it_st.setBackground(QColor(ext_bg))
+                it_st.setForeground(QColor(ext_fg))
+            else:
+                st_text = (
+                    tr("desks.dispatch_scan.status_completed")
+                    if complete
+                    else tr("desks.dispatch_scan.status_remaining", rem=req - done)
+                )
+                it_st = QTableWidgetItem(st_text)
+                it_st.setTextAlignment(Qt.AlignCenter)
+                it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
+                it_st.setForeground(QColor("#15803D" if complete else "#D97706"))
             self.table.setItem(row, 6, it_st)
 
         all_complete = total_req > 0 and total_done >= total_req
