@@ -1628,6 +1628,19 @@ class DispatchBonScanDialog(QDialog):
     def _confirm_dispatch(self, exit_doc_type: str) -> None:
         scans_payload: List[Dict[str, Any]] = []
         for st in self._line_states:
+            f_src = str(st.get("fulfillment_source") or "TAHER").strip().upper()
+            if f_src != "TAHER":
+                req_cnt = int(st.get("qty_required") or 0)
+                marker = f"EXTERNAL_{f_src}"
+                for _ in range(req_cnt):
+                    scans_payload.append(
+                        {
+                            "order_line_id": st["line_id"],
+                            "product_id": st["product_id"],
+                            "scanned_code": marker,
+                        }
+                    )
+                continue
             for code in st["scanned_codes"]:
                 scans_payload.append(
                     {

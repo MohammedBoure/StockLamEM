@@ -718,7 +718,8 @@ class BondDispatchMixin:
 
                     cursor.execute(
                         """
-                        SELECT Line_ID, Product_ID, Quantity_Ordered, Quantity_Dispatched, Unit_Price_TTC
+                        SELECT Line_ID, Product_ID, Quantity_Ordered, Quantity_Dispatched, Unit_Price_TTC,
+                               COALESCE(Fulfillment_Source, 'TAHER') AS Fulfillment_Source
                         FROM Sales_Order_Lines_Theoretical
                         WHERE Line_ID = %s
                         FOR UPDATE
@@ -728,6 +729,20 @@ class BondDispatchMixin:
                     line = cursor.fetchone()
                     if not line:
                         raise ValueError(f"Ligne de commande #{line_id} introuvable.")
+
+                    line_src = str(line.get("Fulfillment_Source") or "TAHER").strip().upper()
+                    is_external_source = line_src != "TAHER" or code_raw.upper().startswith("EXTERNAL_")
+                    if is_external_source:
+                        # External pickup (محل جيجل كنيوة / مخزن بوشرقة): mark dispatched WITHOUT touching Taher stock/serials
+                        cursor.execute(
+                            """
+                            UPDATE Sales_Order_Lines_Theoretical
+                            SET Quantity_Dispatched = Quantity_Dispatched + 1
+                            WHERE Line_ID = %s
+                            """,
+                            (line_id,),
+                        )
+                        continue
 
                     prod_id = int(line["Product_ID"])
                     unit_sale_ttc = Decimal(str(line.get("Unit_Price_TTC") or "0.00")).quantize(Decimal("0.01"))
