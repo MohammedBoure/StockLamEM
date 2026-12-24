@@ -575,7 +575,7 @@ class OrderClientDialog(QDialog):
         selected_cid = self.cbo_client.currentData()
         selected_rec = self._find_client_record(selected_cid)
 
-        final_cid: int = 1
+        final_cid: int = 0
         final_name: str = name or tr("desks.order_client.client_walkin")
 
         if selected_rec is not None and (

@@ -4742,6 +4742,56 @@ class OrderDeskWidget(QWidget):
                 self._show_cart_price_error(tr("desks.order.warn_zero_price_line"))
         self._update_tab_label(session_id)
 
+    def _resolve_comptoir_client_id(self) -> int:
+        """Return the real Client_ID for 'Client Comptoir' (auto-creates row if missing).
+
+        Prevents falling back to Client_ID=1, which may be a registered client (e.g. SARL El Amel Électro).
+        """
+        names = ("client comptoir", "client divers", "client standard")
+        for c in getattr(self, "_clients_cache", None) or []:
+            nm = str(c.get("Client_Name") or "").strip().lower()
+            if nm in names and c.get("Client_ID"):
+                return int(c["Client_ID"])
+        db = getattr(self.data_manager, "db", None) if self.data_manager else None
+        if db:
+            try:
+                with db.get_db_connection() as conn:
+                    cur = conn.cursor(dictionary=True)
+                    try:
+                        cur.execute(
+                            """
+                            SELECT Client_ID, Client_Name FROM Clients
+                            WHERE Deleted_At IS NULL
+                              AND LOWER(TRIM(Client_Name)) IN ('client comptoir', 'client divers', 'client standard')
+                            ORDER BY Client_ID ASC LIMIT 1
+                            """
+                        )
+                        row = cur.fetchone()
+                        if row and row.get("Client_ID"):
+                            return int(row["Client_ID"])
+                        cur.execute(
+                            """
+                            INSERT INTO Clients (Client_Code, Client_Name, Phone, Address, Price_Tier, Credit_Limit, Current_Debt)
+                            VALUES ('COMPTOIR', 'Client Comptoir', '', '', 'Prix_1', 0.00, 0.00)
+                            """
+                        )
+                        new_id = int(cur.lastrowid)
+                        conn.commit()
+                        if hasattr(self, "_clients_cache") and isinstance(self._clients_cache, list):
+                            self._clients_cache.insert(0, {
+                                "Client_ID": new_id,
+                                "Client_Name": "Client Comptoir",
+                                "Phone": "",
+                                "Address": "",
+                                "Price_Tier": "Prix_1",
+                            })
+                        return new_id
+                    finally:
+                        cur.close()
+            except Exception as err:
+                logger.warning(f"Could not resolve/create Client Comptoir: {err}")
+        return 1
+
     def _resolve_session_client_name(self, client_id: Optional[int]) -> str:
         if client_id is None:
             return ""
@@ -5656,7 +5706,7 @@ class OrderDeskWidget(QWidget):
             if not client_info:
                 return
 
-        client_id = int(client_info.get("client_id") or 1)
+        client_id = int(client_info.get("client_id") or self._resolve_comptoir_client_id())
         client_label = str(client_info.get("client_name") or "").strip() or tr("desks.order.client_walkin")
         deliv_phone = str(client_info.get("client_phone") or "").strip() or None
         deliv_det = sdata.get("delivery_details") or {}
@@ -5966,7 +6016,7 @@ class OrderDeskWidget(QWidget):
         }
         sdata["selected_bond_type"] = norm_bond
         sdata["label"] = tr("desks.order.edit_session_prefix", order_num=order_num)
-        sdata["client_id"] = int(bon.get("Client_ID") or 1)
+        sdata["client_id"] = int(bon.get("Client_ID") or self._resolve_comptoir_client_id())
         sdata["client_name"] = str(bon.get("Client_Name") or "")
         sdata["client_phone"] = str(bon.get("Client_Phone") or bon.get("Delivery_Phone") or "")
         sdata["client_address"] = str(
