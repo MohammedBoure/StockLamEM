@@ -284,6 +284,43 @@ class RoutePlannerDialog(QDialog):
         self._kpi_labels["cod"].setText(f"\u2066{format_money(tot_cod)} DA\u2069")
         self._kpi_labels["overflow"].setText(f"{len(overflow)} طلبية")
 
+        # Live strip showing routes already CLAIMED by drivers via /driver portal
+        try:
+            db = getattr(self.data_manager, "db", None) if self.data_manager is not None else None
+            if db is not None:
+                with db.get_db_connection() as conn:
+                    cur = conn.cursor(dictionary=True)
+                    cur.execute(
+                        """
+                        SELECT Route_Code, Corridor_Label, Claimed_By_Name, Claimed_By_Phone, Driver_Fee_DA
+                        FROM Driver_Routes_Board
+                        WHERE Status = 'CLAIMED'
+                        ORDER BY Claimed_At DESC
+                        LIMIT 10
+                        """
+                    )
+                    claimed_rows = cur.fetchall() or []
+                if claimed_rows:
+                    lines_txt = [
+                        f"• <b>{r.get('Route_Code')}</b> — السائق: <b>{r.get('Claimed_By_Name')}</b> "
+                        f"(<bdi dir='ltr'>{r.get('Claimed_By_Phone') or ''}</bdi>) — "
+                        f"{r.get('Corridor_Label')} — <bdi dir='ltr'>{int(r.get('Driver_Fee_DA') or 0):,} DA</bdi>".replace(",", " ")
+                        for r in claimed_rows
+                    ]
+                    lbl_claimed = QLabel(
+                        f"<div style='font-size:12.5px;font-weight:900;color:#065F46;margin-bottom:4px;'>"
+                        f"🟢 جولات قبلها السائقون الآن ({len(claimed_rows)}):</div>"
+                        + "<br/>".join(lines_txt)
+                    )
+                    lbl_claimed.setWordWrap(True)
+                    lbl_claimed.setStyleSheet(
+                        "background:#ECFDF5; color:#065F46; border:1.5px solid #6EE7B7; "
+                        "border-radius:8px; padding:10px 14px; font-size:12px;"
+                    )
+                    self.cards_lay.addWidget(lbl_claimed)
+        except Exception:
+            pass
+
         if not routes:
             lbl_empty = QLabel(
                 "لا توجد طلبيات جاهزة للتوصيل حالياً.\n"
