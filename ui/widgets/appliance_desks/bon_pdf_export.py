@@ -1016,6 +1016,22 @@ def export_exit_bon_to_pdf(
         banner_drawer = make_stamp_header_drawer(prefs, metrics, accent_hex=accent_hex)
         doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
         _open_pdf_if_interactive(path)
+
+        # Auto-generate 2-copy cut-ready A4 pickup voucher(s) for external sources (محل جيجل كنيوة / مخزن بوشرقة)
+        ext_groups: Dict[str, List[Dict[str, Any]]] = {}
+        for item in src_items:
+            fs = str(item.get("fulfillment_source") or item.get("Fulfillment_Source") or "TAHER").strip().upper()
+            if fs in ("JIJEL_CASINO", "ETS_KENIOUA"):
+                ext_groups.setdefault(fs, []).append(item)
+        for fs, grp_items in ext_groups.items():
+            ext_path = _render_external_two_copy_pdf(
+                source_code=fs,
+                items=grp_items,
+                order_data=order_data,
+                exit_info=exit_info,
+            )
+            if ext_path:
+                _open_pdf_if_interactive(ext_path)
         return path
     except Exception as err:
         logger.error(f"Failed to generate Exit Bon PDF: {err}", exc_info=True)
@@ -1025,6 +1041,145 @@ def export_exit_bon_to_pdf(
                 tr("desks.pdf.error_title"),
                 tr("desks.pdf.error_exit_body", doc_title=doc_title, err=err),
             )
+        return None
+
+
+def _render_external_two_copy_pdf(
+    source_code: str,
+    items: List[Dict[str, Any]],
+    order_data: Dict[str, Any],
+    exit_info: Dict[str, Any],
+) -> Optional[str]:
+    """
+    Render a 1-page A4 RTL voucher split into TWO identical cut-ready halves (✂ خط القص ✂):
+      - Copy 1: تبقى عند محل جيجل كنيوة / مخزن بوشرقة
+      - Copy 2: ترجع موقّعة مع السائق إلى محل الطاهير
+    Zero prices/margins shown (safe for drivers & branch staff).
+    """
+    from html import escape
+    from PySide6.QtCore import QMarginsF
+    from PySide6.QtGui import QPageLayout, QPageSize, QTextDocument
+    from PySide6.QtPrintSupport import QPrinter
+
+    try:
+        is_jijel = source_code == "JIJEL_CASINO"
+        if is_jijel:
+            src_short = "محل جيجل كنيوة"
+            src_full = "محل جيجل كنيوة (مدخل الكازينو)"
+            accent = "#B45309"
+            soft_bg = "#FEF3C7"
+        else:
+            src_short = "مخزن بوشرقة"
+            src_full = "مخزن بوشرقة (أمام مستشفى مجذوب السعيد — الطاهير)"
+            accent = "#1D4ED8"
+            soft_bg = "#DBEAFE"
+
+        order_num = str(order_data.get("Order_Number") or f"#{order_data.get('Order_ID', '')}")
+        exit_num = str(exit_info.get("exit_bond_number") or "—")
+        client_name = str(order_data.get("Client_Name") or "—")
+        dt_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+        rows_html = []
+        for it in items:
+            pname = str(it.get("product_name") or it.get("Product_Name") or "")
+            code = str(it.get("code_display") or it.get("Barcode") or it.get("Manuf_Cat_No") or "—")
+            qty = int(it.get("qty_required") or it.get("Quantity_Ordered") or 1)
+            rows_html.append(
+                f"<tr>"
+                f"<td style='border:1px solid #94A3B8; padding:6px; font-weight:bold; font-size:9pt;'>{escape(pname)}</td>"
+                f"<td style='border:1px solid #94A3B8; padding:6px; text-align:center; font-size:8.5pt;'>{escape(code)}</td>"
+                f"<td style='border:1px solid #94A3B8; padding:6px; text-align:center; font-weight:bold; font-size:10pt;'>{qty}</td>"
+                f"<td style='border:1px solid #94A3B8; padding:6px; width:170px;'>&nbsp;</td>"
+                f"</tr>"
+            )
+        tbl_body = "\n".join(rows_html)
+
+        def _half(copy_badge: str) -> str:
+            return f"""
+            <div style="border:1.5px solid {accent}; border-radius:6px; padding:10px 12px;">
+                <table style="width:100%; border-collapse:collapse;">
+                    <tr>
+                        <td style="border:none; padding:0;">
+                            <div style="font-size:12.5pt; font-weight:bold; color:{accent};">Bon de Sortie — وصل استلام للسائق</div>
+                            <div style="font-size:8.5pt; color:#334155; margin-top:2px;">
+                                <b>البون:</b> {escape(order_num)} &nbsp;|&nbsp;
+                                <b>الخروج:</b> {escape(exit_num)} &nbsp;|&nbsp;
+                                <b>الزبون:</b> {escape(client_name)} &nbsp;|&nbsp;
+                                <b>التاريخ:</b> {escape(dt_str)}
+                            </div>
+                        </td>
+                        <td style="border:none; padding:0; text-align:left; width:185px;">
+                            <div style="background:{soft_bg}; color:{accent}; border:1px solid {accent}; border-radius:4px; padding:4px 6px; font-size:8pt; font-weight:bold; text-align:center;">
+                                {escape(copy_badge)}
+                            </div>
+                        </td>
+                    </tr>
+                </table>
+
+                <div style="background:{soft_bg}; border:1.5px solid {accent}; border-radius:4px; padding:6px 8px; margin-top:7px; font-size:10pt; font-weight:bold; color:#0F172A; text-align:center;">
+                    👉 للسائق: توجه إلى {escape(src_full)} وخذ هذه السلعة
+                </div>
+
+                <table style="width:100%; border-collapse:collapse; margin-top:7px;">
+                    <thead>
+                        <tr>
+                            <th style="border:1px solid #94A3B8; background:{soft_bg}; color:#0F172A; padding:5px; font-size:8.5pt;">المنتج / الموديل</th>
+                            <th style="border:1px solid #94A3B8; background:{soft_bg}; color:#0F172A; padding:5px; font-size:8.5pt; width:110px;">المرجع / الكود</th>
+                            <th style="border:1px solid #94A3B8; background:{soft_bg}; color:#0F172A; padding:5px; font-size:8.5pt; width:55px;">الكمية</th>
+                            <th style="border:1px solid #94A3B8; background:{soft_bg}; color:#0F172A; padding:5px; font-size:8.5pt; width:170px;">Numéro de Série</th>
+                        </tr>
+                    </thead>
+                    <tbody>{tbl_body}</tbody>
+                </table>
+
+                <table style="width:100%; border-collapse:collapse; margin-top:9px; font-size:8pt;">
+                    <tr>
+                        <td style="border:1px dashed #94A3B8; padding:5px 6px 26px 6px; width:33%; text-align:center; vertical-align:top;">
+                            <b>مسؤول {escape(src_short)} (المُسلّم)</b>
+                        </td>
+                        <td style="border:1px dashed #94A3B8; padding:5px 6px 26px 6px; width:34%; text-align:center; vertical-align:top;">
+                            <b>السائق (الناقل)</b>
+                        </td>
+                        <td style="border:1px dashed #94A3B8; padding:5px 6px 26px 6px; width:33%; text-align:center; vertical-align:top;">
+                            <b>مسؤول محل الطاهير (المستلم)</b>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+            """
+
+        html = f"""
+        <html dir="rtl" lang="ar">
+        <head><meta charset="utf-8">
+        <style>body {{ font-family: "Segoe UI", "Tahoma", sans-serif; color: #0F172A; margin:0; padding:0; }}</style>
+        </head>
+        <body>
+            {_half("نسخة 1: ترجع موقّعة لمحل الطاهير")}
+            <div style="text-align:center; color:#64748B; font-size:8pt; margin:10px 0; letter-spacing:2px;">
+                ✂ - - - - - - - - - - - - - - - - - - - - - - خط القص - - - - - - - - - - - - - - - - - - - - - - ✂
+            </div>
+            {_half(f"نسخة 2: تبقى عند {src_short}")}
+        </body></html>
+        """
+
+        fd, out_path = tempfile.mkstemp(prefix=f"bon_sortie_{source_code.lower()}_", suffix=".pdf")
+        os.close(fd)
+        doc = QTextDocument()
+        doc.setHtml(html)
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+        printer.setOutputFileName(os.path.abspath(out_path))
+        printer.setPageLayout(
+            QPageLayout(
+                QPageSize(QPageSize.PageSizeId.A4),
+                QPageLayout.Orientation.Portrait,
+                QMarginsF(8, 8, 8, 8),
+            )
+        )
+        doc.print_(printer)
+        return os.path.abspath(out_path)
+    except Exception as exc:
+        logger.error("Failed to generate 2-copy external exit PDF: %s", exc, exc_info=True)
         return None
 
 
