@@ -651,7 +651,8 @@ def export_order_bon_to_pdf(
                 _qr_ver = get_order_qr_version(_raw_notes_qr)
 
                 _tok = make_order_token(oid_qr, ord_no_qr, version=_qr_ver)
-                _portal_url = f"http://{_lan_ip}:{_port}/livraison/{_tok}"
+                _pub_base = str(os.getenv("STOCKLAM_PUBLIC_URL") or "").strip().rstrip("/")
+                _portal_url = f"{_pub_base}/livraison/{_tok}" if _pub_base else f"http://{_lan_ip}:{_port}/livraison/{_tok}"
 
                 _qr_cw = float(metrics.get("avail_w") or metrics.get("content_w") or 360.0)
                 _qr_size = 58.0 if _qr_cw < 430.0 else 64.0
