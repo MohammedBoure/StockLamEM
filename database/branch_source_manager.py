@@ -599,6 +599,28 @@ class BranchSourceManager:
             logging.error("settle_transfers error: %s", exc)
             return False, 0
 
+    def cancel_transfer(self, transfer_id: int) -> Tuple[bool, str]:
+        """Cancel an open (PENDING/PICKED_UP) transfer row cleanly."""
+        try:
+            with self.db.get_db_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    """
+                    UPDATE Branch_Transfers
+                    SET Status = 'CANCELLED'
+                    WHERE Transfer_ID = %s AND Status IN ('PENDING', 'PICKED_UP')
+                    """,
+                    (int(transfer_id),),
+                )
+                affected = cur.rowcount
+                conn.commit()
+                if affected > 0:
+                    return True, "تم إلغاء التحويل بنجاح."
+                return False, "لا يمكن إلغاء تحويل مصفّى أو ملغى مسبقاً."
+        except Exception as exc:
+            logging.error("cancel_transfer error: %s", exc)
+            return False, f"خطأ أثناء الإلغاء: {exc}"
+
     def mark_transfer_picked_up(self, transfer_id: int) -> bool:
         try:
             with self.db.get_db_connection() as conn:
