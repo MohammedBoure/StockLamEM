@@ -177,12 +177,25 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/driver/routes":
-                from api.driver_portal import list_routes_for_driver
-                phone = (query.get("phone") or [""])[0]
+                import os
+                from http.cookies import SimpleCookie
+                from api.driver_portal import list_routes_for_driver, verify_driver_session_token
+                secret = getattr(self.server, "_admin_map_secret", None) or os.getenv("STOCKLAM_SECRET_KEY", "")
+                ck_raw = self.headers.get("Cookie") or ""
+                ck = SimpleCookie()
+                try:
+                    ck.load(ck_raw)
+                except Exception:
+                    pass
+                tok = ck["stocklam_driver_sess"].value if "stocklam_driver_sess" in ck else ""
+                drv_sess = verify_driver_session_token(tok, secret) if secret else None
+                if not drv_sess:
+                    self._send_json(HTTPStatus.UNAUTHORIZED, {"success": False, "message": "مطلوب تسجيل دخول الناقل برمز PIN"})
+                    return
                 if not self.data_manager or not getattr(self.data_manager, "db", None):
                     self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "message": "Database unavailable"})
                     return
-                self._send_json(HTTPStatus.OK, list_routes_for_driver(self.data_manager.db, phone))
+                self._send_json(HTTPStatus.OK, list_routes_for_driver(self.data_manager.db, drv_sess["phone"]))
                 return
 
             # 0. Public Customer Delivery Confirmation Portal (HMAC token-gated)
@@ -463,9 +476,96 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
             return
 
+        # 0d. Admin-only Driver PIN management
+        if path == "/api/admin/driver-pin":
+            import os
+            from http.cookies import SimpleCookie
+            from api.driver_portal import set_driver_pin, verify_admin_session_token
+            secret = getattr(self.server, "_admin_map_secret", None) or os.getenv("STOCKLAM_SECRET_KEY", "")
+            ck = SimpleCookie()
+            try:
+                ck.load(self.headers.get("Cookie") or "")
+            except Exception:
+                pass
+            tok = ck["stocklam_admin_map"].value if "stocklam_admin_map" in ck else ""
+            if not secret or not verify_admin_session_token(tok, secret):
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"success": False, "message": "مطلوب تسجيل دخول الأدمن"})
+                return
+            try:
+                body = self._read_body()
+            except Exception:
+                body = {}
+            db_obj = getattr(self.data_manager, "db", None)
+            if not db_obj:
+                self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "message": "Database unavailable"})
+                return
+            res = set_driver_pin(db_obj, body.get("name") or "", body.get("phone") or "", body.get("pin") or "")
+            self._send_json(res.pop("status_code", 200), res)
+            return
+
+        # 0e. Official Driver Portal PIN Login / Logout
+        if path == "/api/driver/login":
+            import os
+            import secrets
+            from api.driver_portal import make_driver_session_token, verify_driver_pin
+            try:
+                body = self._read_body()
+            except Exception:
+                body = {}
+            db_obj = getattr(self.data_manager, "db", None)
+            if not db_obj:
+                self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "message": "Database unavailable"})
+                return
+            drv = verify_driver_pin(db_obj, body.get("phone") or "", body.get("pin") or "")
+            if not drv:
+                self._send_json(HTTPStatus.FORBIDDEN, {"success": False, "message": "رقم الهاتف أو رمز PIN غير صحيح"})
+                return
+            secret = getattr(self.server, "_admin_map_secret", None)
+            if not secret:
+                secret = os.getenv("STOCKLAM_SECRET_KEY") or secrets.token_hex(32)
+                setattr(self.server, "_admin_map_secret", secret)
+            tok = make_driver_session_token(drv["phone"], drv["name"], secret)
+            payload = json.dumps({"success": True, "driver": drv}, ensure_ascii=False).encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Set-Cookie", f"stocklam_driver_sess={tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
+        if path == "/api/driver/logout":
+            payload = json.dumps({"success": True}).encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Set-Cookie", "stocklam_driver_sess=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
         # 0b. Mobile Driver Dispatch Portal actions (claim / release / complete / location)
         if path.startswith("/api/driver/routes/"):
-            from api.driver_portal import claim_route_atomic, complete_route, release_route, update_driver_location
+            import os
+            from http.cookies import SimpleCookie
+            from api.driver_portal import (
+                claim_route_atomic,
+                complete_route,
+                release_route,
+                update_driver_location,
+                verify_driver_session_token,
+            )
+            secret = getattr(self.server, "_admin_map_secret", None) or os.getenv("STOCKLAM_SECRET_KEY", "")
+            ck = SimpleCookie()
+            try:
+                ck.load(self.headers.get("Cookie") or "")
+            except Exception:
+                pass
+            tok = ck["stocklam_driver_sess"].value if "stocklam_driver_sess" in ck else ""
+            drv_sess = verify_driver_session_token(tok, secret) if secret else None
+            if not drv_sess:
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"success": False, "message": "مطلوب تسجيل دخول الناقل برمز PIN"})
+                return
             parts = [p for p in path.split("/") if p]
             if len(parts) == 5 and parts[3].isdigit():
                 rid = int(parts[3])
@@ -478,23 +578,25 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                 if not db_obj:
                     self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "message": "Database unavailable"})
                     return
+                auth_name = drv_sess["name"]
+                auth_phone = drv_sess["phone"]
                 if act == "claim":
-                    res = claim_route_atomic(db_obj, rid, body.get("driver_name") or "", body.get("driver_phone") or "")
+                    res = claim_route_atomic(db_obj, rid, auth_name, auth_phone)
                     self._send_json(res.pop("status_code", 200), res)
                     return
                 if act == "release":
-                    res = release_route(db_obj, rid, body.get("driver_phone") or "", force=bool(body.get("force")))
+                    res = release_route(db_obj, rid, auth_phone, force=False)
                     self._send_json(res.pop("status_code", 200), res)
                     return
                 if act == "complete":
-                    res = complete_route(db_obj, rid, body.get("driver_phone") or "")
+                    res = complete_route(db_obj, rid, auth_phone)
                     self._send_json(res.pop("status_code", 200), res)
                     return
                 if act == "location":
                     res = update_driver_location(
                         db_obj,
                         rid,
-                        body.get("driver_phone") or "",
+                        auth_phone,
                         body.get("lat"),
                         body.get("lng"),
                         body.get("accuracy_m"),

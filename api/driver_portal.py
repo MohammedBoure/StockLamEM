@@ -66,6 +66,21 @@ def ensure_driver_portal_schema(db: Any) -> None:
                     cur.execute(col_sql)
                 except Exception:
                     pass
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS Driver_Portal_Accounts (
+                    Driver_ID INT NOT NULL AUTO_INCREMENT,
+                    Driver_Name VARCHAR(120) NOT NULL,
+                    Phone VARCHAR(40) NOT NULL,
+                    Pin_Hash VARCHAR(128) NOT NULL,
+                    Is_Active TINYINT(1) DEFAULT 1,
+                    Created_At DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    Updated_At DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (Driver_ID),
+                    UNIQUE KEY uq_driver_phone (Phone)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """
+            )
             conn.commit()
         finally:
             cur.close()
@@ -387,6 +402,124 @@ def list_active_driver_locations(db: Any) -> Dict[str, Any]:
     return {"success": True, "drivers": drivers, "count": len(drivers)}
 
 
+def _hash_driver_pin(phone: str, pin: str) -> str:
+    import hashlib
+    p = _normalize_phone(phone)
+    return hashlib.sha256(f"stocklam-drv:{p}:{str(pin or '').strip()}".encode("utf-8")).hexdigest()
+
+
+def set_driver_pin(db: Any, driver_name: str, phone: str, pin_code: str) -> Dict[str, Any]:
+    """Create or update a driver's official 4-6 digit portal PIN (Admin only)."""
+    ensure_driver_portal_schema(db)
+    name = str(driver_name or "").strip()
+    ph = _normalize_phone(phone)
+    pin = "".join(ch for ch in str(pin_code or "") if ch.isdigit())
+    if not name or len(ph) < 9:
+        return {"success": False, "status_code": 400, "message": "أدخل اسم الناقل ورقم الهاتف (9-10 أرقام)"}
+    if len(pin) < 4 or len(pin) > 6:
+        return {"success": False, "status_code": 400, "message": "رمز PIN يجب أن يكون بين 4 و6 أرقام"}
+    pin_h = _hash_driver_pin(ph, pin)
+    with db.get_db_connection() as conn:
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                """
+                INSERT INTO Driver_Portal_Accounts (Driver_Name, Phone, Pin_Hash, Is_Active)
+                VALUES (%s, %s, %s, 1)
+                ON DUPLICATE KEY UPDATE Driver_Name=VALUES(Driver_Name), Pin_Hash=VALUES(Pin_Hash), Is_Active=1
+                """,
+                (name[:120], ph[:40], pin_h),
+            )
+            conn.commit()
+            return {"success": True, "status_code": 200, "message": f"تم حفظ رمز PIN للناقل {name}", "phone": ph, "name": name}
+        finally:
+            cur.close()
+
+
+def verify_driver_pin(db: Any, phone: str, pin_code: str) -> Optional[Dict[str, Any]]:
+    """Verify driver phone + official PIN. Returns driver dict if valid, else None."""
+    ensure_driver_portal_schema(db)
+    import hmac
+    ph = _normalize_phone(phone)
+    pin = "".join(ch for ch in str(pin_code or "") if ch.isdigit())
+    if len(ph) < 9 or len(pin) < 4:
+        return None
+    with db.get_db_connection() as conn:
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute(
+                "SELECT Driver_ID, Driver_Name, Phone, Pin_Hash, Is_Active FROM Driver_Portal_Accounts WHERE Phone=%s LIMIT 1",
+                (ph,),
+            )
+            row = cur.fetchone()
+        finally:
+            cur.close()
+    if not row or not int(row.get("Is_Active") or 0):
+        return None
+    expected = _hash_driver_pin(ph, pin)
+    if not hmac.compare_digest(str(row.get("Pin_Hash") or ""), expected):
+        return None
+    return {"driver_id": int(row["Driver_ID"]), "name": str(row["Driver_Name"]), "phone": str(row["Phone"])}
+
+
+def list_driver_accounts(db: Any) -> List[Dict[str, Any]]:
+    """List registered driver accounts (never returns Pin_Hash)."""
+    ensure_driver_portal_schema(db)
+    with db.get_db_connection() as conn:
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute("SELECT Driver_ID, Driver_Name, Phone, Is_Active, Updated_At FROM Driver_Portal_Accounts ORDER BY Driver_Name ASC")
+            rows = cur.fetchall() or []
+        finally:
+            cur.close()
+    return [
+        {
+            "driver_id": int(r["Driver_ID"]),
+            "name": str(r.get("Driver_Name") or ""),
+            "phone": str(r.get("Phone") or ""),
+            "is_active": bool(r.get("Is_Active")),
+            "updated_at": str(r.get("Updated_At") or "")[:16],
+        }
+        for r in rows
+    ]
+
+
+def make_driver_session_token(phone: str, name: str, secret: str) -> str:
+    import base64
+    import hashlib
+    import hmac
+    import time
+    ph = _normalize_phone(phone)
+    name_b64 = base64.urlsafe_b64encode(str(name).encode("utf-8")).decode("ascii").rstrip("=")
+    ts = str(int(time.time()))
+    payload = f"{ph}.{name_b64}.{ts}"
+    sig = hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
+
+
+def verify_driver_session_token(token: str, secret: str, max_age_sec: int = 30 * 86400) -> Optional[Dict[str, str]]:
+    import base64
+    import hashlib
+    import hmac
+    import time
+    if not token or token.count(".") != 3:
+        return None
+    ph, name_b64, ts_s, sig = token.split(".", 3)
+    if not ts_s.isdigit():
+        return None
+    if time.time() - int(ts_s) > max_age_sec:
+        return None
+    expected = hmac.new(secret.encode("utf-8"), f"{ph}.{name_b64}.{ts_s}".encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    pad = "=" * ((4 - len(name_b64) % 4) % 4)
+    try:
+        name = base64.urlsafe_b64decode((name_b64 + pad).encode("ascii")).decode("utf-8")
+    except Exception:
+        return None
+    return {"phone": ph, "name": name}
+
+
 def make_admin_session_token(username: str, secret: str) -> str:
     import hashlib
     import hmac
@@ -452,10 +585,11 @@ DRIVER_PORTAL_HTML = r"""<!doctype html>
 </header>
 <div class="wrap">
   <div id="loginBox" class="card">
-    <h2 style="margin-top:0;">بيانات السائق (تُحفظ على هاتفك)</h2>
-    <input id="dName" placeholder="الاسم الكامل (مثال: كريم بوعلام)"/>
+    <h2 style="margin-top:0;">🔒 دخول الناقل المعتمد (رقم الهاتف + PIN)</h2>
     <input id="dPhone" type="tel" inputmode="numeric" placeholder="رقم الهاتف (06/07/05xxxxxxxx)"/>
-    <button class="btn-primary" onclick="saveProfile()">حفظ والدخول للجولات</button>
+    <input id="dPin" type="password" inputmode="numeric" maxlength="6" placeholder="رمز PIN الرسمي (4 أرقام)"/>
+    <button class="btn-primary" onclick="doDriverLogin()">دخول آمن للجولات</button>
+    <div id="dLoginErr" style="color:#DC2626;font-size:12.5px;margin-top:8px;text-align:center;font-weight:700;"></div>
   </div>
 
   <div id="appBox" style="display:none;">
@@ -487,18 +621,30 @@ function showToast(msg){
 }
 function fmt(n){ return Number(n||0).toLocaleString('fr-FR').replace(/,/g,' ') + ' DA'; }
 
-function saveProfile(){
-  const name = document.getElementById('dName').value.trim();
+async function doDriverLogin(){
   const phone = document.getElementById('dPhone').value.replace(/\D/g,'');
-  if(!name || phone.length < 9){ showToast('أدخل الاسم ورقم الهاتف الصحيح'); return; }
-  profile = {name, phone};
-  localStorage.setItem(storeKey, JSON.stringify(profile));
-  initApp();
+  const pin = document.getElementById('dPin').value.replace(/\D/g,'');
+  const err = document.getElementById('dLoginErr');
+  err.textContent = '';
+  if(phone.length < 9 || pin.length < 4){ err.textContent = 'أدخل رقم الهاتف ورمز PIN (4 أرقام على الأقل)'; return; }
+  try{
+    const res = await fetch('/api/driver/login', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({phone, pin})
+    });
+    const data = await res.json();
+    if(!data.success){ err.textContent = data.message || 'رقم الهاتف أو رمز PIN غير صحيح'; return; }
+    profile = {name: data.driver.name, phone: data.driver.phone};
+    localStorage.setItem(storeKey, JSON.stringify(profile));
+    initApp();
+  }catch(e){ err.textContent = 'خطأ في الاتصال بالخادم'; }
 }
-function logout(){
+async function logout(){
+  await fetch('/api/driver/logout', {method:'POST'});
   localStorage.removeItem(storeKey);
   profile = null;
   if(timer) clearInterval(timer);
+  stopGps();
   document.getElementById('appBox').style.display='none';
   document.getElementById('loginBox').style.display='block';
 }
@@ -514,7 +660,13 @@ function initApp(){
 async function loadRoutes(){
   if(!profile) return;
   try{
-    const res = await fetch('/api/driver/routes?phone=' + encodeURIComponent(profile.phone));
+    const res = await fetch('/api/driver/routes');
+    if(res.status === 401){
+      localStorage.removeItem(storeKey);
+      document.getElementById('appBox').style.display='none';
+      document.getElementById('loginBox').style.display='block';
+      return;
+    }
     const data = await res.json();
     renderMy(data.my_routes || []);
     renderOpen(data.open_routes || []);
@@ -746,7 +898,17 @@ ADMIN_MAP_HTML = r"""<!doctype html>
   </div>
 </header>
 <div class="wrap">
-  <div id="sidebar"><div style="color:#64748B;text-align:center;margin-top:20px;">جاري تحميل الناقلين النشطين…</div></div>
+  <div id="sidebar">
+    <div style="background:#F0FDFA;border:1px solid #99F6E4;border-radius:10px;padding:10px;margin-bottom:10px;">
+      <div style="font-size:12.5px;font-weight:800;color:#0F766E;margin-bottom:6px;">🔑 إضافة / تعديل PIN للناقل</div>
+      <input id="pinName" placeholder="اسم الناقل" style="height:34px;font-size:12.5px;margin-bottom:5px;"/>
+      <input id="pinPhone" placeholder="رقم الهاتف" style="height:34px;font-size:12.5px;margin-bottom:5px;"/>
+      <input id="pinCode" placeholder="رمز PIN (4-6 أرقام)" maxlength="6" style="height:34px;font-size:12.5px;margin-bottom:6px;"/>
+      <button onclick="saveDriverPin()" style="height:34px;font-size:12.5px;">حفظ رمز PIN</button>
+      <div id="pinMsg" style="font-size:11.5px;margin-top:4px;font-weight:700;"></div>
+    </div>
+    <div id="drvList"><div style="color:#64748B;text-align:center;margin-top:14px;">جاري تحميل الناقلين النشطين…</div></div>
+  </div>
   <div id="map"></div>
 </div>
 
@@ -792,7 +954,7 @@ async function loadDrivers(){
   const data = await res.json();
   const list = data.drivers || [];
   document.getElementById('statTxt').textContent = `نشط: ${list.length}`;
-  const sb = document.getElementById('sidebar');
+  const sb = document.getElementById('drvList');
   if(!list.length){
     sb.innerHTML = '<div style="color:#64748B;text-align:center;margin-top:20px;">لا توجد جولات محجوزة حالياً.</div>';
     return;
@@ -823,6 +985,24 @@ async function loadDrivers(){
       </div>`;
   }).join('');
   Object.keys(markers).forEach(k => { if(!activeIds.has(k)){ map.removeLayer(markers[k]); delete markers[k]; } });
+}
+
+async function saveDriverPin(){
+  const name = document.getElementById('pinName').value.trim();
+  const phone = document.getElementById('pinPhone').value.trim();
+  const pin = document.getElementById('pinCode').value.trim();
+  const msg = document.getElementById('pinMsg');
+  msg.textContent = '';
+  const res = await fetch('/api/admin/driver-pin', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({name, phone, pin})
+  });
+  const data = await res.json();
+  msg.style.color = data.success ? '#059669' : '#DC2626';
+  msg.textContent = data.message || (data.success ? 'تم الحفظ' : 'خطأ');
+  if(data.success){
+    document.getElementById('pinCode').value = '';
+  }
 }
 
 function focusDrv(id, lat, lng){
