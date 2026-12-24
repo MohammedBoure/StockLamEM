@@ -1013,25 +1013,155 @@ def export_exit_bon_to_pdf(
         sig_tbl.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 1), (-1, 1), 16)]))
         elements.append(sig_tbl)
 
-        banner_drawer = make_stamp_header_drawer(prefs, metrics, accent_hex=accent_hex)
-        doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
-        _open_pdf_if_interactive(path)
-
-        # Auto-generate 2-copy cut-ready A4 pickup voucher(s) for external sources (محل جيجل كنيوة / مخزن بوشرقة)
+        # Append Page 2+: 2-copy cut-ready A4 pickup voucher(s) directly inside the SAME PDF
+        # for external sources (محل جيجل كنيوة / مخزن بوشرقة) so ONE click opens & prints BOTH!
         ext_groups: Dict[str, List[Dict[str, Any]]] = {}
         for item in src_items:
             fs = str(item.get("fulfillment_source") or item.get("Fulfillment_Source") or "TAHER").strip().upper()
             if fs in ("JIJEL_CASINO", "ETS_KENIOUA"):
                 ext_groups.setdefault(fs, []).append(item)
-        for fs, grp_items in ext_groups.items():
-            ext_path = _render_external_two_copy_pdf(
-                source_code=fs,
-                items=grp_items,
-                order_data=order_data,
-                exit_info=exit_info,
-            )
-            if ext_path:
-                _open_pdf_if_interactive(ext_path)
+        if ext_groups:
+            from reportlab.platypus import PageBreak
+            for fs, grp_items in ext_groups.items():
+                is_jijel = fs == "JIJEL_CASINO"
+                src_short = "محل جيجل كنيوة" if is_jijel else "مخزن بوشرقة"
+                src_full = (
+                    "محل جيجل كنيوة (مدخل الكازينو)"
+                    if is_jijel
+                    else "مخزن بوشرقة (أمام مستشفى مجذوب السعيد — الطاهير)"
+                )
+                ext_accent = "#B45309" if is_jijel else "#1D4ED8"
+                ext_bg = "#FEF3C7" if is_jijel else "#DBEAFE"
+                elements.append(PageBreak())
+
+                def _build_half_block(copy_label: str) -> List[Any]:
+                    blk: List[Any] = []
+                    hdr_card = [
+                        [
+                            make_paragraph(
+                                f"وصل استلام للسائق (Bon de Sortie) — {src_short}",
+                                styles["body"],
+                                bold=True,
+                                max_width_pt=metrics["avail_w"] * 0.65,
+                            ),
+                            make_paragraph(
+                                copy_label,
+                                styles["tbl_header_center"],
+                                bold=True,
+                                max_width_pt=metrics["avail_w"] * 0.30,
+                            ),
+                        ],
+                        [
+                            make_paragraph(
+                                f"البون: {order_data.get('Order_Number') or ''}  |  الخروج: {exit_num}  |  الزبون: {client_name}",
+                                styles["body"],
+                                max_width_pt=metrics["avail_w"] * 0.65,
+                            ),
+                            make_paragraph(
+                                datetime.now().strftime("%Y-%m-%d %H:%M"),
+                                styles["tbl_cell_center"],
+                                max_width_pt=metrics["avail_w"] * 0.30,
+                            ),
+                        ],
+                    ]
+                    blk.append(
+                        build_info_card(
+                            hdr_card,
+                            [11.8, 6.0],
+                            "ar",
+                            metrics,
+                            accent_hex=ext_accent,
+                            bg_hex=ext_bg,
+                        )
+                    )
+                    blk.append(Spacer(1, 5))
+                    order_tbl = Table(
+                        [[make_paragraph(f"للسائق: توجه إلى {src_full} وخذ هذه السلعة", styles["tbl_cell_center"], bold=True, max_width_pt=metrics["avail_w"] - 16)]],
+                        colWidths=[metrics["avail_w"]],
+                    )
+                    order_tbl.setStyle(
+                        TableStyle([
+                            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(ext_bg)),
+                            ("BOX", (0, 0), (-1, -1), 1.2, colors.HexColor(ext_accent)),
+                            ("TOPPADDING", (0, 0), (-1, -1), 6),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                        ])
+                    )
+                    blk.append(order_tbl)
+                    blk.append(Spacer(1, 5))
+
+                    w_ext = rtl_widths(scale_widths([8.0, 3.6, 1.5, 4.7], metrics["avail_w"]), "ar")
+                    t_rows = [
+                        rtl_row(
+                            [
+                                make_paragraph("المنتج / الموديل", styles["tbl_header"], bold=True),
+                                make_paragraph("المرجع / الكود", styles["tbl_header_center"], bold=True),
+                                make_paragraph("الكمية", styles["tbl_header_center"], bold=True),
+                                make_paragraph("Numéro de Série", styles["tbl_header_center"], bold=True),
+                            ],
+                            "ar",
+                        )
+                    ]
+                    for it in grp_items:
+                        pn = str(it.get("product_name") or it.get("Product_Name") or "")
+                        cd = str(it.get("code_display") or it.get("Barcode") or it.get("Manuf_Cat_No") or "—")
+                        qt = int(it.get("qty_required") or it.get("Quantity_Ordered") or 1)
+                        t_rows.append(
+                            rtl_row(
+                                [
+                                    make_paragraph(pn, styles["tbl_cell"], bold=True, max_width_pt=metrics["avail_w"] * 0.42),
+                                    make_paragraph(cd, styles["tbl_cell_center"]),
+                                    make_paragraph(str(qt), styles["tbl_cell_center"], bold=True),
+                                    make_paragraph(shape_line("__________________"), styles["tbl_cell_center"]),
+                                ],
+                                "ar",
+                            )
+                        )
+                    t_ext = Table(t_rows, colWidths=w_ext)
+                    t_ext.setStyle(TableStyle(make_modern_table_style(ext_accent, metrics)))
+                    blk.append(t_ext)
+                    blk.append(Spacer(1, 10))
+
+                    s_cols = rtl_widths(scale_widths([5.9, 6.0, 5.9], metrics["avail_w"]), "ar")
+                    s_tbl = Table(
+                        [
+                            rtl_row(
+                                [
+                                    make_paragraph(f"مسؤول {src_short} (المُسلّم)", styles["sign"], bold=True),
+                                    make_paragraph("السائق (الناقل)", styles["sign"], bold=True),
+                                    make_paragraph("مسؤول محل الطاهير (المستلم)", styles["sign"], bold=True),
+                                ],
+                                "ar",
+                            ),
+                            rtl_row(
+                                [
+                                    make_paragraph(shape_line("__________________"), styles["sign"]),
+                                    make_paragraph(shape_line("__________________"), styles["sign"]),
+                                    make_paragraph(shape_line("__________________"), styles["sign"]),
+                                ],
+                                "ar",
+                            ),
+                        ],
+                        colWidths=s_cols,
+                    )
+                    s_tbl.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 1), (-1, 1), 16)]))
+                    blk.append(s_tbl)
+                    return blk
+
+                elements.extend(_build_half_block("نسخة 1: ترجع موقّعة لمحل الطاهير"))
+                elements.append(Spacer(1, 18))
+                elements.append(
+                    make_paragraph(
+                        "---------------------------------------- خط القص ----------------------------------------",
+                        styles["tbl_cell_center"],
+                    )
+                )
+                elements.append(Spacer(1, 18))
+                elements.extend(_build_half_block(f"نسخة 2: تبقى عند {src_short}"))
+
+        banner_drawer = make_stamp_header_drawer(prefs, metrics, accent_hex=accent_hex)
+        doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
+        _open_pdf_if_interactive(path)
         return path
     except Exception as err:
         logger.error(f"Failed to generate Exit Bon PDF: {err}", exc_info=True)
