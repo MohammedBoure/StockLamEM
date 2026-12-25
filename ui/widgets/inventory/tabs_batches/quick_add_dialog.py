@@ -302,7 +302,7 @@ class QuickAddDialog(QDialog):
 
         body_layout.addWidget(self.grp_achat)
 
-        # Admin-only check: purchase price and margin suggestions are strictly visible to Admins
+        # Allow Admins and Magasinier to view purchase cost and use quick margin presets
         self._is_admin = self._check_is_admin()
         if not self._is_admin:
             self.grp_achat.setVisible(False)
@@ -617,8 +617,16 @@ class QuickAddDialog(QDialog):
             if isinstance(cu, dict):
                 role = str(cu.get("Role") or "").strip().lower()
                 if role:
-                    return role in ("admin", "superadmin", "administrator")
-        # Default safe: allow only if no user context is attached (standalone admin tool)
+                    return role in (
+                        "admin",
+                        "superadmin",
+                        "administrator",
+                        "manager",
+                        "magasinier",
+                        "storekeeper",
+                        "stock",
+                    )
+        # Default safe: allow only if no user context is attached (standalone tool)
         return True
 
     def _get_effective_unit_cost(self) -> float:
