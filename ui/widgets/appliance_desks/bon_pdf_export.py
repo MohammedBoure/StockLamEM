@@ -308,6 +308,17 @@ def export_order_bon_to_pdf(
         rem_credit = max(0.0, float(raw_rem_field or 0.0))
     if paid_so_far <= 0.01 and total_ttc > 0.01 and rem_credit <= 0.01:
         rem_credit = round(total_ttc, 2)
+
+    # CRITICAL GUARD: NEVER print "دفع كامل (PC)" / "PAIEMENT COMPLET (PC)" on an unpaid bon!
+    order_status_up = str(full_order.get("Status") or full_order.get("status") or "").strip().upper()
+    if bond_type == "BON_C" and (
+        order_status_up in ("DRAFT", "PENDING_PAYMENT", "CONFIRMED_PENDING_PAYMENT")
+        or (total_ttc > 0.01 and rem_credit > 0.01)
+    ):
+        doc_title = doc_tr("pdf_docs.bon_commande", doc_lang)
+        badge_code = ""
+        accent_hex = "#B45309"
+        styles = make_doc_styles(doc_lang, metrics, accent_hex=accent_hex)
     lines = full_order.get("lines") or []
     # Guarantee Fulfillment_Source (محل جيجل كنيوة / مخزن بوشرقة) is always loaded from DB on print/reprint
     if lines and order_id and data_manager is not None and hasattr(data_manager, "db"):
