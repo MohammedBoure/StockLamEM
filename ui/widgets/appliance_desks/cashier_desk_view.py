@@ -5014,13 +5014,24 @@ class CashierDeskWidget(QWidget):
         from ui.widgets.appliance_desks.route_planner_dialog import RoutePlannerDialog
         orders: List[Dict[str, Any]] = []
         transporters: List[Dict[str, Any]] = []
-        if self.data_manager is not None:
-            if hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "get_dispatch_queue"):
+        if self.data_manager is not None and hasattr(self.data_manager, "bonds"):
+            try:
+                raw_orders = self.data_manager.bonds.get_dispatch_order_queue(include_completed=True) or []
+            except TypeError:
+                raw_orders = self.data_manager.bonds.get_dispatch_order_queue() or []
+            except Exception:
+                raw_orders = []
+            # Match Sortie Magasin filter identically so both screens show the EXACT same routes
+            orders = [
+                o for o in raw_orders
+                if str(o.get("Bond_Type") or "").upper() != "BON_VERSEMENT"
+            ]
+            if hasattr(self.data_manager.bonds, "get_transporters"):
                 try:
-                    orders = list(self.data_manager.bonds.get_dispatch_queue() or [])
+                    transporters = list(self.data_manager.bonds.get_transporters(active_only=True) or [])
                 except Exception:
-                    orders = []
-            if hasattr(self.data_manager, "transporters") and hasattr(self.data_manager.transporters, "get_all_transporters"):
+                    transporters = []
+            elif hasattr(self.data_manager, "transporters") and hasattr(self.data_manager.transporters, "get_all_transporters"):
                 try:
                     transporters = list(self.data_manager.transporters.get_all_transporters() or [])
                 except Exception:
