@@ -763,7 +763,11 @@ class RoutePlannerDialog(QDialog):
                 tot = float(o.get("Total_Amount_TTC") or 0.0)
                 paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
                 rem = max(0.0, tot - paid)
-                pay_s = f"PL تحصيل: {format_money(rem)} DA" if rem > 0.01 else "PL (خالص)"
+                pay_s = (
+                    f"PL تحصيل: \u2066{format_money(rem)} DA\u2069"
+                    if rem > 0.01
+                    else "خالص مسبقاً (\u20660 DA\u2069)"
+                )
             else:
                 pay_s = "خالص (PC)"
             # PRIVACY: NEVER include CLIENT/MAGASIN payer or store transport fee!
@@ -789,12 +793,14 @@ class RoutePlannerDialog(QDialog):
             )
             url = f"http://{get_lan_ip()}:8787/driver"
             QApplication.clipboard().setText(url)
+            drv_fee_int = int(route.get("default_driver_cost") or 0)
+            drv_fee_disp = f"{drv_fee_int:,}".replace(",", " ")
             QMessageBox.information(
                 self,
                 "تم نشر الجولة للسائقين",
-                f"✅ تم نشر الجولة بنجاح برمز: {res['route_code']}\n"
-                f"• الأجرة الظاهرة للسائقين: {format_money(route.get('default_driver_cost') or 0)} DA\n"
-                f"• رابط بوابة السائقين (تم نسخه للحافظة):\n{url}",
+                f"✅ تم نشر الجولة بنجاح برمز: \u2066{res['route_code']}\u2069\n"
+                f"• الأجرة الظاهرة للسائقين: \u2066{drv_fee_disp} DA\u2069\n"
+                f"• رابط بوابة السائقين (تم نسخه للحافظة):\n\u2066{url}\u2069",
             )
         except Exception as exc:
             QMessageBox.warning(self, "خطأ في النشر", str(exc))
