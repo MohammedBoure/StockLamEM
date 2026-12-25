@@ -429,6 +429,7 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
         const COMMUNES = {json.dumps(js_communes, ensure_ascii=False)};
         const TARIFF_RULES = {json.dumps(_TARIFF_RULES, ensure_ascii=False)};
         const INITIAL_ADDR = {json.dumps(addr_raw, ensure_ascii=False)};
+        const IS_MAGASIN_PAYER = {"true" if str(order.get("Delivery_Cost_Payer") or "").strip().upper() == "MAGASIN" else "false"};
         let selectedCommuneKey = "";
         let selectedQuartier = "";
         let selectedSlot = "{tmr.isoformat()} 10:00:00";
@@ -493,10 +494,18 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
           if (canShowPrice) {{
             const [schedFee, urgFee] = calcTariff(activeAddr);
             if (selectedUrgent) {{
-              sumPrice.innerHTML = "🚨 سعر التوصيل المستعجل (كُورس كامل): " + fmtDa(urgFee);
+              if (IS_MAGASIN_PAYER) {{
+                sumPrice.innerHTML = "🚨 التوصيل العادي مجاني على المحل — أما المستعجل (كُورس خاص الآن) فيُدفع للسائق: " + fmtDa(urgFee);
+              }} else {{
+                sumPrice.innerHTML = "🚨 سعر التوصيل المستعجل (كُورس كامل): " + fmtDa(urgFee);
+              }}
               sumStrip.classList.add('urg');
             }} else {{
-              sumPrice.innerHTML = "🚚 سعر التوصيل (مبرمج / مساعد): " + fmtDa(schedFee);
+              if (IS_MAGASIN_PAYER) {{
+                sumPrice.innerHTML = "🚚 التوصيل العادي: مجاني (على المحل — " + fmtDa(0) + ")";
+              }} else {{
+                sumPrice.innerHTML = "🚚 سعر التوصيل (مبرمج / مساعد): " + fmtDa(schedFee);
+              }}
               sumStrip.classList.remove('urg');
             }}
           }} else if (selectedCommuneKey) {{
@@ -752,18 +761,34 @@ def handle_confirm_delivery(
             delivery_phone=d_phone,
             scheduled_datetime=sched_dt,
         )
-        # Lock QR link after 1st confirmation + attach exact tariff agreed by customer
+        # Lock QR link after 1st confirmation + attach exact tariff & protect MAGASIN payer on URGENT
+        orig_payer = str(order.get("Delivery_Cost_Payer") or "").strip().upper()
         sched_fee, urg_fee = _estimate_delivery_tariff(d_addr, is_urgent=is_urgent)
-        agreed_fee = urg_fee if is_urgent else sched_fee
-        mode_lbl = "مستعجل — كُورس كامل" if is_urgent else "مبرمج — مساعد"
-        audit_line = f"[QR_CONFIRMED] [TARIF_CLIENT: {agreed_fee} DA — {mode_lbl}] — ⚠️ اتصل بالرقم الأصلي قبل الإرسال"
+        if orig_payer == "MAGASIN" and not is_urgent:
+            agreed_fee = 0
+            mode_lbl = "مبرمج — مجاني على المحل"
+            audit_line = f"[QR_CONFIRMED] [TARIF_CLIENT: 0 DA — {mode_lbl}] — ⚠️ اتصل بالرقم الأصلي قبل الإرسال"
+            payer_override_sql = ""
+        elif orig_payer == "MAGASIN" and is_urgent:
+            agreed_fee = urg_fee
+            mode_lbl = "مستعجل — كُورس خاص (طلب الزبون)"
+            audit_line = (
+                f"[QR_CONFIRMED] [MAGASIN→CLIENT: طلب الزبون مستعجل] "
+                f"[TARIF_CLIENT: {agreed_fee} DA — {mode_lbl}] — ⚠️ اتصل بالرقم الأصلي قبل الإرسال"
+            )
+            payer_override_sql = ", Delivery_Cost_Payer = 'CLIENT'"
+        else:
+            agreed_fee = urg_fee if is_urgent else sched_fee
+            mode_lbl = "مستعجل — كُورس كامل" if is_urgent else "مبرمج — مساعد"
+            audit_line = f"[QR_CONFIRMED] [TARIF_CLIENT: {agreed_fee} DA — {mode_lbl}] — ⚠️ اتصل بالرقم الأصلي قبل الإرسال"
+            payer_override_sql = ""
         try:
             with data_manager.db.get_db_connection() as conn:
                 cur = conn.cursor()
                 try:
                     cur.execute(
                         "UPDATE Sales_Orders_Theoretical "
-                        "SET Delivery_Notes = CONCAT(COALESCE(Delivery_Notes, ''), %s) "
+                        f"SET Delivery_Notes = CONCAT(COALESCE(Delivery_Notes, ''), %s){payer_override_sql} "
                         "WHERE Order_ID = %s",
                         (f"\n{audit_line}", int(order_id)),
                     )
