@@ -1021,7 +1021,9 @@ class DispatchDeskWidget(QWidget):
             short_t = self._order_short_type(order)
             ord_num = str(order.get("Order_Number") or f"#{order.get('Order_ID', '')}")
             client_name = str(order.get("Client_Name") or tr("desks.dispatch.client_walkin"))
-            phone = str(order.get("Client_Phone") or "").strip()
+            d_mode_row = str(order.get("Delivery_Mode") or "").upper()
+            d_phone_row = str(order.get("Delivery_Phone") or "").strip()
+            phone = (d_phone_row if (d_mode_row == "WITH_DELIVERY" and d_phone_row) else str(order.get("Client_Phone") or d_phone_row or "")).strip()
             client_disp = f"{client_name} ({phone})" if phone else client_name
             date_disp = str(order.get("Order_Date") or "")[:16]
 

@@ -278,8 +278,9 @@ def export_order_bon_to_pdf(
     doc_title = custom_title or doc_tr(BOND_TITLE_KEYS.get(bond_type, "pdf_docs.bon_commande"), doc_lang)
     badge_code = str(type_cfg.get("badge_code") or "").strip().upper()
     client_name = str(full_order.get("Client_Name") or doc_tr("pdf_docs.default_client", doc_lang))
-    client_phone = str(full_order.get("Client_Phone") or "")
     d_mode = str(full_order.get("Delivery_Mode") or "").upper()
+    d_phone_hdr = str(full_order.get("Delivery_Phone") or "").strip()
+    client_phone = d_phone_hdr if (d_mode == "WITH_DELIVERY" and d_phone_hdr) else str(full_order.get("Client_Phone") or d_phone_hdr or "")
     d_payer = str(full_order.get("Delivery_Cost_Payer") or "").upper()
     delivery_addr = str(full_order.get("Delivery_Address") or "") if d_mode == "WITH_DELIVERY" else ""
     if d_mode == "WITH_DELIVERY":
@@ -863,8 +864,9 @@ def export_exit_bon_to_pdf(
     gate_pass = str(exit_info.get("gate_pass") or "")
     order_num = str(order_data.get("Order_Number") or f"#{order_data.get('Order_ID', 0)}")
     client_name = str(order_data.get("Client_Name") or doc_tr("pdf_docs.default_client", doc_lang))
-    client_phone = str(order_data.get("Client_Phone") or "")
     d_mode = str(order_data.get("Delivery_Mode") or "").upper()
+    d_phone_ex = str(order_data.get("Delivery_Phone") or "").strip()
+    client_phone = d_phone_ex if (d_mode == "WITH_DELIVERY" and d_phone_ex) else str(order_data.get("Client_Phone") or d_phone_ex or "")
     d_payer = str(order_data.get("Delivery_Cost_Payer") or "").upper()
     delivery_addr = str(order_data.get("Delivery_Address") or "") if d_mode == "WITH_DELIVERY" else ""
     if d_mode == "WITH_DELIVERY":

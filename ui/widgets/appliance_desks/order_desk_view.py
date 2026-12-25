@@ -6099,8 +6099,12 @@ class OrderDeskWidget(QWidget):
 
         client_id = int(client_info.get("client_id") or self._resolve_comptoir_client_id())
         client_label = str(client_info.get("client_name") or "").strip() or tr("desks.order.client_walkin")
-        deliv_phone = str(client_info.get("client_phone") or "").strip() or None
         deliv_det = sdata.get("delivery_details") or {}
+        deliv_phone = (
+            str(deliv_det.get("delivery_phone") or "").strip()
+            or str(client_info.get("client_phone") or "").strip()
+            or None
+        )
         if bond_type == "BON_LIVRAISON":
             deliv_mode = "WITH_DELIVERY"
             if not isinstance(sdata.get("delivery_details"), dict) or deliv_det.get("delivery_mode") != "WITH_DELIVERY":
