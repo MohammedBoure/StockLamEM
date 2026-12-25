@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt, QSize, QFile, QTextStream, QPropertyAnimation, QE
 from PySide6.QtGui import QPixmap, QIcon
 import qtawesome as qta
 import json
-from .icons import get_duotone_icon
+from .icons import get_colored_tile_icon, get_duotone_icon
 
 from .widgets.master_data.suppliers_tab import SuppliersTab
 from .widgets.master_data.products_tab import ProductsTab
@@ -442,13 +442,31 @@ class MainWindow(QMainWindow):
         nav_layout.setContentsMargins(0, 2, 0, 2)
         nav_layout.setSpacing(3)
 
+        # Modern SaaS colored-tile icon palette (rounded badge + crisp white glyph)
+        _nav_tile_colors = {
+            0: "#2563EB",   # Dashboard — Royal Blue
+            1: "#4F46E5",   # Master Data — Indigo
+            16: "#0891B2",  # Clients — Cyan
+            2: "#D97706",   # Procurement — Amber
+            3: "#0284C7",   # Stock / Inventory — Sky Blue (requested!)
+            14: "#0F766E",  # Bureaux — Brand Teal
+            17: "#059669",  # Bons — Emerald
+            19: "#7C3AED",  # Trésorerie — Violet
+            20: "#EA580C",  # Décharges — Orange
+            15: "#E11D48",  # SAV — Rose
+            7: "#475569",   # History — Slate
+            5: "#9333EA",   # Users — Purple
+            4: "#334155",   # Settings — Deep Slate
+        }
+
         for btn_id, text, icon_key in buttons_info:
-            icon = get_duotone_icon(icon_key, size=64)
+            tile_bg = _nav_tile_colors.get(btn_id, "#0F766E")
+            icon = get_colored_tile_icon(icon_key, bg_hex=tile_bg, size=64, fg_hex="#FFFFFF")
             btn = QPushButton(text)
             btn.setIcon(icon)
-            btn.setIconSize(QSize(21, 21))
+            btn.setIconSize(QSize(26, 26))
             btn.setCheckable(True)
-            btn.setMinimumHeight(40)
+            btn.setMinimumHeight(42)
             btn.setProperty("class", "nav_button")
             btn.setCursor(Qt.PointingHandCursor)
             self.button_texts[btn] = text
@@ -468,8 +486,8 @@ class MainWindow(QMainWindow):
         sidebar_layout.addWidget(nav_scroll, 1)
 
         self.btn_logout = QPushButton(tr("nav.logout"))
-        self.btn_logout.setIcon(get_duotone_icon("logout", size=48))
-        self.btn_logout.setIconSize(QSize(22, 22))
+        self.btn_logout.setIcon(get_colored_tile_icon("logout", bg_hex="#DC2626", size=64, fg_hex="#FFFFFF"))
+        self.btn_logout.setIconSize(QSize(24, 24))
         self.btn_logout.setProperty("class", "logout_button")
         self.btn_logout.setCursor(Qt.PointingHandCursor)
         self.btn_logout.clicked.connect(self.logout)

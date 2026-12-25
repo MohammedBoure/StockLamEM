@@ -3624,19 +3624,19 @@ class OrderDeskWidget(QWidget):
             top_row = QHBoxLayout()
             top_row.setContentsMargins(0, 0, 0, 0)
             ic_lbl = QLabel()
-            ic_lbl.setFixedSize(34, 34)
+            ic_lbl.setFixedSize(48, 48)
             ic_lbl.setAlignment(Qt.AlignCenter)
             ic_lbl.setStyleSheet(
-                f"background-color: {bg_col}; border-radius: 9px; border: none;"
+                f"background-color: {bg_col}; border-radius: 11px; border: 1px solid #E2E8F0;"
             )
             if vis_kind == "image":
                 pm = QPixmap(vis_val)
                 if not pm.isNull():
                     ic_lbl.setPixmap(
-                        pm.scaled(30, 30, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                        pm.scaled(44, 44, Qt.KeepAspectRatio, Qt.SmoothTransformation)
                     )
             elif qta:
-                ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(18, 18))
+                ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(24, 24))
             top_row.addWidget(ic_lbl)
             top_row.addStretch(1)
 
