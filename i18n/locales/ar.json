@@ -4868,7 +4868,7 @@
         "tab_money": "2. المال والدفعات",
         "tab_history": "3. السجل الكامل (Historique)",
         "lbl_client": "الزبون:",
-        "chk_delivery": "مع توصيل (PL)",
+        "chk_delivery": "مع توصيل",
         "ph_deliv_addr": "عنوان التوصيل / البلدية...",
         "ph_deliv_phone": "هاتف التوصيل...",
         "ph_deliv_notes": "ملاحظات التوصيل...",

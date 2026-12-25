@@ -4868,7 +4868,7 @@
         "tab_money": "2. Argent & Paiements",
         "tab_history": "3. Historique Complet",
         "lbl_client": "Client :",
-        "chk_delivery": "Avec livraison (PL)",
+        "chk_delivery": "Avec livraison",
         "ph_deliv_addr": "Adresse / Commune livraison...",
         "ph_deliv_phone": "Tél. livraison...",
         "ph_deliv_notes": "Notes livraison...",

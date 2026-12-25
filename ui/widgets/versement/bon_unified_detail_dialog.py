@@ -1086,7 +1086,7 @@ class BonUnifiedDetailDialog(QDialog):
             return
         client_id = int(self.cmb_client.currentData() or self._order_full.get("Client_ID") or 1)
         is_deliv = self.chk_delivery.isChecked()
-        bond_type = "BON_LIVRAISON" if is_deliv else str(self._order_full.get("Bond_Type") or "BON_C")
+        bond_type = str(self._order_full.get("Bond_Type") or "BON_C")
         if not is_deliv and bond_type == "BON_LIVRAISON":
             bond_type = "BON_C"
 
