@@ -1775,7 +1775,7 @@ class CashierDeskWidget(QWidget):
             or ""
         ).strip().lower()
 
-        self.btn_warehouse_tasks_caisse = QPushButton("📋 مهام المخزن")
+        self.btn_warehouse_tasks_caisse = QPushButton("📋 مهام المخزن", self)
         self.btn_warehouse_tasks_caisse.setCursor(Qt.PointingHandCursor)
         self.btn_warehouse_tasks_caisse.setFixedHeight(34)
         self.btn_warehouse_tasks_caisse.setStyleSheet("""
@@ -1791,12 +1791,12 @@ class CashierDeskWidget(QWidget):
             QPushButton:hover { background-color: #FEF3C7; }
         """)
         self.btn_warehouse_tasks_caisse.clicked.connect(self._open_warehouse_tasks_from_caisse)
+        mode_row.addWidget(self.btn_warehouse_tasks_caisse)
         self.btn_warehouse_tasks_caisse.setVisible(
             _cur_role in ("admin", "superadmin", "administrator", "manager", "")
         )
-        mode_row.addWidget(self.btn_warehouse_tasks_caisse)
 
-        self.btn_admin_drivers_map_caisse = QPushButton("🛰️ تتبع الناقلين")
+        self.btn_admin_drivers_map_caisse = QPushButton("🛰️ تتبع الناقلين", self)
         self.btn_admin_drivers_map_caisse.setCursor(Qt.PointingHandCursor)
         self.btn_admin_drivers_map_caisse.setFixedHeight(34)
         self.btn_admin_drivers_map_caisse.setStyleSheet("""
@@ -1812,12 +1812,12 @@ class CashierDeskWidget(QWidget):
             QPushButton:hover { background-color: #D1FAE5; }
         """)
         self.btn_admin_drivers_map_caisse.clicked.connect(self._open_admin_drivers_map_from_caisse)
+        mode_row.addWidget(self.btn_admin_drivers_map_caisse)
         self.btn_admin_drivers_map_caisse.setVisible(
             _cur_role in ("admin", "superadmin", "administrator", "")
         )
-        mode_row.addWidget(self.btn_admin_drivers_map_caisse)
 
-        self.btn_monthly_report_caisse = QPushButton("📊 تقرير G50")
+        self.btn_monthly_report_caisse = QPushButton("📊 تقرير G50", self)
         self.btn_monthly_report_caisse.setCursor(Qt.PointingHandCursor)
         self.btn_monthly_report_caisse.setFixedHeight(34)
         self.btn_monthly_report_caisse.setStyleSheet("""
@@ -1833,10 +1833,10 @@ class CashierDeskWidget(QWidget):
             QPushButton:hover { background-color: #DBEAFE; }
         """)
         self.btn_monthly_report_caisse.clicked.connect(self._open_monthly_report_from_caisse)
+        mode_row.addWidget(self.btn_monthly_report_caisse)
         self.btn_monthly_report_caisse.setVisible(
             _cur_role in ("admin", "superadmin", "administrator", "")
         )
-        mode_row.addWidget(self.btn_monthly_report_caisse)
 
         self.btn_new_wallet_versement = QPushButton()
         self.btn_new_wallet_versement.setObjectName("BtnNewWalletVersement")
