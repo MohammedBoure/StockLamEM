@@ -147,7 +147,7 @@ class ApplianceWorkflowTab(QWidget):
         self.refresh_all_btn.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { padding: 0 14px; font-size: 12px; }")
         self.refresh_all_btn.clicked.connect(self.refresh_all_desks)
         corner_layout.addWidget(self.refresh_all_btn)
-        self.desk_tabs.setCornerWidget(corner_frame, Qt.TopRightCorner)
+        self.desk_tabs.setCornerWidget(corner_frame, Qt.TopLeftCorner if is_rtl() else Qt.TopRightCorner)
 
         self.order_desk = OrderDeskWidget(
             data_manager=self.data_manager,
@@ -237,10 +237,10 @@ class ApplianceWorkflowTab(QWidget):
         if hasattr(self, "corner_frame") and self.corner_frame is not None:
             target_corner = Qt.TopLeftCorner if rtl else Qt.TopRightCorner
             other_corner = Qt.TopRightCorner if rtl else Qt.TopLeftCorner
-            if self.desk_tabs.cornerWidget(other_corner) is self.corner_frame:
-                self.desk_tabs.setCornerWidget(None, other_corner)
-            self.desk_tabs.setCornerWidget(self.corner_frame, target_corner)
-            self.corner_frame.setVisible(True)
+            if self.desk_tabs.cornerWidget(target_corner) is not self.corner_frame:
+                if self.desk_tabs.cornerWidget(other_corner) is self.corner_frame:
+                    self.desk_tabs.setCornerWidget(None, other_corner)
+                self.desk_tabs.setCornerWidget(self.corner_frame, target_corner)
         self.refresh_all_btn.setText(tr("desks.workflow.btn_refresh_all"))
         self.refresh_all_btn.setToolTip(tr("desks.workflow.btn_refresh_all_tooltip"))
         o_idx = self.desk_tabs.indexOf(self.order_desk)
