@@ -1518,21 +1518,75 @@ class DispatchDeskWidget(QWidget):
             )
             if not same_driver:
                 route_code = str(claimed.get("Route_Code") or "")
+                route_id = int(claimed.get("Route_ID") or 0)
                 ord_num = str(order.get("Order_Number") or f"#{order_id}")
                 new_lbl = t_name if t_name else "بدون سائق"
-                reply = QMessageBox.warning(
-                    self,
-                    "⚠️ تنبيه تضارب مع بوابة السائقين",
-                    f"البون {ord_num} تابع للجولة {route_code} المقبولة حالياً عبر بوابة السائقين من طرف:\n"
-                    f"السائق: {c_name or 'غير محدد'} ({c_phone or '—'})\n\n"
-                    f"هل تريد فعلاً تغييره إلى: {new_lbl}؟\n"
-                    f"(ملاحظة: الجولة تبقى مقبولة في هاتف السائق حتى يتم إلغاؤها من البوابة.)",
-                    QMessageBox.Yes | QMessageBox.No,
-                    QMessageBox.No,
+
+                box = QMessageBox(self)
+                box.setIcon(QMessageBox.Warning)
+                box.setWindowTitle("🔒 جولة محجوزة عبر بوابة السائقين")
+                box.setText(
+                    f"لا يمكن تغيير السائق مباشرة لأن البون {ord_num} تابع للجولة {route_code} "
+                    f"المقبولة حالياً في هاتف السائق:\n"
+                    f"• السائق الحالي: {c_name or 'غير محدد'} ({c_phone or '—'})\n\n"
+                    f"إذا تعذّر على السائق الرد أو فقد هاتفه/الإنترنت، يمكنك سحب الجولة "
+                    f"بموافقة الـ Admin وتعيين: {new_lbl}."
                 )
-                if reply != QMessageBox.Yes:
+                btn_admin_release = box.addButton(
+                    "🔐 سحب الجولة بموافقة Admin", QMessageBox.AcceptRole
+                )
+                btn_cancel = box.addButton("إلغاء", QMessageBox.RejectRole)
+                box.setDefaultButton(btn_cancel)
+                box.exec()
+                if box.clickedButton() is not btn_admin_release:
                     self._restore_transporter_combo(combo, order)
                     return
+
+                from PySide6.QtWidgets import QDialog
+                from .cashier_desk_view import AdminAuthModal
+
+                modal = AdminAuthModal(
+                    data_manager=self.data_manager,
+                    client_name=f"جولة {route_code} — {c_name or '—'} → {new_lbl}",
+                    requested_amount=0.0,
+                    credit_limit=0.0,
+                    prior_debt=0.0,
+                    parent=self,
+                    window_title="موافقة Admin — سحب جولة من سائق",
+                    header_title="تأكيد سحب الجولة وإزالتها من هاتف السائق الأول",
+                    amount_label="",
+                    confirm_text="تأكيد السحب والتغيير",
+                    show_credit_limit=False,
+                )
+                if modal.exec() != QDialog.Accepted:
+                    self._restore_transporter_combo(combo, order)
+                    return
+
+                # Cancel/remove the CLAIMED route from the old driver's phone so no duplicate exists
+                if route_id > 0 and hasattr(self.data_manager, "get_db_connection"):
+                    try:
+                        with self.data_manager.get_db_connection() as conn:
+                            cur = conn.cursor()
+                            cur.execute(
+                                """
+                                UPDATE Driver_Routes_Board
+                                SET Status = 'CANCELLED',
+                                    Claimed_By_Name = '',
+                                    Claimed_By_Phone = '',
+                                    Claimed_At = NULL,
+                                    Last_Lat = NULL,
+                                    Last_Lng = NULL,
+                                    Last_Accuracy_M = NULL,
+                                    Last_Location_At = NULL
+                                WHERE Route_ID = %s AND Status = 'CLAIMED'
+                                """,
+                                (route_id,),
+                            )
+                            conn.commit()
+                    except Exception as rel_err:
+                        QMessageBox.warning(self, tr("common.error"), f"تعذر سحب الجولة: {rel_err}")
+                        self._restore_transporter_combo(combo, order)
+                        return
 
         if self.data_manager and hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "assign_transporter_to_bon"):
             try:
