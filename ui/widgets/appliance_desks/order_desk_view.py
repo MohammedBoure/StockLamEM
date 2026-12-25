@@ -3366,6 +3366,24 @@ class OrderDeskWidget(QWidget):
         from PySide6.QtCore import QSettings
         return QSettings("StockLam", "TopVentesIcons")
 
+    def _get_cached_product_pixmap(self, path: str, size: int) -> QPixmap:
+        cache = getattr(self, "_product_pixmap_cache", None)
+        if cache is None:
+            cache = {}
+            self._product_pixmap_cache = cache
+        key = (path, int(size))
+        pm = cache.get(key)
+        if pm is not None:
+            return pm
+        raw = QPixmap(path)
+        scaled = (
+            raw.scaled(int(size), int(size), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            if not raw.isNull()
+            else raw
+        )
+        cache[key] = scaled
+        return scaled
+
     def _resolve_builtin_product_image(self, category: str, name: str) -> str:
         """Auto-match studio product photos stored in assets/products/ by product category/name."""
         txt = f"{category} {name}".lower()
@@ -3715,9 +3733,9 @@ class OrderDeskWidget(QWidget):
                 ic_lbl.setAlignment(Qt.AlignCenter)
                 ic_lbl.setStyleSheet(f"background-color: {bg_col}; border-radius: 10px; border: 1px solid #E2E8F0;")
                 if vis_kind == "image":
-                    pm = QPixmap(vis_val)
+                    pm = self._get_cached_product_pixmap(vis_val, 44)
                     if not pm.isNull():
-                        ic_lbl.setPixmap(pm.scaled(44, 44, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                        ic_lbl.setPixmap(pm)
                 elif qta:
                     ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(26, 26))
                 top_row.addWidget(ic_lbl)
@@ -3868,9 +3886,9 @@ class OrderDeskWidget(QWidget):
             ic_lbl.setAlignment(Qt.AlignCenter)
             ic_lbl.setStyleSheet(f"background-color: {bg_col}; border-radius: 9px; border: 1px solid #E2E8F0;")
             if vis_kind == "image":
-                pm = QPixmap(vis_val)
+                pm = self._get_cached_product_pixmap(vis_val, 40)
                 if not pm.isNull():
-                    ic_lbl.setPixmap(pm.scaled(40, 40, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                    ic_lbl.setPixmap(pm)
             elif qta:
                 ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(24, 24))
             top_row.addWidget(ic_lbl)
