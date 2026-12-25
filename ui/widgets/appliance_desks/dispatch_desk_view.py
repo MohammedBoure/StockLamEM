@@ -101,7 +101,7 @@ class DispatchDeskWidget(QWidget):
 
         # Lightweight standalone cross-PC change poll (skipped if ApplianceWorkflowTab coordinates sync)
         self._bring_up_poll_timer = QTimer(self)
-        self._bring_up_poll_timer.setInterval(4_000)
+        self._bring_up_poll_timer.setInterval(10_000)
         self._bring_up_poll_timer.timeout.connect(self._poll_bring_up_updates)
         self._bring_up_poll_timer.start()
 
@@ -119,7 +119,7 @@ class DispatchDeskWidget(QWidget):
 
         # Live voice/task notification poller for basement Magasinier (every 10s)
         self._wt_poll_timer = QTimer(self)
-        self._wt_poll_timer.setInterval(10_000)
+        self._wt_poll_timer.setInterval(20_000)
         self._wt_poll_timer.timeout.connect(self._refresh_warehouse_tasks_banner)
         self._wt_poll_timer.start()
         QTimer.singleShot(1200, self._refresh_warehouse_tasks_banner)

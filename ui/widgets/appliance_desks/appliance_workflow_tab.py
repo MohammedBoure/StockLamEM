@@ -85,7 +85,7 @@ class ApplianceWorkflowTab(QWidget):
 
         # Lightweight cross-PC live sync watcher across Commandes, Caisse, and Sortie Magasin
         self._cross_pc_sync_timer = QTimer(self)
-        self._cross_pc_sync_timer.setInterval(3_000)
+        self._cross_pc_sync_timer.setInterval(8_000)
         self._cross_pc_sync_timer.timeout.connect(self._poll_cross_pc_sync)
         self._cross_pc_sync_timer.start()
 
