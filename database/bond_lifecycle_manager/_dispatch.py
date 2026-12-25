@@ -716,6 +716,18 @@ class BondDispatchMixin:
                     raise SecurityViolationException(
                         f"Sortie physique non autorisée : La commande #{order_id} est annulée/rejetée ({st})."
                     )
+                _allowed_dispatch_statuses = (
+                    "PAID_PENDING_DISPATCH",
+                    "APPROVED_CREDIT_PENDING_DISPATCH",
+                    "APPROVED_LIVRAISON_PENDING_DISPATCH",
+                    "PARTIALLY_DISPATCHED",
+                )
+                if st not in _allowed_dispatch_statuses:
+                    raise SecurityViolationException(
+                        f"Sortie physique refusée : le bon #{order_id} n'est pas validé en Caisse "
+                        f"(Statut: {st}). Il doit être Payé complet (PC), Paiement à la Livraison (PL), "
+                        f"ou Crédit approuvé Admin (CR)."
+                    )
 
                 self._ensure_split_dispatch_lines_for_order(cursor, int(order_id))
 
