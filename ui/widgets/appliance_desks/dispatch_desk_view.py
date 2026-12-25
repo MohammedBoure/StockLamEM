@@ -1442,6 +1442,60 @@ class DispatchDeskWidget(QWidget):
                     transporters = []
         self._transporters_cache = transporters
 
+    def _find_claimed_route_for_order(self, order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Check if this order belongs to a CLAIMED route in Driver_Routes_Board."""
+        if not self.data_manager or not hasattr(self.data_manager, "get_db_connection"):
+            return None
+        ord_num = str(order.get("Order_Number") or "").strip()
+        if not ord_num:
+            return None
+        try:
+            import json as _json
+            with self.data_manager.get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                cur.execute(
+                    """
+                    SELECT Route_ID, Route_Code, Claimed_By_Name, Claimed_By_Phone, Private_Stops_JSON
+                    FROM Driver_Routes_Board
+                    WHERE Status = 'CLAIMED'
+                    ORDER BY Claimed_At DESC
+                    """
+                )
+                rows = cur.fetchall() or []
+            for r in rows:
+                raw_stops = r.get("Private_Stops_JSON") or ""
+                if not raw_stops:
+                    continue
+                try:
+                    stops = _json.loads(raw_stops) if isinstance(raw_stops, str) else raw_stops
+                except Exception:
+                    continue
+                if isinstance(stops, list):
+                    for s in stops:
+                        if isinstance(s, dict) and str(s.get("order_number") or "").strip() == ord_num:
+                            return r
+        except Exception:
+            return None
+        return None
+
+    def _restore_transporter_combo(self, combo: QComboBox, order: Dict[str, Any]) -> None:
+        """Restore combo selection to the order's current saved transporter without firing signals."""
+        prev_tid = order.get("Transporter_ID")
+        prev_name = str(order.get("Transporter_Name") or "").strip().lower()
+        target_idx = 0
+        for i in range(combo.count()):
+            data = combo.itemData(i)
+            if isinstance(data, dict):
+                if prev_tid and data.get("Transporter_ID") == prev_tid:
+                    target_idx = i
+                    break
+                if not prev_tid and prev_name and str(data.get("Full_Name") or "").strip().lower() == prev_name:
+                    target_idx = i
+                    break
+        combo.blockSignals(True)
+        combo.setCurrentIndex(target_idx)
+        combo.blockSignals(False)
+
     def _on_row_transporter_changed(self, order: Dict[str, Any], combo: QComboBox) -> None:
         sel = combo.currentData()
         t_id = sel.get("Transporter_ID") if isinstance(sel, dict) else None
@@ -1450,6 +1504,36 @@ class DispatchDeskWidget(QWidget):
         order_id = order.get("Order_ID")
         if not order_id:
             return
+
+        # Guard against accidentally overwriting a driver who already CLAIMED this route on /driver
+        claimed = self._find_claimed_route_for_order(order)
+        if claimed:
+            c_name = str(claimed.get("Claimed_By_Name") or "").strip()
+            c_phone = str(claimed.get("Claimed_By_Phone") or "").strip()
+            new_phone = "".join(ch for ch in (t_phone or "") if ch.isdigit())
+            claimed_phone_digits = "".join(ch for ch in c_phone if ch.isdigit())
+            same_driver = bool(
+                (t_name and c_name and t_name.lower() == c_name.lower())
+                or (new_phone and claimed_phone_digits and new_phone == claimed_phone_digits)
+            )
+            if not same_driver:
+                route_code = str(claimed.get("Route_Code") or "")
+                ord_num = str(order.get("Order_Number") or f"#{order_id}")
+                new_lbl = t_name if t_name else "بدون سائق"
+                reply = QMessageBox.warning(
+                    self,
+                    "⚠️ تنبيه تضارب مع بوابة السائقين",
+                    f"البون {ord_num} تابع للجولة {route_code} المقبولة حالياً عبر بوابة السائقين من طرف:\n"
+                    f"السائق: {c_name or 'غير محدد'} ({c_phone or '—'})\n\n"
+                    f"هل تريد فعلاً تغييره إلى: {new_lbl}؟\n"
+                    f"(ملاحظة: الجولة تبقى مقبولة في هاتف السائق حتى يتم إلغاؤها من البوابة.)",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if reply != QMessageBox.Yes:
+                    self._restore_transporter_combo(combo, order)
+                    return
+
         if self.data_manager and hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "assign_transporter_to_bon"):
             try:
                 uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
