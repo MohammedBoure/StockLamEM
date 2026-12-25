@@ -418,8 +418,8 @@ def _finalize_trip(
     c_info = CORRIDORS.get(c_key, CORRIDORS["LOCAL_TAHER"])
     trip_orders.sort(
         key=lambda x: (
-            0 if x.get("_is_topup") else 1,  # Drop LOCAL_TAHER top-ups on the way out (never backtrack!)
-            0 if "[URGENT]" in str(x.get("Delivery_Notes") or "") else 1,  # URGENT first inside destination!
+            0 if "[URGENT]" in str(x.get("Delivery_Notes") or "") else 1,  # URGENT is ALWAYS absolute Stop #1!
+            0 if x.get("_is_topup") else 1,
             x["_dist_rank"],
             x["_zone_label"],
             x["_prio"],
@@ -631,19 +631,21 @@ def build_harbin_routes(
                 overflow.extend(trip_orders)
                 continue
 
-            # Automatic Top-Up (تكملة الهاربين) from LOCAL_TAHER if spare capacity remains
-            still_local: List[Dict[str, Any]] = []
-            for loc_item in local_pool:
-                pts = float(loc_item["_vol_pts"])
-                if used_pts + pts <= cap + 0.001:
-                    loc_copy = dict(loc_item)
-                    loc_copy["_is_topup"] = True
-                    loc_copy["_dist_rank"] = 0
-                    trip_orders.append(loc_copy)
-                    used_pts = round(used_pts + pts, 1)
-                else:
-                    still_local.append(loc_item)
-            local_pool = still_local
+            # Automatic Top-Up (تكملة الهاربين) from LOCAL_TAHER ONLY for non-urgent trips
+            trip_has_urgent = any("[URGENT]" in str(x.get("Delivery_Notes") or "") for x in trip_orders)
+            if not trip_has_urgent:
+                still_local: List[Dict[str, Any]] = []
+                for loc_item in local_pool:
+                    pts = float(loc_item["_vol_pts"])
+                    if used_pts + pts <= cap + 0.001:
+                        loc_copy = dict(loc_item)
+                        loc_copy["_is_topup"] = True
+                        loc_copy["_dist_rank"] = 0
+                        trip_orders.append(loc_copy)
+                        used_pts = round(used_pts + pts, 1)
+                    else:
+                        still_local.append(loc_item)
+                local_pool = still_local
 
             routes.append(_finalize_trip(c_key, trip_orders, cap))
 
