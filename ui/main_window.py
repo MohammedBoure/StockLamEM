@@ -892,6 +892,7 @@ class MainWindow(QMainWindow):
         if widget:
             prev_widget = self.content_area.currentWidget()
             old_widget = self.content_area.widget(page_id)
+            widget.setVisible(False)
             self.content_area.removeWidget(old_widget)
             self.content_area.insertWidget(page_id, widget)
             if prev_widget is not None and prev_widget is not old_widget:
@@ -950,8 +951,12 @@ class MainWindow(QMainWindow):
             if hub is not None and hasattr(hub, "select_tab_by_key"):
                 hub.select_tab_by_key(target_bons_tab)
 
-        already_loaded = page_id in self.loaded_pages
-        widget = self._load_page(page_id)
-        if already_loaded and page_id == 19 and widget is not None and hasattr(widget, "refresh_data"):
-            widget.refresh_data()
-        self.content_area.setCurrentIndex(page_id)
+        self.content_area.setUpdatesEnabled(False)
+        try:
+            already_loaded = page_id in self.loaded_pages
+            widget = self._load_page(page_id)
+            if already_loaded and page_id == 19 and widget is not None and hasattr(widget, "refresh_data"):
+                widget.refresh_data()
+            self.content_area.setCurrentIndex(page_id)
+        finally:
+            self.content_area.setUpdatesEnabled(True)
