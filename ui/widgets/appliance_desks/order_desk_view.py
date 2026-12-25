@@ -2025,18 +2025,48 @@ class OrderDeskWidget(QWidget):
 
         tv_hdr = QHBoxLayout()
         tv_hdr.setContentsMargins(0, 0, 0, 0)
-        lbl_tv_title = QLabel("⭐ الأكثر مبيعاً — Top Ventes")
-        lbl_tv_title.setStyleSheet("font-size: 12.5px; font-weight: 800; color: #0F172A;")
-        tv_hdr.addWidget(lbl_tv_title)
+        tv_hdr.setSpacing(6)
+
+        self.btn_tactile_back = QPushButton("⬅ رجوع")
+        self.btn_tactile_back.setCursor(Qt.PointingHandCursor)
+        self.btn_tactile_back.setFixedHeight(30)
+        self.btn_tactile_back.setStyleSheet(
+            "QPushButton { background:#F1F5F9; color:#0F172A; border:1.5px solid #CBD5E1; "
+            "border-radius:8px; padding:0 12px; font-size:12px; font-weight:800; }"
+            "QPushButton:hover { background:#E2E8F0; }"
+        )
+        self.btn_tactile_back.clicked.connect(self._tactile_go_back)
+        self.btn_tactile_back.setVisible(False)
+        tv_hdr.addWidget(self.btn_tactile_back)
+
+        self.btn_tactile_home = QPushButton("🏠 الفئات")
+        self.btn_tactile_home.setCursor(Qt.PointingHandCursor)
+        self.btn_tactile_home.setFixedHeight(30)
+        self.btn_tactile_home.setStyleSheet(
+            "QPushButton { background:#F0FDFA; color:#0F766E; border:1.5px solid #99F6E4; "
+            "border-radius:8px; padding:0 12px; font-size:12px; font-weight:800; }"
+            "QPushButton:hover { background:#CCFBF1; }"
+        )
+        self.btn_tactile_home.clicked.connect(self._tactile_go_home)
+        self.btn_tactile_home.setVisible(False)
+        tv_hdr.addWidget(self.btn_tactile_home)
+
+        self.lbl_tv_title = QLabel("⭐ البيع السريع باللمس — الفئات")
+        self.lbl_tv_title.setStyleSheet("font-size: 13.5px; font-weight: 900; color: #0F172A;")
+        tv_hdr.addWidget(self.lbl_tv_title)
         tv_hdr.addStretch(1)
         self.lbl_tv_hint = QLabel(
-            "اضغط لإضافته للسلة • كليك يمين لتغيير الأيقونة أو الصورة"
+            "اضغط على الفئة ← العلامة ← الموديل لإضافته للسلة"
             if is_rtl()
-            else "Cliquez pour ajouter au panier • Clic droit pour personnaliser"
+            else "Touchez Catégorie ← Marque ← Modèle pour ajouter"
         )
         self.lbl_tv_hint.setStyleSheet("font-size: 11px; font-weight: 600; color: #64748B;")
         tv_hdr.addWidget(self.lbl_tv_hint)
         tv_sec_lay.addLayout(tv_hdr)
+
+        self._tactile_level: str = "categories"
+        self._tactile_category: str = ""
+        self._tactile_brand: str = ""
 
         self._top_ventes_container = QWidget()
         self._top_ventes_container.setStyleSheet("background: transparent;")
@@ -3550,77 +3580,261 @@ class OrderDeskWidget(QWidget):
             if w is not None:
                 w.deleteLater()
 
+    def _tactile_catalog_items(self) -> List[Dict[str, Any]]:
+        """Return catalog items suitable for touchscreen quick-sale (exclude standalone split EXT units)."""
+        catalog = list(getattr(self, "_catalog_cache", None) or getattr(self, "_catalog_filtered_items", None) or [])
+        out: List[Dict[str, Any]] = []
+        for it in catalog:
+            if str(it.get("Split_Role") or "").upper() == "EXT":
+                continue
+            pname_up = str(it.get("Product_Name") or "").upper()
+            if pname_up.endswith(" EXT") or " SPLIT EXT" in pname_up:
+                continue
+            out.append(it)
+        return out
+
+    def _tactile_cat_of(self, item: Dict[str, Any]) -> str:
+        return str(item.get("Category_Name") or item.get("Family_Name") or "أخرى").strip() or "أخرى"
+
+    def _tactile_brand_of(self, item: Dict[str, Any]) -> str:
+        return str(item.get("Brand_Mark") or item.get("Manuf_Name") or "عام").strip() or "عام"
+
+    def _tactile_go_home(self) -> None:
+        self._tactile_level = "categories"
+        self._tactile_category = ""
+        self._tactile_brand = ""
+        self._refresh_quick_sale_strip()
+
+    def _tactile_go_back(self) -> None:
+        if self._tactile_level == "models":
+            items = [it for it in self._tactile_catalog_items() if self._tactile_cat_of(it) == self._tactile_category]
+            brands = {self._tactile_brand_of(it) for it in items}
+            if len(brands) > 1:
+                self._tactile_level = "brands"
+                self._tactile_brand = ""
+            else:
+                self._tactile_level = "categories"
+                self._tactile_category = ""
+                self._tactile_brand = ""
+        else:
+            self._tactile_level = "categories"
+            self._tactile_category = ""
+            self._tactile_brand = ""
+        self._refresh_quick_sale_strip()
+
+    def _tactile_select_category(self, category: str) -> None:
+        self._tactile_category = category
+        items = [it for it in self._tactile_catalog_items() if self._tactile_cat_of(it) == category]
+        brands = sorted({self._tactile_brand_of(it) for it in items})
+        if len(brands) == 1:
+            self._tactile_select_brand(brands[0])
+            return
+        self._tactile_brand = ""
+        self._tactile_level = "brands"
+        self._refresh_quick_sale_strip()
+
+    def _tactile_select_brand(self, brand: str) -> None:
+        self._tactile_brand = brand
+        items = [
+            it for it in self._tactile_catalog_items()
+            if self._tactile_cat_of(it) == self._tactile_category
+            and (brand == "__ALL__" or self._tactile_brand_of(it) == brand)
+        ]
+        if len(items) == 1:
+            self._add_product_to_session(self._active_session_id, items[0])
+            return
+        self._tactile_level = "models"
+        self._refresh_quick_sale_strip()
+
     def _refresh_quick_sale_strip(self) -> None:
         if not hasattr(self, "_top_ventes_grid"):
             return
-        catalog = list(getattr(self, "_catalog_cache", None) or getattr(self, "_catalog_filtered_items", None) or [])
-        if not catalog:
+        all_items = self._tactile_catalog_items()
+        if not all_items:
+            if hasattr(self, "top_ventes_section"):
+                self.top_ventes_section.setVisible(False)
             return
+        if hasattr(self, "top_ventes_section"):
+            self.top_ventes_section.setVisible(True)
 
-        # Build lookup across full catalog (+ all products DB fallback so pinned items stay visible even at 0 stock)
-        all_by_id = {
-            int(it.get("Product_ID")): it
-            for it in catalog
-            if it.get("Product_ID")
-        }
-        in_stock_by_id = {
-            pid: it
-            for pid, it in all_by_id.items()
-            if int(it.get("Available_Theoretical_Qty") or it.get("Physical_Qty") or 0) > 0
-        }
-        top_ids = self._fetch_top_selling_product_ids(limit=12)
-        s_icons = self._top_ventes_settings()
+        level = getattr(self, "_tactile_level", "categories")
+        cat_sel = getattr(self, "_tactile_category", "")
+        brand_sel = getattr(self, "_tactile_brand", "")
 
-        auto_picks: List[Dict[str, Any]] = []
-        seen_auto = set()
-        for pid in top_ids:
-            if pid in in_stock_by_id and pid not in seen_auto:
-                auto_picks.append(in_stock_by_id[pid])
-                seen_auto.add(pid)
-            if len(auto_picks) >= 8:
-                break
-        if len(auto_picks) < 8:
-            for it in catalog:
-                pid = int(it.get("Product_ID") or 0)
-                if pid in in_stock_by_id and pid not in seen_auto:
-                    auto_picks.append(it)
-                    seen_auto.add(pid)
-                if len(auto_picks) >= 8:
-                    break
-
-        picks: List[Dict[str, Any]] = []
-        used_pids = set()
-        total_slots = max(len(auto_picks), 8 if any(s_icons.value(f"slot_{k}/product_id", None) for k in range(8)) else 0)
-        for slot_i in range(total_slots):
-            raw_pin = s_icons.value(f"slot_{slot_i}/product_id", None)
-            pinned_pid = int(raw_pin) if raw_pin not in (None, "", "None") else 0
-            if pinned_pid and pinned_pid not in all_by_id and self.data_manager and hasattr(self.data_manager, "products"):
-                try:
-                    for row in (self.data_manager.products.get_all_products() or []):
-                        if int(row.get("Product_ID") or 0) == pinned_pid:
-                            all_by_id[pinned_pid] = row
-                            break
-                except Exception:
-                    pass
-            if pinned_pid and pinned_pid in all_by_id:
-                picks.append(all_by_id[pinned_pid])
-                used_pids.add(pinned_pid)
-            elif slot_i < len(auto_picks):
-                cand = auto_picks[slot_i]
-                if int(cand.get("Product_ID") or 0) in used_pids:
-                    for alt in auto_picks:
-                        if int(alt.get("Product_ID") or 0) not in used_pids:
-                            cand = alt
-                            break
-                picks.append(cand)
-                used_pids.add(int(cand.get("Product_ID") or 0))
+        if hasattr(self, "btn_tactile_back"):
+            self.btn_tactile_back.setVisible(level != "categories")
+        if hasattr(self, "btn_tactile_home"):
+            self.btn_tactile_home.setVisible(level != "categories")
 
         self._clear_grid_widgets(self._top_ventes_grid)
         cols = 4
-        for idx, prod in enumerate(picks):
+
+        # --- STEP 1: CATEGORIES (with real studio photos) ---
+        if level == "categories":
+            if hasattr(self, "lbl_tv_title"):
+                self.lbl_tv_title.setText("⭐ البيع السريع باللمس — الفئات")
+            if hasattr(self, "lbl_tv_hint"):
+                self.lbl_tv_hint.setText("اضغط على الفئة ← العلامة ← الموديل لإضافته للسلة")
+
+            by_cat: Dict[str, List[Dict[str, Any]]] = {}
+            for it in all_items:
+                by_cat.setdefault(self._tactile_cat_of(it), []).append(it)
+
+            cat_entries = []
+            for cname, clist in by_cat.items():
+                tot_stock = sum(max(0, int(x.get("Available_Theoretical_Qty") or x.get("Physical_Qty") or 0)) for x in clist)
+                sample_name = str(clist[0].get("Product_Name") or "")
+                cat_entries.append((cname, len(clist), tot_stock, sample_name))
+            cat_entries.sort(key=lambda t: (-t[2], -t[1], t[0]))
+
+            for idx, (cname, mod_cnt, tot_stock, sample_name) in enumerate(cat_entries[:8]):
+                vis_kind, vis_val, fg_col, bg_col = self._get_top_vente_visual(0, cname, sample_name)
+                card = QFrame()
+                card.setObjectName("TopVenteCard")
+                card.setCursor(Qt.PointingHandCursor)
+                card.setMinimumHeight(114)
+                card.setStyleSheet("""
+                    QFrame#TopVenteCard {
+                        background-color: #FFFFFF;
+                        border: 1.5px solid #E2E8F0;
+                        border-radius: 12px;
+                    }
+                    QFrame#TopVenteCard:hover {
+                        background-color: #F0FDFA;
+                        border: 2px solid #0E7471;
+                    }
+                    QFrame#TopVenteCard QLabel { border: none; background: transparent; }
+                """)
+                cl = QVBoxLayout(card)
+                cl.setContentsMargins(10, 6, 10, 6)
+                cl.setSpacing(3)
+
+                top_row = QHBoxLayout()
+                ic_lbl = QLabel()
+                ic_lbl.setFixedSize(48, 48)
+                ic_lbl.setAlignment(Qt.AlignCenter)
+                ic_lbl.setStyleSheet(f"background-color: {bg_col}; border-radius: 10px; border: 1px solid #E2E8F0;")
+                if vis_kind == "image":
+                    pm = QPixmap(vis_val)
+                    if not pm.isNull():
+                        ic_lbl.setPixmap(pm.scaled(44, 44, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                elif qta:
+                    ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(26, 26))
+                top_row.addWidget(ic_lbl)
+                top_row.addStretch(1)
+
+                badge_col = "#ECFDF5" if tot_stock > 0 else "#FEF2F2"
+                badge_fg = "#047857" if tot_stock > 0 else "#DC2626"
+                badge_bd = "#A7F3D0" if tot_stock > 0 else "#FCA5A5"
+                cnt_lbl = QLabel(f"{tot_stock}")
+                cnt_lbl.setAlignment(Qt.AlignCenter)
+                cnt_lbl.setStyleSheet(
+                    f"background-color:{badge_col}; color:{badge_fg}; border:1px solid {badge_bd}; "
+                    "border-radius:9px; padding:2px 9px; font-size:13.5px; font-weight:900;"
+                )
+                top_row.addWidget(cnt_lbl)
+                cl.addLayout(top_row)
+
+                name_lbl = QLabel(cname)
+                name_lbl.setWordWrap(True)
+                name_lbl.setStyleSheet("font-size: 14.5px; font-weight: 900; color: #0F172A;")
+                cl.addWidget(name_lbl, 1)
+
+                sub_lbl = QLabel(f"{mod_cnt} موديل ◂")
+                sub_lbl.setStyleSheet("font-size: 12px; font-weight: 800; color: #0E7471;")
+                cl.addWidget(sub_lbl)
+
+                card.mousePressEvent = lambda ev, c=cname: (
+                    self._tactile_select_category(c) if ev.button() == Qt.LeftButton else None
+                )
+                self._top_ventes_grid.addWidget(card, idx // cols, idx % cols)
+            return
+
+        # --- STEP 2: BRANDS (big tactile buttons) ---
+        if level == "brands":
+            if hasattr(self, "lbl_tv_title"):
+                self.lbl_tv_title.setText(f"الفئات  ›  {cat_sel}  —  اختر العلامة")
+            if hasattr(self, "lbl_tv_hint"):
+                self.lbl_tv_hint.setText("المس العلامة لعرض كل الموديلات والقياسات")
+
+            cat_items = [it for it in all_items if self._tactile_cat_of(it) == cat_sel]
+            by_brand: Dict[str, List[Dict[str, Any]]] = {}
+            for it in cat_items:
+                by_brand.setdefault(self._tactile_brand_of(it), []).append(it)
+
+            brand_entries = [
+                (
+                    bname,
+                    len(blist),
+                    sum(max(0, int(x.get("Available_Theoretical_Qty") or x.get("Physical_Qty") or 0)) for x in blist),
+                )
+                for bname, blist in by_brand.items()
+            ]
+            brand_entries.sort(key=lambda t: (-t[2], -t[1], t[0]))
+            brand_entries.append(("__ALL__", len(cat_items), sum(t[2] for t in brand_entries)))
+
+            for idx, (bname, bcnt, bstock) in enumerate(brand_entries[:8]):
+                display_b = "🌐 عرض كل العلامات" if bname == "__ALL__" else bname
+                btn_bg = "#F0FDFA" if bname == "__ALL__" else "#FFFFFF"
+                btn_bd = "#0E7471" if bname == "__ALL__" else "#CBD5E1"
+                card = QFrame()
+                card.setObjectName("TopVenteBrand")
+                card.setCursor(Qt.PointingHandCursor)
+                card.setMinimumHeight(96)
+                card.setStyleSheet(f"""
+                    QFrame#TopVenteBrand {{
+                        background-color: {btn_bg};
+                        border: 2px solid {btn_bd};
+                        border-radius: 14px;
+                    }}
+                    QFrame#TopVenteBrand:hover {{
+                        background-color: #CCFBF1;
+                        border: 2px solid #0E7471;
+                    }}
+                    QFrame#TopVenteBrand QLabel {{ border: none; background: transparent; }}
+                """)
+                cl = QVBoxLayout(card)
+                cl.setContentsMargins(12, 10, 12, 10)
+                cl.setSpacing(4)
+                l_name = QLabel(display_b)
+                l_name.setAlignment(Qt.AlignCenter)
+                l_name.setStyleSheet("font-size: 18px; font-weight: 900; color: #0F172A;")
+                cl.addWidget(l_name, 1)
+                l_meta = QLabel(f"{bcnt} موديل  •  متوفر: {bstock}")
+                l_meta.setAlignment(Qt.AlignCenter)
+                l_meta.setStyleSheet("font-size: 12.5px; font-weight: 800; color: #0E7471;")
+                cl.addWidget(l_meta)
+                card.mousePressEvent = lambda ev, b=bname: (
+                    self._tactile_select_brand(b) if ev.button() == Qt.LeftButton else None
+                )
+                self._top_ventes_grid.addWidget(card, idx // cols, idx % cols)
+            return
+
+        # --- STEP 3: MODELS / SIZES (big bold cards, in-stock first) ---
+        brand_title = "الكل" if brand_sel == "__ALL__" else brand_sel
+        if hasattr(self, "lbl_tv_title"):
+            self.lbl_tv_title.setText(f"الفئات  ›  {cat_sel}  ›  {brand_title}")
+        if hasattr(self, "lbl_tv_hint"):
+            self.lbl_tv_hint.setText("المس الموديل لإضافته فوراً إلى السلة")
+
+        picks = [
+            it for it in all_items
+            if self._tactile_cat_of(it) == cat_sel
+            and (brand_sel == "__ALL__" or self._tactile_brand_of(it) == brand_sel)
+        ]
+        picks.sort(
+            key=lambda x: (
+                0 if int(x.get("Available_Theoretical_Qty") or x.get("Physical_Qty") or 0) > 0 else 1,
+                -int(x.get("Available_Theoretical_Qty") or x.get("Physical_Qty") or 0),
+                str(x.get("Product_Name") or ""),
+            )
+        )
+        s_icons = self._top_ventes_settings()
+
+        for idx, prod in enumerate(picks[:8]):
             pid_val = int(prod.get("Product_ID") or 0)
             pname = str(prod.get("Product_Name") or "").strip()
-            pcat = str(prod.get("Category_Name") or "").strip()
+            pcat = self._tactile_cat_of(prod)
             raw_fp = s_icons.value(f"prod_{pid_val}/fixed_price", None)
             has_fixed_price = raw_fp not in (None, "", "None")
             price = float(raw_fp) if has_fixed_price else float(prod.get("Unit_Price_TTC") or prod.get("Selling_Price_1") or 0.0)
@@ -3632,39 +3846,31 @@ class OrderDeskWidget(QWidget):
             card.setCursor(Qt.PointingHandCursor)
             card.setMinimumHeight(122)
             card.setToolTip(f"{pname}\nPrix : {format_money(price)} DA\nDispo : {avail}")
-            card.setStyleSheet(f"""
-                QFrame#TopVenteCard {{
+            card.setStyleSheet("""
+                QFrame#TopVenteCard {
                     background-color: #FFFFFF;
                     border: 1.5px solid #E2E8F0;
                     border-radius: 12px;
-                }}
-                QFrame#TopVenteCard:hover {{
+                }
+                QFrame#TopVenteCard:hover {
                     background-color: #F0FDFA;
-                    border: 1.5px solid #0E7471;
-                }}
-                QFrame#TopVenteCard QLabel {{
-                    border: none;
-                    background: transparent;
-                }}
+                    border: 2px solid #0E7471;
+                }
+                QFrame#TopVenteCard QLabel { border: none; background: transparent; }
             """)
             cl = QVBoxLayout(card)
             cl.setContentsMargins(8, 5, 8, 5)
             cl.setSpacing(2)
 
             top_row = QHBoxLayout()
-            top_row.setContentsMargins(0, 0, 0, 0)
             ic_lbl = QLabel()
             ic_lbl.setFixedSize(44, 44)
             ic_lbl.setAlignment(Qt.AlignCenter)
-            ic_lbl.setStyleSheet(
-                f"background-color: {bg_col}; border-radius: 9px; border: 1px solid #E2E8F0;"
-            )
+            ic_lbl.setStyleSheet(f"background-color: {bg_col}; border-radius: 9px; border: 1px solid #E2E8F0;")
             if vis_kind == "image":
                 pm = QPixmap(vis_val)
                 if not pm.isNull():
-                    ic_lbl.setPixmap(
-                        pm.scaled(40, 40, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                    )
+                    ic_lbl.setPixmap(pm.scaled(40, 40, Qt.KeepAspectRatio, Qt.SmoothTransformation))
             elif qta:
                 ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(24, 24))
             top_row.addWidget(ic_lbl)
