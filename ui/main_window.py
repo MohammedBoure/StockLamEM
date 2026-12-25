@@ -856,7 +856,7 @@ class MainWindow(QMainWindow):
                 current_user_id=int(u_id),
                 user_permissions=user_perm_set,
                 hid_manager=self.hid_scanner_manager,
-                parent=self,
+                parent=None,
                 include_sav=False,
             )
 
@@ -866,7 +866,7 @@ class MainWindow(QMainWindow):
             widget = SAVWorkspaceTab(
                 data_manager=self.data_manager,
                 current_user=self.current_user,
-                parent=self,
+                parent=None,
             )
 
         # --- 16. Clients (Espace Dédié avec Lazy Loading) ---
