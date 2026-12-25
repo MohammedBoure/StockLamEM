@@ -6127,6 +6127,24 @@ class OrderDeskWidget(QWidget):
             deliv_addr = confirmed_deliv_addr or explicit_deliv_addr or None
             if isinstance(sdata.get("delivery_details"), dict) and deliv_addr:
                 sdata["delivery_details"]["delivery_address"] = deliv_addr
+            # Mandatory delivery fields guard: never let WITH_DELIVERY pass without address & phone!
+            phone_digits = "".join(ch for ch in str(deliv_phone or "") if ch.isdigit())
+            missing_parts = []
+            if not deliv_addr:
+                missing_parts.append("• البلدية والحي / عنوان التوصيل")
+            if len(phone_digits) < 6:
+                missing_parts.append("• رقم هاتف صحيح للتوصيل")
+            if missing_parts:
+                QMessageBox.warning(
+                    self,
+                    "🔒 بيانات التوصيل إلزامية",
+                    "لا يمكن تأكيد طلب «مع توصيل (Avec livraison)» بدون إكمال البيانات التالية:\n\n"
+                    + "\n".join(missing_parts)
+                    + "\n\nأكمل البيانات ثم أعد التأكيد.",
+                )
+                if not deliv_addr:
+                    self._open_delivery_details_dialog(force_reopen=True)
+                return
         else:
             # Order delivery_address is strictly independent from Clients.Address
             deliv_addr = confirmed_deliv_addr or None
