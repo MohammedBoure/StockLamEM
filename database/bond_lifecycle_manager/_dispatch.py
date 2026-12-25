@@ -2235,7 +2235,7 @@ class BondDispatchMixin:
 
             cursor.execute(
                 """
-                SELECT Order_ID, Order_Number, Status, Delivery_Notes
+                SELECT Order_ID, Order_Number, Status, Delivery_Notes, Delivery_Cost_Payer
                 FROM Sales_Orders_Theoretical
                 WHERE Order_ID = %s
                 FOR UPDATE
@@ -2246,20 +2246,37 @@ class BondDispatchMixin:
             if not order:
                 raise ValueError(f"Bon #{order_id} introuvable.")
             order_num = str(order.get("Order_Number") or f"#{order_id}")
+            old_payer = str(order.get("Delivery_Cost_Payer") or "").strip().upper()
             existing = str(order.get("Delivery_Notes") or "").strip()
             lines = [ln.strip() for ln in existing.splitlines() if ln.strip() and "[URGENT]" not in ln]
             if enabled:
                 lines.insert(0, "[URGENT]")
             merged = "\n".join(lines).strip()
-            cursor.execute(
-                """
-                UPDATE Sales_Orders_Theoretical
-                SET Delivery_Notes = %s,
-                    Updated_At = NOW()
-                WHERE Order_ID = %s
-                """,
-                (merged or None, int(order_id)),
-            )
+            # Golden rule: URGENT delivery is ALWAYS paid by the customer (CLIENT) — no exceptions!
+            if enabled:
+                cursor.execute(
+                    """
+                    UPDATE Sales_Orders_Theoretical
+                    SET Delivery_Notes = %s,
+                        Delivery_Cost_Payer = 'CLIENT',
+                        Updated_At = NOW()
+                    WHERE Order_ID = %s
+                    """,
+                    (merged or None, int(order_id)),
+                )
+            else:
+                cursor.execute(
+                    """
+                    UPDATE Sales_Orders_Theoretical
+                    SET Delivery_Notes = %s,
+                        Updated_At = NOW()
+                    WHERE Order_ID = %s
+                    """,
+                    (merged or None, int(order_id)),
+                )
+            summary_txt = "🚨 مستعجل — Urgent (التوصيل على الزبون)" if enabled else "إلغاء حالة مستعجل"
+            if enabled and old_payer == "MAGASIN":
+                summary_txt += " [MAGASIN → CLIENT]"
             self.log_bon_event(
                 cursor,
                 order_id=int(order_id),
@@ -2267,7 +2284,7 @@ class BondDispatchMixin:
                 event_type="DELIVERY_URGENT" if enabled else "DELIVERY_URGENT_CLEARED",
                 old_value="YES" if ("[URGENT]" in existing) else "NO",
                 new_value="YES" if enabled else "NO",
-                summary="🚨 مستعجل — Urgent" if enabled else "إلغاء حالة مستعجل",
+                summary=summary_txt,
                 user_id=actor_uid,
             )
             conn.commit()
