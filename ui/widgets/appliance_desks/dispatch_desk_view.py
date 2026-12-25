@@ -318,22 +318,6 @@ class DispatchDeskWidget(QWidget):
         )
         self.btn_target_pc.clicked.connect(self._on_toggle_target_pc)
         tools_row.addWidget(self.btn_target_pc)
-
-        self.chk_bring_up_sound = QCheckBox(tr("desks.dispatch.chk_sound_basement"))
-        self.chk_bring_up_sound.setObjectName("ChkDispatchBringUpSound")
-        self.chk_bring_up_sound.setChecked(bool(sound_enabled))
-        self.chk_bring_up_sound.setCursor(Qt.PointingHandCursor)
-        self.chk_bring_up_sound.setFixedHeight(30)
-        self.chk_bring_up_sound.setToolTip("")
-        self.chk_bring_up_sound.setStyleSheet(
-            "QCheckBox#ChkDispatchBringUpSound { background:#F5F3FF; color:#6D28D9; "
-            "border:1px solid #C4B5FD; border-radius:6px; padding:0 10px 0 8px; "
-            "spacing:6px; font-size:11.5px; font-weight:700; }"
-            "QCheckBox#ChkDispatchBringUpSound:checked { background:#EDE9FE; border-color:#6D28D9; }"
-            "QCheckBox#ChkDispatchBringUpSound:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
-        )
-        self.chk_bring_up_sound.clicked.connect(self._on_toggle_bring_up_sound_admin)
-        tools_row.addWidget(self.chk_bring_up_sound)
         tools_row.addStretch(1)
         self._refresh_target_pc_state()
         header_v.addLayout(tools_row)
@@ -727,28 +711,6 @@ class DispatchDeskWidget(QWidget):
                 chk.setEnabled(False)
                 chk.setToolTip("")
 
-    def _on_toggle_bring_up_sound_admin(self, checked: bool) -> None:
-        # Turning OFF (or changing) basement sound alert requires Admin approval
-        if not checked:
-            from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
-            auth = AdminAuthModal(
-                client_name="حاسوب المخزن (Sous-sol)",
-                requested_amount=0.0,
-                data_manager=self.data_manager,
-                parent=self,
-                window_title="موافقة الأدمن — تعطيل التنبيه الصوتي",
-                header_title="تعطيل صوت تنبيهات المخزن يتطلب موافقة الأدمن",
-                amount_label="العملية",
-                confirm_text="مصادقة وتعطيل الصوت",
-                show_credit_limit=False,
-            )
-            if auth.exec() != QDialog.Accepted:
-                self.chk_bring_up_sound.blockSignals(True)
-                self.chk_bring_up_sound.setChecked(True)
-                self.chk_bring_up_sound.blockSignals(False)
-                return
-        self._sound_settings.setValue("bring_up_sound_enabled", bool(checked))
-
     def _on_toggle_target_pc(self) -> None:
         if not self.data_manager or not hasattr(self.data_manager, "company_settings"):
             QMessageBox.warning(self, tr("common.warning"), tr("desks.dispatch.target_pc_save_err"))
@@ -824,9 +786,8 @@ class DispatchDeskWidget(QWidget):
             pass
 
     def _is_bring_up_sound_enabled(self) -> bool:
-        chk = getattr(self, "chk_bring_up_sound", None)
-        local_on = bool(chk.isChecked()) if chk is not None else False
-        return local_on and self._is_this_pc_bring_up_target()
+        """Automatic: sound alerts are ALWAYS ON on the designated sous-sol PC, silent everywhere else."""
+        return self._is_this_pc_bring_up_target()
 
     def _check_bring_up_reminder(self) -> None:
         """Play sound every 15s ONLY if there is a pending bring-up-to-shop ([MONTER_MAGASIN]) order."""
