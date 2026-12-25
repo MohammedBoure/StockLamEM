@@ -2679,11 +2679,80 @@ class CaisseRecentBonsHub(QWidget):
             act_edit_prod.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
 
             menu.addSeparator()
+            paid_cur = float(
+                b_norm.get("Amount_Paid_So_Far")
+                if b_norm.get("Amount_Paid_So_Far") is not None
+                else (b_norm.get("Total_Paid") or 0.0)
+            )
+            if paid_cur > 0.01:
+                act_cancel_wallet = menu.addAction(
+                    get_duotone_icon("wallet", 14),
+                    "🔄 إلغاء وتحويل المبلغ لرصيد الزبون (استبدال ببون جديد)",
+                )
+                act_cancel_wallet.triggered.connect(
+                    lambda _=False, b=b_norm: self._cancel_and_transfer_to_wallet(b)
+                )
             act_cancel = menu.addAction(get_duotone_icon("trash", 14), tr("desks.caisse.recent_bons.act_cancel_refund"))
             act_cancel.triggered.connect(lambda _=False, b=b_norm: self._cancel_and_refund_bon(b))
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
+
+    def _cancel_and_transfer_to_wallet(self, bon: Dict[str, Any]) -> None:
+        """One-click Admin-approved flow: cancel old bon (CANCELLED) and move paid funds straight to Client_Wallets."""
+        order_id = bon.get("Order_ID")
+        if not order_id:
+            return
+        ord_num = str(bon.get("Order_Number") or f"#{order_id}")
+        client_name = str(bon.get("Client_Name") or "")
+        paid_amt = float(
+            bon.get("Amount_Paid_So_Far")
+            if bon.get("Amount_Paid_So_Far") is not None
+            else (bon.get("Total_Paid") or 0.0)
+        )
+        if paid_amt <= 0.01:
+            self._cancel_and_refund_bon(bon)
+            return
+
+        from .cashier_desk_view import AdminAuthModal
+
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=client_name,
+            requested_amount=paid_amt,
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="موافقة Admin — إلغاء وتحويل لرصيد الزبون",
+            header_title=f"إلغاء البون {ord_num} وتحويل { _fmt_money_rtl(paid_amt, 'DA') } إلى رصيد الزبون",
+            amount_label="المبلغ المحوّل للرصيد :",
+            confirm_text="تأكيد الإلغاء والتحويل",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        authorized_uid = int(getattr(modal, "admin_user_id", None) or 1)
+
+        if not self.data_manager or not hasattr(self.data_manager, "bonds"):
+            return
+        try:
+            res = self.data_manager.bonds.cancel_or_delete_bon_unified(
+                order_id=int(order_id),
+                user_id=authorized_uid,
+                money_action="CLIENT_AVOIR",
+                reason=f"إلغاء لاستبداله ببون جديد — تحويل {paid_amt:.2f} DA لرصيد الزبون",
+            )
+            handled_val = float((res or {}).get("handled_amount") or paid_amt)
+            QMessageBox.information(
+                self,
+                "✅ تم الإلغاء والتحويل للرصيد",
+                f"تم إلغاء البون {ord_num} وإرجاع المخزون/الحجوزات تلقائياً.\n"
+                f"وتم تحويل {_fmt_money_rtl(handled_val, 'DA')} إلى رصيد الزبون ({client_name}).\n\n"
+                "يمكنك الآن إنشاء بون جديد فقط بالقطع التي أخذها الزبون فعلاً واستعمال الرصيد عند الدفع.",
+            )
+            self._after_bon_mutated()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
 
     def _open_driver_cash_dialog(self) -> None:
         from ui.widgets.appliance_desks.driver_cash_dialog import DriverCashTrackingDialog
