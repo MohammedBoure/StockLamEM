@@ -506,11 +506,16 @@ class RoutePlannerDialog(QDialog):
             # Payment + scheduled time + payer
             b_type = str(o.get("Bond_Type") or "").upper()
             payer = "المحل" if str(o.get("Delivery_Cost_Payer") or "").upper() == "MAGASIN" else "الزبون"
+            has_cod_due = False
             if b_type == "BON_LIVRAISON":
                 tot_ttc = float(o.get("Total_Amount_TTC") or 0.0)
                 paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
                 rem_amt = max(0.0, tot_ttc - paid)
-                pay_line = f"PL ({format_money(rem_amt)} DA)" if rem_amt > 0.01 else "PL (خالص)"
+                if rem_amt > 0.01:
+                    pay_line = f"PL تحصيل: {format_money(rem_amt)} DA"
+                    has_cod_due = True
+                else:
+                    pay_line = "خالص مسبقاً (0 DA تحصيل)"
             else:
                 pay_line = "PC (خالص)"
             d_req = str(o.get("Delivery_Requested_At") or "").strip()[:16]
@@ -518,8 +523,11 @@ class RoutePlannerDialog(QDialog):
             meta_txt = f"{pay_line}\nالنقل: {payer}" + (f" • {t_part}" if t_part else "")
             it_meta = QTableWidgetItem(meta_txt)
             it_meta.setTextAlignment(Qt.AlignCenter)
-            if b_type == "BON_LIVRAISON":
+            if has_cod_due:
                 it_meta.setForeground(QColor("#B91C1C"))
+                it_meta.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            else:
+                it_meta.setForeground(QColor("#047857"))
                 it_meta.setFont(QFont("Segoe UI", 9, QFont.Bold))
             tbl.setItem(r_i, 7, it_meta)
 
