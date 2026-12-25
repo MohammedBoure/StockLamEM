@@ -400,12 +400,7 @@ class DispatchDeskWidget(QWidget):
             "Statut Sortie",
             "Action",
         ])
-        self.table.setStyleSheet(
-            BUREAUX_TABLE_QSS
-            + "QToolTip { background-color:#FFFFFF; color:#0F172A; "
-            "border:1px solid #CBD5E1; padding:6px 10px; "
-            "font-size:12px; font-weight:600; }"
-        )
+        self.table.setStyleSheet(BUREAUX_TABLE_QSS)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(68)
         self.table.horizontalHeader().setFixedHeight(38)
@@ -1233,9 +1228,6 @@ class DispatchDeskWidget(QWidget):
                 f"QFrame#DispatchDelivPill {{ background:{deliv_bg}; "
                 f"border:1.5px solid {deliv_border}; border-radius:10px; }}"
                 "QFrame#DispatchDelivPill QLabel { border:none; background:transparent; padding:0px; margin:0px; }"
-                "QToolTip { background-color:#FFFFFF; color:#0F172A; "
-                "border:1px solid #CBD5E1; padding:6px 10px; "
-                "font-size:12px; font-weight:600; }"
             )
             pill_v = QVBoxLayout(pill_frame)
             pill_v.setContentsMargins(12, 6, 12, 7)

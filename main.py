@@ -364,8 +364,9 @@ def main():
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    from ui.theme_tokens import install_dialog_screen_fit_filter
+    from ui.theme_tokens import install_clean_tooltip_filter, install_dialog_screen_fit_filter
     install_dialog_screen_fit_filter(app)
+    install_clean_tooltip_filter(app)
     branding.load_embedded_fonts(app)
     set_app_language(load_startup_language())
 
