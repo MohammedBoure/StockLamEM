@@ -332,6 +332,20 @@ def _build_right_filters(self):
 
     reset_layout.addWidget(self.btn_refresh)
     reset_layout.addWidget(self.btn_reset)
+
+    self.btn_jijel_balance = QPushButton("⚖️ مقاصة جيجل")
+    self.btn_jijel_balance.setCursor(Qt.PointingHandCursor)
+    self.btn_jijel_balance.setStyleSheet(
+        "QPushButton { background-color: #F0FDFA; color: #0F766E; font-weight: 700; border: 1.5px solid #99F6E4; border-radius: 4px; padding: 4px 10px; min-height: 28px; }"
+        "QPushButton:hover { background-color: #CCFBF1; border-color: #14B8A6; }"
+    )
+    def _open_jijel_balance():
+        from ..jijel_balance_dialog import JijelBalanceDialog
+        dlg = JijelBalanceDialog(data_manager=getattr(self, "manager", None), parent=self)
+        dlg.exec()
+    self.btn_jijel_balance.clicked.connect(_open_jijel_balance)
+    reset_layout.addWidget(self.btn_jijel_balance)
+
     right_layout.addLayout(reset_layout)
 
     return right_layout
