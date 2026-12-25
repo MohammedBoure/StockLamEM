@@ -302,6 +302,11 @@ class QuickAddDialog(QDialog):
 
         body_layout.addWidget(self.grp_achat)
 
+        # Admin-only check: purchase price and margin suggestions are strictly visible to Admins
+        self._is_admin = self._check_is_admin()
+        if not self._is_admin:
+            self.grp_achat.setVisible(False)
+
         # ---------------------------------------------------------
         # Selling Prices Group
         # ---------------------------------------------------------
@@ -344,6 +349,32 @@ class QuickAddDialog(QDialog):
 
         lay_vente.addWidget(self.chk_sell_tva, 2, 0, 1, 2)
         lay_vente.addWidget(self.lbl_sell_ttc, 2, 2, 1, 2, alignment=Qt.AlignRight)
+
+        # 4 quick margin preset buttons (Admin-only, hidden when purchase cost is restricted)
+        self.margin_presets_widget = QWidget(self.grp_vente)
+        lay_margins = QHBoxLayout(self.margin_presets_widget)
+        lay_margins.setContentsMargins(0, 6, 0, 0)
+        lay_margins.setSpacing(8)
+        self._lbl_margin_hint = QLabel("اختيار سريع لسعر البيع 1:")
+        self._lbl_margin_hint.setStyleSheet("color: #475569; font-weight: 700; font-size: 12px;")
+        lay_margins.addWidget(self._lbl_margin_hint)
+        self._margin_buttons = []
+        for pct in (5, 10, 15, 20):
+            btn = QPushButton(f"+{pct}%")
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setFixedHeight(32)
+            btn.setStyleSheet(
+                "QPushButton { background-color: #F0FDFA; color: #0F766E; "
+                "border: 1.5px solid #99F6E4; border-radius: 6px; padding: 0 10px; "
+                "font-size: 12px; font-weight: 800; }"
+                "QPushButton:hover { background-color: #CCFBF1; border-color: #14B8A6; }"
+            )
+            btn.clicked.connect(lambda _=False, p=pct: self._apply_margin_preset(p))
+            lay_margins.addWidget(btn)
+            self._margin_buttons.append((pct, btn))
+        lay_margins.addStretch()
+        self.margin_presets_widget.setVisible(self._is_admin)
+        lay_vente.addWidget(self.margin_presets_widget, 3, 0, 1, 4)
 
         body_layout.addWidget(self.grp_vente)
 
@@ -576,6 +607,59 @@ class QuickAddDialog(QDialog):
         total = ttc * qty
 
         self.lbl_item_ttc.setText(tr("inventory.batches.quick_add.total_ttc_fmt", total=format_money(total)))
+        self._refresh_margin_buttons()
+
+    def _check_is_admin(self) -> bool:
+        for obj in (self.manager, getattr(self.manager, "db", None), self.parent()):
+            if obj is None:
+                continue
+            cu = getattr(obj, "current_user", None)
+            if isinstance(cu, dict):
+                role = str(cu.get("Role") or "").strip().lower()
+                if role:
+                    return role in ("admin", "superadmin", "administrator")
+        # Default safe: allow only if no user context is attached (standalone admin tool)
+        return True
+
+    def _get_effective_unit_cost(self) -> float:
+        ht = float(self.inp_price.value() or 0.0)
+        remise = float(self.inp_remise.value() or 0.0)
+        if self.cb_remise_type.currentText() == '%':
+            ht = ht * (1.0 - remise / 100.0)
+        else:
+            ht = ht - remise
+        if ht < 0:
+            ht = 0.0
+        tva = 1.19 if self.chk_tva.isChecked() else 1.0
+        return ht * tva
+
+    @staticmethod
+    def _round_nice_da(value: float) -> float:
+        if value <= 0:
+            return 0.0
+        step = 100.0 if value >= 1000.0 else 10.0
+        return float(round(value / step) * step)
+
+    def _refresh_margin_buttons(self) -> None:
+        if not hasattr(self, "_margin_buttons"):
+            return
+        cost = self._get_effective_unit_cost()
+        for pct, btn in self._margin_buttons:
+            if cost > 0:
+                suggested = self._round_nice_da(cost * (1.0 + pct / 100.0))
+                btn.setText(f"+{pct}%  •  {format_money(suggested)} DA")
+                btn.setEnabled(True)
+            else:
+                btn.setText(f"+{pct}%")
+                btn.setEnabled(False)
+
+    def _apply_margin_preset(self, pct: int) -> None:
+        cost = self._get_effective_unit_cost()
+        if cost <= 0:
+            return
+        suggested = self._round_nice_da(cost * (1.0 + pct / 100.0))
+        self.inp_sell_price.setValue(suggested)
+        self.calculate_live_sell_ttc()
 
     def calculate_live_sell_ttc(self):
         ht = self.inp_sell_price.value()
@@ -607,7 +691,7 @@ class QuickAddDialog(QDialog):
             self.inp_qty.setFocus()
             return
 
-        if buy_price <= 0:
+        if self._is_admin and buy_price <= 0:
             QMessageBox.warning(self, tr("inventory.batches.quick_add.incomplete_title"), tr("inventory.batches.quick_add.val_buy_price"))
             self.inp_price.setFocus()
             return
