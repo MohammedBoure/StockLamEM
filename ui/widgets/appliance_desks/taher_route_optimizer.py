@@ -418,8 +418,8 @@ def _finalize_trip(
     c_info = CORRIDORS.get(c_key, CORRIDORS["LOCAL_TAHER"])
     trip_orders.sort(
         key=lambda x: (
-            0 if "[URGENT]" in str(x.get("Delivery_Notes") or "") else 1,
-            0 if x.get("_is_topup") else 1,
+            0 if x.get("_is_topup") else 1,  # Drop LOCAL_TAHER top-ups on the way out (never backtrack!)
+            0 if "[URGENT]" in str(x.get("Delivery_Notes") or "") else 1,  # URGENT first inside destination!
             x["_dist_rank"],
             x["_zone_label"],
             x["_prio"],
