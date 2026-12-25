@@ -187,6 +187,20 @@ class MainWindow(QMainWindow):
 
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
+        QTimer.singleShot(900, self._prewarm_bureaux_if_allowed)
+
+    def _prewarm_bureaux_if_allowed(self):
+        """Silently pre-build Bureaux (Order/Caisse/Dispatch) after startup so first click is instant."""
+        try:
+            if getattr(self, "connection_error", None) or getattr(self, "data_manager", None) is None:
+                return
+            if 14 in self.loaded_pages:
+                return
+            if not self.has_navigation_permission("nav_appliance_workflow"):
+                return
+            self._load_page(14)
+        except Exception as exc:
+            logging.debug(f"Bureaux prewarm skipped: {exc}")
 
     def _setup_backup_status_pill(self):
         """Compact always-visible backup health indicator in the bottom status bar."""
