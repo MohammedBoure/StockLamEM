@@ -4567,6 +4567,41 @@ class OrderDeskWidget(QWidget):
             return p2
         return p1
 
+    def _get_last_nonzero_purchase_price(self, product_id: int) -> float:
+        """Return the most recent non-zero purchase cost for a product from Inventory_Batches."""
+        pid = int(product_id or 0)
+        if pid <= 0 or not self.data_manager or not hasattr(self.data_manager, "get_db_connection"):
+            return 0.0
+        cache = getattr(self, "_last_purchase_price_cache", None)
+        if cache is None:
+            cache = {}
+            self._last_purchase_price_cache = cache
+        if pid in cache:
+            return cache[pid]
+        val = 0.0
+        try:
+            with self.data_manager.get_db_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    """
+                    SELECT Unit_Price_Received
+                    FROM Inventory_Batches
+                    WHERE Product_ID = %s AND Unit_Price_Received > 0
+                    ORDER BY Batch_ID DESC
+                    LIMIT 1
+                    """,
+                    (pid,),
+                )
+                row = cur.fetchone()
+                if row and row[0] is not None:
+                    cand = float(row[0] or 0.0)
+                    if cand > 0 and math.isfinite(cand):
+                        val = round(cand, 2)
+        except Exception:
+            val = 0.0
+        cache[pid] = val
+        return val
+
     @staticmethod
     def _extract_purchase_price(prod: Dict[str, Any]) -> float:
         raw = (
@@ -4727,7 +4762,17 @@ class OrderDeskWidget(QWidget):
                 else:
                     unit_price = self._get_client_tiered_price(session_id, ep)
                 purchase_price = self._extract_purchase_price(ep)
+                if purchase_price <= 0:
+                    purchase_price = self._get_last_nonzero_purchase_price(epid)
 
+            ref_price = float(
+                ep.get("Price_1_TTC")
+                or ep.get("Unit_Price_TTC")
+                or ep.get("Default_Selling_Price_HT")
+                or ep.get("Selling_Price_1")
+                or unit_price
+                or 0.0
+            )
             ep_phys = int(ep.get("Physical_Qty") or ep.get("Physical_Stock_Qty") or 0)
             f_src = external_source_choices.get(epid, "TAHER")
             cart_max = 999 if f_src != "TAHER" else (max(999, ep_phys, avail) if ep_phys > 0 else max(1, avail))
@@ -4748,6 +4793,7 @@ class OrderDeskWidget(QWidget):
                 "coloure": str(ep.get("Color_Finish") or "Standard"),
                 "unit_price_ttc": unit_price,
                 "purchase_price": purchase_price,
+                "ref_selling_price": round(ref_price, 2) if ref_price > 0 else 0.0,
                 "quantity": eqty,
                 "max_avail": cart_max,
             }
@@ -5736,8 +5782,15 @@ class OrderDeskWidget(QWidget):
                         )
                         return
 
+        suspicious_items = []
         for it in cart:
+            if it.get("linked_main_product_id"):
+                continue
             p_floor = float(it.get("purchase_price") or 0.0)
+            if p_floor <= 0:
+                p_floor = self._get_last_nonzero_purchase_price(int(it.get("product_id") or 0))
+                if p_floor > 0:
+                    it["purchase_price"] = p_floor
             p_sell = float(it.get("unit_price_ttc") or 0.0)
             if p_sell <= 0 or (p_floor > 0 and p_sell + 1e-6 < p_floor):
                 msg = tr(
@@ -5748,6 +5801,47 @@ class OrderDeskWidget(QWidget):
                 )
                 self._show_cart_price_error(msg)
                 QMessageBox.warning(self, tr("desks.order.msg_price_forbidden_title"), msg)
+                return
+            # Layer 2: If no purchase cost exists anywhere, guard against missing-zero typos (< 70% of ref selling price)
+            if p_floor <= 0:
+                p_ref = float(it.get("ref_selling_price") or 0.0)
+                if p_ref > 0 and (p_sell + 1e-6) < (p_ref * 0.70):
+                    suspicious_items.append((it.get("name", ""), p_sell, p_ref))
+
+        if suspicious_items:
+            from .cashier_desk_view import AdminAuthModal
+            details = "\n".join(
+                f"• {nm}: السعر المدخل {format_money(ps)} دج (المرجع: {format_money(pr)} دج)"
+                for nm, ps, pr in suspicious_items
+            )
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle("⚠️ سعر منخفض بشكل غير معتاد")
+            box.setText(
+                "هذه المنتجات ليس لها سعر شراء مسجّل، والسعر المدخل أقل من 70% من السعر المرجعي:\n\n"
+                f"{details}\n\n"
+                "تحقّق من الأصفار قبل تأكيد البيع (مثلاً: مليون سنتيم بدل 10 ملايين)."
+            )
+            btn_admin = box.addButton("🔐 تأكيد بموافقة Admin", QMessageBox.AcceptRole)
+            btn_cancel = box.addButton("رجوع لتعديل السعر", QMessageBox.RejectRole)
+            box.setDefaultButton(btn_cancel)
+            box.exec()
+            if box.clickedButton() is not btn_admin:
+                return
+            modal = AdminAuthModal(
+                data_manager=self.data_manager,
+                client_name=str(suspicious_items[0][0]),
+                requested_amount=float(suspicious_items[0][1]),
+                credit_limit=0.0,
+                prior_debt=0.0,
+                parent=self,
+                window_title="موافقة Admin — سعر بيع منخفض",
+                header_title="تأكيد بيع منتج بدون سعر شراء بأقل من 70% من المرجع",
+                amount_label="السعر المدخل :",
+                confirm_text="تأكيد السعر",
+                show_credit_limit=False,
+            )
+            if modal.exec() != QDialog.Accepted:
                 return
 
         if (

@@ -518,6 +518,26 @@ class QuickAddDialog(QDialog):
 
         self.inp_sell_price.setValue(float(p.get('Default_Selling_Price_HT', 0)))
 
+        # Suggest the last known non-zero purchase price for this product so it's never left at 0 by mistake
+        try:
+            pid = int(p.get('Product_ID') or 0)
+            if pid > 0 and self.inp_price.value() <= 0 and hasattr(self.manager, "db"):
+                db_obj = getattr(self.manager, "db", None)
+                if db_obj and hasattr(db_obj, "get_db_connection"):
+                    with db_obj.get_db_connection() as conn:
+                        cur = conn.cursor()
+                        cur.execute(
+                            "SELECT Unit_Price_Received FROM Inventory_Batches "
+                            "WHERE Product_ID = %s AND Unit_Price_Received > 0 "
+                            "ORDER BY Batch_ID DESC LIMIT 1",
+                            (pid,),
+                        )
+                        row = cur.fetchone()
+                        if row and row[0] is not None and float(row[0]) > 0:
+                            self.inp_price.setValue(float(row[0]))
+        except Exception:
+            pass
+
         self.calculate_live_item_ttc()
         self.calculate_live_sell_ttc()
 
