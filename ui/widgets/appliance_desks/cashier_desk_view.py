@@ -4279,13 +4279,20 @@ class CashierDeskWidget(QWidget):
             return
 
         raw_st = str(self._selected_order.get("Status") or "")
-        tot = float(self._selected_order.get("Total_Amount_TTC") or 0.0)
+        tot_base = float(self._selected_order.get("Total_Amount_TTC") or 0.0)
+        transport_fee = (
+            float(getattr(self, "_transport_fee_da", 0) or 0.0)
+            if self._is_order_with_delivery(self._selected_order)
+            else 0.0
+        )
+        tot = tot_base + transport_fee
         if raw_st in ("DISPATCHED_PENDING_COD", "APPROVED_LIVRAISON_PENDING_DISPATCH", "PARTIALLY_DISPATCHED"):
-            base_due = float(
+            base_rem = float(
                 self._selected_order.get("Amount_Remaining_Credit")
                 if self._selected_order.get("Amount_Remaining_Credit") is not None
-                else tot
+                else tot_base
             )
+            base_due = base_rem + transport_fee
         else:
             base_due = tot
 
@@ -4418,6 +4425,7 @@ class CashierDeskWidget(QWidget):
             else:
                 self.lbl_transport_total.setText(f"+ \u2066{format_money(val)} DA\u2069 (على الزبون)")
             self.lbl_transport_total.setStyleSheet("font-size:11.5px; font-weight:900; color:#059669;")
+        self._recalculate_amounts()
 
     def _prompt_custom_transport_fee(self) -> None:
         from PySide6.QtWidgets import QInputDialog
