@@ -3113,6 +3113,7 @@ class CashierDeskWidget(QWidget):
         self.txt_cash.setText(f"{nxt:.0f}" if nxt.is_integer() else f"{nxt:.2f}")
 
     def _fill_exact_amount(self) -> None:
+        self._recalculate_amounts()
         due = max(0.0, float(getattr(self, "_current_remaining_due", 0.0)))
         if due.is_integer():
             self.txt_cash.setText(str(int(due)))
@@ -4385,6 +4386,9 @@ class CashierDeskWidget(QWidget):
             self._set_transport_fee(fee)
 
     def _set_transport_fee(self, amount: int) -> None:
+        prev_due = float(getattr(self, "_current_remaining_due", 0.0) or 0.0)
+        prev_cash = self._parse_cash_input() if hasattr(self, "txt_cash") else 0.0
+        was_exact = prev_due > 0.01 and abs(prev_cash - prev_due) <= 0.01
         ord_item = self._selected_order or {}
         is_deliv = self._is_order_with_delivery(ord_item)
         val = max(0, int(amount or 0)) if is_deliv else 0
@@ -4426,6 +4430,9 @@ class CashierDeskWidget(QWidget):
                 self.lbl_transport_total.setText(f"+ \u2066{format_money(val)} DA\u2069 (على الزبون)")
             self.lbl_transport_total.setStyleSheet("font-size:11.5px; font-weight:900; color:#059669;")
         self._recalculate_amounts()
+        if was_exact and hasattr(self, "txt_cash"):
+            new_due = max(0.0, float(getattr(self, "_current_remaining_due", 0.0) or 0.0))
+            self.txt_cash.setText(str(int(new_due)) if new_due.is_integer() else f"{new_due:.2f}")
 
     def _prompt_custom_transport_fee(self) -> None:
         from PySide6.QtWidgets import QInputDialog
