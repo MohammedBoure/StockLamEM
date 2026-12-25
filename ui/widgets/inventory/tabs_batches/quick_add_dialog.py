@@ -300,6 +300,18 @@ class QuickAddDialog(QDialog):
         lay_achat.addWidget(self.chk_tva, 1, 2)
         lay_achat.addWidget(self.lbl_item_ttc, 1, 3, alignment=Qt.AlignRight)
 
+        self.btn_price_history = QPushButton("📜 تاريخ أسعار الشراء")
+        self.btn_price_history.setCursor(Qt.PointingHandCursor)
+        self.btn_price_history.setFixedHeight(30)
+        self.btn_price_history.setStyleSheet(
+            "QPushButton { background-color: #EFF6FF; color: #1D4ED8; "
+            "border: 1.5px solid #BFDBFE; border-radius: 6px; padding: 0 12px; "
+            "font-size: 11.5px; font-weight: 700; }"
+            "QPushButton:hover { background-color: #DBEAFE; }"
+        )
+        self.btn_price_history.clicked.connect(self._show_purchase_price_history)
+        lay_achat.addWidget(self.btn_price_history, 2, 0, 1, 4, alignment=Qt.AlignLeft)
+
         body_layout.addWidget(self.grp_achat)
 
         # Allow Admins and Magasinier to view purchase cost and use quick margin presets
@@ -668,6 +680,120 @@ class QuickAddDialog(QDialog):
         suggested = self._round_nice_da(cost * (1.0 + pct / 100.0))
         self.inp_sell_price.setValue(suggested)
         self.calculate_live_sell_ttc()
+
+    def _show_purchase_price_history(self) -> None:
+        p = self.cb_product.currentData()
+        if not p:
+            QMessageBox.information(self, "تاريخ أسعار الشراء", "اختر منتجاً أولاً لعرض سجل أسعار شرائه.")
+            return
+        pid = int(p.get("Product_ID") or 0)
+        pname = str(p.get("Product_Name") or f"#{pid}")
+        db_obj = getattr(self.manager, "db", None)
+        if not db_obj or not hasattr(db_obj, "get_db_connection"):
+            return
+
+        rows = []
+        try:
+            with db_obj.get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                cur.execute(
+                    """
+                    SELECT b.Batch_ID, b.Created_At, b.Quantity_Initial, b.Quantity_Current,
+                           COALESCE(b.Unit_Price_Received, 0) AS Unit_Price,
+                           COALESCE(b.BL_Number, '') AS BL_Number,
+                           COALESCE(s.Supplier_Name, '—') AS Supplier_Name
+                    FROM Inventory_Batches b
+                    LEFT JOIN Suppliers s ON b.Supplier_ID = s.Supplier_ID
+                    WHERE b.Product_ID = %s
+                    ORDER BY b.Batch_ID ASC
+                    """,
+                    (pid,),
+                )
+                rows = cur.fetchall() or []
+        except Exception as err:
+            QMessageBox.warning(self, "خطأ", f"تعذر تحميل سجل أسعار الشراء: {err}")
+            return
+
+        if not rows:
+            QMessageBox.information(self, "تاريخ أسعار الشراء", f"لا توجد دفعات شراء مسجّلة للمنتج:\n{pname}")
+            return
+
+        from PySide6.QtWidgets import QHeaderView, QTableWidget, QTableWidgetItem
+
+        # Compute price delta compared to previous batch (chronological order)
+        enriched = []
+        prev_price = None
+        valid_prices = []
+        for r in rows:
+            pr = float(r.get("Unit_Price") or 0.0)
+            delta = (pr - prev_price) if (prev_price is not None and pr > 0 and prev_price > 0) else None
+            if pr > 0:
+                prev_price = pr
+                valid_prices.append(pr)
+            enriched.append((r, pr, delta))
+        enriched.reverse()  # Show newest first
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"📜 تاريخ أسعار الشراء — {pname}")
+        dlg.setLayoutDirection(Qt.RightToLeft)
+        dlg.resize(780, 440)
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(10)
+
+        lbl_head = QLabel(f"<b>{pname}</b> — ({len(enriched)} دفعة)")
+        lbl_head.setStyleSheet("font-size: 14px; color: #0F172A;")
+        lay.addWidget(lbl_head)
+
+        tbl = QTableWidget(len(enriched), 6)
+        tbl.setHorizontalHeaderLabels(["التاريخ", "المورّد", "BL / مرجع", "الكمية (دخول/متبقي)", "سعر الشراء", "الفرق"])
+        tbl.setEditTriggers(QTableWidget.NoEditTriggers)
+        tbl.setSelectionBehavior(QTableWidget.SelectRows)
+        tbl.verticalHeader().setVisible(False)
+        tbl.setAlternatingRowColors(True)
+        hdr = tbl.horizontalHeader()
+        for col_i in range(6):
+            hdr.setSectionResizeMode(col_i, QHeaderView.Stretch if col_i == 1 else QHeaderView.ResizeToContents)
+
+        for i, (r, pr, delta) in enumerate(enriched):
+            tbl.setItem(i, 0, QTableWidgetItem(str(r.get("Created_At") or "")[:16]))
+            tbl.setItem(i, 1, QTableWidgetItem(str(r.get("Supplier_Name") or "—")))
+            tbl.setItem(i, 2, QTableWidgetItem(str(r.get("BL_Number") or "—")))
+            q_init = r.get("Quantity_Initial") or 0
+            q_cur = r.get("Quantity_Current") or 0
+            it_q = QTableWidgetItem(f"{q_init} / {q_cur}")
+            it_q.setTextAlignment(Qt.AlignCenter)
+            tbl.setItem(i, 3, it_q)
+            it_p = QTableWidgetItem(f"{format_money(pr)} DA" if pr > 0 else "0 DA (مجاني)")
+            it_p.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            tbl.setItem(i, 4, it_p)
+            if delta is None or abs(delta) < 0.01:
+                it_d = QTableWidgetItem("—")
+            elif delta > 0:
+                it_d = QTableWidgetItem(f"+{format_money(delta)} DA ↑")
+                it_d.setForeground(Qt.red)
+            else:
+                it_d = QTableWidgetItem(f"-{format_money(abs(delta))} DA ↓")
+                it_d.setForeground(Qt.darkGreen)
+            it_d.setTextAlignment(Qt.AlignCenter)
+            tbl.setItem(i, 5, it_d)
+
+        lay.addWidget(tbl, 1)
+
+        if valid_prices:
+            lbl_sum = QLabel(
+                f"أقل سعر: <b>{format_money(min(valid_prices))} DA</b>  |  "
+                f"آخر سعر: <b>{format_money(valid_prices[-1])} DA</b>  |  "
+                f"أعلى سعر: <b>{format_money(max(valid_prices))} DA</b>"
+            )
+            lbl_sum.setStyleSheet("font-size: 12.5px; color: #334155; padding: 6px; background: #F1F5F9; border-radius: 6px;")
+            lay.addWidget(lbl_sum)
+
+        btn_ok = QPushButton("إغلاق")
+        btn_ok.setFixedHeight(32)
+        btn_ok.clicked.connect(dlg.accept)
+        lay.addWidget(btn_ok, alignment=Qt.AlignLeft)
+        dlg.exec()
 
     def calculate_live_sell_ttc(self):
         ht = self.inp_sell_price.value()
