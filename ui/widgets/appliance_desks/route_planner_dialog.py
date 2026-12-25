@@ -384,8 +384,11 @@ class RoutePlannerDialog(QDialog):
             )
             top.addWidget(lbl_pk)
 
-        if route.get("employee_car_eligible"):
-            lbl_car = QLabel("🚗 طلبية وحيدة مناسبة لسيارة عامل (مساءً — اختياري فقط إذا ما كانش هاربين)")
+        is_morning_shift = (
+            hasattr(self, "cmb_period") and str(self.cmb_period.currentData() or "").upper() == "MORNING"
+        )
+        if route.get("employee_car_eligible") and not is_morning_shift:
+            lbl_car = QLabel("🚗 طلبية وحيدة مناسبة لسيارة عامل (في نهاية المساء بعد غلق المحل فقط)")
             lbl_car.setStyleSheet(
                 "background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
                 "border-radius:6px; padding:3px 10px; font-size:11px; font-weight:800;"
