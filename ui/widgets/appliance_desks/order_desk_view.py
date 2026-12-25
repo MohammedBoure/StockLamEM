@@ -2200,6 +2200,8 @@ class OrderDeskWidget(QWidget):
             existing_details=existing,
             client_address=self._get_session_client_dossier_address(sdata),
             existing_delivery_address=str(sdata.get("delivery_address") or "").strip(),
+            existing_delivery_phone=str((existing or {}).get("delivery_phone") or "").strip(),
+            client_phone=str(sdata.get("client_phone") or "").strip(),
             parent=self,
         )
         if dlg.exec() == QDialog.Accepted:
@@ -2207,6 +2209,8 @@ class OrderDeskWidget(QWidget):
             sdata["delivery_details"] = details
             if details.get("delivery_address"):
                 sdata["delivery_address"] = details["delivery_address"]
+            if details.get("delivery_phone"):
+                sdata["delivery_phone"] = details["delivery_phone"]
         elif not existing and not force_reopen:
             sdata["delivery_details"] = None
         self._sync_delivery_bar_from_session(self._active_session_id)
@@ -6664,12 +6668,17 @@ class OrderDeliveryDetailsDialog(QDialog):
         parent: Optional[QWidget] = None,
         client_address: str = "",
         existing_delivery_address: str = "",
+        existing_delivery_phone: str = "",
+        client_phone: str = "",
     ):
         super().__init__(parent)
         self._existing = dict(existing_details or {})
         self._client_address = str(client_address or "").strip()
         self._existing_delivery_address = str(
             self._existing.get("delivery_address") or existing_delivery_address or ""
+        ).strip()
+        self._existing_delivery_phone = str(
+            self._existing.get("delivery_phone") or existing_delivery_phone or client_phone or ""
         ).strip()
         self.setObjectName("OrderDeliveryDetailsDialog")
         self.setModal(True)
@@ -6843,6 +6852,19 @@ class OrderDeliveryDetailsDialog(QDialog):
         lay_dest.addLayout(dest_top)
         lay.addWidget(grp_dest)
 
+        # 2b. Mandatory Delivery Phone input
+        phone_row = QHBoxLayout()
+        phone_row.setSpacing(8)
+        lbl_deliv_phone = QLabel("📞 رقم هاتف التوصيل :")
+        lbl_deliv_phone.setStyleSheet("font-weight: 700; color: #0F172A;")
+        self.txt_phone = QLineEdit(self._existing_delivery_phone)
+        self.txt_phone.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.txt_phone.setPlaceholderText("05XX XX XX XX")
+        self.txt_phone.setMinimumHeight(34)
+        phone_row.addWidget(lbl_deliv_phone)
+        phone_row.addWidget(self.txt_phone, 1)
+        lay.addLayout(phone_row)
+
         # 3. Optional delivery note
         self.txt_note = QLineEdit(str(self._existing.get("note") or ""))
         self.txt_note.setPlaceholderText(tr("desks.order.delivery_note_ph"))
@@ -6862,10 +6884,32 @@ class OrderDeliveryDetailsDialog(QDialog):
             "QPushButton { background-color: #007572; color: #FFFFFF; border-radius: 6px; padding: 4px 16px; font-weight: 700; }"
             "QPushButton:hover { background-color: #0F766E; }"
         )
-        btn_ok.clicked.connect(self.accept)
+        btn_ok.clicked.connect(self._on_confirm_clicked)
         btns.addWidget(btn_cancel)
         btns.addWidget(btn_ok)
         lay.addLayout(btns)
+
+    def _on_confirm_clicked(self) -> None:
+        addr = self.location_picker.text().strip()
+        phone = self.txt_phone.text().strip()
+        digits = "".join(ch for ch in phone if ch.isdigit())
+        missing = []
+        if not addr:
+            missing.append("• البلدية والحي / عنوان التوصيل")
+        if len(digits) < 6:
+            missing.append("• رقم هاتف صحيح للتوصيل (6 أرقام على الأقل)")
+        if missing:
+            QMessageBox.warning(
+                self,
+                "🔒 بيانات التوصيل إلزامية",
+                "الرجاء إكمال البيانات التالية قبل التأكيد:\n\n" + "\n".join(missing),
+            )
+            if not addr:
+                self.location_picker.setFocus()
+            else:
+                self.txt_phone.setFocus()
+            return
+        self.accept()
 
     def _open_hour_picker(self) -> None:
         dlg = DeliveryHourPickerDialog(selected_hour=self._selected_hour, parent=self)
@@ -6915,6 +6959,7 @@ class OrderDeliveryDetailsDialog(QDialog):
             "delivery_requested_at": req_at,
             "delivery_requested_display": req_disp,
             "delivery_address": self.location_picker.text().strip(),
+            "delivery_phone": self.txt_phone.text().strip(),
             "note": note_txt,
             "delivery_notes_text": " | ".join(notes_parts),
         }
