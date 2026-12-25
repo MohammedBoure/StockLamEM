@@ -287,15 +287,20 @@ def can_fit_employee_car(order: Dict[str, Any]) -> bool:
 
 
 def estimate_zone_rates(zone_label: str, corridor_key: str) -> Tuple[int, int]:
-    """Return (driver_course_da, client_fee_da) for a neighborhood zone label."""
+    """Return (driver_course_da, client_fee_da) for a neighborhood zone label.
+    By default, the customer pays the normal/standard course tariff (not a hidden discounted fee).
+    """
     z = str(zone_label or "").strip()
     if z in ZONE_TARIFFS:
-        return ZONE_TARIFFS[z]
+        drv = int(ZONE_TARIFFS[z][0])
+        return (drv, drv)
     for k, val in ZONE_TARIFFS.items():
         if k and (k in z or z in k):
-            return val
+            drv = int(val[0])
+            return (drv, drv)
     c_info = CORRIDORS.get(corridor_key, CORRIDORS["LOCAL_TAHER"])
-    return (int(c_info.get("default_driver_cost") or 1000), int(c_info.get("default_client_fee") or 700))
+    drv = int(c_info.get("default_driver_cost") or 1000)
+    return (drv, drv)
 
 
 def classify_order_location(order: Dict[str, Any]) -> Tuple[str, int, str]:
