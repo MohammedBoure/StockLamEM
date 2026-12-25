@@ -111,9 +111,9 @@ class RoutePlannerDialog(QDialog):
         lbl_cap = QLabel("سعة المركبة :")
         lbl_cap.setStyleSheet("font-size:12px; font-weight:700; color:#334155; border:none;")
         self.cmb_cap = QComboBox()
-        for pts in (6, 8, 10, 12):
+        for pts in (8, 10, 12, 14, 16, 20):
             self.cmb_cap.addItem(f"{pts} نقاط", float(pts))
-        self.cmb_cap.setCurrentIndex(1)
+        self.cmb_cap.setCurrentIndex(3)  # Default 14 pts (max profitable stacking)
         self.cmb_cap.currentIndexChanged.connect(self._rebuild_routes)
         h_lay.addWidget(lbl_cap)
         h_lay.addWidget(self.cmb_cap)

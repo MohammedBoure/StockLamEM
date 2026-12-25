@@ -22,7 +22,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Tuple
 
 
-DEFAULT_HARBIN_CAPACITY_PTS = 8.0
+DEFAULT_HARBIN_CAPACITY_PTS = 14.0
 DEFAULT_DRIVER_COUNT = 3
 
 # Official business locations (names only — no transfer workflow)
