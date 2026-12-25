@@ -576,6 +576,7 @@ def build_harbin_routes(
     ext_sources_map = _fetch_external_sources_map([int(o["Order_ID"]) for o in ready if o.get("Order_ID")])
 
     buckets: Dict[str, List[Dict[str, Any]]] = {}
+    urgent_solo_items: List[Dict[str, Any]] = []
     for o in ready:
         c_key, d_rank, z_lbl = classify_order_location(o)
         o_meta = dict(o)
@@ -587,7 +588,25 @@ def build_harbin_routes(
         o_meta["_is_topup"] = False
         if not o_meta.get("_pickup_sources"):
             o_meta["_pickup_sources"] = ext_sources_map.get(int(o.get("Order_ID") or 0), [])
-        buckets.setdefault(c_key, []).append(o_meta)
+        # Golden rule: URGENT orders NEVER wait to be grouped or topped up — each departs SOLO immediately!
+        if "[URGENT]" in str(o_meta.get("Delivery_Notes") or ""):
+            o_meta["_is_urgent_solo"] = True
+            urgent_solo_items.append(o_meta)
+        else:
+            buckets.setdefault(c_key, []).append(o_meta)
+
+    routes: List[Dict[str, Any]] = []
+    overflow: List[Dict[str, Any]] = []
+
+    # Dispatch URGENT solo direct trips FIRST (no waiting, no stacking, no top-up)
+    urgent_solo_items.sort(key=lambda x: x["_prio"])
+    for u_item in urgent_solo_items:
+        if len(routes) >= max(1, int(max_drivers)):
+            overflow.append(u_item)
+            continue
+        trip = _finalize_trip(u_item["_corridor_key"], [u_item], cap)
+        trip["is_urgent_solo"] = True
+        routes.append(trip)
 
     # Sort non-local corridors first by highest priority then size; local Taher last so it can top up outgoing Harbins
     corridor_scores = []
@@ -599,8 +618,6 @@ def build_harbin_routes(
         corridor_scores.append((best_prio, -len(items), c_key))
     corridor_scores.sort()
 
-    routes: List[Dict[str, Any]] = []
-    overflow: List[Dict[str, Any]] = []
     local_pool = list(buckets.get("LOCAL_TAHER", []))
 
     for _, _, c_key in corridor_scores:
