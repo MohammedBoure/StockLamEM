@@ -219,7 +219,10 @@ class BonUnifiedDetailDialog(QDialog):
             btype = str(self._order_full.get("Bond_Type") or "").upper()
             self.chk_delivery.setChecked(dmode == "WITH_DELIVERY" or btype == "BON_LIVRAISON")
             self.txt_deliv_addr.setText(str(self._order_full.get("Delivery_Address") or ""))
-            self.txt_deliv_phone.setText(str(self._order_full.get("Delivery_Phone") or ""))
+            deliv_ph = str(self._order_full.get("Delivery_Phone") or "").strip()
+            if not deliv_ph:
+                deliv_ph = str(self._order_full.get("Client_Phone") or self.bon_data.get("Client_Phone") or "").strip()
+            self.txt_deliv_phone.setText(deliv_ph)
             self.txt_deliv_notes.setText(str(self._order_full.get("Delivery_Notes") or ""))
 
         self._refresh_header_badges()
@@ -1134,7 +1137,18 @@ class BonUnifiedDetailDialog(QDialog):
                 delivery_schedule_type=self._order_full.get("Delivery_Schedule_Type"),
                 delivery_requested_at=self._order_full.get("Delivery_Requested_At"),
                 delivery_notes=self.txt_deliv_notes.text().strip() or None,
-                delivery_phone=self.txt_deliv_phone.text().strip() or None,
+                delivery_phone=(
+                    self.txt_deliv_phone.text().strip()
+                    or next(
+                        (
+                            str(cl.get("Phone") or "").strip()
+                            for cl in self._clients_list
+                            if int(cl.get("Client_ID") or 0) == client_id
+                        ),
+                        "",
+                    )
+                    or None
+                ),
             )
             self.has_changes = True
             surplus = float((res or {}).get("surplus") or 0.0)
