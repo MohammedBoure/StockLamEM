@@ -3630,7 +3630,7 @@ class OrderDeskWidget(QWidget):
             card = QFrame()
             card.setObjectName("TopVenteCard")
             card.setCursor(Qt.PointingHandCursor)
-            card.setMinimumHeight(122)
+            card.setMinimumHeight(158)
             card.setToolTip(f"{pname}\nPrix : {format_money(price)} DA\nDispo : {avail}")
             card.setStyleSheet(f"""
                 QFrame#TopVenteCard {{
@@ -3648,25 +3648,25 @@ class OrderDeskWidget(QWidget):
                 }}
             """)
             cl = QVBoxLayout(card)
-            cl.setContentsMargins(10, 8, 10, 8)
-            cl.setSpacing(4)
+            cl.setContentsMargins(12, 10, 12, 10)
+            cl.setSpacing(6)
 
             top_row = QHBoxLayout()
             top_row.setContentsMargins(0, 0, 0, 0)
             ic_lbl = QLabel()
-            ic_lbl.setFixedSize(48, 48)
+            ic_lbl.setFixedSize(60, 60)
             ic_lbl.setAlignment(Qt.AlignCenter)
             ic_lbl.setStyleSheet(
-                f"background-color: {bg_col}; border-radius: 11px; border: 1px solid #E2E8F0;"
+                f"background-color: {bg_col}; border-radius: 12px; border: 1px solid #E2E8F0;"
             )
             if vis_kind == "image":
                 pm = QPixmap(vis_val)
                 if not pm.isNull():
                     ic_lbl.setPixmap(
-                        pm.scaled(44, 44, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                        pm.scaled(56, 56, Qt.KeepAspectRatio, Qt.SmoothTransformation)
                     )
             elif qta:
-                ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(24, 24))
+                ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(30, 30))
             top_row.addWidget(ic_lbl)
             top_row.addStretch(1)
 
@@ -3675,12 +3675,12 @@ class OrderDeskWidget(QWidget):
             if avail > 0:
                 stock_lbl.setStyleSheet(
                     "background-color: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; "
-                    "border-radius: 9px; padding: 1px 7px; font-size: 11px; font-weight: 800;"
+                    "border-radius: 10px; padding: 3px 10px; font-size: 13.5px; font-weight: 900;"
                 )
             else:
                 stock_lbl.setStyleSheet(
                     "background-color: #FEF2F2; color: #DC2626; border: 1px solid #FCA5A5; "
-                    "border-radius: 9px; padding: 1px 7px; font-size: 11px; font-weight: 800;"
+                    "border-radius: 10px; padding: 3px 10px; font-size: 13.5px; font-weight: 900;"
                 )
             top_row.addWidget(stock_lbl)
             cl.addLayout(top_row)
@@ -3688,15 +3688,15 @@ class OrderDeskWidget(QWidget):
             name_lbl = QLabel(pname)
             name_lbl.setWordWrap(True)
             name_lbl.setAlignment(Qt.AlignLeading | Qt.AlignTop)
-            name_lbl.setStyleSheet("font-size: 11px; font-weight: 700; color: #0F172A;")
-            name_lbl.setMinimumHeight(34)
-            name_lbl.setMaximumHeight(44)
+            name_lbl.setStyleSheet("font-size: 14.5px; font-weight: 800; color: #0F172A;")
+            name_lbl.setMinimumHeight(42)
+            name_lbl.setMaximumHeight(56)
             cl.addWidget(name_lbl, 1)
 
             price_txt = f"{format_money(price)} DA  📌" if has_fixed_price else f"{format_money(price)} DA"
             price_lbl = QLabel(price_txt)
             price_lbl.setStyleSheet(
-                f"font-size: 12.5px; font-weight: 800; color: {'#B45309' if has_fixed_price else '#0E7471'};"
+                f"font-size: 18px; font-weight: 900; color: {'#B45309' if has_fixed_price else '#0E7471'};"
             )
             cl.addWidget(price_lbl)
 
