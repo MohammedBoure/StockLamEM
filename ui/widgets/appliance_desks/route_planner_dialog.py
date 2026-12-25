@@ -42,6 +42,7 @@ from ui.widgets.appliance_desks.taher_route_optimizer import (
     DEFAULT_DRIVER_COUNT,
     DEFAULT_HARBIN_CAPACITY_PTS,
     build_harbin_routes,
+    can_fit_employee_car,
 )
 
 
@@ -340,9 +341,14 @@ class RoutePlannerDialog(QDialog):
 
         if overflow:
             names = ", ".join(str(o.get("Order_Number") or "") for o in overflow)
-            lbl_ov = QLabel(
-                f"⚠ طلبيات بقيت للجولة القادمة (اكتمال سعة المركبات / عدد الناقلين): {names}"
+            car_ov = [str(o.get("Order_Number") or "") for o in overflow if can_fit_employee_car(o)]
+            is_morning_ov = (
+                hasattr(self, "cmb_period") and str(self.cmb_period.currentData() or "").upper() == "MORNING"
             )
+            ov_txt = f"⚠ طلبيات لم يجد لها ناقل هاربين (أولوية الهاربين مكتملة): {names}"
+            if car_ov and not is_morning_ov:
+                ov_txt += f"\n🚗 مناسبة لسيارة عامل (بعد غلق المحل فقط — لا يوجد ناقل متاح): {', '.join(car_ov)}"
+            lbl_ov = QLabel(ov_txt)
             lbl_ov.setWordWrap(True)
             lbl_ov.setStyleSheet(
                 "background:#FFFBEB; color:#B45309; border:1px solid #FCD34D; "
@@ -384,15 +390,9 @@ class RoutePlannerDialog(QDialog):
             )
             top.addWidget(lbl_pk)
 
-        is_morning_shift = (
-            hasattr(self, "cmb_period") and str(self.cmb_period.currentData() or "").upper() == "MORNING"
-        )
-        if route.get("employee_car_eligible") and not is_morning_shift:
-            lbl_car = QLabel("🚗 طلبية وحيدة مناسبة لسيارة عامل (في نهاية المساء بعد غلق المحل فقط)")
-            lbl_car.setStyleSheet(
-                "background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
-                "border-radius:6px; padding:3px 10px; font-size:11px; font-weight:800;"
-            )
+        # Strict priority: Harbin drivers ALWAYS go first — employee car ONLY appears on unassigned overflow orders!
+        if False:
+            lbl_car = QLabel("")
             top.addWidget(lbl_car)
 
         top_meta = QHBoxLayout()
