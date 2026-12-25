@@ -2704,7 +2704,25 @@ class CaisseRecentBonsHub(QWidget):
         if not order_id:
             return
         ord_num = str(bon.get("Order_Number") or f"#{order_id}")
-        client_name = str(bon.get("Client_Name") or "")
+        client_name = str(bon.get("Client_Name") or "").strip()
+        client_id = int(bon.get("Client_ID") or 0)
+        # Safety guard: NEVER park money in the shared walk-in "Client Comptoir" wallet!
+        c_low = client_name.lower()
+        if (
+            client_id in (0, 1, 19)
+            or "comptoir" in c_low
+            or "عابر" in c_low
+            or "passager" in c_low
+        ):
+            QMessageBox.warning(
+                self,
+                "🔒 حماية الرصيد — زبون عابر",
+                "لا يمكن تحويل المبلغ إلى محفظة «زبون عابر (Client Comptoir)» لأنه حساب مشترك.\n\n"
+                "اختر أحد الحلّين الآمنَين:\n"
+                "1) سجّل اسم ورقم هاتف الزبون أولاً في بطاقة البون ثم حوّل الرصيد لحسابه الخاص.\n"
+                "2) أو استعمل «إلغاء البون» واختر «إرجاع كاش من الصندوق» لإعطاء الزبون مبلغه نقداً.",
+            )
+            return
         paid_amt = float(
             bon.get("Amount_Paid_So_Far")
             if bon.get("Amount_Paid_So_Far") is not None
