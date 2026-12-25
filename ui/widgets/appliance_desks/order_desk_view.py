@@ -3336,11 +3336,41 @@ class OrderDeskWidget(QWidget):
         from PySide6.QtCore import QSettings
         return QSettings("StockLam", "TopVentesIcons")
 
+    def _resolve_builtin_product_image(self, category: str, name: str) -> str:
+        """Auto-match studio product photos stored in assets/products/ by product category/name."""
+        txt = f"{category} {name}".lower()
+        base_dir = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+            "assets",
+            "products",
+        )
+        rules = (
+            (("lave-linge", "lave linge", "machine a laver", "غسالة"), "lave_linge.jpg"),
+            (("lave-vaisselle", "lave vaisselle", "غسالة أطباق", "غسالة أواني"), "lave_vaisselle.jpg"),
+            (("réfrigérateur", "refrigerateur", "frigo", "ثلاجة"), "refrigerateur.jpg"),
+            (("congélateur", "congelateur", "coffre", "مجمدة"), "congelateur.jpg"),
+            (("climatiseur", "split", "btu", "مكيف"), "climatiseur.jpg"),
+            (("aspirateur", "مكنسة"), "aspirateur.jpg"),
+            (("hotte", "شفاط"), "hotte.jpg"),
+            (("fer à repasser", "fer a repasser", "repasser", "مكواة"), "fer_a_repasser.jpg"),
+            (("cuisinière", "cuisiniere", "four", "فرن", "طباخ"), "cuisiniere.jpg"),
+            (("tv", "télé", "tele", "smart tv", "تلفاز"), "tv.jpg"),
+        )
+        for keywords, filename in rules:
+            if any(k in txt for k in keywords):
+                cand = os.path.join(base_dir, filename)
+                if os.path.isfile(cand):
+                    return cand
+        return ""
+
     def _get_top_vente_visual(self, product_id: int, category: str, name: str):
         s = self._top_ventes_settings()
         img_path = str(s.value(f"prod_{product_id}/image", "") or "").strip()
         if img_path and os.path.isfile(img_path):
             return ("image", img_path, "#FFFFFF", "#F8FAFC")
+        auto_img = self._resolve_builtin_product_image(category, name)
+        if auto_img:
+            return ("image", auto_img, "#FFFFFF", "#FFFFFF")
         icon_name = str(s.value(f"prod_{product_id}/icon", "") or "").strip()
         if icon_name:
             fg = str(s.value(f"prod_{product_id}/fg", "#0E7471") or "#0E7471")
