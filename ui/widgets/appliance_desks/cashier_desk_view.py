@@ -264,15 +264,19 @@ class AdminAuthModal(QDialog):
         self.lbl_warn.setText(
             self._header_title_override or tr("desks.caisse.admin_auth.header_title")
         )
-        self.lbl_info_client_cap.setText(tr("desks.caisse.admin_auth.lbl_client"))
+        is_non_financial = self._amount_label_override == "العملية" and float(self._requested_amount or 0.0) == 0.0
+        self.lbl_info_client_cap.setText("العملية :" if is_non_financial else tr("desks.caisse.admin_auth.lbl_client"))
         self.lbl_info_client_val.setText(f"<b>{self._client_name}</b>")
+        self.lbl_info_credit_cap.setVisible(not is_non_financial)
+        self.lbl_info_credit_val.setVisible(not is_non_financial)
         self.lbl_info_credit_cap.setText(
             self._amount_label_override or tr("desks.caisse.admin_auth.lbl_credit_requested")
         )
         amt_txt = tr("desks.caisse.admin_auth.amount_da", amount=format_money(self._requested_amount))
         self.lbl_info_credit_val.setText(f"<b style='color:#DC2626;'>{amt_txt}</b>")
-        self.lbl_info_limit_cap.setVisible(self._show_credit_limit)
-        self.lbl_info_limit_val.setVisible(self._show_credit_limit)
+        show_limit = self._show_credit_limit and not is_non_financial
+        self.lbl_info_limit_cap.setVisible(show_limit)
+        self.lbl_info_limit_val.setVisible(show_limit)
         self.lbl_info_limit_cap.setText(tr("desks.caisse.admin_auth.lbl_encours_limit"))
         self.lbl_info_limit_val.setText(
             tr(

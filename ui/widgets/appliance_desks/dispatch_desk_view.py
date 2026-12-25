@@ -739,6 +739,7 @@ class DispatchDeskWidget(QWidget):
                 header_title="تعطيل صوت تنبيهات المخزن يتطلب موافقة الأدمن",
                 amount_label="العملية",
                 confirm_text="مصادقة وتعطيل الصوت",
+                show_credit_limit=False,
             )
             if auth.exec() != QDialog.Accepted:
                 self.chk_bring_up_sound.blockSignals(True)
@@ -798,6 +799,7 @@ class DispatchDeskWidget(QWidget):
             header_title="تغيير إعداد حاسوب المخزن (Sous-sol) يتطلب موافقة الأدمن",
             amount_label="العملية",
             confirm_text="مصادقة وتأكيد",
+            show_credit_limit=False,
         )
         if auth.exec() != QDialog.Accepted:
             return
