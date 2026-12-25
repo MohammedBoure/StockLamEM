@@ -11,9 +11,10 @@ Unified Multi-Desk Operational Workflow Hub:
 """
 
 import logging
+import threading
 from typing import Optional, Set
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -54,6 +55,8 @@ class ApplianceWorkflowTab(QWidget):
     and Multi-Scanner HID routing.
     """
 
+    _sync_sig_fetched = Signal(str)
+
     def __init__(
         self,
         db_manager=None,
@@ -75,6 +78,8 @@ class ApplianceWorkflowTab(QWidget):
         self.hid_manager = hid_manager or MultiScannerHIDManager()
 
         self._last_sync_sig: Optional[str] = None
+        self._sync_poll_in_flight: bool = False
+        self._sync_sig_fetched.connect(self._on_sync_sig_fetched)
         self.setObjectName("ApplianceWorkflowTab")
         self.setStyleSheet(f"QWidget#ApplianceWorkflowTab {{ background-color: {CANVAS_BG}; }}")
         self._build_ui()
@@ -305,18 +310,40 @@ class ApplianceWorkflowTab(QWidget):
             self.batch_registry_desk.refresh_traceability()
 
     def _poll_cross_pc_sync(self) -> None:
-        """Poll a tiny DB signature every 3s and refresh desks only when data changed."""
+        """Fetch lightweight DB sync signature off the UI thread to prevent micro-stutters."""
         from PySide6.QtWidgets import QApplication
+        if self._sync_poll_in_flight:
+            return
         if QApplication.activeModalWidget() is not None:
             return
         if not self.data_manager or not hasattr(self.data_manager, "bonds"):
             return
-        bonds = self.data_manager.bonds
-        get_sig = getattr(bonds, "get_sync_signature", None)
+        get_sig = getattr(self.data_manager.bonds, "get_sync_signature", None)
         if not callable(get_sig):
             return
-        sig = get_sig()
-        if not isinstance(sig, str) or not sig:
+
+        self._sync_poll_in_flight = True
+
+        def _worker() -> None:
+            sig_val = ""
+            try:
+                res = get_sig()
+                if isinstance(res, str):
+                    sig_val = res
+            except Exception as err:
+                logger.debug(f"Background sync poll error: {err}")
+            finally:
+                try:
+                    self._sync_sig_fetched.emit(sig_val)
+                except RuntimeError:
+                    pass
+
+        threading.Thread(target=_worker, name="stocklam-sync-poll", daemon=True).start()
+
+    def _on_sync_sig_fetched(self, sig: str) -> None:
+        """Apply sync updates safely on the Qt main thread only when DB signature changed."""
+        self._sync_poll_in_flight = False
+        if not sig:
             return
         if self._last_sync_sig is None:
             self._last_sync_sig = sig
@@ -324,6 +351,10 @@ class ApplianceWorkflowTab(QWidget):
         if sig == self._last_sync_sig:
             return
         self._last_sync_sig = sig
+
+        from PySide6.QtWidgets import QApplication
+        if QApplication.activeModalWidget() is not None:
+            return
 
         # Keep Caisse synchronized only when idle (not typing scan code or cash amount)
         if hasattr(self.cashier_desk, "refresh_queue"):
