@@ -298,6 +298,27 @@ def export_order_bon_to_pdf(
     if full_order.get("Amount_Remaining_Credit") is not None and surplus_amt <= 0.01:
         rem_credit = max(0.0, float(full_order.get("Amount_Remaining_Credit") or 0.0))
     lines = full_order.get("lines") or []
+    # Guarantee Fulfillment_Source (محل جيجل كنيوة / مخزن بوشرقة) is always loaded from DB on print/reprint
+    if lines and order_id and data_manager is not None and hasattr(data_manager, "db"):
+        try:
+            with data_manager.db.get_db_connection() as _conn_fs:
+                _cur_fs = _conn_fs.cursor(dictionary=True)
+                _cur_fs.execute(
+                    "SELECT Line_ID, Product_ID, COALESCE(Fulfillment_Source, 'TAHER') AS src "
+                    "FROM Sales_Order_Lines_Theoretical WHERE Order_ID = %s",
+                    (int(order_id),),
+                )
+                _fs_rows = _cur_fs.fetchall() or []
+            _by_lid = {int(r["Line_ID"]): str(r["src"]).strip().upper() for r in _fs_rows if r.get("Line_ID")}
+            _by_pid = {int(r["Product_ID"]): str(r["src"]).strip().upper() for r in _fs_rows if r.get("Product_ID")}
+            for _ln in lines:
+                if not str(_ln.get("Fulfillment_Source") or _ln.get("fulfillment_source") or "").strip():
+                    _lid = int(_ln.get("Line_ID") or _ln.get("line_id") or 0)
+                    _pid = int(_ln.get("Product_ID") or _ln.get("product_id") or 0)
+                    _src = _by_lid.get(_lid) or _by_pid.get(_pid) or "TAHER"
+                    _ln["Fulfillment_Source"] = _src
+        except Exception:
+            pass
 
     path = output_path or _resolve_save_path(
         parent_widget,

@@ -1218,6 +1218,7 @@ class OrderArticlesDialog(QDialog):
     def _on_reprint_updated_bon(self) -> None:
         dm = getattr(self.parent(), "data_manager", None) if self.parent() is not None else None
         bon_copy = dict(self.order_data)
+        bon_copy["lines"] = list(self.lines)
         bon_copy["items"] = list(self.lines)
         print_bon_directly(dm, bon_copy, parent_widget=self)
 
