@@ -292,11 +292,22 @@ def export_order_bon_to_pdf(
         delivery_mode_badge = doc_tr("pdf_docs.delivery_none", doc_lang)
     raw_date = str(full_order.get("Order_Date") or datetime.now().strftime("%Y-%m-%d %H:%M"))
     total_ttc = float(full_order.get("Total_Amount_TTC") or full_order.get("total_ttc") or 0.0)
-    paid_so_far = float(full_order.get("Amount_Paid_So_Far") or full_order.get("Total_Paid") or 0.0)
+    paid_so_far = float(
+        full_order.get("Amount_Paid_So_Far")
+        if full_order.get("Amount_Paid_So_Far") is not None
+        else (full_order.get("Total_Paid") or 0.0)
+    )
     rem_credit = max(0.0, round(total_ttc - paid_so_far, 2))
     surplus_amt = max(0.0, round(paid_so_far - total_ttc, 2))
-    if full_order.get("Amount_Remaining_Credit") is not None and surplus_amt <= 0.01:
-        rem_credit = max(0.0, float(full_order.get("Amount_Remaining_Credit") or 0.0))
+    raw_rem_field = (
+        full_order.get("Amount_Remaining_Credit")
+        if full_order.get("Amount_Remaining_Credit") is not None
+        else full_order.get("Remaining_Amount")
+    )
+    if raw_rem_field is not None and surplus_amt <= 0.01:
+        rem_credit = max(0.0, float(raw_rem_field or 0.0))
+    if paid_so_far <= 0.01 and total_ttc > 0.01 and rem_credit <= 0.01:
+        rem_credit = round(total_ttc, 2)
     lines = full_order.get("lines") or []
     # Guarantee Fulfillment_Source (محل جيجل كنيوة / مخزن بوشرقة) is always loaded from DB on print/reprint
     if lines and order_id and data_manager is not None and hasattr(data_manager, "db"):

@@ -2260,15 +2260,34 @@ class CaisseRecentBonsHub(QWidget):
             self.table.setItem(row_idx, 2, it_dt)
 
             tot = float(bon.get("Total_Amount_TTC") or 0.0)
-            paid = float(bon.get("Amount_Paid_So_Far") or 0.0)
-            rem = float(bon.get("Amount_Remaining_Credit") or 0.0)
-            surplus = float(bon.get("Amount_Surplus") if bon.get("Amount_Surplus") is not None else max(0.0, paid - tot))
+            paid = float(
+                bon.get("Amount_Paid_So_Far")
+                if bon.get("Amount_Paid_So_Far") is not None
+                else (bon.get("Total_Paid") or 0.0)
+            )
+            raw_rem = (
+                bon.get("Amount_Remaining_Credit")
+                if bon.get("Amount_Remaining_Credit") is not None
+                else bon.get("Remaining_Amount")
+            )
+            rem = max(0.0, float(raw_rem)) if raw_rem is not None else max(0.0, round(tot - paid, 2))
+            if paid <= 0.01 and tot > 0.01 and rem <= 0.01:
+                rem = round(tot, 2)
+            surplus = float(
+                bon.get("Amount_Surplus")
+                if bon.get("Amount_Surplus") is not None
+                else (
+                    bon.get("Surplus_Amount")
+                    if bon.get("Surplus_Amount") is not None
+                    else max(0.0, paid - tot)
+                )
+            )
 
-            # 3. Financial Status pill
+            # 3. Financial Status pill (NEVER mark an unpaid bon with paid==0 as PAID!)
             if surplus > 0.01:
                 p_lbl = tr("desks.caisse.unified.badge_surplus_short")
                 p_code = "PAY_SURPLUS"
-            elif rem <= 0.01 and tot > 0.0:
+            elif rem <= 0.01 and tot > 0.0 and paid > 0.01:
                 p_lbl = tr("desks.caisse.unified.badge_paid")
                 p_code = "PAY_PAID"
             elif paid > 0.01:
