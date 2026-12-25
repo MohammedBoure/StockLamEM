@@ -210,6 +210,13 @@ class AdminAuthModal(QDialog):
         self.lbl_info_limit_cap = QLabel()
         self.lbl_info_limit_val = QLabel()
         info_form.addRow(self.lbl_info_limit_cap, self.lbl_info_limit_val)
+        # Hide financial rows (0.00 DA / credit limit) for non-financial Admin prompts (e.g. sound / PC config)
+        if self._amount_label_override == "العملية" and float(amount or 0.0) == 0.0:
+            self.lbl_info_credit_cap.setVisible(False)
+            self.lbl_info_credit_val.setVisible(False)
+            self.lbl_info_limit_cap.setVisible(False)
+            self.lbl_info_limit_val.setVisible(False)
+            self.lbl_info_client_cap.setText("العملية :")
         layout.addWidget(info_card)
 
         self.lbl_admin_user = QLabel()
