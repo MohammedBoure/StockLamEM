@@ -657,12 +657,12 @@ class DispatchDeskWidget(QWidget):
         self._update_target_pc_ui()
 
     def _is_this_pc_bring_up_target(self) -> bool:
-        """Return True only if this PC matches the central target (or if no target is configured)."""
+        """Return True ONLY if this PC is explicitly designated as the sous-sol PC (silent when unset)."""
         if not self._target_device_loaded:
             self._refresh_target_pc_state()
         target = self._cached_target_device
-        if not isinstance(target, dict):
-            return True
+        if not isinstance(target, dict) or not (target.get("device_id") or target.get("hostname")):
+            return False
         local = self._local_device_identity()
         t_id = str(target.get("device_id") or "").strip()
         t_host = str(target.get("hostname") or "").strip().lower()
