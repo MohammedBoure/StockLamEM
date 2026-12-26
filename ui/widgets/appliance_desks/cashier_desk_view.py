@@ -2228,8 +2228,8 @@ class CashierDeskWidget(QWidget):
         r_content = QWidget()
         r_content.setStyleSheet("background: transparent;")
         r_layout = QVBoxLayout(r_content)
-        r_layout.setContentsMargins(10, 6, 10, 6)
-        r_layout.setSpacing(5)
+        r_layout.setContentsMargins(8, 4, 8, 4)
+        r_layout.setSpacing(3)
         r_scroll.setWidget(r_content)
         r_outer.addWidget(r_scroll, 1)
 
@@ -2240,7 +2240,7 @@ class CashierDeskWidget(QWidget):
         w_ic.setPixmap(get_duotone_icon("kpi_wallet", 18).pixmap(18, 18))
         s_hdr.addWidget(w_ic)
         self.lbl_settle = QLabel()
-        self.lbl_settle.setStyleSheet(f"font-size: 15.5px; font-weight: 800; color: {TEXT_PRIMARY};")
+        self.lbl_settle.setVisible(False)
         s_hdr.addWidget(self.lbl_settle)
         s_hdr.addStretch()
 
@@ -2481,7 +2481,7 @@ class CashierDeskWidget(QWidget):
             }}
         """)
         hero_outer = QVBoxLayout(hero_due_card)
-        hero_outer.setContentsMargins(12, 7, 12, 7)
+        hero_outer.setContentsMargins(10, 4, 10, 4)
         hero_outer.setSpacing(4)
 
         hero_metrics_row = QHBoxLayout()
@@ -2533,8 +2533,7 @@ class CashierDeskWidget(QWidget):
 
         # 2e. Visual Payment Method Strip (Icon Tiles) & Fast Cash Input
         self.lbl_m = QLabel()
-        self.lbl_m.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {TEXT_BODY};")
-        r_layout.addWidget(self.lbl_m)
+        self.lbl_m.setVisible(False)
 
         self.payment_method_strip = QFrame()
         self.payment_method_strip.setObjectName("CaissePaymentMethodStrip")
