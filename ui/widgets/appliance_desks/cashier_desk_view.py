@@ -2744,11 +2744,11 @@ class CashierDeskWidget(QWidget):
             QFrame#CaisseBonModeStrip QPushButton {{
                 background-color: {CARD_BG};
                 color: {TEXT_BODY};
-                border: 1px solid {BORDER_CONTROL};
-                border-radius: 5px;
-                padding: 4px 6px;
-                font-size: 13px;
-                font-weight: 700;
+                border: 1.5px solid {BORDER_CONTROL};
+                border-radius: 7px;
+                padding: 6px 10px;
+                font-size: 14px;
+                font-weight: 800;
             }}
             QFrame#CaisseBonModeStrip QPushButton:hover:!checked {{
                 border-color: {BRAND_TEAL};
@@ -2763,26 +2763,22 @@ class CashierDeskWidget(QWidget):
             }}
         """)
         bm_outer = QVBoxLayout(self.bon_mode_strip)
-        bm_outer.setContentsMargins(8, 6, 8, 6)
-        bm_outer.setSpacing(6)
+        bm_outer.setContentsMargins(8, 5, 8, 5)
+        bm_outer.setSpacing(0)
 
-        bm_hdr = QHBoxLayout()
-        bm_hdr.setSpacing(8)
         self.lbl_bon_mode = QLabel()
-        self.lbl_bon_mode.setStyleSheet(f"font-size: 13.5px; font-weight: 700; color: {TEXT_BODY};")
-        bm_hdr.addWidget(self.lbl_bon_mode, 1)
-        bm_outer.addLayout(bm_hdr)
+        self.lbl_bon_mode.setVisible(False)
 
         bm_row = QHBoxLayout()
         bm_row.setContentsMargins(0, 0, 0, 0)
-        bm_row.setSpacing(6)
+        bm_row.setSpacing(8)
         self.bon_mode_group = QButtonGroup(self)
         self.bon_mode_group.setExclusive(True)
         for b_code in ("BON_C", "BON_LIVRAISON", "BON_VERSEMENT", "BON_CREDIT"):
             m_btn = QPushButton()
             m_btn.setObjectName(f"BtnBonMode_{b_code}")
             m_btn.setCheckable(True)
-            m_btn.setFixedHeight(32)
+            m_btn.setFixedHeight(40)
             m_btn.setCursor(Qt.PointingHandCursor)
             m_btn.setProperty("bon_mode_code", b_code)
             self.bon_mode_group.addButton(m_btn)
@@ -2860,7 +2856,7 @@ class CashierDeskWidget(QWidget):
         self.chk_bring_up = QCheckBox()
         self.chk_bring_up.setObjectName("ChkCaisseBringUp")
         self.chk_bring_up.setCursor(Qt.PointingHandCursor)
-        self.chk_bring_up.setFixedHeight(42)
+        self.chk_bring_up.setFixedHeight(46)
         self.chk_bring_up.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.chk_bring_up.setStyleSheet(
             """
