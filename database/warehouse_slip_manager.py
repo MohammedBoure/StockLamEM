@@ -313,6 +313,10 @@ def confirm_slip_entry_to_stock(
     if not valid_items:
         raise ValueError("يرجى اختيار منتج واحد على الأقل مرتبط بالكتالوج وبكمية أكبر من 0.")
 
+    clean_bl = (bl_ref or "").strip()
+    if not clean_bl:
+        raise ValueError("رقم بون المخزن (N° BL) إجباري لتأكيد دخول السلعة للستوك.")
+
     ensure_warehouse_slip_schema(db)
     db_obj = db or Database()
     with db_obj.get_db_connection() as conn:
@@ -330,7 +334,6 @@ def confirm_slip_entry_to_stock(
         src_code = str(slip.get("Source_Code") or "ETS_KENIOUA").upper()
         supplier_id, supplier_name = _ensure_supplier_id(conn, src_code)
         sref = str(slip.get("Slip_Ref") or f"SLIP-{slip_id}")
-        clean_bl = (bl_ref or "").strip() or sref
 
         try:
             orig_items = json.loads(slip.get("Items_JSON") or "[]")

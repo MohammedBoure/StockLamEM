@@ -146,20 +146,21 @@ class WarehouseEntryDialog(QDialog):
 
         bl_row = QHBoxLayout()
         bl_row.setSpacing(8)
-        bl_lbl = QLabel("رقم بون المخزن (N° BL):")
-        bl_lbl.setStyleSheet("font-weight:800; border:none;")
+        bl_lbl = QLabel("رقم بون المخزن (N° BL) *إجباري:")
+        bl_lbl.setStyleSheet("font-weight:800; color:#991B1B; border:none;")
         self.txt_bl_ref = QLineEdit()
-        self.txt_bl_ref.setPlaceholderText("مثال: BL-2026-0145 (البون الورقي الذي أحضره السائق)")
+        self.txt_bl_ref.setPlaceholderText("إجباري — مثال: BL-2026-0145 (البون الورقي الذي أحضره السائق)")
         bl_row.addWidget(bl_lbl)
         bl_row.addWidget(self.txt_bl_ref, 1)
         rl.addLayout(bl_row)
 
         act_row = QHBoxLayout()
         act_row.setSpacing(8)
-        self.btn_cancel_slip = QPushButton("✖ إلغاء الوصل")
+        self.btn_cancel_slip = QPushButton("🔒 إلغاء (أدمين فقط)")
         self.btn_cancel_slip.setCursor(Qt.PointingHandCursor)
         self.btn_cancel_slip.setFixedHeight(36)
         self.btn_cancel_slip.setEnabled(False)
+        self.btn_cancel_slip.setVisible(False)
         self.btn_cancel_slip.setStyleSheet(
             "QPushButton { background:#FEE2E2; color:#B91C1C; border:1px solid #FCA5A5; "
             "border-radius:7px; padding:0 12px; font-weight:700; }"
@@ -299,14 +300,13 @@ class WarehouseEntryDialog(QDialog):
             return
         bl_ref = self.txt_bl_ref.text().strip()
         if not bl_ref:
-            ans = QMessageBox.question(
+            QMessageBox.warning(
                 self,
-                "رقم بون المخزن فارغ",
-                "لم تدخل رقم البون الورقي (N° BL) — هل تريد المتابعة واستخدام مرجع الوصل؟",
+                "⛔ رقم بون المخزن إجباري",
+                "لا يمكن تأكيد دخول السلعة للستوك بدون كتابة رقم البون الورقي (N° BL) الذي أحضره السائق من المخزن.",
             )
-            if ans != QMessageBox.Yes:
-                self.txt_bl_ref.setFocus()
-                return
+            self.txt_bl_ref.setFocus()
+            return
         try:
             res = confirm_slip_entry_to_stock(
                 slip_id=int(self._selected_slip["Slip_ID"]),
@@ -327,10 +327,9 @@ class WarehouseEntryDialog(QDialog):
             QMessageBox.warning(self, "خطأ في تأكيد الدخول", str(exc))
 
     def _on_cancel_slip(self) -> None:
-        if not self._selected_slip:
-            return
-        ans = QMessageBox.question(self, "إلغاء الوصل", "هل تريد إلغاء هذا الوصل بدون إضافة أي سلعة للستوك؟")
-        if ans != QMessageBox.Yes:
-            return
-        update_slip_status(int(self._selected_slip["Slip_ID"]), "CANCELLED", db=self.db)
-        self._reload_slips()
+        QMessageBox.warning(
+            self,
+            "🔒 غير مسموح بالحذف",
+            "لا يمكن إلغاء أو حذف وصل دخول المخزن من هذه الشاشة.\n"
+            "جميع الوصولات تبقى مسجّلة كأثر دائم للمراقبة.",
+        )

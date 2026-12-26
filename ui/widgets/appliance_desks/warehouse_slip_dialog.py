@@ -410,15 +410,6 @@ class WarehouseSlipDialog(QDialog):
                 lbl_p = QLabel("⏳ ينتظر الدخول")
                 lbl_p.setStyleSheet("color:#B45309; font-size:10.5px; font-weight:700;")
                 al.addWidget(lbl_p)
-                btn_no = QPushButton("✖")
-                btn_no.setToolTip("إلغاء الوصل")
-                btn_no.setCursor(Qt.PointingHandCursor)
-                btn_no.setStyleSheet(
-                    "QPushButton { background:#FEE2E2; color:#B91C1C; border:1px solid #FCA5A5; "
-                    "border-radius:4px; padding:3px 6px; font-size:11px; font-weight:700; }"
-                )
-                btn_no.clicked.connect(lambda _=False, x=sid: self._set_status(x, "CANCELLED"))
-                al.addWidget(btn_no)
             elif st == "ARRIVED":
                 bl_txt = f" ({r.get('Warehouse_BL_Ref')})" if r.get("Warehouse_BL_Ref") else ""
                 lbl = QLabel(f"✅ دخل للستوك{bl_txt}")
