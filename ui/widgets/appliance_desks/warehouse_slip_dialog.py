@@ -293,14 +293,30 @@ class WarehouseSlipDialog(QDialog):
         self.cmb_product.lineEdit().clear()
 
     def _add_draft_item(self) -> None:
+        import re as _re
         typed = self.cmb_product.currentText().strip()
         if not typed:
             return
         prod = self._catalog_map.get(typed)
         if prod is None:
-            idx = self.cmb_product.findText(typed, Qt.MatchFixedString)
-            if idx >= 0:
+            idx = self.cmb_product.currentIndex()
+            if idx >= 0 and self.cmb_product.itemText(idx).strip() == typed:
                 prod = self.cmb_product.itemData(idx)
+        if prod is None:
+            # Try exact case-insensitive match or [REF] bracket code match
+            low = typed.lower()
+            m_ref = _re.search(r"\[([^\]]+)\]", typed)
+            ref_tok = m_ref.group(1).strip().lower() if m_ref else ""
+            for disp, p in self._catalog_map.items():
+                if disp.lower() == low or str(p.get("Product_Name") or "").strip().lower() == low:
+                    prod = p
+                    break
+                if ref_tok and (
+                    str(p.get("Manuf_Cat_No") or "").strip().lower() == ref_tok
+                    or str(p.get("Barcode") or "").strip().lower() == ref_tok
+                ):
+                    prod = p
+                    break
         qty = int(self.spn_qty.value())
         if isinstance(prod, dict):
             self._draft_items.append({
@@ -309,7 +325,14 @@ class WarehouseSlipDialog(QDialog):
                 "qty": qty,
             })
         else:
-            self._draft_items.append({"product_id": None, "name": typed, "qty": qty})
+            QMessageBox.warning(
+                self,
+                "منتج غير معروف في الستوك",
+                f"المنتج «{typed}» غير مطابق لأي منتج في قاعدة الستوك.\n"
+                "اختر المنتج الصحيح من القائمة المنسدلة حتى يمكن تأكيد دخوله للستوك لاحقاً.",
+            )
+            self.cmb_product.setFocus()
+            return
         self.cmb_product.setCurrentIndex(-1)
         self.cmb_product.lineEdit().clear()
         self.spn_qty.setValue(1)

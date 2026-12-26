@@ -15,8 +15,10 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -35,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from database.warehouse_slip_manager import (
     confirm_slip_entry_to_stock,
+    list_catalog_products,
     list_slips,
     update_slip_status,
 )
@@ -244,12 +247,30 @@ class WarehouseEntryDialog(QDialog):
         )
         items = s.get("items") or []
         self._item_controls = []
+        catalog = list_catalog_products(self.db)
+        import re as _re
         self.tbl_items.setRowCount(len(items))
         for i, it in enumerate(items):
-            has_pid = bool(it.get("product_id"))
-            chk = QCheckBox("✅ وصل" if has_pid else "غير مرتبط")
+            nm = str(it.get("name") or "")
+            pid = it.get("product_id")
+            # Auto-match by [REF] bracket code when product_id was left empty on older slips
+            if not pid:
+                m_ref = _re.search(r"\[([^\]]+)\]", nm)
+                ref_tok = m_ref.group(1).strip().lower() if m_ref else ""
+                if ref_tok:
+                    for cp in catalog:
+                        if (
+                            str(cp.get("Manuf_Cat_No") or "").strip().lower() == ref_tok
+                            or str(cp.get("Barcode") or "").strip().lower() == ref_tok
+                        ):
+                            pid = int(cp["Product_ID"])
+                            nm = str(cp["Product_Name"])
+                            break
+
+            has_pid = bool(pid)
+            chk = QCheckBox("✅ وصل" if has_pid else "اختر منتجاً")
             chk.setChecked(has_pid)
-            chk.setEnabled(has_pid)
+            chk.setEnabled(True)
             chk.setCursor(Qt.PointingHandCursor)
             cw = QWidget()
             cl = QHBoxLayout(cw)
@@ -258,11 +279,24 @@ class WarehouseEntryDialog(QDialog):
             cl.addWidget(chk)
             self.tbl_items.setCellWidget(i, 0, cw)
 
-            nm = str(it.get("name") or "")
-            if not has_pid:
-                nm += "  (غير مرتبط بالكتالوج)"
             it_nm = QTableWidgetItem(nm)
-            self.tbl_items.setItem(i, 1, it_nm)
+            cmb_link = None
+            if not it.get("product_id"):
+                cmb_link = QComboBox()
+                cmb_link.setMinimumHeight(30)
+                cmb_link.addItem("— اختر المنتج المطابق من الستوك —", None)
+                sel_idx = 0
+                for ci, cp in enumerate(catalog, 1):
+                    c_name = str(cp.get("Product_Name") or "")
+                    c_ref = str(cp.get("Manuf_Cat_No") or cp.get("Barcode") or "").strip()
+                    cmb_link.addItem(f"{c_name} [{c_ref}]" if c_ref else c_name, int(cp["Product_ID"]))
+                    if pid and int(cp["Product_ID"]) == int(pid):
+                        sel_idx = ci
+                cmb_link.setCurrentIndex(sel_idx)
+                self.tbl_items.setItem(i, 1, it_nm)
+                self.tbl_items.setCellWidget(i, 1, cmb_link)
+            else:
+                self.tbl_items.setItem(i, 1, it_nm)
 
             req_q = int(it.get("qty") or 1)
             iq = QTableWidgetItem(str(req_q))
@@ -276,12 +310,7 @@ class WarehouseEntryDialog(QDialog):
             spn.setAlignment(Qt.AlignCenter)
             self.tbl_items.setCellWidget(i, 3, spn)
 
-            def _apply_recv_style(checked: bool, _chk=chk, _cw=cw, _spn=spn, _nm=it_nm, _iq=iq, _hp=has_pid) -> None:
-                if not _hp:
-                    _cw.setStyleSheet("background:#F1F5F9;")
-                    _chk.setStyleSheet("QCheckBox { color:#64748B; font-weight:700; }")
-                    _spn.setStyleSheet("QSpinBox { background:#F1F5F9; color:#94A3B8; border:1px solid #CBD5E1; border-radius:6px; }")
-                    return
+            def _apply_recv_style(checked: bool, _chk=chk, _cw=cw, _spn=spn, _nm=it_nm, _iq=iq) -> None:
                 if checked:
                     _chk.setText("✅ وصل")
                     _cw.setStyleSheet("background:#BBF7D0; border-right:3px solid #059669;")
@@ -302,16 +331,26 @@ class WarehouseEntryDialog(QDialog):
                     _nm.setData(Qt.BackgroundRole, QColor("#FFFBEB"))
                     _iq.setData(Qt.BackgroundRole, QColor("#FFFBEB"))
 
-            from PySide6.QtGui import QColor
             _apply_recv_style(has_pid)
             chk.toggled.connect(lambda ch, s=spn, fn=_apply_recv_style: (s.setEnabled(ch), fn(ch)))
-
-            self._item_controls.append({
+            ctrl = {
                 "chk": chk,
                 "spn": spn,
-                "product_id": it.get("product_id"),
-                "name": it.get("name"),
-            })
+                "cmb": cmb_link,
+                "product_id": pid,
+                "name": nm,
+            }
+            if cmb_link is not None:
+                def _on_link_changed(_idx, c=ctrl, _s=spn, _chk=chk, _rq=req_q) -> None:
+                    new_pid = c["cmb"].currentData()
+                    c["product_id"] = int(new_pid) if new_pid else None
+                    c["name"] = c["cmb"].currentText()
+                    if new_pid and _s.value() == 0:
+                        _s.setValue(_rq)
+                        _chk.setChecked(True)
+                cmb_link.currentIndexChanged.connect(_on_link_changed)
+
+            self._item_controls.append(ctrl)
 
         self.btn_confirm.setEnabled(True)
         self.btn_cancel_slip.setEnabled(True)
