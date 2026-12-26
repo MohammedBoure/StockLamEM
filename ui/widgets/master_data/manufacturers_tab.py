@@ -133,12 +133,17 @@ class ManufacturersTab(QWidget):
             self.table.setSortingEnabled(False)
             
             data = self.manager.get_manufacturer_usage_stats()
-            search_txt = self.search_input.text().lower()
-            
+            search_txt = self.search_input.text().strip()
+            from database.name_search_utils import matches_bilingual_query
+
             self.table.setRowCount(0)
             for item in data:
-                # فلترة البحث
-                if search_txt and search_txt not in str(item.get('Manuf_Name', '')).lower():
+                # فلترة البحث (عربي ⇄ فرنسي)
+                if search_txt and not matches_bilingual_query(
+                    search_txt,
+                    item.get('Manuf_Name', ''),
+                    item.get('Country_Of_Origin', ''),
+                ):
                     continue
 
                 row = self.table.rowCount()

@@ -144,12 +144,16 @@ class ProductFamiliesTab(QWidget):
             
             # جلب البيانات من المدير
             families = self.manager.families.get_all_families()
-            search_txt = self.search_input.text().lower()
-            
+            search_txt = self.search_input.text().strip()
+            from database.name_search_utils import matches_bilingual_query
+
             self.table.setRowCount(0)
             for item in families:
-                # فلترة البحث
-                if search_txt and search_txt not in str(item.get('Family_Name', '')).lower():
+                # فلترة البحث (عربي ⇄ فرنسي)
+                if search_txt and not matches_bilingual_query(
+                    search_txt,
+                    item.get('Family_Name', ''),
+                ):
                     continue
 
                 row = self.table.rowCount()

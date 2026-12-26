@@ -319,12 +319,13 @@ class TransportersTab(QWidget):
         self._apply_filter()
 
     def _apply_filter(self):
-        q = self.search_input.text().strip().lower()
+        q = self.search_input.text().strip()
+        from database.name_search_utils import matches_bilingual_query
         filtered = [
             r for r in self._rows
-            if not q or any(
-                q in str(r.get(k) or "").lower()
-                for k in ("Full_Name", "Phone", "Vehicle_Type", "Vehicle_Plate", "ID_Card_Number", "Zone_Area", "Notes")
+            if not q or matches_bilingual_query(
+                q,
+                *(r.get(k) or "" for k in ("Full_Name", "Phone", "Vehicle_Type", "Vehicle_Plate", "ID_Card_Number", "Zone_Area", "Notes")),
             )
         ]
         self.table.setRowCount(0)
