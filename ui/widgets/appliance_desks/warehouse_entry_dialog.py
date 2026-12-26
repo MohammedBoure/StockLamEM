@@ -147,6 +147,38 @@ class WarehouseEntryDialog(QDialog):
         rh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         rl.addWidget(self.tbl_items, 1)
 
+        # Extra item row (when warehouse sends an extra product not on original slip)
+        extra_row = QHBoxLayout()
+        extra_row.setSpacing(6)
+        lbl_ext = QLabel("➕ منتج إضافي وصل:")
+        lbl_ext.setStyleSheet("font-size:11.5px; font-weight:800; color:#0369A1; border:none;")
+        extra_row.addWidget(lbl_ext)
+        self.cmb_extra_prod = QComboBox()
+        self.cmb_extra_prod.setEditable(True)
+        self.cmb_extra_prod.setInsertPolicy(QComboBox.NoInsert)
+        self.cmb_extra_prod.setMinimumWidth(260)
+        self.cmb_extra_prod.lineEdit().setPlaceholderText("اختر منتجاً إضافياً وصل مع البون...")
+        extra_row.addWidget(self.cmb_extra_prod, 1)
+        self.spn_extra_qty = QSpinBox()
+        self.spn_extra_qty.setRange(1, 999)
+        self.spn_extra_qty.setValue(1)
+        self.spn_extra_qty.setMinimumWidth(65)
+        extra_row.addWidget(self.spn_extra_qty)
+        self.btn_add_extra = QPushButton("➕ إضافة")
+        self.btn_add_extra.setCursor(Qt.PointingHandCursor)
+        self.btn_add_extra.setFixedHeight(32)
+        self.btn_add_extra.setEnabled(False)
+        self.btn_add_extra.setStyleSheet(
+            "QPushButton { background:#0284C7; color:#FFFFFF; border:none; border-radius:6px; "
+            "padding:0 12px; font-size:11.5px; font-weight:800; }"
+            "QPushButton:hover { background:#0369A1; }"
+            "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
+        )
+        self.btn_add_extra.clicked.connect(self._on_add_extra_item)
+        extra_row.addWidget(self.btn_add_extra)
+        rl.addLayout(extra_row)
+        self._load_extra_catalog()
+
         bl_row = QHBoxLayout()
         bl_row.setSpacing(8)
         bl_lbl = QLabel("رقم بون المخزن (N° BL) *إجباري:")
@@ -222,6 +254,8 @@ class WarehouseEntryDialog(QDialog):
         self.txt_bl_ref.clear()
         self.btn_confirm.setEnabled(False)
         self.btn_cancel_slip.setEnabled(False)
+        if hasattr(self, "btn_add_extra"):
+            self.btn_add_extra.setEnabled(False)
         if self._slips:
             target_row = 0
             if self._initial_slip_id:
@@ -233,6 +267,129 @@ class WarehouseEntryDialog(QDialog):
             self.tbl_slips.selectRow(target_row)
         else:
             self.lbl_sel_info.setText("✅ لا توجد وصولات منتظرة حالياً.")
+
+    def _load_extra_catalog(self) -> None:
+        self._catalog_cache = list_catalog_products(self.db)
+        self._extra_catalog_map: Dict[str, Dict[str, Any]] = {}
+        self.cmb_extra_prod.clear()
+        for cp in self._catalog_cache:
+            c_name = str(cp.get("Product_Name") or "")
+            c_ref = str(cp.get("Manuf_Cat_No") or cp.get("Barcode") or "").strip()
+            disp = f"{c_name} [{c_ref}]" if c_ref else c_name
+            self._extra_catalog_map[disp] = cp
+            self.cmb_extra_prod.addItem(disp, cp)
+        comp = self.cmb_extra_prod.completer()
+        if comp:
+            comp.setCaseSensitivity(Qt.CaseInsensitive)
+            comp.setFilterMode(Qt.MatchContains)
+        self.cmb_extra_prod.setCurrentIndex(-1)
+        self.cmb_extra_prod.lineEdit().clear()
+
+    def _append_item_row(
+        self,
+        *,
+        product_id: Optional[int],
+        name: str,
+        req_qty: int,
+        is_extra: bool = False,
+    ) -> None:
+        i = self.tbl_items.rowCount()
+        self.tbl_items.insertRow(i)
+        has_pid = bool(product_id)
+
+        chk = QCheckBox("✅ وصل" if has_pid else "غير مرتبط")
+        chk.setChecked(has_pid)
+        chk.setEnabled(has_pid)
+        chk.setCursor(Qt.PointingHandCursor)
+        cw = QWidget()
+        cl = QHBoxLayout(cw)
+        cl.setContentsMargins(6, 2, 6, 2)
+        cl.setAlignment(Qt.AlignCenter)
+        cl.addWidget(chk)
+        self.tbl_items.setCellWidget(i, 0, cw)
+
+        disp_name = f"🆕 [إضافي] {name}" if is_extra else name
+        it_nm = QTableWidgetItem(disp_name)
+        it_nm.setFlags(it_nm.flags() & ~Qt.ItemIsEditable)
+        self.tbl_items.setItem(i, 1, it_nm)
+
+        req_txt = "—" if is_extra else str(req_qty)
+        iq = QTableWidgetItem(req_txt)
+        iq.setTextAlignment(Qt.AlignCenter)
+        self.tbl_items.setItem(i, 2, iq)
+
+        spn = QSpinBox()
+        spn.setRange(0, 999)
+        spn.setValue(req_qty if has_pid else 0)
+        spn.setEnabled(has_pid)
+        spn.setAlignment(Qt.AlignCenter)
+        self.tbl_items.setCellWidget(i, 3, spn)
+
+        def _apply_recv_style(checked: bool, _chk=chk, _cw=cw, _spn=spn, _nm=it_nm, _iq=iq, _hp=has_pid, _ex=is_extra) -> None:
+            if not _hp:
+                _cw.setStyleSheet("background:#F1F5F9;")
+                _chk.setStyleSheet("QCheckBox { color:#64748B; font-weight:700; }")
+                _spn.setStyleSheet("QSpinBox { background:#F1F5F9; color:#94A3B8; border:1px solid #CBD5E1; border-radius:6px; }")
+                return
+            if checked:
+                _chk.setText("✅ وصل")
+                bg_main = "#E0F2FE" if _ex else "#ECFDF5"
+                bg_cell = "#BAE6FD" if _ex else "#BBF7D0"
+                br_col = "#0284C7" if _ex else "#059669"
+                fg_col = "#0C4A6E" if _ex else "#064E3B"
+                _cw.setStyleSheet(f"background:{bg_cell}; border-right:3px solid {br_col};")
+                _chk.setStyleSheet(f"QCheckBox {{ color:{fg_col}; font-weight:800; font-size:11.5px; }}")
+                _spn.setStyleSheet(
+                    f"QSpinBox {{ background:{bg_main}; color:{fg_col}; border:2px solid {br_col}; "
+                    "border-radius:6px; font-weight:900; font-size:13px; }"
+                )
+                _nm.setData(Qt.BackgroundRole, QColor(bg_main))
+                _iq.setData(Qt.BackgroundRole, QColor(bg_main))
+            else:
+                _chk.setText("⏳ لم يصل")
+                _cw.setStyleSheet("background:#FEF3C7; border-right:3px solid #D97706;")
+                _chk.setStyleSheet("QCheckBox { color:#92400E; font-weight:800; font-size:11.5px; }")
+                _spn.setStyleSheet(
+                    "QSpinBox { background:#F8FAFC; color:#94A3B8; border:1px solid #CBD5E1; border-radius:6px; }"
+                )
+                _nm.setData(Qt.BackgroundRole, QColor("#FFFBEB"))
+                _iq.setData(Qt.BackgroundRole, QColor("#FFFBEB"))
+
+        _apply_recv_style(has_pid)
+        chk.toggled.connect(lambda ch, s=spn, fn=_apply_recv_style: (s.setEnabled(ch), fn(ch)))
+        self._item_controls.append({
+            "chk": chk,
+            "spn": spn,
+            "product_id": int(product_id) if product_id else None,
+            "name": name,
+        })
+
+    def _on_add_extra_item(self) -> None:
+        if not self._selected_slip:
+            return
+        typed = self.cmb_extra_prod.currentText().strip()
+        if not typed:
+            return
+        prod = self._extra_catalog_map.get(typed)
+        if prod is None:
+            low = typed.lower()
+            for disp, cp in self._extra_catalog_map.items():
+                if disp.lower() == low or str(cp.get("Product_Name") or "").strip().lower() == low:
+                    prod = cp
+                    break
+        if not isinstance(prod, dict):
+            QMessageBox.warning(self, "تنبيه", "اختر منتجاً موجوداً من القائمة المنسدلة.")
+            self.cmb_extra_prod.setFocus()
+            return
+        self._append_item_row(
+            product_id=int(prod["Product_ID"]),
+            name=str(prod["Product_Name"]),
+            req_qty=int(self.spn_extra_qty.value()),
+            is_extra=True,
+        )
+        self.cmb_extra_prod.setCurrentIndex(-1)
+        self.cmb_extra_prod.lineEdit().clear()
+        self.spn_extra_qty.setValue(1)
 
     def _on_slip_selected(self) -> None:
         row = self.tbl_slips.currentRow()
@@ -247,13 +404,12 @@ class WarehouseEntryDialog(QDialog):
         )
         items = s.get("items") or []
         self._item_controls = []
-        catalog = list_catalog_products(self.db)
+        self.tbl_items.setRowCount(0)
+        catalog = getattr(self, "_catalog_cache", None) or list_catalog_products(self.db)
         import re as _re
-        self.tbl_items.setRowCount(len(items))
-        for i, it in enumerate(items):
+        for it in items:
             nm = str(it.get("name") or "")
             pid = it.get("product_id")
-            # Auto-match by [REF] bracket code when product_id was left empty on older slips
             if not pid:
                 m_ref = _re.search(r"\[([^\]]+)\]", nm)
                 ref_tok = m_ref.group(1).strip().lower() if m_ref else ""
@@ -266,94 +422,17 @@ class WarehouseEntryDialog(QDialog):
                             pid = int(cp["Product_ID"])
                             nm = str(cp["Product_Name"])
                             break
-
-            has_pid = bool(pid)
-            chk = QCheckBox("✅ وصل" if has_pid else "اختر منتجاً")
-            chk.setChecked(has_pid)
-            chk.setEnabled(True)
-            chk.setCursor(Qt.PointingHandCursor)
-            cw = QWidget()
-            cl = QHBoxLayout(cw)
-            cl.setContentsMargins(6, 2, 6, 2)
-            cl.setAlignment(Qt.AlignCenter)
-            cl.addWidget(chk)
-            self.tbl_items.setCellWidget(i, 0, cw)
-
-            it_nm = QTableWidgetItem(nm)
-            cmb_link = None
-            if not it.get("product_id"):
-                cmb_link = QComboBox()
-                cmb_link.setMinimumHeight(30)
-                cmb_link.addItem("— اختر المنتج المطابق من الستوك —", None)
-                sel_idx = 0
-                for ci, cp in enumerate(catalog, 1):
-                    c_name = str(cp.get("Product_Name") or "")
-                    c_ref = str(cp.get("Manuf_Cat_No") or cp.get("Barcode") or "").strip()
-                    cmb_link.addItem(f"{c_name} [{c_ref}]" if c_ref else c_name, int(cp["Product_ID"]))
-                    if pid and int(cp["Product_ID"]) == int(pid):
-                        sel_idx = ci
-                cmb_link.setCurrentIndex(sel_idx)
-                self.tbl_items.setItem(i, 1, it_nm)
-                self.tbl_items.setCellWidget(i, 1, cmb_link)
-            else:
-                self.tbl_items.setItem(i, 1, it_nm)
-
-            req_q = int(it.get("qty") or 1)
-            iq = QTableWidgetItem(str(req_q))
-            iq.setTextAlignment(Qt.AlignCenter)
-            self.tbl_items.setItem(i, 2, iq)
-
-            spn = QSpinBox()
-            spn.setRange(0, 999)
-            spn.setValue(req_q if has_pid else 0)
-            spn.setEnabled(has_pid)
-            spn.setAlignment(Qt.AlignCenter)
-            self.tbl_items.setCellWidget(i, 3, spn)
-
-            def _apply_recv_style(checked: bool, _chk=chk, _cw=cw, _spn=spn, _nm=it_nm, _iq=iq) -> None:
-                if checked:
-                    _chk.setText("✅ وصل")
-                    _cw.setStyleSheet("background:#BBF7D0; border-right:3px solid #059669;")
-                    _chk.setStyleSheet("QCheckBox { color:#064E3B; font-weight:800; font-size:11.5px; }")
-                    _spn.setStyleSheet(
-                        "QSpinBox { background:#ECFDF5; color:#065F46; border:2px solid #10B981; "
-                        "border-radius:6px; font-weight:900; font-size:13px; }"
-                    )
-                    _nm.setData(Qt.BackgroundRole, QColor("#ECFDF5"))
-                    _iq.setData(Qt.BackgroundRole, QColor("#ECFDF5"))
-                else:
-                    _chk.setText("⏳ لم يصل")
-                    _cw.setStyleSheet("background:#FEF3C7; border-right:3px solid #D97706;")
-                    _chk.setStyleSheet("QCheckBox { color:#92400E; font-weight:800; font-size:11.5px; }")
-                    _spn.setStyleSheet(
-                        "QSpinBox { background:#F8FAFC; color:#94A3B8; border:1px solid #CBD5E1; border-radius:6px; }"
-                    )
-                    _nm.setData(Qt.BackgroundRole, QColor("#FFFBEB"))
-                    _iq.setData(Qt.BackgroundRole, QColor("#FFFBEB"))
-
-            _apply_recv_style(has_pid)
-            chk.toggled.connect(lambda ch, s=spn, fn=_apply_recv_style: (s.setEnabled(ch), fn(ch)))
-            ctrl = {
-                "chk": chk,
-                "spn": spn,
-                "cmb": cmb_link,
-                "product_id": pid,
-                "name": nm,
-            }
-            if cmb_link is not None:
-                def _on_link_changed(_idx, c=ctrl, _s=spn, _chk=chk, _rq=req_q) -> None:
-                    new_pid = c["cmb"].currentData()
-                    c["product_id"] = int(new_pid) if new_pid else None
-                    c["name"] = c["cmb"].currentText()
-                    if new_pid and _s.value() == 0:
-                        _s.setValue(_rq)
-                        _chk.setChecked(True)
-                cmb_link.currentIndexChanged.connect(_on_link_changed)
-
-            self._item_controls.append(ctrl)
+            self._append_item_row(
+                product_id=int(pid) if pid else None,
+                name=nm,
+                req_qty=int(it.get("qty") or 1),
+                is_extra=False,
+            )
 
         self.btn_confirm.setEnabled(True)
         self.btn_cancel_slip.setEnabled(True)
+        if hasattr(self, "btn_add_extra"):
+            self.btn_add_extra.setEnabled(True)
 
     def _on_confirm_entry(self) -> None:
         if not self._selected_slip:
