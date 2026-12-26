@@ -19,6 +19,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QFont, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -187,6 +188,22 @@ class RoutePlannerDialog(QDialog):
         self.lbl_summary.setVisible(False)
         root.addWidget(self.lbl_summary)
 
+        # Live banner showing pending Warehouse Pickup Slips (DEM-...) inside Route Planner
+        self.be_slips_banner = QFrame()
+        self.be_slips_banner.setVisible(False)
+        self.be_slips_banner.setStyleSheet(
+            "QFrame { background:#ECFDF5; border:1.5px solid #10B981; border-radius:9px; }"
+            "QLabel { border:none; background:transparent; color:#064E3B; }"
+        )
+        bsl = QVBoxLayout(self.be_slips_banner)
+        bsl.setContentsMargins(12, 8, 12, 8)
+        bsl.setSpacing(4)
+        self.lbl_be_slips_banner = QLabel("")
+        self.lbl_be_slips_banner.setWordWrap(True)
+        self.lbl_be_slips_banner.setStyleSheet("font-size:12px; font-weight:800; color:#064E3B;")
+        bsl.addWidget(self.lbl_be_slips_banner)
+        root.addWidget(self.be_slips_banner)
+
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -281,9 +298,33 @@ class RoutePlannerDialog(QDialog):
         uid = getattr(self.data_manager, "current_user_id", None)
         dlg = WarehouseSlipDialog(parent=self, data_manager=self.data_manager, user_id=uid)
         dlg.exec()
+        self._rebuild_routes()
 
     def _rebuild_routes(self) -> None:
         self._clear_cards()
+        self._pending_be_slips: List[Dict[str, Any]] = []
+        try:
+            from database.warehouse_slip_manager import list_slips
+            db_obj = getattr(self.data_manager, "db", None)
+            self._pending_be_slips = list_slips(limit=30, only_pending=True, db=db_obj)
+        except Exception:
+            self._pending_be_slips = []
+        if hasattr(self, "be_slips_banner"):
+            if self._pending_be_slips:
+                parts = []
+                for sl in self._pending_be_slips:
+                    urg = f"🚨 مستعجل ({int(sl.get('Driver_Fee_DA') or 0)} DA) — " if int(sl.get("Is_Urgent") or 0) else ""
+                    its = " ، ".join(f"{it.get('name')} ×{it.get('qty')}" for it in (sl.get("items") or []))
+                    parts.append(
+                        f"• {urg}{sl.get('Slip_Ref')}  |  {sl.get('Source_Short')}  |  "
+                        f"🛡️ {sl.get('Driver_Name') or '—'}  |  {its}"
+                    )
+                self.lbl_be_slips_banner.setText(
+                    f"📥 وصولات جلب سلعة منتظرة من المخزن ({len(self._pending_be_slips)}):\n" + "\n".join(parts)
+                )
+                self.be_slips_banner.setVisible(True)
+            else:
+                self.be_slips_banner.setVisible(False)
         cap = float(self.cmb_cap.currentData() or DEFAULT_HARBIN_CAPACITY_PTS)
         max_drv = int(self.cmb_drivers.currentData() or DEFAULT_DRIVER_COUNT)
         enriched = self._filter_orders_by_period(self._enrich_paid_amounts())
@@ -765,6 +806,25 @@ class RoutePlannerDialog(QDialog):
             lambda _=False, r=route, c=cmb_tr: self._assign_route_driver(r, c)
         )
         bot.addWidget(btn_assign)
+        # Optional attachment of pending Warehouse Pickup Slips (DEM-...) to this route
+        if getattr(self, "_pending_be_slips", None):
+            n_sl = len(self._pending_be_slips)
+            chk_be = QCheckBox(
+                f"📥 إرفاق وصولات جلب المخزون المنتظرة ({n_sl}) مع هذه الجولة (تظهر في WhatsApp وورقة الطريق PDF)"
+            )
+            chk_be.setCursor(Qt.PointingHandCursor)
+            chk_be.setStyleSheet(
+                "QCheckBox { background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
+                "border-radius:6px; padding:5px 8px; font-size:11.5px; font-weight:700; }"
+                "QCheckBox:checked { background:#BBF7D0; border:1.5px solid #059669; }"
+            )
+            chk_be.toggled.connect(
+                lambda checked, r=route: r.__setitem__(
+                    "_attached_be_slips", list(self._pending_be_slips) if checked else []
+                )
+            )
+            bot_wrap.addWidget(chk_be)
+
         bot_wrap.addLayout(bot)
         lay.addLayout(bot_wrap)
 
@@ -877,6 +937,15 @@ class RoutePlannerDialog(QDialog):
             lines.append(f"   👤 {cli}" + (f" • ☎ {tel}" if tel else ""))
             lines.append(f"   💳 {pay_s}")
 
+        attached_be = route.get("_attached_be_slips") or []
+        if attached_be:
+            lines.append("──────────────")
+            lines.append("📥 *وصولات جلب من المخزن (BE):*")
+            for sl in attached_be:
+                urg = f" 🚨 مستعجل ({int(sl.get('Driver_Fee_DA') or 0)} DA)" if int(sl.get("Is_Urgent") or 0) else ""
+                its = " ، ".join(f"{it.get('name')} ×{it.get('qty')}" for it in (sl.get("items") or []))
+                lines.append(f"• {sl.get('Slip_Ref')} — {sl.get('Source_Short')}{urg}: {its}")
+
         msg = "\n".join(lines)
         QApplication.clipboard().setText(msg)
 
@@ -951,6 +1020,32 @@ class RoutePlannerDialog(QDialog):
                 f"<td>{addr}</td>"
                 f"<td>{prods_txt}</td>"
                 f"<td align='center'>{pay_txt}</td>"
+                f"</tr>"
+            )
+
+        for sl in (route.get("_attached_be_slips") or []):
+            sref = _html.escape(str(sl.get("Slip_Ref") or ""))
+            src = _html.escape(str(sl.get("Source_Short") or ""))
+            drv_n = _html.escape(str(sl.get("Driver_Name") or "—"))
+            is_u = bool(int(sl.get("Is_Urgent") or 0))
+            fee = int(sl.get("Driver_Fee_DA") or 0)
+            its = "<br/>".join(
+                f"{_html.escape(str(it.get('name') or ''))} ×{int(it.get('qty') or 1)}"
+                for it in (sl.get("items") or [])
+            )
+            bg = "#FECACA" if is_u else "#BBF7D0"
+            pay_s = f"🚨 مستعجل ({fee} DA)" if is_u else "دخول مخزن (BE)"
+            rows_html.append(
+                f"<tr style='background:{bg};'>"
+                f"<td align='center'>☐</td>"
+                f"<td align='center'><b>📥 BE</b></td>"
+                f"<td align='center'>—</td>"
+                f"<td align='center'><b>{sref}</b></td>"
+                f"<td>{src}</td>"
+                f"<td>🛡️ {drv_n}</td>"
+                f"<td>{_html.escape(str(sl.get('Source_Address') or '—'))}</td>"
+                f"<td>{its}</td>"
+                f"<td align='center'><b>{pay_s}</b></td>"
                 f"</tr>"
             )
 
