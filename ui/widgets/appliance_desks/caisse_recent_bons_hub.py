@@ -2724,7 +2724,7 @@ class CaisseRecentBonsHub(QWidget):
                 else f"تم إلغاء إشعار الرفع للمحل للبون {order_no}."
             )
             QMessageBox.information(self, "إشعار المخزن (Monter au magasin)", msg)
-            self.load_recent_bons()
+            self.refresh_bons()
         except Exception as exc:
             QMessageBox.warning(self, "خطأ", str(exc))
 
