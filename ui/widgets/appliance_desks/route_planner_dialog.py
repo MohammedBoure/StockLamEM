@@ -817,15 +817,9 @@ class RoutePlannerDialog(QDialog):
 
     @staticmethod
     def _route_requires_approved_driver(route: Dict[str, Any]) -> bool:
-        """True if any order or attached stock pickup pulls from ETS_KENIOUA (مخزن بوشرقة)."""
-        for o in route.get("orders") or []:
-            srcs = [str(s).upper() for s in (o.get("_pickup_sources") or [])]
-            if "ETS_KENIOUA" in srcs:
-                return True
-        for pk in route.get("_attached_stock_pickups") or []:
-            if str(pk.get("Partner_Branch") or "").upper() == "ETS_KENIOUA":
-                return True
-        return False
+        """True ONLY when internal non-sale stock pickups (_attached_stock_pickups) are attached.
+        Normal customer orders may go with any driver."""
+        return bool(route.get("_attached_stock_pickups"))
 
     def _publish_route_to_driver_portal(self, route_idx: int, route: Dict[str, Any]) -> None:
         """Publish a route to the Driver Portal board (general info only until claimed)."""
@@ -843,8 +837,8 @@ class RoutePlannerDialog(QDialog):
         if self._route_requires_approved_driver(route):
             QMessageBox.warning(
                 self,
-                "🛡️ سائق معتمد فقط — مخزن بوشرقة",
-                "هذه الجولة تحتوي على سحب من مخزن بوشرقة (ETS كنيوة).\n"
+                "🛡️ سائق معتمد فقط — سحب المخزون",
+                "هذه الجولة تحتوي على مهمة سحب للمخزون (غير مبيع).\n"
                 "لا يمكن نشرها لجميع السائقين في البوابة العامة؛ يرجى تعيين سائق معتمد (🛡️) يدوياً.",
             )
             return
@@ -917,9 +911,9 @@ class RoutePlannerDialog(QDialog):
             if not int(drv_chk.get("Is_Warehouse_Approved") or 0):
                 QMessageBox.warning(
                     self,
-                    "🛡️ سائق غير معتمد لمخزن بوشرقة",
-                    f"لا يمكن إرسال هذه الجولة عبر WhatsApp للسائق «{drv_chk.get('Full_Name')}» لأنها تتضمن سحباً من مخزن بوشرقة (ETS كنيوة).\n"
-                    "اختر سائقاً معتمداً (🛡️) أولاً.",
+                    "🛡️ سائق غير معتمد لسحب المخزون",
+                    f"لا يمكن إرسال هذه الجولة عبر WhatsApp للسائق «{drv_chk.get('Full_Name')}» لأنها تتضمن مهمة سحب للمخزون.\n"
+                    "اختر سائقاً معتمداً (🛡️) أولاً، أو أزل مهام سحب المخزون من الجولة.",
                 )
                 return
 
@@ -1122,9 +1116,9 @@ class RoutePlannerDialog(QDialog):
         if self._route_requires_approved_driver(route) and not int(sel.get("Is_Warehouse_Approved") or 0):
             QMessageBox.warning(
                 self,
-                "🛡️ سائق غير معتمد لمخزن بوشرقة",
-                f"لا يمكن تعيين السائق «{tname}» لهذه الجولة لأنها تتضمن استلاماً من مخزن بوشرقة (ETS كنيوة).\n\n"
-                "يُسمح فقط بالسائقين المعتمدين (🛡️).\n"
+                "🛡️ سائق غير معتمد لسحب المخزون",
+                f"لا يمكن تعيين السائق «{tname}» لهذه الجولة لأنها تتضمن مهمة سحب للمخزون.\n\n"
+                "طلبيات الزبائن العادية يذهب بها أي سائق، أما سحب المخزون فيُسمح به للسائقين المعتمدين (🛡️) فقط.\n"
                 "لتفعيل اعتماده: Données de Base ← Transporteurs ← تعديل السائق ← «سائق معتمد لسحب المخزون».",
             )
             return
