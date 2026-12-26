@@ -2372,12 +2372,12 @@ class CashierDeskWidget(QWidget):
         self.btn_val_bon_c.setIcon(get_duotone_icon("payment_white", 24))
         self.btn_val_bon_c.setIconSize(QSize(24, 24))
         self.btn_val_bon_c.setMinimumWidth(0)
-        self.btn_val_bon_c.setMinimumHeight(68)
+        self.btn_val_bon_c.setMinimumHeight(54)
         self.btn_val_bon_c.setCursor(Qt.PointingHandCursor)
         self.btn_val_bon_c.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.btn_val_bon_c.setStyleSheet(
-            "QPushButton { background:#059669; color:#FFFFFF; border:none; min-height:68px; "
-            "font-size:16.5px; font-weight:900; padding:0 14px; border-radius:10px; }"
+            "QPushButton { background:#059669; color:#FFFFFF; border:none; min-height:54px; "
+            "font-size:14.5px; font-weight:900; padding:0 12px; border-radius:9px; }"
             "QPushButton:hover { background:#047857; }"
             "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
         )
@@ -2385,15 +2385,15 @@ class CashierDeskWidget(QWidget):
         val_slot_lay.addWidget(self.btn_val_bon_c)
 
         self.btn_val_credit = QPushButton()
-        self.btn_val_credit.setIcon(get_duotone_icon("shield_admin", 24))
-        self.btn_val_credit.setIconSize(QSize(24, 24))
+        self.btn_val_credit.setIcon(get_duotone_icon("shield_admin", 22))
+        self.btn_val_credit.setIconSize(QSize(22, 22))
         self.btn_val_credit.setMinimumWidth(0)
-        self.btn_val_credit.setMinimumHeight(68)
+        self.btn_val_credit.setMinimumHeight(54)
         self.btn_val_credit.setCursor(Qt.PointingHandCursor)
         self.btn_val_credit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.btn_val_credit.setStyleSheet(
-            "QPushButton { background:#D97706; color:#FFFFFF; border:none; min-height:68px; "
-            "font-size:16.5px; font-weight:900; padding:0 14px; border-radius:10px; }"
+            "QPushButton { background:#D97706; color:#FFFFFF; border:none; min-height:54px; "
+            "font-size:14.5px; font-weight:900; padding:0 12px; border-radius:9px; }"
             "QPushButton:hover { background:#B45309; }"
             "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
         )
@@ -2401,15 +2401,15 @@ class CashierDeskWidget(QWidget):
         val_slot_lay.addWidget(self.btn_val_credit)
 
         self.btn_val_livraison = QPushButton()
-        self.btn_val_livraison.setIcon(get_duotone_icon("truck_delivery_white", 24))
-        self.btn_val_livraison.setIconSize(QSize(24, 24))
+        self.btn_val_livraison.setIcon(get_duotone_icon("truck_delivery_white", 22))
+        self.btn_val_livraison.setIconSize(QSize(22, 22))
         self.btn_val_livraison.setMinimumWidth(0)
-        self.btn_val_livraison.setMinimumHeight(54)
+        self.btn_val_livraison.setMinimumHeight(46)
         self.btn_val_livraison.setCursor(Qt.PointingHandCursor)
         self.btn_val_livraison.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.btn_val_livraison.setStyleSheet(
-            "QPushButton { background:#2563EB; color:#FFFFFF; border:none; min-height:54px; "
-            "font-size:15.5px; font-weight:900; padding:0 14px; border-radius:10px; }"
+            "QPushButton { background:#2563EB; color:#FFFFFF; border:none; min-height:46px; "
+            "font-size:14px; font-weight:900; padding:0 12px; border-radius:9px; }"
             "QPushButton:hover { background:#1D4ED8; }"
             "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
         )
@@ -2417,14 +2417,14 @@ class CashierDeskWidget(QWidget):
         val_slot_lay.addWidget(self.btn_val_livraison)
 
         self.btn_val_livraison_cod_later = QPushButton()
-        self.btn_val_livraison_cod_later.setIcon(get_duotone_icon("truck_delivery", 22))
-        self.btn_val_livraison_cod_later.setIconSize(QSize(22, 22))
+        self.btn_val_livraison_cod_later.setIcon(get_duotone_icon("truck_delivery", 20))
+        self.btn_val_livraison_cod_later.setIconSize(QSize(20, 20))
         self.btn_val_livraison_cod_later.setMinimumWidth(0)
-        self.btn_val_livraison_cod_later.setFixedHeight(40)
+        self.btn_val_livraison_cod_later.setFixedHeight(36)
         self.btn_val_livraison_cod_later.setCursor(Qt.PointingHandCursor)
         self.btn_val_livraison_cod_later.setStyleSheet(
-            "QPushButton { background:#EEF2FF; color:#3730A3; border:2px solid #6366F1; min-height:40px; "
-            "font-size:14px; font-weight:800; padding:0 10px; border-radius:9px; }"
+            "QPushButton { background:#EEF2FF; color:#3730A3; border:2px solid #6366F1; min-height:36px; "
+            "font-size:13px; font-weight:800; padding:0 10px; border-radius:8px; }"
             "QPushButton:hover { background:#E0E7FF; }"
             "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
         )
@@ -2814,9 +2814,9 @@ class CashierDeskWidget(QWidget):
                 background-color: {CARD_BG};
                 color: {TEXT_BODY};
                 border: 1.5px solid {BORDER_CONTROL};
-                border-radius: 7px;
-                padding: 6px 10px;
-                font-size: 14px;
+                border-radius: 6px;
+                padding: 4px 8px;
+                font-size: 12.5px;
                 font-weight: 800;
             }}
             QFrame#CaisseBonModeStrip QPushButton:hover:!checked {{
@@ -2847,7 +2847,7 @@ class CashierDeskWidget(QWidget):
             m_btn = QPushButton()
             m_btn.setObjectName(f"BtnBonMode_{b_code}")
             m_btn.setCheckable(True)
-            m_btn.setFixedHeight(40)
+            m_btn.setFixedHeight(34)
             m_btn.setCursor(Qt.PointingHandCursor)
             m_btn.setProperty("bon_mode_code", b_code)
             self.bon_mode_group.addButton(m_btn)
@@ -2925,16 +2925,16 @@ class CashierDeskWidget(QWidget):
         self.chk_bring_up = QCheckBox()
         self.chk_bring_up.setObjectName("ChkCaisseBringUp")
         self.chk_bring_up.setCursor(Qt.PointingHandCursor)
-        self.chk_bring_up.setFixedHeight(46)
+        self.chk_bring_up.setFixedHeight(38)
         self.chk_bring_up.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.chk_bring_up.setStyleSheet(
             """
             QCheckBox#ChkCaisseBringUp {
                 background-color: #F5F3FF;
                 border: 2px solid #C4B5FD;
-                border-radius: 9px;
-                padding: 6px 12px;
-                font-size: 14.5px;
+                border-radius: 8px;
+                padding: 4px 10px;
+                font-size: 13px;
                 font-weight: 800;
                 color: #5B21B6;
             }
