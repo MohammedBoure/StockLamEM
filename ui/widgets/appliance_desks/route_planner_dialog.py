@@ -519,8 +519,16 @@ class RoutePlannerDialog(QDialog):
             else:
                 pay_line = "PC (خالص)"
             d_req = str(o.get("Delivery_Requested_At") or "").strip()[:16]
-            t_part = d_req[11:16] if len(d_req) >= 16 else ""
-            meta_txt = f"{pay_line}\nالنقل: {payer}" + (f" • {t_part}" if t_part else "")
+            if len(d_req) >= 16 and "-" in d_req[:10]:
+                # Format cleanly as "DD/MM HH:MM" so both DAY and TIME are always visible
+                dt_part = f"{d_req[8:10]}/{d_req[5:7]} {d_req[11:16]}"
+            elif len(d_req) >= 16:
+                dt_part = d_req
+            elif len(d_req) >= 10 and "-" in d_req[:10]:
+                dt_part = f"{d_req[8:10]}/{d_req[5:7]}"
+            else:
+                dt_part = ""
+            meta_txt = f"{pay_line}\nالنقل: {payer}" + (f"\n\u2066{dt_part}\u2069" if dt_part else "")
             it_meta = QTableWidgetItem(meta_txt)
             it_meta.setTextAlignment(Qt.AlignCenter)
             if has_cod_due:
