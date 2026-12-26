@@ -194,7 +194,7 @@ def test_appliance_workflow_desk_tab_removal(qapp, mock_data_manager_large):
         assert "Traçabilité" not in title and "Lots" not in title
     assert "Commandes" in tab_titles[0]
     assert "Caisse" in tab_titles[1]
-    assert "Sortie Magasin" in tab_titles[2]
+    assert "Gestion Magasin" in tab_titles[2]
 
     # When include_sav=True, 4 desks exist
     tab_widget_sav = ApplianceWorkflowTab(data_manager=mock_data_manager_large, include_sav=True)

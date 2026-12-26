@@ -67,7 +67,7 @@ def test_bureaux_workflow_and_desks_are_flat_and_concise(qapp):
     tab_titles = [workflow.desk_tabs.tabText(i) for i in range(workflow.desk_tabs.count())]
     assert any("1. Commandes" in t for t in tab_titles)
     assert any("2. Caisse" in t for t in tab_titles)
-    assert any("3. Sortie Magasin" in t for t in tab_titles)
+    assert any("3. Gestion Magasin" in t for t in tab_titles)
 
     caisse = CashierDeskWidget(data_manager=dm)
     assert caisse.lbl_selected_info.text() in ("Sélectionnez un bon.", "Aucun bon en attente dans la file.")

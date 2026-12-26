@@ -184,7 +184,7 @@ class ApplianceWorkflowTab(QWidget):
         self.desk_tabs.addTab(
             self.dispatch_desk,
             get_duotone_icon("barcode_scan", 18),
-            "3. Sortie Magasin",
+            "3. Gestion Magasin",
         )
         self.facilite_desk = FaciliteDeskWidget(
             data_manager=self.data_manager,
