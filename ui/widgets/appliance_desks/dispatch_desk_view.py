@@ -1047,8 +1047,10 @@ class DispatchDeskWidget(QWidget):
             self.table.insertRow(be_idx)
             is_urg = bool(int(slip.get("Is_Urgent") or 0))
             fee_da = int(slip.get("Driver_Fee_DA") or 0)
-            row_bg = QColor("#FEF2F2") if is_urg else QColor("#ECFDF5")
-            fg_main = QColor("#991B1B") if is_urg else QColor("#065F46")
+            row_bg_hex = "#FECACA" if is_urg else "#BBF7D0"
+            row_border_hex = "#DC2626" if is_urg else "#059669"
+            row_bg = QColor(row_bg_hex)
+            fg_main = QColor("#7F1D1D") if is_urg else QColor("#064E3B")
 
             sref = str(slip.get("Slip_Ref") or "")
             items = slip.get("items") or []
@@ -1056,36 +1058,40 @@ class DispatchDeskWidget(QWidget):
 
             cells = [
                 (sref, True, Qt.AlignCenter, fg_main),
-                ("📥 دخول BE", True, Qt.AlignCenter, QColor("#065F46")),
-                (f"من: {slip.get('Source_Short') or '—'}", True, Qt.AlignVCenter | Qt.AlignRight, QColor("#0F172A")),
-                (str(slip.get("Created_At") or "")[:16], False, Qt.AlignCenter, QColor("#334155")),
-                (f"{len(items)} أصناف • {tot_q} قطع", True, Qt.AlignCenter, QColor("#0F172A")),
-                (f"🚨 {fee_da} DA" if is_urg else "—", is_urg, Qt.AlignCenter, QColor("#DC2626") if is_urg else QColor("#64748B")),
-                ("🚨 دخول مستعجل للمخزن" if is_urg else "دخول للمخزن (BE)", is_urg, Qt.AlignCenter, QColor("#DC2626") if is_urg else QColor("#0F766E")),
-                (f"🛡️ {slip.get('Driver_Name') or '—'}", True, Qt.AlignCenter, QColor("#0F766E")),
-                ("⏳ ينتظر الاستلام", True, Qt.AlignCenter, QColor("#B45309")),
+                ("📥 دخول BE", True, Qt.AlignCenter, fg_main),
+                (f"من: {slip.get('Source_Short') or '—'}", True, Qt.AlignVCenter | Qt.AlignRight, fg_main),
+                (str(slip.get("Created_At") or "")[:16], True, Qt.AlignCenter, fg_main),
+                (f"{len(items)} أصناف • {tot_q} قطع", True, Qt.AlignCenter, fg_main),
+                (f"🚨 {fee_da} DA" if is_urg else "—", True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
+                ("🚨 دخول مستعجل للمخزن" if is_urg else "دخول للمخزن (BE)", True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
+                (f"🛡️ {slip.get('Driver_Name') or '—'}", True, Qt.AlignCenter, fg_main),
+                ("⏳ ينتظر الاستلام", True, Qt.AlignCenter, QColor("#92400E") if not is_urg else QColor("#991B1B")),
             ]
             for col_i, (txt, is_b, align, fg_c) in enumerate(cells):
                 it = QTableWidgetItem(txt)
                 it.setTextAlignment(align)
-                it.setBackground(row_bg)
+                it.setData(Qt.BackgroundRole, row_bg)
                 it.setForeground(fg_c)
                 if is_b:
                     it.setFont(bold_font)
                 self.table.setItem(be_idx, col_i, it)
 
             aw = QWidget()
-            aw.setStyleSheet(f"background: {'#FEF2F2' if is_urg else '#ECFDF5'};")
+            aw.setStyleSheet(
+                f"background-color: {row_bg_hex}; border-left: 4px solid {row_border_hex};"
+            )
             al = QHBoxLayout(aw)
-            al.setContentsMargins(6, 4, 6, 4)
+            al.setContentsMargins(8, 4, 8, 4)
             al.setSpacing(6)
             btn_in = QPushButton("✅ تأكيد الاستلام ← ستوك")
-            btn_in.setFixedHeight(34)
+            btn_in.setFixedHeight(36)
             btn_in.setCursor(Qt.PointingHandCursor)
+            btn_bg = "#B91C1C" if is_urg else "#047857"
+            btn_hv = "#991B1B" if is_urg else "#065F46"
             btn_in.setStyleSheet(
-                "QPushButton { background:#15803D; color:#FFFFFF; border:none; border-radius:6px; "
-                "padding:0 12px; font-size:11.5px; font-weight:800; }"
-                "QPushButton:hover { background:#166534; }"
+                f"QPushButton {{ background:{btn_bg}; color:#FFFFFF; border:none; border-radius:6px; "
+                "padding:0 14px; font-size:12px; font-weight:800; }"
+                f"QPushButton:hover {{ background:{btn_hv}; }}"
             )
             sid = int(slip.get("Slip_ID") or 0)
             btn_in.clicked.connect(lambda _=False, x=sid: self._open_entree_magasin(initial_slip_id=x))
