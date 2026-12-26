@@ -197,7 +197,20 @@ class RoutePlannerDialog(QDialog):
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll.setStyleSheet("QScrollArea { border:none; background:transparent; }")
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.scroll.setStyleSheet(
+            "QScrollArea { border:none; background:transparent; }"
+            "QScrollBar:vertical {"
+            "  background: #E2E8F0; width: 14px; margin: 2px 0 2px 0; border-radius: 7px;"
+            "}"
+            "QScrollBar::handle:vertical {"
+            "  background: #0F766E; min-height: 48px; border-radius: 7px;"
+            "}"
+            "QScrollBar::handle:vertical:hover { background: #115E59; }"
+            "QScrollBar::handle:vertical:pressed { background: #134E4A; }"
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }"
+            "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
+        )
         self.cards_host = QWidget()
         self.cards_host.setStyleSheet("background:transparent;")
         self.cards_lay = QVBoxLayout(self.cards_host)
