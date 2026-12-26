@@ -2164,6 +2164,36 @@ class CashierDeskWidget(QWidget):
         )
         self.chk_caisse_urgent.toggled.connect(self._on_caisse_urgent_toggled)
         sel_layout.addWidget(self.chk_caisse_urgent)
+
+        # Quick 1-click fulfillment source selector (TAHER / JIJEL / BOUCHERGA)
+        self.caisse_source_bar = QFrame()
+        self.caisse_source_bar.setObjectName("CaisseSourceBar")
+        self.caisse_source_bar.setVisible(False)
+        self.caisse_source_bar.setStyleSheet("QFrame#CaisseSourceBar { background: transparent; border: none; }")
+        src_row = QHBoxLayout(self.caisse_source_bar)
+        src_row.setContentsMargins(0, 2, 0, 0)
+        src_row.setSpacing(5)
+        lbl_src = QLabel("المصدر:")
+        lbl_src.setStyleSheet(f"font-size: 11px; font-weight: 800; color: {TEXT_MUTED};")
+        src_row.addWidget(lbl_src)
+        self._caisse_source_btns: Dict[str, QPushButton] = {}
+        for _code, _label in (
+            ("TAHER", "🏪 الطاهير"),
+            ("JIJEL_CASINO", "📍 جيجل"),
+            ("ETS_KENIOUA", "🏭 بوشرقة"),
+        ):
+            _btn = QPushButton(_label)
+            _btn.setCursor(Qt.PointingHandCursor)
+            _btn.setFixedHeight(26)
+            _btn.clicked.connect(lambda _chk=False, c=_code: self._on_caisse_quick_source_clicked(c))
+            self._caisse_source_btns[_code] = _btn
+            src_row.addWidget(_btn)
+        self.lbl_caisse_source_state = QLabel("")
+        self.lbl_caisse_source_state.setStyleSheet("font-size: 10.5px; font-weight: 700; color: #B45309;")
+        self.lbl_caisse_source_state.setVisible(False)
+        src_row.addWidget(self.lbl_caisse_source_state)
+        src_row.addStretch()
+        sel_layout.addWidget(self.caisse_source_bar)
         r_layout.addWidget(self.selected_card)
 
         # 2c. Customer Wallet Strip (Calm Minimalist Card)
@@ -3289,6 +3319,8 @@ class CashierDeskWidget(QWidget):
                 self.chk_caisse_urgent.setChecked(False)
                 self.chk_caisse_urgent.setVisible(False)
                 self._syncing_urgent_chk = False
+            if hasattr(self, "caisse_source_bar"):
+                self.caisse_source_bar.setVisible(False)
             if hasattr(self, "txt_cash_received"):
                 self.txt_cash_received.blockSignals(True)
                 self.txt_cash_received.setText("0")
@@ -3522,6 +3554,8 @@ class CashierDeskWidget(QWidget):
                 self.chk_caisse_urgent.setChecked(False)
                 self.chk_caisse_urgent.setVisible(False)
                 self._syncing_urgent_chk = False
+            if hasattr(self, "caisse_source_bar"):
+                self.caisse_source_bar.setVisible(False)
             if hasattr(self, "lbl_change_due"):
                 self.lbl_change_due.setVisible(False)
             self._update_action_buttons_for_order()
@@ -3550,6 +3584,8 @@ class CashierDeskWidget(QWidget):
                 self.chk_caisse_urgent.setChecked(False)
                 self.chk_caisse_urgent.setVisible(False)
                 self._syncing_urgent_chk = False
+            if hasattr(self, "caisse_source_bar"):
+                self.caisse_source_bar.setVisible(False)
             if hasattr(self, "lbl_change_due"):
                 self.lbl_change_due.setVisible(False)
             self._update_action_buttons_for_order()
@@ -3690,6 +3726,7 @@ class CashierDeskWidget(QWidget):
                 if nb_lines > 0
                 else tr("desks.caisse.desk.btn_view_articles")
             )
+        self._refresh_caisse_source_bar(ord_item)
         if hasattr(self, "btn_print_selected_bon"):
             self.btn_print_selected_bon.setEnabled(True)
             self.btn_print_selected_bon.setToolTip(tr("desks.caisse.desk.btn_print_bon_tooltip"))
@@ -3742,6 +3779,129 @@ class CashierDeskWidget(QWidget):
 
         dialog = OrderArticlesDialog(self._selected_order, parent=self, lines=lines)
         dialog.exec()
+        self._refresh_caisse_source_bar(self._selected_order)
+
+    def _refresh_caisse_source_bar(self, ord_item: Optional[Dict[str, Any]]) -> None:
+        if not hasattr(self, "caisse_source_bar"):
+            return
+        if not ord_item:
+            self.caisse_source_bar.setVisible(False)
+            return
+        st_up = str(ord_item.get("Status") or "").upper()
+        if st_up in ("CANCELLED", "COMPLETED", "DISPATCHED_PENDING_COD"):
+            self.caisse_source_bar.setVisible(False)
+            return
+        order_id = ord_item.get("Order_ID")
+        lines = ord_item.get("lines")
+        if lines is None and order_id and self.data_manager and hasattr(self.data_manager, "bonds"):
+            try:
+                lines = self.data_manager.bonds.get_order_lines(order_id) or []
+                ord_item["lines"] = lines
+            except Exception:
+                lines = []
+        lines = lines or []
+        if not lines:
+            self.caisse_source_bar.setVisible(False)
+            return
+
+        srcs = {str(l.get("Fulfillment_Source") or "TAHER").strip().upper() for l in lines}
+        has_dispatched = any(int(l.get("Quantity_Dispatched") or 0) > 0 for l in lines)
+        active_src = next(iter(srcs)) if len(srcs) == 1 else "MIXED"
+
+        palette = {
+            "TAHER": ("#CCFBF1", "#0F766E", "#14B8A6"),
+            "JIJEL_CASINO": ("#FEF3C7", "#92400E", "#F59E0B"),
+            "ETS_KENIOUA": ("#DBEAFE", "#1E40AF", "#3B82F6"),
+        }
+        for code, btn in self._caisse_source_btns.items():
+            btn.setEnabled(not has_dispatched)
+            if code == active_src:
+                bg, fg, bd = palette[code]
+                btn.setStyleSheet(
+                    f"QPushButton {{ background:{bg}; color:{fg}; border:2px solid {bd}; "
+                    f"border-radius:6px; padding:0 9px; font-size:11px; font-weight:800; }}"
+                )
+            else:
+                btn.setStyleSheet(
+                    "QPushButton { background:#FFFFFF; color:#475569; border:1px solid #CBD5E1; "
+                    "border-radius:6px; padding:0 9px; font-size:11px; font-weight:600; }"
+                    "QPushButton:hover { background:#F8FAFC; border-color:#94A3B8; }"
+                    "QPushButton:disabled { color:#94A3B8; background:#F1F5F9; }"
+                )
+        if has_dispatched:
+            self.lbl_caisse_source_state.setText("(خرج جزئياً — عدّل الباقي من المنتجات)")
+            self.lbl_caisse_source_state.setStyleSheet("font-size: 10.5px; font-weight: 600; color: #64748B;")
+            self.lbl_caisse_source_state.setVisible(True)
+        elif active_src == "MIXED":
+            self.lbl_caisse_source_state.setText("مختلط")
+            self.lbl_caisse_source_state.setStyleSheet("font-size: 10.5px; font-weight: 800; color: #B45309;")
+            self.lbl_caisse_source_state.setVisible(True)
+        else:
+            self.lbl_caisse_source_state.setVisible(False)
+        self.caisse_source_bar.setVisible(True)
+
+    def _on_caisse_quick_source_clicked(self, new_src: str) -> None:
+        if not self._selected_order:
+            return
+        order_id = int(self._selected_order.get("Order_ID") or 0)
+        if order_id <= 0:
+            return
+        new_src = str(new_src or "TAHER").strip().upper()
+        try:
+            from database.base.database import Database
+            updated_count = 0
+            with Database().get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                cur.execute(
+                    "SELECT Line_ID, Product_ID, Quantity_Ordered, COALESCE(Quantity_Dispatched, 0) AS disp, "
+                    "COALESCE(Fulfillment_Source, 'TAHER') AS old_src "
+                    "FROM Sales_Order_Lines_Theoretical WHERE Order_ID = %s FOR UPDATE",
+                    (order_id,),
+                )
+                rows = cur.fetchall() or []
+                for row in rows:
+                    if int(row["disp"] or 0) > 0:
+                        continue
+                    old_src = str(row["old_src"] or "TAHER").upper()
+                    if old_src == new_src:
+                        continue
+                    cur.execute(
+                        "UPDATE Sales_Order_Lines_Theoretical SET Fulfillment_Source = %s WHERE Line_ID = %s",
+                        (new_src, int(row["Line_ID"])),
+                    )
+                    updated_count += 1
+                    if old_src == "TAHER" and new_src != "TAHER":
+                        rem = max(0, int(row["Quantity_Ordered"] or 0) - int(row["disp"] or 0))
+                        if rem > 0:
+                            cur.execute(
+                                "SELECT Batch_ID, COALESCE(Theoretical_Reserved_Qty, 0) AS rq "
+                                "FROM Inventory_Batches WHERE Product_ID = %s AND COALESCE(Theoretical_Reserved_Qty, 0) > 0 "
+                                "ORDER BY Batch_ID DESC FOR UPDATE",
+                                (int(row["Product_ID"]),),
+                            )
+                            for b in cur.fetchall() or []:
+                                rel = min(rem, int(b["rq"] or 0))
+                                if rel > 0:
+                                    cur.execute(
+                                        "UPDATE Inventory_Batches SET Theoretical_Reserved_Qty = GREATEST(0, COALESCE(Theoretical_Reserved_Qty, 0) - %s) WHERE Batch_ID = %s",
+                                        (rel, int(b["Batch_ID"])),
+                                    )
+                                    rem -= rel
+                                    if rem <= 0:
+                                        break
+                conn.commit()
+            for ln in self._selected_order.get("lines") or []:
+                if int(ln.get("Quantity_Dispatched") or 0) == 0:
+                    ln["Fulfillment_Source"] = new_src
+            self._refresh_caisse_source_bar(self._selected_order)
+            if updated_count > 0:
+                lbl_map = {"TAHER": "🏪 محل الطاهير", "JIJEL_CASINO": "📍 محل جيجل كنيوة", "ETS_KENIOUA": "🏭 مخزن بوشرقة"}
+                self.lbl_caisse_source_state.setText(f"✅ {lbl_map.get(new_src, new_src)}")
+                self.lbl_caisse_source_state.setStyleSheet("font-size: 10.5px; font-weight: 800; color: #0F766E;")
+                self.lbl_caisse_source_state.setVisible(True)
+        except Exception as exc:
+            logger.error(f"Error updating quick fulfillment source: {exc}")
+            QMessageBox.critical(self, "خطأ", f"تعذّر تحديث مصدر السلعة:\n{exc}")
 
     # =========================================================================
     # BARCODE SCANNING, BON TYPE DETECTION & QUEUE MANAGEMENT (Task #5)
