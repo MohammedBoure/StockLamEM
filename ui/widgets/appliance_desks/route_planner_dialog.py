@@ -66,18 +66,20 @@ class RoutePlannerDialog(QDialog):
         self.setObjectName("RoutePlannerDialog")
         self.setWindowTitle("تنظيم جولات الناقلين والتوصيل — الانطلاق من الطاهير (وسط المدينة)")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.setMinimumSize(880, 540)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
+        self.setMinimumSize(1024, 640)
         try:
             scr = parent.screen() if parent is not None else None
             if scr is None:
                 from PySide6.QtGui import QGuiApplication
                 scr = QGuiApplication.primaryScreen()
             avail = scr.availableGeometry() if scr is not None else None
-            ref_w = max(int(avail.width()) if avail else 0, int(parent.width()) if parent else 0, 1280)
-            ref_h = max(int(avail.height()) if avail else 0, int(parent.height()) if parent else 0, 760)
-            self.resize(min(1380, max(960, ref_w - 32)), min(940, max(640, ref_h - 48)))
+            ref_w = max(int(avail.width()) if avail else 0, int(parent.width()) if parent else 0, 1440)
+            ref_h = max(int(avail.height()) if avail else 0, int(parent.height()) if parent else 0, 860)
+            self.resize(max(1280, ref_w - 20), max(760, ref_h - 32))
         except Exception:
-            self.resize(1280, 760)
+            self.resize(1440, 860)
+        self.setWindowState(self.windowState() | Qt.WindowMaximized)
         self.setStyleSheet(
             "QDialog#RoutePlannerDialog { background:#F1F5F9; }"
             "QLabel { color:#0F172A; }"
