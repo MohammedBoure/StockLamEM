@@ -19,6 +19,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QFont, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -138,6 +139,21 @@ class RoutePlannerDialog(QDialog):
         self.cmb_period.currentIndexChanged.connect(self._rebuild_routes)
         h_lay.addWidget(lbl_per)
         h_lay.addWidget(self.cmb_period)
+
+        self.btn_stock_pickups = QPushButton("📦 مهام سحب للمخزون")
+        self.btn_stock_pickups.setCursor(Qt.PointingHandCursor)
+        self.btn_stock_pickups.setFixedHeight(34)
+        self.btn_stock_pickups.setToolTip(
+            "إضافة مهمة سحب سلعة للمخزون (غير مبيع) من محل جيجل كنيوة أو مخزن بوشرقة، "
+            "وإرفاقها بالجولة لتوفير الترانسبور، مع إضافتها أوتوماتيكياً للستوك عند الاستلام"
+        )
+        self.btn_stock_pickups.setStyleSheet(
+            "QPushButton { background:#FEF3C7; color:#92400E; border:1.5px solid #F59E0B; "
+            "border-radius:7px; padding:0 12px; font-size:12px; font-weight:800; }"
+            "QPushButton:hover { background:#FDE68A; }"
+        )
+        self.btn_stock_pickups.clicked.connect(self._open_stock_pickups_dialog)
+        h_lay.addWidget(self.btn_stock_pickups)
 
         root.addWidget(hdr)
 
@@ -264,8 +280,30 @@ class RoutePlannerDialog(QDialog):
                 out.append(o)
         return out
 
+    def _open_stock_pickups_dialog(self) -> None:
+        from ui.widgets.appliance_desks.stock_pickup_dialog import StockPickupDialog
+        uid = getattr(self.data_manager, "current_user_id", None)
+        dlg = StockPickupDialog(parent=self, data_manager=self.data_manager, user_id=uid)
+        dlg.exec()
+        self._rebuild_routes()
+
+    def _load_pending_stock_pickups(self) -> List[Dict[str, Any]]:
+        try:
+            from database.stock_pickup_manager import list_pending_stock_pickups
+            db_obj = getattr(self.data_manager, "db", None)
+            rows = list_pending_stock_pickups(db=db_obj)
+            return rows or []
+        except Exception:
+            return []
+
     def _rebuild_routes(self) -> None:
         self._clear_cards()
+        self._pending_pickups: List[Dict[str, Any]] = self._load_pending_stock_pickups()
+        if hasattr(self, "btn_stock_pickups"):
+            p_cnt = len(self._pending_pickups)
+            self.btn_stock_pickups.setText(
+                f"📦 مهام سحب للمخزون ({p_cnt})" if p_cnt > 0 else "📦 مهام سحب للمخزون"
+            )
         cap = float(self.cmb_cap.currentData() or DEFAULT_HARBIN_CAPACITY_PTS)
         max_drv = int(self.cmb_drivers.currentData() or DEFAULT_DRIVER_COUNT)
         enriched = self._filter_orders_by_period(self._enrich_paid_amounts())
@@ -745,6 +783,31 @@ class RoutePlannerDialog(QDialog):
             lambda _=False, r=route, c=cmb_tr: self._assign_route_driver(r, c)
         )
         bot.addWidget(btn_assign)
+        # Optional non-sale stock pickup attachment checkbox (rides on same trip = 0 DA extra)
+        if getattr(self, "_pending_pickups", None):
+            p_cnt = len(self._pending_pickups)
+            p_preview = " ، ".join(
+                f"{p.get('Branch_Short')}: {p.get('Product_Name')} ×{p.get('Quantity')}"
+                for p in self._pending_pickups[:2]
+            )
+            if p_cnt > 2:
+                p_preview += f" (+{p_cnt - 2})"
+            chk_pkp = QCheckBox(
+                f"📦 إرفاق مهام سحب المخزون ({p_cnt}) مع هذه الجولة لتوفير الترانسبور:  {p_preview}"
+            )
+            chk_pkp.setCursor(Qt.PointingHandCursor)
+            chk_pkp.setStyleSheet(
+                "QCheckBox { background:#FFFBEB; color:#92400E; border:1px solid #FCD34D; "
+                "border-radius:6px; padding:5px 8px; font-size:11.5px; font-weight:700; }"
+                "QCheckBox:checked { background:#FEF3C7; border:1.5px solid #F59E0B; }"
+            )
+            chk_pkp.toggled.connect(
+                lambda checked, r=route: r.__setitem__(
+                    "_attached_stock_pickups", list(self._pending_pickups) if checked else []
+                )
+            )
+            bot_wrap.addWidget(chk_pkp)
+
         bot_wrap.addLayout(bot)
         lay.addLayout(bot_wrap)
 
@@ -786,6 +849,15 @@ class RoutePlannerDialog(QDialog):
                 "client_name": str(o.get("Client_Name") or ""),
                 "client_phone": str(o.get("Delivery_Phone") or o.get("Client_Phone") or "").strip(),
                 "pay_label": pay_s,
+            })
+        for pk in (route.get("_attached_stock_pickups") or []):
+            private_stops.append({
+                "order_number": f"سحب ستوك {pk.get('Transfer_Ref') or ''}",
+                "zone": str(pk.get("Branch_Short") or ""),
+                "address": str(pk.get("Branch_Address") or "—"),
+                "client_name": f"📦 {pk.get('Product_Name') or ''} ×{pk.get('Quantity') or 1} (رجعة للطاهير)",
+                "client_phone": "",
+                "pay_label": "سحب للمخزون (ليس بيعاً — 0 DA)",
             })
 
         try:
@@ -856,6 +928,17 @@ class RoutePlannerDialog(QDialog):
             lines.append(f"   📍 {zone + ' — ' if zone else ''}{addr}")
             lines.append(f"   👤 {cli}" + (f" • ☎ {tel}" if tel else ""))
             lines.append(f"   💳 {pay_s}")
+
+        attached_pkp = route.get("_attached_stock_pickups") or []
+        if attached_pkp:
+            lines.append("──────────────")
+            lines.append("📦 *مهام سحب للمخزون (رجعة للطاهير — ليست بيعاً):*")
+            for pk in attached_pkp:
+                lines.append(
+                    f"• {pk.get('Branch_Short')}: {pk.get('Product_Name')} ×{pk.get('Quantity')} "
+                    f"({pk.get('Transfer_Ref')})"
+                    + (f" — {pk.get('Notes')}" if pk.get("Notes") else "")
+                )
 
         msg = "\n".join(lines)
         QApplication.clipboard().setText(msg)
@@ -931,6 +1014,28 @@ class RoutePlannerDialog(QDialog):
                 f"<td>{addr}</td>"
                 f"<td>{prods_txt}</td>"
                 f"<td align='center'>{pay_txt}</td>"
+                f"</tr>"
+            )
+
+        for pk in (route.get("_attached_stock_pickups") or []):
+            pk_ref = _html.escape(str(pk.get("Transfer_Ref") or ""))
+            pk_src = _html.escape(str(pk.get("Branch_Short") or ""))
+            pk_addr = _html.escape(str(pk.get("Branch_Address") or "—"))
+            pk_prod = _html.escape(str(pk.get("Product_Name") or ""))
+            pk_qty = int(pk.get("Quantity") or 1)
+            pk_note = _html.escape(str(pk.get("Notes") or ""))
+            pk_desc = f"<b>{pk_prod} ×{pk_qty}</b>" + (f"<br/>{pk_note}" if pk_note else "")
+            rows_html.append(
+                f"<tr style='background:#FFFBEB;'>"
+                f"<td align='center'>☐</td>"
+                f"<td align='center'><b>سحب</b></td>"
+                f"<td align='center'>—</td>"
+                f"<td align='center'><b>{pk_ref}</b></td>"
+                f"<td>{pk_src}</td>"
+                f"<td><b>سحب للمخزون</b><br/>رجعة للطاهير</td>"
+                f"<td>{pk_addr}</td>"
+                f"<td>{pk_desc}</td>"
+                f"<td align='center'><b>ليس بيعاً (0 DA)</b></td>"
                 f"</tr>"
             )
 
