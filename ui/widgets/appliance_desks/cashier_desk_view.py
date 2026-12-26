@@ -1965,17 +1965,26 @@ class CashierDeskWidget(QWidget):
         self.btn_filter_bl = QPushButton()
         self.btn_filter_vrs = QPushButton()
 
-        for btn, code in [
-            (self.btn_filter_all, "ALL"),
-            (self.btn_filter_bc, "BON_C"),
-            (self.btn_filter_credit, "BON_CREDIT"),
-            (self.btn_filter_bl, "BON_LIVRAISON"),
-            (self.btn_filter_vrs, "BON_VERSEMENT"),
-        ]:
+        from ui.icons import get_colored_tile_icon
+        _chip_specs = [
+            (self.btn_filter_all, "ALL", "statement", "#334155", "#F1F5F9", "#0F172A"),
+            (self.btn_filter_bc, "BON_C", "payment_white", "#059669", "#ECFDF5", "#065F46"),
+            (self.btn_filter_credit, "BON_CREDIT", "shield_admin", "#D97706", "#FFFBEB", "#92400E"),
+            (self.btn_filter_bl, "BON_LIVRAISON", "truck_delivery_white", "#2563EB", "#EFF6FF", "#1E40AF"),
+            (self.btn_filter_vrs, "BON_VERSEMENT", "kpi_wallet", "#7C3AED", "#F5F3FF", "#5B21B6"),
+        ]
+        for btn, code, icon_k, accent_hex, soft_bg, fg_hex in _chip_specs:
             btn.setCheckable(True)
             btn.setFixedHeight(46)
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setStyleSheet(TOUCH_FILTER_CHIP_QSS + "QPushButton { font-size: 14.5px; font-weight: 700; padding: 0 14px; }")
+            btn.setIcon(get_colored_tile_icon(icon_k, bg_hex=accent_hex, size=64, fg_hex="#FFFFFF"))
+            btn.setIconSize(QSize(26, 26))
+            btn.setStyleSheet(
+                f"QPushButton {{ background:#FFFFFF; color:{fg_hex}; border:1.5px solid #CBD5E1; "
+                f"border-radius:10px; font-size:14.5px; font-weight:800; padding:0 12px; }}"
+                f"QPushButton:hover {{ background:{soft_bg}; border-color:{accent_hex}; }}"
+                f"QPushButton:checked {{ background:{accent_hex}; color:#FFFFFF; border:2px solid {accent_hex}; }}"
+            )
             btn.setProperty("filter_code", code)
             self._caisse_filter_group.addButton(btn)
             chips_row.addWidget(btn)
