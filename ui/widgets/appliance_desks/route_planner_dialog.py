@@ -802,21 +802,70 @@ class RoutePlannerDialog(QDialog):
             lambda _=False, r=route, c=cmb_tr: self._assign_route_driver(r, c)
         )
         bot.addWidget(btn_assign)
-        # Optional attachment of pending Warehouse Pickup Slips (DEM-...) to this route
+        # Track which slips were auto-assigned to avoid attaching the same slip twice across routes
+        if not hasattr(self, "_auto_attached_slip_ids"):
+            self._auto_attached_slip_ids = set()
+        if route_idx == 1:
+            self._auto_attached_slip_ids = set()
+
+        # Smart automatic attachment of pending non-urgent Warehouse Pickup Slips (DEM-...)
         if getattr(self, "_pending_be_slips", None):
-            n_sl = len(self._pending_be_slips)
-            chk_be = QCheckBox(
-                f"📥 إرفاق وصولات جلب المخزون المنتظرة ({n_sl}) مع هذه الجولة (تظهر في WhatsApp وورقة الطريق PDF)"
-            )
+            corr_txt = (str(route.get("corridor_key") or "") + " " + str(route.get("corridor_label") or "")).upper()
+            matched_normal = []
+            for _sl in self._pending_be_slips:
+                _sid = int(_sl.get("Slip_ID") or 0)
+                if _sid in self._auto_attached_slip_ids:
+                    continue
+                if int(_sl.get("Is_Urgent") or 0):
+                    continue  # Urgent slips stay independent (do not delay them behind normal deliveries)
+                _src = str(_sl.get("Source_Code") or "ETS_KENIOUA").upper()
+                if _src == "JIJEL_CASINO":
+                    if any(k in corr_txt for k in ("JIJEL", "جيجل", "AOUANA", "العوانة")):
+                        matched_normal.append(_sl)
+                else:
+                    # ETS Kenioua is right in Taher (matches any local Taher or first route)
+                    if route_idx == 1 or any(k in corr_txt for k in ("TAHER", "الطاهير", "LOCAL")):
+                        matched_normal.append(_sl)
+
+            auto_list = matched_normal
+            if auto_list:
+                for _sl in auto_list:
+                    self._auto_attached_slip_ids.add(int(_sl.get("Slip_ID") or 0))
+                route["_attached_be_slips"] = list(auto_list)
+                # Pre-select the assigned approved driver if available
+                first_drv_id = auto_list[0].get("Driver_ID")
+                if first_drv_id:
+                    for _ci in range(1, cmb_tr.count()):
+                        _td = cmb_tr.itemData(_ci)
+                        if isinstance(_td, dict) and int(_td.get("Transporter_ID") or 0) == int(first_drv_id):
+                            cmb_tr.setCurrentIndex(_ci)
+                            break
+                savings_da = sum(
+                    1000 if str(s.get("Source_Code") or "").upper() == "JIJEL_CASINO" else 400
+                    for s in auto_list
+                )
+                chk_txt = (
+                    f"📥 مرفق تلقائياً: {len(auto_list)} وصل سحب مخزون  •  "
+                    f"💰 توفير ترانسبور: +{savings_da:,} DA (0 DA زيادة)".replace(",", " ")
+                )
+            else:
+                n_sl = len(self._pending_be_slips)
+                chk_txt = (
+                    f"📥 إرفاق وصولات جلب المخزون المنتظرة ({n_sl}) مع هذه الجولة "
+                    "(المستعجل يبقى مستقلاً افتراضياً)"
+                )
+
+            chk_be = QCheckBox(chk_txt)
+            chk_be.setChecked(bool(auto_list))
             chk_be.setCursor(Qt.PointingHandCursor)
             chk_be.setStyleSheet(
                 "QCheckBox { background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
-                "border-radius:6px; padding:5px 8px; font-size:11.5px; font-weight:700; }"
+                "border-radius:6px; padding:5px 8px; font-size:11.5px; font-weight:800; }"
                 "QCheckBox:checked { background:#BBF7D0; border:1.5px solid #059669; }"
             )
             chk_be.toggled.connect(
-                lambda checked, r=route: r.__setitem__(
-                    "_attached_be_slips", list(self._pending_be_slips) if checked else []
+                lambda checked, r=route, al=(auto_list or list(self._pending_be_slips)): r.__setitem__(
+                    "_attached_be_slips", list(al) if checked else []
                 )
             )
             bot_wrap.addWidget(chk_be)
@@ -946,6 +995,15 @@ class RoutePlannerDialog(QDialog):
         QApplication.clipboard().setText(msg)
 
         drv = cmb_tr.currentData()
+        if (route.get("_attached_be_slips") or []) and isinstance(drv, dict):
+            if not int(drv.get("Is_Warehouse_Approved") or 0):
+                QMessageBox.warning(
+                    self,
+                    "🛡️ سائق غير معتمد",
+                    f"الجولة تتضمن وصولات سحب من المخزن.\n"
+                    f"لا يمكن إرسالها عبر WhatsApp للسائق غير المعتمد «{drv.get('Full_Name')}» — اختر سائقاً معتمداً (🛡️).",
+                )
+                return
         raw_phone = str((drv or {}).get("Phone") or "") if isinstance(drv, dict) else ""
         digits = "".join(ch for ch in raw_phone if ch.isdigit())
         if digits.startswith("0") and len(digits) == 10:
@@ -1092,6 +1150,14 @@ class RoutePlannerDialog(QDialog):
         tid = sel.get("Transporter_ID")
         tname = str(sel.get("Full_Name") or "").strip()
         tphone = str(sel.get("Phone") or "").strip()
+        if (route.get("_attached_be_slips") or []) and not int(sel.get("Is_Warehouse_Approved") or 0):
+            QMessageBox.warning(
+                self,
+                "🛡️ سائق غير معتمد",
+                f"الجولة تتضمن وصولات سحب من المخزن.\n"
+                f"لا يمكن تعيين السائق غير المعتمد «{tname}» — اختر سائقاً معتمداً (🛡️) أو أزل علامة الإرفاق.",
+            )
+            return
         uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
 
         # Guard against silently overwriting a route already CLAIMED by another driver on /driver
