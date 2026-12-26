@@ -1024,11 +1024,11 @@ class DispatchDeskWidget(QWidget):
     def _populate_bons_table(self) -> None:
         self.table.setRowCount(0)
         self._table_be_slips: List[Dict[str, Any]] = []
+        show_be = not (hasattr(self, "btn_status_completed") and self.btn_status_completed.isChecked())
         # Show pending Bon d'Entrée (BE) slips inside the SAME waiting queue, pinned at top
         try:
             from database.warehouse_slip_manager import list_slips
             db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
-            show_be = not (hasattr(self, "btn_status_completed") and self.btn_status_completed.isChecked())
             if show_be:
                 self._table_be_slips = list_slips(limit=50, only_pending=True, db=db_obj)
         except Exception:
@@ -1095,7 +1095,11 @@ class DispatchDeskWidget(QWidget):
             if hw > max_action_w:
                 max_action_w = hw
 
-        self._refresh_entree_badge()
+        if show_be and hasattr(self, "btn_entree_magasin"):
+            base_be = "📥 دخول للمخزن" if is_rtl() else "📥 Entrée Magasin"
+            self.btn_entree_magasin.setText(f"{base_be} ({be_offset})" if be_offset > 0 else base_be)
+        else:
+            self._refresh_entree_badge()
 
         for ord_idx, order in enumerate(self._dispatch_orders):
             row_idx = be_offset + ord_idx

@@ -41,8 +41,14 @@ SOURCES: Dict[str, Dict[str, str]] = {
 }
 
 
+_SCHEMA_READY = False
+
+
 def ensure_warehouse_slip_schema(db: Optional[Database] = None) -> None:
-    """Create/migrate `warehouse_pickup_slips` and ensure ETS Kenioua supplier exists."""
+    """Create/migrate `warehouse_pickup_slips` and ensure ETS Kenioua supplier exists (cached once)."""
+    global _SCHEMA_READY
+    if _SCHEMA_READY:
+        return
     db_obj = db or Database()
     with db_obj.get_db_connection() as conn:
         cur = conn.cursor(dictionary=True)
@@ -87,6 +93,7 @@ def ensure_warehouse_slip_schema(db: Optional[Database] = None) -> None:
             )
         conn.commit()
         cur.close()
+    _SCHEMA_READY = True
 
 
 def _ensure_supplier_id(conn, source_code: str) -> tuple[int, str]:
