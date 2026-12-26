@@ -140,18 +140,6 @@ class RoutePlannerDialog(QDialog):
         h_lay.addWidget(lbl_per)
         h_lay.addWidget(self.cmb_period)
 
-        btn_wh_slip = QPushButton("📝 وصل جلب سلعة (طلب)")
-        btn_wh_slip.setCursor(Qt.PointingHandCursor)
-        btn_wh_slip.setFixedHeight(34)
-        btn_wh_slip.setToolTip("وصل شكلي لجلب سلعة من ETS Kenioua عبر سائق معتمد (🛡️) — لا يلمس الستوك")
-        btn_wh_slip.setStyleSheet(
-            "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1.5px solid #93C5FD; "
-            "border-radius:7px; padding:0 12px; font-size:12px; font-weight:800; }"
-            "QPushButton:hover { background:#DBEAFE; }"
-        )
-        btn_wh_slip.clicked.connect(self._open_warehouse_slip_dialog)
-        h_lay.addWidget(btn_wh_slip)
-
         root.addWidget(hdr)
 
         # Big clear KPI summary strip
@@ -292,13 +280,6 @@ class RoutePlannerDialog(QDialog):
             elif period == "AFTERNOON" and (hour is not None and hour >= 13):
                 out.append(o)
         return out
-
-    def _open_warehouse_slip_dialog(self) -> None:
-        from ui.widgets.appliance_desks.warehouse_slip_dialog import WarehouseSlipDialog
-        uid = getattr(self.data_manager, "current_user_id", None)
-        dlg = WarehouseSlipDialog(parent=self, data_manager=self.data_manager, user_id=uid)
-        dlg.exec()
-        self._rebuild_routes()
 
     def _rebuild_routes(self) -> None:
         self._clear_cards()
