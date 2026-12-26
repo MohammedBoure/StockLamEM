@@ -420,13 +420,14 @@ class BondLifecycleBaseMixin:
             parts.append(f"o:{row.get('cnt', 0)}:{row.get('max_id', 0)}:{row.get('max_ts', '')}")
 
             for label, sql in (
-                ("d", "SELECT COUNT(*) AS cnt, COALESCE(MAX(Exit_Bond_ID), 0) AS max_id FROM Delivery_Exit_Bonds"),
-                ("h", "SELECT COUNT(*) AS cnt, COALESCE(MAX(History_ID), 0) AS max_id FROM Bon_History_Log"),
+                ("d", "SELECT COUNT(*) AS cnt, COALESCE(MAX(Exit_Bond_ID), 0) AS max_id, '' AS max_ts FROM Delivery_Exit_Bonds"),
+                ("h", "SELECT COUNT(*) AS cnt, COALESCE(MAX(History_ID), 0) AS max_id, '' AS max_ts FROM Bon_History_Log"),
+                ("w", "SELECT COUNT(*) AS cnt, COALESCE(MAX(Slip_ID), 0) AS max_id, COALESCE(MAX(Updated_At), '') AS max_ts FROM warehouse_pickup_slips"),
             ):
                 try:
                     cursor.execute(sql)
                     sub = cursor.fetchone() or {}
-                    parts.append(f"{label}:{sub.get('cnt', 0)}:{sub.get('max_id', 0)}")
+                    parts.append(f"{label}:{sub.get('cnt', 0)}:{sub.get('max_id', 0)}:{sub.get('max_ts', '')}")
                 except Exception:
                     parts.append(f"{label}:na")
 
