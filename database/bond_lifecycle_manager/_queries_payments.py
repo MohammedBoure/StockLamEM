@@ -1643,13 +1643,22 @@ class BondQueriesAndPaymentsMixin:
 
             cursor.execute(
                 """
-                SELECT Line_ID, Product_ID, Quantity_Ordered, COALESCE(Quantity_Dispatched, 0) AS Quantity_Dispatched
+                SELECT Line_ID, Product_ID, Quantity_Ordered,
+                       COALESCE(Quantity_Dispatched, 0) AS Quantity_Dispatched,
+                       COALESCE(Fulfillment_Source, 'TAHER') AS Fulfillment_Source
                 FROM Sales_Order_Lines_Theoretical
                 WHERE Order_ID = %s
                 """,
                 (int(order_id),),
             )
+            had_jijel_pull = False
             for line in (cursor.fetchall() or []):
+                line_src = str(line.get("Fulfillment_Source") or "TAHER").strip().upper()
+                if line_src != "TAHER":
+                    # External-source items (محل جيجل كنيوة / مخزن بوشرقة) never touched Taher stock or reservations!
+                    if line_src == "JIJEL_CASINO":
+                        had_jijel_pull = True
+                    continue
                 pid = int(line["Product_ID"])
                 q_ord = int(line.get("Quantity_Ordered") or 0)
                 q_disp = int(line.get("Quantity_Dispatched") or 0)
@@ -1707,6 +1716,24 @@ class BondQueriesAndPaymentsMixin:
                         rem_reserved -= alloc
                         if rem_reserved <= 0:
                             break
+
+            # Mark any auto-logged Magasin Jijel pull for this cancelled order as [ANNULÉ] so JijelBalance stays accurate
+            if had_jijel_pull:
+                try:
+                    cursor.execute(
+                        """
+                        UPDATE Reception_Log r
+                        JOIN Suppliers s ON r.Supplier_ID = s.Supplier_ID
+                        SET r.Variance_Notes = CONCAT('[ANNULÉ] ', COALESCE(r.Variance_Notes, '')),
+                            r.Status = 'Variance Detected'
+                        WHERE (LOWER(TRIM(s.Supplier_Name)) = 'magasin jijel' OR s.Supplier_Name LIKE '%جيجل%')
+                          AND r.Supplier_Invoice_Ref = %s
+                          AND COALESCE(r.Variance_Notes, '') NOT LIKE '%[ANNULÉ]%'
+                        """,
+                        (order_num,),
+                    )
+                except Exception as j_err:
+                    logger.warning(f"Could not mark Jijel Reception_Log pull cancelled for {order_num}: {j_err}")
 
             # 3. Compute paid & debt totals and cancel invoices
             total_paid_cash_card = Decimal("0.00")

@@ -233,6 +233,7 @@ class JijelBalanceDialog(QDialog):
                     JOIN Suppliers s ON r.Supplier_ID = s.Supplier_ID
                     WHERE s.Deleted_At IS NULL
                       AND (LOWER(TRIM(s.Supplier_Name)) = 'magasin jijel' OR s.Supplier_Name LIKE '%جيجل%')
+                      AND COALESCE(r.Variance_Notes, '') NOT LIKE '%[ANNULÉ]%'
                       {rec_date_clause}
                     ORDER BY r.Reception_Date DESC, r.BR_ID DESC
                     LIMIT 500
@@ -247,7 +248,7 @@ class JijelBalanceDialog(QDialog):
                            COALESCE(o.Total_Amount_TTC, 0) AS Amount
                     FROM Sales_Orders_Theoretical o
                     LEFT JOIN Clients c ON o.Client_ID = c.Client_ID
-                    WHERE o.Status != 'CANCELLED'
+                    WHERE o.Status NOT IN ('CANCELLED', 'REJECTED')
                       AND (
                           UPPER(COALESCE(c.Client_Code, '')) = 'JIJEL-KENIOUA'
                           OR COALESCE(c.Client_Name, '') LIKE '%جيجل كنيوة%'
