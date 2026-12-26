@@ -2678,6 +2678,18 @@ class CaisseRecentBonsHub(QWidget):
             act_edit_prod = menu.addAction(get_duotone_icon("box_product", 14), tr("desks.caisse.recent_bons.act_edit_products"))
             act_edit_prod.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
 
+            # Post-payment "Monter au magasin" toggle (sends immediate sound/visual alert to downstairs warehouse)
+            st_cur = str(b_norm.get("Status") or "").upper()
+            if st_cur not in ("CANCELLED", "REJECTED", "COMPLETED", "DISPATCHED"):
+                already_monter = "[MONTER_MAGASIN]" in str(b_norm.get("Delivery_Notes") or "")
+                act_monter = menu.addAction(
+                    get_duotone_icon("arrow_up", 14),
+                    "✖ إلغاء إشعار الرفع للمحل" if already_monter else "⬆ يُطلع للمحل (إشعار المخزن السفلي)",
+                )
+                act_monter.triggered.connect(
+                    lambda _=False, b=b_norm, en=(not already_monter): self._toggle_bring_up_to_shop(b, en)
+                )
+
             menu.addSeparator()
             paid_cur = float(
                 b_norm.get("Amount_Paid_So_Far")
@@ -2697,6 +2709,24 @@ class CaisseRecentBonsHub(QWidget):
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
+
+    def _toggle_bring_up_to_shop(self, bon: Dict[str, Any], enabled: bool) -> None:
+        order_id = bon.get("Order_ID")
+        if not order_id or not self.data_manager or not hasattr(self.data_manager, "bonds"):
+            return
+        uid = int(getattr(self.data_manager, "current_user_id", None) or 1)
+        try:
+            self.data_manager.bonds.set_bring_up_to_shop(int(order_id), enabled=bool(enabled), user_id=uid)
+            order_no = str(bon.get("Order_Number") or f"#{order_id}")
+            msg = (
+                f"⬆ تم إرسال إشعار فوري للمخزن السفلي لرفع البون {order_no} إلى المحل."
+                if enabled
+                else f"تم إلغاء إشعار الرفع للمحل للبون {order_no}."
+            )
+            QMessageBox.information(self, "إشعار المخزن (Monter au magasin)", msg)
+            self.load_recent_bons()
+        except Exception as exc:
+            QMessageBox.warning(self, "خطأ", str(exc))
 
     def _cancel_and_transfer_to_wallet(self, bon: Dict[str, Any]) -> None:
         """One-click Admin-approved flow: cancel old bon (CANCELLED) and move paid funds straight to Client_Wallets."""
