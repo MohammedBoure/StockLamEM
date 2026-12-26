@@ -495,6 +495,17 @@ class MainWindow(QMainWindow):
             or (self.current_user or {}).get("role")
             or ""
         ).strip().lower()
+        if _cur_role in ("admin", "superadmin", "administrator"):
+            self.btn_money_audit = QPushButton("الرقابة المالية")
+            self.btn_money_audit.setIcon(get_colored_tile_icon("shield", bg_hex="#B91C1C", size=64, fg_hex="#FFFFFF"))
+            self.btn_money_audit.setIconSize(QSize(26, 26))
+            self.btn_money_audit.setMinimumHeight(42)
+            self.btn_money_audit.setProperty("class", "nav_button")
+            self.btn_money_audit.setCursor(Qt.PointingHandCursor)
+            self.btn_money_audit.setToolTip("🛡️ سجل الرقابة المالية الدائم (للأدمين فقط — غير قابل للحذف)")
+            self.btn_money_audit.clicked.connect(self._open_money_audit)
+            self.button_texts[self.btn_money_audit] = "الرقابة المالية"
+            nav_layout.addWidget(self.btn_money_audit)
         nav_layout.addStretch()
         nav_scroll.setWidget(nav_widget)
         sidebar_layout.addWidget(nav_scroll, 1)
@@ -516,6 +527,11 @@ class MainWindow(QMainWindow):
         from api.driver_portal import get_lan_ip
         url = f"http://{get_lan_ip()}:8787/admin/drivers-map"
         QDesktopServices.openUrl(QUrl(url))
+
+    def _open_money_audit(self):
+        from ui.widgets.money_audit_dialog import MoneyAuditDialog
+        dlg = MoneyAuditDialog(parent=self, data_manager=self.data_manager)
+        dlg.exec()
 
     def _open_warehouse_tasks(self):
         from ui.widgets.appliance_desks.warehouse_task_dialog import WarehouseTaskDialog

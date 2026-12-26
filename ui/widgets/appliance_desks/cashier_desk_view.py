@@ -3923,6 +3923,20 @@ class CashierDeskWidget(QWidget):
                 self.lbl_caisse_source_state.setText(f"✅ {lbl_map.get(new_src, new_src)}")
                 self.lbl_caisse_source_state.setStyleSheet("font-size: 10.5px; font-weight: 800; color: #0F766E;")
                 self.lbl_caisse_source_state.setVisible(True)
+                try:
+                    from database.money_audit_manager import log_money_event
+                    uid = getattr(self.data_manager, "current_user_id", None) if self.data_manager else None
+                    log_money_event(
+                        "SOURCE_CHANGE",
+                        f"تغيير مصدر البون إلى {lbl_map.get(new_src, new_src)}",
+                        severity="WARN",
+                        ref_doc=str(self._selected_order.get("Order_Number") or f"#{order_id}"),
+                        client_or_entity=str(self._selected_order.get("Client_Name") or ""),
+                        details=f"تم تعديل {updated_count} سطر",
+                        user_id=uid,
+                    )
+                except Exception:
+                    pass
         except Exception as exc:
             logger.error(f"Error updating quick fulfillment source: {exc}")
             QMessageBox.critical(self, "خطأ", f"تعذّر تحديث مصدر السلعة:\n{exc}")

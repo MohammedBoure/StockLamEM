@@ -435,6 +435,21 @@ def confirm_slip_entry_to_stock(
         )
         conn.commit()
         cur.close()
+        try:
+            from database.money_audit_manager import log_money_event
+            log_money_event(
+                "STOCK_ENTRY",
+                f"دخول مخزن ({len(added_batches)} أصناف)",
+                severity="INFO",
+                ref_doc=clean_bl,
+                client_or_entity=supplier_name,
+                amount_after=float(grand_total),
+                details=var_note,
+                user_id=received_by,
+                db=db_obj,
+            )
+        except Exception:
+            pass
         return {
             "slip_id": int(slip_id),
             "slip_ref": sref,
