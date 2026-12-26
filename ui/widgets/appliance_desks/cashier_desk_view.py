@@ -1691,7 +1691,7 @@ class CashierDeskWidget(QWidget):
                 border: 1px solid transparent;
                 border-radius: 6px;
                 padding: 0 14px;
-                font-size: 12px;
+                font-size: 14px;
                 font-weight: 700;
             }
             QPushButton#CaisseModeBtn:hover:!checked {
@@ -1758,7 +1758,7 @@ class CashierDeskWidget(QWidget):
                 border: 1.5px solid #5EEAD4;
                 border-radius: 7px;
                 padding: 0 12px;
-                font-size: 12px;
+                font-size: 14px;
                 font-weight: 800;
             }
             QPushButton#BtnCaisseRoutePlanner:hover {
@@ -1785,7 +1785,7 @@ class CashierDeskWidget(QWidget):
                 border: 1.5px solid #FCD34D;
                 border-radius: 7px;
                 padding: 0 12px;
-                font-size: 12px;
+                font-size: 14px;
                 font-weight: 800;
             }
             QPushButton:hover { background-color: #FEF3C7; }
@@ -1807,7 +1807,7 @@ class CashierDeskWidget(QWidget):
                 border: 1.5px solid #93C5FD;
                 border-radius: 7px;
                 padding: 0 12px;
-                font-size: 12px;
+                font-size: 14px;
                 font-weight: 800;
             }
             QPushButton:hover { background-color: #DBEAFE; }
@@ -1830,7 +1830,7 @@ class CashierDeskWidget(QWidget):
                 border: 1.5px solid #6EE7B7;
                 border-radius: 7px;
                 padding: 0 12px;
-                font-size: 12px;
+                font-size: 14px;
                 font-weight: 800;
             }
             QPushButton:hover { background-color: #D1FAE5; }
@@ -1851,7 +1851,7 @@ class CashierDeskWidget(QWidget):
                 border: 1.5px solid #93C5FD;
                 border-radius: 7px;
                 padding: 0 12px;
-                font-size: 12px;
+                font-size: 14px;
                 font-weight: 800;
             }
             QPushButton:hover { background-color: #DBEAFE; }
@@ -1875,7 +1875,7 @@ class CashierDeskWidget(QWidget):
                 border: 1.5px solid #0E7471;
                 border-radius: 7px;
                 padding: 0 14px;
-                font-size: 12px;
+                font-size: 14px;
                 font-weight: 800;
             }
             QPushButton#BtnNewWalletVersement:hover {
@@ -1926,7 +1926,7 @@ class CashierDeskWidget(QWidget):
         top_q.addWidget(q_icon)
 
         self.lbl_q = QLabel()
-        self.lbl_q.setStyleSheet(f"font-size: 14px; font-weight: 800; color: {TEXT_PRIMARY};")
+        self.lbl_q.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {TEXT_PRIMARY};")
         top_q.addWidget(self.lbl_q)
 
         self.lbl_queue_summary = QLabel()
@@ -1936,7 +1936,7 @@ class CashierDeskWidget(QWidget):
             border: 1px solid {BORDER_SUBTLE};
             border-radius: 10px;
             padding: 2px 10px;
-            font-size: 11px;
+            font-size: 13px;
             font-weight: 700;
         """)
         top_q.addWidget(self.lbl_queue_summary)
@@ -1975,7 +1975,7 @@ class CashierDeskWidget(QWidget):
             btn.setCheckable(True)
             btn.setFixedHeight(46)
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setStyleSheet(TOUCH_FILTER_CHIP_QSS + "QPushButton { font-size: 12.5px; font-weight: 700; padding: 0 14px; }")
+            btn.setStyleSheet(TOUCH_FILTER_CHIP_QSS + "QPushButton { font-size: 14.5px; font-weight: 700; padding: 0 14px; }")
             btn.setProperty("filter_code", code)
             self._caisse_filter_group.addButton(btn)
             chips_row.addWidget(btn)
@@ -2009,7 +2009,7 @@ class CashierDeskWidget(QWidget):
         self.txt_scan_bon = QLineEdit()
         self.txt_scan_bon.setClearButtonEnabled(True)
         self.txt_scan_bon.setFixedHeight(42)
-        self.txt_scan_bon.setStyleSheet(INPUT_QSS + "QLineEdit { font-size: 13px; }")
+        self.txt_scan_bon.setStyleSheet(INPUT_QSS + "QLineEdit { font-size: 15px; }")
         self.txt_scan_bon.textChanged.connect(self._on_scan_text_changed)
         self.txt_scan_bon.returnPressed.connect(self._on_bon_scanned)
         scan_layout.addWidget(self.txt_scan_bon, 1)
@@ -2023,7 +2023,7 @@ class CashierDeskWidget(QWidget):
             border: 1px solid {BORDER_CONTROL};
             border-radius: 6px;
             padding: 2px 10px;
-            font-size: 11px;
+            font-size: 13px;
             font-weight: 700;
         """)
         scan_layout.addWidget(self.lbl_scan_type_badge)
@@ -2033,7 +2033,7 @@ class CashierDeskWidget(QWidget):
         self.btn_scan_find.setIconSize(QSize(16, 16))
         self.btn_scan_find.setCursor(Qt.PointingHandCursor)
         self.btn_scan_find.setFixedHeight(42)
-        self.btn_scan_find.setStyleSheet(SECONDARY_OUTLINE_QSS + "QPushButton { font-size: 12px; padding: 0 14px; }")
+        self.btn_scan_find.setStyleSheet(SECONDARY_OUTLINE_QSS + "QPushButton { font-size: 14px; padding: 0 14px; }")
         self.btn_scan_find.clicked.connect(self._on_bon_scanned)
         scan_layout.addWidget(self.btn_scan_find)
 
@@ -2042,7 +2042,7 @@ class CashierDeskWidget(QWidget):
         self.btn_clear_scan.setIconSize(QSize(16, 16))
         self.btn_clear_scan.setCursor(Qt.PointingHandCursor)
         self.btn_clear_scan.setFixedHeight(42)
-        self.btn_clear_scan.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 12px; padding: 0 12px; }")
+        self.btn_clear_scan.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 14px; padding: 0 12px; }")
         self.btn_clear_scan.clicked.connect(self._reset_scan_filter)
         scan_layout.addWidget(self.btn_clear_scan)
 
@@ -2122,7 +2122,7 @@ class CashierDeskWidget(QWidget):
         w_ic.setPixmap(get_duotone_icon("kpi_wallet", 18).pixmap(18, 18))
         s_hdr.addWidget(w_ic)
         self.lbl_settle = QLabel()
-        self.lbl_settle.setStyleSheet(f"font-size: 13.5px; font-weight: 800; color: {TEXT_PRIMARY};")
+        self.lbl_settle.setStyleSheet(f"font-size: 15.5px; font-weight: 800; color: {TEXT_PRIMARY};")
         s_hdr.addWidget(self.lbl_settle)
         s_hdr.addStretch()
 
@@ -2132,7 +2132,7 @@ class CashierDeskWidget(QWidget):
         self.btn_view_articles.setCursor(Qt.PointingHandCursor)
         self.btn_view_articles.setFixedHeight(32)
         self.btn_view_articles.setEnabled(False)
-        self.btn_view_articles.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 11px; padding: 0 7px; }")
+        self.btn_view_articles.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 13px; padding: 0 7px; }")
         self.btn_view_articles.clicked.connect(self._show_order_articles_dialog)
         s_hdr.addWidget(self.btn_view_articles)
 
@@ -2143,7 +2143,7 @@ class CashierDeskWidget(QWidget):
         self.btn_print_selected_bon.setCursor(Qt.PointingHandCursor)
         self.btn_print_selected_bon.setFixedHeight(32)
         self.btn_print_selected_bon.setEnabled(False)
-        self.btn_print_selected_bon.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 11px; padding: 0 7px; }")
+        self.btn_print_selected_bon.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 13px; padding: 0 7px; }")
         self.btn_print_selected_bon.clicked.connect(self._print_selected_queue_bon)
         s_hdr.addWidget(self.btn_print_selected_bon)
         r_layout.addLayout(s_hdr)
@@ -2174,7 +2174,7 @@ class CashierDeskWidget(QWidget):
 
         self.lbl_selected_info = QLabel()
         self.lbl_selected_info.setWordWrap(True)
-        self.lbl_selected_info.setStyleSheet(f"font-size: 12.5px; color: {TEXT_BODY}; line-height: 1.4;")
+        self.lbl_selected_info.setStyleSheet(f"font-size: 14.5px; color: {TEXT_BODY}; line-height: 1.4;")
         sel_layout.addWidget(self.lbl_selected_info)
 
         self.chk_caisse_urgent = QCheckBox("Urgent — Priorité Sortie Magasin")
@@ -2183,7 +2183,7 @@ class CashierDeskWidget(QWidget):
         self.chk_caisse_urgent.setVisible(False)
         self.chk_caisse_urgent.setStyleSheet(
             "QCheckBox#ChkCaisseUrgent { background:#FEF2F2; color:#DC2626; "
-            "border:1px solid #FCA5A5; border-radius:6px; padding:4px 8px; font-size:11.5px; font-weight:800; }"
+            "border:1px solid #FCA5A5; border-radius:6px; padding:4px 8px; font-size:13.5px; font-weight:800; }"
             "QCheckBox#ChkCaisseUrgent:checked { background:#DC2626; color:#FFFFFF; border-color:#B91C1C; }"
         )
         self.chk_caisse_urgent.toggled.connect(self._on_caisse_urgent_toggled)
@@ -2212,7 +2212,7 @@ class CashierDeskWidget(QWidget):
         w_header_row.setSpacing(8)
 
         self.lbl_wallet_details = QLabel()
-        self.lbl_wallet_details.setStyleSheet(f"font-size: 12px; color: {TEXT_PRIMARY}; font-weight: 600;")
+        self.lbl_wallet_details.setStyleSheet(f"font-size: 14px; color: {TEXT_PRIMARY}; font-weight: 600;")
         w_header_row.addWidget(self.lbl_wallet_details, 1)
 
         self.btn_inspect_wallet = QPushButton()
@@ -2220,7 +2220,7 @@ class CashierDeskWidget(QWidget):
         self.btn_inspect_wallet.setIconSize(QSize(16, 16))
         self.btn_inspect_wallet.setCursor(Qt.PointingHandCursor)
         self.btn_inspect_wallet.setFixedHeight(38)
-        self.btn_inspect_wallet.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 11.5px; padding: 0 12px; }")
+        self.btn_inspect_wallet.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 13.5px; padding: 0 12px; }")
         self.btn_inspect_wallet.clicked.connect(self._show_client_wallet_dialog)
         self.btn_inspect_wallet.setVisible(False)
         w_header_row.addWidget(self.btn_inspect_wallet)
@@ -2233,7 +2233,7 @@ class CashierDeskWidget(QWidget):
         self.cb_wallet = QCheckBox()
         self.cb_wallet.setCursor(Qt.PointingHandCursor)
         self.cb_wallet.setMinimumHeight(38)
-        self.cb_wallet.setStyleSheet(f"color: {BRAND_TEAL}; font-weight: 700; font-size: 12.5px;")
+        self.cb_wallet.setStyleSheet(f"color: {BRAND_TEAL}; font-weight: 700; font-size: 14.5px;")
         self.cb_wallet.toggled.connect(self._on_wallet_checkbox_toggled)
         wallet_actions_row.addWidget(self.cb_wallet, 1)
 
@@ -2244,7 +2244,7 @@ class CashierDeskWidget(QWidget):
         self.btn_use_versement.setCursor(Qt.PointingHandCursor)
         self.btn_use_versement.setFixedHeight(40)
         self.btn_use_versement.setStyleSheet(
-            SLATE_OUTLINE_QSS + "QPushButton { font-size: 12px; padding: 0 12px; }"
+            SLATE_OUTLINE_QSS + "QPushButton { font-size: 14px; padding: 0 12px; }"
         )
         self.btn_use_versement.clicked.connect(self._open_use_versement_flow)
         wallet_actions_row.addWidget(self.btn_use_versement)
@@ -2256,14 +2256,14 @@ class CashierDeskWidget(QWidget):
         applied_lay.setSpacing(6)
         self.lbl_applied_versement = QLabel("")
         self.lbl_applied_versement.setWordWrap(True)
-        self.lbl_applied_versement.setStyleSheet(f"font-size: 11.5px; font-weight: 700; color: {STATUS_SUCCESS};")
+        self.lbl_applied_versement.setStyleSheet(f"font-size: 13.5px; font-weight: 700; color: {STATUS_SUCCESS};")
         applied_lay.addWidget(self.lbl_applied_versement, 1)
 
         self.btn_clear_applied_versement = QPushButton("×")
         self.btn_clear_applied_versement.setCursor(Qt.PointingHandCursor)
         self.btn_clear_applied_versement.setFixedSize(32, 32)
         self.btn_clear_applied_versement.setStyleSheet(
-            SLATE_OUTLINE_QSS + "QPushButton { padding: 0px; font-size: 16px; border-radius: 16px; }"
+            SLATE_OUTLINE_QSS + "QPushButton { padding: 0px; font-size: 18px; border-radius: 16px; }"
         )
         self.btn_clear_applied_versement.clicked.connect(self._clear_custom_versement)
         applied_lay.addWidget(self.btn_clear_applied_versement)
@@ -2288,7 +2288,7 @@ class CashierDeskWidget(QWidget):
                 border: 2px solid #C4B5FD;
                 border-radius: 10px;
                 padding: 10px 14px;
-                font-size: 13.5px;
+                font-size: 15.5px;
                 font-weight: 800;
                 color: #5B21B6;
             }
@@ -2336,7 +2336,7 @@ class CashierDeskWidget(QWidget):
         montant_col.setSpacing(2)
         self.lbl_montant_cap = QLabel()
         self.lbl_montant_cap.setStyleSheet(
-            f"font-size: 11px; font-weight: 800; color: {TEXT_MUTED}; letter-spacing: 0.6px;"
+            f"font-size: 13px; font-weight: 800; color: {TEXT_MUTED}; letter-spacing: 0.6px;"
         )
         montant_col.addWidget(self.lbl_montant_cap)
 
@@ -2354,7 +2354,7 @@ class CashierDeskWidget(QWidget):
         self.lbl_reste_cap = QLabel()
         self.lbl_reste_cap.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.lbl_reste_cap.setStyleSheet(
-            f"font-size: 11px; font-weight: 800; color: {TEXT_MUTED}; letter-spacing: 0.6px;"
+            f"font-size: 13px; font-weight: 800; color: {TEXT_MUTED}; letter-spacing: 0.6px;"
         )
         reste_col.addWidget(self.lbl_reste_cap)
 
@@ -2362,7 +2362,7 @@ class CashierDeskWidget(QWidget):
         self.lbl_rem_due.setObjectName("LblCaisseResteDue")
         self.lbl_rem_due.setWordWrap(True)
         self.lbl_rem_due.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.lbl_rem_due.setStyleSheet(f"font-size: 15.5px; font-weight: 800; color: {STATUS_DANGER};")
+        self.lbl_rem_due.setStyleSheet(f"font-size: 17.5px; font-weight: 800; color: {STATUS_DANGER};")
         reste_col.addWidget(self.lbl_rem_due)
         hero_metrics_row.addLayout(reste_col, 1)
 
@@ -2370,14 +2370,14 @@ class CashierDeskWidget(QWidget):
 
         self.lbl_change_due = QLabel("")
         self.lbl_change_due.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.lbl_change_due.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {STATUS_SUCCESS};")
+        self.lbl_change_due.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {STATUS_SUCCESS};")
         self.lbl_change_due.setVisible(False)
         hero_outer.addWidget(self.lbl_change_due)
         r_layout.addWidget(hero_due_card)
 
         # 2e. Visual Payment Method Strip (Icon Tiles) & Fast Cash Input
         self.lbl_m = QLabel()
-        self.lbl_m.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {TEXT_BODY};")
+        self.lbl_m.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {TEXT_BODY};")
         r_layout.addWidget(self.lbl_m)
 
         self.payment_method_strip = QFrame()
@@ -2394,7 +2394,7 @@ class CashierDeskWidget(QWidget):
                 border: 1.5px solid {BORDER_CONTROL};
                 border-radius: 8px;
                 padding: 3px 4px;
-                font-size: 11px;
+                font-size: 13px;
                 font-weight: 700;
             }}
             QFrame#CaissePaymentMethodStrip QPushButton:hover {{
@@ -2452,7 +2452,7 @@ class CashierDeskWidget(QWidget):
         form.setVerticalSpacing(6)
 
         self.lbl_c = QLabel()
-        self.lbl_c.setStyleSheet(f"font-size: 11.5px; font-weight: 700; color: {TEXT_BODY};")
+        self.lbl_c.setStyleSheet(f"font-size: 13.5px; font-weight: 700; color: {TEXT_BODY};")
         form.addWidget(self.lbl_c, 0, 0)
 
         cash_input_row = QHBoxLayout()
@@ -2476,7 +2476,7 @@ class CashierDeskWidget(QWidget):
         self.btn_exact_cash.setFixedHeight(46)
         self.btn_exact_cash.setStyleSheet(
             SECONDARY_OUTLINE_QSS
-            + "QPushButton { padding: 0 12px; font-size: 13px; font-weight: 800; border-radius: 9px; }"
+            + "QPushButton { padding: 0 12px; font-size: 15px; font-weight: 800; border-radius: 9px; }"
         )
         self.btn_exact_cash.clicked.connect(self._fill_exact_amount)
         cash_input_row.addWidget(self.btn_exact_cash)
@@ -2487,7 +2487,7 @@ class CashierDeskWidget(QWidget):
         self.btn_split_payment.setToolTip("دفع مختلط في عملية واحدة (مثلاً: 40 000 DA بالـ TPE والباقي تلقائياً Cash)")
         self.btn_split_payment.setStyleSheet(
             "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1.5px solid #93C5FD; "
-            "border-radius:9px; padding:0 10px; font-size:11px; font-weight:800; }"
+            "border-radius:9px; padding:0 10px; font-size:13px; font-weight:800; }"
             "QPushButton:hover { background:#DBEAFE; border-color:#2563EB; }"
         )
         self.btn_split_payment.clicked.connect(self._open_split_payment_dialog)
@@ -2509,7 +2509,7 @@ class CashierDeskWidget(QWidget):
                 color: {BRAND_TEAL};
                 border: 1.5px solid #99F6E4;
                 border-radius: 7px;
-                font-size: 11px;
+                font-size: 13px;
                 font-weight: 800;
                 padding: 0 4px;
             }}
@@ -2545,7 +2545,7 @@ class CashierDeskWidget(QWidget):
         btn_clear_cash.setFixedWidth(42)
         btn_clear_cash.setStyleSheet(
             "QPushButton { background:#FEF2F2; color:#DC2626; border:1.5px solid #FCA5A5; "
-            "border-radius:7px; font-size:14px; font-weight:800; padding: 0; }"
+            "border-radius:7px; font-size:16px; font-weight:800; padding: 0; }"
             "QPushButton:hover { background:#FEE2E2; }"
             "QPushButton:pressed { background:#DC2626; color:#FFFFFF; }"
         )
@@ -2581,7 +2581,7 @@ class CashierDeskWidget(QWidget):
                 color: {TEXT_PRIMARY};
                 border: 1.5px solid #CBD5E1;
                 border-radius: 7px;
-                font-size: 18px;
+                font-size: 20px;
                 font-weight: 800;
                 padding: 0;
             }}
@@ -2599,7 +2599,7 @@ class CashierDeskWidget(QWidget):
                 color: #DC2626;
                 border: 1.5px solid #FCA5A5;
                 border-radius: 8px;
-                font-size: 15px;
+                font-size: 17px;
                 font-weight: 800;
                 padding: 0;
             }
@@ -2612,7 +2612,7 @@ class CashierDeskWidget(QWidget):
                 color: #FFFFFF;
                 border: 1.5px solid {BRAND_TEAL};
                 border-radius: 7px;
-                font-size: 18px;
+                font-size: 20px;
                 font-weight: 800;
                 padding: 0;
             }}
@@ -2625,7 +2625,7 @@ class CashierDeskWidget(QWidget):
                 color: #334155;
                 border: 1.5px solid #CBD5E1;
                 border-radius: 7px;
-                font-size: 14px;
+                font-size: 16px;
                 font-weight: 800;
                 padding: 0;
             }
@@ -2692,7 +2692,7 @@ class CashierDeskWidget(QWidget):
                 border: 1px solid {BORDER_CONTROL};
                 border-radius: 5px;
                 padding: 4px 6px;
-                font-size: 11px;
+                font-size: 13px;
                 font-weight: 700;
             }}
             QFrame#CaisseBonModeStrip QPushButton:hover:!checked {{
@@ -2714,7 +2714,7 @@ class CashierDeskWidget(QWidget):
         bm_hdr = QHBoxLayout()
         bm_hdr.setSpacing(8)
         self.lbl_bon_mode = QLabel()
-        self.lbl_bon_mode.setStyleSheet(f"font-size: 11.5px; font-weight: 700; color: {TEXT_BODY};")
+        self.lbl_bon_mode.setStyleSheet(f"font-size: 13.5px; font-weight: 700; color: {TEXT_BODY};")
         bm_hdr.addWidget(self.lbl_bon_mode, 1)
         bm_outer.addLayout(bm_hdr)
 
@@ -2753,11 +2753,11 @@ class CashierDeskWidget(QWidget):
         tf_hdr = QHBoxLayout()
         tf_hdr.setSpacing(6)
         lbl_tf_t = QLabel("🚚 النقل (Transport):")
-        lbl_tf_t.setStyleSheet("font-size:12px; font-weight:800; color:#0F766E;")
+        lbl_tf_t.setStyleSheet("font-size:14px; font-weight:800; color:#0F766E;")
         tf_hdr.addWidget(lbl_tf_t)
         tf_hdr.addStretch()
         self.lbl_transport_total = QLabel("بدون نقل (0 DA)")
-        self.lbl_transport_total.setStyleSheet("font-size:11.5px; font-weight:800; color:#64748B;")
+        self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:800; color:#64748B;")
         tf_hdr.addWidget(self.lbl_transport_total)
         tf_lay.addLayout(tf_hdr)
 
@@ -2777,7 +2777,7 @@ class CashierDeskWidget(QWidget):
                 b.setCursor(Qt.PointingHandCursor)
                 b.setStyleSheet(
                     "QPushButton { background:#FFFFFF; color:#0F766E; border:1.5px solid #99F6E4; "
-                    "border-radius:7px; font-size:12.5px; font-weight:800; padding:0 4px; }"
+                    "border-radius:7px; font-size:14.5px; font-weight:800; padding:0 4px; }"
                     "QPushButton:hover { background:#CCFBF1; }"
                     "QPushButton:checked { background:#0F766E; color:#FFFFFF; border-color:#0F766E; }"
                 )
@@ -2791,7 +2791,7 @@ class CashierDeskWidget(QWidget):
                 btn_custom.setCursor(Qt.PointingHandCursor)
                 btn_custom.setStyleSheet(
                     "QPushButton { background:#FFFFFF; color:#475569; border:1.5px dashed #94A3B8; "
-                    "border-radius:7px; font-size:11.5px; font-weight:800; padding:0 4px; }"
+                    "border-radius:7px; font-size:13.5px; font-weight:800; padding:0 4px; }"
                     "QPushButton:hover { background:#F1F5F9; }"
                 )
                 btn_custom.clicked.connect(self._prompt_custom_transport_fee)
@@ -2808,7 +2808,7 @@ class CashierDeskWidget(QWidget):
         self.btn_val_bon_c.setMinimumWidth(0)
         self.btn_val_bon_c.setCursor(Qt.PointingHandCursor)
         self.btn_val_bon_c.setFixedHeight(42)
-        self.btn_val_bon_c.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 42px; font-size: 12.5px; font-weight: 800; padding: 0 8px; border-radius: 9px; }")
+        self.btn_val_bon_c.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 42px; font-size: 14.5px; font-weight: 800; padding: 0 8px; border-radius: 9px; }")
         self.btn_val_bon_c.clicked.connect(self._finalize_bon_c)
         f_layout.addWidget(self.btn_val_bon_c)
 
@@ -2817,7 +2817,7 @@ class CashierDeskWidget(QWidget):
         self.btn_val_credit.setIconSize(QSize(18, 18))
         self.btn_val_credit.setMinimumWidth(0)
         self.btn_val_credit.setCursor(Qt.PointingHandCursor)
-        self.btn_val_credit.setStyleSheet(SECONDARY_OUTLINE_QSS + "QPushButton { min-height: 42px; font-size: 12.5px; font-weight: 800; padding: 0 8px; border-radius: 9px; }")
+        self.btn_val_credit.setStyleSheet(SECONDARY_OUTLINE_QSS + "QPushButton { min-height: 42px; font-size: 14.5px; font-weight: 800; padding: 0 8px; border-radius: 9px; }")
         self.btn_val_credit.setFixedHeight(42)
         self.btn_val_credit.clicked.connect(self._authorize_bon_credit)
         f_layout.addWidget(self.btn_val_credit)
@@ -2827,7 +2827,7 @@ class CashierDeskWidget(QWidget):
         self.btn_val_livraison.setIconSize(QSize(18, 18))
         self.btn_val_livraison.setMinimumWidth(0)
         self.btn_val_livraison.setCursor(Qt.PointingHandCursor)
-        self.btn_val_livraison.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 42px; font-size: 12.5px; font-weight: 800; padding: 0 8px; border-radius: 9px; }")
+        self.btn_val_livraison.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 42px; font-size: 14.5px; font-weight: 800; padding: 0 8px; border-radius: 9px; }")
         self.btn_val_livraison.setFixedHeight(42)
         self.btn_val_livraison.clicked.connect(self._handle_bon_livraison)
         f_layout.addWidget(self.btn_val_livraison)
@@ -2837,7 +2837,7 @@ class CashierDeskWidget(QWidget):
         self.btn_val_livraison_cod_later.setIconSize(QSize(18, 18))
         self.btn_val_livraison_cod_later.setMinimumWidth(0)
         self.btn_val_livraison_cod_later.setCursor(Qt.PointingHandCursor)
-        self.btn_val_livraison_cod_later.setStyleSheet(AMBER_OUTLINE_QSS + "QPushButton { min-height: 40px; font-size: 12px; font-weight: 800; padding: 0 8px; border-radius: 9px; }")
+        self.btn_val_livraison_cod_later.setStyleSheet(AMBER_OUTLINE_QSS + "QPushButton { min-height: 40px; font-size: 14px; font-weight: 800; padding: 0 8px; border-radius: 9px; }")
         self.btn_val_livraison_cod_later.setFixedHeight(40)
         self.btn_val_livraison_cod_later.clicked.connect(self._handle_bon_livraison_cod_later)
         f_layout.addWidget(self.btn_val_livraison_cod_later)
@@ -3503,7 +3503,7 @@ class CashierDeskWidget(QWidget):
         from PySide6.QtWidgets import QMenu
         menu = QMenu(self)
         menu.setStyleSheet(
-            "QMenu { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:8px; padding:4px; font-size:12.5px; }"
+            "QMenu { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:8px; padding:4px; font-size:14.5px; }"
             "QMenu::item { padding:8px 14px; border-radius:6px; font-weight:700; color:#DC2626; }"
             "QMenu::item:selected { background:#FEE2E2; }"
         )
@@ -3674,7 +3674,7 @@ class CashierDeskWidget(QWidget):
                 border: 1px solid {badge['border']};
                 border-radius: 5px;
                 padding: 2px 9px;
-                font-size: 11px;
+                font-size: 13px;
                 font-weight: 800;
             """)
             self.lbl_order_type_pill.setVisible(True)
@@ -3701,11 +3701,11 @@ class CashierDeskWidget(QWidget):
             amount=format_money(tot),
         )
         self.lbl_selected_info.setText(
-            f"<span style='font-size:13px; font-weight:800; color:{TEXT_PRIMARY};'>{ord_item.get('Order_Number')}</span>"
+            f"<span style='font-size:15px; font-weight:800; color:{TEXT_PRIMARY};'>{ord_item.get('Order_Number')}</span>"
             f"  —  <b>{ord_item.get('Client_Name')}</b><br>"
             f"{total_ttc_html}"
             f"{paid_info}"
-            f"<span style='font-size:11px; color:{TEXT_MUTED};'>{articles_txt}</span>"
+            f"<span style='font-size:13px; color:{TEXT_MUTED};'>{articles_txt}</span>"
         )
         if hasattr(self, "btn_view_articles"):
             self.btn_view_articles.setEnabled(True)
@@ -3781,7 +3781,7 @@ class CashierDeskWidget(QWidget):
                 border: 1px solid #CBD5E1;
                 border-radius: 4px;
                 padding: 2px 10px;
-                font-size: 11px;
+                font-size: 13px;
                 font-weight: 700;
             """)
             return
@@ -3800,7 +3800,7 @@ class CashierDeskWidget(QWidget):
                 border: 1.5px solid #007572;
                 border-radius: 4px;
                 padding: 2px 10px;
-                font-size: 11px;
+                font-size: 13px;
                 font-weight: 800;
             """)
         elif is_credit:
@@ -3811,7 +3811,7 @@ class CashierDeskWidget(QWidget):
                 border: 1.5px solid #2563EB;
                 border-radius: 4px;
                 padding: 2px 10px;
-                font-size: 11px;
+                font-size: 13px;
                 font-weight: 800;
             """)
         elif is_livraison:
@@ -3822,7 +3822,7 @@ class CashierDeskWidget(QWidget):
                 border: 1.5px solid #D97706;
                 border-radius: 4px;
                 padding: 2px 10px;
-                font-size: 11px;
+                font-size: 13px;
                 font-weight: 800;
             """)
         elif is_versement:
@@ -3833,7 +3833,7 @@ class CashierDeskWidget(QWidget):
                 border: 1.5px solid #047857;
                 border-radius: 4px;
                 padding: 2px 10px;
-                font-size: 11px;
+                font-size: 13px;
                 font-weight: 800;
             """)
         else:
@@ -3844,7 +3844,7 @@ class CashierDeskWidget(QWidget):
                 border: 1px solid #CBD5E1;
                 border-radius: 4px;
                 padding: 2px 10px;
-                font-size: 11px;
+                font-size: 13px;
                 font-weight: 700;
             """)
 
@@ -3992,7 +3992,7 @@ class CashierDeskWidget(QWidget):
             border: 1px solid {BORDER_CONTROL};
             border-radius: 5px;
             padding: 2px 10px;
-            font-size: 11px;
+            font-size: 13px;
             font-weight: 700;
         """)
         self.txt_scan_bon.setFocus()
@@ -4285,7 +4285,7 @@ class CashierDeskWidget(QWidget):
 
         if hasattr(self, "lbl_change_due") and has_order and is_settled:
             self.lbl_change_due.setText(tr("desks.caisse.desk.lbl_settled_banner"))
-            self.lbl_change_due.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {BRAND_TEAL};")
+            self.lbl_change_due.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {BRAND_TEAL};")
             self.lbl_change_due.setVisible(True)
         self._sync_cod_later_button_state()
 
@@ -4297,7 +4297,7 @@ class CashierDeskWidget(QWidget):
                 self.lbl_total_montant.setText(f"{format_money(0.0)} DA")
             if hasattr(self, "lbl_rem_due"):
                 self.lbl_rem_due.setText(tr("desks.caisse.desk.lbl_reste_val", amount=format_money(0.0)))
-                self.lbl_rem_due.setStyleSheet(f"font-size: 19px; font-weight: 800; color: {TEXT_MUTED};")
+                self.lbl_rem_due.setStyleSheet(f"font-size: 21px; font-weight: 800; color: {TEXT_MUTED};")
             if hasattr(self, "lbl_change_due"):
                 self.lbl_change_due.setVisible(False)
             self._sync_payment_controls_state(0.0, 0.0)
@@ -4346,18 +4346,18 @@ class CashierDeskWidget(QWidget):
 
         self.lbl_rem_due.setText(tr("desks.caisse.desk.lbl_reste_val", amount=format_money(rem_after_payment)))
         due_color = STATUS_SUCCESS if rem_after_payment <= 0.01 else STATUS_DANGER
-        self.lbl_rem_due.setStyleSheet(f"font-size: 19px; font-weight: 800; color: {due_color};")
+        self.lbl_rem_due.setStyleSheet(f"font-size: 21px; font-weight: 800; color: {due_color};")
 
         if hasattr(self, "lbl_change_due"):
             diff = cash_val - net_due
             b_type = self._effective_bond_type()
             if diff > 0.01 and b_type != "BON_VERSEMENT":
                 self.lbl_change_due.setText(tr("desks.caisse.desk.lbl_change_due", amount=format_money(diff)))
-                self.lbl_change_due.setStyleSheet(f"font-size: 12.5px; font-weight: 800; color: {STATUS_SUCCESS};")
+                self.lbl_change_due.setStyleSheet(f"font-size: 14.5px; font-weight: 800; color: {STATUS_SUCCESS};")
                 self.lbl_change_due.setVisible(True)
             elif diff < -0.01 and b_type == "BON_C":
                 self.lbl_change_due.setText(tr("desks.caisse.desk.lbl_missing_due", amount=format_money(abs(diff))))
-                self.lbl_change_due.setStyleSheet(f"font-size: 12.5px; font-weight: 700; color: {STATUS_WARN};")
+                self.lbl_change_due.setStyleSheet(f"font-size: 14.5px; font-weight: 700; color: {STATUS_WARN};")
                 self.lbl_change_due.setVisible(True)
             else:
                 self.lbl_change_due.setVisible(False)
@@ -4434,16 +4434,16 @@ class CashierDeskWidget(QWidget):
         if val <= 0:
             if is_deliv and payer == "MAGASIN":
                 self.lbl_transport_total.setText("على المحل (توصيل مجاني للزبون)")
-                self.lbl_transport_total.setStyleSheet("font-size:11.5px; font-weight:800; color:#B45309;")
+                self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:800; color:#B45309;")
             elif is_deliv and payer == "CLIENT":
                 self.lbl_transport_total.setText("⚠ على الزبون — اختر مبلغ النقل")
-                self.lbl_transport_total.setStyleSheet("font-size:11.5px; font-weight:900; color:#DC2626;")
+                self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:900; color:#DC2626;")
             elif is_deliv:
                 self.lbl_transport_total.setText("توصيل بدون مبلغ (0 DA)")
-                self.lbl_transport_total.setStyleSheet("font-size:11.5px; font-weight:800; color:#64748B;")
+                self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:800; color:#64748B;")
             else:
                 self.lbl_transport_total.setText("بدون توصيل (أخذ من المحل)")
-                self.lbl_transport_total.setStyleSheet("font-size:11.5px; font-weight:800; color:#64748B;")
+                self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:800; color:#64748B;")
         else:
             ord_tot = float(ord_item.get("Total_Amount_TTC") or 0.0)
             if ord_tot > 0:
@@ -4452,7 +4452,7 @@ class CashierDeskWidget(QWidget):
                 )
             else:
                 self.lbl_transport_total.setText(f"+ \u2066{format_money(val)} DA\u2069 (على الزبون)")
-            self.lbl_transport_total.setStyleSheet("font-size:11.5px; font-weight:900; color:#059669;")
+            self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:900; color:#059669;")
         self._recalculate_amounts()
         if was_exact and hasattr(self, "txt_cash"):
             new_due = max(0.0, float(getattr(self, "_current_remaining_due", 0.0) or 0.0))
@@ -4558,7 +4558,7 @@ class CashierDeskWidget(QWidget):
             f"<b>الإجمالي المطلوب الآن:</b> <span style='color:#0F766E;'>\u2066{format_money(due)} DA\u2069</span>"
         )
         lbl_due.setStyleSheet(
-            "background:#F0FDFA; border:1.5px solid #99F6E4; border-radius:8px; padding:10px; font-size:13px;"
+            "background:#F0FDFA; border:1.5px solid #99F6E4; border-radius:8px; padding:10px; font-size:15px;"
         )
         lay.addWidget(lbl_due)
 
@@ -4579,7 +4579,7 @@ class CashierDeskWidget(QWidget):
         spn_card.setSingleStep(1000.0)
         spn_card.setSuffix(" DA")
         spn_card.setFixedHeight(38)
-        spn_card.setStyleSheet("font-size:15px; font-weight:800;")
+        spn_card.setStyleSheet("font-size:17px; font-weight:800;")
         try:
             cur_val = float(self.txt_cash.text().strip().replace(" ", "").replace(",", ".") or "0")
             if 0 < cur_val < due:
@@ -4595,7 +4595,7 @@ class CashierDeskWidget(QWidget):
         lbl_cash_auto.setAlignment(Qt.AlignCenter)
         lbl_cash_auto.setStyleSheet(
             "background:#ECFDF5; color:#065F46; border:1.5px solid #6EE7B7; "
-            "border-radius:8px; padding:10px; font-size:14.5px; font-weight:900;"
+            "border-radius:8px; padding:10px; font-size:16.5px; font-weight:900;"
         )
         lay.addWidget(lbl_cash_auto)
 
