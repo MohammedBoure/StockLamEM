@@ -2287,44 +2287,82 @@ class CashierDeskWidget(QWidget):
         self.applied_versement_row.setVisible(False)
         w_layout.addWidget(self.applied_versement_row)
 
-        # Split row 50/50: Portefeuille Client | BIG Tactile Monter au magasin card
+        # Split row 50/50: Portefeuille Client | BIG Validate Payment Action Slot
         wallet_bring_row = QHBoxLayout()
         wallet_bring_row.setContentsMargins(0, 0, 0, 0)
         wallet_bring_row.setSpacing(8)
         wallet_bring_row.addWidget(wallet_box, 1)
 
-        self.chk_bring_up = QCheckBox()
-        self.chk_bring_up.setObjectName("ChkCaisseBringUp")
-        self.chk_bring_up.setCursor(Qt.PointingHandCursor)
-        self.chk_bring_up.setMinimumHeight(76)
-        self.chk_bring_up.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        self.chk_bring_up.setStyleSheet(
-            """
-            QCheckBox#ChkCaisseBringUp {
-                background-color: #F5F3FF;
-                border: 2px solid #C4B5FD;
-                border-radius: 10px;
-                padding: 10px 14px;
-                font-size: 15.5px;
-                font-weight: 800;
-                color: #5B21B6;
-            }
-            QCheckBox#ChkCaisseBringUp:hover {
-                background-color: #EDE9FE;
-                border-color: #7C3AED;
-            }
-            QCheckBox#ChkCaisseBringUp:checked {
-                background-color: #6D28D9;
-                border-color: #4C1D95;
-                color: #FFFFFF;
-            }
-            QCheckBox#ChkCaisseBringUp::indicator {
-                width: 22px;
-                height: 22px;
-            }
-            """
+        val_slot_frame = QFrame()
+        val_slot_frame.setStyleSheet("QFrame { background: transparent; border: none; }")
+        val_slot_lay = QVBoxLayout(val_slot_frame)
+        val_slot_lay.setContentsMargins(0, 0, 0, 0)
+        val_slot_lay.setSpacing(6)
+
+        self.btn_val_bon_c = QPushButton()
+        self.btn_val_bon_c.setIcon(get_duotone_icon("payment_white", 24))
+        self.btn_val_bon_c.setIconSize(QSize(24, 24))
+        self.btn_val_bon_c.setMinimumWidth(0)
+        self.btn_val_bon_c.setMinimumHeight(68)
+        self.btn_val_bon_c.setCursor(Qt.PointingHandCursor)
+        self.btn_val_bon_c.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.btn_val_bon_c.setStyleSheet(
+            "QPushButton { background:#059669; color:#FFFFFF; border:none; min-height:68px; "
+            "font-size:16.5px; font-weight:900; padding:0 14px; border-radius:10px; }"
+            "QPushButton:hover { background:#047857; }"
+            "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
         )
-        wallet_bring_row.addWidget(self.chk_bring_up, 1)
+        self.btn_val_bon_c.clicked.connect(self._finalize_bon_c)
+        val_slot_lay.addWidget(self.btn_val_bon_c)
+
+        self.btn_val_credit = QPushButton()
+        self.btn_val_credit.setIcon(get_duotone_icon("shield_admin", 24))
+        self.btn_val_credit.setIconSize(QSize(24, 24))
+        self.btn_val_credit.setMinimumWidth(0)
+        self.btn_val_credit.setMinimumHeight(68)
+        self.btn_val_credit.setCursor(Qt.PointingHandCursor)
+        self.btn_val_credit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.btn_val_credit.setStyleSheet(
+            "QPushButton { background:#D97706; color:#FFFFFF; border:none; min-height:68px; "
+            "font-size:16.5px; font-weight:900; padding:0 14px; border-radius:10px; }"
+            "QPushButton:hover { background:#B45309; }"
+            "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
+        )
+        self.btn_val_credit.clicked.connect(self._authorize_bon_credit)
+        val_slot_lay.addWidget(self.btn_val_credit)
+
+        self.btn_val_livraison = QPushButton()
+        self.btn_val_livraison.setIcon(get_duotone_icon("truck_delivery_white", 24))
+        self.btn_val_livraison.setIconSize(QSize(24, 24))
+        self.btn_val_livraison.setMinimumWidth(0)
+        self.btn_val_livraison.setMinimumHeight(54)
+        self.btn_val_livraison.setCursor(Qt.PointingHandCursor)
+        self.btn_val_livraison.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.btn_val_livraison.setStyleSheet(
+            "QPushButton { background:#2563EB; color:#FFFFFF; border:none; min-height:54px; "
+            "font-size:15.5px; font-weight:900; padding:0 14px; border-radius:10px; }"
+            "QPushButton:hover { background:#1D4ED8; }"
+            "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
+        )
+        self.btn_val_livraison.clicked.connect(self._handle_bon_livraison)
+        val_slot_lay.addWidget(self.btn_val_livraison)
+
+        self.btn_val_livraison_cod_later = QPushButton()
+        self.btn_val_livraison_cod_later.setIcon(get_duotone_icon("truck_delivery", 22))
+        self.btn_val_livraison_cod_later.setIconSize(QSize(22, 22))
+        self.btn_val_livraison_cod_later.setMinimumWidth(0)
+        self.btn_val_livraison_cod_later.setFixedHeight(40)
+        self.btn_val_livraison_cod_later.setCursor(Qt.PointingHandCursor)
+        self.btn_val_livraison_cod_later.setStyleSheet(
+            "QPushButton { background:#EEF2FF; color:#3730A3; border:2px solid #6366F1; min-height:40px; "
+            "font-size:14px; font-weight:800; padding:0 10px; border-radius:9px; }"
+            "QPushButton:hover { background:#E0E7FF; }"
+            "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
+        )
+        self.btn_val_livraison_cod_later.clicked.connect(self._handle_bon_livraison_cod_later)
+        val_slot_lay.addWidget(self.btn_val_livraison_cod_later)
+
+        wallet_bring_row.addWidget(val_slot_frame, 1)
         r_layout.addLayout(wallet_bring_row)
 
         # 2d. Clean Montant Hero Display + Live Reste & Change Readout
@@ -2819,65 +2857,38 @@ class CashierDeskWidget(QWidget):
         f_layout.addWidget(self.transport_fee_strip)
 
         # 2f. Dynamic Primary Settlement CTA Buttons
-        self.btn_val_bon_c = QPushButton()
-        self.btn_val_bon_c.setIcon(get_duotone_icon("payment_white", 22))
-        self.btn_val_bon_c.setIconSize(QSize(22, 22))
-        self.btn_val_bon_c.setMinimumWidth(0)
-        self.btn_val_bon_c.setCursor(Qt.PointingHandCursor)
-        self.btn_val_bon_c.setFixedHeight(42)
-        self.btn_val_bon_c.setStyleSheet(
-            "QPushButton { background:#059669; color:#FFFFFF; border:none; min-height:42px; "
-            "font-size:15px; font-weight:800; padding:0 10px; border-radius:9px; }"
-            "QPushButton:hover { background:#047857; }"
-            "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
+        self.chk_bring_up = QCheckBox()
+        self.chk_bring_up.setObjectName("ChkCaisseBringUp")
+        self.chk_bring_up.setCursor(Qt.PointingHandCursor)
+        self.chk_bring_up.setFixedHeight(42)
+        self.chk_bring_up.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.chk_bring_up.setStyleSheet(
+            """
+            QCheckBox#ChkCaisseBringUp {
+                background-color: #F5F3FF;
+                border: 2px solid #C4B5FD;
+                border-radius: 9px;
+                padding: 6px 12px;
+                font-size: 14.5px;
+                font-weight: 800;
+                color: #5B21B6;
+            }
+            QCheckBox#ChkCaisseBringUp:hover {
+                background-color: #EDE9FE;
+                border-color: #7C3AED;
+            }
+            QCheckBox#ChkCaisseBringUp:checked {
+                background-color: #6D28D9;
+                border-color: #4C1D95;
+                color: #FFFFFF;
+            }
+            QCheckBox#ChkCaisseBringUp::indicator {
+                width: 20px;
+                height: 20px;
+            }
+            """
         )
-        self.btn_val_bon_c.clicked.connect(self._finalize_bon_c)
-        f_layout.addWidget(self.btn_val_bon_c)
-
-        self.btn_val_credit = QPushButton()
-        self.btn_val_credit.setIcon(get_duotone_icon("shield_admin", 22))
-        self.btn_val_credit.setIconSize(QSize(22, 22))
-        self.btn_val_credit.setMinimumWidth(0)
-        self.btn_val_credit.setCursor(Qt.PointingHandCursor)
-        self.btn_val_credit.setStyleSheet(
-            "QPushButton { background:#D97706; color:#FFFFFF; border:none; min-height:42px; "
-            "font-size:15px; font-weight:800; padding:0 10px; border-radius:9px; }"
-            "QPushButton:hover { background:#B45309; }"
-            "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
-        )
-        self.btn_val_credit.setFixedHeight(42)
-        self.btn_val_credit.clicked.connect(self._authorize_bon_credit)
-        f_layout.addWidget(self.btn_val_credit)
-
-        self.btn_val_livraison = QPushButton()
-        self.btn_val_livraison.setIcon(get_duotone_icon("truck_delivery_white", 22))
-        self.btn_val_livraison.setIconSize(QSize(22, 22))
-        self.btn_val_livraison.setMinimumWidth(0)
-        self.btn_val_livraison.setCursor(Qt.PointingHandCursor)
-        self.btn_val_livraison.setStyleSheet(
-            "QPushButton { background:#2563EB; color:#FFFFFF; border:none; min-height:42px; "
-            "font-size:15px; font-weight:800; padding:0 10px; border-radius:9px; }"
-            "QPushButton:hover { background:#1D4ED8; }"
-            "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
-        )
-        self.btn_val_livraison.setFixedHeight(42)
-        self.btn_val_livraison.clicked.connect(self._handle_bon_livraison)
-        f_layout.addWidget(self.btn_val_livraison)
-
-        self.btn_val_livraison_cod_later = QPushButton()
-        self.btn_val_livraison_cod_later.setIcon(get_duotone_icon("truck_delivery", 22))
-        self.btn_val_livraison_cod_later.setIconSize(QSize(22, 22))
-        self.btn_val_livraison_cod_later.setMinimumWidth(0)
-        self.btn_val_livraison_cod_later.setCursor(Qt.PointingHandCursor)
-        self.btn_val_livraison_cod_later.setStyleSheet(
-            "QPushButton { background:#EEF2FF; color:#3730A3; border:2px solid #6366F1; min-height:40px; "
-            "font-size:14.5px; font-weight:800; padding:0 10px; border-radius:9px; }"
-            "QPushButton:hover { background:#E0E7FF; }"
-            "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
-        )
-        self.btn_val_livraison_cod_later.setFixedHeight(40)
-        self.btn_val_livraison_cod_later.clicked.connect(self._handle_bon_livraison_cod_later)
-        f_layout.addWidget(self.btn_val_livraison_cod_later)
+        f_layout.addWidget(self.chk_bring_up)
 
         r_outer.addWidget(r_footer)
 
