@@ -1047,11 +1047,32 @@ class DispatchDeskWidget(QWidget):
             self.table.insertRow(be_idx)
             is_urg = bool(int(slip.get("Is_Urgent") or 0))
             fee_da = int(slip.get("Driver_Fee_DA") or 0)
-            row_bg_hex = "#FECACA" if is_urg else "#BBF7D0"
-            row_border_hex = "#DC2626" if is_urg else "#059669"
-            row_bg = QColor(row_bg_hex)
-            fg_main = QColor("#7F1D1D") if is_urg else QColor("#064E3B")
+            stage = str(slip.get("Driver_Stage") or "WAITING").upper()
+            acc_t = str(slip.get("Driver_Accepted_At") or "")[11:16]
+            way_t = str(slip.get("Driver_OnWay_At") or "")[11:16]
 
+            if stage == "ON_THE_WAY":
+                row_bg_hex, row_border_hex = "#BAE6FD", "#0284C7"
+                fg_main = QColor("#0C4A6E")
+                status_txt = f"🚚 في الطريق للمحل ({way_t})" if way_t else "🚚 في الطريق للمحل"
+                status_fg = QColor("#0369A1")
+            elif stage == "ACCEPTED":
+                row_bg_hex, row_border_hex = "#FDE68A", "#D97706"
+                fg_main = QColor("#78350F")
+                status_txt = f"🟡 قبلها السائق ({acc_t})" if acc_t else "🟡 قبلها السائق"
+                status_fg = QColor("#92400E")
+            elif is_urg:
+                row_bg_hex, row_border_hex = "#FECACA", "#DC2626"
+                fg_main = QColor("#7F1D1D")
+                status_txt = "⏳ ينتظر قبول سائق معتمد"
+                status_fg = QColor("#991B1B")
+            else:
+                row_bg_hex, row_border_hex = "#BBF7D0", "#059669"
+                fg_main = QColor("#064E3B")
+                status_txt = "⏳ ينتظر قبول سائق معتمد"
+                status_fg = QColor("#92400E")
+
+            row_bg = QColor(row_bg_hex)
             sref = str(slip.get("Slip_Ref") or "")
             items = slip.get("items") or []
             tot_q = sum(int(it.get("qty") or 0) for it in items)
@@ -1065,7 +1086,7 @@ class DispatchDeskWidget(QWidget):
                 (f"🚨 {fee_da} DA" if is_urg else "—", True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
                 ("🚨 دخول مستعجل للمخزن" if is_urg else "دخول للمخزن (BE)", True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
                 (f"🛡️ {slip.get('Driver_Name') or '—'}", True, Qt.AlignCenter, fg_main),
-                ("⏳ ينتظر الاستلام", True, Qt.AlignCenter, QColor("#92400E") if not is_urg else QColor("#991B1B")),
+                (status_txt, True, Qt.AlignCenter, status_fg),
             ]
             for col_i, (txt, is_b, align, fg_c) in enumerate(cells):
                 it = QTableWidgetItem(txt)

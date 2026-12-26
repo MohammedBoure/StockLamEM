@@ -82,6 +82,12 @@ def ensure_warehouse_slip_schema(db: Optional[Database] = None) -> None:
             cur.execute("ALTER TABLE warehouse_pickup_slips ADD COLUMN Driver_Fee_DA INT NOT NULL DEFAULT 0")
         if "warehouse_bl_ref" not in cols:
             cur.execute("ALTER TABLE warehouse_pickup_slips ADD COLUMN Warehouse_BL_Ref VARCHAR(100) NULL")
+        if "driver_stage" not in cols:
+            cur.execute("ALTER TABLE warehouse_pickup_slips ADD COLUMN Driver_Stage VARCHAR(24) NOT NULL DEFAULT 'WAITING'")
+        if "driver_accepted_at" not in cols:
+            cur.execute("ALTER TABLE warehouse_pickup_slips ADD COLUMN Driver_Accepted_At DATETIME NULL")
+        if "driver_onway_at" not in cols:
+            cur.execute("ALTER TABLE warehouse_pickup_slips ADD COLUMN Driver_OnWay_At DATETIME NULL")
 
         cur.execute(
             "SELECT Supplier_ID FROM Suppliers WHERE LOWER(TRIM(Supplier_Name)) = 'ets kenioua' AND Deleted_At IS NULL LIMIT 1"
@@ -240,6 +246,8 @@ def list_slips(
                    Items_JSON, Notes,
                    COALESCE(Is_Urgent, 0) AS Is_Urgent,
                    COALESCE(Driver_Fee_DA, 0) AS Driver_Fee_DA,
+                   COALESCE(Driver_Stage, 'WAITING') AS Driver_Stage,
+                   Driver_Accepted_At, Driver_OnWay_At,
                    Warehouse_BL_Ref, Status, Created_At
             FROM warehouse_pickup_slips
             {where}
@@ -290,6 +298,158 @@ def update_slip_status(slip_id: int, status: str, db: Optional[Database] = None)
         conn.commit()
         cur.close()
         return ok
+
+
+def _norm_phone(raw: str) -> str:
+    d = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    if d.startswith("213") and len(d) >= 12:
+        d = "0" + d[3:]
+    return d
+
+
+def _get_approved_transporter_by_phone(conn, driver_phone: str) -> Optional[Dict[str, Any]]:
+    norm = _norm_phone(driver_phone)
+    if not norm:
+        return None
+    cur = conn.cursor(dictionary=True)
+    cur.execute(
+        """
+        SELECT Transporter_ID, Full_Name, Phone
+        FROM Transporters
+        WHERE Deleted_At IS NULL AND Is_Active = 1
+          AND COALESCE(Is_Warehouse_Approved, 0) = 1
+        """
+    )
+    for row in cur.fetchall() or []:
+        if _norm_phone(row.get("Phone") or "") == norm:
+            return row
+    return None
+
+
+def list_slips_for_approved_driver(driver_phone: str, db: Optional[Database] = None) -> List[Dict[str, Any]]:
+    """Return PENDING warehouse slips strictly for approved drivers (🛡️). Returns [] for normal drivers."""
+    ensure_warehouse_slip_schema(db)
+    db_obj = db or Database()
+    with db_obj.get_db_connection() as conn:
+        tr = _get_approved_transporter_by_phone(conn, driver_phone)
+        if not tr:
+            return []
+        cur = conn.cursor(dictionary=True)
+        cur.execute(
+            """
+            SELECT Slip_ID, Slip_Ref, Source_Code, Driver_ID, Driver_Name,
+                   Items_JSON, Notes,
+                   COALESCE(Is_Urgent, 0) AS Is_Urgent,
+                   COALESCE(Driver_Fee_DA, 0) AS Driver_Fee_DA,
+                   COALESCE(Driver_Stage, 'WAITING') AS Driver_Stage,
+                   Driver_Accepted_At, Driver_OnWay_At, Created_At
+            FROM warehouse_pickup_slips
+            WHERE Status = 'PENDING'
+            ORDER BY Is_Urgent DESC, Slip_ID DESC
+            LIMIT 20
+            """
+        )
+        rows = cur.fetchall() or []
+        cur.close()
+    out = []
+    my_id = int(tr["Transporter_ID"])
+    for r in rows:
+        try:
+            items = json.loads(r.get("Items_JSON") or "[]")
+        except Exception:
+            items = []
+        meta = SOURCES.get(str(r.get("Source_Code") or "ETS_KENIOUA").upper()) or SOURCES["ETS_KENIOUA"]
+        stage = str(r.get("Driver_Stage") or "WAITING").upper()
+        assigned_id = int(r["Driver_ID"]) if r.get("Driver_ID") else None
+        is_mine = (assigned_id == my_id)
+        # Hide slips already accepted by a different approved driver
+        if stage in ("ACCEPTED", "ON_THE_WAY") and assigned_id and not is_mine:
+            continue
+        out.append({
+            "slip_id": int(r["Slip_ID"]),
+            "slip_ref": str(r.get("Slip_Ref") or ""),
+            "source_name": meta["short"],
+            "source_address": meta["address"],
+            "driver_name": str(r.get("Driver_Name") or ""),
+            "driver_stage": stage,
+            "is_mine": is_mine,
+            "is_urgent": bool(int(r.get("Is_Urgent") or 0)),
+            "driver_fee_da": int(r.get("Driver_Fee_DA") or 0),
+            "items": [{"name": str(it.get("name") or ""), "qty": int(it.get("qty") or 1)} for it in items],
+            "notes": str(r.get("Notes") or ""),
+        })
+    return out
+
+
+def driver_accept_slip(
+    slip_id: int,
+    driver_name: str,
+    driver_phone: str,
+    db: Optional[Database] = None,
+) -> Dict[str, Any]:
+    ensure_warehouse_slip_schema(db)
+    db_obj = db or Database()
+    with db_obj.get_db_connection() as conn:
+        tr = _get_approved_transporter_by_phone(conn, driver_phone)
+        if not tr:
+            return {"success": False, "status_code": 403, "message": "غير مصرح — مهام المخزن للسائقين المعتمدين (🛡️) فقط."}
+        cur = conn.cursor(dictionary=True)
+        cur.execute(
+            "SELECT Slip_ID, Status, Driver_ID, COALESCE(Driver_Stage, 'WAITING') AS Driver_Stage "
+            "FROM warehouse_pickup_slips WHERE Slip_ID = %s FOR UPDATE",
+            (int(slip_id),),
+        )
+        row = cur.fetchone()
+        if not row or str(row.get("Status") or "").upper() != "PENDING":
+            return {"success": False, "status_code": 404, "message": "هذه المهمة لم تعد متاحة."}
+        stage = str(row.get("Driver_Stage") or "WAITING").upper()
+        if stage in ("ACCEPTED", "ON_THE_WAY") and row.get("Driver_ID") and int(row["Driver_ID"]) != int(tr["Transporter_ID"]):
+            return {"success": False, "status_code": 409, "message": "تم قبول هذه المهمة من طرف سائق معتمد آخر."}
+        cur.execute(
+            """
+            UPDATE warehouse_pickup_slips
+            SET Driver_ID = %s,
+                Driver_Name = %s,
+                Driver_Stage = 'ACCEPTED',
+                Driver_Accepted_At = NOW()
+            WHERE Slip_ID = %s
+            """,
+            (int(tr["Transporter_ID"]), str(tr["Full_Name"] or driver_name), int(slip_id)),
+        )
+        conn.commit()
+        cur.close()
+    return {"success": True, "status_code": 200, "driver_stage": "ACCEPTED"}
+
+
+def driver_mark_slip_on_way(
+    slip_id: int,
+    driver_phone: str,
+    db: Optional[Database] = None,
+) -> Dict[str, Any]:
+    ensure_warehouse_slip_schema(db)
+    db_obj = db or Database()
+    with db_obj.get_db_connection() as conn:
+        tr = _get_approved_transporter_by_phone(conn, driver_phone)
+        if not tr:
+            return {"success": False, "status_code": 403, "message": "غير مصرح."}
+        cur = conn.cursor(dictionary=True)
+        cur.execute(
+            """
+            UPDATE warehouse_pickup_slips
+            SET Driver_ID = %s,
+                Driver_Name = %s,
+                Driver_Stage = 'ON_THE_WAY',
+                Driver_OnWay_At = NOW()
+            WHERE Slip_ID = %s AND Status = 'PENDING'
+            """,
+            (int(tr["Transporter_ID"]), str(tr["Full_Name"]), int(slip_id)),
+        )
+        ok = cur.rowcount > 0
+        conn.commit()
+        cur.close()
+    if not ok:
+        return {"success": False, "status_code": 404, "message": "المهمة غير موجودة أو مكتملة."}
+    return {"success": True, "status_code": 200, "driver_stage": "ON_THE_WAY"}
 
 
 def confirm_slip_entry_to_stock(
@@ -437,6 +597,7 @@ def confirm_slip_entry_to_stock(
             """
             UPDATE warehouse_pickup_slips
             SET Status = 'ARRIVED',
+                Driver_Stage = 'DELIVERED',
                 Warehouse_BL_Ref = %s,
                 Notes = %s
             WHERE Slip_ID = %s

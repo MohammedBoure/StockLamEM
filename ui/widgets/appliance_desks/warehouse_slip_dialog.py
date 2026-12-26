@@ -430,8 +430,16 @@ class WarehouseSlipDialog(QDialog):
             al.setContentsMargins(3, 2, 3, 2)
             al.setSpacing(4)
             if st == "PENDING":
-                lbl_p = QLabel("⏳ ينتظر الدخول")
-                lbl_p.setStyleSheet("color:#B45309; font-size:10.5px; font-weight:700;")
+                stage = str(r.get("Driver_Stage") or "WAITING").upper()
+                if stage == "ON_THE_WAY":
+                    lbl_p = QLabel("🚚 جاي في الطريق")
+                    lbl_p.setStyleSheet("color:#0369A1; font-size:10.5px; font-weight:800;")
+                elif stage == "ACCEPTED":
+                    lbl_p = QLabel("🟡 قبلها السائق")
+                    lbl_p.setStyleSheet("color:#92400E; font-size:10.5px; font-weight:800;")
+                else:
+                    lbl_p = QLabel("⏳ ينتظر القبول")
+                    lbl_p.setStyleSheet("color:#B45309; font-size:10.5px; font-weight:700;")
                 al.addWidget(lbl_p)
             elif st == "ARRIVED":
                 bl_txt = f" ({r.get('Warehouse_BL_Ref')})" if r.get("Warehouse_BL_Ref") else ""
