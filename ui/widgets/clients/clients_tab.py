@@ -642,18 +642,8 @@ class ClientsTab(QWidget):
                     all_c = []
 
                 if search_text:
-                    st = search_text.lower()
-                    filtered = [
-                        c for c in all_c
-                        if st in str(c.get('Client_Code', '')).lower()
-                        or st in str(c.get('Client_Name', '')).lower()
-                        or (c.get('Email') and st in str(c.get('Email', '')).lower())
-                        or (c.get('City') and st in str(c.get('City', '')).lower())
-                or (c.get('Address') and st in str(c.get('Address', '')).lower())
-                        or (c.get('Phone') and st in str(c.get('Phone', '')).lower())
-                        or (c.get('Price_Tier') and st in str(c.get('Price_Tier', '')).lower())
-                        or (c.get('Contact_Person') and st in str(c.get('Contact_Person', '')).lower())
-                    ]
+                    from database.name_search_utils import filter_clients_bilingual
+                    filtered = filter_clients_bilingual(all_c, search_text)
                 else:
                     filtered = all_c
 
