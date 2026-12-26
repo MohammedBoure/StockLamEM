@@ -965,8 +965,14 @@ class RoutePlannerDialog(QDialog):
                     1000 if str(s.get("Source_Code") or "").upper() == "JIJEL_CASINO" else 400
                     for s in auto_list
                 )
+                detail_txts = " ، ".join(
+                    f"{s.get('Slip_Ref')} (🛡️ {s.get('Driver_Name') or '—'}: "
+                    + "، ".join(f"{it.get('name')}×{it.get('qty')}" for it in (s.get("items") or []))
+                    + ")"
+                    for s in auto_list
+                )
                 chk_txt = (
-                    f"📥 مرفق تلقائياً: {len(auto_list)} وصل سحب مخزون  •  "
+                    f"📥 مرفق تلقائياً بهذه الجولة: {detail_txts}  •  "
                     f"💰 توفير ترانسبور: +{savings_da:,} DA (0 DA زيادة)".replace(",", " ")
                 )
             else:
