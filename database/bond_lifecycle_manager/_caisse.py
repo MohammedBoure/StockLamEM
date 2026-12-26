@@ -1055,7 +1055,9 @@ class BondCaisseMixin:
                     cursor.execute(
                         """
                         UPDATE Sales_Orders_Theoretical
-                        SET Status = %s, Updated_At = NOW()
+                        SET Status = %s,
+                            Bond_Type = CASE WHEN Bond_Type = 'BON_LIVRAISON' THEN 'BON_C' ELSE Bond_Type END,
+                            Updated_At = NOW()
                         WHERE Order_ID = %s
                         """,
                         (next_ord_status, ord_id_int),

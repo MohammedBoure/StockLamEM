@@ -859,18 +859,27 @@ class BondQueriesAndPaymentsMixin:
                 invoice_id = cursor.lastrowid
 
                 if order.get("Status") == "CONFIRMED_PENDING_PAYMENT":
-                    if bond_type == "BON_LIVRAISON":
-                        next_status = "APPROVED_LIVRAISON_PENDING_DISPATCH"
-                    elif bond_type == "BON_CREDIT":
-                        next_status = "APPROVED_CREDIT_PENDING_DISPATCH"
-                    elif bond_type == "BON_VERSEMENT":
-                        next_status = "COMPLETED"
-                    else:
+                    if bond_type == "BON_LIVRAISON" and rem <= Decimal("0.00"):
+                        # Golden rule: fully-paid PL automatically converts to PC (keeping WITH_DELIVERY intact!)
+                        bond_type = "BON_C"
                         next_status = "PAID_PENDING_DISPATCH"
-                    cursor.execute(
-                        "UPDATE Sales_Orders_Theoretical SET Status = %s, Updated_At = NOW() WHERE Order_ID = %s",
-                        (next_status, int(order_id)),
-                    )
+                        cursor.execute(
+                            "UPDATE Sales_Orders_Theoretical SET Bond_Type = 'BON_C', Status = %s, Updated_At = NOW() WHERE Order_ID = %s",
+                            (next_status, int(order_id)),
+                        )
+                    else:
+                        if bond_type == "BON_LIVRAISON":
+                            next_status = "APPROVED_LIVRAISON_PENDING_DISPATCH"
+                        elif bond_type == "BON_CREDIT":
+                            next_status = "APPROVED_CREDIT_PENDING_DISPATCH"
+                        elif bond_type == "BON_VERSEMENT":
+                            next_status = "COMPLETED"
+                        else:
+                            next_status = "PAID_PENDING_DISPATCH"
+                        cursor.execute(
+                            "UPDATE Sales_Orders_Theoretical SET Status = %s, Updated_At = NOW() WHERE Order_ID = %s",
+                            (next_status, int(order_id)),
+                        )
 
                 if bond_type != "BON_LIVRAISON" and rem > Decimal("0.00"):
                     cursor.execute(
