@@ -381,16 +381,14 @@ class RoutePlannerDialog(QDialog):
         for idx, route in enumerate(routes, start=1):
             self.cards_lay.addWidget(self._build_route_card(idx, route))
 
-        # Show standalone route cards for EVERY pending BE slip that was NOT auto-attached
-        # (including ALL 🚨 Urgent 400 DA slips, and normal slips when no matching customer route exists!)
-        standalone_slips = [
-            sl for sl in (getattr(self, "_pending_be_slips", None) or [])
-            if int(sl.get("Slip_ID") or 0) not in self._auto_attached_slip_ids
-        ]
-        for sl in standalone_slips:
-            self.cards_lay.addWidget(self._build_be_slip_route_card(sl))
+        # Show a vivid, unmistakable standalone card for EVERY pending BE slip
+        # (both 🚨 Urgent 400 DA runs AND normal slips — noting which route it rides with!)
+        all_pending_slips = getattr(self, "_pending_be_slips", None) or []
+        for sl in all_pending_slips:
+            is_merged = int(sl.get("Slip_ID") or 0) in self._auto_attached_slip_ids
+            self.cards_lay.addWidget(self._build_be_slip_route_card(sl, merged_with_route=is_merged))
 
-        if not routes and not standalone_slips:
+        if not routes and not all_pending_slips:
             lbl_empty = QLabel(
                 "لا توجد طلبيات جاهزة للتوصيل حالياً.\n"
                 "(الطّلبيات «حتى يتصل العميل» أو «طلع للمحل» لا تدخل في الجولات حتى تصبح جاهزة.)"
@@ -423,7 +421,7 @@ class RoutePlannerDialog(QDialog):
 
         self.cards_lay.addStretch()
 
-    def _build_be_slip_route_card(self, slip: Dict[str, Any]) -> QFrame:
+    def _build_be_slip_route_card(self, slip: Dict[str, Any], merged_with_route: bool = False) -> QFrame:
         is_urg = bool(int(slip.get("Is_Urgent") or 0))
         fee_da = int(slip.get("Driver_Fee_DA") or 0)
         stage = str(slip.get("Driver_Stage") or "WAITING").upper()
@@ -437,6 +435,9 @@ class RoutePlannerDialog(QDialog):
         elif is_urg:
             bg, br, fg = "#FEF2F2", "#DC2626", "#7F1D1D"
             st_lbl = "⏳ بانتظار انطلاق السائق المعتمد"
+        elif merged_with_route:
+            bg, br, fg = "#D1FAE5", "#059669", "#064E3B"
+            st_lbl = "💰 مدمجة مع الجولة #1 (توفير +400 DA)"
         else:
             bg, br, fg = "#ECFDF5", "#059669", "#064E3B"
             st_lbl = "⏳ بانتظار السائق المعتمد (أو الدمج)"
