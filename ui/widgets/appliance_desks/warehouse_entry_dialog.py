@@ -398,9 +398,10 @@ class WarehouseEntryDialog(QDialog):
         s = self._slips[row]
         self._selected_slip = s
         urg_txt = f"  •  🚨 مستعجل — أجرة السائق: {int(s.get('Driver_Fee_DA') or 0)} DA" if int(s.get("Is_Urgent") or 0) else ""
+        otp_txt = f"  •  🔑 رمز التسليم: {s.get('Pickup_OTP')}" if s.get("Pickup_OTP") else ""
         self.lbl_sel_info.setText(
             f"الوصل: {s.get('Slip_Ref')}  •  المصدر: {s.get('Source_Short')}  •  "
-            f"السائق: 🛡️ {s.get('Driver_Name') or '—'}{urg_txt}"
+            f"السائق: 🛡️ {s.get('Driver_Name') or '—'}{otp_txt}{urg_txt}"
         )
         items = s.get("items") or []
         self._item_controls = []

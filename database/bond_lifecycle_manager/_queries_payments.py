@@ -1847,6 +1847,22 @@ class BondQueriesAndPaymentsMixin:
             )
 
             conn.commit()
+            try:
+                from database.money_audit_manager import log_money_event
+                log_money_event(
+                    "CANCELLATION",
+                    f"إلغاء / حذف بون ({act})",
+                    severity="ALERT" if float(handled_amount or 0) > 0 else "WARN",
+                    ref_doc=order_num,
+                    client_or_entity=f"Client #{client_id}",
+                    amount_before=float(total_paid_all or 0),
+                    amount_after=float(handled_amount or 0),
+                    details=f"استرجاع: {returned_units} قطعة | السبب: {reason_clean}",
+                    user_id=actor_uid,
+                    db=self.db,
+                )
+            except Exception:
+                pass
             return {
                 "success": True,
                 "order_id": int(order_id),

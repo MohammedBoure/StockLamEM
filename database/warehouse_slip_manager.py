@@ -88,6 +88,8 @@ def ensure_warehouse_slip_schema(db: Optional[Database] = None) -> None:
             cur.execute("ALTER TABLE warehouse_pickup_slips ADD COLUMN Driver_Accepted_At DATETIME NULL")
         if "driver_onway_at" not in cols:
             cur.execute("ALTER TABLE warehouse_pickup_slips ADD COLUMN Driver_OnWay_At DATETIME NULL")
+        if "pickup_otp" not in cols:
+            cur.execute("ALTER TABLE warehouse_pickup_slips ADD COLUMN Pickup_OTP VARCHAR(8) NULL")
 
         cur.execute(
             "SELECT Supplier_ID FROM Suppliers WHERE LOWER(TRIM(Supplier_Name)) = 'ets kenioua' AND Deleted_At IS NULL LIMIT 1"
@@ -188,6 +190,7 @@ def create_slip(
     urg_flag = 1 if is_urgent else 0
     fee_val = int(driver_fee_da) if (is_urgent and int(driver_fee_da or 0) > 0) else (DEFAULT_URGENT_FEE_DA if is_urgent else 0)
     slip_ref = f"DEM-{datetime.now().strftime('%y%m%d')}-{random.randint(100, 999)}"
+    pickup_otp = f"{random.randint(1000, 9999)}"
     db_obj = db or Database()
     with db_obj.get_db_connection() as conn:
         cur = conn.cursor()
@@ -195,8 +198,8 @@ def create_slip(
             """
             INSERT INTO warehouse_pickup_slips (
                 Slip_Ref, Source_Code, Driver_ID, Driver_Name, Items_JSON,
-                Notes, Is_Urgent, Driver_Fee_DA, Status, Created_By
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'PENDING', %s)
+                Notes, Is_Urgent, Driver_Fee_DA, Pickup_OTP, Status, Created_By
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'PENDING', %s)
             """,
             (
                 slip_ref,
@@ -207,6 +210,7 @@ def create_slip(
                 (notes or "").strip() or None,
                 urg_flag,
                 fee_val,
+                pickup_otp,
                 int(created_by) if created_by else None,
             ),
         )
@@ -223,6 +227,7 @@ def create_slip(
         "Notes": (notes or "").strip(),
         "Is_Urgent": urg_flag,
         "Driver_Fee_DA": fee_val,
+        "Pickup_OTP": pickup_otp,
         "Warehouse_BL_Ref": None,
         "Status": "PENDING",
         "Created_At": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -247,7 +252,7 @@ def list_slips(
                    COALESCE(Is_Urgent, 0) AS Is_Urgent,
                    COALESCE(Driver_Fee_DA, 0) AS Driver_Fee_DA,
                    COALESCE(Driver_Stage, 'WAITING') AS Driver_Stage,
-                   Driver_Accepted_At, Driver_OnWay_At,
+                   Driver_Accepted_At, Driver_OnWay_At, Pickup_OTP,
                    Warehouse_BL_Ref, Status, Created_At
             FROM warehouse_pickup_slips
             {where}
@@ -342,7 +347,7 @@ def list_slips_for_approved_driver(driver_phone: str, db: Optional[Database] = N
                    COALESCE(Is_Urgent, 0) AS Is_Urgent,
                    COALESCE(Driver_Fee_DA, 0) AS Driver_Fee_DA,
                    COALESCE(Driver_Stage, 'WAITING') AS Driver_Stage,
-                   Driver_Accepted_At, Driver_OnWay_At, Created_At
+                   Driver_Accepted_At, Driver_OnWay_At, Pickup_OTP, Created_At
             FROM warehouse_pickup_slips
             WHERE Status = 'PENDING'
             ORDER BY Is_Urgent DESC, Slip_ID DESC
@@ -375,6 +380,7 @@ def list_slips_for_approved_driver(driver_phone: str, db: Optional[Database] = N
             "is_mine": is_mine,
             "is_urgent": bool(int(r.get("Is_Urgent") or 0)),
             "driver_fee_da": int(r.get("Driver_Fee_DA") or 0),
+            "pickup_otp": str(r.get("Pickup_OTP") or ""),
             "items": [{"name": str(it.get("name") or ""), "qty": int(it.get("qty") or 1)} for it in items],
             "notes": str(r.get("Notes") or ""),
         })
@@ -392,6 +398,18 @@ def driver_accept_slip(
     with db_obj.get_db_connection() as conn:
         tr = _get_approved_transporter_by_phone(conn, driver_phone)
         if not tr:
+            try:
+                from database.money_audit_manager import log_money_event
+                log_money_event(
+                    "SECURITY_ALERT",
+                    "محاولة سائق غير معتمد قبول مهمة مخزن",
+                    severity="ALERT",
+                    ref_doc=f"SLIP#{slip_id}",
+                    client_or_entity=f"{driver_name} ({driver_phone})",
+                    db=db_obj,
+                )
+            except Exception:
+                pass
             return {"success": False, "status_code": 403, "message": "غير مصرح — مهام المخزن للسائقين المعتمدين (🛡️) فقط."}
         cur = conn.cursor(dictionary=True)
         cur.execute(
@@ -494,6 +512,38 @@ def confirm_slip_entry_to_stock(
         src_code = str(slip.get("Source_Code") or "ETS_KENIOUA").upper()
         supplier_id, supplier_name = _ensure_supplier_id(conn, src_code)
         sref = str(slip.get("Slip_Ref") or f"SLIP-{slip_id}")
+
+        # Duplicate N° BL guard (prevents double-entering the same warehouse bon)
+        cur.execute(
+            """
+            SELECT BR_ID FROM Reception_Log
+            WHERE LOWER(TRIM(Supplier_BL_Ref)) = LOWER(%s)
+              AND Supplier_ID = %s
+              AND COALESCE(Variance_Notes, '') NOT LIKE '%[ANNULÉ]%'
+            LIMIT 1
+            """,
+            (clean_bl, supplier_id),
+        )
+        dup = cur.fetchone()
+        if dup:
+            try:
+                from database.money_audit_manager import log_money_event
+                log_money_event(
+                    "SECURITY_ALERT",
+                    "محاولة إدخال رقم بون مخزن (N° BL) مكرر",
+                    severity="ALERT",
+                    ref_doc=clean_bl,
+                    client_or_entity=supplier_name,
+                    details=f"موجود مسبقاً في BR #{dup['BR_ID']} — الوصل {sref}",
+                    user_id=received_by,
+                    db=db_obj,
+                )
+            except Exception:
+                pass
+            raise ValueError(
+                f"⛔ رقم البون «{clean_bl}» مسجّل مسبقاً تحت {supplier_name} (BR #{dup['BR_ID']}).\n"
+                "لا يمكن إدخال نفس البضاعة مرتين."
+            )
 
         try:
             orig_items = json.loads(slip.get("Items_JSON") or "[]")

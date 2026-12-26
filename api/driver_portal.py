@@ -710,11 +710,13 @@ function renderSlips(list){
       border = '#0284C7';
       actHtml = `<div style="margin-top:6px;font-weight:800;color:#0369A1;">🚚 في الطريق إلى محل الطاهير — سلّم السلعة + البون الورقي (N° BL)</div>`;
     }
+    const otpHtml = s.pickup_otp ? `<div style="margin-top:6px;background:#F0FDFA;border:1.5px solid #5EEAD4;border-radius:8px;padding:6px 10px;text-align:center;font-weight:900;color:#0F766E;font-size:15px;">🔑 رمز التسليم: <span dir="ltr" style="letter-spacing:3px;">${s.pickup_otp}</span></div>` : '';
     return `
       <div class="card" style="border:2px solid ${border};">
         <div class="row"><b>📥 ${s.slip_ref} — ${s.source_name}</b>${urg}</div>
         <div class="meta">📍 ${s.source_address||''}</div>
         <div class="stop">${itemsHtml}</div>
+        ${otpHtml}
         ${s.notes ? `<div class="meta" style="margin-top:6px;">📝 ${s.notes}</div>` : ''}
         ${actHtml}
       </div>`;
