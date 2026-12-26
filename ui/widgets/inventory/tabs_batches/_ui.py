@@ -346,6 +346,28 @@ def _build_right_filters(self):
     self.btn_jijel_balance.clicked.connect(_open_jijel_balance)
     reset_layout.addWidget(self.btn_jijel_balance)
 
+    self.btn_stock_pickups = QPushButton("📦 سحب من المخزن / جيجل")
+    self.btn_stock_pickups.setCursor(Qt.PointingHandCursor)
+    self.btn_stock_pickups.setToolTip(
+        "إنشاء أو طباعة وصل سحب مخزون (نسختان) من مخزن بوشرقة / محل جيجل، وتأكيد الاستلام لإضافته أوتوماتيكياً في الستوك"
+    )
+    self.btn_stock_pickups.setStyleSheet(
+        "QPushButton { background-color: #FFFBEB; color: #92400E; font-weight: 700; border: 1.5px solid #FCD34D; border-radius: 4px; padding: 4px 10px; min-height: 28px; }"
+        "QPushButton:hover { background-color: #FEF3C7; border-color: #F59E0B; }"
+    )
+    def _open_stock_pickups():
+        from ...appliance_desks.stock_pickup_dialog import StockPickupDialog
+        mgr = getattr(self, "manager", None)
+        uid = getattr(mgr, "current_user_id", None) if mgr is not None else None
+        dlg = StockPickupDialog(parent=self, data_manager=mgr, user_id=uid)
+        dlg.exec()
+        if hasattr(self, "load_batches"):
+            self.load_batches()
+        elif hasattr(self, "refresh"):
+            self.refresh()
+    self.btn_stock_pickups.clicked.connect(_open_stock_pickups)
+    reset_layout.addWidget(self.btn_stock_pickups)
+
     right_layout.addLayout(reset_layout)
 
     return right_layout
