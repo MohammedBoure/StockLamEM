@@ -840,10 +840,19 @@ class RoutePlannerDialog(QDialog):
                 tot = float(o.get("Total_Amount_TTC") or 0.0)
                 paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
                 rem = max(0.0, tot - paid)
-                pay_s = f"PL تحصيل: {format_money(rem)} DA" if rem > 0.01 else "PL (خالص)"
+                pay_s = f"PL تحصيل: {format_money(rem)} DA" if rem > 0.01 else "خالص مسبقاً (0 DA تحصيل)"
             else:
                 pay_s = "PC (خالص)"
+            pickup_srcs = [str(s).upper() for s in (o.get("_pickup_sources") or [])]
+            pickup_lbls = []
+            if "ETS_KENIOUA" in pickup_srcs:
+                pickup_lbls.append("مخزن بوشرقة")
+            if "JIJEL_CASINO" in pickup_srcs:
+                pickup_lbls.append("محل جيجل كنيوة")
+            pickup_line = f"   📦 استلام قبل التسليم: {' + '.join(pickup_lbls)}" if pickup_lbls else ""
             lines.append(f"*{o['_stop_seq']}. {ord_no}*{urg} (تحميل #{o['_load_seq']})")
+            if pickup_line:
+                lines.append(pickup_line)
             lines.append(f"   📍 {zone + ' — ' if zone else ''}{addr}")
             lines.append(f"   👤 {cli}" + (f" • ☎ {tel}" if tel else ""))
             lines.append(f"   💳 {pay_s}")
@@ -884,26 +893,32 @@ class RoutePlannerDialog(QDialog):
         if not out_path:
             return
 
+        import html as _html
         rows_html = []
         for o in route["orders"]:
-            ord_no = str(o.get("Order_Number") or "")
-            cli = str(o.get("Client_Name") or "")
-            tel = str(o.get("Delivery_Phone") or o.get("Client_Phone") or "—")
-            addr = str(o.get("Delivery_Address") or "—")
-            zone = str(o.get("_zone_label") or "")
+            ord_no = _html.escape(str(o.get("Order_Number") or ""))
+            cli = _html.escape(str(o.get("Client_Name") or ""))
+            tel = _html.escape(str(o.get("Delivery_Phone") or o.get("Client_Phone") or "—"))
+            addr = _html.escape(str(o.get("Delivery_Address") or "—"))
+            zone = _html.escape(str(o.get("_zone_label") or ""))
             b_type = str(o.get("Bond_Type") or "").upper()
             if b_type == "BON_LIVRAISON":
                 tot_ttc = float(o.get("Total_Amount_TTC") or 0.0)
                 paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
                 rem = max(0.0, tot_ttc - paid)
-                pay_txt = f"PL — تحصيل {format_money(rem)} DA" if rem > 0.01 else "PL (خالص)"
+                pay_txt = f"PL — تحصيل {format_money(rem)} DA" if rem > 0.01 else "خالص مسبقاً (0 DA تحصيل)"
             else:
                 pay_txt = "PC (خالص)"
             p_parts = []
             for ln in (o.get("lines") or []):
                 rem_q = max(0, int(ln.get("Quantity_Ordered") or 0) - int(ln.get("Quantity_Dispatched") or 0))
                 if rem_q > 0:
-                    p_parts.append(f"{ln.get('Product_Name') or ''} ×{rem_q}")
+                    p_parts.append(f"{_html.escape(str(ln.get('Product_Name') or ''))} ×{rem_q}")
+            pickup_srcs = [str(s).upper() for s in (o.get("_pickup_sources") or [])]
+            if "ETS_KENIOUA" in pickup_srcs:
+                p_parts.append("<b>[📦 استلام: مخزن بوشرقة]</b>")
+            if "JIJEL_CASINO" in pickup_srcs:
+                p_parts.append("<b>[📦 استلام: محل جيجل كنيوة]</b>")
             prods_txt = "<br/>".join(p_parts) if p_parts else "—"
             rows_html.append(
                 f"<tr>"
@@ -967,6 +982,37 @@ class RoutePlannerDialog(QDialog):
         tname = str(sel.get("Full_Name") or "").strip()
         tphone = str(sel.get("Phone") or "").strip()
         uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+
+        # Guard against silently overwriting a route already CLAIMED by another driver on /driver
+        db_obj = getattr(self.data_manager, "db", None)
+        if db_obj and hasattr(db_obj, "get_db_connection"):
+            try:
+                import json as _json
+                order_nums = {str(o.get("Order_Number") or "").strip() for o in route["orders"] if o.get("Order_Number")}
+                with db_obj.get_db_connection() as conn:
+                    cur = conn.cursor(dictionary=True)
+                    cur.execute(
+                        "SELECT Route_ID, Route_Code, Claimed_By_Name, Claimed_By_Phone, Private_Stops_JSON "
+                        "FROM Driver_Routes_Board WHERE Status = 'CLAIMED'"
+                    )
+                    for cr in (cur.fetchall() or []):
+                        try:
+                            stops = _json.loads(cr.get("Private_Stops_JSON") or "[]")
+                        except Exception:
+                            stops = []
+                        stop_nums = {str(s.get("order_number") or "").strip() for s in stops if isinstance(s, dict)}
+                        if order_nums & stop_nums:
+                            c_name = str(cr.get("Claimed_By_Name") or "").strip()
+                            if c_name and c_name.lower() != tname.lower():
+                                QMessageBox.warning(
+                                    self,
+                                    "🔒 جولة محجوزة عبر بوابة السائقين",
+                                    f"هذه الجولة محجوزة حالياً ({cr.get('Route_Code')}) باسم السائق: {c_name}.\n"
+                                    "لتغيير السائق، اسحب الجولة أولاً بموافقة Admin من شاشة Sortie Magasin.",
+                                )
+                                return
+            except Exception:
+                pass
 
         ok_cnt = 0
         for o in route["orders"]:
