@@ -80,7 +80,6 @@ class TransporterManager:
                 ("zone_area", "ALTER TABLE Transporters ADD COLUMN Zone_Area VARCHAR(150) NULL"),
                 ("notes", "ALTER TABLE Transporters ADD COLUMN Notes VARCHAR(255) NULL"),
                 ("portal_pin", "ALTER TABLE Transporters ADD COLUMN Portal_PIN VARCHAR(12) NULL"),
-                ("is_warehouse_approved", "ALTER TABLE Transporters ADD COLUMN Is_Warehouse_Approved TINYINT(1) NOT NULL DEFAULT 0"),
                 ("is_active", "ALTER TABLE Transporters ADD COLUMN Is_Active TINYINT(1) NOT NULL DEFAULT 1"),
                 ("deleted_at", "ALTER TABLE Transporters ADD COLUMN Deleted_At DATETIME NULL"),
                 ("created_at", "ALTER TABLE Transporters ADD COLUMN Created_At DATETIME DEFAULT CURRENT_TIMESTAMP"),
@@ -118,9 +117,7 @@ class TransporterManager:
             cursor.execute(
                 f"""
                 SELECT Transporter_ID, Full_Name, Phone, Vehicle_Type, Vehicle_Plate,
-                       ID_Card_Number, Zone_Area, Notes, Portal_PIN,
-                       COALESCE(Is_Warehouse_Approved, 0) AS Is_Warehouse_Approved,
-                       Is_Active, Created_At, Updated_At
+                       ID_Card_Number, Zone_Area, Notes, Portal_PIN, Is_Active, Created_At, Updated_At
                 FROM Transporters
                 {where}
                 ORDER BY Full_Name ASC, Transporter_ID DESC
@@ -147,9 +144,7 @@ class TransporterManager:
             cursor.execute(
                 """
                 SELECT Transporter_ID, Full_Name, Phone, Vehicle_Type, Vehicle_Plate,
-                       ID_Card_Number, Zone_Area, Notes, Portal_PIN,
-                       COALESCE(Is_Warehouse_Approved, 0) AS Is_Warehouse_Approved,
-                       Is_Active, Created_At, Updated_At
+                       ID_Card_Number, Zone_Area, Notes, Portal_PIN, Is_Active, Created_At, Updated_At
                 FROM Transporters
                 WHERE Transporter_ID = %s AND Deleted_At IS NULL
                 LIMIT 1
@@ -199,8 +194,8 @@ class TransporterManager:
             cursor.execute(
                 """
                 INSERT INTO Transporters
-                    (Full_Name, Phone, Vehicle_Type, Vehicle_Plate, ID_Card_Number, Zone_Area, Notes, Portal_PIN, Is_Warehouse_Approved, Is_Active)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    (Full_Name, Phone, Vehicle_Type, Vehicle_Plate, ID_Card_Number, Zone_Area, Notes, Portal_PIN, Is_Active)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     full_name,
@@ -211,7 +206,6 @@ class TransporterManager:
                     self._clean(data.get("Zone_Area")),
                     self._clean(data.get("Notes")),
                     portal_pin,
-                    1 if data.get("Is_Warehouse_Approved", False) else 0,
                     1 if data.get("Is_Active", True) else 0,
                 ),
             )
@@ -262,7 +256,6 @@ class TransporterManager:
                     Zone_Area = %s,
                     Notes = %s,
                     Portal_PIN = %s,
-                    Is_Warehouse_Approved = %s,
                     Is_Active = %s
                 WHERE Transporter_ID = %s AND Deleted_At IS NULL
                 """,
@@ -275,7 +268,6 @@ class TransporterManager:
                     self._clean(data.get("Zone_Area")),
                     self._clean(data.get("Notes")),
                     portal_pin,
-                    1 if data.get("Is_Warehouse_Approved", False) else 0,
                     1 if data.get("Is_Active", True) else 0,
                     int(transporter_id),
                 ),
