@@ -377,7 +377,20 @@ class RoutePlannerDialog(QDialog):
         except Exception:
             pass
 
-        if not routes:
+        self._auto_attached_slip_ids = set()
+        for idx, route in enumerate(routes, start=1):
+            self.cards_lay.addWidget(self._build_route_card(idx, route))
+
+        # Show standalone route cards for EVERY pending BE slip that was NOT auto-attached
+        # (including ALL 🚨 Urgent 400 DA slips, and normal slips when no matching customer route exists!)
+        standalone_slips = [
+            sl for sl in (getattr(self, "_pending_be_slips", None) or [])
+            if int(sl.get("Slip_ID") or 0) not in self._auto_attached_slip_ids
+        ]
+        for sl in standalone_slips:
+            self.cards_lay.addWidget(self._build_be_slip_route_card(sl))
+
+        if not routes and not standalone_slips:
             lbl_empty = QLabel(
                 "لا توجد طلبيات جاهزة للتوصيل حالياً.\n"
                 "(الطّلبيات «حتى يتصل العميل» أو «طلع للمحل» لا تدخل في الجولات حتى تصبح جاهزة.)"
@@ -390,9 +403,6 @@ class RoutePlannerDialog(QDialog):
             self.cards_lay.addWidget(lbl_empty)
             self.cards_lay.addStretch()
             return
-
-        for idx, route in enumerate(routes, start=1):
-            self.cards_lay.addWidget(self._build_route_card(idx, route))
 
         if overflow:
             names = ", ".join(str(o.get("Order_Number") or "") for o in overflow)
@@ -412,6 +422,117 @@ class RoutePlannerDialog(QDialog):
             self.cards_lay.addWidget(lbl_ov)
 
         self.cards_lay.addStretch()
+
+    def _build_be_slip_route_card(self, slip: Dict[str, Any]) -> QFrame:
+        is_urg = bool(int(slip.get("Is_Urgent") or 0))
+        fee_da = int(slip.get("Driver_Fee_DA") or 0)
+        stage = str(slip.get("Driver_Stage") or "WAITING").upper()
+
+        if stage == "ON_THE_WAY":
+            bg, br, fg = "#E0F2FE", "#0284C7", "#0C4A6E"
+            st_lbl = "🚚 جاي في الطريق للمحل"
+        elif stage == "ACCEPTED":
+            bg, br, fg = "#FEF3C7", "#D97706", "#78350F"
+            st_lbl = "🟡 قبلها السائق — متّجه للمخزن"
+        elif is_urg:
+            bg, br, fg = "#FEF2F2", "#DC2626", "#7F1D1D"
+            st_lbl = "⏳ بانتظار انطلاق السائق المعتمد"
+        else:
+            bg, br, fg = "#ECFDF5", "#059669", "#064E3B"
+            st_lbl = "⏳ بانتظار السائق المعتمد (أو الدمج)"
+
+        card = QFrame()
+        card.setStyleSheet(
+            f"QFrame {{ background:{bg}; border:2px solid {br}; border-radius:10px; }}"
+            "QLabel { border:none; background:transparent; }"
+        )
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setSpacing(6)
+
+        hdr = QHBoxLayout()
+        title_txt = (
+            f"🚨 جولة مستعجلة للمخزن — {slip.get('Slip_Ref')}"
+            if is_urg
+            else f"📥 جولة سحب من المخزن — {slip.get('Slip_Ref')}"
+        )
+        lbl_t = QLabel(title_txt)
+        lbl_t.setStyleSheet(f"font-size:14px; font-weight:900; color:{fg};")
+        hdr.addWidget(lbl_t)
+        hdr.addStretch()
+
+        if is_urg:
+            lbl_fee = QLabel(f"أجرة السائق: \u2066{fee_da:,} DA\u2069".replace(",", " "))
+            lbl_fee.setStyleSheet(
+                "background:#DC2626; color:#FFFFFF; border-radius:7px; padding:3px 10px; font-size:12px; font-weight:800;"
+            )
+            hdr.addWidget(lbl_fee)
+        lbl_st = QLabel(st_lbl)
+        lbl_st.setStyleSheet(
+            f"background:#FFFFFF; color:{fg}; border:1px solid {br}; border-radius:7px; "
+            "padding:3px 10px; font-size:11.5px; font-weight:800;"
+        )
+        hdr.addWidget(lbl_st)
+        lay.addLayout(hdr)
+
+        items_txt = "  •  ".join(f"<b>{it.get('name')}</b> ×{it.get('qty')}" for it in (slip.get("items") or []))
+        otp_s = f"  |  🔑 رمز التسليم: <b>{slip.get('Pickup_OTP')}</b>" if slip.get("Pickup_OTP") else ""
+        lbl_body = QLabel(
+            f"<b>المصدر:</b> {slip.get('Source_Short')} ({slip.get('Source_Address') or ''})  |  "
+            f"<b>السائق المعتمد:</b> 🛡️ {slip.get('Driver_Name') or '—'}{otp_s}<br/>"
+            f"<b>السلع:</b> {items_txt or '—'}"
+        )
+        lbl_body.setWordWrap(True)
+        lbl_body.setStyleSheet(f"font-size:12px; color:{fg};")
+        lay.addWidget(lbl_body)
+
+        bot = QHBoxLayout()
+        bot.addStretch()
+        btn_wa = QPushButton("💬 WhatsApp للسائق المعتمد")
+        btn_wa.setFixedHeight(32)
+        btn_wa.setCursor(Qt.PointingHandCursor)
+        btn_wa.setStyleSheet(
+            "QPushButton { background:#DCFCE7; color:#166534; border:1.5px solid #16A34A; "
+            "border-radius:7px; padding:0 12px; font-size:11.5px; font-weight:800; }"
+            "QPushButton:hover { background:#BBF7D0; }"
+        )
+        btn_wa.clicked.connect(lambda _=False, sl=slip: self._send_be_slip_whatsapp(sl))
+        bot.addWidget(btn_wa)
+        lay.addLayout(bot)
+        return card
+
+    def _send_be_slip_whatsapp(self, slip: Dict[str, Any]) -> None:
+        from urllib.parse import quote
+        from PySide6.QtWidgets import QApplication
+        is_urg = bool(int(slip.get("Is_Urgent") or 0))
+        fee_da = int(slip.get("Driver_Fee_DA") or 0)
+        lines = [
+            f"{'🚨 *مهمة مستعجلة للمخزن*' if is_urg else '📥 *مهمة سحب من المخزن*'} — {slip.get('Slip_Ref')}",
+            f"📍 المصدر: {slip.get('Source_Short')} ({slip.get('Source_Address') or ''})",
+            f"🛡️ السائق المعتمد: {slip.get('Driver_Name') or '—'}",
+        ]
+        if is_urg:
+            lines.append(f"💰 أجرة الرحلة: {fee_da} DA")
+        if slip.get("Pickup_OTP"):
+            lines.append(f"🔑 رمز التسليم السري: {slip.get('Pickup_OTP')}")
+        lines.append("📦 السلع المطلوبة:")
+        for it in slip.get("items") or []:
+            lines.append(f"  • {it.get('name')} ×{it.get('qty')}")
+        msg = "\n".join(lines)
+        QApplication.clipboard().setText(msg)
+
+        drv_id = slip.get("Driver_ID")
+        raw_phone = ""
+        for t in self._transporters:
+            if drv_id and int(t.get("Transporter_ID") or 0) == int(drv_id):
+                raw_phone = str(t.get("Phone") or "")
+                break
+        digits = "".join(ch for ch in raw_phone if ch.isdigit())
+        if digits.startswith("0") and len(digits) == 10:
+            digits = "213" + digits[1:]
+        elif not digits.startswith("213"):
+            digits = ""
+        QDesktopServices.openUrl(QUrl(f"https://wa.me/{digits}?text={quote(msg)}" if digits else f"https://wa.me/?text={quote(msg)}"))
 
     def _build_route_card(self, route_idx: int, route: Dict[str, Any]) -> QFrame:
         card = QFrame()
