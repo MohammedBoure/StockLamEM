@@ -727,7 +727,9 @@ class RoutePlannerDialog(QDialog):
             tname = str(t.get("Full_Name") or "").strip()
             tphone = str(t.get("Phone") or "").strip()
             if tname:
-                cmb_tr.addItem(f"{tname} ({tphone})" if tphone else tname, t)
+                badge = "🛡️ " if int(t.get("Is_Warehouse_Approved") or 0) else ""
+                disp = f"{badge}{tname} ({tphone})" if tphone else f"{badge}{tname}"
+                cmb_tr.addItem(disp, t)
         bot.addWidget(cmb_tr)
 
         btn_publish = QPushButton("📢 نشر للسائقين")
@@ -813,6 +815,18 @@ class RoutePlannerDialog(QDialog):
 
         return card
 
+    @staticmethod
+    def _route_requires_approved_driver(route: Dict[str, Any]) -> bool:
+        """True if any order or attached stock pickup pulls from ETS_KENIOUA (مخزن بوشرقة)."""
+        for o in route.get("orders") or []:
+            srcs = [str(s).upper() for s in (o.get("_pickup_sources") or [])]
+            if "ETS_KENIOUA" in srcs:
+                return True
+        for pk in route.get("_attached_stock_pickups") or []:
+            if str(pk.get("Partner_Branch") or "").upper() == "ETS_KENIOUA":
+                return True
+        return False
+
     def _publish_route_to_driver_portal(self, route_idx: int, route: Dict[str, Any]) -> None:
         """Publish a route to the Driver Portal board (general info only until claimed)."""
         from PySide6.QtWidgets import QApplication
@@ -826,6 +840,14 @@ class RoutePlannerDialog(QDialog):
         period_lbl = self.cmb_period.currentText() if hasattr(self, "cmb_period") else "كل اليوم"
         used_pts = float(route.get("used_pts") or 1.0)
         load_type = "شحنة خفيفة — توصيل سريع" if used_pts <= 3.0 else ("شحنة متوسطة — توصيل مجمّع" if used_pts <= 6.0 else "شحنة ثقيلة")
+        if self._route_requires_approved_driver(route):
+            QMessageBox.warning(
+                self,
+                "🛡️ سائق معتمد فقط — مخزن بوشرقة",
+                "هذه الجولة تحتوي على سحب من مخزن بوشرقة (ETS كنيوة).\n"
+                "لا يمكن نشرها لجميع السائقين في البوابة العامة؛ يرجى تعيين سائق معتمد (🛡️) يدوياً.",
+            )
+            return
 
         private_stops = []
         for o in route.get("orders") or []:
@@ -889,6 +911,17 @@ class RoutePlannerDialog(QDialog):
         """Copy formatted Arabic route sheet to clipboard and open WhatsApp Web/App for the selected driver."""
         from urllib.parse import quote
         from PySide6.QtWidgets import QApplication
+
+        drv_chk = cmb_tr.currentData()
+        if self._route_requires_approved_driver(route) and isinstance(drv_chk, dict):
+            if not int(drv_chk.get("Is_Warehouse_Approved") or 0):
+                QMessageBox.warning(
+                    self,
+                    "🛡️ سائق غير معتمد لمخزن بوشرقة",
+                    f"لا يمكن إرسال هذه الجولة عبر WhatsApp للسائق «{drv_chk.get('Full_Name')}» لأنها تتضمن سحباً من مخزن بوشرقة (ETS كنيوة).\n"
+                    "اختر سائقاً معتمداً (🛡️) أولاً.",
+                )
+                return
 
         period_lbl = self.cmb_period.currentText() if hasattr(self, "cmb_period") else "كل اليوم"
         lines = [
@@ -1086,6 +1119,15 @@ class RoutePlannerDialog(QDialog):
         tid = sel.get("Transporter_ID")
         tname = str(sel.get("Full_Name") or "").strip()
         tphone = str(sel.get("Phone") or "").strip()
+        if self._route_requires_approved_driver(route) and not int(sel.get("Is_Warehouse_Approved") or 0):
+            QMessageBox.warning(
+                self,
+                "🛡️ سائق غير معتمد لمخزن بوشرقة",
+                f"لا يمكن تعيين السائق «{tname}» لهذه الجولة لأنها تتضمن استلاماً من مخزن بوشرقة (ETS كنيوة).\n\n"
+                "يُسمح فقط بالسائقين المعتمدين (🛡️).\n"
+                "لتفعيل اعتماده: Données de Base ← Transporteurs ← تعديل السائق ← «سائق معتمد لسحب المخزون».",
+            )
+            return
         uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
 
         # Guard against silently overwriting a route already CLAIMED by another driver on /driver

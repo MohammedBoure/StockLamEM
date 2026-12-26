@@ -5,6 +5,7 @@ Master Data tab for managing Transporteurs / Responsables Transport (Données de
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QFormLayout,
     QGroupBox,
@@ -134,6 +135,12 @@ class _TransporterDialog(QDialog):
         self.form.addRow(self.lbl_id_card, self.txt_id_card)
         self.form.addRow(self.lbl_zone, self.txt_zone)
         self.form.addRow(self.lbl_notes, self.txt_notes)
+        self.chk_wh_approved = QCheckBox("🛡️ سائق معتمد لسحب المخزون (مخزن بوشرقة / محل جيجل)")
+        self.chk_wh_approved.setChecked(bool(int(self._data.get("Is_Warehouse_Approved") or 0)))
+        self.chk_wh_approved.setStyleSheet(
+            "QCheckBox { font-weight:700; color:#0F766E; padding:4px 0; }"
+        )
+        self.form.addRow("", self.chk_wh_approved)
         lay.addWidget(self.grp_info, 1)
 
         btns = QHBoxLayout()
@@ -211,6 +218,7 @@ class _TransporterDialog(QDialog):
             "ID_Card_Number": self.txt_id_card.text().strip(),
             "Zone_Area": self.txt_zone.text().strip(),
             "Notes": self.txt_notes.text().strip(),
+            "Is_Warehouse_Approved": 1 if self.chk_wh_approved.isChecked() else 0,
         }
 
 
@@ -257,7 +265,7 @@ class TransportersTab(QWidget):
         toolbar.addWidget(self.btn_refresh)
         layout.addLayout(toolbar)
 
-        self.table = QTableWidget(0, 9)
+        self.table = QTableWidget(0, 10)
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
         self.table.setColumnHidden(0, True)
         hdr = self.table.horizontalHeader()
@@ -268,7 +276,8 @@ class TransportersTab(QWidget):
         hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(7, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(8, QHeaderView.Stretch)
+        hdr.setSectionResizeMode(8, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(9, QHeaderView.Stretch)
         self.table.verticalHeader().setDefaultSectionSize(40)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setAlternatingRowColors(True)
@@ -309,6 +318,7 @@ class TransportersTab(QWidget):
             tr("master_data.transporters.headers.plate"),
             tr("master_data.transporters.headers.id_card"),
             tr("master_data.transporters.headers.zone"),
+            "معتمد مخزن",
             tr("master_data.transporters.headers.notes"),
         ])
         self.btn_edit.setText(tr("master_data.transporters.btn_edit"))
@@ -343,7 +353,13 @@ class TransportersTab(QWidget):
             self.table.setItem(row_idx, 5, QTableWidgetItem(str(r.get("Vehicle_Plate") or "")))
             self.table.setItem(row_idx, 6, QTableWidgetItem(str(r.get("ID_Card_Number") or "")))
             self.table.setItem(row_idx, 7, QTableWidgetItem(str(r.get("Zone_Area") or "")))
-            self.table.setItem(row_idx, 8, QTableWidgetItem(str(r.get("Notes") or "")))
+            is_app = bool(int(r.get("Is_Warehouse_Approved") or 0))
+            it_app = QTableWidgetItem("🛡️ معتمد" if is_app else "عادي")
+            it_app.setTextAlignment(Qt.AlignCenter)
+            if is_app:
+                it_app.setForeground(Qt.darkGreen)
+            self.table.setItem(row_idx, 8, it_app)
+            self.table.setItem(row_idx, 9, QTableWidgetItem(str(r.get("Notes") or "")))
 
     def _selected_row_data(self):
         row = self.table.currentRow()
