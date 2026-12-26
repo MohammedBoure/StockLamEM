@@ -1708,33 +1708,49 @@ class CashierDeskWidget(QWidget):
         self._caisse_mode_group = QButtonGroup(self)
         self._caisse_mode_group.setExclusive(True)
 
+        from ui.icons import get_colored_tile_icon
         self.btn_mode_queue = QPushButton()
         self.btn_mode_queue.setObjectName("CaisseModeBtn")
-        self.btn_mode_queue.setIcon(get_duotone_icon("payment", 14))
-        self.btn_mode_queue.setIconSize(QSize(14, 14))
+        self.btn_mode_queue.setIcon(get_colored_tile_icon("payment_white", bg_hex="#059669", size=64, fg_hex="#FFFFFF"))
+        self.btn_mode_queue.setIconSize(QSize(24, 24))
         self.btn_mode_queue.setCheckable(True)
         self.btn_mode_queue.setChecked(True)
         self.btn_mode_queue.setCursor(Qt.PointingHandCursor)
-        self.btn_mode_queue.setFixedHeight(32)
-        self.btn_mode_queue.setStyleSheet(mode_btn_qss)
+        self.btn_mode_queue.setFixedHeight(38)
+        self.btn_mode_queue.setStyleSheet(
+            "QPushButton#CaisseModeBtn { background:transparent; color:#334155; border:1.5px solid transparent; "
+            "border-radius:8px; padding:0 14px; font-size:14px; font-weight:800; }"
+            "QPushButton#CaisseModeBtn:hover:!checked { background:#ECFDF5; color:#047857; border-color:#A7F3D0; }"
+            "QPushButton#CaisseModeBtn:checked { background:#FFFFFF; color:#047857; border:2px solid #059669; }"
+        )
 
         self.btn_mode_recent = QPushButton()
         self.btn_mode_recent.setObjectName("CaisseModeBtn")
-        self.btn_mode_recent.setIcon(get_duotone_icon("print", 14))
-        self.btn_mode_recent.setIconSize(QSize(14, 14))
+        self.btn_mode_recent.setIcon(get_colored_tile_icon("print", bg_hex="#2563EB", size=64, fg_hex="#FFFFFF"))
+        self.btn_mode_recent.setIconSize(QSize(24, 24))
         self.btn_mode_recent.setCheckable(True)
         self.btn_mode_recent.setCursor(Qt.PointingHandCursor)
-        self.btn_mode_recent.setFixedHeight(32)
-        self.btn_mode_recent.setStyleSheet(mode_btn_qss)
+        self.btn_mode_recent.setFixedHeight(38)
+        self.btn_mode_recent.setStyleSheet(
+            "QPushButton#CaisseModeBtn { background:transparent; color:#334155; border:1.5px solid transparent; "
+            "border-radius:8px; padding:0 14px; font-size:14px; font-weight:800; }"
+            "QPushButton#CaisseModeBtn:hover:!checked { background:#EFF6FF; color:#1D4ED8; border-color:#BFDBFE; }"
+            "QPushButton#CaisseModeBtn:checked { background:#FFFFFF; color:#1D4ED8; border:2px solid #2563EB; }"
+        )
 
         self.btn_mode_caisse_status = QPushButton()
         self.btn_mode_caisse_status.setObjectName("CaisseModeBtn")
-        self.btn_mode_caisse_status.setIcon(get_duotone_icon("kpi_wallet", 14))
-        self.btn_mode_caisse_status.setIconSize(QSize(14, 14))
+        self.btn_mode_caisse_status.setIcon(get_colored_tile_icon("kpi_wallet", bg_hex="#7C3AED", size=64, fg_hex="#FFFFFF"))
+        self.btn_mode_caisse_status.setIconSize(QSize(24, 24))
         self.btn_mode_caisse_status.setCheckable(True)
         self.btn_mode_caisse_status.setCursor(Qt.PointingHandCursor)
-        self.btn_mode_caisse_status.setFixedHeight(32)
-        self.btn_mode_caisse_status.setStyleSheet(mode_btn_qss)
+        self.btn_mode_caisse_status.setFixedHeight(38)
+        self.btn_mode_caisse_status.setStyleSheet(
+            "QPushButton#CaisseModeBtn { background:transparent; color:#334155; border:1.5px solid transparent; "
+            "border-radius:8px; padding:0 14px; font-size:14px; font-weight:800; }"
+            "QPushButton#CaisseModeBtn:hover:!checked { background:#F5F3FF; color:#6D28D9; border-color:#DDD6FE; }"
+            "QPushButton#CaisseModeBtn:checked { background:#FFFFFF; color:#6D28D9; border:2px solid #7C3AED; }"
+        )
 
         self._caisse_mode_group.addButton(self.btn_mode_queue, 0)
         self._caisse_mode_group.addButton(self.btn_mode_recent, 1)
