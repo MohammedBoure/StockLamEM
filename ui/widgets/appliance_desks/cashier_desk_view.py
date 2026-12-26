@@ -1361,6 +1361,43 @@ class VersementDialog(QDialog):
         self.spin_amount.valueChanged.connect(self._recalc_projected)
         layout.addWidget(self.spin_amount)
 
+        # Payment Method Selector (Cash / BaridiMob / CIB / CCP / Bank / Chèque)
+        lbl_meth = QLabel("طريقة الدفع :")
+        lbl_meth.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        layout.addWidget(lbl_meth)
+
+        self.cmb_method = QComboBox()
+        self.cmb_method.setFixedHeight(36)
+        for _lbl, _code in (
+            ("💵 كاش (Espèces)", "CASH"),
+            ("📱 بريدي موب (BaridiMob)", "BARIDIMOB"),
+            ("💳 بطاقة CIB / الذهبية", "CIB"),
+            ("📮 بريد الجزائر (CCP)", "CCP"),
+            ("🏦 تحويل بنكي (Virement)", "BANK"),
+            ("🧾 شيك (Chèque)", "CHEQUE"),
+        ):
+            self.cmb_method.addItem(_lbl, _code)
+        self.cmb_method.setStyleSheet(
+            "QComboBox { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:6px; "
+            "padding:0 10px; font-size:12.5px; font-weight:700; color:#0F172A; }"
+            "QComboBox:focus { border-color:#007572; }"
+        )
+        layout.addWidget(self.cmb_method)
+
+        self.lbl_method_hint = QLabel("")
+        self.lbl_method_hint.setStyleSheet("font-size: 11px; color: #0369A1; font-weight: 700;")
+        self.lbl_method_hint.setVisible(False)
+        layout.addWidget(self.lbl_method_hint)
+
+        def _on_method_changed(_idx: int) -> None:
+            mc = str(self.cmb_method.currentData() or "CASH")
+            if mc == "CASH":
+                self.lbl_method_hint.setVisible(False)
+            else:
+                self.lbl_method_hint.setText("ℹ️ لا يُضاف للدرج النقدي (Espèces) — يُسجَّل كإيداع غير نقدي")
+                self.lbl_method_hint.setVisible(True)
+        self.cmb_method.currentIndexChanged.connect(_on_method_changed)
+
         # Notes / Reference
         self.lbl_notes_title = QLabel()
         self.lbl_notes_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
@@ -1579,6 +1616,7 @@ class VersementDialog(QDialog):
 
         notes = self.txt_notes.text().strip() or tr("desks.caisse.versement_dialog.default_notes")
 
+        pay_method = str(self.cmb_method.currentData() or "CASH") if hasattr(self, "cmb_method") else "CASH"
         try:
             if self.data_manager and hasattr(self.data_manager, "bonds"):
                 uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
@@ -1588,7 +1626,22 @@ class VersementDialog(QDialog):
                     cashier_user_id=uid,
                     cash_session_id=_resolve_active_cash_session_id(self.data_manager, uid),
                     notes=notes,
+                    payment_method=pay_method,
                 )
+                try:
+                    from database.money_audit_manager import log_money_event
+                    log_money_event(
+                        "VERSEMENT",
+                        f"إيداع محفظة زبون ({self.cmb_method.currentText() if hasattr(self, 'cmb_method') else pay_method})",
+                        severity="INFO",
+                        ref_doc=f"CLIENT#{cid}",
+                        client_or_entity=self.cbo_client.currentText(),
+                        amount_after=float(amt),
+                        details=notes,
+                        user_id=uid,
+                    )
+                except Exception:
+                    pass
             else:
                 cur_tot = float(self._wallet_info.get("current_balance") or 0.0)
                 res = {

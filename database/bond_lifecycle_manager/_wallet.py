@@ -147,16 +147,30 @@ class BondWalletMixin:
         cashier_user_id: int,
         cash_session_id: Optional[int] = None,
         notes: str = "Versement espèces en caisse",
+        payment_method: str = "CASH",
     ) -> Dict[str, Any]:
         """
         Records a Versement (إيداع مالي فعلي):
-        - Customer deposits real cash into their store account/wallet.
-        - Enters the physical Caisse (POS_Cash_Sessions.Expected_Cash incremented).
-        - Credits Client_Wallets (Current_Balance and Real_Deposit_Balance) for future purchases.
+        - Customer deposits real funds into their store account/wallet.
+        - Only CASH ('Espèces') increments the physical Caisse drawer (Expected_Cash).
+        - Non-cash methods (BARIDIMOB, CIB, CCP, BANK, CHEQUE) credit the wallet without inflating cash.
         """
         deposit = Decimal(str(amount_cash)).quantize(Decimal("0.01"))
         if deposit <= Decimal("0.00"):
             raise ValueError("Versement amount must be strictly positive.")
+
+        method_key = str(payment_method or "CASH").strip().upper()
+        method_labels = {
+            "CASH": "Espèce",
+            "BARIDIMOB": "BaridiMob",
+            "CIB": "CIB / EDAHABIA",
+            "CCP": "CCP",
+            "BANK": "Virement",
+            "CHEQUE": "Chèque",
+        }
+        method_db_lbl = method_labels.get(method_key, "Espèce")
+        affects_caisse = method_key == "CASH"
+        tx_notes = notes if method_key == "CASH" else f"[{method_db_lbl}] {notes}"
 
         conn = self._get_connection()
         cursor = conn.cursor(dictionary=True)
@@ -175,8 +189,8 @@ class BondWalletMixin:
             bal_after = (bal_before + deposit).quantize(Decimal("0.01"))
             real_after = (wallet["Real_Deposit_Balance"] + deposit).quantize(Decimal("0.01"))
 
-            # 1. Update Physical Caisse session if active
-            if cash_session_id:
+            # 1. Update Physical Caisse session ONLY for CASH deposits
+            if cash_session_id and affects_caisse:
                 cursor.execute(
                     """
                     UPDATE POS_Cash_Sessions
@@ -186,25 +200,26 @@ class BondWalletMixin:
                     (deposit, int(cash_session_id)),
                 )
 
-            # 2. Record in Client_Payments as a Versement deposit
+            # 2. Record in Client_Payments with the exact payment method
             cursor.execute(
                 """
                 INSERT INTO Client_Payments (
                     Client_ID, Invoice_ID, Payment_Date, Amount,
                     Payment_Method, Reference, Notes, Created_By
-                ) VALUES (%s, NULL, CURDATE(), %s, 'Versement', %s, %s, %s)
+                ) VALUES (%s, NULL, CURDATE(), %s, %s, %s, %s, %s)
                 """,
                 (
                     int(client_id),
                     deposit,
+                    f"Versement ({method_db_lbl})",
                     f"VERS-{int(datetime.now().timestamp())}",
-                    notes,
+                    tx_notes,
                     int(cashier_user_id),
                 ),
             )
             payment_id = cursor.lastrowid or 1
 
-            # 3. Record Wallet Transaction (Affects_Physical_Caisse = TRUE)
+            # 3. Record Wallet Transaction (Affects_Physical_Caisse = TRUE only for CASH)
             cursor.execute(
                 """
                 INSERT INTO Client_Wallet_Transactions (
@@ -212,7 +227,7 @@ class BondWalletMixin:
                     Balance_Before, Balance_After, Source_Document_Type,
                     Source_Document_ID, Authorized_By_User_ID,
                     Affects_Physical_Caisse, Cash_Session_ID, Transaction_Notes
-                ) VALUES (%s, %s, 'REAL_CASH_VERSEMENT', %s, %s, %s, 'VERSEMENT_CAISSE', %s, %s, TRUE, %s, %s)
+                ) VALUES (%s, %s, 'REAL_CASH_VERSEMENT', %s, %s, %s, 'VERSEMENT_CAISSE', %s, %s, %s, %s, %s)
                 """,
                 (
                     wallet["Wallet_ID"],
@@ -222,8 +237,9 @@ class BondWalletMixin:
                     bal_after,
                     payment_id,
                     int(cashier_user_id),
-                    int(cash_session_id) if cash_session_id else None,
-                    notes,
+                    1 if affects_caisse else 0,
+                    int(cash_session_id) if (cash_session_id and affects_caisse) else None,
+                    tx_notes,
                 ),
             )
             tx_id = cursor.lastrowid
