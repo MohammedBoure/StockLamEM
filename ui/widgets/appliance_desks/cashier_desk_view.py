@@ -2065,7 +2065,15 @@ class CashierDeskWidget(QWidget):
         self.queue_table = QTableWidget(0, 5)
         if self.queue_table.horizontalHeaderItem(3) is not None:
             self.queue_table.horizontalHeaderItem(3).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.queue_table.setStyleSheet(BUREAUX_TABLE_QSS)
+        self.queue_table.setStyleSheet(
+            BUREAUX_TABLE_QSS
+            + "QTableWidget { background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px; }"
+            "QTableWidget::item { border-bottom:1px solid #F1F5F9; padding:4px 8px; }"
+            "QTableWidget::item:hover { background:#F8FAFC; }"
+            "QTableWidget::item:selected { background:#F0FDFA; color:#0F172A; }"
+            "QHeaderView::section { background:#F8FAFC; color:#475569; font-weight:800; "
+            "font-size:12.5px; border:none; border-bottom:2px solid #E2E8F0; padding:6px 8px; }"
+        )
         self.queue_table.verticalHeader().setVisible(False)
         self.queue_table.verticalHeader().setDefaultSectionSize(58)
         self.queue_table.horizontalHeader().setFixedHeight(42)
@@ -3383,13 +3391,27 @@ class CashierDeskWidget(QWidget):
             self.queue_table.setItem(row, 1, it_cli)
 
             raw_type = str(ord_item.get("Bond_Type") or "BON_C").upper()
-            badge_meta = BOND_TYPE_BADGES.get(raw_type, BOND_TYPE_BADGES["BON_C"])
-            it_type = QTableWidgetItem(tr(f"desks.caisse.bond_types.{raw_type}", default=raw_type))
-            it_type.setTextAlignment(Qt.AlignCenter)
-            it_type.setData(Qt.BackgroundRole, QColor(badge_meta.get("bg", "#F0FDFA")))
-            it_type.setForeground(QColor(badge_meta["fg"]))
-            it_type.setFont(QFont("Segoe UI", 10, QFont.Bold))
-            self.queue_table.setItem(row, 2, it_type)
+            type_pill_map = {
+                "BON_C": ("#ECFDF5", "#047857", "#A7F3D0", "● "),
+                "BON_CREDIT": ("#FFFBEB", "#B45309", "#FDE68A", "● "),
+                "BON_LIVRAISON": ("#EFF6FF", "#1D4ED8", "#BFDBFE", "● "),
+                "BON_VERSEMENT": ("#F5F3FF", "#6D28D9", "#DDD6FE", "● "),
+            }
+            t_bg, t_fg, t_bd, t_dot = type_pill_map.get(raw_type, ("#F1F5F9", "#334155", "#CBD5E1", "● "))
+            t_lbl = QLabel(f"{t_dot}{tr(f'desks.caisse.bond_types.{raw_type}', default=raw_type)}")
+            t_lbl.setAlignment(Qt.AlignCenter)
+            t_lbl.setStyleSheet(
+                f"QLabel {{ background:{t_bg}; color:{t_fg}; border:1px solid {t_bd}; "
+                "border-radius:11px; padding:3px 10px; font-size:12px; font-weight:800; }"
+            )
+            t_wrap = QWidget()
+            t_wrap.setStyleSheet("background: transparent;")
+            t_lay = QHBoxLayout(t_wrap)
+            t_lay.setContentsMargins(4, 2, 4, 2)
+            t_lay.setAlignment(Qt.AlignCenter)
+            t_lay.addWidget(t_lbl)
+            self.queue_table.setItem(row, 2, QTableWidgetItem(""))
+            self.queue_table.setCellWidget(row, 2, t_wrap)
 
             it_ttc = QTableWidgetItem(f"{format_money(float(ord_item.get('Total_Amount_TTC') or 0.0))} DA")
             it_ttc.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -3401,31 +3423,39 @@ class CashierDeskWidget(QWidget):
             rem_amt = float(ord_item.get("Amount_Remaining_Credit") if ord_item.get("Amount_Remaining_Credit") is not None else (ord_item.get("Total_Amount_TTC") or 0.0))
             status_labels = {
                 "CONFIRMED_PENDING_PAYMENT": f"⏳ {tr('desks.caisse.statuses.CONFIRMED_PENDING_PAYMENT')}",
-                "PAID_PENDING_DISPATCH": f"✅ {tr('desks.caisse.statuses.PAID_PENDING_DISPATCH')}",
-                "PARTIALLY_PAID": f"🟠 {tr('desks.caisse.statuses.PARTIALLY_PAID')}",
+                "PAID_PENDING_DISPATCH": f"✓ {tr('desks.caisse.statuses.PAID_PENDING_DISPATCH')}",
+                "PARTIALLY_PAID": f"◐ {tr('desks.caisse.statuses.PARTIALLY_PAID')}",
                 "APPROVED_LIVRAISON_PENDING_DISPATCH": (
                     f"🚚 {tr('desks.caisse.statuses.APPROVED_LIVRAISON_PENDING_DISPATCH_REM', amount=format_money(rem_amt))}"
                     if rem_amt > 0.01
-                    else f"✅ {tr('desks.caisse.statuses.APPROVED_LIVRAISON_PENDING_DISPATCH_PAID')}"
+                    else f"✓ {tr('desks.caisse.statuses.APPROVED_LIVRAISON_PENDING_DISPATCH_PAID')}"
                 ),
-                "PARTIALLY_DISPATCHED": f"🟠 {tr('desks.caisse.statuses.PARTIALLY_DISPATCHED', amount=format_money(rem_amt))}",
+                "PARTIALLY_DISPATCHED": f"◐ {tr('desks.caisse.statuses.PARTIALLY_DISPATCHED', amount=format_money(rem_amt))}",
                 "DISPATCHED_PENDING_COD": f"💰 {tr('desks.caisse.statuses.DISPATCHED_PENDING_COD')}",
             }
             st_palette = {
-                "CONFIRMED_PENDING_PAYMENT": ("#FEF3C7", "#92400E"),
-                "PAID_PENDING_DISPATCH": ("#BBF7D0", "#064E3B"),
-                "PARTIALLY_PAID": ("#FFEDD5", "#9A3412"),
-                "APPROVED_LIVRAISON_PENDING_DISPATCH": ("#FEF3C7", "#92400E") if rem_amt > 0.01 else ("#BBF7D0", "#064E3B"),
-                "PARTIALLY_DISPATCHED": ("#FFEDD5", "#9A3412"),
-                "DISPATCHED_PENDING_COD": ("#EDE9FE", "#5B21B6"),
+                "CONFIRMED_PENDING_PAYMENT": ("#FFFBEB", "#B45309", "#FCD34D"),
+                "PAID_PENDING_DISPATCH": ("#ECFDF5", "#047857", "#6EE7B7"),
+                "PARTIALLY_PAID": ("#FFF7ED", "#C2410C", "#FDBA74"),
+                "APPROVED_LIVRAISON_PENDING_DISPATCH": ("#FFFBEB", "#B45309", "#FCD34D") if rem_amt > 0.01 else ("#ECFDF5", "#047857", "#6EE7B7"),
+                "PARTIALLY_DISPATCHED": ("#FFF7ED", "#C2410C", "#FDBA74"),
+                "DISPATCHED_PENDING_COD": ("#F5F3FF", "#6D28D9", "#C4B5FD"),
             }
-            st_bg, st_fg = st_palette.get(raw_status, ("#F1F5F9", "#334155"))
-            it_st = QTableWidgetItem(status_labels.get(raw_status, raw_status))
-            it_st.setTextAlignment(Qt.AlignCenter)
-            it_st.setData(Qt.BackgroundRole, QColor(st_bg))
-            it_st.setForeground(QColor(st_fg))
-            it_st.setFont(QFont("Segoe UI", 10, QFont.Bold))
-            self.queue_table.setItem(row, 4, it_st)
+            st_bg, st_fg, st_bd = st_palette.get(raw_status, ("#F1F5F9", "#334155", "#CBD5E1"))
+            s_lbl = QLabel(status_labels.get(raw_status, raw_status))
+            s_lbl.setAlignment(Qt.AlignCenter)
+            s_lbl.setStyleSheet(
+                f"QLabel {{ background:{st_bg}; color:{st_fg}; border:1px solid {st_bd}; "
+                "border-radius:11px; padding:3px 10px; font-size:12px; font-weight:800; }"
+            )
+            s_wrap = QWidget()
+            s_wrap.setStyleSheet("background: transparent;")
+            s_lay = QHBoxLayout(s_wrap)
+            s_lay.setContentsMargins(4, 2, 4, 2)
+            s_lay.setAlignment(Qt.AlignCenter)
+            s_lay.addWidget(s_lbl)
+            self.queue_table.setItem(row, 4, QTableWidgetItem(""))
+            self.queue_table.setCellWidget(row, 4, s_wrap)
 
         if reselect_row >= 0:
             self.queue_table.selectRow(reselect_row)
