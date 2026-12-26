@@ -159,18 +159,23 @@ class BondWalletMixin:
         if deposit <= Decimal("0.00"):
             raise ValueError("Versement amount must be strictly positive.")
 
-        method_key = str(payment_method or "CASH").strip().upper()
+        method_raw = str(payment_method or "CASH").strip()
+        method_key = method_raw.upper()
         method_labels = {
             "CASH": "Espèce",
+            "ESPECE": "Espèce",
+            "ESPÈCE": "Espèce",
             "BARIDIMOB": "BaridiMob",
             "CIB": "CIB / EDAHABIA",
+            "TPE": "TPE",
             "CCP": "CCP",
             "BANK": "Virement",
             "CHEQUE": "Chèque",
+            "CHÈQUE": "Chèque",
         }
-        method_db_lbl = method_labels.get(method_key, "Espèce")
-        affects_caisse = method_key == "CASH"
-        tx_notes = notes if method_key == "CASH" else f"[{method_db_lbl}] {notes}"
+        method_db_lbl = method_labels.get(method_key, method_raw or "Espèce")
+        affects_caisse = method_key in ("CASH", "ESPECE", "ESPÈCE")
+        tx_notes = notes if affects_caisse else f"[{method_db_lbl}] {notes}"
 
         conn = self._get_connection()
         cursor = conn.cursor(dictionary=True)

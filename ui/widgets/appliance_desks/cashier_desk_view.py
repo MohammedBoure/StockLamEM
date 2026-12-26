@@ -1368,15 +1368,47 @@ class VersementDialog(QDialog):
 
         self.cmb_method = QComboBox()
         self.cmb_method.setFixedHeight(36)
-        for _lbl, _code in (
-            ("💵 كاش (Espèces)", "CASH"),
-            ("📱 بريدي موب (BaridiMob)", "BARIDIMOB"),
-            ("💳 بطاقة CIB / الذهبية", "CIB"),
-            ("📮 بريد الجزائر (CCP)", "CCP"),
-            ("🏦 تحويل بنكي (Virement)", "BANK"),
-            ("🧾 شيك (Chèque)", "CHEQUE"),
-        ):
-            self.cmb_method.addItem(_lbl, _code)
+        _icon_map = {
+            "cash": "💵",
+            "baridimob": "📱",
+            "tpe": "💳",
+            "cib": "💳",
+            "ccp": "📮",
+            "bank": "🏦",
+            "cheque": "🧾",
+        }
+        _loaded_treasury = False
+        try:
+            db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
+            if db_obj and hasattr(db_obj, "get_db_connection"):
+                with db_obj.get_db_connection() as _conn:
+                    _cur = _conn.cursor(dictionary=True)
+                    _cur.execute(
+                        "SELECT Account_Code, Account_Type, Account_Name "
+                        "FROM treasury_accounts WHERE Is_Active = 1 "
+                        "ORDER BY Sort_Order ASC, Account_ID ASC"
+                    )
+                    _accs = _cur.fetchall() or []
+                    _cur.close()
+                for _a in _accs:
+                    _atype = str(_a.get("Account_Type") or _a.get("Account_Code") or "").strip().lower()
+                    _aname = str(_a.get("Account_Name") or _a.get("Account_Code") or "").strip()
+                    _acode = str(_a.get("Account_Code") or _aname).strip()
+                    _ico = _icon_map.get(_atype, "💳")
+                    _val = "CASH" if _atype == "cash" else _aname
+                    if _aname:
+                        self.cmb_method.addItem(f"{_ico} {_aname}", _val)
+                _loaded_treasury = self.cmb_method.count() > 0
+        except Exception:
+            _loaded_treasury = False
+        if not _loaded_treasury:
+            for _lbl, _code in (
+                ("💵 Cash (Espèces)", "CASH"),
+                ("📱 BaridiMob", "BaridiMob"),
+                ("💳 TPE", "TPE"),
+                ("📮 CCP", "CCP"),
+            ):
+                self.cmb_method.addItem(_lbl, _code)
         self.cmb_method.setStyleSheet(
             "QComboBox { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:6px; "
             "padding:0 10px; font-size:12.5px; font-weight:700; color:#0F172A; }"
@@ -1390,8 +1422,8 @@ class VersementDialog(QDialog):
         layout.addWidget(self.lbl_method_hint)
 
         def _on_method_changed(_idx: int) -> None:
-            mc = str(self.cmb_method.currentData() or "CASH")
-            if mc == "CASH":
+            mc = str(self.cmb_method.currentData() or "CASH").upper()
+            if mc in ("CASH", "ESPECE", "ESPÈCE"):
                 self.lbl_method_hint.setVisible(False)
             else:
                 self.lbl_method_hint.setText("ℹ️ لا يُضاف للدرج النقدي (Espèces) — يُسجَّل كإيداع غير نقدي")
