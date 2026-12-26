@@ -1023,14 +1023,82 @@ class DispatchDeskWidget(QWidget):
 
     def _populate_bons_table(self) -> None:
         self.table.setRowCount(0)
-        has_rows = len(self._dispatch_orders) > 0
+        self._table_be_slips: List[Dict[str, Any]] = []
+        # Show pending Bon d'Entrée (BE) slips inside the SAME waiting queue, pinned at top
+        try:
+            from database.warehouse_slip_manager import list_slips
+            db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
+            show_be = not (hasattr(self, "btn_status_completed") and self.btn_status_completed.isChecked())
+            if show_be:
+                self._table_be_slips = list_slips(limit=50, only_pending=True, db=db_obj)
+        except Exception:
+            self._table_be_slips = []
+
+        be_offset = len(self._table_be_slips)
+        has_rows = (be_offset + len(self._dispatch_orders)) > 0
         self.table.setVisible(has_rows)
         self.dispatch_empty_state.setVisible(not has_rows)
         has_completed = any(self._is_order_completed(o) for o in self._dispatch_orders)
         min_action_w = 350 if has_completed else 270
         max_action_w = min_action_w
         bold_font = QFont("Segoe UI", 10, QFont.Bold)
-        for row_idx, order in enumerate(self._dispatch_orders):
+
+        for be_idx, slip in enumerate(self._table_be_slips):
+            self.table.insertRow(be_idx)
+            is_urg = bool(int(slip.get("Is_Urgent") or 0))
+            fee_da = int(slip.get("Driver_Fee_DA") or 0)
+            row_bg = QColor("#FEF2F2") if is_urg else QColor("#ECFDF5")
+            fg_main = QColor("#991B1B") if is_urg else QColor("#065F46")
+
+            sref = str(slip.get("Slip_Ref") or "")
+            items = slip.get("items") or []
+            tot_q = sum(int(it.get("qty") or 0) for it in items)
+
+            cells = [
+                (sref, True, Qt.AlignCenter, fg_main),
+                ("📥 دخول BE", True, Qt.AlignCenter, QColor("#065F46")),
+                (f"من: {slip.get('Source_Short') or '—'}", True, Qt.AlignVCenter | Qt.AlignRight, QColor("#0F172A")),
+                (str(slip.get("Created_At") or "")[:16], False, Qt.AlignCenter, QColor("#334155")),
+                (f"{len(items)} أصناف • {tot_q} قطع", True, Qt.AlignCenter, QColor("#0F172A")),
+                (f"🚨 {fee_da} DA" if is_urg else "—", is_urg, Qt.AlignCenter, QColor("#DC2626") if is_urg else QColor("#64748B")),
+                ("🚨 دخول مستعجل للمخزن" if is_urg else "دخول للمخزن (BE)", is_urg, Qt.AlignCenter, QColor("#DC2626") if is_urg else QColor("#0F766E")),
+                (f"🛡️ {slip.get('Driver_Name') or '—'}", True, Qt.AlignCenter, QColor("#0F766E")),
+                ("⏳ ينتظر الاستلام", True, Qt.AlignCenter, QColor("#B45309")),
+            ]
+            for col_i, (txt, is_b, align, fg_c) in enumerate(cells):
+                it = QTableWidgetItem(txt)
+                it.setTextAlignment(align)
+                it.setBackground(row_bg)
+                it.setForeground(fg_c)
+                if is_b:
+                    it.setFont(bold_font)
+                self.table.setItem(be_idx, col_i, it)
+
+            aw = QWidget()
+            aw.setStyleSheet(f"background: {'#FEF2F2' if is_urg else '#ECFDF5'};")
+            al = QHBoxLayout(aw)
+            al.setContentsMargins(6, 4, 6, 4)
+            al.setSpacing(6)
+            btn_in = QPushButton("✅ تأكيد الاستلام ← ستوك")
+            btn_in.setFixedHeight(34)
+            btn_in.setCursor(Qt.PointingHandCursor)
+            btn_in.setStyleSheet(
+                "QPushButton { background:#15803D; color:#FFFFFF; border:none; border-radius:6px; "
+                "padding:0 12px; font-size:11.5px; font-weight:800; }"
+                "QPushButton:hover { background:#166534; }"
+            )
+            sid = int(slip.get("Slip_ID") or 0)
+            btn_in.clicked.connect(lambda _=False, x=sid: self._open_entree_magasin(initial_slip_id=x))
+            al.addWidget(btn_in)
+            self.table.setCellWidget(be_idx, 9, aw)
+            hw = aw.sizeHint().width() + 24
+            if hw > max_action_w:
+                max_action_w = hw
+
+        self._refresh_entree_badge()
+
+        for ord_idx, order in enumerate(self._dispatch_orders):
+            row_idx = be_offset + ord_idx
             self.table.insertRow(row_idx)
             is_comp = self._is_order_completed(order)
             short_t = self._order_short_type(order)
@@ -1915,12 +1983,17 @@ class DispatchDeskWidget(QWidget):
         except Exception as exc:
             QMessageBox.warning(self, tr("common.error"), str(exc))
 
-    def _open_entree_magasin(self) -> None:
+    def _open_entree_magasin(self, initial_slip_id: Optional[int] = None) -> None:
         from ui.widgets.appliance_desks.warehouse_entry_dialog import WarehouseEntryDialog
         uid = getattr(self.data_manager, "current_user_id", None) if self.data_manager else None
-        dlg = WarehouseEntryDialog(parent=self, data_manager=self.data_manager, user_id=uid)
+        dlg = WarehouseEntryDialog(
+            parent=self,
+            data_manager=self.data_manager,
+            user_id=uid,
+            initial_slip_id=initial_slip_id,
+        )
         dlg.exec()
-        self._refresh_entree_badge()
+        self._populate_bons_table()
 
     def _refresh_entree_badge(self) -> None:
         if not hasattr(self, "btn_entree_magasin"):
@@ -1964,11 +2037,16 @@ class DispatchDeskWidget(QWidget):
 
     def _on_table_double_clicked(self, index) -> None:
         row = index.row()
-        if 0 <= row < len(self._dispatch_orders):
+        be_slips = getattr(self, "_table_be_slips", None) or []
+        if 0 <= row < len(be_slips):
+            self._open_entree_magasin(initial_slip_id=int(be_slips[row].get("Slip_ID") or 0))
+            return
+        ord_row = row - len(be_slips)
+        if 0 <= ord_row < len(self._dispatch_orders):
             if index.column() == 7:
-                self._open_delivery_info(self._dispatch_orders[row])
+                self._open_delivery_info(self._dispatch_orders[ord_row])
             else:
-                self.open_bon_scan_dialog(self._dispatch_orders[row])
+                self.open_bon_scan_dialog(self._dispatch_orders[ord_row])
 
     def _on_search_enter(self) -> None:
         if not self._dispatch_orders and self.txt_order_search.text().strip():

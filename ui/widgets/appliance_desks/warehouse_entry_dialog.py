@@ -43,11 +43,18 @@ from database.warehouse_slip_manager import (
 class WarehouseEntryDialog(QDialog):
     """Confirm arrival of pending warehouse pickup slips (Entrée Magasin)."""
 
-    def __init__(self, parent: Optional[QWidget] = None, data_manager: Any = None, user_id: Optional[int] = None):
+    def __init__(
+        self,
+        parent: Optional[QWidget] = None,
+        data_manager: Any = None,
+        user_id: Optional[int] = None,
+        initial_slip_id: Optional[int] = None,
+    ):
         super().__init__(parent)
         self.data_manager = data_manager
         self.db = getattr(data_manager, "db", None)
         self.user_id = user_id
+        self._initial_slip_id = int(initial_slip_id) if initial_slip_id else None
         self._slips: List[Dict[str, Any]] = []
         self._selected_slip: Optional[Dict[str, Any]] = None
         self._item_controls: List[Dict[str, Any]] = []
@@ -212,7 +219,14 @@ class WarehouseEntryDialog(QDialog):
         self.btn_confirm.setEnabled(False)
         self.btn_cancel_slip.setEnabled(False)
         if self._slips:
-            self.tbl_slips.selectRow(0)
+            target_row = 0
+            if self._initial_slip_id:
+                for idx, sl in enumerate(self._slips):
+                    if int(sl.get("Slip_ID") or 0) == self._initial_slip_id:
+                        target_row = idx
+                        break
+                self._initial_slip_id = None
+            self.tbl_slips.selectRow(target_row)
         else:
             self.lbl_sel_info.setText("✅ لا توجد وصولات منتظرة حالياً.")
 
