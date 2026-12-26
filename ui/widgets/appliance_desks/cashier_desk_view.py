@@ -1796,6 +1796,30 @@ class CashierDeskWidget(QWidget):
             _cur_role in ("admin", "superadmin", "administrator", "manager", "")
         )
 
+        self.btn_wh_slip_caisse = QPushButton("📝 وصل جلب سلعة", self)
+        self.btn_wh_slip_caisse.setCursor(Qt.PointingHandCursor)
+        self.btn_wh_slip_caisse.setFixedHeight(34)
+        self.btn_wh_slip_caisse.setToolTip("طباعة وصل شكلي لجلب سلعة من ETS Kenioua أو Magasin Jijel عبر سائق معتمد (🛡️) — لا يلمس الستوك")
+        self.btn_wh_slip_caisse.setStyleSheet("""
+            QPushButton {
+                background-color: #EFF6FF;
+                color: #1D4ED8;
+                border: 1.5px solid #93C5FD;
+                border-radius: 7px;
+                padding: 0 12px;
+                font-size: 12px;
+                font-weight: 800;
+            }
+            QPushButton:hover { background-color: #DBEAFE; }
+        """)
+        def _open_wh_slip_from_caisse():
+            from ui.widgets.appliance_desks.warehouse_slip_dialog import WarehouseSlipDialog
+            uid = getattr(self.data_manager, "current_user_id", None) if self.data_manager else None
+            dlg = WarehouseSlipDialog(parent=self, data_manager=self.data_manager, user_id=uid)
+            dlg.exec()
+        self.btn_wh_slip_caisse.clicked.connect(_open_wh_slip_from_caisse)
+        mode_row.addWidget(self.btn_wh_slip_caisse)
+
         self.btn_admin_drivers_map_caisse = QPushButton("🛰️ تتبع الناقلين", self)
         self.btn_admin_drivers_map_caisse.setCursor(Qt.PointingHandCursor)
         self.btn_admin_drivers_map_caisse.setFixedHeight(34)

@@ -346,22 +346,6 @@ def _build_right_filters(self):
     self.btn_jijel_balance.clicked.connect(_open_jijel_balance)
     reset_layout.addWidget(self.btn_jijel_balance)
 
-    self.btn_wh_slip = QPushButton("📝 طلب جلب من المخزن")
-    self.btn_wh_slip.setCursor(Qt.PointingHandCursor)
-    self.btn_wh_slip.setToolTip("طباعة وصل شكلي لجلب سلعة من ETS Kenioua أو Magasin Jijel عبر سائق معتمد (لا يلمس الستوك)")
-    self.btn_wh_slip.setStyleSheet(
-        "QPushButton { background-color: #EFF6FF; color: #1D4ED8; font-weight: 700; border: 1.5px solid #93C5FD; border-radius: 4px; padding: 4px 10px; min-height: 28px; }"
-        "QPushButton:hover { background-color: #DBEAFE; border-color: #3B82F6; }"
-    )
-    def _open_wh_slip():
-        from ...appliance_desks.warehouse_slip_dialog import WarehouseSlipDialog
-        mgr = getattr(self, "manager", None)
-        uid = getattr(mgr, "current_user_id", None) if mgr is not None else None
-        dlg = WarehouseSlipDialog(parent=self, data_manager=mgr, user_id=uid)
-        dlg.exec()
-    self.btn_wh_slip.clicked.connect(_open_wh_slip)
-    reset_layout.addWidget(self.btn_wh_slip)
-
     right_layout.addLayout(reset_layout)
 
     return right_layout

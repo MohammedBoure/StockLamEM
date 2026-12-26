@@ -139,7 +139,7 @@ class RoutePlannerDialog(QDialog):
         h_lay.addWidget(lbl_per)
         h_lay.addWidget(self.cmb_period)
 
-        btn_wh_slip = QPushButton("📝 وصل جلب من المخزن")
+        btn_wh_slip = QPushButton("📝 وصل جلب سلعة (طلب)")
         btn_wh_slip.setCursor(Qt.PointingHandCursor)
         btn_wh_slip.setFixedHeight(34)
         btn_wh_slip.setToolTip("وصل شكلي لجلب سلعة من ETS Kenioua عبر سائق معتمد (🛡️) — لا يلمس الستوك")
