@@ -1,11 +1,18 @@
 # database/warehouse_slip_manager.py
 """
-Lightweight, informal paper pickup slip manager (وصل جلب سلعة شكلي من المخزن).
-IMPORTANT:
-  - Creating, printing, or marking a slip as ARRIVED NEVER mutates Inventory_Batches,
-    Reception_Log, or sales balances.
-  - When goods actually arrive, the stock manager enters them normally via
-    'إضافة سريعة للمخزون' / Reception under 'ETS Kenioua' or 'Magasin Jijel'.
+Warehouse Pickup Slip Manager (وصل جلب سلعة من المخزن — ETS Kenioua / Magasin Jijel).
+
+Workflow:
+  1. From Caisse or Route Planner, create a slip choosing real catalog products
+     (Products_Master) and an APPROVED driver (🛡️ Is_Warehouse_Approved = 1).
+     Optional: mark 🚨 Urgent with default 400 DA driver fee.
+  2. Slip stays PENDING (does NOT touch stock yet!).
+  3. Inside Sortie/Entrée Magasin ('📥 دخول للمخزن'), when the approved driver returns
+     with the paper BL bon from the warehouse:
+       - Check which items actually arrived (e.g. 3 out of 4) and adjust quantities.
+       - Enter the warehouse paper bon number (N° BL).
+       - Click confirm -> atomically logs 1 Reception_Log + Inventory_Batches rows
+         under 'ETS Kenioua' or 'Magasin Jijel' and marks the slip ARRIVED.
 """
 
 from __future__ import annotations
@@ -13,9 +20,12 @@ from __future__ import annotations
 import json
 import random
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from .base import Database
+
+DEFAULT_URGENT_FEE_DA = 400
 
 SOURCES: Dict[str, Dict[str, str]] = {
     "ETS_KENIOUA": {
@@ -32,7 +42,7 @@ SOURCES: Dict[str, Dict[str, str]] = {
 
 
 def ensure_warehouse_slip_schema(db: Optional[Database] = None) -> None:
-    """Create `warehouse_pickup_slips` table and ensure ETS Kenioua supplier exists."""
+    """Create/migrate `warehouse_pickup_slips` and ensure ETS Kenioua supplier exists."""
     db_obj = db or Database()
     with db_obj.get_db_connection() as conn:
         cur = conn.cursor(dictionary=True)
@@ -46,6 +56,9 @@ def ensure_warehouse_slip_schema(db: Optional[Database] = None) -> None:
                 Driver_Name VARCHAR(150) NULL,
                 Items_JSON TEXT NOT NULL,
                 Notes VARCHAR(255) NULL,
+                Is_Urgent TINYINT(1) NOT NULL DEFAULT 0,
+                Driver_Fee_DA INT NOT NULL DEFAULT 0,
+                Warehouse_BL_Ref VARCHAR(100) NULL,
                 Status ENUM('PENDING', 'ARRIVED', 'CANCELLED') NOT NULL DEFAULT 'PENDING',
                 Created_By INT UNSIGNED NULL,
                 Created_At DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -55,7 +68,15 @@ def ensure_warehouse_slip_schema(db: Optional[Database] = None) -> None:
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             """
         )
-        # Ensure main supplier ETS Kenioua exists in Suppliers
+        cur.execute("SHOW COLUMNS FROM warehouse_pickup_slips")
+        cols = {str(r["Field"]).lower() for r in (cur.fetchall() or [])}
+        if "is_urgent" not in cols:
+            cur.execute("ALTER TABLE warehouse_pickup_slips ADD COLUMN Is_Urgent TINYINT(1) NOT NULL DEFAULT 0")
+        if "driver_fee_da" not in cols:
+            cur.execute("ALTER TABLE warehouse_pickup_slips ADD COLUMN Driver_Fee_DA INT NOT NULL DEFAULT 0")
+        if "warehouse_bl_ref" not in cols:
+            cur.execute("ALTER TABLE warehouse_pickup_slips ADD COLUMN Warehouse_BL_Ref VARCHAR(100) NULL")
+
         cur.execute(
             "SELECT Supplier_ID FROM Suppliers WHERE LOWER(TRIM(Supplier_Name)) = 'ets kenioua' AND Deleted_At IS NULL LIMIT 1"
         )
@@ -66,6 +87,26 @@ def ensure_warehouse_slip_schema(db: Optional[Database] = None) -> None:
             )
         conn.commit()
         cur.close()
+
+
+def _ensure_supplier_id(conn, source_code: str) -> tuple[int, str]:
+    src = str(source_code or "ETS_KENIOUA").strip().upper()
+    meta = SOURCES.get(src) or SOURCES["ETS_KENIOUA"]
+    name = meta["short"]
+    cur = conn.cursor(dictionary=True)
+    cur.execute(
+        "SELECT Supplier_ID, Supplier_Name FROM Suppliers "
+        "WHERE LOWER(TRIM(Supplier_Name)) = LOWER(%s) AND Deleted_At IS NULL LIMIT 1",
+        (name,),
+    )
+    row = cur.fetchone()
+    if row:
+        return int(row["Supplier_ID"]), str(row["Supplier_Name"])
+    cur.execute(
+        "INSERT INTO Suppliers (Supplier_Name, Address_Line1) VALUES (%s, %s)",
+        (name, meta["address"]),
+    )
+    return int(cur.lastrowid), name
 
 
 def list_approved_drivers(db: Optional[Database] = None) -> List[Dict[str, Any]]:
@@ -86,15 +127,20 @@ def list_approved_drivers(db: Optional[Database] = None) -> List[Dict[str, Any]]
         return cur.fetchall() or []
 
 
-def list_product_names(db: Optional[Database] = None) -> List[str]:
-    """Return active product names for quick autocomplete (free text still allowed)."""
+def list_catalog_products(db: Optional[Database] = None) -> List[Dict[str, Any]]:
+    """Return active products from Products_Master for structured selection."""
     db_obj = db or Database()
     with db_obj.get_db_connection() as conn:
         cur = conn.cursor(dictionary=True)
         cur.execute(
-            "SELECT Product_Name FROM Products_Master WHERE Deleted_At IS NULL ORDER BY Product_Name ASC"
+            """
+            SELECT Product_ID, Product_Name, Barcode, Manuf_Cat_No
+            FROM Products_Master
+            WHERE Deleted_At IS NULL
+            ORDER BY Product_Name ASC
+            """
         )
-        return [str(r["Product_Name"]) for r in (cur.fetchall() or []) if r.get("Product_Name")]
+        return cur.fetchall() or []
 
 
 def create_slip(
@@ -103,6 +149,8 @@ def create_slip(
     driver_name: str,
     items: List[Dict[str, Any]],
     notes: str = "",
+    is_urgent: bool = False,
+    driver_fee_da: int = 0,
     created_by: Optional[int] = None,
     db: Optional[Database] = None,
 ) -> Dict[str, Any]:
@@ -110,14 +158,22 @@ def create_slip(
     src = str(source_code or "ETS_KENIOUA").strip().upper()
     if src not in SOURCES:
         src = "ETS_KENIOUA"
-    clean_items = [
-        {"name": str(it.get("name") or "").strip(), "qty": max(1, int(it.get("qty") or 1))}
-        for it in (items or [])
-        if str(it.get("name") or "").strip()
-    ]
+    clean_items = []
+    for it in (items or []):
+        nm = str(it.get("name") or "").strip()
+        if not nm:
+            continue
+        pid = it.get("product_id")
+        clean_items.append({
+            "product_id": int(pid) if pid else None,
+            "name": nm,
+            "qty": max(1, int(it.get("qty") or 1)),
+        })
     if not clean_items:
         raise ValueError("أضف على الأقل منتجاً واحداً قبل الحفظ أو الطباعة.")
 
+    urg_flag = 1 if is_urgent else 0
+    fee_val = int(driver_fee_da) if (is_urgent and int(driver_fee_da or 0) > 0) else (DEFAULT_URGENT_FEE_DA if is_urgent else 0)
     slip_ref = f"DEM-{datetime.now().strftime('%y%m%d')}-{random.randint(100, 999)}"
     db_obj = db or Database()
     with db_obj.get_db_connection() as conn:
@@ -125,8 +181,9 @@ def create_slip(
         cur.execute(
             """
             INSERT INTO warehouse_pickup_slips (
-                Slip_Ref, Source_Code, Driver_ID, Driver_Name, Items_JSON, Notes, Status, Created_By
-            ) VALUES (%s, %s, %s, %s, %s, %s, 'PENDING', %s)
+                Slip_Ref, Source_Code, Driver_ID, Driver_Name, Items_JSON,
+                Notes, Is_Urgent, Driver_Fee_DA, Status, Created_By
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'PENDING', %s)
             """,
             (
                 slip_ref,
@@ -135,6 +192,8 @@ def create_slip(
                 (driver_name or "").strip() or None,
                 json.dumps(clean_items, ensure_ascii=False),
                 (notes or "").strip() or None,
+                urg_flag,
+                fee_val,
                 int(created_by) if created_by else None,
             ),
         )
@@ -149,22 +208,35 @@ def create_slip(
         "Driver_Name": (driver_name or "").strip(),
         "items": clean_items,
         "Notes": (notes or "").strip(),
+        "Is_Urgent": urg_flag,
+        "Driver_Fee_DA": fee_val,
+        "Warehouse_BL_Ref": None,
         "Status": "PENDING",
         "Created_At": datetime.now().strftime("%Y-%m-%d %H:%M"),
     }
 
 
-def list_slips(limit: int = 50, db: Optional[Database] = None) -> List[Dict[str, Any]]:
+def list_slips(
+    limit: int = 50,
+    only_pending: bool = False,
+    db: Optional[Database] = None,
+) -> List[Dict[str, Any]]:
     ensure_warehouse_slip_schema(db)
     db_obj = db or Database()
     with db_obj.get_db_connection() as conn:
         cur = conn.cursor(dictionary=True)
+        where = "WHERE Status = 'PENDING'" if only_pending else ""
+        order = "ORDER BY Is_Urgent DESC, Slip_ID DESC" if only_pending else "ORDER BY (Status = 'PENDING') DESC, Is_Urgent DESC, Slip_ID DESC"
         cur.execute(
-            """
+            f"""
             SELECT Slip_ID, Slip_Ref, Source_Code, Driver_ID, Driver_Name,
-                   Items_JSON, Notes, Status, Created_At
+                   Items_JSON, Notes,
+                   COALESCE(Is_Urgent, 0) AS Is_Urgent,
+                   COALESCE(Driver_Fee_DA, 0) AS Driver_Fee_DA,
+                   Warehouse_BL_Ref, Status, Created_At
             FROM warehouse_pickup_slips
-            ORDER BY Slip_ID DESC
+            {where}
+            {order}
             LIMIT %s
             """,
             (int(limit),),
@@ -182,6 +254,20 @@ def list_slips(limit: int = 50, db: Optional[Database] = None) -> List[Dict[str,
     return rows
 
 
+def count_pending_slips(db: Optional[Database] = None) -> int:
+    try:
+        ensure_warehouse_slip_schema(db)
+        db_obj = db or Database()
+        with db_obj.get_db_connection() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT COUNT(*) FROM warehouse_pickup_slips WHERE Status = 'PENDING'")
+            row = cur.fetchone()
+            cur.close()
+            return int(row[0] or 0) if row else 0
+    except Exception:
+        return 0
+
+
 def update_slip_status(slip_id: int, status: str, db: Optional[Database] = None) -> bool:
     st = str(status or "").strip().upper()
     if st not in ("PENDING", "ARRIVED", "CANCELLED"):
@@ -197,3 +283,165 @@ def update_slip_status(slip_id: int, status: str, db: Optional[Database] = None)
         conn.commit()
         cur.close()
         return ok
+
+
+def confirm_slip_entry_to_stock(
+    slip_id: int,
+    received_items: List[Dict[str, Any]],
+    bl_ref: str = "",
+    received_by: Optional[int] = None,
+    location_id: int = 1,
+    db: Optional[Database] = None,
+) -> Dict[str, Any]:
+    """
+    Atomically confirm arrival of selected items/quantities into Taher's Stock:
+      - Logs 1 Reception_Log row with Supplier_BL_Ref = bl_ref (or slip_ref).
+      - Inserts Inventory_Batches rows ONLY for checked items with product_id and qty > 0.
+      - Marks the slip as ARRIVED with Warehouse_BL_Ref and received summary.
+    """
+    valid_items = [
+        it for it in (received_items or [])
+        if it.get("product_id") and int(it.get("qty_received") or 0) > 0
+    ]
+    if not valid_items:
+        raise ValueError("يرجى اختيار منتج واحد على الأقل مرتبط بالكتالوج وبكمية أكبر من 0.")
+
+    ensure_warehouse_slip_schema(db)
+    db_obj = db or Database()
+    with db_obj.get_db_connection() as conn:
+        cur = conn.cursor(dictionary=True)
+        cur.execute(
+            "SELECT * FROM warehouse_pickup_slips WHERE Slip_ID = %s FOR UPDATE",
+            (int(slip_id),),
+        )
+        slip = cur.fetchone()
+        if not slip:
+            raise ValueError("الوصل غير موجود.")
+        if str(slip.get("Status") or "").upper() != "PENDING":
+            raise ValueError(f"لا يمكن تأكيد هذا الوصل لأن حالته: {slip.get('Status')}")
+
+        src_code = str(slip.get("Source_Code") or "ETS_KENIOUA").upper()
+        supplier_id, supplier_name = _ensure_supplier_id(conn, src_code)
+        sref = str(slip.get("Slip_Ref") or f"SLIP-{slip_id}")
+        clean_bl = (bl_ref or "").strip() or sref
+
+        try:
+            orig_items = json.loads(slip.get("Items_JSON") or "[]")
+        except Exception:
+            orig_items = []
+        urg_note = f" | مستعجل ({int(slip.get('Driver_Fee_DA') or 0)} DA)" if int(slip.get("Is_Urgent") or 0) else ""
+        var_note = f"[ENTRÉE:{sref}] دخل {len(valid_items)}/{max(len(orig_items), len(valid_items))} — BL: {clean_bl}{urg_note}"
+
+        cur.execute(
+            """
+            INSERT INTO Reception_Log (
+                Supplier_BL_Ref, Document_Type, Reception_Date, Supplier_ID,
+                Invoice_Total_HT, Invoice_Total_TVA, Invoice_Total_TTC,
+                Status, Variance_Notes, Receiver_User_ID, Received_By
+            ) VALUES (%s, 'BL', NOW(), %s, 0.00, 0.00, 0.00, 'Completed', %s, %s, %s)
+            """,
+            (
+                clean_bl,
+                supplier_id,
+                var_note,
+                int(received_by) if received_by else None,
+                int(received_by) if received_by else None,
+            ),
+        )
+        br_id = int(cur.lastrowid)
+
+        grand_total = Decimal("0.00")
+        added_batches = []
+        for it in valid_items:
+            pid = int(it["product_id"])
+            qty = int(it["qty_received"])
+            cur.execute(
+                """
+                SELECT Unit_Price_Received, Tax_Rate_Percent, Selling_Price_HT,
+                       Selling_Price_HT_2, Selling_Price_HT_3, Selling_Price_HT_4,
+                       Selling_TVA_Percent, Ref_Code
+                FROM Inventory_Batches
+                WHERE Product_ID = %s
+                ORDER BY Batch_ID DESC LIMIT 1
+                """,
+                (pid,),
+            )
+            latest = cur.fetchone() or {}
+            unit_cost = Decimal(str(latest.get("Unit_Price_Received") or 0))
+            grand_total += (unit_cost * qty).quantize(Decimal("0.01"))
+
+            internal_bc = f"ENT-{br_id}-{pid}"[:50]
+            cur.execute(
+                """
+                INSERT INTO Inventory_Batches (
+                    Internal_Barcode, Lot_Number, Product_ID, Location_ID,
+                    Quantity_Initial, Quantity_Current,
+                    Unit_Price_Received, Tax_Rate_Percent, Selling_Price_HT,
+                    Selling_Price_HT_2, Selling_Price_HT_3, Selling_Price_HT_4,
+                    Selling_TVA_Percent, BR_ID, Status, Reception_Note,
+                    Supplier_ID, Batch_Type, Theoretical_Reserved_Qty, Ref_Code, BL_Number
+                ) VALUES (
+                    %s, %s, %s, %s,
+                    %s, %s,
+                    %s, %s, %s,
+                    %s, %s, %s,
+                    %s, %s, 'Available', %s,
+                    %s, 'Standard_Bulk', 0, %s, %s
+                )
+                """,
+                (
+                    internal_bc,
+                    clean_bl,
+                    pid,
+                    int(location_id),
+                    qty,
+                    qty,
+                    unit_cost,
+                    Decimal(str(latest.get("Tax_Rate_Percent") or 0)),
+                    latest.get("Selling_Price_HT") or Decimal("0.00"),
+                    latest.get("Selling_Price_HT_2"),
+                    latest.get("Selling_Price_HT_3"),
+                    latest.get("Selling_Price_HT_4"),
+                    Decimal(str(latest.get("Selling_TVA_Percent") or 0)),
+                    br_id,
+                    var_note,
+                    supplier_id,
+                    latest.get("Ref_Code"),
+                    clean_bl,
+                ),
+            )
+            added_batches.append({
+                "batch_id": int(cur.lastrowid),
+                "product_id": pid,
+                "name": str(it.get("name") or f"#{pid}"),
+                "qty": qty,
+            })
+
+        cur.execute(
+            "UPDATE Reception_Log SET Invoice_Total_HT = %s, Invoice_Total_TTC = %s WHERE BR_ID = %s",
+            (grand_total, grand_total, br_id),
+        )
+        old_notes = str(slip.get("Notes") or "").strip()
+        new_notes = (f"{old_notes} | " if old_notes else "") + f"تم استلام {len(valid_items)}/{max(len(orig_items), len(valid_items))} — BL: {clean_bl}"
+        cur.execute(
+            """
+            UPDATE warehouse_pickup_slips
+            SET Status = 'ARRIVED',
+                Warehouse_BL_Ref = %s,
+                Notes = %s
+            WHERE Slip_ID = %s
+            """,
+            (clean_bl, new_notes[:255], int(slip_id)),
+        )
+        conn.commit()
+        cur.close()
+        return {
+            "slip_id": int(slip_id),
+            "slip_ref": sref,
+            "br_id": br_id,
+            "bl_ref": clean_bl,
+            "supplier_name": supplier_name,
+            "added_count": len(added_batches),
+            "batches": added_batches,
+            "total_cost": float(grand_total),
+        }

@@ -307,6 +307,21 @@ class DispatchDeskWidget(QWidget):
         self.btn_route_planner.clicked.connect(self._open_route_planner)
         tools_row.addWidget(self.btn_route_planner)
 
+        self.btn_entree_magasin = QPushButton("📥 دخول للمخزن" if is_rtl() else "📥 Entrée Magasin")
+        self.btn_entree_magasin.setObjectName("BtnDispatchEntreeMagasin")
+        self.btn_entree_magasin.setCursor(Qt.PointingHandCursor)
+        self.btn_entree_magasin.setFixedHeight(30)
+        self.btn_entree_magasin.setToolTip(
+            "تأكيد دخول السلع المطلوبة من مخزن ETS Kenioua أو محل جيجل (اختيار ما وصل فعلياً + رقم البون N° BL)"
+        )
+        self.btn_entree_magasin.setStyleSheet(
+            "QPushButton { background:#ECFDF5; color:#065F46; border:1.5px solid #6EE7B7; "
+            "border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
+            "QPushButton:hover { background:#D1FAE5; border-color:#10B981; }"
+        )
+        self.btn_entree_magasin.clicked.connect(self._open_entree_magasin)
+        tools_row.addWidget(self.btn_entree_magasin)
+
         self.btn_target_pc = QPushButton()
         self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
         self.btn_target_pc.setCursor(Qt.PointingHandCursor)
@@ -1899,6 +1914,25 @@ class DispatchDeskWidget(QWidget):
             self.refresh_dispatch_queue()
         except Exception as exc:
             QMessageBox.warning(self, tr("common.error"), str(exc))
+
+    def _open_entree_magasin(self) -> None:
+        from ui.widgets.appliance_desks.warehouse_entry_dialog import WarehouseEntryDialog
+        uid = getattr(self.data_manager, "current_user_id", None) if self.data_manager else None
+        dlg = WarehouseEntryDialog(parent=self, data_manager=self.data_manager, user_id=uid)
+        dlg.exec()
+        self._refresh_entree_badge()
+
+    def _refresh_entree_badge(self) -> None:
+        if not hasattr(self, "btn_entree_magasin"):
+            return
+        try:
+            from database.warehouse_slip_manager import count_pending_slips
+            db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
+            cnt = count_pending_slips(db=db_obj)
+            base = "📥 دخول للمخزن" if is_rtl() else "📥 Entrée Magasin"
+            self.btn_entree_magasin.setText(f"{base} ({cnt})" if cnt > 0 else base)
+        except Exception:
+            pass
 
     def _open_route_planner(self) -> None:
         from ui.widgets.appliance_desks.route_planner_dialog import RoutePlannerDialog
