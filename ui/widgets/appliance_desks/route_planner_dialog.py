@@ -437,7 +437,7 @@ class RoutePlannerDialog(QDialog):
             st_lbl = "⏳ بانتظار انطلاق السائق المعتمد"
         elif merged_with_route:
             bg, br, fg = "#D1FAE5", "#059669", "#064E3B"
-            st_lbl = "💰 مدمجة مع الجولة #1 (توفير +400 DA)"
+            st_lbl = "💰 في طريق الرجعة مع الجولة (توفير +400 DA)"
         else:
             bg, br, fg = "#ECFDF5", "#059669", "#064E3B"
             st_lbl = "⏳ بانتظار السائق المعتمد (أو الدمج)"
@@ -945,8 +945,8 @@ class RoutePlannerDialog(QDialog):
                     if any(k in corr_txt for k in ("JIJEL", "جيجل", "AOUANA", "العوانة")):
                         matched_normal.append(_sl)
                 else:
-                    # ETS Kenioua is right in Taher (matches any local Taher or first route)
-                    if route_idx == 1 or any(k in corr_txt for k in ("TAHER", "الطاهير", "LOCAL")):
+                    # ETS Kenioua is in Taher -> pick up on the RETURN leg (or inside a Taher route)
+                    if any(k in corr_txt for k in ("TAHER", "الطاهير", "LOCAL")) or route_idx == 1:
                         matched_normal.append(_sl)
 
             auto_list = matched_normal
@@ -973,7 +973,7 @@ class RoutePlannerDialog(QDialog):
                     for s in auto_list
                 )
                 chk_txt = (
-                    f"📥 مرفق تلقائياً بهذه الجولة: {detail_txts}  •  "
+                    f"📥 في طريق الرجعة (بعد تسليم الزبائن): {detail_txts}  •  "
                     f"💰 توفير ترانسبور: +{savings_da:,} DA (0 DA زيادة)".replace(",", " ")
                 )
             else:
@@ -1113,7 +1113,7 @@ class RoutePlannerDialog(QDialog):
         attached_be = route.get("_attached_be_slips") or []
         if attached_be:
             lines.append("──────────────")
-            lines.append("📥 *وصولات جلب من المخزن (BE):*")
+            lines.append("📥 *في طريق الرجعة للمحل — سحب من المخزن (BE):*")
             for sl in attached_be:
                 urg = f" 🚨 مستعجل ({int(sl.get('Driver_Fee_DA') or 0)} DA)" if int(sl.get("Is_Urgent") or 0) else ""
                 its = " ، ".join(f"{it.get('name')} ×{it.get('qty')}" for it in (sl.get("items") or []))
