@@ -247,12 +247,13 @@ class WarehouseEntryDialog(QDialog):
         self.tbl_items.setRowCount(len(items))
         for i, it in enumerate(items):
             has_pid = bool(it.get("product_id"))
-            chk = QCheckBox()
+            chk = QCheckBox("✅ وصل" if has_pid else "غير مرتبط")
             chk.setChecked(has_pid)
             chk.setEnabled(has_pid)
+            chk.setCursor(Qt.PointingHandCursor)
             cw = QWidget()
             cl = QHBoxLayout(cw)
-            cl.setContentsMargins(0, 0, 0, 0)
+            cl.setContentsMargins(6, 2, 6, 2)
             cl.setAlignment(Qt.AlignCenter)
             cl.addWidget(chk)
             self.tbl_items.setCellWidget(i, 0, cw)
@@ -260,7 +261,8 @@ class WarehouseEntryDialog(QDialog):
             nm = str(it.get("name") or "")
             if not has_pid:
                 nm += "  (غير مرتبط بالكتالوج)"
-            self.tbl_items.setItem(i, 1, QTableWidgetItem(nm))
+            it_nm = QTableWidgetItem(nm)
+            self.tbl_items.setItem(i, 1, it_nm)
 
             req_q = int(it.get("qty") or 1)
             iq = QTableWidgetItem(str(req_q))
@@ -271,8 +273,38 @@ class WarehouseEntryDialog(QDialog):
             spn.setRange(0, 999)
             spn.setValue(req_q if has_pid else 0)
             spn.setEnabled(has_pid)
-            chk.toggled.connect(spn.setEnabled)
+            spn.setAlignment(Qt.AlignCenter)
             self.tbl_items.setCellWidget(i, 3, spn)
+
+            def _apply_recv_style(checked: bool, _chk=chk, _cw=cw, _spn=spn, _nm=it_nm, _iq=iq, _hp=has_pid) -> None:
+                if not _hp:
+                    _cw.setStyleSheet("background:#F1F5F9;")
+                    _chk.setStyleSheet("QCheckBox { color:#64748B; font-weight:700; }")
+                    _spn.setStyleSheet("QSpinBox { background:#F1F5F9; color:#94A3B8; border:1px solid #CBD5E1; border-radius:6px; }")
+                    return
+                if checked:
+                    _chk.setText("✅ وصل")
+                    _cw.setStyleSheet("background:#BBF7D0; border-right:3px solid #059669;")
+                    _chk.setStyleSheet("QCheckBox { color:#064E3B; font-weight:800; font-size:11.5px; }")
+                    _spn.setStyleSheet(
+                        "QSpinBox { background:#ECFDF5; color:#065F46; border:2px solid #10B981; "
+                        "border-radius:6px; font-weight:900; font-size:13px; }"
+                    )
+                    _nm.setData(Qt.BackgroundRole, QColor("#ECFDF5"))
+                    _iq.setData(Qt.BackgroundRole, QColor("#ECFDF5"))
+                else:
+                    _chk.setText("⏳ لم يصل")
+                    _cw.setStyleSheet("background:#FEF3C7; border-right:3px solid #D97706;")
+                    _chk.setStyleSheet("QCheckBox { color:#92400E; font-weight:800; font-size:11.5px; }")
+                    _spn.setStyleSheet(
+                        "QSpinBox { background:#F8FAFC; color:#94A3B8; border:1px solid #CBD5E1; border-radius:6px; }"
+                    )
+                    _nm.setData(Qt.BackgroundRole, QColor("#FFFBEB"))
+                    _iq.setData(Qt.BackgroundRole, QColor("#FFFBEB"))
+
+            from PySide6.QtGui import QColor
+            _apply_recv_style(has_pid)
+            chk.toggled.connect(lambda ch, s=spn, fn=_apply_recv_style: (s.setEnabled(ch), fn(ch)))
 
             self._item_controls.append({
                 "chk": chk,

@@ -6852,6 +6852,63 @@ class OrderDeliveryDetailsDialog(QDialog):
         lay_dest.addLayout(dest_top)
         lay.addWidget(grp_dest)
 
+        # 2c. Auto-calculated Delivery Transport Fee (editable + quick pills)
+        grp_fee = QGroupBox("🚚 سعر التوصيل (تلقائي حسب البلدية والحي — قابل للتعديل)")
+        lay_fee = QVBoxLayout(grp_fee)
+        lay_fee.setSpacing(6)
+        fee_top = QHBoxLayout()
+        fee_top.setSpacing(8)
+        self.spn_delivery_fee = QSpinBox()
+        self.spn_delivery_fee.setRange(0, 20000)
+        self.spn_delivery_fee.setSingleStep(100)
+        self.spn_delivery_fee.setSuffix(" DA")
+        self.spn_delivery_fee.setMinimumHeight(34)
+        self.spn_delivery_fee.setMinimumWidth(130)
+        self.spn_delivery_fee.setStyleSheet(
+            "QSpinBox { font-size:13px; font-weight:800; color:#0F766E; background:#F0FDFA; "
+            "border:1.5px solid #5EEAD4; border-radius:6px; padding:0 8px; }"
+        )
+        fee_top.addWidget(QLabel("المبلغ:"))
+        fee_top.addWidget(self.spn_delivery_fee)
+
+        self.lbl_auto_zone_hint = QLabel("")
+        self.lbl_auto_zone_hint.setStyleSheet("font-size:11px; color:#64748B; font-weight:600;")
+        fee_top.addWidget(self.lbl_auto_zone_hint, 1)
+        lay_fee.addLayout(fee_top)
+
+        pills_row = QHBoxLayout()
+        pills_row.setSpacing(5)
+        for _amt in (0, 500, 700, 1000, 1500, 2000):
+            _pb = QPushButton(f"{_amt}" if _amt > 0 else "مجاني (0)")
+            _pb.setCursor(Qt.PointingHandCursor)
+            _pb.setFixedHeight(28)
+            _pb.setStyleSheet(
+                "QPushButton { background:#FFFFFF; color:#0F172A; border:1px solid #CBD5E1; "
+                "border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
+                "QPushButton:hover { background:#F0FDFA; border-color:#14B8A6; color:#0F766E; }"
+            )
+            _pb.clicked.connect(lambda _=False, v=_amt: self._set_manual_fee(v))
+            pills_row.addWidget(_pb)
+        pills_row.addStretch(1)
+        lay_fee.addLayout(pills_row)
+        lay.addWidget(grp_fee)
+
+        self._manual_fee_override = False
+        import re as _re
+        existing_fee = int(self._existing.get("delivery_fee_da") or 0)
+        if not existing_fee:
+            _m = _re.search(r"\[TRANSPORT_FEE:(\d+)\]", str(self._existing.get("delivery_notes_text") or ""))
+            if _m:
+                existing_fee = int(_m.group(1))
+        if existing_fee > 0:
+            self.spn_delivery_fee.setValue(existing_fee)
+            self._manual_fee_override = True
+        else:
+            self._auto_fill_delivery_fee()
+
+        self.txt_delivery_addr.textChanged.connect(lambda _t: self._auto_fill_delivery_fee())
+        self.rad_payer_client.toggled.connect(lambda _c: self._auto_fill_delivery_fee(force=True))
+
         # 2b. Mandatory Delivery Phone input
         phone_row = QHBoxLayout()
         phone_row.setSpacing(8)
@@ -6888,6 +6945,38 @@ class OrderDeliveryDetailsDialog(QDialog):
         btns.addWidget(btn_cancel)
         btns.addWidget(btn_ok)
         lay.addLayout(btns)
+
+    def _set_manual_fee(self, amount: int) -> None:
+        self._manual_fee_override = True
+        self.spn_delivery_fee.setValue(int(amount))
+        self.lbl_auto_zone_hint.setText("تم التعديل يدوياً")
+
+    def _auto_fill_delivery_fee(self, force: bool = False) -> None:
+        if not hasattr(self, "spn_delivery_fee"):
+            return
+        if self.rad_payer_magasin.isChecked():
+            self.spn_delivery_fee.setValue(0)
+            self.lbl_auto_zone_hint.setText("على حساب المحل (0 DA)")
+            return
+        if self._manual_fee_override and not force:
+            return
+        addr = self.location_picker.text().strip()
+        if not addr:
+            self.lbl_auto_zone_hint.setText("اختر البلدية والحي لحساب السعر تلقائياً")
+            return
+        try:
+            from ui.widgets.appliance_desks.taher_route_optimizer import (
+                classify_order_location,
+                estimate_zone_rates,
+            )
+            corr, _ord, zone_lbl = classify_order_location({"Delivery_Address": addr})
+            _drv_cost, client_fee = estimate_zone_rates(zone_lbl, corr)
+            if client_fee > 0:
+                self._manual_fee_override = False
+                self.spn_delivery_fee.setValue(int(client_fee))
+                self.lbl_auto_zone_hint.setText(f"تلقائي: {zone_lbl} ({int(client_fee)} DA)")
+        except Exception:
+            pass
 
     def _on_confirm_clicked(self) -> None:
         addr = self.location_picker.text().strip()
@@ -6948,9 +7037,14 @@ class OrderDeliveryDetailsDialog(QDialog):
             req_at = f"{d_str} {t_str}:00"
             req_disp = f"{d_str} {t_str}"
 
+        import re as _re
+        clean_note_txt = _re.sub(r"\s*\[TRANSPORT_FEE:\d+\]", "", note_txt).strip()
+        fee_da = 0 if payer == "MAGASIN" else int(self.spn_delivery_fee.value())
         notes_parts = [tr("desks.order.btn_with_delivery"), payer_lbl, req_disp]
-        if note_txt:
-            notes_parts.append(note_txt)
+        if clean_note_txt:
+            notes_parts.append(clean_note_txt)
+        if fee_da > 0:
+            notes_parts.append(f"[TRANSPORT_FEE:{fee_da}]")
 
         return {
             "delivery_mode": "WITH_DELIVERY",
@@ -6960,7 +7054,8 @@ class OrderDeliveryDetailsDialog(QDialog):
             "delivery_requested_display": req_disp,
             "delivery_address": self.location_picker.text().strip(),
             "delivery_phone": self.txt_phone.text().strip(),
-            "note": note_txt,
+            "delivery_fee_da": fee_da,
+            "note": clean_note_txt,
             "delivery_notes_text": " | ".join(notes_parts),
         }
 
