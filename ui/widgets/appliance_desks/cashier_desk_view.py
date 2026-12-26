@@ -2803,41 +2803,61 @@ class CashierDeskWidget(QWidget):
 
         # 2f. Dynamic Primary Settlement CTA Buttons
         self.btn_val_bon_c = QPushButton()
-        self.btn_val_bon_c.setIcon(get_duotone_icon("payment_white", 18))
-        self.btn_val_bon_c.setIconSize(QSize(18, 18))
+        self.btn_val_bon_c.setIcon(get_duotone_icon("payment_white", 22))
+        self.btn_val_bon_c.setIconSize(QSize(22, 22))
         self.btn_val_bon_c.setMinimumWidth(0)
         self.btn_val_bon_c.setCursor(Qt.PointingHandCursor)
         self.btn_val_bon_c.setFixedHeight(42)
-        self.btn_val_bon_c.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 42px; font-size: 14.5px; font-weight: 800; padding: 0 8px; border-radius: 9px; }")
+        self.btn_val_bon_c.setStyleSheet(
+            "QPushButton { background:#059669; color:#FFFFFF; border:none; min-height:42px; "
+            "font-size:15px; font-weight:800; padding:0 10px; border-radius:9px; }"
+            "QPushButton:hover { background:#047857; }"
+            "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
+        )
         self.btn_val_bon_c.clicked.connect(self._finalize_bon_c)
         f_layout.addWidget(self.btn_val_bon_c)
 
         self.btn_val_credit = QPushButton()
-        self.btn_val_credit.setIcon(get_duotone_icon("shield_admin", 18))
-        self.btn_val_credit.setIconSize(QSize(18, 18))
+        self.btn_val_credit.setIcon(get_duotone_icon("shield_admin", 22))
+        self.btn_val_credit.setIconSize(QSize(22, 22))
         self.btn_val_credit.setMinimumWidth(0)
         self.btn_val_credit.setCursor(Qt.PointingHandCursor)
-        self.btn_val_credit.setStyleSheet(SECONDARY_OUTLINE_QSS + "QPushButton { min-height: 42px; font-size: 14.5px; font-weight: 800; padding: 0 8px; border-radius: 9px; }")
+        self.btn_val_credit.setStyleSheet(
+            "QPushButton { background:#D97706; color:#FFFFFF; border:none; min-height:42px; "
+            "font-size:15px; font-weight:800; padding:0 10px; border-radius:9px; }"
+            "QPushButton:hover { background:#B45309; }"
+            "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
+        )
         self.btn_val_credit.setFixedHeight(42)
         self.btn_val_credit.clicked.connect(self._authorize_bon_credit)
         f_layout.addWidget(self.btn_val_credit)
 
         self.btn_val_livraison = QPushButton()
-        self.btn_val_livraison.setIcon(get_duotone_icon("truck_delivery_white", 18))
-        self.btn_val_livraison.setIconSize(QSize(18, 18))
+        self.btn_val_livraison.setIcon(get_duotone_icon("truck_delivery_white", 22))
+        self.btn_val_livraison.setIconSize(QSize(22, 22))
         self.btn_val_livraison.setMinimumWidth(0)
         self.btn_val_livraison.setCursor(Qt.PointingHandCursor)
-        self.btn_val_livraison.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 42px; font-size: 14.5px; font-weight: 800; padding: 0 8px; border-radius: 9px; }")
+        self.btn_val_livraison.setStyleSheet(
+            "QPushButton { background:#2563EB; color:#FFFFFF; border:none; min-height:42px; "
+            "font-size:15px; font-weight:800; padding:0 10px; border-radius:9px; }"
+            "QPushButton:hover { background:#1D4ED8; }"
+            "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
+        )
         self.btn_val_livraison.setFixedHeight(42)
         self.btn_val_livraison.clicked.connect(self._handle_bon_livraison)
         f_layout.addWidget(self.btn_val_livraison)
 
         self.btn_val_livraison_cod_later = QPushButton()
-        self.btn_val_livraison_cod_later.setIcon(get_duotone_icon("truck_delivery", 18))
-        self.btn_val_livraison_cod_later.setIconSize(QSize(18, 18))
+        self.btn_val_livraison_cod_later.setIcon(get_duotone_icon("truck_delivery", 22))
+        self.btn_val_livraison_cod_later.setIconSize(QSize(22, 22))
         self.btn_val_livraison_cod_later.setMinimumWidth(0)
         self.btn_val_livraison_cod_later.setCursor(Qt.PointingHandCursor)
-        self.btn_val_livraison_cod_later.setStyleSheet(AMBER_OUTLINE_QSS + "QPushButton { min-height: 40px; font-size: 14px; font-weight: 800; padding: 0 8px; border-radius: 9px; }")
+        self.btn_val_livraison_cod_later.setStyleSheet(
+            "QPushButton { background:#EEF2FF; color:#3730A3; border:2px solid #6366F1; min-height:40px; "
+            "font-size:14.5px; font-weight:800; padding:0 10px; border-radius:9px; }"
+            "QPushButton:hover { background:#E0E7FF; }"
+            "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
+        )
         self.btn_val_livraison_cod_later.setFixedHeight(40)
         self.btn_val_livraison_cod_later.clicked.connect(self._handle_bon_livraison_cod_later)
         f_layout.addWidget(self.btn_val_livraison_cod_later)
@@ -3346,45 +3366,56 @@ class CashierDeskWidget(QWidget):
             disp_num = f"\u2066{raw_num}\u2069" if (is_rtl() and raw_num) else raw_num
             it_num = QTableWidgetItem(disp_num)
             it_num.setData(Qt.UserRole, oid)
-            it_num.setFont(QFont("Segoe UI", 10, QFont.Bold))
+            it_num.setFont(QFont("Segoe UI", 11, QFont.Bold))
             self.queue_table.setItem(row, 0, it_num)
 
-            self.queue_table.setItem(row, 1, QTableWidgetItem(str(ord_item.get("Client_Name") or "")))
+            it_cli = QTableWidgetItem(str(ord_item.get("Client_Name") or ""))
+            it_cli.setFont(QFont("Segoe UI", 11, QFont.DemiBold))
+            self.queue_table.setItem(row, 1, it_cli)
 
             raw_type = str(ord_item.get("Bond_Type") or "BON_C").upper()
             badge_meta = BOND_TYPE_BADGES.get(raw_type, BOND_TYPE_BADGES["BON_C"])
             it_type = QTableWidgetItem(tr(f"desks.caisse.bond_types.{raw_type}", default=raw_type))
             it_type.setTextAlignment(Qt.AlignCenter)
+            it_type.setData(Qt.BackgroundRole, QColor(badge_meta.get("bg", "#F0FDFA")))
             it_type.setForeground(QColor(badge_meta["fg"]))
-            it_type.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            it_type.setFont(QFont("Segoe UI", 10, QFont.Bold))
             self.queue_table.setItem(row, 2, it_type)
 
             it_ttc = QTableWidgetItem(f"{format_money(float(ord_item.get('Total_Amount_TTC') or 0.0))} DA")
             it_ttc.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            it_ttc.setFont(QFont("Segoe UI", 10, QFont.Bold))
+            it_ttc.setFont(QFont("Segoe UI", 11, QFont.Bold))
+            it_ttc.setForeground(QColor("#0F172A"))
             self.queue_table.setItem(row, 3, it_ttc)
 
             raw_status = str(ord_item.get("Status") or "")
             rem_amt = float(ord_item.get("Amount_Remaining_Credit") if ord_item.get("Amount_Remaining_Credit") is not None else (ord_item.get("Total_Amount_TTC") or 0.0))
             status_labels = {
-                "CONFIRMED_PENDING_PAYMENT": tr("desks.caisse.statuses.CONFIRMED_PENDING_PAYMENT"),
-                "PAID_PENDING_DISPATCH": tr("desks.caisse.statuses.PAID_PENDING_DISPATCH"),
-                "PARTIALLY_PAID": tr("desks.caisse.statuses.PARTIALLY_PAID"),
+                "CONFIRMED_PENDING_PAYMENT": f"⏳ {tr('desks.caisse.statuses.CONFIRMED_PENDING_PAYMENT')}",
+                "PAID_PENDING_DISPATCH": f"✅ {tr('desks.caisse.statuses.PAID_PENDING_DISPATCH')}",
+                "PARTIALLY_PAID": f"🟠 {tr('desks.caisse.statuses.PARTIALLY_PAID')}",
                 "APPROVED_LIVRAISON_PENDING_DISPATCH": (
-                    tr("desks.caisse.statuses.APPROVED_LIVRAISON_PENDING_DISPATCH_REM", amount=format_money(rem_amt))
+                    f"🚚 {tr('desks.caisse.statuses.APPROVED_LIVRAISON_PENDING_DISPATCH_REM', amount=format_money(rem_amt))}"
                     if rem_amt > 0.01
-                    else tr("desks.caisse.statuses.APPROVED_LIVRAISON_PENDING_DISPATCH_PAID")
+                    else f"✅ {tr('desks.caisse.statuses.APPROVED_LIVRAISON_PENDING_DISPATCH_PAID')}"
                 ),
-                "PARTIALLY_DISPATCHED": tr(
-                    "desks.caisse.statuses.PARTIALLY_DISPATCHED", amount=format_money(rem_amt)
-                ),
-                "DISPATCHED_PENDING_COD": tr("desks.caisse.statuses.DISPATCHED_PENDING_COD"),
+                "PARTIALLY_DISPATCHED": f"🟠 {tr('desks.caisse.statuses.PARTIALLY_DISPATCHED', amount=format_money(rem_amt))}",
+                "DISPATCHED_PENDING_COD": f"💰 {tr('desks.caisse.statuses.DISPATCHED_PENDING_COD')}",
             }
+            st_palette = {
+                "CONFIRMED_PENDING_PAYMENT": ("#FEF3C7", "#92400E"),
+                "PAID_PENDING_DISPATCH": ("#BBF7D0", "#064E3B"),
+                "PARTIALLY_PAID": ("#FFEDD5", "#9A3412"),
+                "APPROVED_LIVRAISON_PENDING_DISPATCH": ("#FEF3C7", "#92400E") if rem_amt > 0.01 else ("#BBF7D0", "#064E3B"),
+                "PARTIALLY_DISPATCHED": ("#FFEDD5", "#9A3412"),
+                "DISPATCHED_PENDING_COD": ("#EDE9FE", "#5B21B6"),
+            }
+            st_bg, st_fg = st_palette.get(raw_status, ("#F1F5F9", "#334155"))
             it_st = QTableWidgetItem(status_labels.get(raw_status, raw_status))
             it_st.setTextAlignment(Qt.AlignCenter)
-            is_pending = ("PENDING_PAYMENT" in raw_status) or (raw_type == "BON_LIVRAISON" and rem_amt > 0.01)
-            it_st.setForeground(QColor(STATUS_WARN if is_pending else BRAND_TEAL))
-            it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            it_st.setData(Qt.BackgroundRole, QColor(st_bg))
+            it_st.setForeground(QColor(st_fg))
+            it_st.setFont(QFont("Segoe UI", 10, QFont.Bold))
             self.queue_table.setItem(row, 4, it_st)
 
         if reselect_row >= 0:
