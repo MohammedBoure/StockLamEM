@@ -372,21 +372,20 @@ def export_order_bon_to_pdf(
         custom_title = str(type_cfg.get("title") or "").strip()
         doc_title = custom_title or doc_tr(BOND_TITLE_KEYS.get(bond_type, "pdf_docs.bon_commande"), doc_lang)
         badge_code = str(type_cfg.get("badge_code") or "").strip().upper()
-        # Print 2-copy cut-ready A4 voucher for BOTH:
-        #   - PC + Livraison (paid 100% + delivery): Client Receipt + Shop Trace
-        #   - PL (BON_LIVRAISON): Client Copy + Driver/Shop Copy showing advance & remaining COD
-        if (bond_type == "BON_C" and d_mode == "WITH_DELIVERY" and _is_validated_paid) or (
-            bond_type == "BON_LIVRAISON"
+        # Always print 2-copy cut-ready A4 voucher (نسخة للزبون + نسخة تبقى عندنا) for ALL validated bons:
+        # PC, PC+L, PL, Credit (CR), and Versement (V).
+        if (bond_type == "BON_C" and _is_validated_paid) or (
+            bond_type in ("BON_LIVRAISON", "BON_CREDIT", "BON_VERSEMENT")
         ):
-            is_pl_mode = bond_type == "BON_LIVRAISON"
+            is_pl_mode = bond_type in ("BON_LIVRAISON", "BON_CREDIT", "BON_VERSEMENT")
             if bond_type == "BON_C":
-                doc_title = (
-                    "دفع كامل (PC) — مع التوصيل"
-                    if doc_lang == "ar"
-                    else "Paiement Complet (PC) — Avec Livraison"
-                )
-                badge_code = "PC+L"
-            _suffix = "PL_Livraison" if is_pl_mode else "PC_Livraison"
+                _suffix = "PC_Livraison" if d_mode == "WITH_DELIVERY" else "PC_2Copies"
+            elif bond_type == "BON_LIVRAISON":
+                _suffix = "PL_2Copies"
+            elif bond_type == "BON_CREDIT":
+                _suffix = "CR_2Copies"
+            else:
+                _suffix = "V_2Copies"
             _path_2copy = output_path or _resolve_save_path(
                 parent_widget,
                 tr("desks.pdf.save_bon_title"),
