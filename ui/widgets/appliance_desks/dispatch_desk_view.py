@@ -2070,6 +2070,15 @@ class DispatchDeskWidget(QWidget):
             )
             return
 
+        # Calculate expected dispatched qty from order lines
+        order_lines = order.get("lines") or []
+        expected_qty = sum(
+            int(ln.get("Quantity_Dispatched") or ln.get("Quantity_Ordered") or 0)
+            for ln in order_lines
+        )
+        if expected_qty <= 0:
+            expected_qty = 1
+
         reasons = [
             "الزبون لم يرد على الهاتف",
             "الهاتف مغلق / خارج التغطية",
@@ -2078,17 +2087,76 @@ class DispatchDeskWidget(QWidget):
             "العنوان غير واضح",
             "سبب آخر",
         ]
-        reason, ok = QInputDialog.getItem(
-            self,
-            "↩ عاد للمحل — لم يُسلَّم",
-            f"اختر سبب عودة البون {ord_no} للمحل\n(لن يتم إلغاء البون أو إرجاع الستوك — فقط لإعادة البرمجة):",
-            reasons,
-            0,
-            True,
+
+        from PySide6.QtWidgets import QSpinBox
+
+        # Crisp inline dialog: verify exact returned quantity (e.g. 3/3) + reason
+        dlg_ret = QDialog(self)
+        dlg_ret.setWindowTitle(f"↩ عاد للمحل — قفل BS #1 ({ord_no})")
+        dlg_ret.setLayoutDirection(Qt.RightToLeft)
+        dlg_ret.setMinimumWidth(440)
+        dlay = QVBoxLayout(dlg_ret)
+        dlay.setContentsMargins(16, 14, 16, 14)
+        dlay.setSpacing(10)
+
+        lbl_info = QLabel(
+            f"<b>البون:</b> {ord_no} &nbsp;|&nbsp; <b>الكمية الخارجة:</b> {expected_qty} قطعة<br>"
+            "<span style='color:#64748B;font-size:11.5px;'>"
+            "سيُقفل وصل الخروج الأول (BS #1) كـ «راجع للديبو»، وتبقى السلعة محجوزة لنفس الزبون لإصدار BS #2 عند إعادة البرمجة."
+            "</span>"
         )
-        if not ok:
+        lbl_info.setWordWrap(True)
+        dlay.addWidget(lbl_info)
+
+        qty_row = QHBoxLayout()
+        qty_row.addWidget(QLabel("<b>عدد القطع التي رجعت فعلياً للديبو:</b>"))
+        spn_ret_qty = QSpinBox()
+        spn_ret_qty.setRange(0, expected_qty)
+        spn_ret_qty.setValue(expected_qty)
+        spn_ret_qty.setFixedHeight(34)
+        spn_ret_qty.setMinimumWidth(80)
+        qty_row.addWidget(spn_ret_qty)
+        qty_row.addWidget(QLabel(f"/ {expected_qty}"))
+        qty_row.addStretch(1)
+        dlay.addLayout(qty_row)
+
+        lbl_short = QLabel("⚠️ تنبيه: العدد الراجع أقل من العدد الخارج — سيُسجّل تنبيه أمني أحمر في الرقابة المالية!")
+        lbl_short.setStyleSheet(
+            "background:#FEF2F2;color:#B91C1C;border:1px solid #FCA5A5;border-radius:6px;padding:6px;font-weight:700;font-size:11.5px;"
+        )
+        lbl_short.setWordWrap(True)
+        lbl_short.setVisible(False)
+        dlay.addWidget(lbl_short)
+        spn_ret_qty.valueChanged.connect(lambda v: lbl_short.setVisible(int(v) < expected_qty))
+
+        dlay.addWidget(QLabel("<b>سبب عودة السلعة للديبو:</b>"))
+        cmb_reason = QComboBox()
+        cmb_reason.setEditable(True)
+        cmb_reason.addItems(reasons)
+        cmb_reason.setFixedHeight(34)
+        dlay.addWidget(cmb_reason)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        b_cancel = QPushButton("إلغاء")
+        b_cancel.setFixedHeight(34)
+        b_cancel.clicked.connect(dlg_ret.reject)
+        b_ok = QPushButton("↩ تأكيد العودة وقفل BS #1")
+        b_ok.setFixedHeight(34)
+        b_ok.setStyleSheet(
+            "QPushButton { background:#D97706;color:#FFFFFF;border:none;border-radius:7px;padding:0 14px;font-weight:800; }"
+            "QPushButton:hover { background:#B45309; }"
+        )
+        b_ok.clicked.connect(dlg_ret.accept)
+        btn_row.addWidget(b_cancel)
+        btn_row.addWidget(b_ok)
+        dlay.addLayout(btn_row)
+
+        if dlg_ret.exec() != QDialog.Accepted:
             return
-        reason = str(reason or "").strip() or "عاد للمحل"
+        reason = cmb_reason.currentText().strip() or "عاد للمحل"
+        returned_qty = int(spn_ret_qty.value())
+
         drv_name = str(order.get("Transporter_Name") or "").strip()
         attempt_tag = ""
         if drv_name:
@@ -2106,29 +2174,33 @@ class DispatchDeskWidget(QWidget):
             else:
                 attempt_tag = " [ATTEMPT_ZERO]"
 
-        stamp = _dt.now().strftime("%d/%m %H:%M")
-        line = f"[{stamp}] [RETOUR_MAGASIN] لم يُسلَّم — {reason}{attempt_tag}"
-
-        raw_notes = str(order.get("Delivery_Notes") or "")
-        # Clear active ready/urgent markers so it clearly needs rescheduling
-        cleaned = raw_notes.replace("[CLIENT_APPELÉ]", "").replace("[URGENT]", "").strip()
-        new_notes = f"{cleaned}\n{line}".strip() if cleaned else line
-
         try:
-            with self.data_manager.db.get_db_connection() as conn:
-                cur = conn.cursor()
-                try:
-                    cur.execute(
-                        "UPDATE Sales_Orders_Theoretical SET Delivery_Notes = %s WHERE Order_ID = %s",
-                        (new_notes, oid),
-                    )
-                    conn.commit()
-                finally:
-                    cur.close()
+            from database.gate_exit_manager import record_driver_return_to_depot
+            u = getattr(self.data_manager, "current_user", None) or {}
+            res = record_driver_return_to_depot(
+                self.data_manager.db,
+                order_id=oid,
+                returned_qty=returned_qty,
+                expected_qty=expected_qty,
+                reason=f"{reason}{attempt_tag}",
+                user_id=u.get("User_ID"),
+                user_name=str(u.get("Full_Name") or u.get("Username") or "مسؤول المخزن"),
+            )
+            if not res.get("success"):
+                QMessageBox.warning(self, tr("common.error"), str(res.get("message") or "تعذر التسجيل"))
+                return
+            short_msg = (
+                f"\n\n⚠️ تنبيه: راجع {returned_qty} من أصل {expected_qty} فقط! تم تسجيل تنبيه حرج في الرقابة المالية."
+                if res.get("is_short")
+                else ""
+            )
             QMessageBox.information(
                 self,
-                "تم التسجيل",
-                f"↩ تم تسجيل عودة البون {ord_no} للمحل.\nيمكنك الآن الضغط على «Modifier» لإعادة برمجة موعد التوصيل.",
+                "تم قفل BS #1 وتسجيل العودة",
+                f"↩ تم قفل وصل الخروج ({res.get('exit_bond_number')}) كـ «راجع للديبو» "
+                f"({returned_qty}/{expected_qty}).\n"
+                f"يمكنك الآن الضغط على «Modifier» لإعادة البرمجة وإصدار BS #2 جديد."
+                f"{short_msg}",
             )
             self.refresh_dispatch_queue()
         except Exception as exc:

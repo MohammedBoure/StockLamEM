@@ -42,6 +42,26 @@ def ensure_gate_exit_schema(db: Any) -> None:
                         "ALTER TABLE Delivery_Exit_Bonds "
                         "ADD COLUMN Gate_Scan_Count INT NOT NULL DEFAULT 0 AFTER Gate_Guard_Name"
                     )
+                if "Depot_Returned" not in existing:
+                    cur.execute(
+                        "ALTER TABLE Delivery_Exit_Bonds "
+                        "ADD COLUMN Depot_Returned TINYINT(1) NOT NULL DEFAULT 0"
+                    )
+                if "Depot_Returned_At" not in existing:
+                    cur.execute(
+                        "ALTER TABLE Delivery_Exit_Bonds "
+                        "ADD COLUMN Depot_Returned_At DATETIME NULL"
+                    )
+                if "Depot_Return_Reason" not in existing:
+                    cur.execute(
+                        "ALTER TABLE Delivery_Exit_Bonds "
+                        "ADD COLUMN Depot_Return_Reason VARCHAR(255) NULL"
+                    )
+                if "Depot_Returned_Qty" not in existing:
+                    cur.execute(
+                        "ALTER TABLE Delivery_Exit_Bonds "
+                        "ADD COLUMN Depot_Returned_Qty INT NOT NULL DEFAULT 0"
+                    )
                 conn.commit()
                 _SCHEMA_READY = True
             finally:
@@ -422,6 +442,10 @@ def list_exit_bonds_by_date(db: Any, target_date: str) -> List[Dict[str, Any]]:
                     deb.Security_Officer_Verified,
                     deb.Security_Verification_Timestamp,
                     deb.Gate_Guard_Name,
+                    COALESCE(deb.Depot_Returned, 0) AS Depot_Returned,
+                    deb.Depot_Returned_At,
+                    deb.Depot_Return_Reason,
+                    COALESCE(deb.Depot_Returned_Qty, 0) AS Depot_Returned_Qty,
                     co.Order_Number,
                     co.Delivery_Mode,
                     COALESCE(c.Client_Name, 'زبون عابر') AS Client_Name,
@@ -481,9 +505,118 @@ def list_exit_bonds_by_date(db: Any, target_date: str) -> List[Dict[str, Any]]:
                         "items_summary": str(r.get("Items_Summary") or "").strip(),
                         "gate_verified": int(r.get("Security_Officer_Verified") or 0) == 1,
                         "gate_guard_name": str(r.get("Gate_Guard_Name") or "").strip(),
+                        "depot_returned": int(r.get("Depot_Returned") or 0) == 1,
+                        "depot_returned_at": str(r.get("Depot_Returned_At") or "")[:19],
+                        "depot_return_reason": str(r.get("Depot_Return_Reason") or "").strip(),
+                        "depot_returned_qty": int(r.get("Depot_Returned_Qty") or 0),
                     }
                 )
         finally:
             cur.close()
     return rows
+
+
+def record_driver_return_to_depot(
+    db: Any,
+    *,
+    order_id: int,
+    returned_qty: int,
+    expected_qty: int,
+    reason: str,
+    user_id: Optional[int] = None,
+    user_name: str = "",
+) -> Dict[str, Any]:
+    """
+    Lock the latest active `Delivery_Exit_Bonds` (`BS #1`) as `Depot_Returned = 1`,
+    tag the order `[RETOUR_MAGASIN]`, and log full trace in `money_audit_trail`.
+    Does NOT cancel the order or alter money; leaves items reserved for rescheduling (`BS #2`).
+    """
+    ensure_gate_exit_schema(db)
+    from datetime import datetime as _dt
+    import re as _re
+
+    oid = int(order_id)
+    r_qty = max(0, int(returned_qty))
+    e_qty = max(0, int(expected_qty))
+    clean_reason = str(reason or "").strip() or "عودة للديبو"
+    actor = str(user_name or "").strip() or "مسؤول المخزن"
+    now_str = _dt.now().strftime("%Y-%m-%d %H:%M")
+
+    with db.get_db_connection() as conn:
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute(
+                """
+                SELECT deb.Exit_Bond_ID, deb.Exit_Bond_Number, deb.Transporter_Name,
+                       co.Order_Number, co.Delivery_Notes
+                FROM Delivery_Exit_Bonds deb
+                JOIN Sales_Orders_Theoretical co ON co.Order_ID = deb.Order_ID
+                WHERE deb.Order_ID = %s AND deb.Exit_Status != 'CANCELLED'
+                ORDER BY deb.Exit_Bond_ID DESC
+                LIMIT 1
+                FOR UPDATE
+                """,
+                (oid,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return {"success": False, "message": "لم يُعثر على وصل خروج (BS) نشط لهذا البون."}
+
+            exit_id = int(row["Exit_Bond_ID"])
+            bs_num = str(row.get("Exit_Bond_Number") or "")
+            ord_num = str(row.get("Order_Number") or f"#{oid}")
+            prev_driver = str(row.get("Transporter_Name") or "—")
+
+            cur.execute(
+                """
+                UPDATE Delivery_Exit_Bonds
+                SET Depot_Returned = 1,
+                    Depot_Returned_At = NOW(),
+                    Depot_Return_Reason = %s,
+                    Depot_Returned_Qty = %s
+                WHERE Exit_Bond_ID = %s
+                """,
+                (clean_reason[:255], r_qty, exit_id),
+            )
+
+            # Remove any old [RETOUR_MAGASIN] line and append fresh one
+            old_notes = str(row.get("Delivery_Notes") or "")
+            cleaned = "\n".join(
+                ln for ln in old_notes.splitlines() if "[RETOUR_MAGASIN]" not in ln
+            ).strip()
+            missing_note = f" | ناقص: {e_qty - r_qty}" if r_qty < e_qty else ""
+            tag = f"[RETOUR_MAGASIN] {now_str} — {bs_num} ({r_qty}/{e_qty}) — {clean_reason}{missing_note}"
+            new_notes = f"{cleaned}\n{tag}".strip() if cleaned else tag
+
+            cur.execute(
+                "UPDATE Sales_Orders_Theoretical SET Delivery_Notes = %s WHERE Order_ID = %s",
+                (new_notes, oid),
+            )
+            conn.commit()
+        finally:
+            cur.close()
+
+    is_short = r_qty < e_qty
+    _log_gate_audit(
+        db,
+        event_type="DEPOT_RETURN_SHORT" if is_short else "DEPOT_RETURN",
+        severity="CRITICAL" if is_short else "INFO",
+        exit_bond_number=bs_num,
+        details=(
+            f"عودة السائق للديبو: {bs_num} (البون {ord_num}) | السائق: {prev_driver} | "
+            f"الراجع: {r_qty}/{e_qty} | السبب: {clean_reason}"
+            + (" | ⚠️ نقص في العدد الراجع!" if is_short else "")
+        ),
+        actor_name=actor,
+    )
+    return {
+        "success": True,
+        "exit_bond_id": exit_id,
+        "exit_bond_number": bs_num,
+        "order_number": ord_num,
+        "returned_qty": r_qty,
+        "expected_qty": e_qty,
+        "is_short": is_short,
+        "prev_driver": prev_driver,
+    }
 

@@ -296,8 +296,13 @@ class TodayExitBonsDialog(QDialog):
             it_sk.setTextAlignment(Qt.AlignCenter)
 
             st = str(r.get("exit_status") or "").upper()
+            is_ret_depot = bool(r.get("depot_returned"))
             if st == "CANCELLED":
                 st_txt, st_fg, st_bg = ("مُلغى" if is_rtl() else "Annulé", "#B91C1C", "#FEE2E2")
+            elif is_ret_depot:
+                rq = int(r.get("depot_returned_qty") or 0)
+                st_txt = f"↩ راجع للديبو ({rq})" if is_rtl() else f"↩ Retour dépôt ({rq})"
+                st_fg, st_bg = "#92400E", "#FEF3C7"
             else:
                 st_txt, st_fg, st_bg = ("مغلق ✓" if is_rtl() else "Clôturé ✓", "#047857", "#ECFDF5")
             it_st = QTableWidgetItem(st_txt)
@@ -305,6 +310,12 @@ class TodayExitBonsDialog(QDialog):
             it_st.setForeground(QColor(st_fg))
             it_st.setBackground(QColor(st_bg))
             it_st.setTextAlignment(Qt.AlignCenter)
+            if is_ret_depot:
+                it_st.setToolTip(
+                    f"تاريخ العودة: {r.get('depot_returned_at') or '—'}\n"
+                    f"الكمية الراجعة: {r.get('depot_returned_qty') or 0}\n"
+                    f"السبب: {r.get('depot_return_reason') or '—'}"
+                )
 
             for c, it in enumerate((it_bs, it_tm, it_ord, it_cli, it_qty, it_items, it_drv, it_sk, it_st)):
                 self.table.setItem(idx, c, it)
