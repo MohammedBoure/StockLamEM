@@ -51,7 +51,7 @@ class BonMoneyChoiceDialog(QDialog):
 
         self.setModal(True)
         self.setMinimumWidth(520)
-        self.resize(560, 420)
+        self.resize(560, 360)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         self._init_ui()
         fit_dialog_to_screen(self, center=True)
@@ -147,17 +147,6 @@ class BonMoneyChoiceDialog(QDialog):
         )
         btn_avoir.clicked.connect(lambda: self._pick("CLIENT_AVOIR"))
         root.addWidget(btn_avoir)
-
-        btn_none = QPushButton(tr("desks.caisse.unified.choice_none"))
-        btn_none.setIcon(get_duotone_icon("clock", 16))
-        btn_none.setFixedHeight(44)
-        btn_none.setCursor(Qt.PointingHandCursor)
-        btn_none.setStyleSheet(
-            f"QPushButton {{ background-color: #F8FAFC; color: #334155; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 12.5px; font-weight: 700; text-align: {txt_align}; padding: 0 14px; }}"
-            "QPushButton:hover { background-color: #E2E8F0; }"
-        )
-        btn_none.clicked.connect(lambda: self._pick("NONE"))
-        root.addWidget(btn_none)
 
         foot = QHBoxLayout()
         foot.addStretch()
