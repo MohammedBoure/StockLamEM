@@ -81,15 +81,20 @@ class RoutePlannerDialog(QDialog):
             self.resize(1440, 860)
         self.setWindowState(self.windowState() | Qt.WindowMaximized)
         self.setStyleSheet(
-            "QDialog#RoutePlannerDialog { background:#F1F5F9; }"
+            "QDialog#RoutePlannerDialog { background:#F1F5F9; "
+            "font-family:'Cairo','Tajawal','Segoe UI Variable','Segoe UI','Tahoma',sans-serif; }"
+            "QDialog#RoutePlannerDialog QWidget { "
+            "font-family:'Cairo','Tajawal','Segoe UI Variable','Segoe UI','Tahoma',sans-serif; }"
             "QLabel { color:#0F172A; }"
-            "QComboBox { min-height:34px; border:1.5px solid #CBD5E1; border-radius:7px; "
-            "padding:0 10px; background:#FFFFFF; color:#0F172A; font-size:12.5px; font-weight:700; }"
-            "QTableWidget { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:8px; "
-            "gridline-color:#E2E8F0; font-size:11.5px; }"
-            "QTableWidget::item { padding:3px 6px; }"
-            "QHeaderView::section { background:#F8FAFC; color:#334155; font-weight:800; "
-            "font-size:11px; padding:5px 4px; border:none; border-bottom:1.5px solid #CBD5E1; }"
+            "QComboBox { min-height:36px; border:1.5px solid #CBD5E1; border-radius:8px; "
+            "padding:0 12px; background:#FFFFFF; color:#0F172A; font-size:13px; font-weight:700; }"
+            "QComboBox:hover { border-color:#0F766E; }"
+            "QTableWidget { background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px; "
+            "gridline-color:#F1F5F9; font-size:12.5px; }"
+            "QTableWidget::item { padding:5px 8px; border-bottom:1px solid #F1F5F9; }"
+            "QTableWidget::item:selected { background:#F0FDFA; color:#0F172A; }"
+            "QHeaderView::section { background:#F8FAFC; color:#475569; font-weight:800; "
+            "font-size:12px; padding:7px 6px; border:none; border-bottom:2px solid #E2E8F0; }"
         )
         self._init_ui()
         self._rebuild_routes()
