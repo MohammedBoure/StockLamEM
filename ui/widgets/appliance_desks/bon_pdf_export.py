@@ -380,6 +380,25 @@ def export_order_bon_to_pdf(
                 else "Paiement Complet (PC) — Avec Livraison"
             )
             badge_code = "PC+L"
+            if _is_validated_paid:
+                _path_2copy = output_path or _resolve_save_path(
+                    parent_widget,
+                    tr("desks.pdf.save_bon_title"),
+                    f"{order_num.replace('/', '-').replace(' ', '_')}_PC_Livraison.pdf",
+                    tr("desks.pdf.pdf_filter"),
+                )
+                if not _path_2copy:
+                    return None
+                _rendered_2c = _render_pc_livraison_two_copy_pdf(
+                    full_order=full_order,
+                    output_path=_path_2copy,
+                    total_ttc=total_ttc,
+                    paid_so_far=paid_so_far,
+                    company=company,
+                )
+                if _rendered_2c:
+                    _open_pdf_if_interactive(_rendered_2c)
+                    return _rendered_2c
     lines = full_order.get("lines") or []
     # Guarantee Fulfillment_Source (محل جيجل كنيوة / مخزن بوشرقة) is always loaded from DB on print/reprint
     if lines and order_id and data_manager is not None and hasattr(data_manager, "db"):
@@ -1334,6 +1353,162 @@ def export_exit_bon_to_pdf(
                 tr("desks.pdf.error_title"),
                 tr("desks.pdf.error_exit_body", doc_title=doc_title, err=err),
             )
+        return None
+
+
+def _render_pc_livraison_two_copy_pdf(
+    full_order: Dict[str, Any],
+    output_path: str,
+    total_ttc: float,
+    paid_so_far: float,
+    company: Dict[str, Any],
+) -> Optional[str]:
+    """
+    Render a 1-page A4 RTL voucher for `PC + Livraison` split into TWO cut-ready halves (✂ خط القص):
+      - Copy 1 (top): نسخة الزبون (Reçu Client — مدفوع 100% ✓)
+      - Copy 2 (bottom): نسخة المحل / لاكيس (Souche Magasin — مع التوصيل)
+    """
+    import re as _re
+    from html import escape
+    from PySide6.QtCore import QMarginsF
+    from PySide6.QtGui import QPageLayout, QPageSize, QTextDocument
+    from PySide6.QtPrintSupport import QPrinter
+
+    try:
+        comp_name = str((company or {}).get("Company_Name") or "StockLam").strip()
+        order_num = str(full_order.get("Order_Number") or f"#{full_order.get('Order_ID', '')}")
+        client_name = str(full_order.get("Client_Name") or "زبون عابر")
+        d_addr = str(full_order.get("Delivery_Address") or "").strip() or "—"
+        d_phone = str(full_order.get("Delivery_Phone") or full_order.get("Client_Phone") or "").strip() or "—"
+        raw_notes = str(full_order.get("Delivery_Notes") or "")
+        clean_notes = _re.sub(r"\[[^\]]+\]", "", raw_notes).strip()
+        dt_str = str(full_order.get("Order_Date") or datetime.now().strftime("%Y-%m-%d %H:%M"))[:16]
+        rem_amt = max(0.0, round(float(total_ttc) - float(paid_so_far), 2))
+
+        rows_html = []
+        for idx, ln in enumerate(full_order.get("lines") or [], start=1):
+            pname = str(ln.get("Product_Name") or ln.get("name") or "")
+            qty = int(ln.get("Quantity_Ordered") or ln.get("quantity") or 1)
+            u_ttc = float(ln.get("Unit_Price_TTC") or ln.get("unit_price_ttc") or 0.0)
+            l_ttc = float(ln.get("Line_Total_TTC") or (qty * u_ttc))
+            rows_html.append(
+                f"<tr>"
+                f"<td style='border:1px solid #CBD5E1;padding:4px 6px;text-align:center;'>{idx}</td>"
+                f"<td style='border:1px solid #CBD5E1;padding:4px 6px;font-weight:bold;'>{escape(pname)}</td>"
+                f"<td style='border:1px solid #CBD5E1;padding:4px 6px;text-align:center;font-weight:bold;'>{qty}</td>"
+                f"<td style='border:1px solid #CBD5E1;padding:4px 6px;text-align:left;direction:ltr;'>{u_ttc:,.2f} DA</td>"
+                f"<td style='border:1px solid #CBD5E1;padding:4px 6px;text-align:left;direction:ltr;font-weight:bold;'>{l_ttc:,.2f} DA</td>"
+                f"</tr>"
+            )
+        tbl_body = "\n".join(rows_html) or "<tr><td colspan='5' style='padding:6px;text-align:center;'>—</td></tr>"
+
+        def _half(badge_txt: str, accent: str, soft_bg: str, sig_html: str) -> str:
+            notes_html = f"<div style='font-size:8pt;color:#475569;margin-top:3px;'><b>ملاحظة:</b> {escape(clean_notes)}</div>" if clean_notes else ""
+            return f"""
+            <div style="border:1.8px solid {accent};border-radius:7px;padding:9px 12px;">
+              <table style="width:100%;border-collapse:collapse;">
+                <tr>
+                  <td style="border:none;padding:0;vertical-align:top;">
+                    <div style="font-size:12pt;font-weight:bold;color:{accent};">{escape(comp_name)} — دفع كامل (PC) مع التوصيل</div>
+                    <div style="font-size:8.5pt;color:#334155;margin-top:2px;">
+                      <b>رقم البون:</b> <span dir="ltr">{escape(order_num)}</span> &nbsp;|&nbsp;
+                      <b>التاريخ:</b> <span dir="ltr">{escape(dt_str)}</span> &nbsp;|&nbsp;
+                      <b>الحالة:</b> <span style="color:#047857;font-weight:bold;">مدفوع بالكامل ✓</span>
+                    </div>
+                  </td>
+                  <td style="border:none;padding:0;text-align:left;width:195px;vertical-align:top;">
+                    <div style="background:{soft_bg};color:{accent};border:1.2px solid {accent};border-radius:5px;padding:4px 7px;font-size:8.2pt;font-weight:bold;text-align:center;">
+                      {escape(badge_txt)}
+                    </div>
+                  </td>
+                </tr>
+              </table>
+
+              <div style="background:{soft_bg};border:1px solid {accent};border-radius:5px;padding:5px 8px;margin-top:6px;font-size:8.5pt;color:#0F172A;">
+                <b>الزبون:</b> {escape(client_name)} &nbsp;|&nbsp;
+                <b>الهاتف:</b> <span dir="ltr">{escape(d_phone)}</span> &nbsp;|&nbsp;
+                <b>عنوان التوصيل:</b> {escape(d_addr)}
+                {notes_html}
+              </div>
+
+              <table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:8.2pt;">
+                <thead>
+                  <tr style="background:#F1F5F9;">
+                    <th style="border:1px solid #CBD5E1;padding:4px;width:28px;">#</th>
+                    <th style="border:1px solid #CBD5E1;padding:4px;">المنتج</th>
+                    <th style="border:1px solid #CBD5E1;padding:4px;width:44px;">الكمية</th>
+                    <th style="border:1px solid #CBD5E1;padding:4px;width:95px;">سعر الوحدة</th>
+                    <th style="border:1px solid #CBD5E1;padding:4px;width:100px;">المجموع</th>
+                  </tr>
+                </thead>
+                <tbody>{tbl_body}</tbody>
+              </table>
+
+              <table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:8.8pt;">
+                <tr>
+                  <td style="border:1px solid #047857;background:#ECFDF5;color:#065F46;padding:5px 9px;font-weight:bold;">
+                    المبلغ المدفوع: <span dir="ltr">{paid_so_far:,.2f} DA</span> &nbsp;|&nbsp;
+                    المتبقي عند التوصيل: <span dir="ltr">{rem_amt:,.2f} DA</span>
+                  </td>
+                  <td style="border:1px solid {accent};background:{soft_bg};color:{accent};padding:5px 9px;font-weight:bold;text-align:left;width:170px;">
+                    الإجمالي: <span dir="ltr">{total_ttc:,.2f} DA</span>
+                  </td>
+                </tr>
+              </table>
+
+              {sig_html}
+            </div>
+            """
+
+        sig_client = """
+        <table style="width:100%;border-collapse:collapse;margin-top:7px;font-size:7.8pt;color:#475569;">
+          <tr>
+            <td style="border:1px dashed #94A3B8;padding:4px 6px 20px 6px;width:50%;text-align:center;"><b>ختم وإمضاء المحل (إثبات الدفع)</b></td>
+            <td style="border:1px dashed #94A3B8;padding:4px 6px 20px 6px;width:50%;text-align:center;"><b>تأكيد الاستلام من طرف الزبون</b></td>
+          </tr>
+        </table>
+        """
+        sig_shop = """
+        <table style="width:100%;border-collapse:collapse;margin-top:7px;font-size:7.8pt;color:#475569;">
+          <tr>
+            <td style="border:1px dashed #94A3B8;padding:4px 6px 20px 6px;width:33%;text-align:center;"><b>الكاشيي (قبض المبلغ)</b></td>
+            <td style="border:1px dashed #94A3B8;padding:4px 6px 20px 6px;width:34%;text-align:center;"><b>مسؤول المخزن (التحضير)</b></td>
+            <td style="border:1px dashed #94A3B8;padding:4px 6px 20px 6px;width:33%;text-align:center;"><b>السائق (المستلم للتوصيل)</b></td>
+          </tr>
+        </table>
+        """
+
+        html = f"""
+        <html dir="rtl" lang="ar">
+        <head><meta charset="utf-8">
+        <style>body {{ font-family:'Segoe UI','Tahoma',sans-serif; color:#0F172A; margin:0; padding:0; }}</style>
+        </head>
+        <body>
+          {_half("نسخة 1: للزبون — Reçu Client ✓", "#0F766E", "#F0FDFA", sig_client)}
+          <div style="text-align:center;color:#64748B;font-size:8pt;margin:10px 0;letter-spacing:2px;">
+            ✂ - - - - - - - - - - - - - - - - - - - - خط القص - - - - - - - - - - - - - - - - - - - - ✂
+          </div>
+          {_half("نسخة 2: للمحل ولاكيس — Souche Magasin", "#1D4ED8", "#EFF6FF", sig_shop)}
+        </body>
+        </html>
+        """
+
+        doc = QTextDocument()
+        doc.setHtml(html)
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+        printer.setOutputFileName(os.path.abspath(output_path))
+        printer.setPageLayout(
+            QPageLayout(
+                QPageSize(QPageSize.PageSizeId.A4),
+                QPageLayout.Orientation.Portrait,
+                QMarginsF(8, 8, 8, 8),
+            )
+        )
+        doc.print_(printer)
+        return os.path.abspath(output_path)
+    except Exception as exc:
+        logger.error("Failed to generate 2-copy PC+Livraison PDF: %s", exc, exc_info=True)
         return None
 
 
