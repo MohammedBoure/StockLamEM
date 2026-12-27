@@ -39,6 +39,7 @@ from ui.formatting import format_money
 class MoneyAuditDialog(QDialog):
     def __init__(self, parent: Optional[QWidget] = None, data_manager: Any = None):
         super().__init__(parent)
+        self.data_manager = data_manager
         self.db = getattr(data_manager, "db", None)
         self._active_cat = "ALL"
         self._rows: List[Dict[str, Any]] = []
