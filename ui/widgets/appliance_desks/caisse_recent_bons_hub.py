@@ -2698,6 +2698,15 @@ class CaisseRecentBonsHub(QWidget):
                 act_settle_surp = menu.addAction(get_duotone_icon("wallet", 14), tr("desks.caisse.unified.act_handle_surplus"))
                 act_settle_surp.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=1))
 
+            act_hub = menu.addAction(
+                get_duotone_icon("settings", 14),
+                "⚙️ مركز الإجراءات (دفع • تعديل • إرجاع • حذف)"
+                if is_rtl()
+                else "⚙️ Centre d'actions (Tout en 1)",
+            )
+            act_hub.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
+            menu.addSeparator()
+
             act_manage_pay = menu.addAction(get_duotone_icon("edit", 14), tr("desks.caisse.recent_bons.act_manage_payments"))
             act_manage_pay.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=1))
 

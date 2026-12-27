@@ -324,6 +324,61 @@ class BonUnifiedDetailDialog(QDialog):
         from ui.widgets.bons.bon_stage_bar import BonStageBarWidget
         self.stage_bar = BonStageBarWidget(self)
         root.addWidget(self.stage_bar)
+
+        # Unified 4-Tile Action Hub (dafa/recuperer • modifier/supprimer produit • retour • supprimer bon)
+        action_hub = QFrame()
+        action_hub.setObjectName("UnifiedActionHub")
+        action_hub.setStyleSheet(
+            "QFrame#UnifiedActionHub { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; }"
+        )
+        ah_lay = QHBoxLayout(action_hub)
+        ah_lay.setContentsMargins(8, 6, 8, 6)
+        ah_lay.setSpacing(8)
+        ar = is_rtl()
+
+        def _hub_btn(label: str, bg: str, fg: str, br: str, hover: str, enabled: bool = True) -> QPushButton:
+            b = QPushButton(label)
+            b.setFixedHeight(36)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setEnabled(enabled)
+            b.setStyleSheet(
+                f"QPushButton {{ background:{bg}; color:{fg}; border:1.5px solid {br}; border-radius:8px; "
+                "padding:0 12px; font-size:12px; font-weight:800; }"
+                f"QPushButton:hover {{ background:{hover}; }}"
+                "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
+            )
+            return b
+
+        self.btn_hub_money = _hub_btn(
+            "💰 دفع / استرجاع مال" if ar else "💰 Encaisser / Récupérer",
+            "#ECFDF5", "#065F46", "#6EE7B7", "#D1FAE5",
+        )
+        self.btn_hub_money.clicked.connect(lambda: self.tabs.setCurrentIndex(1))
+
+        self.btn_hub_edit = _hub_btn(
+            "✏️ تعديل / حذف منتج" if ar else "✏️ Modifier / Suppr. article",
+            "#EFF6FF", "#1D4ED8", "#93C5FD", "#DBEAFE",
+        )
+        self.btn_hub_edit.clicked.connect(lambda: self.tabs.setCurrentIndex(0))
+
+        self.btn_hub_retour = _hub_btn(
+            "↩️ إرجاع سلعة (Retour)" if ar else "↩️ Retour article",
+            "#FFFBEB", "#92400E", "#FCD34D", "#FEF3C7",
+            enabled=(not self.read_only),
+        )
+        self.btn_hub_retour.clicked.connect(self._open_retour_from_hub)
+
+        self.btn_hub_delete = _hub_btn(
+            "🗑️ حذف البون (Admin)" if ar else "🗑️ Supprimer le bon (Admin)",
+            "#FEF2F2", "#B91C1C", "#FCA5A5", "#FEE2E2",
+            enabled=(not self.read_only),
+        )
+        self.btn_hub_delete.clicked.connect(self._delete_bon)
+
+        for hb in (self.btn_hub_money, self.btn_hub_edit, self.btn_hub_retour, self.btn_hub_delete):
+            ah_lay.addWidget(hb, 1)
+        root.addWidget(action_hub)
+
         root.addWidget(self.tabs, 1)
 
         # Footer Bar
@@ -1388,6 +1443,18 @@ class BonUnifiedDetailDialog(QDialog):
         payload["Amount_Remaining_Credit"] = max(0.0, float(payload.get("Total_Amount_TTC") or 0.0) - self._total_paid)
         payload["Amount_Surplus"] = max(0.0, self._total_paid - float(payload.get("Total_Amount_TTC") or 0.0))
         export_order_bon_to_pdf(self.data_manager, payload, parent_widget=self)
+
+    def _open_retour_from_hub(self) -> None:
+        if self.read_only or not self.data_manager:
+            return
+        try:
+            from ui.widgets.appliance_desks.cashier_desk_view import BonRetourDialog
+            dlg = BonRetourDialog(self.data_manager, self)
+            if dlg.exec() == QDialog.Accepted:
+                self.has_changes = True
+                self._reload_bon_state()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
 
     def _delete_bon(self) -> None:
         if self.read_only or not self._bonds_mgr:
