@@ -12,7 +12,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QDateTime, Qt
+from PySide6.QtCore import QDate, QDateTime, QTime, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -221,6 +221,33 @@ class BonDeliveryEditDialog(QDialog):
         sched_row.addWidget(self.dt_sched, 1)
         form.addRow("⏰ وقت التوصيل:" if ar else "⏰ Horaire:", sched_row)
 
+        # One-click quick time preset chips (auto-selects SCHEDULED + fills date/time)
+        t_chips_row = QHBoxLayout()
+        t_chips_row.setSpacing(6)
+        _presets = [
+            ("بعد 2 ساعة" if ar else "+2h", "PLUS2H"),
+            ("اليوم 10:00" if ar else "Auj. 10:00", "TODAY_AM"),
+            ("اليوم 15:00" if ar else "Auj. 15:00", "TODAY_PM"),
+            ("غداً 10:00" if ar else "Dem. 10:00", "TMR_AM"),
+            ("غداً 15:00" if ar else "Dem. 15:00", "TMR_PM"),
+        ]
+        self._time_preset_btns: List[QPushButton] = []
+        for p_lbl, p_code in _presets:
+            pb = QPushButton(p_lbl)
+            pb.setFixedHeight(28)
+            pb.setCursor(Qt.PointingHandCursor)
+            pb.setStyleSheet(
+                "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1px solid #93C5FD; "
+                "border-radius:6px; padding:0 8px; font-size:11px; font-weight:700; }"
+                "QPushButton:hover { background:#DBEAFE; border-color:#2563EB; }"
+                "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
+            )
+            pb.clicked.connect(lambda _=False, c=p_code: self._apply_time_preset(c))
+            self._time_preset_btns.append(pb)
+            t_chips_row.addWidget(pb)
+        t_chips_row.addStretch(1)
+        form.addRow("" if ar else "", t_chips_row)
+
         self.cmb_driver = QComboBox()
         self.cmb_driver.addItem("— غير معيّن بعد —" if ar else "— Non assigné —", 0)
         for trp in self._transporters:
@@ -264,6 +291,25 @@ class BonDeliveryEditDialog(QDialog):
         cur_addr = self.txt_addr.text().strip()
         if not cur_addr:
             self.txt_addr.setText(zone_name)
+
+    def _apply_time_preset(self, code: str) -> None:
+        self.chk_delivery.setChecked(True)
+        idx_s = self.cmb_sched.findData("SCHEDULED")
+        if idx_s >= 0:
+            self.cmb_sched.setCurrentIndex(idx_s)
+        today = QDate.currentDate()
+        if code == "PLUS2H":
+            dt = QDateTime.currentDateTime().addSecs(7200)
+        elif code == "TODAY_AM":
+            dt = QDateTime(today, QTime(10, 0))
+        elif code == "TODAY_PM":
+            dt = QDateTime(today, QTime(15, 0))
+        elif code == "TMR_AM":
+            dt = QDateTime(today.addDays(1), QTime(10, 0))
+        else:
+            dt = QDateTime(today.addDays(1), QTime(15, 0))
+        self.dt_sched.setDateTime(dt)
+        self._sync_enabled()
 
     def _populate_initial_values(self) -> None:
         o = self.order_data
@@ -315,6 +361,8 @@ class BonDeliveryEditDialog(QDialog):
         on = self.chk_delivery.isChecked()
         for w in (self.txt_phone, self.txt_addr, self.spn_fee, self.cmb_payer, self.cmb_sched, self.cmb_driver, self.chk_urgent):
             w.setEnabled(on)
+        for pb in getattr(self, "_time_preset_btns", []):
+            pb.setEnabled(on)
         self.dt_sched.setEnabled(on and str(self.cmb_sched.currentData() or "") == "SCHEDULED")
 
     def _on_save(self) -> None:
