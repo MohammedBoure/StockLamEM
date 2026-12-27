@@ -372,33 +372,40 @@ def export_order_bon_to_pdf(
         custom_title = str(type_cfg.get("title") or "").strip()
         doc_title = custom_title or doc_tr(BOND_TITLE_KEYS.get(bond_type, "pdf_docs.bon_commande"), doc_lang)
         badge_code = str(type_cfg.get("badge_code") or "").strip().upper()
-        # Make "PC avec livraison" unmistakably visible on printed PDF (paid in full + needs delivery)
-        if bond_type == "BON_C" and d_mode == "WITH_DELIVERY":
-            doc_title = (
-                "دفع كامل (PC) — مع التوصيل"
-                if doc_lang == "ar"
-                else "Paiement Complet (PC) — Avec Livraison"
+        # Print 2-copy cut-ready A4 voucher for BOTH:
+        #   - PC + Livraison (paid 100% + delivery): Client Receipt + Shop Trace
+        #   - PL (BON_LIVRAISON): Client Copy + Driver/Shop Copy showing advance & remaining COD
+        if (bond_type == "BON_C" and d_mode == "WITH_DELIVERY" and _is_validated_paid) or (
+            bond_type == "BON_LIVRAISON"
+        ):
+            is_pl_mode = bond_type == "BON_LIVRAISON"
+            if bond_type == "BON_C":
+                doc_title = (
+                    "دفع كامل (PC) — مع التوصيل"
+                    if doc_lang == "ar"
+                    else "Paiement Complet (PC) — Avec Livraison"
+                )
+                badge_code = "PC+L"
+            _suffix = "PL_Livraison" if is_pl_mode else "PC_Livraison"
+            _path_2copy = output_path or _resolve_save_path(
+                parent_widget,
+                tr("desks.pdf.save_bon_title"),
+                f"{order_num.replace('/', '-').replace(' ', '_')}_{_suffix}.pdf",
+                tr("desks.pdf.pdf_filter"),
             )
-            badge_code = "PC+L"
-            if _is_validated_paid:
-                _path_2copy = output_path or _resolve_save_path(
-                    parent_widget,
-                    tr("desks.pdf.save_bon_title"),
-                    f"{order_num.replace('/', '-').replace(' ', '_')}_PC_Livraison.pdf",
-                    tr("desks.pdf.pdf_filter"),
-                )
-                if not _path_2copy:
-                    return None
-                _rendered_2c = _render_pc_livraison_two_copy_pdf(
-                    full_order=full_order,
-                    output_path=_path_2copy,
-                    total_ttc=total_ttc,
-                    paid_so_far=paid_so_far,
-                    company=company,
-                )
-                if _rendered_2c:
-                    _open_pdf_if_interactive(_rendered_2c)
-                    return _rendered_2c
+            if not _path_2copy:
+                return None
+            _rendered_2c = _render_pc_livraison_two_copy_pdf(
+                full_order=full_order,
+                output_path=_path_2copy,
+                total_ttc=total_ttc,
+                paid_so_far=paid_so_far,
+                company=company,
+                is_pl=is_pl_mode,
+            )
+            if _rendered_2c:
+                _open_pdf_if_interactive(_rendered_2c)
+                return _rendered_2c
     lines = full_order.get("lines") or []
     # Guarantee Fulfillment_Source (محل جيجل كنيوة / مخزن بوشرقة) is always loaded from DB on print/reprint
     if lines and order_id and data_manager is not None and hasattr(data_manager, "db"):
@@ -1362,11 +1369,12 @@ def _render_pc_livraison_two_copy_pdf(
     total_ttc: float,
     paid_so_far: float,
     company: Dict[str, Any],
+    is_pl: bool = False,
 ) -> Optional[str]:
     """
-    Render a 1-page A4 RTL voucher for `PC + Livraison` split into TWO cut-ready halves (✂ خط القص):
-      - Copy 1 (top): نسخة الزبون (Reçu Client — مدفوع 100% ✓)
-      - Copy 2 (bottom): نسخة المحل / لاكيس (Souche Magasin — مع التوصيل)
+    Render a 1-page A4 RTL voucher split into TWO cut-ready halves (✂ خط القص):
+      - PC+L (`is_pl=False`): نسخة الزبون (مدفوع 100% ✓) + نسخة المحل ولاكيس
+      - PL   (`is_pl=True`):  نسخة الزبون (المبلغ المتبقي عند التوصيل) + نسخة السائق / المحل
     """
     import re as _re
     from html import escape
@@ -1402,6 +1410,16 @@ def _render_pc_livraison_two_copy_pdf(
             )
         tbl_body = "\n".join(rows_html) or "<tr><td colspan='5' style='padding:6px;text-align:center;'>—</td></tr>"
 
+        title_kind = "دفع عند التوصيل (PL)" if is_pl else "دفع كامل (PC) مع التوصيل"
+        status_html = (
+            f"<span style='color:#B45309;font-weight:bold;'>الباقي عند التوصيل: {rem_amt:,.2f} DA</span>"
+            if is_pl and rem_amt > 0.01
+            else "<span style='color:#047857;font-weight:bold;'>مدفوع بالكامل ✓</span>"
+        )
+        pay_bar_bg = "#FFFBEB" if (is_pl and rem_amt > 0.01) else "#ECFDF5"
+        pay_bar_br = "#D97706" if (is_pl and rem_amt > 0.01) else "#047857"
+        pay_bar_fg = "#92400E" if (is_pl and rem_amt > 0.01) else "#065F46"
+
         def _half(badge_txt: str, accent: str, soft_bg: str, sig_html: str) -> str:
             notes_html = f"<div style='font-size:8pt;color:#475569;margin-top:3px;'><b>ملاحظة:</b> {escape(clean_notes)}</div>" if clean_notes else ""
             return f"""
@@ -1409,11 +1427,11 @@ def _render_pc_livraison_two_copy_pdf(
               <table style="width:100%;border-collapse:collapse;">
                 <tr>
                   <td style="border:none;padding:0;vertical-align:top;">
-                    <div style="font-size:12pt;font-weight:bold;color:{accent};">{escape(comp_name)} — دفع كامل (PC) مع التوصيل</div>
+                    <div style="font-size:12pt;font-weight:bold;color:{accent};">{escape(comp_name)} — {title_kind}</div>
                     <div style="font-size:8.5pt;color:#334155;margin-top:2px;">
                       <b>رقم البون:</b> <span dir="ltr">{escape(order_num)}</span> &nbsp;|&nbsp;
                       <b>التاريخ:</b> <span dir="ltr">{escape(dt_str)}</span> &nbsp;|&nbsp;
-                      <b>الحالة:</b> <span style="color:#047857;font-weight:bold;">مدفوع بالكامل ✓</span>
+                      <b>الحالة:</b> {status_html}
                     </div>
                   </td>
                   <td style="border:none;padding:0;text-align:left;width:195px;vertical-align:top;">
@@ -1446,8 +1464,8 @@ def _render_pc_livraison_two_copy_pdf(
 
               <table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:8.8pt;">
                 <tr>
-                  <td style="border:1px solid #047857;background:#ECFDF5;color:#065F46;padding:5px 9px;font-weight:bold;">
-                    المبلغ المدفوع: <span dir="ltr">{paid_so_far:,.2f} DA</span> &nbsp;|&nbsp;
+                  <td style="border:1px solid {pay_bar_br};background:{pay_bar_bg};color:{pay_bar_fg};padding:5px 9px;font-weight:bold;">
+                    التسبيق / المدفوع: <span dir="ltr">{paid_so_far:,.2f} DA</span> &nbsp;|&nbsp;
                     المتبقي عند التوصيل: <span dir="ltr">{rem_amt:,.2f} DA</span>
                   </td>
                   <td style="border:1px solid {accent};background:{soft_bg};color:{accent};padding:5px 9px;font-weight:bold;text-align:left;width:170px;">
@@ -1478,17 +1496,21 @@ def _render_pc_livraison_two_copy_pdf(
         </table>
         """
 
+        top_badge = "نسخة 1: للزبون — Reçu Client" if is_pl else "نسخة 1: للزبون — Reçu Client ✓"
+        bot_badge = "نسخة 2: للسائق / المحل — تحصيل عند التوصيل" if is_pl else "نسخة 2: للمحل ولاكيس — Souche Magasin"
+        top_accent = "#B45309" if is_pl else "#0F766E"
+        top_bg = "#FFFBEB" if is_pl else "#F0FDFA"
         html = f"""
         <html dir="rtl" lang="ar">
         <head><meta charset="utf-8">
         <style>body {{ font-family:'Segoe UI','Tahoma',sans-serif; color:#0F172A; margin:0; padding:0; }}</style>
         </head>
         <body>
-          {_half("نسخة 1: للزبون — Reçu Client ✓", "#0F766E", "#F0FDFA", sig_client)}
+          {_half(top_badge, top_accent, top_bg, sig_client)}
           <div style="text-align:center;color:#64748B;font-size:8pt;margin:10px 0;letter-spacing:2px;">
             ✂ - - - - - - - - - - - - - - - - - - - - خط القص - - - - - - - - - - - - - - - - - - - - ✂
           </div>
-          {_half("نسخة 2: للمحل ولاكيس — Souche Magasin", "#1D4ED8", "#EFF6FF", sig_shop)}
+          {_half(bot_badge, "#1D4ED8", "#EFF6FF", sig_shop)}
         </body>
         </html>
         """
