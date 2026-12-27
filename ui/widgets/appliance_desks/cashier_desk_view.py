@@ -5135,9 +5135,10 @@ class CashierDeskWidget(QWidget):
                 self.orderSettled.emit(order_num, "BON_LIVRAISON_ADVANCE")
                 paid_eff = float(adv_res.get("advance_paid", min(tot_ttc, cash_val + w_ded)))
                 change_due = float(adv_res.get("change_due", max(0.0, (cash_val + w_ded) - tot_ttc)))
+                _eff_bt_adv = str(adv_res.get("bond_type") or ("BON_C" if (tot_ttc > 0.01 and (tot_ttc - paid_eff) <= 0.01) else "BON_LIVRAISON")).upper()
                 self._maybe_print_settled_bon(
                     order_snapshot,
-                    "BON_LIVRAISON",
+                    _eff_bt_adv,
                     paid_eff,
                     max(0.0, tot_ttc - paid_eff),
                 )

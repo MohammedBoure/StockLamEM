@@ -828,7 +828,16 @@ class BondCaisseMixin:
             total_advance = (adv_cash + adv_wallet).quantize(Decimal("0.01"))
 
             remaining_cod = max(Decimal("0.00"), (total_ttc - total_advance).quantize(Decimal("0.01")))
-            inv_num = format_invoice_number("BL-LIV", order_id)
+            # If client paid 100% at Caisse, automatically convert PL -> PC (preserving WITH_DELIVERY)!
+            _fully_paid_at_caisse = total_ttc > Decimal("0.00") and remaining_cod == Decimal("0.00")
+            if _fully_paid_at_caisse and str(order.get("Bond_Type") or "").upper() == "BON_LIVRAISON":
+                _conv_prev = self._convert_order_bond_type_locked(cursor, order, "BON_C", cashier_user_id)
+                if _conv_prev and not converted_from:
+                    converted_from = _conv_prev
+                order["Bond_Type"] = "BON_C"
+            _eff_prefix = "FAC-C" if _fully_paid_at_caisse else "BL-LIV"
+            _eff_settlement = "BON_C_CASH" if _fully_paid_at_caisse else "BON_LIVRAISON"
+            inv_num = format_invoice_number(_eff_prefix, order_id)
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
             total_tva = (total_ttc - total_ht).quantize(Decimal("0.01"))
             inv_status = "Paid" if remaining_cod == Decimal("0.00") else "Validated"
@@ -842,7 +851,7 @@ class BondCaisseMixin:
                         Created_By, Cash_Session_ID, Payment_Method,
                         Bond_Settlement_Type, Amount_Paid_Cash, Amount_Paid_Card,
                         Amount_Paid_Wallet, Amount_Remaining_Credit, Delivery_Status
-                    ) VALUES (%s, %s, %s, CURDATE(), %s, %s, %s, %s, %s, %s, %s, 'BON_LIVRAISON', 0.00, %s, %s, %s, 'PENDING_DISPATCH')
+                    ) VALUES (%s, %s, %s, CURDATE(), %s, %s, %s, %s, %s, %s, %s, %s, 0.00, %s, %s, %s, 'PENDING_DISPATCH')
                     """,
                     (
                         inv_num,
@@ -855,6 +864,7 @@ class BondCaisseMixin:
                         int(cashier_user_id),
                         int(cash_session_id) if cash_session_id else None,
                         norm_method,
+                        _eff_settlement,
                         adv_cash,
                         adv_wallet,
                         remaining_cod,
@@ -869,7 +879,7 @@ class BondCaisseMixin:
                         Created_By, Cash_Session_ID, Payment_Method,
                         Bond_Settlement_Type, Amount_Paid_Cash, Amount_Paid_Wallet,
                         Amount_Remaining_Credit, Delivery_Status
-                    ) VALUES (%s, %s, %s, CURDATE(), %s, %s, %s, %s, %s, %s, 'Cash', 'BON_LIVRAISON', %s, %s, %s, 'PENDING_DISPATCH')
+                    ) VALUES (%s, %s, %s, CURDATE(), %s, %s, %s, %s, %s, %s, 'Cash', %s, %s, %s, %s, 'PENDING_DISPATCH')
                     """,
                     (
                         inv_num,
@@ -878,6 +888,10 @@ class BondCaisseMixin:
                         inv_status,
                         total_ht,
                         total_tva,
+                        total_ttc,
+                        int(cashier_user_id),
+                        int(cash_session_id) if cash_session_id else None,
+                        _eff_settlement,
                         total_ttc,
                         int(cashier_user_id),
                         int(cash_session_id) if cash_session_id else None,
@@ -941,7 +955,7 @@ class BondCaisseMixin:
                 "remaining_on_delivery": float(remaining_cod),
                 "bond_type": order.get("Bond_Type") or "BON_LIVRAISON",
                 "converted_from": converted_from,
-                "status": "APPROVED_LIVRAISON_PENDING_DISPATCH",
+                "status": "PAID_PENDING_DISPATCH" if _fully_paid_at_caisse else "APPROVED_LIVRAISON_PENDING_DISPATCH",
             }
         except Exception as err:
             conn.rollback()
