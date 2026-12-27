@@ -188,7 +188,11 @@ def _build_delivery_card_rows(
             sched_txt = f"{'Horaire :' if doc_lang != 'ar' else 'الموعد :'} {sched_lbl}"
         elif d_req:
             sched_txt = f"{'Livraison prévue :' if doc_lang != 'ar' else 'موعد التوصيل :'} {d_req}"
-        notes_txt = f"{'Notes :' if doc_lang != 'ar' else 'ملاحظات :'} {d_notes}" if d_notes else ""
+        import re as _re_pdf
+        # Never leak internal system tags (especially [TRANSPORT_FEE:...]) onto printed bons!
+        d_notes_clean = _re_pdf.sub(r"\[(?:TRANSPORT_FEE:\d+|URGENT|MONTER_MAGASIN|CLIENT_APPELÉ|DÉLIVRÉ|MAGASIN\s*→\s*CLIENT|QR_VER:[^\]]+)\]", "", d_notes)
+        d_notes_clean = _re_pdf.sub(r"(\s*\|\s*){2,}", " | ", d_notes_clean).strip(" |")
+        notes_txt = f"{'Notes :' if doc_lang != 'ar' else 'ملاحظات :'} {d_notes_clean}" if d_notes_clean else ""
         if sched_txt or notes_txt:
             rows.append([
                 make_paragraph(sched_txt or notes_txt, styles["body"], max_width_pt=c_col0),
