@@ -2524,6 +2524,8 @@ class CaisseRecentBonsHub(QWidget):
 
         money_action = "NONE"
         reason_clean = tr("desks.caisse.recent_bons.cancel_reason_default")
+        refund_method = "Cash"
+        return_condition = "GOOD"
 
         if paid_amt > 0.01:
             from ui.widgets.versement.bon_money_choice_dialog import BonMoneyChoiceDialog
@@ -2538,6 +2540,8 @@ class CaisseRecentBonsHub(QWidget):
             if choice.exec() != QDialog.Accepted:
                 return
             money_action = choice.chosen_action or "NONE"
+            refund_method = getattr(choice, "refund_method", "Cash") or "Cash"
+            return_condition = getattr(choice, "return_condition", "GOOD") or "GOOD"
             if choice.reason_text:
                 reason_clean = choice.reason_text
         else:
@@ -2559,6 +2563,8 @@ class CaisseRecentBonsHub(QWidget):
                 user_id=uid,
                 money_action=money_action,
                 reason=reason_clean,
+                return_condition=return_condition,
+                refund_method=refund_method,
             )
             handled_val = float((res or {}).get("handled_amount") or 0.0)
             QMessageBox.information(
