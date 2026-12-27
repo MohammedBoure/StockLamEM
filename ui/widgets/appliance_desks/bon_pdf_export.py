@@ -372,6 +372,14 @@ def export_order_bon_to_pdf(
         custom_title = str(type_cfg.get("title") or "").strip()
         doc_title = custom_title or doc_tr(BOND_TITLE_KEYS.get(bond_type, "pdf_docs.bon_commande"), doc_lang)
         badge_code = str(type_cfg.get("badge_code") or "").strip().upper()
+        # Make "PC avec livraison" unmistakably visible on printed PDF (paid in full + needs delivery)
+        if bond_type == "BON_C" and d_mode == "WITH_DELIVERY":
+            doc_title = (
+                "دفع كامل (PC) — مع التوصيل"
+                if doc_lang == "ar"
+                else "Paiement Complet (PC) — Avec Livraison"
+            )
+            badge_code = "PC+L"
     lines = full_order.get("lines") or []
     # Guarantee Fulfillment_Source (محل جيجل كنيوة / مخزن بوشرقة) is always loaded from DB on print/reprint
     if lines and order_id and data_manager is not None and hasattr(data_manager, "db"):
