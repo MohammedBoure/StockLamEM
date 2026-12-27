@@ -260,6 +260,34 @@ class DispatchDeskWidget(QWidget):
         self.btn_status_pending.setChecked(True)
         self._status_filter_group.buttonClicked.connect(lambda _b: self._apply_order_filters())
 
+        # Quick date filter (الكل / اليوم / أمس / تاريخ محدد) matching Entrée Magasin
+        from PySide6.QtCore import QDate
+        from PySide6.QtWidgets import QDateEdit
+        self.cmb_date_filter = QComboBox()
+        self.cmb_date_filter.addItem("📅 كل التواريخ" if is_rtl() else "📅 Toutes dates", "ALL")
+        self.cmb_date_filter.addItem("اليوم" if is_rtl() else "Aujourd'hui", "TODAY")
+        self.cmb_date_filter.addItem("أمس" if is_rtl() else "Hier", "YESTERDAY")
+        self.cmb_date_filter.addItem("تاريخ محدد" if is_rtl() else "Date précise", "CUSTOM")
+        self.cmb_date_filter.setFixedHeight(32)
+        self.cmb_date_filter.setStyleSheet(
+            "QComboBox { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:6px; "
+            "padding:0 8px; font-weight:700; font-size:11.5px; color:#0F172A; }"
+        )
+        self.cmb_date_filter.currentIndexChanged.connect(self._on_dispatch_date_filter_changed)
+        top_row.addWidget(self.cmb_date_filter)
+
+        self.date_dispatch_filter = QDateEdit(QDate.currentDate())
+        self.date_dispatch_filter.setCalendarPopup(True)
+        self.date_dispatch_filter.setDisplayFormat("yyyy-MM-dd")
+        self.date_dispatch_filter.setFixedHeight(32)
+        self.date_dispatch_filter.setVisible(False)
+        self.date_dispatch_filter.setStyleSheet(
+            "QDateEdit { background:#FFFFFF; border:1.5px solid #0F766E; border-radius:6px; "
+            "padding:0 6px; font-weight:700; font-size:11.5px; color:#0F172A; }"
+        )
+        self.date_dispatch_filter.dateChanged.connect(lambda _d: self._apply_order_filters())
+        top_row.addWidget(self.date_dispatch_filter)
+
         top_row.addStretch(1)
 
         self.lbl_status = QLabel()
@@ -941,11 +969,27 @@ class DispatchDeskWidget(QWidget):
             urg_cnt = sum(1 for o in orders if self._is_urgent_order(o))
             self.btn_filter_urgent.setText(f"مستعجل ({urg_cnt})")
 
+    def _on_dispatch_date_filter_changed(self) -> None:
+        if hasattr(self, "cmb_date_filter") and hasattr(self, "date_dispatch_filter"):
+            self.date_dispatch_filter.setVisible(str(self.cmb_date_filter.currentData() or "ALL") == "CUSTOM")
+        self._apply_order_filters()
+
     def _apply_order_filters(self) -> None:
         orders = self._all_dispatch_orders
         status_code = "ALL"
         if self._status_filter_group.checkedButton():
             status_code = str(self._status_filter_group.checkedButton().property("status_code") or "ALL")
+
+        date_mode = str(self.cmb_date_filter.currentData() or "ALL") if hasattr(self, "cmb_date_filter") else "ALL"
+        target_date_str = ""
+        if date_mode == "TODAY":
+            from PySide6.QtCore import QDate
+            target_date_str = QDate.currentDate().toString("yyyy-MM-dd")
+        elif date_mode == "YESTERDAY":
+            from PySide6.QtCore import QDate
+            target_date_str = QDate.currentDate().addDays(-1).toString("yyyy-MM-dd")
+        elif date_mode == "CUSTOM" and hasattr(self, "date_dispatch_filter"):
+            target_date_str = self.date_dispatch_filter.date().toString("yyyy-MM-dd")
 
         type_code = "ALL"
         if self._type_filter_group.checkedButton():
@@ -961,6 +1005,12 @@ class DispatchDeskWidget(QWidget):
                 continue
             if status_code == "COMPLETED" and not is_comp:
                 continue
+
+            if target_date_str:
+                ord_d = str(o.get("Order_Date") or "")[:10]
+                exit_d = str(o.get("Exit_Timestamp") or "")[:10]
+                if target_date_str not in (ord_d, exit_d):
+                    continue
 
             short_t = self._order_short_type(o)
             if type_code == "BRING_UP":
