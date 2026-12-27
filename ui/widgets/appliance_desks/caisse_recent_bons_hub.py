@@ -2609,19 +2609,19 @@ class CaisseRecentBonsHub(QWidget):
         not_cancelled = (raw_st != "CANCELLED") and has_oid
 
         menu = QMenu(self)
+        menu.setWindowFlags(menu.windowFlags() | Qt.NoDropShadowWindowHint)
         menu.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         menu.setStyleSheet("""
             QMenu {
                 background-color: #FFFFFF;
                 border: 1px solid #CBD5E1;
-                border-radius: 8px;
                 padding: 4px;
                 font-size: 12px;
                 color: #0F172A;
             }
             QMenu::item {
                 padding: 7px 14px;
-                border-radius: 5px;
+                border-radius: 4px;
                 font-weight: 600;
             }
             QMenu::item:selected {
@@ -2636,23 +2636,20 @@ class CaisseRecentBonsHub(QWidget):
         """)
 
         if has_oid:
-            act_open = menu.addAction(get_duotone_icon("edit", 14), tr("desks.caisse.unified.act_open_card"))
-            act_open.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
-
             act_hist = menu.addAction(get_duotone_icon("clock", 14), tr("desks.caisse.unified.act_view_history"))
-            act_hist.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=2))
+            act_hist.setData(lambda b=b_norm: self._open_unified_card_bon(b, initial_tab=2))
             menu.addSeparator()
 
         # Print & PDF actions
         act_print = menu.addAction(get_duotone_icon("print", 14), tr("desks.caisse.recent_bons.act_print"))
-        act_print.triggered.connect(lambda _=False, b=b_norm: self._print_bon(b))
+        act_print.setData(lambda b=b_norm: self._print_bon(b))
 
         act_pdf = menu.addAction(get_duotone_icon("print", 14), tr("desks.caisse.recent_bons.act_pdf"))
-        act_pdf.triggered.connect(lambda _=False, b=b_norm: export_order_bon_to_pdf(self.data_manager, b, parent_widget=self))
+        act_pdf.setData(lambda b=b_norm: export_order_bon_to_pdf(self.data_manager, b, parent_widget=self))
 
         if callable(self._on_view_articles_cb):
             act_items = menu.addAction(get_duotone_icon("box_product", 14), tr("desks.caisse.recent_bons.act_view_items"))
-            act_items.triggered.connect(lambda _=False, b=b_norm: self._on_view_articles_cb(b))
+            act_items.setData(lambda b=b_norm: self._on_view_articles_cb(b))
 
         # Write / Money / Product Edit actions (enabled in ALL non-cancelled states)
         if not_cancelled:
@@ -2671,24 +2668,18 @@ class CaisseRecentBonsHub(QWidget):
                     else "📞 إرسال للخروج (اتصل الزبون)"
                 )
                 act_called = menu.addAction(lbl_called)
-                act_called.triggered.connect(
-                    lambda _=False, b=b_norm: self._mark_bon_client_called(b, is_urgent=False)
-                )
+                act_called.setData(lambda b=b_norm: self._mark_bon_client_called(b, is_urgent=False))
                 lbl_urg = (
                     "🚨 تحويل إلى PL مستعجل (Urgent)"
                     if b_type_up == "BON_VERSEMENT"
                     else "🚨 تحويل إلى مستعجل (Urgent)"
                 )
                 act_urgent = menu.addAction(lbl_urg)
-                act_urgent.triggered.connect(
-                    lambda _=False, b=b_norm: self._mark_bon_client_called(b, is_urgent=True)
-                )
+                act_urgent.setData(lambda b=b_norm: self._mark_bon_client_called(b, is_urgent=True))
                 d_notes_cur = str(b_norm.get("Delivery_Notes") or "")
                 if "[QR_REVOKED]" not in d_notes_cur:
                     act_revoke_qr = menu.addAction("🔒 إيقاف رابط QR (بون ضائع)")
-                    act_revoke_qr.triggered.connect(
-                        lambda _=False, b=b_norm: self._revoke_bon_qr_link(b)
-                    )
+                    act_revoke_qr.setData(lambda b=b_norm: self._revoke_bon_qr_link(b))
 
             menu.addSeparator()
             act_hub = menu.addAction(
@@ -2697,9 +2688,7 @@ class CaisseRecentBonsHub(QWidget):
                 if is_rtl()
                 else "⚙️ Centre d'actions (Tout en 1)",
             )
-            act_hub.triggered.connect(
-                lambda _=False, b=b_norm: QTimer.singleShot(0, lambda bb=b: self._open_unified_card_bon(bb, initial_tab=0))
-            )
+            act_hub.setData(lambda b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
 
             # Post-payment "Monter au magasin" toggle (sends immediate sound/visual alert to downstairs warehouse)
             st_cur = str(b_norm.get("Status") or "").upper()
@@ -2710,12 +2699,14 @@ class CaisseRecentBonsHub(QWidget):
                     get_duotone_icon("arrow_up", 14),
                     "✖ إلغاء إشعار الرفع للمحل" if already_monter else "⬆ يُطلع للمحل (إشعار المخزن السفلي)",
                 )
-                act_monter.triggered.connect(
-                    lambda _=False, b=b_norm, en=(not already_monter): self._toggle_bring_up_to_shop(b, en)
-                )
+                act_monter.setData(lambda b=b_norm, en=(not already_monter): self._toggle_bring_up_to_shop(b, en))
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
-        menu.exec(pos)
+        chosen = menu.exec(pos)
+        if chosen is not None:
+            fn = chosen.data()
+            if callable(fn):
+                QTimer.singleShot(20, fn)
 
     def _toggle_bring_up_to_shop(self, bon: Dict[str, Any], enabled: bool) -> None:
         order_id = bon.get("Order_ID")
