@@ -580,7 +580,7 @@ class BonUnifiedDetailDialog(QDialog):
         lh.setMinimumSectionSize(38)
         lh.setSectionResizeMode(0, QHeaderView.Stretch)
         lh.setSectionResizeMode(1, QHeaderView.Fixed)
-        self.lines_table.setColumnWidth(1, 68)
+        self.lines_table.setColumnWidth(1, 118)
         lh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         lh.setSectionResizeMode(3, QHeaderView.Fixed)
         self.lines_table.setColumnWidth(3, 98)
@@ -1079,14 +1079,48 @@ class BonUnifiedDetailDialog(QDialog):
                 it_q.setTextAlignment(Qt.AlignCenter)
                 self.lines_table.setItem(idx, 1, it_q)
             else:
-                sp_q = QSpinBox()
+                q_wrap = QWidget(self.lines_table)
+                q_lay = QHBoxLayout(q_wrap)
+                q_lay.setContentsMargins(2, 2, 2, 2)
+                q_lay.setSpacing(3)
+
+                btn_minus = QPushButton("−", q_wrap)
+                btn_minus.setFixedSize(28, 28)
+                btn_minus.setCursor(Qt.PointingHandCursor)
+                btn_minus.setStyleSheet(
+                    "QPushButton { background:#F1F5F9; color:#0F172A; border:1px solid #CBD5E1; "
+                    "border-radius:6px; font-size:15px; font-weight:900; padding:0; }"
+                    "QPushButton:hover { background:#FEE2E2; color:#B91C1C; border-color:#FCA5A5; }"
+                )
+
+                sp_q = QSpinBox(q_wrap)
                 sp_q.setButtonSymbols(QAbstractSpinBox.NoButtons)
                 sp_q.setAlignment(Qt.AlignCenter)
                 sp_q.setRange(1, 9999)
                 sp_q.setValue(int(ln["quantity"]))
-                sp_q.setFixedHeight(30)
+                sp_q.setFixedSize(44, 28)
+                sp_q.setStyleSheet(
+                    "QSpinBox { background:#FFFFFF; color:#0F172A; border:1.5px solid #0F766E; "
+                    "border-radius:6px; font-size:13px; font-weight:900; padding:0 2px; }"
+                )
+
+                btn_plus = QPushButton("+", q_wrap)
+                btn_plus.setFixedSize(28, 28)
+                btn_plus.setCursor(Qt.PointingHandCursor)
+                btn_plus.setStyleSheet(
+                    "QPushButton { background:#CCFBF1; color:#0F766E; border:1px solid #5EEAD4; "
+                    "border-radius:6px; font-size:15px; font-weight:900; padding:0; }"
+                    "QPushButton:hover { background:#0F766E; color:#FFFFFF; }"
+                )
+
+                btn_minus.clicked.connect(lambda _=False, s=sp_q: s.setValue(max(1, s.value() - 1)))
+                btn_plus.clicked.connect(lambda _=False, s=sp_q: s.setValue(min(9999, s.value() + 1)))
                 sp_q.valueChanged.connect(lambda val, i=idx: self._on_qty_changed(i, val))
-                self.lines_table.setCellWidget(idx, 1, sp_q)
+
+                q_lay.addWidget(btn_minus)
+                q_lay.addWidget(sp_q)
+                q_lay.addWidget(btn_plus)
+                self.lines_table.setCellWidget(idx, 1, q_wrap)
 
             disp_q = int(ln.get("dispatched") or 0)
             it_d = QTableWidgetItem(f"{disp_q} / {int(ln['quantity'])}")
@@ -1140,6 +1174,11 @@ class BonUnifiedDetailDialog(QDialog):
             it_t = self.lines_table.item(idx, 4)
             if it_t:
                 it_t.setText(format_money_ltr(ltot, currency="DA"))
+            disp_q = int(self._bon_lines[idx].get("dispatched") or 0)
+            it_d = self.lines_table.item(idx, 2)
+            if it_d:
+                it_d.setText(f"{disp_q} / {int(val)}")
+                it_d.setForeground(QColor("#0F766E" if disp_q >= int(val) else "#B45309"))
             self._update_edit_totals()
 
     def _on_price_changed(self, idx: int, val: float) -> None:
