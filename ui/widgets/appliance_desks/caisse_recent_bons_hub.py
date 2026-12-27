@@ -2697,7 +2697,9 @@ class CaisseRecentBonsHub(QWidget):
                 if is_rtl()
                 else "⚙️ Centre d'actions (Tout en 1)",
             )
-            act_hub.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
+            act_hub.triggered.connect(
+                lambda _=False, b=b_norm: QTimer.singleShot(0, lambda bb=b: self._open_unified_card_bon(bb, initial_tab=0))
+            )
 
             # Post-payment "Monter au magasin" toggle (sends immediate sound/visual alert to downstairs warehouse)
             st_cur = str(b_norm.get("Status") or "").upper()

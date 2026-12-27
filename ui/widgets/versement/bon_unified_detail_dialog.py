@@ -106,9 +106,21 @@ class BonUnifiedDetailDialog(QDialog):
             | Qt.WindowMaximizeButtonHint
             | Qt.WindowCloseButtonHint
         )
-        self.resize(1280, 800)
+        from PySide6.QtWidgets import QApplication
+        _scr = QApplication.primaryScreen()
+        if _scr is not None:
+            _ag = _scr.availableGeometry()
+            _w = min(_ag.width(), max(960, int(_ag.width() * 0.94)))
+            _h = min(_ag.height(), max(620, int(_ag.height() * 0.90)))
+            self.setGeometry(
+                _ag.x() + (_ag.width() - _w) // 2,
+                _ag.y() + (_ag.height() - _h) // 2,
+                _w,
+                _h,
+            )
+        else:
+            self.resize(1240, 760)
         self.setMinimumSize(760, 500)
-        self.setWindowState(self.windowState() | Qt.WindowMaximized)
 
         self._load_catalog_and_clients()
         self._init_ui()
@@ -119,8 +131,6 @@ class BonUnifiedDetailDialog(QDialog):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        if not (self.windowState() & Qt.WindowMaximized):
-            self.setWindowState(self.windowState() | Qt.WindowMaximized)
 
     # ------------------------------------------------------------------
     # Data Loading
