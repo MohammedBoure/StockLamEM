@@ -437,8 +437,9 @@ class BonUnifiedDetailDialog(QDialog):
             "QPushButton:hover { background:#FEE2E2; border-color:#DC2626; }"
         )
         self.btn_delete_bon.clicked.connect(self._delete_bon)
-        self.btn_delete_bon.setVisible(not self.read_only)
         foot.addWidget(self.btn_delete_bon)
+        if self.read_only:
+            self.btn_delete_bon.hide()
 
         foot.addStretch()
 
@@ -560,8 +561,8 @@ class BonUnifiedDetailDialog(QDialog):
         ch.setSectionResizeMode(3, QHeaderView.Fixed)
         self.cat_table.setColumnWidth(3, 52)
         l_lay.addWidget(self.cat_table, 1)
-        self.left_cat_panel.setVisible(not self.read_only)
         splitter.addWidget(self.left_cat_panel)
+        self.left_cat_panel.setVisible(not self.read_only)
 
         right_panel = QFrame()
         r_lay = QVBoxLayout(right_panel)
@@ -604,8 +605,9 @@ class BonUnifiedDetailDialog(QDialog):
             "QPushButton:hover { background:#0A5C59; }"
         )
         self.btn_save_products.clicked.connect(self._save_products_changes)
-        self.btn_save_products.setVisible(not self.read_only)
         save_bar.addWidget(self.btn_save_products)
+        if self.read_only:
+            self.btn_save_products.hide()
         r_lay.addLayout(save_bar)
 
         splitter.addWidget(right_panel)
@@ -686,9 +688,9 @@ class BonUnifiedDetailDialog(QDialog):
 
         act_wrap = QWidget()
         act_wrap.setLayout(act_row)
-        act_wrap.setVisible(not self.read_only)
         self._money_act_wrap = act_wrap
         lay.addWidget(act_wrap)
+        act_wrap.setVisible(not self.read_only)
 
         self.money_table = QTableWidget(0, 5)
         self.money_table.verticalHeader().setVisible(False)
