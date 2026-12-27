@@ -296,6 +296,44 @@ def export_order_bon_to_pdf(
     else:
         delivery_mode_badge = doc_tr("pdf_docs.delivery_none", doc_lang)
     raw_date = str(full_order.get("Order_Date") or datetime.now().strftime("%Y-%m-%d %H:%M"))
+    # Always refresh live Status & Invoice paid/remaining from DB so a freshly-validated bon
+    # NEVER prints with a stale pre-validation status ("Bon de Commande")!
+    if order_id and data_manager is not None and hasattr(data_manager, "db"):
+        try:
+            with data_manager.db.get_db_connection() as _conn_st:
+                _cur_st = _conn_st.cursor(dictionary=True)
+                try:
+                    _cur_st.execute(
+                        """
+                        SELECT o.Status, o.Bond_Type, o.Total_Amount_TTC,
+                               inv.Amount_Paid, inv.Amount_Remaining_Credit
+                        FROM Sales_Orders_Theoretical o
+                        LEFT JOIN Sales_Invoices inv ON inv.Order_ID = o.Order_ID
+                        WHERE o.Order_ID = %s
+                        ORDER BY inv.Invoice_ID DESC
+                        LIMIT 1
+                        """,
+                        (int(order_id),),
+                    )
+                    _st_row = _cur_st.fetchone()
+                    if _st_row:
+                        full_order["Status"] = _st_row.get("Status") or full_order.get("Status")
+                        if _st_row.get("Bond_Type"):
+                            full_order["Bond_Type"] = _st_row.get("Bond_Type")
+                            bond_type = str(_st_row.get("Bond_Type")).upper()
+                        if _st_row.get("Amount_Paid") is not None:
+                            _db_paid = float(_st_row.get("Amount_Paid") or 0.0)
+                            _cur_paid = float(full_order.get("Amount_Paid_So_Far") or full_order.get("Total_Paid") or 0.0)
+                            if _db_paid >= _cur_paid:
+                                full_order["Amount_Paid_So_Far"] = _db_paid
+                                full_order["Total_Paid"] = _db_paid
+                                if _st_row.get("Amount_Remaining_Credit") is not None:
+                                    full_order["Amount_Remaining_Credit"] = float(_st_row.get("Amount_Remaining_Credit") or 0.0)
+                finally:
+                    _cur_st.close()
+        except Exception:
+            pass
+
     total_ttc = float(full_order.get("Total_Amount_TTC") or full_order.get("total_ttc") or 0.0)
     paid_so_far = float(
         full_order.get("Amount_Paid_So_Far")
@@ -316,7 +354,11 @@ def export_order_bon_to_pdf(
 
     # CRITICAL GUARD: NEVER print "دفع كامل (PC)" / "PAIEMENT COMPLET (PC)" on an unpaid bon!
     order_status_up = str(full_order.get("Status") or full_order.get("status") or "").strip().upper()
-    if bond_type == "BON_C" and (
+    _is_validated_paid = (
+        order_status_up in ("PAID_PENDING_DISPATCH", "PAID", "COMPLETED", "DISPATCHED_PENDING_COD", "DELIVERED", "PARTIALLY_DISPATCHED")
+        and (total_ttc <= 0.01 or rem_credit <= 0.01)
+    )
+    if bond_type == "BON_C" and not _is_validated_paid and (
         order_status_up in ("DRAFT", "PENDING_PAYMENT", "CONFIRMED_PENDING_PAYMENT")
         or (total_ttc > 0.01 and rem_credit > 0.01)
     ):
@@ -324,6 +366,12 @@ def export_order_bon_to_pdf(
         badge_code = ""
         accent_hex = "#B45309"
         styles = make_doc_styles(doc_lang, metrics, accent_hex=accent_hex)
+    else:
+        # Refresh doc_title/badge_code in case bond_type was updated from DB
+        type_cfg = resolve_doc_type_config(base_prefs, bond_type)
+        custom_title = str(type_cfg.get("title") or "").strip()
+        doc_title = custom_title or doc_tr(BOND_TITLE_KEYS.get(bond_type, "pdf_docs.bon_commande"), doc_lang)
+        badge_code = str(type_cfg.get("badge_code") or "").strip().upper()
     lines = full_order.get("lines") or []
     # Guarantee Fulfillment_Source (محل جيجل كنيوة / مخزن بوشرقة) is always loaded from DB on print/reprint
     if lines and order_id and data_manager is not None and hasattr(data_manager, "db"):

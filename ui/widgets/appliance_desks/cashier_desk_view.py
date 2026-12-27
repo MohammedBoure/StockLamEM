@@ -4562,6 +4562,8 @@ class CashierDeskWidget(QWidget):
             self._ensure_livraison_delivery_mode(bon_copy)
         bon_copy["Amount_Paid_So_Far"] = round(float(paid_amount), 2)
         bon_copy["Amount_Remaining_Credit"] = max(0.0, round(float(remaining_amount), 2))
+        if remaining_amount <= 0.01 and float(paid_amount) > 0.0:
+            bon_copy["Status"] = "PAID_PENDING_DISPATCH"
         print_bon_directly(self.data_manager, bon_copy, parent_widget=self)
 
     # =========================================================================
