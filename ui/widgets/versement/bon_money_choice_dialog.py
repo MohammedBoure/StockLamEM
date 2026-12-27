@@ -8,6 +8,7 @@ from typing import Optional
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -48,10 +49,11 @@ class BonMoneyChoiceDialog(QDialog):
         self.chosen_action: Optional[str] = None
         self.reason_text: str = ""
         self.return_condition: str = "GOOD"
+        self.refund_method: str = "Cash"
 
         self.setModal(True)
         self.setMinimumWidth(520)
-        self.resize(560, 360)
+        self.resize(560, 400)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         self._init_ui()
         fit_dialog_to_screen(self, center=True)
@@ -125,8 +127,30 @@ class BonMoneyChoiceDialog(QDialog):
         self.chk_defective.setVisible(self.context_mode == "DELETE")
         root.addWidget(self.chk_defective)
 
-        # 3 Explicit Action Buttons
-        btn_refund = QPushButton(tr("desks.caisse.unified.choice_refund_caisse"))
+        # Refund payment method selector (Cash / BaridiMob / Virement Bancaire / CCP)
+        pm_row = QHBoxLayout()
+        pm_row.setSpacing(8)
+        lbl_pm = QLabel("طريقة الإرجاع:" if is_rtl() else "Mode de remboursement :")
+        lbl_pm.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        pm_row.addWidget(lbl_pm)
+        self.cmb_refund_method = QComboBox()
+        self.cmb_refund_method.setFixedHeight(34)
+        self.cmb_refund_method.addItem("💵 Cash (Espèces)", "Cash")
+        self.cmb_refund_method.addItem("📱 BaridiMob", "BaridiMob")
+        self.cmb_refund_method.addItem("🏦 Virement Bancaire", "Virement Bancaire")
+        self.cmb_refund_method.addItem("📮 CCP", "CCP")
+        self.cmb_refund_method.setStyleSheet(
+            "QComboBox { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:7px; padding:0 10px; font-weight:700; font-size:12px; }"
+        )
+        pm_row.addWidget(self.cmb_refund_method, 1)
+        root.addLayout(pm_row)
+
+        # 2 Explicit Action Buttons
+        btn_refund = QPushButton(
+            "1. إرجاع المبلغ للزبون (حسب الطريقة أعلاه)"
+            if is_rtl()
+            else "1. Rembourser le client (Cash / BaridiMob / Virement)"
+        )
         btn_refund.setIcon(get_duotone_icon("wallet_out", 16))
         btn_refund.setFixedHeight(46)
         btn_refund.setCursor(Qt.PointingHandCursor)
@@ -161,4 +185,6 @@ class BonMoneyChoiceDialog(QDialog):
         self.chosen_action = action
         self.reason_text = self.txt_reason.text().strip()
         self.return_condition = "DEFECTIVE" if (hasattr(self, "chk_defective") and self.chk_defective.isChecked()) else "GOOD"
+        if hasattr(self, "cmb_refund_method"):
+            self.refund_method = str(self.cmb_refund_method.currentData() or "Cash")
         self.accept()

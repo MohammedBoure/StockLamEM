@@ -1769,14 +1769,17 @@ class BondQueriesAndPaymentsMixin:
             if total_paid_all > Decimal("0.00"):
                 if act == "REFUND_CAISSE":
                     handled_amount = total_paid_all
-                    resolved_cs = self._resolve_cash_session_id(cursor, last_cs_id)
-                    if resolved_cs:
-                        cursor.execute(
-                            "UPDATE POS_Cash_Sessions SET Expected_Cash = COALESCE(Expected_Cash, 0.00) - %s WHERE Cash_Session_ID = %s",
-                            (handled_amount, int(resolved_cs)),
-                        )
-                    tr_code, _, _ = next_sequential_code(cursor, "Treasury_Movements", "Movement_Code", "TR-OUT")
                     norm_pm = self._normalize_bon_payment_method(refund_method, cursor)
+                    _pm_low = str(norm_pm or "").strip().lower()
+                    _is_cash_refund = any(k in _pm_low for k in ("cash", "esp", "كاش", "نقد", "صندوق")) or not _pm_low
+                    if _is_cash_refund:
+                        resolved_cs = self._resolve_cash_session_id(cursor, last_cs_id)
+                        if resolved_cs:
+                            cursor.execute(
+                                "UPDATE POS_Cash_Sessions SET Expected_Cash = COALESCE(Expected_Cash, 0.00) - %s WHERE Cash_Session_ID = %s",
+                                (handled_amount, int(resolved_cs)),
+                            )
+                    tr_code, _, _ = next_sequential_code(cursor, "Treasury_Movements", "Movement_Code", "TR-OUT")
                     cursor.execute(
                         """
                         INSERT INTO Treasury_Movements (

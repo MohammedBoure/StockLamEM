@@ -1414,6 +1414,7 @@ class BonUnifiedDetailDialog(QDialog):
         money_action = "NONE"
         reason = ""
         return_condition = "GOOD"
+        refund_method = "Cash"
         if self._total_paid > 0.01:
             choice = BonMoneyChoiceDialog(
                 order_number=self._ord_num,
@@ -1427,6 +1428,7 @@ class BonUnifiedDetailDialog(QDialog):
             money_action = choice.chosen_action or "NONE"
             reason = choice.reason_text or ""
             return_condition = getattr(choice, "return_condition", "GOOD") or "GOOD"
+            refund_method = getattr(choice, "refund_method", "Cash") or "Cash"
         else:
             confirm = QMessageBox.question(
                 self,
@@ -1445,6 +1447,7 @@ class BonUnifiedDetailDialog(QDialog):
                     money_action=money_action,
                     reason=reason or f"Suppression {self._ord_num}",
                     return_condition=return_condition,
+                    refund_method=refund_method,
                 )
             except TypeError:
                 self._bonds_mgr.cancel_or_delete_bon_unified(
