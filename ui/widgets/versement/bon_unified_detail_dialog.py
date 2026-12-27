@@ -122,11 +122,15 @@ class BonUnifiedDetailDialog(QDialog):
             self.resize(1240, 760)
         self.setMinimumSize(760, 500)
 
-        self._load_catalog_and_clients()
-        self._init_ui()
-        self._reload_bon_state()
-        self.tabs.setCurrentIndex(self._initial_tab)
-        self.retranslate_ui()
+        self.setUpdatesEnabled(False)
+        try:
+            self._load_catalog_and_clients()
+            self._init_ui()
+            self._reload_bon_state()
+            self.tabs.setCurrentIndex(self._initial_tab)
+            self.retranslate_ui()
+        finally:
+            self.setUpdatesEnabled(True)
         get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def showEvent(self, event) -> None:

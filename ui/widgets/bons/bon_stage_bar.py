@@ -147,70 +147,80 @@ class BonStageBarWidget(QFrame):
             item = self._lay.takeAt(0)
             w = item.widget()
             if w is not None:
+                w.hide()
+                w.setParent(None)
                 w.deleteLater()
 
     def clear(self, placeholder: Optional[str] = None) -> None:
-        self._clear_layout()
-        msg = placeholder or (
-            "اختر أي بون لعرض شريط مراحله (طلب ← دفع ← مخزن ← تسليم/إغلاق)"
-            if is_rtl()
-            else "Sélectionnez un bon pour afficher sa progression (Commande → Paiement → Stock → Clôture)"
-        )
-        lbl = QLabel(msg)
-        lbl.setAlignment(Qt.AlignCenter)
-        lbl.setStyleSheet("color:#94A3B8; font-size:11.5px; font-weight:700; border:none; background:transparent;")
-        self._lay.addWidget(lbl, 1)
+        self.setUpdatesEnabled(False)
+        try:
+            self._clear_layout()
+            msg = placeholder or (
+                "اختر أي بون لعرض شريط مراحله (طلب ← دفع ← مخزن ← تسليم/إغلاق)"
+                if is_rtl()
+                else "Sélectionnez un bon pour afficher sa progression (Commande → Paiement → Stock → Clôture)"
+            )
+            lbl = QLabel(msg, self)
+            lbl.setAlignment(Qt.AlignCenter)
+            lbl.setStyleSheet("color:#94A3B8; font-size:11.5px; font-weight:700; border:none; background:transparent;")
+            self._lay.addWidget(lbl, 1)
+        finally:
+            self.setUpdatesEnabled(True)
 
     def update_from_bon(self, bon: Optional[Dict[str, Any]]) -> None:
         if not bon:
             self.clear()
             return
-        self._clear_layout()
-        ar = is_rtl()
-        ord_num = str(bon.get("Order_Number") or f"#{bon.get('Order_ID', '')}").strip()
-        stages, is_cancelled = compute_bon_stages(bon)
+        self.setUpdatesEnabled(False)
+        try:
+            self._clear_layout()
+            ar = is_rtl()
+            ord_num = str(bon.get("Order_Number") or f"#{bon.get('Order_ID', '')}").strip()
+            stages, is_cancelled = compute_bon_stages(bon)
 
-        # Bon ref chip on the leading side
-        ref_chip = QLabel(ord_num)
-        ref_chip.setAlignment(Qt.AlignCenter)
-        ref_chip.setStyleSheet(
-            "background:#0F766E; color:#FFFFFF; border:none; border-radius:7px; "
-            "padding:4px 10px; font-family:Consolas,'Segoe UI',monospace; font-size:11.5px; font-weight:800;"
-        )
-        self._lay.addWidget(ref_chip)
-
-        if is_cancelled:
-            lbl = QLabel("⛔ هذا البون مُلغى" if ar else "⛔ Ce bon est annulé")
-            lbl.setAlignment(Qt.AlignCenter)
-            lbl.setStyleSheet(
-                "background:#FEF2F2; color:#B91C1C; border:1.5px solid #EF4444; border-radius:8px; "
-                "padding:5px 14px; font-size:12px; font-weight:900;"
+            # Bon ref chip on the leading side
+            ref_chip = QLabel(ord_num, self)
+            ref_chip.setAlignment(Qt.AlignCenter)
+            ref_chip.setStyleSheet(
+                "background:#0F766E; color:#FFFFFF; border:none; border-radius:7px; "
+                "padding:4px 10px; font-family:Consolas,'Segoe UI',monospace; font-size:11.5px; font-weight:800;"
             )
-            self._lay.addWidget(lbl, 1)
-            return
+            self._lay.addWidget(ref_chip)
 
-        arrow_char = "‹" if ar else "›"
-        for idx, st in enumerate(stages):
-            bg, br, t_fg, s_fg = _STATE_STYLES.get(st["state"], _STATE_STYLES["todo"])
-            pill = QFrame()
-            pill.setStyleSheet(
-                f"QFrame {{ background:{bg}; border:1.5px solid {br}; border-radius:8px; }}"
-            )
-            pl = QVBoxLayout(pill)
-            pl.setContentsMargins(10, 4, 10, 4)
-            pl.setSpacing(1)
-            lt = QLabel(st["title"])
-            lt.setAlignment(Qt.AlignCenter)
-            lt.setStyleSheet(f"color:{t_fg}; font-size:11.5px; font-weight:800; border:none; background:transparent;")
-            ls = QLabel(st["sub"])
-            ls.setAlignment(Qt.AlignCenter)
-            ls.setStyleSheet(f"color:{s_fg}; font-size:10.5px; font-weight:700; border:none; background:transparent;")
-            pl.addWidget(lt)
-            pl.addWidget(ls)
-            self._lay.addWidget(pill, 1)
+            if is_cancelled:
+                lbl = QLabel("⛔ هذا البون مُلغى" if ar else "⛔ Ce bon est annulé", self)
+                lbl.setAlignment(Qt.AlignCenter)
+                lbl.setStyleSheet(
+                    "background:#FEF2F2; color:#B91C1C; border:1.5px solid #EF4444; border-radius:8px; "
+                    "padding:5px 14px; font-size:12px; font-weight:900;"
+                )
+                self._lay.addWidget(lbl, 1)
+                return
 
-            if idx < len(stages) - 1:
-                arr = QLabel(arrow_char)
-                arr.setAlignment(Qt.AlignCenter)
-                arr.setStyleSheet("color:#94A3B8; font-size:18px; font-weight:900; border:none; background:transparent;")
-                self._lay.addWidget(arr)
+            arrow_char = "‹" if ar else "›"
+            for idx, st in enumerate(stages):
+                bg, br, t_fg, s_fg = _STATE_STYLES.get(st["state"], _STATE_STYLES["todo"])
+                pill = QFrame(self)
+                pill.setStyleSheet(
+                    f"QFrame {{ background:{bg}; border:1.5px solid {br}; border-radius:8px; }}"
+                )
+                pl = QVBoxLayout(pill)
+                pl.setContentsMargins(10, 4, 10, 4)
+                pl.setSpacing(1)
+                lt = QLabel(st["title"], pill)
+                lt.setAlignment(Qt.AlignCenter)
+                lt.setStyleSheet(f"color:{t_fg}; font-size:11.5px; font-weight:800; border:none; background:transparent;")
+                ls = QLabel(st["sub"], pill)
+                ls.setAlignment(Qt.AlignCenter)
+                ls.setStyleSheet(f"color:{s_fg}; font-size:10.5px; font-weight:700; border:none; background:transparent;")
+                pl.addWidget(lt)
+                pl.addWidget(ls)
+                self._lay.addWidget(pill, 1)
+
+                if idx < len(stages) - 1:
+                    arr = QLabel(arrow_char, self)
+                    arr.setAlignment(Qt.AlignCenter)
+                    arr.setStyleSheet("color:#94A3B8; font-size:18px; font-weight:900; border:none; background:transparent;")
+                    self._lay.addWidget(arr)
+        finally:
+            self.setUpdatesEnabled(True)
