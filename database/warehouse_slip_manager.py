@@ -237,14 +237,36 @@ def create_slip(
 def list_slips(
     limit: int = 50,
     only_pending: bool = False,
+    status_filter: Optional[str] = None,
+    target_date: Optional[str] = None,
     db: Optional[Database] = None,
 ) -> List[Dict[str, Any]]:
     ensure_warehouse_slip_schema(db)
     db_obj = db or Database()
     with db_obj.get_db_connection() as conn:
         cur = conn.cursor(dictionary=True)
-        where = "WHERE Status = 'PENDING'" if only_pending else ""
-        order = "ORDER BY Is_Urgent DESC, Slip_ID DESC" if only_pending else "ORDER BY (Status = 'PENDING') DESC, Is_Urgent DESC, Slip_ID DESC"
+        clauses: List[str] = []
+        params: List[Any] = []
+        if only_pending:
+            clauses.append("Status = 'PENDING'")
+        elif status_filter and status_filter.upper() != "ALL":
+            clauses.append("Status = %s")
+            params.append(status_filter.upper())
+        if target_date:
+            d_str = str(target_date).strip()[:10]
+            if d_str:
+                if (status_filter or "").upper() in ("CONFIRMED", "RECEIVED", "ENTERED"):
+                    clauses.append("DATE(COALESCE(Updated_At, Created_At)) = %s")
+                else:
+                    clauses.append("DATE(Created_At) = %s")
+                params.append(d_str)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        order = (
+            "ORDER BY Is_Urgent DESC, Slip_ID DESC"
+            if only_pending
+            else "ORDER BY (Status = 'PENDING') DESC, COALESCE(Updated_At, Created_At) DESC, Slip_ID DESC"
+        )
+        params.append(int(limit))
         cur.execute(
             f"""
             SELECT Slip_ID, Slip_Ref, Source_Code, Driver_ID, Driver_Name,
@@ -253,13 +275,13 @@ def list_slips(
                    COALESCE(Driver_Fee_DA, 0) AS Driver_Fee_DA,
                    COALESCE(Driver_Stage, 'WAITING') AS Driver_Stage,
                    Driver_Accepted_At, Driver_OnWay_At, Pickup_OTP,
-                   Warehouse_BL_Ref, Status, Created_At
+                   Warehouse_BL_Ref, Status, Created_At, Updated_At
             FROM warehouse_pickup_slips
             {where}
             {order}
             LIMIT %s
             """,
-            (int(limit),),
+            tuple(params),
         )
         rows = cur.fetchall() or []
         cur.close()

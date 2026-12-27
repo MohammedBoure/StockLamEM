@@ -14,11 +14,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDateEdit,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -101,14 +102,64 @@ class WarehouseEntryDialog(QDialog):
 
         split = QSplitter(Qt.Horizontal)
 
-        # Left: Pending slips queue
+        # Left: Slips queue with status & date filter
         left = QWidget()
         ll = QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(6)
-        ll.addWidget(QLabel("الوصولات المنتظرة للدخول:"))
+
+        flt_row = QHBoxLayout()
+        flt_row.setSpacing(6)
+        self.cmb_mode = QComboBox()
+        self.cmb_mode.addItem("⏳ المنتظرة للدخول", "PENDING")
+        self.cmb_mode.addItem("✅ المدخلة للمخزن (حسب التاريخ)", "CONFIRMED")
+        self.cmb_mode.addItem("📋 الكل (حسب التاريخ)", "ALL")
+        self.cmb_mode.setFixedHeight(32)
+        self.cmb_mode.setStyleSheet(
+            "QComboBox { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:6px; "
+            "padding:0 8px; font-weight:700; font-size:11.5px; color:#0F172A; }"
+        )
+        self.cmb_mode.currentIndexChanged.connect(self._on_filter_changed)
+        flt_row.addWidget(self.cmb_mode, 1)
+
+        self.date_filter = QDateEdit(QDate.currentDate())
+        self.date_filter.setCalendarPopup(True)
+        self.date_filter.setDisplayFormat("yyyy-MM-dd")
+        self.date_filter.setFixedHeight(32)
+        self.date_filter.setEnabled(False)
+        self.date_filter.setStyleSheet(
+            "QDateEdit { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:6px; "
+            "padding:0 6px; font-weight:700; font-size:11.5px; color:#0F172A; }"
+            "QDateEdit:disabled { background:#F1F5F9; color:#94A3B8; }"
+        )
+        self.date_filter.dateChanged.connect(lambda _d: self._reload_slips())
+        flt_row.addWidget(self.date_filter)
+        ll.addLayout(flt_row)
+
+        quick_row = QHBoxLayout()
+        quick_row.setSpacing(6)
+        self.btn_date_today = QPushButton("اليوم")
+        self.btn_date_yest = QPushButton("أمس")
+        for b in (self.btn_date_today, self.btn_date_yest):
+            b.setFixedHeight(26)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setStyleSheet(
+                "QPushButton { background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
+                "border-radius:6px; padding:0 10px; font-weight:800; font-size:11px; }"
+                "QPushButton:hover { background:#CCFBF1; }"
+            )
+        self.btn_date_today.clicked.connect(lambda: self._pick_quick_date(0))
+        self.btn_date_yest.clicked.connect(lambda: self._pick_quick_date(-1))
+        quick_row.addWidget(self.btn_date_today)
+        quick_row.addWidget(self.btn_date_yest)
+        self.lbl_slips_count = QLabel("")
+        self.lbl_slips_count.setStyleSheet("color:#64748B; font-size:11px; font-weight:700;")
+        quick_row.addStretch(1)
+        quick_row.addWidget(self.lbl_slips_count)
+        ll.addLayout(quick_row)
+
         self.tbl_slips = QTableWidget(0, 4)
-        self.tbl_slips.setHorizontalHeaderLabels(["المرجع", "المصدر", "السائق المعتمد", "أولوية"])
+        self.tbl_slips.setHorizontalHeaderLabels(["المرجع", "المصدر", "السائق المعتمد", "الحالة / التاريخ"])
         self.tbl_slips.verticalHeader().setVisible(False)
         self.tbl_slips.verticalHeader().setDefaultSectionSize(38)
         self.tbl_slips.setSelectionBehavior(QTableWidget.SelectRows)
@@ -231,8 +282,40 @@ class WarehouseEntryDialog(QDialog):
         bot.addWidget(btn_close)
         root.addLayout(bot)
 
+    def _on_filter_changed(self) -> None:
+        mode = str(self.cmb_mode.currentData() or "PENDING")
+        use_date = mode != "PENDING"
+        self.date_filter.setEnabled(use_date)
+        self._reload_slips()
+
+    def _pick_quick_date(self, day_offset: int) -> None:
+        if str(self.cmb_mode.currentData() or "PENDING") == "PENDING":
+            idx = self.cmb_mode.findData("CONFIRMED")
+            if idx >= 0:
+                self.cmb_mode.blockSignals(True)
+                self.cmb_mode.setCurrentIndex(idx)
+                self.cmb_mode.blockSignals(False)
+        self.date_filter.setEnabled(True)
+        self.date_filter.blockSignals(True)
+        self.date_filter.setDate(QDate.currentDate().addDays(day_offset))
+        self.date_filter.blockSignals(False)
+        self._reload_slips()
+
     def _reload_slips(self) -> None:
-        self._slips = list_slips(limit=100, only_pending=True, db=self.db)
+        mode = str(self.cmb_mode.currentData() or "PENDING")
+        if mode == "PENDING":
+            self._slips = list_slips(limit=100, only_pending=True, db=self.db)
+        else:
+            t_date = self.date_filter.date().toString("yyyy-MM-dd")
+            self._slips = list_slips(
+                limit=200,
+                only_pending=False,
+                status_filter=mode,
+                target_date=t_date,
+                db=self.db,
+            )
+        if hasattr(self, "lbl_slips_count"):
+            self.lbl_slips_count.setText(f"{len(self._slips)} وصل")
         self.tbl_slips.setRowCount(len(self._slips))
         for i, s in enumerate(self._slips):
             it_ref = QTableWidgetItem(str(s.get("Slip_Ref") or ""))
@@ -240,12 +323,24 @@ class WarehouseEntryDialog(QDialog):
             self.tbl_slips.setItem(i, 0, it_ref)
             self.tbl_slips.setItem(i, 1, QTableWidgetItem(str(s.get("Source_Short") or "")))
             self.tbl_slips.setItem(i, 2, QTableWidgetItem(f"🛡️ {s.get('Driver_Name') or '—'}"))
-            is_urg = bool(int(s.get("Is_Urgent") or 0))
-            fee = int(s.get("Driver_Fee_DA") or 0)
-            it_u = QTableWidgetItem(f"🚨 مستعجل ({fee} DA)" if is_urg else "عادي")
+            st = str(s.get("Status") or "PENDING").upper()
+            if st == "CONFIRMED":
+                dt_s = str(s.get("Updated_At") or s.get("Created_At") or "")[:16]
+                bl_s = str(s.get("Warehouse_BL_Ref") or "").strip()
+                lbl = f"✅ دخل {dt_s[11:16]}" + (f" ({bl_s})" if bl_s else "")
+                it_u = QTableWidgetItem(lbl)
+                it_u.setForeground(QColor("#047857"))
+                it_u.setToolTip(f"تاريخ الدخول: {dt_s}\nN° BL: {bl_s or '—'}")
+            elif st == "CANCELLED":
+                it_u = QTableWidgetItem("⛔ ملغى")
+                it_u.setForeground(QColor("#64748B"))
+            else:
+                is_urg = bool(int(s.get("Is_Urgent") or 0))
+                fee = int(s.get("Driver_Fee_DA") or 0)
+                it_u = QTableWidgetItem(f"🚨 مستعجل ({fee} DA)" if is_urg else "عادي")
+                if is_urg:
+                    it_u.setForeground(Qt.red)
             it_u.setTextAlignment(Qt.AlignCenter)
-            if is_urg:
-                it_u.setForeground(Qt.red)
             self.tbl_slips.setItem(i, 3, it_u)
 
         self._selected_slip = None
@@ -266,7 +361,12 @@ class WarehouseEntryDialog(QDialog):
                 self._initial_slip_id = None
             self.tbl_slips.selectRow(target_row)
         else:
-            self.lbl_sel_info.setText("✅ لا توجد وصولات منتظرة حالياً.")
+            if mode == "PENDING":
+                self.lbl_sel_info.setText("✅ لا توجد وصولات منتظرة حالياً.")
+            else:
+                self.lbl_sel_info.setText(
+                    f"لا توجد وصولات دخول للمخزن بتاريخ {self.date_filter.date().toString('yyyy-MM-dd')}."
+                )
 
     def _load_extra_catalog(self) -> None:
         self._catalog_cache = list_catalog_products(self.db)
@@ -430,10 +530,21 @@ class WarehouseEntryDialog(QDialog):
                 is_extra=False,
             )
 
-        self.btn_confirm.setEnabled(True)
-        self.btn_cancel_slip.setEnabled(True)
+        is_pending = str(s.get("Status") or "PENDING").upper() == "PENDING"
+        bl_existing = str(s.get("Warehouse_BL_Ref") or "").strip()
+        if not is_pending:
+            dt_done = str(s.get("Updated_At") or s.get("Created_At") or "")[:19]
+            self.txt_bl_ref.setText(bl_existing)
+            self.lbl_sel_info.setText(
+                self.lbl_sel_info.text() + f"  •  ✅ تم الدخول في: {dt_done}  (N° BL: {bl_existing or '—'})"
+            )
+            for ctrl in self._item_controls:
+                ctrl["chk"].setEnabled(False)
+                ctrl["spn"].setEnabled(False)
+        self.btn_confirm.setEnabled(is_pending)
+        self.btn_cancel_slip.setEnabled(is_pending)
         if hasattr(self, "btn_add_extra"):
-            self.btn_add_extra.setEnabled(True)
+            self.btn_add_extra.setEnabled(is_pending)
 
     def _on_confirm_entry(self) -> None:
         if not self._selected_slip:
