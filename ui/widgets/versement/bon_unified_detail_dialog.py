@@ -548,6 +548,7 @@ class BonUnifiedDetailDialog(QDialog):
         self.cat_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.cat_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.cat_table.doubleClicked.connect(self._on_catalog_double_click)
+        self.cat_table.cellClicked.connect(self._on_catalog_cell_click)
         ch = self.cat_table.horizontalHeader()
         ch.setMinimumSectionSize(36)
         ch.setSectionResizeMode(0, QHeaderView.Stretch)
@@ -998,21 +999,24 @@ class BonUnifiedDetailDialog(QDialog):
             it_stk.setForeground(QColor("#15803D" if avail > 0 else ("#D97706" if phys_q > 0 else "#DC2626")))
             self.cat_table.setItem(row_idx, 2, it_stk)
 
-            btn_add = QPushButton("+")
-            btn_add.setFixedSize(36, 28)
-            btn_add.setEnabled((avail > 0 or phys_q > 0) and not self.read_only)
-            btn_add.setCursor(Qt.PointingHandCursor)
-            btn_add.setStyleSheet(
-                "QPushButton { background:#CCFBF1; color:#0F766E; border:1px solid #99F6E4; border-radius:5px; font-weight:800; }"
-                "QPushButton:hover:enabled { background:#0F766E; color:#FFFFFF; }"
-            )
-            btn_add.clicked.connect(lambda _=False, prod=p: self._add_product(prod))
-            wrap = QWidget()
-            hl = QHBoxLayout(wrap)
-            hl.setContentsMargins(2, 2, 2, 2)
-            hl.setAlignment(Qt.AlignCenter)
-            hl.addWidget(btn_add)
-            self.cat_table.setCellWidget(row_idx, 3, wrap)
+            can_add = (avail > 0 or phys_q > 0) and not self.read_only
+            it_add = QTableWidgetItem("+" if can_add else "—")
+            it_add.setTextAlignment(Qt.AlignCenter)
+            f_add = it_add.font()
+            f_add.setBold(True)
+            f_add.setPointSize(12)
+            it_add.setFont(f_add)
+            if can_add:
+                it_add.setForeground(QColor("#0F766E"))
+                it_add.setBackground(QColor("#CCFBF1"))
+                it_add.setToolTip("إضافة المنتج إلى البون")
+            else:
+                it_add.setForeground(QColor("#94A3B8"))
+            self.cat_table.setItem(row_idx, 3, it_add)
+
+    def _on_catalog_cell_click(self, row: int, col: int) -> None:
+        if col == 3 and not self.read_only and 0 <= row < len(self._filtered_catalog):
+            self._add_product(self._filtered_catalog[row])
 
     def _on_catalog_double_click(self, index) -> None:
         if self.read_only:
