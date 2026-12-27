@@ -148,7 +148,6 @@ class BonStageBarWidget(QFrame):
             w = item.widget()
             if w is not None:
                 w.hide()
-                w.setParent(None)
                 w.deleteLater()
 
     def clear(self, placeholder: Optional[str] = None) -> None:
