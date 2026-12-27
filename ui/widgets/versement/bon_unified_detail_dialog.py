@@ -51,6 +51,7 @@ logger = logging.getLogger("StockLam.UI.BonUnifiedDetailDialog")
 
 _UNIFIED_BON_TYPES = (
     ("BON_C", "PC"),
+    ("BON_C__WITH_DELIVERY", "PC+L"),
     ("BON_LIVRAISON", "PL"),
     ("BON_VERSEMENT", "V"),
     ("BON_CREDIT", "CR"),
@@ -58,6 +59,7 @@ _UNIFIED_BON_TYPES = (
 
 _UNIFIED_BON_TYPE_STYLE = {
     "BON_C": ("#DCFCE7", "#15803D", "#86EFAC"),
+    "BON_C__WITH_DELIVERY": ("#CCFBF1", "#0F766E", "#5EEAD4"),
     "BON_LIVRAISON": ("#E0F2FE", "#0369A1", "#BAE6FD"),
     "BON_VERSEMENT": ("#EEF2FF", "#4338CA", "#C7D2FE"),
     "BON_CREDIT": ("#FEF3C7", "#B45309", "#FDE68A"),
@@ -947,25 +949,28 @@ class BonUnifiedDetailDialog(QDialog):
         self.lbl_client_hdr.setText(f"{cname} ({cphone})" if cphone else cname)
 
         btype_cur = str(self._order_full.get("Bond_Type") or self.bon_data.get("Bond_Type") or "BON_C").upper()
+        dmode_cur = str(self._order_full.get("Delivery_Mode") or self.bon_data.get("Delivery_Mode") or "WITHOUT_DELIVERY").upper()
+        combo_key = "BON_C__WITH_DELIVERY" if (btype_cur == "BON_C" and dmode_cur == "WITH_DELIVERY") else btype_cur
         st_up_raw = str(self._order_full.get("Status") or "").upper()
         if hasattr(self, "cmb_bon_type"):
             self.cmb_bon_type.blockSignals(True)
             for idx_t, (b_code, b_short) in enumerate(_UNIFIED_BON_TYPES):
-                self.cmb_bon_type.setItemText(
-                    idx_t,
-                    f"{b_short} — {tr(f'desks.caisse.bond_types.{b_code}', default=b_short)}",
-                )
-            cur_idx = self.cmb_bon_type.findData(btype_cur)
+                if b_code == "BON_C__WITH_DELIVERY":
+                    label_t = "PC+L — Paiement Complet + Livraison"
+                else:
+                    label_t = f"{b_short} — {tr(f'desks.caisse.bond_types.{b_code}', default=b_short)}"
+                self.cmb_bon_type.setItemText(idx_t, label_t)
+            cur_idx = self.cmb_bon_type.findData(combo_key)
             if cur_idx >= 0:
                 self.cmb_bon_type.setCurrentIndex(cur_idx)
             can_change_type = (
                 not self.read_only
                 and self._bonds_mgr is not None
                 and hasattr(self._bonds_mgr, "convert_caisse_bon_type")
-                and st_up_raw == "CONFIRMED_PENDING_PAYMENT"
+                and st_up_raw not in ("CANCELLED", "VOIDED", "REFUNDED")
             )
             self.cmb_bon_type.setEnabled(can_change_type)
-            bg_h, fg_h, bc_h = _UNIFIED_BON_TYPE_STYLE.get(btype_cur, ("#F1F5F9", "#334155", "#CBD5E1"))
+            bg_h, fg_h, bc_h = _UNIFIED_BON_TYPE_STYLE.get(combo_key, ("#F1F5F9", "#334155", "#CBD5E1"))
             self.cmb_bon_type.setStyleSheet(
                 f"QComboBox#CmbUnifiedBonType {{ background-color:{bg_h}; color:{fg_h}; border:1.5px solid {bc_h}; "
                 f"border-radius:8px; padding:2px 10px; font-size:11.5px; font-weight:800; }}"
@@ -1029,16 +1034,25 @@ class BonUnifiedDetailDialog(QDialog):
     def _on_bon_type_changed(self, _idx: int) -> None:
         if self.read_only or not self._bonds_mgr or not hasattr(self._bonds_mgr, "convert_caisse_bon_type"):
             return
-        new_type = str(self.cmb_bon_type.currentData() or "").upper()
+        new_key = str(self.cmb_bon_type.currentData() or "").upper()
         old_type = str(self._order_full.get("Bond_Type") or self.bon_data.get("Bond_Type") or "BON_C").upper()
-        if not new_type or new_type == old_type:
+        old_deliv = str(self._order_full.get("Delivery_Mode") or self.bon_data.get("Delivery_Mode") or "WITHOUT_DELIVERY").upper()
+        old_key = "BON_C__WITH_DELIVERY" if (old_type == "BON_C" and old_deliv == "WITH_DELIVERY") else old_type
+        if not new_key or new_key == old_key:
             return
+        target_bt = "BON_C" if new_key == "BON_C__WITH_DELIVERY" else new_key
+        target_dm = (
+            "WITH_DELIVERY" if new_key in ("BON_C__WITH_DELIVERY", "BON_LIVRAISON")
+            else ("WITHOUT_DELIVERY" if new_key == "BON_C" else None)
+        )
         uid = int(self.current_user.get("User_ID") or 1)
         try:
             self._bonds_mgr.convert_caisse_bon_type(
                 order_id=self.order_id,
-                target_bond_type=new_type,
+                target_bond_type=target_bt,
                 cashier_user_id=uid,
+                delivery_mode=target_dm,
+                reason=f"Conversion via Modification Bon ({old_key} -> {new_key})",
             )
             self.has_changes = True
             self._reload_bon_state()

@@ -14,7 +14,7 @@ import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (
@@ -97,7 +97,79 @@ class RoutePlannerDialog(QDialog):
             "font-size:12px; padding:7px 6px; border:none; border-bottom:2px solid #E2E8F0; }"
         )
         self._init_ui()
+        self._last_sync_fingerprint: Optional[str] = self._compute_sync_fingerprint()
         self._rebuild_routes()
+        self._sync_timer = QTimer(self)
+        self._sync_timer.setInterval(2000)
+        self._sync_timer.timeout.connect(self._poll_live_sync)
+        self._sync_timer.start()
+
+    def _compute_sync_fingerprint(self) -> Optional[str]:
+        """Lightweight DB signature covering orders, bond types, delivery modes, routes & slips."""
+        db_obj = getattr(self.data_manager, "db", None) if self.data_manager is not None else None
+        if db_obj is None or not hasattr(db_obj, "get_db_connection"):
+            return None
+        try:
+            with db_obj.get_db_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    """
+                    SELECT COUNT(*),
+                           COALESCE(MAX(Updated_At), ''),
+                           COALESCE(SUM(Total_Amount_TTC), 0),
+                           COALESCE(SUM(CASE WHEN Delivery_Mode = 'WITH_DELIVERY' THEN 1 ELSE 0 END), 0),
+                           COALESCE(SUM(CASE WHEN Bond_Type = 'BON_LIVRAISON' THEN 1 ELSE 0 END), 0),
+                           COALESCE(SUM(CASE WHEN Bond_Type = 'BON_C' THEN 1 ELSE 0 END), 0),
+                           COALESCE(SUM(CASE WHEN Status = 'CANCELLED' THEN 1 ELSE 0 END), 0)
+                    FROM Sales_Orders_Theoretical
+                    """
+                )
+                r1 = cur.fetchone()
+                r2 = ()
+                try:
+                    cur.execute(
+                        "SELECT COUNT(*), COALESCE(SUM(Stops_Count), 0), "
+                        "COALESCE(MAX(Claimed_At), ''), COALESCE(MAX(Published_At), ''), "
+                        "COALESCE(SUM(CASE WHEN Status = 'CLAIMED' THEN 1 ELSE 0 END), 0), "
+                        "COALESCE(SUM(CASE WHEN Status = 'CANCELLED' THEN 1 ELSE 0 END), 0) "
+                        "FROM Driver_Routes_Board"
+                    )
+                    r2 = cur.fetchone() or ()
+                except Exception:
+                    r2 = ()
+                return f"{r1}|{r2}"
+        except Exception:
+            return None
+
+    def _poll_live_sync(self) -> None:
+        fp = self._compute_sync_fingerprint()
+        if not fp or fp == self._last_sync_fingerprint:
+            return
+        self._last_sync_fingerprint = fp
+        bonds_mgr = getattr(self.data_manager, "bonds", None) if self.data_manager is not None else None
+        if bonds_mgr is not None and hasattr(bonds_mgr, "get_dispatch_order_queue"):
+            try:
+                fresh = bonds_mgr.get_dispatch_order_queue(include_completed=True) or []
+            except TypeError:
+                fresh = bonds_mgr.get_dispatch_order_queue() or []
+            except Exception:
+                fresh = None
+            if fresh is not None:
+                self._orders = list(fresh)
+        self._rebuild_routes()
+        if hasattr(self, "lbl_live_sync"):
+            now_hms = datetime.now().strftime("%H:%M:%S")
+            self.lbl_live_sync.setText(f"🟢 متزامن • {now_hms}")
+
+    def closeEvent(self, event) -> None:
+        if hasattr(self, "_sync_timer") and self._sync_timer is not None:
+            self._sync_timer.stop()
+        super().closeEvent(event)
+
+    def done(self, result: int) -> None:
+        if hasattr(self, "_sync_timer") and self._sync_timer is not None:
+            self._sync_timer.stop()
+        super().done(result)
 
     def _init_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -116,6 +188,13 @@ class RoutePlannerDialog(QDialog):
         lbl_title.setWordWrap(True)
         lbl_title.setStyleSheet("font-size:14.5px; font-weight:900; color:#0F766E; border:none;")
         h_lay.addWidget(lbl_title, 1)
+
+        self.lbl_live_sync = QLabel("🟢 متزامن تلقائياً")
+        self.lbl_live_sync.setStyleSheet(
+            "background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
+            "border-radius:10px; padding:4px 10px; font-size:11px; font-weight:800;"
+        )
+        h_lay.addWidget(self.lbl_live_sync)
 
         lbl_cap = QLabel("سعة المركبة :")
         lbl_cap.setStyleSheet("font-size:12px; font-weight:700; color:#334155; border:none;")
