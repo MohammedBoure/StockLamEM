@@ -91,24 +91,24 @@ class BonTypeBadgeDelegate(QStyledItemDelegate):
 
         if text:
             font = QFont(option.font)
-            font.setPointSize(9)
+            font.setPointSize(10)
             font.setBold(True)
             painter.setFont(font)
             fm = QFontMetrics(font)
             fill_hex, fg_hex, bc_hex, _ = BON_TYPE_PILL_COLORS.get(
                 btype, ("#F1F5F9", "#475569", "#CBD5E1", "#475569")
             )
-            pill_w = min(option.rect.width() - 10, max(38, fm.horizontalAdvance(text) + 18))
-            pill_h = 22
+            pill_w = min(option.rect.width() - 8, max(44, fm.horizontalAdvance(text) + 22))
+            pill_h = 26
             pill_rect = QRect(
                 option.rect.x() + (option.rect.width() - pill_w) // 2,
                 option.rect.y() + (option.rect.height() - pill_h) // 2,
                 pill_w,
                 pill_h,
             )
-            painter.setPen(QPen(QColor(bc_hex), 1))
+            painter.setPen(QPen(QColor(bc_hex), 1.2))
             painter.setBrush(QColor(fill_hex))
-            painter.drawRoundedRect(pill_rect, 11, 11)
+            painter.drawRoundedRect(pill_rect, 13, 13)
             painter.setPen(QColor(fg_hex))
             painter.drawText(pill_rect, Qt.AlignCenter, text)
         painter.restore()
@@ -145,7 +145,7 @@ class BonStatusBadgeDelegate(QStyledItemDelegate):
 
         if text:
             font = QFont(option.font)
-            font.setPointSize(9)
+            font.setPointSize(10)
             font.setBold(True)
             painter.setFont(font)
             fm = QFontMetrics(font)
@@ -280,6 +280,10 @@ class BonPaymentsWorkspaceWidget(QWidget):
             QWidget#BonPaymentsWorkspace {
                 background-color: #F8FAFC;
                 color: #0F172A;
+                font-family: 'Cairo', 'Tajawal', 'Segoe UI Variable', 'Segoe UI', 'Tahoma', sans-serif;
+            }
+            QWidget#BonPaymentsWorkspace QWidget {
+                font-family: 'Cairo', 'Tajawal', 'Segoe UI Variable', 'Segoe UI', 'Tahoma', sans-serif;
             }
             QWidget#BonPaymentsWorkspace QLabel {
                 border: none;
@@ -1254,8 +1258,12 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 status_text = tr("versement.workspace.status_unpaid")
 
             it_num = QTableWidgetItem(ord_num)
-            it_num.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-            it_num.setFont(bold_font)
+            it_num.setTextAlignment(Qt.AlignCenter)
+            f_num = QFont("Consolas", 10, QFont.Bold)
+            f_num.setStyleHint(QFont.Monospace)
+            it_num.setFont(f_num)
+            it_num.setForeground(QColor("#0F766E"))
+            it_num.setData(Qt.BackgroundRole, QColor("#F0FDFA"))
 
             it_date = QTableWidgetItem(date_str)
             it_date.setTextAlignment(Qt.AlignCenter)
@@ -1370,6 +1378,23 @@ class BonPaymentsWorkspaceWidget(QWidget):
             self.bons_table.setItem(row_idx, 7, it_rem)
             self.bons_table.setItem(row_idx, 8, it_status)
             self.bons_table.setItem(row_idx, 9, it_count)
+
+            # Modern rounded pill badge for column 0 (N° Bon)
+            no_lbl = QLabel(ord_num)
+            no_lbl.setAlignment(Qt.AlignCenter)
+            no_lbl.setLayoutDirection(Qt.LeftToRight)
+            no_lbl.setStyleSheet(
+                "QLabel { background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
+                "border-radius:7px; padding:3px 9px; font-family:'Consolas','Segoe UI',monospace; "
+                "font-size:12.5px; font-weight:800; letter-spacing:0.4px; }"
+            )
+            no_wrap = QWidget()
+            no_wrap.setStyleSheet("background: transparent;")
+            no_lay = QHBoxLayout(no_wrap)
+            no_lay.setContentsMargins(6, 4, 6, 4)
+            no_lay.setAlignment(Qt.AlignCenter)
+            no_lay.addWidget(no_lbl)
+            self.bons_table.setCellWidget(row_idx, 0, no_wrap)
 
             # Rich tooltip exposes full details even when secondary columns hide on small screens
             row_tooltip = tr(
