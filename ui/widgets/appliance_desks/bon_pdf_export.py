@@ -372,39 +372,14 @@ def export_order_bon_to_pdf(
         custom_title = str(type_cfg.get("title") or "").strip()
         doc_title = custom_title or doc_tr(BOND_TITLE_KEYS.get(bond_type, "pdf_docs.bon_commande"), doc_lang)
         badge_code = str(type_cfg.get("badge_code") or "").strip().upper()
-        # Always print 2-copy cut-ready A4 voucher (نسخة للزبون + نسخة تبقى عندنا) for ALL validated bons:
-        # PC, PC+L, PL, Credit (CR), and Versement (V).
-        if (bond_type == "BON_C" and _is_validated_paid) or (
-            bond_type in ("BON_LIVRAISON", "BON_CREDIT", "BON_VERSEMENT")
-        ):
-            is_pl_mode = bond_type in ("BON_LIVRAISON", "BON_CREDIT", "BON_VERSEMENT")
-            if bond_type == "BON_C":
-                _suffix = "PC_Livraison" if d_mode == "WITH_DELIVERY" else "PC_2Copies"
-            elif bond_type == "BON_LIVRAISON":
-                _suffix = "PL_2Copies"
-            elif bond_type == "BON_CREDIT":
-                _suffix = "CR_2Copies"
-            else:
-                _suffix = "V_2Copies"
-            _path_2copy = output_path or _resolve_save_path(
-                parent_widget,
-                tr("desks.pdf.save_bon_title"),
-                f"{order_num.replace('/', '-').replace(' ', '_')}_{_suffix}.pdf",
-                tr("desks.pdf.pdf_filter"),
+        # Make "PC avec livraison" unmistakably visible on the FULL ReportLab PDF header
+        if bond_type == "BON_C" and d_mode == "WITH_DELIVERY":
+            doc_title = (
+                "دفع كامل (PC) — مع التوصيل"
+                if doc_lang == "ar"
+                else "Paiement Complet (PC) — Avec Livraison"
             )
-            if not _path_2copy:
-                return None
-            _rendered_2c = _render_pc_livraison_two_copy_pdf(
-                full_order=full_order,
-                output_path=_path_2copy,
-                total_ttc=total_ttc,
-                paid_so_far=paid_so_far,
-                company=company,
-                is_pl=is_pl_mode,
-            )
-            if _rendered_2c:
-                _open_pdf_if_interactive(_rendered_2c)
-                return _rendered_2c
+            badge_code = "PC+L"
     lines = full_order.get("lines") or []
     # Guarantee Fulfillment_Source (محل جيجل كنيوة / مخزن بوشرقة) is always loaded from DB on print/reprint
     if lines and order_id and data_manager is not None and hasattr(data_manager, "db"):
@@ -845,6 +820,111 @@ def export_order_bon_to_pdf(
         except Exception as _qr_err:
             import logging as _lg
             _lg.warning(f"QR block skipped in bon PDF: {_qr_err}")
+
+        # For delivery orders ONLY (PL & PC+L), append a FULL Page 2:
+        #   "نسخة الزبون (Reçu Client)" — full details, NO exit barcode, clear security stamp
+        #   so the client has complete proof of payment & order without any risk of double-exit!
+        if bond_type == "BON_LIVRAISON" or (bond_type == "BON_C" and d_mode == "WITH_DELIVERY"):
+            from reportlab.platypus import PageBreak
+            elements.append(PageBreak())
+
+            _rc_title = (
+                "وصل الزبون — Reçu Client (مع التوصيل)"
+                if doc_lang == "ar"
+                else "Reçu Client — Avec Livraison"
+            )
+            _rc_warn = (
+                "⚠ وصل إثبات دفع وطلب فقط — لا يُخوّل إخراج السلعة من المخزن (بدون باركود خروج)"
+                if doc_lang == "ar"
+                else "⚠ Justificatif de paiement uniquement — N'autorise pas la sortie du magasin (sans code-barres)"
+            )
+            _warn_tbl = Table(
+                [[make_paragraph(_rc_warn, styles["tbl_header_center"], max_width_pt=metrics["avail_w"] - 16, bold=True)]],
+                colWidths=[metrics["avail_w"]],
+            )
+            _warn_tbl.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FEE2E2")),
+                ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#991B1B")),
+                ("BOX", (0, 0), (-1, -1), 1.2, colors.HexColor("#DC2626")),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ]))
+            elements.append(_warn_tbl)
+            elements.append(Spacer(1, metrics["spacer_sm"]))
+
+            # Header WITHOUT barcode (security: Page 2 cannot be scanned at warehouse/gate)
+            elements.append(
+                build_document_header(
+                    doc_title=_rc_title,
+                    doc_ref=f"{doc_tr('pdf_docs.bon_no', doc_lang)} {order_num}",
+                    doc_date=f"{doc_tr('pdf_docs.date', doc_lang)} {raw_date[:16]}",
+                    barcode_value="",
+                    prefs=prefs,
+                    metrics=metrics,
+                    styles=styles,
+                    accent_hex=accent_hex,
+                    data_manager=data_manager,
+                    type_badge="REÇU",
+                    show_barcode=False,
+                    show_barcode_text=False,
+                    company_phone_slots=type_cfg.get("company_phone_slots"),
+                )
+            )
+            elements.append(Spacer(1, metrics["spacer_sm"]))
+
+            # Full client & delivery card
+            elements.append(
+                build_info_card(
+                    client_rows_raw,
+                    [10.5, 7.3],
+                    doc_lang,
+                    metrics,
+                    accent_hex=accent_hex,
+                    bg_hex="#F8FAFC",
+                )
+            )
+            elements.append(Spacer(1, metrics["spacer_sm"]))
+
+            # Full items table (complete, airy, same readable size as Page 1!)
+            _rc_items_tbl = Table(table_rows, colWidths=col_widths, repeatRows=1)
+            _rc_items_tbl.setStyle(TableStyle(make_modern_table_style(accent_hex, metrics)))
+            elements.append(_rc_items_tbl)
+            elements.append(Spacer(1, metrics["spacer_md"]))
+
+            # Full totals card
+            elements.append(tot_table)
+            elements.append(Spacer(1, metrics["spacer_md"]))
+
+            # Client copy signature row
+            _rc_sig = Table(
+                [
+                    rtl_row(
+                        [
+                            make_paragraph(
+                                "ختم وإمضاء المحل (إثبات الدفع)" if doc_lang == "ar" else "Cachet & Visa Magasin",
+                                styles["sign"],
+                                bold=True,
+                            ),
+                            make_paragraph(
+                                "توقيع الزبون عند الاستلام" if doc_lang == "ar" else "Signature Client à la réception",
+                                styles["sign"],
+                                bold=True,
+                            ),
+                        ],
+                        doc_lang,
+                    ),
+                    rtl_row(
+                        [
+                            make_paragraph(shape_line("__________________"), styles["sign"]),
+                            make_paragraph(shape_line("__________________"), styles["sign"]),
+                        ],
+                        doc_lang,
+                    ),
+                ],
+                colWidths=rtl_widths(scale_widths([8.9, 8.9], metrics["avail_w"]), doc_lang),
+            )
+            _rc_sig.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 1), (-1, 1), 16)]))
+            elements.append(_rc_sig)
 
         banner_drawer = make_stamp_header_drawer(prefs, metrics, accent_hex=accent_hex)
         doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
