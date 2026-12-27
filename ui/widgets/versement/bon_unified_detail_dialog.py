@@ -1523,15 +1523,76 @@ class BonUnifiedDetailDialog(QDialog):
                     logger.warning("Auto wallet apply warning: %s", _w_err)
 
             self._reload_bon_state()
+            if _auto_pc_to_pl:
+                _rem_now = max(
+                    0.0,
+                    round(float(self._order_full.get("Total_Amount_TTC") or new_total_ttc) - self._total_paid, 2),
+                )
+                if _rem_now > 0.01:
+                    _box = QMessageBox(self)
+                    _box.setIcon(QMessageBox.Question)
+                    if is_rtl():
+                        _box.setWindowTitle("💳 زيادة على بون PC — كيف يخلص الفرق؟")
+                        _wallet_note = (
+                            f"\n💰 تم خصم {_wallet_applied:,.2f} DA تلقائياً من الـ Portefeuille."
+                            if _wallet_applied > 0.01 else ""
+                        )
+                        _box.setText(
+                            f"تم حفظ الزيادة بنجاح.{_wallet_note}\n\n"
+                            f"بقي فرق غير مدفوع قدره: {_rem_now:,.2f} DA\n"
+                            f"كيف تريد تسوية هذا الفرق؟"
+                        )
+                        _btn_pay_now = _box.addButton("💵 يخلص الفرق الآن (يبقى PC)", QMessageBox.AcceptRole)
+                        _btn_keep_pl = _box.addButton("🚚 يخلص عند التوصيل (يتحول PL)", QMessageBox.RejectRole)
+                    else:
+                        _box.setWindowTitle("💳 Ajout sur Bon PC — Mode de règlement ?")
+                        _wallet_note = (
+                            f"\n💰 {_wallet_applied:,.2f} DA déduits du Portefeuille."
+                            if _wallet_applied > 0.01 else ""
+                        )
+                        _box.setText(
+                            f"Modification enregistrée.{_wallet_note}\n\n"
+                            f"Reste à payer : {_rem_now:,.2f} DA\n"
+                            f"Comment régler la différence ?"
+                        )
+                        _btn_pay_now = _box.addButton("💵 Régler maintenant (rester PC)", QMessageBox.AcceptRole)
+                        _btn_keep_pl = _box.addButton("🚚 Payer à la livraison (passer en PL)", QMessageBox.RejectRole)
+                    _box.setDefaultButton(_btn_pay_now)
+                    _box.exec()
+                    if _box.clickedButton() == _btn_pay_now:
+                        self._on_add_payment()
+                        _rem_after = max(
+                            0.0,
+                            round(float(self._order_full.get("Total_Amount_TTC") or 0.0) - self._total_paid, 2),
+                        )
+                        if _rem_after <= 0.01 and hasattr(self._bonds_mgr, "convert_caisse_bon_type"):
+                            _cur_dm = str(self._order_full.get("Delivery_Mode") or "WITHOUT_DELIVERY").upper()
+                            self._bonds_mgr.convert_caisse_bon_type(
+                                order_id=self.order_id,
+                                target_bond_type="BON_C",
+                                cashier_user_id=uid,
+                                delivery_mode=_cur_dm,
+                                reason="Règlement immédiat du solde après ajout produit (retour PC)",
+                            )
+                            self._reload_bon_state()
+                            QMessageBox.information(
+                                self,
+                                tr("common.success"),
+                                "✅ تم تسديد الفرق بالكامل — البون بقي PC!" if is_rtl() else "✅ Différence réglée — le bon reste en PC !",
+                            )
+                    else:
+                        QMessageBox.information(
+                            self,
+                            tr("common.success"),
+                            f"🔄 تم تحويل البون إلى PL (الباقي عند التوصيل: {_rem_now:,.2f} DA)."
+                            if is_rtl()
+                            else f"🔄 Bon converti en PL (reste à la livraison : {_rem_now:,.2f} DA).",
+                        )
+                    return
+
             _msg_done = tr("desks.caisse.unified.msg_saved")
             if _wallet_applied > 0.01:
                 _msg_done += f"\n\n💰 تم خصم {_wallet_applied:,.2f} DA تلقائياً من Portefeuille الزبون!"
-            if _auto_pc_to_pl:
-                _msg_done += (
-                    f"\n\n🔄 تم تحويل البون تلقائياً من PC إلى PL لأن المبلغ زاد وبقي {_new_rem_due:,.2f} DA غير مدفوع."
-                    if is_rtl()
-                    else f"\n\n🔄 Bon converti automatiquement de PC vers PL (reste à payer : {_new_rem_due:,.2f} DA)."
-                )
             QMessageBox.information(self, tr("common.success"), _msg_done)
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
