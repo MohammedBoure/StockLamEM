@@ -70,6 +70,67 @@ BON_TYPE_PILL_COLORS: Dict[str, tuple] = {
 }
 
 
+class BonNumberBadgeDelegate(QStyledItemDelegate):
+    """Draws crisp, perfectly centered N° Bon pills colored by the bon's payment status."""
+
+    _STATUS_COLORS = {
+        "PAID": (QColor("#ECFDF5"), QColor("#047857"), QColor("#10B981")),
+        "PARTIAL": (QColor("#FFFBEB"), QColor("#B45309"), QColor("#F59E0B")),
+        "UNPAID": (QColor("#FEF2F2"), QColor("#B91C1C"), QColor("#EF4444")),
+        "SURPLUS": (QColor("#EFF6FF"), QColor("#1D4ED8"), QColor("#3B82F6")),
+    }
+
+    def _font(self, option) -> QFont:
+        f = QFont("Consolas")
+        f.setStyleHint(QFont.Monospace)
+        f.setPointSize(10)
+        f.setBold(True)
+        return f
+
+    def sizeHint(self, option, index) -> QSize:
+        text = str(index.data(Qt.DisplayRole) or "").strip()
+        fm = QFontMetrics(self._font(option))
+        return QSize(max(108, fm.horizontalAdvance(text) + 32), 44)
+
+    def paint(self, painter: QPainter, option, index) -> None:
+        text = str(index.data(Qt.DisplayRole) or "").strip()
+        state = str(index.data(Qt.UserRole + 2) or "").strip().upper()
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+
+        if option.state & QStyle.State_Selected:
+            row_bg = QColor("#E6F4F1")
+        elif index.row() % 2 == 1:
+            row_bg = QColor("#F8FAFC")
+        else:
+            row_bg = QColor("#FFFFFF")
+        painter.fillRect(option.rect, row_bg)
+        painter.setPen(QPen(QColor("#F1F5F9"), 1))
+        painter.drawLine(option.rect.bottomLeft(), option.rect.bottomRight())
+
+        if text:
+            font = self._font(option)
+            painter.setFont(font)
+            fm = QFontMetrics(font)
+            fill_c, text_c, border_c = self._STATUS_COLORS.get(
+                state, (QColor("#F1F5F9"), QColor("#0F172A"), QColor("#CBD5E1"))
+            )
+            pill_w = min(option.rect.width() - 8, max(72, fm.horizontalAdvance(text) + 22))
+            pill_h = 26
+            pill_rect = QRect(
+                option.rect.x() + (option.rect.width() - pill_w) // 2,
+                option.rect.y() + (option.rect.height() - pill_h) // 2,
+                pill_w,
+                pill_h,
+            )
+            painter.setPen(QPen(border_c, 1.2))
+            painter.setBrush(fill_c)
+            painter.drawRoundedRect(pill_rect, 7, 7)
+            painter.setPen(text_c)
+            painter.drawText(pill_rect, Qt.AlignCenter, text)
+        painter.restore()
+
+
 class BonTypeBadgeDelegate(QStyledItemDelegate):
     """Draws compact colored PC / PL / V / CR type pills."""
 
@@ -125,6 +186,14 @@ class BonStatusBadgeDelegate(QStyledItemDelegate):
         "Non payé": (QColor("#FEE2E2"), QColor("#B91C1C")),
     }
 
+    def sizeHint(self, option, index) -> QSize:
+        text = str(index.data(Qt.DisplayRole) or "").strip()
+        font = QFont(option.font)
+        font.setPointSize(10)
+        font.setBold(True)
+        fm = QFontMetrics(font)
+        return QSize(max(92, fm.horizontalAdvance(text) + 30), 44)
+
     def paint(self, painter: QPainter, option, index) -> None:
         text = str(index.data(Qt.DisplayRole) or "").strip()
         state = str(index.data(Qt.UserRole) or "").strip().upper()
@@ -169,15 +238,15 @@ class BonStatusBadgeDelegate(QStyledItemDelegate):
                     state,
                     self._PILL_STYLES.get(text, (QColor("#F1F5F9"), QColor("#475569"))),
                 )
-                pill_w = min(option.rect.width() - 12, fm.horizontalAdvance(text) + 20)
-                pill_h = 22
+                pill_w = min(option.rect.width() - 8, max(64, fm.horizontalAdvance(text) + 24))
+                pill_h = 26
                 pill_x = option.rect.x() + (option.rect.width() - pill_w) // 2
                 pill_y = option.rect.y() + (option.rect.height() - pill_h) // 2
                 pill_rect = QRect(pill_x, pill_y, pill_w, pill_h)
 
-                painter.setPen(Qt.NoPen)
+                painter.setPen(QPen(text_col, 1.0))
                 painter.setBrush(fill_col)
-                painter.drawRoundedRect(pill_rect, 11, 11)
+                painter.drawRoundedRect(pill_rect, 13, 13)
 
                 painter.setPen(text_col)
                 painter.drawText(pill_rect, Qt.AlignCenter, text)
@@ -579,6 +648,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self.bons_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.bons_table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.bons_table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.bons_table.setItemDelegateForColumn(0, BonNumberBadgeDelegate(self.bons_table))
         self.bons_table.setItemDelegateForColumn(1, BonTypeBadgeDelegate(self.bons_table))
         self.bons_table.setItemDelegateForColumn(8, BonStatusBadgeDelegate(self.bons_table))
         self.bons_table.installEventFilter(self)
@@ -1259,11 +1329,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
 
             it_num = QTableWidgetItem(ord_num)
             it_num.setTextAlignment(Qt.AlignCenter)
-            f_num = QFont("Consolas", 10, QFont.Bold)
-            f_num.setStyleHint(QFont.Monospace)
-            it_num.setFont(f_num)
-            it_num.setForeground(QColor("#0F766E"))
-            it_num.setData(Qt.BackgroundRole, QColor("#F0FDFA"))
+            it_num.setData(Qt.UserRole + 2, status_code)
 
             it_date = QTableWidgetItem(date_str)
             it_date.setTextAlignment(Qt.AlignCenter)
@@ -1378,23 +1444,6 @@ class BonPaymentsWorkspaceWidget(QWidget):
             self.bons_table.setItem(row_idx, 7, it_rem)
             self.bons_table.setItem(row_idx, 8, it_status)
             self.bons_table.setItem(row_idx, 9, it_count)
-
-            # Modern rounded pill badge for column 0 (N° Bon)
-            no_lbl = QLabel(ord_num)
-            no_lbl.setAlignment(Qt.AlignCenter)
-            no_lbl.setLayoutDirection(Qt.LeftToRight)
-            no_lbl.setStyleSheet(
-                "QLabel { background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
-                "border-radius:7px; padding:3px 9px; font-family:'Consolas','Segoe UI',monospace; "
-                "font-size:12.5px; font-weight:800; letter-spacing:0.4px; }"
-            )
-            no_wrap = QWidget()
-            no_wrap.setStyleSheet("background: transparent;")
-            no_lay = QHBoxLayout(no_wrap)
-            no_lay.setContentsMargins(6, 4, 6, 4)
-            no_lay.setAlignment(Qt.AlignCenter)
-            no_lay.addWidget(no_lbl)
-            self.bons_table.setCellWidget(row_idx, 0, no_wrap)
 
             # Rich tooltip exposes full details even when secondary columns hide on small screens
             row_tooltip = tr(
