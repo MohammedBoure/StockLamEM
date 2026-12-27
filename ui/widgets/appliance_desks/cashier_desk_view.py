@@ -307,9 +307,13 @@ class AdminAuthModal(QDialog):
         if self.data_manager and hasattr(self.data_manager, "users"):
             user = self.data_manager.users.authenticate(username, secret)
             from ui.navigation_permissions import has_permission
+            _role_up = str((user or {}).get("Role") or (user or {}).get("Role_Name") or "").strip().lower()
+            _is_admin_role = _role_up in ("admin", "superadmin", "administrator")
             if user and (
-                has_permission(user, "tab_desk_credit_auth")
+                (not self._show_credit_limit and _is_admin_role)
+                or has_permission(user, "tab_desk_credit_auth")
                 or has_permission(user, "CREDIT_ADMIN_AUTHORIZE")
+                or (not self._show_credit_limit and has_permission(user, "tab_desk_dispatch_force_auth"))
             ):
                 self.approved = True
                 self.admin_user_id = int(user.get("User_ID") or 1)
@@ -317,10 +321,18 @@ class AdminAuthModal(QDialog):
                 self.accept()
                 return
 
+        if not self._show_credit_limit:
+            denied_msg = (
+                "كلمة المرور أو اسم المستخدم غير صحيح، أو الحساب ليس بصلاحية الأدمن."
+                if is_rtl()
+                else "Identifiants invalides ou compte sans droits Administrateur."
+            )
+        else:
+            denied_msg = tr("desks.caisse.admin_auth.msg_denied_body")
         QMessageBox.critical(
             self,
             tr("desks.caisse.admin_auth.msg_denied_title"),
-            tr("desks.caisse.admin_auth.msg_denied_body"),
+            denied_msg,
         )
 
 
