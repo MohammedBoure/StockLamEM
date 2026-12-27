@@ -184,7 +184,13 @@ class BonStockDeliveryDelegate(QStyledItemDelegate):
         "PENDING": (QColor("#EFF6FF"), QColor("#0369A1"), QColor("#38BDF8")),
     }
 
-    def _font(self, option) -> QFont:
+    def _pill_font(self, option) -> QFont:
+        f = QFont(option.font)
+        f.setPointSize(9)
+        f.setBold(True)
+        return f
+
+    def _driver_font(self, option) -> QFont:
         f = QFont(option.font)
         f.setPointSize(9)
         f.setBold(True)
@@ -193,10 +199,11 @@ class BonStockDeliveryDelegate(QStyledItemDelegate):
     def sizeHint(self, option, index) -> QSize:
         sk_lbl = str(index.data(Qt.UserRole + 1) or index.data(Qt.DisplayRole) or "").strip()
         t_name = str(index.data(Qt.UserRole + 2) or "").strip()
-        fm = QFontMetrics(self._font(option))
-        pill_w = max(84, fm.horizontalAdvance(sk_lbl) + 28) if sk_lbl else 0
-        extra_w = (fm.horizontalAdvance(t_name) + 14) if t_name else 0
-        return QSize(max(120, pill_w + extra_w + 16), 44)
+        fm_pill = QFontMetrics(self._pill_font(option))
+        fm_drv = QFontMetrics(self._driver_font(option))
+        pill_w = max(108, fm_pill.horizontalAdvance(sk_lbl) + 34) if sk_lbl else 108
+        drv_w = (fm_drv.horizontalAdvance(t_name) + 28) if t_name else 0
+        return QSize(max(138, max(pill_w, drv_w) + 18), 50)
 
     def paint(self, painter: QPainter, option, index) -> None:
         sk = str(index.data(Qt.UserRole) or "").strip().upper()
@@ -217,7 +224,7 @@ class BonStockDeliveryDelegate(QStyledItemDelegate):
         painter.drawLine(option.rect.bottomLeft(), option.rect.bottomRight())
 
         if sk_lbl:
-            font = self._font(option)
+            font = self._pill_font(option)
             painter.setFont(font)
             fm = QFontMetrics(font)
             fill_c, text_c, border_c = self._STYLES.get(
@@ -226,42 +233,51 @@ class BonStockDeliveryDelegate(QStyledItemDelegate):
             dot_d = 6
             dot_gap = 6
             pill_w = min(
-                option.rect.width() - 8,
-                max(76, fm.horizontalAdvance(sk_lbl) + dot_d + dot_gap + 20),
+                option.rect.width() - 16,
+                max(108, fm.horizontalAdvance(sk_lbl) + dot_d + dot_gap + 22),
             )
-            pill_h = 26
-            t_w = (fm.horizontalAdvance(t_name) + 10) if t_name else 0
-            total_w = pill_w + t_w
-            if total_w > option.rect.width() - 10:
-                t_name = ""
-                total_w = pill_w
-
-            start_x = option.rect.x() + max(6, (option.rect.width() - total_w) // 2)
-            pill_y = option.rect.y() + (option.rect.height() - pill_h) // 2
-            pill_rect = QRect(start_x, pill_y, pill_w, pill_h)
+            pill_h = 22 if t_name else 24
+            pill_x = option.rect.x() + (option.rect.width() - pill_w) // 2
+            if t_name:
+                pill_y = option.rect.y() + max(4, (option.rect.height() - (pill_h + 18)) // 2)
+            else:
+                pill_y = option.rect.y() + (option.rect.height() - pill_h) // 2
+            pill_rect = QRect(pill_x, pill_y, pill_w, pill_h)
 
             painter.setPen(QPen(border_c, 1.2))
             painter.setBrush(fill_c)
-            painter.drawRoundedRect(pill_rect, 13, 13)
+            painter.drawRoundedRect(pill_rect, pill_h // 2, pill_h // 2)
 
-            dot_x = pill_rect.x() + 10
+            content_w = dot_d + dot_gap + fm.horizontalAdvance(sk_lbl)
+            dot_x = pill_rect.x() + max(8, (pill_rect.width() - content_w) // 2)
             dot_y = pill_rect.center().y() - dot_d // 2
             painter.setPen(Qt.NoPen)
             painter.setBrush(border_c)
             painter.drawEllipse(dot_x, dot_y, dot_d, dot_d)
 
             painter.setPen(text_c)
-            lbl_rect = QRect(dot_x + dot_d + dot_gap, pill_rect.y(), pill_rect.width() - (dot_d + dot_gap + 14), pill_rect.height())
-            painter.drawText(lbl_rect, Qt.AlignCenter, sk_lbl)
+            lbl_rect = QRect(
+                dot_x + dot_d + dot_gap,
+                pill_rect.y(),
+                max(20, pill_rect.right() - (dot_x + dot_d + dot_gap) - 6),
+                pill_rect.height(),
+            )
+            painter.drawText(lbl_rect, Qt.AlignLeft | Qt.AlignVCenter, sk_lbl)
 
             if t_name:
-                t_font = QFont(option.font)
-                t_font.setPointSize(9)
-                t_font.setBold(False)
+                t_font = self._driver_font(option)
                 painter.setFont(t_font)
+                t_fm = QFontMetrics(t_font)
+                avail_w = max(40, option.rect.width() - 16)
+                elided_name = t_fm.elidedText(t_name, Qt.ElideRight, avail_w)
                 painter.setPen(QColor("#334155"))
-                t_rect = QRect(pill_rect.right() + 8, option.rect.y(), option.rect.right() - pill_rect.right() - 10, option.rect.height())
-                painter.drawText(t_rect, Qt.AlignLeft | Qt.AlignVCenter, t_name)
+                t_rect = QRect(
+                    option.rect.x() + 8,
+                    pill_rect.bottom() + 2,
+                    avail_w,
+                    max(16, option.rect.bottom() - pill_rect.bottom() - 4),
+                )
+                painter.drawText(t_rect, Qt.AlignCenter, elided_name)
         painter.restore()
 
 
@@ -738,7 +754,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
             1: Qt.AlignCenter,
             2: Qt.AlignCenter,
             3: Qt.AlignLeft | Qt.AlignVCenter,
-            4: Qt.AlignLeft | Qt.AlignVCenter,
+            4: Qt.AlignCenter,
             5: Qt.AlignRight | Qt.AlignVCenter,
             6: Qt.AlignRight | Qt.AlignVCenter,
             7: Qt.AlignRight | Qt.AlignVCenter,
