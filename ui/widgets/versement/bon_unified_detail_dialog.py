@@ -1514,136 +1514,15 @@ class BonUnifiedDetailDialog(QDialog):
                     logger.warning("Auto wallet apply warning: %s", _w_err)
 
             self._reload_bon_state()
-            if _auto_pc_to_pl:
-                _rem_now = max(
-                    0.0,
-                    round(float(self._order_full.get("Total_Amount_TTC") or new_total_ttc) - self._total_paid, 2),
-                )
-                if _rem_now > 0.01:
-                    _cur_dm = str(self._order_full.get("Delivery_Mode") or "WITHOUT_DELIVERY").upper()
-                    _pc_tag = "PC+L" if _cur_dm == "WITH_DELIVERY" else "PC"
-                    _box = QMessageBox(self)
-                    _box.setIcon(QMessageBox.Question)
-                    if is_rtl():
-                        _box.setWindowTitle(f"💳 زيادة على بون {_pc_tag} — اختر طريقة التسوية")
-                        _wallet_note = (
-                            f"\n💰 تم خصم {_wallet_applied:,.2f} DA تلقائياً من الـ Portefeuille."
-                            if _wallet_applied > 0.01 else ""
-                        )
-                        _box.setText(
-                            f"تم حفظ الزيادة بنجاح.{_wallet_note}\n\n"
-                            f"بقي فرق غير مدفوع قدره: {_rem_now:,.2f} DA\n"
-                            f"كيف تريد تسوية هذا الفرق؟"
-                        )
-                        _btn_pay_now = _box.addButton(f"💵 {_pc_tag} — يخلص الآن", QMessageBox.AcceptRole)
-                        _btn_keep_pl = _box.addButton("🚚 PL — عند التوصيل", QMessageBox.ActionRole)
-                        _btn_vers = _box.addButton("🏦 V — Versement", QMessageBox.ActionRole)
-                        _btn_cred = _box.addButton("📋 CR — كريدي (Admin)", QMessageBox.DestructiveRole)
-                    else:
-                        _box.setWindowTitle(f"💳 Ajout sur Bon {_pc_tag} — Mode de règlement ?")
-                        _wallet_note = (
-                            f"\n💰 {_wallet_applied:,.2f} DA déduits du Portefeuille."
-                            if _wallet_applied > 0.01 else ""
-                        )
-                        _box.setText(
-                            f"Modification enregistrée.{_wallet_note}\n\n"
-                            f"Reste à payer : {_rem_now:,.2f} DA\n"
-                            f"Comment régler la différence ?"
-                        )
-                        _btn_pay_now = _box.addButton(f"💵 {_pc_tag} — Régler maintenant", QMessageBox.AcceptRole)
-                        _btn_keep_pl = _box.addButton("🚚 PL — À la livraison", QMessageBox.ActionRole)
-                        _btn_vers = _box.addButton("🏦 V — Versement", QMessageBox.ActionRole)
-                        _btn_cred = _box.addButton("📋 CR — Crédit (Admin)", QMessageBox.DestructiveRole)
-                    _box.setDefaultButton(_btn_pay_now)
-                    _box.exec()
-                    _clicked = _box.clickedButton()
-                    if _clicked == _btn_pay_now:
-                        self._on_add_payment()
-                        _rem_after = max(
-                            0.0,
-                            round(float(self._order_full.get("Total_Amount_TTC") or 0.0) - self._total_paid, 2),
-                        )
-                        if _rem_after <= 0.01 and hasattr(self._bonds_mgr, "convert_caisse_bon_type"):
-                            self._bonds_mgr.convert_caisse_bon_type(
-                                order_id=self.order_id,
-                                target_bond_type="BON_C",
-                                cashier_user_id=uid,
-                                delivery_mode=_cur_dm,
-                                reason=f"Règlement immédiat après ajout produit (retour {_pc_tag})",
-                            )
-                            self._reload_bon_state()
-                            QMessageBox.information(
-                                self,
-                                tr("common.success"),
-                                f"✅ تم تسديد الفرق بالكامل — البون بقي {_pc_tag}!"
-                                if is_rtl()
-                                else f"✅ Différence réglée — le bon reste en {_pc_tag} !",
-                            )
-                    elif _clicked == _btn_vers:
-                        if hasattr(self._bonds_mgr, "convert_caisse_bon_type"):
-                            self._bonds_mgr.convert_caisse_bon_type(
-                                order_id=self.order_id,
-                                target_bond_type="BON_VERSEMENT",
-                                cashier_user_id=uid,
-                                delivery_mode=_cur_dm,
-                                reason="Passage en Versement (V) après ajout produit",
-                            )
-                        self._reload_bon_state()
-                        self._on_add_payment()
-                    elif _clicked == _btn_cred:
-                        from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
-                        _cr_modal = AdminAuthModal(
-                            data_manager=self.data_manager,
-                            client_name=str(self._order_full.get("Client_Name") or ""),
-                            requested_amount=_rem_now,
-                            credit_limit=float(self._order_full.get("Credit_Limit") or 0.0),
-                            prior_debt=float(self._order_full.get("Current_Debt") or 0.0),
-                            parent=self,
-                            window_title="Autorisation Administrateur — Conversion en Crédit (CR)",
-                            header_title="Validation Administrateur Requise (Bon Crédit CR)",
-                            amount_label="Montant à passer en Crédit :",
-                            confirm_text="Autoriser Crédit (CR)",
-                            show_credit_limit=True,
-                        )
-                        if _cr_modal.exec() == QDialog.Accepted:
-                            _adm_uid = int(getattr(_cr_modal, "admin_user_id", None) or uid)
-                            if hasattr(self._bonds_mgr, "convert_caisse_bon_type"):
-                                self._bonds_mgr.convert_caisse_bon_type(
-                                    order_id=self.order_id,
-                                    target_bond_type="BON_CREDIT",
-                                    cashier_user_id=_adm_uid,
-                                    delivery_mode=_cur_dm,
-                                    reason="Conversion en Crédit (CR) autorisée par Admin après ajout produit",
-                                )
-                            self._reload_bon_state()
-                            QMessageBox.information(
-                                self,
-                                tr("common.success"),
-                                f"✅ تم تحويل البون إلى CR (كريدي) بموافقة Admin (الباقي: {_rem_now:,.2f} DA)."
-                                if is_rtl()
-                                else f"✅ Bon converti en CR (Crédit) avec autorisation Admin (reste : {_rem_now:,.2f} DA).",
-                            )
-                        else:
-                            QMessageBox.information(
-                                self,
-                                tr("common.warning"),
-                                f"تم إلغاء تحويل الكريدي — بقي البون PL مؤقتاً (الباقي: {_rem_now:,.2f} DA)."
-                                if is_rtl()
-                                else f"Conversion en Crédit annulée — le bon reste en PL (reste : {_rem_now:,.2f} DA).",
-                            )
-                    else:
-                        QMessageBox.information(
-                            self,
-                            tr("common.success"),
-                            f"🔄 تم تحويل البون إلى PL (الباقي عند التوصيل: {_rem_now:,.2f} DA)."
-                            if is_rtl()
-                            else f"🔄 Bon converti en PL (reste à la livraison : {_rem_now:,.2f} DA).",
-                        )
-                    return
-
             _msg_done = tr("desks.caisse.unified.msg_saved")
             if _wallet_applied > 0.01:
                 _msg_done += f"\n\n💰 تم خصم {_wallet_applied:,.2f} DA تلقائياً من Portefeuille الزبون!"
+            if _auto_pc_to_pl:
+                _msg_done += (
+                    f"\n\n🔄 تم تحويل البون تلقائياً من PC إلى PL لأن المبلغ زاد وبقي {_new_rem_due:,.2f} DA غير مدفوع."
+                    if is_rtl()
+                    else f"\n\n🔄 Bon converti automatiquement de PC vers PL (reste à payer : {_new_rem_due:,.2f} DA)."
+                )
             QMessageBox.information(self, tr("common.success"), _msg_done)
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
