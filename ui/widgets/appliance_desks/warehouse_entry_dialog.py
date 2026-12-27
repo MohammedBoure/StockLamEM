@@ -111,9 +111,10 @@ class WarehouseEntryDialog(QDialog):
         flt_row = QHBoxLayout()
         flt_row.setSpacing(6)
         self.cmb_mode = QComboBox()
-        self.cmb_mode.addItem("⏳ المنتظرة للدخول", "PENDING")
-        self.cmb_mode.addItem("✅ المدخلة للمخزن (حسب التاريخ)", "CONFIRMED")
-        self.cmb_mode.addItem("📋 الكل (حسب التاريخ)", "ALL")
+        self.cmb_mode.addItem("📋 الكل (المنتظرة + المدخلة)", "ALL_NO_DATE")
+        self.cmb_mode.addItem("⏳ المنتظرة فقط", "PENDING")
+        self.cmb_mode.addItem("✅ المدخلة (حسب التاريخ)", "CONFIRMED")
+        self.cmb_mode.addItem("📅 الكل (حسب التاريخ)", "ALL")
         self.cmb_mode.setFixedHeight(32)
         self.cmb_mode.setStyleSheet(
             "QComboBox { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:6px; "
@@ -283,14 +284,14 @@ class WarehouseEntryDialog(QDialog):
         root.addLayout(bot)
 
     def _on_filter_changed(self) -> None:
-        mode = str(self.cmb_mode.currentData() or "PENDING")
-        use_date = mode != "PENDING"
+        mode = str(self.cmb_mode.currentData() or "ALL_NO_DATE")
+        use_date = mode in ("CONFIRMED", "ALL")
         self.date_filter.setEnabled(use_date)
         self._reload_slips()
 
     def _pick_quick_date(self, day_offset: int) -> None:
-        if str(self.cmb_mode.currentData() or "PENDING") == "PENDING":
-            idx = self.cmb_mode.findData("CONFIRMED")
+        if str(self.cmb_mode.currentData() or "ALL_NO_DATE") in ("PENDING", "ALL_NO_DATE"):
+            idx = self.cmb_mode.findData("ALL")
             if idx >= 0:
                 self.cmb_mode.blockSignals(True)
                 self.cmb_mode.setCurrentIndex(idx)
@@ -302,8 +303,10 @@ class WarehouseEntryDialog(QDialog):
         self._reload_slips()
 
     def _reload_slips(self) -> None:
-        mode = str(self.cmb_mode.currentData() or "PENDING")
-        if mode == "PENDING":
+        mode = str(self.cmb_mode.currentData() or "ALL_NO_DATE")
+        if mode == "ALL_NO_DATE":
+            self._slips = list_slips(limit=200, only_pending=False, db=self.db)
+        elif mode == "PENDING":
             self._slips = list_slips(limit=100, only_pending=True, db=self.db)
         else:
             t_date = self.date_filter.date().toString("yyyy-MM-dd")
@@ -346,10 +349,13 @@ class WarehouseEntryDialog(QDialog):
             else:
                 is_urg = bool(int(s.get("Is_Urgent") or 0))
                 fee = int(s.get("Driver_Fee_DA") or 0)
-                it_u = QTableWidgetItem(f"🚨 مستعجل ({fee} DA)" if is_urg else "⏳ عادي")
+                it_u = QTableWidgetItem(f"🚨 مستعجل ({fee} DA)" if is_urg else "⏳ منتظر (عادي)")
                 if is_urg:
                     row_bg = QColor("#FEF2F2")
                     row_fg = QColor("#B91C1C")
+                else:
+                    row_bg = QColor("#FFFBEB")
+                    row_fg = QColor("#92400E")
             it_u.setTextAlignment(Qt.AlignCenter)
 
             for c_idx, it_cell in enumerate((it_ref, it_src, it_drv, it_u)):
@@ -588,6 +594,11 @@ class WarehouseEntryDialog(QDialog):
                 ctrl["spn"].setEnabled(False)
         else:
             self.lbl_sel_info.setStyleSheet("font-size:12.5px; font-weight:800; color:#334155; border:none;")
+        self.txt_bl_ref.setReadOnly(not is_pending)
+        if hasattr(self, "cmb_extra_prod"):
+            self.cmb_extra_prod.setEnabled(is_pending)
+        if hasattr(self, "spn_extra_qty"):
+            self.spn_extra_qty.setEnabled(is_pending)
         self.btn_confirm.setEnabled(is_pending)
         self.btn_cancel_slip.setEnabled(is_pending)
         if hasattr(self, "btn_add_extra"):
@@ -617,13 +628,15 @@ class WarehouseEntryDialog(QDialog):
             self.txt_bl_ref.setFocus()
             return
         try:
+            just_id = int(self._selected_slip["Slip_ID"])
             res = confirm_slip_entry_to_stock(
-                slip_id=int(self._selected_slip["Slip_ID"]),
+                slip_id=just_id,
                 received_items=received,
                 bl_ref=bl_ref,
                 received_by=self.user_id,
                 db=self.db,
             )
+            self._initial_slip_id = just_id
             self._reload_slips()
             QMessageBox.information(
                 self,
