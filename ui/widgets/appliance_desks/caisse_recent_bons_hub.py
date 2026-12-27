@@ -1167,7 +1167,12 @@ class CaisseRecentBonsHub(QWidget):
 
         self.setObjectName("CaisseRecentBonsHub")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet("QWidget#CaisseRecentBonsHub { background-color: #F8FAFC; }")
+        self.setStyleSheet(
+            "QWidget#CaisseRecentBonsHub { background-color: #F8FAFC; "
+            "font-family: 'Cairo', 'Tajawal', 'Segoe UI Variable', 'Segoe UI', 'Tahoma', sans-serif; }"
+            "QWidget#CaisseRecentBonsHub QWidget { "
+            "font-family: 'Cairo', 'Tajawal', 'Segoe UI Variable', 'Segoe UI', 'Tahoma', sans-serif; }"
+        )
 
         self._init_ui()
         self.retranslate_ui()
@@ -1671,8 +1676,8 @@ class CaisseRecentBonsHub(QWidget):
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(46)
-        self.table.horizontalHeader().setFixedHeight(38)
+        self.table.verticalHeader().setDefaultSectionSize(48)
+        self.table.horizontalHeader().setFixedHeight(40)
         self.table.setShowGrid(False)
         self.table.setItemDelegate(_RecentTextDelegate(self.table))
         badge_del = _RecentBadgeDelegate(self.table)
@@ -1683,10 +1688,10 @@ class CaisseRecentBonsHub(QWidget):
             QTableWidget#CaisseRecentBonsTable {
                 background-color: #FFFFFF;
                 border: 1px solid #E2E8F0;
-                border-radius: 7px;
-                font-size: 12px;
-                color: #1E293B;
-                selection-background-color: #E6F4F1;
+                border-radius: 10px;
+                font-size: 13px;
+                color: #0F172A;
+                selection-background-color: #F0FDFA;
                 selection-color: #0F172A;
                 alternate-background-color: #F8FAFC;
             }
@@ -1695,18 +1700,18 @@ class CaisseRecentBonsHub(QWidget):
                 border-bottom: 1px solid #F1F5F9;
             }
             QTableWidget#CaisseRecentBonsTable::item:selected {
-                background-color: #E6F4F1;
+                background-color: #F0FDFA;
                 color: #0F172A;
             }
             QTableWidget#CaisseRecentBonsTable QHeaderView::section {
                 background-color: #F8FAFC;
-                color: #334155;
-                font-weight: 700;
-                font-size: 11.5px;
+                color: #475569;
+                font-weight: 800;
+                font-size: 12.5px;
                 border: none;
                 border-bottom: 2px solid #0E7471;
-                border-right: 1px solid #E2E8F0;
-                padding: 7px 10px;
+                border-right: 1px solid #F1F5F9;
+                padding: 8px 10px;
             }
         """)
         hh = self.table.horizontalHeader()
@@ -2236,13 +2241,26 @@ class CaisseRecentBonsHub(QWidget):
         for row_idx, bon in enumerate(self._filtered_bons):
             self.table.insertRow(row_idx)
 
-            # 0. Bon Number
-            it_no = QTableWidgetItem(str(bon.get("Order_Number") or ""))
+            # 0. Bon Number (modern monospace pill badge, keep Order_ID in item UserRole)
+            bon_num_str = str(bon.get("Order_Number") or "")
+            it_no = QTableWidgetItem("")
             it_no.setData(Qt.UserRole, bon.get("Order_ID"))
-            it_no.setTextAlignment(Qt.AlignCenter)
-            it_no.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
-            it_no.setForeground(QColor("#0E7471"))
             self.table.setItem(row_idx, 0, it_no)
+            no_lbl = QLabel(bon_num_str)
+            no_lbl.setAlignment(Qt.AlignCenter)
+            no_lbl.setLayoutDirection(Qt.LeftToRight)
+            no_lbl.setStyleSheet(
+                "QLabel { background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
+                "border-radius:7px; padding:3px 9px; font-family:'Consolas','Segoe UI',monospace; "
+                "font-size:12.5px; font-weight:800; letter-spacing:0.4px; }"
+            )
+            no_wrap = QWidget()
+            no_wrap.setStyleSheet("background: transparent;")
+            no_lay = QHBoxLayout(no_wrap)
+            no_lay.setContentsMargins(6, 4, 6, 4)
+            no_lay.setAlignment(Qt.AlignCenter)
+            no_lay.addWidget(no_lbl)
+            self.table.setCellWidget(row_idx, 0, no_wrap)
 
             # 1. Bon Type pill (PC / PL / V / CR)
             b_type = str(bon.get("Bond_Type") or "BON_C").upper()
