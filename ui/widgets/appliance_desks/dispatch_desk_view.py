@@ -322,6 +322,23 @@ class DispatchDeskWidget(QWidget):
         self.btn_entree_magasin.clicked.connect(self._open_entree_magasin)
         tools_row.addWidget(self.btn_entree_magasin)
 
+        self.btn_today_exit_bons = QPushButton("📤 خرجوا اليوم (BS)" if is_rtl() else "📤 Sortis aujourd'hui")
+        self.btn_today_exit_bons.setObjectName("BtnDispatchTodayExitBons")
+        self.btn_today_exit_bons.setCursor(Qt.PointingHandCursor)
+        self.btn_today_exit_bons.setFixedHeight(30)
+        self.btn_today_exit_bons.setToolTip(
+            "عرض كل وصولات الخروج (Bons de Sortie) التي خرجت اليوم أو في أي تاريخ"
+            if is_rtl()
+            else "Afficher tous les Bons de Sortie émis aujourd'hui"
+        )
+        self.btn_today_exit_bons.setStyleSheet(
+            "QPushButton#BtnDispatchTodayExitBons { background:#EFF6FF; color:#1D4ED8; "
+            "border:1.5px solid #93C5FD; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
+            "QPushButton#BtnDispatchTodayExitBons:hover { background:#DBEAFE; border-color:#2563EB; }"
+        )
+        self.btn_today_exit_bons.clicked.connect(self._open_today_exit_bons)
+        tools_row.addWidget(self.btn_today_exit_bons)
+
         self.btn_target_pc = QPushButton()
         self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
         self.btn_target_pc.setCursor(Qt.PointingHandCursor)
@@ -2025,6 +2042,11 @@ class DispatchDeskWidget(QWidget):
         )
         dlg.exec()
         self._populate_bons_table()
+
+    def _open_today_exit_bons(self) -> None:
+        from ui.widgets.appliance_desks.today_exit_bons_dialog import TodayExitBonsDialog
+        dlg = TodayExitBonsDialog(parent=self, data_manager=self.data_manager)
+        dlg.exec()
 
     def _refresh_entree_badge(self) -> None:
         if not hasattr(self, "btn_entree_magasin"):

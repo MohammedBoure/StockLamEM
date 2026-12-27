@@ -394,3 +394,81 @@ def list_recent_gate_exits(db: Any, limit: int = 12) -> List[Dict[str, Any]]:
     except Exception as exc:
         logger.warning("list_recent_gate_exits error: %s", exc)
     return rows
+
+
+def list_exit_bonds_by_date(db: Any, target_date: str) -> List[Dict[str, Any]]:
+    """Return all Bons de Sortie issued on `target_date` ('YYYY-MM-DD') with item summary."""
+    ensure_gate_exit_schema(db)
+    date_str = str(target_date or "").strip()[:10]
+    if not date_str:
+        from datetime import date as _date
+
+        date_str = _date.today().isoformat()
+
+    rows: List[Dict[str, Any]] = []
+    with db.get_db_connection() as conn:
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute(
+                """
+                SELECT
+                    deb.Exit_Bond_ID,
+                    deb.Exit_Bond_Number,
+                    deb.Order_ID,
+                    deb.Security_Gate_Pass_Barcode,
+                    deb.Exit_Timestamp,
+                    deb.Exit_Status,
+                    deb.Transporter_Name,
+                    deb.Security_Officer_Verified,
+                    deb.Security_Verification_Timestamp,
+                    deb.Gate_Guard_Name,
+                    co.Order_Number,
+                    co.Delivery_Mode,
+                    COALESCE(c.Client_Name, 'زبون عابر') AS Client_Name,
+                    COALESCE(NULLIF(TRIM(u.Full_Name), ''), u.Username, '—') AS Storekeeper_Name,
+                    (
+                        SELECT COUNT(*)
+                        FROM Delivery_Exit_Serials des
+                        WHERE des.Exit_Bond_ID = deb.Exit_Bond_ID
+                    ) AS Scanned_Qty,
+                    (
+                        SELECT GROUP_CONCAT(DISTINCT pm.Product_Name SEPARATOR ' • ')
+                        FROM Delivery_Exit_Serials des
+                        LEFT JOIN Products_Master pm ON pm.Product_ID = des.Product_ID
+                        WHERE des.Exit_Bond_ID = deb.Exit_Bond_ID
+                    ) AS Items_Summary
+                FROM Delivery_Exit_Bonds deb
+                LEFT JOIN Sales_Orders_Theoretical co ON co.Order_ID = deb.Order_ID
+                LEFT JOIN Clients c ON c.Client_ID = co.Client_ID
+                LEFT JOIN Users u ON u.User_ID = deb.Storekeeper_User_ID
+                WHERE DATE(deb.Exit_Timestamp) = %s
+                ORDER BY deb.Exit_Timestamp DESC, deb.Exit_Bond_ID DESC
+                """,
+                (date_str,),
+            )
+            for r in cur.fetchall():
+                ts_raw = str(r.get("Exit_Timestamp") or "")
+                rows.append(
+                    {
+                        "exit_bond_id": int(r.get("Exit_Bond_ID") or 0),
+                        "exit_bond_number": str(r.get("Exit_Bond_Number") or ""),
+                        "order_id": int(r.get("Order_ID") or 0),
+                        "order_number": str(r.get("Order_Number") or ""),
+                        "gate_pass": str(r.get("Security_Gate_Pass_Barcode") or ""),
+                        "exit_time": ts_raw[11:19] if len(ts_raw) >= 19 else ts_raw,
+                        "exit_timestamp": ts_raw[:19],
+                        "exit_status": str(r.get("Exit_Status") or "").upper(),
+                        "delivery_mode": str(r.get("Delivery_Mode") or "").upper(),
+                        "transporter_name": str(r.get("Transporter_Name") or "").strip(),
+                        "client_name": str(r.get("Client_Name") or "زبون عابر"),
+                        "storekeeper_name": str(r.get("Storekeeper_Name") or "—"),
+                        "scanned_qty": int(r.get("Scanned_Qty") or 0),
+                        "items_summary": str(r.get("Items_Summary") or "").strip(),
+                        "gate_verified": int(r.get("Security_Officer_Verified") or 0) == 1,
+                        "gate_guard_name": str(r.get("Gate_Guard_Name") or "").strip(),
+                    }
+                )
+        finally:
+            cur.close()
+    return rows
+
