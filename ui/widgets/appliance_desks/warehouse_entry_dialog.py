@@ -176,8 +176,9 @@ class WarehouseEntryDialog(QDialog):
         split.addWidget(left)
 
         # Right: Items check & BL ref
-        right = QFrame()
-        right.setStyleSheet("QFrame { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:10px; }")
+        self._right_panel = QFrame()
+        self._right_panel.setStyleSheet("QFrame { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:10px; }")
+        right = self._right_panel
         rl = QVBoxLayout(right)
         rl.setContentsMargins(12, 10, 12, 10)
         rl.setSpacing(8)
@@ -562,6 +563,13 @@ class WarehouseEntryDialog(QDialog):
         if st_sel == "CONFIRMED":
             dt_done = str(s.get("Updated_At") or s.get("Created_At") or "")[:19]
             self.txt_bl_ref.setText(bl_existing)
+            self._right_panel.setStyleSheet(
+                "QFrame { background:#F0FDF4; border:2px solid #10B981; border-radius:10px; }"
+            )
+            self.txt_bl_ref.setStyleSheet(
+                "QLineEdit { background:#DCFCE7; color:#065F46; border:1.5px solid #10B981; "
+                "border-radius:7px; padding:0 8px; font-weight:900; font-size:13px; }"
+            )
             self.lbl_sel_info.setStyleSheet(
                 "font-size:12.5px; font-weight:900; color:#065F46; background:#DCFCE7; "
                 "border:1.5px solid #10B981; border-radius:7px; padding:6px 10px;"
@@ -582,6 +590,13 @@ class WarehouseEntryDialog(QDialog):
         elif not is_pending:
             dt_done = str(s.get("Updated_At") or s.get("Created_At") or "")[:19]
             self.txt_bl_ref.setText(bl_existing)
+            self._right_panel.setStyleSheet(
+                "QFrame { background:#F8FAFC; border:1.5px solid #94A3B8; border-radius:10px; }"
+            )
+            self.txt_bl_ref.setStyleSheet(
+                "QLineEdit { background:#F1F5F9; color:#475569; border:1px solid #CBD5E1; "
+                "border-radius:7px; padding:0 8px; font-weight:700; font-size:12.5px; }"
+            )
             self.lbl_sel_info.setStyleSheet(
                 "font-size:12.5px; font-weight:800; color:#64748B; background:#F1F5F9; "
                 "border:1px solid #CBD5E1; border-radius:7px; padding:6px 10px;"
@@ -593,6 +608,10 @@ class WarehouseEntryDialog(QDialog):
                 ctrl["chk"].setEnabled(False)
                 ctrl["spn"].setEnabled(False)
         else:
+            self._right_panel.setStyleSheet(
+                "QFrame { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:10px; }"
+            )
+            self.txt_bl_ref.setStyleSheet("")
             self.lbl_sel_info.setStyleSheet("font-size:12.5px; font-weight:800; color:#334155; border:none;")
         self.txt_bl_ref.setReadOnly(not is_pending)
         if hasattr(self, "cmb_extra_prod"):

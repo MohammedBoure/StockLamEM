@@ -1097,7 +1097,15 @@ class DispatchDeskWidget(QWidget):
             from database.warehouse_slip_manager import list_slips
             db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
             if show_be:
-                self._table_be_slips = list_slips(limit=50, only_pending=True, db=db_obj)
+                status_sel = ""
+                if self._status_filter_group.checkedButton():
+                    status_sel = str(self._status_filter_group.checkedButton().property("status_code") or "ALL")
+                self._table_be_slips = list_slips(
+                    limit=50,
+                    only_pending=(status_sel == "PENDING"),
+                    status_filter=("CONFIRMED" if status_sel == "COMPLETED" else None),
+                    db=db_obj,
+                )
         except Exception:
             self._table_be_slips = []
 
@@ -1118,7 +1126,20 @@ class DispatchDeskWidget(QWidget):
             acc_t = str(slip.get("Driver_Accepted_At") or "")[11:16]
             way_t = str(slip.get("Driver_OnWay_At") or "")[11:16]
 
-            if stage == "ON_THE_WAY":
+            be_status = str(slip.get("Status") or "PENDING").upper()
+            if be_status == "CONFIRMED":
+                done_t = str(slip.get("Updated_At") or slip.get("Created_At") or "")[11:16]
+                bl_ref_s = str(slip.get("Warehouse_BL_Ref") or "").strip()
+                row_bg_hex, row_border_hex = "#DCFCE7", "#059669"
+                fg_main = QColor("#065F46")
+                status_txt = f"✅ دخل للمخزن {done_t}" + (f" ({bl_ref_s})" if bl_ref_s else "")
+                status_fg = QColor("#065F46")
+            elif be_status == "CANCELLED":
+                row_bg_hex, row_border_hex = "#F1F5F9", "#94A3B8"
+                fg_main = QColor("#64748B")
+                status_txt = "⛔ ملغى"
+                status_fg = QColor("#64748B")
+            elif stage == "ON_THE_WAY":
                 row_bg_hex, row_border_hex = "#BAE6FD", "#0284C7"
                 fg_main = QColor("#0C4A6E")
                 status_txt = f"🚚 في الطريق للمحل ({way_t})" if way_t else "🚚 في الطريق للمحل"
