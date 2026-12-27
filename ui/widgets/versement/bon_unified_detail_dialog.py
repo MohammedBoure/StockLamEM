@@ -1323,23 +1323,64 @@ class BonUnifiedDetailDialog(QDialog):
             float(ln.get("unit_price_ttc") or 0.0) * int(ln.get("quantity") or 0)
             for ln in self._bon_lines
         )
-        from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
-        modal = AdminAuthModal(
-            data_manager=self.data_manager,
-            client_name=str(self._order_full.get("Client_Name") or ""),
-            requested_amount=new_total_ttc,
-            credit_limit=0.0,
-            prior_debt=0.0,
-            parent=self,
-            window_title="Autorisation Administrateur — Modification produits/prix",
-            header_title="Validation Administrateur Requise (Modification du Bon)",
-            amount_label="Nouveau Total TTC :",
-            confirm_text="Autoriser la modification",
-            show_credit_limit=False,
+        # Rule: Pure additions / quantity increases do NOT require Admin authorization.
+        # Removing a product, reducing quantity, lowering a price, or dropping the total DOES require Admin.
+        orig_lines = self._order_full.get("lines") or []
+        orig_qty_by_pid: Dict[int, int] = {}
+        orig_price_by_pid: Dict[int, float] = {}
+        orig_total_ttc = 0.0
+        for ol in orig_lines:
+            pid = int(ol.get("Product_ID") or ol.get("product_id") or 0)
+            q_old = int(ol.get("Quantity_Ordered") or ol.get("quantity") or 0)
+            p_old = float(ol.get("Unit_Price_TTC") or ol.get("unit_price_ttc") or 0.0)
+            if pid > 0:
+                orig_qty_by_pid[pid] = orig_qty_by_pid.get(pid, 0) + q_old
+                if pid not in orig_price_by_pid or p_old < orig_price_by_pid[pid]:
+                    orig_price_by_pid[pid] = p_old
+            orig_total_ttc += q_old * p_old
+
+        new_qty_by_pid: Dict[int, int] = {}
+        new_price_by_pid: Dict[int, float] = {}
+        for nl in self._bon_lines:
+            pid = int(nl.get("product_id") or 0)
+            q_new = int(nl.get("quantity") or 0)
+            p_new = float(nl.get("unit_price_ttc") or 0.0)
+            if pid > 0:
+                new_qty_by_pid[pid] = new_qty_by_pid.get(pid, 0) + q_new
+                if pid not in new_price_by_pid or p_new < new_price_by_pid[pid]:
+                    new_price_by_pid[pid] = p_new
+
+        has_removal = any(
+            new_qty_by_pid.get(pid, 0) < q_old
+            for pid, q_old in orig_qty_by_pid.items()
         )
-        if modal.exec() != QDialog.Accepted:
-            return
-        uid = int(getattr(modal, "admin_user_id", None) or self.current_user.get("User_ID") or 1)
+        has_price_drop = any(
+            pid in new_price_by_pid and new_price_by_pid[pid] < p_old - 0.01
+            for pid, p_old in orig_price_by_pid.items()
+        )
+        has_total_drop = new_total_ttc < orig_total_ttc - 0.01
+        needs_admin = bool(orig_lines) and (has_removal or has_price_drop or has_total_drop)
+
+        if needs_admin:
+            from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+            modal = AdminAuthModal(
+                data_manager=self.data_manager,
+                client_name=str(self._order_full.get("Client_Name") or ""),
+                requested_amount=new_total_ttc,
+                credit_limit=0.0,
+                prior_debt=0.0,
+                parent=self,
+                window_title="Autorisation Administrateur — Retrait / Réduction",
+                header_title="Validation Administrateur Requise (Retrait produit / Baisse prix)",
+                amount_label="Nouveau Total TTC :",
+                confirm_text="Autoriser la modification",
+                show_credit_limit=False,
+            )
+            if modal.exec() != QDialog.Accepted:
+                return
+            uid = int(getattr(modal, "admin_user_id", None) or self.current_user.get("User_ID") or 1)
+        else:
+            uid = int(self.current_user.get("User_ID") or 1)
 
         items_payload = [
             {
