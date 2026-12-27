@@ -2691,13 +2691,6 @@ class CaisseRecentBonsHub(QWidget):
                     )
 
             menu.addSeparator()
-            if rem > 0.01:
-                act_add_pay = menu.addAction(get_duotone_icon("kpi_wallet", 14), tr("desks.caisse.recent_bons.act_add_payment"))
-                act_add_pay.triggered.connect(lambda _=False, b=b_norm: self._add_payment_to_bon(b))
-            if surplus > 0.01:
-                act_settle_surp = menu.addAction(get_duotone_icon("wallet", 14), tr("desks.caisse.unified.act_handle_surplus"))
-                act_settle_surp.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=1))
-
             act_hub = menu.addAction(
                 get_duotone_icon("settings", 14),
                 "⚙️ مركز الإجراءات (دفع • تعديل • إرجاع • حذف)"
@@ -2705,18 +2698,12 @@ class CaisseRecentBonsHub(QWidget):
                 else "⚙️ Centre d'actions (Tout en 1)",
             )
             act_hub.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
-            menu.addSeparator()
-
-            act_manage_pay = menu.addAction(get_duotone_icon("edit", 14), tr("desks.caisse.recent_bons.act_manage_payments"))
-            act_manage_pay.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=1))
-
-            act_edit_prod = menu.addAction(get_duotone_icon("box_product", 14), tr("desks.caisse.recent_bons.act_edit_products"))
-            act_edit_prod.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
 
             # Post-payment "Monter au magasin" toggle (sends immediate sound/visual alert to downstairs warehouse)
             st_cur = str(b_norm.get("Status") or "").upper()
             if st_cur not in ("CANCELLED", "REJECTED", "COMPLETED", "DISPATCHED"):
                 already_monter = "[MONTER_MAGASIN]" in str(b_norm.get("Delivery_Notes") or "")
+                menu.addSeparator()
                 act_monter = menu.addAction(
                     get_duotone_icon("arrow_up", 14),
                     "✖ إلغاء إشعار الرفع للمحل" if already_monter else "⬆ يُطلع للمحل (إشعار المخزن السفلي)",
@@ -2724,23 +2711,6 @@ class CaisseRecentBonsHub(QWidget):
                 act_monter.triggered.connect(
                     lambda _=False, b=b_norm, en=(not already_monter): self._toggle_bring_up_to_shop(b, en)
                 )
-
-            menu.addSeparator()
-            paid_cur = float(
-                b_norm.get("Amount_Paid_So_Far")
-                if b_norm.get("Amount_Paid_So_Far") is not None
-                else (b_norm.get("Total_Paid") or 0.0)
-            )
-            if paid_cur > 0.01:
-                act_cancel_wallet = menu.addAction(
-                    get_duotone_icon("wallet", 14),
-                    "🔄 إلغاء وتحويل المبلغ لرصيد الزبون (استبدال ببون جديد)",
-                )
-                act_cancel_wallet.triggered.connect(
-                    lambda _=False, b=b_norm: self._cancel_and_transfer_to_wallet(b)
-                )
-            act_cancel = menu.addAction(get_duotone_icon("trash", 14), tr("desks.caisse.recent_bons.act_cancel_refund"))
-            act_cancel.triggered.connect(lambda _=False, b=b_norm: self._cancel_and_refund_bon(b))
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
