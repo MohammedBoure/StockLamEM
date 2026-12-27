@@ -3789,10 +3789,11 @@ class CashierDeskWidget(QWidget):
         self._target_bond_type = str(ord_item.get("Bond_Type") or "BON_C").upper()
         if hasattr(self, "chk_caisse_urgent"):
             st_up = str(ord_item.get("Status") or "").upper()
-            show_urg = st_up not in ("CANCELLED", "COMPLETED", "DISPATCHED_PENDING_COD")
+            is_deliv_sel = self._is_order_with_delivery(ord_item)
+            show_urg = is_deliv_sel and st_up not in ("CANCELLED", "COMPLETED", "DISPATCHED_PENDING_COD")
             self._syncing_urgent_chk = True
             self.chk_caisse_urgent.setVisible(show_urg)
-            self.chk_caisse_urgent.setChecked("[URGENT]" in str(ord_item.get("Delivery_Notes") or ""))
+            self.chk_caisse_urgent.setChecked(show_urg and "[URGENT]" in str(ord_item.get("Delivery_Notes") or ""))
             self._syncing_urgent_chk = False
         self._sync_transport_fee_from_order(ord_item)
         if hasattr(self, "btn_remove_bon"):
@@ -4620,6 +4621,8 @@ class CashierDeskWidget(QWidget):
         was_exact = prev_due > 0.01 and abs(prev_cash - prev_due) <= 0.01
         ord_item = self._selected_order or {}
         is_deliv = self._is_order_with_delivery(ord_item)
+        if hasattr(self, "transport_fee_strip"):
+            self.transport_fee_strip.setVisible(bool(is_deliv))
         val = max(0, int(amount or 0)) if is_deliv else 0
         self._transport_fee_da = val
         if hasattr(self, "_transport_fee_btns"):
@@ -4647,8 +4650,7 @@ class CashierDeskWidget(QWidget):
                 self.lbl_transport_total.setText("توصيل بدون مبلغ (0 DA)")
                 self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:800; color:#64748B;")
             else:
-                self.lbl_transport_total.setText("بدون توصيل (أخذ من المحل)")
-                self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:800; color:#64748B;")
+                self.lbl_transport_total.setText("")
         else:
             ord_tot = float(ord_item.get("Total_Amount_TTC") or 0.0)
             if ord_tot > 0:
