@@ -88,9 +88,14 @@ def compute_bon_stages(bon: Dict[str, Any]) -> Tuple[List[Dict[str, str]], bool]
     }
 
     # 4. Delivery / Closure stage
+    d_notes_str = str(bon.get("Delivery_Notes") or "")
+    is_deliv_tag = "[DÉLIVRÉ]" in d_notes_str or ord_status == "DELIVERED"
+    is_ret_shop_tag = "[RETOUR_MAGASIN]" in d_notes_str and not is_deliv_tag
     if is_with_delivery:
-        if ord_status == "DELIVERED":
-            s4_state, s4_sub = "done", (f"مُسلّم ✓" if ar else "Livré ✓")
+        if is_deliv_tag:
+            s4_state, s4_sub = "done", ("مُسلّم ✓" if ar else "Livré ✓")
+        elif is_ret_shop_tag:
+            s4_state, s4_sub = "warn", ("↩ عاد للمحل" if ar else "↩ Retour magasin")
         elif stock_state == "DISPATCHED":
             s4_state = "active"
             s4_sub = t_name if t_name else ("في انتظار سائق" if ar else "Attente livreur")

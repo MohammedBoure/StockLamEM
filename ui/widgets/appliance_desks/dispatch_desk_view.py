@@ -1572,36 +1572,38 @@ class DispatchDeskWidget(QWidget):
                 if is_comp:
                     already_deliv = self._is_delivery_delivered(order)
                     deliv_trace = self._delivered_trace_line(order)
-                    btn_deliv_done = QPushButton("تم التسليم" if already_deliv else "تأكيد الوصول")
-                    btn_deliv_done.setObjectName("BtnDispatchDelivered")
-                    btn_deliv_done.setIcon(
-                        qta.icon("fa5s.check-double", color="#FFFFFF" if already_deliv else "#047857")
-                    )
-                    btn_deliv_done.setIconSize(QSize(13, 13))
-                    btn_deliv_done.setFixedHeight(32)
-                    btn_deliv_done.setToolTip(deliv_trace or tr("desks.dispatch.delivered_manual_hint"))
-                    if already_deliv:
-                        btn_deliv_done.setEnabled(False)
-                        btn_deliv_done.setCursor(Qt.ArrowCursor)
-                        btn_deliv_done.setStyleSheet(
-                            "QPushButton#BtnDispatchDelivered { background:#059669; color:#FFFFFF; "
-                            "border:1px solid #047857; border-radius:6px; padding:0 10px; font-size:11px; font-weight:800; }"
-                            "QPushButton#BtnDispatchDelivered:disabled { background:#059669; color:#FFFFFF; "
-                            "border:1px solid #047857; }"
+                    is_returned_shop = self._is_returned_to_shop(order)
+                    if already_deliv or not is_returned_shop:
+                        btn_deliv_done = QPushButton("تم التسليم" if already_deliv else "تأكيد الوصول")
+                        btn_deliv_done.setObjectName("BtnDispatchDelivered")
+                        btn_deliv_done.setIcon(
+                            qta.icon("fa5s.check-double", color="#FFFFFF" if already_deliv else "#047857")
                         )
-                    else:
-                        btn_deliv_done.setCursor(Qt.PointingHandCursor)
-                        btn_deliv_done.setStyleSheet(
-                            "QPushButton#BtnDispatchDelivered { background:#ECFDF5; color:#047857; "
-                            "border:1px solid #6EE7B7; border-radius:6px; padding:0 10px; font-size:11px; font-weight:700; }"
-                            "QPushButton#BtnDispatchDelivered:hover { background:#D1FAE5; border-color:#059669; }"
-                        )
-                        btn_deliv_done.clicked.connect(
-                            lambda _=False, o=order, comp=is_comp: self._mark_delivery_delivered(o, is_completed=comp)
-                        )
-                    cell_lay.addWidget(btn_deliv_done)
+                        btn_deliv_done.setIconSize(QSize(13, 13))
+                        btn_deliv_done.setFixedHeight(32)
+                        btn_deliv_done.setToolTip(deliv_trace or tr("desks.dispatch.delivered_manual_hint"))
+                        if already_deliv:
+                            btn_deliv_done.setEnabled(False)
+                            btn_deliv_done.setCursor(Qt.ArrowCursor)
+                            btn_deliv_done.setStyleSheet(
+                                "QPushButton#BtnDispatchDelivered { background:#059669; color:#FFFFFF; "
+                                "border:1px solid #047857; border-radius:6px; padding:0 10px; font-size:11px; font-weight:800; }"
+                                "QPushButton#BtnDispatchDelivered:disabled { background:#059669; color:#FFFFFF; "
+                                "border:1px solid #047857; }"
+                            )
+                        else:
+                            btn_deliv_done.setCursor(Qt.PointingHandCursor)
+                            btn_deliv_done.setStyleSheet(
+                                "QPushButton#BtnDispatchDelivered { background:#ECFDF5; color:#047857; "
+                                "border:1px solid #6EE7B7; border-radius:6px; padding:0 10px; font-size:11px; font-weight:700; }"
+                                "QPushButton#BtnDispatchDelivered:hover { background:#D1FAE5; border-color:#059669; }"
+                            )
+                            btn_deliv_done.clicked.connect(
+                                lambda _=False, o=order, comp=is_comp: self._mark_delivery_delivered(o, is_completed=comp)
+                            )
+                        cell_lay.addWidget(btn_deliv_done)
 
-                    if not already_deliv and d_mode == "WITH_DELIVERY" and not self._is_returned_to_shop(order):
+                    if not already_deliv and d_mode == "WITH_DELIVERY" and not is_returned_shop:
                         btn_ret_shop = QPushButton("↩ عاد للمحل")
                         btn_ret_shop.setObjectName("BtnDispatchReturnShop")
                         btn_ret_shop.setFixedHeight(32)
@@ -1887,6 +1889,14 @@ class DispatchDeskWidget(QWidget):
                 tr("desks.dispatch.delivered_not_dispatched_err"),
             )
             return
+        if self._is_returned_to_shop(order):
+            QMessageBox.warning(
+                self,
+                "↩ البون عاد إلى المحل",
+                "لا يمكن تأكيد الوصول لبون مسجّل بأنه عاد إلى المحل.\n"
+                "أعد برمجة التوصيل أولاً ليخرج من جديد.",
+            )
+            return
         self._last_interacted_order_id = int(order_id)
 
         dlg = RescheduleDeliveryDialog(
@@ -2051,6 +2061,13 @@ class DispatchDeskWidget(QWidget):
         oid = int(order.get("Order_ID") or 0)
         ord_no = str(order.get("Order_Number") or f"#{oid}")
         if not oid or not self.data_manager or not hasattr(self.data_manager, "db"):
+            return
+        if self._is_delivered_order(order):
+            QMessageBox.warning(
+                self,
+                "✅ تم التسليم مسبقاً",
+                "لا يمكن تسجيل عودة بون تم تأكيد تسليمه للزبون.",
+            )
             return
 
         reasons = [
