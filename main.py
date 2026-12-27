@@ -364,6 +364,18 @@ def main():
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    # Disable Qt/Windows fade & slide animations that cause flashing boxes on menus/dialogs under Fusion/DWM
+    for _eff in (
+        Qt.UI_AnimateMenu,
+        Qt.UI_FadeMenu,
+        Qt.UI_AnimateCombo,
+        Qt.UI_AnimateTooltip,
+        Qt.UI_FadeTooltip,
+    ):
+        try:
+            app.setEffectEnabled(_eff, False)
+        except Exception:
+            pass
     from ui.theme_tokens import install_clean_tooltip_filter, install_dialog_screen_fit_filter
     install_dialog_screen_fit_filter(app)
     install_clean_tooltip_filter(app)
