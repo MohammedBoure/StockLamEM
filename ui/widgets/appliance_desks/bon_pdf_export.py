@@ -435,6 +435,35 @@ def export_order_bon_to_pdf(
         pad = metrics["cell_pad"]
         elements: List[Any] = []
 
+        # Big unmistakable copy banner for delivery orders (PL & PC+L)
+        if bond_type == "BON_LIVRAISON" or (bond_type == "BON_C" and d_mode == "WITH_DELIVERY"):
+            from reportlab.lib.styles import ParagraphStyle
+            _copy_lbl_style = ParagraphStyle(
+                "CopyBannerTitle",
+                parent=styles["tbl_header_center"],
+                fontSize=15.5,
+                leading=20,
+                textColor=colors.white,
+                alignment=1,
+            )
+            _shop_banner_txt = (
+                "نسخة خاصة بالمحل والمخزن — EXEMPLAIRE MAGASIN"
+                if doc_lang == "ar"
+                else "EXEMPLAIRE MAGASIN — نسخة خاصة بالمحل والمخزن"
+            )
+            _shop_banner = Table(
+                [[make_paragraph(_shop_banner_txt, _copy_lbl_style, max_width_pt=metrics["avail_w"] - 16, bold=True)]],
+                colWidths=[metrics["avail_w"]],
+            )
+            _shop_banner.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#1D4ED8")),
+                ("BOX", (0, 0), (-1, -1), 1.5, colors.HexColor("#1E3A8A")),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+            ]))
+            elements.append(_shop_banner)
+            elements.append(Spacer(1, metrics["spacer_sm"]))
+
         bc_val = sanitize_barcode_value(order_num) or f"BON-{order_id or 0}"
         elements.append(
             build_document_header(
@@ -833,21 +862,41 @@ def export_order_bon_to_pdf(
                 if doc_lang == "ar"
                 else "Reçu Client — Avec Livraison"
             )
+            _rc_banner_txt = (
+                "نسخة خاصة بالزبون — EXEMPLAIRE CLIENT"
+                if doc_lang == "ar"
+                else "EXEMPLAIRE CLIENT — نسخة خاصة بالزبون"
+            )
             _rc_warn = (
                 "⚠ وصل إثبات دفع وطلب فقط — لا يُخوّل إخراج السلعة من المخزن (بدون باركود خروج)"
                 if doc_lang == "ar"
                 else "⚠ Justificatif de paiement uniquement — N'autorise pas la sortie du magasin (sans code-barres)"
             )
+            from reportlab.lib.styles import ParagraphStyle as _PS
+            _client_banner_style = _PS(
+                "ClientCopyBannerTitle",
+                parent=styles["tbl_header_center"],
+                fontSize=15.5,
+                leading=20,
+                textColor=colors.white,
+                alignment=1,
+            )
             _warn_tbl = Table(
-                [[make_paragraph(_rc_warn, styles["tbl_header_center"], max_width_pt=metrics["avail_w"] - 16, bold=True)]],
+                [
+                    [make_paragraph(_rc_banner_txt, _client_banner_style, max_width_pt=metrics["avail_w"] - 16, bold=True)],
+                    [make_paragraph(_rc_warn, styles["tbl_cell_center"], max_width_pt=metrics["avail_w"] - 16, bold=True)],
+                ],
                 colWidths=[metrics["avail_w"]],
             )
             _warn_tbl.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FEE2E2")),
-                ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#991B1B")),
-                ("BOX", (0, 0), (-1, -1), 1.2, colors.HexColor("#DC2626")),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#B91C1C")),
+                ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#FEE2E2")),
+                ("TEXTCOLOR", (0, 1), (-1, 1), colors.HexColor("#991B1B")),
+                ("BOX", (0, 0), (-1, -1), 1.5, colors.HexColor("#991B1B")),
+                ("TOPPADDING", (0, 0), (-1, 0), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
+                ("TOPPADDING", (0, 1), (-1, 1), 5),
+                ("BOTTOMPADDING", (0, 1), (-1, 1), 5),
             ]))
             elements.append(_warn_tbl)
             elements.append(Spacer(1, metrics["spacer_sm"]))
