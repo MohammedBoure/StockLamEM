@@ -1062,6 +1062,64 @@ def export_exit_bon_to_pdf(
         sig_tbl.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 1), (-1, 1), 16)]))
         elements.append(sig_tbl)
 
+        # Tear-off Gatekeeper Stub (`قسيمة خروج للباب / Souche Porte`) kept at the door & scanned once via `/gate`
+        try:
+            stub_code = sanitize_barcode_value(gate_pass or exit_num) or bc_exit
+            stub_qty = len(scanned_lines) if scanned_lines else sum(
+                int(ln.get("Quantity_Ordered") or ln.get("quantity") or 1) for ln in raw_lines
+            )
+            stub_title = (
+                "✂ قسيمة خروج للباب — تبقى عند الحارس وتُمسح مرة واحدة فقط (/gate)"
+                if doc_lang == "ar"
+                else "✂ Souche Porte — À conserver par le gardien et scanner 1 seule fois (/gate)"
+            )
+            stub_bc = make_barcode_block(
+                stub_code,
+                width_pt=min(150.0, metrics["avail_w"] * 0.34),
+                height_pt=28.0,
+                show_text=True,
+                font_size=7.0,
+            )
+            stub_meta = (
+                f"البون: {exit_num}   |   الطلب: {order_num}   |   العدد: {stub_qty}\n"
+                f"الزبون: {client_name}\n"
+                f"تأكيد الحارس: __________________   الساعة: ______"
+                if doc_lang == "ar"
+                else f"Bon: {exit_num}   |   Cmd: {order_num}   |   Qté: {stub_qty}\n"
+                     f"Client: {client_name}\n"
+                     f"Visa Gardien: __________________   Heure: ______"
+            )
+            cut_lbl = "— — — — — — — — — — خط القص للباب / Découpe Porte — — — — — — — — — —"
+            elements.append(Spacer(1, 14))
+            elements.append(make_paragraph(cut_lbl, styles["tbl_cell_center"]))
+            elements.append(Spacer(1, 5))
+            stub_w_ltr = scale_widths([11.6, 6.2], metrics["avail_w"])
+            stub_info_col = [
+                make_paragraph(stub_title, styles["body"], max_width_pt=stub_w_ltr[0] - 12, bold=True),
+                Spacer(1, 3),
+                make_paragraph(stub_meta, styles["body"], max_width_pt=stub_w_ltr[0] - 12),
+            ]
+            stub_row = rtl_row([stub_info_col, stub_bc], doc_lang)
+            stub_tbl = Table([stub_row], colWidths=rtl_widths(stub_w_ltr, doc_lang))
+            stub_tbl.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+                        ("BOX", (0, 0), (-1, -1), 1.0, accent),
+                        ("LINEBEFORE" if doc_lang == "ar" else "LINEAFTER", (0, 0), (0, -1), 0.6, border_gray),
+                        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                        ("ALIGN", (1 if doc_lang != "ar" else 0, 0), (1 if doc_lang != "ar" else 0, -1), "CENTER"),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                        ("TOPPADDING", (0, 0), (-1, -1), 7),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                    ]
+                )
+            )
+            elements.append(stub_tbl)
+        except Exception as stub_err:
+            logger.warning("Could not append Souche Porte stub: %s", stub_err)
+
         # Append Page 2+: 2-copy cut-ready A4 pickup voucher(s) directly inside the SAME PDF
         # for external sources (محل جيجل كنيوة / مخزن بوشرقة) so ONE click opens & prints BOTH!
         ext_groups: Dict[str, List[Dict[str, Any]]] = {}
