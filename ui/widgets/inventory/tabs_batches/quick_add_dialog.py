@@ -300,7 +300,24 @@ class QuickAddDialog(QDialog):
         lay_achat.addWidget(self.chk_tva, 1, 2)
         lay_achat.addWidget(self.lbl_item_ttc, 1, 3, alignment=Qt.AlignRight)
 
+        self.btn_price_history = QPushButton("📜 تاريخ أسعار الشراء")
+        self.btn_price_history.setCursor(Qt.PointingHandCursor)
+        self.btn_price_history.setFixedHeight(30)
+        self.btn_price_history.setStyleSheet(
+            "QPushButton { background-color: #EFF6FF; color: #1D4ED8; "
+            "border: 1.5px solid #BFDBFE; border-radius: 6px; padding: 0 12px; "
+            "font-size: 11.5px; font-weight: 700; }"
+            "QPushButton:hover { background-color: #DBEAFE; }"
+        )
+        self.btn_price_history.clicked.connect(self._show_purchase_price_history)
+        lay_achat.addWidget(self.btn_price_history, 2, 0, 1, 4, alignment=Qt.AlignLeft)
+
         body_layout.addWidget(self.grp_achat)
+
+        # Allow Admins and Magasinier to view purchase cost and use quick margin presets
+        self._is_admin = self._check_is_admin()
+        if not self._is_admin:
+            self.grp_achat.setVisible(False)
 
         # ---------------------------------------------------------
         # Selling Prices Group
@@ -344,6 +361,32 @@ class QuickAddDialog(QDialog):
 
         lay_vente.addWidget(self.chk_sell_tva, 2, 0, 1, 2)
         lay_vente.addWidget(self.lbl_sell_ttc, 2, 2, 1, 2, alignment=Qt.AlignRight)
+
+        # 4 quick margin preset buttons (Admin-only, hidden when purchase cost is restricted)
+        self.margin_presets_widget = QWidget(self.grp_vente)
+        lay_margins = QHBoxLayout(self.margin_presets_widget)
+        lay_margins.setContentsMargins(0, 6, 0, 0)
+        lay_margins.setSpacing(8)
+        self._lbl_margin_hint = QLabel("اختيار سريع لسعر البيع 1:")
+        self._lbl_margin_hint.setStyleSheet("color: #475569; font-weight: 700; font-size: 12px;")
+        lay_margins.addWidget(self._lbl_margin_hint)
+        self._margin_buttons = []
+        for pct in (5, 10, 15, 20):
+            btn = QPushButton(f"+{pct}%")
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setFixedHeight(32)
+            btn.setStyleSheet(
+                "QPushButton { background-color: #F0FDFA; color: #0F766E; "
+                "border: 1.5px solid #99F6E4; border-radius: 6px; padding: 0 10px; "
+                "font-size: 12px; font-weight: 800; }"
+                "QPushButton:hover { background-color: #CCFBF1; border-color: #14B8A6; }"
+            )
+            btn.clicked.connect(lambda _=False, p=pct: self._apply_margin_preset(p))
+            lay_margins.addWidget(btn)
+            self._margin_buttons.append((pct, btn))
+        lay_margins.addStretch()
+        self.margin_presets_widget.setVisible(self._is_admin)
+        lay_vente.addWidget(self.margin_presets_widget, 3, 0, 1, 4)
 
         body_layout.addWidget(self.grp_vente)
 
@@ -518,6 +561,26 @@ class QuickAddDialog(QDialog):
 
         self.inp_sell_price.setValue(float(p.get('Default_Selling_Price_HT', 0)))
 
+        # Suggest the last known non-zero purchase price for this product so it's never left at 0 by mistake
+        try:
+            pid = int(p.get('Product_ID') or 0)
+            if pid > 0 and self.inp_price.value() <= 0 and hasattr(self.manager, "db"):
+                db_obj = getattr(self.manager, "db", None)
+                if db_obj and hasattr(db_obj, "get_db_connection"):
+                    with db_obj.get_db_connection() as conn:
+                        cur = conn.cursor()
+                        cur.execute(
+                            "SELECT Unit_Price_Received FROM Inventory_Batches "
+                            "WHERE Product_ID = %s AND Unit_Price_Received > 0 "
+                            "ORDER BY Batch_ID DESC LIMIT 1",
+                            (pid,),
+                        )
+                        row = cur.fetchone()
+                        if row and row[0] is not None and float(row[0]) > 0:
+                            self.inp_price.setValue(float(row[0]))
+        except Exception:
+            pass
+
         self.calculate_live_item_ttc()
         self.calculate_live_sell_ttc()
 
@@ -556,6 +619,181 @@ class QuickAddDialog(QDialog):
         total = ttc * qty
 
         self.lbl_item_ttc.setText(tr("inventory.batches.quick_add.total_ttc_fmt", total=format_money(total)))
+        self._refresh_margin_buttons()
+
+    def _check_is_admin(self) -> bool:
+        for obj in (self.manager, getattr(self.manager, "db", None), self.parent()):
+            if obj is None:
+                continue
+            cu = getattr(obj, "current_user", None)
+            if isinstance(cu, dict):
+                role = str(cu.get("Role") or "").strip().lower()
+                if role:
+                    return role in (
+                        "admin",
+                        "superadmin",
+                        "administrator",
+                        "manager",
+                        "magasinier",
+                        "storekeeper",
+                        "stock",
+                    )
+        # Default safe: allow only if no user context is attached (standalone tool)
+        return True
+
+    def _get_effective_unit_cost(self) -> float:
+        ht = float(self.inp_price.value() or 0.0)
+        remise = float(self.inp_remise.value() or 0.0)
+        if self.cb_remise_type.currentText() == '%':
+            ht = ht * (1.0 - remise / 100.0)
+        else:
+            ht = ht - remise
+        if ht < 0:
+            ht = 0.0
+        tva = 1.19 if self.chk_tva.isChecked() else 1.0
+        return ht * tva
+
+    @staticmethod
+    def _round_nice_da(value: float) -> float:
+        if value <= 0:
+            return 0.0
+        step = 100.0 if value >= 1000.0 else 10.0
+        return float(round(value / step) * step)
+
+    def _refresh_margin_buttons(self) -> None:
+        if not hasattr(self, "_margin_buttons"):
+            return
+        cost = self._get_effective_unit_cost()
+        for pct, btn in self._margin_buttons:
+            if cost > 0:
+                suggested = self._round_nice_da(cost * (1.0 + pct / 100.0))
+                btn.setText(f"+{pct}%  •  {format_money(suggested)} DA")
+                btn.setEnabled(True)
+            else:
+                btn.setText(f"+{pct}%")
+                btn.setEnabled(False)
+
+    def _apply_margin_preset(self, pct: int) -> None:
+        cost = self._get_effective_unit_cost()
+        if cost <= 0:
+            return
+        suggested = self._round_nice_da(cost * (1.0 + pct / 100.0))
+        self.inp_sell_price.setValue(suggested)
+        self.calculate_live_sell_ttc()
+
+    def _show_purchase_price_history(self) -> None:
+        p = self.cb_product.currentData()
+        if not p:
+            QMessageBox.information(self, "تاريخ أسعار الشراء", "اختر منتجاً أولاً لعرض سجل أسعار شرائه.")
+            return
+        pid = int(p.get("Product_ID") or 0)
+        pname = str(p.get("Product_Name") or f"#{pid}")
+        db_obj = getattr(self.manager, "db", None)
+        if not db_obj or not hasattr(db_obj, "get_db_connection"):
+            return
+
+        rows = []
+        try:
+            with db_obj.get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                cur.execute(
+                    """
+                    SELECT b.Batch_ID, b.Created_At, b.Quantity_Initial, b.Quantity_Current,
+                           COALESCE(b.Unit_Price_Received, 0) AS Unit_Price,
+                           COALESCE(b.BL_Number, '') AS BL_Number,
+                           COALESCE(s.Supplier_Name, '—') AS Supplier_Name
+                    FROM Inventory_Batches b
+                    LEFT JOIN Suppliers s ON b.Supplier_ID = s.Supplier_ID
+                    WHERE b.Product_ID = %s
+                    ORDER BY b.Batch_ID ASC
+                    """,
+                    (pid,),
+                )
+                rows = cur.fetchall() or []
+        except Exception as err:
+            QMessageBox.warning(self, "خطأ", f"تعذر تحميل سجل أسعار الشراء: {err}")
+            return
+
+        if not rows:
+            QMessageBox.information(self, "تاريخ أسعار الشراء", f"لا توجد دفعات شراء مسجّلة للمنتج:\n{pname}")
+            return
+
+        from PySide6.QtWidgets import QHeaderView, QTableWidget, QTableWidgetItem
+
+        # Compute price delta compared to previous batch (chronological order)
+        enriched = []
+        prev_price = None
+        valid_prices = []
+        for r in rows:
+            pr = float(r.get("Unit_Price") or 0.0)
+            delta = (pr - prev_price) if (prev_price is not None and pr > 0 and prev_price > 0) else None
+            if pr > 0:
+                prev_price = pr
+                valid_prices.append(pr)
+            enriched.append((r, pr, delta))
+        enriched.reverse()  # Show newest first
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"📜 تاريخ أسعار الشراء — {pname}")
+        dlg.setLayoutDirection(Qt.RightToLeft)
+        dlg.resize(780, 440)
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(10)
+
+        lbl_head = QLabel(f"<b>{pname}</b> — ({len(enriched)} دفعة)")
+        lbl_head.setStyleSheet("font-size: 14px; color: #0F172A;")
+        lay.addWidget(lbl_head)
+
+        tbl = QTableWidget(len(enriched), 6)
+        tbl.setHorizontalHeaderLabels(["التاريخ", "المورّد", "BL / مرجع", "الكمية (دخول/متبقي)", "سعر الشراء", "الفرق"])
+        tbl.setEditTriggers(QTableWidget.NoEditTriggers)
+        tbl.setSelectionBehavior(QTableWidget.SelectRows)
+        tbl.verticalHeader().setVisible(False)
+        tbl.setAlternatingRowColors(True)
+        hdr = tbl.horizontalHeader()
+        for col_i in range(6):
+            hdr.setSectionResizeMode(col_i, QHeaderView.Stretch if col_i == 1 else QHeaderView.ResizeToContents)
+
+        for i, (r, pr, delta) in enumerate(enriched):
+            tbl.setItem(i, 0, QTableWidgetItem(str(r.get("Created_At") or "")[:16]))
+            tbl.setItem(i, 1, QTableWidgetItem(str(r.get("Supplier_Name") or "—")))
+            tbl.setItem(i, 2, QTableWidgetItem(str(r.get("BL_Number") or "—")))
+            q_init = r.get("Quantity_Initial") or 0
+            q_cur = r.get("Quantity_Current") or 0
+            it_q = QTableWidgetItem(f"{q_init} / {q_cur}")
+            it_q.setTextAlignment(Qt.AlignCenter)
+            tbl.setItem(i, 3, it_q)
+            it_p = QTableWidgetItem(f"{format_money(pr)} DA" if pr > 0 else "0 DA (مجاني)")
+            it_p.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            tbl.setItem(i, 4, it_p)
+            if delta is None or abs(delta) < 0.01:
+                it_d = QTableWidgetItem("—")
+            elif delta > 0:
+                it_d = QTableWidgetItem(f"+{format_money(delta)} DA ↑")
+                it_d.setForeground(Qt.red)
+            else:
+                it_d = QTableWidgetItem(f"-{format_money(abs(delta))} DA ↓")
+                it_d.setForeground(Qt.darkGreen)
+            it_d.setTextAlignment(Qt.AlignCenter)
+            tbl.setItem(i, 5, it_d)
+
+        lay.addWidget(tbl, 1)
+
+        if valid_prices:
+            lbl_sum = QLabel(
+                f"أقل سعر: <b>{format_money(min(valid_prices))} DA</b>  |  "
+                f"آخر سعر: <b>{format_money(valid_prices[-1])} DA</b>  |  "
+                f"أعلى سعر: <b>{format_money(max(valid_prices))} DA</b>"
+            )
+            lbl_sum.setStyleSheet("font-size: 12.5px; color: #334155; padding: 6px; background: #F1F5F9; border-radius: 6px;")
+            lay.addWidget(lbl_sum)
+
+        btn_ok = QPushButton("إغلاق")
+        btn_ok.setFixedHeight(32)
+        btn_ok.clicked.connect(dlg.accept)
+        lay.addWidget(btn_ok, alignment=Qt.AlignLeft)
+        dlg.exec()
 
     def calculate_live_sell_ttc(self):
         ht = self.inp_sell_price.value()
@@ -587,7 +825,7 @@ class QuickAddDialog(QDialog):
             self.inp_qty.setFocus()
             return
 
-        if buy_price <= 0:
+        if self._is_admin and buy_price <= 0:
             QMessageBox.warning(self, tr("inventory.batches.quick_add.incomplete_title"), tr("inventory.batches.quick_add.val_buy_price"))
             self.inp_price.setFocus()
             return

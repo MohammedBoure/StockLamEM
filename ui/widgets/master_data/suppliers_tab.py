@@ -138,15 +138,19 @@ class SuppliersTab(QWidget):
             self.suppliers_table.setSortingEnabled(False)
             
             suppliers = self.supplier_manager.get_all_suppliers()
-            search_term = self.search_input.text().lower()
-            
+            search_term = self.search_input.text().strip()
+            from database.name_search_utils import matches_bilingual_query
+
             self.suppliers_table.setRowCount(0)
             for row_idx, supplier in enumerate(suppliers):
-                # فلترة البحث
-                match_text = (str(supplier.get('Supplier_Name', '')) + 
-                              str(supplier.get('Email', '')) + 
-                              str(supplier.get('City', ''))).lower()
-                if search_term and search_term not in match_text:
+                # فلترة البحث (عربي ⇄ فرنسي)
+                if search_term and not matches_bilingual_query(
+                    search_term,
+                    supplier.get('Supplier_Name', ''),
+                    supplier.get('Email', ''),
+                    supplier.get('City', ''),
+                    supplier.get('Phone', ''),
+                ):
                     continue
 
                 row = self.suppliers_table.rowCount()

@@ -197,7 +197,14 @@ def list_routes_for_driver(db: Any, driver_phone: str = "") -> Dict[str, Any]:
             base["stops"] = stops
             my_routes.append(base)
 
-    return {"success": True, "open_routes": open_routes, "my_routes": my_routes}
+    wh_slips = []
+    try:
+        from database.warehouse_slip_manager import list_slips_for_approved_driver
+        wh_slips = list_slips_for_approved_driver(driver_phone, db=db)
+    except Exception:
+        wh_slips = []
+
+    return {"success": True, "open_routes": open_routes, "my_routes": my_routes, "warehouse_slips": wh_slips}
 
 
 def claim_route_atomic(db: Any, route_id: int, driver_name: str, driver_phone: str) -> Dict[str, Any]:
@@ -600,6 +607,11 @@ DRIVER_PORTAL_HTML = r"""<!doctype html>
       </div>
     </div>
 
+    <div id="whSlipsWrap" style="display:none;">
+      <h2>🛡️ مهام سحب من المخزن (للمعتمدين فقط)</h2>
+      <div id="whSlips"></div>
+    </div>
+
     <h2>✅ جولاتي المحجوزة</h2>
     <div id="myRoutes"></div>
 
@@ -668,11 +680,54 @@ async function loadRoutes(){
       return;
     }
     const data = await res.json();
+    renderSlips(data.warehouse_slips || []);
     renderMy(data.my_routes || []);
     renderOpen(data.open_routes || []);
   }catch(e){
     console.warn(e);
   }
+}
+
+function renderSlips(list){
+  const wrap = document.getElementById('whSlipsWrap');
+  const el = document.getElementById('whSlips');
+  if(!wrap || !el) return;
+  if(!list.length){ wrap.style.display='none'; el.innerHTML=''; return; }
+  wrap.style.display='block';
+  el.innerHTML = list.map(s => {
+    const urg = s.is_urgent ? `<span class="badge" style="background:#FEE2E2;color:#B91C1C;">🚨 مستعجل ${s.driver_fee_da} DA</span>` : '';
+    const itemsHtml = (s.items||[]).map(it => `• <b>${it.name}</b> ×${it.qty}`).join('<br/>');
+    const st = (s.driver_stage||'WAITING').toUpperCase();
+    let actHtml = '';
+    let border = '#10B981';
+    if(st === 'WAITING'){
+      actHtml = `<button class="btn-primary" style="margin-top:8px;background:#0F766E;" onclick="slipAction(${s.slip_id},'accept')">✅ قبول المهمة والانطلاق للمخزن</button>`;
+    } else if(st === 'ACCEPTED'){
+      border = '#D97706';
+      actHtml = `<div style="margin-top:6px;font-weight:800;color:#92400E;">🟡 مقبولة باسمك — متّجه للمخزن</div>
+                 <button class="btn-primary" style="margin-top:6px;background:#0284C7;" onclick="slipAction(${s.slip_id},'onway')">🚚 استلمت السلعة — جاي في الطريق للمحل</button>`;
+    } else if(st === 'ON_THE_WAY'){
+      border = '#0284C7';
+      actHtml = `<div style="margin-top:6px;font-weight:800;color:#0369A1;">🚚 في الطريق إلى محل الطاهير — سلّم السلعة + البون الورقي (N° BL)</div>`;
+    }
+    const otpHtml = s.pickup_otp ? `<div style="margin-top:6px;background:#F0FDFA;border:1.5px solid #5EEAD4;border-radius:8px;padding:6px 10px;text-align:center;font-weight:900;color:#0F766E;font-size:15px;">🔑 رمز التسليم: <span dir="ltr" style="letter-spacing:3px;">${s.pickup_otp}</span></div>` : '';
+    return `
+      <div class="card" style="border:2px solid ${border};">
+        <div class="row"><b>📥 ${s.slip_ref} — ${s.source_name}</b>${urg}</div>
+        <div class="meta">📍 ${s.source_address||''}</div>
+        <div class="stop">${itemsHtml}</div>
+        ${otpHtml}
+        ${s.notes ? `<div class="meta" style="margin-top:6px;">📝 ${s.notes}</div>` : ''}
+        ${actHtml}
+      </div>`;
+  }).join('');
+}
+
+async function slipAction(id, act){
+  const res = await fetch('/api/driver/slips/' + id + '/' + act, { method:'POST' });
+  const data = await res.json();
+  toast(data.success ? (act==='accept' ? 'تم قبول المهمة ✓' : 'تم تحديث الحالة: جاي في الطريق 🚚') : (data.message||'خطأ'));
+  loadRoutes();
 }
 
 function stopCheckKey(routeId, idx){ return `stocklam_stop_${routeId}_${idx}`; }

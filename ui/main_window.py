@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt, QSize, QFile, QTextStream, QPropertyAnimation, QE
 from PySide6.QtGui import QPixmap, QIcon
 import qtawesome as qta
 import json
-from .icons import get_duotone_icon
+from .icons import get_colored_tile_icon, get_duotone_icon
 
 from .widgets.master_data.suppliers_tab import SuppliersTab
 from .widgets.master_data.products_tab import ProductsTab
@@ -187,6 +187,20 @@ class MainWindow(QMainWindow):
 
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
+        QTimer.singleShot(900, self._prewarm_bureaux_if_allowed)
+
+    def _prewarm_bureaux_if_allowed(self):
+        """Silently pre-build Bureaux (Order/Caisse/Dispatch) after startup so first click is instant."""
+        try:
+            if getattr(self, "connection_error", None) or getattr(self, "data_manager", None) is None:
+                return
+            if 14 in self.loaded_pages:
+                return
+            if not self.has_navigation_permission("nav_appliance_workflow"):
+                return
+            self._load_page(14)
+        except Exception as exc:
+            logging.debug(f"Bureaux prewarm skipped: {exc}")
 
     def _setup_backup_status_pill(self):
         """Compact always-visible backup health indicator in the bottom status bar."""
@@ -442,13 +456,31 @@ class MainWindow(QMainWindow):
         nav_layout.setContentsMargins(0, 2, 0, 2)
         nav_layout.setSpacing(3)
 
+        # Modern SaaS colored-tile icon palette (rounded badge + crisp white glyph)
+        _nav_tile_colors = {
+            0: "#2563EB",   # Dashboard — Royal Blue
+            1: "#4F46E5",   # Master Data — Indigo
+            16: "#0891B2",  # Clients — Cyan
+            2: "#D97706",   # Procurement — Amber
+            3: "#0284C7",   # Stock / Inventory — Sky Blue (requested!)
+            14: "#0F766E",  # Bureaux — Brand Teal
+            17: "#059669",  # Bons — Emerald
+            19: "#7C3AED",  # Trésorerie — Violet
+            20: "#EA580C",  # Décharges — Orange
+            15: "#E11D48",  # SAV — Rose
+            7: "#475569",   # History — Slate
+            5: "#9333EA",   # Users — Purple
+            4: "#334155",   # Settings — Deep Slate
+        }
+
         for btn_id, text, icon_key in buttons_info:
-            icon = get_duotone_icon(icon_key, size=64)
+            tile_bg = _nav_tile_colors.get(btn_id, "#0F766E")
+            icon = get_colored_tile_icon(icon_key, bg_hex=tile_bg, size=64, fg_hex="#FFFFFF")
             btn = QPushButton(text)
             btn.setIcon(icon)
-            btn.setIconSize(QSize(21, 21))
+            btn.setIconSize(QSize(26, 26))
             btn.setCheckable(True)
-            btn.setMinimumHeight(40)
+            btn.setMinimumHeight(42)
             btn.setProperty("class", "nav_button")
             btn.setCursor(Qt.PointingHandCursor)
             self.button_texts[btn] = text
@@ -463,13 +495,24 @@ class MainWindow(QMainWindow):
             or (self.current_user or {}).get("role")
             or ""
         ).strip().lower()
+        if _cur_role in ("admin", "superadmin", "administrator"):
+            self.btn_money_audit = QPushButton("الرقابة المالية")
+            self.btn_money_audit.setIcon(get_colored_tile_icon("shield", bg_hex="#B91C1C", size=64, fg_hex="#FFFFFF"))
+            self.btn_money_audit.setIconSize(QSize(26, 26))
+            self.btn_money_audit.setMinimumHeight(42)
+            self.btn_money_audit.setProperty("class", "nav_button")
+            self.btn_money_audit.setCursor(Qt.PointingHandCursor)
+            self.btn_money_audit.setToolTip("🛡️ سجل الرقابة المالية الدائم (للأدمين فقط — غير قابل للحذف)")
+            self.btn_money_audit.clicked.connect(self._open_money_audit)
+            self.button_texts[self.btn_money_audit] = "الرقابة المالية"
+            nav_layout.addWidget(self.btn_money_audit)
         nav_layout.addStretch()
         nav_scroll.setWidget(nav_widget)
         sidebar_layout.addWidget(nav_scroll, 1)
 
         self.btn_logout = QPushButton(tr("nav.logout"))
-        self.btn_logout.setIcon(get_duotone_icon("logout", size=48))
-        self.btn_logout.setIconSize(QSize(22, 22))
+        self.btn_logout.setIcon(get_colored_tile_icon("logout", bg_hex="#DC2626", size=64, fg_hex="#FFFFFF"))
+        self.btn_logout.setIconSize(QSize(24, 24))
         self.btn_logout.setProperty("class", "logout_button")
         self.btn_logout.setCursor(Qt.PointingHandCursor)
         self.btn_logout.clicked.connect(self.logout)
@@ -484,6 +527,11 @@ class MainWindow(QMainWindow):
         from api.driver_portal import get_lan_ip
         url = f"http://{get_lan_ip()}:8787/admin/drivers-map"
         QDesktopServices.openUrl(QUrl(url))
+
+    def _open_money_audit(self):
+        from ui.widgets.money_audit_dialog import MoneyAuditDialog
+        dlg = MoneyAuditDialog(parent=self, data_manager=self.data_manager)
+        dlg.exec()
 
     def _open_warehouse_tasks(self):
         from ui.widgets.appliance_desks.warehouse_task_dialog import WarehouseTaskDialog
@@ -856,7 +904,7 @@ class MainWindow(QMainWindow):
                 current_user_id=int(u_id),
                 user_permissions=user_perm_set,
                 hid_manager=self.hid_scanner_manager,
-                parent=self,
+                parent=None,
                 include_sav=False,
             )
 
@@ -866,7 +914,7 @@ class MainWindow(QMainWindow):
             widget = SAVWorkspaceTab(
                 data_manager=self.data_manager,
                 current_user=self.current_user,
-                parent=self,
+                parent=None,
             )
 
         # --- 16. Clients (Espace Dédié avec Lazy Loading) ---
@@ -892,6 +940,7 @@ class MainWindow(QMainWindow):
         if widget:
             prev_widget = self.content_area.currentWidget()
             old_widget = self.content_area.widget(page_id)
+            widget.setVisible(False)
             self.content_area.removeWidget(old_widget)
             self.content_area.insertWidget(page_id, widget)
             if prev_widget is not None and prev_widget is not old_widget:
@@ -950,8 +999,12 @@ class MainWindow(QMainWindow):
             if hub is not None and hasattr(hub, "select_tab_by_key"):
                 hub.select_tab_by_key(target_bons_tab)
 
-        already_loaded = page_id in self.loaded_pages
-        widget = self._load_page(page_id)
-        if already_loaded and page_id == 19 and widget is not None and hasattr(widget, "refresh_data"):
-            widget.refresh_data()
-        self.content_area.setCurrentIndex(page_id)
+        self.content_area.setUpdatesEnabled(False)
+        try:
+            already_loaded = page_id in self.loaded_pages
+            widget = self._load_page(page_id)
+            if already_loaded and page_id == 19 and widget is not None and hasattr(widget, "refresh_data"):
+                widget.refresh_data()
+            self.content_area.setCurrentIndex(page_id)
+        finally:
+            self.content_area.setUpdatesEnabled(True)

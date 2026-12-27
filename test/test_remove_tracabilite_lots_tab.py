@@ -71,7 +71,7 @@ def test_tracabilite_lots_tab_completely_removed(qapp, mock_data_manager):
 
     assert "Commandes" in titles[0]
     assert "Caisse" in titles[1]
-    assert "Sortie Magasin" in titles[2]
+    assert "Gestion Magasin" in titles[2]
 
     # When include_sav=True, 4 desks exist
     workflow_sav = ApplianceWorkflowTab(data_manager=mock_data_manager, include_sav=True)

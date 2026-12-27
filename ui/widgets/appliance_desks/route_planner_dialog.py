@@ -19,6 +19,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QFont, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -42,6 +43,7 @@ from ui.widgets.appliance_desks.taher_route_optimizer import (
     DEFAULT_DRIVER_COUNT,
     DEFAULT_HARBIN_CAPACITY_PTS,
     build_harbin_routes,
+    can_fit_employee_car,
 )
 
 
@@ -64,18 +66,20 @@ class RoutePlannerDialog(QDialog):
         self.setObjectName("RoutePlannerDialog")
         self.setWindowTitle("تنظيم جولات الناقلين والتوصيل — الانطلاق من الطاهير (وسط المدينة)")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.setMinimumSize(880, 540)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
+        self.setMinimumSize(1024, 640)
         try:
             scr = parent.screen() if parent is not None else None
             if scr is None:
                 from PySide6.QtGui import QGuiApplication
                 scr = QGuiApplication.primaryScreen()
             avail = scr.availableGeometry() if scr is not None else None
-            ref_w = max(int(avail.width()) if avail else 0, int(parent.width()) if parent else 0, 1280)
-            ref_h = max(int(avail.height()) if avail else 0, int(parent.height()) if parent else 0, 760)
-            self.resize(min(1380, max(960, ref_w - 32)), min(940, max(640, ref_h - 48)))
+            ref_w = max(int(avail.width()) if avail else 0, int(parent.width()) if parent else 0, 1440)
+            ref_h = max(int(avail.height()) if avail else 0, int(parent.height()) if parent else 0, 860)
+            self.resize(max(1280, ref_w - 20), max(760, ref_h - 32))
         except Exception:
-            self.resize(1280, 760)
+            self.resize(1440, 860)
+        self.setWindowState(self.windowState() | Qt.WindowMaximized)
         self.setStyleSheet(
             "QDialog#RoutePlannerDialog { background:#F1F5F9; }"
             "QLabel { color:#0F172A; }"
@@ -174,10 +178,39 @@ class RoutePlannerDialog(QDialog):
         self.lbl_summary.setVisible(False)
         root.addWidget(self.lbl_summary)
 
+        # Live banner showing pending Warehouse Pickup Slips (DEM-...) inside Route Planner
+        self.be_slips_banner = QFrame()
+        self.be_slips_banner.setVisible(False)
+        self.be_slips_banner.setStyleSheet(
+            "QFrame { background:#ECFDF5; border:1.5px solid #10B981; border-radius:9px; }"
+            "QLabel { border:none; background:transparent; color:#064E3B; }"
+        )
+        bsl = QVBoxLayout(self.be_slips_banner)
+        bsl.setContentsMargins(12, 8, 12, 8)
+        bsl.setSpacing(4)
+        self.lbl_be_slips_banner = QLabel("")
+        self.lbl_be_slips_banner.setWordWrap(True)
+        self.lbl_be_slips_banner.setStyleSheet("font-size:12px; font-weight:800; color:#064E3B;")
+        bsl.addWidget(self.lbl_be_slips_banner)
+        root.addWidget(self.be_slips_banner)
+
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll.setStyleSheet("QScrollArea { border:none; background:transparent; }")
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.scroll.setStyleSheet(
+            "QScrollArea { border:none; background:transparent; }"
+            "QScrollBar:vertical {"
+            "  background: #E2E8F0; width: 14px; margin: 2px 0 2px 0; border-radius: 7px;"
+            "}"
+            "QScrollBar::handle:vertical {"
+            "  background: #0F766E; min-height: 48px; border-radius: 7px;"
+            "}"
+            "QScrollBar::handle:vertical:hover { background: #115E59; }"
+            "QScrollBar::handle:vertical:pressed { background: #134E4A; }"
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }"
+            "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
+        )
         self.cards_host = QWidget()
         self.cards_host.setStyleSheet("background:transparent;")
         self.cards_lay = QVBoxLayout(self.cards_host)
@@ -265,6 +298,29 @@ class RoutePlannerDialog(QDialog):
 
     def _rebuild_routes(self) -> None:
         self._clear_cards()
+        self._pending_be_slips: List[Dict[str, Any]] = []
+        try:
+            from database.warehouse_slip_manager import list_slips
+            db_obj = getattr(self.data_manager, "db", None)
+            self._pending_be_slips = list_slips(limit=30, only_pending=True, db=db_obj)
+        except Exception:
+            self._pending_be_slips = []
+        if hasattr(self, "be_slips_banner"):
+            if self._pending_be_slips:
+                parts = []
+                for sl in self._pending_be_slips:
+                    urg = f"🚨 مستعجل ({int(sl.get('Driver_Fee_DA') or 0)} DA) — " if int(sl.get("Is_Urgent") or 0) else ""
+                    its = " ، ".join(f"{it.get('name')} ×{it.get('qty')}" for it in (sl.get("items") or []))
+                    parts.append(
+                        f"• {urg}{sl.get('Slip_Ref')}  |  {sl.get('Source_Short')}  |  "
+                        f"🛡️ {sl.get('Driver_Name') or '—'}  |  {its}"
+                    )
+                self.lbl_be_slips_banner.setText(
+                    f"📥 وصولات جلب سلعة منتظرة من المخزن ({len(self._pending_be_slips)}):\n" + "\n".join(parts)
+                )
+                self.be_slips_banner.setVisible(True)
+            else:
+                self.be_slips_banner.setVisible(False)
         cap = float(self.cmb_cap.currentData() or DEFAULT_HARBIN_CAPACITY_PTS)
         max_drv = int(self.cmb_drivers.currentData() or DEFAULT_DRIVER_COUNT)
         enriched = self._filter_orders_by_period(self._enrich_paid_amounts())
@@ -321,7 +377,18 @@ class RoutePlannerDialog(QDialog):
         except Exception:
             pass
 
-        if not routes:
+        self._auto_attached_slip_ids = set()
+        for idx, route in enumerate(routes, start=1):
+            self.cards_lay.addWidget(self._build_route_card(idx, route))
+
+        # Show a vivid, unmistakable standalone card for EVERY pending BE slip
+        # (both 🚨 Urgent 400 DA runs AND normal slips — noting which route it rides with!)
+        all_pending_slips = getattr(self, "_pending_be_slips", None) or []
+        for sl in all_pending_slips:
+            is_merged = int(sl.get("Slip_ID") or 0) in self._auto_attached_slip_ids
+            self.cards_lay.addWidget(self._build_be_slip_route_card(sl, merged_with_route=is_merged))
+
+        if not routes and not all_pending_slips:
             lbl_empty = QLabel(
                 "لا توجد طلبيات جاهزة للتوصيل حالياً.\n"
                 "(الطّلبيات «حتى يتصل العميل» أو «طلع للمحل» لا تدخل في الجولات حتى تصبح جاهزة.)"
@@ -335,14 +402,16 @@ class RoutePlannerDialog(QDialog):
             self.cards_lay.addStretch()
             return
 
-        for idx, route in enumerate(routes, start=1):
-            self.cards_lay.addWidget(self._build_route_card(idx, route))
-
         if overflow:
             names = ", ".join(str(o.get("Order_Number") or "") for o in overflow)
-            lbl_ov = QLabel(
-                f"⚠ طلبيات بقيت للجولة القادمة (اكتمال سعة المركبات / عدد الناقلين): {names}"
+            car_ov = [str(o.get("Order_Number") or "") for o in overflow if can_fit_employee_car(o)]
+            is_morning_ov = (
+                hasattr(self, "cmb_period") and str(self.cmb_period.currentData() or "").upper() == "MORNING"
             )
+            ov_txt = f"⚠ طلبيات لم يجد لها ناقل هاربين (أولوية الهاربين مكتملة): {names}"
+            if car_ov and not is_morning_ov:
+                ov_txt += f"\n🚗 مناسبة لسيارة عامل (بعد غلق المحل فقط — لا يوجد ناقل متاح): {', '.join(car_ov)}"
+            lbl_ov = QLabel(ov_txt)
             lbl_ov.setWordWrap(True)
             lbl_ov.setStyleSheet(
                 "background:#FFFBEB; color:#B45309; border:1px solid #FCD34D; "
@@ -351,6 +420,120 @@ class RoutePlannerDialog(QDialog):
             self.cards_lay.addWidget(lbl_ov)
 
         self.cards_lay.addStretch()
+
+    def _build_be_slip_route_card(self, slip: Dict[str, Any], merged_with_route: bool = False) -> QFrame:
+        is_urg = bool(int(slip.get("Is_Urgent") or 0))
+        fee_da = int(slip.get("Driver_Fee_DA") or 0)
+        stage = str(slip.get("Driver_Stage") or "WAITING").upper()
+
+        if stage == "ON_THE_WAY":
+            bg, br, fg = "#E0F2FE", "#0284C7", "#0C4A6E"
+            st_lbl = "🚚 جاي في الطريق للمحل"
+        elif stage == "ACCEPTED":
+            bg, br, fg = "#FEF3C7", "#D97706", "#78350F"
+            st_lbl = "🟡 قبلها السائق — متّجه للمخزن"
+        elif is_urg:
+            bg, br, fg = "#FEF2F2", "#DC2626", "#7F1D1D"
+            st_lbl = "⏳ بانتظار انطلاق السائق المعتمد"
+        elif merged_with_route:
+            bg, br, fg = "#D1FAE5", "#059669", "#064E3B"
+            st_lbl = "💰 في طريق الرجعة مع الجولة (توفير +400 DA)"
+        else:
+            bg, br, fg = "#ECFDF5", "#059669", "#064E3B"
+            st_lbl = "⏳ بانتظار السائق المعتمد (أو الدمج)"
+
+        card = QFrame()
+        card.setStyleSheet(
+            f"QFrame {{ background:{bg}; border:2px solid {br}; border-radius:10px; }}"
+            "QLabel { border:none; background:transparent; }"
+        )
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setSpacing(6)
+
+        hdr = QHBoxLayout()
+        title_txt = (
+            f"🚨 جولة مستعجلة للمخزن — {slip.get('Slip_Ref')}"
+            if is_urg
+            else f"📥 جولة سحب من المخزن — {slip.get('Slip_Ref')}"
+        )
+        lbl_t = QLabel(title_txt)
+        lbl_t.setStyleSheet(f"font-size:14px; font-weight:900; color:{fg};")
+        hdr.addWidget(lbl_t)
+        hdr.addStretch()
+
+        if is_urg:
+            lbl_fee = QLabel(f"أجرة السائق: \u2066{fee_da:,} DA\u2069".replace(",", " "))
+            lbl_fee.setStyleSheet(
+                "background:#DC2626; color:#FFFFFF; border-radius:7px; padding:3px 10px; font-size:12px; font-weight:800;"
+            )
+            hdr.addWidget(lbl_fee)
+        lbl_st = QLabel(st_lbl)
+        lbl_st.setStyleSheet(
+            f"background:#FFFFFF; color:{fg}; border:1px solid {br}; border-radius:7px; "
+            "padding:3px 10px; font-size:11.5px; font-weight:800;"
+        )
+        hdr.addWidget(lbl_st)
+        lay.addLayout(hdr)
+
+        items_txt = "  •  ".join(f"<b>{it.get('name')}</b> ×{it.get('qty')}" for it in (slip.get("items") or []))
+        otp_s = f"  |  🔑 رمز التسليم: <b>{slip.get('Pickup_OTP')}</b>" if slip.get("Pickup_OTP") else ""
+        lbl_body = QLabel(
+            f"<b>المصدر:</b> {slip.get('Source_Short')} ({slip.get('Source_Address') or ''})  |  "
+            f"<b>السائق المعتمد:</b> 🛡️ {slip.get('Driver_Name') or '—'}{otp_s}<br/>"
+            f"<b>السلع:</b> {items_txt or '—'}"
+        )
+        lbl_body.setWordWrap(True)
+        lbl_body.setStyleSheet(f"font-size:12px; color:{fg};")
+        lay.addWidget(lbl_body)
+
+        bot = QHBoxLayout()
+        bot.addStretch()
+        btn_wa = QPushButton("💬 WhatsApp للسائق المعتمد")
+        btn_wa.setFixedHeight(32)
+        btn_wa.setCursor(Qt.PointingHandCursor)
+        btn_wa.setStyleSheet(
+            "QPushButton { background:#DCFCE7; color:#166534; border:1.5px solid #16A34A; "
+            "border-radius:7px; padding:0 12px; font-size:11.5px; font-weight:800; }"
+            "QPushButton:hover { background:#BBF7D0; }"
+        )
+        btn_wa.clicked.connect(lambda _=False, sl=slip: self._send_be_slip_whatsapp(sl))
+        bot.addWidget(btn_wa)
+        lay.addLayout(bot)
+        return card
+
+    def _send_be_slip_whatsapp(self, slip: Dict[str, Any]) -> None:
+        from urllib.parse import quote
+        from PySide6.QtWidgets import QApplication
+        is_urg = bool(int(slip.get("Is_Urgent") or 0))
+        fee_da = int(slip.get("Driver_Fee_DA") or 0)
+        lines = [
+            f"{'🚨 *مهمة مستعجلة للمخزن*' if is_urg else '📥 *مهمة سحب من المخزن*'} — {slip.get('Slip_Ref')}",
+            f"📍 المصدر: {slip.get('Source_Short')} ({slip.get('Source_Address') or ''})",
+            f"🛡️ السائق المعتمد: {slip.get('Driver_Name') or '—'}",
+        ]
+        if is_urg:
+            lines.append(f"💰 أجرة الرحلة: {fee_da} DA")
+        if slip.get("Pickup_OTP"):
+            lines.append(f"🔑 رمز التسليم السري: {slip.get('Pickup_OTP')}")
+        lines.append("📦 السلع المطلوبة:")
+        for it in slip.get("items") or []:
+            lines.append(f"  • {it.get('name')} ×{it.get('qty')}")
+        msg = "\n".join(lines)
+        QApplication.clipboard().setText(msg)
+
+        drv_id = slip.get("Driver_ID")
+        raw_phone = ""
+        for t in self._transporters:
+            if drv_id and int(t.get("Transporter_ID") or 0) == int(drv_id):
+                raw_phone = str(t.get("Phone") or "")
+                break
+        digits = "".join(ch for ch in raw_phone if ch.isdigit())
+        if digits.startswith("0") and len(digits) == 10:
+            digits = "213" + digits[1:]
+        elif not digits.startswith("213"):
+            digits = ""
+        QDesktopServices.openUrl(QUrl(f"https://wa.me/{digits}?text={quote(msg)}" if digits else f"https://wa.me/?text={quote(msg)}"))
 
     def _build_route_card(self, route_idx: int, route: Dict[str, Any]) -> QFrame:
         card = QFrame()
@@ -384,12 +567,9 @@ class RoutePlannerDialog(QDialog):
             )
             top.addWidget(lbl_pk)
 
-        if route.get("employee_car_eligible"):
-            lbl_car = QLabel("🚗 طلبية وحيدة مناسبة لسيارة عامل (مساءً — اختياري فقط إذا ما كانش هاربين)")
-            lbl_car.setStyleSheet(
-                "background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
-                "border-radius:6px; padding:3px 10px; font-size:11px; font-weight:800;"
-            )
+        # Strict priority: Harbin drivers ALWAYS go first — employee car ONLY appears on unassigned overflow orders!
+        if False:
+            lbl_car = QLabel("")
             top.addWidget(lbl_car)
 
         top_meta = QHBoxLayout()
@@ -503,20 +683,36 @@ class RoutePlannerDialog(QDialog):
             # Payment + scheduled time + payer
             b_type = str(o.get("Bond_Type") or "").upper()
             payer = "المحل" if str(o.get("Delivery_Cost_Payer") or "").upper() == "MAGASIN" else "الزبون"
+            has_cod_due = False
             if b_type == "BON_LIVRAISON":
                 tot_ttc = float(o.get("Total_Amount_TTC") or 0.0)
                 paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
                 rem_amt = max(0.0, tot_ttc - paid)
-                pay_line = f"PL ({format_money(rem_amt)} DA)" if rem_amt > 0.01 else "PL (خالص)"
+                if rem_amt > 0.01:
+                    pay_line = f"PL تحصيل: {format_money(rem_amt)} DA"
+                    has_cod_due = True
+                else:
+                    pay_line = "خالص مسبقاً (0 DA تحصيل)"
             else:
                 pay_line = "PC (خالص)"
             d_req = str(o.get("Delivery_Requested_At") or "").strip()[:16]
-            t_part = d_req[11:16] if len(d_req) >= 16 else ""
-            meta_txt = f"{pay_line}\nالنقل: {payer}" + (f" • {t_part}" if t_part else "")
+            if len(d_req) >= 16 and "-" in d_req[:10]:
+                # Format cleanly as "DD/MM HH:MM" so both DAY and TIME are always visible
+                dt_part = f"{d_req[8:10]}/{d_req[5:7]} {d_req[11:16]}"
+            elif len(d_req) >= 16:
+                dt_part = d_req
+            elif len(d_req) >= 10 and "-" in d_req[:10]:
+                dt_part = f"{d_req[8:10]}/{d_req[5:7]}"
+            else:
+                dt_part = ""
+            meta_txt = f"{pay_line}\nالنقل: {payer}" + (f"\n\u2066{dt_part}\u2069" if dt_part else "")
             it_meta = QTableWidgetItem(meta_txt)
             it_meta.setTextAlignment(Qt.AlignCenter)
-            if b_type == "BON_LIVRAISON":
+            if has_cod_due:
                 it_meta.setForeground(QColor("#B91C1C"))
+                it_meta.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            else:
+                it_meta.setForeground(QColor("#047857"))
                 it_meta.setFont(QFont("Segoe UI", 9, QFont.Bold))
             tbl.setItem(r_i, 7, it_meta)
 
@@ -670,7 +866,9 @@ class RoutePlannerDialog(QDialog):
             tname = str(t.get("Full_Name") or "").strip()
             tphone = str(t.get("Phone") or "").strip()
             if tname:
-                cmb_tr.addItem(f"{tname} ({tphone})" if tphone else tname, t)
+                badge = "🛡️ " if int(t.get("Is_Warehouse_Approved") or 0) else ""
+                disp = f"{badge}{tname} ({tphone})" if tphone else f"{badge}{tname}"
+                cmb_tr.addItem(disp, t)
         bot.addWidget(cmb_tr)
 
         btn_publish = QPushButton("📢 نشر للسائقين")
@@ -726,6 +924,80 @@ class RoutePlannerDialog(QDialog):
             lambda _=False, r=route, c=cmb_tr: self._assign_route_driver(r, c)
         )
         bot.addWidget(btn_assign)
+        # Track which slips were auto-assigned to avoid attaching the same slip twice across routes
+        if not hasattr(self, "_auto_attached_slip_ids"):
+            self._auto_attached_slip_ids = set()
+        if route_idx == 1:
+            self._auto_attached_slip_ids = set()
+
+        # Smart automatic attachment of pending non-urgent Warehouse Pickup Slips (DEM-...)
+        if getattr(self, "_pending_be_slips", None):
+            corr_txt = (str(route.get("corridor_key") or "") + " " + str(route.get("corridor_label") or "")).upper()
+            matched_normal = []
+            for _sl in self._pending_be_slips:
+                _sid = int(_sl.get("Slip_ID") or 0)
+                if _sid in self._auto_attached_slip_ids:
+                    continue
+                if int(_sl.get("Is_Urgent") or 0):
+                    continue  # Urgent slips stay independent (do not delay them behind normal deliveries)
+                _src = str(_sl.get("Source_Code") or "ETS_KENIOUA").upper()
+                if _src == "JIJEL_CASINO":
+                    if any(k in corr_txt for k in ("JIJEL", "جيجل", "AOUANA", "العوانة")):
+                        matched_normal.append(_sl)
+                else:
+                    # ETS Kenioua is in Taher -> pick up on the RETURN leg (or inside a Taher route)
+                    if any(k in corr_txt for k in ("TAHER", "الطاهير", "LOCAL")) or route_idx == 1:
+                        matched_normal.append(_sl)
+
+            auto_list = matched_normal
+            if auto_list:
+                for _sl in auto_list:
+                    self._auto_attached_slip_ids.add(int(_sl.get("Slip_ID") or 0))
+                route["_attached_be_slips"] = list(auto_list)
+                # Pre-select the assigned approved driver if available
+                first_drv_id = auto_list[0].get("Driver_ID")
+                if first_drv_id:
+                    for _ci in range(1, cmb_tr.count()):
+                        _td = cmb_tr.itemData(_ci)
+                        if isinstance(_td, dict) and int(_td.get("Transporter_ID") or 0) == int(first_drv_id):
+                            cmb_tr.setCurrentIndex(_ci)
+                            break
+                savings_da = sum(
+                    1000 if str(s.get("Source_Code") or "").upper() == "JIJEL_CASINO" else 400
+                    for s in auto_list
+                )
+                detail_txts = " ، ".join(
+                    f"{s.get('Slip_Ref')} (🛡️ {s.get('Driver_Name') or '—'}: "
+                    + "، ".join(f"{it.get('name')}×{it.get('qty')}" for it in (s.get("items") or []))
+                    + ")"
+                    for s in auto_list
+                )
+                chk_txt = (
+                    f"📥 في طريق الرجعة (بعد تسليم الزبائن): {detail_txts}  •  "
+                    f"💰 توفير ترانسبور: +{savings_da:,} DA (0 DA زيادة)".replace(",", " ")
+                )
+            else:
+                n_sl = len(self._pending_be_slips)
+                chk_txt = (
+                    f"📥 إرفاق وصولات جلب المخزون المنتظرة ({n_sl}) مع هذه الجولة "
+                    "(المستعجل يبقى مستقلاً افتراضياً)"
+                )
+
+            chk_be = QCheckBox(chk_txt)
+            chk_be.setChecked(bool(auto_list))
+            chk_be.setCursor(Qt.PointingHandCursor)
+            chk_be.setStyleSheet(
+                "QCheckBox { background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
+                "border-radius:6px; padding:5px 8px; font-size:11.5px; font-weight:800; }"
+                "QCheckBox:checked { background:#BBF7D0; border:1.5px solid #059669; }"
+            )
+            chk_be.toggled.connect(
+                lambda checked, r=route, al=(auto_list or list(self._pending_be_slips)): r.__setitem__(
+                    "_attached_be_slips", list(al) if checked else []
+                )
+            )
+            bot_wrap.addWidget(chk_be)
+
         bot_wrap.addLayout(bot)
         lay.addLayout(bot_wrap)
 
@@ -752,7 +1024,11 @@ class RoutePlannerDialog(QDialog):
                 tot = float(o.get("Total_Amount_TTC") or 0.0)
                 paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
                 rem = max(0.0, tot - paid)
-                pay_s = f"PL تحصيل: {format_money(rem)} DA" if rem > 0.01 else "PL (خالص)"
+                pay_s = (
+                    f"PL تحصيل: \u2066{format_money(rem)} DA\u2069"
+                    if rem > 0.01
+                    else "خالص مسبقاً (\u20660 DA\u2069)"
+                )
             else:
                 pay_s = "خالص (PC)"
             # PRIVACY: NEVER include CLIENT/MAGASIN payer or store transport fee!
@@ -778,12 +1054,14 @@ class RoutePlannerDialog(QDialog):
             )
             url = f"http://{get_lan_ip()}:8787/driver"
             QApplication.clipboard().setText(url)
+            drv_fee_int = int(route.get("default_driver_cost") or 0)
+            drv_fee_disp = f"{drv_fee_int:,}".replace(",", " ")
             QMessageBox.information(
                 self,
                 "تم نشر الجولة للسائقين",
-                f"✅ تم نشر الجولة بنجاح برمز: {res['route_code']}\n"
-                f"• الأجرة الظاهرة للسائقين: {format_money(route.get('default_driver_cost') or 0)} DA\n"
-                f"• رابط بوابة السائقين (تم نسخه للحافظة):\n{url}",
+                f"✅ تم نشر الجولة بنجاح برمز: \u2066{res['route_code']}\u2069\n"
+                f"• الأجرة الظاهرة للسائقين: \u2066{drv_fee_disp} DA\u2069\n"
+                f"• رابط بوابة السائقين (تم نسخه للحافظة):\n\u2066{url}\u2069",
             )
         except Exception as exc:
             QMessageBox.warning(self, "خطأ في النشر", str(exc))
@@ -815,18 +1093,45 @@ class RoutePlannerDialog(QDialog):
                 tot = float(o.get("Total_Amount_TTC") or 0.0)
                 paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
                 rem = max(0.0, tot - paid)
-                pay_s = f"PL تحصيل: {format_money(rem)} DA" if rem > 0.01 else "PL (خالص)"
+                pay_s = f"PL تحصيل: {format_money(rem)} DA" if rem > 0.01 else "خالص مسبقاً (0 DA تحصيل)"
             else:
                 pay_s = "PC (خالص)"
+            pickup_srcs = [str(s).upper() for s in (o.get("_pickup_sources") or [])]
+            pickup_lbls = []
+            if "ETS_KENIOUA" in pickup_srcs:
+                pickup_lbls.append("مخزن بوشرقة")
+            if "JIJEL_CASINO" in pickup_srcs:
+                pickup_lbls.append("محل جيجل كنيوة")
+            pickup_line = f"   📦 استلام قبل التسليم: {' + '.join(pickup_lbls)}" if pickup_lbls else ""
             lines.append(f"*{o['_stop_seq']}. {ord_no}*{urg} (تحميل #{o['_load_seq']})")
+            if pickup_line:
+                lines.append(pickup_line)
             lines.append(f"   📍 {zone + ' — ' if zone else ''}{addr}")
             lines.append(f"   👤 {cli}" + (f" • ☎ {tel}" if tel else ""))
             lines.append(f"   💳 {pay_s}")
+
+        attached_be = route.get("_attached_be_slips") or []
+        if attached_be:
+            lines.append("──────────────")
+            lines.append("📥 *في طريق الرجعة للمحل — سحب من المخزن (BE):*")
+            for sl in attached_be:
+                urg = f" 🚨 مستعجل ({int(sl.get('Driver_Fee_DA') or 0)} DA)" if int(sl.get("Is_Urgent") or 0) else ""
+                its = " ، ".join(f"{it.get('name')} ×{it.get('qty')}" for it in (sl.get("items") or []))
+                lines.append(f"• {sl.get('Slip_Ref')} — {sl.get('Source_Short')}{urg}: {its}")
 
         msg = "\n".join(lines)
         QApplication.clipboard().setText(msg)
 
         drv = cmb_tr.currentData()
+        if (route.get("_attached_be_slips") or []) and isinstance(drv, dict):
+            if not int(drv.get("Is_Warehouse_Approved") or 0):
+                QMessageBox.warning(
+                    self,
+                    "🛡️ سائق غير معتمد",
+                    f"الجولة تتضمن وصولات سحب من المخزن.\n"
+                    f"لا يمكن إرسالها عبر WhatsApp للسائق غير المعتمد «{drv.get('Full_Name')}» — اختر سائقاً معتمداً (🛡️).",
+                )
+                return
         raw_phone = str((drv or {}).get("Phone") or "") if isinstance(drv, dict) else ""
         digits = "".join(ch for ch in raw_phone if ch.isdigit())
         if digits.startswith("0") and len(digits) == 10:
@@ -859,26 +1164,32 @@ class RoutePlannerDialog(QDialog):
         if not out_path:
             return
 
+        import html as _html
         rows_html = []
         for o in route["orders"]:
-            ord_no = str(o.get("Order_Number") or "")
-            cli = str(o.get("Client_Name") or "")
-            tel = str(o.get("Delivery_Phone") or o.get("Client_Phone") or "—")
-            addr = str(o.get("Delivery_Address") or "—")
-            zone = str(o.get("_zone_label") or "")
+            ord_no = _html.escape(str(o.get("Order_Number") or ""))
+            cli = _html.escape(str(o.get("Client_Name") or ""))
+            tel = _html.escape(str(o.get("Delivery_Phone") or o.get("Client_Phone") or "—"))
+            addr = _html.escape(str(o.get("Delivery_Address") or "—"))
+            zone = _html.escape(str(o.get("_zone_label") or ""))
             b_type = str(o.get("Bond_Type") or "").upper()
             if b_type == "BON_LIVRAISON":
                 tot_ttc = float(o.get("Total_Amount_TTC") or 0.0)
                 paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
                 rem = max(0.0, tot_ttc - paid)
-                pay_txt = f"PL — تحصيل {format_money(rem)} DA" if rem > 0.01 else "PL (خالص)"
+                pay_txt = f"PL — تحصيل {format_money(rem)} DA" if rem > 0.01 else "خالص مسبقاً (0 DA تحصيل)"
             else:
                 pay_txt = "PC (خالص)"
             p_parts = []
             for ln in (o.get("lines") or []):
                 rem_q = max(0, int(ln.get("Quantity_Ordered") or 0) - int(ln.get("Quantity_Dispatched") or 0))
                 if rem_q > 0:
-                    p_parts.append(f"{ln.get('Product_Name') or ''} ×{rem_q}")
+                    p_parts.append(f"{_html.escape(str(ln.get('Product_Name') or ''))} ×{rem_q}")
+            pickup_srcs = [str(s).upper() for s in (o.get("_pickup_sources") or [])]
+            if "ETS_KENIOUA" in pickup_srcs:
+                p_parts.append("<b>[📦 استلام: مخزن بوشرقة]</b>")
+            if "JIJEL_CASINO" in pickup_srcs:
+                p_parts.append("<b>[📦 استلام: محل جيجل كنيوة]</b>")
             prods_txt = "<br/>".join(p_parts) if p_parts else "—"
             rows_html.append(
                 f"<tr>"
@@ -891,6 +1202,32 @@ class RoutePlannerDialog(QDialog):
                 f"<td>{addr}</td>"
                 f"<td>{prods_txt}</td>"
                 f"<td align='center'>{pay_txt}</td>"
+                f"</tr>"
+            )
+
+        for sl in (route.get("_attached_be_slips") or []):
+            sref = _html.escape(str(sl.get("Slip_Ref") or ""))
+            src = _html.escape(str(sl.get("Source_Short") or ""))
+            drv_n = _html.escape(str(sl.get("Driver_Name") or "—"))
+            is_u = bool(int(sl.get("Is_Urgent") or 0))
+            fee = int(sl.get("Driver_Fee_DA") or 0)
+            its = "<br/>".join(
+                f"{_html.escape(str(it.get('name') or ''))} ×{int(it.get('qty') or 1)}"
+                for it in (sl.get("items") or [])
+            )
+            bg = "#FECACA" if is_u else "#BBF7D0"
+            pay_s = f"🚨 مستعجل ({fee} DA)" if is_u else "دخول مخزن (BE)"
+            rows_html.append(
+                f"<tr style='background:{bg};'>"
+                f"<td align='center'>☐</td>"
+                f"<td align='center'><b>📥 BE</b></td>"
+                f"<td align='center'>—</td>"
+                f"<td align='center'><b>{sref}</b></td>"
+                f"<td>{src}</td>"
+                f"<td>🛡️ {drv_n}</td>"
+                f"<td>{_html.escape(str(sl.get('Source_Address') or '—'))}</td>"
+                f"<td>{its}</td>"
+                f"<td align='center'><b>{pay_s}</b></td>"
                 f"</tr>"
             )
 
@@ -941,7 +1278,46 @@ class RoutePlannerDialog(QDialog):
         tid = sel.get("Transporter_ID")
         tname = str(sel.get("Full_Name") or "").strip()
         tphone = str(sel.get("Phone") or "").strip()
+        if (route.get("_attached_be_slips") or []) and not int(sel.get("Is_Warehouse_Approved") or 0):
+            QMessageBox.warning(
+                self,
+                "🛡️ سائق غير معتمد",
+                f"الجولة تتضمن وصولات سحب من المخزن.\n"
+                f"لا يمكن تعيين السائق غير المعتمد «{tname}» — اختر سائقاً معتمداً (🛡️) أو أزل علامة الإرفاق.",
+            )
+            return
         uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+
+        # Guard against silently overwriting a route already CLAIMED by another driver on /driver
+        db_obj = getattr(self.data_manager, "db", None)
+        if db_obj and hasattr(db_obj, "get_db_connection"):
+            try:
+                import json as _json
+                order_nums = {str(o.get("Order_Number") or "").strip() for o in route["orders"] if o.get("Order_Number")}
+                with db_obj.get_db_connection() as conn:
+                    cur = conn.cursor(dictionary=True)
+                    cur.execute(
+                        "SELECT Route_ID, Route_Code, Claimed_By_Name, Claimed_By_Phone, Private_Stops_JSON "
+                        "FROM Driver_Routes_Board WHERE Status = 'CLAIMED'"
+                    )
+                    for cr in (cur.fetchall() or []):
+                        try:
+                            stops = _json.loads(cr.get("Private_Stops_JSON") or "[]")
+                        except Exception:
+                            stops = []
+                        stop_nums = {str(s.get("order_number") or "").strip() for s in stops if isinstance(s, dict)}
+                        if order_nums & stop_nums:
+                            c_name = str(cr.get("Claimed_By_Name") or "").strip()
+                            if c_name and c_name.lower() != tname.lower():
+                                QMessageBox.warning(
+                                    self,
+                                    "🔒 جولة محجوزة عبر بوابة السائقين",
+                                    f"هذه الجولة محجوزة حالياً ({cr.get('Route_Code')}) باسم السائق: {c_name}.\n"
+                                    "لتغيير السائق، اسحب الجولة أولاً بموافقة Admin من شاشة Sortie Magasin.",
+                                )
+                                return
+            except Exception:
+                pass
 
         ok_cnt = 0
         for o in route["orders"]:

@@ -125,7 +125,11 @@ class ClientVersementsDialog(QDialog):
 
         self.lbl_balance_summary = QLabel()
         self.lbl_balance_summary.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.lbl_balance_summary.setStyleSheet("font-size: 13px; color: #334155;")
+        self.lbl_balance_summary.setStyleSheet(
+            "font-size: 15px; font-weight: 800; color: #0F172A; "
+            "background-color: #F0FDFA; border: 1.5px solid #99F6E4; "
+            "border-radius: 8px; padding: 6px 14px;"
+        )
         top_row.addWidget(self.lbl_balance_summary)
 
         self.btn_new_deposit = QPushButton()
@@ -297,17 +301,21 @@ class ClientVersementsDialog(QDialog):
         self.lbl_balance_summary.setText(
             tr(
                 "clients.versements.balance_summary",
-                current=format_money(cur_bal),
-                real=format_money(real_bal),
-                virtual=format_money(virt_bal),
+                current=f"\u2066{format_money(cur_bal)}\u2069",
+                real=f"\u2066{format_money(real_bal)}\u2069",
+                virtual=f"\u2066{format_money(virt_bal)}\u2069",
             )
         )
 
+        self.table.verticalHeader().setDefaultSectionSize(42)
+        amt_font = QFont("Segoe UI", 12, QFont.Bold)
         self.table.setRowCount(0)
         for row, tx in enumerate(txs):
             self.table.insertRow(row)
             dt_str = str(tx.get("Created_At") or "")[:16]
-            self.table.setItem(row, 0, QTableWidgetItem(dt_str))
+            it_dt = QTableWidgetItem(f"\u2066{dt_str}\u2069")
+            it_dt.setFont(QFont("Segoe UI", 10))
+            self.table.setItem(row, 0, it_dt)
 
             raw_type = str(tx.get("Transaction_Type") or "")
             label = tr(f"clients.versements.tx_types.{raw_type}") if raw_type in TX_TYPE_KEYS else raw_type
@@ -318,16 +326,17 @@ class ClientVersementsDialog(QDialog):
             amt = float(tx.get("Amount") or 0.0)
             is_debit = raw_type in ("SALES_PURCHASE_DEBIT", "CASH_DISBURSEMENT_REFUND")
             sign = "-" if is_debit else "+"
-            it_amt = QTableWidgetItem(f"{sign} {format_money(amt)} {currency}")
+            it_amt = QTableWidgetItem(f"\u2066{sign} {format_money(amt)} {currency}\u2069")
             it_amt.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            it_amt.setFont(QFont("Segoe UI", 9, QFont.Bold))
-            it_amt.setForeground(QColor("#DC2626" if is_debit else "#16A34A"))
+            it_amt.setFont(amt_font)
+            it_amt.setForeground(QColor("#DC2626" if is_debit else "#15803D"))
             self.table.setItem(row, 2, it_amt)
 
             bal_after = float(tx.get("Balance_After") or 0.0)
-            it_after = QTableWidgetItem(f"{format_money(bal_after)} {currency}")
+            it_after = QTableWidgetItem(f"\u2066{format_money(bal_after)} {currency}\u2069")
             it_after.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            it_after.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            it_after.setFont(amt_font)
+            it_after.setForeground(QColor("#0F172A"))
             self.table.setItem(row, 3, it_after)
 
         self.lbl_count.setText(tr("clients.versements.count_label", count=len(txs)))

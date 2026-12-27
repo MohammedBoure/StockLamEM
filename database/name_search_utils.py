@@ -75,6 +75,8 @@ def normalize_to_phonetic(text: Any) -> str:
     s = s.replace("gh", "g").replace("q", "k")
     s = re.sub(r"c(?=[eiy])", "s", s).replace("c", "k")
     s = s.replace("kh", "x").replace("v", "f")
+    # Match English/brand '-ng' loans written with Arabic 'ج' (e.g. سامسونج <-> Samsung)
+    s = s.replace("ng", "nj")
     # Voicing / vowel simplifications for reliable cross-script matching
     s = s.replace("o", "u").replace("e", "a").replace("y", "i")
     # Remove silent/weak doubled letters (e.g. mohammed -> mohamed -> mhmd)

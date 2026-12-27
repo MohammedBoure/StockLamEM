@@ -1,0 +1,486 @@
+# ui/widgets/appliance_desks/warehouse_entry_dialog.py
+"""
+Entrée Magasin Dialog (📥 تأكيد دخول السلعة للمخزون).
+Opened from Sortie / Entrée Magasin (DispatchDeskView).
+Lets warehouse staff:
+  - Pick a PENDING pickup slip (🚨 Urgent 400 DA runs pinned to top).
+  - Check only the items that actually arrived (e.g. 3 out of 4) and adjust received qty.
+  - Enter the warehouse paper bon number (N° BL) brought back by the approved driver.
+  - Confirm -> atomically adds ONLY those items into Inventory_Batches + Reception_Log
+    under 'ETS Kenioua' or 'Magasin Jijel'.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from database.warehouse_slip_manager import (
+    confirm_slip_entry_to_stock,
+    list_catalog_products,
+    list_slips,
+    update_slip_status,
+)
+
+
+class WarehouseEntryDialog(QDialog):
+    """Confirm arrival of pending warehouse pickup slips (Entrée Magasin)."""
+
+    def __init__(
+        self,
+        parent: Optional[QWidget] = None,
+        data_manager: Any = None,
+        user_id: Optional[int] = None,
+        initial_slip_id: Optional[int] = None,
+    ):
+        super().__init__(parent)
+        self.data_manager = data_manager
+        self.db = getattr(data_manager, "db", None)
+        self.user_id = user_id
+        self._initial_slip_id = int(initial_slip_id) if initial_slip_id else None
+        self._slips: List[Dict[str, Any]] = []
+        self._selected_slip: Optional[Dict[str, Any]] = None
+        self._item_controls: List[Dict[str, Any]] = []
+
+        self.setObjectName("WarehouseEntryDialog")
+        self.setWindowTitle("📥 دخول للمخزن — Entrée Magasin (تأكيد وصول السلعة من المخزن)")
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.resize(1020, 620)
+        self.setStyleSheet(
+            "QDialog#WarehouseEntryDialog { background:#F1F5F9; }"
+            "QLabel { color:#0F172A; }"
+            "QLineEdit, QSpinBox { min-height:34px; border:1.5px solid #CBD5E1; "
+            "border-radius:7px; padding:0 8px; background:#FFFFFF; color:#0F172A; font-size:12.5px; }"
+            "QTableWidget { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:8px; "
+            "gridline-color:#E2E8F0; font-size:12px; }"
+            "QHeaderView::section { background:#F8FAFC; color:#334155; font-weight:800; "
+            "font-size:11.5px; padding:5px; border:none; border-bottom:1.5px solid #CBD5E1; }"
+        )
+        self._init_ui()
+        self._reload_slips()
+
+    def _init_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
+
+        hdr = QFrame()
+        hdr.setStyleSheet("QFrame { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:10px; }")
+        hl = QVBoxLayout(hdr)
+        hl.setContentsMargins(12, 8, 12, 8)
+        t = QLabel("📥 تأكيد دخول السلعة القادمة من المخزن (Entrée Magasin)")
+        t.setStyleSheet("font-size:14px; font-weight:900; color:#0F766E; border:none;")
+        sub = QLabel(
+            "اختر الوصل، علّم فقط على السلع اللي وصلت فعلياً (مثلاً 3 من 4)، واكتب رقم بون المخزن (N° BL) — "
+            "النظام يزيدها أوتوماتيكياً في الستوك تحت ETS Kenioua أو Magasin Jijel."
+        )
+        sub.setStyleSheet("font-size:11.5px; color:#475569; border:none;")
+        hl.addWidget(t)
+        hl.addWidget(sub)
+        root.addWidget(hdr)
+
+        split = QSplitter(Qt.Horizontal)
+
+        # Left: Pending slips queue
+        left = QWidget()
+        ll = QVBoxLayout(left)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.setSpacing(6)
+        ll.addWidget(QLabel("الوصولات المنتظرة للدخول:"))
+        self.tbl_slips = QTableWidget(0, 4)
+        self.tbl_slips.setHorizontalHeaderLabels(["المرجع", "المصدر", "السائق المعتمد", "أولوية"])
+        self.tbl_slips.verticalHeader().setVisible(False)
+        self.tbl_slips.verticalHeader().setDefaultSectionSize(38)
+        self.tbl_slips.setSelectionBehavior(QTableWidget.SelectRows)
+        self.tbl_slips.setSelectionMode(QTableWidget.SingleSelection)
+        self.tbl_slips.setEditTriggers(QTableWidget.NoEditTriggers)
+        lh = self.tbl_slips.horizontalHeader()
+        lh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        lh.setSectionResizeMode(1, QHeaderView.Stretch)
+        lh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        lh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        self.tbl_slips.itemSelectionChanged.connect(self._on_slip_selected)
+        ll.addWidget(self.tbl_slips, 1)
+        split.addWidget(left)
+
+        # Right: Items check & BL ref
+        right = QFrame()
+        right.setStyleSheet("QFrame { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:10px; }")
+        rl = QVBoxLayout(right)
+        rl.setContentsMargins(12, 10, 12, 10)
+        rl.setSpacing(8)
+
+        self.lbl_sel_info = QLabel("اختر وصلاً من القائمة لعرض منتجاته.")
+        self.lbl_sel_info.setStyleSheet("font-size:12.5px; font-weight:800; color:#334155; border:none;")
+        self.lbl_sel_info.setWordWrap(True)
+        rl.addWidget(self.lbl_sel_info)
+
+        self.tbl_items = QTableWidget(0, 4)
+        self.tbl_items.setHorizontalHeaderLabels(["وصل؟", "المنتج", "المطلوب", "الواصل فعلياً"])
+        self.tbl_items.verticalHeader().setVisible(False)
+        self.tbl_items.verticalHeader().setDefaultSectionSize(40)
+        self.tbl_items.setEditTriggers(QTableWidget.NoEditTriggers)
+        rh = self.tbl_items.horizontalHeader()
+        rh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        rh.setSectionResizeMode(1, QHeaderView.Stretch)
+        rh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        rh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        rl.addWidget(self.tbl_items, 1)
+
+        # Extra item row (when warehouse sends an extra product not on original slip)
+        extra_row = QHBoxLayout()
+        extra_row.setSpacing(6)
+        lbl_ext = QLabel("➕ منتج إضافي وصل:")
+        lbl_ext.setStyleSheet("font-size:11.5px; font-weight:800; color:#0369A1; border:none;")
+        extra_row.addWidget(lbl_ext)
+        self.cmb_extra_prod = QComboBox()
+        self.cmb_extra_prod.setEditable(True)
+        self.cmb_extra_prod.setInsertPolicy(QComboBox.NoInsert)
+        self.cmb_extra_prod.setMinimumWidth(260)
+        self.cmb_extra_prod.lineEdit().setPlaceholderText("اختر منتجاً إضافياً وصل مع البون...")
+        extra_row.addWidget(self.cmb_extra_prod, 1)
+        self.spn_extra_qty = QSpinBox()
+        self.spn_extra_qty.setRange(1, 999)
+        self.spn_extra_qty.setValue(1)
+        self.spn_extra_qty.setMinimumWidth(65)
+        extra_row.addWidget(self.spn_extra_qty)
+        self.btn_add_extra = QPushButton("➕ إضافة")
+        self.btn_add_extra.setCursor(Qt.PointingHandCursor)
+        self.btn_add_extra.setFixedHeight(32)
+        self.btn_add_extra.setEnabled(False)
+        self.btn_add_extra.setStyleSheet(
+            "QPushButton { background:#0284C7; color:#FFFFFF; border:none; border-radius:6px; "
+            "padding:0 12px; font-size:11.5px; font-weight:800; }"
+            "QPushButton:hover { background:#0369A1; }"
+            "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
+        )
+        self.btn_add_extra.clicked.connect(self._on_add_extra_item)
+        extra_row.addWidget(self.btn_add_extra)
+        rl.addLayout(extra_row)
+        self._load_extra_catalog()
+
+        bl_row = QHBoxLayout()
+        bl_row.setSpacing(8)
+        bl_lbl = QLabel("رقم بون المخزن (N° BL) *إجباري:")
+        bl_lbl.setStyleSheet("font-weight:800; color:#991B1B; border:none;")
+        self.txt_bl_ref = QLineEdit()
+        self.txt_bl_ref.setPlaceholderText("إجباري — مثال: BL-2026-0145 (البون الورقي الذي أحضره السائق)")
+        bl_row.addWidget(bl_lbl)
+        bl_row.addWidget(self.txt_bl_ref, 1)
+        rl.addLayout(bl_row)
+
+        act_row = QHBoxLayout()
+        act_row.setSpacing(8)
+        self.btn_cancel_slip = QPushButton("🔒 إلغاء (أدمين فقط)")
+        self.btn_cancel_slip.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel_slip.setFixedHeight(36)
+        self.btn_cancel_slip.setEnabled(False)
+        self.btn_cancel_slip.setVisible(False)
+        self.btn_cancel_slip.setStyleSheet(
+            "QPushButton { background:#FEE2E2; color:#B91C1C; border:1px solid #FCA5A5; "
+            "border-radius:7px; padding:0 12px; font-weight:700; }"
+        )
+        self.btn_cancel_slip.clicked.connect(self._on_cancel_slip)
+        act_row.addWidget(self.btn_cancel_slip)
+
+        act_row.addStretch()
+
+        self.btn_confirm = QPushButton("✅ تأكيد الدخول ← إضافة للستوك")
+        self.btn_confirm.setCursor(Qt.PointingHandCursor)
+        self.btn_confirm.setFixedHeight(38)
+        self.btn_confirm.setEnabled(False)
+        self.btn_confirm.setStyleSheet(
+            "QPushButton { background:#15803D; color:#FFFFFF; border:none; border-radius:7px; "
+            "padding:0 18px; font-size:12.5px; font-weight:800; }"
+            "QPushButton:hover { background:#166534; }"
+            "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
+        )
+        self.btn_confirm.clicked.connect(self._on_confirm_entry)
+        act_row.addWidget(self.btn_confirm)
+        rl.addLayout(act_row)
+
+        split.addWidget(right)
+        split.setSizes([410, 610])
+        root.addWidget(split, 1)
+
+        bot = QHBoxLayout()
+        bot.addStretch()
+        btn_close = QPushButton("إغلاق")
+        btn_close.setFixedHeight(34)
+        btn_close.clicked.connect(self.accept)
+        bot.addWidget(btn_close)
+        root.addLayout(bot)
+
+    def _reload_slips(self) -> None:
+        self._slips = list_slips(limit=100, only_pending=True, db=self.db)
+        self.tbl_slips.setRowCount(len(self._slips))
+        for i, s in enumerate(self._slips):
+            it_ref = QTableWidgetItem(str(s.get("Slip_Ref") or ""))
+            it_ref.setData(Qt.UserRole, s)
+            self.tbl_slips.setItem(i, 0, it_ref)
+            self.tbl_slips.setItem(i, 1, QTableWidgetItem(str(s.get("Source_Short") or "")))
+            self.tbl_slips.setItem(i, 2, QTableWidgetItem(f"🛡️ {s.get('Driver_Name') or '—'}"))
+            is_urg = bool(int(s.get("Is_Urgent") or 0))
+            fee = int(s.get("Driver_Fee_DA") or 0)
+            it_u = QTableWidgetItem(f"🚨 مستعجل ({fee} DA)" if is_urg else "عادي")
+            it_u.setTextAlignment(Qt.AlignCenter)
+            if is_urg:
+                it_u.setForeground(Qt.red)
+            self.tbl_slips.setItem(i, 3, it_u)
+
+        self._selected_slip = None
+        self._item_controls = []
+        self.tbl_items.setRowCount(0)
+        self.txt_bl_ref.clear()
+        self.btn_confirm.setEnabled(False)
+        self.btn_cancel_slip.setEnabled(False)
+        if hasattr(self, "btn_add_extra"):
+            self.btn_add_extra.setEnabled(False)
+        if self._slips:
+            target_row = 0
+            if self._initial_slip_id:
+                for idx, sl in enumerate(self._slips):
+                    if int(sl.get("Slip_ID") or 0) == self._initial_slip_id:
+                        target_row = idx
+                        break
+                self._initial_slip_id = None
+            self.tbl_slips.selectRow(target_row)
+        else:
+            self.lbl_sel_info.setText("✅ لا توجد وصولات منتظرة حالياً.")
+
+    def _load_extra_catalog(self) -> None:
+        self._catalog_cache = list_catalog_products(self.db)
+        self._extra_catalog_map: Dict[str, Dict[str, Any]] = {}
+        self.cmb_extra_prod.clear()
+        for cp in self._catalog_cache:
+            c_name = str(cp.get("Product_Name") or "")
+            c_ref = str(cp.get("Manuf_Cat_No") or cp.get("Barcode") or "").strip()
+            disp = f"{c_name} [{c_ref}]" if c_ref else c_name
+            self._extra_catalog_map[disp] = cp
+            self.cmb_extra_prod.addItem(disp, cp)
+        comp = self.cmb_extra_prod.completer()
+        if comp:
+            comp.setCaseSensitivity(Qt.CaseInsensitive)
+            comp.setFilterMode(Qt.MatchContains)
+        self.cmb_extra_prod.setCurrentIndex(-1)
+        self.cmb_extra_prod.lineEdit().clear()
+
+    def _append_item_row(
+        self,
+        *,
+        product_id: Optional[int],
+        name: str,
+        req_qty: int,
+        is_extra: bool = False,
+    ) -> None:
+        i = self.tbl_items.rowCount()
+        self.tbl_items.insertRow(i)
+        has_pid = bool(product_id)
+
+        chk = QCheckBox("✅ وصل" if has_pid else "غير مرتبط")
+        chk.setChecked(has_pid)
+        chk.setEnabled(has_pid)
+        chk.setCursor(Qt.PointingHandCursor)
+        cw = QWidget()
+        cl = QHBoxLayout(cw)
+        cl.setContentsMargins(6, 2, 6, 2)
+        cl.setAlignment(Qt.AlignCenter)
+        cl.addWidget(chk)
+        self.tbl_items.setCellWidget(i, 0, cw)
+
+        disp_name = f"🆕 [إضافي] {name}" if is_extra else name
+        it_nm = QTableWidgetItem(disp_name)
+        it_nm.setFlags(it_nm.flags() & ~Qt.ItemIsEditable)
+        self.tbl_items.setItem(i, 1, it_nm)
+
+        req_txt = "—" if is_extra else str(req_qty)
+        iq = QTableWidgetItem(req_txt)
+        iq.setTextAlignment(Qt.AlignCenter)
+        self.tbl_items.setItem(i, 2, iq)
+
+        spn = QSpinBox()
+        spn.setRange(0, 999)
+        spn.setValue(req_qty if has_pid else 0)
+        spn.setEnabled(has_pid)
+        spn.setAlignment(Qt.AlignCenter)
+        self.tbl_items.setCellWidget(i, 3, spn)
+
+        def _apply_recv_style(checked: bool, _chk=chk, _cw=cw, _spn=spn, _nm=it_nm, _iq=iq, _hp=has_pid, _ex=is_extra) -> None:
+            if not _hp:
+                _cw.setStyleSheet("background:#F1F5F9;")
+                _chk.setStyleSheet("QCheckBox { color:#64748B; font-weight:700; }")
+                _spn.setStyleSheet("QSpinBox { background:#F1F5F9; color:#94A3B8; border:1px solid #CBD5E1; border-radius:6px; }")
+                return
+            if checked:
+                _chk.setText("✅ وصل")
+                bg_main = "#E0F2FE" if _ex else "#ECFDF5"
+                bg_cell = "#BAE6FD" if _ex else "#BBF7D0"
+                br_col = "#0284C7" if _ex else "#059669"
+                fg_col = "#0C4A6E" if _ex else "#064E3B"
+                _cw.setStyleSheet(f"background:{bg_cell}; border-right:3px solid {br_col};")
+                _chk.setStyleSheet(f"QCheckBox {{ color:{fg_col}; font-weight:800; font-size:11.5px; }}")
+                _spn.setStyleSheet(
+                    f"QSpinBox {{ background:{bg_main}; color:{fg_col}; border:2px solid {br_col}; "
+                    "border-radius:6px; font-weight:900; font-size:13px; }"
+                )
+                _nm.setData(Qt.BackgroundRole, QColor(bg_main))
+                _iq.setData(Qt.BackgroundRole, QColor(bg_main))
+            else:
+                _chk.setText("⏳ لم يصل")
+                _cw.setStyleSheet("background:#FEF3C7; border-right:3px solid #D97706;")
+                _chk.setStyleSheet("QCheckBox { color:#92400E; font-weight:800; font-size:11.5px; }")
+                _spn.setStyleSheet(
+                    "QSpinBox { background:#F8FAFC; color:#94A3B8; border:1px solid #CBD5E1; border-radius:6px; }"
+                )
+                _nm.setData(Qt.BackgroundRole, QColor("#FFFBEB"))
+                _iq.setData(Qt.BackgroundRole, QColor("#FFFBEB"))
+
+        _apply_recv_style(has_pid)
+        chk.toggled.connect(lambda ch, s=spn, fn=_apply_recv_style: (s.setEnabled(ch), fn(ch)))
+        self._item_controls.append({
+            "chk": chk,
+            "spn": spn,
+            "product_id": int(product_id) if product_id else None,
+            "name": name,
+        })
+
+    def _on_add_extra_item(self) -> None:
+        if not self._selected_slip:
+            return
+        typed = self.cmb_extra_prod.currentText().strip()
+        if not typed:
+            return
+        prod = self._extra_catalog_map.get(typed)
+        if prod is None:
+            low = typed.lower()
+            for disp, cp in self._extra_catalog_map.items():
+                if disp.lower() == low or str(cp.get("Product_Name") or "").strip().lower() == low:
+                    prod = cp
+                    break
+        if not isinstance(prod, dict):
+            QMessageBox.warning(self, "تنبيه", "اختر منتجاً موجوداً من القائمة المنسدلة.")
+            self.cmb_extra_prod.setFocus()
+            return
+        self._append_item_row(
+            product_id=int(prod["Product_ID"]),
+            name=str(prod["Product_Name"]),
+            req_qty=int(self.spn_extra_qty.value()),
+            is_extra=True,
+        )
+        self.cmb_extra_prod.setCurrentIndex(-1)
+        self.cmb_extra_prod.lineEdit().clear()
+        self.spn_extra_qty.setValue(1)
+
+    def _on_slip_selected(self) -> None:
+        row = self.tbl_slips.currentRow()
+        if row < 0 or row >= len(self._slips):
+            return
+        s = self._slips[row]
+        self._selected_slip = s
+        urg_txt = f"  •  🚨 مستعجل — أجرة السائق: {int(s.get('Driver_Fee_DA') or 0)} DA" if int(s.get("Is_Urgent") or 0) else ""
+        otp_txt = f"  •  🔑 رمز التسليم: {s.get('Pickup_OTP')}" if s.get("Pickup_OTP") else ""
+        self.lbl_sel_info.setText(
+            f"الوصل: {s.get('Slip_Ref')}  •  المصدر: {s.get('Source_Short')}  •  "
+            f"السائق: 🛡️ {s.get('Driver_Name') or '—'}{otp_txt}{urg_txt}"
+        )
+        items = s.get("items") or []
+        self._item_controls = []
+        self.tbl_items.setRowCount(0)
+        catalog = getattr(self, "_catalog_cache", None) or list_catalog_products(self.db)
+        import re as _re
+        for it in items:
+            nm = str(it.get("name") or "")
+            pid = it.get("product_id")
+            if not pid:
+                m_ref = _re.search(r"\[([^\]]+)\]", nm)
+                ref_tok = m_ref.group(1).strip().lower() if m_ref else ""
+                if ref_tok:
+                    for cp in catalog:
+                        if (
+                            str(cp.get("Manuf_Cat_No") or "").strip().lower() == ref_tok
+                            or str(cp.get("Barcode") or "").strip().lower() == ref_tok
+                        ):
+                            pid = int(cp["Product_ID"])
+                            nm = str(cp["Product_Name"])
+                            break
+            self._append_item_row(
+                product_id=int(pid) if pid else None,
+                name=nm,
+                req_qty=int(it.get("qty") or 1),
+                is_extra=False,
+            )
+
+        self.btn_confirm.setEnabled(True)
+        self.btn_cancel_slip.setEnabled(True)
+        if hasattr(self, "btn_add_extra"):
+            self.btn_add_extra.setEnabled(True)
+
+    def _on_confirm_entry(self) -> None:
+        if not self._selected_slip:
+            return
+        received = []
+        for c in self._item_controls:
+            if c["chk"].isChecked() and c["product_id"] and int(c["spn"].value()) > 0:
+                received.append({
+                    "product_id": int(c["product_id"]),
+                    "name": str(c["name"] or ""),
+                    "qty_received": int(c["spn"].value()),
+                })
+        if not received:
+            QMessageBox.warning(self, "تنبيه", "اختر منتجاً واحداً على الأقل بكمية أكبر من 0.")
+            return
+        bl_ref = self.txt_bl_ref.text().strip()
+        if not bl_ref:
+            QMessageBox.warning(
+                self,
+                "⛔ رقم بون المخزن إجباري",
+                "لا يمكن تأكيد دخول السلعة للستوك بدون كتابة رقم البون الورقي (N° BL) الذي أحضره السائق من المخزن.",
+            )
+            self.txt_bl_ref.setFocus()
+            return
+        try:
+            res = confirm_slip_entry_to_stock(
+                slip_id=int(self._selected_slip["Slip_ID"]),
+                received_items=received,
+                bl_ref=bl_ref,
+                received_by=self.user_id,
+                db=self.db,
+            )
+            self._reload_slips()
+            QMessageBox.information(
+                self,
+                "تم دخول السلعة للمخزون",
+                f"✅ تمت إضافة {res['added_count']} صنف إلى مخزون الطاهير بنجاح!\n"
+                f"• المورّد: {res['supplier_name']}\n"
+                f"• رقم البون (BL): {res['bl_ref']} (BR #{res['br_id']})",
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "خطأ في تأكيد الدخول", str(exc))
+
+    def _on_cancel_slip(self) -> None:
+        QMessageBox.warning(
+            self,
+            "🔒 غير مسموح بالحذف",
+            "لا يمكن إلغاء أو حذف وصل دخول المخزن من هذه الشاشة.\n"
+            "جميع الوصولات تبقى مسجّلة كأثر دائم للمراقبة.",
+        )

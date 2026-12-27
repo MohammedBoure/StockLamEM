@@ -278,8 +278,9 @@ def export_order_bon_to_pdf(
     doc_title = custom_title or doc_tr(BOND_TITLE_KEYS.get(bond_type, "pdf_docs.bon_commande"), doc_lang)
     badge_code = str(type_cfg.get("badge_code") or "").strip().upper()
     client_name = str(full_order.get("Client_Name") or doc_tr("pdf_docs.default_client", doc_lang))
-    client_phone = str(full_order.get("Client_Phone") or "")
     d_mode = str(full_order.get("Delivery_Mode") or "").upper()
+    d_phone_hdr = str(full_order.get("Delivery_Phone") or "").strip()
+    client_phone = d_phone_hdr if (d_mode == "WITH_DELIVERY" and d_phone_hdr) else str(full_order.get("Client_Phone") or d_phone_hdr or "")
     d_payer = str(full_order.get("Delivery_Cost_Payer") or "").upper()
     delivery_addr = str(full_order.get("Delivery_Address") or "") if d_mode == "WITH_DELIVERY" else ""
     if d_mode == "WITH_DELIVERY":
@@ -292,12 +293,55 @@ def export_order_bon_to_pdf(
         delivery_mode_badge = doc_tr("pdf_docs.delivery_none", doc_lang)
     raw_date = str(full_order.get("Order_Date") or datetime.now().strftime("%Y-%m-%d %H:%M"))
     total_ttc = float(full_order.get("Total_Amount_TTC") or full_order.get("total_ttc") or 0.0)
-    paid_so_far = float(full_order.get("Amount_Paid_So_Far") or full_order.get("Total_Paid") or 0.0)
+    paid_so_far = float(
+        full_order.get("Amount_Paid_So_Far")
+        if full_order.get("Amount_Paid_So_Far") is not None
+        else (full_order.get("Total_Paid") or 0.0)
+    )
     rem_credit = max(0.0, round(total_ttc - paid_so_far, 2))
     surplus_amt = max(0.0, round(paid_so_far - total_ttc, 2))
-    if full_order.get("Amount_Remaining_Credit") is not None and surplus_amt <= 0.01:
-        rem_credit = max(0.0, float(full_order.get("Amount_Remaining_Credit") or 0.0))
+    raw_rem_field = (
+        full_order.get("Amount_Remaining_Credit")
+        if full_order.get("Amount_Remaining_Credit") is not None
+        else full_order.get("Remaining_Amount")
+    )
+    if raw_rem_field is not None and surplus_amt <= 0.01:
+        rem_credit = max(0.0, float(raw_rem_field or 0.0))
+    if paid_so_far <= 0.01 and total_ttc > 0.01 and rem_credit <= 0.01:
+        rem_credit = round(total_ttc, 2)
+
+    # CRITICAL GUARD: NEVER print "دفع كامل (PC)" / "PAIEMENT COMPLET (PC)" on an unpaid bon!
+    order_status_up = str(full_order.get("Status") or full_order.get("status") or "").strip().upper()
+    if bond_type == "BON_C" and (
+        order_status_up in ("DRAFT", "PENDING_PAYMENT", "CONFIRMED_PENDING_PAYMENT")
+        or (total_ttc > 0.01 and rem_credit > 0.01)
+    ):
+        doc_title = doc_tr("pdf_docs.bon_commande", doc_lang)
+        badge_code = ""
+        accent_hex = "#B45309"
+        styles = make_doc_styles(doc_lang, metrics, accent_hex=accent_hex)
     lines = full_order.get("lines") or []
+    # Guarantee Fulfillment_Source (محل جيجل كنيوة / مخزن بوشرقة) is always loaded from DB on print/reprint
+    if lines and order_id and data_manager is not None and hasattr(data_manager, "db"):
+        try:
+            with data_manager.db.get_db_connection() as _conn_fs:
+                _cur_fs = _conn_fs.cursor(dictionary=True)
+                _cur_fs.execute(
+                    "SELECT Line_ID, Product_ID, COALESCE(Fulfillment_Source, 'TAHER') AS src "
+                    "FROM Sales_Order_Lines_Theoretical WHERE Order_ID = %s",
+                    (int(order_id),),
+                )
+                _fs_rows = _cur_fs.fetchall() or []
+            _by_lid = {int(r["Line_ID"]): str(r["src"]).strip().upper() for r in _fs_rows if r.get("Line_ID")}
+            _by_pid = {int(r["Product_ID"]): str(r["src"]).strip().upper() for r in _fs_rows if r.get("Product_ID")}
+            for _ln in lines:
+                if not str(_ln.get("Fulfillment_Source") or _ln.get("fulfillment_source") or "").strip():
+                    _lid = int(_ln.get("Line_ID") or _ln.get("line_id") or 0)
+                    _pid = int(_ln.get("Product_ID") or _ln.get("product_id") or 0)
+                    _src = _by_lid.get(_lid) or _by_pid.get(_pid) or "TAHER"
+                    _ln["Fulfillment_Source"] = _src
+        except Exception:
+            pass
 
     path = output_path or _resolve_save_path(
         parent_widget,
@@ -820,8 +864,9 @@ def export_exit_bon_to_pdf(
     gate_pass = str(exit_info.get("gate_pass") or "")
     order_num = str(order_data.get("Order_Number") or f"#{order_data.get('Order_ID', 0)}")
     client_name = str(order_data.get("Client_Name") or doc_tr("pdf_docs.default_client", doc_lang))
-    client_phone = str(order_data.get("Client_Phone") or "")
     d_mode = str(order_data.get("Delivery_Mode") or "").upper()
+    d_phone_ex = str(order_data.get("Delivery_Phone") or "").strip()
+    client_phone = d_phone_ex if (d_mode == "WITH_DELIVERY" and d_phone_ex) else str(order_data.get("Client_Phone") or d_phone_ex or "")
     d_payer = str(order_data.get("Delivery_Cost_Payer") or "").upper()
     delivery_addr = str(order_data.get("Delivery_Address") or "") if d_mode == "WITH_DELIVERY" else ""
     if d_mode == "WITH_DELIVERY":

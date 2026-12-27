@@ -2260,15 +2260,34 @@ class CaisseRecentBonsHub(QWidget):
             self.table.setItem(row_idx, 2, it_dt)
 
             tot = float(bon.get("Total_Amount_TTC") or 0.0)
-            paid = float(bon.get("Amount_Paid_So_Far") or 0.0)
-            rem = float(bon.get("Amount_Remaining_Credit") or 0.0)
-            surplus = float(bon.get("Amount_Surplus") if bon.get("Amount_Surplus") is not None else max(0.0, paid - tot))
+            paid = float(
+                bon.get("Amount_Paid_So_Far")
+                if bon.get("Amount_Paid_So_Far") is not None
+                else (bon.get("Total_Paid") or 0.0)
+            )
+            raw_rem = (
+                bon.get("Amount_Remaining_Credit")
+                if bon.get("Amount_Remaining_Credit") is not None
+                else bon.get("Remaining_Amount")
+            )
+            rem = max(0.0, float(raw_rem)) if raw_rem is not None else max(0.0, round(tot - paid, 2))
+            if paid <= 0.01 and tot > 0.01 and rem <= 0.01:
+                rem = round(tot, 2)
+            surplus = float(
+                bon.get("Amount_Surplus")
+                if bon.get("Amount_Surplus") is not None
+                else (
+                    bon.get("Surplus_Amount")
+                    if bon.get("Surplus_Amount") is not None
+                    else max(0.0, paid - tot)
+                )
+            )
 
-            # 3. Financial Status pill
+            # 3. Financial Status pill (NEVER mark an unpaid bon with paid==0 as PAID!)
             if surplus > 0.01:
                 p_lbl = tr("desks.caisse.unified.badge_surplus_short")
                 p_code = "PAY_SURPLUS"
-            elif rem <= 0.01 and tot > 0.0:
+            elif rem <= 0.01 and tot > 0.0 and paid > 0.01:
                 p_lbl = tr("desks.caisse.unified.badge_paid")
                 p_code = "PAY_PAID"
             elif paid > 0.01:
@@ -2659,12 +2678,129 @@ class CaisseRecentBonsHub(QWidget):
             act_edit_prod = menu.addAction(get_duotone_icon("box_product", 14), tr("desks.caisse.recent_bons.act_edit_products"))
             act_edit_prod.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
 
+            # Post-payment "Monter au magasin" toggle (sends immediate sound/visual alert to downstairs warehouse)
+            st_cur = str(b_norm.get("Status") or "").upper()
+            if st_cur not in ("CANCELLED", "REJECTED", "COMPLETED", "DISPATCHED"):
+                already_monter = "[MONTER_MAGASIN]" in str(b_norm.get("Delivery_Notes") or "")
+                act_monter = menu.addAction(
+                    get_duotone_icon("arrow_up", 14),
+                    "✖ إلغاء إشعار الرفع للمحل" if already_monter else "⬆ يُطلع للمحل (إشعار المخزن السفلي)",
+                )
+                act_monter.triggered.connect(
+                    lambda _=False, b=b_norm, en=(not already_monter): self._toggle_bring_up_to_shop(b, en)
+                )
+
             menu.addSeparator()
+            paid_cur = float(
+                b_norm.get("Amount_Paid_So_Far")
+                if b_norm.get("Amount_Paid_So_Far") is not None
+                else (b_norm.get("Total_Paid") or 0.0)
+            )
+            if paid_cur > 0.01:
+                act_cancel_wallet = menu.addAction(
+                    get_duotone_icon("wallet", 14),
+                    "🔄 إلغاء وتحويل المبلغ لرصيد الزبون (استبدال ببون جديد)",
+                )
+                act_cancel_wallet.triggered.connect(
+                    lambda _=False, b=b_norm: self._cancel_and_transfer_to_wallet(b)
+                )
             act_cancel = menu.addAction(get_duotone_icon("trash", 14), tr("desks.caisse.recent_bons.act_cancel_refund"))
             act_cancel.triggered.connect(lambda _=False, b=b_norm: self._cancel_and_refund_bon(b))
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
         menu.exec(pos)
+
+    def _toggle_bring_up_to_shop(self, bon: Dict[str, Any], enabled: bool) -> None:
+        order_id = bon.get("Order_ID")
+        if not order_id or not self.data_manager or not hasattr(self.data_manager, "bonds"):
+            return
+        uid = int(getattr(self.data_manager, "current_user_id", None) or 1)
+        try:
+            self.data_manager.bonds.set_bring_up_to_shop(int(order_id), enabled=bool(enabled), user_id=uid)
+            order_no = str(bon.get("Order_Number") or f"#{order_id}")
+            msg = (
+                f"⬆ تم إرسال إشعار فوري للمخزن السفلي لرفع البون {order_no} إلى المحل."
+                if enabled
+                else f"تم إلغاء إشعار الرفع للمحل للبون {order_no}."
+            )
+            QMessageBox.information(self, "إشعار المخزن (Monter au magasin)", msg)
+            self.refresh_bons()
+        except Exception as exc:
+            QMessageBox.warning(self, "خطأ", str(exc))
+
+    def _cancel_and_transfer_to_wallet(self, bon: Dict[str, Any]) -> None:
+        """One-click Admin-approved flow: cancel old bon (CANCELLED) and move paid funds straight to Client_Wallets."""
+        order_id = bon.get("Order_ID")
+        if not order_id:
+            return
+        ord_num = str(bon.get("Order_Number") or f"#{order_id}")
+        client_name = str(bon.get("Client_Name") or "").strip()
+        client_id = int(bon.get("Client_ID") or 0)
+        # Safety guard: NEVER park money in the shared walk-in "Client Comptoir" wallet!
+        c_low = client_name.lower()
+        if (
+            client_id in (0, 1, 19)
+            or "comptoir" in c_low
+            or "عابر" in c_low
+            or "passager" in c_low
+        ):
+            QMessageBox.warning(
+                self,
+                "🔒 حماية الرصيد — زبون عابر",
+                "لا يمكن تحويل المبلغ إلى محفظة «زبون عابر (Client Comptoir)» لأنه حساب مشترك.\n\n"
+                "اختر أحد الحلّين الآمنَين:\n"
+                "1) سجّل اسم ورقم هاتف الزبون أولاً في بطاقة البون ثم حوّل الرصيد لحسابه الخاص.\n"
+                "2) أو استعمل «إلغاء البون» واختر «إرجاع كاش من الصندوق» لإعطاء الزبون مبلغه نقداً.",
+            )
+            return
+        paid_amt = float(
+            bon.get("Amount_Paid_So_Far")
+            if bon.get("Amount_Paid_So_Far") is not None
+            else (bon.get("Total_Paid") or 0.0)
+        )
+        if paid_amt <= 0.01:
+            self._cancel_and_refund_bon(bon)
+            return
+
+        from .cashier_desk_view import AdminAuthModal
+
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=client_name,
+            requested_amount=paid_amt,
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="موافقة Admin — إلغاء وتحويل لرصيد الزبون",
+            header_title=f"إلغاء البون {ord_num} وتحويل { _fmt_money_rtl(paid_amt, 'DA') } إلى رصيد الزبون",
+            amount_label="المبلغ المحوّل للرصيد :",
+            confirm_text="تأكيد الإلغاء والتحويل",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        authorized_uid = int(getattr(modal, "admin_user_id", None) or 1)
+
+        if not self.data_manager or not hasattr(self.data_manager, "bonds"):
+            return
+        try:
+            res = self.data_manager.bonds.cancel_or_delete_bon_unified(
+                order_id=int(order_id),
+                user_id=authorized_uid,
+                money_action="CLIENT_AVOIR",
+                reason=f"إلغاء لاستبداله ببون جديد — تحويل {paid_amt:.2f} DA لرصيد الزبون",
+            )
+            handled_val = float((res or {}).get("handled_amount") or paid_amt)
+            QMessageBox.information(
+                self,
+                "✅ تم الإلغاء والتحويل للرصيد",
+                f"تم إلغاء البون {ord_num} وإرجاع المخزون/الحجوزات تلقائياً.\n"
+                f"وتم تحويل {_fmt_money_rtl(handled_val, 'DA')} إلى رصيد الزبون ({client_name}).\n\n"
+                "يمكنك الآن إنشاء بون جديد فقط بالقطع التي أخذها الزبون فعلاً واستعمال الرصيد عند الدفع.",
+            )
+            self._after_bon_mutated()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
 
     def _open_driver_cash_dialog(self) -> None:
         from ui.widgets.appliance_desks.driver_cash_dialog import DriverCashTrackingDialog

@@ -270,12 +270,19 @@ class ClientBalancesMixin:
                 params = []
 
                 if search_text and search_text.strip():
-                    term = f"%{search_text.strip()}%"
-                    where_clauses.append(
-                        "(c.Client_Code LIKE %s OR c.Client_Name LIKE %s OR c.Phone LIKE %s "
-                        "OR c.Email LIKE %s OR c.City LIKE %s OR c.Price_Tier LIKE %s OR c.Contact_Person LIKE %s)"
-                    )
-                    params.extend([term] * 7)
+                    from database.name_search_utils import filter_clients_bilingual
+
+                    all_rows = self.get_all_clients_with_balances() or []
+                    matched = filter_clients_bilingual(all_rows, search_text.strip())
+                    total_count = len(matched)
+                    page_items = self._ensure_codes_on_rows(matched[int(offset) : int(offset) + int(limit)])
+                    return {
+                        "items": page_items,
+                        "total_count": total_count,
+                        "has_more": (int(offset) + len(page_items)) < total_count,
+                        "offset": int(offset),
+                        "limit": int(limit),
+                    }
 
                 where_sql = " AND ".join(where_clauses)
 

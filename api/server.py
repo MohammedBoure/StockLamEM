@@ -544,6 +544,42 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
             return
 
+        # 0c. Mobile Approved Driver Warehouse Slip actions (accept / onway)
+        if path.startswith("/api/driver/slips/"):
+            import os
+            from http.cookies import SimpleCookie
+            from api.driver_portal import verify_driver_session_token
+            from database.warehouse_slip_manager import driver_accept_slip, driver_mark_slip_on_way
+            secret = getattr(self.server, "_admin_map_secret", None) or os.getenv("STOCKLAM_SECRET_KEY", "")
+            ck = SimpleCookie()
+            try:
+                ck.load(self.headers.get("Cookie") or "")
+            except Exception:
+                pass
+            tok = ck["stocklam_driver_sess"].value if "stocklam_driver_sess" in ck else ""
+            drv_sess = verify_driver_session_token(tok, secret) if secret else None
+            if not drv_sess:
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"success": False, "message": "مطلوب تسجيل دخول الناقل برمز PIN"})
+                return
+            parts = [p for p in path.split("/") if p]
+            if len(parts) == 5 and parts[3].isdigit():
+                sid = int(parts[3])
+                act = parts[4]
+                db_obj = getattr(self.data_manager, "db", None)
+                if not db_obj:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "message": "Database unavailable"})
+                    return
+                if act == "accept":
+                    res = driver_accept_slip(sid, drv_sess["name"], drv_sess["phone"], db=db_obj)
+                    self._send_json(res.pop("status_code", 200), res)
+                    return
+                if act == "onway":
+                    res = driver_mark_slip_on_way(sid, drv_sess["phone"], db=db_obj)
+                    self._send_json(res.pop("status_code", 200), res)
+                    return
+            self._send_json(HTTPStatus.NOT_FOUND, {"success": False, "message": "Invalid slip action"})
+            return
+
         # 0b. Mobile Driver Dispatch Portal actions (claim / release / complete / location)
         if path.startswith("/api/driver/routes/"):
             import os

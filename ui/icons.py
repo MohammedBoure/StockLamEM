@@ -700,6 +700,57 @@ def get_edit_lots_icon(size: int = 24) -> QIcon:
     return get_duotone_icon("edit_lots", size)
 
 
+def get_colored_tile_icon(name: str, bg_hex: str, size: int = 64, fg_hex: str = "#FFFFFF") -> QIcon:
+    """
+    Modern SaaS-style rounded-square colored badge icon with a crisp white vector glyph inside.
+    Uses QtSvgRenderer + CompositionMode_SourceIn to recolor the glyph cleanly onto a rounded tile.
+    """
+    cache_key = f"tile:{name}:{bg_hex}:{fg_hex}:{size}"
+    if cache_key in _icon_cache:
+        return _icon_cache[cache_key]
+
+    from PySide6.QtCore import QRectF
+    render_size = max(size, 64)
+    tile = QPixmap(render_size, render_size)
+    tile.fill(Qt.transparent)
+
+    # 1. Draw rounded square colored background
+    p = QPainter(tile)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    radius = render_size * 0.26
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(bg_hex))
+    p.drawRoundedRect(QRectF(0, 0, render_size, render_size), radius, radius)
+
+    # 2. Render SVG as crisp white outline glyph (strip soft duotone background fills first)
+    svg_data = DUOTONE_SVGS.get(name) or DUOTONE_SVGS.get("dashboard")
+    glyph_size = int(render_size * 0.64)
+    glyph_pm = QPixmap(glyph_size, glyph_size)
+    glyph_pm.fill(Qt.transparent)
+    if svg_data:
+        clean_svg = svg_data
+        for fill_hex in (_TEAL_FILL, _TEAL_SOFT, _SLATE_FILL, _RED_FILL, _GREEN_FILL, "#FFFFFF", "#ffffff"):
+            clean_svg = clean_svg.replace(f'fill="{fill_hex}"', 'fill="none"')
+        for stroke_hex in (_TEAL, _TEAL_DARK, _SLATE, _RED, _GREEN, _BLUE, _AMBER, "#0E7471", "#0F172A", "#1E293B", "#475569", "#64748B"):
+            clean_svg = clean_svg.replace(f'stroke="{stroke_hex}"', f'stroke="{fg_hex}"')
+            clean_svg = clean_svg.replace(f'fill="{stroke_hex}"', f'fill="{fg_hex}"')
+        renderer = QSvgRenderer(QByteArray(clean_svg.encode("utf-8")))
+        gp = QPainter(glyph_pm)
+        gp.setRenderHint(QPainter.Antialiasing)
+        gp.setRenderHint(QPainter.SmoothPixmapTransform)
+        renderer.render(gp)
+        gp.end()
+
+    offset = (render_size - glyph_size) // 2
+    p.drawPixmap(offset, offset, glyph_pm)
+    p.end()
+
+    icon = QIcon(tile)
+    _icon_cache[cache_key] = icon
+    return icon
+
+
 def apply_button_icon(button, icon_name: str, size: int = 16) -> None:
     """Applies a crisp cached duotone vector icon with standard QSize to any QAbstractButton."""
     from PySide6.QtCore import QSize

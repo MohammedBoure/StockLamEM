@@ -38,7 +38,23 @@ class ClientPaymentManager:
                 # إذا كانت الدفعة مرتبطة بفاتورة محددة، يمكن التحقق من اكتمال الدفع وتحديث حالة الفاتورة
                 if invoice_id:
                     self._check_and_update_invoice_status(cursor, invoice_id)
-                    
+
+                try:
+                    from database.money_audit_manager import log_money_event
+                    log_money_event(
+                        "VERSEMENT",
+                        f"دفع / فيرسمون ({payment_method})",
+                        severity="INFO",
+                        ref_doc=str(reference or (f"INV#{invoice_id}" if invoice_id else f"PAY#{payment_id}")),
+                        client_or_entity=f"Client #{client_id}",
+                        amount_after=float(amount or 0),
+                        details=str(notes or "") or None,
+                        user_id=user_id,
+                        db=self.db,
+                    )
+                except Exception:
+                    pass
+
                 return payment_id
         except mysql.connector.Error as err:
             logging.error(f"Database error while adding payment: {err}")

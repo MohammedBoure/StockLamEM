@@ -292,6 +292,92 @@ class BondDispatchMixin:
     # 4.1 TRANSPORTER / CHAUFFEUR MANAGEMENT & ASSIGNMENT ON BL / BON ROUGE
     # =========================================================================
 
+    def _record_jijel_supplier_pull_locked(
+        self,
+        cursor,
+        items: List[Dict[str, Any]],
+        order_number: str,
+        exit_bond_number: str,
+        user_id: int = 1,
+    ) -> Optional[int]:
+        """Auto-register items pulled from محل جيجل كنيوة under Supplier 'Magasin Jijel' in Reception_Log."""
+        if not items:
+            return None
+        # Ensure supplier "Magasin Jijel" exists (reuse if already created)
+        cursor.execute(
+            """
+            SELECT Supplier_ID FROM Suppliers
+            WHERE Deleted_At IS NULL
+              AND (LOWER(TRIM(Supplier_Name)) = 'magasin jijel' OR Supplier_Name LIKE '%جيجل%')
+            ORDER BY Supplier_ID ASC
+            LIMIT 1
+            """
+        )
+        sup_row = cursor.fetchone()
+        if sup_row:
+            sup_id = int(sup_row["Supplier_ID"] if isinstance(sup_row, dict) else sup_row[0])
+        else:
+            cursor.execute(
+                """
+                INSERT INTO Suppliers (Supplier_Name, Address_Line1, City)
+                VALUES (%s, %s, %s)
+                """,
+                ("Magasin Jijel", "محل جيجل كنيوة — مدخل الكازينو", "Jijel"),
+            )
+            sup_id = int(cursor.lastrowid)
+
+        qty_by_pid: Dict[int, int] = {}
+        for it in items:
+            pid = int(it.get("product_id") or 0)
+            if pid > 0:
+                qty_by_pid[pid] = qty_by_pid.get(pid, 0) + 1
+        if not qty_by_pid:
+            return None
+
+        total_cost = Decimal("0.00")
+        summary_parts: List[str] = []
+        for pid, qty in qty_by_pid.items():
+            cursor.execute("SELECT Product_Name FROM Products_Master WHERE Product_ID = %s LIMIT 1", (pid,))
+            p_row = cursor.fetchone()
+            p_name = (p_row["Product_Name"] if isinstance(p_row, dict) else p_row[0]) if p_row else f"#{pid}"
+            cursor.execute(
+                """
+                SELECT Unit_Price_Received
+                FROM Inventory_Batches
+                WHERE Product_ID = %s AND Unit_Price_Received > 0
+                ORDER BY Batch_ID DESC
+                LIMIT 1
+                """,
+                (pid,),
+            )
+            c_row = cursor.fetchone()
+            unit_cost = Decimal(str((c_row["Unit_Price_Received"] if isinstance(c_row, dict) else c_row[0]) if c_row else "0.00")).quantize(Decimal("0.01"))
+            line_cost = (unit_cost * qty).quantize(Decimal("0.01"))
+            total_cost += line_cost
+            summary_parts.append(f"{p_name} × {qty} ({unit_cost} DA)")
+
+        notes = f"سحب تلقائي من محل جيجل كنيوة — الطلب {order_number}: " + " | ".join(summary_parts)
+        cursor.execute(
+            """
+            INSERT INTO Reception_Log (
+                Supplier_Invoice_Ref, Supplier_BL_Ref, Document_Type, Reception_Date,
+                Supplier_ID, Invoice_Total_HT, Invoice_Total_TVA, Invoice_Total_TTC,
+                Status, Variance_Notes, Receiver_User_ID, Total_Discount
+            ) VALUES (%s, %s, %s, NOW(), %s, %s, 0.00, %s, 'Completed', %s, %s, 0.00)
+            """,
+            (
+                str(order_number or "")[:60],
+                str(exit_bond_number or "")[:60],
+                "BL",
+                sup_id,
+                total_cost,
+                total_cost,
+                notes[:500],
+                int(user_id or 1),
+            ),
+        )
+        return int(cursor.lastrowid)
+
     def _resolve_transporter_locked(
         self,
         cursor,
@@ -630,6 +716,18 @@ class BondDispatchMixin:
                     raise SecurityViolationException(
                         f"Sortie physique non autorisée : La commande #{order_id} est annulée/rejetée ({st})."
                     )
+                _allowed_dispatch_statuses = (
+                    "PAID_PENDING_DISPATCH",
+                    "APPROVED_CREDIT_PENDING_DISPATCH",
+                    "APPROVED_LIVRAISON_PENDING_DISPATCH",
+                    "PARTIALLY_DISPATCHED",
+                )
+                if st not in _allowed_dispatch_statuses:
+                    raise SecurityViolationException(
+                        f"Sortie physique refusée : le bon #{order_id} n'est pas validé en Caisse "
+                        f"(Statut: {st}). Il doit être Payé complet (PC), Paiement à la Livraison (PL), "
+                        f"ou Crédit approuvé Admin (CR)."
+                    )
 
                 self._ensure_split_dispatch_lines_for_order(cursor, int(order_id))
 
@@ -710,6 +808,7 @@ class BondDispatchMixin:
                 exit_bond_id = cursor.lastrowid
 
                 seen_serials = set()
+                jijel_pull_items: List[Dict[str, Any]] = []
                 for scan in items_to_dispatch:
                     line_id = int(scan["order_line_id"])
                     code_raw = str(scan.get("scanned_code") or scan.get("serial_number") or "").strip()
@@ -742,6 +841,8 @@ class BondDispatchMixin:
                             """,
                             (line_id,),
                         )
+                        if line_src == "JIJEL_CASINO" or "JIJEL" in code_raw.upper():
+                            jijel_pull_items.append({"product_id": int(line["Product_ID"])})
                         continue
 
                     prod_id = int(line["Product_ID"])
@@ -886,6 +987,19 @@ class BondDispatchMixin:
                         )
                     except Exception as log_err:
                         logger.warning(f"Could not record Stock_Movement_Log for item exit {code_raw}: {log_err}")
+
+                # Auto-log any items pulled from محل جيجل كنيوة under Supplier "Magasin Jijel"
+                if jijel_pull_items:
+                    try:
+                        self._record_jijel_supplier_pull_locked(
+                            cursor=cursor,
+                            items=jijel_pull_items,
+                            order_number=str(order_row.get("Order_Number") or f"#{order_id}"),
+                            exit_bond_number=str(exit_num or ""),
+                            user_id=int(storekeeper_user_id),
+                        )
+                    except Exception as jijel_err:
+                        logger.warning(f"Could not log Magasin Jijel supplier pull: {jijel_err}")
 
                 # Check if all order lines are fully dispatched
                 cursor.execute(
@@ -2121,7 +2235,7 @@ class BondDispatchMixin:
 
             cursor.execute(
                 """
-                SELECT Order_ID, Order_Number, Status, Delivery_Notes
+                SELECT Order_ID, Order_Number, Status, Delivery_Notes, Delivery_Cost_Payer
                 FROM Sales_Orders_Theoretical
                 WHERE Order_ID = %s
                 FOR UPDATE
@@ -2132,20 +2246,37 @@ class BondDispatchMixin:
             if not order:
                 raise ValueError(f"Bon #{order_id} introuvable.")
             order_num = str(order.get("Order_Number") or f"#{order_id}")
+            old_payer = str(order.get("Delivery_Cost_Payer") or "").strip().upper()
             existing = str(order.get("Delivery_Notes") or "").strip()
             lines = [ln.strip() for ln in existing.splitlines() if ln.strip() and "[URGENT]" not in ln]
             if enabled:
                 lines.insert(0, "[URGENT]")
             merged = "\n".join(lines).strip()
-            cursor.execute(
-                """
-                UPDATE Sales_Orders_Theoretical
-                SET Delivery_Notes = %s,
-                    Updated_At = NOW()
-                WHERE Order_ID = %s
-                """,
-                (merged or None, int(order_id)),
-            )
+            # Golden rule: URGENT delivery is ALWAYS paid by the customer (CLIENT) — no exceptions!
+            if enabled:
+                cursor.execute(
+                    """
+                    UPDATE Sales_Orders_Theoretical
+                    SET Delivery_Notes = %s,
+                        Delivery_Cost_Payer = 'CLIENT',
+                        Updated_At = NOW()
+                    WHERE Order_ID = %s
+                    """,
+                    (merged or None, int(order_id)),
+                )
+            else:
+                cursor.execute(
+                    """
+                    UPDATE Sales_Orders_Theoretical
+                    SET Delivery_Notes = %s,
+                        Updated_At = NOW()
+                    WHERE Order_ID = %s
+                    """,
+                    (merged or None, int(order_id)),
+                )
+            summary_txt = "🚨 مستعجل — Urgent (التوصيل على الزبون)" if enabled else "إلغاء حالة مستعجل"
+            if enabled and old_payer == "MAGASIN":
+                summary_txt += " [MAGASIN → CLIENT]"
             self.log_bon_event(
                 cursor,
                 order_id=int(order_id),
@@ -2153,7 +2284,7 @@ class BondDispatchMixin:
                 event_type="DELIVERY_URGENT" if enabled else "DELIVERY_URGENT_CLEARED",
                 old_value="YES" if ("[URGENT]" in existing) else "NO",
                 new_value="YES" if enabled else "NO",
-                summary="🚨 مستعجل — Urgent" if enabled else "إلغاء حالة مستعجل",
+                summary=summary_txt,
                 user_id=actor_uid,
             )
             conn.commit()

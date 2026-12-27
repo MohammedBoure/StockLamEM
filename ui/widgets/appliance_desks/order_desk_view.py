@@ -2025,18 +2025,48 @@ class OrderDeskWidget(QWidget):
 
         tv_hdr = QHBoxLayout()
         tv_hdr.setContentsMargins(0, 0, 0, 0)
-        lbl_tv_title = QLabel("⭐ الأكثر مبيعاً — Top Ventes")
-        lbl_tv_title.setStyleSheet("font-size: 12.5px; font-weight: 800; color: #0F172A;")
-        tv_hdr.addWidget(lbl_tv_title)
+        tv_hdr.setSpacing(6)
+
+        self.btn_tactile_back = QPushButton("⬅ رجوع")
+        self.btn_tactile_back.setCursor(Qt.PointingHandCursor)
+        self.btn_tactile_back.setFixedHeight(30)
+        self.btn_tactile_back.setStyleSheet(
+            "QPushButton { background:#F1F5F9; color:#0F172A; border:1.5px solid #CBD5E1; "
+            "border-radius:8px; padding:0 12px; font-size:12px; font-weight:800; }"
+            "QPushButton:hover { background:#E2E8F0; }"
+        )
+        self.btn_tactile_back.clicked.connect(self._tactile_go_back)
+        self.btn_tactile_back.setVisible(False)
+        tv_hdr.addWidget(self.btn_tactile_back)
+
+        self.btn_tactile_home = QPushButton("🏠 الفئات")
+        self.btn_tactile_home.setCursor(Qt.PointingHandCursor)
+        self.btn_tactile_home.setFixedHeight(30)
+        self.btn_tactile_home.setStyleSheet(
+            "QPushButton { background:#F0FDFA; color:#0F766E; border:1.5px solid #99F6E4; "
+            "border-radius:8px; padding:0 12px; font-size:12px; font-weight:800; }"
+            "QPushButton:hover { background:#CCFBF1; }"
+        )
+        self.btn_tactile_home.clicked.connect(self._tactile_go_home)
+        self.btn_tactile_home.setVisible(False)
+        tv_hdr.addWidget(self.btn_tactile_home)
+
+        self.lbl_tv_title = QLabel("⭐ البيع السريع باللمس — الفئات")
+        self.lbl_tv_title.setStyleSheet("font-size: 13.5px; font-weight: 900; color: #0F172A;")
+        tv_hdr.addWidget(self.lbl_tv_title)
         tv_hdr.addStretch(1)
         self.lbl_tv_hint = QLabel(
-            "اضغط لإضافته للسلة • كليك يمين لتغيير الأيقونة أو الصورة"
+            "اضغط على الفئة ← العلامة ← الموديل لإضافته للسلة"
             if is_rtl()
-            else "Cliquez pour ajouter au panier • Clic droit pour personnaliser"
+            else "Touchez Catégorie ← Marque ← Modèle pour ajouter"
         )
         self.lbl_tv_hint.setStyleSheet("font-size: 11px; font-weight: 600; color: #64748B;")
         tv_hdr.addWidget(self.lbl_tv_hint)
         tv_sec_lay.addLayout(tv_hdr)
+
+        self._tactile_level: str = "categories"
+        self._tactile_category: str = ""
+        self._tactile_brand: str = ""
 
         self._top_ventes_container = QWidget()
         self._top_ventes_container.setStyleSheet("background: transparent;")
@@ -2170,6 +2200,8 @@ class OrderDeskWidget(QWidget):
             existing_details=existing,
             client_address=self._get_session_client_dossier_address(sdata),
             existing_delivery_address=str(sdata.get("delivery_address") or "").strip(),
+            existing_delivery_phone=str((existing or {}).get("delivery_phone") or "").strip(),
+            client_phone=str(sdata.get("client_phone") or "").strip(),
             parent=self,
         )
         if dlg.exec() == QDialog.Accepted:
@@ -2177,6 +2209,8 @@ class OrderDeskWidget(QWidget):
             sdata["delivery_details"] = details
             if details.get("delivery_address"):
                 sdata["delivery_address"] = details["delivery_address"]
+            if details.get("delivery_phone"):
+                sdata["delivery_phone"] = details["delivery_phone"]
         elif not existing and not force_reopen:
             sdata["delivery_details"] = None
         self._sync_delivery_bar_from_session(self._active_session_id)
@@ -3336,11 +3370,59 @@ class OrderDeskWidget(QWidget):
         from PySide6.QtCore import QSettings
         return QSettings("StockLam", "TopVentesIcons")
 
+    def _get_cached_product_pixmap(self, path: str, size: int) -> QPixmap:
+        cache = getattr(self, "_product_pixmap_cache", None)
+        if cache is None:
+            cache = {}
+            self._product_pixmap_cache = cache
+        key = (path, int(size))
+        pm = cache.get(key)
+        if pm is not None:
+            return pm
+        raw = QPixmap(path)
+        scaled = (
+            raw.scaled(int(size), int(size), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            if not raw.isNull()
+            else raw
+        )
+        cache[key] = scaled
+        return scaled
+
+    def _resolve_builtin_product_image(self, category: str, name: str) -> str:
+        """Auto-match studio product photos stored in assets/products/ by product category/name."""
+        txt = f"{category} {name}".lower()
+        base_dir = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+            "assets",
+            "products",
+        )
+        rules = (
+            (("lave-linge", "lave linge", "machine a laver", "غسالة"), "lave_linge.jpg"),
+            (("lave-vaisselle", "lave vaisselle", "غسالة أطباق", "غسالة أواني"), "lave_vaisselle.jpg"),
+            (("réfrigérateur", "refrigerateur", "frigo", "ثلاجة"), "refrigerateur.jpg"),
+            (("congélateur", "congelateur", "coffre", "مجمدة"), "congelateur.jpg"),
+            (("climatiseur", "split", "btu", "مكيف"), "climatiseur.jpg"),
+            (("aspirateur", "مكنسة"), "aspirateur.jpg"),
+            (("hotte", "شفاط"), "hotte.jpg"),
+            (("fer à repasser", "fer a repasser", "repasser", "مكواة"), "fer_a_repasser.jpg"),
+            (("cuisinière", "cuisiniere", "four", "فرن", "طباخ"), "cuisiniere.jpg"),
+            (("tv", "télé", "tele", "smart tv", "تلفاز"), "tv.jpg"),
+        )
+        for keywords, filename in rules:
+            if any(k in txt for k in keywords):
+                cand = os.path.join(base_dir, filename)
+                if os.path.isfile(cand):
+                    return cand
+        return ""
+
     def _get_top_vente_visual(self, product_id: int, category: str, name: str):
         s = self._top_ventes_settings()
         img_path = str(s.value(f"prod_{product_id}/image", "") or "").strip()
         if img_path and os.path.isfile(img_path):
             return ("image", img_path, "#FFFFFF", "#F8FAFC")
+        auto_img = self._resolve_builtin_product_image(category, name)
+        if auto_img:
+            return ("image", auto_img, "#FFFFFF", "#FFFFFF")
         icon_name = str(s.value(f"prod_{product_id}/icon", "") or "").strip()
         if icon_name:
             fg = str(s.value(f"prod_{product_id}/fg", "#0E7471") or "#0E7471")
@@ -3520,77 +3602,261 @@ class OrderDeskWidget(QWidget):
             if w is not None:
                 w.deleteLater()
 
+    def _tactile_catalog_items(self) -> List[Dict[str, Any]]:
+        """Return catalog items suitable for touchscreen quick-sale (exclude standalone split EXT units)."""
+        catalog = list(getattr(self, "_catalog_cache", None) or getattr(self, "_catalog_filtered_items", None) or [])
+        out: List[Dict[str, Any]] = []
+        for it in catalog:
+            if str(it.get("Split_Role") or "").upper() == "EXT":
+                continue
+            pname_up = str(it.get("Product_Name") or "").upper()
+            if pname_up.endswith(" EXT") or " SPLIT EXT" in pname_up:
+                continue
+            out.append(it)
+        return out
+
+    def _tactile_cat_of(self, item: Dict[str, Any]) -> str:
+        return str(item.get("Category_Name") or item.get("Family_Name") or "أخرى").strip() or "أخرى"
+
+    def _tactile_brand_of(self, item: Dict[str, Any]) -> str:
+        return str(item.get("Brand_Mark") or item.get("Manuf_Name") or "عام").strip() or "عام"
+
+    def _tactile_go_home(self) -> None:
+        self._tactile_level = "categories"
+        self._tactile_category = ""
+        self._tactile_brand = ""
+        self._refresh_quick_sale_strip()
+
+    def _tactile_go_back(self) -> None:
+        if self._tactile_level == "models":
+            items = [it for it in self._tactile_catalog_items() if self._tactile_cat_of(it) == self._tactile_category]
+            brands = {self._tactile_brand_of(it) for it in items}
+            if len(brands) > 1:
+                self._tactile_level = "brands"
+                self._tactile_brand = ""
+            else:
+                self._tactile_level = "categories"
+                self._tactile_category = ""
+                self._tactile_brand = ""
+        else:
+            self._tactile_level = "categories"
+            self._tactile_category = ""
+            self._tactile_brand = ""
+        self._refresh_quick_sale_strip()
+
+    def _tactile_select_category(self, category: str) -> None:
+        self._tactile_category = category
+        items = [it for it in self._tactile_catalog_items() if self._tactile_cat_of(it) == category]
+        brands = sorted({self._tactile_brand_of(it) for it in items})
+        if len(brands) == 1:
+            self._tactile_select_brand(brands[0])
+            return
+        self._tactile_brand = ""
+        self._tactile_level = "brands"
+        self._refresh_quick_sale_strip()
+
+    def _tactile_select_brand(self, brand: str) -> None:
+        self._tactile_brand = brand
+        items = [
+            it for it in self._tactile_catalog_items()
+            if self._tactile_cat_of(it) == self._tactile_category
+            and (brand == "__ALL__" or self._tactile_brand_of(it) == brand)
+        ]
+        if len(items) == 1:
+            self._add_product_to_session(self._active_session_id, items[0])
+            return
+        self._tactile_level = "models"
+        self._refresh_quick_sale_strip()
+
     def _refresh_quick_sale_strip(self) -> None:
         if not hasattr(self, "_top_ventes_grid"):
             return
-        catalog = list(getattr(self, "_catalog_cache", None) or getattr(self, "_catalog_filtered_items", None) or [])
-        if not catalog:
+        all_items = self._tactile_catalog_items()
+        if not all_items:
+            if hasattr(self, "top_ventes_section"):
+                self.top_ventes_section.setVisible(False)
             return
+        if hasattr(self, "top_ventes_section"):
+            self.top_ventes_section.setVisible(True)
 
-        # Build lookup across full catalog (+ all products DB fallback so pinned items stay visible even at 0 stock)
-        all_by_id = {
-            int(it.get("Product_ID")): it
-            for it in catalog
-            if it.get("Product_ID")
-        }
-        in_stock_by_id = {
-            pid: it
-            for pid, it in all_by_id.items()
-            if int(it.get("Available_Theoretical_Qty") or it.get("Physical_Qty") or 0) > 0
-        }
-        top_ids = self._fetch_top_selling_product_ids(limit=12)
-        s_icons = self._top_ventes_settings()
+        level = getattr(self, "_tactile_level", "categories")
+        cat_sel = getattr(self, "_tactile_category", "")
+        brand_sel = getattr(self, "_tactile_brand", "")
 
-        auto_picks: List[Dict[str, Any]] = []
-        seen_auto = set()
-        for pid in top_ids:
-            if pid in in_stock_by_id and pid not in seen_auto:
-                auto_picks.append(in_stock_by_id[pid])
-                seen_auto.add(pid)
-            if len(auto_picks) >= 8:
-                break
-        if len(auto_picks) < 8:
-            for it in catalog:
-                pid = int(it.get("Product_ID") or 0)
-                if pid in in_stock_by_id and pid not in seen_auto:
-                    auto_picks.append(it)
-                    seen_auto.add(pid)
-                if len(auto_picks) >= 8:
-                    break
-
-        picks: List[Dict[str, Any]] = []
-        used_pids = set()
-        total_slots = max(len(auto_picks), 8 if any(s_icons.value(f"slot_{k}/product_id", None) for k in range(8)) else 0)
-        for slot_i in range(total_slots):
-            raw_pin = s_icons.value(f"slot_{slot_i}/product_id", None)
-            pinned_pid = int(raw_pin) if raw_pin not in (None, "", "None") else 0
-            if pinned_pid and pinned_pid not in all_by_id and self.data_manager and hasattr(self.data_manager, "products"):
-                try:
-                    for row in (self.data_manager.products.get_all_products() or []):
-                        if int(row.get("Product_ID") or 0) == pinned_pid:
-                            all_by_id[pinned_pid] = row
-                            break
-                except Exception:
-                    pass
-            if pinned_pid and pinned_pid in all_by_id:
-                picks.append(all_by_id[pinned_pid])
-                used_pids.add(pinned_pid)
-            elif slot_i < len(auto_picks):
-                cand = auto_picks[slot_i]
-                if int(cand.get("Product_ID") or 0) in used_pids:
-                    for alt in auto_picks:
-                        if int(alt.get("Product_ID") or 0) not in used_pids:
-                            cand = alt
-                            break
-                picks.append(cand)
-                used_pids.add(int(cand.get("Product_ID") or 0))
+        if hasattr(self, "btn_tactile_back"):
+            self.btn_tactile_back.setVisible(level != "categories")
+        if hasattr(self, "btn_tactile_home"):
+            self.btn_tactile_home.setVisible(level != "categories")
 
         self._clear_grid_widgets(self._top_ventes_grid)
         cols = 4
-        for idx, prod in enumerate(picks):
+
+        # --- STEP 1: CATEGORIES (with real studio photos) ---
+        if level == "categories":
+            if hasattr(self, "lbl_tv_title"):
+                self.lbl_tv_title.setText("⭐ البيع السريع باللمس — الفئات")
+            if hasattr(self, "lbl_tv_hint"):
+                self.lbl_tv_hint.setText("اضغط على الفئة ← العلامة ← الموديل لإضافته للسلة")
+
+            by_cat: Dict[str, List[Dict[str, Any]]] = {}
+            for it in all_items:
+                by_cat.setdefault(self._tactile_cat_of(it), []).append(it)
+
+            cat_entries = []
+            for cname, clist in by_cat.items():
+                tot_stock = sum(max(0, int(x.get("Available_Theoretical_Qty") or x.get("Physical_Qty") or 0)) for x in clist)
+                sample_name = str(clist[0].get("Product_Name") or "")
+                cat_entries.append((cname, len(clist), tot_stock, sample_name))
+            cat_entries.sort(key=lambda t: (-t[2], -t[1], t[0]))
+
+            for idx, (cname, mod_cnt, tot_stock, sample_name) in enumerate(cat_entries[:8]):
+                vis_kind, vis_val, fg_col, bg_col = self._get_top_vente_visual(0, cname, sample_name)
+                card = QFrame()
+                card.setObjectName("TopVenteCard")
+                card.setCursor(Qt.PointingHandCursor)
+                card.setMinimumHeight(114)
+                card.setStyleSheet("""
+                    QFrame#TopVenteCard {
+                        background-color: #FFFFFF;
+                        border: 1.5px solid #E2E8F0;
+                        border-radius: 12px;
+                    }
+                    QFrame#TopVenteCard:hover {
+                        background-color: #F0FDFA;
+                        border: 2px solid #0E7471;
+                    }
+                    QFrame#TopVenteCard QLabel { border: none; background: transparent; }
+                """)
+                cl = QVBoxLayout(card)
+                cl.setContentsMargins(10, 6, 10, 6)
+                cl.setSpacing(3)
+
+                top_row = QHBoxLayout()
+                ic_lbl = QLabel()
+                ic_lbl.setFixedSize(48, 48)
+                ic_lbl.setAlignment(Qt.AlignCenter)
+                ic_lbl.setStyleSheet(f"background-color: {bg_col}; border-radius: 10px; border: 1px solid #E2E8F0;")
+                if vis_kind == "image":
+                    pm = self._get_cached_product_pixmap(vis_val, 44)
+                    if not pm.isNull():
+                        ic_lbl.setPixmap(pm)
+                elif qta:
+                    ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(26, 26))
+                top_row.addWidget(ic_lbl)
+                top_row.addStretch(1)
+
+                badge_col = "#ECFDF5" if tot_stock > 0 else "#FEF2F2"
+                badge_fg = "#047857" if tot_stock > 0 else "#DC2626"
+                badge_bd = "#A7F3D0" if tot_stock > 0 else "#FCA5A5"
+                cnt_lbl = QLabel(f"{tot_stock}")
+                cnt_lbl.setAlignment(Qt.AlignCenter)
+                cnt_lbl.setStyleSheet(
+                    f"background-color:{badge_col}; color:{badge_fg}; border:1px solid {badge_bd}; "
+                    "border-radius:9px; padding:2px 9px; font-size:13.5px; font-weight:900;"
+                )
+                top_row.addWidget(cnt_lbl)
+                cl.addLayout(top_row)
+
+                name_lbl = QLabel(cname)
+                name_lbl.setWordWrap(True)
+                name_lbl.setStyleSheet("font-size: 14.5px; font-weight: 900; color: #0F172A;")
+                cl.addWidget(name_lbl, 1)
+
+                sub_lbl = QLabel(f"{mod_cnt} موديل ◂")
+                sub_lbl.setStyleSheet("font-size: 12px; font-weight: 800; color: #0E7471;")
+                cl.addWidget(sub_lbl)
+
+                card.mousePressEvent = lambda ev, c=cname: (
+                    self._tactile_select_category(c) if ev.button() == Qt.LeftButton else None
+                )
+                self._top_ventes_grid.addWidget(card, idx // cols, idx % cols)
+            return
+
+        # --- STEP 2: BRANDS (big tactile buttons) ---
+        if level == "brands":
+            if hasattr(self, "lbl_tv_title"):
+                self.lbl_tv_title.setText(f"الفئات  ›  {cat_sel}  —  اختر العلامة")
+            if hasattr(self, "lbl_tv_hint"):
+                self.lbl_tv_hint.setText("المس العلامة لعرض كل الموديلات والقياسات")
+
+            cat_items = [it for it in all_items if self._tactile_cat_of(it) == cat_sel]
+            by_brand: Dict[str, List[Dict[str, Any]]] = {}
+            for it in cat_items:
+                by_brand.setdefault(self._tactile_brand_of(it), []).append(it)
+
+            brand_entries = [
+                (
+                    bname,
+                    len(blist),
+                    sum(max(0, int(x.get("Available_Theoretical_Qty") or x.get("Physical_Qty") or 0)) for x in blist),
+                )
+                for bname, blist in by_brand.items()
+            ]
+            brand_entries.sort(key=lambda t: (-t[2], -t[1], t[0]))
+            brand_entries.append(("__ALL__", len(cat_items), sum(t[2] for t in brand_entries)))
+
+            for idx, (bname, bcnt, bstock) in enumerate(brand_entries[:8]):
+                display_b = "🌐 عرض كل العلامات" if bname == "__ALL__" else bname
+                btn_bg = "#F0FDFA" if bname == "__ALL__" else "#FFFFFF"
+                btn_bd = "#0E7471" if bname == "__ALL__" else "#CBD5E1"
+                card = QFrame()
+                card.setObjectName("TopVenteBrand")
+                card.setCursor(Qt.PointingHandCursor)
+                card.setMinimumHeight(96)
+                card.setStyleSheet(f"""
+                    QFrame#TopVenteBrand {{
+                        background-color: {btn_bg};
+                        border: 2px solid {btn_bd};
+                        border-radius: 14px;
+                    }}
+                    QFrame#TopVenteBrand:hover {{
+                        background-color: #CCFBF1;
+                        border: 2px solid #0E7471;
+                    }}
+                    QFrame#TopVenteBrand QLabel {{ border: none; background: transparent; }}
+                """)
+                cl = QVBoxLayout(card)
+                cl.setContentsMargins(12, 10, 12, 10)
+                cl.setSpacing(4)
+                l_name = QLabel(display_b)
+                l_name.setAlignment(Qt.AlignCenter)
+                l_name.setStyleSheet("font-size: 18px; font-weight: 900; color: #0F172A;")
+                cl.addWidget(l_name, 1)
+                l_meta = QLabel(f"{bcnt} موديل  •  متوفر: {bstock}")
+                l_meta.setAlignment(Qt.AlignCenter)
+                l_meta.setStyleSheet("font-size: 12.5px; font-weight: 800; color: #0E7471;")
+                cl.addWidget(l_meta)
+                card.mousePressEvent = lambda ev, b=bname: (
+                    self._tactile_select_brand(b) if ev.button() == Qt.LeftButton else None
+                )
+                self._top_ventes_grid.addWidget(card, idx // cols, idx % cols)
+            return
+
+        # --- STEP 3: MODELS / SIZES (big bold cards, in-stock first) ---
+        brand_title = "الكل" if brand_sel == "__ALL__" else brand_sel
+        if hasattr(self, "lbl_tv_title"):
+            self.lbl_tv_title.setText(f"الفئات  ›  {cat_sel}  ›  {brand_title}")
+        if hasattr(self, "lbl_tv_hint"):
+            self.lbl_tv_hint.setText("المس الموديل لإضافته فوراً إلى السلة")
+
+        picks = [
+            it for it in all_items
+            if self._tactile_cat_of(it) == cat_sel
+            and (brand_sel == "__ALL__" or self._tactile_brand_of(it) == brand_sel)
+        ]
+        picks.sort(
+            key=lambda x: (
+                0 if int(x.get("Available_Theoretical_Qty") or x.get("Physical_Qty") or 0) > 0 else 1,
+                -int(x.get("Available_Theoretical_Qty") or x.get("Physical_Qty") or 0),
+                str(x.get("Product_Name") or ""),
+            )
+        )
+        s_icons = self._top_ventes_settings()
+
+        for idx, prod in enumerate(picks[:8]):
             pid_val = int(prod.get("Product_ID") or 0)
             pname = str(prod.get("Product_Name") or "").strip()
-            pcat = str(prod.get("Category_Name") or "").strip()
+            pcat = self._tactile_cat_of(prod)
             raw_fp = s_icons.value(f"prod_{pid_val}/fixed_price", None)
             has_fixed_price = raw_fp not in (None, "", "None")
             price = float(raw_fp) if has_fixed_price else float(prod.get("Unit_Price_TTC") or prod.get("Selling_Price_1") or 0.0)
@@ -3602,41 +3868,33 @@ class OrderDeskWidget(QWidget):
             card.setCursor(Qt.PointingHandCursor)
             card.setMinimumHeight(122)
             card.setToolTip(f"{pname}\nPrix : {format_money(price)} DA\nDispo : {avail}")
-            card.setStyleSheet(f"""
-                QFrame#TopVenteCard {{
+            card.setStyleSheet("""
+                QFrame#TopVenteCard {
                     background-color: #FFFFFF;
                     border: 1.5px solid #E2E8F0;
                     border-radius: 12px;
-                }}
-                QFrame#TopVenteCard:hover {{
+                }
+                QFrame#TopVenteCard:hover {
                     background-color: #F0FDFA;
-                    border: 1.5px solid #0E7471;
-                }}
-                QFrame#TopVenteCard QLabel {{
-                    border: none;
-                    background: transparent;
-                }}
+                    border: 2px solid #0E7471;
+                }
+                QFrame#TopVenteCard QLabel { border: none; background: transparent; }
             """)
             cl = QVBoxLayout(card)
-            cl.setContentsMargins(10, 8, 10, 8)
-            cl.setSpacing(4)
+            cl.setContentsMargins(8, 5, 8, 5)
+            cl.setSpacing(2)
 
             top_row = QHBoxLayout()
-            top_row.setContentsMargins(0, 0, 0, 0)
             ic_lbl = QLabel()
-            ic_lbl.setFixedSize(34, 34)
+            ic_lbl.setFixedSize(44, 44)
             ic_lbl.setAlignment(Qt.AlignCenter)
-            ic_lbl.setStyleSheet(
-                f"background-color: {bg_col}; border-radius: 9px; border: none;"
-            )
+            ic_lbl.setStyleSheet(f"background-color: {bg_col}; border-radius: 9px; border: 1px solid #E2E8F0;")
             if vis_kind == "image":
-                pm = QPixmap(vis_val)
+                pm = self._get_cached_product_pixmap(vis_val, 40)
                 if not pm.isNull():
-                    ic_lbl.setPixmap(
-                        pm.scaled(30, 30, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                    )
+                    ic_lbl.setPixmap(pm)
             elif qta:
-                ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(18, 18))
+                ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(24, 24))
             top_row.addWidget(ic_lbl)
             top_row.addStretch(1)
 
@@ -3645,12 +3903,12 @@ class OrderDeskWidget(QWidget):
             if avail > 0:
                 stock_lbl.setStyleSheet(
                     "background-color: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; "
-                    "border-radius: 9px; padding: 1px 7px; font-size: 11px; font-weight: 800;"
+                    "border-radius: 9px; padding: 1px 8px; font-size: 13.5px; font-weight: 900;"
                 )
             else:
                 stock_lbl.setStyleSheet(
                     "background-color: #FEF2F2; color: #DC2626; border: 1px solid #FCA5A5; "
-                    "border-radius: 9px; padding: 1px 7px; font-size: 11px; font-weight: 800;"
+                    "border-radius: 9px; padding: 1px 8px; font-size: 13.5px; font-weight: 900;"
                 )
             top_row.addWidget(stock_lbl)
             cl.addLayout(top_row)
@@ -3658,15 +3916,15 @@ class OrderDeskWidget(QWidget):
             name_lbl = QLabel(pname)
             name_lbl.setWordWrap(True)
             name_lbl.setAlignment(Qt.AlignLeading | Qt.AlignTop)
-            name_lbl.setStyleSheet("font-size: 11px; font-weight: 700; color: #0F172A;")
-            name_lbl.setMinimumHeight(34)
+            name_lbl.setStyleSheet("font-size: 14px; font-weight: 800; color: #0F172A;")
+            name_lbl.setMinimumHeight(32)
             name_lbl.setMaximumHeight(44)
             cl.addWidget(name_lbl, 1)
 
             price_txt = f"{format_money(price)} DA  📌" if has_fixed_price else f"{format_money(price)} DA"
             price_lbl = QLabel(price_txt)
             price_lbl.setStyleSheet(
-                f"font-size: 12.5px; font-weight: 800; color: {'#B45309' if has_fixed_price else '#0E7471'};"
+                f"font-size: 18.5px; font-weight: 900; color: {'#B45309' if has_fixed_price else '#0E7471'};"
             )
             cl.addWidget(price_lbl)
 
@@ -4567,6 +4825,41 @@ class OrderDeskWidget(QWidget):
             return p2
         return p1
 
+    def _get_last_nonzero_purchase_price(self, product_id: int) -> float:
+        """Return the most recent non-zero purchase cost for a product from Inventory_Batches."""
+        pid = int(product_id or 0)
+        if pid <= 0 or not self.data_manager or not hasattr(self.data_manager, "get_db_connection"):
+            return 0.0
+        cache = getattr(self, "_last_purchase_price_cache", None)
+        if cache is None:
+            cache = {}
+            self._last_purchase_price_cache = cache
+        if pid in cache:
+            return cache[pid]
+        val = 0.0
+        try:
+            with self.data_manager.get_db_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    """
+                    SELECT Unit_Price_Received
+                    FROM Inventory_Batches
+                    WHERE Product_ID = %s AND Unit_Price_Received > 0
+                    ORDER BY Batch_ID DESC
+                    LIMIT 1
+                    """,
+                    (pid,),
+                )
+                row = cur.fetchone()
+                if row and row[0] is not None:
+                    cand = float(row[0] or 0.0)
+                    if cand > 0 and math.isfinite(cand):
+                        val = round(cand, 2)
+        except Exception:
+            val = 0.0
+        cache[pid] = val
+        return val
+
     @staticmethod
     def _extract_purchase_price(prod: Dict[str, Any]) -> float:
         raw = (
@@ -4727,7 +5020,17 @@ class OrderDeskWidget(QWidget):
                 else:
                     unit_price = self._get_client_tiered_price(session_id, ep)
                 purchase_price = self._extract_purchase_price(ep)
+                if purchase_price <= 0:
+                    purchase_price = self._get_last_nonzero_purchase_price(epid)
 
+            ref_price = float(
+                ep.get("Price_1_TTC")
+                or ep.get("Unit_Price_TTC")
+                or ep.get("Default_Selling_Price_HT")
+                or ep.get("Selling_Price_1")
+                or unit_price
+                or 0.0
+            )
             ep_phys = int(ep.get("Physical_Qty") or ep.get("Physical_Stock_Qty") or 0)
             f_src = external_source_choices.get(epid, "TAHER")
             cart_max = 999 if f_src != "TAHER" else (max(999, ep_phys, avail) if ep_phys > 0 else max(1, avail))
@@ -4748,6 +5051,7 @@ class OrderDeskWidget(QWidget):
                 "coloure": str(ep.get("Color_Finish") or "Standard"),
                 "unit_price_ttc": unit_price,
                 "purchase_price": purchase_price,
+                "ref_selling_price": round(ref_price, 2) if ref_price > 0 else 0.0,
                 "quantity": eqty,
                 "max_avail": cart_max,
             }
@@ -5736,8 +6040,15 @@ class OrderDeskWidget(QWidget):
                         )
                         return
 
+        suspicious_items = []
         for it in cart:
+            if it.get("linked_main_product_id"):
+                continue
             p_floor = float(it.get("purchase_price") or 0.0)
+            if p_floor <= 0:
+                p_floor = self._get_last_nonzero_purchase_price(int(it.get("product_id") or 0))
+                if p_floor > 0:
+                    it["purchase_price"] = p_floor
             p_sell = float(it.get("unit_price_ttc") or 0.0)
             if p_sell <= 0 or (p_floor > 0 and p_sell + 1e-6 < p_floor):
                 msg = tr(
@@ -5748,6 +6059,47 @@ class OrderDeskWidget(QWidget):
                 )
                 self._show_cart_price_error(msg)
                 QMessageBox.warning(self, tr("desks.order.msg_price_forbidden_title"), msg)
+                return
+            # Layer 2: If no purchase cost exists anywhere, guard against missing-zero typos (< 70% of ref selling price)
+            if p_floor <= 0:
+                p_ref = float(it.get("ref_selling_price") or 0.0)
+                if p_ref > 0 and (p_sell + 1e-6) < (p_ref * 0.70):
+                    suspicious_items.append((it.get("name", ""), p_sell, p_ref))
+
+        if suspicious_items:
+            from .cashier_desk_view import AdminAuthModal
+            details = "\n".join(
+                f"• {nm}: السعر المدخل {format_money(ps)} دج (المرجع: {format_money(pr)} دج)"
+                for nm, ps, pr in suspicious_items
+            )
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle("⚠️ سعر منخفض بشكل غير معتاد")
+            box.setText(
+                "هذه المنتجات ليس لها سعر شراء مسجّل، والسعر المدخل أقل من 70% من السعر المرجعي:\n\n"
+                f"{details}\n\n"
+                "تحقّق من الأصفار قبل تأكيد البيع (مثلاً: مليون سنتيم بدل 10 ملايين)."
+            )
+            btn_admin = box.addButton("🔐 تأكيد بموافقة Admin", QMessageBox.AcceptRole)
+            btn_cancel = box.addButton("رجوع لتعديل السعر", QMessageBox.RejectRole)
+            box.setDefaultButton(btn_cancel)
+            box.exec()
+            if box.clickedButton() is not btn_admin:
+                return
+            modal = AdminAuthModal(
+                data_manager=self.data_manager,
+                client_name=str(suspicious_items[0][0]),
+                requested_amount=float(suspicious_items[0][1]),
+                credit_limit=0.0,
+                prior_debt=0.0,
+                parent=self,
+                window_title="موافقة Admin — سعر بيع منخفض",
+                header_title="تأكيد بيع منتج بدون سعر شراء بأقل من 70% من المرجع",
+                amount_label="السعر المدخل :",
+                confirm_text="تأكيد السعر",
+                show_credit_limit=False,
+            )
+            if modal.exec() != QDialog.Accepted:
                 return
 
         if (
@@ -5769,8 +6121,12 @@ class OrderDeskWidget(QWidget):
 
         client_id = int(client_info.get("client_id") or self._resolve_comptoir_client_id())
         client_label = str(client_info.get("client_name") or "").strip() or tr("desks.order.client_walkin")
-        deliv_phone = str(client_info.get("client_phone") or "").strip() or None
         deliv_det = sdata.get("delivery_details") or {}
+        deliv_phone = (
+            str(deliv_det.get("delivery_phone") or "").strip()
+            or str(client_info.get("client_phone") or "").strip()
+            or None
+        )
         if bond_type == "BON_LIVRAISON":
             deliv_mode = "WITH_DELIVERY"
             if not isinstance(sdata.get("delivery_details"), dict) or deliv_det.get("delivery_mode") != "WITH_DELIVERY":
@@ -5797,6 +6153,24 @@ class OrderDeskWidget(QWidget):
             deliv_addr = confirmed_deliv_addr or explicit_deliv_addr or None
             if isinstance(sdata.get("delivery_details"), dict) and deliv_addr:
                 sdata["delivery_details"]["delivery_address"] = deliv_addr
+            # Mandatory delivery fields guard: never let WITH_DELIVERY pass without address & phone!
+            phone_digits = "".join(ch for ch in str(deliv_phone or "") if ch.isdigit())
+            missing_parts = []
+            if not deliv_addr:
+                missing_parts.append("• البلدية والحي / عنوان التوصيل")
+            if len(phone_digits) < 6:
+                missing_parts.append("• رقم هاتف صحيح للتوصيل")
+            if missing_parts:
+                QMessageBox.warning(
+                    self,
+                    "🔒 بيانات التوصيل إلزامية",
+                    "لا يمكن تأكيد طلب «مع توصيل (Avec livraison)» بدون إكمال البيانات التالية:\n\n"
+                    + "\n".join(missing_parts)
+                    + "\n\nأكمل البيانات ثم أعد التأكيد.",
+                )
+                if not deliv_addr:
+                    self._open_delivery_details_dialog(force_reopen=True)
+                return
         else:
             # Order delivery_address is strictly independent from Clients.Address
             deliv_addr = confirmed_deliv_addr or None
@@ -6294,12 +6668,17 @@ class OrderDeliveryDetailsDialog(QDialog):
         parent: Optional[QWidget] = None,
         client_address: str = "",
         existing_delivery_address: str = "",
+        existing_delivery_phone: str = "",
+        client_phone: str = "",
     ):
         super().__init__(parent)
         self._existing = dict(existing_details or {})
         self._client_address = str(client_address or "").strip()
         self._existing_delivery_address = str(
             self._existing.get("delivery_address") or existing_delivery_address or ""
+        ).strip()
+        self._existing_delivery_phone = str(
+            self._existing.get("delivery_phone") or existing_delivery_phone or client_phone or ""
         ).strip()
         self.setObjectName("OrderDeliveryDetailsDialog")
         self.setModal(True)
@@ -6473,6 +6852,76 @@ class OrderDeliveryDetailsDialog(QDialog):
         lay_dest.addLayout(dest_top)
         lay.addWidget(grp_dest)
 
+        # 2c. Auto-calculated Delivery Transport Fee (editable + quick pills)
+        grp_fee = QGroupBox("🚚 سعر التوصيل (تلقائي حسب البلدية والحي — قابل للتعديل)")
+        lay_fee = QVBoxLayout(grp_fee)
+        lay_fee.setSpacing(6)
+        fee_top = QHBoxLayout()
+        fee_top.setSpacing(8)
+        self.spn_delivery_fee = QSpinBox()
+        self.spn_delivery_fee.setRange(0, 20000)
+        self.spn_delivery_fee.setSingleStep(100)
+        self.spn_delivery_fee.setSuffix(" DA")
+        self.spn_delivery_fee.setMinimumHeight(34)
+        self.spn_delivery_fee.setMinimumWidth(130)
+        self.spn_delivery_fee.setStyleSheet(
+            "QSpinBox { font-size:13px; font-weight:800; color:#0F766E; background:#F0FDFA; "
+            "border:1.5px solid #5EEAD4; border-radius:6px; padding:0 8px; }"
+        )
+        fee_top.addWidget(QLabel("المبلغ:"))
+        fee_top.addWidget(self.spn_delivery_fee)
+
+        self.lbl_auto_zone_hint = QLabel("")
+        self.lbl_auto_zone_hint.setStyleSheet("font-size:11px; color:#64748B; font-weight:600;")
+        fee_top.addWidget(self.lbl_auto_zone_hint, 1)
+        lay_fee.addLayout(fee_top)
+
+        pills_row = QHBoxLayout()
+        pills_row.setSpacing(5)
+        for _amt in (0, 500, 700, 1000, 1500, 2000):
+            _pb = QPushButton(f"{_amt}" if _amt > 0 else "مجاني (0)")
+            _pb.setCursor(Qt.PointingHandCursor)
+            _pb.setFixedHeight(28)
+            _pb.setStyleSheet(
+                "QPushButton { background:#FFFFFF; color:#0F172A; border:1px solid #CBD5E1; "
+                "border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
+                "QPushButton:hover { background:#F0FDFA; border-color:#14B8A6; color:#0F766E; }"
+            )
+            _pb.clicked.connect(lambda _=False, v=_amt: self._set_manual_fee(v))
+            pills_row.addWidget(_pb)
+        pills_row.addStretch(1)
+        lay_fee.addLayout(pills_row)
+        lay.addWidget(grp_fee)
+
+        self._manual_fee_override = False
+        import re as _re
+        existing_fee = int(self._existing.get("delivery_fee_da") or 0)
+        if not existing_fee:
+            _m = _re.search(r"\[TRANSPORT_FEE:(\d+)\]", str(self._existing.get("delivery_notes_text") or ""))
+            if _m:
+                existing_fee = int(_m.group(1))
+        if existing_fee > 0:
+            self.spn_delivery_fee.setValue(existing_fee)
+            self._manual_fee_override = True
+        else:
+            self._auto_fill_delivery_fee()
+
+        self.txt_delivery_addr.textChanged.connect(lambda _t: self._auto_fill_delivery_fee())
+        self.rad_payer_client.toggled.connect(lambda _c: self._auto_fill_delivery_fee(force=True))
+
+        # 2b. Mandatory Delivery Phone input
+        phone_row = QHBoxLayout()
+        phone_row.setSpacing(8)
+        lbl_deliv_phone = QLabel("📞 رقم هاتف التوصيل :")
+        lbl_deliv_phone.setStyleSheet("font-weight: 700; color: #0F172A;")
+        self.txt_phone = QLineEdit(self._existing_delivery_phone)
+        self.txt_phone.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.txt_phone.setPlaceholderText("05XX XX XX XX")
+        self.txt_phone.setMinimumHeight(34)
+        phone_row.addWidget(lbl_deliv_phone)
+        phone_row.addWidget(self.txt_phone, 1)
+        lay.addLayout(phone_row)
+
         # 3. Optional delivery note
         self.txt_note = QLineEdit(str(self._existing.get("note") or ""))
         self.txt_note.setPlaceholderText(tr("desks.order.delivery_note_ph"))
@@ -6492,10 +6941,64 @@ class OrderDeliveryDetailsDialog(QDialog):
             "QPushButton { background-color: #007572; color: #FFFFFF; border-radius: 6px; padding: 4px 16px; font-weight: 700; }"
             "QPushButton:hover { background-color: #0F766E; }"
         )
-        btn_ok.clicked.connect(self.accept)
+        btn_ok.clicked.connect(self._on_confirm_clicked)
         btns.addWidget(btn_cancel)
         btns.addWidget(btn_ok)
         lay.addLayout(btns)
+
+    def _set_manual_fee(self, amount: int) -> None:
+        self._manual_fee_override = True
+        self.spn_delivery_fee.setValue(int(amount))
+        self.lbl_auto_zone_hint.setText("تم التعديل يدوياً")
+
+    def _auto_fill_delivery_fee(self, force: bool = False) -> None:
+        if not hasattr(self, "spn_delivery_fee"):
+            return
+        if self.rad_payer_magasin.isChecked():
+            self.spn_delivery_fee.setValue(0)
+            self.lbl_auto_zone_hint.setText("على حساب المحل (0 DA)")
+            return
+        if self._manual_fee_override and not force:
+            return
+        addr = self.location_picker.text().strip()
+        if not addr:
+            self.lbl_auto_zone_hint.setText("اختر البلدية والحي لحساب السعر تلقائياً")
+            return
+        try:
+            from ui.widgets.appliance_desks.taher_route_optimizer import (
+                classify_order_location,
+                estimate_zone_rates,
+            )
+            corr, _ord, zone_lbl = classify_order_location({"Delivery_Address": addr})
+            _drv_cost, client_fee = estimate_zone_rates(zone_lbl, corr)
+            if client_fee > 0:
+                self._manual_fee_override = False
+                self.spn_delivery_fee.setValue(int(client_fee))
+                self.lbl_auto_zone_hint.setText(f"تلقائي: {zone_lbl} ({int(client_fee)} DA)")
+        except Exception:
+            pass
+
+    def _on_confirm_clicked(self) -> None:
+        addr = self.location_picker.text().strip()
+        phone = self.txt_phone.text().strip()
+        digits = "".join(ch for ch in phone if ch.isdigit())
+        missing = []
+        if not addr:
+            missing.append("• البلدية والحي / عنوان التوصيل")
+        if len(digits) < 6:
+            missing.append("• رقم هاتف صحيح للتوصيل (6 أرقام على الأقل)")
+        if missing:
+            QMessageBox.warning(
+                self,
+                "🔒 بيانات التوصيل إلزامية",
+                "الرجاء إكمال البيانات التالية قبل التأكيد:\n\n" + "\n".join(missing),
+            )
+            if not addr:
+                self.location_picker.setFocus()
+            else:
+                self.txt_phone.setFocus()
+            return
+        self.accept()
 
     def _open_hour_picker(self) -> None:
         dlg = DeliveryHourPickerDialog(selected_hour=self._selected_hour, parent=self)
@@ -6534,9 +7037,14 @@ class OrderDeliveryDetailsDialog(QDialog):
             req_at = f"{d_str} {t_str}:00"
             req_disp = f"{d_str} {t_str}"
 
+        import re as _re
+        clean_note_txt = _re.sub(r"\s*\[TRANSPORT_FEE:\d+\]", "", note_txt).strip()
+        fee_da = 0 if payer == "MAGASIN" else int(self.spn_delivery_fee.value())
         notes_parts = [tr("desks.order.btn_with_delivery"), payer_lbl, req_disp]
-        if note_txt:
-            notes_parts.append(note_txt)
+        if clean_note_txt:
+            notes_parts.append(clean_note_txt)
+        if fee_da > 0:
+            notes_parts.append(f"[TRANSPORT_FEE:{fee_da}]")
 
         return {
             "delivery_mode": "WITH_DELIVERY",
@@ -6545,7 +7053,9 @@ class OrderDeliveryDetailsDialog(QDialog):
             "delivery_requested_at": req_at,
             "delivery_requested_display": req_disp,
             "delivery_address": self.location_picker.text().strip(),
-            "note": note_txt,
+            "delivery_phone": self.txt_phone.text().strip(),
+            "delivery_fee_da": fee_da,
+            "note": clean_note_txt,
             "delivery_notes_text": " | ".join(notes_parts),
         }
 

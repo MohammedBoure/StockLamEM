@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
     QComboBox,
+    QDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -100,7 +101,7 @@ class DispatchDeskWidget(QWidget):
 
         # Lightweight standalone cross-PC change poll (skipped if ApplianceWorkflowTab coordinates sync)
         self._bring_up_poll_timer = QTimer(self)
-        self._bring_up_poll_timer.setInterval(4_000)
+        self._bring_up_poll_timer.setInterval(10_000)
         self._bring_up_poll_timer.timeout.connect(self._poll_bring_up_updates)
         self._bring_up_poll_timer.start()
 
@@ -118,7 +119,7 @@ class DispatchDeskWidget(QWidget):
 
         # Live voice/task notification poller for basement Magasinier (every 10s)
         self._wt_poll_timer = QTimer(self)
-        self._wt_poll_timer.setInterval(10_000)
+        self._wt_poll_timer.setInterval(20_000)
         self._wt_poll_timer.timeout.connect(self._refresh_warehouse_tasks_banner)
         self._wt_poll_timer.start()
         QTimer.singleShot(1200, self._refresh_warehouse_tasks_banner)
@@ -306,6 +307,21 @@ class DispatchDeskWidget(QWidget):
         self.btn_route_planner.clicked.connect(self._open_route_planner)
         tools_row.addWidget(self.btn_route_planner)
 
+        self.btn_entree_magasin = QPushButton("📥 دخول للمخزن" if is_rtl() else "📥 Entrée Magasin")
+        self.btn_entree_magasin.setObjectName("BtnDispatchEntreeMagasin")
+        self.btn_entree_magasin.setCursor(Qt.PointingHandCursor)
+        self.btn_entree_magasin.setFixedHeight(30)
+        self.btn_entree_magasin.setToolTip(
+            "تأكيد دخول السلع المطلوبة من مخزن ETS Kenioua أو محل جيجل (اختيار ما وصل فعلياً + رقم البون N° BL)"
+        )
+        self.btn_entree_magasin.setStyleSheet(
+            "QPushButton { background:#ECFDF5; color:#065F46; border:1.5px solid #6EE7B7; "
+            "border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
+            "QPushButton:hover { background:#D1FAE5; border-color:#10B981; }"
+        )
+        self.btn_entree_magasin.clicked.connect(self._open_entree_magasin)
+        tools_row.addWidget(self.btn_entree_magasin)
+
         self.btn_target_pc = QPushButton()
         self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
         self.btn_target_pc.setCursor(Qt.PointingHandCursor)
@@ -317,24 +333,6 @@ class DispatchDeskWidget(QWidget):
         )
         self.btn_target_pc.clicked.connect(self._on_toggle_target_pc)
         tools_row.addWidget(self.btn_target_pc)
-
-        self.chk_bring_up_sound = QCheckBox(tr("desks.dispatch.chk_sound_basement"))
-        self.chk_bring_up_sound.setObjectName("ChkDispatchBringUpSound")
-        self.chk_bring_up_sound.setChecked(bool(sound_enabled))
-        self.chk_bring_up_sound.setCursor(Qt.PointingHandCursor)
-        self.chk_bring_up_sound.setFixedHeight(30)
-        self.chk_bring_up_sound.setToolTip("")
-        self.chk_bring_up_sound.setStyleSheet(
-            "QCheckBox#ChkDispatchBringUpSound { background:#F5F3FF; color:#6D28D9; "
-            "border:1px solid #C4B5FD; border-radius:6px; padding:0 10px 0 8px; "
-            "spacing:6px; font-size:11.5px; font-weight:700; }"
-            "QCheckBox#ChkDispatchBringUpSound:checked { background:#EDE9FE; border-color:#6D28D9; }"
-            "QCheckBox#ChkDispatchBringUpSound:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
-        )
-        self.chk_bring_up_sound.toggled.connect(
-            lambda checked: self._sound_settings.setValue("bring_up_sound_enabled", bool(checked))
-        )
-        tools_row.addWidget(self.chk_bring_up_sound)
         tools_row.addStretch(1)
         self._refresh_target_pc_state()
         header_v.addLayout(tools_row)
@@ -417,12 +415,7 @@ class DispatchDeskWidget(QWidget):
             "Statut Sortie",
             "Action",
         ])
-        self.table.setStyleSheet(
-            BUREAUX_TABLE_QSS
-            + "QToolTip { background-color:#FFFFFF; color:#0F172A; "
-            "border:1px solid #CBD5E1; padding:6px 10px; "
-            "font-size:12px; font-weight:600; }"
-        )
+        self.table.setStyleSheet(BUREAUX_TABLE_QSS)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(68)
         self.table.horizontalHeader().setFixedHeight(38)
@@ -674,12 +667,12 @@ class DispatchDeskWidget(QWidget):
         self._update_target_pc_ui()
 
     def _is_this_pc_bring_up_target(self) -> bool:
-        """Return True only if this PC matches the central target (or if no target is configured)."""
+        """Return True ONLY if this PC is explicitly designated as the sous-sol PC (silent when unset)."""
         if not self._target_device_loaded:
             self._refresh_target_pc_state()
         target = self._cached_target_device
-        if not isinstance(target, dict):
-            return True
+        if not isinstance(target, dict) or not (target.get("device_id") or target.get("hostname")):
+            return False
         local = self._local_device_identity()
         t_id = str(target.get("device_id") or "").strip()
         t_host = str(target.get("hostname") or "").strip().lower()
@@ -762,6 +755,27 @@ class DispatchDeskWidget(QWidget):
         )
         if ans != QMessageBox.Yes:
             return
+
+        # Setting or clearing the designated basement PC requires Admin approval
+        from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+        action_title = (
+            "إلغاء تحديد حاسوب المخزن (Sous-sol)"
+            if new_val is None
+            else f"تحديد حاسوب المخزن: {local['hostname']}"
+        )
+        auth = AdminAuthModal(
+            client_name=action_title,
+            requested_amount=0.0,
+            data_manager=self.data_manager,
+            parent=self,
+            window_title="موافقة الأدمن — حاسوب المخزن",
+            header_title="تغيير إعداد حاسوب المخزن (Sous-sol) يتطلب موافقة الأدمن",
+            amount_label="العملية",
+            confirm_text="مصادقة وتأكيد",
+            show_credit_limit=False,
+        )
+        if auth.exec() != QDialog.Accepted:
+            return
         if not setter(new_val):
             QMessageBox.critical(self, tr("common.error"), tr("desks.dispatch.target_pc_save_err"))
             return
@@ -782,9 +796,8 @@ class DispatchDeskWidget(QWidget):
             pass
 
     def _is_bring_up_sound_enabled(self) -> bool:
-        chk = getattr(self, "chk_bring_up_sound", None)
-        local_on = bool(chk.isChecked()) if chk is not None else False
-        return local_on and self._is_this_pc_bring_up_target()
+        """Automatic: sound alerts are ALWAYS ON on the designated sous-sol PC, silent everywhere else."""
+        return self._is_this_pc_bring_up_target()
 
     def _check_bring_up_reminder(self) -> None:
         """Play sound every 15s ONLY if there is a pending bring-up-to-shop ([MONTER_MAGASIN]) order."""
@@ -1010,20 +1023,121 @@ class DispatchDeskWidget(QWidget):
 
     def _populate_bons_table(self) -> None:
         self.table.setRowCount(0)
-        has_rows = len(self._dispatch_orders) > 0
+        self._table_be_slips: List[Dict[str, Any]] = []
+        show_be = not (hasattr(self, "btn_status_completed") and self.btn_status_completed.isChecked())
+        # Show pending Bon d'Entrée (BE) slips inside the SAME waiting queue, pinned at top
+        try:
+            from database.warehouse_slip_manager import list_slips
+            db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
+            if show_be:
+                self._table_be_slips = list_slips(limit=50, only_pending=True, db=db_obj)
+        except Exception:
+            self._table_be_slips = []
+
+        be_offset = len(self._table_be_slips)
+        has_rows = (be_offset + len(self._dispatch_orders)) > 0
         self.table.setVisible(has_rows)
         self.dispatch_empty_state.setVisible(not has_rows)
         has_completed = any(self._is_order_completed(o) for o in self._dispatch_orders)
         min_action_w = 350 if has_completed else 270
         max_action_w = min_action_w
         bold_font = QFont("Segoe UI", 10, QFont.Bold)
-        for row_idx, order in enumerate(self._dispatch_orders):
+
+        for be_idx, slip in enumerate(self._table_be_slips):
+            self.table.insertRow(be_idx)
+            is_urg = bool(int(slip.get("Is_Urgent") or 0))
+            fee_da = int(slip.get("Driver_Fee_DA") or 0)
+            stage = str(slip.get("Driver_Stage") or "WAITING").upper()
+            acc_t = str(slip.get("Driver_Accepted_At") or "")[11:16]
+            way_t = str(slip.get("Driver_OnWay_At") or "")[11:16]
+
+            if stage == "ON_THE_WAY":
+                row_bg_hex, row_border_hex = "#BAE6FD", "#0284C7"
+                fg_main = QColor("#0C4A6E")
+                status_txt = f"🚚 في الطريق للمحل ({way_t})" if way_t else "🚚 في الطريق للمحل"
+                status_fg = QColor("#0369A1")
+            elif stage == "ACCEPTED":
+                row_bg_hex, row_border_hex = "#FDE68A", "#D97706"
+                fg_main = QColor("#78350F")
+                status_txt = f"🟡 قبلها السائق ({acc_t})" if acc_t else "🟡 قبلها السائق"
+                status_fg = QColor("#92400E")
+            elif is_urg:
+                row_bg_hex, row_border_hex = "#FECACA", "#DC2626"
+                fg_main = QColor("#7F1D1D")
+                status_txt = "⏳ ينتظر قبول سائق معتمد"
+                status_fg = QColor("#991B1B")
+            else:
+                row_bg_hex, row_border_hex = "#BBF7D0", "#059669"
+                fg_main = QColor("#064E3B")
+                status_txt = "⏳ ينتظر قبول سائق معتمد"
+                status_fg = QColor("#92400E")
+
+            row_bg = QColor(row_bg_hex)
+            sref = str(slip.get("Slip_Ref") or "")
+            items = slip.get("items") or []
+            tot_q = sum(int(it.get("qty") or 0) for it in items)
+
+            cells = [
+                (sref, True, Qt.AlignCenter, fg_main),
+                ("📥 دخول BE", True, Qt.AlignCenter, fg_main),
+                (f"من: {slip.get('Source_Short') or '—'}", True, Qt.AlignVCenter | Qt.AlignRight, fg_main),
+                (str(slip.get("Created_At") or "")[:16], True, Qt.AlignCenter, fg_main),
+                (f"{len(items)} أصناف • {tot_q} قطع", True, Qt.AlignCenter, fg_main),
+                (f"🚨 {fee_da} DA" if is_urg else "—", True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
+                ("🚨 دخول مستعجل للمخزن" if is_urg else "دخول للمخزن (BE)", True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
+                (f"🛡️ {slip.get('Driver_Name') or '—'}", True, Qt.AlignCenter, fg_main),
+                (status_txt, True, Qt.AlignCenter, status_fg),
+            ]
+            for col_i, (txt, is_b, align, fg_c) in enumerate(cells):
+                it = QTableWidgetItem(txt)
+                it.setTextAlignment(align)
+                it.setData(Qt.BackgroundRole, row_bg)
+                it.setForeground(fg_c)
+                if is_b:
+                    it.setFont(bold_font)
+                self.table.setItem(be_idx, col_i, it)
+
+            aw = QWidget()
+            aw.setStyleSheet(
+                f"background-color: {row_bg_hex}; border-left: 4px solid {row_border_hex};"
+            )
+            al = QHBoxLayout(aw)
+            al.setContentsMargins(8, 4, 8, 4)
+            al.setSpacing(6)
+            btn_in = QPushButton("✅ تأكيد الاستلام ← ستوك")
+            btn_in.setFixedHeight(36)
+            btn_in.setCursor(Qt.PointingHandCursor)
+            btn_bg = "#B91C1C" if is_urg else "#047857"
+            btn_hv = "#991B1B" if is_urg else "#065F46"
+            btn_in.setStyleSheet(
+                f"QPushButton {{ background:{btn_bg}; color:#FFFFFF; border:none; border-radius:6px; "
+                "padding:0 14px; font-size:12px; font-weight:800; }"
+                f"QPushButton:hover {{ background:{btn_hv}; }}"
+            )
+            sid = int(slip.get("Slip_ID") or 0)
+            btn_in.clicked.connect(lambda _=False, x=sid: self._open_entree_magasin(initial_slip_id=x))
+            al.addWidget(btn_in)
+            self.table.setCellWidget(be_idx, 9, aw)
+            hw = aw.sizeHint().width() + 24
+            if hw > max_action_w:
+                max_action_w = hw
+
+        if show_be and hasattr(self, "btn_entree_magasin"):
+            base_be = "📥 دخول للمخزن" if is_rtl() else "📥 Entrée Magasin"
+            self.btn_entree_magasin.setText(f"{base_be} ({be_offset})" if be_offset > 0 else base_be)
+        else:
+            self._refresh_entree_badge()
+
+        for ord_idx, order in enumerate(self._dispatch_orders):
+            row_idx = be_offset + ord_idx
             self.table.insertRow(row_idx)
             is_comp = self._is_order_completed(order)
             short_t = self._order_short_type(order)
             ord_num = str(order.get("Order_Number") or f"#{order.get('Order_ID', '')}")
             client_name = str(order.get("Client_Name") or tr("desks.dispatch.client_walkin"))
-            phone = str(order.get("Client_Phone") or "").strip()
+            d_mode_row = str(order.get("Delivery_Mode") or "").upper()
+            d_phone_row = str(order.get("Delivery_Phone") or "").strip()
+            phone = (d_phone_row if (d_mode_row == "WITH_DELIVERY" and d_phone_row) else str(order.get("Client_Phone") or d_phone_row or "")).strip()
             client_disp = f"{client_name} ({phone})" if phone else client_name
             date_disp = str(order.get("Order_Date") or "")[:16]
 
@@ -1230,9 +1344,6 @@ class DispatchDeskWidget(QWidget):
                 f"QFrame#DispatchDelivPill {{ background:{deliv_bg}; "
                 f"border:1.5px solid {deliv_border}; border-radius:10px; }}"
                 "QFrame#DispatchDelivPill QLabel { border:none; background:transparent; padding:0px; margin:0px; }"
-                "QToolTip { background-color:#FFFFFF; color:#0F172A; "
-                "border:1px solid #CBD5E1; padding:6px 10px; "
-                "font-size:12px; font-weight:600; }"
             )
             pill_v = QVBoxLayout(pill_frame)
             pill_v.setContentsMargins(12, 6, 12, 7)
@@ -1439,6 +1550,60 @@ class DispatchDeskWidget(QWidget):
                     transporters = []
         self._transporters_cache = transporters
 
+    def _find_claimed_route_for_order(self, order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Check if this order belongs to a CLAIMED route in Driver_Routes_Board."""
+        if not self.data_manager or not hasattr(self.data_manager, "get_db_connection"):
+            return None
+        ord_num = str(order.get("Order_Number") or "").strip()
+        if not ord_num:
+            return None
+        try:
+            import json as _json
+            with self.data_manager.get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                cur.execute(
+                    """
+                    SELECT Route_ID, Route_Code, Claimed_By_Name, Claimed_By_Phone, Private_Stops_JSON
+                    FROM Driver_Routes_Board
+                    WHERE Status = 'CLAIMED'
+                    ORDER BY Claimed_At DESC
+                    """
+                )
+                rows = cur.fetchall() or []
+            for r in rows:
+                raw_stops = r.get("Private_Stops_JSON") or ""
+                if not raw_stops:
+                    continue
+                try:
+                    stops = _json.loads(raw_stops) if isinstance(raw_stops, str) else raw_stops
+                except Exception:
+                    continue
+                if isinstance(stops, list):
+                    for s in stops:
+                        if isinstance(s, dict) and str(s.get("order_number") or "").strip() == ord_num:
+                            return r
+        except Exception:
+            return None
+        return None
+
+    def _restore_transporter_combo(self, combo: QComboBox, order: Dict[str, Any]) -> None:
+        """Restore combo selection to the order's current saved transporter without firing signals."""
+        prev_tid = order.get("Transporter_ID")
+        prev_name = str(order.get("Transporter_Name") or "").strip().lower()
+        target_idx = 0
+        for i in range(combo.count()):
+            data = combo.itemData(i)
+            if isinstance(data, dict):
+                if prev_tid and data.get("Transporter_ID") == prev_tid:
+                    target_idx = i
+                    break
+                if not prev_tid and prev_name and str(data.get("Full_Name") or "").strip().lower() == prev_name:
+                    target_idx = i
+                    break
+        combo.blockSignals(True)
+        combo.setCurrentIndex(target_idx)
+        combo.blockSignals(False)
+
     def _on_row_transporter_changed(self, order: Dict[str, Any], combo: QComboBox) -> None:
         sel = combo.currentData()
         t_id = sel.get("Transporter_ID") if isinstance(sel, dict) else None
@@ -1447,6 +1612,90 @@ class DispatchDeskWidget(QWidget):
         order_id = order.get("Order_ID")
         if not order_id:
             return
+
+        # Guard against accidentally overwriting a driver who already CLAIMED this route on /driver
+        claimed = self._find_claimed_route_for_order(order)
+        if claimed:
+            c_name = str(claimed.get("Claimed_By_Name") or "").strip()
+            c_phone = str(claimed.get("Claimed_By_Phone") or "").strip()
+            new_phone = "".join(ch for ch in (t_phone or "") if ch.isdigit())
+            claimed_phone_digits = "".join(ch for ch in c_phone if ch.isdigit())
+            same_driver = bool(
+                (t_name and c_name and t_name.lower() == c_name.lower())
+                or (new_phone and claimed_phone_digits and new_phone == claimed_phone_digits)
+            )
+            if not same_driver:
+                route_code = str(claimed.get("Route_Code") or "")
+                route_id = int(claimed.get("Route_ID") or 0)
+                ord_num = str(order.get("Order_Number") or f"#{order_id}")
+                new_lbl = t_name if t_name else "بدون سائق"
+
+                box = QMessageBox(self)
+                box.setIcon(QMessageBox.Warning)
+                box.setWindowTitle("🔒 جولة محجوزة عبر بوابة السائقين")
+                box.setText(
+                    f"لا يمكن تغيير السائق مباشرة لأن البون {ord_num} تابع للجولة {route_code} "
+                    f"المقبولة حالياً في هاتف السائق:\n"
+                    f"• السائق الحالي: {c_name or 'غير محدد'} ({c_phone or '—'})\n\n"
+                    f"إذا تعذّر على السائق الرد أو فقد هاتفه/الإنترنت، يمكنك سحب الجولة "
+                    f"بموافقة الـ Admin وتعيين: {new_lbl}."
+                )
+                btn_admin_release = box.addButton(
+                    "🔐 سحب الجولة بموافقة Admin", QMessageBox.AcceptRole
+                )
+                btn_cancel = box.addButton("إلغاء", QMessageBox.RejectRole)
+                box.setDefaultButton(btn_cancel)
+                box.exec()
+                if box.clickedButton() is not btn_admin_release:
+                    self._restore_transporter_combo(combo, order)
+                    return
+
+                from PySide6.QtWidgets import QDialog
+                from .cashier_desk_view import AdminAuthModal
+
+                modal = AdminAuthModal(
+                    data_manager=self.data_manager,
+                    client_name=f"جولة {route_code} — {c_name or '—'} → {new_lbl}",
+                    requested_amount=0.0,
+                    credit_limit=0.0,
+                    prior_debt=0.0,
+                    parent=self,
+                    window_title="موافقة Admin — سحب جولة من سائق",
+                    header_title="تأكيد سحب الجولة وإزالتها من هاتف السائق الأول",
+                    amount_label="",
+                    confirm_text="تأكيد السحب والتغيير",
+                    show_credit_limit=False,
+                )
+                if modal.exec() != QDialog.Accepted:
+                    self._restore_transporter_combo(combo, order)
+                    return
+
+                # Cancel/remove the CLAIMED route from the old driver's phone so no duplicate exists
+                if route_id > 0 and hasattr(self.data_manager, "get_db_connection"):
+                    try:
+                        with self.data_manager.get_db_connection() as conn:
+                            cur = conn.cursor()
+                            cur.execute(
+                                """
+                                UPDATE Driver_Routes_Board
+                                SET Status = 'CANCELLED',
+                                    Claimed_By_Name = '',
+                                    Claimed_By_Phone = '',
+                                    Claimed_At = NULL,
+                                    Last_Lat = NULL,
+                                    Last_Lng = NULL,
+                                    Last_Accuracy_M = NULL,
+                                    Last_Location_At = NULL
+                                WHERE Route_ID = %s AND Status = 'CLAIMED'
+                                """,
+                                (route_id,),
+                            )
+                            conn.commit()
+                    except Exception as rel_err:
+                        QMessageBox.warning(self, tr("common.error"), f"تعذر سحب الجولة: {rel_err}")
+                        self._restore_transporter_combo(combo, order)
+                        return
+
         if self.data_manager and hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "assign_transporter_to_bon"):
             try:
                 uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
@@ -1765,6 +2014,30 @@ class DispatchDeskWidget(QWidget):
         except Exception as exc:
             QMessageBox.warning(self, tr("common.error"), str(exc))
 
+    def _open_entree_magasin(self, initial_slip_id: Optional[int] = None) -> None:
+        from ui.widgets.appliance_desks.warehouse_entry_dialog import WarehouseEntryDialog
+        uid = getattr(self.data_manager, "current_user_id", None) if self.data_manager else None
+        dlg = WarehouseEntryDialog(
+            parent=self,
+            data_manager=self.data_manager,
+            user_id=uid,
+            initial_slip_id=initial_slip_id,
+        )
+        dlg.exec()
+        self._populate_bons_table()
+
+    def _refresh_entree_badge(self) -> None:
+        if not hasattr(self, "btn_entree_magasin"):
+            return
+        try:
+            from database.warehouse_slip_manager import count_pending_slips
+            db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
+            cnt = count_pending_slips(db=db_obj)
+            base = "📥 دخول للمخزن" if is_rtl() else "📥 Entrée Magasin"
+            self.btn_entree_magasin.setText(f"{base} ({cnt})" if cnt > 0 else base)
+        except Exception:
+            pass
+
     def _open_route_planner(self) -> None:
         from ui.widgets.appliance_desks.route_planner_dialog import RoutePlannerDialog
 
@@ -1795,11 +2068,16 @@ class DispatchDeskWidget(QWidget):
 
     def _on_table_double_clicked(self, index) -> None:
         row = index.row()
-        if 0 <= row < len(self._dispatch_orders):
+        be_slips = getattr(self, "_table_be_slips", None) or []
+        if 0 <= row < len(be_slips):
+            self._open_entree_magasin(initial_slip_id=int(be_slips[row].get("Slip_ID") or 0))
+            return
+        ord_row = row - len(be_slips)
+        if 0 <= ord_row < len(self._dispatch_orders):
             if index.column() == 7:
-                self._open_delivery_info(self._dispatch_orders[row])
+                self._open_delivery_info(self._dispatch_orders[ord_row])
             else:
-                self.open_bon_scan_dialog(self._dispatch_orders[row])
+                self.open_bon_scan_dialog(self._dispatch_orders[ord_row])
 
     def _on_search_enter(self) -> None:
         if not self._dispatch_orders and self.txt_order_search.text().strip():

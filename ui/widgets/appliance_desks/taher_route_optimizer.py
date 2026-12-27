@@ -127,8 +127,8 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "stops": [
             (1, "الأمير عبد القادر", ["emir abdelkader", "الأمير عبد القادر", "الأمير"]),
             (2, "تاسوست", ["تاسوست", "tassoust"]),
-            (3, "شرق جيجل (المدخل)", ["mezghitane", "مزغيطان", "rabta", "الرابطة", "kantara", "القنطرة", "قنطرة", "camp chevalier", "كامب شوفاليي", "ayouf", "أيوف", "harratene", "حراثن"]),
-            (4, "وسط/غرب جيجل", ["40 hectares", "40 هكتار", "300 log", "300 مسكن", "1000 log", "1000 مسكن", "moussa", "موسى", "5 juillet", "5 جويلية", "el akabi", "العقيبة", "haddada", "الحدادة", "ouled aïssa", "ouled aissa", "أولاد عيسى", "kotama", "كتامة", "jijel", "جيجل"]),
+            (3, "شرق جيجل (المدخل)", ["rabta", "الرابطة", "kantara", "القنطرة", "قنطرة", "camp chevalier", "كامب شوفاليي", "ayouf", "أيوف", "harratene", "حراثن"]),
+            (4, "وسط/غرب جيجل", ["mezghitane", "مزغيطان", "40 hectares", "40 هكتار", "300 log", "300 مسكن", "1000 log", "1000 مسكن", "moussa", "موسى", "5 juillet", "5 جويلية", "el akabi", "العقيبة", "haddada", "الحدادة", "ouled aïssa", "ouled aissa", "أولاد عيسى", "kotama", "كتامة", "jijel", "جيجل"]),
             (5, "العوانة", ["el aouana", "العوانة", "kissir", "كيسير", "aftis", "أفتيس"]),
             (6, "زيامة منصورية", ["ziama", "زيامة", "mansouriah", "منصورية", "taza", "تاذة"]),
             (7, "إيراقن / سلمى بن زيادة", ["erraguene", "إيراقن", "selma", "سلمى"]),
@@ -211,10 +211,10 @@ ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
     "الطاهير — دكارة / دكارة الفوق (700 DA)": (700, 600),
     "بازول (الطاهير — شرق)": (700, 600),
     "الأمير عبد القادر": (700, 600),
-    "تاسوست": (700, 600),
-    "شرق جيجل (المدخل)": (1000, 1000),
-    "وسط/غرب جيجل": (1000, 1000),
-    "العوانة": (1500, 1200),
+    "تاسوست": (800, 800),
+    "شرق جيجل (المدخل)": (1100, 1100),
+    "وسط/غرب جيجل": (1200, 1200),
+    "العوانة": (1600, 1600),
     "زيامة منصورية": (3000, 1600),
     "إيراقن / سلمى بن زيادة": (2800, 1600),
     "قاوس (بني صابر / بني أحمد)": (900, 700),
@@ -287,15 +287,20 @@ def can_fit_employee_car(order: Dict[str, Any]) -> bool:
 
 
 def estimate_zone_rates(zone_label: str, corridor_key: str) -> Tuple[int, int]:
-    """Return (driver_course_da, client_fee_da) for a neighborhood zone label."""
+    """Return (driver_course_da, client_fee_da) for a neighborhood zone label.
+    By default, the customer pays the normal/standard course tariff (not a hidden discounted fee).
+    """
     z = str(zone_label or "").strip()
     if z in ZONE_TARIFFS:
-        return ZONE_TARIFFS[z]
+        drv = int(ZONE_TARIFFS[z][0])
+        return (drv, drv)
     for k, val in ZONE_TARIFFS.items():
         if k and (k in z or z in k):
-            return val
+            drv = int(val[0])
+            return (drv, drv)
     c_info = CORRIDORS.get(corridor_key, CORRIDORS["LOCAL_TAHER"])
-    return (int(c_info.get("default_driver_cost") or 1000), int(c_info.get("default_client_fee") or 700))
+    drv = int(c_info.get("default_driver_cost") or 1000)
+    return (drv, drv)
 
 
 def classify_order_location(order: Dict[str, Any]) -> Tuple[str, int, str]:
@@ -416,7 +421,15 @@ def _finalize_trip(
 ) -> Dict[str, Any]:
     """Sort stops nearest-to-farthest, group same client/neighborhood, compute LIFO load order & duration."""
     c_info = CORRIDORS.get(c_key, CORRIDORS["LOCAL_TAHER"])
-    trip_orders.sort(key=lambda x: (0 if x.get("_is_topup") else 1, x["_dist_rank"], x["_zone_label"], x["_prio"]))
+    trip_orders.sort(
+        key=lambda x: (
+            0 if "[URGENT]" in str(x.get("Delivery_Notes") or "") else 1,  # URGENT is ALWAYS absolute Stop #1!
+            0 if x.get("_is_topup") else 1,
+            x["_dist_rank"],
+            x["_zone_label"],
+            x["_prio"],
+        )
+    )
 
     # Group orders by same client OR same neighborhood zone label into logical stops
     group_key_to_stop: Dict[str, int] = {}
@@ -589,6 +602,9 @@ def build_harbin_routes(
             o_meta["_pickup_sources"] = ext_sources_map.get(int(o.get("Order_ID") or 0), [])
         buckets.setdefault(c_key, []).append(o_meta)
 
+    routes: List[Dict[str, Any]] = []
+    overflow: List[Dict[str, Any]] = []
+
     # Sort non-local corridors first by highest priority then size; local Taher last so it can top up outgoing Harbins
     corridor_scores = []
     for c_key, items in buckets.items():
@@ -599,8 +615,6 @@ def build_harbin_routes(
         corridor_scores.append((best_prio, -len(items), c_key))
     corridor_scores.sort()
 
-    routes: List[Dict[str, Any]] = []
-    overflow: List[Dict[str, Any]] = []
     local_pool = list(buckets.get("LOCAL_TAHER", []))
 
     for _, _, c_key in corridor_scores:
@@ -622,19 +636,21 @@ def build_harbin_routes(
                 overflow.extend(trip_orders)
                 continue
 
-            # Automatic Top-Up (تكملة الهاربين) from LOCAL_TAHER if spare capacity remains
-            still_local: List[Dict[str, Any]] = []
-            for loc_item in local_pool:
-                pts = float(loc_item["_vol_pts"])
-                if used_pts + pts <= cap + 0.001:
-                    loc_copy = dict(loc_item)
-                    loc_copy["_is_topup"] = True
-                    loc_copy["_dist_rank"] = 0
-                    trip_orders.append(loc_copy)
-                    used_pts = round(used_pts + pts, 1)
-                else:
-                    still_local.append(loc_item)
-            local_pool = still_local
+            # Automatic Top-Up (تكملة الهاربين) from LOCAL_TAHER ONLY for non-urgent trips
+            trip_has_urgent = any("[URGENT]" in str(x.get("Delivery_Notes") or "") for x in trip_orders)
+            if not trip_has_urgent:
+                still_local: List[Dict[str, Any]] = []
+                for loc_item in local_pool:
+                    pts = float(loc_item["_vol_pts"])
+                    if used_pts + pts <= cap + 0.001:
+                        loc_copy = dict(loc_item)
+                        loc_copy["_is_topup"] = True
+                        loc_copy["_dist_rank"] = 0
+                        trip_orders.append(loc_copy)
+                        used_pts = round(used_pts + pts, 1)
+                    else:
+                        still_local.append(loc_item)
+                local_pool = still_local
 
             routes.append(_finalize_trip(c_key, trip_orders, cap))
 

@@ -532,3 +532,98 @@ def install_dialog_screen_fit_filter(app=None):
     target_app.installEventFilter(flt)
     target_app._stocklam_dialog_fit_filter = flt
     return flt
+
+
+def install_clean_tooltip_filter(app=None):
+    """
+    Permanently replace Qt's Windows QTipLabel (which can render solid black boxes under Fusion/DWM)
+    with a single reusable, opaque pure-white QLabel tooltip without border-radius or translucency.
+    """
+    from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
+    from PySide6.QtWidgets import QAbstractItemView, QApplication, QLabel, QWidget
+
+    target_app = app or QApplication.instance()
+    if target_app is None:
+        return None
+    if getattr(target_app, "_stocklam_clean_tooltip_filter", None) is not None:
+        return target_app._stocklam_clean_tooltip_filter
+
+    class _CleanWhiteTooltipFilter(QObject):
+        def __init__(self, parent_app):
+            super().__init__(parent_app)
+            self._tip = QLabel(None, Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus)
+            self._tip.setAttribute(Qt.WA_ShowWithoutActivating, True)
+            self._tip.setWordWrap(True)
+            self._tip.setMaximumWidth(380)
+            self._tip.setStyleSheet(
+                "QLabel { background-color: #FFFFFF; color: #0F172A; "
+                "border: 1px solid #94A3B8; padding: 6px 10px; "
+                "font-size: 12px; font-weight: 600; border-radius: 0px; }"
+            )
+            self._hide_timer = QTimer(self)
+            self._hide_timer.setSingleShot(True)
+            self._hide_timer.timeout.connect(self._hide)
+
+        def _hide(self) -> None:
+            if self._tip.isVisible():
+                self._tip.hide()
+
+        def _extract_tooltip_text(self, obj, event) -> str:
+            if isinstance(obj, QWidget):
+                # Support item-view cell tooltips when hovering a QTableWidget/QTreeView viewport
+                parent_view = obj.parent()
+                if isinstance(parent_view, QAbstractItemView):
+                    try:
+                        idx = parent_view.indexAt(event.pos())
+                        if idx.isValid():
+                            val = idx.data(Qt.ToolTipRole)
+                            if val:
+                                return str(val).strip()
+                    except Exception:
+                        pass
+                t = obj.toolTip()
+                if t:
+                    return str(t).strip()
+            return ""
+
+        def eventFilter(self, obj, event):
+            try:
+                et = event.type()
+                if et == QEvent.ToolTip:
+                    text = self._extract_tooltip_text(obj, event)
+                    if not text:
+                        self._hide()
+                        return True  # Always block native Qt empty/black tooltip box
+                    self._tip.setText(text)
+                    self._tip.adjustSize()
+                    gp = event.globalPos() + QPoint(14, 18)
+                    screen = target_app.screenAt(event.globalPos()) or target_app.primaryScreen()
+                    if screen is not None:
+                        geo = screen.availableGeometry()
+                        if gp.x() + self._tip.width() > geo.right() - 4:
+                            gp.setX(max(geo.left() + 4, geo.right() - self._tip.width() - 4))
+                        if gp.y() + self._tip.height() > geo.bottom() - 4:
+                            gp.setY(max(geo.top() + 4, event.globalPos().y() - self._tip.height() - 10))
+                    self._tip.move(gp)
+                    self._tip.show()
+                    self._hide_timer.start(4500)
+                    return True  # NEVER let native Qt QTipLabel run
+                elif et in (
+                    QEvent.Leave,
+                    QEvent.MouseButtonPress,
+                    QEvent.KeyPress,
+                    QEvent.FocusOut,
+                    QEvent.Wheel,
+                    QEvent.WindowDeactivate,
+                    QEvent.Hide,
+                ):
+                    if obj is not self._tip:
+                        self._hide()
+            except RuntimeError:
+                return False
+            return False
+
+    flt = _CleanWhiteTooltipFilter(target_app)
+    target_app.installEventFilter(flt)
+    target_app._stocklam_clean_tooltip_filter = flt
+    return flt

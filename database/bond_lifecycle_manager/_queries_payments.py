@@ -270,11 +270,13 @@ class BondQueriesAndPaymentsMixin:
         try:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
-                self._ensure_transporter_schema(cursor, conn)
-                if hasattr(self, "_ensure_delivery_details_schema"):
-                    self._ensure_delivery_details_schema(cursor)
-                if hasattr(self, "_ensure_bon_history_schema"):
-                    self._ensure_bon_history_schema(cursor)
+                if not getattr(self, "_dispatch_schema_checked", False):
+                    self._ensure_transporter_schema(cursor, conn)
+                    if hasattr(self, "_ensure_delivery_details_schema"):
+                        self._ensure_delivery_details_schema(cursor)
+                    if hasattr(self, "_ensure_bon_history_schema"):
+                        self._ensure_bon_history_schema(cursor)
+                    self._dispatch_schema_checked = True
                 status_filter = (
                     """
                     o.Status IN (
@@ -315,55 +317,44 @@ class BondQueriesAndPaymentsMixin:
                         COALESCE(o.Transporter_Name, '') AS Transporter_Name,
                         COALESCE(o.Transporter_Phone, '') AS Transporter_Phone,
                         i.Invoice_ID, i.Invoice_No,
-                        (
-                            SELECT deb.Exit_Bond_ID
-                            FROM Delivery_Exit_Bonds deb
-                            WHERE deb.Order_ID = o.Order_ID AND deb.Exit_Status = 'VALIDATED_EXIT'
-                            ORDER BY deb.Exit_Bond_ID DESC LIMIT 1
-                        ) AS Exit_Bond_ID,
-                        (
-                            SELECT deb.Exit_Bond_Number
-                            FROM Delivery_Exit_Bonds deb
-                            WHERE deb.Order_ID = o.Order_ID AND deb.Exit_Status = 'VALIDATED_EXIT'
-                            ORDER BY deb.Exit_Bond_ID DESC LIMIT 1
-                        ) AS Exit_Bond_Number,
-                        (
-                            SELECT deb.Logistics_Notes
-                            FROM Delivery_Exit_Bonds deb
-                            WHERE deb.Order_ID = o.Order_ID AND deb.Exit_Status = 'VALIDATED_EXIT'
-                            ORDER BY deb.Exit_Bond_ID DESC LIMIT 1
-                        ) AS Exit_Logistics_Notes,
-                        (
-                            SELECT deb.Exit_Timestamp
-                            FROM Delivery_Exit_Bonds deb
-                            WHERE deb.Order_ID = o.Order_ID AND deb.Exit_Status = 'VALIDATED_EXIT'
-                            ORDER BY deb.Exit_Bond_ID DESC LIMIT 1
-                        ) AS Exit_Timestamp
+                        deb_latest.Exit_Bond_ID,
+                        deb_latest.Exit_Bond_Number,
+                        deb_latest.Logistics_Notes AS Exit_Logistics_Notes,
+                        deb_latest.Exit_Timestamp
                     FROM Sales_Orders_Theoretical o
                     LEFT JOIN Clients c ON o.Client_ID = c.Client_ID
                     LEFT JOIN Sales_Invoices i ON o.Order_ID = i.Order_ID AND i.Status != 'Cancelled'
+                    LEFT JOIN (
+                        SELECT Order_ID,
+                               MAX(Exit_Bond_ID) AS Latest_Exit_Bond_ID,
+                               MAX(Exit_Timestamp) AS Max_Exit_Timestamp
+                        FROM Delivery_Exit_Bonds
+                        WHERE Exit_Status = 'VALIDATED_EXIT'
+                        GROUP BY Order_ID
+                    ) deb_agg ON deb_agg.Order_ID = o.Order_ID
+                    LEFT JOIN Delivery_Exit_Bonds deb_latest
+                        ON deb_latest.Exit_Bond_ID = deb_agg.Latest_Exit_Bond_ID
                     WHERE {status_filter}
                       AND o.Bond_Type != 'BON_VERSEMENT'
                     ORDER BY
                         GREATEST(
                             COALESCE(o.Updated_At, '1970-01-01 00:00:00'),
-                            COALESCE(
-                                (
-                                    SELECT MAX(deb2.Exit_Timestamp)
-                                    FROM Delivery_Exit_Bonds deb2
-                                    WHERE deb2.Order_ID = o.Order_ID AND deb2.Exit_Status = 'VALIDATED_EXIT'
-                                ),
-                                '1970-01-01 00:00:00'
-                            )
+                            COALESCE(deb_agg.Max_Exit_Timestamp, '1970-01-01 00:00:00')
                         ) DESC,
                         o.Order_ID DESC
                     LIMIT 300
                     """
                 )
                 orders = cursor.fetchall() or []
+                if not orders:
+                    return []
+
                 split_expanded_any = False
+                order_ids: List[int] = []
                 for ord_item in orders:
-                    if self._ensure_split_dispatch_lines_for_order(cursor, int(ord_item["Order_ID"])):
+                    oid = int(ord_item["Order_ID"])
+                    order_ids.append(oid)
+                    if self._ensure_split_dispatch_lines_for_order(cursor, oid):
                         split_expanded_any = True
                     st_up = str(ord_item.get("Status") or "").upper()
                     ord_item["Is_Completed"] = st_up in ("COMPLETED", "DISPATCHED_PENDING_COD")
@@ -375,52 +366,61 @@ class BondQueriesAndPaymentsMixin:
                         ord_item["Exit_Doc_Type"] = "BON_SORTIE"
                     else:
                         ord_item["Exit_Doc_Type"] = ""
+                    ord_item["lines"] = []
 
-                    cursor.execute(
-                        """
-                        SELECT
-                            l.Line_ID, l.Product_ID, p.Product_Name,
-                            COALESCE(p.Brand_Mark, '') AS Brand_Mark,
-                            COALESCE(l.Requested_Color, p.Color_Finish, '') AS Color_Finish,
-                            COALESCE(
-                                NULLIF(TRIM(p.Barcode), ''),
-                                (
-                                    SELECT NULLIF(TRIM(b.Internal_Barcode), '')
-                                    FROM Inventory_Batches b
-                                    WHERE b.Product_ID = l.Product_ID
-                                      AND NULLIF(TRIM(b.Internal_Barcode), '') IS NOT NULL
-                                    ORDER BY b.Batch_ID DESC
-                                    LIMIT 1
-                                ),
-                                ''
-                            ) AS Barcode,
-                            COALESCE(p.Manuf_Cat_No, '') AS Manuf_Cat_No,
-                            COALESCE(
-                                (
-                                    SELECT GROUP_CONCAT(DISTINCT NULLIF(TRIM(b.Internal_Barcode), '') SEPARATOR ',')
-                                    FROM Inventory_Batches b
-                                    WHERE b.Product_ID = l.Product_ID
-                                ),
-                                ''
-                            ) AS Batch_Barcodes,
-                            COALESCE(
-                                (
-                                    SELECT GROUP_CONCAT(DISTINCT NULLIF(TRIM(b.Ref_Code), '') SEPARATOR ',')
-                                    FROM Inventory_Batches b
-                                    WHERE b.Product_ID = l.Product_ID
-                                ),
-                                ''
-                            ) AS Batch_Refs,
-                            l.Quantity_Ordered, l.Quantity_Dispatched, l.Unit_Price_TTC, l.Line_Total_TTC,
-                            COALESCE(l.Fulfillment_Source, 'TAHER') AS Fulfillment_Source
-                        FROM Sales_Order_Lines_Theoretical l
-                        JOIN Products_Master p ON l.Product_ID = p.Product_ID
-                        WHERE l.Order_ID = %s
-                        ORDER BY l.Line_ID ASC
-                        """,
-                        (ord_item["Order_ID"],),
-                    )
-                    ord_item["lines"] = cursor.fetchall() or []
+                placeholders = ", ".join(["%s"] * len(order_ids))
+                cursor.execute(
+                    f"""
+                    SELECT
+                        l.Order_ID,
+                        l.Line_ID, l.Product_ID, p.Product_Name,
+                        COALESCE(p.Brand_Mark, '') AS Brand_Mark,
+                        COALESCE(l.Requested_Color, p.Color_Finish, '') AS Color_Finish,
+                        COALESCE(
+                            NULLIF(TRIM(p.Barcode), ''),
+                            (
+                                SELECT NULLIF(TRIM(b.Internal_Barcode), '')
+                                FROM Inventory_Batches b
+                                WHERE b.Product_ID = l.Product_ID
+                                  AND NULLIF(TRIM(b.Internal_Barcode), '') IS NOT NULL
+                                ORDER BY b.Batch_ID DESC
+                                LIMIT 1
+                            ),
+                            ''
+                        ) AS Barcode,
+                        COALESCE(p.Manuf_Cat_No, '') AS Manuf_Cat_No,
+                        COALESCE(
+                            (
+                                SELECT GROUP_CONCAT(DISTINCT NULLIF(TRIM(b.Internal_Barcode), '') SEPARATOR ',')
+                                FROM Inventory_Batches b
+                                WHERE b.Product_ID = l.Product_ID
+                            ),
+                            ''
+                        ) AS Batch_Barcodes,
+                        COALESCE(
+                            (
+                                SELECT GROUP_CONCAT(DISTINCT NULLIF(TRIM(b.Ref_Code), '') SEPARATOR ',')
+                                FROM Inventory_Batches b
+                                WHERE b.Product_ID = l.Product_ID
+                            ),
+                            ''
+                        ) AS Batch_Refs,
+                        l.Quantity_Ordered, l.Quantity_Dispatched, l.Unit_Price_TTC, l.Line_Total_TTC,
+                        COALESCE(l.Fulfillment_Source, 'TAHER') AS Fulfillment_Source
+                    FROM Sales_Order_Lines_Theoretical l
+                    JOIN Products_Master p ON l.Product_ID = p.Product_ID
+                    WHERE l.Order_ID IN ({placeholders})
+                    ORDER BY l.Order_ID ASC, l.Line_ID ASC
+                    """,
+                    tuple(order_ids),
+                )
+                lines_by_order: Dict[int, List[Dict[str, Any]]] = {}
+                for line in (cursor.fetchall() or []):
+                    line_oid = int(line.pop("Order_ID"))
+                    lines_by_order.setdefault(line_oid, []).append(line)
+                for ord_item in orders:
+                    ord_item["lines"] = lines_by_order.get(int(ord_item["Order_ID"]), [])
+
                 if split_expanded_any and conn.in_transaction:
                     conn.commit()
                 return orders
@@ -859,18 +859,27 @@ class BondQueriesAndPaymentsMixin:
                 invoice_id = cursor.lastrowid
 
                 if order.get("Status") == "CONFIRMED_PENDING_PAYMENT":
-                    if bond_type == "BON_LIVRAISON":
-                        next_status = "APPROVED_LIVRAISON_PENDING_DISPATCH"
-                    elif bond_type == "BON_CREDIT":
-                        next_status = "APPROVED_CREDIT_PENDING_DISPATCH"
-                    elif bond_type == "BON_VERSEMENT":
-                        next_status = "COMPLETED"
-                    else:
+                    if bond_type == "BON_LIVRAISON" and rem <= Decimal("0.00"):
+                        # Golden rule: fully-paid PL automatically converts to PC (keeping WITH_DELIVERY intact!)
+                        bond_type = "BON_C"
                         next_status = "PAID_PENDING_DISPATCH"
-                    cursor.execute(
-                        "UPDATE Sales_Orders_Theoretical SET Status = %s, Updated_At = NOW() WHERE Order_ID = %s",
-                        (next_status, int(order_id)),
-                    )
+                        cursor.execute(
+                            "UPDATE Sales_Orders_Theoretical SET Bond_Type = 'BON_C', Status = %s, Updated_At = NOW() WHERE Order_ID = %s",
+                            (next_status, int(order_id)),
+                        )
+                    else:
+                        if bond_type == "BON_LIVRAISON":
+                            next_status = "APPROVED_LIVRAISON_PENDING_DISPATCH"
+                        elif bond_type == "BON_CREDIT":
+                            next_status = "APPROVED_CREDIT_PENDING_DISPATCH"
+                        elif bond_type == "BON_VERSEMENT":
+                            next_status = "COMPLETED"
+                        else:
+                            next_status = "PAID_PENDING_DISPATCH"
+                        cursor.execute(
+                            "UPDATE Sales_Orders_Theoretical SET Status = %s, Updated_At = NOW() WHERE Order_ID = %s",
+                            (next_status, int(order_id)),
+                        )
 
                 if bond_type != "BON_LIVRAISON" and rem > Decimal("0.00"):
                     cursor.execute(
@@ -1634,13 +1643,22 @@ class BondQueriesAndPaymentsMixin:
 
             cursor.execute(
                 """
-                SELECT Line_ID, Product_ID, Quantity_Ordered, COALESCE(Quantity_Dispatched, 0) AS Quantity_Dispatched
+                SELECT Line_ID, Product_ID, Quantity_Ordered,
+                       COALESCE(Quantity_Dispatched, 0) AS Quantity_Dispatched,
+                       COALESCE(Fulfillment_Source, 'TAHER') AS Fulfillment_Source
                 FROM Sales_Order_Lines_Theoretical
                 WHERE Order_ID = %s
                 """,
                 (int(order_id),),
             )
+            had_jijel_pull = False
             for line in (cursor.fetchall() or []):
+                line_src = str(line.get("Fulfillment_Source") or "TAHER").strip().upper()
+                if line_src != "TAHER":
+                    # External-source items (محل جيجل كنيوة / مخزن بوشرقة) never touched Taher stock or reservations!
+                    if line_src == "JIJEL_CASINO":
+                        had_jijel_pull = True
+                    continue
                 pid = int(line["Product_ID"])
                 q_ord = int(line.get("Quantity_Ordered") or 0)
                 q_disp = int(line.get("Quantity_Dispatched") or 0)
@@ -1698,6 +1716,24 @@ class BondQueriesAndPaymentsMixin:
                         rem_reserved -= alloc
                         if rem_reserved <= 0:
                             break
+
+            # Mark any auto-logged Magasin Jijel pull for this cancelled order as [ANNULÉ] so JijelBalance stays accurate
+            if had_jijel_pull:
+                try:
+                    cursor.execute(
+                        """
+                        UPDATE Reception_Log r
+                        JOIN Suppliers s ON r.Supplier_ID = s.Supplier_ID
+                        SET r.Variance_Notes = CONCAT('[ANNULÉ] ', COALESCE(r.Variance_Notes, '')),
+                            r.Status = 'Variance Detected'
+                        WHERE (LOWER(TRIM(s.Supplier_Name)) = 'magasin jijel' OR s.Supplier_Name LIKE '%جيجل%')
+                          AND r.Supplier_Invoice_Ref = %s
+                          AND COALESCE(r.Variance_Notes, '') NOT LIKE '%[ANNULÉ]%'
+                        """,
+                        (order_num,),
+                    )
+                except Exception as j_err:
+                    logger.warning(f"Could not mark Jijel Reception_Log pull cancelled for {order_num}: {j_err}")
 
             # 3. Compute paid & debt totals and cancel invoices
             total_paid_cash_card = Decimal("0.00")
@@ -1811,6 +1847,22 @@ class BondQueriesAndPaymentsMixin:
             )
 
             conn.commit()
+            try:
+                from database.money_audit_manager import log_money_event
+                log_money_event(
+                    "CANCELLATION",
+                    f"إلغاء / حذف بون ({act})",
+                    severity="ALERT" if float(handled_amount or 0) > 0 else "WARN",
+                    ref_doc=order_num,
+                    client_or_entity=f"Client #{client_id}",
+                    amount_before=float(total_paid_all or 0),
+                    amount_after=float(handled_amount or 0),
+                    details=f"استرجاع: {returned_units} قطعة | السبب: {reason_clean}",
+                    user_id=actor_uid,
+                    db=self.db,
+                )
+            except Exception:
+                pass
             return {
                 "success": True,
                 "order_id": int(order_id),
