@@ -895,6 +895,12 @@ def export_order_bon_to_pdf(
             elements.append(tot_table)
             elements.append(Spacer(1, metrics["spacer_md"]))
 
+            # Include Customer Delivery QR on Page 2 (safe: ONLY lets client confirm/change delivery time
+            # from home using HMAC token + phone check — CANNOT authorize warehouse exit!)
+            if "_qr_tbl" in locals() and _qr_tbl is not None:
+                elements.append(_qr_tbl)
+                elements.append(Spacer(1, metrics["spacer_sm"]))
+
             # Client copy signature row
             _rc_sig = Table(
                 [
