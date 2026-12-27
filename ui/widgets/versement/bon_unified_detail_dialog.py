@@ -99,6 +99,7 @@ class BonUnifiedDetailDialog(QDialog):
         self._ord_num = str(self.bon_data.get("Order_Number") or f"#{self.order_id}")
 
         self.setModal(True)
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         self.setWindowFlags(
             self.windowFlags()
             | Qt.Window
@@ -749,7 +750,9 @@ class BonUnifiedDetailDialog(QDialog):
     # Rendering & Retranslation
     # ------------------------------------------------------------------
     def retranslate_ui(self) -> None:
-        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        _target_dir = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        if self.layoutDirection() != _target_dir:
+            self.setLayoutDirection(_target_dir)
         self.setWindowTitle(tr("desks.caisse.unified.card_window_title", order_num=self._ord_num))
         self.tabs.setTabText(0, tr("desks.caisse.unified.tab_products"))
         self.tabs.setTabText(1, tr("desks.caisse.unified.tab_money"))
