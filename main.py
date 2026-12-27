@@ -365,12 +365,13 @@ def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     # Disable Qt/Windows fade & slide animations that cause flashing boxes on menus/dialogs under Fusion/DWM
+    from PySide6.QtCore import Qt as _Qt
     for _eff in (
-        Qt.UI_AnimateMenu,
-        Qt.UI_FadeMenu,
-        Qt.UI_AnimateCombo,
-        Qt.UI_AnimateTooltip,
-        Qt.UI_FadeTooltip,
+        _Qt.UI_AnimateMenu,
+        _Qt.UI_FadeMenu,
+        _Qt.UI_AnimateCombo,
+        _Qt.UI_AnimateTooltip,
+        _Qt.UI_FadeTooltip,
     ):
         try:
             app.setEffectEnabled(_eff, False)
