@@ -1949,30 +1949,6 @@ class CashierDeskWidget(QWidget):
         self.btn_wh_slip_caisse.clicked.connect(_open_wh_slip_from_caisse)
         mode_row.addWidget(self.btn_wh_slip_caisse)
 
-        self.btn_z_report_caisse = QPushButton("🧾 Z-Report", self)
-        self.btn_z_report_caisse.setCursor(Qt.PointingHandCursor)
-        self.btn_z_report_caisse.setFixedHeight(34)
-        self.btn_z_report_caisse.setToolTip("إغلاق يومي Z-Report للاكيس (Cash + TPE + حساب الفرق الفعلي + طباعة PDF)")
-        self.btn_z_report_caisse.setStyleSheet("""
-            QPushButton {
-                background-color: #ECFDF5;
-                color: #065F46;
-                border: 1.5px solid #6EE7B7;
-                border-radius: 7px;
-                padding: 0 12px;
-                font-size: 14px;
-                font-weight: 800;
-            }
-            QPushButton:hover { background-color: #D1FAE5; }
-        """)
-        def _open_z_report_from_caisse():
-            from ui.widgets.appliance_desks.z_report_dialog import ZReportDialog
-            uid = getattr(self.data_manager, "current_user_id", None) if self.data_manager else None
-            dlg = ZReportDialog(parent=self, data_manager=self.data_manager, user_id=uid)
-            dlg.exec()
-        self.btn_z_report_caisse.clicked.connect(_open_z_report_from_caisse)
-        mode_row.addWidget(self.btn_z_report_caisse)
-
         self.btn_admin_drivers_map_caisse = QPushButton("🛰️ تتبع الناقلين", self)
         self.btn_admin_drivers_map_caisse.setCursor(Qt.PointingHandCursor)
         self.btn_admin_drivers_map_caisse.setFixedHeight(34)

@@ -81,6 +81,18 @@ class MoneyAuditDialog(QDialog):
         v.addWidget(s)
         hl.addLayout(v, 1)
 
+        btn_z = QPushButton("🧾 Z-Report (إغلاق يومي)")
+        btn_z.setCursor(Qt.PointingHandCursor)
+        btn_z.setFixedHeight(36)
+        btn_z.setToolTip("فتح تقرير الإغلاق اليومي للاكيس (Cash + TPE + حساب الفرق + PDF)")
+        btn_z.setStyleSheet(
+            "QPushButton { background:#0F766E; color:#FFFFFF; border:none; border-radius:7px; "
+            "padding:0 16px; font-weight:800; font-size:12px; }"
+            "QPushButton:hover { background:#0D9488; }"
+        )
+        btn_z.clicked.connect(self._open_z_report)
+        hl.addWidget(btn_z)
+
         btn_pdf = QPushButton("🖨️ تصدير PDF")
         btn_pdf.setCursor(Qt.PointingHandCursor)
         btn_pdf.setFixedHeight(36)
@@ -268,6 +280,13 @@ class MoneyAuditDialog(QDialog):
                     it.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(i, c_idx, it)
         self.lbl_foot.setText(f"عدد السجلات المعروضة: {len(self._rows)}  (سجل للقراءة فقط — محمي من الحذف)")
+
+    def _open_z_report(self) -> None:
+        from ui.widgets.appliance_desks.z_report_dialog import ZReportDialog
+        uid = getattr(self.data_manager, "current_user_id", None) if self.data_manager else None
+        dlg = ZReportDialog(parent=self, data_manager=self.data_manager, user_id=uid)
+        dlg.exec()
+        self._reload()
 
     def _export_pdf(self) -> None:
         if not self._rows:
