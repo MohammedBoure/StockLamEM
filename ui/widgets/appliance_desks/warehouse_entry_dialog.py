@@ -318,30 +318,50 @@ class WarehouseEntryDialog(QDialog):
             self.lbl_slips_count.setText(f"{len(self._slips)} وصل")
         self.tbl_slips.setRowCount(len(self._slips))
         for i, s in enumerate(self._slips):
-            it_ref = QTableWidgetItem(str(s.get("Slip_Ref") or ""))
-            it_ref.setData(Qt.UserRole, s)
-            self.tbl_slips.setItem(i, 0, it_ref)
-            self.tbl_slips.setItem(i, 1, QTableWidgetItem(str(s.get("Source_Short") or "")))
-            self.tbl_slips.setItem(i, 2, QTableWidgetItem(f"🛡️ {s.get('Driver_Name') or '—'}"))
             st = str(s.get("Status") or "PENDING").upper()
+            ref_txt = str(s.get("Slip_Ref") or "")
+            if st == "CONFIRMED":
+                ref_txt = f"✅ {ref_txt}"
+            elif st == "CANCELLED":
+                ref_txt = f"⛔ {ref_txt}"
+
+            it_ref = QTableWidgetItem(ref_txt)
+            it_ref.setData(Qt.UserRole, s)
+            it_src = QTableWidgetItem(str(s.get("Source_Short") or ""))
+            it_drv = QTableWidgetItem(f"🛡️ {s.get('Driver_Name') or '—'}")
+            row_bg = None
+            row_fg = None
             if st == "CONFIRMED":
                 dt_s = str(s.get("Updated_At") or s.get("Created_At") or "")[:16]
                 bl_s = str(s.get("Warehouse_BL_Ref") or "").strip()
                 lbl = f"✅ دخل {dt_s[11:16]}" + (f" ({bl_s})" if bl_s else "")
                 it_u = QTableWidgetItem(lbl)
-                it_u.setForeground(QColor("#047857"))
                 it_u.setToolTip(f"تاريخ الدخول: {dt_s}\nN° BL: {bl_s or '—'}")
+                row_bg = QColor("#DCFCE7")
+                row_fg = QColor("#065F46")
             elif st == "CANCELLED":
                 it_u = QTableWidgetItem("⛔ ملغى")
-                it_u.setForeground(QColor("#64748B"))
+                row_bg = QColor("#F1F5F9")
+                row_fg = QColor("#64748B")
             else:
                 is_urg = bool(int(s.get("Is_Urgent") or 0))
                 fee = int(s.get("Driver_Fee_DA") or 0)
-                it_u = QTableWidgetItem(f"🚨 مستعجل ({fee} DA)" if is_urg else "عادي")
+                it_u = QTableWidgetItem(f"🚨 مستعجل ({fee} DA)" if is_urg else "⏳ عادي")
                 if is_urg:
-                    it_u.setForeground(Qt.red)
+                    row_bg = QColor("#FEF2F2")
+                    row_fg = QColor("#B91C1C")
             it_u.setTextAlignment(Qt.AlignCenter)
-            self.tbl_slips.setItem(i, 3, it_u)
+
+            for c_idx, it_cell in enumerate((it_ref, it_src, it_drv, it_u)):
+                if row_bg is not None:
+                    it_cell.setBackground(row_bg)
+                if row_fg is not None:
+                    it_cell.setForeground(row_fg)
+                    if st == "CONFIRMED":
+                        f_b = it_cell.font()
+                        f_b.setBold(True)
+                        it_cell.setFont(f_b)
+                self.tbl_slips.setItem(i, c_idx, it_cell)
 
         self._selected_slip = None
         self._item_controls = []
@@ -530,17 +550,44 @@ class WarehouseEntryDialog(QDialog):
                 is_extra=False,
             )
 
-        is_pending = str(s.get("Status") or "PENDING").upper() == "PENDING"
+        st_sel = str(s.get("Status") or "PENDING").upper()
+        is_pending = st_sel == "PENDING"
         bl_existing = str(s.get("Warehouse_BL_Ref") or "").strip()
-        if not is_pending:
+        if st_sel == "CONFIRMED":
             dt_done = str(s.get("Updated_At") or s.get("Created_At") or "")[:19]
             self.txt_bl_ref.setText(bl_existing)
+            self.lbl_sel_info.setStyleSheet(
+                "font-size:12.5px; font-weight:900; color:#065F46; background:#DCFCE7; "
+                "border:1.5px solid #10B981; border-radius:7px; padding:6px 10px;"
+            )
             self.lbl_sel_info.setText(
                 self.lbl_sel_info.text() + f"  •  ✅ تم الدخول في: {dt_done}  (N° BL: {bl_existing or '—'})"
+            )
+            for r_idx, ctrl in enumerate(self._item_controls):
+                ctrl["chk"].setChecked(True)
+                ctrl["chk"].setText("✅ دخلت")
+                ctrl["chk"].setEnabled(False)
+                ctrl["spn"].setEnabled(False)
+                for c_idx in (1, 2):
+                    it_c = self.tbl_items.item(r_idx, c_idx)
+                    if it_c:
+                        it_c.setBackground(QColor("#DCFCE7"))
+                        it_c.setForeground(QColor("#065F46"))
+        elif not is_pending:
+            dt_done = str(s.get("Updated_At") or s.get("Created_At") or "")[:19]
+            self.txt_bl_ref.setText(bl_existing)
+            self.lbl_sel_info.setStyleSheet(
+                "font-size:12.5px; font-weight:800; color:#64748B; background:#F1F5F9; "
+                "border:1px solid #CBD5E1; border-radius:7px; padding:6px 10px;"
+            )
+            self.lbl_sel_info.setText(
+                self.lbl_sel_info.text() + f"  •  ⛔ ملغى ({dt_done})"
             )
             for ctrl in self._item_controls:
                 ctrl["chk"].setEnabled(False)
                 ctrl["spn"].setEnabled(False)
+        else:
+            self.lbl_sel_info.setStyleSheet("font-size:12.5px; font-weight:800; color:#334155; border:none;")
         self.btn_confirm.setEnabled(is_pending)
         self.btn_cancel_slip.setEnabled(is_pending)
         if hasattr(self, "btn_add_extra"):
