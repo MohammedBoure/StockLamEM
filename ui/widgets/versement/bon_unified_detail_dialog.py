@@ -398,6 +398,13 @@ class BonUnifiedDetailDialog(QDialog):
         )
         self.btn_hub_retour.clicked.connect(self._open_retour_from_hub)
 
+        self.btn_hub_delivery = _hub_btn(
+            "🚚 تعديل التوصيل" if ar else "🚚 Modifier la livraison",
+            "#F0FDFA", "#0F766E", "#5EEAD4", "#CCFBF1",
+            enabled=(not self.read_only),
+        )
+        self.btn_hub_delivery.clicked.connect(self._open_delivery_edit_from_hub)
+
         self.btn_hub_delete = _hub_btn(
             "🗑️ حذف البون (Admin)" if ar else "🗑️ Supprimer le bon (Admin)",
             "#FEF2F2", "#B91C1C", "#FCA5A5", "#FEE2E2",
@@ -405,7 +412,7 @@ class BonUnifiedDetailDialog(QDialog):
         )
         self.btn_hub_delete.clicked.connect(self._delete_bon)
 
-        for hb in (self.btn_hub_money, self.btn_hub_edit, self.btn_hub_retour, self.btn_hub_delete):
+        for hb in (self.btn_hub_money, self.btn_hub_edit, self.btn_hub_delivery, self.btn_hub_retour, self.btn_hub_delete):
             ah_lay.addWidget(hb, 1)
         root.addWidget(action_hub)
 
@@ -1568,6 +1575,25 @@ class BonUnifiedDetailDialog(QDialog):
         payload["Amount_Remaining_Credit"] = max(0.0, float(payload.get("Total_Amount_TTC") or 0.0) - self._total_paid)
         payload["Amount_Surplus"] = max(0.0, self._total_paid - float(payload.get("Total_Amount_TTC") or 0.0))
         export_order_bon_to_pdf(self.data_manager, payload, parent_widget=self)
+
+    def _open_delivery_edit_from_hub(self) -> None:
+        if self.read_only or not self.data_manager:
+            return
+        try:
+            from ui.widgets.versement.bon_delivery_edit_dialog import BonDeliveryEditDialog
+            merged = dict(self.bon_data or {})
+            merged.update(self._order_full or {})
+            dlg = BonDeliveryEditDialog(
+                data_manager=self.data_manager,
+                order_data=merged,
+                total_paid=self._total_paid,
+                parent=self,
+            )
+            if dlg.exec() == QDialog.Accepted and dlg.has_changes:
+                self.has_changes = True
+                self._reload_bon_state()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
 
     def _open_retour_from_hub(self) -> None:
         if self.read_only or not self.data_manager:
