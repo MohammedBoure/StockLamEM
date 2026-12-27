@@ -1302,7 +1302,23 @@ class VersementDialog(QDialog):
             }
         """)
         self.cbo_client.currentIndexChanged.connect(self._on_client_changed)
-        layout.addWidget(self.cbo_client)
+        client_row = QHBoxLayout()
+        client_row.setContentsMargins(0, 0, 0, 0)
+        client_row.setSpacing(6)
+        client_row.addWidget(self.cbo_client, 1)
+
+        self.btn_quick_add_client = QPushButton("➕ زبون جديد")
+        self.btn_quick_add_client.setCursor(Qt.PointingHandCursor)
+        self.btn_quick_add_client.setFixedHeight(36)
+        self.btn_quick_add_client.setToolTip("إضافة زبون جديد مباشرة دون مغادرة نافذة الإيداع")
+        self.btn_quick_add_client.setStyleSheet(
+            "QPushButton { background:#F0FDFA; color:#0F766E; border:1.5px solid #5EEAD4; "
+            "border-radius:6px; padding:0 12px; font-size:12px; font-weight:800; }"
+            "QPushButton:hover { background:#CCFBF1; border-color:#14B8A6; }"
+        )
+        self.btn_quick_add_client.clicked.connect(self._open_quick_add_client)
+        client_row.addWidget(self.btn_quick_add_client)
+        layout.addLayout(client_row)
 
         self.lbl_no_client_warn = QLabel()
         self.lbl_no_client_warn.setStyleSheet("font-size: 11px; color: #DC2626; font-weight: 600;")
@@ -1578,6 +1594,18 @@ class VersementDialog(QDialog):
         self.cbo_client.blockSignals(False)
 
         self._on_client_changed()
+
+    def _open_quick_add_client(self) -> None:
+        from .quick_client_dialog import QuickClientDialog
+        dlg = QuickClientDialog(data_manager=self.data_manager, parent=self)
+        if dlg.exec() == QDialog.Accepted and getattr(dlg, "created_client", None):
+            new_cid = int(dlg.created_client.get("Client_ID") or 0)
+            self._load_clients()
+            if new_cid > 0:
+                idx = self.cbo_client.findData(new_cid)
+                if idx >= 0:
+                    self.cbo_client.setCurrentIndex(idx)
+                    self._on_client_changed()
 
     def _on_client_changed(self) -> None:
         cid = self.cbo_client.currentData()
