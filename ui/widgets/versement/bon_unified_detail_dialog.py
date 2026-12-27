@@ -168,6 +168,12 @@ class BonUnifiedDetailDialog(QDialog):
         if not self._order_full:
             self._order_full = dict(self.bon_data)
 
+        if hasattr(self, "stage_bar"):
+            merged = dict(self.bon_data or {})
+            merged.update(self._order_full or {})
+            merged.update(self._pay_summary or {})
+            self.stage_bar.update_from_bon(merged)
+
         self._ord_num = str(self._order_full.get("Order_Number") or self.bon_data.get("Order_Number") or f"#{self.order_id}")
         self._total_paid = float(
             self._pay_summary.get("Total_Paid")
@@ -315,6 +321,9 @@ class BonUnifiedDetailDialog(QDialog):
         self.tabs.addTab(self.tab_products, "")
         self.tabs.addTab(self.tab_money, "")
         self.tabs.addTab(self.tab_history, "")
+        from ui.widgets.bons.bon_stage_bar import BonStageBarWidget
+        self.stage_bar = BonStageBarWidget(self)
+        root.addWidget(self.stage_bar)
         root.addWidget(self.tabs, 1)
 
         # Footer Bar

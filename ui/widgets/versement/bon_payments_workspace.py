@@ -788,6 +788,12 @@ class BonPaymentsWorkspaceWidget(QWidget):
             self.bons_table.setColumnHidden(1, True)
 
         self.bons_table.cellDoubleClicked.connect(self._on_row_double_clicked)
+        self.bons_table.itemSelectionChanged.connect(self._on_bon_selection_changed)
+
+        # Odoo-style visual stage progress bar for the currently selected Bon
+        from ui.widgets.bons.bon_stage_bar import BonStageBarWidget
+        self.stage_bar = BonStageBarWidget(self)
+        tc_lay.addWidget(self.stage_bar)
         tc_lay.addWidget(self.bons_table, 1)
 
         # Empty State when search/filters return 0 bons
@@ -1703,6 +1709,15 @@ class BonPaymentsWorkspaceWidget(QWidget):
         if self.read_only:
             self.bons_table.setColumnHidden(10, True)
         self._adjust_table_columns()
+
+    def _on_bon_selection_changed(self) -> None:
+        if not hasattr(self, "stage_bar"):
+            return
+        row = self.bons_table.currentRow()
+        if 0 <= row < len(self._filtered_bons):
+            self.stage_bar.update_from_bon(self._filtered_bons[row])
+        else:
+            self.stage_bar.clear()
 
     def _on_row_double_clicked(self, row: int, _col: int) -> None:
         if 0 <= row < len(self._filtered_bons):
