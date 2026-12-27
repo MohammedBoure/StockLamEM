@@ -1192,16 +1192,31 @@ class DispatchDeskWidget(QWidget):
             al = QHBoxLayout(aw)
             al.setContentsMargins(8, 4, 8, 4)
             al.setSpacing(6)
-            btn_in = QPushButton("✅ تأكيد الاستلام ← ستوك")
+            if be_status == "CONFIRMED":
+                btn_in = QPushButton("👁️ تم الدخول (مقفل)")
+                btn_in.setStyleSheet(
+                    "QPushButton { background:#FFFFFF; color:#065F46; border:1.5px solid #059669; "
+                    "border-radius:6px; padding:0 14px; font-size:12px; font-weight:800; }"
+                    "QPushButton:hover { background:#DCFCE7; }"
+                )
+            elif be_status == "CANCELLED":
+                btn_in = QPushButton("⛔ ملغى (عرض)")
+                btn_in.setStyleSheet(
+                    "QPushButton { background:#FFFFFF; color:#64748B; border:1px solid #94A3B8; "
+                    "border-radius:6px; padding:0 14px; font-size:12px; font-weight:700; }"
+                    "QPushButton:hover { background:#E2E8F0; }"
+                )
+            else:
+                btn_in = QPushButton("✅ تأكيد الاستلام ← ستوك")
+                btn_bg = "#B91C1C" if is_urg else "#047857"
+                btn_hv = "#991B1B" if is_urg else "#065F46"
+                btn_in.setStyleSheet(
+                    f"QPushButton {{ background:{btn_bg}; color:#FFFFFF; border:none; border-radius:6px; "
+                    "padding:0 14px; font-size:12px; font-weight:800; }"
+                    f"QPushButton:hover {{ background:{btn_hv}; }}"
+                )
             btn_in.setFixedHeight(36)
             btn_in.setCursor(Qt.PointingHandCursor)
-            btn_bg = "#B91C1C" if is_urg else "#047857"
-            btn_hv = "#991B1B" if is_urg else "#065F46"
-            btn_in.setStyleSheet(
-                f"QPushButton {{ background:{btn_bg}; color:#FFFFFF; border:none; border-radius:6px; "
-                "padding:0 14px; font-size:12px; font-weight:800; }"
-                f"QPushButton:hover {{ background:{btn_hv}; }}"
-            )
             sid = int(slip.get("Slip_ID") or 0)
             btn_in.clicked.connect(lambda _=False, x=sid: self._open_entree_magasin(initial_slip_id=x))
             al.addWidget(btn_in)
