@@ -1253,6 +1253,14 @@ class BonUnifiedDetailDialog(QDialog):
             for ln in self._bon_lines
         ]
         try:
+            # Logical auto-conversion: if a PC (BON_C) bon is edited upward so a balance remains due,
+            # it can no longer stay "Paiement Complet" (PC) -> auto-convert to PL (BON_LIVRAISON)!
+            _new_rem_due = round(new_total_ttc - self._total_paid, 2)
+            _auto_pc_to_pl = False
+            if bond_type == "BON_C" and _new_rem_due > 0.01:
+                bond_type = "BON_LIVRAISON"
+                _auto_pc_to_pl = True
+
             res = self._bonds_mgr.update_sales_order_draft(
                 order_id=self.order_id,
                 client_id=client_id,
@@ -1294,10 +1302,18 @@ class BonUnifiedDetailDialog(QDialog):
                         user_id=uid,
                         action=choice.chosen_action,
                         amount=Decimal(str(surplus)).quantize(Decimal("0.01")),
+                        payment_method=getattr(choice, "refund_method", "Cash") or "Cash",
                         reason=choice.reason_text or f"Surplus modif {self._ord_num}",
                     )
             self._reload_bon_state()
-            QMessageBox.information(self, tr("common.success"), tr("desks.caisse.unified.msg_saved"))
+            _msg_done = tr("desks.caisse.unified.msg_saved")
+            if _auto_pc_to_pl:
+                _msg_done += (
+                    f"\n\n🔄 تم تحويل البون تلقائياً من PC إلى PL لأن المبلغ زاد وبقي {_new_rem_due:,.2f} DA غير مدفوع."
+                    if is_rtl()
+                    else f"\n\n🔄 Bon converti automatiquement de PC vers PL (reste à payer : {_new_rem_due:,.2f} DA)."
+                )
+            QMessageBox.information(self, tr("common.success"), _msg_done)
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
 
