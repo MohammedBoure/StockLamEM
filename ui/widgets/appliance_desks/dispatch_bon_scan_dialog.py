@@ -96,8 +96,8 @@ class DispatchAdminForceModal(QDialog):
     ):
         super().__init__(parent)
         self.setObjectName("DispatchAdminForceModal")
-        self.resize(500, 480)
-        self.setMinimumSize(360, 340)
+        self.resize(560, 450)
+        self.setMinimumSize(520, 430)
         self.setStyleSheet(
             f"QDialog#DispatchAdminForceModal {{ background-color: {CARD_BG}; color: {TEXT_PRIMARY}; }}"
             "QDialog#DispatchAdminForceModal QLabel { border: none; background: transparent; }"
@@ -124,12 +124,9 @@ class DispatchAdminForceModal(QDialog):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(20, 18, 20, 14)
+        layout.setContentsMargins(20, 16, 20, 12)
         layout.setSpacing(10)
 
         hdr_row = QHBoxLayout()
@@ -202,34 +199,42 @@ class DispatchAdminForceModal(QDialog):
         layout.addLayout(doc_row)
 
         self.lbl_reason = QLabel()
-        self.lbl_reason.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
+        self.lbl_reason.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
         layout.addWidget(self.lbl_reason)
         self.txt_reason = QLineEdit()
-        self.txt_reason.setFixedHeight(34)
+        self.txt_reason.setFixedHeight(36)
         self.txt_reason.setStyleSheet(INPUT_QSS)
         layout.addWidget(self.txt_reason)
 
-        self.lbl_admin_user = QLabel()
-        self.lbl_admin_user.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
-        layout.addWidget(self.lbl_admin_user)
-        self.txt_admin_user = QLineEdit("admin")
-        self.txt_admin_user.setFixedHeight(34)
-        self.txt_admin_user.setStyleSheet(INPUT_QSS)
-        layout.addWidget(self.txt_admin_user)
+        creds_row = QHBoxLayout()
+        creds_row.setSpacing(12)
 
+        user_col = QVBoxLayout()
+        user_col.setSpacing(4)
+        self.lbl_admin_user = QLabel()
+        self.lbl_admin_user.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        user_col.addWidget(self.lbl_admin_user)
+        self.txt_admin_user = QLineEdit("admin")
+        self.txt_admin_user.setFixedHeight(36)
+        self.txt_admin_user.setStyleSheet(INPUT_QSS)
+        user_col.addWidget(self.txt_admin_user)
+        creds_row.addLayout(user_col, 1)
+
+        pin_col = QVBoxLayout()
+        pin_col.setSpacing(4)
         self.lbl_admin_pin = QLabel()
-        self.lbl_admin_pin.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
-        layout.addWidget(self.lbl_admin_pin)
+        self.lbl_admin_pin.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        pin_col.addWidget(self.lbl_admin_pin)
         self.txt_admin_pin = QLineEdit()
-        self.txt_admin_pin.setFixedHeight(34)
+        self.txt_admin_pin.setFixedHeight(36)
         self.txt_admin_pin.setEchoMode(QLineEdit.Password)
         self.txt_admin_pin.setStyleSheet(INPUT_QSS)
         self.txt_admin_pin.returnPressed.connect(self._verify_credentials)
-        layout.addWidget(self.txt_admin_pin)
-        layout.addStretch(1)
+        pin_col.addWidget(self.txt_admin_pin)
+        creds_row.addLayout(pin_col, 1)
 
-        scroll.setWidget(body)
-        outer.addWidget(scroll, 1)
+        layout.addLayout(creds_row)
+        outer.addWidget(body, 1)
 
         btn_bar = QFrame()
         btn_bar.setObjectName("DispatchForceBtnBar")
@@ -260,6 +265,7 @@ class DispatchAdminForceModal(QDialog):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self.adjustSize()
         fit_dialog_to_screen(self, center=True)
         QTimer.singleShot(30, self.txt_admin_pin.setFocus)
 
