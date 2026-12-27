@@ -16,7 +16,7 @@ from PySide6.QtCore import QDate, QDateTime, QTime, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDateTimeEdit,
+    QDateEdit,
     QDialog,
     QFormLayout,
     QFrame,
@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSpinBox,
+    QTimeEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -74,10 +75,10 @@ class BonDeliveryEditDialog(QDialog):
         self.setStyleSheet(
             "QDialog#BonDeliveryEditDialog { background:#F8FAFC; }"
             "QLabel { color:#0F172A; font-size:12px; }"
-            "QLineEdit, QComboBox, QSpinBox, QDateTimeEdit { "
+            "QLineEdit, QComboBox, QSpinBox, QDateEdit, QTimeEdit { "
             "background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:7px; "
             "padding:0 10px; min-height:34px; font-size:12.5px; color:#0F172A; }"
-            "QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDateTimeEdit:focus { border-color:#0F766E; }"
+            "QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDateEdit:focus, QTimeEdit:focus { border-color:#0F766E; }"
         )
 
         self._load_client_and_transporters()
@@ -213,12 +214,19 @@ class BonDeliveryEditDialog(QDialog):
         self.cmb_sched.addItem("📅 موعد محدد" if ar else "📅 Date & heure", "SCHEDULED")
         self.cmb_sched.addItem("🏪 اتصال المحل" if ar else "🏪 Appel magasin", "ON_STORE_CALL")
         self.cmb_sched.currentIndexChanged.connect(lambda _i: self._sync_enabled())
-        sched_row.addWidget(self.cmb_sched, 1)
+        sched_row.addWidget(self.cmb_sched, 2)
 
-        self.dt_sched = QDateTimeEdit(QDateTime.currentDateTime().addSecs(3600))
-        self.dt_sched.setCalendarPopup(True)
-        self.dt_sched.setDisplayFormat("yyyy-MM-dd HH:mm")
-        sched_row.addWidget(self.dt_sched, 1)
+        self.date_sched = QDateEdit(QDate.currentDate())
+        self.date_sched.setCalendarPopup(True)
+        self.date_sched.setDisplayFormat("yyyy-MM-dd")
+        self.date_sched.setMinimumWidth(122)
+        sched_row.addWidget(self.date_sched, 1)
+
+        self.time_sched = QTimeEdit(QTime(10, 0))
+        self.time_sched.setDisplayFormat("HH:mm")
+        self.time_sched.setMinimumWidth(92)
+        self.time_sched.setToolTip("اكتب الساعة والدقائق يدوياً (مثال 14:30) أو استخدم الأسهم" if ar else "Saisir l'heure manuellement (ex: 14:30)")
+        sched_row.addWidget(self.time_sched, 1)
         form.addRow("⏰ وقت التوصيل:" if ar else "⏰ Horaire:", sched_row)
 
         # One-click quick time preset chips (auto-selects SCHEDULED + fills date/time)
@@ -308,7 +316,8 @@ class BonDeliveryEditDialog(QDialog):
             dt = QDateTime(today.addDays(1), QTime(10, 0))
         else:
             dt = QDateTime(today.addDays(1), QTime(15, 0))
-        self.dt_sched.setDateTime(dt)
+        self.date_sched.setDate(dt.date())
+        self.time_sched.setTime(dt.time())
         self._sync_enabled()
 
     def _populate_initial_values(self) -> None:
@@ -347,7 +356,10 @@ class BonDeliveryEditDialog(QDialog):
         pdt = QDateTime.fromString(req_raw, "yyyy-MM-dd HH:mm:ss") if req_raw else QDateTime()
         if not pdt.isValid() and req_raw:
             pdt = QDateTime.fromString(req_raw[:16], "yyyy-MM-dd HH:mm")
-        self.dt_sched.setDateTime(pdt if pdt.isValid() else QDateTime.currentDateTime().addSecs(3600))
+        if not pdt.isValid():
+            pdt = QDateTime(QDate.currentDate(), QTime(10, 0))
+        self.date_sched.setDate(pdt.date())
+        self.time_sched.setTime(pdt.time())
 
         cur_tid = int(o.get("Transporter_ID") or 0)
         ti = self.cmb_driver.findData(cur_tid)
@@ -363,7 +375,9 @@ class BonDeliveryEditDialog(QDialog):
             w.setEnabled(on)
         for pb in getattr(self, "_time_preset_btns", []):
             pb.setEnabled(on)
-        self.dt_sched.setEnabled(on and str(self.cmb_sched.currentData() or "") == "SCHEDULED")
+        is_sched = on and str(self.cmb_sched.currentData() or "") == "SCHEDULED"
+        self.date_sched.setEnabled(is_sched)
+        self.time_sched.setEnabled(is_sched)
 
     def _on_save(self) -> None:
         if not self.db or not self.order_id:
@@ -375,7 +389,7 @@ class BonDeliveryEditDialog(QDialog):
         new_payer = str(self.cmb_payer.currentData() or "CLIENT") if is_deliv else None
         new_sched = str(self.cmb_sched.currentData() or "ON_CALL") if is_deliv else None
         new_req_at = (
-            self.dt_sched.dateTime().toString("yyyy-MM-dd HH:mm:ss")
+            f"{self.date_sched.date().toString('yyyy-MM-dd')} {self.time_sched.time().toString('HH:mm')}:00"
             if (is_deliv and new_sched == "SCHEDULED")
             else None
         )

@@ -260,6 +260,27 @@ class BonUnifiedDetailDialog(QDialog):
                 self.dt_sched_at.setDateTime(parsed_dt if parsed_dt.isValid() else QDateTime.currentDateTime().addSecs(3600))
             if hasattr(self, "_sync_sched_controls"):
                 self._sync_sched_controls()
+            if hasattr(self, "lbl_deliv_summary"):
+                if dmode == "WITH_DELIVERY" or btype == "BON_LIVRAISON":
+                    _addr_s = str(self._order_full.get("Delivery_Address") or "—").strip()
+                    _ph_s = deliv_ph or "—"
+                    _req_s = str(self._order_full.get("Delivery_Requested_At") or "").strip()[:16]
+                    _st_s = str(self._order_full.get("Delivery_Schedule_Type") or "ON_CALL").upper()
+                    _when_s = _req_s if (_st_s == "SCHEDULED" and _req_s) else ("اتصال الزبون" if _st_s == "ON_CALL" else "اتصال المحل")
+                    _drv_s = str(self._order_full.get("Transporter_Name") or "").strip() or "غير معيّن"
+                    self.lbl_deliv_summary.setText(
+                        f"🚚 مع التوصيل  •  📍 {_addr_s}  •  📞 {_ph_s}  •  ⏰ {_when_s}  •  🚛 {_drv_s}"
+                    )
+                    self.lbl_deliv_summary.setStyleSheet(
+                        "background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
+                        "border-radius:7px; padding:6px 10px; font-size:12px; font-weight:700;"
+                    )
+                else:
+                    self.lbl_deliv_summary.setText("🏪 استلام مباشر من المحل (Sans livraison)")
+                    self.lbl_deliv_summary.setStyleSheet(
+                        "background:#F8FAFC; color:#475569; border:1px solid #CBD5E1; "
+                        "border-radius:7px; padding:6px 10px; font-size:12px; font-weight:700;"
+                    )
 
         self._refresh_header_badges()
         self._filter_catalog()
@@ -573,6 +594,23 @@ class BonUnifiedDetailDialog(QDialog):
         self.cmb_sched_type.currentIndexChanged.connect(lambda _i: _sync_sched_controls())
 
         m_lay.addLayout(row_bot)
+
+        # Single clean read-only summary strip in tab_products (all delivery editing lives in BonDeliveryEditDialog!)
+        self.lbl_deliv_summary = QLabel("")
+        self.lbl_deliv_summary.setWordWrap(True)
+        self.lbl_deliv_summary.setStyleSheet(
+            "background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
+            "border-radius:7px; padding:6px 10px; font-size:12px; font-weight:700;"
+        )
+        m_lay.addWidget(self.lbl_deliv_summary)
+
+        # Keep hidden backing controls so existing save/reload logic remains 100% compatible
+        self.chk_delivery.hide()
+        self.txt_deliv_phone.hide()
+        self.txt_deliv_addr.hide()
+        self.txt_deliv_notes.hide()
+        self.cmb_sched_type.hide()
+        self.dt_sched_at.hide()
 
         lay.addWidget(meta_frame)
 
@@ -1357,8 +1395,82 @@ class BonUnifiedDetailDialog(QDialog):
                         payment_method=getattr(choice, "refund_method", "Cash") or "Cash",
                         reason=choice.reason_text or f"Surplus modif {self._ord_num}",
                     )
+            # Check if client has available Portefeuille (Avoir) balance to apply automatically when total increases!
+            _wallet_applied = 0.0
+            if _new_rem_due > 0.01 and client_id > 0 and self.data_manager and hasattr(self.data_manager, "db"):
+                try:
+                    with self.data_manager.db.get_db_connection() as _wc:
+                        _wcur = _wc.cursor(dictionary=True)
+                        try:
+                            _wcur.execute(
+                                "SELECT Wallet_ID, COALESCE(Current_Balance, 0) AS Bal "
+                                "FROM Client_Wallets WHERE Client_ID = %s LIMIT 1",
+                                (int(client_id),),
+                            )
+                            _wrow = _wcur.fetchone()
+                            _wbal = float((_wrow or {}).get("Bal") or 0.0)
+                        finally:
+                            _wcur.close()
+                    if _wbal > 0.01:
+                        _use_amt = round(min(_wbal, _new_rem_due), 2)
+                        _ask = QMessageBox.question(
+                            self,
+                            "💰 رصيد Portefeuille متوفر",
+                            f"لدى الزبون رصيد {_wbal:,.2f} DA في الـ Portefeuille (Avoir)!\n\n"
+                            f"هل تريد خصم {_use_amt:,.2f} DA تلقائياً من رصيده لسداد البون الآن؟",
+                            QMessageBox.Yes | QMessageBox.No,
+                            QMessageBox.Yes,
+                        )
+                        if _ask == QMessageBox.Yes:
+                            with self.data_manager.db.get_db_connection() as _wc2:
+                                _wcur2 = _wc2.cursor()
+                                try:
+                                    _wcur2.execute(
+                                        "UPDATE Client_Wallets SET Current_Balance = Current_Balance - %s "
+                                        "WHERE Client_ID = %s AND Current_Balance >= %s",
+                                        (_use_amt, int(client_id), _use_amt),
+                                    )
+                                    if _wcur2.rowcount > 0:
+                                        _wcur2.execute(
+                                            "SELECT Invoice_ID FROM Sales_Invoices WHERE Order_ID = %s ORDER BY Invoice_ID DESC LIMIT 1",
+                                            (int(self.order_id),),
+                                        )
+                                        _inv_r = _wcur2.fetchone()
+                                        _inv_id = int(_inv_r[0]) if _inv_r else None
+                                        _wcur2.execute(
+                                            """
+                                            INSERT INTO client_payments (
+                                                Client_ID, Invoice_ID, Payment_Date, Amount,
+                                                Payment_Method, Reference, Notes, Created_By
+                                            ) VALUES (%s, %s, CURDATE(), %s, 'Avoir / Portefeuille', %s, %s, %s)
+                                            """,
+                                            (
+                                                int(client_id),
+                                                _inv_id,
+                                                _use_amt,
+                                                self._ord_num,
+                                                f"خصم تلقائي من Portefeuille عند تعديل البون {self._ord_num}",
+                                                int(uid),
+                                            ),
+                                        )
+                                        _left_after = round(_new_rem_due - _use_amt, 2)
+                                        if _left_after <= 0.01 and _auto_pc_to_pl:
+                                            _wcur2.execute(
+                                                "UPDATE Sales_Orders_Theoretical SET Bond_Type = 'BON_C' WHERE Order_ID = %s",
+                                                (int(self.order_id),),
+                                            )
+                                            _auto_pc_to_pl = False
+                                        _wallet_applied = _use_amt
+                                    _wc2.commit()
+                                finally:
+                                    _wcur2.close()
+                except Exception as _w_err:
+                    logger.warning("Auto wallet apply warning: %s", _w_err)
+
             self._reload_bon_state()
             _msg_done = tr("desks.caisse.unified.msg_saved")
+            if _wallet_applied > 0.01:
+                _msg_done += f"\n\n💰 تم خصم {_wallet_applied:,.2f} DA تلقائياً من Portefeuille الزبون!"
             if _auto_pc_to_pl:
                 _msg_done += (
                     f"\n\n🔄 تم تحويل البون تلقائياً من PC إلى PL لأن المبلغ زاد وبقي {_new_rem_due:,.2f} DA غير مدفوع."
