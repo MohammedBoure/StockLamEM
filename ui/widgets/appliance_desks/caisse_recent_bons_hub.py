@@ -2283,21 +2283,22 @@ class CaisseRecentBonsHub(QWidget):
                 )
             )
 
-            # 3. Financial Status pill (NEVER mark an unpaid bon with paid==0 as PAID!)
+            # 3. Financial Status pill (modern short badges — NEVER mark paid==0 as PAID!)
             if surplus > 0.01:
-                p_lbl = tr("desks.caisse.unified.badge_surplus_short")
+                p_lbl = "↑ فائض"
                 p_code = "PAY_SURPLUS"
             elif rem <= 0.01 and tot > 0.0 and paid > 0.01:
-                p_lbl = tr("desks.caisse.unified.badge_paid")
+                p_lbl = "✅ خالص"
                 p_code = "PAY_PAID"
             elif paid > 0.01:
-                p_lbl = tr("versement.workspace.status_partial")
+                p_lbl = "◐ جزئي"
                 p_code = "PAY_PARTIAL"
             else:
-                p_lbl = tr("versement.workspace.status_unpaid")
+                p_lbl = "⏳ غير خالص"
                 p_code = "PAY_UNPAID"
             it_pay_st = QTableWidgetItem(p_lbl)
             it_pay_st.setData(Qt.UserRole + 1, p_code)
+            it_pay_st.setFont(QFont("Segoe UI", 10, QFont.Bold))
             self.table.setItem(row_idx, 3, it_pay_st)
 
             # 4. Client (products summary kept in tooltip)
@@ -2306,7 +2307,7 @@ class CaisseRecentBonsHub(QWidget):
             cphone = str(bon.get("Client_Phone") or "").strip()
             clabel = f"{cname} ({cphone})" if cphone else cname
             it_cli = QTableWidgetItem(clabel)
-            it_cli.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
+            it_cli.setFont(QFont("Segoe UI", 10, QFont.Bold))
             if lines:
                 prod_lines_tip = "\n".join(
                     f"• {ln.get('Product_Name', '')} (x{int(float(ln.get('Quantity_Ordered') or 0))})"
@@ -2320,14 +2321,14 @@ class CaisseRecentBonsHub(QWidget):
             # 5. Total TTC
             it_tot = QTableWidgetItem(_fmt_money_rtl(tot, "DA"))
             it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            it_tot.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
+            it_tot.setFont(QFont("Segoe UI", 10.5, QFont.Bold))
             self.table.setItem(row_idx, 5, it_tot)
 
             # 6. Paid
             it_paid = QTableWidgetItem(_fmt_money_rtl(paid, "DA"))
             it_paid.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            it_paid.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
-            it_paid.setForeground(QColor("#16A34A" if paid > 0.01 else "#94A3B8"))
+            it_paid.setFont(QFont("Segoe UI", 10, QFont.Bold))
+            it_paid.setForeground(QColor("#059669" if paid > 0.01 else "#94A3B8"))
             self.table.setItem(row_idx, 6, it_paid)
 
             # 7. Solde (Reste / Surplus)
@@ -2338,10 +2339,10 @@ class CaisseRecentBonsHub(QWidget):
                 it_rem = QTableWidgetItem(_fmt_money_rtl(rem, "DA"))
                 it_rem.setForeground(QColor("#DC2626" if rem > 0.01 else "#64748B"))
             it_rem.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            it_rem.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            it_rem.setFont(QFont("Segoe UI", 10, QFont.Bold))
             self.table.setItem(row_idx, 7, it_rem)
 
-            # 8. Stock Status pill
+            # 8. Stock Status pill (modern short crisp wording)
             raw_st = str(bon.get("Status") or "CONFIRMED_PENDING_PAYMENT").upper()
             q_ord = int(bon.get("Qty_Ordered_Total") or sum(int(ln.get("Quantity_Ordered") or 0) for ln in lines))
             q_disp = int(bon.get("Qty_Dispatched_Total") or sum(int(ln.get("Quantity_Dispatched") or 0) for ln in lines))
@@ -2350,16 +2351,16 @@ class CaisseRecentBonsHub(QWidget):
             is_delivered_bon = "[DÉLIVRÉ]" in d_notes_str
             if q_ord > 0 and q_disp >= q_ord:
                 if is_delivered_bon:
-                    st_lbl = "✓ تم التسليم"
+                    st_lbl = "✅ مسلّم"
                     st_code = "STOCK_DELIVERED"
                 elif d_mode_up == "WITH_DELIVERY":
-                    st_lbl = "↗ قيد التوصيل"
+                    st_lbl = "🚚 في التوصيل"
                     st_code = "STOCK_IN_DELIVERY"
                 else:
-                    st_lbl = f"✓ {tr('desks.caisse.unified.stock_dispatched')}"
+                    st_lbl = "✅ خرج"
                     st_code = "STOCK_DISPATCHED"
             elif q_disp > 0 or raw_st == "PARTIALLY_DISPATCHED":
-                st_lbl = f"◐ {tr('desks.caisse.unified.stock_partial', disp=q_disp, tot=q_ord)}"
+                st_lbl = f"◐ جزئي ({q_disp}/{q_ord})"
                 st_code = "STOCK_PARTIAL"
             else:
                 d_sched_up = str(bon.get("Delivery_Schedule_Type") or "").upper()
@@ -2369,16 +2370,17 @@ class CaisseRecentBonsHub(QWidget):
                     st_lbl = "🚨 مستعجل"
                     st_code = "STOCK_URGENT"
                 elif is_deliv and "[CLIENT_APPELÉ]" in d_notes_str:
-                    st_lbl = "✓ جاهز (اتصل)"
+                    st_lbl = "📞 جاهز"
                     st_code = "STOCK_READY_CALLED"
                 elif is_deliv and d_sched_up == "ON_CALL":
-                    st_lbl = "⏳ انتظار اتصال"
+                    st_lbl = "⏳ ينتظر اتصال"
                     st_code = "STOCK_WAIT_CALL"
                 else:
-                    st_lbl = f"⏳ {tr('desks.caisse.unified.stock_pending')}"
+                    st_lbl = "⏳ في المخزن"
                     st_code = "STOCK_PENDING"
             it_st = QTableWidgetItem(st_lbl)
             it_st.setData(Qt.UserRole + 1, st_code)
+            it_st.setFont(QFont("Segoe UI", 10, QFont.Bold))
             self.table.setItem(row_idx, 8, it_st)
 
             # 9. Single unified Actions button opening all possible operations for this bon
