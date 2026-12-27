@@ -11,13 +11,14 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QDateTime, QSize, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QAbstractSpinBox,
     QCheckBox,
     QComboBox,
+    QDateTimeEdit,
     QDialog,
     QDoubleSpinBox,
     QFrame,
@@ -247,6 +248,18 @@ class BonUnifiedDetailDialog(QDialog):
                 deliv_ph = str(self._order_full.get("Client_Phone") or self.bon_data.get("Client_Phone") or "").strip()
             self.txt_deliv_phone.setText(deliv_ph)
             self.txt_deliv_notes.setText(str(self._order_full.get("Delivery_Notes") or ""))
+            if hasattr(self, "cmb_sched_type"):
+                st_raw = str(self._order_full.get("Delivery_Schedule_Type") or "ON_CALL").upper()
+                si = self.cmb_sched_type.findData(st_raw)
+                self.cmb_sched_type.setCurrentIndex(si if si >= 0 else 0)
+            if hasattr(self, "dt_sched_at"):
+                req_raw = str(self._order_full.get("Delivery_Requested_At") or "").strip()[:19]
+                parsed_dt = QDateTime.fromString(req_raw, "yyyy-MM-dd HH:mm:ss") if req_raw else QDateTime()
+                if not parsed_dt.isValid() and req_raw:
+                    parsed_dt = QDateTime.fromString(req_raw[:16], "yyyy-MM-dd HH:mm")
+                self.dt_sched_at.setDateTime(parsed_dt if parsed_dt.isValid() else QDateTime.currentDateTime().addSecs(3600))
+            if hasattr(self, "_sync_sched_controls"):
+                self._sync_sched_controls()
 
         self._refresh_header_badges()
         self._filter_catalog()
@@ -523,9 +536,35 @@ class BonUnifiedDetailDialog(QDialog):
 
         self.txt_deliv_notes = QLineEdit()
         self.txt_deliv_notes.setFixedHeight(36)
-        self.txt_deliv_notes.setMinimumWidth(280)
+        self.txt_deliv_notes.setMinimumWidth(200)
         self.txt_deliv_notes.setReadOnly(self.read_only)
-        row_bot.addWidget(self.txt_deliv_notes, 3)
+        row_bot.addWidget(self.txt_deliv_notes, 2)
+
+        self.cmb_sched_type = QComboBox()
+        self.cmb_sched_type.setFixedHeight(36)
+        self.cmb_sched_type.setMinimumWidth(145)
+        self.cmb_sched_type.addItem("📞 على اتصال الزبون" if is_rtl() else "📞 Sur appel client", "ON_CALL")
+        self.cmb_sched_type.addItem("📅 موعد محدد" if is_rtl() else "📅 Date & heure", "SCHEDULED")
+        self.cmb_sched_type.addItem("🏪 اتصال المحل" if is_rtl() else "🏪 Appel magasin", "ON_STORE_CALL")
+        self.cmb_sched_type.setEnabled(not self.read_only)
+        row_bot.addWidget(self.cmb_sched_type)
+
+        self.dt_sched_at = QDateTimeEdit(QDateTime.currentDateTime().addSecs(3600))
+        self.dt_sched_at.setCalendarPopup(True)
+        self.dt_sched_at.setDisplayFormat("yyyy-MM-dd HH:mm")
+        self.dt_sched_at.setFixedHeight(36)
+        self.dt_sched_at.setMinimumWidth(145)
+        self.dt_sched_at.setEnabled(False)
+        row_bot.addWidget(self.dt_sched_at)
+
+        def _sync_sched_controls() -> None:
+            on_deliv = self.chk_delivery.isChecked() and not self.read_only
+            self.cmb_sched_type.setEnabled(on_deliv)
+            self.dt_sched_at.setEnabled(on_deliv and str(self.cmb_sched_type.currentData() or "") == "SCHEDULED")
+        self._sync_sched_controls = _sync_sched_controls
+        self.chk_delivery.toggled.connect(lambda _c: _sync_sched_controls())
+        self.cmb_sched_type.currentIndexChanged.connect(lambda _i: _sync_sched_controls())
+
         m_lay.addLayout(row_bot)
 
         lay.addWidget(meta_frame)
@@ -1261,6 +1300,12 @@ class BonUnifiedDetailDialog(QDialog):
                 bond_type = "BON_LIVRAISON"
                 _auto_pc_to_pl = True
 
+            _sched_type = str(self.cmb_sched_type.currentData() or "ON_CALL") if is_deliv else None
+            _sched_at = (
+                self.dt_sched_at.dateTime().toString("yyyy-MM-dd HH:mm:ss")
+                if (is_deliv and _sched_type == "SCHEDULED")
+                else None
+            )
             res = self._bonds_mgr.update_sales_order_draft(
                 order_id=self.order_id,
                 client_id=client_id,
@@ -1270,8 +1315,8 @@ class BonUnifiedDetailDialog(QDialog):
                 user_id=uid,
                 delivery_mode="WITH_DELIVERY" if is_deliv else "WITHOUT_DELIVERY",
                 delivery_cost_payer=self._order_full.get("Delivery_Cost_Payer"),
-                delivery_schedule_type=self._order_full.get("Delivery_Schedule_Type"),
-                delivery_requested_at=self._order_full.get("Delivery_Requested_At"),
+                delivery_schedule_type=_sched_type,
+                delivery_requested_at=_sched_at,
                 delivery_notes=self.txt_deliv_notes.text().strip() or None,
                 delivery_phone=(
                     self.txt_deliv_phone.text().strip()
