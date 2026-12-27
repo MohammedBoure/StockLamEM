@@ -172,37 +172,37 @@ class _RecentBadgeDelegate(QStyledItemDelegate):
     }
 
     _STATUS_PILLS = {
-        "CONFIRMED_PENDING_PAYMENT": (QColor("#FEF3C7"), QColor("#B45309"), QColor("#FDE68A")),
-        "DISPATCHED_PENDING_COD": (QColor("#FFEDD5"), QColor("#C2410C"), QColor("#FED7AA")),
-        "PARTIALLY_DISPATCHED": (QColor("#FEF3C7"), QColor("#B45309"), QColor("#FDE68A")),
-        "PAID_PENDING_DISPATCH": (QColor("#E0F2FE"), QColor("#0369A1"), QColor("#BAE6FD")),
-        "APPROVED_CREDIT_PENDING_DISPATCH": (QColor("#E0F2FE"), QColor("#0369A1"), QColor("#BAE6FD")),
-        "APPROVED_LIVRAISON_PENDING_DISPATCH": (QColor("#CCFBF1"), QColor("#0F766E"), QColor("#99F6E4")),
-        "VERSEMENT_PC": (QColor("#DCFCE7"), QColor("#15803D"), QColor("#86EFAC")),
-        "PAY_PAID": (QColor("#BBF7D0"), QColor("#065F46"), QColor("#22C55E")),
-        "PAY_SURPLUS": (QColor("#BFDBFE"), QColor("#1E40AF"), QColor("#3B82F6")),
-        "PAY_PARTIAL": (QColor("#FDE68A"), QColor("#92400E"), QColor("#F59E0B")),
-        "PAY_UNPAID": (QColor("#FECACA"), QColor("#991B1B"), QColor("#EF4444")),
-        "STOCK_DELIVERED": (QColor("#A7F3D0"), QColor("#064E3B"), QColor("#10B981")),
-        "STOCK_IN_DELIVERY": (QColor("#BFDBFE"), QColor("#1E3A8A"), QColor("#3B82F6")),
-        "STOCK_DISPATCHED": (QColor("#99F6E4"), QColor("#115E59"), QColor("#14B8A6")),
-        "STOCK_URGENT": (QColor("#FEE2E2"), QColor("#991B1B"), QColor("#EF4444")),
-        "STOCK_READY_CALLED": (QColor("#D1FAE5"), QColor("#065F46"), QColor("#10B981")),
-        "STOCK_WAIT_CALL": (QColor("#FEF3C7"), QColor("#92400E"), QColor("#F59E0B")),
-        "STOCK_PARTIAL": (QColor("#FDE68A"), QColor("#92400E"), QColor("#F59E0B")),
-        "STOCK_PENDING": (QColor("#BAE6FD"), QColor("#075985"), QColor("#0EA5E9")),
+        "CONFIRMED_PENDING_PAYMENT": (QColor("#FEF3C7"), QColor("#92400E"), QColor("#F59E0B")),
+        "DISPATCHED_PENDING_COD": (QColor("#EDE9FE"), QColor("#5B21B6"), QColor("#8B5CF6")),
+        "PARTIALLY_DISPATCHED": (QColor("#FFEDD5"), QColor("#9A3412"), QColor("#F97316")),
+        "PAID_PENDING_DISPATCH": (QColor("#DCFCE7"), QColor("#065F46"), QColor("#10B981")),
+        "APPROVED_CREDIT_PENDING_DISPATCH": (QColor("#FEF3C7"), QColor("#92400E"), QColor("#F59E0B")),
+        "APPROVED_LIVRAISON_PENDING_DISPATCH": (QColor("#DBEAFE"), QColor("#1E3A8A"), QColor("#3B82F6")),
+        "VERSEMENT_PC": (QColor("#DCFCE7"), QColor("#15803D"), QColor("#10B981")),
+        "PAY_PAID": (QColor("#ECFDF5"), QColor("#047857"), QColor("#10B981")),
+        "PAY_SURPLUS": (QColor("#EFF6FF"), QColor("#1D4ED8"), QColor("#3B82F6")),
+        "PAY_PARTIAL": (QColor("#FFFBEB"), QColor("#B45309"), QColor("#F59E0B")),
+        "PAY_UNPAID": (QColor("#FEF2F2"), QColor("#B91C1C"), QColor("#EF4444")),
+        "STOCK_DELIVERED": (QColor("#ECFDF5"), QColor("#065F46"), QColor("#10B981")),
+        "STOCK_IN_DELIVERY": (QColor("#EFF6FF"), QColor("#1D4ED8"), QColor("#3B82F6")),
+        "STOCK_DISPATCHED": (QColor("#F0FDFA"), QColor("#0F766E"), QColor("#14B8A6")),
+        "STOCK_URGENT": (QColor("#FEF2F2"), QColor("#B91C1C"), QColor("#EF4444")),
+        "STOCK_READY_CALLED": (QColor("#ECFDF5"), QColor("#065F46"), QColor("#10B981")),
+        "STOCK_WAIT_CALL": (QColor("#FFFBEB"), QColor("#B45309"), QColor("#F59E0B")),
+        "STOCK_PARTIAL": (QColor("#FFF7ED"), QColor("#C2410C"), QColor("#F97316")),
+        "STOCK_PENDING": (QColor("#EFF6FF"), QColor("#1E40AF"), QColor("#3B82F6")),
     }
 
     def _font(self, option: QStyleOptionViewItem) -> QFont:
         f = QFont(option.font)
-        f.setPointSize(9)
+        f.setPointSize(10)
         f.setBold(True)
         return f
 
     def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:
         txt = str(index.data(Qt.DisplayRole) or "").strip()
         fm = QFontMetrics(self._font(option))
-        return QSize(max(fm.horizontalAdvance(txt) + 32, 92), 42)
+        return QSize(max(fm.horizontalAdvance(txt) + 38, 108), 46)
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         text = str(index.data(Qt.DisplayRole) or "").strip()
