@@ -426,16 +426,31 @@ def list_exit_bonds_by_date(db: Any, target_date: str) -> List[Dict[str, Any]]:
                     co.Delivery_Mode,
                     COALESCE(c.Client_Name, 'زبون عابر') AS Client_Name,
                     COALESCE(NULLIF(TRIM(u.Full_Name), ''), u.Username, '—') AS Storekeeper_Name,
-                    (
-                        SELECT COUNT(*)
-                        FROM Delivery_Exit_Serials des
-                        WHERE des.Exit_Bond_ID = deb.Exit_Bond_ID
+                    COALESCE(
+                        NULLIF((
+                            SELECT COUNT(*)
+                            FROM Delivery_Exit_Serials des
+                            WHERE des.Exit_Bond_ID = deb.Exit_Bond_ID
+                        ), 0),
+                        (
+                            SELECT COALESCE(SUM(COALESCE(NULLIF(l.Quantity_Dispatched, 0), l.Quantity_Ordered, 0)), 0)
+                            FROM Sales_Order_Lines_Theoretical l
+                            WHERE l.Order_ID = deb.Order_ID
+                        )
                     ) AS Scanned_Qty,
-                    (
-                        SELECT GROUP_CONCAT(DISTINCT pm.Product_Name SEPARATOR ' • ')
-                        FROM Delivery_Exit_Serials des
-                        LEFT JOIN Products_Master pm ON pm.Product_ID = des.Product_ID
-                        WHERE des.Exit_Bond_ID = deb.Exit_Bond_ID
+                    COALESCE(
+                        NULLIF((
+                            SELECT GROUP_CONCAT(DISTINCT pm.Product_Name SEPARATOR ' • ')
+                            FROM Delivery_Exit_Serials des
+                            LEFT JOIN Products_Master pm ON pm.Product_ID = des.Product_ID
+                            WHERE des.Exit_Bond_ID = deb.Exit_Bond_ID
+                        ), ''),
+                        (
+                            SELECT GROUP_CONCAT(DISTINCT pm.Product_Name SEPARATOR ' • ')
+                            FROM Sales_Order_Lines_Theoretical l
+                            LEFT JOIN Products_Master pm ON pm.Product_ID = l.Product_ID
+                            WHERE l.Order_ID = deb.Order_ID
+                        )
                     ) AS Items_Summary
                 FROM Delivery_Exit_Bonds deb
                 LEFT JOIN Sales_Orders_Theoretical co ON co.Order_ID = deb.Order_ID
