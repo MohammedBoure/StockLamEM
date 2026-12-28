@@ -1158,6 +1158,7 @@ class CaisseRecentBonsHub(QWidget):
         self._all_bons: List[Dict[str, Any]] = []
         self._filtered_bons: List[Dict[str, Any]] = []
         self._active_type: str = "ALL"
+        self._dir_filter: str = "ALL"  # ALL | SORTIE | ENTREE
         self._status_filter: str = "ALL"
         self._daily_status: Dict[str, Any] = {
             "status": "NOT_OPENED",
@@ -1674,6 +1675,46 @@ class CaisseRecentBonsHub(QWidget):
             self._type_filter_btns[t_key] = t_btn
             type_row.addWidget(t_btn)
         self._type_filter_group.buttonClicked.connect(lambda b: self.select_bon_type(str(b.property("bond_type_key") or "ALL")))
+
+        # Direction separator + simple Sortie / Entrée quick pills
+        sep_dir = QFrame()
+        sep_dir.setFrameShape(QFrame.VLine)
+        sep_dir.setFixedHeight(18)
+        sep_dir.setStyleSheet("color: #CBD5E1; background-color: #CBD5E1; margin: 0 4px;")
+        type_row.addWidget(sep_dir)
+
+        self.btn_dir_sortie = QPushButton("📤 خروج" if is_rtl() else "📤 Sortie")
+        self.btn_dir_sortie.setCheckable(True)
+        self.btn_dir_sortie.setCursor(Qt.PointingHandCursor)
+        self.btn_dir_sortie.setFixedHeight(28)
+        self.btn_dir_sortie.setStyleSheet("""
+            QPushButton {
+                background-color: #FFFFFF; color: #0F766E;
+                border: 1.5px solid #5EEAD4; border-radius: 14px;
+                padding: 0 12px; font-size: 11.5px; font-weight: 800;
+            }
+            QPushButton:hover:!checked { background-color: #F0FDFA; }
+            QPushButton:checked { background-color: #0F766E; color: #FFFFFF; border-color: #0F766E; }
+        """)
+        self.btn_dir_sortie.clicked.connect(lambda: self._on_dir_filter_clicked("SORTIE"))
+        type_row.addWidget(self.btn_dir_sortie)
+
+        self.btn_dir_entree = QPushButton("📥 دخول" if is_rtl() else "📥 Entrée")
+        self.btn_dir_entree.setCheckable(True)
+        self.btn_dir_entree.setCursor(Qt.PointingHandCursor)
+        self.btn_dir_entree.setFixedHeight(28)
+        self.btn_dir_entree.setStyleSheet("""
+            QPushButton {
+                background-color: #FFFFFF; color: #0369A1;
+                border: 1.5px solid #7DD3FC; border-radius: 14px;
+                padding: 0 12px; font-size: 11.5px; font-weight: 800;
+            }
+            QPushButton:hover:!checked { background-color: #E0F2FE; }
+            QPushButton:checked { background-color: #0284C7; color: #FFFFFF; border-color: #0284C7; }
+        """)
+        self.btn_dir_entree.clicked.connect(lambda: self._on_dir_filter_clicked("ENTREE"))
+        type_row.addWidget(self.btn_dir_entree)
+
         type_row.addStretch(1)
         c_lay.addLayout(type_row)
 
@@ -2154,6 +2195,22 @@ class CaisseRecentBonsHub(QWidget):
 
         self.btn_show_all_types.setText(tr("desks.caisse.recent_bons.btn_show_all", count=len(self._all_bons)))
 
+    def _on_dir_filter_clicked(self, mode: str) -> None:
+        if self._dir_filter == mode:
+            self._dir_filter = "ALL"
+        else:
+            self._dir_filter = mode
+        if hasattr(self, "btn_dir_sortie"):
+            self.btn_dir_sortie.setChecked(self._dir_filter == "SORTIE")
+        if hasattr(self, "btn_dir_entree"):
+            self.btn_dir_entree.setChecked(self._dir_filter == "ENTREE")
+        if self._dir_filter == "ENTREE":
+            # Reset specific sales-bon type pill when viewing only Entrées
+            self._active_type = "ALL"
+            for k, btn in getattr(self, "_type_filter_btns", {}).items():
+                btn.setChecked(k == "ALL")
+        self._apply_filters()
+
     def _apply_filters(self) -> None:
         q = self.txt_search.text().strip().lower()
         date_active = hasattr(self, "chk_date_filter") and self.chk_date_filter.isChecked()
@@ -2171,9 +2228,21 @@ class CaisseRecentBonsHub(QWidget):
                 if not dt_raw or dt_raw < d_from_str or dt_raw > d_to_str:
                     continue
             date_scoped.append(b)
+            is_ent = bool(b.get("is_entry_trace"))
+            if self._dir_filter == "SORTIE" and is_ent:
+                continue
+            if self._dir_filter == "ENTREE" and not is_ent:
+                continue
             if self._active_type != "ALL" and b_type != self._active_type:
                 continue
             type_scoped.append(b)
+
+        # Update Sortie / Entrée quick pill counts
+        if hasattr(self, "btn_dir_sortie") and hasattr(self, "btn_dir_entree"):
+            cnt_ent = sum(1 for x in date_scoped if x.get("is_entry_trace"))
+            cnt_srt = len(date_scoped) - cnt_ent
+            self.btn_dir_sortie.setText(f"📤 {'خروج' if is_rtl() else 'Sortie'} ({cnt_srt})")
+            self.btn_dir_entree.setText(f"📥 {'دخول' if is_rtl() else 'Entrée'} ({cnt_ent})")
 
         # Update PC / PL / V / CR type filter pill counts
         if hasattr(self, "_type_filter_btns"):
