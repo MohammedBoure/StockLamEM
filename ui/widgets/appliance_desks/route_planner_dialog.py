@@ -297,9 +297,11 @@ class RoutePlannerDialog(QDialog):
         )
         self.cards_host = QWidget()
         self.cards_host.setStyleSheet("background:transparent;")
+        from PySide6.QtWidgets import QSizePolicy
         self.cards_lay = QVBoxLayout(self.cards_host)
         self.cards_lay.setContentsMargins(6, 8, 6, 12)
-        self.cards_lay.setSpacing(24)
+        self.cards_lay.setSpacing(16)
+        self.cards_lay.setAlignment(Qt.AlignTop)
         self.scroll.setWidget(self.cards_host)
         root.addWidget(self.scroll, 1)
 
@@ -514,15 +516,17 @@ class RoutePlannerDialog(QDialog):
             bg, br, fg = "#ECFDF5", "#059669", "#064E3B"
             st_lbl = "⏳ بانتظار السائق المعتمد (أو الدمج)"
 
+        from PySide6.QtWidgets import QSizePolicy
         card = QFrame()
         card.setObjectName("BeWallCard")
+        card.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         card.setStyleSheet(
             "QFrame#BeWallCard { background:#FFFFFF; border:3px solid #0F172A; border-radius:14px; }"
             "QLabel { border:none; background:transparent; }"
         )
         lay = QVBoxLayout(card)
-        lay.setContentsMargins(18, 16, 18, 16)
-        lay.setSpacing(10)
+        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setSpacing(7)
 
         hdr = QHBoxLayout()
         hdr.setSpacing(10)
@@ -622,15 +626,17 @@ class RoutePlannerDialog(QDialog):
         QDesktopServices.openUrl(QUrl(f"https://wa.me/{digits}?text={quote(msg)}" if digits else f"https://wa.me/?text={quote(msg)}"))
 
     def _build_route_card(self, route_idx: int, route: Dict[str, Any]) -> QFrame:
+        from PySide6.QtWidgets import QSizePolicy
         card = QFrame()
         card.setObjectName("RouteWallCard")
+        card.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         card.setStyleSheet(
             "QFrame#RouteWallCard { background:#FFFFFF; border:3px solid #0F172A; border-radius:14px; }"
             "QLabel { border:none; background:transparent; }"
         )
         lay = QVBoxLayout(card)
-        lay.setContentsMargins(18, 16, 18, 16)
-        lay.setSpacing(12)
+        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setSpacing(8)
 
         # Single crisp top header row (title + stop count + COD badge)
         top_hdr = QHBoxLayout()
@@ -815,13 +821,17 @@ class RoutePlannerDialog(QDialog):
             it_pts.setFont(QFont("Segoe UI", 10, QFont.Bold))
             tbl.setItem(r_i, 8, it_pts)
 
-        tbl.verticalHeader().setDefaultSectionSize(72)
+        tbl.resizeRowsToContents()
+        total_rows_h = 0
         for r_i in range(len(orders)):
             o = orders[r_i]
             has_extra_line = bool(o.get("_is_grouped") or o.get("_is_topup"))
-            tbl.setRowHeight(r_i, 78 if has_extra_line else 70)
-        total_rows_h = sum(tbl.rowHeight(r_i) for r_i in range(len(orders)))
-        tbl.setFixedHeight(min(520, 44 + total_rows_h))
+            min_h = 56 if has_extra_line else 50
+            h_cur = max(min_h, tbl.rowHeight(r_i) + 4)
+            tbl.setRowHeight(r_i, h_cur)
+            total_rows_h += h_cur
+        hdr_h = tbl.horizontalHeader().height() or 36
+        tbl.setFixedHeight(min(460, hdr_h + total_rows_h + 6))
 
         lay.addWidget(tbl)
 
