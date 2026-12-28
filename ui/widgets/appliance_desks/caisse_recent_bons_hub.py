@@ -1817,7 +1817,8 @@ class CaisseRecentBonsHub(QWidget):
         try:
             from database.reception_trace import fetch_recent_reception_traces
             entry_traces = fetch_recent_reception_traces(data_manager=self.data_manager, limit=30)
-            bons.extend(entry_traces)
+            bons = list(entry_traces) + list(bons)
+            bons.sort(key=lambda x: str(x.get("Order_Date") or ""), reverse=True)
         except Exception as err:
             logger.debug(f"Reception traces skipped in Caisse recent bons: {err}")
 
