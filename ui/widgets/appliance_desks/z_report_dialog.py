@@ -360,6 +360,25 @@ class ZReportDialog(QDialog):
         diff = round(counted - expected, 2)
         notes = self.txt_notes.text().strip()
 
+        from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=f"إغلاق لاكيس ليوم {self._report['date']}",
+            requested_amount=counted,
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="Autorisation Administrateur — Clôture Caisse (Z-Report)",
+            header_title="Validation Administrateur Requise (إغلاق يومي للاكيس)",
+            amount_label="Montant compté (Cash) :",
+            confirm_text="تأكيد وإغلاق لاكيس",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        auth_uid = int(getattr(modal, "admin_user_id", None) or self.user_id or 1)
+        auth_name = str(getattr(modal, "admin_name", None) or self.user_name)
+
         reply = QMessageBox.question(
             self,
             "تأكيد الإغلاق اليومي",
@@ -377,8 +396,8 @@ class ZReportDialog(QDialog):
                 report_data=self._report,
                 counted_cash=counted,
                 notes=notes,
-                user_id=self.user_id,
-                user_name=self.user_name,
+                user_id=auth_uid,
+                user_name=auth_name,
             )
             QMessageBox.information(
                 self,
