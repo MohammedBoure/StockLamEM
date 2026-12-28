@@ -14,8 +14,8 @@ from datetime import datetime
 from html import escape
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QMarginsF, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QPageLayout, QPageSize, QTextDocument
+from PySide6.QtCore import QMarginsF, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QPageLayout, QPageSize, QPainter, QPen, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -30,6 +30,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSpinBox,
+    QStyle,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -240,8 +242,40 @@ class WarehouseSlipDialog(QDialog):
         ])
         self.tbl_archive.verticalHeader().setVisible(False)
         self.tbl_archive.verticalHeader().setDefaultSectionSize(44)
+        self.tbl_archive.setAlternatingRowColors(False)
         self.tbl_archive.setEditTriggers(QTableWidget.NoEditTriggers)
         self.tbl_archive.setSelectionBehavior(QTableWidget.SelectRows)
+        class _SlipArchiveColorDelegate(QStyledItemDelegate):
+            def paint(self, painter: QPainter, option, index) -> None:
+                bg_val = index.data(Qt.BackgroundRole)
+                bg_c = bg_val.color() if hasattr(bg_val, "color") else (bg_val if isinstance(bg_val, QColor) else None)
+                if bg_c is None or not bg_c.isValid():
+                    super().paint(painter, option, index)
+                    return
+                fg_val = index.data(Qt.ForegroundRole)
+                fg_c = fg_val.color() if hasattr(fg_val, "color") else (fg_val if isinstance(fg_val, QColor) else QColor("#0F172A"))
+                painter.save()
+                r = option.rect
+                painter.fillRect(r, bg_c)
+                painter.setPen(QPen(QColor("#CBD5E1"), 1))
+                painter.drawLine(r.left(), r.bottom(), r.right(), r.bottom())
+                if option.state & QStyle.State_Selected:
+                    painter.setPen(QPen(QColor("#0F766E"), 2))
+                    painter.drawLine(r.left(), r.top() + 1, r.right(), r.top() + 1)
+                    painter.drawLine(r.left(), r.bottom() - 1, r.right(), r.bottom() - 1)
+                font = option.font
+                font.setBold(True)
+                painter.setFont(font)
+                painter.setPen(fg_c)
+                al_val = index.data(Qt.TextAlignmentRole)
+                al = int(al_val) if al_val else int(Qt.AlignVCenter | Qt.AlignLeft)
+                painter.drawText(r.adjusted(6, 2, -6, -2), al, str(index.data(Qt.DisplayRole) or ""))
+                painter.restore()
+        self.tbl_archive.setItemDelegate(_SlipArchiveColorDelegate(self.tbl_archive))
+        self._live_timer = QTimer(self)
+        self._live_timer.setInterval(3000)
+        self._live_timer.timeout.connect(self._reload_archive)
+        self._live_timer.start()
         ah = self.tbl_archive.horizontalHeader()
         ah.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         ah.setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -406,49 +440,66 @@ class WarehouseSlipDialog(QDialog):
         rows = list_slips(limit=40, db=self.db)
         self.tbl_archive.setRowCount(len(rows))
         for r_idx, r in enumerate(rows):
-            self.tbl_archive.setItem(r_idx, 0, QTableWidgetItem(str(r.get("Slip_Ref") or "")))
-            dt_raw = str(r.get("Created_At") or "")[:16]
-            self.tbl_archive.setItem(r_idx, 1, QTableWidgetItem(dt_raw))
-            self.tbl_archive.setItem(r_idx, 2, QTableWidgetItem(str(r.get("Source_Short") or "")))
-            self.tbl_archive.setItem(r_idx, 3, QTableWidgetItem(f"🛡️ {r.get('Driver_Name') or '—'}"))
+            st = str(r.get("Status") or "PENDING").upper()
+            stage = str(r.get("Driver_Stage") or "WAITING").upper()
             is_urg = bool(int(r.get("Is_Urgent") or 0))
             fee = int(r.get("Driver_Fee_DA") or 0)
+
+            if st in ("ARRIVED", "CONFIRMED"):
+                row_bg, row_fg, ref_prefix = QColor("#86EFAC"), QColor("#065F46"), "🟢 "
+            elif st == "CANCELLED":
+                row_bg, row_fg, ref_prefix = QColor("#E2E8F0"), QColor("#475569"), "⛔ "
+            elif stage == "ON_THE_WAY":
+                row_bg, row_fg, ref_prefix = QColor("#BAE6FD"), QColor("#0C4A6E"), "🚚 "
+            elif stage == "ACCEPTED":
+                row_bg, row_fg, ref_prefix = QColor("#FDE68A"), QColor("#78350F"), "🟡 "
+            elif is_urg:
+                row_bg, row_fg, ref_prefix = QColor("#FECACA"), QColor("#7F1D1D"), "🚨 "
+            else:
+                row_bg, row_fg, ref_prefix = QColor("#FEE2E2"), QColor("#991B1B"), "🔴 "
+
+            it_ref = QTableWidgetItem(f"{ref_prefix}{str(r.get('Slip_Ref') or '')}")
+            dt_raw = str(r.get("Created_At") or "")[:16]
+            it_dt = QTableWidgetItem(dt_raw)
+            it_src = QTableWidgetItem(str(r.get("Source_Short") or ""))
+            it_drv = QTableWidgetItem(f"🛡️ {r.get('Driver_Name') or '—'}")
             it_u = QTableWidgetItem(f"🚨 مستعجل ({fee} DA)" if is_urg else "عادي")
             it_u.setTextAlignment(Qt.AlignCenter)
-            if is_urg:
-                it_u.setForeground(Qt.red)
-            self.tbl_archive.setItem(r_idx, 4, it_u)
             summary = " ، ".join(f"{it.get('name')} ×{it.get('qty')}" for it in (r.get("items") or []))
             if r.get("Notes"):
                 summary += f"  ({r['Notes']})"
-            self.tbl_archive.setItem(r_idx, 5, QTableWidgetItem(summary))
+            it_sum = QTableWidgetItem(summary)
 
-            st = str(r.get("Status") or "PENDING").upper()
+            for col_i, it_c in enumerate((it_ref, it_dt, it_src, it_drv, it_u, it_sum)):
+                it_c.setBackground(row_bg)
+                it_c.setForeground(row_fg)
+                self.tbl_archive.setItem(r_idx, col_i, it_c)
+
             sid = int(r["Slip_ID"])
             aw = QWidget()
+            aw.setStyleSheet(f"background:{row_bg.name()};")
             al = QHBoxLayout(aw)
             al.setContentsMargins(3, 2, 3, 2)
             al.setSpacing(4)
             if st == "PENDING":
-                stage = str(r.get("Driver_Stage") or "WAITING").upper()
                 if stage == "ON_THE_WAY":
                     lbl_p = QLabel("🚚 جاي في الطريق")
-                    lbl_p.setStyleSheet("color:#0369A1; font-size:10.5px; font-weight:800;")
+                    lbl_p.setStyleSheet("color:#0C4A6E; font-size:10.5px; font-weight:800;")
                 elif stage == "ACCEPTED":
                     lbl_p = QLabel("🟡 قبلها السائق")
-                    lbl_p.setStyleSheet("color:#92400E; font-size:10.5px; font-weight:800;")
+                    lbl_p.setStyleSheet("color:#78350F; font-size:10.5px; font-weight:800;")
                 else:
-                    lbl_p = QLabel("⏳ ينتظر القبول")
-                    lbl_p.setStyleSheet("color:#B45309; font-size:10.5px; font-weight:700;")
+                    lbl_p = QLabel("🔴 لم تدخل بعد")
+                    lbl_p.setStyleSheet("color:#991B1B; font-size:10.5px; font-weight:800;")
                 al.addWidget(lbl_p)
-            elif st == "ARRIVED":
+            elif st in ("ARRIVED", "CONFIRMED"):
                 bl_txt = f" ({r.get('Warehouse_BL_Ref')})" if r.get("Warehouse_BL_Ref") else ""
-                lbl = QLabel(f"✅ دخل للستوك{bl_txt}")
-                lbl.setStyleSheet("color:#15803D; font-size:10.5px; font-weight:800;")
+                lbl = QLabel(f"🟢 دخل للستوك{bl_txt}")
+                lbl.setStyleSheet("color:#065F46; font-size:10.5px; font-weight:800;")
                 al.addWidget(lbl)
             else:
-                lbl = QLabel("ملغى")
-                lbl.setStyleSheet("color:#64748B; font-size:11px; font-weight:700;")
+                lbl = QLabel("⛔ ملغى")
+                lbl.setStyleSheet("color:#475569; font-size:11px; font-weight:700;")
                 al.addWidget(lbl)
 
             btn_pdf = QPushButton("🖨️")

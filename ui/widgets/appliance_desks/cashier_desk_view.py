@@ -1953,12 +1953,56 @@ class CashierDeskWidget(QWidget):
             }
             QPushButton:hover { background-color: #DBEAFE; }
         """)
+        def _refresh_wh_slip_badge():
+            try:
+                from database.warehouse_slip_manager import count_pending_slips
+                db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
+                cnt = int(count_pending_slips(db=db_obj) or 0)
+                if cnt > 0:
+                    self.btn_wh_slip_caisse.setText(f"🔴 وصولات المخزن ({cnt} لم تدخل)")
+                    self.btn_wh_slip_caisse.setStyleSheet("""
+                        QPushButton {
+                            background-color: #FEE2E2;
+                            color: #991B1B;
+                            border: 1.5px solid #F87171;
+                            border-radius: 7px;
+                            padding: 0 12px;
+                            font-size: 13.5px;
+                            font-weight: 800;
+                        }
+                        QPushButton:hover { background-color: #FECACA; }
+                    """)
+                else:
+                    self.btn_wh_slip_caisse.setText("🟢 وصولات المخزن (الكل دخل)")
+                    self.btn_wh_slip_caisse.setStyleSheet("""
+                        QPushButton {
+                            background-color: #DCFCE7;
+                            color: #065F46;
+                            border: 1.5px solid #4ADE80;
+                            border-radius: 7px;
+                            padding: 0 12px;
+                            font-size: 13.5px;
+                            font-weight: 800;
+                        }
+                        QPushButton:hover { background-color: #BBF7D0; }
+                    """)
+            except Exception:
+                pass
+        self._refresh_wh_slip_badge = _refresh_wh_slip_badge
+        _refresh_wh_slip_badge()
+
         def _open_wh_slip_from_caisse():
             from ui.widgets.appliance_desks.warehouse_slip_dialog import WarehouseSlipDialog
             uid = getattr(self.data_manager, "current_user_id", None) if self.data_manager else None
             dlg = WarehouseSlipDialog(parent=self, data_manager=self.data_manager, user_id=uid)
             dlg.exec()
+            _refresh_wh_slip_badge()
         self.btn_wh_slip_caisse.clicked.connect(_open_wh_slip_from_caisse)
+        from PySide6.QtCore import QTimer as _QTimerWH
+        self._wh_slip_badge_timer = _QTimerWH(self)
+        self._wh_slip_badge_timer.setInterval(5000)
+        self._wh_slip_badge_timer.timeout.connect(_refresh_wh_slip_badge)
+        self._wh_slip_badge_timer.start()
         mode_row.addWidget(self.btn_wh_slip_caisse)
 
         self.btn_admin_drivers_map_caisse = QPushButton("🛰️ تتبع الناقلين", self)
