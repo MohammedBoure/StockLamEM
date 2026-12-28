@@ -409,7 +409,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self.refresh_bons()
 
         self._sync_timer = QTimer(self)
-        self._sync_timer.setInterval(4_000)
+        self._sync_timer.setInterval(8_000)
         self._sync_timer.timeout.connect(self._poll_sync_updates)
         self._sync_timer.start()
 

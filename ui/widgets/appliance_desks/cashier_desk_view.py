@@ -1953,7 +1953,9 @@ class CashierDeskWidget(QWidget):
             }
             QPushButton:hover { background-color: #DBEAFE; }
         """)
-        def _refresh_wh_slip_badge():
+        def _refresh_wh_slip_badge(force: bool = False):
+            if not force and not self.isVisible():
+                return
             try:
                 from database.warehouse_slip_manager import count_pending_slips
                 db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
@@ -1989,18 +1991,18 @@ class CashierDeskWidget(QWidget):
             except Exception:
                 pass
         self._refresh_wh_slip_badge = _refresh_wh_slip_badge
-        _refresh_wh_slip_badge()
+        _refresh_wh_slip_badge(force=True)
 
         def _open_wh_slip_from_caisse():
             from ui.widgets.appliance_desks.warehouse_slip_dialog import WarehouseSlipDialog
             uid = getattr(self.data_manager, "current_user_id", None) if self.data_manager else None
             dlg = WarehouseSlipDialog(parent=self, data_manager=self.data_manager, user_id=uid)
             dlg.exec()
-            _refresh_wh_slip_badge()
+            _refresh_wh_slip_badge(force=True)
         self.btn_wh_slip_caisse.clicked.connect(_open_wh_slip_from_caisse)
         from PySide6.QtCore import QTimer as _QTimerWH
         self._wh_slip_badge_timer = _QTimerWH(self)
-        self._wh_slip_badge_timer.setInterval(5000)
+        self._wh_slip_badge_timer.setInterval(10000)
         self._wh_slip_badge_timer.timeout.connect(_refresh_wh_slip_badge)
         self._wh_slip_badge_timer.start()
         mode_row.addWidget(self.btn_wh_slip_caisse)

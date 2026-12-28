@@ -100,7 +100,7 @@ class RoutePlannerDialog(QDialog):
         self._last_sync_fingerprint: Optional[str] = self._compute_sync_fingerprint()
         self._rebuild_routes()
         self._sync_timer = QTimer(self)
-        self._sync_timer.setInterval(2000)
+        self._sync_timer.setInterval(5000)
         self._sync_timer.timeout.connect(self._poll_live_sync)
         self._sync_timer.start()
 

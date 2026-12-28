@@ -275,9 +275,10 @@ class WarehouseSlipDialog(QDialog):
                 painter.drawText(r.adjusted(6, 2, -6, -2), al, str(index.data(Qt.DisplayRole) or ""))
                 painter.restore()
         self.tbl_archive.setItemDelegate(_SlipArchiveColorDelegate(self.tbl_archive))
+        self._archive_fp: Optional[str] = None
         self._live_timer = QTimer(self)
-        self._live_timer.setInterval(3000)
-        self._live_timer.timeout.connect(self._reload_archive)
+        self._live_timer.setInterval(5000)
+        self._live_timer.timeout.connect(self._poll_archive_sync)
         self._live_timer.start()
         ah = self.tbl_archive.horizontalHeader()
         ah.setSectionResizeMode(0, QHeaderView.ResizeToContents)
@@ -439,7 +440,44 @@ class WarehouseSlipDialog(QDialog):
         except Exception as exc:
             QMessageBox.warning(self, "خطأ", str(exc))
 
+    def _archive_fingerprint(self) -> Optional[str]:
+        try:
+            with self.db.get_db_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    "SELECT COUNT(*), COALESCE(MAX(Updated_At), ''), "
+                    "COALESCE(SUM(CASE WHEN Status = 'ARRIVED' THEN 1 ELSE 0 END), 0), "
+                    "COALESCE(SUM(CASE WHEN Driver_Stage = 'ON_THE_WAY' THEN 1 ELSE 0 END), 0), "
+                    "COALESCE(SUM(CASE WHEN Driver_Stage = 'ACCEPTED' THEN 1 ELSE 0 END), 0) "
+                    "FROM warehouse_pickup_slips"
+                )
+                row = cur.fetchone()
+                cur.close()
+                return str(row)
+        except Exception:
+            return None
+
+    def _poll_archive_sync(self) -> None:
+        if not self.isVisible():
+            return
+        fp = self._archive_fingerprint()
+        if fp and fp == self._archive_fp:
+            return
+        self._archive_fp = fp
+        self._reload_archive()
+
+    def closeEvent(self, event) -> None:
+        if hasattr(self, "_live_timer") and self._live_timer is not None:
+            self._live_timer.stop()
+        super().closeEvent(event)
+
+    def done(self, result: int) -> None:
+        if hasattr(self, "_live_timer") and self._live_timer is not None:
+            self._live_timer.stop()
+        super().done(result)
+
     def _reload_archive(self) -> None:
+        self._archive_fp = self._archive_fingerprint()
         rows = list_slips(limit=40, db=self.db)
         self.tbl_archive.setRowCount(len(rows))
         for r_idx, r in enumerate(rows):
