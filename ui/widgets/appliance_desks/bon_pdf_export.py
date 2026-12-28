@@ -437,7 +437,6 @@ def export_order_bon_to_pdf(
 
         # Big unmistakable copy banner for delivery orders (PL & PC+L)
         if bond_type == "BON_LIVRAISON" or (bond_type == "BON_C" and d_mode == "WITH_DELIVERY"):
-            from reportlab.lib.styles import ParagraphStyle
             _copy_lbl_style = ParagraphStyle(
                 "CopyBannerTitle",
                 parent=styles["tbl_header_center"],
@@ -924,7 +923,7 @@ def export_order_bon_to_pdf(
             # Full client & delivery card
             elements.append(
                 build_info_card(
-                    client_rows_raw,
+                    client_card_rows,
                     [10.5, 7.3],
                     doc_lang,
                     metrics,
