@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -32,19 +31,6 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import branding
 from updater.config import compute_sha256, get_update_source_dir, get_update_storage_dir
-
-# Explicitly excluded names at the root of dist/<ExeName> (NEVER packaged into an update!)
-EXCLUDED_ROOT_NAMES = {
-    ".env",
-    "config.json",
-    "user_session.json",
-    "app.log",
-    "documents",
-    "exports",
-    "local_settings",
-    "updates",
-    "update_stage",
-}
 
 
 def _bump_semver(ver: str, part: str) -> str:

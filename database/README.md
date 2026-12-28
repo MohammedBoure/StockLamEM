@@ -74,6 +74,7 @@ Ce dossier regroupe tous les gestionnaires d'accès aux données (Managers), les
 - **`money_audit_manager.py`** : Journal d'audit financier et sécurité en ajout seul (`money_audit_trail`).
 - **`name_search_utils.py`** : Recherche phonétique bilingue arabe <-> français/latin pour noms et désignations.
 - **`transporter_manager.py`** : Gestion CRUD des transporteurs / livreurs (`Transporters`).
+- **`update_manager.py`** : Gestion des versions LAN Auto-Update (`App_Releases`), activation/rollback (`latest.json`), suivi des terminaux (`Client_Terminals`) et push forcé.
 - **`warehouse_slip_manager.py`** : Gestion des bons de retrait / préparation entrepôt (`وصل جلب سلعة من المخزن`).
 - **`z_report_manager.py`** : Génération des rapports de clôture journalière de caisse (`Z-Report`).
 - **`migrations/`** : Dossier contenant les scripts SQL et Python de migration idempotents (commerce de gros/détail, workflow électroménager multi-bureaux, et `add_performance_indexes.py`).

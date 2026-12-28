@@ -1682,61 +1682,6 @@ class DispatchDeskWidget(QWidget):
                     transporters = []
         self._transporters_cache = transporters
 
-    def _find_claimed_route_for_order(self, order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Check if this order belongs to a CLAIMED route in Driver_Routes_Board."""
-        if not self.data_manager or not hasattr(self.data_manager, "get_db_connection"):
-            return None
-        ord_num = str(order.get("Order_Number") or "").strip()
-        if not ord_num:
-            return None
-        try:
-            import json as _json
-            with self.data_manager.get_db_connection() as conn:
-                cur = conn.cursor(dictionary=True)
-                cur.execute(
-                    """
-                    SELECT Route_ID, Route_Code, Claimed_By_Name, Claimed_By_Phone, Private_Stops_JSON
-                    FROM Driver_Routes_Board
-                    WHERE Status = 'CLAIMED'
-                    ORDER BY Claimed_At DESC
-                    """
-                )
-                rows = cur.fetchall() or []
-            for r in rows:
-                raw_stops = r.get("Private_Stops_JSON") or ""
-                if not raw_stops:
-                    continue
-                try:
-                    stops = _json.loads(raw_stops) if isinstance(raw_stops, str) else raw_stops
-                except Exception:
-                    continue
-                if isinstance(stops, list):
-                    for s in stops:
-                        if isinstance(s, dict) and str(s.get("order_number") or "").strip() == ord_num:
-                            return r
-        except Exception:
-            return None
-        return None
-
-    def _restore_transporter_combo(self, combo: QComboBox, order: Dict[str, Any]) -> None:
-        """Restore combo selection to the order's current saved transporter without firing signals."""
-        prev_tid = order.get("Transporter_ID")
-        prev_name = str(order.get("Transporter_Name") or "").strip().lower()
-        target_idx = 0
-        for i in range(combo.count()):
-            data = combo.itemData(i)
-            if isinstance(data, dict):
-                if prev_tid and data.get("Transporter_ID") == prev_tid:
-                    target_idx = i
-                    break
-                if not prev_tid and prev_name and str(data.get("Full_Name") or "").strip().lower() == prev_name:
-                    target_idx = i
-                    break
-        combo.blockSignals(True)
-        combo.setCurrentIndex(target_idx)
-        combo.blockSignals(False)
-
-
     def _mark_delivery_delivered(self, order: Dict[str, Any], is_completed: bool = False) -> None:
         """Standalone button handler to manually confirm delivery (Délivré) — ONLY after exit."""
         order_id = order.get("Order_ID")

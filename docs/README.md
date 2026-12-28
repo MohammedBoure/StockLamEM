@@ -76,6 +76,9 @@ The `docs/` module maintains the authoritative system specifications that govern
 - **[`pos-migration-verification.md`](file:///home/pluto/projects/StockLamPlus/docs/pos-migration-verification.md)**:
   - *Purpose*: Verification checklists, acceptance test criteria, and automated verification procedures for POS database schema migrations and cash session balance continuity.
 
+- **[`LAN_AUTO_UPDATE_GUIDE.md`](file:///C:/Users/moham/Desktop/StockLamEM/docs/LAN_AUTO_UPDATE_GUIDE.md)**:
+  - *Purpose*: Operations and handoff guide for the LAN auto-update system (`PUBLISH_UPDATE.bat`, `tools/release_builder.py`, server packaging, client polling/UDP notification, and atomic external swap).
+
 ### 2.4. System Comparison & Gap Analysis
 - **[`stocklam_feature_gap_report.md`](file:///home/pluto/projects/StockLamPlus/docs/stocklam_feature_gap_report.md)**:
   - *Purpose*: Gap analysis matrix comparing legacy GstockSW4 features against the modernized StockLamPlus platform.

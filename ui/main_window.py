@@ -4,8 +4,8 @@ import os
 import logging
 from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                                QStackedWidget, QLabel, QPushButton, QFrame, QButtonGroup,
-                               QTabWidget, QMessageBox, QApplication, QScrollArea, QProgressBar)
-from PySide6.QtCore import Qt, QSize, QFile, QTextStream, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QTimer
+                               QMessageBox, QApplication, QScrollArea)
+from PySide6.QtCore import Qt, QSize, QFile, QTextStream, QPropertyAnimation, QEasingCurve, QTimer
 from PySide6.QtGui import QPixmap, QIcon
 import qtawesome as qta
 from .icons import get_colored_tile_icon, get_duotone_icon

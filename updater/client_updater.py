@@ -616,13 +616,3 @@ class ClientUpdateController(QObject):
     def _on_download_failed(self, err: str) -> None:
         self.status_changed.emit("FAILED", 0, err)
         self.update_failed.emit(err)
-
-    def apply_ready_update(self) -> Tuple[bool, str]:
-        if not self._pending_manifest or not self._ready_extracted_dir:
-            return False, "لا يوجد تحديث جاهز للتطبيق."
-        report_status_to_server(
-            db=self.db,
-            update_status="APPLYING",
-            progress_pct=100,
-        )
-        return launch_external_updater(self._pending_manifest, Path(self._ready_extracted_dir))
