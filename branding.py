@@ -5,7 +5,7 @@ from functools import lru_cache
 
 
 APP_VERSION = "1.10.0"
-APP_BUILD = 2
+APP_BUILD = 3
 DEFAULT_BRAND_KEY = "stocklam"
 BRAND_ENV_VAR = "STOCKLAM_BRAND"
 _BRAND_OVERRIDE = None
