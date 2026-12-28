@@ -643,12 +643,14 @@ class RoutePlannerDialog(QDialog):
         top_hdr.setSpacing(10)
         urg_prefix = "🚨 " if route["has_urgent"] else "🚚 "
         lbl_r = QLabel(f"{urg_prefix}الجولة {route_idx}  —  {route['corridor_label']}")
-        lbl_r.setWordWrap(True)
+        lbl_r.setWordWrap(False)
+        lbl_r.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         lbl_r.setStyleSheet(
             f"background:{route['bg']}; color:{route['color']}; border-radius:7px; "
-            "padding:6px 12px; font-size:13.5px; font-weight:900;"
+            "padding:4px 12px; font-size:13.5px; font-weight:900;"
         )
-        top_hdr.addWidget(lbl_r, 1)
+        top_hdr.addWidget(lbl_r)
+        top_hdr.addStretch(1)
 
         lbl_meta = QLabel(f"📍 {route['unique_stops']} محطة")
         lbl_meta.setStyleSheet(
