@@ -1269,8 +1269,8 @@ class VersementDialog(QDialog):
             "real_deposit_balance": 0.0,
             "virtual_credit_balance": 0.0,
         }
-        self.resize(540, 560)
-        self.setMinimumSize(400, 420)
+        self.resize(560, 640)
+        self.setMinimumSize(460, 600)
         self._unpaid_bons: List[Dict[str, Any]] = []
         self._init_ui()
         self.retranslate_ui()
@@ -1290,8 +1290,8 @@ class VersementDialog(QDialog):
             }
         """)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 20, 22, 20)
-        layout.setSpacing(12)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(8)
 
         self.lbl_hdr_title = QLabel()
         self.lbl_hdr_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #007572;")
@@ -1324,10 +1324,16 @@ class VersementDialog(QDialog):
         client_row.setSpacing(6)
         client_row.addWidget(self.cbo_client, 1)
 
-        self.btn_quick_add_client = QPushButton("➕ زبون جديد")
+        self.btn_quick_add_client = QPushButton(
+            "➕ زبون جديد" if is_rtl() else "➕ Nouveau client"
+        )
         self.btn_quick_add_client.setCursor(Qt.PointingHandCursor)
         self.btn_quick_add_client.setFixedHeight(36)
-        self.btn_quick_add_client.setToolTip("إضافة زبون جديد مباشرة دون مغادرة نافذة الإيداع")
+        self.btn_quick_add_client.setToolTip(
+            "إضافة زبون جديد مباشرة دون مغادرة نافذة الإيداع"
+            if is_rtl()
+            else "Ajouter un nouveau client sans quitter cette fenêtre"
+        )
         self.btn_quick_add_client.setStyleSheet(
             "QPushButton { background:#F0FDFA; color:#0F766E; border:1.5px solid #5EEAD4; "
             "border-radius:6px; padding:0 12px; font-size:12px; font-weight:800; }"
@@ -1395,7 +1401,9 @@ class VersementDialog(QDialog):
         layout.addWidget(self.spin_amount)
 
         # Payment Method Selector (Cash / BaridiMob / CIB / CCP / Bank / Chèque)
-        lbl_meth = QLabel("طريقة الدفع :")
+        lbl_meth = QLabel(
+            "طريقة الدفع :" if is_rtl() else "Mode de paiement :"
+        )
         lbl_meth.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
         layout.addWidget(lbl_meth)
 
@@ -1452,6 +1460,8 @@ class VersementDialog(QDialog):
         # Single unified allocation choice: Keep in Portefeuille OR allocate to an unpaid Bon
         alloc_card = QFrame()
         alloc_card.setObjectName("VersementAllocCard")
+        alloc_card.setMinimumHeight(76)
+        alloc_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         alloc_card.setStyleSheet("""
             QFrame#VersementAllocCard {
                 background-color: #F8FAFC;
@@ -1461,7 +1471,7 @@ class VersementDialog(QDialog):
             QFrame#VersementAllocCard QLabel { border: none; background: transparent; }
         """)
         al_lay = QVBoxLayout(alloc_card)
-        al_lay.setContentsMargins(10, 8, 10, 8)
+        al_lay.setContentsMargins(10, 8, 10, 10)
         al_lay.setSpacing(6)
 
         lbl_alloc = QLabel(
