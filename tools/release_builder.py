@@ -256,6 +256,19 @@ def package_release(
     pruned = _prune_old_zips(out_dir, exe_stem, keep=keep_releases)
     manifest["pruned_archives"] = pruned
 
+    # Mirror archive & latest.json into live production folder (E:\StockLam\StockLam\updates) when present
+    try:
+        import shutil
+        from updater.config import DEFAULT_ASSEMBLY_DIR
+        live_root = Path(DEFAULT_ASSEMBLY_DIR)
+        live_updates = (live_root / "updates").resolve()
+        if live_root.is_dir() and live_updates != out_dir.resolve():
+            live_updates.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(zip_path, live_updates / zip_filename)
+            shutil.copy2(out_dir / "latest.json", live_updates / "latest.json")
+    except Exception:
+        pass
+
     if notify_lan:
         if progress_cb:
             progress_cb(96, "إرسال إشعار التوزيع التلقائي (UDP Unicast + Broadcast) لكل أجهزة الشبكة...")

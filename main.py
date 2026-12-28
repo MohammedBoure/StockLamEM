@@ -477,6 +477,16 @@ def main():
 
     settings.setValue("last_run_date", current_date.strftime("%Y-%m-%d"))
 
+    # --- تأكيد نجاح التحديث فوراً عند الإقلاع حتى لا يعيد apply_update.ps1 الرجوع التلقائي أثناء شاشة الدخول ---
+    _post_upd_ver = os.environ.get("STOCKLAM_POST_UPDATE_CHECK", "").strip()
+    if _post_upd_ver:
+        try:
+            from updater.config import get_ok_flag_path
+            get_ok_flag_path().write_text(_post_upd_ver, encoding="utf-8")
+            logger.info(f"Early post-update health flag written for {_post_upd_ver}")
+        except Exception as _flag_err:
+            logger.warning(f"Could not write early update_ok.flag: {_flag_err}")
+
     # --- فحص التحديثات التلقائي عند التشغيل (يظهر نافذة أنيقة بسيطة فقط إذا توفر تحديث) ---
     try:
         from updater.startup_update_dialog import check_and_run_startup_update
