@@ -162,10 +162,15 @@ class WarehouseEntryDialog(QDialog):
         self.tbl_slips = QTableWidget(0, 4)
         self.tbl_slips.setHorizontalHeaderLabels(["المرجع", "المصدر", "السائق المعتمد", "الحالة / التاريخ"])
         self.tbl_slips.verticalHeader().setVisible(False)
-        self.tbl_slips.verticalHeader().setDefaultSectionSize(38)
+        self.tbl_slips.verticalHeader().setDefaultSectionSize(40)
+        self.tbl_slips.setAlternatingRowColors(False)
         self.tbl_slips.setSelectionBehavior(QTableWidget.SelectRows)
         self.tbl_slips.setSelectionMode(QTableWidget.SingleSelection)
         self.tbl_slips.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.tbl_slips.setStyleSheet(
+            "QTableWidget::item:selected { border-top:2px solid #0F766E; border-bottom:2px solid #0F766E; "
+            "color:#0F172A; background:rgba(15,118,110,0.14); }"
+        )
         lh = self.tbl_slips.horizontalHeader()
         lh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         lh.setSectionResizeMode(1, QHeaderView.Stretch)
@@ -338,36 +343,36 @@ class WarehouseEntryDialog(QDialog):
             if st == "CONFIRMED":
                 dt_s = str(s.get("Updated_At") or s.get("Created_At") or "")[:16]
                 bl_s = str(s.get("Warehouse_BL_Ref") or "").strip()
-                lbl = f"✅ دخل {dt_s[11:16]}" + (f" ({bl_s})" if bl_s else "")
+                lbl = f"🟢 دخل  {dt_s}" + (f" ({bl_s})" if bl_s else "")
                 it_u = QTableWidgetItem(lbl)
                 it_u.setToolTip(f"تاريخ الدخول: {dt_s}\nN° BL: {bl_s or '—'}")
-                row_bg = QColor("#DCFCE7")
+                row_bg = QColor("#BBF7D0")
                 row_fg = QColor("#065F46")
             elif st == "CANCELLED":
-                it_u = QTableWidgetItem("⛔ ملغى")
-                row_bg = QColor("#F1F5F9")
-                row_fg = QColor("#64748B")
+                dt_s = str(s.get("Updated_At") or s.get("Created_At") or "")[:16]
+                it_u = QTableWidgetItem(f"⛔ ملغى  {dt_s}" if dt_s else "⛔ ملغى")
+                row_bg = QColor("#E2E8F0")
+                row_fg = QColor("#475569")
             else:
                 is_urg = bool(int(s.get("Is_Urgent") or 0))
                 fee = int(s.get("Driver_Fee_DA") or 0)
-                it_u = QTableWidgetItem(f"🚨 مستعجل ({fee} DA)" if is_urg else "⏳ منتظر (عادي)")
+                dt_s = str(s.get("Created_At") or "")[:16]
+                status_lbl = f"🚨 مستعجل ({fee} DA)" if is_urg else "🔴 منتظر الدخول"
+                it_u = QTableWidgetItem(f"{status_lbl}  {dt_s}".strip())
                 if is_urg:
-                    row_bg = QColor("#FEF2F2")
-                    row_fg = QColor("#B91C1C")
+                    row_bg = QColor("#FECACA")
+                    row_fg = QColor("#7F1D1D")
                 else:
-                    row_bg = QColor("#FFFBEB")
-                    row_fg = QColor("#92400E")
+                    row_bg = QColor("#FEE2E2")
+                    row_fg = QColor("#991B1B")
             it_u.setTextAlignment(Qt.AlignCenter)
 
             for c_idx, it_cell in enumerate((it_ref, it_src, it_drv, it_u)):
-                if row_bg is not None:
-                    it_cell.setBackground(row_bg)
-                if row_fg is not None:
-                    it_cell.setForeground(row_fg)
-                    if st == "CONFIRMED":
-                        f_b = it_cell.font()
-                        f_b.setBold(True)
-                        it_cell.setFont(f_b)
+                it_cell.setBackground(row_bg)
+                it_cell.setForeground(row_fg)
+                f_b = it_cell.font()
+                f_b.setBold(True)
+                it_cell.setFont(f_b)
                 self.tbl_slips.setItem(i, c_idx, it_cell)
 
         self._selected_slip = None
