@@ -1401,7 +1401,9 @@ class CaisseRecentBonsHub(QWidget):
                 border-color: #E2E8F0;
             }
         """)
-        self.btn_driver_cash = QPushButton("💰 أموال السائقين PL")
+        self.btn_driver_cash = QPushButton(
+            "💰 أموال السائقين PL" if is_rtl() else "💰 Livreurs PL"
+        )
         self.btn_driver_cash.setObjectName("BtnCaisseDriverCash")
         self.btn_driver_cash.setCursor(Qt.PointingHandCursor)
         self.btn_driver_cash.setFixedHeight(34)

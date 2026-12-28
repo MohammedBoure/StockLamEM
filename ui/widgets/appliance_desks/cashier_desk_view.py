@@ -1269,8 +1269,9 @@ class VersementDialog(QDialog):
             "real_deposit_balance": 0.0,
             "virtual_credit_balance": 0.0,
         }
-        self.resize(540, 530)
-        self.setMinimumSize(380, 380)
+        self.resize(540, 560)
+        self.setMinimumSize(400, 420)
+        self._unpaid_bons: List[Dict[str, Any]] = []
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
@@ -1448,21 +1449,39 @@ class VersementDialog(QDialog):
         )
         layout.addWidget(self.cmb_method)
 
-        self.lbl_method_hint = QLabel("")
-        self.lbl_method_hint.setStyleSheet("font-size: 11px; color: #0369A1; font-weight: 700;")
-        self.lbl_method_hint.setVisible(False)
-        layout.addWidget(self.lbl_method_hint)
+        # Single unified allocation choice: Keep in Portefeuille OR allocate to an unpaid Bon
+        alloc_card = QFrame()
+        alloc_card.setObjectName("VersementAllocCard")
+        alloc_card.setStyleSheet("""
+            QFrame#VersementAllocCard {
+                background-color: #F8FAFC;
+                border: 1.5px solid #CBD5E1;
+                border-radius: 7px;
+            }
+            QFrame#VersementAllocCard QLabel { border: none; background: transparent; }
+        """)
+        al_lay = QVBoxLayout(alloc_card)
+        al_lay.setContentsMargins(10, 8, 10, 8)
+        al_lay.setSpacing(6)
 
-        def _on_method_changed(_idx: int) -> None:
-            mc = str(self.cmb_method.currentData() or "CASH").upper()
-            if mc in ("CASH", "ESPECE", "ESPÈCE"):
-                self.lbl_method_hint.setVisible(False)
-            else:
-                self.lbl_method_hint.setText("ℹ️ لا يُضاف للدرج النقدي (Espèces) — يُسجَّل كإيداع غير نقدي")
-                self.lbl_method_hint.setVisible(True)
-        self.cmb_method.currentIndexChanged.connect(_on_method_changed)
+        lbl_alloc = QLabel(
+            "أين يذهب المبلغ؟" if is_rtl() else "Affectation du versement :"
+        )
+        lbl_alloc.setStyleSheet("font-size: 12px; font-weight: 800; color: #0F172A;")
+        al_lay.addWidget(lbl_alloc)
 
-        # Notes / Reference
+        self.cmb_alloc_bon = QComboBox()
+        self.cmb_alloc_bon.setFixedHeight(36)
+        self.cmb_alloc_bon.setStyleSheet(
+            "QComboBox { background:#FFFFFF; border:1.5px solid #94A3B8; border-radius:6px; "
+            "padding:0 10px; font-size:12px; font-weight:700; color:#0F172A; }"
+            "QComboBox:focus { border-color:#007572; }"
+        )
+        self.cmb_alloc_bon.currentIndexChanged.connect(self._recalc_projected)
+        al_lay.addWidget(self.cmb_alloc_bon)
+        layout.addWidget(alloc_card)
+
+        # Notes / Reference (optional compact field)
         self.lbl_notes_title = QLabel()
         self.lbl_notes_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
         layout.addWidget(self.lbl_notes_title)
@@ -1661,11 +1680,61 @@ class VersementDialog(QDialog):
                 virt=format_money(cur_virt),
             )
         )
+        self._load_unpaid_bons_for_client(int(cid))
         self._recalc_projected()
+
+    def _load_unpaid_bons_for_client(self, client_id: int) -> None:
+        self._unpaid_bons = []
+        if not hasattr(self, "cmb_alloc_bon"):
+            return
+        self.cmb_alloc_bon.blockSignals(True)
+        self.cmb_alloc_bon.clear()
+        self.cmb_alloc_bon.addItem(
+            "💼 يبقى في Portefeuille (رصيد حر)"
+            if is_rtl()
+            else "💼 Garder dans le Portefeuille (solde libre)",
+            None,
+        )
+        try:
+            if self.data_manager and hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "get_caisse_recent_bons"):
+                all_b = self.data_manager.bonds.get_caisse_recent_bons(limit=200) or []
+                for b in all_b:
+                    if int(b.get("Client_ID") or 0) != int(client_id):
+                        continue
+                    rem = float(b.get("Amount_Remaining_Credit") or 0.0)
+                    st = str(b.get("Status") or "").upper()
+                    if st == "CANCELLED" or rem <= 0.01:
+                        continue
+                    self._unpaid_bons.append(b)
+                    b_num = str(b.get("Order_Number") or f"#{b.get('Order_ID')}")
+                    self.cmb_alloc_bon.addItem(
+                        f"🧾 {b_num}  •  Reste : {format_money(rem)} DA",
+                        int(b.get("Order_ID") or 0),
+                    )
+        except Exception as err:
+            logger.debug(f"Could not load client unpaid bons: {err}")
+        self.cmb_alloc_bon.blockSignals(False)
 
     def _recalc_projected(self) -> None:
         amt = float(self.spin_amount.value())
         cur_tot = float(self._wallet_info.get("current_balance") or 0.0)
+        sel_oid = self.cmb_alloc_bon.currentData() if hasattr(self, "cmb_alloc_bon") else None
+        if sel_oid:
+            bon = next((b for b in self._unpaid_bons if int(b.get("Order_ID") or 0) == int(sel_oid)), None)
+            if bon is not None:
+                rem = max(0.0, float(bon.get("Amount_Remaining_Credit") or 0.0))
+                b_num = str(bon.get("Order_Number") or f"#{sel_oid}")
+                pay_to_bon = min(amt, rem)
+                surplus = max(0.0, amt - rem)
+                if is_rtl():
+                    self.lbl_projected.setText(
+                        f"✅ {format_money(pay_to_bon)} DA تُسدّد {b_num}  •  {format_money(surplus)} DA تبقى في Portefeuille"
+                    )
+                else:
+                    self.lbl_projected.setText(
+                        f"✅ {format_money(pay_to_bon)} DA affectés à {b_num}  •  {format_money(surplus)} DA en Portefeuille"
+                    )
+                return
         proj = cur_tot + amt
         self.lbl_projected.setText(
             tr("desks.caisse.versement_dialog.lbl_projected", amount=format_money(proj))
@@ -1704,6 +1773,22 @@ class VersementDialog(QDialog):
                     notes=notes,
                     payment_method=pay_method,
                 )
+                sel_oid = self.cmb_alloc_bon.currentData() if hasattr(self, "cmb_alloc_bon") else None
+                if sel_oid and hasattr(self.data_manager.bonds, "add_payment_to_bon"):
+                    bon = next((b for b in self._unpaid_bons if int(b.get("Order_ID") or 0) == int(sel_oid)), None)
+                    rem_dec = Decimal(str((bon or {}).get("Amount_Remaining_Credit") or amt)).quantize(Decimal("0.01"))
+                    alloc_amt = min(amt, rem_dec) if rem_dec > Decimal("0.00") else amt
+                    if alloc_amt > Decimal("0.00"):
+                        self.data_manager.bonds.add_payment_to_bon(
+                            order_id=int(sel_oid),
+                            amount=alloc_amt,
+                            payment_method=pay_method,
+                            notes=f"[Portefeuille] {notes}",
+                            user_id=uid,
+                            cash_session_id=_resolve_active_cash_session_id(self.data_manager, uid),
+                        )
+                        res["allocated_order_id"] = int(sel_oid)
+                        res["allocated_amount"] = float(alloc_amt)
                 try:
                     from database.money_audit_manager import log_money_event
                     log_money_event(
@@ -2534,15 +2619,15 @@ class CashierDeskWidget(QWidget):
         val_slot_lay.addWidget(self.btn_val_credit)
 
         self.btn_val_livraison = QPushButton()
-        self.btn_val_livraison.setIcon(get_duotone_icon("truck_delivery_white", 22))
-        self.btn_val_livraison.setIconSize(QSize(22, 22))
+        self.btn_val_livraison.setIcon(get_duotone_icon("truck_delivery_white", 20))
+        self.btn_val_livraison.setIconSize(QSize(20, 20))
         self.btn_val_livraison.setMinimumWidth(0)
-        self.btn_val_livraison.setMinimumHeight(46)
+        self.btn_val_livraison.setMinimumHeight(40)
         self.btn_val_livraison.setCursor(Qt.PointingHandCursor)
-        self.btn_val_livraison.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.btn_val_livraison.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.btn_val_livraison.setStyleSheet(
-            "QPushButton { background:#2563EB; color:#FFFFFF; border:none; min-height:46px; "
-            "font-size:14px; font-weight:900; padding:0 12px; border-radius:9px; }"
+            "QPushButton { background:#2563EB; color:#FFFFFF; border:none; min-height:40px; "
+            "font-size:13px; font-weight:900; padding:0 12px; border-radius:8px; }"
             "QPushButton:hover { background:#1D4ED8; }"
             "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
         )
@@ -2550,14 +2635,14 @@ class CashierDeskWidget(QWidget):
         val_slot_lay.addWidget(self.btn_val_livraison)
 
         self.btn_val_livraison_cod_later = QPushButton()
-        self.btn_val_livraison_cod_later.setIcon(get_duotone_icon("truck_delivery", 20))
-        self.btn_val_livraison_cod_later.setIconSize(QSize(20, 20))
+        self.btn_val_livraison_cod_later.setIcon(get_duotone_icon("truck_delivery", 18))
+        self.btn_val_livraison_cod_later.setIconSize(QSize(18, 18))
         self.btn_val_livraison_cod_later.setMinimumWidth(0)
-        self.btn_val_livraison_cod_later.setFixedHeight(36)
+        self.btn_val_livraison_cod_later.setFixedHeight(34)
         self.btn_val_livraison_cod_later.setCursor(Qt.PointingHandCursor)
         self.btn_val_livraison_cod_later.setStyleSheet(
-            "QPushButton { background:#EEF2FF; color:#3730A3; border:2px solid #6366F1; min-height:36px; "
-            "font-size:13px; font-weight:800; padding:0 10px; border-radius:8px; }"
+            "QPushButton { background:#EEF2FF; color:#3730A3; border:1.5px solid #6366F1; min-height:34px; "
+            "font-size:12px; font-weight:800; padding:0 10px; border-radius:8px; }"
             "QPushButton:hover { background:#E0E7FF; }"
             "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
         )
