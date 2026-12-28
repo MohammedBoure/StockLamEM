@@ -298,8 +298,8 @@ class RoutePlannerDialog(QDialog):
         self.cards_host = QWidget()
         self.cards_host.setStyleSheet("background:transparent;")
         self.cards_lay = QVBoxLayout(self.cards_host)
-        self.cards_lay.setContentsMargins(0, 0, 2, 0)
-        self.cards_lay.setSpacing(12)
+        self.cards_lay.setContentsMargins(6, 8, 6, 12)
+        self.cards_lay.setSpacing(24)
         self.scroll.setWidget(self.cards_host)
         root.addWidget(self.scroll, 1)
 
@@ -515,13 +515,14 @@ class RoutePlannerDialog(QDialog):
             st_lbl = "⏳ بانتظار السائق المعتمد (أو الدمج)"
 
         card = QFrame()
+        card.setObjectName("BeWallCard")
         card.setStyleSheet(
-            f"QFrame {{ background:#FFFFFF; border:1px solid #CBD5E1; border-right:6px solid {br}; border-radius:10px; }}"
+            f"QFrame#BeWallCard {{ background:#FFFFFF; border:2.5px solid #475569; border-right:8px solid {br}; border-radius:14px; }}"
             "QLabel { border:none; background:transparent; }"
         )
         lay = QVBoxLayout(card)
-        lay.setContentsMargins(16, 12, 16, 12)
-        lay.setSpacing(8)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(10)
 
         hdr = QHBoxLayout()
         hdr.setSpacing(10)
@@ -622,13 +623,14 @@ class RoutePlannerDialog(QDialog):
 
     def _build_route_card(self, route_idx: int, route: Dict[str, Any]) -> QFrame:
         card = QFrame()
+        card.setObjectName("RouteWallCard")
         card.setStyleSheet(
-            f"QFrame {{ background:#FFFFFF; border:1px solid #CBD5E1; border-right:6px solid {route['border']}; border-radius:10px; }}"
+            f"QFrame#RouteWallCard {{ background:#FFFFFF; border:2.5px solid #475569; border-right:8px solid {route['border']}; border-radius:14px; }}"
             "QLabel { border:none; background:transparent; }"
         )
         lay = QVBoxLayout(card)
-        lay.setContentsMargins(16, 14, 16, 14)
-        lay.setSpacing(10)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(12)
 
         # Single crisp top header row (title + stop count + COD badge)
         top_hdr = QHBoxLayout()
