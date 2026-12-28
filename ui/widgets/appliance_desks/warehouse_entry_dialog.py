@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -30,6 +30,8 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSpinBox,
     QSplitter,
+    QStyle,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -42,6 +44,44 @@ from database.warehouse_slip_manager import (
     list_slips,
     update_slip_status,
 )
+
+
+class _SlipRowColorDelegate(QStyledItemDelegate):
+    """Paints unmistakable red/green/slate row backgrounds across ALL columns, immune to QSS overrides."""
+
+    def paint(self, painter: QPainter, option, index) -> None:
+        bg_val = index.data(Qt.BackgroundRole)
+        fg_val = index.data(Qt.ForegroundRole)
+        bg_color = bg_val.color() if hasattr(bg_val, "color") else (bg_val if isinstance(bg_val, QColor) else None)
+        fg_color = fg_val.color() if hasattr(fg_val, "color") else (fg_val if isinstance(fg_val, QColor) else None)
+
+        painter.save()
+        rect = option.rect
+        if bg_color is not None and bg_color.isValid():
+            painter.fillRect(rect, bg_color)
+        else:
+            painter.fillRect(rect, QColor("#FFFFFF"))
+
+        # Subtle row divider
+        painter.setPen(QPen(QColor("#CBD5E1"), 1))
+        painter.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
+
+        # Crisp teal selection top/bottom border so red/green stays 100% visible when selected
+        if option.state & QStyle.State_Selected:
+            painter.setPen(QPen(QColor("#0F766E"), 2))
+            painter.drawLine(rect.left(), rect.top() + 1, rect.right(), rect.top() + 1)
+            painter.drawLine(rect.left(), rect.bottom() - 1, rect.right(), rect.bottom() - 1)
+
+        text = str(index.data(Qt.DisplayRole) or "")
+        font = option.font
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(fg_color if (fg_color is not None and fg_color.isValid()) else QColor("#0F172A"))
+        align_val = index.data(Qt.TextAlignmentRole)
+        align = Qt.AlignmentFlag(align_val) if align_val else (Qt.AlignVCenter | Qt.AlignLeft)
+        text_rect = rect.adjusted(8, 2, -8, -2)
+        painter.drawText(text_rect, int(align), text)
+        painter.restore()
 
 
 class WarehouseEntryDialog(QDialog):
@@ -167,10 +207,7 @@ class WarehouseEntryDialog(QDialog):
         self.tbl_slips.setSelectionBehavior(QTableWidget.SelectRows)
         self.tbl_slips.setSelectionMode(QTableWidget.SingleSelection)
         self.tbl_slips.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.tbl_slips.setStyleSheet(
-            "QTableWidget::item:selected { border-top:2px solid #0F766E; border-bottom:2px solid #0F766E; "
-            "color:#0F172A; background:rgba(15,118,110,0.14); }"
-        )
+        self.tbl_slips.setItemDelegate(_SlipRowColorDelegate(self.tbl_slips))
         lh = self.tbl_slips.horizontalHeader()
         lh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         lh.setSectionResizeMode(1, QHeaderView.Stretch)
