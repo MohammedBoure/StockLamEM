@@ -67,9 +67,11 @@ class ApplianceWorkflowTab(QWidget):
         hid_manager: Optional[MultiScannerHIDManager] = None,
         parent: Optional[QWidget] = None,
         include_sav: bool = False,
+        include_facilite: bool = False,
     ):
         super().__init__(parent)
         self.include_sav = include_sav
+        self.include_facilite = include_facilite
         self.data_manager = data_manager or db_manager
         self.db_manager = self.data_manager
         self.user_manager = user_manager or getattr(self.data_manager, "users", None)
@@ -186,15 +188,18 @@ class ApplianceWorkflowTab(QWidget):
             get_duotone_icon("barcode_scan", 18),
             "3. Gestion Magasin",
         )
-        self.facilite_desk = FaciliteDeskWidget(
-            data_manager=self.data_manager,
-            parent=self,
-        )
-        self.desk_tabs.addTab(
-            self.facilite_desk,
-            get_duotone_icon("debts", 18),
-            "4. التقسيط CCP",
-        )
+        if getattr(self, "include_facilite", False):
+            self.facilite_desk = FaciliteDeskWidget(
+                data_manager=self.data_manager,
+                parent=self,
+            )
+            self.desk_tabs.addTab(
+                self.facilite_desk,
+                get_duotone_icon("debts", 18),
+                "4. التقسيط CCP",
+            )
+        else:
+            self.facilite_desk = None
         if getattr(self, "include_sav", False):
             self.sav_desk = SAVKanbanWidget(
                 data_manager=self.data_manager,

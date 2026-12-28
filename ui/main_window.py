@@ -4,7 +4,7 @@ import os
 import logging
 from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                                QStackedWidget, QLabel, QPushButton, QFrame, QButtonGroup,
-                               QTabWidget, QMessageBox, QApplication, QScrollArea)
+                               QTabWidget, QMessageBox, QApplication, QScrollArea, QProgressBar)
 from PySide6.QtCore import Qt, QSize, QFile, QTextStream, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QTimer
 from PySide6.QtGui import QPixmap, QIcon
 import qtawesome as qta
@@ -85,6 +85,7 @@ class MainWindow(QMainWindow):
             2: "nav.procurement",
             3: "nav.inventory",
             14: "nav.bureaux",
+            22: "nav.facilite",
             17: "nav.bons",
             19: "nav.treasury",
             20: "nav.decharges",
@@ -102,6 +103,9 @@ class MainWindow(QMainWindow):
         self.button_tooltips = {
             btn_id: tr(key) for btn_id, key in self.nav_tooltip_keys.items()
         }
+        self.button_tooltips[22] = (
+            "إدارة عقود البيع بالتقسيط CCP" if is_rtl() else "Gestion des ventes par Facilité CCP"
+        )
 
         full_name = (
             self.current_user.get('Full_Name') or tr("nav.default_user")
@@ -154,6 +158,7 @@ class MainWindow(QMainWindow):
                 3: "nav_inventory",
                 7: "nav_history",
                 14: "nav_appliance_workflow",
+                22: "nav_facilite",
                 17: "nav_bons",
                 19: "nav_treasury",
                 20: "nav_decharges",
@@ -184,6 +189,7 @@ class MainWindow(QMainWindow):
             self.auto_backup_thread.start()
 
         self._setup_backup_status_pill()
+        self._setup_client_updater()
 
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
@@ -201,6 +207,18 @@ class MainWindow(QMainWindow):
             self._load_page(14)
         except Exception as exc:
             logging.debug(f"Bureaux prewarm skipped: {exc}")
+
+    def _setup_client_updater(self):
+        """Silent updater controller (writes health flag on post-update startup; zero in-app UI clutter)."""
+        self.update_controller = None
+        if not self.data_manager or self.connection_error:
+            return
+        try:
+            from updater.client_updater import ClientUpdateController
+            self.update_controller = ClientUpdateController(self.data_manager, parent=self)
+            self.update_controller.start()
+        except Exception as exc:
+            logging.warning(f"ClientUpdateController skipped: {exc}")
 
     def _setup_backup_status_pill(self):
         """Compact always-visible backup health indicator in the bottom status bar."""
@@ -432,6 +450,7 @@ class MainWindow(QMainWindow):
             (2, tr("nav.procurement"), "procurement"),
             (3, tr("nav.inventory"), "inventory"),
             (14, tr("nav.bureaux"), "barcode_scan"),
+            (22, "التقسيط CCP" if is_rtl() else "Facilité CCP", "debts"),
             (17, tr("nav.bons"), "kpi_wallet"),
             (19, tr("nav.treasury"), "treasury"),
             (20, tr("nav.decharges"), "return_arrow"),
@@ -464,6 +483,7 @@ class MainWindow(QMainWindow):
             2: "#D97706",   # Procurement — Amber
             3: "#0284C7",   # Stock / Inventory — Sky Blue (requested!)
             14: "#0F766E",  # Bureaux — Brand Teal
+            22: "#0369A1",  # Facilité CCP — Deep Azure
             17: "#059669",  # Bons — Emerald
             19: "#7C3AED",  # Trésorerie — Violet
             20: "#EA580C",  # Décharges — Orange
@@ -558,11 +578,18 @@ class MainWindow(QMainWindow):
         self.button_tooltips = {
             btn_id: tr(key) for btn_id, key in self.nav_tooltip_keys.items()
         }
+        self.button_tooltips[22] = (
+            "إدارة عقود البيع بالتقسيط CCP" if rtl_flag else "Gestion des ventes par Facilité CCP"
+        )
 
         for btn_id, key in self.nav_text_keys.items():
             btn = self.nav_group.button(btn_id)
             if btn:
-                text = tr(key)
+                text = (
+                    ("التقسيط CCP" if rtl_flag else "Facilité CCP")
+                    if btn_id == 22
+                    else tr(key)
+                )
                 self.button_texts[btn] = text
                 if self.is_sidebar_expanded:
                     btn.setText(text)
@@ -677,6 +704,13 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         """تأكيد الخروج وإيقاف المهام الخلفية قبل إغلاق التطبيق."""
+        if getattr(self, "_skip_close_confirm", False):
+            if self.auto_backup_thread and self.auto_backup_thread.isRunning():
+                self.auto_backup_thread.stop()
+            if getattr(self, "update_controller", None):
+                self.update_controller.stop()
+            event.accept()
+            return
         # إظهار رسالة تأكيد باللغة الفرنسية (لتطابق باقي النظام)
         reply = QMessageBox.question(
             self,
@@ -692,6 +726,8 @@ class MainWindow(QMainWindow):
             if self.auto_backup_thread and self.auto_backup_thread.isRunning():
                 logging.info("Stopping auto-backup thread...")
                 self.auto_backup_thread.stop()
+            if getattr(self, "update_controller", None):
+                self.update_controller.stop()
 
             # قبول حدث الإغلاق (يتم إغلاق البرنامج)
             event.accept()
@@ -711,6 +747,7 @@ class MainWindow(QMainWindow):
             2: "nav_procurement",
             3: "nav_inventory",
             14: "nav_appliance_workflow",
+            22: "nav_facilite",
             17: "nav_bons",
             19: "nav_treasury",
             20: "nav_decharges",
@@ -761,7 +798,7 @@ class MainWindow(QMainWindow):
             self.close()
 
     def _init_placeholders(self):
-        for i in range(22):
+        for i in range(23):
             self.content_area.addWidget(QWidget())
 
     def has_permission(self, perm_key):
@@ -867,6 +904,10 @@ class MainWindow(QMainWindow):
                 widget.tabs.addTab(widget.tab_pdf_config, get_duotone_icon("pdf_doc", 16), tr("settings.tabs.pdf_config"))
             if (self.has_permission("tab_set_system") or self.has_permission("tab_config")) and hasattr(widget, 'tab_mcp'):
                 widget.tabs.addTab(widget.tab_mcp, get_duotone_icon("settings", 16), tr("settings.tabs.mcp").replace("&&", "&").replace("&", "&&"))
+            if (self.has_permission("tab_set_system") or self.has_permission("tab_config")) and hasattr(widget, 'tab_updates'):
+                from updater.config import is_update_server as _is_upd_srv
+                if _is_upd_srv():
+                    widget.tabs.addTab(widget.tab_updates, get_duotone_icon("refresh", 16), "تحديثات الشبكة" if is_rtl() else "Mises à jour LAN")
 
         # --- 5. Users ---
         elif page_id == 5:
@@ -906,6 +947,15 @@ class MainWindow(QMainWindow):
                 hid_manager=self.hid_scanner_manager,
                 parent=None,
                 include_sav=False,
+                include_facilite=False,
+            )
+
+        # --- 22. Facilité CCP (Standalone Sidebar Page Under Bureaux) ---
+        elif page_id == 22:
+            from .widgets.appliance_desks.facilite_desk_view import FaciliteDeskWidget
+            widget = FaciliteDeskWidget(
+                data_manager=self.data_manager,
+                parent=None,
             )
 
         # --- 15. Service Après-Vente (SAV) Dedicated Workspace ---
@@ -979,6 +1029,7 @@ class MainWindow(QMainWindow):
             2: "nav_procurement",
             3: "nav_inventory",
             14: "nav_appliance_workflow",
+            22: "nav_facilite",
             17: "nav_bons",
             19: "nav_treasury",
             20: "nav_decharges",
@@ -1003,7 +1054,7 @@ class MainWindow(QMainWindow):
         try:
             already_loaded = page_id in self.loaded_pages
             widget = self._load_page(page_id)
-            if already_loaded and page_id == 19 and widget is not None and hasattr(widget, "refresh_data"):
+            if already_loaded and page_id in (19, 22) and widget is not None and hasattr(widget, "refresh_data"):
                 widget.refresh_data()
             self.content_area.setCurrentIndex(page_id)
         finally:

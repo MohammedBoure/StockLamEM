@@ -352,6 +352,21 @@ class DispatchDeskWidget(QWidget):
         self.btn_entree_magasin.clicked.connect(self._open_entree_magasin)
         tools_row.addWidget(self.btn_entree_magasin)
 
+        self.btn_request_slip_dispatch = QPushButton("📝 طلب سحب (عادي/مستعجل)" if is_rtl() else "📝 Demande retrait")
+        self.btn_request_slip_dispatch.setObjectName("BtnDispatchRequestSlip")
+        self.btn_request_slip_dispatch.setCursor(Qt.PointingHandCursor)
+        self.btn_request_slip_dispatch.setFixedHeight(30)
+        self.btn_request_slip_dispatch.setToolTip(
+            "إنشاء وصل جلب سلعة يدوي (عادي أو مستعجل 🚨) من ETS Kenioua أو Magasin Jijel"
+        )
+        self.btn_request_slip_dispatch.setStyleSheet(
+            "QPushButton { background:#FFF7ED; color:#C2410C; border:1.5px solid #FDBA74; "
+            "border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
+            "QPushButton:hover { background:#FFEDD5; border-color:#F97316; }"
+        )
+        self.btn_request_slip_dispatch.clicked.connect(self._open_warehouse_slip_request)
+        tools_row.addWidget(self.btn_request_slip_dispatch)
+
         self.btn_today_exit_bons = QPushButton("📤 خرجوا اليوم (BS)" if is_rtl() else "📤 Sortis aujourd'hui")
         self.btn_today_exit_bons.setObjectName("BtnDispatchTodayExitBons")
         self.btn_today_exit_bons.setCursor(Qt.PointingHandCursor)
@@ -2234,6 +2249,13 @@ class DispatchDeskWidget(QWidget):
             self.refresh_dispatch_queue()
         except Exception as exc:
             QMessageBox.warning(self, tr("common.error"), str(exc))
+
+    def _open_warehouse_slip_request(self) -> None:
+        from ui.widgets.appliance_desks.warehouse_slip_dialog import WarehouseSlipDialog
+        uid = getattr(self.data_manager, "current_user_id", None) if self.data_manager else None
+        dlg = WarehouseSlipDialog(parent=self, data_manager=self.data_manager, user_id=uid)
+        dlg.exec()
+        self.refresh_dispatch_queue()
 
     def _open_entree_magasin(self, initial_slip_id: Optional[int] = None) -> None:
         from ui.widgets.appliance_desks.warehouse_entry_dialog import WarehouseEntryDialog

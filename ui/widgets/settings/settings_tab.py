@@ -37,6 +37,7 @@ from .system_logs_tab import SystemLogsTab
 from .lab_info_tab import LabInfoTab
 from .auto_backup_tab import AutoBackupTab
 from .mcp_settings_tab import McpSettingsTab
+from .updates_tab import UpdatesTab
 
 logging.basicConfig(
     level=logging.INFO,
@@ -158,6 +159,7 @@ class SettingsTab(QWidget):
 
         self.tab_system_logs = SystemLogsTab(self.data_manager) if self.data_manager else QWidget()
         self.tab_mcp = McpSettingsTab(parent=self)
+        self.tab_updates = UpdatesTab(self.data_manager, current_user=self.current_user, parent=self)
 
         self._populate_language_combos()
         self.combo_language.currentIndexChanged.connect(self._on_top_language_changed)
@@ -588,6 +590,10 @@ class SettingsTab(QWidget):
                 idx = self.tabs.indexOf(widget)
                 if idx != -1:
                     self.tabs.setTabText(idx, tr(key).replace("&&", "&").replace("&", "&&"))
+        if hasattr(self, "tab_updates") and self.tab_updates is not None:
+            idx_u = self.tabs.indexOf(self.tab_updates)
+            if idx_u != -1:
+                self.tabs.setTabText(idx_u, "تحديثات الشبكة" if is_rtl() else "Mises à jour LAN")
 
     def retranslate_ui(self):
         direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
@@ -793,13 +799,23 @@ class SettingsTab(QWidget):
     # Rest of the functions remain the same
     def export_to_env_file(self):
         try:
+            preserved_lines = []
+            managed_keys = {
+                "FLASK_ENV", "SECRET_KEY", "MAX_CONTENT_LENGTH",
+                "DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME",
+                "DB_SCHEMA_CHECK_ON_STARTUP",
+            }
             schema_check = "false"
             if os.path.exists(ENV_FILE):
                 with open(ENV_FILE, 'r', encoding='utf-8') as existing_env:
                     for line in existing_env:
-                        if line.strip().startswith("DB_SCHEMA_CHECK_ON_STARTUP="):
-                            schema_check = line.strip().split("=", 1)[1] or "false"
-                            break
+                        stripped = line.strip()
+                        if stripped.startswith("DB_SCHEMA_CHECK_ON_STARTUP="):
+                            schema_check = stripped.split("=", 1)[1] or "false"
+                        elif stripped and not stripped.startswith("#") and "=" in stripped:
+                            k = stripped.split("=", 1)[0].strip()
+                            if k not in managed_keys:
+                                preserved_lines.append(line.rstrip("\r\n"))
 
             with open(ENV_FILE, 'w', encoding='utf-8') as f:
                 f.write(f"FLASK_ENV={self.combo_env.currentText()}\n")
@@ -811,6 +827,8 @@ class SettingsTab(QWidget):
                 f.write(f"DB_PASSWORD={self.txt_db_pass.text()}\n")
                 f.write(f"DB_NAME={self.txt_db_name.text()}\n")
                 f.write(f"DB_SCHEMA_CHECK_ON_STARTUP={schema_check}\n")
+                if preserved_lines:
+                    f.write("\n" + "\n".join(preserved_lines) + "\n")
             QMessageBox.information(self, tr("common.success"), tr("settings.messages.env_export_success"))
         except Exception as e:
             QMessageBox.critical(self, tr("common.error"), str(e))

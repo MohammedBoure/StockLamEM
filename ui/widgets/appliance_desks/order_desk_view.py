@@ -1151,7 +1151,7 @@ class OrderDeskWidget(QWidget):
 
         content_widget = QWidget()
         content_widget.setObjectName("OrderDeskContentWidget")
-        content_widget.setMinimumWidth(760)
+        content_widget.setMinimumWidth(720)
         content_layout = QVBoxLayout(content_widget)
         content_layout.setContentsMargins(10, 8, 10, 10)
         content_layout.setSpacing(8)
@@ -1178,8 +1178,8 @@ class OrderDeskWidget(QWidget):
         """)
         self.catalog_panel = self._create_catalog_panel()
         self.cart_panel = self._create_cart_panel()
-        self.catalog_panel.setMinimumWidth(480)
-        self.cart_panel.setMinimumWidth(430)
+        self.catalog_panel.setMinimumWidth(400)
+        self.cart_panel.setMinimumWidth(360)
         self.splitter.addWidget(self.catalog_panel)
         self.splitter.addWidget(self.cart_panel)
         self.splitter.setCollapsible(0, False)
@@ -1935,6 +1935,7 @@ class OrderDeskWidget(QWidget):
         h.setSectionResizeMode(8, QHeaderView.Fixed)
         self.table.setColumnWidth(8, 42)
 
+        self.table.setMinimumHeight(180)
         self.table.cellClicked.connect(self._on_catalog_cell_clicked)
         self.table.cellDoubleClicked.connect(self._on_catalog_cell_double_clicked)
         self.table.installEventFilter(self)
@@ -2020,48 +2021,66 @@ class OrderDeskWidget(QWidget):
             }
         """)
         tv_sec_lay = QVBoxLayout(self.top_ventes_section)
-        tv_sec_lay.setContentsMargins(12, 8, 12, 10)
-        tv_sec_lay.setSpacing(6)
+        tv_sec_lay.setContentsMargins(10, 5, 10, 6)
+        tv_sec_lay.setSpacing(4)
 
         tv_hdr = QHBoxLayout()
         tv_hdr.setContentsMargins(0, 0, 0, 0)
         tv_hdr.setSpacing(6)
 
-        self.btn_tactile_back = QPushButton("⬅ رجوع")
+        self.btn_tactile_back = QPushButton("⬅ رجوع" if is_rtl() else "← Retour")
         self.btn_tactile_back.setCursor(Qt.PointingHandCursor)
-        self.btn_tactile_back.setFixedHeight(30)
+        self.btn_tactile_back.setFixedHeight(26)
         self.btn_tactile_back.setStyleSheet(
-            "QPushButton { background:#F1F5F9; color:#0F172A; border:1.5px solid #CBD5E1; "
-            "border-radius:8px; padding:0 12px; font-size:12px; font-weight:800; }"
+            "QPushButton { background:#F1F5F9; color:#0F172A; border:1px solid #CBD5E1; "
+            "border-radius:6px; padding:0 10px; font-size:11px; font-weight:800; }"
             "QPushButton:hover { background:#E2E8F0; }"
         )
         self.btn_tactile_back.clicked.connect(self._tactile_go_back)
         self.btn_tactile_back.setVisible(False)
         tv_hdr.addWidget(self.btn_tactile_back)
 
-        self.btn_tactile_home = QPushButton("🏠 الفئات")
+        self.btn_tactile_home = QPushButton("🏠 الفئات" if is_rtl() else "🏠 Catégories")
         self.btn_tactile_home.setCursor(Qt.PointingHandCursor)
-        self.btn_tactile_home.setFixedHeight(30)
+        self.btn_tactile_home.setFixedHeight(26)
         self.btn_tactile_home.setStyleSheet(
-            "QPushButton { background:#F0FDFA; color:#0F766E; border:1.5px solid #99F6E4; "
-            "border-radius:8px; padding:0 12px; font-size:12px; font-weight:800; }"
+            "QPushButton { background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
+            "border-radius:6px; padding:0 10px; font-size:11px; font-weight:800; }"
             "QPushButton:hover { background:#CCFBF1; }"
         )
         self.btn_tactile_home.clicked.connect(self._tactile_go_home)
         self.btn_tactile_home.setVisible(False)
         tv_hdr.addWidget(self.btn_tactile_home)
 
-        self.lbl_tv_title = QLabel("⭐ البيع السريع باللمس — الفئات")
-        self.lbl_tv_title.setStyleSheet("font-size: 13.5px; font-weight: 900; color: #0F172A;")
+        self.lbl_tv_title = QLabel(
+            "⭐ البيع السريع باللمس — الفئات"
+            if is_rtl()
+            else "⭐ Vente rapide tactile — Catégories"
+        )
+        self.lbl_tv_title.setStyleSheet("font-size: 12px; font-weight: 800; color: #0F172A;")
         tv_hdr.addWidget(self.lbl_tv_title)
         tv_hdr.addStretch(1)
         self.lbl_tv_hint = QLabel(
-            "اضغط على الفئة ← العلامة ← الموديل لإضافته للسلة"
+            "اضغط على الفئة ← العلامة ← الموديل"
             if is_rtl()
-            else "Touchez Catégorie ← Marque ← Modèle pour ajouter"
+            else "Catégorie → Marque → Modèle"
         )
-        self.lbl_tv_hint.setStyleSheet("font-size: 11px; font-weight: 600; color: #64748B;")
+        self.lbl_tv_hint.setStyleSheet("font-size: 10.5px; font-weight: 600; color: #64748B;")
         tv_hdr.addWidget(self.lbl_tv_hint)
+
+        self._top_ventes_expanded = True
+        self.btn_toggle_top_ventes = QPushButton(
+            "▾ إخفاء" if is_rtl() else "▾ Masquer"
+        )
+        self.btn_toggle_top_ventes.setCursor(Qt.PointingHandCursor)
+        self.btn_toggle_top_ventes.setFixedHeight(22)
+        self.btn_toggle_top_ventes.setStyleSheet(
+            "QPushButton { background:#FFFFFF; color:#475569; border:1px solid #CBD5E1; "
+            "border-radius:5px; padding:0 8px; font-size:10.5px; font-weight:700; }"
+            "QPushButton:hover { background:#F0FDFA; border-color:#0E7471; color:#0E7471; }"
+        )
+        self.btn_toggle_top_ventes.clicked.connect(self._toggle_top_ventes_section)
+        tv_hdr.addWidget(self.btn_toggle_top_ventes)
         tv_sec_lay.addLayout(tv_hdr)
 
         self._tactile_level: str = "categories"
@@ -2072,7 +2091,7 @@ class OrderDeskWidget(QWidget):
         self._top_ventes_container.setStyleSheet("background: transparent;")
         self._top_ventes_grid = QGridLayout(self._top_ventes_container)
         self._top_ventes_grid.setContentsMargins(0, 0, 0, 0)
-        self._top_ventes_grid.setSpacing(8)
+        self._top_ventes_grid.setSpacing(5)
         tv_sec_lay.addWidget(self._top_ventes_container)
         layout.addWidget(self.top_ventes_section)
 
@@ -2095,9 +2114,9 @@ class OrderDeskWidget(QWidget):
                 background-color: #FFFFFF;
                 color: #1E293B;
                 border: 1.5px solid #CBD5E1;
-                border-radius: 8px;
-                padding: 4px 18px;
-                font-size: 13.5px;
+                border-radius: 7px;
+                padding: 2px 10px;
+                font-size: 12px;
                 font-weight: 800;
             }
             QPushButton#BtnOrderWithDelivery:checked, QPushButton#BtnOrderWithoutDelivery:checked {
@@ -2115,7 +2134,7 @@ class OrderDeskWidget(QWidget):
         lay.setSpacing(8)
 
         self.lbl_delivery_bar_title = QLabel(tr("desks.order.delivery_bar_title"))
-        self.lbl_delivery_bar_title.setStyleSheet("font-size: 13.5px; font-weight: 800; color: #0F172A; border: none; background: transparent;")
+        self.lbl_delivery_bar_title.setStyleSheet("font-size: 12px; font-weight: 800; color: #0F172A; border: none; background: transparent;")
         lay.addWidget(self.lbl_delivery_bar_title)
 
         self.delivery_mode_group = QButtonGroup(self)
@@ -2125,7 +2144,7 @@ class OrderDeskWidget(QWidget):
         self.btn_with_delivery.setObjectName("BtnOrderWithDelivery")
         self.btn_with_delivery.setCheckable(True)
         self.btn_with_delivery.setCursor(Qt.PointingHandCursor)
-        self.btn_with_delivery.setFixedHeight(44)
+        self.btn_with_delivery.setFixedHeight(34)
         self.delivery_mode_group.addButton(self.btn_with_delivery, 1)
         lay.addWidget(self.btn_with_delivery, 1)
 
@@ -2134,7 +2153,7 @@ class OrderDeskWidget(QWidget):
         self.btn_without_delivery.setCheckable(True)
         self.btn_without_delivery.setChecked(True)
         self.btn_without_delivery.setCursor(Qt.PointingHandCursor)
-        self.btn_without_delivery.setFixedHeight(44)
+        self.btn_without_delivery.setFixedHeight(34)
         self.delivery_mode_group.addButton(self.btn_without_delivery, 0)
         lay.addWidget(self.btn_without_delivery, 1)
         outer.addLayout(lay)
@@ -2640,11 +2659,15 @@ class OrderDeskWidget(QWidget):
         self.btn_select_client.clicked.connect(self._on_pick_session_client)
         cc_lay.addWidget(self.btn_select_client)
 
-        self.btn_quick_comptoir = QPushButton("⚡ زبون عابر")
+        self.btn_quick_comptoir = QPushButton("⚡ زبون عابر" if is_rtl() else "⚡ Passager")
         self.btn_quick_comptoir.setObjectName("BtnQuickComptoir")
         self.btn_quick_comptoir.setCursor(Qt.PointingHandCursor)
         self.btn_quick_comptoir.setFixedHeight(26)
-        self.btn_quick_comptoir.setToolTip("تحديد الزبون العابر (Client Comptoir) فوراً بدون نافذة اختيار")
+        self.btn_quick_comptoir.setToolTip(
+            "تحديد الزبون العابر (Client Comptoir) فوراً بدون نافذة اختيار"
+            if is_rtl()
+            else "Sélectionner immédiatement le Client Comptoir"
+        )
         self.btn_quick_comptoir.setStyleSheet("""
             QPushButton#BtnQuickComptoir {
                 background-color: #ECFDF5;
@@ -2719,7 +2742,7 @@ class OrderDeskWidget(QWidget):
         self.cart_table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.cart_table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.cart_table.installEventFilter(self)
-        self.cart_table.setMinimumHeight(140)
+        self.cart_table.setMinimumHeight(110)
 
         ch = self.cart_table.horizontalHeader()
         ch.setSectionResizeMode(0, QHeaderView.Interactive)
@@ -2764,23 +2787,23 @@ class OrderDeskWidget(QWidget):
         """)
         ce_lay = QVBoxLayout(self.cart_empty_state)
         ce_lay.setAlignment(Qt.AlignCenter)
-        ce_lay.setSpacing(8)
-        ce_lay.setContentsMargins(20, 24, 20, 24)
+        ce_lay.setSpacing(4)
+        ce_lay.setContentsMargins(12, 10, 12, 10)
 
         ce_icon = QLabel()
         ce_icon.setAlignment(Qt.AlignCenter)
-        ce_icon.setPixmap(get_duotone_icon("pos", 40).pixmap(40, 40))
+        ce_icon.setPixmap(get_duotone_icon("pos", 30).pixmap(30, 30))
         ce_lay.addWidget(ce_icon)
 
         self.lbl_cart_empty_title = QLabel(tr("desks.order.cart_empty_title"))
         self.lbl_cart_empty_title.setAlignment(Qt.AlignCenter)
-        self.lbl_cart_empty_title.setStyleSheet("font-size: 13.5px; font-weight: 800; color: #334155;")
+        self.lbl_cart_empty_title.setStyleSheet("font-size: 12.5px; font-weight: 800; color: #334155;")
         ce_lay.addWidget(self.lbl_cart_empty_title)
 
         self.lbl_cart_empty_desc = QLabel(tr("desks.order.cart_empty_desc"))
         self.lbl_cart_empty_desc.setAlignment(Qt.AlignCenter)
         self.lbl_cart_empty_desc.setWordWrap(True)
-        self.lbl_cart_empty_desc.setStyleSheet("font-size: 11.5px; color: #64748B;")
+        self.lbl_cart_empty_desc.setStyleSheet("font-size: 11px; color: #64748B;")
         ce_lay.addWidget(self.lbl_cart_empty_desc)
 
         self.cart_stack.addWidget(self.cart_table)
@@ -2807,7 +2830,7 @@ class OrderDeskWidget(QWidget):
         # 4. Hero Summary Total Card
         total_box = QFrame()
         total_box.setObjectName("CartTotalBox")
-        total_box.setFixedHeight(48)
+        total_box.setFixedHeight(40)
         total_box.setStyleSheet("""
             QFrame#CartTotalBox {
                 background-color: #F0FDFA;
@@ -2820,13 +2843,13 @@ class OrderDeskWidget(QWidget):
             }
         """)
         tot_layout = QHBoxLayout(total_box)
-        tot_layout.setContentsMargins(14, 0, 14, 0)
+        tot_layout.setContentsMargins(12, 0, 12, 0)
         self.lbl_tot_tag = QLabel(tr("desks.order.lbl_total_order_ttc"))
-        self.lbl_tot_tag.setStyleSheet("font-size: 12px; font-weight: 700; color: #0F766E;")
+        self.lbl_tot_tag.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #0F766E;")
         tot_layout.addWidget(self.lbl_tot_tag)
         tot_layout.addStretch()
         self.lbl_total = QLabel(_fmt_order_money(0.0, "DA"))
-        self.lbl_total.setStyleSheet("font-size: 18px; font-weight: 800; color: #0E7471;")
+        self.lbl_total.setStyleSheet("font-size: 16px; font-weight: 800; color: #0E7471;")
         tot_layout.addWidget(self.lbl_total)
         layout.addWidget(total_box)
 
@@ -2868,7 +2891,7 @@ class OrderDeskWidget(QWidget):
         self.btn_bon_c.setIcon(get_duotone_icon("payment", 14))
         self.btn_bon_c.setIconSize(QSize(14, 14))
         self.btn_bon_c.setCursor(Qt.PointingHandCursor)
-        self.btn_bon_c.setFixedHeight(36)
+        self.btn_bon_c.setFixedHeight(34)
         self.btn_bon_c.setCheckable(True)
         self.btn_bon_c.setChecked(True)
         self.btn_bon_c.setStyleSheet(mode_btn_qss)
@@ -2880,7 +2903,7 @@ class OrderDeskWidget(QWidget):
         self.btn_credit.setIcon(get_duotone_icon("shield_admin", 14))
         self.btn_credit.setIconSize(QSize(14, 14))
         self.btn_credit.setCursor(Qt.PointingHandCursor)
-        self.btn_credit.setFixedHeight(36)
+        self.btn_credit.setFixedHeight(34)
         self.btn_credit.setCheckable(True)
         self.btn_credit.setStyleSheet(mode_btn_qss)
         self.btn_credit.clicked.connect(lambda: self._on_bond_type_selected("BON_CREDIT"))
@@ -2891,7 +2914,7 @@ class OrderDeskWidget(QWidget):
         self.btn_livraison.setIcon(get_duotone_icon("truck_delivery", 14))
         self.btn_livraison.setIconSize(QSize(14, 14))
         self.btn_livraison.setCursor(Qt.PointingHandCursor)
-        self.btn_livraison.setFixedHeight(36)
+        self.btn_livraison.setFixedHeight(34)
         self.btn_livraison.setCheckable(True)
         self.btn_livraison.setStyleSheet(mode_btn_qss)
         self.btn_livraison.clicked.connect(lambda: self._on_bond_type_selected("BON_LIVRAISON"))
@@ -2902,7 +2925,7 @@ class OrderDeskWidget(QWidget):
         self.btn_versement.setIcon(get_duotone_icon("kpi_wallet", 14))
         self.btn_versement.setIconSize(QSize(14, 14))
         self.btn_versement.setCursor(Qt.PointingHandCursor)
-        self.btn_versement.setFixedHeight(36)
+        self.btn_versement.setFixedHeight(34)
         self.btn_versement.setCheckable(True)
         self.btn_versement.setToolTip(tr("desks.order.btn_versement_tooltip"))
         self.btn_versement.setStyleSheet(mode_btn_qss)
@@ -2917,7 +2940,7 @@ class OrderDeskWidget(QWidget):
         self.btn_confirm_order.setIcon(get_duotone_icon("payment_white", 16))
         self.btn_confirm_order.setIconSize(QSize(16, 16))
         self.btn_confirm_order.setCursor(Qt.PointingHandCursor)
-        self.btn_confirm_order.setFixedHeight(42)
+        self.btn_confirm_order.setFixedHeight(36)
         self.btn_confirm_order.setStyleSheet("""
             QPushButton#BtnOrderPrimaryPay {
                 background-color: #0E7471;
@@ -3389,30 +3412,7 @@ class OrderDeskWidget(QWidget):
         return scaled
 
     def _resolve_builtin_product_image(self, category: str, name: str) -> str:
-        """Auto-match studio product photos stored in assets/products/ by product category/name."""
-        txt = f"{category} {name}".lower()
-        base_dir = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
-            "assets",
-            "products",
-        )
-        rules = (
-            (("lave-linge", "lave linge", "machine a laver", "غسالة"), "lave_linge.jpg"),
-            (("lave-vaisselle", "lave vaisselle", "غسالة أطباق", "غسالة أواني"), "lave_vaisselle.jpg"),
-            (("réfrigérateur", "refrigerateur", "frigo", "ثلاجة"), "refrigerateur.jpg"),
-            (("congélateur", "congelateur", "coffre", "مجمدة"), "congelateur.jpg"),
-            (("climatiseur", "split", "btu", "مكيف"), "climatiseur.jpg"),
-            (("aspirateur", "مكنسة"), "aspirateur.jpg"),
-            (("hotte", "شفاط"), "hotte.jpg"),
-            (("fer à repasser", "fer a repasser", "repasser", "مكواة"), "fer_a_repasser.jpg"),
-            (("cuisinière", "cuisiniere", "four", "فرن", "طباخ"), "cuisiniere.jpg"),
-            (("tv", "télé", "tele", "smart tv", "تلفاز"), "tv.jpg"),
-        )
-        for keywords, filename in rules:
-            if any(k in txt for k in keywords):
-                cand = os.path.join(base_dir, filename)
-                if os.path.isfile(cand):
-                    return cand
+        """Built-in auto-matched studio photos removed; users pick custom photos per product."""
         return ""
 
     def _get_top_vente_visual(self, product_id: int, category: str, name: str):
@@ -3627,6 +3627,18 @@ class OrderDeskWidget(QWidget):
         self._tactile_brand = ""
         self._refresh_quick_sale_strip()
 
+    def _toggle_top_ventes_section(self) -> None:
+        self._top_ventes_expanded = not getattr(self, "_top_ventes_expanded", True)
+        if hasattr(self, "_top_ventes_container"):
+            self._top_ventes_container.setVisible(self._top_ventes_expanded)
+        if hasattr(self, "lbl_tv_hint"):
+            self.lbl_tv_hint.setVisible(self._top_ventes_expanded)
+        if hasattr(self, "btn_toggle_top_ventes"):
+            if self._top_ventes_expanded:
+                self.btn_toggle_top_ventes.setText("▾ إخفاء" if is_rtl() else "▾ Masquer")
+            else:
+                self.btn_toggle_top_ventes.setText("▸ إظهار" if is_rtl() else "▸ Afficher")
+
     def _tactile_go_back(self) -> None:
         if self._tactile_level == "models":
             items = [it for it in self._tactile_catalog_items() if self._tactile_cat_of(it) == self._tactile_category]
@@ -3691,12 +3703,20 @@ class OrderDeskWidget(QWidget):
         self._clear_grid_widgets(self._top_ventes_grid)
         cols = 4
 
-        # --- STEP 1: CATEGORIES (with real studio photos) ---
+        # --- STEP 1: CATEGORIES (compact bilingual tactile cards) ---
         if level == "categories":
             if hasattr(self, "lbl_tv_title"):
-                self.lbl_tv_title.setText("⭐ البيع السريع باللمس — الفئات")
+                self.lbl_tv_title.setText(
+                    "⭐ البيع السريع باللمس — الفئات"
+                    if is_rtl()
+                    else "⭐ Vente rapide tactile — Catégories"
+                )
             if hasattr(self, "lbl_tv_hint"):
-                self.lbl_tv_hint.setText("اضغط على الفئة ← العلامة ← الموديل لإضافته للسلة")
+                self.lbl_tv_hint.setText(
+                    "اضغط على الفئة ← العلامة ← الموديل"
+                    if is_rtl()
+                    else "Catégorie → Marque → Modèle"
+                )
 
             by_cat: Dict[str, List[Dict[str, Any]]] = {}
             for it in all_items:
@@ -3714,34 +3734,35 @@ class OrderDeskWidget(QWidget):
                 card = QFrame()
                 card.setObjectName("TopVenteCard")
                 card.setCursor(Qt.PointingHandCursor)
-                card.setMinimumHeight(114)
+                card.setMinimumHeight(66)
                 card.setStyleSheet("""
                     QFrame#TopVenteCard {
                         background-color: #FFFFFF;
                         border: 1.5px solid #E2E8F0;
-                        border-radius: 12px;
+                        border-radius: 9px;
                     }
                     QFrame#TopVenteCard:hover {
                         background-color: #F0FDFA;
-                        border: 2px solid #0E7471;
+                        border: 1.5px solid #0E7471;
                     }
                     QFrame#TopVenteCard QLabel { border: none; background: transparent; }
                 """)
                 cl = QVBoxLayout(card)
-                cl.setContentsMargins(10, 6, 10, 6)
-                cl.setSpacing(3)
+                cl.setContentsMargins(8, 4, 8, 4)
+                cl.setSpacing(2)
 
                 top_row = QHBoxLayout()
+                top_row.setSpacing(4)
                 ic_lbl = QLabel()
-                ic_lbl.setFixedSize(48, 48)
+                ic_lbl.setFixedSize(28, 28)
                 ic_lbl.setAlignment(Qt.AlignCenter)
-                ic_lbl.setStyleSheet(f"background-color: {bg_col}; border-radius: 10px; border: 1px solid #E2E8F0;")
+                ic_lbl.setStyleSheet(f"background-color: {bg_col}; border-radius: 7px; border: 1px solid #E2E8F0;")
                 if vis_kind == "image":
-                    pm = self._get_cached_product_pixmap(vis_val, 44)
+                    pm = self._get_cached_product_pixmap(vis_val, 26)
                     if not pm.isNull():
                         ic_lbl.setPixmap(pm)
                 elif qta:
-                    ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(26, 26))
+                    ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(16, 16))
                 top_row.addWidget(ic_lbl)
                 top_row.addStretch(1)
 
@@ -3752,18 +3773,21 @@ class OrderDeskWidget(QWidget):
                 cnt_lbl.setAlignment(Qt.AlignCenter)
                 cnt_lbl.setStyleSheet(
                     f"background-color:{badge_col}; color:{badge_fg}; border:1px solid {badge_bd}; "
-                    "border-radius:9px; padding:2px 9px; font-size:13.5px; font-weight:900;"
+                    "border-radius:7px; padding:1px 6px; font-size:11px; font-weight:900;"
                 )
                 top_row.addWidget(cnt_lbl)
                 cl.addLayout(top_row)
 
                 name_lbl = QLabel(cname)
-                name_lbl.setWordWrap(True)
-                name_lbl.setStyleSheet("font-size: 14.5px; font-weight: 900; color: #0F172A;")
+                name_lbl.setWordWrap(False)
+                name_lbl.setStyleSheet("font-size: 11px; font-weight: 800; color: #0F172A;")
+                name_lbl.setToolTip(cname)
                 cl.addWidget(name_lbl, 1)
 
-                sub_lbl = QLabel(f"{mod_cnt} موديل ◂")
-                sub_lbl.setStyleSheet("font-size: 12px; font-weight: 800; color: #0E7471;")
+                sub_lbl = QLabel(
+                    f"{mod_cnt} موديل ◂" if is_rtl() else f"{mod_cnt} mod. ▸"
+                )
+                sub_lbl.setStyleSheet("font-size: 10px; font-weight: 700; color: #0E7471;")
                 cl.addWidget(sub_lbl)
 
                 card.mousePressEvent = lambda ev, c=cname: (
@@ -3772,12 +3796,20 @@ class OrderDeskWidget(QWidget):
                 self._top_ventes_grid.addWidget(card, idx // cols, idx % cols)
             return
 
-        # --- STEP 2: BRANDS (big tactile buttons) ---
+        # --- STEP 2: BRANDS (compact bilingual tactile buttons) ---
         if level == "brands":
             if hasattr(self, "lbl_tv_title"):
-                self.lbl_tv_title.setText(f"الفئات  ›  {cat_sel}  —  اختر العلامة")
+                self.lbl_tv_title.setText(
+                    f"الفئات  ›  {cat_sel}  —  اختر العلامة"
+                    if is_rtl()
+                    else f"Catégories  ›  {cat_sel}  —  Marque"
+                )
             if hasattr(self, "lbl_tv_hint"):
-                self.lbl_tv_hint.setText("المس العلامة لعرض كل الموديلات والقياسات")
+                self.lbl_tv_hint.setText(
+                    "المس العلامة لعرض كل الموديلات والقياسات"
+                    if is_rtl()
+                    else "Touchez une marque pour voir les modèles"
+                )
 
             cat_items = [it for it in all_items if self._tactile_cat_of(it) == cat_sel]
             by_brand: Dict[str, List[Dict[str, Any]]] = {}
@@ -3796,35 +3828,43 @@ class OrderDeskWidget(QWidget):
             brand_entries.append(("__ALL__", len(cat_items), sum(t[2] for t in brand_entries)))
 
             for idx, (bname, bcnt, bstock) in enumerate(brand_entries[:8]):
-                display_b = "🌐 عرض كل العلامات" if bname == "__ALL__" else bname
+                display_b = (
+                    ("🌐 عرض كل العلامات" if is_rtl() else "🌐 Toutes marques")
+                    if bname == "__ALL__"
+                    else bname
+                )
                 btn_bg = "#F0FDFA" if bname == "__ALL__" else "#FFFFFF"
                 btn_bd = "#0E7471" if bname == "__ALL__" else "#CBD5E1"
                 card = QFrame()
                 card.setObjectName("TopVenteBrand")
                 card.setCursor(Qt.PointingHandCursor)
-                card.setMinimumHeight(96)
+                card.setMinimumHeight(60)
                 card.setStyleSheet(f"""
                     QFrame#TopVenteBrand {{
                         background-color: {btn_bg};
-                        border: 2px solid {btn_bd};
-                        border-radius: 14px;
+                        border: 1.5px solid {btn_bd};
+                        border-radius: 9px;
                     }}
                     QFrame#TopVenteBrand:hover {{
                         background-color: #CCFBF1;
-                        border: 2px solid #0E7471;
+                        border: 1.5px solid #0E7471;
                     }}
                     QFrame#TopVenteBrand QLabel {{ border: none; background: transparent; }}
                 """)
                 cl = QVBoxLayout(card)
-                cl.setContentsMargins(12, 10, 12, 10)
-                cl.setSpacing(4)
+                cl.setContentsMargins(8, 5, 8, 5)
+                cl.setSpacing(2)
                 l_name = QLabel(display_b)
                 l_name.setAlignment(Qt.AlignCenter)
-                l_name.setStyleSheet("font-size: 18px; font-weight: 900; color: #0F172A;")
+                l_name.setStyleSheet("font-size: 13px; font-weight: 900; color: #0F172A;")
                 cl.addWidget(l_name, 1)
-                l_meta = QLabel(f"{bcnt} موديل  •  متوفر: {bstock}")
+                l_meta = QLabel(
+                    f"{bcnt} موديل  •  متوفر: {bstock}"
+                    if is_rtl()
+                    else f"{bcnt} mod.  •  Dispo: {bstock}"
+                )
                 l_meta.setAlignment(Qt.AlignCenter)
-                l_meta.setStyleSheet("font-size: 12.5px; font-weight: 800; color: #0E7471;")
+                l_meta.setStyleSheet("font-size: 10.5px; font-weight: 700; color: #0E7471;")
                 cl.addWidget(l_meta)
                 card.mousePressEvent = lambda ev, b=bname: (
                     self._tactile_select_brand(b) if ev.button() == Qt.LeftButton else None
@@ -3832,12 +3872,20 @@ class OrderDeskWidget(QWidget):
                 self._top_ventes_grid.addWidget(card, idx // cols, idx % cols)
             return
 
-        # --- STEP 3: MODELS / SIZES (big bold cards, in-stock first) ---
-        brand_title = "الكل" if brand_sel == "__ALL__" else brand_sel
+        # --- STEP 3: MODELS / SIZES (compact bold cards, in-stock first) ---
+        brand_title = ("الكل" if is_rtl() else "Toutes") if brand_sel == "__ALL__" else brand_sel
         if hasattr(self, "lbl_tv_title"):
-            self.lbl_tv_title.setText(f"الفئات  ›  {cat_sel}  ›  {brand_title}")
+            self.lbl_tv_title.setText(
+                f"الفئات  ›  {cat_sel}  ›  {brand_title}"
+                if is_rtl()
+                else f"Catégories  ›  {cat_sel}  ›  {brand_title}"
+            )
         if hasattr(self, "lbl_tv_hint"):
-            self.lbl_tv_hint.setText("المس الموديل لإضافته فوراً إلى السلة")
+            self.lbl_tv_hint.setText(
+                "المس الموديل لإضافته فوراً إلى السلة"
+                if is_rtl()
+                else "Touchez un modèle pour l'ajouter au panier"
+            )
 
         picks = [
             it for it in all_items
@@ -3866,35 +3914,35 @@ class OrderDeskWidget(QWidget):
             card = QFrame()
             card.setObjectName("TopVenteCard")
             card.setCursor(Qt.PointingHandCursor)
-            card.setMinimumHeight(122)
+            card.setMinimumHeight(74)
             card.setToolTip(f"{pname}\nPrix : {format_money(price)} DA\nDispo : {avail}")
             card.setStyleSheet("""
                 QFrame#TopVenteCard {
                     background-color: #FFFFFF;
                     border: 1.5px solid #E2E8F0;
-                    border-radius: 12px;
+                    border-radius: 9px;
                 }
                 QFrame#TopVenteCard:hover {
                     background-color: #F0FDFA;
-                    border: 2px solid #0E7471;
+                    border: 1.5px solid #0E7471;
                 }
                 QFrame#TopVenteCard QLabel { border: none; background: transparent; }
             """)
             cl = QVBoxLayout(card)
-            cl.setContentsMargins(8, 5, 8, 5)
+            cl.setContentsMargins(6, 4, 6, 4)
             cl.setSpacing(2)
 
             top_row = QHBoxLayout()
             ic_lbl = QLabel()
-            ic_lbl.setFixedSize(44, 44)
+            ic_lbl.setFixedSize(26, 26)
             ic_lbl.setAlignment(Qt.AlignCenter)
-            ic_lbl.setStyleSheet(f"background-color: {bg_col}; border-radius: 9px; border: 1px solid #E2E8F0;")
+            ic_lbl.setStyleSheet(f"background-color: {bg_col}; border-radius: 6px; border: 1px solid #E2E8F0;")
             if vis_kind == "image":
-                pm = self._get_cached_product_pixmap(vis_val, 40)
+                pm = self._get_cached_product_pixmap(vis_val, 24)
                 if not pm.isNull():
                     ic_lbl.setPixmap(pm)
             elif qta:
-                ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(24, 24))
+                ic_lbl.setPixmap(qta.icon(vis_val, color=fg_col).pixmap(15, 15))
             top_row.addWidget(ic_lbl)
             top_row.addStretch(1)
 
@@ -3903,12 +3951,12 @@ class OrderDeskWidget(QWidget):
             if avail > 0:
                 stock_lbl.setStyleSheet(
                     "background-color: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; "
-                    "border-radius: 9px; padding: 1px 8px; font-size: 13.5px; font-weight: 900;"
+                    "border-radius: 7px; padding: 1px 6px; font-size: 11px; font-weight: 900;"
                 )
             else:
                 stock_lbl.setStyleSheet(
                     "background-color: #FEF2F2; color: #DC2626; border: 1px solid #FCA5A5; "
-                    "border-radius: 9px; padding: 1px 8px; font-size: 13.5px; font-weight: 900;"
+                    "border-radius: 7px; padding: 1px 6px; font-size: 11px; font-weight: 900;"
                 )
             top_row.addWidget(stock_lbl)
             cl.addLayout(top_row)
@@ -3916,15 +3964,15 @@ class OrderDeskWidget(QWidget):
             name_lbl = QLabel(pname)
             name_lbl.setWordWrap(True)
             name_lbl.setAlignment(Qt.AlignLeading | Qt.AlignTop)
-            name_lbl.setStyleSheet("font-size: 14px; font-weight: 800; color: #0F172A;")
-            name_lbl.setMinimumHeight(32)
-            name_lbl.setMaximumHeight(44)
+            name_lbl.setStyleSheet("font-size: 11px; font-weight: 800; color: #0F172A;")
+            name_lbl.setMinimumHeight(20)
+            name_lbl.setMaximumHeight(30)
             cl.addWidget(name_lbl, 1)
 
             price_txt = f"{format_money(price)} DA  📌" if has_fixed_price else f"{format_money(price)} DA"
             price_lbl = QLabel(price_txt)
             price_lbl.setStyleSheet(
-                f"font-size: 18.5px; font-weight: 900; color: {'#B45309' if has_fixed_price else '#0E7471'};"
+                f"font-size: 12.5px; font-weight: 900; color: {'#B45309' if has_fixed_price else '#0E7471'};"
             )
             cl.addWidget(price_lbl)
 

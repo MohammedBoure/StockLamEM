@@ -4,7 +4,7 @@
 import logging
 import time
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QTableWidget, QTableWidgetItem,
+    QAbstractItemView, QWidget, QVBoxLayout, QTableWidget, QTableWidgetItem,
     QHeaderView, QPushButton, QHBoxLayout, QMessageBox, QLineEdit,
     QMenu, QLabel, QFrame, QSizePolicy, QTabWidget
 )

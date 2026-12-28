@@ -44,7 +44,7 @@ class Database:
             try:
                 Database._pool = pooling.MySQLConnectionPool(
                     pool_name="modernlam_pool",
-                    pool_size=32,
+                    pool_size=10,
                     pool_reset_session=True,
                     use_pure=True,
                     auth_plugin='mysql_native_password',

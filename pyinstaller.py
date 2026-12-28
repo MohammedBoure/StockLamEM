@@ -72,6 +72,8 @@ def build_lims_production(brand_key=DEFAULT_BRAND_KEY):
     ]
     if (project_dir / "database" / "migrations").exists():
         data_args.append(_data_arg(project_dir, "database/migrations", "database/migrations"))
+    if (project_dir / "updater" / "apply_update.ps1").exists():
+        data_args.append(_data_arg(project_dir, "updater/apply_update.ps1", "updater"))
 
     if brand.get("banner"):
         data_args.append(_data_arg(project_dir, brand["banner"], f"brand_assets/{brand_key}"))
@@ -107,6 +109,10 @@ def build_lims_production(brand_key=DEFAULT_BRAND_KEY):
         "--hidden-import=PIL.ImageFont",
         "--hidden-import=reportlab.graphics.barcode.code128",
         "--hidden-import=reportlab.graphics.barcode.common",
+        "--hidden-import=updater.config",
+        "--hidden-import=updater.client_updater",
+        "--hidden-import=updater.startup_update_dialog",
+        "--hidden-import=database.update_manager",
         *(["--hidden-import=win32print"] if os.name == "nt" else []),
         f"--icon={(project_dir / brand['logo']).resolve()}",
         main_script,

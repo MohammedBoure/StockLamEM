@@ -297,9 +297,11 @@ class RoutePlannerDialog(QDialog):
         )
         self.cards_host = QWidget()
         self.cards_host.setStyleSheet("background:transparent;")
+        from PySide6.QtWidgets import QSizePolicy
         self.cards_lay = QVBoxLayout(self.cards_host)
-        self.cards_lay.setContentsMargins(0, 0, 2, 0)
-        self.cards_lay.setSpacing(12)
+        self.cards_lay.setContentsMargins(6, 8, 6, 12)
+        self.cards_lay.setSpacing(16)
+        self.cards_lay.setAlignment(Qt.AlignTop)
         self.scroll.setWidget(self.cards_host)
         root.addWidget(self.scroll, 1)
 
@@ -390,21 +392,8 @@ class RoutePlannerDialog(QDialog):
         except Exception:
             self._pending_be_slips = []
         if hasattr(self, "be_slips_banner"):
-            if self._pending_be_slips:
-                parts = []
-                for sl in self._pending_be_slips:
-                    urg = f"🚨 مستعجل ({int(sl.get('Driver_Fee_DA') or 0)} DA) — " if int(sl.get("Is_Urgent") or 0) else ""
-                    its = " ، ".join(f"{it.get('name')} ×{it.get('qty')}" for it in (sl.get("items") or []))
-                    parts.append(
-                        f"• {urg}{sl.get('Slip_Ref')}  |  {sl.get('Source_Short')}  |  "
-                        f"🛡️ {sl.get('Driver_Name') or '—'}  |  {its}"
-                    )
-                self.lbl_be_slips_banner.setText(
-                    f"📥 وصولات جلب سلعة منتظرة من المخزن ({len(self._pending_be_slips)}):\n" + "\n".join(parts)
-                )
-                self.be_slips_banner.setVisible(True)
-            else:
-                self.be_slips_banner.setVisible(False)
+            # Keep slips neatly inside their unified route card (avoid triple duplication)
+            self.be_slips_banner.setVisible(False)
         cap = float(self.cmb_cap.currentData() or DEFAULT_HARBIN_CAPACITY_PTS)
         max_drv = int(self.cmb_drivers.currentData() or DEFAULT_DRIVER_COUNT)
         enriched = self._filter_orders_by_period(self._enrich_paid_amounts())
@@ -465,12 +454,13 @@ class RoutePlannerDialog(QDialog):
         for idx, route in enumerate(routes, start=1):
             self.cards_lay.addWidget(self._build_route_card(idx, route))
 
-        # Show a vivid, unmistakable standalone card for EVERY pending BE slip
-        # (both 🚨 Urgent 400 DA runs AND normal slips — noting which route it rides with!)
+        # Show standalone card ONLY for slips NOT already merged inside a route card
+        # (prevents showing the exact same pickup slip 2-3 times on screen!)
         all_pending_slips = getattr(self, "_pending_be_slips", None) or []
         for sl in all_pending_slips:
             is_merged = int(sl.get("Slip_ID") or 0) in self._auto_attached_slip_ids
-            self.cards_lay.addWidget(self._build_be_slip_route_card(sl, merged_with_route=is_merged))
+            if not is_merged:
+                self.cards_lay.addWidget(self._build_be_slip_route_card(sl, merged_with_route=False))
 
         if not routes and not all_pending_slips:
             lbl_empty = QLabel(
@@ -526,50 +516,66 @@ class RoutePlannerDialog(QDialog):
             bg, br, fg = "#ECFDF5", "#059669", "#064E3B"
             st_lbl = "⏳ بانتظار السائق المعتمد (أو الدمج)"
 
+        from PySide6.QtWidgets import QSizePolicy
         card = QFrame()
+        card.setObjectName("BeWallCard")
+        card.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         card.setStyleSheet(
-            f"QFrame {{ background:{bg}; border:2px solid {br}; border-radius:10px; }}"
+            "QFrame#BeWallCard { background:#FFFFFF; border:3px solid #0F172A; border-radius:14px; }"
             "QLabel { border:none; background:transparent; }"
         )
         lay = QVBoxLayout(card)
         lay.setContentsMargins(14, 10, 14, 10)
-        lay.setSpacing(6)
+        lay.setSpacing(7)
 
         hdr = QHBoxLayout()
+        hdr.setSpacing(10)
         title_txt = (
-            f"🚨 جولة مستعجلة للمخزن — {slip.get('Slip_Ref')}"
+            f"🚨 سحب مستعجل من المخزن — {slip.get('Slip_Ref')}"
             if is_urg
-            else f"📥 جولة سحب من المخزن — {slip.get('Slip_Ref')}"
+            else f"📥 سحب من المخزن — {slip.get('Slip_Ref')}"
         )
         lbl_t = QLabel(title_txt)
-        lbl_t.setStyleSheet(f"font-size:14px; font-weight:900; color:{fg};")
+        lbl_t.setStyleSheet(f"font-size:14.5px; font-weight:900; color:{fg};")
         hdr.addWidget(lbl_t)
         hdr.addStretch()
 
         if is_urg:
             lbl_fee = QLabel(f"أجرة السائق: \u2066{fee_da:,} DA\u2069".replace(",", " "))
             lbl_fee.setStyleSheet(
-                "background:#DC2626; color:#FFFFFF; border-radius:7px; padding:3px 10px; font-size:12px; font-weight:800;"
+                "background:#DC2626; color:#FFFFFF; border-radius:6px; padding:4px 10px; font-size:12px; font-weight:800;"
             )
             hdr.addWidget(lbl_fee)
         lbl_st = QLabel(st_lbl)
         lbl_st.setStyleSheet(
-            f"background:#FFFFFF; color:{fg}; border:1px solid {br}; border-radius:7px; "
-            "padding:3px 10px; font-size:11.5px; font-weight:800;"
+            f"background:{bg}; color:{fg}; border:1px solid {br}; border-radius:6px; "
+            "padding:4px 10px; font-size:11.5px; font-weight:800;"
         )
         hdr.addWidget(lbl_st)
         lay.addLayout(hdr)
 
-        items_txt = "  •  ".join(f"<b>{it.get('name')}</b> ×{it.get('qty')}" for it in (slip.get("items") or []))
-        otp_s = f"  |  🔑 رمز التسليم: <b>{slip.get('Pickup_OTP')}</b>" if slip.get("Pickup_OTP") else ""
-        lbl_body = QLabel(
-            f"<b>المصدر:</b> {slip.get('Source_Short')} ({slip.get('Source_Address') or ''})  |  "
-            f"<b>السائق المعتمد:</b> 🛡️ {slip.get('Driver_Name') or '—'}{otp_s}<br/>"
-            f"<b>السلع:</b> {items_txt or '—'}"
+        # Clean structured 2-row summary instead of one cramped blob line
+        meta_row = QHBoxLayout()
+        meta_row.setSpacing(16)
+        lbl_src = QLabel(f"📍 <b>المصدر:</b> {slip.get('Source_Short') or '—'}")
+        lbl_src.setStyleSheet("font-size:12.5px; color:#1E293B;")
+        lbl_drv = QLabel(f"🛡️ <b>السائق المعتمد:</b> {slip.get('Driver_Name') or '—'}")
+        lbl_drv.setStyleSheet("font-size:12.5px; color:#1E293B;")
+        meta_row.addWidget(lbl_src)
+        meta_row.addWidget(lbl_drv)
+        if slip.get("Pickup_OTP"):
+            lbl_otp = QLabel(f"🔑 <b>رمز التسليم:</b> <span style='font-family:Consolas; font-size:13px; color:#0F766E;'>{slip.get('Pickup_OTP')}</span>")
+            meta_row.addWidget(lbl_otp)
+        meta_row.addStretch()
+        lay.addLayout(meta_row)
+
+        items_txt = "   •   ".join(f"<b>{it.get('name')}</b> ×{it.get('qty')}" for it in (slip.get("items") or []))
+        items_box = QLabel(f"📦 <b>السلع:</b>  {items_txt or '—'}")
+        items_box.setWordWrap(True)
+        items_box.setStyleSheet(
+            "background:#F8FAFC; border:1px solid #E2E8F0; border-radius:7px; padding:7px 10px; font-size:12.5px; color:#0F172A;"
         )
-        lbl_body.setWordWrap(True)
-        lbl_body.setStyleSheet(f"font-size:12px; color:{fg};")
-        lay.addWidget(lbl_body)
+        lay.addWidget(items_box)
 
         bot = QHBoxLayout()
         bot.addStretch()
@@ -620,25 +626,54 @@ class RoutePlannerDialog(QDialog):
         QDesktopServices.openUrl(QUrl(f"https://wa.me/{digits}?text={quote(msg)}" if digits else f"https://wa.me/?text={quote(msg)}"))
 
     def _build_route_card(self, route_idx: int, route: Dict[str, Any]) -> QFrame:
+        from PySide6.QtWidgets import QSizePolicy
         card = QFrame()
+        card.setObjectName("RouteWallCard")
+        card.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         card.setStyleSheet(
-            f"QFrame {{ background:#FFFFFF; border:1.5px solid {route['border']}; border-radius:10px; }}"
+            "QFrame#RouteWallCard { background:#FFFFFF; border:3px solid #0F172A; border-radius:14px; }"
             "QLabel { border:none; background:transparent; }"
         )
         lay = QVBoxLayout(card)
-        lay.setContentsMargins(14, 12, 14, 12)
-        lay.setSpacing(10)
+        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setSpacing(8)
 
-        top = QVBoxLayout()
-        top.setSpacing(6)
-        urg_prefix = "🚨 " if route["has_urgent"] else ""
-        lbl_r = QLabel(f"{urg_prefix}الجولة {route_idx} — {route['corridor_label']}")
-        lbl_r.setWordWrap(True)
+        # Single crisp top header row (title + stop count + COD badge)
+        top_hdr = QHBoxLayout()
+        top_hdr.setSpacing(10)
+        urg_prefix = "🚨 " if route["has_urgent"] else "🚚 "
+        lbl_r = QLabel(f"{urg_prefix}الجولة {route_idx}  —  {route['corridor_label']}")
+        lbl_r.setWordWrap(False)
+        lbl_r.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         lbl_r.setStyleSheet(
-            f"background:{route['bg']}; color:{route['color']}; border-radius:6px; "
-            "padding:4px 10px; font-size:12px; font-weight:800;"
+            f"background:{route['bg']}; color:{route['color']}; border-radius:7px; "
+            "padding:4px 12px; font-size:13.5px; font-weight:900;"
         )
-        top.addWidget(lbl_r)
+        top_hdr.addWidget(lbl_r)
+        top_hdr.addStretch(1)
+
+        lbl_meta = QLabel(f"📍 {route['unique_stops']} محطة")
+        lbl_meta.setStyleSheet(
+            "background:#F1F5F9; color:#1E293B; border:1px solid #CBD5E1; border-radius:7px; "
+            "padding:5px 10px; font-size:12px; font-weight:800;"
+        )
+        top_hdr.addWidget(lbl_meta)
+
+        if route["cod_total"] > 0.01:
+            lbl_cod = QLabel(f"💰 تحصيل PL: \u2066{format_money(route['cod_total'])} DA\u2069")
+            lbl_cod.setStyleSheet(
+                "background:#FEE2E2; color:#991B1B; border:1px solid #FCA5A5; border-radius:7px; "
+                "padding:5px 10px; font-size:12px; font-weight:800;"
+            )
+            top_hdr.addWidget(lbl_cod)
+        else:
+            lbl_cod = QLabel("✅ خالص (0 DA)")
+            lbl_cod.setStyleSheet(
+                "background:#DCFCE7; color:#065F46; border:1px solid #86EFAC; border-radius:7px; "
+                "padding:5px 10px; font-size:12px; font-weight:800;"
+            )
+            top_hdr.addWidget(lbl_cod)
+        lay.addLayout(top_hdr)
 
         pickup_srcs = route.get("pickup_sources") or []
         if pickup_srcs:
@@ -647,40 +682,15 @@ class RoutePlannerDialog(QDialog):
             lbl_pk = QLabel(f"📦 محطة استلام قبل التسليم: {p_tags}")
             lbl_pk.setStyleSheet(
                 "background:#FEF3C7; color:#92400E; border:1px solid #F59E0B; "
-                "border-radius:6px; padding:3px 10px; font-size:11px; font-weight:800;"
+                "border-radius:7px; padding:5px 12px; font-size:12px; font-weight:800;"
             )
-            top.addWidget(lbl_pk)
-
-        # Strict priority: Harbin drivers ALWAYS go first — employee car ONLY appears on unassigned overflow orders!
-        if False:
-            lbl_car = QLabel("")
-            top.addWidget(lbl_car)
-
-        top_meta = QHBoxLayout()
-        top_meta.setSpacing(8)
-        lbl_meta = QLabel(f"📍 {route['unique_stops']} محطة")
-        lbl_meta.setStyleSheet(
-            "background:#F1F5F9; color:#334155; border-radius:6px; padding:3px 8px; "
-            "font-size:11.5px; font-weight:800;"
-        )
-        top_meta.addWidget(lbl_meta)
+            lay.addWidget(lbl_pk)
 
         bar = QProgressBar()
         bar.setRange(0, 100)
         bar.setValue(int(route["fill_pct"]))
         bar.setVisible(False)
-        top_meta.addWidget(bar)
-        top_meta.addStretch()
-
-        if route["cod_total"] > 0.01:
-            lbl_cod = QLabel(f"تحصيل PL : \u2066{format_money(route['cod_total'])} DA\u2069")
-            lbl_cod.setStyleSheet(
-                "background:#FEF2F2; color:#B91C1C; border-radius:6px; padding:3px 9px; "
-                "font-size:11.5px; font-weight:800;"
-            )
-            top_meta.addWidget(lbl_cod)
-        top.addLayout(top_meta)
-        lay.addLayout(top)
+        lay.addWidget(bar)
 
         orders = route["orders"]
         tbl = QTableWidget(len(orders), 9)
@@ -696,21 +706,29 @@ class RoutePlannerDialog(QDialog):
             "نقاط",
         ])
         tbl.verticalHeader().setVisible(False)
-        tbl.verticalHeader().setDefaultSectionSize(64)
-        tbl.horizontalHeader().setFixedHeight(36)
+        tbl.verticalHeader().setDefaultSectionSize(72)
+        tbl.horizontalHeader().setFixedHeight(38)
+        tbl.setAlternatingRowColors(True)
         tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
         tbl.setSelectionBehavior(QAbstractItemView.SelectRows)
         tbl.setWordWrap(True)
-        tbl.setFixedHeight(min(440, 42 + len(orders) * 66))
+        tbl.setFixedHeight(min(520, 44 + len(orders) * 74))
+        tbl.setStyleSheet(
+            "QTableWidget { background:#FFFFFF; alternate-background-color:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; font-size:12.5px; }"
+            "QTableWidget::item { padding:6px 8px; border-bottom:1px solid #E2E8F0; }"
+            "QHeaderView::section { background:#F1F5F9; color:#0F172A; font-weight:900; font-size:12px; padding:6px; border:none; border-bottom:2px solid #CBD5E1; }"
+        )
         hh = tbl.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(2, QHeaderView.Stretch)
+        hh.setSectionResizeMode(2, QHeaderView.Fixed)
+        tbl.setColumnWidth(2, 125)
         hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(4, QHeaderView.Stretch)
         hh.setSectionResizeMode(5, QHeaderView.Stretch)
         hh.setSectionResizeMode(6, QHeaderView.Stretch)
-        hh.setSectionResizeMode(7, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(7, QHeaderView.Fixed)
+        tbl.setColumnWidth(7, 185)
         hh.setSectionResizeMode(8, QHeaderView.ResizeToContents)
         # Hide internal technical columns (LIFO load order & volume points) for maximum clarity
         tbl.setColumnHidden(1, True)
@@ -805,13 +823,16 @@ class RoutePlannerDialog(QDialog):
             it_pts.setFont(QFont("Segoe UI", 10, QFont.Bold))
             tbl.setItem(r_i, 8, it_pts)
 
-        tbl.verticalHeader().setDefaultSectionSize(54)
+        tbl.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        tbl.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        tbl.resizeRowsToContents()
+        total_rows_h = 0
         for r_i in range(len(orders)):
-            o = orders[r_i]
-            has_extra_line = bool(o.get("_is_grouped") or o.get("_is_topup"))
-            tbl.setRowHeight(r_i, 62 if has_extra_line else 54)
-        total_rows_h = sum(tbl.rowHeight(r_i) for r_i in range(len(orders)))
-        tbl.setFixedHeight(min(300, 40 + total_rows_h))
+            h_cur = max(38, tbl.rowHeight(r_i) + 2)
+            tbl.setRowHeight(r_i, h_cur)
+            total_rows_h += h_cur
+        hdr_h = tbl.horizontalHeader().height() or 34
+        tbl.setFixedHeight(hdr_h + total_rows_h + 4)
 
         lay.addWidget(tbl)
 
@@ -1057,9 +1078,33 @@ class RoutePlannerDialog(QDialog):
                     for s in auto_list
                 )
                 chk_txt = (
-                    f"📥 في طريق الرجعة (بعد تسليم الزبائن): {detail_txts}  •  "
+                    f"📥 سحب مدمج مع الجولة (في طريق الرجعة): {detail_txts}  •  "
                     f"💰 توفير ترانسبور: +{savings_da:,} DA (0 DA زيادة)".replace(",", " ")
                 )
+                # Also add a prominent, unmistakable green banner INSIDE the route card itself
+                pk_card = QFrame()
+                pk_card.setStyleSheet(
+                    "QFrame { background:#ECFDF5; border:2px solid #059669; border-right:6px solid #059669; border-radius:9px; }"
+                    "QLabel { border:none; background:transparent; }"
+                )
+                pk_lay = QVBoxLayout(pk_card)
+                pk_lay.setContentsMargins(14, 10, 14, 10)
+                pk_lay.setSpacing(4)
+                pk_title = QLabel(
+                    f"📥 سحب سلعة مدمج مع هذه الجولة (في طريق الرجعة)   •   💰 توفير +{savings_da:,} DA".replace(",", " ")
+                )
+                pk_title.setStyleSheet("color:#065F46; font-size:13.5px; font-weight:900;")
+                pk_lay.addWidget(pk_title)
+                for _s in auto_list:
+                    _its = "  •  ".join(f"<b>{it.get('name')}</b> ×{it.get('qty')}" for it in (_s.get("items") or []))
+                    _line = QLabel(
+                        f"<b>{_s.get('Slip_Ref')}</b>  |  📍 {_s.get('Source_Short') or '—'}  |  "
+                        f"🛡️ {_s.get('Driver_Name') or '—'}  |  📦 {_its or '—'}"
+                    )
+                    _line.setWordWrap(True)
+                    _line.setStyleSheet("color:#064E3B; font-size:12.5px;")
+                    pk_lay.addWidget(_line)
+                lay.addWidget(pk_card)
             else:
                 n_sl = len(self._pending_be_slips)
                 chk_txt = (
