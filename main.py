@@ -477,6 +477,14 @@ def main():
 
     settings.setValue("last_run_date", current_date.strftime("%Y-%m-%d"))
 
+    # --- فحص التحديثات التلقائي عند التشغيل (يظهر نافذة أنيقة بسيطة فقط إذا توفر تحديث) ---
+    try:
+        from updater.startup_update_dialog import check_and_run_startup_update
+        if check_and_run_startup_update():
+            sys.exit(0)
+    except Exception as _upd_err:
+        logger.debug(f"Startup update dialog skipped: {_upd_err}")
+
     # --- حلقة التشغيل الرئيسية ---
     while True:
         data_manager = None

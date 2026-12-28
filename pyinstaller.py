@@ -111,6 +111,7 @@ def build_lims_production(brand_key=DEFAULT_BRAND_KEY):
         "--hidden-import=reportlab.graphics.barcode.common",
         "--hidden-import=updater.config",
         "--hidden-import=updater.client_updater",
+        "--hidden-import=updater.startup_update_dialog",
         "--hidden-import=database.update_manager",
         *(["--hidden-import=win32print"] if os.name == "nt" else []),
         f"--icon={(project_dir / brand['logo']).resolve()}",
