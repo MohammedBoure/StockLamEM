@@ -829,9 +829,9 @@ class RoutePlannerDialog(QDialog):
         for r_i in range(len(orders)):
             o = orders[r_i]
             has_extra_line = bool(o.get("_is_grouped") or o.get("_is_topup"))
-            tbl.setRowHeight(r_i, 62 if has_extra_line else 54)
+            tbl.setRowHeight(r_i, 78 if has_extra_line else 70)
         total_rows_h = sum(tbl.rowHeight(r_i) for r_i in range(len(orders)))
-        tbl.setFixedHeight(min(300, 40 + total_rows_h))
+        tbl.setFixedHeight(min(520, 44 + total_rows_h))
 
         lay.addWidget(tbl)
 
@@ -1077,9 +1077,33 @@ class RoutePlannerDialog(QDialog):
                     for s in auto_list
                 )
                 chk_txt = (
-                    f"📥 في طريق الرجعة (بعد تسليم الزبائن): {detail_txts}  •  "
+                    f"📥 سحب مدمج مع الجولة (في طريق الرجعة): {detail_txts}  •  "
                     f"💰 توفير ترانسبور: +{savings_da:,} DA (0 DA زيادة)".replace(",", " ")
                 )
+                # Also add a prominent, unmistakable green banner INSIDE the route card itself
+                pk_card = QFrame()
+                pk_card.setStyleSheet(
+                    "QFrame { background:#ECFDF5; border:2px solid #059669; border-right:6px solid #059669; border-radius:9px; }"
+                    "QLabel { border:none; background:transparent; }"
+                )
+                pk_lay = QVBoxLayout(pk_card)
+                pk_lay.setContentsMargins(14, 10, 14, 10)
+                pk_lay.setSpacing(4)
+                pk_title = QLabel(
+                    f"📥 سحب سلعة مدمج مع هذه الجولة (في طريق الرجعة)   •   💰 توفير +{savings_da:,} DA".replace(",", " ")
+                )
+                pk_title.setStyleSheet("color:#065F46; font-size:13.5px; font-weight:900;")
+                pk_lay.addWidget(pk_title)
+                for _s in auto_list:
+                    _its = "  •  ".join(f"<b>{it.get('name')}</b> ×{it.get('qty')}" for it in (_s.get("items") or []))
+                    _line = QLabel(
+                        f"<b>{_s.get('Slip_Ref')}</b>  |  📍 {_s.get('Source_Short') or '—'}  |  "
+                        f"🛡️ {_s.get('Driver_Name') or '—'}  |  📦 {_its or '—'}"
+                    )
+                    _line.setWordWrap(True)
+                    _line.setStyleSheet("color:#064E3B; font-size:12.5px;")
+                    pk_lay.addWidget(_line)
+                lay.addWidget(pk_card)
             else:
                 n_sl = len(self._pending_be_slips)
                 chk_txt = (
