@@ -393,18 +393,6 @@ class BonUnifiedDetailDialog(QDialog):
             )
             return b
 
-        self.btn_hub_money = _hub_btn(
-            "💰 دفع / استرجاع مال" if ar else "💰 Encaisser / Récupérer",
-            "#ECFDF5", "#065F46", "#6EE7B7", "#D1FAE5",
-        )
-        self.btn_hub_money.clicked.connect(lambda: self.tabs.setCurrentIndex(1))
-
-        self.btn_hub_edit = _hub_btn(
-            "✏️ تعديل / حذف منتج" if ar else "✏️ Modifier / Suppr. article",
-            "#EFF6FF", "#1D4ED8", "#93C5FD", "#DBEAFE",
-        )
-        self.btn_hub_edit.clicked.connect(lambda: self.tabs.setCurrentIndex(0))
-
         self.btn_hub_retour = _hub_btn(
             "↩️ إرجاع سلعة (Retour)" if ar else "↩️ Retour article",
             "#FFFBEB", "#92400E", "#FCD34D", "#FEF3C7",
@@ -419,14 +407,7 @@ class BonUnifiedDetailDialog(QDialog):
         )
         self.btn_hub_delivery.clicked.connect(self._open_delivery_edit_from_hub)
 
-        self.btn_hub_delete = _hub_btn(
-            "🗑️ حذف البون (Admin)" if ar else "🗑️ Supprimer le bon (Admin)",
-            "#FEF2F2", "#B91C1C", "#FCA5A5", "#FEE2E2",
-            enabled=(not self.read_only),
-        )
-        self.btn_hub_delete.clicked.connect(self._delete_bon)
-
-        for hb in (self.btn_hub_money, self.btn_hub_edit, self.btn_hub_delivery, self.btn_hub_retour, self.btn_hub_delete):
+        for hb in (self.btn_hub_delivery, self.btn_hub_retour):
             ah_lay.addWidget(hb, 1)
         root.addWidget(action_hub)
 
@@ -734,34 +715,16 @@ class BonUnifiedDetailDialog(QDialog):
         self.btn_add_cash.clicked.connect(self._on_add_payment)
         act_row.addWidget(self.btn_add_cash)
 
-        self.btn_refund_caisse = QPushButton()
-        self.btn_refund_caisse.setIcon(get_duotone_icon("wallet_out", 15))
-        self.btn_refund_caisse.setFixedHeight(36)
-        self.btn_refund_caisse.setCursor(Qt.PointingHandCursor)
-        self.btn_refund_caisse.setStyleSheet(
+        self.btn_refund_or_avoir = QPushButton()
+        self.btn_refund_or_avoir.setIcon(get_duotone_icon("wallet_out", 15))
+        self.btn_refund_or_avoir.setFixedHeight(36)
+        self.btn_refund_or_avoir.setCursor(Qt.PointingHandCursor)
+        self.btn_refund_or_avoir.setStyleSheet(
             "QPushButton { background:#FEF2F2; color:#B91C1C; border:1px solid #FCA5A5; border-radius:7px; padding:0 14px; font-weight:700; }"
             "QPushButton:hover { background:#FEE2E2; }"
         )
-        self.btn_refund_caisse.clicked.connect(lambda: self._on_manual_money_adjustment("REFUND_CAISSE"))
-        act_row.addWidget(self.btn_refund_caisse)
-
-        self.btn_to_avoir = QPushButton()
-        self.btn_to_avoir.setIcon(get_duotone_icon("wallet", 15))
-        self.btn_to_avoir.setFixedHeight(36)
-        self.btn_to_avoir.setCursor(Qt.PointingHandCursor)
-        self.btn_to_avoir.setStyleSheet(
-            "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1px solid #93C5FD; border-radius:7px; padding:0 14px; font-weight:700; }"
-            "QPushButton:hover { background:#DBEAFE; }"
-        )
-        self.btn_to_avoir.clicked.connect(lambda: self._on_manual_money_adjustment("CLIENT_AVOIR"))
-        act_row.addWidget(self.btn_to_avoir)
-
-        self.btn_manage_pay_full = QPushButton()
-        self.btn_manage_pay_full.setIcon(get_duotone_icon("edit", 15))
-        self.btn_manage_pay_full.setFixedHeight(36)
-        self.btn_manage_pay_full.setCursor(Qt.PointingHandCursor)
-        self.btn_manage_pay_full.clicked.connect(self._on_manage_payments_dialog)
-        act_row.addWidget(self.btn_manage_pay_full)
+        self.btn_refund_or_avoir.clicked.connect(self._on_refund_or_avoir)
+        act_row.addWidget(self.btn_refund_or_avoir)
 
         act_wrap = QWidget()
         act_wrap.setLayout(act_row)
@@ -863,9 +826,9 @@ class BonUnifiedDetailDialog(QDialog):
 
         self.btn_save_products.setText(tr("desks.caisse.unified.btn_save_changes"))
         self.btn_add_cash.setText(tr("desks.caisse.unified.btn_add_cash"))
-        self.btn_refund_caisse.setText(tr("desks.caisse.unified.btn_refund_caisse"))
-        self.btn_to_avoir.setText(tr("desks.caisse.unified.btn_to_avoir"))
-        self.btn_manage_pay_full.setText(tr("desks.caisse.recent_bons.act_manage_payments"))
+        self.btn_refund_or_avoir.setText(
+            "↩️ استرجاع / Avoir (Admin)" if is_rtl() else "↩️ Rembourser / Avoir (Admin)"
+        )
 
         self.money_table.setHorizontalHeaderLabels([
             tr("versement.manage_dialog.col_date"),
@@ -1550,9 +1513,8 @@ class BonUnifiedDetailDialog(QDialog):
                 "background:#FEF3C7; color:#B45309; border:1px solid #FDE68A; border-radius:8px; padding:10px; font-size:13.5px; font-weight:800;"
             )
 
-        if hasattr(self, "btn_refund_caisse"):
-            self.btn_refund_caisse.setEnabled(self._total_paid > 0.01)
-            self.btn_to_avoir.setEnabled(self._total_paid > 0.01)
+        if hasattr(self, "btn_refund_or_avoir"):
+            self.btn_refund_or_avoir.setEnabled(self._total_paid > 0.01)
 
         self.money_table.setRowCount(0)
         for row_idx, entry in enumerate(self._payments):
@@ -1583,7 +1545,7 @@ class BonUnifiedDetailDialog(QDialog):
             self.has_changes = True
             self._reload_bon_state()
 
-    def _on_manual_money_adjustment(self, action: str) -> None:
+    def _on_refund_or_avoir(self) -> None:
         if self.read_only or not self._bonds_mgr or not hasattr(self._bonds_mgr, "record_bon_money_adjustment"):
             return
         tot = float(self._order_full.get("Total_Amount_TTC") or 0.0)
@@ -1612,7 +1574,7 @@ class BonUnifiedDetailDialog(QDialog):
 
         amt_val, ok = QInputDialog.getDouble(
             self,
-            tr("desks.caisse.unified.btn_refund_caisse") if action == "REFUND_CAISSE" else tr("desks.caisse.unified.btn_to_avoir"),
+            "استرجاع / Avoir" if is_rtl() else "Remboursement / Avoir",
             tr("desks.caisse.unified.prompt_money_amount", max_amt=format_money_ltr(self._total_paid)),
             default_amt,
             0.01,
@@ -1621,13 +1583,26 @@ class BonUnifiedDetailDialog(QDialog):
         )
         if not ok or amt_val <= 0.0:
             return
+
+        choice = BonMoneyChoiceDialog(
+            order_number=self._ord_num,
+            amount=amt_val,
+            context_mode="SURPLUS" if surplus > 0.01 else "DELETE",
+            client_name=str(self._order_full.get("Client_Name") or ""),
+            parent=self,
+        )
+        if choice.exec() != QDialog.Accepted or choice.chosen_action not in ("REFUND_CAISSE", "CLIENT_AVOIR"):
+            return
+
         uid = authorized_uid or int(self.current_user.get("User_ID") or 1)
         try:
             self._bonds_mgr.record_bon_money_adjustment(
                 order_id=self.order_id,
                 user_id=uid,
-                action=action,
+                action=choice.chosen_action,
                 amount=Decimal(str(amt_val)).quantize(Decimal("0.01")),
+                payment_method=getattr(choice, "refund_method", "Cash") or "Cash",
+                reason=choice.reason_text or f"Ajustement manuel {self._ord_num}",
             )
             self.has_changes = True
             self._reload_bon_state()
