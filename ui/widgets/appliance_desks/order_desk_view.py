@@ -3030,14 +3030,15 @@ class OrderDeskWidget(QWidget):
         elif hasattr(self, "btn_bon_c") and self.btn_bon_c.isChecked():
             bond_type = "BON_C"
         if bond_type == "BON_VERSEMENT":
+            _cid = sdata.get("client_id")
             _cn = str(sdata.get("client_name") or "").strip().lower()
-            if any(tok in _cn for tok in ("comptoir", "passager", "عابر")):
+            if (not _cid) or (not _cn) or any(tok in _cn for tok in ("comptoir", "passager", "عابر")):
                 QMessageBox.warning(
                     self,
-                    "ممنوع للزبون العابر" if is_rtl() else "Interdit pour Client Comptoir",
-                    "لا يمكن إنشاء بون Versement للزبون العابر (Client Comptoir).\nيرجى اختيار زبون مسجّل أولاً."
+                    "زبون مسجّل إجباري" if is_rtl() else "Client identifié obligatoire",
+                    "لا يمكن إنشاء بون Versement بدون اختيار زبون حقيقي مسجّل (أو مع الزبون العابر Client Comptoir).\nيرجى اختيار زبون مسجّل أو إضافته أولاً."
                     if is_rtl()
-                    else "Impossible de créer un bon Versement pour le Client Comptoir.\nVeuillez sélectionner un client identifié.",
+                    else "Impossible de créer un bon Versement sans client identifié (ou avec Client Comptoir).\nVeuillez sélectionner ou ajouter un client d'abord.",
                 )
                 return
         self._submit_order(bond_type)
