@@ -319,6 +319,8 @@ def main() -> None:
     if args.rebuild:
         print(f"Rebuilding {args.brand} via pyinstaller.py...")
         subprocess.check_call([sys.executable, str(PROJECT_ROOT / "pyinstaller.py"), args.brand], cwd=str(PROJECT_ROOT))
+        if not args.dist_dir:
+            args.dist_dir = str(PROJECT_ROOT / "dist" / branding.get_exe_name(args.brand))
 
     db_obj = None
     if not args.no_db:
