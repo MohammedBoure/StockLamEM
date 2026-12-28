@@ -1039,7 +1039,7 @@ class MainWindow(QMainWindow):
             if (self.has_permission("tab_set_system") or self.has_permission("tab_config")) and hasattr(widget, 'tab_mcp'):
                 widget.tabs.addTab(widget.tab_mcp, get_duotone_icon("settings", 16), tr("settings.tabs.mcp").replace("&&", "&").replace("&", "&&"))
             if (self.has_permission("tab_set_system") or self.has_permission("tab_config")) and hasattr(widget, 'tab_updates'):
-                widget.tabs.addTab(widget.tab_updates, get_duotone_icon("refresh", 16), "🔄 تحديثات الشبكة" if is_rtl() else "🔄 Mises à jour LAN")
+                widget.tabs.addTab(widget.tab_updates, get_duotone_icon("refresh", 16), "تحديثات الشبكة" if is_rtl() else "Mises à jour LAN")
 
         # --- 5. Users ---
         elif page_id == 5:

@@ -593,7 +593,7 @@ class SettingsTab(QWidget):
         if hasattr(self, "tab_updates") and self.tab_updates is not None:
             idx_u = self.tabs.indexOf(self.tab_updates)
             if idx_u != -1:
-                self.tabs.setTabText(idx_u, "🔄 تحديثات الشبكة" if is_rtl() else "🔄 Mises à jour LAN")
+                self.tabs.setTabText(idx_u, "تحديثات الشبكة" if is_rtl() else "Mises à jour LAN")
 
     def retranslate_ui(self):
         direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
