@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QAbstractSpinBox,
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QDateEdit,
     QDialog,
@@ -317,6 +318,28 @@ class BonPaymentAddDialog(QDialog):
         dn_row.addLayout(notes_col, 2)
         root.addLayout(dn_row)
 
+        # Optional informational expected date (for Versement follow-up)
+        exp_row = QHBoxLayout()
+        exp_row.setSpacing(8)
+        self.chk_expected_date = QCheckBox(
+            "📅 التاريخ المتوقّع للدفعة/الاستلام (شكلي للتذكير فقط):"
+            if is_rtl()
+            else "📅 Date prévue approximative (à titre indicatif) :"
+        )
+        self.chk_expected_date.setStyleSheet("font-size: 12px; font-weight: 700; color: #0F766E;")
+        self.expected_date_edit = QDateEdit()
+        self.expected_date_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.expected_date_edit.setCalendarPopup(True)
+        self.expected_date_edit.setDisplayFormat("yyyy-MM-dd")
+        self.expected_date_edit.setDate(QDate.currentDate().addDays(7))
+        self.expected_date_edit.setFixedHeight(34)
+        self.expected_date_edit.setEnabled(False)
+        self.chk_expected_date.toggled.connect(self.expected_date_edit.setEnabled)
+        exp_row.addWidget(self.chk_expected_date)
+        exp_row.addWidget(self.expected_date_edit)
+        exp_row.addStretch()
+        root.addLayout(exp_row)
+
         self.lbl_error = QLabel("")
         self.lbl_error.setStyleSheet("font-size: 12px; font-weight: 600; color: #DC2626;")
         self.lbl_error.setVisible(False)
@@ -447,6 +470,10 @@ class BonPaymentAddDialog(QDialog):
         method = self._selected_payment_method()
         pay_date = self.date_edit.date().toString("yyyy-MM-dd")
         notes = self.txt_notes.text().strip()
+        if hasattr(self, "chk_expected_date") and self.chk_expected_date.isChecked():
+            exp_d = self.expected_date_edit.date().toString("yyyy-MM-dd")
+            tag = f"[تاريخ متوقّع: {exp_d}]" if is_rtl() else f"[Date prévue: {exp_d}]"
+            notes = f"{notes}  {tag}".strip() if notes else tag
         user_id = int(self.current_user.get("User_ID") or 1) if isinstance(self.current_user, dict) else 1
 
         try:
