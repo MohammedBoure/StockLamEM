@@ -1523,6 +1523,16 @@ class VersementDialog(QDialog):
         """)
         layout.addWidget(self.lbl_projected)
 
+        self.chk_print_receipt = QCheckBox(
+            "🖨️ طباعة وصل الفيرسمون تلقائياً بعد الحفظ"
+            if is_rtl()
+            else "🖨️ Imprimer le reçu de versement après validation"
+        )
+        self.chk_print_receipt.setChecked(True)
+        self.chk_print_receipt.setCursor(Qt.PointingHandCursor)
+        self.chk_print_receipt.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #334155;")
+        layout.addWidget(self.chk_print_receipt)
+
         layout.addStretch()
 
         # Action Buttons
@@ -1821,6 +1831,31 @@ class VersementDialog(QDialog):
                     "deposit_amount": float(amt),
                     "new_wallet_balance": cur_tot + float(amt),
                 }
+
+            if hasattr(self, "chk_print_receipt") and self.chk_print_receipt.isChecked():
+                try:
+                    from .versement_receipt_pdf import export_versement_receipt_pdf
+                    sel_oid = res.get("allocated_order_id")
+                    alloc_num = ""
+                    if sel_oid:
+                        bon = next((b for b in self._unpaid_bons if int(b.get("Order_ID") or 0) == int(sel_oid)), None)
+                        alloc_num = str((bon or {}).get("Order_Number") or f"#{sel_oid}")
+                    prev_bal = float(self._wallet_info.get("current_balance") or 0.0)
+                    new_bal = float(res.get("new_wallet_balance") or (prev_bal + float(amt)))
+                    export_versement_receipt_pdf(
+                        client_name=self.cbo_client.currentText(),
+                        client_id=int(cid),
+                        amount=float(amt),
+                        payment_method=pay_method,
+                        prev_balance=prev_bal,
+                        new_balance=new_bal,
+                        notes=notes,
+                        allocated_order_num=alloc_num,
+                        allocated_amount=float(res.get("allocated_amount") or 0.0),
+                        open_after=True,
+                    )
+                except Exception as pr_err:
+                    logger.warning(f"Versement receipt PDF failed: {pr_err}")
 
             self.result_data = res
             self.accept()
