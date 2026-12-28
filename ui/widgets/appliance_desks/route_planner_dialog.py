@@ -390,21 +390,8 @@ class RoutePlannerDialog(QDialog):
         except Exception:
             self._pending_be_slips = []
         if hasattr(self, "be_slips_banner"):
-            if self._pending_be_slips:
-                parts = []
-                for sl in self._pending_be_slips:
-                    urg = f"🚨 مستعجل ({int(sl.get('Driver_Fee_DA') or 0)} DA) — " if int(sl.get("Is_Urgent") or 0) else ""
-                    its = " ، ".join(f"{it.get('name')} ×{it.get('qty')}" for it in (sl.get("items") or []))
-                    parts.append(
-                        f"• {urg}{sl.get('Slip_Ref')}  |  {sl.get('Source_Short')}  |  "
-                        f"🛡️ {sl.get('Driver_Name') or '—'}  |  {its}"
-                    )
-                self.lbl_be_slips_banner.setText(
-                    f"📥 وصولات جلب سلعة منتظرة من المخزن ({len(self._pending_be_slips)}):\n" + "\n".join(parts)
-                )
-                self.be_slips_banner.setVisible(True)
-            else:
-                self.be_slips_banner.setVisible(False)
+            # Keep slips neatly inside their unified route card (avoid triple duplication)
+            self.be_slips_banner.setVisible(False)
         cap = float(self.cmb_cap.currentData() or DEFAULT_HARBIN_CAPACITY_PTS)
         max_drv = int(self.cmb_drivers.currentData() or DEFAULT_DRIVER_COUNT)
         enriched = self._filter_orders_by_period(self._enrich_paid_amounts())
@@ -465,12 +452,13 @@ class RoutePlannerDialog(QDialog):
         for idx, route in enumerate(routes, start=1):
             self.cards_lay.addWidget(self._build_route_card(idx, route))
 
-        # Show a vivid, unmistakable standalone card for EVERY pending BE slip
-        # (both 🚨 Urgent 400 DA runs AND normal slips — noting which route it rides with!)
+        # Show standalone card ONLY for slips NOT already merged inside a route card
+        # (prevents showing the exact same pickup slip 2-3 times on screen!)
         all_pending_slips = getattr(self, "_pending_be_slips", None) or []
         for sl in all_pending_slips:
             is_merged = int(sl.get("Slip_ID") or 0) in self._auto_attached_slip_ids
-            self.cards_lay.addWidget(self._build_be_slip_route_card(sl, merged_with_route=is_merged))
+            if not is_merged:
+                self.cards_lay.addWidget(self._build_be_slip_route_card(sl, merged_with_route=False))
 
         if not routes and not all_pending_slips:
             lbl_empty = QLabel(
