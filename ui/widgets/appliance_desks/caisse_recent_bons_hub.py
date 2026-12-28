@@ -58,6 +58,7 @@ BON_TYPE_SHORT_CODES: Dict[str, str] = {
     "BON_LIVRAISON": "PL",
     "BON_VERSEMENT": "V",
     "BON_CREDIT": "CR",
+    "BON_ENTREE": "BE",
 }
 
 BON_TYPE_THEME: Dict[str, Dict[str, str]] = {
@@ -100,6 +101,16 @@ BON_TYPE_THEME: Dict[str, Dict[str, str]] = {
         "pill_bc": "#FDE68A",
         "icon": "shield_admin",
         "title_key": "desks.caisse.recent_bons.card_bon_credit_title",
+    },
+    "BON_ENTREE": {
+        "accent": "#0369A1",
+        "bg": "#F0F9FF",
+        "border": "#7DD3FC",
+        "pill_bg": "#E0F2FE",
+        "pill_fg": "#0369A1",
+        "pill_bc": "#7DD3FC",
+        "icon": "procurement",
+        "title_key": "desks.caisse.recent_bons.card_bon_entree_title",
     },
 }
 
@@ -1798,14 +1809,21 @@ class CaisseRecentBonsHub(QWidget):
         if not bons and fallback_orders:
             bons = [dict(o) for o in fallback_orders]
 
-        # Include all 4 Bon types (PC / PL / V / CR)
+        # Include all 4 Bon types (PC / PL / V / CR) + read-only Bon d'Entrée traces (BE) from Achats & Entrées
         bons = [
             b for b in bons
             if str(b.get("Bond_Type") or "BON_C").upper() in BON_TYPE_ORDER
         ]
+        try:
+            from database.reception_trace import fetch_recent_reception_traces
+            entry_traces = fetch_recent_reception_traces(data_manager=self.data_manager, limit=30)
+            bons.extend(entry_traces)
+        except Exception as err:
+            logger.debug(f"Reception traces skipped in Caisse recent bons: {err}")
 
         self._all_bons = bons
-        self.bonsCountChanged.emit(len(bons))
+        sales_only_count = sum(1 for b in bons if not b.get("is_entry_trace"))
+        self.bonsCountChanged.emit(sales_only_count)
         self.refresh_caisse_status()
         self._update_type_cards()
         self._apply_filters()
@@ -2205,11 +2223,13 @@ class CaisseRecentBonsHub(QWidget):
             if q:
                 fields = [
                     b.get("Order_Number") or "",
+                    b.get("Supplier_BL_Ref") or "",
                     b.get("Invoice_No") or "",
                     b.get("Client_Name") or "",
                     b.get("Client_Phone") or "",
                     b.get("Delivery_Address") or "",
                     b.get("Delivery_Phone") or "",
+                    b.get("Items_Summary") or "",
                 ]
                 for ln in b.get("lines") or []:
                     fields.extend([ln.get("Product_Name") or "", ln.get("Brand_Mark") or "", ln.get("Barcode") or ""])
@@ -2242,18 +2262,26 @@ class CaisseRecentBonsHub(QWidget):
             self.table.insertRow(row_idx)
 
             # 0. Bon Number (modern monospace pill badge, keep Order_ID in item UserRole)
+            is_trace = bool(bon.get("is_entry_trace"))
             bon_num_str = str(bon.get("Order_Number") or "")
             it_no = QTableWidgetItem("")
             it_no.setData(Qt.UserRole, bon.get("Order_ID"))
             self.table.setItem(row_idx, 0, it_no)
-            no_lbl = QLabel(bon_num_str)
+            no_lbl = QLabel(f"📥 {bon_num_str}" if is_trace else bon_num_str)
             no_lbl.setAlignment(Qt.AlignCenter)
             no_lbl.setLayoutDirection(Qt.LeftToRight)
-            no_lbl.setStyleSheet(
-                "QLabel { background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
-                "border-radius:7px; padding:3px 9px; font-family:'Consolas','Segoe UI',monospace; "
-                "font-size:12.5px; font-weight:800; letter-spacing:0.4px; }"
-            )
+            if is_trace:
+                no_lbl.setStyleSheet(
+                    "QLabel { background:#E0F2FE; color:#0369A1; border:1.5px solid #7DD3FC; "
+                    "border-radius:7px; padding:3px 9px; font-family:'Consolas','Segoe UI',monospace; "
+                    "font-size:12px; font-weight:800; letter-spacing:0.3px; }"
+                )
+            else:
+                no_lbl.setStyleSheet(
+                    "QLabel { background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
+                    "border-radius:7px; padding:3px 9px; font-family:'Consolas','Segoe UI',monospace; "
+                    "font-size:12.5px; font-weight:800; letter-spacing:0.4px; }"
+                )
             no_wrap = QWidget()
             no_wrap.setStyleSheet("background: transparent;")
             no_lay = QHBoxLayout(no_wrap)
@@ -2262,20 +2290,80 @@ class CaisseRecentBonsHub(QWidget):
             no_lay.addWidget(no_lbl)
             self.table.setCellWidget(row_idx, 0, no_wrap)
 
-            # 1. Bon Type pill (PC / PL / V / CR)
+            # 1. Bon Type pill (PC / PL / V / CR / BE)
             b_type = str(bon.get("Bond_Type") or "BON_C").upper()
             b_short = BON_TYPE_SHORT_CODES.get(b_type, b_type)
             it_type = QTableWidgetItem(b_short)
             it_type.setData(Qt.UserRole + 1, b_type)
-            it_type.setToolTip(tr(BON_TYPE_THEME.get(b_type, {}).get("title_key", f"desks.caisse.bond_types.{b_type}")))
+            it_type.setToolTip(
+                ("بون دخول سلعة — تتبع فقط" if is_rtl() else "Bon d'Entrée — Trace (lecture seule)")
+                if is_trace
+                else tr(BON_TYPE_THEME.get(b_type, {}).get("title_key", f"desks.caisse.bond_types.{b_type}"))
+            )
             self.table.setItem(row_idx, 1, it_type)
 
             # 2. Date
             dt_str = str(bon.get("Order_Date") or "")[:16]
             it_dt = QTableWidgetItem(dt_str)
             it_dt.setTextAlignment(Qt.AlignCenter)
-            it_dt.setForeground(QColor("#475569"))
+            it_dt.setForeground(QColor("#0369A1" if is_trace else "#475569"))
             self.table.setItem(row_idx, 2, it_dt)
+
+            if is_trace:
+                # Strictly read-only trace row (no payment/credit/cash impact!)
+                it_pay_st = QTableWidgetItem("📥 Trace" if not is_rtl() else "📥 تتبع فقط")
+                it_pay_st.setData(Qt.UserRole + 1, "PAY_PAID")
+                it_pay_st.setFont(QFont("Segoe UI", 10, QFont.Bold))
+                self.table.setItem(row_idx, 3, it_pay_st)
+
+                sup_label = str(bon.get("Supplier_Name") or bon.get("Client_Name") or "")
+                it_cli = QTableWidgetItem(f"{sup_label}")
+                it_cli.setFont(QFont("Segoe UI", 10, QFont.Bold))
+                it_cli.setForeground(QColor("#0C4A6E"))
+                it_cli.setToolTip(f"{sup_label}\n{bon.get('Items_Summary') or ''}")
+                self.table.setItem(row_idx, 4, it_cli)
+
+                qty_in = int(bon.get("Total_Qty") or 0)
+                it_tot = QTableWidgetItem(f"+{qty_in} u." if not is_rtl() else f"+{qty_in} قطعة")
+                it_tot.setTextAlignment(Qt.AlignCenter)
+                it_tot.setFont(QFont("Segoe UI", 10, QFont.Bold))
+                it_tot.setForeground(QColor("#0369A1"))
+                self.table.setItem(row_idx, 5, it_tot)
+
+                it_paid = QTableWidgetItem("—")
+                it_paid.setTextAlignment(Qt.AlignCenter)
+                it_paid.setForeground(QColor("#94A3B8"))
+                self.table.setItem(row_idx, 6, it_paid)
+
+                it_rem = QTableWidgetItem("—")
+                it_rem.setTextAlignment(Qt.AlignCenter)
+                it_rem.setForeground(QColor("#94A3B8"))
+                self.table.setItem(row_idx, 7, it_rem)
+
+                st_txt = "📥 دخل للستوك" if is_rtl() else "📥 Entré stock"
+                it_st = QTableWidgetItem(st_txt)
+                it_st.setData(Qt.UserRole + 1, "STOCK_DELIVERED")
+                it_st.setFont(QFont("Segoe UI", 10, QFont.Bold))
+                self.table.setItem(row_idx, 8, it_st)
+
+                act_box = QWidget()
+                act_box.setStyleSheet("background: transparent;")
+                a_lay = QHBoxLayout(act_box)
+                a_lay.setContentsMargins(4, 0, 4, 0)
+                a_lay.setAlignment(Qt.AlignCenter)
+                btn_view_tr = QPushButton("👁 عرض" if is_rtl() else "👁 Détails")
+                btn_view_tr.setCursor(Qt.PointingHandCursor)
+                btn_view_tr.setFixedHeight(28)
+                btn_view_tr.setMinimumWidth(92)
+                btn_view_tr.setStyleSheet(
+                    "QPushButton { background:#E0F2FE; color:#0369A1; border:1.5px solid #38BDF8; "
+                    "border-radius:6px; padding:0 10px; font-size:11px; font-weight:800; }"
+                    "QPushButton:hover { background:#0284C7; color:#FFFFFF; }"
+                )
+                btn_view_tr.clicked.connect(lambda _=False, b=bon: self._open_entry_trace_dialog(b))
+                a_lay.addWidget(btn_view_tr)
+                self.table.setCellWidget(row_idx, 9, act_box)
+                continue
 
             tot = float(bon.get("Total_Amount_TTC") or 0.0)
             paid = float(
@@ -2439,7 +2527,11 @@ class CaisseRecentBonsHub(QWidget):
 
             self.table.setCellWidget(row_idx, 9, act_box)
 
-        shown_tot = sum(float(b.get("Total_Amount_TTC") or 0.0) for b in self._filtered_bons)
+        shown_tot = sum(
+            float(b.get("Total_Amount_TTC") or 0.0)
+            for b in self._filtered_bons
+            if not b.get("is_entry_trace")
+        )
         self.lbl_footer.setText(
             tr(
                 "desks.caisse.recent_bons.footer",
@@ -2477,7 +2569,19 @@ class CaisseRecentBonsHub(QWidget):
         if bon:
             self._open_unified_card_bon(bon, initial_tab=initial_tab)
 
+    def _open_entry_trace_dialog(self, bon: Dict[str, Any]) -> None:
+        from .reception_trace_dialog import ReceptionTraceDialog
+        dlg = ReceptionTraceDialog(
+            data_manager=self.data_manager,
+            parent=self,
+            single_bon=bon,
+        )
+        dlg.exec()
+
     def _open_unified_card_bon(self, bon: Dict[str, Any], initial_tab: int = 0) -> None:
+        if bon.get("is_entry_trace"):
+            self._open_entry_trace_dialog(bon)
+            return
         from ui.widgets.versement.bon_unified_detail_dialog import BonUnifiedDetailDialog
 
         oid = int(bon.get("Order_ID") or 0)
@@ -2601,6 +2705,9 @@ class CaisseRecentBonsHub(QWidget):
 
     def _open_bon_actions_menu(self, bon: Dict[str, Any], anchor_btn: QPushButton) -> None:
         """Opens a unified contextual menu listing all possible operations for the selected bon."""
+        if bon.get("is_entry_trace"):
+            self._open_entry_trace_dialog(bon)
+            return
         b_norm = self._normalize_bon_payload(bon)
         raw_st = str(b_norm.get("Status") or "").upper()
         rem = float(b_norm.get("Amount_Remaining_Credit") or 0.0)

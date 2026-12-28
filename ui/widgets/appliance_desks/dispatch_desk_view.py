@@ -384,6 +384,26 @@ class DispatchDeskWidget(QWidget):
         self.btn_today_exit_bons.clicked.connect(self._open_today_exit_bons)
         tools_row.addWidget(self.btn_today_exit_bons)
 
+        self.btn_entry_traces_dispatch = QPushButton(
+            "📥 دخول السلعة اليوم" if is_rtl() else "📥 Entrées (Trace)"
+        )
+        self.btn_entry_traces_dispatch.setObjectName("BtnDispatchEntryTraces")
+        self.btn_entry_traces_dispatch.setCursor(Qt.PointingHandCursor)
+        self.btn_entry_traces_dispatch.setFixedHeight(30)
+        self.btn_entry_traces_dispatch.setToolTip(
+            "عرض بونات دخول السلعة (Trace فقط — المسجلة في Achats & Entrées مع رقم الـ BL)"
+            if is_rtl()
+            else "Voir les Bons d'Entrée / BL enregistrés dans Achats & Entrées (lecture seule)"
+        )
+        self.btn_entry_traces_dispatch.setStyleSheet(
+            "QPushButton#BtnDispatchEntryTraces { background:#E0F2FE; color:#0369A1; "
+            "border:1.5px solid #38BDF8; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
+            "QPushButton#BtnDispatchEntryTraces:hover { background:#BAE6FD; border-color:#0284C7; }"
+        )
+        self.btn_entry_traces_dispatch.clicked.connect(self._open_entry_traces_dialog)
+        tools_row.addWidget(self.btn_entry_traces_dispatch)
+        self._refresh_entry_traces_badge()
+
         self.btn_target_pc = QPushButton()
         self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
         self.btn_target_pc.setCursor(Qt.PointingHandCursor)
@@ -2268,6 +2288,30 @@ class DispatchDeskWidget(QWidget):
         )
         dlg.exec()
         self._populate_bons_table()
+
+    def _refresh_entry_traces_badge(self) -> None:
+        if not hasattr(self, "btn_entry_traces_dispatch"):
+            return
+        try:
+            from database.reception_trace import count_today_receptions
+            cnt = count_today_receptions(data_manager=self.data_manager)
+            if is_rtl():
+                txt = f"📥 دخول اليوم ({cnt})" if cnt > 0 else "📥 دخول اليوم"
+            else:
+                txt = f"📥 Entrées ({cnt})" if cnt > 0 else "📥 Entrées (Trace)"
+            self.btn_entry_traces_dispatch.setText(txt)
+        except Exception:
+            pass
+
+    def _open_entry_traces_dialog(self) -> None:
+        from ui.widgets.appliance_desks.reception_trace_dialog import ReceptionTraceDialog
+        dlg = ReceptionTraceDialog(
+            data_manager=self.data_manager,
+            parent=self,
+            initial_today_only=True,
+        )
+        dlg.exec()
+        self._refresh_entry_traces_badge()
 
     def _open_today_exit_bons(self) -> None:
         from ui.widgets.appliance_desks.today_exit_bons_dialog import TodayExitBonsDialog
