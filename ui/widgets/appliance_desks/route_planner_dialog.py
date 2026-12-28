@@ -823,17 +823,16 @@ class RoutePlannerDialog(QDialog):
             it_pts.setFont(QFont("Segoe UI", 10, QFont.Bold))
             tbl.setItem(r_i, 8, it_pts)
 
+        tbl.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        tbl.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         tbl.resizeRowsToContents()
         total_rows_h = 0
         for r_i in range(len(orders)):
-            o = orders[r_i]
-            has_extra_line = bool(o.get("_is_grouped") or o.get("_is_topup"))
-            min_h = 56 if has_extra_line else 50
-            h_cur = max(min_h, tbl.rowHeight(r_i) + 4)
+            h_cur = max(38, tbl.rowHeight(r_i) + 2)
             tbl.setRowHeight(r_i, h_cur)
             total_rows_h += h_cur
-        hdr_h = tbl.horizontalHeader().height() or 36
-        tbl.setFixedHeight(min(460, hdr_h + total_rows_h + 6))
+        hdr_h = tbl.horizontalHeader().height() or 34
+        tbl.setFixedHeight(hdr_h + total_rows_h + 4)
 
         lay.addWidget(tbl)
 
