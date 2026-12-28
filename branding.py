@@ -5,6 +5,7 @@ from functools import lru_cache
 
 
 APP_VERSION = "1.10.0"
+APP_BUILD = 1
 DEFAULT_BRAND_KEY = "stocklam"
 BRAND_ENV_VAR = "STOCKLAM_BRAND"
 _BRAND_OVERRIDE = None
@@ -192,6 +193,10 @@ def get_branding():
 
 def get_app_name():
     return get_branding()["app_name"]
+
+
+def get_app_build():
+    return int(APP_BUILD)
 
 
 def get_login_window_title():

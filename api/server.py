@@ -96,6 +96,61 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
     def _is_authorized(self) -> bool:
         return is_request_authorized(self.headers)
 
+    def _is_update_authorized(self) -> bool:
+        from updater.config import get_update_token
+        return is_request_authorized(self.headers, token=get_update_token())
+
+    def _stream_file_with_range(self, file_path: str, download_name: str) -> None:
+        import os as _os
+        file_size = _os.path.getsize(file_path)
+        range_header = self.headers.get("Range")
+        start = 0
+        end = max(0, file_size - 1)
+        status = HTTPStatus.OK
+
+        if range_header and range_header.strip().lower().startswith("bytes=") and file_size > 0:
+            spec = range_header.strip()[6:].split(",", 1)[0].strip()
+            if "-" in spec:
+                s_part, e_part = spec.split("-", 1)
+                try:
+                    if s_part:
+                        start = max(0, int(s_part))
+                    if e_part:
+                        end = min(file_size - 1, int(e_part))
+                    if start >= file_size or start > end:
+                        self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                        self.send_header("Content-Range", f"bytes */{file_size}")
+                        self.end_headers()
+                        return
+                    status = HTTPStatus.PARTIAL_CONTENT
+                except ValueError:
+                    start, end, status = 0, max(0, file_size - 1), HTTPStatus.OK
+
+        length = (end - start + 1) if file_size > 0 else 0
+        self.send_response(status)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Disposition", f'attachment; filename="{download_name}"')
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        if status == HTTPStatus.PARTIAL_CONTENT:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+        self.end_headers()
+
+        remaining = length
+        chunk_size = 256 * 1024
+        with open(file_path, "rb") as f:
+            if start > 0:
+                f.seek(start)
+            while remaining > 0:
+                chunk = f.read(min(chunk_size, remaining))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    break
+                remaining -= len(chunk)
+
     def _read_body(self) -> Dict[str, Any]:
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0:
@@ -286,6 +341,57 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                         "dispatch_validate",
                     ],
                 })
+                return
+
+            # 0c. LAN Auto-Update Server endpoints (`/api/updates/*`, protected by UPDATE_API_TOKEN)
+            if path == "/api/updates/latest":
+                if not self._is_update_authorized():
+                    self._send_error(HTTPStatus.UNAUTHORIZED, "Clé API mise à jour invalide.")
+                    return
+                from database.update_manager import get_active_release, get_terminal_force_flag
+                from updater.config import get_update_storage_dir
+                db_obj = getattr(self.data_manager, "db", None)
+                brand = (query.get("brand", ["stocklam"])[0] or "stocklam").strip().lower()
+                terminal_code = (query.get("terminal_code", [""])[0] or "").strip()
+                storage_override = getattr(self.server, "update_storage_dir", None)
+                manifest = get_active_release(
+                    db=db_obj,
+                    brand_key=brand,
+                    storage_dir=storage_override or get_update_storage_dir(),
+                )
+                if not manifest:
+                    self._send_json(HTTPStatus.OK, {"success": True, "available": False, "release": None})
+                    return
+                dl_id = manifest.get("release_id") or manifest.get("version") or "latest"
+                force_flag = False
+                if terminal_code and db_obj is not None:
+                    force_flag = get_terminal_force_flag(db_obj, terminal_code)
+                out_manifest = dict(manifest)
+                out_manifest["download_path"] = f"/api/updates/download/{dl_id}"
+                out_manifest["force_update"] = bool(force_flag or manifest.get("is_mandatory"))
+                self._send_json(HTTPStatus.OK, {"success": True, "available": True, "release": out_manifest})
+                return
+
+            if path.startswith("/api/updates/download/"):
+                if not self._is_update_authorized():
+                    self._send_error(HTTPStatus.UNAUTHORIZED, "Clé API mise à jour invalide.")
+                    return
+                from pathlib import Path as _Path
+                from database.update_manager import get_release_by_id_or_version
+                from updater.config import get_update_storage_dir
+                ident = path.split("/api/updates/download/", 1)[1].strip("/")
+                storage_base = _Path(getattr(self.server, "update_storage_dir", None) or get_update_storage_dir()).resolve()
+                db_obj = getattr(self.data_manager, "db", None)
+                manifest = get_release_by_id_or_version(db_obj, ident, storage_dir=storage_base)
+                if not manifest or not manifest.get("zip_filename"):
+                    self._send_error(HTTPStatus.NOT_FOUND, "Archive de mise à jour introuvable.")
+                    return
+                safe_name = _Path(str(manifest["zip_filename"])).name
+                zip_path = (storage_base / safe_name).resolve()
+                if not str(zip_path).startswith(str(storage_base)) or not zip_path.is_file():
+                    self._send_error(HTTPStatus.NOT_FOUND, "Fichier ZIP de mise à jour manquant sur le serveur.")
+                    return
+                self._stream_file_with_range(str(zip_path), safe_name)
                 return
 
             # Vérification de sécurité pour tous les autres points d'accès
@@ -696,6 +802,67 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                 self.data_manager, parsed_tok[0], body or {}, token_version=parsed_tok[2]
             )
             self._send_json(status_code, resp)
+            return
+
+        # 0d. LAN Auto-Update client status report & admin push trigger (protected by UPDATE_API_TOKEN)
+        if path == "/api/updates/report":
+            if not self._is_update_authorized():
+                self._send_error(HTTPStatus.UNAUTHORIZED, "Clé API mise à jour invalide.")
+                return
+            try:
+                body = self._read_body()
+                from database.update_manager import report_terminal_status
+                db_obj = getattr(self.data_manager, "db", None)
+                if db_obj is None:
+                    self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Base de données indisponible.")
+                    return
+                ok = report_terminal_status(
+                    db_obj,
+                    terminal_code=str(body.get("terminal_code") or self.client_address[0]),
+                    terminal_name=str(body.get("terminal_name") or ""),
+                    brand_key=str(body.get("brand_key") or "stocklam"),
+                    ip_address=str(body.get("ip_address") or self.client_address[0]),
+                    current_version=str(body.get("current_version") or ""),
+                    current_build=int(body.get("current_build") or 0),
+                    update_status=str(body.get("update_status") or "UP_TO_DATE"),
+                    progress_pct=int(body.get("progress_pct") or 0),
+                    last_error=str(body.get("last_error") or ""),
+                    clear_force_flag=bool(body.get("clear_force_flag")),
+                )
+                self._send_json(HTTPStatus.OK, {"success": bool(ok)})
+            except Exception as exc:
+                self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+            return
+
+        if path == "/api/updates/trigger-push":
+            if not self._is_update_authorized():
+                self._send_error(HTTPStatus.UNAUTHORIZED, "Clé API mise à jour invalide.")
+                return
+            try:
+                body = self._read_body()
+                from database.update_manager import get_active_release, request_force_push_all
+                from api.discovery import broadcast_update_notification
+                from updater.config import get_env_config, get_update_storage_dir
+                db_obj = getattr(self.data_manager, "db", None)
+                brand = str(body.get("brand_key") or "stocklam").lower()
+                force = bool(body.get("force", True))
+                storage_override = getattr(self.server, "update_storage_dir", None)
+                manifest = get_active_release(db=db_obj, brand_key=brand, storage_dir=storage_override or get_update_storage_dir())
+                if not manifest:
+                    self._send_error(HTTPStatus.NOT_FOUND, "Aucune version active à diffuser.")
+                    return
+                flagged = request_force_push_all(db_obj, brand_key=brand) if (db_obj and force) else 0
+                cfg = get_env_config()
+                broadcast_update_notification(
+                    api_port=int(cfg.get("INVENTORY_MOBILE_API_PORT") or self.server.server_port),
+                    version=str(manifest.get("version") or ""),
+                    build_number=int(manifest.get("build_number") or 0),
+                    force=force,
+                    discovery_port=int(cfg.get("INVENTORY_MOBILE_DISCOVERY_PORT") or 8788),
+                )
+                self._send_json(HTTPStatus.OK, {"success": True, "flagged_terminals": flagged, "release": manifest})
+            except Exception as exc:
+                self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
             return
 
         if not self._is_authorized():
@@ -1472,6 +1639,7 @@ class StockLamApiServer(ReusableThreadingHTTPServer):
         order_session_bridge: Optional[Any] = None,
         device_name: Optional[str] = None,
         device_id: Optional[str] = None,
+        update_storage_dir: Optional[Any] = None,
     ):
         super().__init__(server_address, RequestHandlerClass)
         default_name, default_id = _device_identity()
@@ -1480,6 +1648,7 @@ class StockLamApiServer(ReusableThreadingHTTPServer):
         self.order_session_bridge = order_session_bridge
         self.device_name = device_name or default_name
         self.device_id = device_id or default_id
+        self.update_storage_dir = update_storage_dir
 
 
 def build_server(
@@ -1490,6 +1659,7 @@ def build_server(
     order_session_bridge: Optional[Any] = None,
     device_name: Optional[str] = None,
     device_id: Optional[str] = None,
+    update_storage_dir: Optional[Any] = None,
 ) -> StockLamApiServer:
     """Construit et configure une instance de serveur API StockLam."""
     return StockLamApiServer(
@@ -1500,4 +1670,5 @@ def build_server(
         order_session_bridge=order_session_bridge,
         device_name=device_name,
         device_id=device_id,
+        update_storage_dir=update_storage_dir,
     )

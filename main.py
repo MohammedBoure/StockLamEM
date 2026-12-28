@@ -29,6 +29,23 @@ except ValueError as e:
     print("Usage: python main.py [stocklam|modernstock]")
     sys.exit(2)
 
+# Parse optional --post-update-check <version> flag injected by updater/apply_update.ps1
+_cleaned_args = [sys.argv[0]]
+_i = 1
+while _i < len(sys.argv):
+    _arg = sys.argv[_i]
+    if _arg == "--post-update-check" and _i + 1 < len(sys.argv):
+        os.environ["STOCKLAM_POST_UPDATE_CHECK"] = sys.argv[_i + 1].strip()
+        _i += 2
+        continue
+    if _arg.startswith("--post-update-check="):
+        os.environ["STOCKLAM_POST_UPDATE_CHECK"] = _arg.split("=", 1)[1].strip()
+        _i += 1
+        continue
+    _cleaned_args.append(_arg)
+    _i += 1
+sys.argv[:] = _cleaned_args
+
 import pandas as pd
 
 from dotenv import dotenv_values
@@ -240,9 +257,11 @@ def start_inventory_mobile_api(data_manager, window):
         _mobile_api_server.order_session_bridge = _mobile_order_session_bridge
         return
 
+    from updater.config import get_env_config as _get_upd_env
+    _upd_cfg = _get_upd_env()
     host = os.getenv("INVENTORY_MOBILE_API_HOST", "0.0.0.0")
-    port = int(os.getenv("INVENTORY_MOBILE_API_PORT", "8787"))
-    discovery_port = int(os.getenv("INVENTORY_MOBILE_DISCOVERY_PORT", "8788"))
+    port = int(_upd_cfg.get("INVENTORY_MOBILE_API_PORT") or os.getenv("INVENTORY_MOBILE_API_PORT", "8787"))
+    discovery_port = int(_upd_cfg.get("INVENTORY_MOBILE_DISCOVERY_PORT") or os.getenv("INVENTORY_MOBILE_DISCOVERY_PORT", "8788"))
 
     try:
         _mobile_api_server = build_inventory_mobile_server(
@@ -272,12 +291,15 @@ def start_inventory_mobile_api(data_manager, window):
         return
 
     try:
+        _upd_ctrl = getattr(window, "update_controller", None)
+        _upd_cb = getattr(_upd_ctrl, "on_udp_notify_from_thread", None) if _upd_ctrl else None
         _mobile_discovery_server = build_inventory_discovery_server(
             host,
             discovery_port,
             port,
             device_name=_mobile_api_server.device_name,
             device_id=_mobile_api_server.device_id,
+            on_update_notify=_upd_cb,
         )
         _mobile_discovery_thread = threading.Thread(
             target=_mobile_discovery_server.serve_forever,

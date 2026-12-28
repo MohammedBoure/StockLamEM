@@ -4,7 +4,7 @@ import os
 import logging
 from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                                QStackedWidget, QLabel, QPushButton, QFrame, QButtonGroup,
-                               QTabWidget, QMessageBox, QApplication, QScrollArea)
+                               QTabWidget, QMessageBox, QApplication, QScrollArea, QProgressBar)
 from PySide6.QtCore import Qt, QSize, QFile, QTextStream, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QTimer
 from PySide6.QtGui import QPixmap, QIcon
 import qtawesome as qta
@@ -133,8 +133,17 @@ class MainWindow(QMainWindow):
 
         self._setup_sidebar()
 
+        self._right_container = QWidget()
+        self._right_layout = QVBoxLayout(self._right_container)
+        self._right_layout.setContentsMargins(0, 0, 0, 0)
+        self._right_layout.setSpacing(0)
+
+        self._setup_update_banner()
+        self._right_layout.addWidget(self.update_banner)
+
         self.content_area = QStackedWidget()
-        self.main_layout.addWidget(self.content_area)
+        self._right_layout.addWidget(self.content_area, 1)
+        self.main_layout.addWidget(self._right_container)
 
         # تهيئة الـ StackedWidget بعناصر فارغة
         self._init_placeholders()
@@ -184,6 +193,7 @@ class MainWindow(QMainWindow):
             self.auto_backup_thread.start()
 
         self._setup_backup_status_pill()
+        self._setup_client_updater()
 
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
@@ -201,6 +211,158 @@ class MainWindow(QMainWindow):
             self._load_page(14)
         except Exception as exc:
             logging.debug(f"Bureaux prewarm skipped: {exc}")
+
+    def _setup_update_banner(self):
+        """Sleek hidden-by-default banner shown only when a LAN update is downloading or ready."""
+        self.update_banner = QFrame()
+        self.update_banner.setObjectName("LanUpdateBanner")
+        self.update_banner.setVisible(False)
+        self.update_banner.setStyleSheet(
+            "QFrame#LanUpdateBanner { background:#0F766E; border-bottom:2px solid #064E3B; }"
+            "QLabel { color:#FFFFFF; font-size:12.5px; font-weight:800; border:none; background:transparent; }"
+        )
+        bl = QHBoxLayout(self.update_banner)
+        bl.setContentsMargins(14, 6, 14, 6)
+        bl.setSpacing(10)
+
+        self.lbl_update_banner = QLabel("")
+        bl.addWidget(self.lbl_update_banner, 1)
+
+        self.pb_update_banner = QProgressBar()
+        self.pb_update_banner.setRange(0, 100)
+        self.pb_update_banner.setFixedSize(160, 14)
+        self.pb_update_banner.setTextVisible(False)
+        self.pb_update_banner.setVisible(False)
+        bl.addWidget(self.pb_update_banner)
+
+        self.btn_update_apply_now = QPushButton("🔄 تحديث وإعادة تشغيل الآن")
+        self.btn_update_apply_now.setCursor(Qt.PointingHandCursor)
+        self.btn_update_apply_now.setFixedHeight(28)
+        self.btn_update_apply_now.setVisible(False)
+        self.btn_update_apply_now.setStyleSheet(
+            "QPushButton { background:#FFFFFF; color:#0F766E; border:none; border-radius:6px; padding:0 12px; font-weight:900; }"
+            "QPushButton:hover { background:#CCFBF1; }"
+        )
+        self.btn_update_apply_now.clicked.connect(self._on_apply_update_clicked)
+        bl.addWidget(self.btn_update_apply_now)
+
+        self.btn_update_later = QPushButton("لاحقاً")
+        self.btn_update_later.setCursor(Qt.PointingHandCursor)
+        self.btn_update_later.setFixedHeight(28)
+        self.btn_update_later.setStyleSheet(
+            "QPushButton { background:transparent; color:#FFFFFF; border:1px solid #99F6E4; border-radius:6px; padding:0 10px; font-weight:700; }"
+            "QPushButton:hover { background:rgba(255,255,255,0.15); }"
+        )
+        self.btn_update_later.clicked.connect(self._on_update_later_clicked)
+        bl.addWidget(self.btn_update_later)
+
+        self._force_countdown_sec = 0
+        self._force_postponed_once = False
+        self._force_countdown_timer = QTimer(self)
+        self._force_countdown_timer.setInterval(1000)
+        self._force_countdown_timer.timeout.connect(self._tick_force_update_countdown)
+
+    def _setup_client_updater(self):
+        self.update_controller = None
+        if not self.data_manager or self.connection_error:
+            return
+        try:
+            from updater.client_updater import ClientUpdateController
+            self.update_controller = ClientUpdateController(self.data_manager, parent=self)
+            self.update_controller.status_changed.connect(self._on_updater_status)
+            self.update_controller.update_ready.connect(self._on_updater_ready)
+            self.update_controller.update_failed.connect(self._on_updater_failed)
+            self.update_controller.start()
+        except Exception as exc:
+            logging.warning(f"ClientUpdateController skipped: {exc}")
+
+    def _on_updater_status(self, state: str, pct: int, message: str):
+        if state == "DOWNLOADING":
+            self.lbl_update_banner.setText(f"⬇️ {message}")
+            self.pb_update_banner.setValue(int(pct))
+            self.pb_update_banner.setVisible(True)
+            self.btn_update_apply_now.setVisible(False)
+            self.update_banner.setVisible(True)
+        elif state in ("UP_TO_DATE", "IDLE"):
+            if not self.btn_update_apply_now.isVisible():
+                self.update_banner.setVisible(False)
+        # Keep Settings -> Updates tab label synced if loaded
+        st_page = self.loaded_pages.get(4)
+        if st_page is not None and hasattr(st_page, "tab_updates") and hasattr(st_page.tab_updates, "lbl_client_status"):
+            st_page.tab_updates.lbl_client_status.setText(message)
+
+    def _on_updater_ready(self, manifest: dict, _extracted_dir: str):
+        ver = str(manifest.get("version") or "")
+        is_forced = bool(manifest.get("force_update") or manifest.get("is_mandatory"))
+        self.pb_update_banner.setVisible(False)
+        self.btn_update_apply_now.setVisible(True)
+        self.update_banner.setVisible(True)
+        if is_forced:
+            self.update_banner.setStyleSheet(
+                "QFrame#LanUpdateBanner { background:#B91C1C; border-bottom:2px solid #7F1D1D; }"
+                "QLabel { color:#FFFFFF; font-size:12.5px; font-weight:800; border:none; background:transparent; }"
+            )
+            self._force_countdown_sec = 60
+            self.btn_update_later.setVisible(not self._force_postponed_once)
+            self.btn_update_later.setText("تأجيل 60ث (مرة واحدة)")
+            self.lbl_update_banner.setText(f"🚀 تحديث إجباري {ver} جاهز — إعادة التشغيل خلال {self._force_countdown_sec} ثانية")
+            self._force_countdown_timer.start()
+        else:
+            self.btn_update_later.setVisible(True)
+            self.btn_update_later.setText("لاحقاً")
+            self.lbl_update_banner.setText(f"✅ الإصدار الجديد {ver} جاهز بعد التحقق — اضغط للتحديث بعد إنهاء عملك")
+
+    def _tick_force_update_countdown(self):
+        self._force_countdown_sec -= 1
+        if self._force_countdown_sec <= 0:
+            self._force_countdown_timer.stop()
+            self._on_apply_update_clicked(skip_confirm=True)
+            return
+        self.lbl_update_banner.setText(
+            f"🚀 تحديث إجباري جاهز — إعادة التشغيل التلقائية خلال {self._force_countdown_sec} ثانية"
+        )
+
+    def _on_update_later_clicked(self):
+        if self._force_countdown_timer.isActive():
+            if not self._force_postponed_once:
+                self._force_postponed_once = True
+                self._force_countdown_sec = 60
+                self.btn_update_later.setVisible(False)
+                self.lbl_update_banner.setText("⏳ تم تأجيل التحديث 60 ثانية (آخر مهلة)...")
+            return
+        self.update_banner.setVisible(False)
+
+    def _on_updater_failed(self, err: str):
+        self.pb_update_banner.setVisible(False)
+        if not self.btn_update_apply_now.isVisible():
+            self.update_banner.setVisible(False)
+        logging.warning(f"LAN update notice: {err}")
+
+    def _on_apply_update_clicked(self, skip_confirm: bool = False):
+        if not getattr(self, "update_controller", None):
+            return
+        self._force_countdown_timer.stop()
+        if not skip_confirm:
+            reply = QMessageBox.question(
+                self,
+                "تأكيد التحديث",
+                "سيتم إغلاق البرنامج الآن، استبدال الملف التنفيذي ومجلد _internal بالكامل، ثم إعادة التشغيل تلقائياً.\n"
+                "(ملف .env وجميع بياناتك محفوظة ولن تُلمس.)\n\nهل تريد المتابعة؟",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes,
+            )
+            if reply != QMessageBox.Yes:
+                return
+        ok, msg = self.update_controller.apply_ready_update()
+        if not ok:
+            QMessageBox.warning(self, "تحديث", msg)
+            return
+        # Stop background workers and quit cleanly so the external updater can swap files immediately
+        if self.auto_backup_thread and self.auto_backup_thread.isRunning():
+            self.auto_backup_thread.stop()
+        self.update_controller.stop()
+        self._skip_close_confirm = True
+        QApplication.quit()
 
     def _setup_backup_status_pill(self):
         """Compact always-visible backup health indicator in the bottom status bar."""
@@ -677,6 +839,13 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         """تأكيد الخروج وإيقاف المهام الخلفية قبل إغلاق التطبيق."""
+        if getattr(self, "_skip_close_confirm", False):
+            if self.auto_backup_thread and self.auto_backup_thread.isRunning():
+                self.auto_backup_thread.stop()
+            if getattr(self, "update_controller", None):
+                self.update_controller.stop()
+            event.accept()
+            return
         # إظهار رسالة تأكيد باللغة الفرنسية (لتطابق باقي النظام)
         reply = QMessageBox.question(
             self,
@@ -692,6 +861,8 @@ class MainWindow(QMainWindow):
             if self.auto_backup_thread and self.auto_backup_thread.isRunning():
                 logging.info("Stopping auto-backup thread...")
                 self.auto_backup_thread.stop()
+            if getattr(self, "update_controller", None):
+                self.update_controller.stop()
 
             # قبول حدث الإغلاق (يتم إغلاق البرنامج)
             event.accept()
@@ -867,6 +1038,8 @@ class MainWindow(QMainWindow):
                 widget.tabs.addTab(widget.tab_pdf_config, get_duotone_icon("pdf_doc", 16), tr("settings.tabs.pdf_config"))
             if (self.has_permission("tab_set_system") or self.has_permission("tab_config")) and hasattr(widget, 'tab_mcp'):
                 widget.tabs.addTab(widget.tab_mcp, get_duotone_icon("settings", 16), tr("settings.tabs.mcp").replace("&&", "&").replace("&", "&&"))
+            if (self.has_permission("tab_set_system") or self.has_permission("tab_config")) and hasattr(widget, 'tab_updates'):
+                widget.tabs.addTab(widget.tab_updates, get_duotone_icon("refresh", 16), "🔄 تحديثات الشبكة" if is_rtl() else "🔄 Mises à jour LAN")
 
         # --- 5. Users ---
         elif page_id == 5:
