@@ -5147,6 +5147,16 @@ class CashierDeskWidget(QWidget):
             self._target_bond_type = "BON_C"
 
         if b_type == "BON_VERSEMENT":
+            _cli_name_low = str(order_snapshot.get("Client_Name") or "").strip().lower()
+            if any(tok in _cli_name_low for tok in ("comptoir", "passager", "عابر")):
+                QMessageBox.warning(
+                    self,
+                    "ممنوع للزبون العابر" if is_rtl() else "Interdit pour Client Comptoir",
+                    "لا يمكن تحويل أو تسوية بون «الزبون العابر» (Client Comptoir) كـ Versement!\nيجب تغيير الزبون إلى زبون حقيقي مسجّل أولاً أو الدفع الكامل (PC)."
+                    if is_rtl()
+                    else "Impossible de valider un bon Client Comptoir en Versement !\nVeuillez identifier le client ou encaisser la totalité en Paiement complet (PC).",
+                )
+                return
             if cash_val + w_ded <= 0:
                 QMessageBox.warning(
                     self,
