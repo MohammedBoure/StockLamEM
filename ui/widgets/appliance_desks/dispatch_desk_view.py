@@ -13,7 +13,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QKeySequence, QShortcut
+from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -28,6 +28,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSizePolicy,
+    QStyle,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -448,6 +450,33 @@ class DispatchDeskWidget(QWidget):
 
         # 2. Bons Table (Pending & Completed)
         self.table = QTableWidget(0, 10)
+        class _DispatchRowBgDelegate(QStyledItemDelegate):
+            """Ensures custom row colors (BE green/red/blue/amber) ALWAYS show through QSS."""
+            def paint(self, painter: QPainter, option, index) -> None:
+                bg_val = index.data(Qt.BackgroundRole)
+                bg_c = bg_val.color() if hasattr(bg_val, "color") else (bg_val if isinstance(bg_val, QColor) else None)
+                if bg_c is None or not bg_c.isValid():
+                    super().paint(painter, option, index)
+                    return
+                fg_val = index.data(Qt.ForegroundRole)
+                fg_c = fg_val.color() if hasattr(fg_val, "color") else (fg_val if isinstance(fg_val, QColor) else QColor("#0F172A"))
+                painter.save()
+                r = option.rect
+                painter.fillRect(r, bg_c)
+                painter.setPen(QPen(QColor("#CBD5E1"), 1))
+                painter.drawLine(r.left(), r.bottom(), r.right(), r.bottom())
+                if option.state & QStyle.State_Selected:
+                    painter.setPen(QPen(QColor("#0F766E"), 2))
+                    painter.drawLine(r.left(), r.top() + 1, r.right(), r.top() + 1)
+                    painter.drawLine(r.left(), r.bottom() - 1, r.right(), r.bottom() - 1)
+                f_val = index.data(Qt.FontRole)
+                painter.setFont(f_val if isinstance(f_val, QFont) else option.font)
+                painter.setPen(fg_c)
+                al_val = index.data(Qt.TextAlignmentRole)
+                al = int(al_val) if al_val else int(Qt.AlignVCenter | Qt.AlignCenter)
+                painter.drawText(r.adjusted(6, 2, -6, -2), al, str(index.data(Qt.DisplayRole) or ""))
+                painter.restore()
+        self.table.setItemDelegate(_DispatchRowBgDelegate(self.table))
         self.table.setHorizontalHeaderLabels([
             "N° Bon",
             "Type",
@@ -1130,15 +1159,15 @@ class DispatchDeskWidget(QWidget):
             if be_status == "CONFIRMED":
                 done_t = str(slip.get("Updated_At") or slip.get("Created_At") or "")[11:16]
                 bl_ref_s = str(slip.get("Warehouse_BL_Ref") or "").strip()
-                row_bg_hex, row_border_hex = "#DCFCE7", "#059669"
+                row_bg_hex, row_border_hex = "#86EFAC", "#059669"
                 fg_main = QColor("#065F46")
-                status_txt = f"✅ دخل للمخزن {done_t}" + (f" ({bl_ref_s})" if bl_ref_s else "")
+                status_txt = f"🟢 دخل للمخزن {done_t}" + (f" ({bl_ref_s})" if bl_ref_s else "")
                 status_fg = QColor("#065F46")
             elif be_status == "CANCELLED":
-                row_bg_hex, row_border_hex = "#F1F5F9", "#94A3B8"
-                fg_main = QColor("#64748B")
+                row_bg_hex, row_border_hex = "#E2E8F0", "#94A3B8"
+                fg_main = QColor("#475569")
                 status_txt = "⛔ ملغى"
-                status_fg = QColor("#64748B")
+                status_fg = QColor("#475569")
             elif stage == "ON_THE_WAY":
                 row_bg_hex, row_border_hex = "#BAE6FD", "#0284C7"
                 fg_main = QColor("#0C4A6E")
@@ -1152,13 +1181,13 @@ class DispatchDeskWidget(QWidget):
             elif is_urg:
                 row_bg_hex, row_border_hex = "#FECACA", "#DC2626"
                 fg_main = QColor("#7F1D1D")
-                status_txt = "⏳ ينتظر قبول سائق معتمد"
-                status_fg = QColor("#991B1B")
+                status_txt = "🚨 ينتظر قبول سائق معتمد"
+                status_fg = QColor("#7F1D1D")
             else:
-                row_bg_hex, row_border_hex = "#BBF7D0", "#059669"
-                fg_main = QColor("#064E3B")
-                status_txt = "⏳ ينتظر قبول سائق معتمد"
-                status_fg = QColor("#92400E")
+                row_bg_hex, row_border_hex = "#FEE2E2", "#EF4444"
+                fg_main = QColor("#991B1B")
+                status_txt = "🔴 ينتظر قبول سائق معتمد"
+                status_fg = QColor("#991B1B")
 
             row_bg = QColor(row_bg_hex)
             sref = str(slip.get("Slip_Ref") or "")
