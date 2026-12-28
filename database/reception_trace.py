@@ -127,11 +127,11 @@ def fetch_recent_reception_traces(
                 COALESCE(rl.Status, '') AS Status,
                 COALESCE(rl.Received_By, '') AS Received_By,
                 COALESCE(rl.Variance_Notes, '') AS Variance_Notes,
-                COALESCE(SUM(rd.Qty_Received), 0) AS Total_Qty,
-                COUNT(rd.Detail_ID) AS Line_Count
+                COALESCE(SUM(ib.Quantity_Initial), 0) AS Total_Qty,
+                COUNT(ib.Batch_ID) AS Line_Count
             FROM reception_log rl
             LEFT JOIN suppliers s ON s.Supplier_ID = rl.Supplier_ID
-            LEFT JOIN reception_details rd ON rd.BR_ID = rl.BR_ID
+            LEFT JOIN inventory_batches ib ON ib.BR_ID = rl.BR_ID
             {where_sql}
             GROUP BY
                 rl.BR_ID, rl.PO_ID, rl.Supplier_BL_Ref, rl.Supplier_Invoice_Ref,
@@ -151,17 +151,17 @@ def fetch_recent_reception_traces(
             cur.execute(
                 f"""
                 SELECT
-                    rd.BR_ID,
-                    rd.Product_ID,
-                    COALESCE(p.Product_Name, CONCAT('Produit #', rd.Product_ID)) AS Product_Name,
-                    COALESCE(p.Manuf_Cat_No, p.Barcode, '') AS Reference,
-                    COALESCE(rd.Qty_Received, 0) AS Qty_Received,
-                    COALESCE(rd.Unit_Price_Received, 0) AS Unit_Price_Received,
-                    COALESCE(rd.Line_Note, '') AS Line_Note
-                FROM reception_details rd
-                LEFT JOIN products_master p ON p.Product_ID = rd.Product_ID
-                WHERE rd.BR_ID IN ({ph})
-                ORDER BY rd.Detail_ID ASC
+                    ib.BR_ID,
+                    ib.Product_ID,
+                    COALESCE(p.Product_Name, CONCAT('Produit #', ib.Product_ID)) AS Product_Name,
+                    COALESCE(NULLIF(TRIM(ib.Ref_Code), ''), p.Manuf_Cat_No, p.Barcode, '') AS Reference,
+                    COALESCE(ib.Quantity_Initial, 0) AS Qty_Received,
+                    COALESCE(ib.Unit_Price_Received, 0) AS Unit_Price_Received,
+                    COALESCE(NULLIF(TRIM(ib.Reception_Note), ''), ib.Batch_Observation, '') AS Line_Note
+                FROM inventory_batches ib
+                LEFT JOIN products_master p ON p.Product_ID = ib.Product_ID
+                WHERE ib.BR_ID IN ({ph})
+                ORDER BY ib.Batch_ID ASC
                 """,
                 tuple(br_ids),
             )
