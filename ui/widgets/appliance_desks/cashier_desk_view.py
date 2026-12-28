@@ -265,25 +265,29 @@ class AdminAuthModal(QDialog):
             self._header_title_override or tr("desks.caisse.admin_auth.header_title")
         )
         is_non_financial = self._amount_label_override == "العملية" and float(self._requested_amount or 0.0) == 0.0
-        self.lbl_info_client_cap.setText("العملية :" if is_non_financial else tr("desks.caisse.admin_auth.lbl_client"))
-        self.lbl_info_client_val.setText(f"<b>{self._client_name}</b>")
+        self.lbl_info_client_cap.setText("العملية :" if is_non_financial or "إغلاق" in str(self._client_name) else tr("desks.caisse.admin_auth.lbl_client"))
+        self.lbl_info_client_val.setText(f"<b style='font-size:13.5px; color:#0F172A;'>{self._client_name}</b>")
         self.lbl_info_credit_cap.setVisible(not is_non_financial)
         self.lbl_info_credit_val.setVisible(not is_non_financial)
         self.lbl_info_credit_cap.setText(
             self._amount_label_override or tr("desks.caisse.admin_auth.lbl_credit_requested")
         )
-        amt_txt = tr("desks.caisse.admin_auth.amount_da", amount=format_money(self._requested_amount))
-        self.lbl_info_credit_val.setText(f"<b style='color:#DC2626;'>{amt_txt}</b>")
+        amt_txt = f"{format_money(self._requested_amount)} DA"
+        self.lbl_info_credit_val.setText(
+            f"<bdi dir='ltr' style='direction:ltr; unicode-bidi:isolate; color:#DC2626; font-size:16px; font-weight:900; font-family:Consolas,Segoe UI,monospace;'>\u2066{amt_txt}\u2069</bdi>"
+        )
         show_limit = self._show_credit_limit and not is_non_financial
         self.lbl_info_limit_cap.setVisible(show_limit)
         self.lbl_info_limit_val.setVisible(show_limit)
         self.lbl_info_limit_cap.setText(tr("desks.caisse.admin_auth.lbl_encours_limit"))
         self.lbl_info_limit_val.setText(
-            tr(
+            f"<bdi dir='ltr' style='direction:ltr; unicode-bidi:isolate; font-size:13px; font-weight:800; color:#0F172A;'>"
+            + tr(
                 "desks.caisse.admin_auth.encours_limit_val",
-                prior=format_money(self._prior_debt),
-                limit=format_money(self._credit_limit),
+                prior=f"\u2066{format_money(self._prior_debt)}\u2069",
+                limit=f"\u2066{format_money(self._credit_limit)}\u2069",
             )
+            + "</bdi>"
         )
         self.lbl_admin_user.setText(tr("desks.caisse.admin_auth.lbl_admin_user"))
         self.lbl_admin_pin.setText(tr("desks.caisse.admin_auth.lbl_admin_pin"))
