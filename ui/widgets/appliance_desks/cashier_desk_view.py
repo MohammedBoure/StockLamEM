@@ -1628,16 +1628,25 @@ class VersementDialog(QDialog):
         self.btn_confirm.setEnabled(True)
 
         target_idx = 0
-        for idx, c in enumerate(clients):
+        added_idx = 0
+        for c in clients:
             cid = c.get("Client_ID") or c.get("id")
             if cid is None:
                 continue
-            name = c.get("Client_Name") or f"Client #{cid}"
+            name = str(c.get("Client_Name") or f"Client #{cid}")
+            _nlow = name.strip().lower()
+            if any(tok in _nlow for tok in ("comptoir", "passager", "عابر")):
+                continue
             phone = c.get("Phone") or c.get("Phone_Number") or ""
             disp = f"{name} (ID: {cid})" + (f" - {phone}" if phone else "")
             self.cbo_client.addItem(disp, int(cid))
             if self.default_client_id and int(cid) == int(self.default_client_id):
-                target_idx = idx
+                target_idx = added_idx
+            added_idx += 1
+
+        if added_idx == 0:
+            self.lbl_no_client_warn.setVisible(True)
+            self.btn_confirm.setEnabled(False)
 
         completer = QCompleter(self.cbo_client.model(), self.cbo_client)
         completer.setFilterMode(Qt.MatchContains)
@@ -1767,6 +1776,17 @@ class VersementDialog(QDialog):
                 self,
                 tr("desks.caisse.versement_dialog.msg_client_req_title"),
                 tr("desks.caisse.versement_dialog.msg_client_req_body"),
+            )
+            return
+
+        _sel_txt = str(self.cbo_client.currentText() or "").strip().lower()
+        if any(tok in _sel_txt for tok in ("comptoir", "passager", "عابر")):
+            QMessageBox.warning(
+                self,
+                "ممنوع للزبون العابر" if is_rtl() else "Interdit pour Client Comptoir",
+                "لا يمكن تسجيل فيرسمون أو رصيد Portefeuille للزبون العابر (Client Comptoir).\nيرجى اختيار زبون مسجّل أو إضافة زبون جديد."
+                if is_rtl()
+                else "Impossible d'enregistrer un Versement ou un solde Portefeuille pour le Client Comptoir.\nVeuillez sélectionner ou ajouter un client identifié.",
             )
             return
 
