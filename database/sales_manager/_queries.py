@@ -1,15 +1,9 @@
 # database/sales_manager/_queries.py
 
 import logging
-import uuid
-from datetime import datetime
-from decimal import Decimal
-from typing import Any, Dict, List, Optional
 
 import mysql.connector
 
-from ..pos_feature_manager import PAYMENT_METHODS, POSFeatureManager, money
-from ..system_logger import active_user_id, log_methods
 from ui.formatting import format_money
 
 

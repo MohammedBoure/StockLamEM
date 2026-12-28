@@ -28,12 +28,8 @@ if str(ROOT_DIR) not in sys.path:
 
 from api import (
     DISCOVERY_PORT,
-    DISCOVERY_REQUEST,
     FIXED_API_TOKEN,
-    InventoryDiscoveryServer,
-    ReusableThreadingHTTPServer,
     StockLamApiHandler,
-    StockLamApiServer,
     build_discovery_server,
     build_server,
 )

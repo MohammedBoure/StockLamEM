@@ -39,10 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from database.warehouse_slip_manager import (
-    confirm_slip_entry_to_stock,
-    list_catalog_products,
-    list_slips,
-    update_slip_status,
+    confirm_slip_entry_to_stock, list_catalog_products, list_slips,
 )
 
 

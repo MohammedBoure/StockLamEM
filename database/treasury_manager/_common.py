@@ -3,9 +3,8 @@
 from datetime import date, datetime
 from decimal import Decimal
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
-from ..document_code_generator import next_sequential_code
 
 logger = logging.getLogger("StockLam.Backend.Treasury")
 

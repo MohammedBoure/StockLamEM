@@ -58,18 +58,8 @@ from database.installment_manager import (
 )
 from ui.formatting import format_money
 from ui.theme_tokens import (
-    BRAND_TEAL,
-    BRAND_TEAL_ALT,
-    BRAND_TEAL_TINT,
-    CLEAN_TABLE_QSS,
-    COMBO_QSS,
-    FILTER_CHIP_QSS,
-    INPUT_QSS,
-    PRIMARY_CTA_QSS,
-    SLATE_OUTLINE_QSS,
-    TEXT_MUTED,
-    TEXT_PRIMARY,
-    fit_dialog_to_screen,
+    BRAND_TEAL_ALT, BRAND_TEAL_TINT, CLEAN_TABLE_QSS, COMBO_QSS, FILTER_CHIP_QSS, INPUT_QSS,
+    PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, TEXT_MUTED, fit_dialog_to_screen,
 )
 from ui.widgets.appliance_desks.facilite_pdf_export import (
     export_ccp_autorisation_pdf,

@@ -1,35 +1,11 @@
 # ui/widgets/master_data/dialogs/_base.py
 
-import logging
-from PySide6.QtCore import QDate, QEvent, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
-    QDateEdit,
-    QDialog,
-    QDialogButtonBox,
-    QDoubleSpinBox,
-    QFormLayout,
-    QFrame,
-    QGridLayout,
-    QGroupBox,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QMessageBox,
-    QPushButton,
-    QScrollArea,
-    QSpinBox,
-    QTabWidget,
-    QVBoxLayout,
-    QWidget,
+    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QGroupBox, QLabel, QScrollArea,
+    QVBoxLayout, QWidget,
 )
-from database.client_manager import generate_unique_client_code
-from database.product_manager import generate_random_barcode_candidate
-from i18n import get_translator, is_rtl, tr
-from ui.formatting import format_money
-from ui.icons import get_duotone_icon
+from i18n import is_rtl, tr
 
 
 class BaseDialog(QDialog):

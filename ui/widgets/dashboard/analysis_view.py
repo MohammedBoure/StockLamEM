@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtGui import QColor, QFont, QPainter
-from PySide6.QtCharts import QChart, QChartView, QPieSeries, QPieSlice
+from PySide6.QtCharts import QChart, QChartView, QPieSeries
 
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money, format_quantity

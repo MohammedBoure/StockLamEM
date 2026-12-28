@@ -18,12 +18,6 @@ def _strip_bidi_isolates(text: str) -> str:
     return text
 
 
-def wrap_ltr(text) -> str:
-    """Wrap numeric/code text in Unicode LTR isolates so RTL BiDi never reorders spaces or signs."""
-    s = _strip_bidi_isolates("" if text is None else str(text))
-    return f"\u2066{s}\u2069"
-
-
 def _to_decimal(value):
     if value is None:
         return Decimal("0")

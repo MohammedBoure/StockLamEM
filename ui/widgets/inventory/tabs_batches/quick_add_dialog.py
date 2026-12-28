@@ -1,13 +1,12 @@
 from datetime import datetime
-import logging
 import qtawesome as qta
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QDateEdit,
-    QPushButton, QFrame, QDoubleSpinBox, QCompleter, QCheckBox, QMessageBox, QLineEdit,
-    QGridLayout, QGroupBox, QInputDialog, QScrollArea, QWidget, QSizePolicy
+    QApplication, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QDateEdit, QPushButton,
+    QFrame, QCompleter, QCheckBox, QMessageBox, QGridLayout, QGroupBox, QScrollArea, QWidget,
+    QSizePolicy,
 )
-from PySide6.QtCore import Qt, QDate, QLocale
-from PySide6.QtGui import QFont, QPixmap, QPainter, QBrush, QPen, QColor, QIcon
+from PySide6.QtCore import Qt, QDate
+from PySide6.QtGui import QFont
 
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
@@ -16,8 +15,8 @@ from ui.widgets.procurement.reception_dialog.auto_select_widgets import (
 )
 from ui.widgets.inventory.location_tree_combo import LocationTreeComboBox
 from ui.theme_tokens import (
-    BRAND_TEAL, TEXT_MUTED, STATUS_DANGER, STATUS_SUCCESS,
-    PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, scoped_dialog_qss, set_enabled_with_reason,
+    BRAND_TEAL, STATUS_DANGER, STATUS_SUCCESS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS,
+    scoped_dialog_qss,
 )
 
 class QuickAddDialog(QDialog):

@@ -16,32 +16,10 @@ from typing import Any, Callable, Dict, List, Optional
 from PySide6.QtCore import QDate, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QIcon, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QApplication,
-    QButtonGroup,
-    QCheckBox,
-    QDateEdit,
-    QDialog,
-    QDoubleSpinBox,
-    QFormLayout,
-    QFrame,
-    QHBoxLayout,
-    QHeaderView,
-    QInputDialog,
-    QLabel,
-    QLineEdit,
-    QMenu,
-    QMessageBox,
-    QPushButton,
-    QSizePolicy,
-    QStackedWidget,
-    QStyle,
-    QStyledItemDelegate,
-    QStyleOptionViewItem,
-    QTableWidget,
-    QTableWidgetItem,
-    QVBoxLayout,
-    QWidget,
+    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QDateEdit, QDialog, QDoubleSpinBox,
+    QFormLayout, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
+    QPushButton, QSizePolicy, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from i18n import get_translator, is_rtl, tr
@@ -2059,11 +2037,6 @@ class CaisseRecentBonsHub(QWidget):
         self.btn_show_all_types.setChecked(self._active_type == "ALL")
         self._apply_filters()
 
-    def _on_type_card_clicked(self, bond_type: str) -> None:
-        if self._active_type == bond_type:
-            self.select_bon_type("ALL")
-        else:
-            self.select_bon_type(bond_type)
 
     def _on_status_pill_clicked(self, btn: QPushButton) -> None:
         self._status_filter = str(btn.property("status_key") or "ALL")
@@ -2100,12 +2073,6 @@ class CaisseRecentBonsHub(QWidget):
     # ------------------------------------------------------------------
     # Rendering & Filtering
     # ------------------------------------------------------------------
-    @staticmethod
-    def _is_versement_pc_completed(bon: Dict[str, Any]) -> bool:
-        btype = str(bon.get("Bond_Type") or "BON_C").upper()
-        tot = float(bon.get("Total_Amount_TTC") or 0.0)
-        rem = float(bon.get("Amount_Remaining_Credit") or 0.0)
-        return btype == "BON_VERSEMENT" and tot > 0.0 and rem <= 0.01
 
     def _is_pending(self, bon: Dict[str, Any]) -> bool:
         st = str(bon.get("Status") or "").upper()
@@ -2726,79 +2693,6 @@ class CaisseRecentBonsHub(QWidget):
         except Exception as exc:
             QMessageBox.warning(self, "خطأ", str(exc))
 
-    def _cancel_and_transfer_to_wallet(self, bon: Dict[str, Any]) -> None:
-        """One-click Admin-approved flow: cancel old bon (CANCELLED) and move paid funds straight to Client_Wallets."""
-        order_id = bon.get("Order_ID")
-        if not order_id:
-            return
-        ord_num = str(bon.get("Order_Number") or f"#{order_id}")
-        client_name = str(bon.get("Client_Name") or "").strip()
-        client_id = int(bon.get("Client_ID") or 0)
-        # Safety guard: NEVER park money in the shared walk-in "Client Comptoir" wallet!
-        c_low = client_name.lower()
-        if (
-            client_id in (0, 1, 19)
-            or "comptoir" in c_low
-            or "عابر" in c_low
-            or "passager" in c_low
-        ):
-            QMessageBox.warning(
-                self,
-                "🔒 حماية الرصيد — زبون عابر",
-                "لا يمكن تحويل المبلغ إلى محفظة «زبون عابر (Client Comptoir)» لأنه حساب مشترك.\n\n"
-                "اختر أحد الحلّين الآمنَين:\n"
-                "1) سجّل اسم ورقم هاتف الزبون أولاً في بطاقة البون ثم حوّل الرصيد لحسابه الخاص.\n"
-                "2) أو استعمل «إلغاء البون» واختر «إرجاع كاش من الصندوق» لإعطاء الزبون مبلغه نقداً.",
-            )
-            return
-        paid_amt = float(
-            bon.get("Amount_Paid_So_Far")
-            if bon.get("Amount_Paid_So_Far") is not None
-            else (bon.get("Total_Paid") or 0.0)
-        )
-        if paid_amt <= 0.01:
-            self._cancel_and_refund_bon(bon)
-            return
-
-        from .cashier_desk_view import AdminAuthModal
-
-        modal = AdminAuthModal(
-            data_manager=self.data_manager,
-            client_name=client_name,
-            requested_amount=paid_amt,
-            credit_limit=0.0,
-            prior_debt=0.0,
-            parent=self,
-            window_title="موافقة Admin — إلغاء وتحويل لرصيد الزبون",
-            header_title=f"إلغاء البون {ord_num} وتحويل { _fmt_money_rtl(paid_amt, 'DA') } إلى رصيد الزبون",
-            amount_label="المبلغ المحوّل للرصيد :",
-            confirm_text="تأكيد الإلغاء والتحويل",
-            show_credit_limit=False,
-        )
-        if modal.exec() != QDialog.Accepted:
-            return
-        authorized_uid = int(getattr(modal, "admin_user_id", None) or 1)
-
-        if not self.data_manager or not hasattr(self.data_manager, "bonds"):
-            return
-        try:
-            res = self.data_manager.bonds.cancel_or_delete_bon_unified(
-                order_id=int(order_id),
-                user_id=authorized_uid,
-                money_action="CLIENT_AVOIR",
-                reason=f"إلغاء لاستبداله ببون جديد — تحويل {paid_amt:.2f} DA لرصيد الزبون",
-            )
-            handled_val = float((res or {}).get("handled_amount") or paid_amt)
-            QMessageBox.information(
-                self,
-                "✅ تم الإلغاء والتحويل للرصيد",
-                f"تم إلغاء البون {ord_num} وإرجاع المخزون/الحجوزات تلقائياً.\n"
-                f"وتم تحويل {_fmt_money_rtl(handled_val, 'DA')} إلى رصيد الزبون ({client_name}).\n\n"
-                "يمكنك الآن إنشاء بون جديد فقط بالقطع التي أخذها الزبون فعلاً واستعمال الرصيد عند الدفع.",
-            )
-            self._after_bon_mutated()
-        except Exception as err:
-            QMessageBox.warning(self, tr("common.error"), str(err))
 
     def _open_driver_cash_dialog(self) -> None:
         from ui.widgets.appliance_desks.driver_cash_dialog import DriverCashTrackingDialog
@@ -3134,75 +3028,6 @@ class CaisseRecentBonsHub(QWidget):
                 self._sync_toolbar_selection_state()
                 break
 
-    def _add_payment_to_bon(self, bon: Dict[str, Any]) -> None:
-        from ui.widgets.versement.bon_payments_dialogs import BonPaymentAddDialog
-
-        order_id = int(bon.get("Order_ID") or 0)
-        btype = str(bon.get("Bond_Type") or "BON_VERSEMENT").upper()
-        title_map = {
-            "BON_VERSEMENT": tr("versement.add_dialog_title"),
-            "BON_LIVRAISON": tr("paiement_livraison.add_dialog_title"),
-            "BON_CREDIT": tr("credit.add_dialog_title"),
-        }
-        dlg = BonPaymentAddDialog(
-            data_manager=self.data_manager,
-            bon_data=bon,
-            current_user=getattr(self.data_manager, "current_user", None) or {},
-            dialog_title=title_map.get(btype, tr("versement.add_dialog_title")),
-            parent=self,
-        )
-        if dlg.exec() == QDialog.Accepted:
-            self._after_bon_mutated()
-            self._select_bon_by_order_id(order_id)
-            res = getattr(dlg, "result_data", None) or {}
-            if (
-                btype == "BON_VERSEMENT"
-                and float(res.get("remaining_amount") if res.get("remaining_amount") is not None else 1.0) <= 0.01
-            ):
-                reply = QMessageBox.question(
-                    self,
-                    tr("versement.workspace.msg_pc_title"),
-                    tr("versement.workspace.msg_pc_body", order_ref=bon.get("Order_Number") or bon.get("Order_ID")),
-                    QMessageBox.Yes | QMessageBox.No,
-                    QMessageBox.Yes,
-                )
-                if reply == QMessageBox.Yes:
-                    self._export_bon_pc_pdf(bon)
-
-    def _manage_bon_payments(self, bon: Dict[str, Any]) -> None:
-        from ui.widgets.versement.bon_payments_dialogs import BonPaymentsManageDialog
-
-        order_id = int(bon.get("Order_ID") or 0)
-        if not order_id:
-            return
-        btype = str(bon.get("Bond_Type") or "BON_VERSEMENT").upper()
-        title_map = {
-            "BON_VERSEMENT": tr("versement.manage_dialog_title"),
-            "BON_LIVRAISON": tr("paiement_livraison.manage_dialog_title"),
-            "BON_CREDIT": tr("credit.manage_dialog_title"),
-        }
-        dlg = BonPaymentsManageDialog(
-            data_manager=self.data_manager,
-            order_id=order_id,
-            current_user=getattr(self.data_manager, "current_user", None) or {},
-            dialog_title=title_map.get(btype, tr("versement.manage_dialog_title")),
-            parent=self,
-        )
-        dlg.exec()
-        if getattr(dlg, "has_changes", False):
-            self._after_bon_mutated()
-
-    def _edit_bon_products(self, bon: Dict[str, Any]) -> None:
-        from ui.widgets.versement.bon_products_edit_dialog import BonProductsEditDialog
-
-        dlg = BonProductsEditDialog(
-            data_manager=self.data_manager,
-            bon_data=bon,
-            current_user=getattr(self.data_manager, "current_user", None) or {},
-            parent=self,
-        )
-        if dlg.exec() == QDialog.Accepted:
-            self._after_bon_mutated()
 
     def _export_bon_pc_pdf(self, bon: Dict[str, Any]) -> None:
         pc_payload = dict(bon or {})

@@ -3,7 +3,6 @@
 import mysql.connector
 import logging
 import json
-import hashlib
 
 # =============================================================================
 # 1. PERMISSIONS DEFINITION (Granular Control)

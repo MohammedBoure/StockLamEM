@@ -12,7 +12,6 @@ Provides:
 import ctypes
 from ctypes import wintypes
 import queue
-import re
 import sys
 import threading
 import time

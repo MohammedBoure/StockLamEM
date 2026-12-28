@@ -752,6 +752,3 @@ class SerialTrackingManager:
             )
         return True
 
-
-# Alias matching docs specification
-SerialTrackingService = SerialTrackingManager

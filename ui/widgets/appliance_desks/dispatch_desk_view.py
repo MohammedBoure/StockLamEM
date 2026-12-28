@@ -15,25 +15,9 @@ from typing import Any, Dict, List, Optional
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QButtonGroup,
-    QComboBox,
-    QDialog,
-    QFrame,
-    QHBoxLayout,
-    QHeaderView,
-    QInputDialog,
-    QLabel,
-    QLineEdit,
-    QMessageBox,
-    QPushButton,
-    QSizePolicy,
-    QStyle,
-    QStyledItemDelegate,
-    QTableWidget,
-    QTableWidgetItem,
-    QVBoxLayout,
-    QWidget,
+    QAbstractItemView, QButtonGroup, QComboBox, QDialog, QFrame, QHBoxLayout, QHeaderView,
+    QLabel, QLineEdit, QMessageBox, QPushButton, QSizePolicy, QStyle, QStyledItemDelegate,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from i18n import get_translator, is_rtl, tr
@@ -316,7 +300,6 @@ class DispatchDeskWidget(QWidget):
         tools_row.setSpacing(8)
 
         from PySide6.QtCore import QSettings
-        from PySide6.QtWidgets import QCheckBox
         self._sound_settings = QSettings("StockLam", "DispatchDesk")
         # Default False (opt-in) so non-target Sortie PCs never ring accidentally
         sound_enabled = self._sound_settings.value("bring_up_sound_enabled", False, type=bool)
@@ -1753,173 +1736,6 @@ class DispatchDeskWidget(QWidget):
         combo.setCurrentIndex(target_idx)
         combo.blockSignals(False)
 
-    def _on_row_transporter_changed(self, order: Dict[str, Any], combo: QComboBox) -> None:
-        sel = combo.currentData()
-        t_id = sel.get("Transporter_ID") if isinstance(sel, dict) else None
-        t_name = str(sel.get("Full_Name") or "").strip() if isinstance(sel, dict) else None
-        t_phone = str(sel.get("Phone") or "").strip() if isinstance(sel, dict) else None
-        order_id = order.get("Order_ID")
-        if not order_id:
-            return
-
-        # Guard against accidentally overwriting a driver who already CLAIMED this route on /driver
-        claimed = self._find_claimed_route_for_order(order)
-        if claimed:
-            c_name = str(claimed.get("Claimed_By_Name") or "").strip()
-            c_phone = str(claimed.get("Claimed_By_Phone") or "").strip()
-            new_phone = "".join(ch for ch in (t_phone or "") if ch.isdigit())
-            claimed_phone_digits = "".join(ch for ch in c_phone if ch.isdigit())
-            same_driver = bool(
-                (t_name and c_name and t_name.lower() == c_name.lower())
-                or (new_phone and claimed_phone_digits and new_phone == claimed_phone_digits)
-            )
-            if not same_driver:
-                route_code = str(claimed.get("Route_Code") or "")
-                route_id = int(claimed.get("Route_ID") or 0)
-                ord_num = str(order.get("Order_Number") or f"#{order_id}")
-                new_lbl = t_name if t_name else "بدون سائق"
-
-                box = QMessageBox(self)
-                box.setIcon(QMessageBox.Warning)
-                box.setWindowTitle("🔒 جولة محجوزة عبر بوابة السائقين")
-                box.setText(
-                    f"لا يمكن تغيير السائق مباشرة لأن البون {ord_num} تابع للجولة {route_code} "
-                    f"المقبولة حالياً في هاتف السائق:\n"
-                    f"• السائق الحالي: {c_name or 'غير محدد'} ({c_phone or '—'})\n\n"
-                    f"إذا تعذّر على السائق الرد أو فقد هاتفه/الإنترنت، يمكنك سحب الجولة "
-                    f"بموافقة الـ Admin وتعيين: {new_lbl}."
-                )
-                btn_admin_release = box.addButton(
-                    "🔐 سحب الجولة بموافقة Admin", QMessageBox.AcceptRole
-                )
-                btn_cancel = box.addButton("إلغاء", QMessageBox.RejectRole)
-                box.setDefaultButton(btn_cancel)
-                box.exec()
-                if box.clickedButton() is not btn_admin_release:
-                    self._restore_transporter_combo(combo, order)
-                    return
-
-                from PySide6.QtWidgets import QDialog
-                from .cashier_desk_view import AdminAuthModal
-
-                modal = AdminAuthModal(
-                    data_manager=self.data_manager,
-                    client_name=f"جولة {route_code} — {c_name or '—'} → {new_lbl}",
-                    requested_amount=0.0,
-                    credit_limit=0.0,
-                    prior_debt=0.0,
-                    parent=self,
-                    window_title="موافقة Admin — سحب جولة من سائق",
-                    header_title="تأكيد سحب الجولة وإزالتها من هاتف السائق الأول",
-                    amount_label="",
-                    confirm_text="تأكيد السحب والتغيير",
-                    show_credit_limit=False,
-                )
-                if modal.exec() != QDialog.Accepted:
-                    self._restore_transporter_combo(combo, order)
-                    return
-
-                # Cancel/remove the CLAIMED route from the old driver's phone so no duplicate exists
-                if route_id > 0 and hasattr(self.data_manager, "get_db_connection"):
-                    try:
-                        with self.data_manager.get_db_connection() as conn:
-                            cur = conn.cursor()
-                            cur.execute(
-                                """
-                                UPDATE Driver_Routes_Board
-                                SET Status = 'CANCELLED',
-                                    Claimed_By_Name = '',
-                                    Claimed_By_Phone = '',
-                                    Claimed_At = NULL,
-                                    Last_Lat = NULL,
-                                    Last_Lng = NULL,
-                                    Last_Accuracy_M = NULL,
-                                    Last_Location_At = NULL
-                                WHERE Route_ID = %s AND Status = 'CLAIMED'
-                                """,
-                                (route_id,),
-                            )
-                            conn.commit()
-                    except Exception as rel_err:
-                        QMessageBox.warning(self, tr("common.error"), f"تعذر سحب الجولة: {rel_err}")
-                        self._restore_transporter_combo(combo, order)
-                        return
-
-        if self.data_manager and hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "assign_transporter_to_bon"):
-            try:
-                uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
-                res = self.data_manager.bonds.assign_transporter_to_bon(
-                    order_id=int(order_id),
-                    transporter_id=t_id,
-                    transporter_name=t_name,
-                    transporter_phone=t_phone,
-                    user_id=uid,
-                    exit_bond_id=order.get("Exit_Bond_ID"),
-                    allow_clear=True,
-                )
-                order["Transporter_ID"] = res.get("transporter_id")
-                order["Transporter_Name"] = res.get("transporter_name") or ""
-                order["Transporter_Phone"] = res.get("transporter_phone") or ""
-            except Exception as err:
-                QMessageBox.warning(self, tr("common.error"), str(err))
-
-    def _cancel_completed_bon(self, order: Dict[str, Any]) -> None:
-        """Video 7: Admin-authorized reversal of dispatched stock & optional payment refund."""
-        order_id = order.get("Order_ID")
-        if not order_id:
-            return
-        ord_num = str(order.get("Order_Number") or f"#{order_id}")
-        from PySide6.QtWidgets import QDialog
-        from .cashier_desk_view import AdminAuthModal
-
-        modal = AdminAuthModal(
-            data_manager=self.data_manager,
-            client_name=str(order.get("Client_Name") or ""),
-            requested_amount=float(order.get("Total_Amount_TTC") or 0.0),
-            credit_limit=0.0,
-            prior_debt=0.0,
-            parent=self,
-            window_title=tr("desks.dispatch.admin_auth_cancel_title"),
-            header_title=tr("desks.dispatch.admin_auth_cancel_header"),
-            amount_label=tr("desks.dispatch.admin_auth_amount_label"),
-            confirm_text=tr("desks.dispatch.admin_auth_cancel_confirm"),
-            show_credit_limit=False,
-        )
-        if modal.exec() != QDialog.Accepted:
-            return
-        reason, ok = QInputDialog.getText(
-            self,
-            tr("desks.dispatch.cancel_return_title"),
-            tr("desks.dispatch.cancel_return_prompt", order_num=ord_num),
-        )
-        if not ok:
-            return
-        reason_clean = str(reason or "").strip() or tr("desks.dispatch.cancel_return_reason_default")
-        if not self.data_manager or not hasattr(self.data_manager, "bonds"):
-            return
-        try:
-            uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
-            res = self.data_manager.bonds.cancel_completed_dispatch_bon_and_return_stock(
-                order_id=int(order_id),
-                user_id=uid,
-                admin_user_id=getattr(modal, "authorized_admin_id", None) or uid,
-                reason=reason_clean,
-            )
-            ret_u = int((res or {}).get("returned_units") or 0)
-            ref_amt = float((res or {}).get("refunded_amount") or 0.0)
-            QMessageBox.information(
-                self,
-                tr("desks.dispatch.cancel_return_ok_title"),
-                tr(
-                    "desks.dispatch.cancel_return_ok_body",
-                    order_num=ord_num,
-                    units=ret_u,
-                    refund=f"{format_money(ref_amt)} DA",
-                ),
-            )
-            self.refresh_dispatch_queue()
-        except Exception as err:
-            QMessageBox.warning(self, tr("common.error"), str(err))
 
     def _mark_delivery_delivered(self, order: Dict[str, Any], is_completed: bool = False) -> None:
         """Standalone button handler to manually confirm delivery (Délivré) — ONLY after exit."""
@@ -2099,8 +1915,6 @@ class DispatchDeskWidget(QWidget):
 
     def _mark_returned_to_shop(self, order: Dict[str, Any]) -> None:
         """Record that a dispatched WITH_DELIVERY bon came back to the shop without cancelling it."""
-        from datetime import datetime as _dt
-        from PySide6.QtWidgets import QInputDialog
 
         oid = int(order.get("Order_ID") or 0)
         ord_no = str(order.get("Order_Number") or f"#{oid}")

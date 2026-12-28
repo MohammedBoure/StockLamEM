@@ -54,56 +54,16 @@ from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from ui.widgets.appliance_desks._theme import (
-    AMBER_OUTLINE_QSS,
-    BOND_TYPE_BADGES,
-    BORDER_CONTROL,
-    BORDER_SUBTLE,
-    BRAND_TEAL,
-    BRAND_TEAL_BORDER,
-    BRAND_TEAL_TINT,
-    BUREAUX_TABLE_QSS,
-    CANVAS_BG,
-    CARD_BG,
-    CHECKBOX_QSS,
-    COMBO_QSS,
-    DANGER_OUTLINE_QSS,
-    DIALOG_BASE_QSS,
-    FILTER_CHIP_QSS,
-    INPUT_QSS,
-    PRIMARY_CTA_QSS,
-    SECONDARY_OUTLINE_QSS,
-    SLATE_OUTLINE_QSS,
-    SPLITTER_QSS,
-    STATUS_DANGER,
-    STATUS_DANGER_BG,
-    STATUS_DANGER_BORDER,
-    STATUS_INFO,
-    STATUS_INFO_BG,
-    STATUS_INFO_BORDER,
-    STATUS_SUCCESS,
-    STATUS_SUCCESS_BG,
-    STATUS_SUCCESS_BORDER,
-    STATUS_WARN,
-    STATUS_WARN_BG,
-    STATUS_WARN_BORDER,
-    SUBTLE_BG,
-    TEXT_BODY,
-    TEXT_MUTED,
-    TEXT_PRIMARY,
-    TOUCH_FILTER_CHIP_QSS,
-    TOUCH_NUMPAD_ACCENT_BTN_QSS,
-    TOUCH_NUMPAD_BTN_QSS,
+    BOND_TYPE_BADGES, BORDER_CONTROL, BORDER_SUBTLE, BRAND_TEAL, BRAND_TEAL_TINT,
+    BUREAUX_TABLE_QSS, CANVAS_BG, CARD_BG, CHECKBOX_QSS, DANGER_OUTLINE_QSS, INPUT_QSS,
+    PRIMARY_CTA_QSS, SECONDARY_OUTLINE_QSS, SLATE_OUTLINE_QSS, SPLITTER_QSS, STATUS_DANGER,
+    STATUS_SUCCESS, STATUS_WARN, SUBTLE_BG, TEXT_BODY, TEXT_MUTED, TEXT_PRIMARY,
 )
 from ui.widgets.appliance_desks.caisse_versement_flow_dialogs import (
     VersementAmountApplyDialog,
     VersementTypeChoiceDialog,
 )
-from ui.widgets.appliance_desks.order_desk_view import (
-    OUTLINE_BTN_STYLE,
-    PRIMARY_BTN_STYLE,
-    SLATE_OUTLINE_BTN_STYLE,
-    TABLE_STYLE,
-)
+from ui.widgets.appliance_desks.order_desk_view import TABLE_STYLE
 
 logger = logging.getLogger(__name__)
 

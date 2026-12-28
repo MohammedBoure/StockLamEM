@@ -2,15 +2,13 @@
 
 import logging
 import uuid
-from datetime import datetime
 from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import mysql.connector
 
-from ..pos_feature_manager import PAYMENT_METHODS, POSFeatureManager, money
-from ..system_logger import active_user_id, log_methods
-from ui.formatting import format_money
+from ..pos_feature_manager import money
+from ..system_logger import log_methods
 
 
 @log_methods("SalesManager")

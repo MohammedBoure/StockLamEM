@@ -1,7 +1,6 @@
 # ui/widgets/master_data/client_statement_dialog.py
 
 import os
-import json
 import logging
 from datetime import datetime, date, timedelta
 from typing import Any
@@ -16,7 +15,6 @@ from PySide6.QtGui import QFont, QColor, QBrush, QIcon, QPalette
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
-from branding import get_logo_path
 from ui.widgets.settings.pdf.pdf_document_service import (
     HAS_REPORTLAB,
     build_document_header,

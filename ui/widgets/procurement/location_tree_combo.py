@@ -2,9 +2,8 @@
 
 import qtawesome as qta # استيراد المكتبة الجديدة
 from PySide6.QtWidgets import QComboBox, QTreeView, QFrame
-from PySide6.QtGui import QStandardItemModel, QStandardItem, QIcon
-from PySide6.QtCore import Qt, QSize,QModelIndex
-from PySide6.QtWidgets import QStyle
+from PySide6.QtGui import QStandardItemModel, QStandardItem
+from PySide6.QtCore import Qt, QModelIndex
 from i18n import get_translator, is_rtl, tr
 
 class LocationTreeComboBox(QComboBox):

@@ -13,4 +13,4 @@ Ce répertoire contient des scripts utilitaires pour la maintenance, l'audit de 
 - **`repair_legacy_reception_splits.py`** : Script de réparation pour les historiques de réceptions fractionnées.
 - **`repair_reception_stock_consistency.py`** : Script de correction de la cohérence comptable et physique des réceptions.
 - **`start_inventory_mobile_api.ps1`** : Script PowerShell pour le lancement automatisé du serveur API avec gestion de l'environnement virtuel.
-- **`update_environment_setup_checklist.py`** : Utilitaire de mise à jour des prérequis d'environnement et de dépendances.
+- **`mcp_control/`** : Serveur MCP embarqué de contrôle et de vision pour l'interface PySide6 (`__init__.py`, `config.py`, `mcp_server.py`, `qt_bridge.py`, `stdio_bridge.py`).

@@ -1,8 +1,10 @@
 # ui/widgets/inventory/quick_actions.py
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QFormLayout, QDialogButtonBox, 
-                               QSpinBox, QLabel, QMessageBox)
+from PySide6.QtWidgets import (
+                               QDialog, QVBoxLayout, QFormLayout, QDialogButtonBox, QSpinBox,
+                               QLabel,
+)
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import quantity_to_int
 from ui.theme_tokens import STATUS_DANGER, scoped_dialog_qss

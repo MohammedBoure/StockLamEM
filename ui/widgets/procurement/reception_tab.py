@@ -1,8 +1,9 @@
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QTableWidget, QDateEdit,
-                               QHeaderView, QPushButton, QHBoxLayout, QMessageBox, 
-                               QTableWidgetItem, QLabel, QFrame, QLineEdit, QComboBox, QSizePolicy)
-from PySide6.QtCore import Qt, QDate
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import (
+                               QWidget, QVBoxLayout, QTableWidget, QHeaderView, QPushButton,
+                               QMessageBox, QTableWidgetItem, QLabel, QFrame, QLineEdit,
+                               QComboBox, QSizePolicy,
+)
+from PySide6.QtCore import Qt
 from ui.widgets.flow_layout import FlowLayout
 import logging
 from .reception_dialog import ReceptionDialog
@@ -115,36 +116,6 @@ class ReceptionTab(QWidget):
         except Exception as e:
             logging.error(f"Erreur chargement fournisseurs: {e}")
 
-    def force_close_po(self):
-        """إغلاق الطلب يدوياً"""
-        row = self.table.currentRow()
-        if row < 0:
-            QMessageBox.warning(self, tr("procurement.po_list.msg_warn_title"), tr("procurement.reception_tab.msg_select_close"))
-            return
-
-        po_header = self.table.item(row, 0).data(Qt.UserRole)
-        po_id = po_header['PO_ID']
-        supplier = po_header.get('Supplier_Name', tr("procurement.reception_tab.unknown_supplier"))
-
-        reply = QMessageBox.question(
-            self, 
-            tr("procurement.reception_tab.msg_confirm_close_title"),
-            tr("procurement.reception_tab.msg_confirm_close", po_id=po_id, supplier=supplier),
-            QMessageBox.Yes | QMessageBox.No
-        )
-
-        if reply == QMessageBox.Yes:
-            try:
-                success = self.manager.po.update_status(po_id, 'Completed')
-                if success:
-                    self.load_pending_pos() 
-                    if hasattr(self.parent(), 'on_tab_change'):
-                        self.parent().on_tab_change(2)
-                else:
-                    QMessageBox.critical(self, tr("common.error"), tr("procurement.reception_tab.msg_status_update_failed"))
-            except Exception as e:
-                logging.error(f"Erreur lors de la clôture manuelle du BC {po_id}: {e}")
-                QMessageBox.critical(self, tr("common.error"), tr("procurement.reception_tab.msg_error_occurred", error=e))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -214,15 +185,6 @@ class ReceptionTab(QWidget):
                 self.table.setItem(row, 2, centered_item(po.get('Order_Date')))
                 self.table.setItem(row, 3, centered_item(po.get('Expected_Delivery_Date') or '---'))
                 
-                # --- تم إزالة كود التنسيق بالخط العريض والأحمر بناءً على طلبك ---
-                # if has_notes:
-                #     for col in range(self.table.columnCount()):
-                #         it = self.table.item(row, col)
-                #         if it:
-                #             it.setForeground(QColor("white"))
-                #             it.setBackground(QColor("#e74c3c"))
-                #             it.setFont(QFont("Arial", 9, QFont.Bold))
-                # -------------------------------------------------------------
                 
                 self.table.item(row, 0).setData(Qt.UserRole, po)
         except Exception as e:

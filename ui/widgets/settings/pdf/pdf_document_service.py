@@ -319,15 +319,6 @@ def make_paragraph(
     return Paragraph(html, use_style)
 
 
-def make_paragraphs_block(
-    lines: Sequence[Tuple[str, bool]],
-    style: Any,
-    max_width_pt: Optional[float] = None,
-) -> List[Paragraph]:
-    """Build a compact vertical stack of Paragraphs from `(text, is_bold)` tuples."""
-    return [make_paragraph(txt, style, max_width_pt=max_width_pt, bold=is_b) for txt, is_b in lines if txt]
-
-
 def _get_doc_locale(doc_lang: str) -> Dict[str, Any]:
     code = normalize_doc_language(doc_lang)
     if code not in _LOCALE_CACHE:

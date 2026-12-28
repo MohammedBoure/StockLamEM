@@ -13,9 +13,12 @@ Le serveur API s'exécute sur le réseau local (LAN/WiFi).
 
 - **`__init__.py`** : Point d'entrée principal exposant les constructeurs de serveurs (`build_server`, `build_discovery_server`) et les constantes globales.
 - **`auth.py`** : Validation des jetons d'accès et politiques de sécurité API.
+- **`customer_delivery_portal.py`** : Portail web client sécurisé (AR/FR) de suivi et confirmation de livraison via lien signé HMAC-SHA256.
 - **`discovery.py`** : Serveur de découverte UDP pour la détection automatique du PC hôte sur le réseau local.
+- **`driver_portal.py`** : Portail mobile livreur (AR RTL) pour la consultation, prise en charge atomique et suivi des tournées de livraison.
+- **`gate_portal.py`** : Portail web portail/sécurité (`/gate`) pour le scan de contrôle de sortie (`Bon de Sortie`).
 - **`server.py`** : Routeur HTTP multithreadé (`StockLamApiServer`, `StockLamApiHandler`) gérant la sérialisation JSON, CORS et l'aiguillage des requêtes.
-- **`services/`** : Couche de services métier (résolution code-barres, consommation, transfert, FEFO, inventaires, emplacements).
+- **`services/`** : Couche de services métier (résolution code-barres, consommation, transfert, FEFO, inventaires, emplacements, sessions commandes).
 
 ## Spécification des Points d'Accès (Endpoints)
 

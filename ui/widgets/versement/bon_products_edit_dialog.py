@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import get_translator, is_rtl, tr
-from ui.formatting import format_money, format_money_ltr
+from ui.formatting import format_money_ltr
 from ui.icons import get_duotone_icon
 from ui.theme_tokens import fit_dialog_to_screen
 from ui.widgets.flow_layout import FlowLayout

@@ -8,18 +8,13 @@ from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
 from PySide6.QtCore import Qt, QSize, QFile, QTextStream, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup, QTimer
 from PySide6.QtGui import QPixmap, QIcon
 import qtawesome as qta
-import json
 from .icons import get_colored_tile_icon, get_duotone_icon
 
-from .widgets.master_data.suppliers_tab import SuppliersTab
-from .widgets.master_data.products_tab import ProductsTab
 from .widgets.dashboard.dashboard_view import DashboardTab
 from .widgets.procurement.procurement_tabs import ProcurementTab
 from .widgets.inventory.inventory_tabs import InventoryTab
-from .widgets.master_data.manufacturers_tab import ManufacturersTab
 from .widgets.settings.settings_tab import SettingsTab
 from .widgets.settings.local_settings import LocalSettingsStore
-from .widgets.master_data.product_families_tab import ProductFamiliesTab
 from .widgets.users import UserManagementTab
 from .widgets.history import MovementHistoryTab
 from .widgets.appliance_desks import ApplianceWorkflowTab
@@ -288,8 +283,6 @@ class MainWindow(QMainWindow):
             self.refresh_backup_status_pill()
 
 
-
-
     def open_product_history(self, search_text):
         """تستقبل طلب البحث من صفحة المخزون وتفتح السجل"""
         # 1. الانتقال لصفحة السجل (رقم 7)
@@ -541,22 +534,12 @@ class MainWindow(QMainWindow):
 
         self.main_layout.addWidget(self.sidebar_container)
 
-    def _open_admin_drivers_map(self):
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
-        from api.driver_portal import get_lan_ip
-        url = f"http://{get_lan_ip()}:8787/admin/drivers-map"
-        QDesktopServices.openUrl(QUrl(url))
 
     def _open_money_audit(self):
         from ui.widgets.money_audit_dialog import MoneyAuditDialog
         dlg = MoneyAuditDialog(parent=self, data_manager=self.data_manager)
         dlg.exec()
 
-    def _open_warehouse_tasks(self):
-        from ui.widgets.appliance_desks.warehouse_task_dialog import WarehouseTaskDialog
-        dlg = WarehouseTaskDialog(data_manager=self.data_manager, parent=self)
-        dlg.exec()
 
     def retranslate_ui(self):
         """Met à jour dynamiquement la direction RTL/LTR et les textes de la fenêtre principale."""

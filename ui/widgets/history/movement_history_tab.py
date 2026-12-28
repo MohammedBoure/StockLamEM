@@ -401,10 +401,6 @@ class MovementHistoryTab(QWidget):
         """Compatibility entry point used by MainWindow and inventory pages."""
         self.reset_and_reload()
 
-    def filter_by_product(self, product_name):
-        if product_name:
-            self.search_input.setText(product_name)
-            self.reset_and_reload()
 
     def get_active_filters(self):
         search_text = self.search_input.text().strip() or None
@@ -600,30 +596,6 @@ class MovementHistoryTab(QWidget):
         if self.table.columnWidth(9) < 220:
             self.table.setColumnWidth(9, 220)
 
-    def apply_filter_local(self):
-        """Keep the legacy helper for callers outside this widget."""
-        date_from = self.date_from.date().toString("yyyy-MM-dd")
-        date_to = self.date_to.date().toString("yyyy-MM-dd")
-        text = self.search_input.text().lower().strip()
-        filtered = []
-        for movement in self.raw_data:
-            movement_date = str(movement.get("Transaction_Date", ""))[:10]
-            if not (date_from <= movement_date <= date_to):
-                continue
-            full_text = (
-                f'{movement.get("Product_Name", "")} '
-                f'{movement.get("Ref_Code", "")} '
-                f'{movement.get("Lot_Number", "")} '
-                f'{movement.get("Batch_Barcode", "")} '
-                f'{movement.get("Product_Barcode", "")} '
-                f'{movement.get("Operator_Name", "")}'
-            ).lower()
-            if text and text not in full_text:
-                continue
-            filtered.append(movement)
-
-        self.table.setRowCount(0)
-        self._append_rows_to_table(filtered)
 
     def _lookup_serial_badge(self, query: str, show_not_found: bool = True) -> None:
         self._last_serial_show_not_found = show_not_found

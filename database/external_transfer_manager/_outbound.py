@@ -1,11 +1,9 @@
 # database/external_transfer_manager/_outbound.py
 
 import logging
-from datetime import datetime
 from decimal import Decimal
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
-import mysql.connector
 
 from ..system_logger import log_methods
 

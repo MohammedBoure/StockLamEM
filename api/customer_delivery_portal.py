@@ -205,12 +205,6 @@ def verify_order_token_with_version(token: str) -> Optional[Tuple[int, str, int]
         return None
 
 
-def verify_order_token(token: str) -> Optional[Tuple[int, str]]:
-    """Verify token and return (order_id, order_number) or None if invalid/tampered."""
-    res = verify_order_token_with_version(token)
-    return (res[0], res[1]) if res else None
-
-
 def _digits_only(s: str) -> str:
     return "".join(ch for ch in str(s or "") if ch.isdigit())
 

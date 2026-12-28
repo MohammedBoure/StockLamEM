@@ -1,6 +1,5 @@
 # ui/widgets/settings/receipt_visual_editor.py
 
-import os
 import io
 import logging
 from PySide6.QtWidgets import (

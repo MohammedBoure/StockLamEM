@@ -10,7 +10,6 @@ Mixin يحتوي على كل المنطق الوظيفي لـ ReceptionDialog:
   - إدارة حالة الحقول
 """
 import logging
-import random
 from datetime import datetime
 
 from PySide6.QtWidgets import QMessageBox, QInputDialog
@@ -759,17 +758,6 @@ class ReceptionDialogLogicMixin:
             u_id = self.manager.current_user_id
         return u_id
 
-    def is_barcode_exists_in_table(self, barcode):
-        for row in range(self.table_items.rowCount()):
-            item = self.table_items.item(row, 2)
-            if item and item.text() == barcode:
-                return True
-            meta_item = self.table_items.item(row, 0)
-            if meta_item:
-                meta = meta_item.data(Qt.UserRole)
-                if meta and meta.get('Internal_Barcode') == barcode:
-                    return True
-        return False
 
     def generate_internal_barcode(self):
         """Return the selected product's Master Data barcode (no automatic per-reception generation)."""
@@ -806,40 +794,6 @@ class ReceptionDialogLogicMixin:
             (hasattr(self, 'inp_sell_price') and self.inp_sell_price.value() > 0)
         )
 
-    def get_reception_data(self):
-        if self.table_items.rowCount() == 0:
-            return None
-
-        invoice_ref = self.invoice_ref.text().strip()
-        bl_ref      = self.bl_ref.text().strip()
-
-        doc_type = "None"
-        if invoice_ref and bl_ref: doc_type = "Both"
-        elif invoice_ref:          doc_type = "Facture"
-        elif bl_ref:               doc_type = "BL"
-
-        items = []
-        for r in range(self.table_items.rowCount()):
-            meta = self.table_items.item(r, 0).data(Qt.UserRole)
-            if meta:
-                items.append(meta)
-
-        self.update_totals()
-
-        header_data = {
-            "BR_ID":               self.br_id,
-            "PO_ID":               self.po_data.get('PO_ID'),
-            "Supplier_ID":         self.po_data.get('Supplier_ID'),
-            "Supplier_Invoice_Ref":invoice_ref or None,
-            "Supplier_BL_Ref":     bl_ref or None,
-            "Document_Type":       doc_type,
-            "Reception_Date":      self.reception_date.date().toPyDate(),
-            "Invoice_Total_HT":    round(self.total_ht_val, 2),
-            "Invoice_Total_TVA":   round(self.total_tva_val, 2),
-            "Invoice_Total_TTC":   round(self.total_ttc_val, 2),
-            "Total_Discount":      round(self.total_remise_val, 2)
-        }
-        return header_data, items
 
     def highlight_target_row(self):
         if not self.target_batch_id:

@@ -39,14 +39,8 @@ from PySide6.QtWidgets import (
 )
 
 from database.warehouse_slip_manager import (
-    DEFAULT_URGENT_FEE_DA,
-    SOURCES,
-    create_slip,
-    ensure_warehouse_slip_schema,
-    list_approved_drivers,
-    list_catalog_products,
-    list_slips,
-    update_slip_status,
+    DEFAULT_URGENT_FEE_DA, SOURCES, create_slip, ensure_warehouse_slip_schema,
+    list_approved_drivers, list_catalog_products, list_slips,
 )
 
 
@@ -550,9 +544,6 @@ class WarehouseSlipDialog(QDialog):
             al.addWidget(btn_pdf)
             self.tbl_archive.setCellWidget(r_idx, 6, aw)
 
-    def _set_status(self, slip_id: int, status: str) -> None:
-        update_slip_status(slip_id, status, db=self.db)
-        self._reload_archive()
 
     def _export_slip_pdf(self, slip: Dict[str, Any]) -> None:
         sref = str(slip.get("Slip_Ref") or "DEM")

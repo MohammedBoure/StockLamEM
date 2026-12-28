@@ -1193,9 +1193,6 @@ class BonPaymentsWorkspaceWidget(QWidget):
             self.date_to.setEnabled(bool(checked))
         self._apply_filters()
 
-    def _on_type_filter_clicked(self, btn: QPushButton) -> None:
-        self._active_type_filter = str(btn.property("bond_type_key") or "ALL").upper()
-        self._apply_filters()
 
     def _reset_filters(self) -> None:
         self._active_status_filter = "ALL"

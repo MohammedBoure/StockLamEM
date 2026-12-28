@@ -4,12 +4,14 @@ import os
 import logging
 import traceback
 from datetime import datetime
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QFrame,QMenu,
-                               QTableWidgetItem, QHeaderView, QPushButton, QLineEdit,QInputDialog,
-                               QMessageBox, QDialog, QLabel, QFormLayout, QFileDialog,
-                               QDateEdit, QComboBox, QSizePolicy)
-from PySide6.QtGui import QColor, QFont,QAction
-from PySide6.QtCore import Qt, QDate, Signal 
+from PySide6.QtWidgets import (
+                               QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QFrame, QMenu,
+                               QTableWidgetItem, QHeaderView, QPushButton, QLineEdit,
+                               QInputDialog, QMessageBox, QLabel, QFileDialog, QDateEdit,
+                               QComboBox, QSizePolicy,
+)
+from PySide6.QtGui import QAction
+from PySide6.QtCore import Qt, QDate
 from ui.widgets.flow_layout import FlowLayout
 
 # --- ReportLab Imports for PDF ---
@@ -27,24 +29,11 @@ from .reception_dialog import ReceptionDialog
 from ui.formatting import format_money, _to_decimal
 from ui.widgets.settings.pdf.pdf_stamp import SignatureFooter, get_active_stamp
 from ui.widgets.settings.pdf.pdf_document_service import (
-    build_document_header,
-    build_info_card,
-    currency_unit,
-    doc_tr,
-    format_doc_money,
-    get_doc_metrics,
-    has_top_banner,
-    make_doc_styles,
-    make_modern_table_style,
-    make_paragraph,
-    make_stamp_header_drawer,
-    resolve_pdf_preferences,
-    rtl_row,
-    rtl_widths,
-    sanitize_barcode_value,
-    scale_widths,
+    build_document_header, build_info_card, doc_tr, format_doc_money, get_doc_metrics,
+    has_top_banner, make_doc_styles, make_modern_table_style, make_paragraph,
+    make_stamp_header_drawer, resolve_pdf_preferences, rtl_row, rtl_widths,
+    sanitize_barcode_value, scale_widths,
 )
-from ui.widgets.settings.local_settings import get_local_settings_store
 from i18n import get_translator, is_rtl, tr
 
 class NumericTableWidgetItem(QTableWidgetItem):
@@ -478,8 +467,6 @@ class ReceptionHistoryTab(QWidget):
                 
                 # --- [تم إلغاء التنسيق الخاص بالملاحظات] ---
                 # if has_notes:
-                #    self._apply_row_style(row, "#e74c3c", "white")
-                # ----------------------------------------
 
                 added_ids.add(br_id)
 
@@ -491,13 +478,6 @@ class ReceptionHistoryTab(QWidget):
         finally:
             self.table.setSortingEnabled(True)
 
-    def _apply_row_style(self, row, bg_color, fg_color):
-        for col in range(self.table.columnCount()):
-            item = self.table.item(row, col)
-            if item:
-                item.setBackground(QColor(bg_color))
-                item.setForeground(QColor(fg_color))
-                item.setFont(QFont("Arial", 9, QFont.Bold))
 
     def create_direct_reception(self):
         """إنشاء وصل استلام (BL) مباشر مرتبط بمورد بدون أمر شراء (Bon de Commande)."""

@@ -10,16 +10,16 @@ from PySide6.QtWidgets import (
     QSizePolicy, QGraphicsDropShadowEffect
 )
 from PySide6.QtCharts import (
-    QChart, QChartView, QBarSeries, QStackedBarSeries, 
-    QBarSet, QBarCategoryAxis, QValueAxis, QLegend, QCategoryAxis
+    QChart, QChartView, QBarSeries, QStackedBarSeries, QBarSet, QBarCategoryAxis, QLegend,
+    QCategoryAxis,
 )
-from PySide6.QtCore import Qt, QDate, QMargins, Signal, QPoint, QRect, QEvent
+from PySide6.QtCore import Qt, QDate, QMargins, Signal, QPoint, QRect
 from PySide6.QtGui import (
-    QPainter, QColor, QFont, QCursor, QBrush, QPen
+    QPainter, QColor, QFont, QCursor, QBrush,
 )
 
 from i18n import get_translator, is_rtl, tr
-from ui.formatting import format_money, format_money_ltr, format_quantity
+from ui.formatting import format_money, format_money_ltr
 
 
 class ChartHoverCard(QFrame):

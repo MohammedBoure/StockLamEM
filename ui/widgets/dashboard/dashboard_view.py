@@ -2,8 +2,10 @@
 
 import logging
 import gc
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QScrollArea, 
-                               QPushButton, QDateEdit, QLabel, QFrame, QTabWidget, QApplication)
+from PySide6.QtWidgets import (
+                               QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QDateEdit, QLabel,
+                               QFrame, QTabWidget, QApplication,
+)
 from PySide6.QtCore import QDate, QSize, Qt
 from PySide6.QtGui import QColor
 
@@ -41,7 +43,7 @@ class DashboardTab(QWidget):
         toolbar = QFrame()
         toolbar.setObjectName("DashboardToolbar")
         from ui.theme_tokens import (
-            PRIMARY_CTA_QSS, BORDER_HAIRLINE, BORDER_CONTROL, CARD_BG, TEXT_PRIMARY, FLAT_SUBTABS_QSS,
+            PRIMARY_CTA_QSS, BORDER_HAIRLINE, BORDER_CONTROL, CARD_BG,
         )
         toolbar.setStyleSheet(
             f"QFrame#DashboardToolbar {{ background-color: {CARD_BG}; border-bottom: 1px solid {BORDER_HAIRLINE}; }}"

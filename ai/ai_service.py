@@ -1,7 +1,7 @@
 # ai/ai_service.py
 
 import logging
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 from .forecasting.demand_forecaster import DemandForecaster
 from .risk.expiry_risk_analyzer import ExpiryRiskAnalyzer
 from .anomaly.waste_detector import WasteAnomalyDetector

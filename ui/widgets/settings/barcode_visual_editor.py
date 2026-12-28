@@ -1,8 +1,6 @@
 # ui/widgets/settings/barcode_visual_editor.py
 
-import os
 import copy
-import json
 import io
 import logging
 from PySide6.QtWidgets import (
@@ -11,7 +9,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QSpinBox, QMessageBox, QSplitter, QDoubleSpinBox
 )
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QPixmap, QImage, QPainter, QColor
+from PySide6.QtGui import QPixmap, QImage
 import barcode
 from barcode.writer import ImageWriter
 from i18n import get_translator, is_rtl, tr

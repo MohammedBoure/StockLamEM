@@ -7,21 +7,17 @@ Mixin يحتوي على دوال بناء الواجهة:
 """
 import qtawesome as qta
 from PySide6.QtWidgets import (
-    QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QDateEdit,
-    QTreeWidget, QTreeWidgetItem, QSpinBox, QPushButton,
-    QFrame, QHeaderView, QCheckBox, QCompleter, QAbstractItemView,
-    QDoubleSpinBox, QTableWidget, QWidget, QSizePolicy
+    QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QDateEdit, QPushButton, QFrame, QHeaderView,
+    QCheckBox, QCompleter, QAbstractItemView, QDoubleSpinBox, QTableWidget, QWidget, QSizePolicy,
 )
 from PySide6.QtCore import Qt, QDate, QLocale
-from PySide6.QtGui import QFont, QPixmap, QPainter, QBrush, QPen, QColor, QIcon
 
 from .auto_select_widgets import AutoSelectLineEdit, AutoSelectSpinBox, AutoSelectDoubleSpinBox
 from ..location_tree_combo import LocationTreeComboBox
 from ui.widgets.flow_layout import FlowLayout
 from ui.theme_tokens import (
-    BRAND_TEAL, SUBTLE_BG, CARD_BG, BORDER_HAIRLINE, TEXT_PRIMARY, TEXT_MUTED,
-    STATUS_INFO, CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, AMBER_OUTLINE_QSS,
-    SECONDARY_OUTLINE_QSS, set_enabled_with_reason,
+    BRAND_TEAL, SUBTLE_BG, BORDER_HAIRLINE, TEXT_PRIMARY, STATUS_INFO, CLEAN_TABLE_QSS,
+    PRIMARY_CTA_QSS, AMBER_OUTLINE_QSS, SECONDARY_OUTLINE_QSS,
 )
 from i18n import get_translator, is_rtl, tr
 

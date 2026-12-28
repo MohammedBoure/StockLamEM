@@ -63,19 +63,6 @@ def draw_stamp_image(canvas, stamp, x, y, width, height):
         return False
 
 
-def draw_active_stamp(canvas, stamp_provider, page_width, page_height):
-    """Draw the active PNG stamp using its legacy absolute page position."""
-    stamp = get_active_stamp(stamp_provider)
-    if not stamp:
-        return False
-
-    try:
-        x, y, width, height = stamp_rect(stamp, page_width, page_height)
-        return draw_stamp_image(canvas, stamp, x, y, width, height)
-    except Exception as exc:
-        logging.warning("Unable to draw the active PDF stamp: %s", exc)
-        return False
-
 try:
     from reportlab.platypus import Flowable
     from reportlab.lib.units import cm

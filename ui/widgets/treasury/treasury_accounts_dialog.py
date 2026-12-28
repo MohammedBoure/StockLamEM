@@ -6,7 +6,7 @@ in Trésorerie (add, rename, set number/ID, activate/deactivate, view per-accoun
 
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,

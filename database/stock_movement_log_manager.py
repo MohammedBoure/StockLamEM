@@ -3,7 +3,7 @@
 import mysql.connector
 import logging
 from datetime import datetime, date
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional
 from decimal import Decimal
 from .base.config import get_env_bool
 from .system_logger import log_methods

@@ -1,18 +1,18 @@
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox,
-                               QLineEdit, QComboBox, QDialogButtonBox, QDateEdit, 
-                               QTableWidget, QTableWidgetItem, QWidget, QLabel, 
-                               QSpinBox, QPushButton, QHeaderView, QTextEdit, QFrame, 
-                               QMessageBox, QCompleter, QGridLayout, QSizePolicy) 
+from PySide6.QtWidgets import (
+                               QDialog, QVBoxLayout, QHBoxLayout, QGroupBox, QLineEdit,
+                               QComboBox, QDialogButtonBox, QDateEdit, QTableWidget,
+                               QTableWidgetItem, QWidget, QLabel, QSpinBox, QPushButton,
+                               QHeaderView, QMessageBox, QCompleter, QGridLayout, QSizePolicy,
+)
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtGui import QFont, QBrush, QColor
 
 from ui.widgets.master_data.dialogs import BaseDialog
 from ui.formatting import format_money
 from ui.theme_tokens import (
-    BRAND_TEAL, CARD_BG, SUBTLE_BG, BORDER_HAIRLINE, TEXT_PRIMARY, TEXT_MUTED,
-    STATUS_SUCCESS, STATUS_WARN, STATUS_WARN_BG, STATUS_WARN_BORDER,
-    CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, AMBER_OUTLINE_QSS, DANGER_OUTLINE_QSS, SLATE_OUTLINE_QSS,
-    fit_dialog_to_screen, set_enabled_with_reason,
+    BRAND_TEAL, CARD_BG, SUBTLE_BG, BORDER_HAIRLINE, TEXT_MUTED, STATUS_SUCCESS, STATUS_WARN,
+    STATUS_WARN_BG, STATUS_WARN_BORDER, CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, AMBER_OUTLINE_QSS,
+    DANGER_OUTLINE_QSS, SLATE_OUTLINE_QSS, fit_dialog_to_screen, set_enabled_with_reason,
 )
 from i18n import get_translator, is_rtl, tr
 

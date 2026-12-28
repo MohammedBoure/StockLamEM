@@ -1,8 +1,7 @@
 # ai/forecasting/demand_forecaster.py
 
 import logging
-from datetime import datetime, timedelta
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 import math
 
 class DemandForecaster:

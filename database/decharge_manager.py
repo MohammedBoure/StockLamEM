@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from database.document_code_generator import next_sequential_code
-from database.treasury_manager import TreasuryManager, normalize_treasury_method
+from database.treasury_manager import TreasuryManager
 
 logger = logging.getLogger("StockLam.Database.DechargeManager")
 

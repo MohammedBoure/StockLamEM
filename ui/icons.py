@@ -88,15 +88,6 @@ DUOTONE_SVGS: Dict[str, str] = {
         <path d="M6.5 24.5h19l2 3H4.5l2-3z" fill="{_SLATE_FILL}" stroke="{_SLATE}" stroke-width="2" stroke-linejoin="round"/>
     </svg>''',
 
-    # 11: Wholesale B2B
-    "wholesale": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-        <rect x="4" y="8.5" width="24" height="18.5" rx="3" fill="{_TEAL_FILL}" stroke="{_TEAL_DARK}" stroke-width="2.1"/>
-        <path d="M4 9l12-5 12 5" fill="none" stroke="{_SLATE}" stroke-width="2.1" stroke-linejoin="round"/>
-        <line x1="16" y1="4" x2="16" y2="27" stroke="{_TEAL_DARK}" stroke-width="1.9"/>
-        <line x1="10" y1="15.5" x2="10" y2="21" stroke="{_SLATE}" stroke-width="2.1" stroke-linecap="round"/>
-        <line x1="22" y1="15.5" x2="22" y2="21" stroke="{_SLATE}" stroke-width="2.1" stroke-linecap="round"/>
-    </svg>''',
-
     # 12: Sales History
     "sales_history": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
         <rect x="4" y="4" width="24" height="24" rx="3.2" fill="{_SLATE_FILL}" stroke="{_SLATE}" stroke-width="2.1"/>
@@ -147,12 +138,6 @@ DUOTONE_SVGS: Dict[str, str] = {
         <path d="M17.5 12.5L21 16L17.5 19.5" fill="none" stroke="{_TEAL_DARK}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>''',
 
-    "menu": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-        <line x1="6" y1="9" x2="26" y2="9" stroke="{_SLATE}" stroke-width="2.4" stroke-linecap="round"/>
-        <line x1="6" y1="16" x2="26" y2="16" stroke="{_TEAL_DARK}" stroke-width="2.4" stroke-linecap="round"/>
-        <line x1="6" y1="23" x2="26" y2="23" stroke="{_SLATE}" stroke-width="2.4" stroke-linecap="round"/>
-    </svg>''',
-
     "trash": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
         <path d="M7.5 9.5h17v15.5a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3V9.5z" fill="{_RED_FILL}" stroke="{_RED}" stroke-width="2.1" stroke-linejoin="round"/>
         <line x1="4.5" y1="9.5" x2="27.5" y2="9.5" stroke="{_RED}" stroke-width="2.2" stroke-linecap="round"/>
@@ -182,35 +167,9 @@ DUOTONE_SVGS: Dict[str, str] = {
         <polyline points="12 7 12 12 15.5 15"/>
     </svg>''',
 
-    "kpi_debtors": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{_SLATE}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" fill="{_SLATE_FILL}"/>
-        <circle cx="8.5" cy="7" r="3.8"/>
-        <path d="M22 21v-2a4 4 0 0 0-3-3.85" stroke="{_TEAL_DARK}"/>
-        <path d="M15.5 3.3a4 4 0 0 1 0 7.4" stroke="{_TEAL_DARK}"/>
-    </svg>''',
-
     "kpi_recovered": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{_GREEN}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="9" fill="{_GREEN_FILL}"/>
         <polyline points="8 12.2 11 15.2 16.5 9"/>
-    </svg>''',
-
-    "empty_invoices": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="#94A3B8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="16" y="8" width="32" height="48" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/>
-        <line x1="24" y1="20" x2="40" y2="20" stroke="#CBD5E1"/>
-        <line x1="24" y1="28" x2="36" y2="28" stroke="#CBD5E1"/>
-        <circle cx="32" cy="42" r="9.5" fill="{_TEAL_FILL}" stroke="{_TEAL_DARK}"/>
-        <polyline points="28 42 31 45 36.5 39" stroke="{_TEAL_DARK}" stroke-width="2.6"/>
-    </svg>''',
-
-    "success_circle": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
-        <circle cx="24" cy="24" r="21" fill="{_GREEN_FILL}" stroke="{_GREEN}" stroke-width="2.4"/>
-        <polyline points="15 24.5 21 30.5 33 17.5" fill="none" stroke="{_GREEN}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>''',
-
-    "client_select": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
-        <circle cx="24" cy="24" r="21" fill="{_TEAL_FILL}" stroke="{_TEAL_DARK}" stroke-width="2.2"/>
-        <circle cx="24" cy="18" r="6" stroke="{_TEAL_DARK}" stroke-width="2.4" fill="#FFFFFF"/>
-        <path d="M14 36c0-5.5 4.5-10 10-10s10 4.5 10 10" stroke="{_TEAL_DARK}" stroke-width="2.4" stroke-linecap="round"/>
     </svg>''',
 
     "filter": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="{_TEAL_SOFT}" stroke="{_TEAL_DARK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -496,19 +455,6 @@ DUOTONE_SVGS: Dict[str, str] = {
         <line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>
     </svg>''',
 
-    "location_pin": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{_TEAL_DARK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" fill="{_TEAL_FILL}"/>
-        <circle cx="12" cy="10" r="3" stroke="{_SLATE}"/>
-    </svg>''',
-
-    "palette_color": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{_TEAL_DARK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="13.5" cy="6.5" r="1.3" fill="{_RED}" stroke="none"/>
-        <circle cx="17.5" cy="10.5" r="1.3" fill="{_AMBER}" stroke="none"/>
-        <circle cx="8.5" cy="7.5" r="1.3" fill="{_BLUE}" stroke="none"/>
-        <circle cx="6.5" cy="12.5" r="1.3" fill="{_GREEN}" stroke="none"/>
-        <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.56-2.5 5.56-5.55C21.97 6.01 17.46 2 12 2z" fill="{_TEAL_SOFT}"/>
-    </svg>''',
-
     # Procurement & Stock
     "order_doc": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{_TEAL_DARK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" fill="{_TEAL_FILL}"/>
@@ -688,16 +634,6 @@ def get_reclamation_icon() -> QIcon:
 def get_trash_icon(size: int = 24) -> QIcon:
     """Returns a vector trash / delete icon."""
     return get_duotone_icon("trash", size)
-
-
-def get_warning_icon(size: int = 24) -> QIcon:
-    """Returns a vector warning / alert icon."""
-    return get_duotone_icon("alert_warning", size)
-
-
-def get_edit_lots_icon(size: int = 24) -> QIcon:
-    """Returns a vector edit lots / box icon."""
-    return get_duotone_icon("edit_lots", size)
 
 
 def get_colored_tile_icon(name: str, bg_hex: str, size: int = 64, fg_hex: str = "#FFFFFF") -> QIcon:

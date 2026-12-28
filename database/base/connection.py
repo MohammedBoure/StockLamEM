@@ -1,5 +1,5 @@
 import mysql.connector
-from mysql.connector import errorcode, pooling
+from mysql.connector import pooling
 import logging
 import os
 from contextlib import contextmanager

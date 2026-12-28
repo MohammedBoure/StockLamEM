@@ -11,7 +11,7 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QDateTime, QSize, Qt
+from PySide6.QtCore import QDateTime, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -41,10 +41,9 @@ from PySide6.QtWidgets import (
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money_ltr
 from ui.icons import get_duotone_icon
-from ui.theme_tokens import fit_dialog_to_screen
 from ui.widgets.flow_layout import FlowLayout
 from .bon_money_choice_dialog import BonMoneyChoiceDialog
-from .bon_payments_dialogs import BonPaymentAddDialog, BonPaymentsManageDialog, _resolve_bonds_manager
+from .bon_payments_dialogs import BonPaymentAddDialog, _resolve_bonds_manager
 from .bon_revision_dialogs import BonStageSnapshotDialog
 
 logger = logging.getLogger("StockLam.UI.BonUnifiedDetailDialog")
@@ -1618,17 +1617,6 @@ class BonUnifiedDetailDialog(QDialog):
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
 
-    def _on_manage_payments_dialog(self) -> None:
-        dlg = BonPaymentsManageDialog(
-            data_manager=self.data_manager,
-            order_id=self.order_id,
-            current_user=self.current_user,
-            parent=self,
-        )
-        dlg.exec()
-        if getattr(dlg, "has_changes", False):
-            self.has_changes = True
-            self._reload_bon_state()
 
     # ------------------------------------------------------------------
     # Tab 3: Complete History

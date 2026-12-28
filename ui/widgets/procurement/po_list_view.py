@@ -1,9 +1,11 @@
 # ui/views/procurement/po_list_view.py
 
 import logging
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, 
-                               QTableWidgetItem, QPushButton, QLabel, QLineEdit, 
-                               QComboBox, QHeaderView, QMessageBox, QFrame, QMenu, QSizePolicy)
+from PySide6.QtWidgets import (
+                               QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem,
+                               QPushButton, QLabel, QLineEdit, QComboBox, QHeaderView,
+                               QMessageBox, QMenu, QSizePolicy,
+)
 from PySide6.QtGui import QAction, QColor, QFont
 from PySide6.QtCore import Qt, Signal # [إضافة Signal]
 

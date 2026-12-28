@@ -9,12 +9,11 @@ Ce dossier contient l ensemble des composants d interface utilisateur pour la ge
 - **`dialogs.py`** : Fenêtres modales de création/édition de commandes d achat (`PurchaseOrderDialog`) avec calcul en direct des montants estimés TTC (P.U et totaux) et alertes de stock (`StockAlertDialog`).
 - **`reception_tab.py`** : Onglet listant les commandes en attente de réception (`ReceptionTab`) pour initier les bons de réception.
 - **`reception_history_tab.py`** : Historique et consultation des bons de réception enregistrés (`ReceptionHistoryTab`) avec export PDF bilingue `A4`/`A5` (`FR`/`AR` via `pdf_document_service`), création directe d'un BL sans bon de commande (`btn_new_direct_bl` / `create_direct_reception`), tri numérique rigoureux (`NumericTableWidgetItem`), centrage des données chiffrées, masquage de la colonne `Total TVA` et formatage monétaire standardisé.
-- **`reception_dialog_parts.py`** : Composants réutilisables d en-tête et de formulaire pour la saisie des réceptions.
-- **`barcode_summary_dialog.py`** : Dialogue récapitulatif des codes-barres générés lors de la réception pour configuration et impression directe des étiquettes.
 - **`bulk_barcode_selection_dialog.py`** : Dialogue de sélection par lot pour l impression groupée d étiquettes de lots reçus.
 - **`location_tree_combo.py`** : Sélecteur arborescent d emplacements de stockage pour l affectation rapide des réceptions.
 
 ## Sous-dossiers
 
-- **`avoir/`** : Gestion des avoirs et notes de crédit fournisseurs.
 - **`reception_dialog/`** : Boîte de dialogue modulaire de réception de marchandises (`ReceptionDialog`, logique financière et d inventaire).
+
+*(Les réclamations fournisseurs sont gérées dans le package canonique `ui/widgets/reclamation/`.)*

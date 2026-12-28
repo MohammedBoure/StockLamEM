@@ -1,6 +1,5 @@
 # ui/widgets/reclamation/reclamation_dialog.py
 
-import logging
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QTableWidget, QHeaderView,
     QTableWidgetItem, QLabel, QPushButton, QGroupBox, QFormLayout,
@@ -8,7 +7,6 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QBrush, QFont
-import qtawesome as qta
 from ui.formatting import format_quantity
 from i18n import get_translator, is_rtl, tr
 

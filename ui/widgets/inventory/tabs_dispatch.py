@@ -13,9 +13,9 @@ from PySide6.QtGui import QColor, QFont,QAction
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_quantity, quantity_to_int
 from ui.theme_tokens import (
-    BRAND_TEAL, CARD_BG, SUBTLE_BG, BORDER_CONTROL, BORDER_HAIRLINE, TEXT_PRIMARY,
-    STATUS_DANGER, STATUS_DANGER_BG, STATUS_WARN, STATUS_WARN_BG, STATUS_WARN_BORDER,
-    CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, DANGER_OUTLINE_QSS, scoped_dialog_qss,
+    BRAND_TEAL, CARD_BG, SUBTLE_BG, BORDER_CONTROL, BORDER_HAIRLINE, TEXT_PRIMARY, STATUS_WARN,
+    STATUS_WARN_BG, STATUS_WARN_BORDER, CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS,
+    DANGER_OUTLINE_QSS, scoped_dialog_qss,
 )
 
 try:

@@ -26,22 +26,9 @@ from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from ui.widgets.appliance_desks._theme import (
-    BRAND_TEAL,
-    BRAND_TEAL_BORDER,
-    BRAND_TEAL_TINT,
-    CARD_BG,
-    INPUT_QSS,
-    PRIMARY_CTA_QSS,
-    SLATE_OUTLINE_QSS,
-    STATUS_DANGER,
-    STATUS_INFO,
-    STATUS_INFO_BG,
-    STATUS_INFO_BORDER,
-    STATUS_SUCCESS,
-    SUBTLE_BG,
-    TEXT_BODY,
-    TEXT_MUTED,
-    TEXT_PRIMARY,
+    BRAND_TEAL, BRAND_TEAL_BORDER, BRAND_TEAL_TINT, CARD_BG, INPUT_QSS, PRIMARY_CTA_QSS,
+    SLATE_OUTLINE_QSS, STATUS_DANGER, STATUS_INFO, STATUS_INFO_BG, STATUS_INFO_BORDER,
+    STATUS_SUCCESS, SUBTLE_BG, TEXT_BODY, TEXT_PRIMARY,
 )
 
 

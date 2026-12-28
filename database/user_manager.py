@@ -3,8 +3,7 @@
 import mysql.connector
 import logging
 import json
-from datetime import datetime
-from typing import List, Dict, Optional
+from typing import Dict, Optional
 from .system_logger import log_methods 
 
 @log_methods()

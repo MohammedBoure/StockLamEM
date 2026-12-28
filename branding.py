@@ -131,7 +131,7 @@ def load_embedded_fonts(app=None, default_family="Cairo"):
     if not os.path.isdir(fonts_dir):
         return []
 
-    from PySide6.QtGui import QFontDatabase, QFont
+    from PySide6.QtGui import QFontDatabase
 
     loaded_families = []
     for fname in sorted(os.listdir(fonts_dir)):

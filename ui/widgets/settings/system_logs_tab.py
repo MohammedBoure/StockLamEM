@@ -21,7 +21,7 @@ class LogDetailsDialog(QDialog):
         
         layout = QVBoxLayout(self)
         
-        from ui.theme_tokens import CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, DANGER_OUTLINE_QSS, SUBTLE_BG, BORDER_CONTROL, TEXT_PRIMARY
+        from ui.theme_tokens import CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, SUBTLE_BG, BORDER_CONTROL, TEXT_PRIMARY
         self.text_view = QTextEdit()
         self.text_view.setReadOnly(True)
         self.text_view.setFont(QFont("Consolas", 11))

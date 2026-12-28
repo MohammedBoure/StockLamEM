@@ -1,8 +1,8 @@
 # api/services/barcode_service.py
 """Barcode resolution service for products and inventory batches."""
 
-from typing import Any, Dict, List, Optional
-from .fefo_service import parse_date_safe, sort_batches_by_fefo
+from typing import Any, Dict
+from .fefo_service import sort_batches_by_fefo
 
 
 def clean_barcode(barcode: str) -> str:

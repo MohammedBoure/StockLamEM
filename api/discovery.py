@@ -4,7 +4,6 @@
 import json
 import logging
 import socket
-from typing import Tuple
 
 DISCOVERY_PORT = 8788
 DISCOVERY_REQUEST = b"STOCKLAM_DISCOVER_V1"

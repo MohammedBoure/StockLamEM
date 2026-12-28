@@ -38,15 +38,8 @@ class BondLifecycleManager(
         self._bon_history_schema_verified = False
 
 
-TheoreticalSalesService = BondLifecycleManager
-CashierSettlementService = BondLifecycleManager
-DispatchService = BondLifecycleManager
-
 __all__ = [
     "BondLifecycleManager",
-    "TheoreticalSalesService",
-    "CashierSettlementService",
-    "DispatchService",
     "StateCollisionException",
     "SplitPaymentMismatchException",
     "SecurityViolationException",

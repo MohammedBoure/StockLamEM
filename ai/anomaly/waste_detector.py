@@ -1,7 +1,6 @@
 # ai/anomaly/waste_detector.py
 
 import logging
-from datetime import datetime, date
 from typing import List, Dict, Any
 import math
 

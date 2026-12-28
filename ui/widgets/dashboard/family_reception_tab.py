@@ -1,23 +1,19 @@
 # ui/widgets/dashboard/family_reception_tab.py
 
 import logging
-import os
 import pandas as pd
 from datetime import datetime
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, 
-                               QTableWidgetItem, QHeaderView, QComboBox, 
-                               QLabel, QPushButton, QFrame, QDateEdit, 
-                               QAbstractItemView, QFileDialog, QMessageBox)
+from PySide6.QtWidgets import (
+                               QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem,
+                               QComboBox, QLabel, QPushButton, QFrame, QDateEdit,
+                               QAbstractItemView, QFileDialog, QMessageBox,
+)
 from PySide6.QtCore import Qt, QDate
-from PySide6.QtGui import QColor, QFont, QIcon
+from PySide6.QtGui import QColor, QFont
 import qtawesome as qta
 
 # مكتبات التصدير PDF
-from reportlab.lib.pagesizes import landscape, A4
-from reportlab.pdfgen import canvas
-from reportlab.lib import colors
-from reportlab.platypus import Table, TableStyle, SimpleDocTemplate, Paragraph, Spacer
-from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Table, TableStyle, SimpleDocTemplate, Spacer
 
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_quantity

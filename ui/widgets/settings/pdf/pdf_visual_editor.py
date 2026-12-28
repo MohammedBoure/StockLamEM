@@ -1,9 +1,8 @@
 from PySide6.QtWidgets import (
-    QDialog, QWidget, QVBoxLayout, QHBoxLayout, QGraphicsView, QGraphicsScene,
-    QGraphicsRectItem, QGraphicsTextItem, QGraphicsItem, QLabel, QPushButton,
-    QScrollArea, QFormLayout, QDoubleSpinBox, QGroupBox, QSplitter
+    QDialog, QWidget, QVBoxLayout, QHBoxLayout, QGraphicsView, QGraphicsScene, QGraphicsRectItem,
+    QGraphicsTextItem, QGraphicsItem, QLabel, QPushButton, QScrollArea, QFormLayout,
 )
-from PySide6.QtCore import Qt, Signal, QRectF
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QPen, QBrush, QFont, QPainter
 from i18n import get_translator, is_rtl, tr
 

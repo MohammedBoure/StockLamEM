@@ -15,7 +15,6 @@ Two-stage privacy & concurrency model:
 from __future__ import annotations
 
 import json
-import logging
 import socket
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -467,28 +466,6 @@ def verify_driver_pin(db: Any, phone: str, pin_code: str) -> Optional[Dict[str, 
     if not hmac.compare_digest(str(row.get("Pin_Hash") or ""), expected):
         return None
     return {"driver_id": int(row["Driver_ID"]), "name": str(row["Driver_Name"]), "phone": str(row["Phone"])}
-
-
-def list_driver_accounts(db: Any) -> List[Dict[str, Any]]:
-    """List registered driver accounts (never returns Pin_Hash)."""
-    ensure_driver_portal_schema(db)
-    with db.get_db_connection() as conn:
-        cur = conn.cursor(dictionary=True)
-        try:
-            cur.execute("SELECT Driver_ID, Driver_Name, Phone, Is_Active, Updated_At FROM Driver_Portal_Accounts ORDER BY Driver_Name ASC")
-            rows = cur.fetchall() or []
-        finally:
-            cur.close()
-    return [
-        {
-            "driver_id": int(r["Driver_ID"]),
-            "name": str(r.get("Driver_Name") or ""),
-            "phone": str(r.get("Phone") or ""),
-            "is_active": bool(r.get("Is_Active")),
-            "updated_at": str(r.get("Updated_At") or "")[:16],
-        }
-        for r in rows
-    ]
 
 
 def make_driver_session_token(phone: str, name: str, secret: str) -> str:

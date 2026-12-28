@@ -533,7 +533,6 @@ def record_driver_return_to_depot(
     """
     ensure_gate_exit_schema(db)
     from datetime import datetime as _dt
-    import re as _re
 
     oid = int(order_id)
     r_qty = max(0, int(returned_qty))

@@ -1,7 +1,7 @@
 # database/statistics_manager.py
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from decimal import Decimal
 from .system_logger import log_methods
 

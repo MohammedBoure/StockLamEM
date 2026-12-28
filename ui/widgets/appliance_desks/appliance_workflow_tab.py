@@ -16,28 +16,14 @@ from typing import Optional, Set
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QPushButton,
-    QTabWidget,
-    QVBoxLayout,
-    QWidget,
+    QHBoxLayout, QPushButton, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from i18n import get_translator, is_rtl, tr
 from ui.hardware.raw_input_filter import MultiScannerHIDManager
 from ui.icons import get_duotone_icon
 from ui.widgets.appliance_desks._theme import (
-    BORDER_CONTROL,
-    BORDER_SUBTLE,
-    BRAND_TEAL,
-    CANVAS_BG,
-    CARD_BG,
-    SLATE_OUTLINE_QSS,
-    SUBTLE_BG,
-    TEXT_BODY,
-    TEXT_PRIMARY,
+    BORDER_SUBTLE, BRAND_TEAL, CANVAS_BG, SLATE_OUTLINE_QSS, SUBTLE_BG, TEXT_BODY, TEXT_PRIMARY,
 )
 from ui.widgets.appliance_desks.cashier_desk_view import CashierDeskWidget
 from ui.widgets.appliance_desks.dispatch_desk_view import DispatchDeskWidget

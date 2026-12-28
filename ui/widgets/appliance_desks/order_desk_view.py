@@ -20,41 +20,12 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from PySide6.QtCore import QDate, QEvent, QObject, QPoint, QRect, QSettings, QSize, Qt, QTime, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QIcon, QPainter, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QApplication,
-    QButtonGroup,
-    QCheckBox,
-    QComboBox,
-    QDateEdit,
-    QDialog,
-    QFrame,
-    QGridLayout,
-    QGroupBox,
-    QHBoxLayout,
-    QHeaderView,
-    QInputDialog,
-    QLabel,
-    QLineEdit,
-    QMenu,
-    QMessageBox,
-    QPushButton,
-    QRadioButton,
-    QScrollArea,
-    QSizePolicy,
-    QSpinBox,
-    QSplitter,
-    QStackedWidget,
-    QStyle,
-    QStyledItemDelegate,
-    QStyleOptionViewItem,
-    QTabBar,
-    QTableWidget,
-    QTableWidgetItem,
-    QTimeEdit,
-    QVBoxLayout,
-    QWidget,
+    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog,
+    QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
+    QMenu, QMessageBox, QPushButton, QRadioButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter,
+    QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTabBar, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
-from ui.widgets.flow_layout import FlowLayout
 from .bon_pdf_export import export_order_bon_to_pdf
 from .jijel_locations import JijelLocationPicker
 from .order_bons_dialog import OrderDeskBonsDialog
@@ -3315,49 +3286,6 @@ class OrderDeskWidget(QWidget):
 
         self._load_next_catalog_chunk()
 
-    def _clear_layout_widgets(self, lay: QHBoxLayout) -> None:
-        while lay.count():
-            item = lay.takeAt(0)
-            w = item.widget()
-            if w is not None:
-                w.deleteLater()
-
-    def _select_quick_brand(self, brand_name: str) -> None:
-        if not hasattr(self, "cbo_mark"):
-            return
-        if not brand_name or brand_name == "ALL":
-            self.cbo_mark.setCurrentIndex(0)
-            return
-        target_low = brand_name.strip().lower()
-        for idx in range(self.cbo_mark.count()):
-            txt = self.cbo_mark.itemText(idx).strip().lower()
-            data = str(self.cbo_mark.itemData(idx) or "").strip().lower()
-            if target_low in txt or (data and target_low == data):
-                self.cbo_mark.setCurrentIndex(idx)
-                return
-
-    def _fetch_top_selling_product_ids(self, limit: int = 10) -> List[int]:
-        if not self.data_manager or not hasattr(self.data_manager, "db"):
-            return []
-        try:
-            with self.data_manager.db.get_db_connection() as conn:
-                cur = conn.cursor()
-                cur.execute(
-                    """
-                    SELECT l.Product_ID, SUM(l.Quantity_Ordered) AS qty_sold
-                    FROM Sales_Order_Lines_Theoretical l
-                    JOIN Sales_Orders_Theoretical o ON o.Order_ID = l.Order_ID
-                    WHERE o.Status != 'CANCELLED'
-                      AND o.Order_Date >= DATE_SUB(NOW(), INTERVAL 30 DAY)
-                    GROUP BY l.Product_ID
-                    ORDER BY qty_sold DESC
-                    LIMIT %s
-                    """,
-                    (int(limit),),
-                )
-                return [int(r[0]) for r in (cur.fetchall() or []) if r and r[0]]
-        except Exception:
-            return []
 
     _TOP_VENTES_ICON_GALLERY = [
         ("تبريد / مكيف / ثلاجة", "fa5s.snowflake", "#0284C7", "#E0F2FE"),
@@ -4497,9 +4425,6 @@ class OrderDeskWidget(QWidget):
         self._refresh_cart_ui()
         self._update_tab_close_buttons()
 
-    def _on_session_switched(self, idx: int) -> None:
-        """Legacy compatibility wrapper forwarding to tab switch."""
-        self._on_session_tab_switched(idx)
 
     def _on_session_tab_close_requested(self, index: int, force: bool = False) -> None:
         sid = self.session_tab_bar.tabData(index)
@@ -7059,8 +6984,6 @@ class OrderDeliveryDetailsDialog(QDialog):
         self.date_edit.setEnabled(use_dt)
         self.btn_time_picker.setEnabled(use_dt)
 
-    def _on_call_toggled(self, _checked: bool) -> None:
-        self._sync_sched_inputs()
 
     def get_details(self) -> Dict[str, Any]:
         payer = "MAGASIN" if self.rad_payer_magasin.isChecked() else "CLIENT"

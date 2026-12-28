@@ -7,8 +7,8 @@ and Bon Stage Snapshot inspection (History tab).
 import json
 from typing import Any, Dict, Optional
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,

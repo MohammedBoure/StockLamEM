@@ -12,5 +12,4 @@ Configuration générale, éditeurs visuels d'étiquettes/tickets et journaux d'
 - `receipt_config.py` : Paramètres d'impression des tickets de caisse.
 - `receipt_visual_editor.py` : Éditeur visuel interactif de mise en page des tickets.
 - `barcode_visual_editor.py` : Éditeur visuel interactif pour les étiquettes code-barres.
-- `pdf_config_tab.py` : Onglet de configuration des documents PDF (BL, BR, PO).
-- `pdf_visual_editor.py` : Éditeur visuel interactif de disposition des en-têtes/tampons PDF.
+- `pdf/` : Sous-package canonique de configuration PDF (`pdf_document_service.py`, `pdf_config_tab.py`, `pdf_config_dialog.py`, `pdf_visual_editor.py`, `pdf_stamp.py`).

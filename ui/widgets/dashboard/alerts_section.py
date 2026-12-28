@@ -1,8 +1,7 @@
-import logging
 from PySide6.QtWidgets import (QFrame, QVBoxLayout, QTableWidget, QTableWidgetItem, 
                                QHeaderView, QHBoxLayout, QLabel, QLineEdit,
                                QComboBox, QDialog, QTextEdit, QDialogButtonBox)
-from PySide6.QtGui import QColor, QFont, QBrush, QIcon, QCursor
+from PySide6.QtGui import QColor, QFont, QBrush, QCursor
 from PySide6.QtCore import Qt
 
 from i18n import get_translator, is_rtl, tr
@@ -108,7 +107,7 @@ class AlertsSection(QFrame):
 
     def init_ui(self):
         self.setObjectName("AlertsSection")
-        from ui.theme_tokens import CARD_BG, BORDER_HAIRLINE, INPUT_QSS, COMBO_QSS, CLEAN_TABLE_QSS
+        from ui.theme_tokens import CARD_BG, BORDER_HAIRLINE, INPUT_QSS, COMBO_QSS
         self.setStyleSheet(f"""
             QFrame#AlertsSection {{ background: {CARD_BG}; border-radius: 10px; border: 1px solid {BORDER_HAIRLINE}; }}
             QFrame#AlertsSection QLabel {{ border: none; background: transparent; }}

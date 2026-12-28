@@ -5,7 +5,6 @@ import os
 import socket
 import logging
 from logging.handlers import RotatingFileHandler
-import traceback
 import threading
 from datetime import datetime
 import branding

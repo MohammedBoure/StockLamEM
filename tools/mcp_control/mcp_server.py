@@ -21,7 +21,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Deque, Dict, List, Optional, Tuple
 
-from .config import load_mcp_config, normalize_mcp_config, save_mcp_config
+from .config import load_mcp_config, save_mcp_config
 from .qt_bridge import QtMcpBridge
 
 logger = logging.getLogger("StockLam.MCP.Server")

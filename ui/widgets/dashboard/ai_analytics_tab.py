@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QColor, QFont
 from i18n import get_translator, is_rtl, tr
-from ui.formatting import format_quantity
 from ai.ai_service import AIService
 
 class AIWorkerThread(QThread):

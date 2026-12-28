@@ -98,10 +98,6 @@ class LocalSettingsStore:
         result.update(source)
         return result
 
-    def load_merged_pdf_settings(self, defaults=None):
-        result = self.load_general()
-        result.update(self.load_pdf(defaults))
-        return result
 
     def save_pdf(self, settings, banner_bytes=None, clear_banner=False):
         data = dict(settings)
@@ -183,21 +179,6 @@ class LocalSettingsStore:
         self.save_stamps(stamps)
         return stamp_id
 
-    def update_stamp(self, stamp_id, name, position_x_cm, position_y_cm, width_cm, height_cm):
-        target = str(stamp_id)
-        stamps = self.load_stamps()
-        for stamp in stamps:
-            if str(stamp.get("Stamp_ID")) == target:
-                stamp.update({
-                    "Stamp_Name": str(name).strip()[:150],
-                    "Position_X_CM": float(position_x_cm),
-                    "Position_Y_CM": float(position_y_cm),
-                    "Width_CM": float(width_cm),
-                    "Height_CM": float(height_cm),
-                })
-                self.save_stamps(stamps)
-                return True
-        return False
 
     def set_active_stamp(self, stamp_id):
         target = None if stamp_id is None else str(stamp_id)
@@ -220,25 +201,6 @@ class LocalSettingsStore:
         self.save_stamps(remaining)
         return True
 
-    def import_database_stamps(self, database_stamps):
-        imported = []
-        for entry in database_stamps or []:
-            image_bytes = self._decode_image(entry.get("Image_Data"))
-            if not image_bytes:
-                continue
-            imported.append({
-                "Stamp_ID": uuid4().hex,
-                "Stamp_Name": str(entry.get("Stamp_Name") or "Cachet")[:150],
-                "Image_Data": image_bytes,
-                "Position_X_CM": float(entry.get("Position_X_CM") or 13.0),
-                "Position_Y_CM": float(entry.get("Position_Y_CM") or 22.0),
-                "Width_CM": float(entry.get("Width_CM") or 4.0),
-                "Height_CM": float(entry.get("Height_CM") or 4.0),
-                "Is_Active": bool(entry.get("Is_Active")),
-            })
-        if imported and not any(stamp.get("Is_Active") for stamp in imported):
-            imported[0]["Is_Active"] = True
-        return imported
 
     def get_active_stamp(self):
         return next((stamp for stamp in self.load_stamps() if stamp.get("Is_Active")), None)

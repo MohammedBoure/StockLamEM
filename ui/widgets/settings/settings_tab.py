@@ -6,14 +6,12 @@ try:
     import win32print
 except ImportError:
     win32print = None
-from datetime import datetime
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-                               QLineEdit, QPushButton, QGroupBox, QFormLayout,
-                               QSpinBox, QMessageBox, QFileDialog, QTabWidget,
-                               QComboBox, QInputDialog, QCheckBox, QDoubleSpinBox,
-                               QListWidget, QTextEdit, QFrame)
+from PySide6.QtWidgets import (
+                               QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+                               QGroupBox, QFormLayout, QSpinBox, QMessageBox, QTabWidget,
+                               QComboBox, QTextEdit, QFrame,
+)
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QPalette
 import mysql.connector
 import sys
 from dotenv import dotenv_values
@@ -223,8 +221,6 @@ class SettingsTab(QWidget):
         save_startup_language(code, self.local_store)
         set_language(code, apply_qt=True)
 
-    def _setup_general_tab(self):
-        pass
 
     # --- Accesseurs de compatibilité pour Informations du Laboratoire ---
     @property

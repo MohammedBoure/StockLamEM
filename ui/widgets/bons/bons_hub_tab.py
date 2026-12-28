@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from i18n import get_translator, is_rtl, tr
+from i18n import get_translator, is_rtl
 from ui.widgets.versement.bon_payments_workspace import BonPaymentsWorkspaceWidget
 
 

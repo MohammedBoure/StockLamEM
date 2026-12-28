@@ -2,10 +2,8 @@
 
 import logging
 from datetime import datetime
-from decimal import Decimal
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
-import mysql.connector
 
 from ..system_logger import log_methods
 

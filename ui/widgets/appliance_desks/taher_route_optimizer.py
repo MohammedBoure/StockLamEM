@@ -325,12 +325,6 @@ def classify_order_location(order: Dict[str, Any]) -> Tuple[str, int, str]:
     return ("LOCAL_TAHER", 99, "منطقة غير محددة")
 
 
-def classify_order_corridor(order: Dict[str, Any]) -> Tuple[str, int]:
-    """Backward-compatible helper returning (corridor_key, distance_rank_from_taher)."""
-    c_key, rank, _ = classify_order_location(order)
-    return (c_key, rank)
-
-
 def estimate_item_points(product_name: str, qty: int) -> float:
     """Heuristic Harbin volume points per appliance unit."""
     n = str(product_name or "").lower()

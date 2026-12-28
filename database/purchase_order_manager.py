@@ -1,8 +1,7 @@
 # database/purchase_order_manager.py
 
-import mysql.connector
 import logging
-from datetime import datetime, date
+from datetime import datetime
 from typing import List, Dict, Optional, Any
 from .system_logger import log_methods 
 from ui.formatting import format_money, format_money_ltr 

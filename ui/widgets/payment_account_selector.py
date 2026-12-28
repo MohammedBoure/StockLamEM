@@ -10,7 +10,7 @@ account or TPE terminal exists.
 
 from typing import Any, Callable, Dict, List, Optional
 
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import QSize
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QWidget
 
 from database.treasury_manager import (
@@ -19,7 +19,7 @@ from database.treasury_manager import (
     normalize_treasury_method,
 )
 from i18n import is_rtl, tr
-from ui.formatting import format_money, format_money_ltr
+from ui.formatting import format_money_ltr
 from ui.icons import get_duotone_icon
 
 

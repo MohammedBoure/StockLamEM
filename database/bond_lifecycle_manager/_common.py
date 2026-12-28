@@ -12,20 +12,10 @@ Implements the complete cycle of the 6 Bonds across Order Desk, Caisse, and Disp
 
 import hashlib
 import logging
-import random
-import time
-from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-import mysql.connector
 
-from ..document_code_generator import (
-    format_invoice_number,
-    format_sequential_code,
-    next_sequential_code,
-)
-from ..serial_tracking_manager import SerialTrackingManager
 
 logger = logging.getLogger("StockLam.Backend.BondLifecycle")
 

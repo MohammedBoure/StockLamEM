@@ -2,12 +2,12 @@
 
 import logging
 from datetime import datetime, date
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, 
-                               QTableWidgetItem, QPushButton, QHeaderView, 
-                               QComboBox, QLabel, QLineEdit, QMessageBox, 
-                               QGroupBox, QAbstractItemView, QStyle, QFrame)
+from PySide6.QtWidgets import (
+                               QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem,
+                               QPushButton, QHeaderView, QComboBox, QLineEdit, QMessageBox,
+                               QGroupBox, QAbstractItemView,
+)
 from PySide6.QtCore import Qt, Signal, QTimer
-from PySide6.QtGui import QColor
 
 from i18n import get_translator, is_rtl, tr
 # استيراد المكونات المساعدة (تأكد من وجودها في مسارها الصحيح)
@@ -15,8 +15,8 @@ from .dialogs import BarcodeLineEdit, NumericSpinBox
 from .location_tree_combo import LocationTreeComboBox
 from ui.formatting import format_quantity, quantity_to_int
 from ui.theme_tokens import (
-    BRAND_TEAL, CARD_BG, BORDER_CONTROL, BORDER_HAIRLINE, TEXT_PRIMARY, TEXT_MUTED,
-    STATUS_DANGER, CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, scoped_card_qss,
+    BRAND_TEAL, CARD_BG, BORDER_CONTROL, BORDER_HAIRLINE, TEXT_PRIMARY, STATUS_DANGER,
+    CLEAN_TABLE_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS,
 )
 
 class ConsumptionTab(QWidget):

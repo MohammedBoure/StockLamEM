@@ -1,16 +1,13 @@
 # database/inventory_count_manager/_counting.py
 
-import importlib.util
 import logging
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import mysql.connector
 import pandas as pd
 
-from ..base.schema_initializer import INDEX_QUERIES, SCHEMA_QUERIES
-from ..system_logger import log_methods
 
 
 class CountCountingAndApplyMixin:

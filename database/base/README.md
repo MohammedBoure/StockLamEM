@@ -11,4 +11,3 @@ Ce dossier contient les modules d'infrastructure de base pour la connexion, l'in
 - `schema_initializer.py` : Initialisation automatique des tables, contraintes et permissions granulaires système (`_ALL_PERMISSIONS`).
 - `backup_manager.py` : Sauvegarde, compression chiffrée et restauration de la base de données.
 - `archive_view_manager.py` : Gestion et consultation des archives historiques.
-- `_.py` : Utilitaires internes et helpers de base de données.

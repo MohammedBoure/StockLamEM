@@ -1,13 +1,10 @@
-import logging
-import random
 from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QWidget, QLabel,
     QTableWidget,QDialog,
     QTableWidgetItem, QPushButton, QMessageBox, 
     QHeaderView, QCheckBox, QAbstractItemView
 )
-from PySide6.QtCore import Qt, QDate, QTimer, QLocale
-from ui.widgets.master_data.dialogs import BaseDialog
+from PySide6.QtCore import Qt
 import qtawesome as qta
 
 from PySide6.QtCore import Qt

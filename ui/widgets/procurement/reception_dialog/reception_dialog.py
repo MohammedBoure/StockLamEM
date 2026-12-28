@@ -7,7 +7,6 @@ reception_dialog.py
   - ReceptionDialogUIMixin   (بناء الواجهة)
   - ReceptionDialogLogicMixin (المنطق الوظيفي)
 """
-import logging
 
 from PySide6.QtWidgets import QMessageBox
 from PySide6.QtCore import QTimer, Qt
@@ -16,7 +15,7 @@ from PySide6.QtGui import QGuiApplication
 from ui.widgets.master_data.dialogs import BaseDialog
 from .reception_dialog_ui    import ReceptionDialogUIMixin
 from .reception_dialog_logic import ReceptionDialogLogicMixin
-from i18n import get_translator, is_rtl, tr
+from i18n import get_translator, tr
 
 
 class ReceptionDialog(ReceptionDialogUIMixin, ReceptionDialogLogicMixin, BaseDialog):

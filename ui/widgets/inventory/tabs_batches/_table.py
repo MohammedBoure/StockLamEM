@@ -4,7 +4,6 @@
 """
 
 import logging
-import json
 
 from PySide6.QtWidgets import (
     QTableWidgetItem, QApplication, QHeaderView, QStyle, QStyleOptionHeader

@@ -10,7 +10,7 @@ Implements:
 """
 
 import logging
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
@@ -985,6 +985,3 @@ class SAVWorkflowManager:
             logger.error(f"Error searching client bons for '{raw}': {err}")
             return []
 
-
-# Alias matching docs service layer name
-SAVWorkflowService = SAVWorkflowManager

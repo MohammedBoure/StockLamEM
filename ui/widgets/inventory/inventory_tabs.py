@@ -4,7 +4,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QTabWidget)
 from i18n import get_translator, is_rtl, tr
 from .tabs_batches import BatchesTab
-import logging
 
 class InventoryTab(QWidget):
     def __init__(self, data_manager):

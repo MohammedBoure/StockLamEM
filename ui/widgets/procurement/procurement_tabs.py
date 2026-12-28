@@ -1,25 +1,20 @@
 import logging
 import os
 import sys
-import json
-from datetime import datetime, date
+from datetime import date
 
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QTabWidget, QPushButton, 
                                QHBoxLayout, QMessageBox, QLabel, QFileDialog, 
                                QFrame, QDateEdit) 
 from PySide6.QtCore import Qt, Signal, QDate
-from PySide6.QtGui import QColor
 from ui.widgets.flow_layout import FlowLayout
 
 # --- ReportLab Imports for PDF ---
-from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, Image
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Spacer
 from reportlab.lib.units import cm
 
 from .dialogs import PurchaseOrderDialog
-from .reception_tab import ReceptionTab
 from .reception_history_tab import ReceptionHistoryTab
 from ui.widgets.reclamation import ReclamationTab
 from ui.widgets.procurement.po_list_view import PurchaseOrderListView
@@ -41,7 +36,6 @@ from ui.widgets.settings.pdf.pdf_document_service import (
     sanitize_barcode_value,
     scale_widths,
 )
-from ui.widgets.settings.local_settings import get_local_settings_store
 from i18n import get_translator, is_rtl, tr
 
 
@@ -103,13 +97,6 @@ class ProcurementTab(QWidget):
         elif current_widget == self.reclamation_tab:
             if hasattr(self.reclamation_tab, 'load_data'):
                 self.reclamation_tab.load_data()
-
-    def on_view_receptions_requested(self, po_id):
-        # ✅ تعديل: التحقق من وجود التبويب قبل الانتقال إليه
-        idx = self.tabs.indexOf(self.history_tab)
-        if idx != -1:
-            self.tabs.setCurrentIndex(idx)
-            self.history_tab.show_history_for_po(po_id)
 
 
 # --- الكلاس PurchaseOrdersTab يبقى كما هو (لا يحتاج تعديل) ---

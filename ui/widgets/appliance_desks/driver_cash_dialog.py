@@ -31,17 +31,8 @@ from PySide6.QtWidgets import (
 )
 
 from ui.theme_tokens import (
-    BRAND_TEAL,
-    BRAND_TEAL_ALT,
-    BRAND_TEAL_TINT,
-    CARD_BG,
-    CLEAN_TABLE_QSS,
-    FILTER_CHIP_QSS,
-    PRIMARY_CTA_QSS,
-    SLATE_OUTLINE_QSS,
-    TEXT_MUTED,
-    TEXT_PRIMARY,
-    fit_dialog_to_screen,
+    BRAND_TEAL_ALT, BRAND_TEAL_TINT, CLEAN_TABLE_QSS, FILTER_CHIP_QSS, PRIMARY_CTA_QSS,
+    SLATE_OUTLINE_QSS, TEXT_MUTED, fit_dialog_to_screen,
 )
 from ui.formatting import format_money
 
