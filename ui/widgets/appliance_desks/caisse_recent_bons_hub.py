@@ -2263,25 +2263,34 @@ class CaisseRecentBonsHub(QWidget):
 
             # 0. Bon Number (modern monospace pill badge, keep Order_ID in item UserRole)
             is_trace = bool(bon.get("is_entry_trace"))
+            is_wh_trace = is_trace and str(bon.get("Entry_Source") or "").upper() == "WAREHOUSE"
             bon_num_str = str(bon.get("Order_Number") or "")
             it_no = QTableWidgetItem("")
             it_no.setData(Qt.UserRole, bon.get("Order_ID"))
             self.table.setItem(row_idx, 0, it_no)
-            no_lbl = QLabel(f"📥 {bon_num_str}" if is_trace else bon_num_str)
-            no_lbl.setAlignment(Qt.AlignCenter)
-            no_lbl.setLayoutDirection(Qt.LeftToRight)
-            if is_trace:
+            if is_wh_trace:
+                no_lbl = QLabel(f"🚚 {bon_num_str}")
+                no_lbl.setStyleSheet(
+                    "QLabel { background:#DCFCE7; color:#047857; border:1.5px solid #6EE7B7; "
+                    "border-radius:7px; padding:3px 9px; font-family:'Consolas','Segoe UI',monospace; "
+                    "font-size:12px; font-weight:800; letter-spacing:0.3px; }"
+                )
+            elif is_trace:
+                no_lbl = QLabel(f"🏭 {bon_num_str}")
                 no_lbl.setStyleSheet(
                     "QLabel { background:#E0F2FE; color:#0369A1; border:1.5px solid #7DD3FC; "
                     "border-radius:7px; padding:3px 9px; font-family:'Consolas','Segoe UI',monospace; "
                     "font-size:12px; font-weight:800; letter-spacing:0.3px; }"
                 )
             else:
+                no_lbl = QLabel(bon_num_str)
                 no_lbl.setStyleSheet(
                     "QLabel { background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
                     "border-radius:7px; padding:3px 9px; font-family:'Consolas','Segoe UI',monospace; "
                     "font-size:12.5px; font-weight:800; letter-spacing:0.4px; }"
                 )
+            no_lbl.setAlignment(Qt.AlignCenter)
+            no_lbl.setLayoutDirection(Qt.LeftToRight)
             no_wrap = QWidget()
             no_wrap.setStyleSheet("background: transparent;")
             no_lay = QHBoxLayout(no_wrap)
