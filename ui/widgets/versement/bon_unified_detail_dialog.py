@@ -11,13 +11,14 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QDateTime, QSize, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QAbstractSpinBox,
     QCheckBox,
     QComboBox,
+    QDateTimeEdit,
     QDialog,
     QDoubleSpinBox,
     QFrame,
@@ -50,6 +51,7 @@ logger = logging.getLogger("StockLam.UI.BonUnifiedDetailDialog")
 
 _UNIFIED_BON_TYPES = (
     ("BON_C", "PC"),
+    ("BON_C__WITH_DELIVERY", "PC+L"),
     ("BON_LIVRAISON", "PL"),
     ("BON_VERSEMENT", "V"),
     ("BON_CREDIT", "CR"),
@@ -57,6 +59,7 @@ _UNIFIED_BON_TYPES = (
 
 _UNIFIED_BON_TYPE_STYLE = {
     "BON_C": ("#DCFCE7", "#15803D", "#86EFAC"),
+    "BON_C__WITH_DELIVERY": ("#CCFBF1", "#0F766E", "#5EEAD4"),
     "BON_LIVRAISON": ("#E0F2FE", "#0369A1", "#BAE6FD"),
     "BON_VERSEMENT": ("#EEF2FF", "#4338CA", "#C7D2FE"),
     "BON_CREDIT": ("#FEF3C7", "#B45309", "#FDE68A"),
@@ -99,6 +102,7 @@ class BonUnifiedDetailDialog(QDialog):
         self._ord_num = str(self.bon_data.get("Order_Number") or f"#{self.order_id}")
 
         self.setModal(True)
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         self.setWindowFlags(
             self.windowFlags()
             | Qt.Window
@@ -106,21 +110,37 @@ class BonUnifiedDetailDialog(QDialog):
             | Qt.WindowMaximizeButtonHint
             | Qt.WindowCloseButtonHint
         )
-        self.resize(1280, 800)
+        from PySide6.QtWidgets import QApplication
+        _scr = QApplication.primaryScreen()
+        if _scr is not None:
+            _ag = _scr.availableGeometry()
+            _w = min(_ag.width(), max(960, int(_ag.width() * 0.94)))
+            _h = min(_ag.height(), max(620, int(_ag.height() * 0.90)))
+            self.setGeometry(
+                _ag.x() + (_ag.width() - _w) // 2,
+                _ag.y() + (_ag.height() - _h) // 2,
+                _w,
+                _h,
+            )
+        else:
+            self.resize(1240, 760)
         self.setMinimumSize(760, 500)
-        self.setWindowState(self.windowState() | Qt.WindowMaximized)
 
         self._load_catalog_and_clients()
         self._init_ui()
         self._reload_bon_state()
         self.tabs.setCurrentIndex(self._initial_tab)
         self.retranslate_ui()
+        self.setUpdatesEnabled(False)
         get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        if not (self.windowState() & Qt.WindowMaximized):
-            self.setWindowState(self.windowState() | Qt.WindowMaximized)
+        if not self.updatesEnabled():
+            if self.layout() is not None:
+                self.layout().activate()
+            self.setUpdatesEnabled(True)
+            self.repaint()
 
     # ------------------------------------------------------------------
     # Data Loading
@@ -224,6 +244,39 @@ class BonUnifiedDetailDialog(QDialog):
                 deliv_ph = str(self._order_full.get("Client_Phone") or self.bon_data.get("Client_Phone") or "").strip()
             self.txt_deliv_phone.setText(deliv_ph)
             self.txt_deliv_notes.setText(str(self._order_full.get("Delivery_Notes") or ""))
+            if hasattr(self, "cmb_sched_type"):
+                st_raw = str(self._order_full.get("Delivery_Schedule_Type") or "ON_CALL").upper()
+                si = self.cmb_sched_type.findData(st_raw)
+                self.cmb_sched_type.setCurrentIndex(si if si >= 0 else 0)
+            if hasattr(self, "dt_sched_at"):
+                req_raw = str(self._order_full.get("Delivery_Requested_At") or "").strip()[:19]
+                parsed_dt = QDateTime.fromString(req_raw, "yyyy-MM-dd HH:mm:ss") if req_raw else QDateTime()
+                if not parsed_dt.isValid() and req_raw:
+                    parsed_dt = QDateTime.fromString(req_raw[:16], "yyyy-MM-dd HH:mm")
+                self.dt_sched_at.setDateTime(parsed_dt if parsed_dt.isValid() else QDateTime.currentDateTime().addSecs(3600))
+            if hasattr(self, "_sync_sched_controls"):
+                self._sync_sched_controls()
+            if hasattr(self, "lbl_deliv_summary"):
+                if dmode == "WITH_DELIVERY" or btype == "BON_LIVRAISON":
+                    _addr_s = str(self._order_full.get("Delivery_Address") or "—").strip()
+                    _ph_s = deliv_ph or "—"
+                    _req_s = str(self._order_full.get("Delivery_Requested_At") or "").strip()[:16]
+                    _st_s = str(self._order_full.get("Delivery_Schedule_Type") or "ON_CALL").upper()
+                    _when_s = _req_s if (_st_s == "SCHEDULED" and _req_s) else ("اتصال الزبون" if _st_s == "ON_CALL" else "اتصال المحل")
+                    _drv_s = str(self._order_full.get("Transporter_Name") or "").strip() or "غير معيّن"
+                    self.lbl_deliv_summary.setText(
+                        f"🚚 مع التوصيل  •  📍 {_addr_s}  •  📞 {_ph_s}  •  ⏰ {_when_s}  •  🚛 {_drv_s}"
+                    )
+                    self.lbl_deliv_summary.setStyleSheet(
+                        "background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
+                        "border-radius:7px; padding:6px 10px; font-size:12px; font-weight:700;"
+                    )
+                else:
+                    self.lbl_deliv_summary.setText("🏪 استلام مباشر من المحل (Sans livraison)")
+                    self.lbl_deliv_summary.setStyleSheet(
+                        "background:#F8FAFC; color:#475569; border:1px solid #CBD5E1; "
+                        "border-radius:7px; padding:6px 10px; font-size:12px; font-weight:700;"
+                    )
 
         self._refresh_header_badges()
         self._filter_catalog()
@@ -315,6 +368,49 @@ class BonUnifiedDetailDialog(QDialog):
         self.tabs.addTab(self.tab_products, "")
         self.tabs.addTab(self.tab_money, "")
         self.tabs.addTab(self.tab_history, "")
+
+        # Unified 4-Tile Action Hub (dafa/recuperer • modifier/supprimer produit • retour • supprimer bon)
+        action_hub = QFrame()
+        action_hub.setObjectName("UnifiedActionHub")
+        action_hub.setStyleSheet(
+            "QFrame#UnifiedActionHub { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; }"
+        )
+        ah_lay = QHBoxLayout(action_hub)
+        ah_lay.setContentsMargins(8, 6, 8, 6)
+        ah_lay.setSpacing(8)
+        ar = is_rtl()
+
+        def _hub_btn(label: str, bg: str, fg: str, br: str, hover: str, enabled: bool = True) -> QPushButton:
+            b = QPushButton(label)
+            b.setFixedHeight(36)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setEnabled(enabled)
+            b.setStyleSheet(
+                f"QPushButton {{ background:{bg}; color:{fg}; border:1.5px solid {br}; border-radius:8px; "
+                "padding:0 12px; font-size:12px; font-weight:800; }"
+                f"QPushButton:hover {{ background:{hover}; }}"
+                "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
+            )
+            return b
+
+        self.btn_hub_retour = _hub_btn(
+            "↩️ إرجاع سلعة (Retour)" if ar else "↩️ Retour article",
+            "#FFFBEB", "#92400E", "#FCD34D", "#FEF3C7",
+            enabled=(not self.read_only),
+        )
+        self.btn_hub_retour.clicked.connect(self._open_retour_from_hub)
+
+        self.btn_hub_delivery = _hub_btn(
+            "🚚 تعديل التوصيل" if ar else "🚚 Modifier la livraison",
+            "#F0FDFA", "#0F766E", "#5EEAD4", "#CCFBF1",
+            enabled=(not self.read_only),
+        )
+        self.btn_hub_delivery.clicked.connect(self._open_delivery_edit_from_hub)
+
+        for hb in (self.btn_hub_delivery, self.btn_hub_retour):
+            ah_lay.addWidget(hb, 1)
+        root.addWidget(action_hub)
+
         root.addWidget(self.tabs, 1)
 
         # Footer Bar
@@ -356,8 +452,9 @@ class BonUnifiedDetailDialog(QDialog):
             "QPushButton:hover { background:#FEE2E2; border-color:#DC2626; }"
         )
         self.btn_delete_bon.clicked.connect(self._delete_bon)
-        self.btn_delete_bon.setVisible(not self.read_only)
         foot.addWidget(self.btn_delete_bon)
+        if self.read_only:
+            self.btn_delete_bon.hide()
 
         foot.addStretch()
 
@@ -441,10 +538,53 @@ class BonUnifiedDetailDialog(QDialog):
 
         self.txt_deliv_notes = QLineEdit()
         self.txt_deliv_notes.setFixedHeight(36)
-        self.txt_deliv_notes.setMinimumWidth(280)
+        self.txt_deliv_notes.setMinimumWidth(200)
         self.txt_deliv_notes.setReadOnly(self.read_only)
-        row_bot.addWidget(self.txt_deliv_notes, 3)
+        row_bot.addWidget(self.txt_deliv_notes, 2)
+
+        self.cmb_sched_type = QComboBox()
+        self.cmb_sched_type.setFixedHeight(36)
+        self.cmb_sched_type.setMinimumWidth(145)
+        self.cmb_sched_type.addItem("📞 على اتصال الزبون" if is_rtl() else "📞 Sur appel client", "ON_CALL")
+        self.cmb_sched_type.addItem("📅 موعد محدد" if is_rtl() else "📅 Date & heure", "SCHEDULED")
+        self.cmb_sched_type.addItem("🏪 اتصال المحل" if is_rtl() else "🏪 Appel magasin", "ON_STORE_CALL")
+        self.cmb_sched_type.setEnabled(not self.read_only)
+        row_bot.addWidget(self.cmb_sched_type)
+
+        self.dt_sched_at = QDateTimeEdit(QDateTime.currentDateTime().addSecs(3600))
+        self.dt_sched_at.setCalendarPopup(True)
+        self.dt_sched_at.setDisplayFormat("yyyy-MM-dd HH:mm")
+        self.dt_sched_at.setFixedHeight(36)
+        self.dt_sched_at.setMinimumWidth(145)
+        self.dt_sched_at.setEnabled(False)
+        row_bot.addWidget(self.dt_sched_at)
+
+        def _sync_sched_controls() -> None:
+            on_deliv = self.chk_delivery.isChecked() and not self.read_only
+            self.cmb_sched_type.setEnabled(on_deliv)
+            self.dt_sched_at.setEnabled(on_deliv and str(self.cmb_sched_type.currentData() or "") == "SCHEDULED")
+        self._sync_sched_controls = _sync_sched_controls
+        self.chk_delivery.toggled.connect(lambda _c: _sync_sched_controls())
+        self.cmb_sched_type.currentIndexChanged.connect(lambda _i: _sync_sched_controls())
+
         m_lay.addLayout(row_bot)
+
+        # Single clean read-only summary strip in tab_products (all delivery editing lives in BonDeliveryEditDialog!)
+        self.lbl_deliv_summary = QLabel("")
+        self.lbl_deliv_summary.setWordWrap(True)
+        self.lbl_deliv_summary.setStyleSheet(
+            "background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
+            "border-radius:7px; padding:6px 10px; font-size:12px; font-weight:700;"
+        )
+        m_lay.addWidget(self.lbl_deliv_summary)
+
+        # Keep hidden backing controls so existing save/reload logic remains 100% compatible
+        self.chk_delivery.hide()
+        self.txt_deliv_phone.hide()
+        self.txt_deliv_addr.hide()
+        self.txt_deliv_notes.hide()
+        self.cmb_sched_type.hide()
+        self.dt_sched_at.hide()
 
         lay.addWidget(meta_frame)
 
@@ -470,6 +610,7 @@ class BonUnifiedDetailDialog(QDialog):
         self.cat_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.cat_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.cat_table.doubleClicked.connect(self._on_catalog_double_click)
+        self.cat_table.cellClicked.connect(self._on_catalog_cell_click)
         ch = self.cat_table.horizontalHeader()
         ch.setMinimumSectionSize(36)
         ch.setSectionResizeMode(0, QHeaderView.Stretch)
@@ -478,8 +619,8 @@ class BonUnifiedDetailDialog(QDialog):
         ch.setSectionResizeMode(3, QHeaderView.Fixed)
         self.cat_table.setColumnWidth(3, 52)
         l_lay.addWidget(self.cat_table, 1)
-        self.left_cat_panel.setVisible(not self.read_only)
         splitter.addWidget(self.left_cat_panel)
+        self.left_cat_panel.setVisible(not self.read_only)
 
         right_panel = QFrame()
         r_lay = QVBoxLayout(right_panel)
@@ -497,7 +638,7 @@ class BonUnifiedDetailDialog(QDialog):
         lh.setMinimumSectionSize(38)
         lh.setSectionResizeMode(0, QHeaderView.Stretch)
         lh.setSectionResizeMode(1, QHeaderView.Fixed)
-        self.lines_table.setColumnWidth(1, 68)
+        self.lines_table.setColumnWidth(1, 118)
         lh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         lh.setSectionResizeMode(3, QHeaderView.Fixed)
         self.lines_table.setColumnWidth(3, 98)
@@ -522,8 +663,9 @@ class BonUnifiedDetailDialog(QDialog):
             "QPushButton:hover { background:#0A5C59; }"
         )
         self.btn_save_products.clicked.connect(self._save_products_changes)
-        self.btn_save_products.setVisible(not self.read_only)
         save_bar.addWidget(self.btn_save_products)
+        if self.read_only:
+            self.btn_save_products.hide()
         r_lay.addLayout(save_bar)
 
         splitter.addWidget(right_panel)
@@ -573,40 +715,22 @@ class BonUnifiedDetailDialog(QDialog):
         self.btn_add_cash.clicked.connect(self._on_add_payment)
         act_row.addWidget(self.btn_add_cash)
 
-        self.btn_refund_caisse = QPushButton()
-        self.btn_refund_caisse.setIcon(get_duotone_icon("wallet_out", 15))
-        self.btn_refund_caisse.setFixedHeight(36)
-        self.btn_refund_caisse.setCursor(Qt.PointingHandCursor)
-        self.btn_refund_caisse.setStyleSheet(
+        self.btn_refund_or_avoir = QPushButton()
+        self.btn_refund_or_avoir.setIcon(get_duotone_icon("wallet_out", 15))
+        self.btn_refund_or_avoir.setFixedHeight(36)
+        self.btn_refund_or_avoir.setCursor(Qt.PointingHandCursor)
+        self.btn_refund_or_avoir.setStyleSheet(
             "QPushButton { background:#FEF2F2; color:#B91C1C; border:1px solid #FCA5A5; border-radius:7px; padding:0 14px; font-weight:700; }"
             "QPushButton:hover { background:#FEE2E2; }"
         )
-        self.btn_refund_caisse.clicked.connect(lambda: self._on_manual_money_adjustment("REFUND_CAISSE"))
-        act_row.addWidget(self.btn_refund_caisse)
-
-        self.btn_to_avoir = QPushButton()
-        self.btn_to_avoir.setIcon(get_duotone_icon("wallet", 15))
-        self.btn_to_avoir.setFixedHeight(36)
-        self.btn_to_avoir.setCursor(Qt.PointingHandCursor)
-        self.btn_to_avoir.setStyleSheet(
-            "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1px solid #93C5FD; border-radius:7px; padding:0 14px; font-weight:700; }"
-            "QPushButton:hover { background:#DBEAFE; }"
-        )
-        self.btn_to_avoir.clicked.connect(lambda: self._on_manual_money_adjustment("CLIENT_AVOIR"))
-        act_row.addWidget(self.btn_to_avoir)
-
-        self.btn_manage_pay_full = QPushButton()
-        self.btn_manage_pay_full.setIcon(get_duotone_icon("edit", 15))
-        self.btn_manage_pay_full.setFixedHeight(36)
-        self.btn_manage_pay_full.setCursor(Qt.PointingHandCursor)
-        self.btn_manage_pay_full.clicked.connect(self._on_manage_payments_dialog)
-        act_row.addWidget(self.btn_manage_pay_full)
+        self.btn_refund_or_avoir.clicked.connect(self._on_refund_or_avoir)
+        act_row.addWidget(self.btn_refund_or_avoir)
 
         act_wrap = QWidget()
         act_wrap.setLayout(act_row)
-        act_wrap.setVisible(not self.read_only)
         self._money_act_wrap = act_wrap
         lay.addWidget(act_wrap)
+        act_wrap.setVisible(not self.read_only)
 
         self.money_table = QTableWidget(0, 5)
         self.money_table.verticalHeader().setVisible(False)
@@ -668,7 +792,9 @@ class BonUnifiedDetailDialog(QDialog):
     # Rendering & Retranslation
     # ------------------------------------------------------------------
     def retranslate_ui(self) -> None:
-        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        _target_dir = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        if self.layoutDirection() != _target_dir:
+            self.setLayoutDirection(_target_dir)
         self.setWindowTitle(tr("desks.caisse.unified.card_window_title", order_num=self._ord_num))
         self.tabs.setTabText(0, tr("desks.caisse.unified.tab_products"))
         self.tabs.setTabText(1, tr("desks.caisse.unified.tab_money"))
@@ -700,9 +826,9 @@ class BonUnifiedDetailDialog(QDialog):
 
         self.btn_save_products.setText(tr("desks.caisse.unified.btn_save_changes"))
         self.btn_add_cash.setText(tr("desks.caisse.unified.btn_add_cash"))
-        self.btn_refund_caisse.setText(tr("desks.caisse.unified.btn_refund_caisse"))
-        self.btn_to_avoir.setText(tr("desks.caisse.unified.btn_to_avoir"))
-        self.btn_manage_pay_full.setText(tr("desks.caisse.recent_bons.act_manage_payments"))
+        self.btn_refund_or_avoir.setText(
+            "↩️ استرجاع / Avoir (Admin)" if is_rtl() else "↩️ Rembourser / Avoir (Admin)"
+        )
 
         self.money_table.setHorizontalHeaderLabels([
             tr("versement.manage_dialog.col_date"),
@@ -776,41 +902,53 @@ class BonUnifiedDetailDialog(QDialog):
         cphone = str(self._order_full.get("Client_Phone") or self.bon_data.get("Client_Phone") or "").strip()
         self.lbl_client_hdr.setText(f"{cname} ({cphone})" if cphone else cname)
 
-        btype_cur = str(self._order_full.get("Bond_Type") or self.bon_data.get("Bond_Type") or "BON_C").upper()
-        st_up_raw = str(self._order_full.get("Status") or "").upper()
-        if hasattr(self, "cmb_bon_type"):
-            self.cmb_bon_type.blockSignals(True)
-            for idx_t, (b_code, b_short) in enumerate(_UNIFIED_BON_TYPES):
-                self.cmb_bon_type.setItemText(
-                    idx_t,
-                    f"{b_short} — {tr(f'desks.caisse.bond_types.{b_code}', default=b_short)}",
-                )
-            cur_idx = self.cmb_bon_type.findData(btype_cur)
-            if cur_idx >= 0:
-                self.cmb_bon_type.setCurrentIndex(cur_idx)
-            can_change_type = (
-                not self.read_only
-                and self._bonds_mgr is not None
-                and hasattr(self._bonds_mgr, "convert_caisse_bon_type")
-                and st_up_raw == "CONFIRMED_PENDING_PAYMENT"
-            )
-            self.cmb_bon_type.setEnabled(can_change_type)
-            bg_h, fg_h, bc_h = _UNIFIED_BON_TYPE_STYLE.get(btype_cur, ("#F1F5F9", "#334155", "#CBD5E1"))
-            self.cmb_bon_type.setStyleSheet(
-                f"QComboBox#CmbUnifiedBonType {{ background-color:{bg_h}; color:{fg_h}; border:1.5px solid {bc_h}; "
-                f"border-radius:8px; padding:2px 10px; font-size:11.5px; font-weight:800; }}"
-            )
-            if can_change_type:
-                self.cmb_bon_type.setToolTip(tr("desks.caisse.unified.lbl_bon_type"))
-            else:
-                self.cmb_bon_type.setToolTip(
-                    tr("desks.caisse.unified.type_switch_locked_tip", status=st_up_raw or "—")
-                )
-            self.cmb_bon_type.blockSignals(False)
-
         tot = float(self._order_full.get("Total_Amount_TTC") or self.bon_data.get("Total_Amount_TTC") or 0.0)
         rem = max(0.0, round(tot - self._total_paid, 2))
         surplus = max(0.0, round(self._total_paid - tot, 2))
+        btype_cur = str(self._order_full.get("Bond_Type") or self.bon_data.get("Bond_Type") or "BON_C").upper()
+        dmode_cur = str(self._order_full.get("Delivery_Mode") or self.bon_data.get("Delivery_Mode") or "WITHOUT_DELIVERY").upper()
+        st_up_raw = str(self._order_full.get("Status") or "").upper()
+        is_with_deliv = (dmode_cur == "WITH_DELIVERY") or (btype_cur == "BON_LIVRAISON")
+
+        # Derive displayed bond mode strictly from REAL money paid + REAL delivery/sortie state
+        if st_up_raw in ("CANCELLED", "VOIDED", "REFUNDED"):
+            combo_key = btype_cur
+        elif tot > 0.0 and rem <= 0.01:
+            combo_key = "BON_C__WITH_DELIVERY" if is_with_deliv else "BON_C"
+        elif btype_cur == "BON_CREDIT":
+            combo_key = "BON_CREDIT"
+        elif btype_cur == "BON_VERSEMENT":
+            combo_key = "BON_VERSEMENT"
+        elif is_with_deliv:
+            combo_key = "BON_LIVRAISON"
+        else:
+            combo_key = btype_cur
+
+        if hasattr(self, "cmb_bon_type"):
+            self.cmb_bon_type.blockSignals(True)
+            for idx_t, (b_code, b_short) in enumerate(_UNIFIED_BON_TYPES):
+                if b_code == "BON_C__WITH_DELIVERY":
+                    label_t = "PC+L — Paiement Complet + Livraison"
+                else:
+                    label_t = f"{b_short} — {tr(f'desks.caisse.bond_types.{b_code}', default=b_short)}"
+                self.cmb_bon_type.setItemText(idx_t, label_t)
+            cur_idx = self.cmb_bon_type.findData(combo_key)
+            if cur_idx >= 0:
+                self.cmb_bon_type.setCurrentIndex(cur_idx)
+            # Never allow arbitrary manual switching; type follows real payment & sortie/delivery state
+            self.cmb_bon_type.setEnabled(False)
+            bg_h, fg_h, bc_h = _UNIFIED_BON_TYPE_STYLE.get(combo_key, ("#F1F5F9", "#334155", "#CBD5E1"))
+            self.cmb_bon_type.setStyleSheet(
+                f"QComboBox#CmbUnifiedBonType {{ background-color:{bg_h}; color:{fg_h}; border:1.5px solid {bc_h}; "
+                f"border-radius:8px; padding:2px 10px; font-size:11.5px; font-weight:800; }}"
+                f"QComboBox#CmbUnifiedBonType:disabled {{ background-color:{bg_h}; color:{fg_h}; border:1.5px solid {bc_h}; }}"
+            )
+            self.cmb_bon_type.setToolTip(
+                "نوع البون يُحسب تلقائياً حسب المبلغ المدفوع وحالة الخروج/التوصيل (لا يُغيَّر يدوياً)."
+                if is_rtl()
+                else "Type de bon calculé automatiquement selon le paiement réel et l’état de sortie/livraison."
+            )
+            self.cmb_bon_type.blockSignals(False)
         if surplus > 0.01:
             p_txt = tr("desks.caisse.unified.badge_surplus", amount=format_money_ltr(surplus))
             p_css = "background:#DCFCE7; color:#15803D; border:1px solid #86EFAC; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
@@ -859,16 +997,25 @@ class BonUnifiedDetailDialog(QDialog):
     def _on_bon_type_changed(self, _idx: int) -> None:
         if self.read_only or not self._bonds_mgr or not hasattr(self._bonds_mgr, "convert_caisse_bon_type"):
             return
-        new_type = str(self.cmb_bon_type.currentData() or "").upper()
+        new_key = str(self.cmb_bon_type.currentData() or "").upper()
         old_type = str(self._order_full.get("Bond_Type") or self.bon_data.get("Bond_Type") or "BON_C").upper()
-        if not new_type or new_type == old_type:
+        old_deliv = str(self._order_full.get("Delivery_Mode") or self.bon_data.get("Delivery_Mode") or "WITHOUT_DELIVERY").upper()
+        old_key = "BON_C__WITH_DELIVERY" if (old_type == "BON_C" and old_deliv == "WITH_DELIVERY") else old_type
+        if not new_key or new_key == old_key:
             return
+        target_bt = "BON_C" if new_key == "BON_C__WITH_DELIVERY" else new_key
+        target_dm = (
+            "WITH_DELIVERY" if new_key in ("BON_C__WITH_DELIVERY", "BON_LIVRAISON")
+            else ("WITHOUT_DELIVERY" if new_key == "BON_C" else None)
+        )
         uid = int(self.current_user.get("User_ID") or 1)
         try:
             self._bonds_mgr.convert_caisse_bon_type(
                 order_id=self.order_id,
-                target_bond_type=new_type,
+                target_bond_type=target_bt,
                 cashier_user_id=uid,
+                delivery_mode=target_dm,
+                reason=f"Conversion via Modification Bon ({old_key} -> {new_key})",
             )
             self.has_changes = True
             self._reload_bon_state()
@@ -920,21 +1067,24 @@ class BonUnifiedDetailDialog(QDialog):
             it_stk.setForeground(QColor("#15803D" if avail > 0 else ("#D97706" if phys_q > 0 else "#DC2626")))
             self.cat_table.setItem(row_idx, 2, it_stk)
 
-            btn_add = QPushButton("+")
-            btn_add.setFixedSize(36, 28)
-            btn_add.setEnabled((avail > 0 or phys_q > 0) and not self.read_only)
-            btn_add.setCursor(Qt.PointingHandCursor)
-            btn_add.setStyleSheet(
-                "QPushButton { background:#CCFBF1; color:#0F766E; border:1px solid #99F6E4; border-radius:5px; font-weight:800; }"
-                "QPushButton:hover:enabled { background:#0F766E; color:#FFFFFF; }"
-            )
-            btn_add.clicked.connect(lambda _=False, prod=p: self._add_product(prod))
-            wrap = QWidget()
-            hl = QHBoxLayout(wrap)
-            hl.setContentsMargins(2, 2, 2, 2)
-            hl.setAlignment(Qt.AlignCenter)
-            hl.addWidget(btn_add)
-            self.cat_table.setCellWidget(row_idx, 3, wrap)
+            can_add = (avail > 0 or phys_q > 0) and not self.read_only
+            it_add = QTableWidgetItem("+" if can_add else "—")
+            it_add.setTextAlignment(Qt.AlignCenter)
+            f_add = it_add.font()
+            f_add.setBold(True)
+            f_add.setPointSize(12)
+            it_add.setFont(f_add)
+            if can_add:
+                it_add.setForeground(QColor("#0F766E"))
+                it_add.setBackground(QColor("#CCFBF1"))
+                it_add.setToolTip("إضافة المنتج إلى البون")
+            else:
+                it_add.setForeground(QColor("#94A3B8"))
+            self.cat_table.setItem(row_idx, 3, it_add)
+
+    def _on_catalog_cell_click(self, row: int, col: int) -> None:
+        if col == 3 and not self.read_only and 0 <= row < len(self._filtered_catalog):
+            self._add_product(self._filtered_catalog[row])
 
     def _on_catalog_double_click(self, index) -> None:
         if self.read_only:
@@ -990,14 +1140,48 @@ class BonUnifiedDetailDialog(QDialog):
                 it_q.setTextAlignment(Qt.AlignCenter)
                 self.lines_table.setItem(idx, 1, it_q)
             else:
-                sp_q = QSpinBox()
+                q_wrap = QWidget(self.lines_table)
+                q_lay = QHBoxLayout(q_wrap)
+                q_lay.setContentsMargins(2, 2, 2, 2)
+                q_lay.setSpacing(3)
+
+                btn_minus = QPushButton("−", q_wrap)
+                btn_minus.setFixedSize(28, 28)
+                btn_minus.setCursor(Qt.PointingHandCursor)
+                btn_minus.setStyleSheet(
+                    "QPushButton { background:#F1F5F9; color:#0F172A; border:1px solid #CBD5E1; "
+                    "border-radius:6px; font-size:15px; font-weight:900; padding:0; }"
+                    "QPushButton:hover { background:#FEE2E2; color:#B91C1C; border-color:#FCA5A5; }"
+                )
+
+                sp_q = QSpinBox(q_wrap)
                 sp_q.setButtonSymbols(QAbstractSpinBox.NoButtons)
                 sp_q.setAlignment(Qt.AlignCenter)
                 sp_q.setRange(1, 9999)
                 sp_q.setValue(int(ln["quantity"]))
-                sp_q.setFixedHeight(30)
+                sp_q.setFixedSize(44, 28)
+                sp_q.setStyleSheet(
+                    "QSpinBox { background:#FFFFFF; color:#0F172A; border:1.5px solid #0F766E; "
+                    "border-radius:6px; font-size:13px; font-weight:900; padding:0 2px; }"
+                )
+
+                btn_plus = QPushButton("+", q_wrap)
+                btn_plus.setFixedSize(28, 28)
+                btn_plus.setCursor(Qt.PointingHandCursor)
+                btn_plus.setStyleSheet(
+                    "QPushButton { background:#CCFBF1; color:#0F766E; border:1px solid #5EEAD4; "
+                    "border-radius:6px; font-size:15px; font-weight:900; padding:0; }"
+                    "QPushButton:hover { background:#0F766E; color:#FFFFFF; }"
+                )
+
+                btn_minus.clicked.connect(lambda _=False, s=sp_q: s.setValue(max(1, s.value() - 1)))
+                btn_plus.clicked.connect(lambda _=False, s=sp_q: s.setValue(min(9999, s.value() + 1)))
                 sp_q.valueChanged.connect(lambda val, i=idx: self._on_qty_changed(i, val))
-                self.lines_table.setCellWidget(idx, 1, sp_q)
+
+                q_lay.addWidget(btn_minus)
+                q_lay.addWidget(sp_q)
+                q_lay.addWidget(btn_plus)
+                self.lines_table.setCellWidget(idx, 1, q_wrap)
 
             disp_q = int(ln.get("dispatched") or 0)
             it_d = QTableWidgetItem(f"{disp_q} / {int(ln['quantity'])}")
@@ -1051,6 +1235,11 @@ class BonUnifiedDetailDialog(QDialog):
             it_t = self.lines_table.item(idx, 4)
             if it_t:
                 it_t.setText(format_money_ltr(ltot, currency="DA"))
+            disp_q = int(self._bon_lines[idx].get("dispatched") or 0)
+            it_d = self.lines_table.item(idx, 2)
+            if it_d:
+                it_d.setText(f"{disp_q} / {int(val)}")
+                it_d.setForeground(QColor("#0F766E" if disp_q >= int(val) else "#B45309"))
             self._update_edit_totals()
 
     def _on_price_changed(self, idx: int, val: float) -> None:
@@ -1097,23 +1286,64 @@ class BonUnifiedDetailDialog(QDialog):
             float(ln.get("unit_price_ttc") or 0.0) * int(ln.get("quantity") or 0)
             for ln in self._bon_lines
         )
-        from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
-        modal = AdminAuthModal(
-            data_manager=self.data_manager,
-            client_name=str(self._order_full.get("Client_Name") or ""),
-            requested_amount=new_total_ttc,
-            credit_limit=0.0,
-            prior_debt=0.0,
-            parent=self,
-            window_title="Autorisation Administrateur — Modification produits/prix",
-            header_title="Validation Administrateur Requise (Modification du Bon)",
-            amount_label="Nouveau Total TTC :",
-            confirm_text="Autoriser la modification",
-            show_credit_limit=False,
+        # Rule: Pure additions / quantity increases do NOT require Admin authorization.
+        # Removing a product, reducing quantity, lowering a price, or dropping the total DOES require Admin.
+        orig_lines = self._order_full.get("lines") or []
+        orig_qty_by_pid: Dict[int, int] = {}
+        orig_price_by_pid: Dict[int, float] = {}
+        orig_total_ttc = 0.0
+        for ol in orig_lines:
+            pid = int(ol.get("Product_ID") or ol.get("product_id") or 0)
+            q_old = int(ol.get("Quantity_Ordered") or ol.get("quantity") or 0)
+            p_old = float(ol.get("Unit_Price_TTC") or ol.get("unit_price_ttc") or 0.0)
+            if pid > 0:
+                orig_qty_by_pid[pid] = orig_qty_by_pid.get(pid, 0) + q_old
+                if pid not in orig_price_by_pid or p_old < orig_price_by_pid[pid]:
+                    orig_price_by_pid[pid] = p_old
+            orig_total_ttc += q_old * p_old
+
+        new_qty_by_pid: Dict[int, int] = {}
+        new_price_by_pid: Dict[int, float] = {}
+        for nl in self._bon_lines:
+            pid = int(nl.get("product_id") or 0)
+            q_new = int(nl.get("quantity") or 0)
+            p_new = float(nl.get("unit_price_ttc") or 0.0)
+            if pid > 0:
+                new_qty_by_pid[pid] = new_qty_by_pid.get(pid, 0) + q_new
+                if pid not in new_price_by_pid or p_new < new_price_by_pid[pid]:
+                    new_price_by_pid[pid] = p_new
+
+        has_removal = any(
+            new_qty_by_pid.get(pid, 0) < q_old
+            for pid, q_old in orig_qty_by_pid.items()
         )
-        if modal.exec() != QDialog.Accepted:
-            return
-        uid = int(getattr(modal, "admin_user_id", None) or self.current_user.get("User_ID") or 1)
+        has_price_drop = any(
+            pid in new_price_by_pid and new_price_by_pid[pid] < p_old - 0.01
+            for pid, p_old in orig_price_by_pid.items()
+        )
+        has_total_drop = new_total_ttc < orig_total_ttc - 0.01
+        needs_admin = bool(orig_lines) and (has_removal or has_price_drop or has_total_drop)
+
+        if needs_admin:
+            from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+            modal = AdminAuthModal(
+                data_manager=self.data_manager,
+                client_name=str(self._order_full.get("Client_Name") or ""),
+                requested_amount=new_total_ttc,
+                credit_limit=0.0,
+                prior_debt=0.0,
+                parent=self,
+                window_title="Autorisation Administrateur — Retrait / Réduction",
+                header_title="Validation Administrateur Requise (Retrait produit / Baisse prix)",
+                amount_label="Nouveau Total TTC :",
+                confirm_text="Autoriser la modification",
+                show_credit_limit=False,
+            )
+            if modal.exec() != QDialog.Accepted:
+                return
+            uid = int(getattr(modal, "admin_user_id", None) or self.current_user.get("User_ID") or 1)
+        else:
+            uid = int(self.current_user.get("User_ID") or 1)
 
         items_payload = [
             {
@@ -1125,6 +1355,20 @@ class BonUnifiedDetailDialog(QDialog):
             for ln in self._bon_lines
         ]
         try:
+            # Logical auto-conversion: if a PC (BON_C) bon is edited upward so a balance remains due,
+            # it can no longer stay "Paiement Complet" (PC) -> auto-convert to PL (BON_LIVRAISON)!
+            _new_rem_due = round(new_total_ttc - self._total_paid, 2)
+            _auto_pc_to_pl = False
+            if bond_type == "BON_C" and _new_rem_due > 0.01:
+                bond_type = "BON_LIVRAISON"
+                _auto_pc_to_pl = True
+
+            _sched_type = str(self.cmb_sched_type.currentData() or "ON_CALL") if is_deliv else None
+            _sched_at = (
+                self.dt_sched_at.dateTime().toString("yyyy-MM-dd HH:mm:ss")
+                if (is_deliv and _sched_type == "SCHEDULED")
+                else None
+            )
             res = self._bonds_mgr.update_sales_order_draft(
                 order_id=self.order_id,
                 client_id=client_id,
@@ -1134,8 +1378,8 @@ class BonUnifiedDetailDialog(QDialog):
                 user_id=uid,
                 delivery_mode="WITH_DELIVERY" if is_deliv else "WITHOUT_DELIVERY",
                 delivery_cost_payer=self._order_full.get("Delivery_Cost_Payer"),
-                delivery_schedule_type=self._order_full.get("Delivery_Schedule_Type"),
-                delivery_requested_at=self._order_full.get("Delivery_Requested_At"),
+                delivery_schedule_type=_sched_type,
+                delivery_requested_at=_sched_at,
                 delivery_notes=self.txt_deliv_notes.text().strip() or None,
                 delivery_phone=(
                     self.txt_deliv_phone.text().strip()
@@ -1166,10 +1410,92 @@ class BonUnifiedDetailDialog(QDialog):
                         user_id=uid,
                         action=choice.chosen_action,
                         amount=Decimal(str(surplus)).quantize(Decimal("0.01")),
+                        payment_method=getattr(choice, "refund_method", "Cash") or "Cash",
                         reason=choice.reason_text or f"Surplus modif {self._ord_num}",
                     )
+            # Check if client has available Portefeuille (Avoir) balance to apply automatically when total increases!
+            _wallet_applied = 0.0
+            if _new_rem_due > 0.01 and client_id > 0 and self.data_manager and hasattr(self.data_manager, "db"):
+                try:
+                    with self.data_manager.db.get_db_connection() as _wc:
+                        _wcur = _wc.cursor(dictionary=True)
+                        try:
+                            _wcur.execute(
+                                "SELECT Wallet_ID, COALESCE(Current_Balance, 0) AS Bal "
+                                "FROM Client_Wallets WHERE Client_ID = %s LIMIT 1",
+                                (int(client_id),),
+                            )
+                            _wrow = _wcur.fetchone()
+                            _wbal = float((_wrow or {}).get("Bal") or 0.0)
+                        finally:
+                            _wcur.close()
+                    if _wbal > 0.01:
+                        _use_amt = round(min(_wbal, _new_rem_due), 2)
+                        _ask = QMessageBox.question(
+                            self,
+                            "💰 رصيد Portefeuille متوفر",
+                            f"لدى الزبون رصيد {_wbal:,.2f} DA في الـ Portefeuille (Avoir)!\n\n"
+                            f"هل تريد خصم {_use_amt:,.2f} DA تلقائياً من رصيده لسداد البون الآن؟",
+                            QMessageBox.Yes | QMessageBox.No,
+                            QMessageBox.Yes,
+                        )
+                        if _ask == QMessageBox.Yes:
+                            with self.data_manager.db.get_db_connection() as _wc2:
+                                _wcur2 = _wc2.cursor()
+                                try:
+                                    _wcur2.execute(
+                                        "UPDATE Client_Wallets SET Current_Balance = Current_Balance - %s "
+                                        "WHERE Client_ID = %s AND Current_Balance >= %s",
+                                        (_use_amt, int(client_id), _use_amt),
+                                    )
+                                    if _wcur2.rowcount > 0:
+                                        _wcur2.execute(
+                                            "SELECT Invoice_ID FROM Sales_Invoices WHERE Order_ID = %s ORDER BY Invoice_ID DESC LIMIT 1",
+                                            (int(self.order_id),),
+                                        )
+                                        _inv_r = _wcur2.fetchone()
+                                        _inv_id = int(_inv_r[0]) if _inv_r else None
+                                        _wcur2.execute(
+                                            """
+                                            INSERT INTO client_payments (
+                                                Client_ID, Invoice_ID, Payment_Date, Amount,
+                                                Payment_Method, Reference, Notes, Created_By
+                                            ) VALUES (%s, %s, CURDATE(), %s, 'Avoir / Portefeuille', %s, %s, %s)
+                                            """,
+                                            (
+                                                int(client_id),
+                                                _inv_id,
+                                                _use_amt,
+                                                self._ord_num,
+                                                f"خصم تلقائي من Portefeuille عند تعديل البون {self._ord_num}",
+                                                int(uid),
+                                            ),
+                                        )
+                                        _left_after = round(_new_rem_due - _use_amt, 2)
+                                        if _left_after <= 0.01 and _auto_pc_to_pl:
+                                            _wcur2.execute(
+                                                "UPDATE Sales_Orders_Theoretical SET Bond_Type = 'BON_C' WHERE Order_ID = %s",
+                                                (int(self.order_id),),
+                                            )
+                                            _auto_pc_to_pl = False
+                                        _wallet_applied = _use_amt
+                                    _wc2.commit()
+                                finally:
+                                    _wcur2.close()
+                except Exception as _w_err:
+                    logger.warning("Auto wallet apply warning: %s", _w_err)
+
             self._reload_bon_state()
-            QMessageBox.information(self, tr("common.success"), tr("desks.caisse.unified.msg_saved"))
+            _msg_done = tr("desks.caisse.unified.msg_saved")
+            if _wallet_applied > 0.01:
+                _msg_done += f"\n\n💰 تم خصم {_wallet_applied:,.2f} DA تلقائياً من Portefeuille الزبون!"
+            if _auto_pc_to_pl:
+                _msg_done += (
+                    f"\n\n🔄 تم تحويل البون تلقائياً من PC إلى PL لأن المبلغ زاد وبقي {_new_rem_due:,.2f} DA غير مدفوع."
+                    if is_rtl()
+                    else f"\n\n🔄 Bon converti automatiquement de PC vers PL (reste à payer : {_new_rem_due:,.2f} DA)."
+                )
+            QMessageBox.information(self, tr("common.success"), _msg_done)
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
 
@@ -1196,9 +1522,8 @@ class BonUnifiedDetailDialog(QDialog):
                 "background:#FEF3C7; color:#B45309; border:1px solid #FDE68A; border-radius:8px; padding:10px; font-size:13.5px; font-weight:800;"
             )
 
-        if hasattr(self, "btn_refund_caisse"):
-            self.btn_refund_caisse.setEnabled(self._total_paid > 0.01)
-            self.btn_to_avoir.setEnabled(self._total_paid > 0.01)
+        if hasattr(self, "btn_refund_or_avoir"):
+            self.btn_refund_or_avoir.setEnabled(self._total_paid > 0.01)
 
         self.money_table.setRowCount(0)
         for row_idx, entry in enumerate(self._payments):
@@ -1229,7 +1554,7 @@ class BonUnifiedDetailDialog(QDialog):
             self.has_changes = True
             self._reload_bon_state()
 
-    def _on_manual_money_adjustment(self, action: str) -> None:
+    def _on_refund_or_avoir(self) -> None:
         if self.read_only or not self._bonds_mgr or not hasattr(self._bonds_mgr, "record_bon_money_adjustment"):
             return
         tot = float(self._order_full.get("Total_Amount_TTC") or 0.0)
@@ -1258,7 +1583,7 @@ class BonUnifiedDetailDialog(QDialog):
 
         amt_val, ok = QInputDialog.getDouble(
             self,
-            tr("desks.caisse.unified.btn_refund_caisse") if action == "REFUND_CAISSE" else tr("desks.caisse.unified.btn_to_avoir"),
+            "استرجاع / Avoir" if is_rtl() else "Remboursement / Avoir",
             tr("desks.caisse.unified.prompt_money_amount", max_amt=format_money_ltr(self._total_paid)),
             default_amt,
             0.01,
@@ -1267,13 +1592,26 @@ class BonUnifiedDetailDialog(QDialog):
         )
         if not ok or amt_val <= 0.0:
             return
+
+        choice = BonMoneyChoiceDialog(
+            order_number=self._ord_num,
+            amount=amt_val,
+            context_mode="SURPLUS" if surplus > 0.01 else "DELETE",
+            client_name=str(self._order_full.get("Client_Name") or ""),
+            parent=self,
+        )
+        if choice.exec() != QDialog.Accepted or choice.chosen_action not in ("REFUND_CAISSE", "CLIENT_AVOIR"):
+            return
+
         uid = authorized_uid or int(self.current_user.get("User_ID") or 1)
         try:
             self._bonds_mgr.record_bon_money_adjustment(
                 order_id=self.order_id,
                 user_id=uid,
-                action=action,
+                action=choice.chosen_action,
                 amount=Decimal(str(amt_val)).quantize(Decimal("0.01")),
+                payment_method=getattr(choice, "refund_method", "Cash") or "Cash",
+                reason=choice.reason_text or f"Ajustement manuel {self._ord_num}",
             )
             self.has_changes = True
             self._reload_bon_state()
@@ -1380,6 +1718,37 @@ class BonUnifiedDetailDialog(QDialog):
         payload["Amount_Surplus"] = max(0.0, self._total_paid - float(payload.get("Total_Amount_TTC") or 0.0))
         export_order_bon_to_pdf(self.data_manager, payload, parent_widget=self)
 
+    def _open_delivery_edit_from_hub(self) -> None:
+        if self.read_only or not self.data_manager:
+            return
+        try:
+            from ui.widgets.versement.bon_delivery_edit_dialog import BonDeliveryEditDialog
+            merged = dict(self.bon_data or {})
+            merged.update(self._order_full or {})
+            dlg = BonDeliveryEditDialog(
+                data_manager=self.data_manager,
+                order_data=merged,
+                total_paid=self._total_paid,
+                parent=self,
+            )
+            if dlg.exec() == QDialog.Accepted and dlg.has_changes:
+                self.has_changes = True
+                self._reload_bon_state()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
+
+    def _open_retour_from_hub(self) -> None:
+        if self.read_only or not self.data_manager:
+            return
+        try:
+            from ui.widgets.appliance_desks.cashier_desk_view import BonRetourDialog
+            dlg = BonRetourDialog(self.data_manager, self)
+            if dlg.exec() == QDialog.Accepted:
+                self.has_changes = True
+                self._reload_bon_state()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
+
     def _delete_bon(self) -> None:
         if self.read_only or not self._bonds_mgr:
             return
@@ -1405,6 +1774,7 @@ class BonUnifiedDetailDialog(QDialog):
         money_action = "NONE"
         reason = ""
         return_condition = "GOOD"
+        refund_method = "Cash"
         if self._total_paid > 0.01:
             choice = BonMoneyChoiceDialog(
                 order_number=self._ord_num,
@@ -1418,6 +1788,7 @@ class BonUnifiedDetailDialog(QDialog):
             money_action = choice.chosen_action or "NONE"
             reason = choice.reason_text or ""
             return_condition = getattr(choice, "return_condition", "GOOD") or "GOOD"
+            refund_method = getattr(choice, "refund_method", "Cash") or "Cash"
         else:
             confirm = QMessageBox.question(
                 self,
@@ -1436,6 +1807,7 @@ class BonUnifiedDetailDialog(QDialog):
                     money_action=money_action,
                     reason=reason or f"Suppression {self._ord_num}",
                     return_condition=return_condition,
+                    refund_method=refund_method,
                 )
             except TypeError:
                 self._bonds_mgr.cancel_or_delete_bon_unified(

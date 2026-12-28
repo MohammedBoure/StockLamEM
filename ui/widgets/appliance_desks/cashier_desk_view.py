@@ -265,25 +265,29 @@ class AdminAuthModal(QDialog):
             self._header_title_override or tr("desks.caisse.admin_auth.header_title")
         )
         is_non_financial = self._amount_label_override == "العملية" and float(self._requested_amount or 0.0) == 0.0
-        self.lbl_info_client_cap.setText("العملية :" if is_non_financial else tr("desks.caisse.admin_auth.lbl_client"))
-        self.lbl_info_client_val.setText(f"<b>{self._client_name}</b>")
+        self.lbl_info_client_cap.setText("العملية :" if is_non_financial or "إغلاق" in str(self._client_name) else tr("desks.caisse.admin_auth.lbl_client"))
+        self.lbl_info_client_val.setText(f"<b style='font-size:13.5px; color:#0F172A;'>{self._client_name}</b>")
         self.lbl_info_credit_cap.setVisible(not is_non_financial)
         self.lbl_info_credit_val.setVisible(not is_non_financial)
         self.lbl_info_credit_cap.setText(
             self._amount_label_override or tr("desks.caisse.admin_auth.lbl_credit_requested")
         )
-        amt_txt = tr("desks.caisse.admin_auth.amount_da", amount=format_money(self._requested_amount))
-        self.lbl_info_credit_val.setText(f"<b style='color:#DC2626;'>{amt_txt}</b>")
+        amt_txt = f"{format_money(self._requested_amount)} DA"
+        self.lbl_info_credit_val.setText(
+            f"<bdi dir='ltr' style='direction:ltr; unicode-bidi:isolate; color:#DC2626; font-size:16px; font-weight:900; font-family:Consolas,Segoe UI,monospace;'>\u2066{amt_txt}\u2069</bdi>"
+        )
         show_limit = self._show_credit_limit and not is_non_financial
         self.lbl_info_limit_cap.setVisible(show_limit)
         self.lbl_info_limit_val.setVisible(show_limit)
         self.lbl_info_limit_cap.setText(tr("desks.caisse.admin_auth.lbl_encours_limit"))
         self.lbl_info_limit_val.setText(
-            tr(
+            f"<bdi dir='ltr' style='direction:ltr; unicode-bidi:isolate; font-size:13px; font-weight:800; color:#0F172A;'>"
+            + tr(
                 "desks.caisse.admin_auth.encours_limit_val",
-                prior=format_money(self._prior_debt),
-                limit=format_money(self._credit_limit),
+                prior=f"\u2066{format_money(self._prior_debt)}\u2069",
+                limit=f"\u2066{format_money(self._credit_limit)}\u2069",
             )
+            + "</bdi>"
         )
         self.lbl_admin_user.setText(tr("desks.caisse.admin_auth.lbl_admin_user"))
         self.lbl_admin_pin.setText(tr("desks.caisse.admin_auth.lbl_admin_pin"))
@@ -307,9 +311,13 @@ class AdminAuthModal(QDialog):
         if self.data_manager and hasattr(self.data_manager, "users"):
             user = self.data_manager.users.authenticate(username, secret)
             from ui.navigation_permissions import has_permission
+            _role_up = str((user or {}).get("Role") or (user or {}).get("Role_Name") or "").strip().lower()
+            _is_admin_role = _role_up in ("admin", "superadmin", "administrator")
             if user and (
-                has_permission(user, "tab_desk_credit_auth")
+                (not self._show_credit_limit and _is_admin_role)
+                or has_permission(user, "tab_desk_credit_auth")
                 or has_permission(user, "CREDIT_ADMIN_AUTHORIZE")
+                or (not self._show_credit_limit and has_permission(user, "tab_desk_dispatch_force_auth"))
             ):
                 self.approved = True
                 self.admin_user_id = int(user.get("User_ID") or 1)
@@ -317,10 +325,18 @@ class AdminAuthModal(QDialog):
                 self.accept()
                 return
 
+        if not self._show_credit_limit:
+            denied_msg = (
+                "كلمة المرور أو اسم المستخدم غير صحيح، أو الحساب ليس بصلاحية الأدمن."
+                if is_rtl()
+                else "Identifiants invalides ou compte sans droits Administrateur."
+            )
+        else:
+            denied_msg = tr("desks.caisse.admin_auth.msg_denied_body")
         QMessageBox.critical(
             self,
             tr("desks.caisse.admin_auth.msg_denied_title"),
-            tr("desks.caisse.admin_auth.msg_denied_body"),
+            denied_msg,
         )
 
 
@@ -1302,7 +1318,23 @@ class VersementDialog(QDialog):
             }
         """)
         self.cbo_client.currentIndexChanged.connect(self._on_client_changed)
-        layout.addWidget(self.cbo_client)
+        client_row = QHBoxLayout()
+        client_row.setContentsMargins(0, 0, 0, 0)
+        client_row.setSpacing(6)
+        client_row.addWidget(self.cbo_client, 1)
+
+        self.btn_quick_add_client = QPushButton("➕ زبون جديد")
+        self.btn_quick_add_client.setCursor(Qt.PointingHandCursor)
+        self.btn_quick_add_client.setFixedHeight(36)
+        self.btn_quick_add_client.setToolTip("إضافة زبون جديد مباشرة دون مغادرة نافذة الإيداع")
+        self.btn_quick_add_client.setStyleSheet(
+            "QPushButton { background:#F0FDFA; color:#0F766E; border:1.5px solid #5EEAD4; "
+            "border-radius:6px; padding:0 12px; font-size:12px; font-weight:800; }"
+            "QPushButton:hover { background:#CCFBF1; border-color:#14B8A6; }"
+        )
+        self.btn_quick_add_client.clicked.connect(self._open_quick_add_client)
+        client_row.addWidget(self.btn_quick_add_client)
+        layout.addLayout(client_row)
 
         self.lbl_no_client_warn = QLabel()
         self.lbl_no_client_warn.setStyleSheet("font-size: 11px; color: #DC2626; font-weight: 600;")
@@ -1578,6 +1610,18 @@ class VersementDialog(QDialog):
         self.cbo_client.blockSignals(False)
 
         self._on_client_changed()
+
+    def _open_quick_add_client(self) -> None:
+        from .quick_client_dialog import QuickClientDialog
+        dlg = QuickClientDialog(data_manager=self.data_manager, parent=self)
+        if dlg.exec() == QDialog.Accepted and getattr(dlg, "created_client", None):
+            new_cid = int(dlg.created_client.get("Client_ID") or 0)
+            self._load_clients()
+            if new_cid > 0:
+                idx = self.cbo_client.findData(new_cid)
+                if idx >= 0:
+                    self.cbo_client.setCurrentIndex(idx)
+                    self._on_client_changed()
 
     def _on_client_changed(self) -> None:
         cid = self.cbo_client.currentData()
@@ -1913,12 +1957,58 @@ class CashierDeskWidget(QWidget):
             }
             QPushButton:hover { background-color: #DBEAFE; }
         """)
+        def _refresh_wh_slip_badge(force: bool = False):
+            if not force and not self.isVisible():
+                return
+            try:
+                from database.warehouse_slip_manager import count_pending_slips
+                db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
+                cnt = int(count_pending_slips(db=db_obj) or 0)
+                if cnt > 0:
+                    self.btn_wh_slip_caisse.setText(f"🔴 وصولات المخزن ({cnt} لم تدخل)")
+                    self.btn_wh_slip_caisse.setStyleSheet("""
+                        QPushButton {
+                            background-color: #FEE2E2;
+                            color: #991B1B;
+                            border: 1.5px solid #F87171;
+                            border-radius: 7px;
+                            padding: 0 12px;
+                            font-size: 13.5px;
+                            font-weight: 800;
+                        }
+                        QPushButton:hover { background-color: #FECACA; }
+                    """)
+                else:
+                    self.btn_wh_slip_caisse.setText("🟢 وصولات المخزن (الكل دخل)")
+                    self.btn_wh_slip_caisse.setStyleSheet("""
+                        QPushButton {
+                            background-color: #DCFCE7;
+                            color: #065F46;
+                            border: 1.5px solid #4ADE80;
+                            border-radius: 7px;
+                            padding: 0 12px;
+                            font-size: 13.5px;
+                            font-weight: 800;
+                        }
+                        QPushButton:hover { background-color: #BBF7D0; }
+                    """)
+            except Exception:
+                pass
+        self._refresh_wh_slip_badge = _refresh_wh_slip_badge
+        _refresh_wh_slip_badge(force=True)
+
         def _open_wh_slip_from_caisse():
             from ui.widgets.appliance_desks.warehouse_slip_dialog import WarehouseSlipDialog
             uid = getattr(self.data_manager, "current_user_id", None) if self.data_manager else None
             dlg = WarehouseSlipDialog(parent=self, data_manager=self.data_manager, user_id=uid)
             dlg.exec()
+            _refresh_wh_slip_badge(force=True)
         self.btn_wh_slip_caisse.clicked.connect(_open_wh_slip_from_caisse)
+        from PySide6.QtCore import QTimer as _QTimerWH
+        self._wh_slip_badge_timer = _QTimerWH(self)
+        self._wh_slip_badge_timer.setInterval(10000)
+        self._wh_slip_badge_timer.timeout.connect(_refresh_wh_slip_badge)
+        self._wh_slip_badge_timer.start()
         mode_row.addWidget(self.btn_wh_slip_caisse)
 
         self.btn_admin_drivers_map_caisse = QPushButton("🛰️ تتبع الناقلين", self)
@@ -1939,27 +2029,6 @@ class CashierDeskWidget(QWidget):
         self.btn_admin_drivers_map_caisse.clicked.connect(self._open_admin_drivers_map_from_caisse)
         mode_row.addWidget(self.btn_admin_drivers_map_caisse)
         self.btn_admin_drivers_map_caisse.setVisible(
-            _cur_role in ("admin", "superadmin", "administrator", "")
-        )
-
-        self.btn_monthly_report_caisse = QPushButton("📊 تقرير G50", self)
-        self.btn_monthly_report_caisse.setCursor(Qt.PointingHandCursor)
-        self.btn_monthly_report_caisse.setFixedHeight(34)
-        self.btn_monthly_report_caisse.setStyleSheet("""
-            QPushButton {
-                background-color: #EFF6FF;
-                color: #1D4ED8;
-                border: 1.5px solid #93C5FD;
-                border-radius: 7px;
-                padding: 0 12px;
-                font-size: 14px;
-                font-weight: 800;
-            }
-            QPushButton:hover { background-color: #DBEAFE; }
-        """)
-        self.btn_monthly_report_caisse.clicked.connect(self._open_monthly_report_from_caisse)
-        mode_row.addWidget(self.btn_monthly_report_caisse)
-        self.btn_monthly_report_caisse.setVisible(
             _cur_role in ("admin", "superadmin", "administrator", "")
         )
 
@@ -3761,10 +3830,11 @@ class CashierDeskWidget(QWidget):
         self._target_bond_type = str(ord_item.get("Bond_Type") or "BON_C").upper()
         if hasattr(self, "chk_caisse_urgent"):
             st_up = str(ord_item.get("Status") or "").upper()
-            show_urg = st_up not in ("CANCELLED", "COMPLETED", "DISPATCHED_PENDING_COD")
+            is_deliv_sel = self._is_order_with_delivery(ord_item)
+            show_urg = is_deliv_sel and st_up not in ("CANCELLED", "COMPLETED", "DISPATCHED_PENDING_COD")
             self._syncing_urgent_chk = True
             self.chk_caisse_urgent.setVisible(show_urg)
-            self.chk_caisse_urgent.setChecked("[URGENT]" in str(ord_item.get("Delivery_Notes") or ""))
+            self.chk_caisse_urgent.setChecked(show_urg and "[URGENT]" in str(ord_item.get("Delivery_Notes") or ""))
             self._syncing_urgent_chk = False
         self._sync_transport_fee_from_order(ord_item)
         if hasattr(self, "btn_remove_bon"):
@@ -4554,6 +4624,8 @@ class CashierDeskWidget(QWidget):
             self._ensure_livraison_delivery_mode(bon_copy)
         bon_copy["Amount_Paid_So_Far"] = round(float(paid_amount), 2)
         bon_copy["Amount_Remaining_Credit"] = max(0.0, round(float(remaining_amount), 2))
+        if remaining_amount <= 0.01 and float(paid_amount) > 0.0:
+            bon_copy["Status"] = "PAID_PENDING_DISPATCH"
         print_bon_directly(self.data_manager, bon_copy, parent_widget=self)
 
     # =========================================================================
@@ -4592,6 +4664,8 @@ class CashierDeskWidget(QWidget):
         was_exact = prev_due > 0.01 and abs(prev_cash - prev_due) <= 0.01
         ord_item = self._selected_order or {}
         is_deliv = self._is_order_with_delivery(ord_item)
+        if hasattr(self, "transport_fee_strip"):
+            self.transport_fee_strip.setVisible(bool(is_deliv))
         val = max(0, int(amount or 0)) if is_deliv else 0
         self._transport_fee_da = val
         if hasattr(self, "_transport_fee_btns"):
@@ -4619,8 +4693,7 @@ class CashierDeskWidget(QWidget):
                 self.lbl_transport_total.setText("توصيل بدون مبلغ (0 DA)")
                 self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:800; color:#64748B;")
             else:
-                self.lbl_transport_total.setText("بدون توصيل (أخذ من المحل)")
-                self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:800; color:#64748B;")
+                self.lbl_transport_total.setText("")
         else:
             ord_tot = float(ord_item.get("Total_Amount_TTC") or 0.0)
             if ord_tot > 0:
@@ -5124,9 +5197,10 @@ class CashierDeskWidget(QWidget):
                 self.orderSettled.emit(order_num, "BON_LIVRAISON_ADVANCE")
                 paid_eff = float(adv_res.get("advance_paid", min(tot_ttc, cash_val + w_ded)))
                 change_due = float(adv_res.get("change_due", max(0.0, (cash_val + w_ded) - tot_ttc)))
+                _eff_bt_adv = str(adv_res.get("bond_type") or ("BON_C" if (tot_ttc > 0.01 and (tot_ttc - paid_eff) <= 0.01) else "BON_LIVRAISON")).upper()
                 self._maybe_print_settled_bon(
                     order_snapshot,
-                    "BON_LIVRAISON",
+                    _eff_bt_adv,
                     paid_eff,
                     max(0.0, tot_ttc - paid_eff),
                 )
@@ -5270,11 +5344,6 @@ class CashierDeskWidget(QWidget):
         from PySide6.QtGui import QDesktopServices
         from api.driver_portal import get_lan_ip
         QDesktopServices.openUrl(QUrl(f"http://{get_lan_ip()}:8787/admin/drivers-map"))
-
-    def _open_monthly_report_from_caisse(self) -> None:
-        from ui.widgets.appliance_desks.monthly_report_dialog import MonthlyAccountingDialog
-        dlg = MonthlyAccountingDialog(parent=self, data_manager=self.data_manager)
-        dlg.exec()
 
     def _open_retour_dialog(self) -> None:
         dlg = BonRetourDialog(self.data_manager, self)

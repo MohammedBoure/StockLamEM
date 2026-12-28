@@ -188,7 +188,11 @@ def _build_delivery_card_rows(
             sched_txt = f"{'Horaire :' if doc_lang != 'ar' else 'الموعد :'} {sched_lbl}"
         elif d_req:
             sched_txt = f"{'Livraison prévue :' if doc_lang != 'ar' else 'موعد التوصيل :'} {d_req}"
-        notes_txt = f"{'Notes :' if doc_lang != 'ar' else 'ملاحظات :'} {d_notes}" if d_notes else ""
+        import re as _re_pdf
+        # Never leak internal system tags (especially [TRANSPORT_FEE:...]) onto printed bons!
+        d_notes_clean = _re_pdf.sub(r"\[(?:TRANSPORT_FEE:\d+|URGENT|MONTER_MAGASIN|CLIENT_APPELÉ|DÉLIVRÉ|MAGASIN\s*→\s*CLIENT|QR_VER:[^\]]+)\]", "", d_notes)
+        d_notes_clean = _re_pdf.sub(r"(\s*\|\s*){2,}", " | ", d_notes_clean).strip(" |")
+        notes_txt = f"{'Notes :' if doc_lang != 'ar' else 'ملاحظات :'} {d_notes_clean}" if d_notes_clean else ""
         if sched_txt or notes_txt:
             rows.append([
                 make_paragraph(sched_txt or notes_txt, styles["body"], max_width_pt=c_col0),
@@ -292,6 +296,44 @@ def export_order_bon_to_pdf(
     else:
         delivery_mode_badge = doc_tr("pdf_docs.delivery_none", doc_lang)
     raw_date = str(full_order.get("Order_Date") or datetime.now().strftime("%Y-%m-%d %H:%M"))
+    # Always refresh live Status & Invoice paid/remaining from DB so a freshly-validated bon
+    # NEVER prints with a stale pre-validation status ("Bon de Commande")!
+    if order_id and data_manager is not None and hasattr(data_manager, "db"):
+        try:
+            with data_manager.db.get_db_connection() as _conn_st:
+                _cur_st = _conn_st.cursor(dictionary=True)
+                try:
+                    _cur_st.execute(
+                        """
+                        SELECT o.Status, o.Bond_Type, o.Total_Amount_TTC,
+                               inv.Amount_Paid, inv.Amount_Remaining_Credit
+                        FROM Sales_Orders_Theoretical o
+                        LEFT JOIN Sales_Invoices inv ON inv.Order_ID = o.Order_ID
+                        WHERE o.Order_ID = %s
+                        ORDER BY inv.Invoice_ID DESC
+                        LIMIT 1
+                        """,
+                        (int(order_id),),
+                    )
+                    _st_row = _cur_st.fetchone()
+                    if _st_row:
+                        full_order["Status"] = _st_row.get("Status") or full_order.get("Status")
+                        if _st_row.get("Bond_Type"):
+                            full_order["Bond_Type"] = _st_row.get("Bond_Type")
+                            bond_type = str(_st_row.get("Bond_Type")).upper()
+                        if _st_row.get("Amount_Paid") is not None:
+                            _db_paid = float(_st_row.get("Amount_Paid") or 0.0)
+                            _cur_paid = float(full_order.get("Amount_Paid_So_Far") or full_order.get("Total_Paid") or 0.0)
+                            if _db_paid >= _cur_paid:
+                                full_order["Amount_Paid_So_Far"] = _db_paid
+                                full_order["Total_Paid"] = _db_paid
+                                if _st_row.get("Amount_Remaining_Credit") is not None:
+                                    full_order["Amount_Remaining_Credit"] = float(_st_row.get("Amount_Remaining_Credit") or 0.0)
+                finally:
+                    _cur_st.close()
+        except Exception:
+            pass
+
     total_ttc = float(full_order.get("Total_Amount_TTC") or full_order.get("total_ttc") or 0.0)
     paid_so_far = float(
         full_order.get("Amount_Paid_So_Far")
@@ -312,7 +354,11 @@ def export_order_bon_to_pdf(
 
     # CRITICAL GUARD: NEVER print "دفع كامل (PC)" / "PAIEMENT COMPLET (PC)" on an unpaid bon!
     order_status_up = str(full_order.get("Status") or full_order.get("status") or "").strip().upper()
-    if bond_type == "BON_C" and (
+    _is_validated_paid = (
+        order_status_up in ("PAID_PENDING_DISPATCH", "PAID", "COMPLETED", "DISPATCHED_PENDING_COD", "DELIVERED", "PARTIALLY_DISPATCHED")
+        and (total_ttc <= 0.01 or rem_credit <= 0.01)
+    )
+    if bond_type == "BON_C" and not _is_validated_paid and (
         order_status_up in ("DRAFT", "PENDING_PAYMENT", "CONFIRMED_PENDING_PAYMENT")
         or (total_ttc > 0.01 and rem_credit > 0.01)
     ):
@@ -320,6 +366,20 @@ def export_order_bon_to_pdf(
         badge_code = ""
         accent_hex = "#B45309"
         styles = make_doc_styles(doc_lang, metrics, accent_hex=accent_hex)
+    else:
+        # Refresh doc_title/badge_code in case bond_type was updated from DB
+        type_cfg = resolve_doc_type_config(base_prefs, bond_type)
+        custom_title = str(type_cfg.get("title") or "").strip()
+        doc_title = custom_title or doc_tr(BOND_TITLE_KEYS.get(bond_type, "pdf_docs.bon_commande"), doc_lang)
+        badge_code = str(type_cfg.get("badge_code") or "").strip().upper()
+        # Make "PC avec livraison" unmistakably visible on the FULL ReportLab PDF header
+        if bond_type == "BON_C" and d_mode == "WITH_DELIVERY":
+            doc_title = (
+                "دفع كامل (PC) — مع التوصيل"
+                if doc_lang == "ar"
+                else "Paiement Complet (PC) — Avec Livraison"
+            )
+            badge_code = "PC+L"
     lines = full_order.get("lines") or []
     # Guarantee Fulfillment_Source (محل جيجل كنيوة / مخزن بوشرقة) is always loaded from DB on print/reprint
     if lines and order_id and data_manager is not None and hasattr(data_manager, "db"):
@@ -374,6 +434,35 @@ def export_order_bon_to_pdf(
         bg_light = colors.HexColor("#F8FAFC")
         pad = metrics["cell_pad"]
         elements: List[Any] = []
+
+        # Big unmistakable copy banner for delivery orders (PL & PC+L)
+        if bond_type == "BON_LIVRAISON" or (bond_type == "BON_C" and d_mode == "WITH_DELIVERY"):
+            from reportlab.lib.styles import ParagraphStyle
+            _copy_lbl_style = ParagraphStyle(
+                "CopyBannerTitle",
+                parent=styles["tbl_header_center"],
+                fontSize=15.5,
+                leading=20,
+                textColor=colors.white,
+                alignment=1,
+            )
+            _shop_banner_txt = (
+                "نسخة خاصة بالمحل والمخزن — EXEMPLAIRE MAGASIN"
+                if doc_lang == "ar"
+                else "EXEMPLAIRE MAGASIN — نسخة خاصة بالمحل والمخزن"
+            )
+            _shop_banner = Table(
+                [[make_paragraph(_shop_banner_txt, _copy_lbl_style, max_width_pt=metrics["avail_w"] - 16, bold=True)]],
+                colWidths=[metrics["avail_w"]],
+            )
+            _shop_banner.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#1D4ED8")),
+                ("BOX", (0, 0), (-1, -1), 1.5, colors.HexColor("#1E3A8A")),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+            ]))
+            elements.append(_shop_banner)
+            elements.append(Spacer(1, metrics["spacer_sm"]))
 
         bc_val = sanitize_barcode_value(order_num) or f"BON-{order_id or 0}"
         elements.append(
@@ -761,6 +850,137 @@ def export_order_bon_to_pdf(
             import logging as _lg
             _lg.warning(f"QR block skipped in bon PDF: {_qr_err}")
 
+        # For delivery orders ONLY (PL & PC+L), append a FULL Page 2:
+        #   "نسخة الزبون (Reçu Client)" — full details, NO exit barcode, clear security stamp
+        #   so the client has complete proof of payment & order without any risk of double-exit!
+        if bond_type == "BON_LIVRAISON" or (bond_type == "BON_C" and d_mode == "WITH_DELIVERY"):
+            from reportlab.platypus import PageBreak
+            elements.append(PageBreak())
+
+            _rc_title = (
+                "وصل الزبون — Reçu Client (مع التوصيل)"
+                if doc_lang == "ar"
+                else "Reçu Client — Avec Livraison"
+            )
+            _rc_banner_txt = (
+                "نسخة خاصة بالزبون — EXEMPLAIRE CLIENT"
+                if doc_lang == "ar"
+                else "EXEMPLAIRE CLIENT — نسخة خاصة بالزبون"
+            )
+            _rc_warn = (
+                "⚠ وصل إثبات دفع وطلب فقط — لا يُخوّل إخراج السلعة من المخزن (بدون باركود خروج)"
+                if doc_lang == "ar"
+                else "⚠ Justificatif de paiement uniquement — N'autorise pas la sortie du magasin (sans code-barres)"
+            )
+            from reportlab.lib.styles import ParagraphStyle as _PS
+            _client_banner_style = _PS(
+                "ClientCopyBannerTitle",
+                parent=styles["tbl_header_center"],
+                fontSize=15.5,
+                leading=20,
+                textColor=colors.white,
+                alignment=1,
+            )
+            _warn_tbl = Table(
+                [
+                    [make_paragraph(_rc_banner_txt, _client_banner_style, max_width_pt=metrics["avail_w"] - 16, bold=True)],
+                    [make_paragraph(_rc_warn, styles["tbl_cell_center"], max_width_pt=metrics["avail_w"] - 16, bold=True)],
+                ],
+                colWidths=[metrics["avail_w"]],
+            )
+            _warn_tbl.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#B91C1C")),
+                ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#FEE2E2")),
+                ("TEXTCOLOR", (0, 1), (-1, 1), colors.HexColor("#991B1B")),
+                ("BOX", (0, 0), (-1, -1), 1.5, colors.HexColor("#991B1B")),
+                ("TOPPADDING", (0, 0), (-1, 0), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
+                ("TOPPADDING", (0, 1), (-1, 1), 5),
+                ("BOTTOMPADDING", (0, 1), (-1, 1), 5),
+            ]))
+            elements.append(_warn_tbl)
+            elements.append(Spacer(1, metrics["spacer_sm"]))
+
+            # Header WITHOUT barcode (security: Page 2 cannot be scanned at warehouse/gate)
+            elements.append(
+                build_document_header(
+                    doc_title=_rc_title,
+                    doc_ref=f"{doc_tr('pdf_docs.bon_no', doc_lang)} {order_num}",
+                    doc_date=f"{doc_tr('pdf_docs.date', doc_lang)} {raw_date[:16]}",
+                    barcode_value="",
+                    prefs=prefs,
+                    metrics=metrics,
+                    styles=styles,
+                    accent_hex=accent_hex,
+                    data_manager=data_manager,
+                    type_badge="REÇU",
+                    show_barcode=False,
+                    show_barcode_text=False,
+                    company_phone_slots=type_cfg.get("company_phone_slots"),
+                )
+            )
+            elements.append(Spacer(1, metrics["spacer_sm"]))
+
+            # Full client & delivery card
+            elements.append(
+                build_info_card(
+                    client_rows_raw,
+                    [10.5, 7.3],
+                    doc_lang,
+                    metrics,
+                    accent_hex=accent_hex,
+                    bg_hex="#F8FAFC",
+                )
+            )
+            elements.append(Spacer(1, metrics["spacer_sm"]))
+
+            # Full items table (complete, airy, same readable size as Page 1!)
+            _rc_items_tbl = Table(table_rows, colWidths=col_widths, repeatRows=1)
+            _rc_items_tbl.setStyle(TableStyle(make_modern_table_style(accent_hex, metrics)))
+            elements.append(_rc_items_tbl)
+            elements.append(Spacer(1, metrics["spacer_md"]))
+
+            # Full totals card
+            elements.append(tot_table)
+            elements.append(Spacer(1, metrics["spacer_md"]))
+
+            # Include Customer Delivery QR on Page 2 (safe: ONLY lets client confirm/change delivery time
+            # from home using HMAC token + phone check — CANNOT authorize warehouse exit!)
+            if "_qr_tbl" in locals() and _qr_tbl is not None:
+                elements.append(_qr_tbl)
+                elements.append(Spacer(1, metrics["spacer_sm"]))
+
+            # Client copy signature row
+            _rc_sig = Table(
+                [
+                    rtl_row(
+                        [
+                            make_paragraph(
+                                "ختم وإمضاء المحل (إثبات الدفع)" if doc_lang == "ar" else "Cachet & Visa Magasin",
+                                styles["sign"],
+                                bold=True,
+                            ),
+                            make_paragraph(
+                                "توقيع الزبون عند الاستلام" if doc_lang == "ar" else "Signature Client à la réception",
+                                styles["sign"],
+                                bold=True,
+                            ),
+                        ],
+                        doc_lang,
+                    ),
+                    rtl_row(
+                        [
+                            make_paragraph(shape_line("__________________"), styles["sign"]),
+                            make_paragraph(shape_line("__________________"), styles["sign"]),
+                        ],
+                        doc_lang,
+                    ),
+                ],
+                colWidths=rtl_widths(scale_widths([8.9, 8.9], metrics["avail_w"]), doc_lang),
+            )
+            _rc_sig.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 1), (-1, 1), 16)]))
+            elements.append(_rc_sig)
+
         banner_drawer = make_stamp_header_drawer(prefs, metrics, accent_hex=accent_hex)
         doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)
         if open_after:
@@ -1058,6 +1278,64 @@ def export_exit_bon_to_pdf(
         sig_tbl.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 1), (-1, 1), 16)]))
         elements.append(sig_tbl)
 
+        # Tear-off Gatekeeper Stub (`قسيمة خروج للباب / Souche Porte`) kept at the door & scanned once via `/gate`
+        try:
+            stub_code = sanitize_barcode_value(gate_pass or exit_num) or bc_exit
+            stub_qty = len(scanned_lines) if scanned_lines else sum(
+                int(ln.get("Quantity_Ordered") or ln.get("quantity") or 1) for ln in raw_lines
+            )
+            stub_title = (
+                "✂ قسيمة خروج للباب — تبقى عند الحارس وتُمسح مرة واحدة فقط (/gate)"
+                if doc_lang == "ar"
+                else "✂ Souche Porte — À conserver par le gardien et scanner 1 seule fois (/gate)"
+            )
+            stub_bc = make_barcode_block(
+                stub_code,
+                width_pt=min(150.0, metrics["avail_w"] * 0.34),
+                height_pt=28.0,
+                show_text=True,
+                font_size=7.0,
+            )
+            stub_meta = (
+                f"البون: {exit_num}   |   الطلب: {order_num}   |   العدد: {stub_qty}\n"
+                f"الزبون: {client_name}\n"
+                f"تأكيد الحارس: __________________   الساعة: ______"
+                if doc_lang == "ar"
+                else f"Bon: {exit_num}   |   Cmd: {order_num}   |   Qté: {stub_qty}\n"
+                     f"Client: {client_name}\n"
+                     f"Visa Gardien: __________________   Heure: ______"
+            )
+            cut_lbl = "— — — — — — — — — — خط القص للباب / Découpe Porte — — — — — — — — — —"
+            elements.append(Spacer(1, 14))
+            elements.append(make_paragraph(cut_lbl, styles["tbl_cell_center"]))
+            elements.append(Spacer(1, 5))
+            stub_w_ltr = scale_widths([11.6, 6.2], metrics["avail_w"])
+            stub_info_col = [
+                make_paragraph(stub_title, styles["body"], max_width_pt=stub_w_ltr[0] - 12, bold=True),
+                Spacer(1, 3),
+                make_paragraph(stub_meta, styles["body"], max_width_pt=stub_w_ltr[0] - 12),
+            ]
+            stub_row = rtl_row([stub_info_col, stub_bc], doc_lang)
+            stub_tbl = Table([stub_row], colWidths=rtl_widths(stub_w_ltr, doc_lang))
+            stub_tbl.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+                        ("BOX", (0, 0), (-1, -1), 1.0, accent),
+                        ("LINEBEFORE" if doc_lang == "ar" else "LINEAFTER", (0, 0), (0, -1), 0.6, border_gray),
+                        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                        ("ALIGN", (1 if doc_lang != "ar" else 0, 0), (1 if doc_lang != "ar" else 0, -1), "CENTER"),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                        ("TOPPADDING", (0, 0), (-1, -1), 7),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                    ]
+                )
+            )
+            elements.append(stub_tbl)
+        except Exception as stub_err:
+            logger.warning("Could not append Souche Porte stub: %s", stub_err)
+
         # Append Page 2+: 2-copy cut-ready A4 pickup voucher(s) directly inside the SAME PDF
         # for external sources (محل جيجل كنيوة / مخزن بوشرقة) so ONE click opens & prints BOTH!
         ext_groups: Dict[str, List[Dict[str, Any]]] = {}
@@ -1216,6 +1494,177 @@ def export_exit_bon_to_pdf(
                 tr("desks.pdf.error_title"),
                 tr("desks.pdf.error_exit_body", doc_title=doc_title, err=err),
             )
+        return None
+
+
+def _render_pc_livraison_two_copy_pdf(
+    full_order: Dict[str, Any],
+    output_path: str,
+    total_ttc: float,
+    paid_so_far: float,
+    company: Dict[str, Any],
+    is_pl: bool = False,
+) -> Optional[str]:
+    """
+    Render a 1-page A4 RTL voucher split into TWO cut-ready halves (✂ خط القص):
+      - PC+L (`is_pl=False`): نسخة الزبون (مدفوع 100% ✓) + نسخة المحل ولاكيس
+      - PL   (`is_pl=True`):  نسخة الزبون (المبلغ المتبقي عند التوصيل) + نسخة السائق / المحل
+    """
+    import re as _re
+    from html import escape
+    from PySide6.QtCore import QMarginsF
+    from PySide6.QtGui import QPageLayout, QPageSize, QTextDocument
+    from PySide6.QtPrintSupport import QPrinter
+
+    try:
+        comp_name = str((company or {}).get("Company_Name") or "StockLam").strip()
+        order_num = str(full_order.get("Order_Number") or f"#{full_order.get('Order_ID', '')}")
+        client_name = str(full_order.get("Client_Name") or "زبون عابر")
+        d_addr = str(full_order.get("Delivery_Address") or "").strip() or "—"
+        d_phone = str(full_order.get("Delivery_Phone") or full_order.get("Client_Phone") or "").strip() or "—"
+        raw_notes = str(full_order.get("Delivery_Notes") or "")
+        clean_notes = _re.sub(r"\[[^\]]+\]", "", raw_notes).strip()
+        dt_str = str(full_order.get("Order_Date") or datetime.now().strftime("%Y-%m-%d %H:%M"))[:16]
+        rem_amt = max(0.0, round(float(total_ttc) - float(paid_so_far), 2))
+
+        rows_html = []
+        for idx, ln in enumerate(full_order.get("lines") or [], start=1):
+            pname = str(ln.get("Product_Name") or ln.get("name") or "")
+            qty = int(ln.get("Quantity_Ordered") or ln.get("quantity") or 1)
+            u_ttc = float(ln.get("Unit_Price_TTC") or ln.get("unit_price_ttc") or 0.0)
+            l_ttc = float(ln.get("Line_Total_TTC") or (qty * u_ttc))
+            rows_html.append(
+                f"<tr>"
+                f"<td style='border:1px solid #CBD5E1;padding:4px 6px;text-align:center;'>{idx}</td>"
+                f"<td style='border:1px solid #CBD5E1;padding:4px 6px;font-weight:bold;'>{escape(pname)}</td>"
+                f"<td style='border:1px solid #CBD5E1;padding:4px 6px;text-align:center;font-weight:bold;'>{qty}</td>"
+                f"<td style='border:1px solid #CBD5E1;padding:4px 6px;text-align:left;direction:ltr;'>{u_ttc:,.2f} DA</td>"
+                f"<td style='border:1px solid #CBD5E1;padding:4px 6px;text-align:left;direction:ltr;font-weight:bold;'>{l_ttc:,.2f} DA</td>"
+                f"</tr>"
+            )
+        tbl_body = "\n".join(rows_html) or "<tr><td colspan='5' style='padding:6px;text-align:center;'>—</td></tr>"
+
+        title_kind = "دفع عند التوصيل (PL)" if is_pl else "دفع كامل (PC) مع التوصيل"
+        status_html = (
+            f"<span style='color:#B45309;font-weight:bold;'>الباقي عند التوصيل: {rem_amt:,.2f} DA</span>"
+            if is_pl and rem_amt > 0.01
+            else "<span style='color:#047857;font-weight:bold;'>مدفوع بالكامل ✓</span>"
+        )
+        pay_bar_bg = "#FFFBEB" if (is_pl and rem_amt > 0.01) else "#ECFDF5"
+        pay_bar_br = "#D97706" if (is_pl and rem_amt > 0.01) else "#047857"
+        pay_bar_fg = "#92400E" if (is_pl and rem_amt > 0.01) else "#065F46"
+
+        def _half(badge_txt: str, accent: str, soft_bg: str, sig_html: str) -> str:
+            notes_html = f"<div style='font-size:8pt;color:#475569;margin-top:3px;'><b>ملاحظة:</b> {escape(clean_notes)}</div>" if clean_notes else ""
+            return f"""
+            <div style="border:1.8px solid {accent};border-radius:7px;padding:9px 12px;">
+              <table style="width:100%;border-collapse:collapse;">
+                <tr>
+                  <td style="border:none;padding:0;vertical-align:top;">
+                    <div style="font-size:12pt;font-weight:bold;color:{accent};">{escape(comp_name)} — {title_kind}</div>
+                    <div style="font-size:8.5pt;color:#334155;margin-top:2px;">
+                      <b>رقم البون:</b> <span dir="ltr">{escape(order_num)}</span> &nbsp;|&nbsp;
+                      <b>التاريخ:</b> <span dir="ltr">{escape(dt_str)}</span> &nbsp;|&nbsp;
+                      <b>الحالة:</b> {status_html}
+                    </div>
+                  </td>
+                  <td style="border:none;padding:0;text-align:left;width:195px;vertical-align:top;">
+                    <div style="background:{soft_bg};color:{accent};border:1.2px solid {accent};border-radius:5px;padding:4px 7px;font-size:8.2pt;font-weight:bold;text-align:center;">
+                      {escape(badge_txt)}
+                    </div>
+                  </td>
+                </tr>
+              </table>
+
+              <div style="background:{soft_bg};border:1px solid {accent};border-radius:5px;padding:5px 8px;margin-top:6px;font-size:8.5pt;color:#0F172A;">
+                <b>الزبون:</b> {escape(client_name)} &nbsp;|&nbsp;
+                <b>الهاتف:</b> <span dir="ltr">{escape(d_phone)}</span> &nbsp;|&nbsp;
+                <b>عنوان التوصيل:</b> {escape(d_addr)}
+                {notes_html}
+              </div>
+
+              <table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:8.2pt;">
+                <thead>
+                  <tr style="background:#F1F5F9;">
+                    <th style="border:1px solid #CBD5E1;padding:4px;width:28px;">#</th>
+                    <th style="border:1px solid #CBD5E1;padding:4px;">المنتج</th>
+                    <th style="border:1px solid #CBD5E1;padding:4px;width:44px;">الكمية</th>
+                    <th style="border:1px solid #CBD5E1;padding:4px;width:95px;">سعر الوحدة</th>
+                    <th style="border:1px solid #CBD5E1;padding:4px;width:100px;">المجموع</th>
+                  </tr>
+                </thead>
+                <tbody>{tbl_body}</tbody>
+              </table>
+
+              <table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:8.8pt;">
+                <tr>
+                  <td style="border:1px solid {pay_bar_br};background:{pay_bar_bg};color:{pay_bar_fg};padding:5px 9px;font-weight:bold;">
+                    التسبيق / المدفوع: <span dir="ltr">{paid_so_far:,.2f} DA</span> &nbsp;|&nbsp;
+                    المتبقي عند التوصيل: <span dir="ltr">{rem_amt:,.2f} DA</span>
+                  </td>
+                  <td style="border:1px solid {accent};background:{soft_bg};color:{accent};padding:5px 9px;font-weight:bold;text-align:left;width:170px;">
+                    الإجمالي: <span dir="ltr">{total_ttc:,.2f} DA</span>
+                  </td>
+                </tr>
+              </table>
+
+              {sig_html}
+            </div>
+            """
+
+        sig_client = """
+        <table style="width:100%;border-collapse:collapse;margin-top:7px;font-size:7.8pt;color:#475569;">
+          <tr>
+            <td style="border:1px dashed #94A3B8;padding:4px 6px 20px 6px;width:50%;text-align:center;"><b>ختم وإمضاء المحل (إثبات الدفع)</b></td>
+            <td style="border:1px dashed #94A3B8;padding:4px 6px 20px 6px;width:50%;text-align:center;"><b>تأكيد الاستلام من طرف الزبون</b></td>
+          </tr>
+        </table>
+        """
+        sig_shop = """
+        <table style="width:100%;border-collapse:collapse;margin-top:7px;font-size:7.8pt;color:#475569;">
+          <tr>
+            <td style="border:1px dashed #94A3B8;padding:4px 6px 20px 6px;width:33%;text-align:center;"><b>الكاشيي (قبض المبلغ)</b></td>
+            <td style="border:1px dashed #94A3B8;padding:4px 6px 20px 6px;width:34%;text-align:center;"><b>مسؤول المخزن (التحضير)</b></td>
+            <td style="border:1px dashed #94A3B8;padding:4px 6px 20px 6px;width:33%;text-align:center;"><b>السائق (المستلم للتوصيل)</b></td>
+          </tr>
+        </table>
+        """
+
+        top_badge = "نسخة 1: للزبون — Reçu Client" if is_pl else "نسخة 1: للزبون — Reçu Client ✓"
+        bot_badge = "نسخة 2: للسائق / المحل — تحصيل عند التوصيل" if is_pl else "نسخة 2: للمحل ولاكيس — Souche Magasin"
+        top_accent = "#B45309" if is_pl else "#0F766E"
+        top_bg = "#FFFBEB" if is_pl else "#F0FDFA"
+        html = f"""
+        <html dir="rtl" lang="ar">
+        <head><meta charset="utf-8">
+        <style>body {{ font-family:'Segoe UI','Tahoma',sans-serif; color:#0F172A; margin:0; padding:0; }}</style>
+        </head>
+        <body>
+          {_half(top_badge, top_accent, top_bg, sig_client)}
+          <div style="text-align:center;color:#64748B;font-size:8pt;margin:10px 0;letter-spacing:2px;">
+            ✂ - - - - - - - - - - - - - - - - - - - - خط القص - - - - - - - - - - - - - - - - - - - - ✂
+          </div>
+          {_half(bot_badge, "#1D4ED8", "#EFF6FF", sig_shop)}
+        </body>
+        </html>
+        """
+
+        doc = QTextDocument()
+        doc.setHtml(html)
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+        printer.setOutputFileName(os.path.abspath(output_path))
+        printer.setPageLayout(
+            QPageLayout(
+                QPageSize(QPageSize.PageSizeId.A4),
+                QPageLayout.Orientation.Portrait,
+                QMarginsF(8, 8, 8, 8),
+            )
+        )
+        doc.print_(printer)
+        return os.path.abspath(output_path)
+    except Exception as exc:
+        logger.error("Failed to generate 2-copy PC+Livraison PDF: %s", exc, exc_info=True)
         return None
 
 

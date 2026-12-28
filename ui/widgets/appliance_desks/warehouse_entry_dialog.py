@@ -14,11 +14,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QDate, Qt
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDateEdit,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -29,6 +30,8 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSpinBox,
     QSplitter,
+    QStyle,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -41,6 +44,44 @@ from database.warehouse_slip_manager import (
     list_slips,
     update_slip_status,
 )
+
+
+class _SlipRowColorDelegate(QStyledItemDelegate):
+    """Paints unmistakable red/green/slate row backgrounds across ALL columns, immune to QSS overrides."""
+
+    def paint(self, painter: QPainter, option, index) -> None:
+        bg_val = index.data(Qt.BackgroundRole)
+        fg_val = index.data(Qt.ForegroundRole)
+        bg_color = bg_val.color() if hasattr(bg_val, "color") else (bg_val if isinstance(bg_val, QColor) else None)
+        fg_color = fg_val.color() if hasattr(fg_val, "color") else (fg_val if isinstance(fg_val, QColor) else None)
+
+        painter.save()
+        rect = option.rect
+        if bg_color is not None and bg_color.isValid():
+            painter.fillRect(rect, bg_color)
+        else:
+            painter.fillRect(rect, QColor("#FFFFFF"))
+
+        # Subtle row divider
+        painter.setPen(QPen(QColor("#CBD5E1"), 1))
+        painter.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
+
+        # Crisp teal selection top/bottom border so red/green stays 100% visible when selected
+        if option.state & QStyle.State_Selected:
+            painter.setPen(QPen(QColor("#0F766E"), 2))
+            painter.drawLine(rect.left(), rect.top() + 1, rect.right(), rect.top() + 1)
+            painter.drawLine(rect.left(), rect.bottom() - 1, rect.right(), rect.bottom() - 1)
+
+        text = str(index.data(Qt.DisplayRole) or "")
+        font = option.font
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(fg_color if (fg_color is not None and fg_color.isValid()) else QColor("#0F172A"))
+        align_val = index.data(Qt.TextAlignmentRole)
+        align = Qt.AlignmentFlag(align_val) if align_val else (Qt.AlignVCenter | Qt.AlignLeft)
+        text_rect = rect.adjusted(8, 2, -8, -2)
+        painter.drawText(text_rect, int(align), text)
+        painter.restore()
 
 
 class WarehouseEntryDialog(QDialog):
@@ -65,7 +106,10 @@ class WarehouseEntryDialog(QDialog):
         self.setObjectName("WarehouseEntryDialog")
         self.setWindowTitle("📥 دخول للمخزن — Entrée Magasin (تأكيد وصول السلعة من المخزن)")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.resize(1020, 620)
+        self.setMinimumSize(1120, 680)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
+        self.resize(1360, 820)
+        self.setWindowState(self.windowState() | Qt.WindowMaximized)
         self.setStyleSheet(
             "QDialog#WarehouseEntryDialog { background:#F1F5F9; }"
             "QLabel { color:#0F172A; }"
@@ -101,19 +145,72 @@ class WarehouseEntryDialog(QDialog):
 
         split = QSplitter(Qt.Horizontal)
 
-        # Left: Pending slips queue
+        # Left: Slips queue with status & date filter
         left = QWidget()
         ll = QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(6)
-        ll.addWidget(QLabel("الوصولات المنتظرة للدخول:"))
+
+        flt_row = QHBoxLayout()
+        flt_row.setSpacing(6)
+        self.cmb_mode = QComboBox()
+        self.cmb_mode.addItem("📋 الكل (المنتظرة + المدخلة)", "ALL_NO_DATE")
+        self.cmb_mode.addItem("⏳ المنتظرة فقط", "PENDING")
+        self.cmb_mode.addItem("🟢 المدخلة فقط (حسب التاريخ)", "ARRIVED")
+        self.cmb_mode.addItem("📅 الكل (حسب التاريخ)", "ALL")
+        self.cmb_mode.setFixedHeight(32)
+        self.cmb_mode.setStyleSheet(
+            "QComboBox { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:6px; "
+            "padding:0 8px; font-weight:700; font-size:11.5px; color:#0F172A; }"
+        )
+        self.cmb_mode.currentIndexChanged.connect(self._on_filter_changed)
+        flt_row.addWidget(self.cmb_mode, 1)
+
+        self.date_filter = QDateEdit(QDate.currentDate())
+        self.date_filter.setCalendarPopup(True)
+        self.date_filter.setDisplayFormat("yyyy-MM-dd")
+        self.date_filter.setFixedHeight(32)
+        self.date_filter.setEnabled(False)
+        self.date_filter.setStyleSheet(
+            "QDateEdit { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:6px; "
+            "padding:0 6px; font-weight:700; font-size:11.5px; color:#0F172A; }"
+            "QDateEdit:disabled { background:#F1F5F9; color:#94A3B8; }"
+        )
+        self.date_filter.dateChanged.connect(lambda _d: self._reload_slips())
+        flt_row.addWidget(self.date_filter)
+        ll.addLayout(flt_row)
+
+        quick_row = QHBoxLayout()
+        quick_row.setSpacing(6)
+        self.btn_date_today = QPushButton("اليوم")
+        self.btn_date_yest = QPushButton("أمس")
+        for b in (self.btn_date_today, self.btn_date_yest):
+            b.setFixedHeight(26)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setStyleSheet(
+                "QPushButton { background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
+                "border-radius:6px; padding:0 10px; font-weight:800; font-size:11px; }"
+                "QPushButton:hover { background:#CCFBF1; }"
+            )
+        self.btn_date_today.clicked.connect(lambda: self._pick_quick_date(0))
+        self.btn_date_yest.clicked.connect(lambda: self._pick_quick_date(-1))
+        quick_row.addWidget(self.btn_date_today)
+        quick_row.addWidget(self.btn_date_yest)
+        self.lbl_slips_count = QLabel("")
+        self.lbl_slips_count.setStyleSheet("color:#64748B; font-size:11px; font-weight:700;")
+        quick_row.addStretch(1)
+        quick_row.addWidget(self.lbl_slips_count)
+        ll.addLayout(quick_row)
+
         self.tbl_slips = QTableWidget(0, 4)
-        self.tbl_slips.setHorizontalHeaderLabels(["المرجع", "المصدر", "السائق المعتمد", "أولوية"])
+        self.tbl_slips.setHorizontalHeaderLabels(["المرجع", "المصدر", "السائق المعتمد", "الحالة / التاريخ"])
         self.tbl_slips.verticalHeader().setVisible(False)
-        self.tbl_slips.verticalHeader().setDefaultSectionSize(38)
+        self.tbl_slips.verticalHeader().setDefaultSectionSize(40)
+        self.tbl_slips.setAlternatingRowColors(False)
         self.tbl_slips.setSelectionBehavior(QTableWidget.SelectRows)
         self.tbl_slips.setSelectionMode(QTableWidget.SingleSelection)
         self.tbl_slips.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.tbl_slips.setItemDelegate(_SlipRowColorDelegate(self.tbl_slips))
         lh = self.tbl_slips.horizontalHeader()
         lh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         lh.setSectionResizeMode(1, QHeaderView.Stretch)
@@ -124,8 +221,9 @@ class WarehouseEntryDialog(QDialog):
         split.addWidget(left)
 
         # Right: Items check & BL ref
-        right = QFrame()
-        right.setStyleSheet("QFrame { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:10px; }")
+        self._right_panel = QFrame()
+        self._right_panel.setStyleSheet("QFrame { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:10px; }")
+        right = self._right_panel
         rl = QVBoxLayout(right)
         rl.setContentsMargins(12, 10, 12, 10)
         rl.setSpacing(8)
@@ -231,22 +329,94 @@ class WarehouseEntryDialog(QDialog):
         bot.addWidget(btn_close)
         root.addLayout(bot)
 
+    def _on_filter_changed(self) -> None:
+        mode = str(self.cmb_mode.currentData() or "ALL_NO_DATE")
+        use_date = mode in ("ARRIVED", "CONFIRMED", "ALL")
+        self.date_filter.setEnabled(use_date)
+        self._reload_slips()
+
+    def _pick_quick_date(self, day_offset: int) -> None:
+        if str(self.cmb_mode.currentData() or "ALL_NO_DATE") in ("PENDING", "ALL_NO_DATE"):
+            idx = self.cmb_mode.findData("ALL")
+            if idx >= 0:
+                self.cmb_mode.blockSignals(True)
+                self.cmb_mode.setCurrentIndex(idx)
+                self.cmb_mode.blockSignals(False)
+        self.date_filter.setEnabled(True)
+        self.date_filter.blockSignals(True)
+        self.date_filter.setDate(QDate.currentDate().addDays(day_offset))
+        self.date_filter.blockSignals(False)
+        self._reload_slips()
+
     def _reload_slips(self) -> None:
-        self._slips = list_slips(limit=100, only_pending=True, db=self.db)
+        mode = str(self.cmb_mode.currentData() or "ALL_NO_DATE")
+        if mode == "ALL_NO_DATE":
+            self._slips = list_slips(limit=200, only_pending=False, db=self.db)
+        elif mode == "PENDING":
+            self._slips = list_slips(limit=100, only_pending=True, db=self.db)
+        else:
+            t_date = self.date_filter.date().toString("yyyy-MM-dd")
+            self._slips = list_slips(
+                limit=200,
+                only_pending=False,
+                status_filter=mode,
+                target_date=t_date,
+                db=self.db,
+            )
+        if hasattr(self, "lbl_slips_count"):
+            self.lbl_slips_count.setText(f"{len(self._slips)} وصل")
         self.tbl_slips.setRowCount(len(self._slips))
         for i, s in enumerate(self._slips):
-            it_ref = QTableWidgetItem(str(s.get("Slip_Ref") or ""))
+            st = str(s.get("Status") or "PENDING").upper()
+            is_arrived = st in ("ARRIVED", "CONFIRMED")
+            ref_txt = str(s.get("Slip_Ref") or "")
+            if is_arrived:
+                ref_txt = f"🟢 {ref_txt}"
+            elif st == "CANCELLED":
+                ref_txt = f"⛔ {ref_txt}"
+            else:
+                ref_txt = f"🔴 {ref_txt}"
+
+            it_ref = QTableWidgetItem(ref_txt)
             it_ref.setData(Qt.UserRole, s)
-            self.tbl_slips.setItem(i, 0, it_ref)
-            self.tbl_slips.setItem(i, 1, QTableWidgetItem(str(s.get("Source_Short") or "")))
-            self.tbl_slips.setItem(i, 2, QTableWidgetItem(f"🛡️ {s.get('Driver_Name') or '—'}"))
-            is_urg = bool(int(s.get("Is_Urgent") or 0))
-            fee = int(s.get("Driver_Fee_DA") or 0)
-            it_u = QTableWidgetItem(f"🚨 مستعجل ({fee} DA)" if is_urg else "عادي")
+            it_src = QTableWidgetItem(str(s.get("Source_Short") or ""))
+            it_drv = QTableWidgetItem(f"🛡️ {s.get('Driver_Name') or '—'}")
+            row_bg = None
+            row_fg = None
+            if is_arrived:
+                dt_s = str(s.get("Updated_At") or s.get("Created_At") or "")[:16]
+                bl_s = str(s.get("Warehouse_BL_Ref") or "").strip()
+                lbl = f"🟢 تم الدخول  {dt_s}" + (f" ({bl_s})" if bl_s else "")
+                it_u = QTableWidgetItem(lbl)
+                it_u.setToolTip(f"تاريخ الدخول: {dt_s}\nN° BL: {bl_s or '—'}")
+                row_bg = QColor("#86EFAC")
+                row_fg = QColor("#065F46")
+            elif st == "CANCELLED":
+                dt_s = str(s.get("Updated_At") or s.get("Created_At") or "")[:16]
+                it_u = QTableWidgetItem(f"⛔ ملغى  {dt_s}" if dt_s else "⛔ ملغى")
+                row_bg = QColor("#E2E8F0")
+                row_fg = QColor("#475569")
+            else:
+                is_urg = bool(int(s.get("Is_Urgent") or 0))
+                fee = int(s.get("Driver_Fee_DA") or 0)
+                dt_s = str(s.get("Created_At") or "")[:16]
+                status_lbl = f"🚨 مستعجل ({fee} DA)" if is_urg else "🔴 منتظر الدخول"
+                it_u = QTableWidgetItem(f"{status_lbl}  {dt_s}".strip())
+                if is_urg:
+                    row_bg = QColor("#FECACA")
+                    row_fg = QColor("#7F1D1D")
+                else:
+                    row_bg = QColor("#FEE2E2")
+                    row_fg = QColor("#991B1B")
             it_u.setTextAlignment(Qt.AlignCenter)
-            if is_urg:
-                it_u.setForeground(Qt.red)
-            self.tbl_slips.setItem(i, 3, it_u)
+
+            for c_idx, it_cell in enumerate((it_ref, it_src, it_drv, it_u)):
+                it_cell.setBackground(row_bg)
+                it_cell.setForeground(row_fg)
+                f_b = it_cell.font()
+                f_b.setBold(True)
+                it_cell.setFont(f_b)
+                self.tbl_slips.setItem(i, c_idx, it_cell)
 
         self._selected_slip = None
         self._item_controls = []
@@ -266,7 +436,12 @@ class WarehouseEntryDialog(QDialog):
                 self._initial_slip_id = None
             self.tbl_slips.selectRow(target_row)
         else:
-            self.lbl_sel_info.setText("✅ لا توجد وصولات منتظرة حالياً.")
+            if mode == "PENDING":
+                self.lbl_sel_info.setText("✅ لا توجد وصولات منتظرة حالياً.")
+            else:
+                self.lbl_sel_info.setText(
+                    f"لا توجد وصولات دخول للمخزن بتاريخ {self.date_filter.date().toString('yyyy-MM-dd')}."
+                )
 
     def _load_extra_catalog(self) -> None:
         self._catalog_cache = list_catalog_products(self.db)
@@ -430,10 +605,71 @@ class WarehouseEntryDialog(QDialog):
                 is_extra=False,
             )
 
-        self.btn_confirm.setEnabled(True)
-        self.btn_cancel_slip.setEnabled(True)
+        st_sel = str(s.get("Status") or "PENDING").upper()
+        is_pending = st_sel == "PENDING"
+        bl_existing = str(s.get("Warehouse_BL_Ref") or "").strip()
+        if st_sel in ("ARRIVED", "CONFIRMED"):
+            dt_done = str(s.get("Updated_At") or s.get("Created_At") or "")[:19]
+            self.txt_bl_ref.setText(bl_existing)
+            self._right_panel.setStyleSheet(
+                "QFrame { background:#F0FDF4; border:2px solid #10B981; border-radius:10px; }"
+            )
+            self.txt_bl_ref.setStyleSheet(
+                "QLineEdit { background:#DCFCE7; color:#065F46; border:1.5px solid #10B981; "
+                "border-radius:7px; padding:0 8px; font-weight:900; font-size:13px; }"
+            )
+            self.lbl_sel_info.setStyleSheet(
+                "font-size:12.5px; font-weight:900; color:#065F46; background:#DCFCE7; "
+                "border:1.5px solid #10B981; border-radius:7px; padding:6px 10px;"
+            )
+            self.lbl_sel_info.setText(
+                self.lbl_sel_info.text() + f"  •  ✅ تم الدخول في: {dt_done}  (N° BL: {bl_existing or '—'})"
+            )
+            for r_idx, ctrl in enumerate(self._item_controls):
+                ctrl["chk"].setChecked(True)
+                ctrl["chk"].setText("✅ دخلت")
+                ctrl["chk"].setEnabled(False)
+                ctrl["spn"].setEnabled(False)
+                for c_idx in (1, 2):
+                    it_c = self.tbl_items.item(r_idx, c_idx)
+                    if it_c:
+                        it_c.setBackground(QColor("#DCFCE7"))
+                        it_c.setForeground(QColor("#065F46"))
+        elif not is_pending:
+            dt_done = str(s.get("Updated_At") or s.get("Created_At") or "")[:19]
+            self.txt_bl_ref.setText(bl_existing)
+            self._right_panel.setStyleSheet(
+                "QFrame { background:#F8FAFC; border:1.5px solid #94A3B8; border-radius:10px; }"
+            )
+            self.txt_bl_ref.setStyleSheet(
+                "QLineEdit { background:#F1F5F9; color:#475569; border:1px solid #CBD5E1; "
+                "border-radius:7px; padding:0 8px; font-weight:700; font-size:12.5px; }"
+            )
+            self.lbl_sel_info.setStyleSheet(
+                "font-size:12.5px; font-weight:800; color:#64748B; background:#F1F5F9; "
+                "border:1px solid #CBD5E1; border-radius:7px; padding:6px 10px;"
+            )
+            self.lbl_sel_info.setText(
+                self.lbl_sel_info.text() + f"  •  ⛔ ملغى ({dt_done})"
+            )
+            for ctrl in self._item_controls:
+                ctrl["chk"].setEnabled(False)
+                ctrl["spn"].setEnabled(False)
+        else:
+            self._right_panel.setStyleSheet(
+                "QFrame { background:#FFFFFF; border:1px solid #CBD5E1; border-radius:10px; }"
+            )
+            self.txt_bl_ref.setStyleSheet("")
+            self.lbl_sel_info.setStyleSheet("font-size:12.5px; font-weight:800; color:#334155; border:none;")
+        self.txt_bl_ref.setReadOnly(not is_pending)
+        if hasattr(self, "cmb_extra_prod"):
+            self.cmb_extra_prod.setEnabled(is_pending)
+        if hasattr(self, "spn_extra_qty"):
+            self.spn_extra_qty.setEnabled(is_pending)
+        self.btn_confirm.setEnabled(is_pending)
+        self.btn_cancel_slip.setEnabled(is_pending)
         if hasattr(self, "btn_add_extra"):
-            self.btn_add_extra.setEnabled(True)
+            self.btn_add_extra.setEnabled(is_pending)
 
     def _on_confirm_entry(self) -> None:
         if not self._selected_slip:
@@ -459,13 +695,15 @@ class WarehouseEntryDialog(QDialog):
             self.txt_bl_ref.setFocus()
             return
         try:
+            just_id = int(self._selected_slip["Slip_ID"])
             res = confirm_slip_entry_to_stock(
-                slip_id=int(self._selected_slip["Slip_ID"]),
+                slip_id=just_id,
                 received_items=received,
                 bl_ref=bl_ref,
                 received_by=self.user_id,
                 db=self.db,
             )
+            self._initial_slip_id = just_id
             self._reload_slips()
             QMessageBox.information(
                 self,

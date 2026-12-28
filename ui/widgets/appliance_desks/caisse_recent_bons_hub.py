@@ -172,37 +172,37 @@ class _RecentBadgeDelegate(QStyledItemDelegate):
     }
 
     _STATUS_PILLS = {
-        "CONFIRMED_PENDING_PAYMENT": (QColor("#FEF3C7"), QColor("#B45309"), QColor("#FDE68A")),
-        "DISPATCHED_PENDING_COD": (QColor("#FFEDD5"), QColor("#C2410C"), QColor("#FED7AA")),
-        "PARTIALLY_DISPATCHED": (QColor("#FEF3C7"), QColor("#B45309"), QColor("#FDE68A")),
-        "PAID_PENDING_DISPATCH": (QColor("#E0F2FE"), QColor("#0369A1"), QColor("#BAE6FD")),
-        "APPROVED_CREDIT_PENDING_DISPATCH": (QColor("#E0F2FE"), QColor("#0369A1"), QColor("#BAE6FD")),
-        "APPROVED_LIVRAISON_PENDING_DISPATCH": (QColor("#CCFBF1"), QColor("#0F766E"), QColor("#99F6E4")),
-        "VERSEMENT_PC": (QColor("#DCFCE7"), QColor("#15803D"), QColor("#86EFAC")),
-        "PAY_PAID": (QColor("#BBF7D0"), QColor("#065F46"), QColor("#22C55E")),
-        "PAY_SURPLUS": (QColor("#BFDBFE"), QColor("#1E40AF"), QColor("#3B82F6")),
-        "PAY_PARTIAL": (QColor("#FDE68A"), QColor("#92400E"), QColor("#F59E0B")),
-        "PAY_UNPAID": (QColor("#FECACA"), QColor("#991B1B"), QColor("#EF4444")),
-        "STOCK_DELIVERED": (QColor("#A7F3D0"), QColor("#064E3B"), QColor("#10B981")),
-        "STOCK_IN_DELIVERY": (QColor("#BFDBFE"), QColor("#1E3A8A"), QColor("#3B82F6")),
-        "STOCK_DISPATCHED": (QColor("#99F6E4"), QColor("#115E59"), QColor("#14B8A6")),
-        "STOCK_URGENT": (QColor("#FEE2E2"), QColor("#991B1B"), QColor("#EF4444")),
-        "STOCK_READY_CALLED": (QColor("#D1FAE5"), QColor("#065F46"), QColor("#10B981")),
-        "STOCK_WAIT_CALL": (QColor("#FEF3C7"), QColor("#92400E"), QColor("#F59E0B")),
-        "STOCK_PARTIAL": (QColor("#FDE68A"), QColor("#92400E"), QColor("#F59E0B")),
-        "STOCK_PENDING": (QColor("#BAE6FD"), QColor("#075985"), QColor("#0EA5E9")),
+        "CONFIRMED_PENDING_PAYMENT": (QColor("#FEF3C7"), QColor("#92400E"), QColor("#F59E0B")),
+        "DISPATCHED_PENDING_COD": (QColor("#EDE9FE"), QColor("#5B21B6"), QColor("#8B5CF6")),
+        "PARTIALLY_DISPATCHED": (QColor("#FFEDD5"), QColor("#9A3412"), QColor("#F97316")),
+        "PAID_PENDING_DISPATCH": (QColor("#DCFCE7"), QColor("#065F46"), QColor("#10B981")),
+        "APPROVED_CREDIT_PENDING_DISPATCH": (QColor("#FEF3C7"), QColor("#92400E"), QColor("#F59E0B")),
+        "APPROVED_LIVRAISON_PENDING_DISPATCH": (QColor("#DBEAFE"), QColor("#1E3A8A"), QColor("#3B82F6")),
+        "VERSEMENT_PC": (QColor("#DCFCE7"), QColor("#15803D"), QColor("#10B981")),
+        "PAY_PAID": (QColor("#ECFDF5"), QColor("#047857"), QColor("#10B981")),
+        "PAY_SURPLUS": (QColor("#EFF6FF"), QColor("#1D4ED8"), QColor("#3B82F6")),
+        "PAY_PARTIAL": (QColor("#FFFBEB"), QColor("#B45309"), QColor("#F59E0B")),
+        "PAY_UNPAID": (QColor("#FEF2F2"), QColor("#B91C1C"), QColor("#EF4444")),
+        "STOCK_DELIVERED": (QColor("#ECFDF5"), QColor("#065F46"), QColor("#10B981")),
+        "STOCK_IN_DELIVERY": (QColor("#EFF6FF"), QColor("#1D4ED8"), QColor("#3B82F6")),
+        "STOCK_DISPATCHED": (QColor("#F0FDFA"), QColor("#0F766E"), QColor("#14B8A6")),
+        "STOCK_URGENT": (QColor("#FEF2F2"), QColor("#B91C1C"), QColor("#EF4444")),
+        "STOCK_READY_CALLED": (QColor("#ECFDF5"), QColor("#065F46"), QColor("#10B981")),
+        "STOCK_WAIT_CALL": (QColor("#FFFBEB"), QColor("#B45309"), QColor("#F59E0B")),
+        "STOCK_PARTIAL": (QColor("#FFF7ED"), QColor("#C2410C"), QColor("#F97316")),
+        "STOCK_PENDING": (QColor("#EFF6FF"), QColor("#1E40AF"), QColor("#3B82F6")),
     }
 
     def _font(self, option: QStyleOptionViewItem) -> QFont:
         f = QFont(option.font)
-        f.setPointSize(9)
+        f.setPointSize(10)
         f.setBold(True)
         return f
 
     def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:
         txt = str(index.data(Qt.DisplayRole) or "").strip()
         fm = QFontMetrics(self._font(option))
-        return QSize(max(fm.horizontalAdvance(txt) + 32, 92), 42)
+        return QSize(max(fm.horizontalAdvance(txt) + 38, 108), 46)
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         text = str(index.data(Qt.DisplayRole) or "").strip()
@@ -1167,7 +1167,12 @@ class CaisseRecentBonsHub(QWidget):
 
         self.setObjectName("CaisseRecentBonsHub")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet("QWidget#CaisseRecentBonsHub { background-color: #F8FAFC; }")
+        self.setStyleSheet(
+            "QWidget#CaisseRecentBonsHub { background-color: #F8FAFC; "
+            "font-family: 'Cairo', 'Tajawal', 'Segoe UI Variable', 'Segoe UI', 'Tahoma', sans-serif; }"
+            "QWidget#CaisseRecentBonsHub QWidget { "
+            "font-family: 'Cairo', 'Tajawal', 'Segoe UI Variable', 'Segoe UI', 'Tahoma', sans-serif; }"
+        )
 
         self._init_ui()
         self.retranslate_ui()
@@ -1671,8 +1676,8 @@ class CaisseRecentBonsHub(QWidget):
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(46)
-        self.table.horizontalHeader().setFixedHeight(38)
+        self.table.verticalHeader().setDefaultSectionSize(48)
+        self.table.horizontalHeader().setFixedHeight(40)
         self.table.setShowGrid(False)
         self.table.setItemDelegate(_RecentTextDelegate(self.table))
         badge_del = _RecentBadgeDelegate(self.table)
@@ -1683,10 +1688,10 @@ class CaisseRecentBonsHub(QWidget):
             QTableWidget#CaisseRecentBonsTable {
                 background-color: #FFFFFF;
                 border: 1px solid #E2E8F0;
-                border-radius: 7px;
-                font-size: 12px;
-                color: #1E293B;
-                selection-background-color: #E6F4F1;
+                border-radius: 10px;
+                font-size: 13px;
+                color: #0F172A;
+                selection-background-color: #F0FDFA;
                 selection-color: #0F172A;
                 alternate-background-color: #F8FAFC;
             }
@@ -1695,18 +1700,18 @@ class CaisseRecentBonsHub(QWidget):
                 border-bottom: 1px solid #F1F5F9;
             }
             QTableWidget#CaisseRecentBonsTable::item:selected {
-                background-color: #E6F4F1;
+                background-color: #F0FDFA;
                 color: #0F172A;
             }
             QTableWidget#CaisseRecentBonsTable QHeaderView::section {
                 background-color: #F8FAFC;
-                color: #334155;
-                font-weight: 700;
-                font-size: 11.5px;
+                color: #475569;
+                font-weight: 800;
+                font-size: 12.5px;
                 border: none;
                 border-bottom: 2px solid #0E7471;
-                border-right: 1px solid #E2E8F0;
-                padding: 7px 10px;
+                border-right: 1px solid #F1F5F9;
+                padding: 8px 10px;
             }
         """)
         hh = self.table.horizontalHeader()
@@ -2236,13 +2241,26 @@ class CaisseRecentBonsHub(QWidget):
         for row_idx, bon in enumerate(self._filtered_bons):
             self.table.insertRow(row_idx)
 
-            # 0. Bon Number
-            it_no = QTableWidgetItem(str(bon.get("Order_Number") or ""))
+            # 0. Bon Number (modern monospace pill badge, keep Order_ID in item UserRole)
+            bon_num_str = str(bon.get("Order_Number") or "")
+            it_no = QTableWidgetItem("")
             it_no.setData(Qt.UserRole, bon.get("Order_ID"))
-            it_no.setTextAlignment(Qt.AlignCenter)
-            it_no.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
-            it_no.setForeground(QColor("#0E7471"))
             self.table.setItem(row_idx, 0, it_no)
+            no_lbl = QLabel(bon_num_str)
+            no_lbl.setAlignment(Qt.AlignCenter)
+            no_lbl.setLayoutDirection(Qt.LeftToRight)
+            no_lbl.setStyleSheet(
+                "QLabel { background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
+                "border-radius:7px; padding:3px 9px; font-family:'Consolas','Segoe UI',monospace; "
+                "font-size:12.5px; font-weight:800; letter-spacing:0.4px; }"
+            )
+            no_wrap = QWidget()
+            no_wrap.setStyleSheet("background: transparent;")
+            no_lay = QHBoxLayout(no_wrap)
+            no_lay.setContentsMargins(6, 4, 6, 4)
+            no_lay.setAlignment(Qt.AlignCenter)
+            no_lay.addWidget(no_lbl)
+            self.table.setCellWidget(row_idx, 0, no_wrap)
 
             # 1. Bon Type pill (PC / PL / V / CR)
             b_type = str(bon.get("Bond_Type") or "BON_C").upper()
@@ -2283,21 +2301,22 @@ class CaisseRecentBonsHub(QWidget):
                 )
             )
 
-            # 3. Financial Status pill (NEVER mark an unpaid bon with paid==0 as PAID!)
+            # 3. Financial Status pill (modern short badges — NEVER mark paid==0 as PAID!)
             if surplus > 0.01:
-                p_lbl = tr("desks.caisse.unified.badge_surplus_short")
+                p_lbl = "↑ فائض"
                 p_code = "PAY_SURPLUS"
             elif rem <= 0.01 and tot > 0.0 and paid > 0.01:
-                p_lbl = tr("desks.caisse.unified.badge_paid")
+                p_lbl = "✅ خالص"
                 p_code = "PAY_PAID"
             elif paid > 0.01:
-                p_lbl = tr("versement.workspace.status_partial")
+                p_lbl = "◐ جزئي"
                 p_code = "PAY_PARTIAL"
             else:
-                p_lbl = tr("versement.workspace.status_unpaid")
+                p_lbl = "⏳ غير خالص"
                 p_code = "PAY_UNPAID"
             it_pay_st = QTableWidgetItem(p_lbl)
             it_pay_st.setData(Qt.UserRole + 1, p_code)
+            it_pay_st.setFont(QFont("Segoe UI", 10, QFont.Bold))
             self.table.setItem(row_idx, 3, it_pay_st)
 
             # 4. Client (products summary kept in tooltip)
@@ -2306,7 +2325,7 @@ class CaisseRecentBonsHub(QWidget):
             cphone = str(bon.get("Client_Phone") or "").strip()
             clabel = f"{cname} ({cphone})" if cphone else cname
             it_cli = QTableWidgetItem(clabel)
-            it_cli.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
+            it_cli.setFont(QFont("Segoe UI", 10, QFont.Bold))
             if lines:
                 prod_lines_tip = "\n".join(
                     f"• {ln.get('Product_Name', '')} (x{int(float(ln.get('Quantity_Ordered') or 0))})"
@@ -2320,14 +2339,14 @@ class CaisseRecentBonsHub(QWidget):
             # 5. Total TTC
             it_tot = QTableWidgetItem(_fmt_money_rtl(tot, "DA"))
             it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            it_tot.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
+            it_tot.setFont(QFont("Segoe UI", 10.5, QFont.Bold))
             self.table.setItem(row_idx, 5, it_tot)
 
             # 6. Paid
             it_paid = QTableWidgetItem(_fmt_money_rtl(paid, "DA"))
             it_paid.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            it_paid.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
-            it_paid.setForeground(QColor("#16A34A" if paid > 0.01 else "#94A3B8"))
+            it_paid.setFont(QFont("Segoe UI", 10, QFont.Bold))
+            it_paid.setForeground(QColor("#059669" if paid > 0.01 else "#94A3B8"))
             self.table.setItem(row_idx, 6, it_paid)
 
             # 7. Solde (Reste / Surplus)
@@ -2338,10 +2357,10 @@ class CaisseRecentBonsHub(QWidget):
                 it_rem = QTableWidgetItem(_fmt_money_rtl(rem, "DA"))
                 it_rem.setForeground(QColor("#DC2626" if rem > 0.01 else "#64748B"))
             it_rem.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            it_rem.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            it_rem.setFont(QFont("Segoe UI", 10, QFont.Bold))
             self.table.setItem(row_idx, 7, it_rem)
 
-            # 8. Stock Status pill
+            # 8. Stock Status pill (modern short crisp wording)
             raw_st = str(bon.get("Status") or "CONFIRMED_PENDING_PAYMENT").upper()
             q_ord = int(bon.get("Qty_Ordered_Total") or sum(int(ln.get("Quantity_Ordered") or 0) for ln in lines))
             q_disp = int(bon.get("Qty_Dispatched_Total") or sum(int(ln.get("Quantity_Dispatched") or 0) for ln in lines))
@@ -2350,16 +2369,16 @@ class CaisseRecentBonsHub(QWidget):
             is_delivered_bon = "[DÉLIVRÉ]" in d_notes_str
             if q_ord > 0 and q_disp >= q_ord:
                 if is_delivered_bon:
-                    st_lbl = "✓ تم التسليم"
+                    st_lbl = "✅ مسلّم"
                     st_code = "STOCK_DELIVERED"
                 elif d_mode_up == "WITH_DELIVERY":
-                    st_lbl = "↗ قيد التوصيل"
+                    st_lbl = "🚚 في التوصيل"
                     st_code = "STOCK_IN_DELIVERY"
                 else:
-                    st_lbl = f"✓ {tr('desks.caisse.unified.stock_dispatched')}"
+                    st_lbl = "✅ خرج"
                     st_code = "STOCK_DISPATCHED"
             elif q_disp > 0 or raw_st == "PARTIALLY_DISPATCHED":
-                st_lbl = f"◐ {tr('desks.caisse.unified.stock_partial', disp=q_disp, tot=q_ord)}"
+                st_lbl = f"◐ جزئي ({q_disp}/{q_ord})"
                 st_code = "STOCK_PARTIAL"
             else:
                 d_sched_up = str(bon.get("Delivery_Schedule_Type") or "").upper()
@@ -2369,16 +2388,17 @@ class CaisseRecentBonsHub(QWidget):
                     st_lbl = "🚨 مستعجل"
                     st_code = "STOCK_URGENT"
                 elif is_deliv and "[CLIENT_APPELÉ]" in d_notes_str:
-                    st_lbl = "✓ جاهز (اتصل)"
+                    st_lbl = "📞 جاهز"
                     st_code = "STOCK_READY_CALLED"
                 elif is_deliv and d_sched_up == "ON_CALL":
-                    st_lbl = "⏳ انتظار اتصال"
+                    st_lbl = "⏳ ينتظر اتصال"
                     st_code = "STOCK_WAIT_CALL"
                 else:
-                    st_lbl = f"⏳ {tr('desks.caisse.unified.stock_pending')}"
+                    st_lbl = "⏳ في المخزن"
                     st_code = "STOCK_PENDING"
             it_st = QTableWidgetItem(st_lbl)
             it_st.setData(Qt.UserRole + 1, st_code)
+            it_st.setFont(QFont("Segoe UI", 10, QFont.Bold))
             self.table.setItem(row_idx, 8, it_st)
 
             # 9. Single unified Actions button opening all possible operations for this bon
@@ -2504,6 +2524,8 @@ class CaisseRecentBonsHub(QWidget):
 
         money_action = "NONE"
         reason_clean = tr("desks.caisse.recent_bons.cancel_reason_default")
+        refund_method = "Cash"
+        return_condition = "GOOD"
 
         if paid_amt > 0.01:
             from ui.widgets.versement.bon_money_choice_dialog import BonMoneyChoiceDialog
@@ -2518,6 +2540,8 @@ class CaisseRecentBonsHub(QWidget):
             if choice.exec() != QDialog.Accepted:
                 return
             money_action = choice.chosen_action or "NONE"
+            refund_method = getattr(choice, "refund_method", "Cash") or "Cash"
+            return_condition = getattr(choice, "return_condition", "GOOD") or "GOOD"
             if choice.reason_text:
                 reason_clean = choice.reason_text
         else:
@@ -2539,6 +2563,8 @@ class CaisseRecentBonsHub(QWidget):
                 user_id=uid,
                 money_action=money_action,
                 reason=reason_clean,
+                return_condition=return_condition,
+                refund_method=refund_method,
             )
             handled_val = float((res or {}).get("handled_amount") or 0.0)
             QMessageBox.information(
@@ -2583,19 +2609,19 @@ class CaisseRecentBonsHub(QWidget):
         not_cancelled = (raw_st != "CANCELLED") and has_oid
 
         menu = QMenu(self)
+        menu.setWindowFlags(menu.windowFlags() | Qt.NoDropShadowWindowHint)
         menu.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         menu.setStyleSheet("""
             QMenu {
                 background-color: #FFFFFF;
                 border: 1px solid #CBD5E1;
-                border-radius: 8px;
                 padding: 4px;
                 font-size: 12px;
                 color: #0F172A;
             }
             QMenu::item {
                 padding: 7px 14px;
-                border-radius: 5px;
+                border-radius: 4px;
                 font-weight: 600;
             }
             QMenu::item:selected {
@@ -2610,23 +2636,20 @@ class CaisseRecentBonsHub(QWidget):
         """)
 
         if has_oid:
-            act_open = menu.addAction(get_duotone_icon("edit", 14), tr("desks.caisse.unified.act_open_card"))
-            act_open.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
-
             act_hist = menu.addAction(get_duotone_icon("clock", 14), tr("desks.caisse.unified.act_view_history"))
-            act_hist.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=2))
+            act_hist.setData(lambda b=b_norm: self._open_unified_card_bon(b, initial_tab=2))
             menu.addSeparator()
 
         # Print & PDF actions
         act_print = menu.addAction(get_duotone_icon("print", 14), tr("desks.caisse.recent_bons.act_print"))
-        act_print.triggered.connect(lambda _=False, b=b_norm: self._print_bon(b))
+        act_print.setData(lambda b=b_norm: self._print_bon(b))
 
         act_pdf = menu.addAction(get_duotone_icon("print", 14), tr("desks.caisse.recent_bons.act_pdf"))
-        act_pdf.triggered.connect(lambda _=False, b=b_norm: export_order_bon_to_pdf(self.data_manager, b, parent_widget=self))
+        act_pdf.setData(lambda b=b_norm: export_order_bon_to_pdf(self.data_manager, b, parent_widget=self))
 
         if callable(self._on_view_articles_cb):
             act_items = menu.addAction(get_duotone_icon("box_product", 14), tr("desks.caisse.recent_bons.act_view_items"))
-            act_items.triggered.connect(lambda _=False, b=b_norm: self._on_view_articles_cb(b))
+            act_items.setData(lambda b=b_norm: self._on_view_articles_cb(b))
 
         # Write / Money / Product Edit actions (enabled in ALL non-cancelled states)
         if not_cancelled:
@@ -2645,70 +2668,45 @@ class CaisseRecentBonsHub(QWidget):
                     else "📞 إرسال للخروج (اتصل الزبون)"
                 )
                 act_called = menu.addAction(lbl_called)
-                act_called.triggered.connect(
-                    lambda _=False, b=b_norm: self._mark_bon_client_called(b, is_urgent=False)
-                )
+                act_called.setData(lambda b=b_norm: self._mark_bon_client_called(b, is_urgent=False))
                 lbl_urg = (
                     "🚨 تحويل إلى PL مستعجل (Urgent)"
                     if b_type_up == "BON_VERSEMENT"
                     else "🚨 تحويل إلى مستعجل (Urgent)"
                 )
                 act_urgent = menu.addAction(lbl_urg)
-                act_urgent.triggered.connect(
-                    lambda _=False, b=b_norm: self._mark_bon_client_called(b, is_urgent=True)
-                )
+                act_urgent.setData(lambda b=b_norm: self._mark_bon_client_called(b, is_urgent=True))
                 d_notes_cur = str(b_norm.get("Delivery_Notes") or "")
                 if "[QR_REVOKED]" not in d_notes_cur:
                     act_revoke_qr = menu.addAction("🔒 إيقاف رابط QR (بون ضائع)")
-                    act_revoke_qr.triggered.connect(
-                        lambda _=False, b=b_norm: self._revoke_bon_qr_link(b)
-                    )
+                    act_revoke_qr.setData(lambda b=b_norm: self._revoke_bon_qr_link(b))
 
             menu.addSeparator()
-            if rem > 0.01:
-                act_add_pay = menu.addAction(get_duotone_icon("kpi_wallet", 14), tr("desks.caisse.recent_bons.act_add_payment"))
-                act_add_pay.triggered.connect(lambda _=False, b=b_norm: self._add_payment_to_bon(b))
-            if surplus > 0.01:
-                act_settle_surp = menu.addAction(get_duotone_icon("wallet", 14), tr("desks.caisse.unified.act_handle_surplus"))
-                act_settle_surp.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=1))
-
-            act_manage_pay = menu.addAction(get_duotone_icon("edit", 14), tr("desks.caisse.recent_bons.act_manage_payments"))
-            act_manage_pay.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=1))
-
-            act_edit_prod = menu.addAction(get_duotone_icon("box_product", 14), tr("desks.caisse.recent_bons.act_edit_products"))
-            act_edit_prod.triggered.connect(lambda _=False, b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
+            act_hub = menu.addAction(
+                get_duotone_icon("settings", 14),
+                "⚙️ مركز الإجراءات (دفع • تعديل • إرجاع • حذف)"
+                if is_rtl()
+                else "⚙️ Centre d'actions (Tout en 1)",
+            )
+            act_hub.setData(lambda b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
 
             # Post-payment "Monter au magasin" toggle (sends immediate sound/visual alert to downstairs warehouse)
             st_cur = str(b_norm.get("Status") or "").upper()
             if st_cur not in ("CANCELLED", "REJECTED", "COMPLETED", "DISPATCHED"):
                 already_monter = "[MONTER_MAGASIN]" in str(b_norm.get("Delivery_Notes") or "")
+                menu.addSeparator()
                 act_monter = menu.addAction(
                     get_duotone_icon("arrow_up", 14),
                     "✖ إلغاء إشعار الرفع للمحل" if already_monter else "⬆ يُطلع للمحل (إشعار المخزن السفلي)",
                 )
-                act_monter.triggered.connect(
-                    lambda _=False, b=b_norm, en=(not already_monter): self._toggle_bring_up_to_shop(b, en)
-                )
-
-            menu.addSeparator()
-            paid_cur = float(
-                b_norm.get("Amount_Paid_So_Far")
-                if b_norm.get("Amount_Paid_So_Far") is not None
-                else (b_norm.get("Total_Paid") or 0.0)
-            )
-            if paid_cur > 0.01:
-                act_cancel_wallet = menu.addAction(
-                    get_duotone_icon("wallet", 14),
-                    "🔄 إلغاء وتحويل المبلغ لرصيد الزبون (استبدال ببون جديد)",
-                )
-                act_cancel_wallet.triggered.connect(
-                    lambda _=False, b=b_norm: self._cancel_and_transfer_to_wallet(b)
-                )
-            act_cancel = menu.addAction(get_duotone_icon("trash", 14), tr("desks.caisse.recent_bons.act_cancel_refund"))
-            act_cancel.triggered.connect(lambda _=False, b=b_norm: self._cancel_and_refund_bon(b))
+                act_monter.setData(lambda b=b_norm, en=(not already_monter): self._toggle_bring_up_to_shop(b, en))
 
         pos = anchor_btn.mapToGlobal(anchor_btn.rect().bottomLeft())
-        menu.exec(pos)
+        chosen = menu.exec(pos)
+        if chosen is not None:
+            fn = chosen.data()
+            if callable(fn):
+                QTimer.singleShot(20, fn)
 
     def _toggle_bring_up_to_shop(self, bon: Dict[str, Any], enabled: bool) -> None:
         order_id = bon.get("Order_ID")

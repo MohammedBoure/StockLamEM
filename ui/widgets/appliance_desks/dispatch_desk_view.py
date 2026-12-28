@@ -13,7 +13,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QKeySequence, QShortcut
+from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -28,6 +28,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSizePolicy,
+    QStyle,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -260,6 +262,34 @@ class DispatchDeskWidget(QWidget):
         self.btn_status_pending.setChecked(True)
         self._status_filter_group.buttonClicked.connect(lambda _b: self._apply_order_filters())
 
+        # Quick date filter (الكل / اليوم / أمس / تاريخ محدد) matching Entrée Magasin
+        from PySide6.QtCore import QDate
+        from PySide6.QtWidgets import QDateEdit
+        self.cmb_date_filter = QComboBox()
+        self.cmb_date_filter.addItem("📅 كل التواريخ" if is_rtl() else "📅 Toutes dates", "ALL")
+        self.cmb_date_filter.addItem("اليوم" if is_rtl() else "Aujourd'hui", "TODAY")
+        self.cmb_date_filter.addItem("أمس" if is_rtl() else "Hier", "YESTERDAY")
+        self.cmb_date_filter.addItem("تاريخ محدد" if is_rtl() else "Date précise", "CUSTOM")
+        self.cmb_date_filter.setFixedHeight(32)
+        self.cmb_date_filter.setStyleSheet(
+            "QComboBox { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:6px; "
+            "padding:0 8px; font-weight:700; font-size:11.5px; color:#0F172A; }"
+        )
+        self.cmb_date_filter.currentIndexChanged.connect(self._on_dispatch_date_filter_changed)
+        top_row.addWidget(self.cmb_date_filter)
+
+        self.date_dispatch_filter = QDateEdit(QDate.currentDate())
+        self.date_dispatch_filter.setCalendarPopup(True)
+        self.date_dispatch_filter.setDisplayFormat("yyyy-MM-dd")
+        self.date_dispatch_filter.setFixedHeight(32)
+        self.date_dispatch_filter.setVisible(False)
+        self.date_dispatch_filter.setStyleSheet(
+            "QDateEdit { background:#FFFFFF; border:1.5px solid #0F766E; border-radius:6px; "
+            "padding:0 6px; font-weight:700; font-size:11.5px; color:#0F172A; }"
+        )
+        self.date_dispatch_filter.dateChanged.connect(lambda _d: self._apply_order_filters())
+        top_row.addWidget(self.date_dispatch_filter)
+
         top_row.addStretch(1)
 
         self.lbl_status = QLabel()
@@ -321,6 +351,23 @@ class DispatchDeskWidget(QWidget):
         )
         self.btn_entree_magasin.clicked.connect(self._open_entree_magasin)
         tools_row.addWidget(self.btn_entree_magasin)
+
+        self.btn_today_exit_bons = QPushButton("📤 خرجوا اليوم (BS)" if is_rtl() else "📤 Sortis aujourd'hui")
+        self.btn_today_exit_bons.setObjectName("BtnDispatchTodayExitBons")
+        self.btn_today_exit_bons.setCursor(Qt.PointingHandCursor)
+        self.btn_today_exit_bons.setFixedHeight(30)
+        self.btn_today_exit_bons.setToolTip(
+            "عرض كل وصولات الخروج (Bons de Sortie) التي خرجت اليوم أو في أي تاريخ"
+            if is_rtl()
+            else "Afficher tous les Bons de Sortie émis aujourd'hui"
+        )
+        self.btn_today_exit_bons.setStyleSheet(
+            "QPushButton#BtnDispatchTodayExitBons { background:#EFF6FF; color:#1D4ED8; "
+            "border:1.5px solid #93C5FD; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
+            "QPushButton#BtnDispatchTodayExitBons:hover { background:#DBEAFE; border-color:#2563EB; }"
+        )
+        self.btn_today_exit_bons.clicked.connect(self._open_today_exit_bons)
+        tools_row.addWidget(self.btn_today_exit_bons)
 
         self.btn_target_pc = QPushButton()
         self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
@@ -403,6 +450,33 @@ class DispatchDeskWidget(QWidget):
 
         # 2. Bons Table (Pending & Completed)
         self.table = QTableWidget(0, 10)
+        class _DispatchRowBgDelegate(QStyledItemDelegate):
+            """Ensures custom row colors (BE green/red/blue/amber) ALWAYS show through QSS."""
+            def paint(self, painter: QPainter, option, index) -> None:
+                bg_val = index.data(Qt.BackgroundRole)
+                bg_c = bg_val.color() if hasattr(bg_val, "color") else (bg_val if isinstance(bg_val, QColor) else None)
+                if bg_c is None or not bg_c.isValid():
+                    super().paint(painter, option, index)
+                    return
+                fg_val = index.data(Qt.ForegroundRole)
+                fg_c = fg_val.color() if hasattr(fg_val, "color") else (fg_val if isinstance(fg_val, QColor) else QColor("#0F172A"))
+                painter.save()
+                r = option.rect
+                painter.fillRect(r, bg_c)
+                painter.setPen(QPen(QColor("#CBD5E1"), 1))
+                painter.drawLine(r.left(), r.bottom(), r.right(), r.bottom())
+                if option.state & QStyle.State_Selected:
+                    painter.setPen(QPen(QColor("#0F766E"), 2))
+                    painter.drawLine(r.left(), r.top() + 1, r.right(), r.top() + 1)
+                    painter.drawLine(r.left(), r.bottom() - 1, r.right(), r.bottom() - 1)
+                f_val = index.data(Qt.FontRole)
+                painter.setFont(f_val if isinstance(f_val, QFont) else option.font)
+                painter.setPen(fg_c)
+                al_val = index.data(Qt.TextAlignmentRole)
+                al = int(al_val) if al_val else int(Qt.AlignVCenter | Qt.AlignCenter)
+                painter.drawText(r.adjusted(6, 2, -6, -2), al, str(index.data(Qt.DisplayRole) or ""))
+                painter.restore()
+        self.table.setItemDelegate(_DispatchRowBgDelegate(self.table))
         self.table.setHorizontalHeaderLabels([
             "N° Bon",
             "Type",
@@ -924,11 +998,27 @@ class DispatchDeskWidget(QWidget):
             urg_cnt = sum(1 for o in orders if self._is_urgent_order(o))
             self.btn_filter_urgent.setText(f"مستعجل ({urg_cnt})")
 
+    def _on_dispatch_date_filter_changed(self) -> None:
+        if hasattr(self, "cmb_date_filter") and hasattr(self, "date_dispatch_filter"):
+            self.date_dispatch_filter.setVisible(str(self.cmb_date_filter.currentData() or "ALL") == "CUSTOM")
+        self._apply_order_filters()
+
     def _apply_order_filters(self) -> None:
         orders = self._all_dispatch_orders
         status_code = "ALL"
         if self._status_filter_group.checkedButton():
             status_code = str(self._status_filter_group.checkedButton().property("status_code") or "ALL")
+
+        date_mode = str(self.cmb_date_filter.currentData() or "ALL") if hasattr(self, "cmb_date_filter") else "ALL"
+        target_date_str = ""
+        if date_mode == "TODAY":
+            from PySide6.QtCore import QDate
+            target_date_str = QDate.currentDate().toString("yyyy-MM-dd")
+        elif date_mode == "YESTERDAY":
+            from PySide6.QtCore import QDate
+            target_date_str = QDate.currentDate().addDays(-1).toString("yyyy-MM-dd")
+        elif date_mode == "CUSTOM" and hasattr(self, "date_dispatch_filter"):
+            target_date_str = self.date_dispatch_filter.date().toString("yyyy-MM-dd")
 
         type_code = "ALL"
         if self._type_filter_group.checkedButton():
@@ -944,6 +1034,12 @@ class DispatchDeskWidget(QWidget):
                 continue
             if status_code == "COMPLETED" and not is_comp:
                 continue
+
+            if target_date_str:
+                ord_d = str(o.get("Order_Date") or "")[:10]
+                exit_d = str(o.get("Exit_Timestamp") or "")[:10]
+                if target_date_str not in (ord_d, exit_d):
+                    continue
 
             short_t = self._order_short_type(o)
             if type_code == "BRING_UP":
@@ -1030,7 +1126,15 @@ class DispatchDeskWidget(QWidget):
             from database.warehouse_slip_manager import list_slips
             db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
             if show_be:
-                self._table_be_slips = list_slips(limit=50, only_pending=True, db=db_obj)
+                status_sel = ""
+                if self._status_filter_group.checkedButton():
+                    status_sel = str(self._status_filter_group.checkedButton().property("status_code") or "ALL")
+                self._table_be_slips = list_slips(
+                    limit=50,
+                    only_pending=(status_sel == "PENDING"),
+                    status_filter=("ARRIVED" if status_sel == "COMPLETED" else None),
+                    db=db_obj,
+                )
         except Exception:
             self._table_be_slips = []
 
@@ -1051,7 +1155,20 @@ class DispatchDeskWidget(QWidget):
             acc_t = str(slip.get("Driver_Accepted_At") or "")[11:16]
             way_t = str(slip.get("Driver_OnWay_At") or "")[11:16]
 
-            if stage == "ON_THE_WAY":
+            be_status = str(slip.get("Status") or "PENDING").upper()
+            if be_status in ("ARRIVED", "CONFIRMED"):
+                done_t = str(slip.get("Updated_At") or slip.get("Created_At") or "")[11:16]
+                bl_ref_s = str(slip.get("Warehouse_BL_Ref") or "").strip()
+                row_bg_hex, row_border_hex = "#86EFAC", "#059669"
+                fg_main = QColor("#065F46")
+                status_txt = f"🟢 دخل للمخزن {done_t}" + (f" ({bl_ref_s})" if bl_ref_s else "")
+                status_fg = QColor("#065F46")
+            elif be_status == "CANCELLED":
+                row_bg_hex, row_border_hex = "#E2E8F0", "#94A3B8"
+                fg_main = QColor("#475569")
+                status_txt = "⛔ ملغى"
+                status_fg = QColor("#475569")
+            elif stage == "ON_THE_WAY":
                 row_bg_hex, row_border_hex = "#BAE6FD", "#0284C7"
                 fg_main = QColor("#0C4A6E")
                 status_txt = f"🚚 في الطريق للمحل ({way_t})" if way_t else "🚚 في الطريق للمحل"
@@ -1064,13 +1181,13 @@ class DispatchDeskWidget(QWidget):
             elif is_urg:
                 row_bg_hex, row_border_hex = "#FECACA", "#DC2626"
                 fg_main = QColor("#7F1D1D")
-                status_txt = "⏳ ينتظر قبول سائق معتمد"
-                status_fg = QColor("#991B1B")
+                status_txt = "🚨 ينتظر قبول سائق معتمد"
+                status_fg = QColor("#7F1D1D")
             else:
-                row_bg_hex, row_border_hex = "#BBF7D0", "#059669"
-                fg_main = QColor("#064E3B")
-                status_txt = "⏳ ينتظر قبول سائق معتمد"
-                status_fg = QColor("#92400E")
+                row_bg_hex, row_border_hex = "#FEE2E2", "#EF4444"
+                fg_main = QColor("#991B1B")
+                status_txt = "🔴 ينتظر قبول سائق معتمد"
+                status_fg = QColor("#991B1B")
 
             row_bg = QColor(row_bg_hex)
             sref = str(slip.get("Slip_Ref") or "")
@@ -1104,16 +1221,31 @@ class DispatchDeskWidget(QWidget):
             al = QHBoxLayout(aw)
             al.setContentsMargins(8, 4, 8, 4)
             al.setSpacing(6)
-            btn_in = QPushButton("✅ تأكيد الاستلام ← ستوك")
+            if be_status in ("ARRIVED", "CONFIRMED"):
+                btn_in = QPushButton("👁️ تم الدخول (مقفل)")
+                btn_in.setStyleSheet(
+                    "QPushButton { background:#FFFFFF; color:#065F46; border:1.5px solid #059669; "
+                    "border-radius:6px; padding:0 14px; font-size:12px; font-weight:800; }"
+                    "QPushButton:hover { background:#DCFCE7; }"
+                )
+            elif be_status == "CANCELLED":
+                btn_in = QPushButton("⛔ ملغى (عرض)")
+                btn_in.setStyleSheet(
+                    "QPushButton { background:#FFFFFF; color:#64748B; border:1px solid #94A3B8; "
+                    "border-radius:6px; padding:0 14px; font-size:12px; font-weight:700; }"
+                    "QPushButton:hover { background:#E2E8F0; }"
+                )
+            else:
+                btn_in = QPushButton("✅ تأكيد الاستلام ← ستوك")
+                btn_bg = "#B91C1C" if is_urg else "#047857"
+                btn_hv = "#991B1B" if is_urg else "#065F46"
+                btn_in.setStyleSheet(
+                    f"QPushButton {{ background:{btn_bg}; color:#FFFFFF; border:none; border-radius:6px; "
+                    "padding:0 14px; font-size:12px; font-weight:800; }"
+                    f"QPushButton:hover {{ background:{btn_hv}; }}"
+                )
             btn_in.setFixedHeight(36)
             btn_in.setCursor(Qt.PointingHandCursor)
-            btn_bg = "#B91C1C" if is_urg else "#047857"
-            btn_hv = "#991B1B" if is_urg else "#065F46"
-            btn_in.setStyleSheet(
-                f"QPushButton {{ background:{btn_bg}; color:#FFFFFF; border:none; border-radius:6px; "
-                "padding:0 14px; font-size:12px; font-weight:800; }"
-                f"QPushButton:hover {{ background:{btn_hv}; }}"
-            )
             sid = int(slip.get("Slip_ID") or 0)
             btn_in.clicked.connect(lambda _=False, x=sid: self._open_entree_magasin(initial_slip_id=x))
             al.addWidget(btn_in)
@@ -1469,36 +1601,38 @@ class DispatchDeskWidget(QWidget):
                 if is_comp:
                     already_deliv = self._is_delivery_delivered(order)
                     deliv_trace = self._delivered_trace_line(order)
-                    btn_deliv_done = QPushButton("تم التسليم" if already_deliv else "تأكيد الوصول")
-                    btn_deliv_done.setObjectName("BtnDispatchDelivered")
-                    btn_deliv_done.setIcon(
-                        qta.icon("fa5s.check-double", color="#FFFFFF" if already_deliv else "#047857")
-                    )
-                    btn_deliv_done.setIconSize(QSize(13, 13))
-                    btn_deliv_done.setFixedHeight(32)
-                    btn_deliv_done.setToolTip(deliv_trace or tr("desks.dispatch.delivered_manual_hint"))
-                    if already_deliv:
-                        btn_deliv_done.setEnabled(False)
-                        btn_deliv_done.setCursor(Qt.ArrowCursor)
-                        btn_deliv_done.setStyleSheet(
-                            "QPushButton#BtnDispatchDelivered { background:#059669; color:#FFFFFF; "
-                            "border:1px solid #047857; border-radius:6px; padding:0 10px; font-size:11px; font-weight:800; }"
-                            "QPushButton#BtnDispatchDelivered:disabled { background:#059669; color:#FFFFFF; "
-                            "border:1px solid #047857; }"
+                    is_returned_shop = self._is_returned_to_shop(order)
+                    if already_deliv or not is_returned_shop:
+                        btn_deliv_done = QPushButton("تم التسليم" if already_deliv else "تأكيد الوصول")
+                        btn_deliv_done.setObjectName("BtnDispatchDelivered")
+                        btn_deliv_done.setIcon(
+                            qta.icon("fa5s.check-double", color="#FFFFFF" if already_deliv else "#047857")
                         )
-                    else:
-                        btn_deliv_done.setCursor(Qt.PointingHandCursor)
-                        btn_deliv_done.setStyleSheet(
-                            "QPushButton#BtnDispatchDelivered { background:#ECFDF5; color:#047857; "
-                            "border:1px solid #6EE7B7; border-radius:6px; padding:0 10px; font-size:11px; font-weight:700; }"
-                            "QPushButton#BtnDispatchDelivered:hover { background:#D1FAE5; border-color:#059669; }"
-                        )
-                        btn_deliv_done.clicked.connect(
-                            lambda _=False, o=order, comp=is_comp: self._mark_delivery_delivered(o, is_completed=comp)
-                        )
-                    cell_lay.addWidget(btn_deliv_done)
+                        btn_deliv_done.setIconSize(QSize(13, 13))
+                        btn_deliv_done.setFixedHeight(32)
+                        btn_deliv_done.setToolTip(deliv_trace or tr("desks.dispatch.delivered_manual_hint"))
+                        if already_deliv:
+                            btn_deliv_done.setEnabled(False)
+                            btn_deliv_done.setCursor(Qt.ArrowCursor)
+                            btn_deliv_done.setStyleSheet(
+                                "QPushButton#BtnDispatchDelivered { background:#059669; color:#FFFFFF; "
+                                "border:1px solid #047857; border-radius:6px; padding:0 10px; font-size:11px; font-weight:800; }"
+                                "QPushButton#BtnDispatchDelivered:disabled { background:#059669; color:#FFFFFF; "
+                                "border:1px solid #047857; }"
+                            )
+                        else:
+                            btn_deliv_done.setCursor(Qt.PointingHandCursor)
+                            btn_deliv_done.setStyleSheet(
+                                "QPushButton#BtnDispatchDelivered { background:#ECFDF5; color:#047857; "
+                                "border:1px solid #6EE7B7; border-radius:6px; padding:0 10px; font-size:11px; font-weight:700; }"
+                                "QPushButton#BtnDispatchDelivered:hover { background:#D1FAE5; border-color:#059669; }"
+                            )
+                            btn_deliv_done.clicked.connect(
+                                lambda _=False, o=order, comp=is_comp: self._mark_delivery_delivered(o, is_completed=comp)
+                            )
+                        cell_lay.addWidget(btn_deliv_done)
 
-                    if not already_deliv and d_mode == "WITH_DELIVERY" and not self._is_returned_to_shop(order):
+                    if not already_deliv and d_mode == "WITH_DELIVERY" and not is_returned_shop:
                         btn_ret_shop = QPushButton("↩ عاد للمحل")
                         btn_ret_shop.setObjectName("BtnDispatchReturnShop")
                         btn_ret_shop.setFixedHeight(32)
@@ -1784,6 +1918,14 @@ class DispatchDeskWidget(QWidget):
                 tr("desks.dispatch.delivered_not_dispatched_err"),
             )
             return
+        if self._is_returned_to_shop(order):
+            QMessageBox.warning(
+                self,
+                "↩ البون عاد إلى المحل",
+                "لا يمكن تأكيد الوصول لبون مسجّل بأنه عاد إلى المحل.\n"
+                "أعد برمجة التوصيل أولاً ليخرج من جديد.",
+            )
+            return
         self._last_interacted_order_id = int(order_id)
 
         dlg = RescheduleDeliveryDialog(
@@ -1949,6 +2091,22 @@ class DispatchDeskWidget(QWidget):
         ord_no = str(order.get("Order_Number") or f"#{oid}")
         if not oid or not self.data_manager or not hasattr(self.data_manager, "db"):
             return
+        if self._is_delivered_order(order):
+            QMessageBox.warning(
+                self,
+                "✅ تم التسليم مسبقاً",
+                "لا يمكن تسجيل عودة بون تم تأكيد تسليمه للزبون.",
+            )
+            return
+
+        # Calculate expected dispatched qty from order lines
+        order_lines = order.get("lines") or []
+        expected_qty = sum(
+            int(ln.get("Quantity_Dispatched") or ln.get("Quantity_Ordered") or 0)
+            for ln in order_lines
+        )
+        if expected_qty <= 0:
+            expected_qty = 1
 
         reasons = [
             "الزبون لم يرد على الهاتف",
@@ -1958,17 +2116,76 @@ class DispatchDeskWidget(QWidget):
             "العنوان غير واضح",
             "سبب آخر",
         ]
-        reason, ok = QInputDialog.getItem(
-            self,
-            "↩ عاد للمحل — لم يُسلَّم",
-            f"اختر سبب عودة البون {ord_no} للمحل\n(لن يتم إلغاء البون أو إرجاع الستوك — فقط لإعادة البرمجة):",
-            reasons,
-            0,
-            True,
+
+        from PySide6.QtWidgets import QSpinBox
+
+        # Crisp inline dialog: verify exact returned quantity (e.g. 3/3) + reason
+        dlg_ret = QDialog(self)
+        dlg_ret.setWindowTitle(f"↩ عاد للمحل — قفل BS #1 ({ord_no})")
+        dlg_ret.setLayoutDirection(Qt.RightToLeft)
+        dlg_ret.setMinimumWidth(440)
+        dlay = QVBoxLayout(dlg_ret)
+        dlay.setContentsMargins(16, 14, 16, 14)
+        dlay.setSpacing(10)
+
+        lbl_info = QLabel(
+            f"<b>البون:</b> {ord_no} &nbsp;|&nbsp; <b>الكمية الخارجة:</b> {expected_qty} قطعة<br>"
+            "<span style='color:#64748B;font-size:11.5px;'>"
+            "سيُقفل وصل الخروج الأول (BS #1) كـ «راجع للديبو»، وتبقى السلعة محجوزة لنفس الزبون لإصدار BS #2 عند إعادة البرمجة."
+            "</span>"
         )
-        if not ok:
+        lbl_info.setWordWrap(True)
+        dlay.addWidget(lbl_info)
+
+        qty_row = QHBoxLayout()
+        qty_row.addWidget(QLabel("<b>عدد القطع التي رجعت فعلياً للديبو:</b>"))
+        spn_ret_qty = QSpinBox()
+        spn_ret_qty.setRange(0, expected_qty)
+        spn_ret_qty.setValue(expected_qty)
+        spn_ret_qty.setFixedHeight(34)
+        spn_ret_qty.setMinimumWidth(80)
+        qty_row.addWidget(spn_ret_qty)
+        qty_row.addWidget(QLabel(f"/ {expected_qty}"))
+        qty_row.addStretch(1)
+        dlay.addLayout(qty_row)
+
+        lbl_short = QLabel("⚠️ تنبيه: العدد الراجع أقل من العدد الخارج — سيُسجّل تنبيه أمني أحمر في الرقابة المالية!")
+        lbl_short.setStyleSheet(
+            "background:#FEF2F2;color:#B91C1C;border:1px solid #FCA5A5;border-radius:6px;padding:6px;font-weight:700;font-size:11.5px;"
+        )
+        lbl_short.setWordWrap(True)
+        lbl_short.setVisible(False)
+        dlay.addWidget(lbl_short)
+        spn_ret_qty.valueChanged.connect(lambda v: lbl_short.setVisible(int(v) < expected_qty))
+
+        dlay.addWidget(QLabel("<b>سبب عودة السلعة للديبو:</b>"))
+        cmb_reason = QComboBox()
+        cmb_reason.setEditable(True)
+        cmb_reason.addItems(reasons)
+        cmb_reason.setFixedHeight(34)
+        dlay.addWidget(cmb_reason)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        b_cancel = QPushButton("إلغاء")
+        b_cancel.setFixedHeight(34)
+        b_cancel.clicked.connect(dlg_ret.reject)
+        b_ok = QPushButton("↩ تأكيد العودة وقفل BS #1")
+        b_ok.setFixedHeight(34)
+        b_ok.setStyleSheet(
+            "QPushButton { background:#D97706;color:#FFFFFF;border:none;border-radius:7px;padding:0 14px;font-weight:800; }"
+            "QPushButton:hover { background:#B45309; }"
+        )
+        b_ok.clicked.connect(dlg_ret.accept)
+        btn_row.addWidget(b_cancel)
+        btn_row.addWidget(b_ok)
+        dlay.addLayout(btn_row)
+
+        if dlg_ret.exec() != QDialog.Accepted:
             return
-        reason = str(reason or "").strip() or "عاد للمحل"
+        reason = cmb_reason.currentText().strip() or "عاد للمحل"
+        returned_qty = int(spn_ret_qty.value())
+
         drv_name = str(order.get("Transporter_Name") or "").strip()
         attempt_tag = ""
         if drv_name:
@@ -1986,29 +2203,33 @@ class DispatchDeskWidget(QWidget):
             else:
                 attempt_tag = " [ATTEMPT_ZERO]"
 
-        stamp = _dt.now().strftime("%d/%m %H:%M")
-        line = f"[{stamp}] [RETOUR_MAGASIN] لم يُسلَّم — {reason}{attempt_tag}"
-
-        raw_notes = str(order.get("Delivery_Notes") or "")
-        # Clear active ready/urgent markers so it clearly needs rescheduling
-        cleaned = raw_notes.replace("[CLIENT_APPELÉ]", "").replace("[URGENT]", "").strip()
-        new_notes = f"{cleaned}\n{line}".strip() if cleaned else line
-
         try:
-            with self.data_manager.db.get_db_connection() as conn:
-                cur = conn.cursor()
-                try:
-                    cur.execute(
-                        "UPDATE Sales_Orders_Theoretical SET Delivery_Notes = %s WHERE Order_ID = %s",
-                        (new_notes, oid),
-                    )
-                    conn.commit()
-                finally:
-                    cur.close()
+            from database.gate_exit_manager import record_driver_return_to_depot
+            u = getattr(self.data_manager, "current_user", None) or {}
+            res = record_driver_return_to_depot(
+                self.data_manager.db,
+                order_id=oid,
+                returned_qty=returned_qty,
+                expected_qty=expected_qty,
+                reason=f"{reason}{attempt_tag}",
+                user_id=u.get("User_ID"),
+                user_name=str(u.get("Full_Name") or u.get("Username") or "مسؤول المخزن"),
+            )
+            if not res.get("success"):
+                QMessageBox.warning(self, tr("common.error"), str(res.get("message") or "تعذر التسجيل"))
+                return
+            short_msg = (
+                f"\n\n⚠️ تنبيه: راجع {returned_qty} من أصل {expected_qty} فقط! تم تسجيل تنبيه حرج في الرقابة المالية."
+                if res.get("is_short")
+                else ""
+            )
             QMessageBox.information(
                 self,
-                "تم التسجيل",
-                f"↩ تم تسجيل عودة البون {ord_no} للمحل.\nيمكنك الآن الضغط على «Modifier» لإعادة برمجة موعد التوصيل.",
+                "تم قفل BS #1 وتسجيل العودة",
+                f"↩ تم قفل وصل الخروج ({res.get('exit_bond_number')}) كـ «راجع للديبو» "
+                f"({returned_qty}/{expected_qty}).\n"
+                f"يمكنك الآن الضغط على «Modifier» لإعادة البرمجة وإصدار BS #2 جديد."
+                f"{short_msg}",
             )
             self.refresh_dispatch_queue()
         except Exception as exc:
@@ -2025,6 +2246,11 @@ class DispatchDeskWidget(QWidget):
         )
         dlg.exec()
         self._populate_bons_table()
+
+    def _open_today_exit_bons(self) -> None:
+        from ui.widgets.appliance_desks.today_exit_bons_dialog import TodayExitBonsDialog
+        dlg = TodayExitBonsDialog(parent=self, data_manager=self.data_manager)
+        dlg.exec()
 
     def _refresh_entree_badge(self) -> None:
         if not hasattr(self, "btn_entree_magasin"):

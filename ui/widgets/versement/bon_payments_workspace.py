@@ -70,6 +70,67 @@ BON_TYPE_PILL_COLORS: Dict[str, tuple] = {
 }
 
 
+class BonNumberBadgeDelegate(QStyledItemDelegate):
+    """Draws crisp, perfectly centered N° Bon pills colored by the bon's payment status."""
+
+    _STATUS_COLORS = {
+        "PAID": (QColor("#ECFDF5"), QColor("#047857"), QColor("#10B981")),
+        "PARTIAL": (QColor("#FFFBEB"), QColor("#B45309"), QColor("#F59E0B")),
+        "UNPAID": (QColor("#FEF2F2"), QColor("#B91C1C"), QColor("#EF4444")),
+        "SURPLUS": (QColor("#EFF6FF"), QColor("#1D4ED8"), QColor("#3B82F6")),
+    }
+
+    def _font(self, option) -> QFont:
+        f = QFont("Consolas")
+        f.setStyleHint(QFont.Monospace)
+        f.setPointSize(10)
+        f.setBold(True)
+        return f
+
+    def sizeHint(self, option, index) -> QSize:
+        text = str(index.data(Qt.DisplayRole) or "").strip()
+        fm = QFontMetrics(self._font(option))
+        return QSize(max(108, fm.horizontalAdvance(text) + 32), 44)
+
+    def paint(self, painter: QPainter, option, index) -> None:
+        text = str(index.data(Qt.DisplayRole) or "").strip()
+        state = str(index.data(Qt.UserRole + 2) or "").strip().upper()
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+
+        if option.state & QStyle.State_Selected:
+            row_bg = QColor("#E6F4F1")
+        elif index.row() % 2 == 1:
+            row_bg = QColor("#F8FAFC")
+        else:
+            row_bg = QColor("#FFFFFF")
+        painter.fillRect(option.rect, row_bg)
+        painter.setPen(QPen(QColor("#F1F5F9"), 1))
+        painter.drawLine(option.rect.bottomLeft(), option.rect.bottomRight())
+
+        if text:
+            font = self._font(option)
+            painter.setFont(font)
+            fm = QFontMetrics(font)
+            fill_c, text_c, border_c = self._STATUS_COLORS.get(
+                state, (QColor("#F1F5F9"), QColor("#0F172A"), QColor("#CBD5E1"))
+            )
+            pill_w = min(option.rect.width() - 8, max(72, fm.horizontalAdvance(text) + 22))
+            pill_h = 26
+            pill_rect = QRect(
+                option.rect.x() + (option.rect.width() - pill_w) // 2,
+                option.rect.y() + (option.rect.height() - pill_h) // 2,
+                pill_w,
+                pill_h,
+            )
+            painter.setPen(QPen(border_c, 1.2))
+            painter.setBrush(fill_c)
+            painter.drawRoundedRect(pill_rect, 7, 7)
+            painter.setPen(text_c)
+            painter.drawText(pill_rect, Qt.AlignCenter, text)
+        painter.restore()
+
+
 class BonTypeBadgeDelegate(QStyledItemDelegate):
     """Draws compact colored PC / PL / V / CR type pills."""
 
@@ -91,26 +152,132 @@ class BonTypeBadgeDelegate(QStyledItemDelegate):
 
         if text:
             font = QFont(option.font)
-            font.setPointSize(9)
+            font.setPointSize(10)
             font.setBold(True)
             painter.setFont(font)
             fm = QFontMetrics(font)
             fill_hex, fg_hex, bc_hex, _ = BON_TYPE_PILL_COLORS.get(
                 btype, ("#F1F5F9", "#475569", "#CBD5E1", "#475569")
             )
-            pill_w = min(option.rect.width() - 10, max(38, fm.horizontalAdvance(text) + 18))
-            pill_h = 22
+            pill_w = min(option.rect.width() - 8, max(44, fm.horizontalAdvance(text) + 22))
+            pill_h = 26
             pill_rect = QRect(
                 option.rect.x() + (option.rect.width() - pill_w) // 2,
                 option.rect.y() + (option.rect.height() - pill_h) // 2,
                 pill_w,
                 pill_h,
             )
-            painter.setPen(QPen(QColor(bc_hex), 1))
+            painter.setPen(QPen(QColor(bc_hex), 1.2))
             painter.setBrush(QColor(fill_hex))
-            painter.drawRoundedRect(pill_rect, 11, 11)
+            painter.drawRoundedRect(pill_rect, 13, 13)
             painter.setPen(QColor(fg_hex))
             painter.drawText(pill_rect, Qt.AlignCenter, text)
+        painter.restore()
+
+
+class BonStockDeliveryDelegate(QStyledItemDelegate):
+    """Draws modern colored Stock / Livraison pill badges (+ optional transporter name)."""
+
+    _STYLES = {
+        "DISPATCHED": (QColor("#ECFDF5"), QColor("#047857"), QColor("#10B981")),
+        "PARTIAL": (QColor("#FFFBEB"), QColor("#B45309"), QColor("#F59E0B")),
+        "PENDING": (QColor("#EFF6FF"), QColor("#0369A1"), QColor("#38BDF8")),
+    }
+
+    def _pill_font(self, option) -> QFont:
+        f = QFont(option.font)
+        f.setPointSize(9)
+        f.setBold(True)
+        return f
+
+    def _driver_font(self, option) -> QFont:
+        f = QFont(option.font)
+        f.setPointSize(9)
+        f.setBold(True)
+        return f
+
+    def sizeHint(self, option, index) -> QSize:
+        sk_lbl = str(index.data(Qt.UserRole + 1) or index.data(Qt.DisplayRole) or "").strip()
+        t_name = str(index.data(Qt.UserRole + 2) or "").strip()
+        fm_pill = QFontMetrics(self._pill_font(option))
+        fm_drv = QFontMetrics(self._driver_font(option))
+        pill_w = max(108, fm_pill.horizontalAdvance(sk_lbl) + 34) if sk_lbl else 108
+        drv_w = (fm_drv.horizontalAdvance(t_name) + 28) if t_name else 0
+        return QSize(max(138, max(pill_w, drv_w) + 18), 50)
+
+    def paint(self, painter: QPainter, option, index) -> None:
+        sk = str(index.data(Qt.UserRole) or "").strip().upper()
+        sk_lbl = str(index.data(Qt.UserRole + 1) or index.data(Qt.DisplayRole) or "").strip()
+        t_name = str(index.data(Qt.UserRole + 2) or "").strip()
+
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+
+        if option.state & QStyle.State_Selected:
+            row_bg = QColor("#E6F4F1")
+        elif index.row() % 2 == 1:
+            row_bg = QColor("#F8FAFC")
+        else:
+            row_bg = QColor("#FFFFFF")
+        painter.fillRect(option.rect, row_bg)
+        painter.setPen(QPen(QColor("#F1F5F9"), 1))
+        painter.drawLine(option.rect.bottomLeft(), option.rect.bottomRight())
+
+        if sk_lbl:
+            font = self._pill_font(option)
+            painter.setFont(font)
+            fm = QFontMetrics(font)
+            fill_c, text_c, border_c = self._STYLES.get(
+                sk, (QColor("#F1F5F9"), QColor("#475569"), QColor("#CBD5E1"))
+            )
+            dot_d = 6
+            dot_gap = 6
+            pill_w = min(
+                option.rect.width() - 16,
+                max(108, fm.horizontalAdvance(sk_lbl) + dot_d + dot_gap + 22),
+            )
+            pill_h = 22 if t_name else 24
+            pill_x = option.rect.x() + (option.rect.width() - pill_w) // 2
+            if t_name:
+                pill_y = option.rect.y() + max(4, (option.rect.height() - (pill_h + 18)) // 2)
+            else:
+                pill_y = option.rect.y() + (option.rect.height() - pill_h) // 2
+            pill_rect = QRect(pill_x, pill_y, pill_w, pill_h)
+
+            painter.setPen(QPen(border_c, 1.2))
+            painter.setBrush(fill_c)
+            painter.drawRoundedRect(pill_rect, pill_h // 2, pill_h // 2)
+
+            content_w = dot_d + dot_gap + fm.horizontalAdvance(sk_lbl)
+            dot_x = pill_rect.x() + max(8, (pill_rect.width() - content_w) // 2)
+            dot_y = pill_rect.center().y() - dot_d // 2
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(border_c)
+            painter.drawEllipse(dot_x, dot_y, dot_d, dot_d)
+
+            painter.setPen(text_c)
+            lbl_rect = QRect(
+                dot_x + dot_d + dot_gap,
+                pill_rect.y(),
+                max(20, pill_rect.right() - (dot_x + dot_d + dot_gap) - 6),
+                pill_rect.height(),
+            )
+            painter.drawText(lbl_rect, Qt.AlignLeft | Qt.AlignVCenter, sk_lbl)
+
+            if t_name:
+                t_font = self._driver_font(option)
+                painter.setFont(t_font)
+                t_fm = QFontMetrics(t_font)
+                avail_w = max(40, option.rect.width() - 16)
+                elided_name = t_fm.elidedText(t_name, Qt.ElideRight, avail_w)
+                painter.setPen(QColor("#334155"))
+                t_rect = QRect(
+                    option.rect.x() + 8,
+                    pill_rect.bottom() + 2,
+                    avail_w,
+                    max(16, option.rect.bottom() - pill_rect.bottom() - 4),
+                )
+                painter.drawText(t_rect, Qt.AlignCenter, elided_name)
         painter.restore()
 
 
@@ -118,12 +285,23 @@ class BonStatusBadgeDelegate(QStyledItemDelegate):
     """Content-fitted status indicator preserving row selection and hairline dividers."""
 
     _PILL_STYLES = {
-        "PARTIAL": (QColor("#FEF3C7"), QColor("#B45309")),
-        "UNPAID": (QColor("#FEE2E2"), QColor("#B91C1C")),
-        "SURPLUS": (QColor("#DBEAFE"), QColor("#1D4ED8")),
-        "Partiel": (QColor("#FEF3C7"), QColor("#B45309")),
-        "Non payé": (QColor("#FEE2E2"), QColor("#B91C1C")),
+        "PAID": (QColor("#ECFDF5"), QColor("#047857"), QColor("#10B981")),
+        "PARTIAL": (QColor("#FFFBEB"), QColor("#B45309"), QColor("#F59E0B")),
+        "UNPAID": (QColor("#FEF2F2"), QColor("#B91C1C"), QColor("#EF4444")),
+        "SURPLUS": (QColor("#EFF6FF"), QColor("#1D4ED8"), QColor("#3B82F6")),
+        "CANCELLED": (QColor("#F1F5F9"), QColor("#475569"), QColor("#CBD5E1")),
+        "Soldé": (QColor("#ECFDF5"), QColor("#047857"), QColor("#10B981")),
+        "Partiel": (QColor("#FFFBEB"), QColor("#B45309"), QColor("#F59E0B")),
+        "Non payé": (QColor("#FEF2F2"), QColor("#B91C1C"), QColor("#EF4444")),
     }
+
+    def sizeHint(self, option, index) -> QSize:
+        text = str(index.data(Qt.DisplayRole) or "").strip()
+        font = QFont(option.font)
+        font.setPointSize(10)
+        font.setBold(True)
+        fm = QFontMetrics(font)
+        return QSize(max(96, fm.horizontalAdvance(text) + 32), 44)
 
     def paint(self, painter: QPainter, option, index) -> None:
         text = str(index.data(Qt.DisplayRole) or "").strip()
@@ -145,42 +323,27 @@ class BonStatusBadgeDelegate(QStyledItemDelegate):
 
         if text:
             font = QFont(option.font)
-            font.setPointSize(9)
+            font.setPointSize(10)
             font.setBold(True)
             painter.setFont(font)
             fm = QFontMetrics(font)
 
-            if state == "PAID" or text == "Soldé":
-                dot_d = 7
-                gap = 6
-                content_w = dot_d + gap + fm.horizontalAdvance(text)
-                start_x = option.rect.x() + max(6, (option.rect.width() - content_w) // 2)
-                cy = option.rect.center().y()
+            fill_col, text_col, border_col = self._PILL_STYLES.get(
+                state,
+                self._PILL_STYLES.get(text, (QColor("#F1F5F9"), QColor("#475569"), QColor("#CBD5E1"))),
+            )
+            pill_w = min(option.rect.width() - 8, max(72, fm.horizontalAdvance(text) + 24))
+            pill_h = 26
+            pill_x = option.rect.x() + (option.rect.width() - pill_w) // 2
+            pill_y = option.rect.y() + (option.rect.height() - pill_h) // 2
+            pill_rect = QRect(pill_x, pill_y, pill_w, pill_h)
 
-                painter.setPen(Qt.NoPen)
-                painter.setBrush(QColor("#16A34A"))
-                painter.drawEllipse(start_x, cy - dot_d // 2, dot_d, dot_d)
+            painter.setPen(QPen(border_col, 1.2))
+            painter.setBrush(fill_col)
+            painter.drawRoundedRect(pill_rect, 13, 13)
 
-                painter.setPen(QColor("#15803D"))
-                text_rect = QRect(start_x + dot_d + gap, option.rect.y(), fm.horizontalAdvance(text) + 4, option.rect.height())
-                painter.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter, text)
-            else:
-                fill_col, text_col = self._PILL_STYLES.get(
-                    state,
-                    self._PILL_STYLES.get(text, (QColor("#F1F5F9"), QColor("#475569"))),
-                )
-                pill_w = min(option.rect.width() - 12, fm.horizontalAdvance(text) + 20)
-                pill_h = 22
-                pill_x = option.rect.x() + (option.rect.width() - pill_w) // 2
-                pill_y = option.rect.y() + (option.rect.height() - pill_h) // 2
-                pill_rect = QRect(pill_x, pill_y, pill_w, pill_h)
-
-                painter.setPen(Qt.NoPen)
-                painter.setBrush(fill_col)
-                painter.drawRoundedRect(pill_rect, 11, 11)
-
-                painter.setPen(text_col)
-                painter.drawText(pill_rect, Qt.AlignCenter, text)
+            painter.setPen(text_col)
+            painter.drawText(pill_rect, Qt.AlignCenter, text)
 
         painter.restore()
 
@@ -246,7 +409,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self.refresh_bons()
 
         self._sync_timer = QTimer(self)
-        self._sync_timer.setInterval(4_000)
+        self._sync_timer.setInterval(8_000)
         self._sync_timer.timeout.connect(self._poll_sync_updates)
         self._sync_timer.start()
 
@@ -280,6 +443,10 @@ class BonPaymentsWorkspaceWidget(QWidget):
             QWidget#BonPaymentsWorkspace {
                 background-color: #F8FAFC;
                 color: #0F172A;
+                font-family: 'Cairo', 'Tajawal', 'Segoe UI Variable', 'Segoe UI', 'Tahoma', sans-serif;
+            }
+            QWidget#BonPaymentsWorkspace QWidget {
+                font-family: 'Cairo', 'Tajawal', 'Segoe UI Variable', 'Segoe UI', 'Tahoma', sans-serif;
             }
             QWidget#BonPaymentsWorkspace QLabel {
                 border: none;
@@ -575,7 +742,10 @@ class BonPaymentsWorkspaceWidget(QWidget):
         self.bons_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.bons_table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.bons_table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.bons_table.setItemDelegateForColumn(0, BonNumberBadgeDelegate(self.bons_table))
         self.bons_table.setItemDelegateForColumn(1, BonTypeBadgeDelegate(self.bons_table))
+        if self.bond_type == "ALL":
+            self.bons_table.setItemDelegateForColumn(4, BonStockDeliveryDelegate(self.bons_table))
         self.bons_table.setItemDelegateForColumn(8, BonStatusBadgeDelegate(self.bons_table))
         self.bons_table.installEventFilter(self)
 
@@ -584,7 +754,7 @@ class BonPaymentsWorkspaceWidget(QWidget):
             1: Qt.AlignCenter,
             2: Qt.AlignCenter,
             3: Qt.AlignLeft | Qt.AlignVCenter,
-            4: Qt.AlignLeft | Qt.AlignVCenter,
+            4: Qt.AlignCenter,
             5: Qt.AlignRight | Qt.AlignVCenter,
             6: Qt.AlignRight | Qt.AlignVCenter,
             7: Qt.AlignRight | Qt.AlignVCenter,
@@ -618,6 +788,12 @@ class BonPaymentsWorkspaceWidget(QWidget):
             self.bons_table.setColumnHidden(1, True)
 
         self.bons_table.cellDoubleClicked.connect(self._on_row_double_clicked)
+        self.bons_table.itemSelectionChanged.connect(self._on_bon_selection_changed)
+
+        # Odoo-style visual stage progress bar for the currently selected Bon
+        from ui.widgets.bons.bon_stage_bar import BonStageBarWidget
+        self.stage_bar = BonStageBarWidget(self)
+        tc_lay.addWidget(self.stage_bar)
         tc_lay.addWidget(self.bons_table, 1)
 
         # Empty State when search/filters return 0 bons
@@ -865,11 +1041,13 @@ class BonPaymentsWorkspaceWidget(QWidget):
             return
 
         # Progressive disclosure of secondary columns so Client Name (col 3) always has generous width
-        hide_order = [9, 2, 6, 5] if self.bond_type == "BON_LIVRAISON" else [4, 9, 2, 6, 5]
+        hide_order = [9, 2, 6, 5] if self.bond_type in ("BON_LIVRAISON", "ALL") else [4, 9, 2, 6, 5]
         if self.bond_type == "BON_LIVRAISON":
             self.bons_table.setColumnHidden(4, False)
+        elif self.bond_type == "ALL":
+            self.bons_table.setColumnHidden(4, vp_w < 1180)  # Stock / Livraison
         else:
-            self.bons_table.setColumnHidden(4, vp_w < 1380)  # Facture / Stock
+            self.bons_table.setColumnHidden(4, vp_w < 1380)  # Facture
         self.bons_table.setColumnHidden(9, vp_w < 1300)  # Paiements
         self.bons_table.setColumnHidden(2, vp_w < 1200)  # Date
         self.bons_table.setColumnHidden(6, vp_w < 1120)  # Payé
@@ -1254,8 +1432,8 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 status_text = tr("versement.workspace.status_unpaid")
 
             it_num = QTableWidgetItem(ord_num)
-            it_num.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-            it_num.setFont(bold_font)
+            it_num.setTextAlignment(Qt.AlignCenter)
+            it_num.setData(Qt.UserRole + 2, status_code)
 
             it_date = QTableWidgetItem(date_str)
             it_date.setTextAlignment(Qt.AlignCenter)
@@ -1277,7 +1455,11 @@ class BonPaymentsWorkspaceWidget(QWidget):
                 col3_disp = f"{sk_lbl} • {t_name}" if t_name else sk_lbl
                 it_inv = QTableWidgetItem(col3_disp)
                 it_inv.setTextAlignment(Qt.AlignCenter)
-                it_inv.setForeground(QColor("#0F766E" if sk == "DISPATCHED" else ("#B45309" if sk == "PARTIAL" else "#0369A1")))
+                it_inv.setData(Qt.UserRole, sk)
+                it_inv.setData(Qt.UserRole + 1, sk_lbl)
+                it_inv.setData(Qt.UserRole + 2, t_name)
+                if t_name:
+                    it_inv.setToolTip(f"{sk_lbl} — {t_name}")
             elif self.bond_type == "BON_LIVRAISON":
                 t_name = str(bon.get("Transporter_Name") or "").strip()
                 t_phone = str(bon.get("Transporter_Phone") or "").strip()
@@ -1527,6 +1709,15 @@ class BonPaymentsWorkspaceWidget(QWidget):
         if self.read_only:
             self.bons_table.setColumnHidden(10, True)
         self._adjust_table_columns()
+
+    def _on_bon_selection_changed(self) -> None:
+        if not hasattr(self, "stage_bar"):
+            return
+        row = self.bons_table.currentRow()
+        if 0 <= row < len(self._filtered_bons):
+            self.stage_bar.update_from_bon(self._filtered_bons[row])
+        else:
+            self.stage_bar.clear()
 
     def _on_row_double_clicked(self, row: int, _col: int) -> None:
         if 0 <= row < len(self._filtered_bons):

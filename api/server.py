@@ -134,6 +134,24 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
 
         try:
+            # 0a. Security Gate Exit Scanner Portal (`/gate`)
+            if path == "/gate":
+                from api.gate_portal import GATE_PORTAL_HTML
+                raw = GATE_PORTAL_HTML.encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
+            if path == "/api/gate/recent":
+                from database.gate_exit_manager import list_recent_gate_exits
+                db_obj = getattr(self.data_manager, "db", None)
+                exits = list_recent_gate_exits(db_obj, limit=12) if db_obj else []
+                self._send_json(HTTPStatus.OK, {"success": True, "exits": exits})
+                return
+
             # 0b. Mobile Driver Dispatch Portal (PWA)
             if path == "/driver":
                 from api.driver_portal import DRIVER_PORTAL_HTML
@@ -501,6 +519,25 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                 return
             res = set_driver_pin(db_obj, body.get("name") or "", body.get("phone") or "", body.get("pin") or "")
             self._send_json(res.pop("status_code", 200), res)
+            return
+
+        # 0d. Security Gate Exit Scan (consume Bon de Sortie once, block duplicates)
+        if path == "/api/gate/scan":
+            from database.gate_exit_manager import verify_and_consume_gate_pass
+            try:
+                body = self._read_body()
+            except Exception:
+                body = {}
+            db_obj = getattr(self.data_manager, "db", None)
+            if not db_obj:
+                self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"status": "ERROR", "message": "Database unavailable"})
+                return
+            result = verify_and_consume_gate_pass(
+                db_obj,
+                code=str(body.get("code") or ""),
+                guard_name=str(body.get("guard_name") or ""),
+            )
+            self._send_json(HTTPStatus.OK, result)
             return
 
         # 0e. Official Driver Portal PIN Login / Logout

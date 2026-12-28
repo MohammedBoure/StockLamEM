@@ -737,6 +737,7 @@ class BonProductsEditDialog(QDialog):
                         user_id=uid,
                         action=choice_dlg.chosen_action,
                         amount=Decimal(str(surplus)).quantize(Decimal("0.01")),
+                        payment_method=getattr(choice_dlg, "refund_method", "Cash") or "Cash",
                         reason=choice_dlg.reason_text or f"Surplus modif {self._ord_num}",
                     )
             self.has_changes = True
