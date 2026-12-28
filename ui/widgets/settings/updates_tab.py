@@ -41,6 +41,7 @@ from i18n import is_rtl
 from updater.config import (
     get_terminal_identity,
     get_update_server_url,
+    get_update_source_dir,
     get_update_storage_dir,
     is_update_server,
 )
@@ -213,9 +214,9 @@ class UpdatesTab(QWidget):
         row_fields = QHBoxLayout()
         row_fields.setSpacing(8)
 
-        default_dist = str(Path(".") / "dist" / branding.get_exe_name())
+        default_dist = str(get_update_source_dir(branding.get_exe_name()))
         self.txt_dist_dir = QLineEdit(default_dist)
-        self.txt_dist_dir.setPlaceholderText("مسار مجلد dist/StockLam")
+        self.txt_dist_dir.setPlaceholderText(r"مسار التجميع (مثال: E:\StockLam\StockLam)")
         self.txt_dist_dir.setFixedHeight(34)
         row_fields.addWidget(QLabel("مجلد البناء:"))
         row_fields.addWidget(self.txt_dist_dir, 2)
@@ -331,11 +332,9 @@ class UpdatesTab(QWidget):
             QMessageBox.information(self, "تحديثات", "مدير التحديث غير مفعّل في هذه الجلسة.")
 
     def _on_publish_clicked(self) -> None:
-        if self._pub_worker and self._pub_worker.isRunning():
-            return
         dist_p = Path(self.txt_dist_dir.text().strip())
         if not dist_p.is_dir():
-            QMessageBox.warning(self, "خطأ", f"مجلد البناء غير موجود:\n{dist_p}")
+            QMessageBox.warning(self, "خطأ", f"مسار التجميع غير موجود:\n{dist_p}")
             return
         ver = self.txt_ver.text().strip()
         try:
@@ -347,23 +346,22 @@ class UpdatesTab(QWidget):
         mandatory = self.chk_mandatory.isChecked()
         pub_by = str(self.current_user.get("Username") or self.current_user.get("Full_Name") or "admin")
 
-        self.btn_publish.setEnabled(False)
-        self.pub_progress.setValue(0)
-        self.pub_progress.setVisible(True)
-        self._pub_worker = _PublishWorker(
+        from .release_publish_dialog import ReleasePublishDialog
+        dlg = ReleasePublishDialog(
+            mode="publish",
+            data_manager=self.data_manager,
             dist_dir=dist_p,
             version=ver,
             build_number=bld,
             notes=notes,
             mandatory=mandatory,
             published_by=pub_by,
-            db=self.db,
             parent=self,
         )
-        self._pub_worker.progress.connect(lambda p, m: (self.pub_progress.setValue(p), self.pub_progress.setFormat(f"%p% — {m}")))
-        self._pub_worker.finished_ok.connect(self._on_publish_ok)
-        self._pub_worker.failed.connect(self._on_publish_fail)
-        self._pub_worker.start()
+        dlg.exec()
+        if dlg.result_manifest:
+            self.txt_build.setText(str(int(dlg.result_manifest.get("build_number") or 1) + 1))
+        self.refresh_all()
 
     def _on_publish_ok(self, manifest: Dict[str, Any]) -> None:
         self.btn_publish.setEnabled(True)
@@ -391,30 +389,25 @@ class UpdatesTab(QWidget):
         reply = QMessageBox.question(
             self,
             "تأكيد الإرسال الإجباري",
-            "هل تريد دفع آخر إصدار مفعّل فوراً إلى جميع الأجهزة المتصلة على الشبكة؟",
+            "هل تريد دفع آخر إصدار مفعّل فوراً إلى جميع الأجهزة المتصلة على الشبكة وفتح نافذة التوزيع المباشر؟",
             QMessageBox.Yes | QMessageBox.No,
         )
         if reply != QMessageBox.Yes:
             return
-        brand = branding.get_brand_key()
-        flagged = request_force_push_all(self.db, brand_key=brand)
+        from .release_publish_dialog import ReleasePublishDialog
         try:
-            from api.discovery import broadcast_update_notification
-            from database.update_manager import get_active_release
-            from updater.config import get_env_config
-            rel = get_active_release(self.db, brand_key=brand)
-            cfg = get_env_config()
-            if rel:
-                broadcast_update_notification(
-                    api_port=int(cfg.get("INVENTORY_MOBILE_API_PORT") or 8787),
-                    version=str(rel.get("version") or ""),
-                    build_number=int(rel.get("build_number") or 0),
-                    force=True,
-                    discovery_port=int(cfg.get("INVENTORY_MOBILE_DISCOVERY_PORT") or 8788),
-                )
-        except Exception:
-            pass
-        QMessageBox.information(self, "تم الإرسال", f"🚀 تم إرسال أمر التحديث الفوري لـ {flagged} محطة.")
+            b_guess = max(1, int(self.txt_build.text().strip() or 1) - 1)
+        except ValueError:
+            b_guess = int(branding.get_app_build())
+        dlg = ReleasePublishDialog(
+            mode="push_only",
+            data_manager=self.data_manager,
+            dist_dir=Path(self.txt_dist_dir.text().strip()) if self.txt_dist_dir.text().strip() else None,
+            version=self.txt_ver.text().strip() or str(branding.APP_VERSION),
+            build_number=b_guess,
+            parent=self,
+        )
+        dlg.exec()
         self.refresh_all()
 
     def _activate_release_id(self, rid: int, ver: str) -> None:

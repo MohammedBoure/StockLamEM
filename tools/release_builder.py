@@ -31,7 +31,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import branding
-from updater.config import compute_sha256, get_update_storage_dir
+from updater.config import compute_sha256, get_update_source_dir, get_update_storage_dir
 
 # Explicitly excluded names at the root of dist/<ExeName> (NEVER packaged into an update!)
 EXCLUDED_ROOT_NAMES = {
@@ -134,6 +134,7 @@ def package_release(
     register_db: bool = True,
     notify_lan: bool = False,
     progress_cb: Optional[Callable[[int, str], None]] = None,
+    is_cancelled: Optional[Callable[[], bool]] = None,
 ) -> Dict[str, Any]:
     """
     Packages ONLY `<ExeName>.exe` and `_internal/` from `dist_dir` into a ZIP archive.
@@ -143,16 +144,16 @@ def package_release(
     exe_stem = branding.get_exe_name(bkey)
     exe_filename = f"{exe_stem}.exe"
 
-    src_dist = Path(dist_dir) if dist_dir else (PROJECT_ROOT / "dist" / exe_stem)
+    src_dist = Path(dist_dir) if dist_dir else get_update_source_dir(exe_stem)
     out_dir = Path(storage_dir) if storage_dir else get_update_storage_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
 
     exe_path = src_dist / exe_filename
     internal_dir = src_dist / "_internal"
     if not exe_path.is_file():
-        raise FileNotFoundError(f"Executable not found: {exe_path}")
+        raise FileNotFoundError(f"الملف التنفيذي غير موجود: {exe_path}")
     if not internal_dir.is_dir():
-        raise FileNotFoundError(f"_internal folder not found: {internal_dir}")
+        raise FileNotFoundError(f"مجلد _internal غير موجود: {internal_dir}")
 
     ver = str(version or branding.APP_VERSION).strip()
     bld = int(build_number) if build_number is not None else int(getattr(branding, "APP_BUILD", 1))
@@ -162,34 +163,61 @@ def package_release(
     tmp_zip_path = out_dir / f"{zip_filename}.tmp"
 
     if progress_cb:
-        progress_cb(5, "جمع ملفات التحديث...")
+        progress_cb(4, f"فحص مسار التجميع: {src_dist}")
 
     internal_files = [p for p in internal_dir.rglob("*") if p.is_file()]
     total_files = 1 + len(internal_files)
+    total_bytes = exe_path.stat().st_size + sum(p.stat().st_size for p in internal_files)
+    total_mb = total_bytes / (1024 * 1024)
     done_files = 0
+    done_bytes = 0
 
-    with zipfile.ZipFile(tmp_zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        # 1. Executable at archive root
-        zf.write(exe_path, arcname=exe_filename)
-        done_files += 1
-        if progress_cb:
-            progress_cb(int(done_files * 80 / max(1, total_files)), f"إضافة {exe_filename}...")
+    if is_cancelled and is_cancelled():
+        raise RuntimeError("تم إلغاء عملية التجميع من طرف المستخدم.")
 
-        # 2. All files inside _internal/ (strictly nothing outside!)
-        for fpath in internal_files:
-            rel_inside = fpath.relative_to(internal_dir).as_posix()
-            arcname = f"_internal/{rel_inside}"
-            zf.write(fpath, arcname=arcname)
+    if progress_cb:
+        progress_cb(8, f"بدء التجميع والضغط ({total_files} ملف • {total_mb:.1f} MB)...")
+
+    try:
+        with zipfile.ZipFile(tmp_zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            # 1. Executable at archive root
+            zf.write(exe_path, arcname=exe_filename)
             done_files += 1
-            if progress_cb and (done_files % 50 == 0 or done_files == total_files):
-                pct = 5 + int(done_files * 75 / max(1, total_files))
-                progress_cb(min(80, pct), f"ضغط الملفات ({done_files}/{total_files})...")
+            done_bytes += exe_path.stat().st_size
+            if progress_cb:
+                progress_cb(10, f"تمت إضافة {exe_filename} ({done_bytes / (1024*1024):.1f} / {total_mb:.1f} MB)...")
+
+            # 2. All files inside _internal/ (strictly nothing outside!)
+            for fpath in internal_files:
+                if is_cancelled and is_cancelled():
+                    raise RuntimeError("تم إلغاء عملية التجميع من طرف المستخدم.")
+                rel_inside = fpath.relative_to(internal_dir).as_posix()
+                arcname = f"_internal/{rel_inside}"
+                zf.write(fpath, arcname=arcname)
+                done_files += 1
+                try:
+                    done_bytes += fpath.stat().st_size
+                except OSError:
+                    pass
+                if progress_cb and (done_files % 40 == 0 or done_files == total_files):
+                    pct = 10 + int(done_bytes * 70 / max(1, total_bytes))
+                    progress_cb(
+                        min(80, pct),
+                        f"ضغط الملفات ({done_files}/{total_files} • {done_bytes / (1024*1024):.1f}/{total_mb:.1f} MB)...",
+                    )
+    except Exception:
+        if tmp_zip_path.exists():
+            try:
+                tmp_zip_path.unlink()
+            except OSError:
+                pass
+        raise
 
     if tmp_zip_path.exists():
         tmp_zip_path.replace(zip_path)
 
     if progress_cb:
-        progress_cb(85, "حساب بصمات التحقق SHA-256...")
+        progress_cb(84, "حساب بصمات التحقق SHA-256 للحزمة والملف التنفيذي...")
 
     sha256_zip = compute_sha256(zip_path)
     sha256_exe = compute_sha256(exe_path)
@@ -215,7 +243,7 @@ def package_release(
 
     if register_db and db is not None:
         if progress_cb:
-            progress_cb(92, "تسجيل الإصدار في قاعدة البيانات...")
+            progress_cb(91, "تسجيل الإصدار في قاعدة البيانات (App_Releases)...")
         from database.update_manager import register_release
         rid = register_release(db, manifest, published_by=published_by, activate=True)
         if rid:
@@ -229,6 +257,8 @@ def package_release(
     manifest["pruned_archives"] = pruned
 
     if notify_lan:
+        if progress_cb:
+            progress_cb(96, "إرسال إشعار التوزيع التلقائي (UDP) لكل أجهزة الشبكة...")
         try:
             from api.discovery import broadcast_update_notification
             from updater.config import get_env_config
@@ -246,7 +276,10 @@ def package_release(
             pass
 
     if progress_cb:
-        progress_cb(100, f"تم نشر الإصدار {ver} (build {bld}) بنجاح!")
+        progress_cb(
+            100,
+            f"اكتمل التجميع ({file_size / (1024*1024):.1f} MB) وتم النشر — جاري التوزيع التلقائي على الأجهزة!",
+        )
 
     return manifest
 

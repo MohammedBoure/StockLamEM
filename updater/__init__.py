@@ -2,6 +2,7 @@
 """StockLam LAN Auto-Updater package (server config, client download & atomic external swap)."""
 
 from .config import (
+    DEFAULT_ASSEMBLY_DIR,
     compute_sha256,
     extract_zip_safely,
     get_env_config,
@@ -11,6 +12,7 @@ from .config import (
     get_terminal_identity,
     get_update_log_path,
     get_update_server_url,
+    get_update_source_dir,
     get_update_storage_dir,
     get_update_token,
     get_updater_dir,
@@ -21,6 +23,7 @@ from .config import (
 )
 
 __all__ = [
+    "DEFAULT_ASSEMBLY_DIR",
     "compute_sha256",
     "extract_zip_safely",
     "get_env_config",
@@ -30,6 +33,7 @@ __all__ = [
     "get_terminal_identity",
     "get_update_log_path",
     "get_update_server_url",
+    "get_update_source_dir",
     "get_update_storage_dir",
     "get_update_token",
     "get_updater_dir",

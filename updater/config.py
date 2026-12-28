@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional, Tuple
 from dotenv import dotenv_values
 
 DEFAULT_UPDATE_TOKEN = "StockLam-Inventaire-Mobile-2026"
+DEFAULT_ASSEMBLY_DIR = r"E:\StockLam\StockLam"
 MIN_FREE_DISK_BYTES = 750 * 1024 * 1024  # 750 MB safety floor
 
 
@@ -54,6 +55,7 @@ def get_env_config() -> Dict[str, str]:
         "UPDATE_API_TOKEN",
         "UPDATE_SERVER_URL",
         "UPDATE_STORAGE_DIR",
+        "UPDATE_SOURCE_DIR",
         "IS_UPDATE_SERVER",
         "AUTO_UPDATE_ENABLED",
         "POS_TERMINAL_CODE",
@@ -88,6 +90,24 @@ def get_update_storage_dir() -> Path:
     if p.is_absolute():
         return p
     return Path(_get_external_root()) / p
+
+
+def get_update_source_dir(exe_stem: str = "StockLam") -> Path:
+    """
+    Returns the default assembly/build directory containing `<ExeName>.exe` and `_internal/`.
+    Priority:
+      1) UPDATE_SOURCE_DIR in .env / environment
+      2) E:\\StockLam\\StockLam (configured production assembly directory) if present
+      3) <project_root>\\dist\\<exe_stem>
+    """
+    cfg = get_env_config()
+    raw = (cfg.get("UPDATE_SOURCE_DIR") or "").strip()
+    if raw:
+        return Path(raw)
+    default_asm = Path(DEFAULT_ASSEMBLY_DIR)
+    if default_asm.is_dir():
+        return default_asm
+    return Path(_get_external_root()) / "dist" / exe_stem
 
 
 def get_update_server_url() -> str:
