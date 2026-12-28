@@ -902,10 +902,28 @@ class BonUnifiedDetailDialog(QDialog):
         cphone = str(self._order_full.get("Client_Phone") or self.bon_data.get("Client_Phone") or "").strip()
         self.lbl_client_hdr.setText(f"{cname} ({cphone})" if cphone else cname)
 
+        tot = float(self._order_full.get("Total_Amount_TTC") or self.bon_data.get("Total_Amount_TTC") or 0.0)
+        rem = max(0.0, round(tot - self._total_paid, 2))
+        surplus = max(0.0, round(self._total_paid - tot, 2))
         btype_cur = str(self._order_full.get("Bond_Type") or self.bon_data.get("Bond_Type") or "BON_C").upper()
         dmode_cur = str(self._order_full.get("Delivery_Mode") or self.bon_data.get("Delivery_Mode") or "WITHOUT_DELIVERY").upper()
-        combo_key = "BON_C__WITH_DELIVERY" if (btype_cur == "BON_C" and dmode_cur == "WITH_DELIVERY") else btype_cur
         st_up_raw = str(self._order_full.get("Status") or "").upper()
+        is_with_deliv = (dmode_cur == "WITH_DELIVERY") or (btype_cur == "BON_LIVRAISON")
+
+        # Derive displayed bond mode strictly from REAL money paid + REAL delivery/sortie state
+        if st_up_raw in ("CANCELLED", "VOIDED", "REFUNDED"):
+            combo_key = btype_cur
+        elif tot > 0.0 and rem <= 0.01:
+            combo_key = "BON_C__WITH_DELIVERY" if is_with_deliv else "BON_C"
+        elif btype_cur == "BON_CREDIT":
+            combo_key = "BON_CREDIT"
+        elif btype_cur == "BON_VERSEMENT":
+            combo_key = "BON_VERSEMENT"
+        elif is_with_deliv:
+            combo_key = "BON_LIVRAISON"
+        else:
+            combo_key = btype_cur
+
         if hasattr(self, "cmb_bon_type"):
             self.cmb_bon_type.blockSignals(True)
             for idx_t, (b_code, b_short) in enumerate(_UNIFIED_BON_TYPES):
@@ -917,29 +935,20 @@ class BonUnifiedDetailDialog(QDialog):
             cur_idx = self.cmb_bon_type.findData(combo_key)
             if cur_idx >= 0:
                 self.cmb_bon_type.setCurrentIndex(cur_idx)
-            can_change_type = (
-                not self.read_only
-                and self._bonds_mgr is not None
-                and hasattr(self._bonds_mgr, "convert_caisse_bon_type")
-                and st_up_raw not in ("CANCELLED", "VOIDED", "REFUNDED")
-            )
-            self.cmb_bon_type.setEnabled(can_change_type)
+            # Never allow arbitrary manual switching; type follows real payment & sortie/delivery state
+            self.cmb_bon_type.setEnabled(False)
             bg_h, fg_h, bc_h = _UNIFIED_BON_TYPE_STYLE.get(combo_key, ("#F1F5F9", "#334155", "#CBD5E1"))
             self.cmb_bon_type.setStyleSheet(
                 f"QComboBox#CmbUnifiedBonType {{ background-color:{bg_h}; color:{fg_h}; border:1.5px solid {bc_h}; "
                 f"border-radius:8px; padding:2px 10px; font-size:11.5px; font-weight:800; }}"
+                f"QComboBox#CmbUnifiedBonType:disabled {{ background-color:{bg_h}; color:{fg_h}; border:1.5px solid {bc_h}; }}"
             )
-            if can_change_type:
-                self.cmb_bon_type.setToolTip(tr("desks.caisse.unified.lbl_bon_type"))
-            else:
-                self.cmb_bon_type.setToolTip(
-                    tr("desks.caisse.unified.type_switch_locked_tip", status=st_up_raw or "—")
-                )
+            self.cmb_bon_type.setToolTip(
+                "نوع البون يُحسب تلقائياً حسب المبلغ المدفوع وحالة الخروج/التوصيل (لا يُغيَّر يدوياً)."
+                if is_rtl()
+                else "Type de bon calculé automatiquement selon le paiement réel et l’état de sortie/livraison."
+            )
             self.cmb_bon_type.blockSignals(False)
-
-        tot = float(self._order_full.get("Total_Amount_TTC") or self.bon_data.get("Total_Amount_TTC") or 0.0)
-        rem = max(0.0, round(tot - self._total_paid, 2))
-        surplus = max(0.0, round(self._total_paid - tot, 2))
         if surplus > 0.01:
             p_txt = tr("desks.caisse.unified.badge_surplus", amount=format_money_ltr(surplus))
             p_css = "background:#DCFCE7; color:#15803D; border:1px solid #86EFAC; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
