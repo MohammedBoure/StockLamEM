@@ -186,7 +186,7 @@ class ReceptionDialogUIMixin:
         self.inp_bon_remise.setMinimumWidth(95)
         self.cb_bon_remise_type = QComboBox()
         self.cb_bon_remise_type.addItems(["%", "DZD"])
-        self.cb_bon_remise_type.setFixedWidth(60)
+        self.cb_bon_remise_type.setMinimumWidth(82)
 
         self.chk_tva = QCheckBox()
         self.chk_tva.setChecked(False)
@@ -275,6 +275,8 @@ class ReceptionDialogUIMixin:
         self.lbl_hdr_date = QLabel()
         self.lbl_hdr_invoice = QLabel()
         self.lbl_hdr_bl = QLabel()
+        self.invoice_ref.setMinimumWidth(145)
+        self.bl_ref.setMinimumWidth(145)
         top_layout.addWidget(_pair(self.lbl_hdr_date, self.reception_date))
         top_layout.addWidget(_pair(self.lbl_hdr_invoice, self.invoice_ref))
         top_layout.addWidget(_pair(self.lbl_hdr_bl, self.bl_ref))
@@ -389,7 +391,9 @@ class ReceptionDialogUIMixin:
             self.btn_validate_ref.setText(tr("procurement.reception_dialog.btn_validated"))
             self.btn_validate_ref.setToolTip(tr("procurement.reception_dialog.btn_validated_tip"))
         else:
-            self.btn_validate_ref.setText(tr("procurement.reception_dialog.btn_validate_lock"))
+            self.btn_validate_ref.setText(
+                str(tr("procurement.reception_dialog.btn_validate_lock")).replace("&", "&&")
+            )
             self.btn_validate_ref.setToolTip(tr("procurement.reception_dialog.btn_validate_lock_tip"))
 
         if self.cb_supplier.count() > 0 and self.cb_supplier.itemData(0) is None:
