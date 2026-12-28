@@ -64,7 +64,10 @@ class WarehouseSlipDialog(QDialog):
         self.setObjectName("WarehouseSlipDialog")
         self.setWindowTitle("📝 وصل جلب سلعة من المخزن (يظهر في دخول المخزن)")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.resize(980, 700)
+        self.setMinimumSize(1120, 680)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
+        self.resize(1360, 820)
+        self.setWindowState(self.windowState() | Qt.WindowMaximized)
         self.setStyleSheet(
             "QDialog#WarehouseSlipDialog { background:#F1F5F9; }"
             "QLabel { color:#0F172A; }"

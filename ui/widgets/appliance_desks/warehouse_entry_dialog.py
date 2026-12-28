@@ -106,7 +106,10 @@ class WarehouseEntryDialog(QDialog):
         self.setObjectName("WarehouseEntryDialog")
         self.setWindowTitle("📥 دخول للمخزن — Entrée Magasin (تأكيد وصول السلعة من المخزن)")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.resize(1020, 620)
+        self.setMinimumSize(1120, 680)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
+        self.resize(1360, 820)
+        self.setWindowState(self.windowState() | Qt.WindowMaximized)
         self.setStyleSheet(
             "QDialog#WarehouseEntryDialog { background:#F1F5F9; }"
             "QLabel { color:#0F172A; }"
