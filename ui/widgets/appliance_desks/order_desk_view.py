@@ -3389,30 +3389,7 @@ class OrderDeskWidget(QWidget):
         return scaled
 
     def _resolve_builtin_product_image(self, category: str, name: str) -> str:
-        """Auto-match studio product photos stored in assets/products/ by product category/name."""
-        txt = f"{category} {name}".lower()
-        base_dir = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
-            "assets",
-            "products",
-        )
-        rules = (
-            (("lave-linge", "lave linge", "machine a laver", "غسالة"), "lave_linge.jpg"),
-            (("lave-vaisselle", "lave vaisselle", "غسالة أطباق", "غسالة أواني"), "lave_vaisselle.jpg"),
-            (("réfrigérateur", "refrigerateur", "frigo", "ثلاجة"), "refrigerateur.jpg"),
-            (("congélateur", "congelateur", "coffre", "مجمدة"), "congelateur.jpg"),
-            (("climatiseur", "split", "btu", "مكيف"), "climatiseur.jpg"),
-            (("aspirateur", "مكنسة"), "aspirateur.jpg"),
-            (("hotte", "شفاط"), "hotte.jpg"),
-            (("fer à repasser", "fer a repasser", "repasser", "مكواة"), "fer_a_repasser.jpg"),
-            (("cuisinière", "cuisiniere", "four", "فرن", "طباخ"), "cuisiniere.jpg"),
-            (("tv", "télé", "tele", "smart tv", "تلفاز"), "tv.jpg"),
-        )
-        for keywords, filename in rules:
-            if any(k in txt for k in keywords):
-                cand = os.path.join(base_dir, filename)
-                if os.path.isfile(cand):
-                    return cand
+        """Built-in auto-matched studio photos removed; users pick custom photos per product."""
         return ""
 
     def _get_top_vente_visual(self, product_id: int, category: str, name: str):
