@@ -17,19 +17,34 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import contextmanager, nullcontext
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("StockLam.ReceptionTrace")
 
 
-def _extract_conn(data_manager: Any = None, db: Any = None):
+@contextmanager
+def _open_conn(data_manager: Any = None, db: Any = None):
     db_obj = db or (getattr(data_manager, "db", None) if data_manager is not None else None)
     if db_obj is None:
-        return None
+        yield None
+        return
+    if hasattr(db_obj, "get_db_connection"):
+        with db_obj.get_db_connection() as conn:
+            yield conn
+        return
     if hasattr(db_obj, "get_connection"):
-        return db_obj.get_connection()
-    return None
+        conn = db_obj.get_connection()
+        try:
+            yield conn
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        return
+    yield None
 
 
 def _fmt_dt(val: Any) -> tuple[str, str]:
@@ -62,12 +77,12 @@ def fetch_recent_reception_traces(
     Return deduplicated read-only Bon d'Entrée traces from BOTH
     `reception_log` (suppliers) and `warehouse_pickup_slips` (`Status = 'ARRIVED'`).
     """
-    conn = _extract_conn(data_manager=data_manager, db=db)
-    if conn is None:
-        return []
     cur = None
     try:
-        cur = conn.cursor(dictionary=True)
+        with _open_conn(data_manager=data_manager, db=db) as conn:
+            if conn is None:
+                return []
+            cur = conn.cursor(dictionary=True)
 
         # 1. Load ARRIVED warehouse slips so we can enrich & deduplicate cleanly
         slips_by_bl: Dict[str, Dict[str, Any]] = {}
@@ -139,12 +154,12 @@ def fetch_recent_reception_traces(
                     rd.BR_ID,
                     rd.Product_ID,
                     COALESCE(p.Product_Name, CONCAT('Produit #', rd.Product_ID)) AS Product_Name,
-                    COALESCE(p.Reference, '') AS Reference,
+                    COALESCE(p.Manuf_Cat_No, p.Barcode, '') AS Reference,
                     COALESCE(rd.Qty_Received, 0) AS Qty_Received,
                     COALESCE(rd.Unit_Price_Received, 0) AS Unit_Price_Received,
                     COALESCE(rd.Line_Note, '') AS Line_Note
                 FROM reception_details rd
-                LEFT JOIN products p ON p.Product_ID = rd.Product_ID
+                LEFT JOIN products_master p ON p.Product_ID = rd.Product_ID
                 WHERE rd.BR_ID IN ({ph})
                 ORDER BY rd.Detail_ID ASC
                 """,
@@ -305,11 +320,6 @@ def fetch_recent_reception_traces(
         if cur is not None:
             try:
                 cur.close()
-            except Exception:
-                pass
-        if conn is not None:
-            try:
-                conn.close()
             except Exception:
                 pass
 
