@@ -254,11 +254,10 @@ def launch_external_updater(
     ps_exe = shutil.which("powershell.exe") or "powershell.exe"
     cmd = [
         ps_exe,
+        "-STA",
         "-NoProfile",
         "-ExecutionPolicy",
         "Bypass",
-        "-WindowStyle",
-        "Hidden",
         "-File",
         str(dst_ps1),
         "-InstallDir",
@@ -281,10 +280,12 @@ def launch_external_updater(
         str(get_failed_flag_path()),
         "-LogPath",
         str(get_update_log_path()),
+        "-HealthTimeoutSec",
+        "60",
     ]
     creationflags = 0
     if os.name == "nt":
-        creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     subprocess.Popen(cmd, close_fds=True, creationflags=creationflags)
     return True, "تم تشغيل المُحدِّث الخارجي."
 

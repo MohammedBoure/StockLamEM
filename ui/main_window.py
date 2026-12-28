@@ -293,6 +293,8 @@ class MainWindow(QMainWindow):
 
     def _on_updater_ready(self, manifest: dict, _extracted_dir: str):
         ver = str(manifest.get("version") or "")
+        bld = int(manifest.get("build_number") or 0)
+        ver_label = f"{ver} (b{bld})" if bld > 0 else ver
         is_forced = bool(manifest.get("force_update") or manifest.get("is_mandatory"))
         self.pb_update_banner.setVisible(False)
         self.btn_update_apply_now.setVisible(True)
@@ -305,12 +307,12 @@ class MainWindow(QMainWindow):
             self._force_countdown_sec = 60
             self.btn_update_later.setVisible(not self._force_postponed_once)
             self.btn_update_later.setText("تأجيل 60ث (مرة واحدة)")
-            self.lbl_update_banner.setText(f"🚀 تحديث إجباري {ver} جاهز — إعادة التشغيل خلال {self._force_countdown_sec} ثانية")
+            self.lbl_update_banner.setText(f"🚀 تحديث إجباري {ver_label} جاهز — إعادة التشغيل خلال {self._force_countdown_sec} ثانية")
             self._force_countdown_timer.start()
         else:
             self.btn_update_later.setVisible(True)
             self.btn_update_later.setText("لاحقاً")
-            self.lbl_update_banner.setText(f"✅ الإصدار الجديد {ver} جاهز بعد التحقق — اضغط للتحديث بعد إنهاء عملك")
+            self.lbl_update_banner.setText(f"✅ الإصدار الجديد {ver_label} جاهز بعد التحقق — اضغط للتحديث بعد إنهاء عملك")
 
     def _tick_force_update_countdown(self):
         self._force_countdown_sec -= 1

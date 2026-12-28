@@ -14,7 +14,7 @@ param(
     [string]$OkFlagPath = "",
     [string]$FailedFlagPath = "",
     [string]$LogPath = "",
-    [int]$HealthTimeoutSec = 25,
+    [int]$HealthTimeoutSec = 60,
     [switch]$NoGui,
     [switch]$NoLaunch
 )
@@ -261,13 +261,23 @@ try {
 
     # 2. Copy staged bundle onto the SAME NTFS volume as InstallDir BEFORE touching live files
     #    (Guarantees millisecond atomic renames even when LOCALAPPDATA is on C: and app is on E:)
-    Set-UpdaterStatus "جاري تجهيز ملفات الإصدار $TargetVersion..."
+    Set-UpdaterStatus "جاري تجهيز ملفات الإصدار $TargetVersion (build $TargetBuild)..."
     if (Test-Path $sameVolNew) {
         Remove-Item -Path $sameVolNew -Recurse -Force
     }
     New-Item -ItemType Directory -Path $sameVolNew -Force | Out-Null
     Copy-Item -Path $stagedExe -Destination (Join-Path $sameVolNew $ExeName) -Force
-    Copy-Item -Path $stagedInternal -Destination (Join-Path $sameVolNew "_internal") -Recurse -Force
+    $sameVolInt = Join-Path $sameVolNew "_internal"
+    $robocopyExe = Get-Command robocopy.exe -ErrorAction SilentlyContinue
+    if ($robocopyExe) {
+        & robocopy.exe $stagedInternal $sameVolInt /E /MT:8 /R:2 /W:1 /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) {
+            Write-UpdateLog "robocopy returned $LASTEXITCODE, falling back to Copy-Item" "WARN"
+            Copy-Item -Path $stagedInternal -Destination $sameVolInt -Recurse -Force
+        }
+    } else {
+        Copy-Item -Path $stagedInternal -Destination $sameVolInt -Recurse -Force
+    }
 
     if ($ExpectedExeSha256) {
         $copiedHash = Get-FileSha256 (Join-Path $sameVolNew $ExeName)
@@ -343,8 +353,8 @@ try {
     Set-UpdaterStatus "جاري تشغيل الإصدار الجديد والتحقق من سلامته..."
     if (Test-Path $OkFlagPath) { Remove-Item -Path $OkFlagPath -Force -ErrorAction SilentlyContinue }
     if (Test-Path $FailedFlagPath) { Remove-Item -Path $FailedFlagPath -Force -ErrorAction SilentlyContinue }
-
-    $proc = Start-Process -FilePath $liveExe -ArgumentList @("--post-update-check", $TargetVersion) -WorkingDirectory $InstallDir -PassThru
+    $flagTarget = if ($TargetBuild -gt 0) { "${TargetVersion}_b${TargetBuild}" } else { $TargetVersion }
+    $proc = Start-Process -FilePath $liveExe -ArgumentList @("--post-update-check", $flagTarget) -WorkingDirectory $InstallDir -PassThru
     $healthDeadline = (Get-Date).AddSeconds($HealthTimeoutSec)
     $healthy = $false
     $failReason = ""
@@ -352,7 +362,7 @@ try {
     while ((Get-Date) -lt $healthDeadline) {
         if (Test-Path $OkFlagPath) {
             $flagTxt = (Get-Content -Path $OkFlagPath -Raw -ErrorAction SilentlyContinue)
-            if ($flagTxt -and $flagTxt.Contains($TargetVersion)) {
+            if ($flagTxt -and ($flagTxt.Contains($flagTarget) -or $flagTxt.Contains($TargetVersion))) {
                 $healthy = $true
                 break
             }
