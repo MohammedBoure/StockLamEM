@@ -514,8 +514,30 @@ class UpdatesTab(QWidget):
             QMessageBox.information(self, self._txt("تم", "OK"), self._txt(f"تم تفعيل الإصدار {ver}.", f"Version {ver} activée."))
             self.refresh_all()
 
+    def _compute_next_build_number(self) -> int:
+        highest = int(branding.get_app_build())
+        try:
+            from database.update_manager import load_latest_manifest_from_disk
+            disk = load_latest_manifest_from_disk(get_update_storage_dir())
+            if isinstance(disk, dict):
+                highest = max(highest, int(disk.get("build_number") or 0))
+        except Exception:
+            pass
+        if self.db is not None:
+            try:
+                rels = list_releases(self.db, brand_key=branding.get_brand_key(), limit=5)
+                for r in rels or []:
+                    highest = max(highest, int(r.get("build_number") or 0))
+            except Exception:
+                pass
+        return highest + 1
+
     def refresh_all(self) -> None:
-        if not self._is_server or self.db is None:
+        if not self._is_server:
+            return
+        if hasattr(self, "txt_build"):
+            self.txt_build.setText(str(self._compute_next_build_number()))
+        if self.db is None:
             return
         try:
             terms = list(list_terminals(self.db) or [])
