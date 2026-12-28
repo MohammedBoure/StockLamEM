@@ -17,8 +17,13 @@ def broadcast_update_notification(
     build_number: int = 0,
     force: bool = False,
     discovery_port: int = DISCOVERY_PORT,
+    target_ips: list[str] | None = None,
 ) -> bool:
-    """Broadcast a lightweight UDP wake-up packet so LAN clients check for the new release immediately."""
+    """
+    Send lightweight UDP wake-up packets so LAN clients check for the new release immediately.
+    Sends direct UNICAST to each IP in `target_ips` (essential on dual-NIC PCs like
+    Ethernet 192.168.2.1 + Wi-Fi 192.168.1.x), plus /24 directed broadcast and 255.255.255.255.
+    """
     payload = UPDATE_NOTIFY_PREFIX + json.dumps(
         {
             "app": "StockLam",
@@ -30,11 +35,32 @@ def broadcast_update_notification(
         ensure_ascii=False,
     )
     data = payload.encode("utf-8")
+    destinations: list[str] = []
+    for ip in (target_ips or []):
+        ip_s = str(ip or "").strip()
+        if not ip_s:
+            continue
+        if ip_s not in destinations:
+            destinations.append(ip_s)
+        parts = ip_s.split(".")
+        if len(parts) == 4 and all(p.isdigit() for p in parts):
+            bcast = f"{parts[0]}.{parts[1]}.{parts[2]}.255"
+            if bcast not in destinations:
+                destinations.append(bcast)
+    if "255.255.255.255" not in destinations:
+        destinations.append("255.255.255.255")
+
+    sent_any = False
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-            sock.sendto(data, ("255.255.255.255", int(discovery_port)))
-        return True
+            for dest in destinations:
+                try:
+                    sock.sendto(data, (dest, int(discovery_port)))
+                    sent_any = True
+                except OSError as sub_exc:
+                    logging.debug("Update UDP notify failed to %s: %s", dest, sub_exc)
+        return sent_any
     except OSError as exc:
         logging.debug("Update UDP broadcast failed: %s", exc)
         return False

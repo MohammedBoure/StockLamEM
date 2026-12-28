@@ -41,7 +41,7 @@ from database.update_manager import (
     request_force_push_all,
 )
 from i18n import is_rtl
-from updater.config import get_env_config, get_update_storage_dir
+from updater.config import get_env_config, get_update_client_ips, get_update_storage_dir, get_update_target_ips
 
 _TERM_BADGE = {
     "UP_TO_DATE": ("✅ محدّث", "#DCFCE7", "#065F46", "#16A34A"),
@@ -53,6 +53,7 @@ _TERM_BADGE = {
     "APPLYING": ("🔄 جاري استبدال الملفات", "#EDE9FE", "#5B21B6", "#7C3AED"),
     "FAILED": ("❌ فشل", "#FEE2E2", "#991B1B", "#DC2626"),
     "FAILED_ROLLED_BACK": ("↩️ رجع للنسخة السابقة", "#FEF2F2", "#B91C1C", "#DC2626"),
+    "WAITING": ("⏳ بانتظار أول اتصال", "#F1F5F9", "#475569", "#94A3B8"),
 }
 
 
@@ -202,8 +203,10 @@ class ReleasePublishDialog(QDialog):
         hl.addWidget(self.lbl_title)
 
         src_txt = str(self.dist_dir) if self.dist_dir else "آخر إصدار منشور على السيرفر"
+        ips_txt = "  •  ".join(get_update_client_ips()) or "—"
         self.lbl_sub = QLabel(
-            f"مسار التجميع: {src_txt}   •   المحتوى: StockLam.exe + _internal فقط (يحمي .env وبيانات المستخدمين)"
+            f"مسار التجميع: {src_txt}   •   الأجهزة المستهدفة: {ips_txt}\n"
+            "المحتوى: StockLam.exe + _internal فقط (يحمي .env وبيانات المستخدمين)"
         )
         self.lbl_sub.setWordWrap(True)
         self.lbl_sub.setStyleSheet("font-size:12px; font-weight:700; color:#475569;")
@@ -483,9 +486,11 @@ class ReleasePublishDialog(QDialog):
             return
 
         sent_udp = False
+        targets: list[str] = []
         try:
             from api.discovery import broadcast_update_notification
             cfg = get_env_config()
+            targets = get_update_target_ips(db=self.db)
             if rel:
                 sent_udp = broadcast_update_notification(
                     api_port=int(cfg.get("INVENTORY_MOBILE_API_PORT") or 8787),
@@ -493,12 +498,14 @@ class ReleasePublishDialog(QDialog):
                     build_number=int(rel.get("build_number") or self.target_build),
                     force=True,
                     discovery_port=int(cfg.get("INVENTORY_MOBILE_DISCOVERY_PORT") or 8788),
+                    target_ips=targets,
                 )
         except Exception:
             sent_udp = False
 
+        t_str = ", ".join(targets) if targets else "broadcast"
         self._append_log(
-            f"🚀 إرسال إشعار التوزيع التلقائي — محطات مبلّغة في DB: {flagged} | بث UDP: {'OK' if sent_udp else '—'}"
+            f"🚀 إرسال إشعار التوزيع التلقائي ({t_str}) — DB: {flagged} | UDP: {'OK' if sent_udp else '—'}"
         )
         self._refresh_fleet_table()
 
@@ -509,9 +516,25 @@ class ReleasePublishDialog(QDialog):
         if self.db is None:
             return
         try:
-            terms = list_terminals(self.db)
+            terms = list(list_terminals(self.db) or [])
         except Exception:
             return
+
+        # Pre-list configured static LAN client IPs (e.g. 192.168.2.2, 192.168.2.3) if not yet seen
+        seen_ips = {str(t.get("IP_Address") or "").strip() for t in terms if t.get("IP_Address")}
+        for cip in get_update_client_ips():
+            if cip not in seen_ips:
+                terms.append({
+                    "Terminal_Code": cip,
+                    "Terminal_Name": "جهاز عميل (بانتظار أول اتصال)",
+                    "IP_Address": cip,
+                    "Current_Version": "—",
+                    "Current_Build": 0,
+                    "Update_Status": "WAITING",
+                    "Progress_Pct": 0,
+                    "Last_Seen_At": "لم يتصل بعد",
+                    "Last_Error": "",
+                })
 
         cnt_total = len(terms)
         cnt_done = 0

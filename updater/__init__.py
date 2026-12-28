@@ -3,6 +3,7 @@
 
 from .config import (
     DEFAULT_ASSEMBLY_DIR,
+    DEFAULT_CLIENT_IPS,
     compute_sha256,
     extract_zip_safely,
     get_env_config,
@@ -10,10 +11,12 @@ from .config import (
     get_runtime_data_dir,
     get_stage_dir,
     get_terminal_identity,
+    get_update_client_ips,
     get_update_log_path,
     get_update_server_url,
     get_update_source_dir,
     get_update_storage_dir,
+    get_update_target_ips,
     get_update_token,
     get_updater_dir,
     is_auto_update_enabled,
@@ -24,6 +27,7 @@ from .config import (
 
 __all__ = [
     "DEFAULT_ASSEMBLY_DIR",
+    "DEFAULT_CLIENT_IPS",
     "compute_sha256",
     "extract_zip_safely",
     "get_env_config",
@@ -31,10 +35,12 @@ __all__ = [
     "get_runtime_data_dir",
     "get_stage_dir",
     "get_terminal_identity",
+    "get_update_client_ips",
     "get_update_log_path",
     "get_update_server_url",
     "get_update_source_dir",
     "get_update_storage_dir",
+    "get_update_target_ips",
     "get_update_token",
     "get_updater_dir",
     "is_auto_update_enabled",

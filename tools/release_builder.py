@@ -258,20 +258,23 @@ def package_release(
 
     if notify_lan:
         if progress_cb:
-            progress_cb(96, "إرسال إشعار التوزيع التلقائي (UDP) لكل أجهزة الشبكة...")
+            progress_cb(96, "إرسال إشعار التوزيع التلقائي (UDP Unicast + Broadcast) لكل أجهزة الشبكة...")
         try:
             from api.discovery import broadcast_update_notification
-            from updater.config import get_env_config
+            from updater.config import get_env_config, get_update_target_ips
             cfg = get_env_config()
             api_port = int(cfg.get("INVENTORY_MOBILE_API_PORT") or 8787)
             disc_port = int(cfg.get("INVENTORY_MOBILE_DISCOVERY_PORT") or 8788)
+            targets = get_update_target_ips(db=db)
             broadcast_update_notification(
                 api_port=api_port,
                 version=ver,
                 build_number=bld,
                 force=bool(is_mandatory),
                 discovery_port=disc_port,
+                target_ips=targets,
             )
+            manifest["notified_targets"] = targets
         except Exception:
             pass
 

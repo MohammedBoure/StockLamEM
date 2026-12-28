@@ -18,6 +18,7 @@ from dotenv import dotenv_values
 
 DEFAULT_UPDATE_TOKEN = "StockLam-Inventaire-Mobile-2026"
 DEFAULT_ASSEMBLY_DIR = r"E:\StockLam\StockLam"
+DEFAULT_CLIENT_IPS = ("192.168.2.2", "192.168.2.3")
 MIN_FREE_DISK_BYTES = 750 * 1024 * 1024  # 750 MB safety floor
 
 
@@ -56,6 +57,7 @@ def get_env_config() -> Dict[str, str]:
         "UPDATE_SERVER_URL",
         "UPDATE_STORAGE_DIR",
         "UPDATE_SOURCE_DIR",
+        "UPDATE_CLIENT_IPS",
         "IS_UPDATE_SERVER",
         "AUTO_UPDATE_ENABLED",
         "POS_TERMINAL_CODE",
@@ -108,6 +110,38 @@ def get_update_source_dir(exe_stem: str = "StockLam") -> Path:
     if default_asm.is_dir():
         return default_asm
     return Path(_get_external_root()) / "dist" / exe_stem
+
+
+def get_update_client_ips() -> list[str]:
+    """
+    Returns configured LAN client IPs for direct UDP unicast push (crucial on dual-NIC servers
+    where global 255.255.255.255 broadcasts only exit the default Wi-Fi route).
+    """
+    cfg = get_env_config()
+    raw = (cfg.get("UPDATE_CLIENT_IPS") or "").strip()
+    source_items = [p.strip() for p in re.split(r"[,;\s]+", raw) if p.strip()] if raw else list(DEFAULT_CLIENT_IPS)
+    out: list[str] = []
+    for ip in source_items:
+        if ip.lower() in ("127.0.0.1", "localhost", "::1"):
+            continue
+        if ip not in out:
+            out.append(ip)
+    return out
+
+
+def get_update_target_ips(db: Any = None) -> list[str]:
+    """Merges configured UPDATE_CLIENT_IPS with any previously seen Client_Terminals IPs."""
+    targets = list(get_update_client_ips())
+    if db is not None:
+        try:
+            from database.update_manager import list_terminals
+            for t in list_terminals(db) or []:
+                ip = str(t.get("IP_Address") or "").strip()
+                if ip and ip not in ("127.0.0.1", "localhost", "::1") and ip not in targets:
+                    targets.append(ip)
+        except Exception:
+            pass
+    return targets
 
 
 def get_update_server_url() -> str:

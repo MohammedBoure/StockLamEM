@@ -842,7 +842,7 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                 body = self._read_body()
                 from database.update_manager import get_active_release, request_force_push_all
                 from api.discovery import broadcast_update_notification
-                from updater.config import get_env_config, get_update_storage_dir
+                from updater.config import get_env_config, get_update_storage_dir, get_update_target_ips
                 db_obj = getattr(self.data_manager, "db", None)
                 brand = str(body.get("brand_key") or "stocklam").lower()
                 force = bool(body.get("force", True))
@@ -853,14 +853,16 @@ class StockLamApiHandler(BaseHTTPRequestHandler):
                     return
                 flagged = request_force_push_all(db_obj, brand_key=brand) if (db_obj and force) else 0
                 cfg = get_env_config()
+                targets = get_update_target_ips(db=db_obj)
                 broadcast_update_notification(
                     api_port=int(cfg.get("INVENTORY_MOBILE_API_PORT") or self.server.server_port),
                     version=str(manifest.get("version") or ""),
                     build_number=int(manifest.get("build_number") or 0),
                     force=force,
                     discovery_port=int(cfg.get("INVENTORY_MOBILE_DISCOVERY_PORT") or 8788),
+                    target_ips=targets,
                 )
-                self._send_json(HTTPStatus.OK, {"success": True, "flagged_terminals": flagged, "release": manifest})
+                self._send_json(HTTPStatus.OK, {"success": True, "flagged_terminals": flagged, "notified_targets": targets, "release": manifest})
             except Exception as exc:
                 self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
             return
