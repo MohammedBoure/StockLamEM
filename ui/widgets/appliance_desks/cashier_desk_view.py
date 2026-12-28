@@ -2561,6 +2561,7 @@ class CashierDeskWidget(QWidget):
 
         # 2c. Customer Wallet Strip (Calm Minimalist Card)
         wallet_box = QFrame()
+        self.wallet_box = wallet_box
         wallet_box.setObjectName("CustomerWalletCard")
         wallet_box.setStyleSheet(f"""
             QFrame#CustomerWalletCard {{
@@ -3858,6 +3859,12 @@ class CashierDeskWidget(QWidget):
 
         b_type = self._effective_bond_type()
         status = str(self._selected_order.get("Status") or "").upper()
+        _cli_low = str(self._selected_order.get("Client_Name") or "").strip().lower()
+        _is_comptoir = any(tok in _cli_low for tok in ("comptoir", "passager", "عابر"))
+        if hasattr(self, "wallet_box"):
+            self.wallet_box.setVisible(not _is_comptoir)
+        if _is_comptoir and hasattr(self, "chk_apply_wallet"):
+            self.chk_apply_wallet.setChecked(False)
         self._sync_bon_mode_strip()
         if hasattr(self, "chk_bring_up"):
             is_pc_mode = b_type == "BON_C"
