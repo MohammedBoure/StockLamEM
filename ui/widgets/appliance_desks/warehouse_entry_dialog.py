@@ -153,7 +153,7 @@ class WarehouseEntryDialog(QDialog):
         self.cmb_mode = QComboBox()
         self.cmb_mode.addItem("📋 الكل (المنتظرة + المدخلة)", "ALL_NO_DATE")
         self.cmb_mode.addItem("⏳ المنتظرة فقط", "PENDING")
-        self.cmb_mode.addItem("✅ المدخلة (حسب التاريخ)", "CONFIRMED")
+        self.cmb_mode.addItem("🟢 المدخلة فقط (حسب التاريخ)", "ARRIVED")
         self.cmb_mode.addItem("📅 الكل (حسب التاريخ)", "ALL")
         self.cmb_mode.setFixedHeight(32)
         self.cmb_mode.setStyleSheet(
@@ -328,7 +328,7 @@ class WarehouseEntryDialog(QDialog):
 
     def _on_filter_changed(self) -> None:
         mode = str(self.cmb_mode.currentData() or "ALL_NO_DATE")
-        use_date = mode in ("CONFIRMED", "ALL")
+        use_date = mode in ("ARRIVED", "CONFIRMED", "ALL")
         self.date_filter.setEnabled(use_date)
         self._reload_slips()
 
@@ -365,11 +365,14 @@ class WarehouseEntryDialog(QDialog):
         self.tbl_slips.setRowCount(len(self._slips))
         for i, s in enumerate(self._slips):
             st = str(s.get("Status") or "PENDING").upper()
+            is_arrived = st in ("ARRIVED", "CONFIRMED")
             ref_txt = str(s.get("Slip_Ref") or "")
-            if st == "CONFIRMED":
-                ref_txt = f"✅ {ref_txt}"
+            if is_arrived:
+                ref_txt = f"🟢 {ref_txt}"
             elif st == "CANCELLED":
                 ref_txt = f"⛔ {ref_txt}"
+            else:
+                ref_txt = f"🔴 {ref_txt}"
 
             it_ref = QTableWidgetItem(ref_txt)
             it_ref.setData(Qt.UserRole, s)
@@ -377,13 +380,13 @@ class WarehouseEntryDialog(QDialog):
             it_drv = QTableWidgetItem(f"🛡️ {s.get('Driver_Name') or '—'}")
             row_bg = None
             row_fg = None
-            if st == "CONFIRMED":
+            if is_arrived:
                 dt_s = str(s.get("Updated_At") or s.get("Created_At") or "")[:16]
                 bl_s = str(s.get("Warehouse_BL_Ref") or "").strip()
-                lbl = f"🟢 دخل  {dt_s}" + (f" ({bl_s})" if bl_s else "")
+                lbl = f"🟢 تم الدخول  {dt_s}" + (f" ({bl_s})" if bl_s else "")
                 it_u = QTableWidgetItem(lbl)
                 it_u.setToolTip(f"تاريخ الدخول: {dt_s}\nN° BL: {bl_s or '—'}")
-                row_bg = QColor("#BBF7D0")
+                row_bg = QColor("#86EFAC")
                 row_fg = QColor("#065F46")
             elif st == "CANCELLED":
                 dt_s = str(s.get("Updated_At") or s.get("Created_At") or "")[:16]
@@ -602,7 +605,7 @@ class WarehouseEntryDialog(QDialog):
         st_sel = str(s.get("Status") or "PENDING").upper()
         is_pending = st_sel == "PENDING"
         bl_existing = str(s.get("Warehouse_BL_Ref") or "").strip()
-        if st_sel == "CONFIRMED":
+        if st_sel in ("ARRIVED", "CONFIRMED"):
             dt_done = str(s.get("Updated_At") or s.get("Created_At") or "")[:19]
             self.txt_bl_ref.setText(bl_existing)
             self._right_panel.setStyleSheet(

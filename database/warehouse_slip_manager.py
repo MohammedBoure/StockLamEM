@@ -250,12 +250,15 @@ def list_slips(
         if only_pending:
             clauses.append("Status = 'PENDING'")
         elif status_filter and status_filter.upper() != "ALL":
+            sf_up = status_filter.upper()
+            if sf_up in ("CONFIRMED", "RECEIVED", "ENTERED", "ARRIVED"):
+                sf_up = "ARRIVED"
             clauses.append("Status = %s")
-            params.append(status_filter.upper())
+            params.append(sf_up)
         if target_date:
             d_str = str(target_date).strip()[:10]
             if d_str:
-                if (status_filter or "").upper() in ("CONFIRMED", "RECEIVED", "ENTERED"):
+                if (status_filter or "").upper() in ("ARRIVED", "CONFIRMED", "RECEIVED", "ENTERED"):
                     clauses.append("DATE(COALESCE(Updated_At, Created_At)) = %s")
                 else:
                     clauses.append("DATE(Created_At) = %s")

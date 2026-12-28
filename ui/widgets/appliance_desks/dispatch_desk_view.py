@@ -1132,7 +1132,7 @@ class DispatchDeskWidget(QWidget):
                 self._table_be_slips = list_slips(
                     limit=50,
                     only_pending=(status_sel == "PENDING"),
-                    status_filter=("CONFIRMED" if status_sel == "COMPLETED" else None),
+                    status_filter=("ARRIVED" if status_sel == "COMPLETED" else None),
                     db=db_obj,
                 )
         except Exception:
@@ -1156,7 +1156,7 @@ class DispatchDeskWidget(QWidget):
             way_t = str(slip.get("Driver_OnWay_At") or "")[11:16]
 
             be_status = str(slip.get("Status") or "PENDING").upper()
-            if be_status == "CONFIRMED":
+            if be_status in ("ARRIVED", "CONFIRMED"):
                 done_t = str(slip.get("Updated_At") or slip.get("Created_At") or "")[11:16]
                 bl_ref_s = str(slip.get("Warehouse_BL_Ref") or "").strip()
                 row_bg_hex, row_border_hex = "#86EFAC", "#059669"
@@ -1221,7 +1221,7 @@ class DispatchDeskWidget(QWidget):
             al = QHBoxLayout(aw)
             al.setContentsMargins(8, 4, 8, 4)
             al.setSpacing(6)
-            if be_status == "CONFIRMED":
+            if be_status in ("ARRIVED", "CONFIRMED"):
                 btn_in = QPushButton("👁️ تم الدخول (مقفل)")
                 btn_in.setStyleSheet(
                     "QPushButton { background:#FFFFFF; color:#065F46; border:1.5px solid #059669; "
