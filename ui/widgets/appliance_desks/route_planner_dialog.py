@@ -517,7 +517,7 @@ class RoutePlannerDialog(QDialog):
         card = QFrame()
         card.setObjectName("BeWallCard")
         card.setStyleSheet(
-            f"QFrame#BeWallCard {{ background:#FFFFFF; border:2.5px solid #475569; border-right:8px solid {br}; border-radius:14px; }}"
+            "QFrame#BeWallCard { background:#FFFFFF; border:3px solid #0F172A; border-radius:14px; }"
             "QLabel { border:none; background:transparent; }"
         )
         lay = QVBoxLayout(card)
@@ -625,7 +625,7 @@ class RoutePlannerDialog(QDialog):
         card = QFrame()
         card.setObjectName("RouteWallCard")
         card.setStyleSheet(
-            f"QFrame#RouteWallCard {{ background:#FFFFFF; border:2.5px solid #475569; border-right:8px solid {route['border']}; border-radius:14px; }}"
+            "QFrame#RouteWallCard { background:#FFFFFF; border:3px solid #0F172A; border-radius:14px; }"
             "QLabel { border:none; background:transparent; }"
         )
         lay = QVBoxLayout(card)
