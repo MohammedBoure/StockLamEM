@@ -120,7 +120,7 @@ class BondCancelUnifiedMixin:
                     SELECT Serial_ID, Serial_Number, Product_ID, Batch_ID
                     FROM Product_Serials
                     WHERE Original_Sales_Invoice_ID IN ({placeholders})
-                      AND Status = 'SOLD_DISPATCHED'
+                      AND Status = 'DISPATCHED'
                     FOR UPDATE
                     """,
                     tuple(inv_ids),

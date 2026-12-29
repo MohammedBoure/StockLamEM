@@ -140,7 +140,8 @@ def export_order_bon_to_pdf(
                     _cur_st.execute(
                         """
                         SELECT o.Status, o.Bond_Type, o.Total_Amount_TTC,
-                               inv.Amount_Paid, inv.Amount_Remaining_Credit
+                               (COALESCE(inv.Amount_Paid_Cash, 0) + COALESCE(inv.Amount_Paid_Card, 0) + COALESCE(inv.Amount_Paid_Wallet, 0)) AS Amount_Paid,
+                               inv.Amount_Remaining_Credit
                         FROM Sales_Orders_Theoretical o
                         LEFT JOIN Sales_Invoices inv ON inv.Order_ID = o.Order_ID
                         WHERE o.Order_ID = %s

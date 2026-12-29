@@ -486,7 +486,7 @@ class BondOrderDeskMixin:
                         FROM Product_Serials
                         WHERE Original_Sales_Invoice_ID = %s
                           AND Product_ID = %s
-                          AND Status = 'SOLD_DISPATCHED'
+                          AND Status = 'DISPATCHED'
                         ORDER BY Serial_ID DESC
                         LIMIT %s
                         FOR UPDATE

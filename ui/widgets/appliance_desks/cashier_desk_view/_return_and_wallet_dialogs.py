@@ -315,13 +315,23 @@ class BonRetourDialog(QDialog):
                 tr("desks.caisse.bon_retour.msg_missing_body"),
             )
             return
+        resolved_client_name = str(
+            (self._serial_detected or {}).get("client")
+            or self._order_data.get("Client_Name")
+            or ""
+        ).strip()
+        low_cname = resolved_client_name.lower()
+        if any(tok in low_cname for tok in ("comptoir", "passager", "زبون عابر")):
+            QMessageBox.warning(
+                self,
+                "Client Comptoir / زبون عابر",
+                "Impossible de créditer un avoir portefeuille pour un Client Comptoir.\n"
+                "لا يمكن إضافة رصيد في المحفظة لزبون عابر (Client Comptoir).",
+            )
+            return
         modal = AdminAuthModal(
             data_manager=self.data_manager,
-            client_name=str(
-                (self._serial_detected or {}).get("client")
-                or self._order_data.get("Client_Name")
-                or f"Client #{self.spn_client.value()}"
-            ),
+            client_name=resolved_client_name or f"Client #{self.spn_client.value()}",
             requested_amount=float(self.spn_val.value()),
             credit_limit=0.0,
             prior_debt=0.0,
@@ -353,7 +363,7 @@ class BonRetourDialog(QDialog):
                     received_by_user_id=uid,
                     return_reason=self.txt_reason.text().strip(),
                     returned_serials=[return_item],
-                    verify_dispatched_on_invoice=False,
+                    verify_dispatched_on_invoice=True,
                 )
             else:
                 self.result_data = {
