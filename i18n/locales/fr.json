@@ -6075,7 +6075,7 @@
         "btn_assign": "Valider & affecter chauffeur",
         "be_merged_chk": "📥 Enlèvement intégré à la tournée (retour) : {details}  •  💰 Économie transport : +{savings} DA (0 DA de surcoût)",
         "be_merged_banner": "📥 Enlèvement marchandise intégré (retour)   •   💰 Économie +{savings} DA",
-        "be_attach_chk": "📥 Joindre les bons d'enlèvement dépôt en attente ({count}) à cette tournée (l'urgent reste séparé par défaut)"
+        "be_attach_chk": "📥 Fusionner le retrait dépôt au retour pour chauffeur agréé ({count})"
       },
       "actions": {
         "warn_title": "Avertissement",
