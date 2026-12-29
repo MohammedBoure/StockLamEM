@@ -87,31 +87,70 @@ class CaisseCashVersementMixin:
 
             norm_method = self._normalize_bon_payment_method(payment_method, cursor)
             cursor.execute(
-                """
-                INSERT INTO Sales_Invoices (
-                    Invoice_No, Order_ID, Client_ID, Invoice_Date, Status,
-                    Total_Amount_HT, Total_TVA, Total_Amount_TTC,
-                    Created_By, Cash_Session_ID, Payment_Method,
-                    Bond_Settlement_Type, Amount_Paid_Cash, Amount_Paid_Card,
-                    Amount_Paid_Wallet, Amount_Remaining_Credit
-                ) VALUES (%s, %s, %s, CURDATE(), 'Paid', %s, %s, %s, %s, %s, %s, 'BON_C_CASH', %s, %s, %s, 0.00)
-                """,
-                (
-                    invoice_num,
-                    int(order_id),
-                    int(order["Client_ID"]),
-                    total_ht,
-                    total_tva,
-                    total_ttc,
-                    int(cashier_user_id),
-                    int(cash_session_id) if cash_session_id else None,
-                    norm_method,
-                    net_cash_retained,
-                    card_applied,
-                    wallet_applied,
-                ),
+                "SELECT Invoice_ID, Invoice_No FROM Sales_Invoices WHERE Order_ID = %s OR Invoice_No = %s ORDER BY Invoice_ID DESC LIMIT 1",
+                (int(order_id), invoice_num),
             )
-            invoice_id = cursor.lastrowid
+            _existing_inv = cursor.fetchone()
+            if _existing_inv:
+                invoice_id = int(_existing_inv["Invoice_ID"])
+                invoice_num = str(_existing_inv["Invoice_No"] or invoice_num)
+                cursor.execute(
+                    """
+                    UPDATE Sales_Invoices
+                    SET Client_ID = %s,
+                        Status = 'Paid',
+                        Total_Amount_HT = %s,
+                        Total_TVA = %s,
+                        Total_Amount_TTC = %s,
+                        Cash_Session_ID = COALESCE(%s, Cash_Session_ID),
+                        Payment_Method = %s,
+                        Bond_Settlement_Type = 'BON_C_CASH',
+                        Amount_Paid_Cash = %s,
+                        Amount_Paid_Card = %s,
+                        Amount_Paid_Wallet = %s,
+                        Amount_Remaining_Credit = 0.00
+                    WHERE Invoice_ID = %s
+                    """,
+                    (
+                        int(order["Client_ID"]),
+                        total_ht,
+                        total_tva,
+                        total_ttc,
+                        int(cash_session_id) if cash_session_id else None,
+                        norm_method,
+                        net_cash_retained,
+                        card_applied,
+                        wallet_applied,
+                        invoice_id,
+                    ),
+                )
+            else:
+                cursor.execute(
+                    """
+                    INSERT INTO Sales_Invoices (
+                        Invoice_No, Order_ID, Client_ID, Invoice_Date, Status,
+                        Total_Amount_HT, Total_TVA, Total_Amount_TTC,
+                        Created_By, Cash_Session_ID, Payment_Method,
+                        Bond_Settlement_Type, Amount_Paid_Cash, Amount_Paid_Card,
+                        Amount_Paid_Wallet, Amount_Remaining_Credit
+                    ) VALUES (%s, %s, %s, CURDATE(), 'Paid', %s, %s, %s, %s, %s, %s, 'BON_C_CASH', %s, %s, %s, 0.00)
+                    """,
+                    (
+                        invoice_num,
+                        int(order_id),
+                        int(order["Client_ID"]),
+                        total_ht,
+                        total_tva,
+                        total_ttc,
+                        int(cashier_user_id),
+                        int(cash_session_id) if cash_session_id else None,
+                        norm_method,
+                        net_cash_retained,
+                        card_applied,
+                        wallet_applied,
+                    ),
+                )
+                invoice_id = cursor.lastrowid
 
             # Debit client wallet if wallet balance was applied
             if wallet_applied > Decimal("0.00"):
@@ -245,33 +284,74 @@ class CaisseCashVersementMixin:
             paid_cash_col = net_cash_retained if norm_method == "Cash" else Decimal("0.00")
             paid_card_col = net_cash_retained if norm_method != "Cash" else Decimal("0.00")
             cursor.execute(
-                """
-                INSERT INTO Sales_Invoices (
-                    Invoice_No, Order_ID, Client_ID, Invoice_Date, Status,
-                    Total_Amount_HT, Total_TVA, Total_Amount_TTC,
-                    Created_By, Cash_Session_ID, Payment_Method,
-                    Bond_Settlement_Type, Amount_Paid_Cash, Amount_Paid_Card,
-                    Amount_Paid_Wallet, Amount_Remaining_Credit
-                ) VALUES (%s, %s, %s, CURDATE(), %s, %s, %s, %s, %s, %s, %s, 'BON_VERSEMENT', %s, %s, %s, %s)
-                """,
-                (
-                    invoice_num,
-                    int(order_id),
-                    int(order["Client_ID"]),
-                    inv_status,
-                    total_ht,
-                    total_tva,
-                    total_ttc,
-                    int(cashier_user_id),
-                    int(cash_session_id) if cash_session_id else None,
-                    norm_method,
-                    paid_cash_col,
-                    paid_card_col,
-                    wallet_dec,
-                    remaining_credit,
-                ),
+                "SELECT Invoice_ID, Invoice_No FROM Sales_Invoices WHERE Order_ID = %s OR Invoice_No = %s ORDER BY Invoice_ID DESC LIMIT 1",
+                (int(order_id), invoice_num),
             )
-            invoice_id = cursor.lastrowid
+            _existing_vrs = cursor.fetchone()
+            if _existing_vrs:
+                invoice_id = int(_existing_vrs["Invoice_ID"])
+                invoice_num = str(_existing_vrs["Invoice_No"] or invoice_num)
+                cursor.execute(
+                    """
+                    UPDATE Sales_Invoices
+                    SET Client_ID = %s,
+                        Status = %s,
+                        Total_Amount_HT = %s,
+                        Total_TVA = %s,
+                        Total_Amount_TTC = %s,
+                        Cash_Session_ID = COALESCE(%s, Cash_Session_ID),
+                        Payment_Method = %s,
+                        Bond_Settlement_Type = 'BON_VERSEMENT',
+                        Amount_Paid_Cash = %s,
+                        Amount_Paid_Card = %s,
+                        Amount_Paid_Wallet = %s,
+                        Amount_Remaining_Credit = %s
+                    WHERE Invoice_ID = %s
+                    """,
+                    (
+                        int(order["Client_ID"]),
+                        inv_status,
+                        total_ht,
+                        total_tva,
+                        total_ttc,
+                        int(cash_session_id) if cash_session_id else None,
+                        norm_method,
+                        paid_cash_col,
+                        paid_card_col,
+                        wallet_dec,
+                        remaining_credit,
+                        invoice_id,
+                    ),
+                )
+            else:
+                cursor.execute(
+                    """
+                    INSERT INTO Sales_Invoices (
+                        Invoice_No, Order_ID, Client_ID, Invoice_Date, Status,
+                        Total_Amount_HT, Total_TVA, Total_Amount_TTC,
+                        Created_By, Cash_Session_ID, Payment_Method,
+                        Bond_Settlement_Type, Amount_Paid_Cash, Amount_Paid_Card,
+                        Amount_Paid_Wallet, Amount_Remaining_Credit
+                    ) VALUES (%s, %s, %s, CURDATE(), %s, %s, %s, %s, %s, %s, %s, 'BON_VERSEMENT', %s, %s, %s, %s)
+                    """,
+                    (
+                        invoice_num,
+                        int(order_id),
+                        int(order["Client_ID"]),
+                        inv_status,
+                        total_ht,
+                        total_tva,
+                        total_ttc,
+                        int(cashier_user_id),
+                        int(cash_session_id) if cash_session_id else None,
+                        norm_method,
+                        paid_cash_col,
+                        paid_card_col,
+                        wallet_dec,
+                        remaining_credit,
+                    ),
+                )
+                invoice_id = cursor.lastrowid
 
             if wallet_dec > Decimal("0.00"):
                 self._debit_client_wallet_locked(
