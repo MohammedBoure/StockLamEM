@@ -238,7 +238,12 @@ def check_free_disk_space(target_dir: str | Path, required_bytes: int) -> Tuple[
 
 def _is_allowed_archive_member(member_name: str, exe_filename: str) -> bool:
     """Strict allowlist: ONLY `<exe_filename>` and `_internal/...` are permitted."""
-    norm = member_name.replace("\\", "/").lstrip("./")
+    raw_norm = member_name.replace("\\", "/")
+    if raw_norm.startswith("/") or ".." in raw_norm.split("/"):
+        return False
+    norm = raw_norm
+    while norm.startswith("./"):
+        norm = norm[2:]
     if not norm or norm.endswith("/"):
         return False
     parts = norm.split("/")
@@ -273,10 +278,17 @@ def extract_zip_safely(
             name = info.filename
             if info.is_dir():
                 continue
-            norm = name.replace("\\", "/").lstrip("./")
-            # Reject suspicious path traversal explicitly
-            if ".." in norm.split("/") or norm.startswith("/") or (len(norm) > 1 and norm[1] == ":"):
+            raw_norm = name.replace("\\", "/")
+            # Reject suspicious path traversal explicitly before stripping leading "./"
+            if (
+                ".." in raw_norm.split("/")
+                or raw_norm.startswith("/")
+                or (len(raw_norm) > 1 and raw_norm[1] == ":")
+            ):
                 raise ValueError(f"Unsafe archive entry rejected (Zip-Slip): {name}")
+            norm = raw_norm
+            while norm.startswith("./"):
+                norm = norm[2:]
             if not _is_allowed_archive_member(norm, exe_filename):
                 # Reject unexpected root files (e.g., .env, config.json, scripts)
                 raise ValueError(f"Disallowed file inside update archive: {name}")

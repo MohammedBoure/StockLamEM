@@ -561,7 +561,7 @@ class ClientUpdateController(QObject):
         failed_flag = get_failed_flag_path()
         if failed_flag.is_file():
             try:
-                raw = failed_flag.read_text(encoding="utf-8", errors="replace").strip()
+                raw = failed_flag.read_text(encoding="utf-8-sig", errors="replace").strip()
                 failed_flag.unlink(missing_ok=True)
                 if raw:
                     report_status_to_server(
