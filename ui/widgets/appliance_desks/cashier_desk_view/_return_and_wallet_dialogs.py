@@ -147,10 +147,14 @@ class BonRetourDialog(QDialog):
             self.cbo_bon_product.setFixedHeight(34)
             self.cbo_bon_product.setMinimumWidth(260)
             for line in self._bon_lines:
-                p_name = str(line.get("name") or line.get("Product_Name") or f"Produit #{line.get('product_id', '')}")
+                p_id = int(line.get("product_id") or line.get("Product_ID") or 0)
+                p_name = str(line.get("name") or line.get("Product_Name") or f"Produit #{p_id}")
                 p_qty = int(line.get("quantity") or line.get("Quantity_Ordered") or 1)
                 p_price = float(line.get("unit_price_ttc") or line.get("Unit_Price_TTC") or 0.0)
-                self.cbo_bon_product.addItem(f"{p_name}  ({p_qty}x — {format_money(p_price)})", p_price)
+                self.cbo_bon_product.addItem(
+                    f"{p_name}  ({p_qty}x — {format_money(p_price)})",
+                    {"product_id": p_id, "price": p_price, "qty": p_qty, "name": p_name},
+                )
             self.cbo_bon_product.currentIndexChanged.connect(self._on_bon_product_selected)
             form.addRow(self.lbl_bon_product, self.cbo_bon_product)
 
@@ -230,14 +234,24 @@ class BonRetourDialog(QDialog):
         self.lbl_client_id.setText(tr("desks.caisse.bon_retour.lbl_client_id"))
         if hasattr(self, "lbl_bon_product"):
             self.lbl_bon_product.setText("المنتج من الوصل :" if is_rtl() else "Article du bon :")
-        self.lbl_serial.setText(tr("desks.caisse.bon_retour.lbl_serial"))
-        self.txt_serial.setPlaceholderText(tr("desks.caisse.bon_retour.serial_placeholder"))
+        self.lbl_serial.setText(
+            "الرقم التسلسلي (اختياري) :" if is_rtl() else "N° Série (optionnel) :"
+        )
+        self.txt_serial.setPlaceholderText(
+            "اختياري — اتركه فارغًا إن لم يوجد رقم تسلسلي"
+            if is_rtl()
+            else "Optionnel — laissez vide si pas de N° série"
+        )
         if self._serial_detected:
             self.lbl_serial_info.setText(
                 tr("desks.caisse.bon_retour.serial_info_detected", **self._serial_detected)
             )
         else:
-            self.lbl_serial_info.setText(tr("desks.caisse.bon_retour.serial_info_default"))
+            self.lbl_serial_info.setText(
+                "يمكنك الإرجاع بالمنتج فقط دون إدخال الرقم التسلسلي."
+                if is_rtl()
+                else "Vous pouvez retourner l'article sans saisir de numéro de série."
+            )
         self.lbl_condition.setText(tr("desks.caisse.bon_retour.lbl_condition"))
         self.cbo_condition.setItemText(0, tr("desks.caisse.bon_retour.cond_like_new"))
         self.cbo_condition.setItemText(1, tr("desks.caisse.bon_retour.cond_defective"))
@@ -251,9 +265,9 @@ class BonRetourDialog(QDialog):
     def _on_bon_product_selected(self, index: int) -> None:
         if self.cbo_bon_product is None or index < 0:
             return
-        price = self.cbo_bon_product.itemData(index)
+        data = self.cbo_bon_product.itemData(index)
         try:
-            p_val = float(price or 0.0)
+            p_val = float(data.get("price") if isinstance(data, dict) else (data or 0.0))
             if p_val > 0:
                 self.spn_val.setValue(p_val)
         except (TypeError, ValueError):
@@ -289,7 +303,12 @@ class BonRetourDialog(QDialog):
 
     def _process_return(self) -> None:
         sn = self.txt_serial.text().strip()
-        if not sn:
+        selected_product_id = 0
+        if self.cbo_bon_product is not None and self.cbo_bon_product.currentIndex() >= 0:
+            pdata = self.cbo_bon_product.currentData()
+            if isinstance(pdata, dict):
+                selected_product_id = int(pdata.get("product_id") or 0)
+        if not sn and selected_product_id <= 0:
             QMessageBox.warning(
                 self,
                 tr("desks.caisse.bon_retour.msg_missing_title"),
@@ -298,7 +317,11 @@ class BonRetourDialog(QDialog):
             return
         modal = AdminAuthModal(
             data_manager=self.data_manager,
-            client_name=str((self._serial_detected or {}).get("client") or f"Client #{self.spn_client.value()}"),
+            client_name=str(
+                (self._serial_detected or {}).get("client")
+                or self._order_data.get("Client_Name")
+                or f"Client #{self.spn_client.value()}"
+            ),
             requested_amount=float(self.spn_val.value()),
             credit_limit=0.0,
             prior_debt=0.0,
@@ -315,16 +338,21 @@ class BonRetourDialog(QDialog):
         try:
             if self.data_manager and hasattr(self.data_manager, "bonds"):
                 uid = authorized_uid or int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+                return_item: Dict[str, Any] = {
+                    "inspection_condition": self.cbo_condition.currentData(),
+                    "unit_credit_value": Decimal(str(self.spn_val.value())),
+                }
+                if sn:
+                    return_item["serial_number"] = sn
+                else:
+                    return_item["product_id"] = selected_product_id
+                    return_item["quantity"] = 1
                 self.result_data = self.data_manager.bonds.process_bon_retour(
                     original_invoice_id=self.spn_inv.value(),
                     client_id=self.spn_client.value(),
                     received_by_user_id=uid,
                     return_reason=self.txt_reason.text().strip(),
-                    returned_serials=[{
-                        "serial_number": sn,
-                        "inspection_condition": self.cbo_condition.currentData(),
-                        "unit_credit_value": Decimal(str(self.spn_val.value())),
-                    }],
+                    returned_serials=[return_item],
                     verify_dispatched_on_invoice=False,
                 )
             else:

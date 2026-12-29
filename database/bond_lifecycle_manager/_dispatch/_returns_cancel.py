@@ -294,9 +294,97 @@ class DispatchReturnsCancelMixin:
             return_bond_id = cursor.lastrowid
 
             for item in returned_serials:
-                sn_clean = SerialTrackingManager.sanitize_serial_number(item["serial_number"])
+                raw_sn = str(item.get("serial_number") or "").strip()
                 condition = item.get("inspection_condition", "LIKE_NEW_RESTOCK")
                 unit_val = Decimal(str(item["unit_credit_value"])).quantize(Decimal("0.01"))
+                qty = max(1, int(item.get("quantity") or 1))
+
+                if not raw_sn:
+                    # Product-based return without serial number (for non-serialized / unreadable items)
+                    ret_prod_id = int(item.get("product_id") or 0)
+                    if ret_prod_id <= 0:
+                        raise ValueError("Bon de Retour sans N° série requiert un produit valide.")
+                    cursor.execute(
+                        "SELECT Batch_ID FROM Inventory_Batches WHERE Product_ID = %s ORDER BY Batch_ID DESC LIMIT 1",
+                        (ret_prod_id,),
+                    )
+                    b_row = cursor.fetchone()
+                    target_batch_id = int(b_row["Batch_ID"]) if b_row else None
+                    if condition in ("LIKE_NEW_RESTOCK", "MINOR_BLEMISH_RESTOCK") and target_batch_id:
+                        cursor.execute(
+                            """
+                            UPDATE Inventory_Batches
+                            SET Quantity_Current = Quantity_Current + %s
+                            WHERE Batch_ID = %s
+                            """,
+                            (qty, target_batch_id),
+                        )
+                        try:
+                            cursor.execute(
+                                "SELECT SUM(Quantity_Current) AS Total_Stock FROM Inventory_Batches WHERE Product_ID = %s",
+                                (ret_prod_id,),
+                            )
+                            stk_row = cursor.fetchone()
+                            stk_after = (
+                                (stk_row.get("Total_Stock") if isinstance(stk_row, dict) else stk_row[0])
+                                if stk_row
+                                else 0
+                            )
+                            cursor.execute(
+                                """
+                                INSERT INTO Stock_Movement_Log (
+                                    Product_ID, Batch_ID, Movement_Type, Qty_Change, Unit_Used,
+                                    Notes, User_ID, Transaction_Date, Stock_After
+                                ) VALUES (%s, %s, %s, %s, %s, %s, %s, NOW(), %s)
+                                """,
+                                (
+                                    ret_prod_id,
+                                    target_batch_id,
+                                    'Sale_Return',
+                                    qty,
+                                    'Pièce',
+                                    f"Bon de Retour {ret_num} (sans N° série)",
+                                    int(received_by_user_id),
+                                    stk_after,
+                                ),
+                            )
+                        except Exception as log_err:
+                            logger.warning(f"Could not record Stock_Movement_Log for non-serial return: {log_err}")
+                    elif target_batch_id:
+                        try:
+                            cursor.execute(
+                                "SELECT SUM(Quantity_Current) AS Total_Stock FROM Inventory_Batches WHERE Product_ID = %s",
+                                (ret_prod_id,),
+                            )
+                            stk_row = cursor.fetchone()
+                            stk_after = (
+                                (stk_row.get("Total_Stock") if isinstance(stk_row, dict) else stk_row[0])
+                                if stk_row
+                                else 0
+                            )
+                            cursor.execute(
+                                """
+                                INSERT INTO Stock_Movement_Log (
+                                    Product_ID, Batch_ID, Movement_Type, Qty_Change, Unit_Used,
+                                    Notes, User_ID, Transaction_Date, Stock_After
+                                ) VALUES (%s, %s, %s, %s, %s, %s, %s, NOW(), %s)
+                                """,
+                                (
+                                    ret_prod_id,
+                                    target_batch_id,
+                                    'Waste',
+                                    0,
+                                    'Pièce',
+                                    f"Bon de Retour {ret_num} - {condition} (sans N° série)",
+                                    int(received_by_user_id),
+                                    stk_after,
+                                ),
+                            )
+                        except Exception as log_err:
+                            logger.warning(f"Could not record Waste Stock_Movement_Log for non-serial return: {log_err}")
+                    continue
+
+                sn_clean = SerialTrackingManager.sanitize_serial_number(raw_sn)
 
                 cursor.execute(
                     """
