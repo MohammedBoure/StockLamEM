@@ -178,6 +178,7 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
                 "amazit", "أمازيت", "azroud", "أزرود", "ben amarouche", "بن عمروش",
                 "berkas", "بركاس", "bouasfour", "بوعصفور", "boudekak", "بودكاك",
                 "boumlih", "بومليح", "bounaim", "بونعيم", "boutaleb", "بوطالب",
+                "es sebt", "السبت",
                 "hidous", "حيدوس", "k'siba", "ksiba", "القصيبة", "قصيبة",
                 "larbâa", "larbaa", "الأربعاء", "ouled saïd", "ouled said", "أولاد سعيد",
                 "ouled zekri", "أولاد زكري", "timelouka", "تيملوكة",

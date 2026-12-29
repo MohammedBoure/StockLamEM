@@ -145,6 +145,7 @@ JIJEL_COMMUNES_MAP: Dict[str, List[str]] = {
         "Boumlih (بومليح)",
         "Bounaim (بونعيم)",
         "Boutaleb (بوطالب)",
+        "Es Sebt (السبت)",
         "Hidous (حيدوس)",
         "Jnah (الجناح)",
         "K'Siba (القصيبة)",
