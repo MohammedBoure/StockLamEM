@@ -320,7 +320,7 @@ NEIGHBORHOOD_DOOR_RULES: List[Tuple[float, float, List[str]]] = [
 # Anchored on: Centre Ville = 400 DA | Dekkara = 700 DA | Bazoul = 700 DA.
 # Format: (tariff_da, keywords[])
 TAHER_OUTSKIRTS_RULES: List[Tuple[int, List[str]]] = [
-    (500, ["tassift", "تاسيفت"]),
+    (500, ["tassift", "تاسيفت", "tleta", "الثلاثة"]),
     (600, [
         "beni metrane", "بني متران",
         "port djen djen", "djen djen", "جن جن",
@@ -333,7 +333,6 @@ TAHER_OUTSKIRTS_RULES: List[Tuple[int, List[str]]] = [
     (700, [
         "bazoul", "بازول",
         "dekkara", "dekara", "دكارة", "الدكارة",
-        "tleta", "الثلاثة",
         "dar el oued", "دار الواد",
         "merdj el bir", "مرج البير",
     ]),
