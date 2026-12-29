@@ -290,7 +290,8 @@ NEIGHBORHOOD_DOOR_RULES: List[Tuple[float, float, List[str]]] = [
     (4.5, 1.2, ["bazoul", "بازول"]),
     (4.5, 1.35, ["demina", "الدمينة", "el kedia", "الكدية"]),
     (5.0, 1.0, ["aéroport", "aeroport", "ferhat abbas", "المطار"]),
-    (5.0, 1.55, ["bouachir", "بوعشير", "thar ouassaf", "ظهر وصاف", "bouazzem", "بوعزام", "merdj el bir", "مرج البير", "oum djelal", "أم جلال"]),
+    (8.0, 1.8, ["bouachir", "بوعشير"]),
+    (5.0, 1.55, ["thar ouassaf", "ظهر وصاف", "bouazzem", "بوعزام", "merdj el bir", "مرج البير", "oum djelal", "أم جلال"]),
     # --- El Aouana (العوانة) ---
     (38.0, 1.35, ["aftis", "أفتيس"]),
     (30.0, 1.0, ["kissir", "كيسير", "واد كيسير"]),
