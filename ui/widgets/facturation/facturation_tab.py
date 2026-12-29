@@ -264,6 +264,27 @@ class FacturationTab(QWidget):
         mgr = getattr(self.data_manager, "commercial_docs", None)
         if not mgr:
             return
+        # Double-conversion guard: warn if a target document from this source already exists
+        try:
+            existing_convs = [
+                d for d in mgr.list_documents(doc_type=target_type)
+                if int(d.get("Source_Doc_ID") or 0) == int(sel["Doc_ID"])
+            ]
+            if existing_convs:
+                nums = ", ".join(str(d.get("Doc_Number") or "") for d in existing_convs)
+                ans_dup = QMessageBox.warning(
+                    self,
+                    "Document déjà converti / تم التحويل مسبقًا",
+                    f"Ce document a déjà été converti en : {nums}\n"
+                    f"Voulez-vous créer une autre copie ?\n"
+                    f"تم تحويل هذه الوثيقة مسبقًا إلى ({nums}). هل تريد إنشاء نسخة أخرى؟",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if ans_dup != QMessageBox.Yes:
+                    return
+        except Exception:
+            pass
         deduct = False
         if not sel.get("Stock_Deducted") and target_type in ("FACTURE", "BL"):
             ans = QMessageBox.question(

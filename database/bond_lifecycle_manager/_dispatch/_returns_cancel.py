@@ -255,6 +255,16 @@ class DispatchReturnsCancelMixin:
         try:
             self._safe_start_transaction(conn)
 
+            # Block virtual wallet credit for walk-in / Client Comptoir
+            cursor.execute("SELECT Client_Name FROM Clients WHERE Client_ID = %s LIMIT 1", (int(client_id),))
+            cl_row = cursor.fetchone()
+            cl_name_low = str((cl_row or {}).get("Client_Name") or "").strip().lower()
+            if any(tok in cl_name_low for tok in ("comptoir", "passager", "زبون عابر")):
+                raise ValueError(
+                    "Impossible de créditer un avoir portefeuille pour un Client Comptoir. "
+                    "لا يمكن إضافة رصيد في المحفظة لزبون عابر (Client Comptoir)."
+                )
+
             total_return_val = sum(
                 Decimal(str(item["unit_credit_value"])).quantize(Decimal("0.01"))
                 for item in returned_serials

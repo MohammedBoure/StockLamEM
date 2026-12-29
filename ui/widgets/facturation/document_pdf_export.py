@@ -31,6 +31,54 @@ def _esc(val: Any) -> str:
     return html.escape(str(val or ""))
 
 
+def _int_to_fr(n: int) -> str:
+    """Minimal, accurate French integer-to-words converter for Algerian Dinar invoices."""
+    units = [
+        "zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf",
+        "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize",
+    ]
+    tens = ["", "dix", "vingt", "trente", "quarante", "cinquante", "soixante", "soixante", "quatre-vingt", "quatre-vingt"]
+    if n < 17:
+        return units[n]
+    if n < 20:
+        return f"dix-{units[n - 10]}"
+    if n < 70:
+        q, r = divmod(n, 10)
+        if r == 0:
+            return tens[q]
+        return f"{tens[q]} et un" if r == 1 else f"{tens[q]}-{units[r]}"
+    if n < 80:
+        r = n - 60
+        return f"soixante et onze" if r == 11 else f"soixante-{_int_to_fr(r)}"
+    if n < 100:
+        r = n - 80
+        return "quatre-vingts" if r == 0 else f"quatre-vingt-{_int_to_fr(r)}"
+    if n < 1000:
+        q, r = divmod(n, 100)
+        head = "cent" if q == 1 else f"{units[q]} cent{'s' if r == 0 else ''}"
+        return head if r == 0 else f"{head} {_int_to_fr(r)}"
+    if n < 1_000_000:
+        q, r = divmod(n, 1000)
+        head = "mille" if q == 1 else f"{_int_to_fr(q)} mille"
+        return head if r == 0 else f"{head} {_int_to_fr(r)}"
+    q, r = divmod(n, 1_000_000)
+    head = "un million" if q == 1 else f"{_int_to_fr(q)} millions"
+    return head if r == 0 else f"{head} {_int_to_fr(r)}"
+
+
+def amount_to_french_words(amount: Any) -> str:
+    try:
+        val = max(0.0, float(amount or 0))
+    except (TypeError, ValueError):
+        val = 0.0
+    dinars = int(val)
+    centimes = int(round((val - dinars) * 100))
+    text = f"{_int_to_fr(dinars).capitalize()} dinar{'s' if dinars > 1 else ''} algérien{'s' if dinars > 1 else ''}"
+    if centimes > 0:
+        text += f" et {_int_to_fr(centimes)} centime{'s' if centimes > 1 else ''}"
+    return text + "."
+
+
 def _load_company_info(data_manager) -> Dict[str, str]:
     info = {
         "name": "StockLam",
@@ -246,6 +294,11 @@ def build_document_html(doc: Dict[str, Any], company: Dict[str, str]) -> str:
                 </td>
             </tr>
         </table>
+
+        <div style="margin-top:12px; padding:8px 12px; background:#F8FAFC; border-left:3px solid #0F766E; font-size:9.5pt; color:#0F172A;">
+            <b>Arrêté le présent document à la somme de / حُدّد المبلغ بـ :</b><br>
+            <i>{_esc(amount_to_french_words(doc.get('Total_TTC')))}</i>
+        </div>
 
         <table style="margin-top:36px;">
             <tr>
