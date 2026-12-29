@@ -90,11 +90,13 @@ class StartupUpdateDialog(QDialog):
         lay.addWidget(self.lbl_title)
 
         ver_lbl = QLabel(
-            f"<bdi dir='ltr'><b>{ver_old}  →  {ver_new}</b></bdi>   •   <bdi dir='ltr'>{size_mb:.1f} MB</bdi>"
+            f"\u2066{ver_old}  →  {ver_new}\u2069   •   \u2066{size_mb:.1f} MB\u2069"
         )
+        ver_lbl.setTextFormat(Qt.PlainText)
+        ver_lbl.setAlignment(Qt.AlignCenter)
         ver_lbl.setStyleSheet(
             "background:#F0FDFA; color:#115E59; border:1px solid #99F6E4; "
-            "border-radius:7px; padding:5px 10px; font-size:12.5px;"
+            "border-radius:7px; padding:5px 10px; font-size:12.5px; font-weight:800;"
         )
         lay.addWidget(ver_lbl)
 
