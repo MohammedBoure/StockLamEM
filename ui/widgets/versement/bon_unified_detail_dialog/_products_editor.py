@@ -283,8 +283,6 @@ class _UnifiedBonProductsEditorMixin:
         client_id = int(self.cmb_client.currentData() or self._order_full.get("Client_ID") or 1)
         is_deliv = self.chk_delivery.isChecked()
         bond_type = str(self._order_full.get("Bond_Type") or "BON_C")
-        if not is_deliv and bond_type == "BON_LIVRAISON":
-            bond_type = "BON_C"
 
         new_total_ttc = sum(
             float(ln.get("unit_price_ttc") or 0.0) * int(ln.get("quantity") or 0)
@@ -359,13 +357,39 @@ class _UnifiedBonProductsEditorMixin:
             for ln in self._bon_lines
         ]
         try:
-            # Logical auto-conversion: if a PC (BON_C) bon is edited upward so a balance remains due,
-            # it can no longer stay "Paiement Complet" (PC) -> auto-convert to PL (BON_LIVRAISON)!
+            # Exact business rules on unpaid vs paid balance (preserving Admin-authorized BON_CREDIT):
+            #   - Avec livraison   + Paiement non complet -> PL (BON_LIVRAISON)
+            #   - Sans livraison   + Paiement non complet -> Versement (BON_VERSEMENT)
+            #   - Paiement complet                        -> PC / PC+L (BON_C)
             _new_rem_due = round(new_total_ttc - self._total_paid, 2)
             _auto_pc_to_pl = False
-            if bond_type == "BON_C" and _new_rem_due > 0.01:
-                bond_type = "BON_LIVRAISON"
-                _auto_pc_to_pl = True
+            if bond_type != "BON_CREDIT":
+                if _new_rem_due > 0.01:
+                    if is_deliv:
+                        if bond_type != "BON_LIVRAISON":
+                            _auto_pc_to_pl = (bond_type == "BON_C")
+                        bond_type = "BON_LIVRAISON"
+                    else:
+                        bond_type = "BON_VERSEMENT"
+                        _cli_nm = next(
+                            (
+                                str(cl.get("Client_Name") or "")
+                                for cl in self._clients_list
+                                if int(cl.get("Client_ID") or 0) == client_id
+                            ),
+                            str(self._order_full.get("Client_Name") or ""),
+                        ).strip().lower()
+                        if any(tok in _cli_nm for tok in ("comptoir", "passager", "عابر")):
+                            QMessageBox.warning(
+                                self,
+                                "زبون مسجّل إجباري" if is_rtl() else "Client identifié obligatoire",
+                                "لا يمكن تحويل بون «الزبون العابر» (Client Comptoir) إلى Versement!\nيرجى اختيار زبون مسجّل أو تفعيل التوصيل (PL) أو الدفع الكامل (PC)."
+                                if is_rtl()
+                                else "Impossible de passer un bon Client Comptoir en Versement !\nVeuillez sélectionner un client identifié, activer la livraison (PL), ou encaisser la totalité (PC).",
+                            )
+                            return
+                else:
+                    bond_type = "BON_C"
 
             _sched_type = str(self.cmb_sched_type.currentData() or "ON_CALL") if is_deliv else None
             _sched_at = (
