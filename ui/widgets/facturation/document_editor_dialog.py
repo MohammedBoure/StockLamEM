@@ -1,15 +1,14 @@
 # -*- coding: utf-8 -*-
-"""Clean modal editor for Facture Proforma, Facture Réelle, BL, and BC."""
+"""Clean modal editor for Facture Proforma, Facture Réelle, BL, and BC (live FR/AR)."""
 
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDateEdit, QDialog, QDoubleSpinBox, QFormLayout,
-    QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QTextEdit,
-    QVBoxLayout,
+    QCheckBox, QComboBox, QDateEdit, QDialog, QFormLayout, QFrame,
+    QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
+    QPushButton, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout,
 )
 
 from database.commercial_document_manager import (
@@ -17,6 +16,18 @@ from database.commercial_document_manager import (
     DEFAULT_TVA_RATE,
     compute_document_totals,
 )
+from i18n import get_translator, is_rtl
+
+
+def _L(fr: str, ar: str) -> str:
+    return ar if is_rtl() else fr
+
+
+def _doc_label(code: str) -> str:
+    entry = DOC_TYPES.get(str(code).upper())
+    if not entry:
+        return str(code)
+    return entry[2] if is_rtl() else entry[1]
 
 
 def _fmt(val: Any) -> str:
@@ -48,11 +59,6 @@ class DocumentEditorDialog(QDialog):
         self._catalog: List[Dict[str, Any]] = []
         self._line_product_ids: List[Optional[int]] = []
 
-        self.setWindowTitle(
-            f"Modifier {existing_doc['Doc_Number']} / تعديل الوثيقة"
-            if existing_doc
-            else "Nouveau Document / وثيقة جديدة"
-        )
         self.resize(980, 700)
         self.setMinimumSize(760, 560)
         self.setStyleSheet(
@@ -64,7 +70,7 @@ class DocumentEditorDialog(QDialog):
                 border-radius: 8px;
             }
             QLabel { border: none; background: transparent; color: #1E293B; }
-            QLineEdit, QComboBox, QDateEdit, QDoubleSpinBox, QTextEdit {
+            QLineEdit, QComboBox, QDateEdit, QTextEdit {
                 background: #FFFFFF;
                 border: 1px solid #CBD5E1;
                 border-radius: 5px;
@@ -80,6 +86,8 @@ class DocumentEditorDialog(QDialog):
         self._build_ui()
         if existing_doc:
             self._populate_existing(existing_doc)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self._sync_type_rules()
         self._recalc_totals()
 
@@ -107,55 +115,57 @@ class DocumentEditorDialog(QDialog):
         root.setContentsMargins(16, 14, 16, 14)
         root.setSpacing(10)
 
-        # --- Top card: Type, Date, Payment ---
         top_card = QFrame()
         top_card.setObjectName("Card")
         top_row = QHBoxLayout(top_card)
         top_row.setContentsMargins(12, 10, 12, 10)
         top_row.setSpacing(12)
 
-        top_row.addWidget(QLabel("<b>Type / النوع :</b>"))
+        self.lbl_type = QLabel()
+        top_row.addWidget(self.lbl_type)
         self.cbo_type = QComboBox()
         self.cbo_type.setFixedHeight(34)
-        self.cbo_type.setMinimumWidth(220)
-        for code, (_, fr, ar) in DOC_TYPES.items():
-            self.cbo_type.addItem(f"{fr}  —  {ar}", code)
+        self.cbo_type.setMinimumWidth(200)
+        for code in DOC_TYPES:
+            self.cbo_type.addItem("", code)
         idx = self.cbo_type.findData(self.initial_type)
         if idx >= 0:
             self.cbo_type.setCurrentIndex(idx)
         self.cbo_type.currentIndexChanged.connect(self._sync_type_rules)
         top_row.addWidget(self.cbo_type)
 
-        top_row.addWidget(QLabel("<b>Date / التاريخ :</b>"))
+        self.lbl_date = QLabel()
+        top_row.addWidget(self.lbl_date)
         self.dt_date = QDateEdit(QDate.currentDate())
         self.dt_date.setCalendarPopup(True)
         self.dt_date.setDisplayFormat("yyyy-MM-dd")
         self.dt_date.setFixedHeight(34)
         top_row.addWidget(self.dt_date)
 
-        top_row.addWidget(QLabel("<b>Paiement / الدفع :</b>"))
+        self.lbl_pay = QLabel()
+        top_row.addWidget(self.lbl_pay)
         self.cbo_payment = QComboBox()
         self.cbo_payment.setFixedHeight(34)
-        self.cbo_payment.addItem("Espèces / نقدًا", "ESPECES")
-        self.cbo_payment.addItem("Chèque / شيك", "CHEQUE")
-        self.cbo_payment.addItem("Virement / تحويل", "VIREMENT")
-        self.cbo_payment.addItem("À terme / لأجل", "TERME")
+        self.cbo_payment.addItem("", "ESPECES")
+        self.cbo_payment.addItem("", "CHEQUE")
+        self.cbo_payment.addItem("", "VIREMENT")
+        self.cbo_payment.addItem("", "TERME")
         top_row.addWidget(self.cbo_payment)
         top_row.addStretch()
         root.addWidget(top_card)
 
-        # --- Client card ---
         cli_card = QFrame()
         cli_card.setObjectName("Card")
         cli_grid = QGridLayout(cli_card)
         cli_grid.setContentsMargins(12, 10, 12, 10)
         cli_grid.setSpacing(8)
 
-        cli_grid.addWidget(QLabel("<b>Client enregistré / زبون مسجّل :</b>"), 0, 0)
+        self.lbl_cli_pick = QLabel()
+        cli_grid.addWidget(self.lbl_cli_pick, 0, 0)
         self.cbo_client = QComboBox()
         self.cbo_client.setEditable(True)
         self.cbo_client.setFixedHeight(32)
-        self.cbo_client.addItem("— Saisie libre / إدخال حر —", None)
+        self.cbo_client.addItem("", None)
         for c in self._clients:
             cid = c.get("Client_ID")
             cname = str(c.get("Client_Name") or "")
@@ -163,12 +173,12 @@ class DocumentEditorDialog(QDialog):
         self.cbo_client.currentIndexChanged.connect(self._on_client_picked)
         cli_grid.addWidget(self.cbo_client, 0, 1, 1, 3)
 
+        self.lbl_cli_name = QLabel()
+        self.lbl_cli_phone = QLabel()
+        self.lbl_cli_addr = QLabel()
         self.txt_client_name = QLineEdit()
-        self.txt_client_name.setPlaceholderText("Nom / Raison sociale / الاسم أو الشركة *")
         self.txt_client_phone = QLineEdit()
-        self.txt_client_phone.setPlaceholderText("Téléphone / الهاتف")
         self.txt_client_addr = QLineEdit()
-        self.txt_client_addr.setPlaceholderText("Adresse / العنوان")
         self.txt_rc = QLineEdit()
         self.txt_rc.setPlaceholderText("N° RC")
         self.txt_nif = QLineEdit()
@@ -176,13 +186,13 @@ class DocumentEditorDialog(QDialog):
         self.txt_nis = QLineEdit()
         self.txt_nis.setPlaceholderText("NIS")
         self.txt_ai = QLineEdit()
-        self.txt_ai.setPlaceholderText("Article d'imposition (AI)")
+        self.txt_ai.setPlaceholderText("AI")
 
-        cli_grid.addWidget(QLabel("Nom / الاسم * :"), 1, 0)
+        cli_grid.addWidget(self.lbl_cli_name, 1, 0)
         cli_grid.addWidget(self.txt_client_name, 1, 1)
-        cli_grid.addWidget(QLabel("Tél / الهاتف :"), 1, 2)
+        cli_grid.addWidget(self.lbl_cli_phone, 1, 2)
         cli_grid.addWidget(self.txt_client_phone, 1, 3)
-        cli_grid.addWidget(QLabel("Adresse / العنوان :"), 2, 0)
+        cli_grid.addWidget(self.lbl_cli_addr, 2, 0)
         cli_grid.addWidget(self.txt_client_addr, 2, 1, 1, 3)
         cli_grid.addWidget(self.txt_rc, 3, 0)
         cli_grid.addWidget(self.txt_nif, 3, 1)
@@ -190,7 +200,6 @@ class DocumentEditorDialog(QDialog):
         cli_grid.addWidget(self.txt_ai, 3, 3)
         root.addWidget(cli_card)
 
-        # --- Lines toolbar & table ---
         lines_card = QFrame()
         lines_card.setObjectName("Card")
         lines_layout = QVBoxLayout(lines_card)
@@ -201,39 +210,35 @@ class DocumentEditorDialog(QDialog):
         self.cbo_catalog = QComboBox()
         self.cbo_catalog.setEditable(True)
         self.cbo_catalog.setFixedHeight(32)
-        self.cbo_catalog.addItem("— Choisir un produit du catalogue —", None)
+        self.cbo_catalog.addItem("", None)
         for p in self._catalog:
             pname = str(p.get("Product_Name") or "")
-            pid = p.get("Product_ID")
             price = float(p.get("Selling_Price_TTC") or p.get("Unit_Price_TTC") or 0.0)
             self.cbo_catalog.addItem(f"{pname}  —  {_fmt(price)} DA", p)
         add_bar.addWidget(self.cbo_catalog, 1)
 
-        btn_add_cat = QPushButton("+ Ajouter produit / إضافة منتج")
-        btn_add_cat.setFixedHeight(32)
-        btn_add_cat.setCursor(Qt.PointingHandCursor)
-        btn_add_cat.setStyleSheet(
+        self.btn_add_cat = QPushButton()
+        self.btn_add_cat.setFixedHeight(32)
+        self.btn_add_cat.setCursor(Qt.PointingHandCursor)
+        self.btn_add_cat.setStyleSheet(
             "QPushButton { background:#0F766E; color:#FFF; font-weight:700; border-radius:5px; padding:0 12px; }"
             "QPushButton:hover { background:#0D9488; }"
         )
-        btn_add_cat.clicked.connect(self._add_catalog_line)
-        add_bar.addWidget(btn_add_cat)
+        self.btn_add_cat.clicked.connect(self._add_catalog_line)
+        add_bar.addWidget(self.btn_add_cat)
 
-        btn_add_free = QPushButton("+ Ligne libre / سطر حر")
-        btn_add_free.setFixedHeight(32)
-        btn_add_free.setCursor(Qt.PointingHandCursor)
-        btn_add_free.setStyleSheet(
+        self.btn_add_free = QPushButton()
+        self.btn_add_free.setFixedHeight(32)
+        self.btn_add_free.setCursor(Qt.PointingHandCursor)
+        self.btn_add_free.setStyleSheet(
             "QPushButton { background:#FFFFFF; color:#0F766E; border:1px solid #0F766E; font-weight:700; border-radius:5px; padding:0 12px; }"
             "QPushButton:hover { background:#F0FDFA; }"
         )
-        btn_add_free.clicked.connect(lambda: self._append_line("", "U", 1.0, 0.0, 0.0, None))
-        add_bar.addWidget(btn_add_free)
+        self.btn_add_free.clicked.connect(lambda: self._append_line("", "U", 1.0, 0.0, 0.0, None))
+        add_bar.addWidget(self.btn_add_free)
         lines_layout.addLayout(add_bar)
 
         self.tbl = QTableWidget(0, 7)
-        self.tbl.setHorizontalHeaderLabels([
-            "Désignation / البيان", "Unité", "Qté / الكمية", "P.U. HT", "Remise %", "Total HT", ""
-        ])
         hdr = self.tbl.horizontalHeader()
         hdr.setSectionResizeMode(0, QHeaderView.Stretch)
         hdr.setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -248,7 +253,6 @@ class DocumentEditorDialog(QDialog):
         lines_layout.addWidget(self.tbl, 1)
         root.addWidget(lines_card, 1)
 
-        # --- Bottom: Options + Notes + Totals ---
         bot_row = QHBoxLayout()
         bot_row.setSpacing(12)
 
@@ -264,12 +268,12 @@ class DocumentEditorDialog(QDialog):
         self.chk_tva.toggled.connect(self._recalc_totals)
         checks_row.addWidget(self.chk_tva)
 
-        self.chk_timbre = QCheckBox("Timbre Fiscal / طابع جبائي")
+        self.chk_timbre = QCheckBox()
         self.chk_timbre.setChecked(False)
         self.chk_timbre.toggled.connect(self._recalc_totals)
         checks_row.addWidget(self.chk_timbre)
 
-        self.chk_stock = QCheckBox("Déduire du stock / خصم من المخزون")
+        self.chk_stock = QCheckBox()
         self.chk_stock.setChecked(False)
         self.chk_stock.setStyleSheet("QCheckBox { color: #B45309; font-weight: 700; }")
         checks_row.addWidget(self.chk_stock)
@@ -277,56 +281,114 @@ class DocumentEditorDialog(QDialog):
         opt_layout.addLayout(checks_row)
 
         self.txt_notes = QTextEdit()
-        self.txt_notes.setPlaceholderText("Notes / ملاحظات إضافية على الوثيقة...")
         self.txt_notes.setFixedHeight(58)
         opt_layout.addWidget(self.txt_notes)
         bot_row.addWidget(opt_card, 3)
 
         tot_card = QFrame()
         tot_card.setObjectName("Card")
-        tot_form = QFormLayout(tot_card)
-        tot_form.setContentsMargins(14, 10, 14, 10)
-        tot_form.setSpacing(4)
+        self.tot_form = QFormLayout(tot_card)
+        self.tot_form.setContentsMargins(14, 10, 14, 10)
+        self.tot_form.setSpacing(4)
+        self.lbl_ht_key = QLabel()
+        self.lbl_tva_key = QLabel()
+        self.lbl_timbre_key = QLabel()
+        self.lbl_ttc_key = QLabel()
         self.lbl_ht = QLabel("0.00 DA")
         self.lbl_tva = QLabel("0.00 DA")
         self.lbl_timbre = QLabel("0.00 DA")
         self.lbl_ttc = QLabel("0.00 DA")
         self.lbl_ttc.setStyleSheet("font-size: 16px; font-weight: 900; color: #0F766E;")
-        tot_form.addRow("Total HT :", self.lbl_ht)
-        tot_form.addRow("TVA (19%) :", self.lbl_tva)
-        tot_form.addRow("Timbre Fiscal :", self.lbl_timbre)
-        tot_form.addRow("<b>Total TTC :</b>", self.lbl_ttc)
+        self.tot_form.addRow(self.lbl_ht_key, self.lbl_ht)
+        self.tot_form.addRow(self.lbl_tva_key, self.lbl_tva)
+        self.tot_form.addRow(self.lbl_timbre_key, self.lbl_timbre)
+        self.tot_form.addRow(self.lbl_ttc_key, self.lbl_ttc)
         bot_row.addWidget(tot_card, 2)
         root.addLayout(bot_row)
 
-        # --- Action buttons ---
         btns = QHBoxLayout()
         btns.addStretch()
-        btn_cancel = QPushButton("Annuler / إلغاء")
-        btn_cancel.setFixedHeight(38)
-        btn_cancel.clicked.connect(self.reject)
-        btns.addWidget(btn_cancel)
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setFixedHeight(38)
+        self.btn_cancel.clicked.connect(self.reject)
+        btns.addWidget(self.btn_cancel)
 
-        btn_save = QPushButton("Enregistrer / حفظ")
-        btn_save.setFixedHeight(38)
-        btn_save.setCursor(Qt.PointingHandCursor)
-        btn_save.setStyleSheet(
+        self.btn_save = QPushButton()
+        self.btn_save.setFixedHeight(38)
+        self.btn_save.setCursor(Qt.PointingHandCursor)
+        self.btn_save.setStyleSheet(
             "QPushButton { background:#0F766E; color:#FFF; font-weight:800; border-radius:6px; padding:0 18px; }"
             "QPushButton:hover { background:#0D9488; }"
         )
-        btn_save.clicked.connect(lambda: self._save(print_after=False))
-        btns.addWidget(btn_save)
+        self.btn_save.clicked.connect(lambda: self._save(print_after=False))
+        btns.addWidget(self.btn_save)
 
-        btn_save_pdf = QPushButton("Enregistrer & PDF / حفظ و PDF")
-        btn_save_pdf.setFixedHeight(38)
-        btn_save_pdf.setCursor(Qt.PointingHandCursor)
-        btn_save_pdf.setStyleSheet(
+        self.btn_save_pdf = QPushButton()
+        self.btn_save_pdf.setFixedHeight(38)
+        self.btn_save_pdf.setCursor(Qt.PointingHandCursor)
+        self.btn_save_pdf.setStyleSheet(
             "QPushButton { background:#1E293B; color:#FFF; font-weight:800; border-radius:6px; padding:0 18px; }"
             "QPushButton:hover { background:#334155; }"
         )
-        btn_save_pdf.clicked.connect(lambda: self._save(print_after=True))
-        btns.addWidget(btn_save_pdf)
+        self.btn_save_pdf.clicked.connect(lambda: self._save(print_after=True))
+        btns.addWidget(self.btn_save_pdf)
         root.addLayout(btns)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.RightToLeft if is_rtl() else Qt.LeftToRight)
+        if self.existing_doc:
+            self.setWindowTitle(
+                _L(f"Modifier {self.existing_doc['Doc_Number']}", f"تعديل الوثيقة {self.existing_doc['Doc_Number']}")
+            )
+        else:
+            self.setWindowTitle(_L("Nouveau Document", "وثيقة جديدة"))
+
+        self.lbl_type.setText(f"<b>{_L('Type :', 'النوع :')}</b>")
+        for i in range(self.cbo_type.count()):
+            code = str(self.cbo_type.itemData(i) or "")
+            self.cbo_type.setItemText(i, _doc_label(code))
+        self.lbl_date.setText(f"<b>{_L('Date :', 'التاريخ :')}</b>")
+        self.lbl_pay.setText(f"<b>{_L('Paiement :', 'الدفع :')}</b>")
+        pay_labels = {
+            "ESPECES": _L("Espèces", "نقدًا"),
+            "CHEQUE": _L("Chèque", "شيك"),
+            "VIREMENT": _L("Virement", "تحويل بنكي"),
+            "TERME": _L("À terme", "لأجل"),
+        }
+        for i in range(self.cbo_payment.count()):
+            pc = str(self.cbo_payment.itemData(i) or "")
+            self.cbo_payment.setItemText(i, pay_labels.get(pc, pc))
+
+        self.lbl_cli_pick.setText(f"<b>{_L('Client enregistré :', 'زبون مسجّل :')}</b>")
+        self.cbo_client.setItemText(0, _L("— Saisie libre —", "— إدخال حر —"))
+        self.lbl_cli_name.setText(_L("Nom * :", "الاسم * :"))
+        self.lbl_cli_phone.setText(_L("Téléphone :", "الهاتف :"))
+        self.lbl_cli_addr.setText(_L("Adresse :", "العنوان :"))
+        self.txt_client_name.setPlaceholderText(_L("Nom / Raison sociale *", "الاسم أو الشركة *"))
+        self.txt_client_phone.setPlaceholderText(_L("Téléphone", "رقم الهاتف"))
+        self.txt_client_addr.setPlaceholderText(_L("Adresse", "العنوان"))
+        self.cbo_catalog.setItemText(0, _L("— Choisir un produit du catalogue —", "— اختر منتجًا من الكتالوج —"))
+        self.btn_add_cat.setText(_L("+ Ajouter produit", "+ إضافة منتج"))
+        self.btn_add_free.setText(_L("+ Ligne libre", "+ سطر حر"))
+        self.tbl.setHorizontalHeaderLabels([
+            _L("Désignation", "البيان"),
+            _L("Unité", "الوحدة"),
+            _L("Qté", "الكمية"),
+            _L("P.U. HT", "سعر الوحدة HT"),
+            _L("Remise %", "الخصم %"),
+            _L("Total HT", "المجموع HT"),
+            "",
+        ])
+        self.chk_timbre.setText(_L("Timbre Fiscal", "طابع جبائي"))
+        self.chk_stock.setText(_L("Déduire du stock", "خصم من المخزون"))
+        self.txt_notes.setPlaceholderText(_L("Notes supplémentaires...", "ملاحظات إضافية..."))
+        self.lbl_ht_key.setText(_L("Total HT :", "المجموع HT :"))
+        self.lbl_tva_key.setText(_L("TVA (19%) :", "الرسم TVA (19%) :"))
+        self.lbl_timbre_key.setText(_L("Timbre Fiscal :", "الطابع الجبائي :"))
+        self.lbl_ttc_key.setText(f"<b>{_L('Total TTC :', 'المجموع TTC :')}</b>")
+        self.btn_cancel.setText(_L("Annuler", "إلغاء"))
+        self.btn_save.setText(_L("Enregistrer", "حفظ"))
+        self.btn_save_pdf.setText(_L("Enregistrer & PDF", "حفظ وتصدير PDF"))
 
     def _sync_type_rules(self) -> None:
         is_proforma = str(self.cbo_type.currentData() or "").upper() == "PROFORMA"
@@ -351,29 +413,23 @@ class DocumentEditorDialog(QDialog):
     def _add_catalog_line(self) -> None:
         data = self.cbo_catalog.currentData()
         if not isinstance(data, dict):
-            QMessageBox.information(self, "Catalogue", "Veuillez sélectionner un produit ou utiliser « Ligne libre ».")
+            QMessageBox.information(
+                self,
+                _L("Catalogue", "الكتالوج"),
+                _L("Veuillez sélectionner un produit ou utiliser « Ligne libre ».", "يرجى اختيار منتج أو استخدام «سطر حر»."),
+            )
             return
         pname = str(data.get("Product_Name") or "")
         pid = int(data.get("Product_ID") or 0) or None
-        # Convert TTC catalog price to HT if TVA checked, or keep exact price if HT
         ttc = float(data.get("Selling_Price_TTC") or data.get("Unit_Price_TTC") or 0.0)
         pu_ht = round(ttc / 1.19, 2) if self.chk_tva.isChecked() and ttc > 0 else ttc
         self._append_line(pname, "U", 1.0, pu_ht, 0.0, pid)
 
-    def _append_line(
-        self,
-        designation: str,
-        unit: str,
-        qty: float,
-        pu_ht: float,
-        disc: float,
-        product_id: Optional[int],
-    ) -> None:
+    def _append_line(self, designation: str, unit: str, qty: float, pu_ht: float, disc: float, product_id: Optional[int]) -> None:
         self.tbl.blockSignals(True)
         row = self.tbl.rowCount()
         self.tbl.insertRow(row)
         self._line_product_ids.append(product_id)
-
         self.tbl.setItem(row, 0, QTableWidgetItem(designation))
         self.tbl.setItem(row, 1, QTableWidgetItem(unit or "U"))
         self.tbl.setItem(row, 2, QTableWidgetItem(f"{qty:.2f}"))
@@ -383,7 +439,6 @@ class DocumentEditorDialog(QDialog):
         total_item.setFlags(total_item.flags() & ~Qt.ItemIsEditable)
         total_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.tbl.setItem(row, 5, total_item)
-
         btn_del = QPushButton("✕")
         btn_del.setCursor(Qt.PointingHandCursor)
         btn_del.setStyleSheet("QPushButton { color:#DC2626; border:none; font-weight:800; }")
@@ -453,7 +508,6 @@ class DocumentEditorDialog(QDialog):
             if self.tbl.item(r, 5):
                 self.tbl.item(r, 5).setText(_fmt(l_ht))
         self.tbl.blockSignals(False)
-
         totals = compute_document_totals(
             self._collect_lines(),
             apply_tva=self.chk_tva.isChecked(),
@@ -497,17 +551,16 @@ class DocumentEditorDialog(QDialog):
     def _save(self, print_after: bool = False) -> None:
         client_name = self.txt_client_name.text().strip()
         if not client_name:
-            QMessageBox.warning(self, "Champ requis", "Veuillez saisir le nom du client / اسم الزبون.")
+            QMessageBox.warning(self, _L("Champ requis", "حقل مطلوب"), _L("Veuillez saisir le nom du client.", "يرجى إدخال اسم الزبون."))
             return
         lines = self._collect_lines()
         if not lines:
-            QMessageBox.warning(self, "Document vide", "Veuillez ajouter au moins une ligne / أضف سطرًا واحدًا على الأقل.")
+            QMessageBox.warning(self, _L("Document vide", "وثيقة فارغة"), _L("Veuillez ajouter au moins une ligne.", "يرجى إضافة سطر واحد على الأقل."))
             return
         mgr = getattr(self.data_manager, "commercial_docs", None)
         if not mgr:
-            QMessageBox.critical(self, "Erreur", "Service commercial_docs indisponible.")
+            QMessageBox.critical(self, _L("Erreur", "خطأ"), "Service commercial_docs indisponible.")
             return
-
         c_data = self.cbo_client.currentData()
         client_id = int(c_data.get("Client_ID")) if isinstance(c_data, dict) and c_data.get("Client_ID") else (
             self.existing_doc.get("Client_ID") if self.existing_doc else None
@@ -541,4 +594,4 @@ class DocumentEditorDialog(QDialog):
             self.print_after_save = print_after
             self.accept()
         except Exception as err:
-            QMessageBox.critical(self, "Erreur", str(err))
+            QMessageBox.critical(self, _L("Erreur", "خطأ"), str(err))
