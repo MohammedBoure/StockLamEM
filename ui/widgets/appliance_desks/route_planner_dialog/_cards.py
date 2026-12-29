@@ -705,6 +705,7 @@ class _RoutePlannerCardsMixin:
                     "_attached_be_slips", list(al) if checked else []
                 )
             )
+            chk_be.setVisible(False)
             bot_wrap.addWidget(chk_be)
 
         bot_wrap.addLayout(bot)
