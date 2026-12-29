@@ -461,12 +461,76 @@ class BonDeliveryEditDialog(QDialog):
 
         try:
             with self.db.get_db_connection() as conn:
-                cur = conn.cursor()
+                cur = conn.cursor(dictionary=True)
                 try:
+                    # Determine exact Bond_Type from Delivery_Mode + Paid/Remaining balance
+                    # (never touch Admin-authorized BON_CREDIT).
+                    cur.execute(
+                        """
+                        SELECT o.Bond_Type, COALESCE(o.Total_Amount_TTC, 0) AS Total_Amount_TTC,
+                               COALESCE(c.Client_Name, '') AS Client_Name
+                        FROM Sales_Orders_Theoretical o
+                        LEFT JOIN Clients c ON c.Client_ID = o.Client_ID
+                        WHERE o.Order_ID = %s
+                        LIMIT 1
+                        """,
+                        (self.order_id,),
+                    )
+                    _ord_row = cur.fetchone() or {}
+                    _cur_bt = str(_ord_row.get("Bond_Type") or self.order_data.get("Bond_Type") or "BON_C").upper()
+                    _tot_ttc = float(_ord_row.get("Total_Amount_TTC") or self.order_data.get("Total_Amount_TTC") or 0.0)
+                    _cli_nm = str(_ord_row.get("Client_Name") or self.order_data.get("Client_Name") or "").strip().lower()
+
+                    cur.execute(
+                        """
+                        SELECT
+                            Invoice_ID,
+                            COALESCE(Amount_Paid_Cash, 0) + COALESCE(Amount_Paid_Card, 0) + COALESCE(Amount_Paid_Wallet, 0) AS inv_paid,
+                            Amount_Remaining_Credit
+                        FROM Sales_Invoices
+                        WHERE Order_ID = %s
+                        ORDER BY Invoice_ID DESC
+                        LIMIT 1
+                        """,
+                        (self.order_id,),
+                    )
+                    _inv_row = cur.fetchone()
+                    if _inv_row:
+                        _paid = float(_inv_row.get("inv_paid") or 0.0)
+                        _rem_col = _inv_row.get("Amount_Remaining_Credit")
+                        _rem_due = float(_rem_col) if _rem_col is not None else max(0.0, round(_tot_ttc - _paid, 2))
+                    else:
+                        _paid = float(
+                            self.order_data.get("Amount_Paid_So_Far")
+                            or self.order_data.get("Total_Paid")
+                            or 0.0
+                        )
+                        _rem_due = max(0.0, round(_tot_ttc - _paid, 2))
+
+                    _new_bt = _cur_bt
+                    if _cur_bt != "BON_CREDIT":
+                        if not is_deliv:
+                            if _rem_due > 0.01:
+                                if (not _cli_nm) or any(tok in _cli_nm for tok in ("comptoir", "passager", "عابر")):
+                                    QMessageBox.warning(
+                                        self,
+                                        "زبون مسجّل إجباري" if is_rtl() else "Client identifié obligatoire",
+                                        "لا يمكن إزالة التوصيل وتحويل بون غير خالص للزبون العابر إلى Versement!\nيرجى اختيار زبون مسجّل أو إبقاء التوصيل (PL) أو الدفع الكامل (PC)."
+                                        if is_rtl()
+                                        else "Impossible de retirer la livraison et passer un bon Client Comptoir non soldé en Versement !\nIdentifiez le client, gardez la livraison (PL), ou soldez en PC.",
+                                    )
+                                    return
+                                _new_bt = "BON_VERSEMENT"
+                            else:
+                                _new_bt = "BON_C"
+                        else:
+                            _new_bt = "BON_LIVRAISON" if _rem_due > 0.01 else "BON_C"
+
                     cur.execute(
                         """
                         UPDATE Sales_Orders_Theoretical
-                        SET Delivery_Mode = %s,
+                        SET Bond_Type = %s,
+                            Delivery_Mode = %s,
                             Delivery_Address = %s,
                             Delivery_Phone = %s,
                             Delivery_Cost_Payer = %s,
@@ -475,8 +539,19 @@ class BonDeliveryEditDialog(QDialog):
                             Delivery_Notes = %s
                         WHERE Order_ID = %s
                         """,
-                        (new_mode, new_addr, new_phone, new_payer, new_sched, new_req_at, final_notes, self.order_id),
+                        (_new_bt, new_mode, new_addr, new_phone, new_payer, new_sched, new_req_at, final_notes, self.order_id),
                     )
+                    if _inv_row and _cur_bt != "BON_CREDIT":
+                        _bst = (
+                            "BON_C_CASH" if _new_bt == "BON_C"
+                            else ("BON_LIVRAISON" if _new_bt == "BON_LIVRAISON" else "BON_VERSEMENT")
+                        )
+                        cur.execute(
+                            "UPDATE Sales_Invoices SET Bond_Settlement_Type = %s WHERE Invoice_ID = %s",
+                            (_bst, int(_inv_row["Invoice_ID"])),
+                        )
+                    self.order_data["Bond_Type"] = _new_bt
+                    self.order_data["Delivery_Mode"] = new_mode
                     if is_deliv and sel_tid > 0:
                         cur.execute(
                             """
