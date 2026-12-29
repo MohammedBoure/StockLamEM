@@ -2,7 +2,7 @@
 """Bon de Retour and Client Wallet inspection dialogs."""
 
 from decimal import Decimal
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QFont
@@ -23,10 +23,17 @@ from ._constants import logger
 class BonRetourDialog(QDialog):
     """Dialog to process a Bon de Retour and issue a Versement Virtuel with zero cash drawer impact."""
 
-    def __init__(self, data_manager=None, parent=None):
+    def __init__(
+        self,
+        data_manager=None,
+        parent=None,
+        order_data: Optional[Dict[str, Any]] = None,
+        bon_lines: Optional[List[Dict[str, Any]]] = None,
+        invoice_id: Optional[int] = None,
+    ):
         super().__init__(parent)
-        self.resize(520, 450)
-        self.setMinimumSize(360, 340)
+        self.resize(560, 500)
+        self.setMinimumSize(420, 380)
         self.setStyleSheet("""
             QDialog {
                 background-color: #FFFFFF;
@@ -38,6 +45,13 @@ class BonRetourDialog(QDialog):
             }
         """)
         self.data_manager = data_manager
+        self._order_data: Dict[str, Any] = dict(order_data or {})
+        self._bon_lines: List[Dict[str, Any]] = list(bon_lines or [])
+        resolved_inv = int(invoice_id or self._order_data.get("Invoice_ID") or 0)
+        self._fixed_invoice_id: Optional[int] = resolved_inv if resolved_inv > 0 else None
+        resolved_cid = int(self._order_data.get("Client_ID") or 0)
+        self._fixed_client_id: Optional[int] = resolved_cid if resolved_cid > 0 else None
+        self._has_bon_context: bool = bool(self._order_data or self._fixed_invoice_id)
         self.result_data: Optional[Dict[str, Any]] = None
         self._serial_detected: Optional[Dict[str, str]] = None
         self._init_ui()
@@ -74,22 +88,71 @@ class BonRetourDialog(QDialog):
         b_layout.addWidget(self.b_desc)
         layout.addWidget(banner_card)
 
+        if self._has_bon_context:
+            ctx_card = QFrame()
+            ctx_card.setObjectName("RetourBonContextCard")
+            ctx_card.setStyleSheet("""
+                QFrame#RetourBonContextCard {
+                    background-color: #F0FDFA;
+                    border: 1px solid #99F6E4;
+                    border-radius: 6px;
+                }
+                QLabel {
+                    border: none;
+                    background: transparent;
+                }
+            """)
+            ctx_layout = QHBoxLayout(ctx_card)
+            ctx_layout.setContentsMargins(12, 8, 12, 8)
+            ctx_layout.setSpacing(14)
+            order_no = str(self._order_data.get("Order_Number") or f"#{self._order_data.get('Order_ID') or ''}").strip()
+            client_name = str(self._order_data.get("Client_Name") or f"Client #{self._fixed_client_id or 1}").strip()
+            inv_label = f"#{self._fixed_invoice_id}" if self._fixed_invoice_id else "—"
+            self.lbl_ctx_summary = QLabel(
+                f"<b>Bon :</b> {order_no}  &nbsp;|&nbsp;  <b>Client :</b> {client_name}  &nbsp;|&nbsp;  <b>Facture :</b> {inv_label}"
+            )
+            self.lbl_ctx_summary.setWordWrap(True)
+            self.lbl_ctx_summary.setStyleSheet("font-size: 12px; color: #0F172A;")
+            ctx_layout.addWidget(self.lbl_ctx_summary)
+            layout.addWidget(ctx_card)
+
         form = QFormLayout()
         form.setSpacing(10)
+        form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
 
         self.lbl_inv_id = QLabel()
         self.spn_inv = QSpinBox()
         self.spn_inv.setFixedHeight(34)
         self.spn_inv.setRange(1, 99999999)
-        self.spn_inv.setValue(1)
+        self.spn_inv.setValue(self._fixed_invoice_id or 1)
         form.addRow(self.lbl_inv_id, self.spn_inv)
 
         self.lbl_client_id = QLabel()
         self.spn_client = QSpinBox()
         self.spn_client.setFixedHeight(34)
         self.spn_client.setRange(1, 99999999)
-        self.spn_client.setValue(1)
+        self.spn_client.setValue(self._fixed_client_id or 1)
         form.addRow(self.lbl_client_id, self.spn_client)
+
+        if self._has_bon_context:
+            if self._fixed_invoice_id:
+                form.setRowVisible(self.spn_inv, False)
+            if self._fixed_client_id:
+                form.setRowVisible(self.spn_client, False)
+
+        self.cbo_bon_product: Optional[QComboBox] = None
+        if self._bon_lines:
+            self.lbl_bon_product = QLabel("Article du bon :" if not is_rtl() else "المنتج من الوصل :")
+            self.cbo_bon_product = QComboBox()
+            self.cbo_bon_product.setFixedHeight(34)
+            self.cbo_bon_product.setMinimumWidth(260)
+            for line in self._bon_lines:
+                p_name = str(line.get("name") or line.get("Product_Name") or f"Produit #{line.get('product_id', '')}")
+                p_qty = int(line.get("quantity") or line.get("Quantity_Ordered") or 1)
+                p_price = float(line.get("unit_price_ttc") or line.get("Unit_Price_TTC") or 0.0)
+                self.cbo_bon_product.addItem(f"{p_name}  ({p_qty}x — {format_money(p_price)})", p_price)
+            self.cbo_bon_product.currentIndexChanged.connect(self._on_bon_product_selected)
+            form.addRow(self.lbl_bon_product, self.cbo_bon_product)
 
         self.lbl_serial = QLabel()
         self.txt_serial = QLineEdit()
@@ -106,6 +169,7 @@ class BonRetourDialog(QDialog):
         self.lbl_condition = QLabel()
         self.cbo_condition = QComboBox()
         self.cbo_condition.setFixedHeight(34)
+        self.cbo_condition.setMinimumWidth(260)
         self.cbo_condition.addItem("", "LIKE_NEW_RESTOCK")
         self.cbo_condition.addItem("", "DEFECTIVE_NEEDS_SAV")
         self.cbo_condition.addItem("", "SCRAP_TOTAL_LOSS")
@@ -116,11 +180,22 @@ class BonRetourDialog(QDialog):
         self.spn_val.setFixedHeight(34)
         self.spn_val.setRange(0.0, 10000000.0)
         self.spn_val.setDecimals(2)
-        self.spn_val.setValue(45000.0)
+        initial_val = 0.0 if self._has_bon_context else 45000.0
+        if self._bon_lines:
+            first_price = float(self._bon_lines[0].get("unit_price_ttc") or self._bon_lines[0].get("Unit_Price_TTC") or 0.0)
+            if first_price > 0:
+                initial_val = first_price
+        self.spn_val.setValue(initial_val)
         form.addRow(self.lbl_credit_val, self.spn_val)
 
+        order_no_for_reason = str(self._order_data.get("Order_Number") or "").strip()
+        default_reason = (
+            f"Retour sur bon {order_no_for_reason}"
+            if order_no_for_reason
+            else tr("desks.caisse.bon_retour.default_reason")
+        )
         self.lbl_reason = QLabel()
-        self.txt_reason = QLineEdit(tr("desks.caisse.bon_retour.default_reason"))
+        self.txt_reason = QLineEdit(default_reason)
         self.txt_reason.setFixedHeight(34)
         form.addRow(self.lbl_reason, self.txt_reason)
 
@@ -153,6 +228,8 @@ class BonRetourDialog(QDialog):
         self.b_desc.setText(tr("desks.caisse.bon_retour.banner_desc"))
         self.lbl_inv_id.setText(tr("desks.caisse.bon_retour.lbl_inv_id"))
         self.lbl_client_id.setText(tr("desks.caisse.bon_retour.lbl_client_id"))
+        if hasattr(self, "lbl_bon_product"):
+            self.lbl_bon_product.setText("المنتج من الوصل :" if is_rtl() else "Article du bon :")
         self.lbl_serial.setText(tr("desks.caisse.bon_retour.lbl_serial"))
         self.txt_serial.setPlaceholderText(tr("desks.caisse.bon_retour.serial_placeholder"))
         if self._serial_detected:
@@ -171,6 +248,17 @@ class BonRetourDialog(QDialog):
         self.btn_cancel.setText(tr("desks.caisse.bon_retour.btn_cancel"))
         self.btn_ok.setText(tr("desks.caisse.bon_retour.btn_confirm"))
 
+    def _on_bon_product_selected(self, index: int) -> None:
+        if self.cbo_bon_product is None or index < 0:
+            return
+        price = self.cbo_bon_product.itemData(index)
+        try:
+            p_val = float(price or 0.0)
+            if p_val > 0:
+                self.spn_val.setValue(p_val)
+        except (TypeError, ValueError):
+            pass
+
     def _on_serial_changed(self, text: str) -> None:
         sn = (text or "").strip()
         if len(sn) < 3 or not self.data_manager or not hasattr(self.data_manager, "serials"):
@@ -181,9 +269,9 @@ class BonRetourDialog(QDialog):
                 inv_id = details.get("Original_Sales_Invoice_ID")
                 cid = details.get("Resolved_Client_ID") or details.get("Original_Client_ID")
                 price = float(details.get("Selling_Price_TTC") or 0.0)
-                if inv_id:
+                if inv_id and not self._fixed_invoice_id:
                     self.spn_inv.setValue(int(inv_id))
-                if cid:
+                if cid and not self._fixed_client_id:
                     self.spn_client.setValue(int(cid))
                 if price > 0:
                     self.spn_val.setValue(price)

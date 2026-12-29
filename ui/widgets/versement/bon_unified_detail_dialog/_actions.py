@@ -52,7 +52,30 @@ class _UnifiedBonActionsMixin:
             return
         try:
             from ui.widgets.appliance_desks.cashier_desk_view import BonRetourDialog
-            dlg = BonRetourDialog(self.data_manager, self)
+            inv_id = int(self._order_full.get("Invoice_ID") or 0) or None
+            if not inv_id and self.order_id and hasattr(self.data_manager, "db"):
+                try:
+                    with self.data_manager.db.get_db_connection() as conn:
+                        cur = conn.cursor()
+                        cur.execute(
+                            "SELECT Invoice_ID FROM Sales_Invoices WHERE Order_ID = %s ORDER BY Invoice_ID DESC LIMIT 1",
+                            (int(self.order_id),),
+                        )
+                        row = cur.fetchone()
+                        if row and row[0]:
+                            inv_id = int(row[0])
+                        cur.close()
+                except Exception:
+                    inv_id = None
+            merged = dict(self.bon_data or {})
+            merged.update(self._order_full or {})
+            dlg = BonRetourDialog(
+                self.data_manager,
+                self,
+                order_data=merged,
+                bon_lines=list(self._bon_lines or []),
+                invoice_id=inv_id,
+            )
             if dlg.exec() == QDialog.Accepted:
                 self.has_changes = True
                 self._reload_bon_state()
