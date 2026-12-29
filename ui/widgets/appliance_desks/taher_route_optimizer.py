@@ -331,17 +331,142 @@ NEIGHBORHOOD_DOOR_RULES: List[Tuple[float, float, List[str]]] = [
 ]
 
 
+# Commune-scoped keyword rules to prevent cross-commune collisions
+# (e.g. "El Kedia" in Settara vs Taher, "Souk Tleta" in Boucif vs Taher,
+# "Ghedir" in Ouled Rabah vs El Kennar, "Beni Ahmed" in Jijel vs Kaous).
+COMMUNE_KEYS: List[Tuple[str, List[str]]] = [
+    ("Taher", ["taher", "الطاهير"]),
+    ("Emir Abdelkader", ["emir abdelkader", "الأمير عبد القادر"]),
+    ("Jijel", ["jijel", "جيجل"]),
+    ("El Aouana", ["el aouana", "العوانة"]),
+    ("Ziama Mansouriah", ["ziama", "زيامة", "mansouriah", "منصورية"]),
+    ("Erraguene", ["erraguene", "إيراقن"]),
+    ("Selma Benziada", ["selma", "سلمى"]),
+    ("Chekfa", ["chekfa", "الشقفة"]),
+    ("El Kennar Nouchfi", ["el kennar", "القنار", "nouchfi", "نشفي"]),
+    ("Bordj Tahar", ["bordj tahar", "برج الطهر"]),
+    ("Oudjana", ["oudjana", "وجانة"]),
+    ("Chahna", ["chahna", "الشحنة"]),
+    ("Kaous", ["kaous", "قاوس"]),
+    ("Texenna", ["texenna", "تاكسنة"]),
+    ("Djimla", ["djimla", "جيملة"]),
+    ("Bouraoui Belhadef", ["bouraoui", "بوراوي"]),
+    ("Boudriaa Ben Yadjis", ["boudriaa", "بودريعة"]),
+    ("Boucif Ouled Askeur", ["boucif", "بوسيف", "ouled askeur", "أولاد عسكر"]),
+    ("Kheïri Oued Adjoul", ["kheiri", "kheïri", "خيري", "oued adjoul", "واد عجول"]),
+    ("Djemaa Beni Habibi", ["djemaa beni habibi", "beni habibi", "الجمعة بني حبيبي", "بني حبيبي"]),
+    ("Sidi Abdelaziz", ["sidi abdelaziz", "سيدي عبد العزيز"]),
+    ("El Ancer", ["el ancer", "العنصر"]),
+    ("Settara", ["settara", "السطارة"]),
+    ("Ghebala", ["ghebala", "غبالة"]),
+    ("Ouled Yahia Khedrouche", ["ouled yahia", "أولاد يحيى"]),
+    ("El Milia", ["el milia", "الميلية"]),
+    ("Sidi Maarouf", ["sidi maarouf", "سيدي معروف"]),
+    ("Ouled Rabah", ["ouled rabah", "أولاد رابح"]),
+]
+
+# Explicit commune-scoped distance/terrain overrides for collision-free accuracy
+# Format: commune_name -> [(km_from_taher, terrain_multiplier, keywords[])]
+COMMUNE_DOOR_SCOPED: Dict[str, List[Tuple[float, float, List[str]]]] = {
+    "Taher": [
+        (1.0, 1.0, ["بني مراد", "beni mourad", "التكوين المهني", "cfpa", "بوشرشور", "bouchechour", "boucherchour", "centre ville", "وسط المدينة", "1er novembre", "1 نوفمبر", "8 mai", "8 ماي"]),
+        (2.0, 1.2, ["tleta", "الثلاثة"]),
+        (2.5, 1.0, ["tassift", "تاسيفت"]),
+        (3.5, 1.35, ["beni metrane", "بني متران"]),
+        (3.5, 1.0, ["ouled salah", "أولاد صلاح", "ouled souici", "أولاد سويسي"]),
+        (4.0, 1.0, ["port djen djen", "djen djen", "جن جن"]),
+        (4.0, 1.55, ["dekkara", "dekara", "دكارة", "الدكارة"]),
+        (4.5, 1.2, ["bazoul", "بازول"]),
+        (4.5, 1.35, ["demina", "الدمينة", "el kedia", "الكدية"]),
+        (5.0, 1.0, ["aéroport", "aeroport", "ferhat abbas", "المطار"]),
+        (8.0, 1.8, ["bouachir", "بوعشير"]),
+        (5.0, 1.55, ["thar ouassaf", "ظهر وصاف", "bouazzem", "بوعزام", "merdj el bir", "مرج البير", "oum djelal", "أم جلال", "dar el oued", "دار الواد"]),
+    ],
+    "Jijel": [
+        (23.0, 1.35, ["ouled bounar", "أولاد بوالنار", "leghrifet", "لغريفت", "المنارة الكبرى", "grand phare", "el djarf", "الجرف", "boughdir", "بوغدير", "boukhenous", "بوخنوس", "amezoui", "أمزاوي", "assoule", "أصول", "thora", "ثورة"]),
+        (20.0, 1.0, ["centre ville", "موسى", "moussa", "5 juillet", "5 جويلية", "40 hectares", "40 هكتار", "300 log", "1000 log", "ouled aïssa", "أولاد عيسى", "el akabi", "العقيبة", "kantara", "القنطرة", "rabta", "الرابطة", "ayouf", "أيوف", "harratene", "حراثن", "mezghitane", "مزغيطان", "beaumarchais", "بومارشي", "camp chevalier", "كامب شوفاليي", "kotama", "كتامة", "haddada", "الحدادة", "beni ahmed", "بني أحمد"]),
+    ],
+    "Emir Abdelkader": [
+        (11.0, 1.0, ["centre ville", "tassoust", "تاسوست", "el achouat", "الأشواط", "bouhamdoune", "بوحمدون", "boutro", "بوطرو", "hedjira", "هجيرة", "hemara", "حمارة", "medechra", "مدشرة", "ouled ali", "أولاد علي", "tamilla", "تاميلة", "zone d'activité", "المنطقة الصناعية"]),
+    ],
+    "El Aouana": [
+        (30.0, 1.0, ["kissir", "كيسير", "واد كيسير"]),
+        (38.0, 1.35, ["aftis", "أفتيس"]),
+        (38.0, 1.55, ["timizer", "تيمزيرت", "el khnak", "الخنق", "el hbika", "الحبيقة", "taghnimet", "تغنيمت", "bouyacoub", "بويعقوب", "hamza beni kettit", "حمزة بني كطيط", "boughoula", "بوغولة", "laakiba", "العقيبة"]),
+    ],
+    "Ziama Mansouriah": [
+        (48.0, 1.35, ["taza", "تاذة", "ghar el baz", "غار الباز", "boublatène", "boublatene", "بوبلاطن", "plage rouge", "الشاطئ الأحمر"]),
+        (58.0, 1.55, ["aït achour", "ait achour", "آيت عاشور", "aït saadallah", "ait saadallah", "آيت سعد الله", "aït issad", "ait issad", "آيت عيساد", "aït khalfellah", "ait khalfellah", "آيت خلف الله", "bougherda", "بوغردة", "bir ghezala", "بئر غزالة", "taghzoult", "تاغزولت"]),
+    ],
+    "Erraguene": [
+        (48.0, 1.8, ["aïn lebna", "ain lebna", "عين لبنة", "assoumar", "أسومار", "bouamara", "بوعمارة", "el kouf", "الكوف", "hadjer ennahl", "حجر النحل", "merdj el ghoul", "مرج الغول", "ouled bourenane", "أولاد بورنان", "serghina", "سرغينة", "tighladène", "tighladene", "تيغلادان", "zenata", "زناتة"]),
+    ],
+    "El Kennar Nouchfi": [
+        (17.0, 1.2, ["faza", "فازة", "nouchfi", "نشفي", "نوشفي", "el kennar", "القنار", "centre ville", "boutouil", "بوطويل"]),
+        (20.0, 1.35, ["amridj", "أمريج", "beni hamza", "بني حمزة", "bouazzoun", "بوعزون", "debbouche", "دبوش", "el chorta", "الشرطة", "el m'zaïr", "el mzair", "المزاير", "ghedir", "غدير", "ras arssa", "رأس عرصة"]),
+    ],
+    "Chahna": [
+        (26.0, 1.55, ["aïn deffel", "ain deffel", "عين الدفل", "aïn tiri", "ain tiri", "عين تيري", "el moudja", "الموجة", "khoula", "خولة", "lahfira", "الحفيرة", "tafrent", "تافرنت", "tamyest", "تامياست"]),
+    ],
+    "Oudjana": [
+        (22.0, 1.35, ["aïn soltane", "ain soltane", "عين سلطان", "aïn lahmam", "ain lahmam", "عين الحمام", "amzour", "أمزار", "assemar", "أسمار", "ben khettab", "بن خطاب", "bir ali", "بئر علي", "bouafroune", "بوعفرون", "el kandoula", "القندولة", "el maïda", "el maida", "المايدة"]),
+    ],
+    "Texenna": [
+        (27.0, 1.55, ["el merdja", "المرجة", "el ouldja", "الولجة", "horma", "حرمة", "merdj youcef", "مرج يوسف", "sidi saadallah", "سيدي سعد الله", "tazrout", "تازروت", "el hout", "الحوت"]),
+        (23.0, 1.45, ["ahebassa", "أحباسة", "aïn serrak", "ain serrak", "عين السراق", "amalou", "أمالو", "assaka", "أسكا", "belaïdène", "belaidene", "بلعيدان", "beni mehrez", "بني محرز", "boukhlef", "بوخلف", "el gzira", "الجزيرة", "el hammara", "الحمارة"]),
+    ],
+    "Kaous": [
+        (29.0, 1.55, ["el kelaâ el mroudj", "el kelaa el mroudj", "القلعة المروج", "قلعة المروج"]),
+    ],
+    "El Milia": [
+        (50.0, 1.2, ["bellara", "بلارة", "tanafdour", "تانفدور"]),
+        (53.0, 1.55, ["beni ferguène", "بني فرقان", "aïn el kebira", "ain el kebira", "عين الكبيرة", "el khemis", "الخميس", "el khenak", "الخنق"]),
+    ],
+    "Ouled Rabah": [
+        (54.0, 1.8, ["aghaouar", "أغوار", "boumessaoud", "بومسعود", "el aanab", "العناب", "el belada", "البلادة", "ghar ed diba", "غار الذيبة", "ghedir el kettane", "غدير الكتان", "laïssaoui", "العيساوي", "meriouma", "مريومة", "ras laâoued", "رأس العود", "tamakhert", "تاماخرت", "el merdja", "المرجة"]),
+    ],
+    "Boudriaa Ben Yadjis": [
+        (36.0, 1.8, ["afoudjou", "أفوجو", "aghaldène", "aghaldene", "أغالدان", "agrour", "أغرور", "beni faren", "بني فارن", "bouchekaïf", "bouchkaif", "بوشكايف", "boudjouada", "بوجوادة", "boukrama", "بوكرامة", "ghedir m'sila", "غدير مسيلة", "nador", "الناظور", "ras el bour", "رأس البور", "setitra", "ستيترة", "tamra", "تمرة"]),
+    ],
+    "Kheïri Oued Adjoul": [
+        (27.0, 1.55, ["beni merouane", "بني مروان", "boulahdjar", "بولحجار", "el ghalta", "الغلطة", "el merbaa", "المربعة", "er rahala", "الرحالة", "er remila", "الرميلة", "ouled idris", "أولاد إدريس", "ouled izel", "أولاد إيزل", "ouled kaïd", "أولاد قايد", "ouled mebarek", "أولاد مبارك", "ouled m'hamed", "أولاد امحمد", "ouled yacoub", "أولاد يعقوب"]),
+    ],
+    "Djemaa Beni Habibi": [
+        (31.0, 1.55, ["aïlel", "عيلل", "boulaaneb", "بولعنب", "boualoui", "بوعلوي", "el aouiana", "العوينة", "el bacira", "البصيرة", "el houch", "الحوش", "hamdoun", "حمدون", "ihedadane", "إحدادان", "rouinet", "الروينات", "tamezrar", "تامزرار"]),
+    ],
+    "Ouled Yahia Khedrouche": [
+        (43.0, 1.8, ["achbou", "أشبو", "aghebou", "أغبو", "aïn ahbil", "عين أحبيل", "beni hammou", "بني حمو", "beni souik", "بني سويك", "boumaâd", "بومعاد", "boumendjel", "بومنجل", "boussafsaf", "بوصفصاف", "messaïka", "مسايكة", "ouled askri", "أولاد عسكري", "ouled soltane", "أولاد سلطان", "ouled zidane", "أولاد زيدان", "talleft", "تالفت", "tamadna", "تامدنة"]),
+    ],
+}
+
+
+def _detect_commune(low_addr: str) -> Optional[str]:
+    for commune_name, kws in COMMUNE_KEYS:
+        if any(kw.lower() in low_addr for kw in kws):
+            return commune_name
+    return None
+
+
 def compute_door_to_door_tariff(address: str) -> Optional[int]:
     """Calculation-only helper: return fair rounded tariff (DA) from Taher hub
-    using the unified formula: max(400, 300 + km * 35 * terrain_multiplier)."""
+    using commune-scoped rules and the unified formula:
+      max(400, 300 + km * 35 * terrain_multiplier)."""
     low = str(address or "").strip().lower()
     if not low:
         return None
-    for km, mult, kws in NEIGHBORHOOD_DOOR_RULES:
-        for kw in kws:
-            if kw.lower() in low:
+    commune = _detect_commune(low)
+    if commune is not None:
+        rules = COMMUNE_DOOR_SCOPED.get(commune) or []
+        for km, mult, kws in rules:
+            if any(kw.lower() in low for kw in kws):
                 raw = max(MIN_DOOR_TARIFF_DA, BASE_LAUNCH_FEE_DA + km * BASE_DA_PER_KM * mult)
                 return int(round(raw / 100.0) * 100)
+        return None
+    # Free-text address without commune name: fallback to global neighborhood rules
+    for km, mult, kws in NEIGHBORHOOD_DOOR_RULES:
+        if any(kw.lower() in low for kw in kws):
+            raw = max(MIN_DOOR_TARIFF_DA, BASE_LAUNCH_FEE_DA + km * BASE_DA_PER_KM * mult)
+            return int(round(raw / 100.0) * 100)
     return None
 
 
@@ -422,6 +547,21 @@ def classify_order_location(order: Dict[str, Any]) -> Tuple[str, int, str]:
 
     if not addr:
         return ("LOCAL_TAHER", 0, "الطاهير وسط المدينة")
+
+    # Check exact commune match first to prevent neighborhood keyword collisions
+    # (e.g. "Larbaa" inside Ouled Rabah, "Boutaleb" inside Djimla, "Beni Ahmed" inside Jijel).
+    commune = _detect_commune(addr)
+    if commune:
+        c_low = commune.lower()
+        for key in ("EAST_CHEKFA", "SOUTH_OUDJANA", "SW_KAOUS", "SE_ELMILIA", "WEST_JIJEL", "LOCAL_TAHER"):
+            for rank, zone_label, keywords in CORRIDORS[key]["stops"]:
+                if any(kw.lower() in c_low or c_low in kw.lower() for kw in keywords):
+                    # Within the matched commune's corridor, refine stop if another stop matches the full addr
+                    if commune in ("Chekfa", "Bordj Tahar", "Taher", "Chahna"):
+                        for r2, z2, kws2 in CORRIDORS[key]["stops"]:
+                            if any(kw2.lower() in addr for kw2 in kws2):
+                                return (key, int(r2), z2)
+                    return (key, int(rank), zone_label)
 
     # Specific neighborhoods/axes checked before generic Taher match
     check_order = ("EAST_CHEKFA", "SOUTH_OUDJANA", "SW_KAOUS", "SE_ELMILIA", "WEST_JIJEL", "LOCAL_TAHER")
