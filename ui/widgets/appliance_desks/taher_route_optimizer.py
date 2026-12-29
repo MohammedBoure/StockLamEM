@@ -279,7 +279,8 @@ MIN_DOOR_TARIFF_DA = 400
 # (distance_km_from_taher, terrain_multiplier, keywords[])
 # Separated purely for calculation — checked before generic commune fallback.
 NEIGHBORHOOD_DOOR_RULES: List[Tuple[float, float, List[str]]] = [
-    # --- Taher (الطاهير) — real distances from town center ---
+    # --- Taher (الطاهير) — real distances from shop (فوق محطة المسافرين) ---
+    (1.0, 1.0, ["بني مراد", "beni mourad", "التكوين المهني", "cfpa", "بوشرشور", "bouchechour", "boucherchour"]),
     (2.0, 1.2, ["tleta", "الثلاثة"]),
     (2.5, 1.0, ["tassift", "تاسيفت"]),
     (3.5, 1.35, ["beni metrane", "بني متران"]),
