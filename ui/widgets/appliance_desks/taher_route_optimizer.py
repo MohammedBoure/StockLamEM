@@ -428,12 +428,6 @@ COMMUNE_DOOR_SCOPED: Dict[str, List[Tuple[float, float, List[str]]]] = {
     "Boudriaa Ben Yadjis": [
         (36.0, 1.8, ["afoudjou", "أفوجو", "aghaldène", "aghaldene", "أغالدان", "agrour", "أغرور", "beni faren", "بني فارن", "bouchekaïf", "bouchkaif", "بوشكايف", "boudjouada", "بوجوادة", "boukrama", "بوكرامة", "ghedir m'sila", "غدير مسيلة", "nador", "الناظور", "ras el bour", "رأس البور", "setitra", "ستيترة", "tamra", "تمرة"]),
     ],
-    "Boucif Ouled Askeur": [
-        # Driver market anchor on rough mountain road CW135 (~18 km, alt ~730m): 2800 / 3000 / 3200 DA
-        (18.0, 3.97, ["centre ville", "وسط المدينة", "souk tleta", "سوق الثلاثاء", "el kaada", "القعدة", "el oued", "الواد"]),
-        (21.0, 3.67, ["ouled allaoua", "أولاد علاوة", "ouled larbi", "أولاد العربي", "dar el kebir", "دار الكبير", "safsaf", "صفصاف", "touta", "توتة", "el arta", "الأرطى"]),
-        (24.0, 3.45, ["aïn barouk", "ain barouk", "عين باروك", "douilat", "دويلات", "ighil moulah", "إغيل مولاح", "nechma", "نشمة", "taghast", "تاغاست"]),
-    ],
     "Kheïri Oued Adjoul": [
         (27.0, 1.55, ["beni merouane", "بني مروان", "boulahdjar", "بولحجار", "el ghalta", "الغلطة", "el merbaa", "المربعة", "er rahala", "الرحالة", "er remila", "الرميلة", "ouled idris", "أولاد إدريس", "ouled izel", "أولاد إيزل", "ouled kaïd", "أولاد قايد", "ouled mebarek", "أولاد مبارك", "ouled m'hamed", "أولاد امحمد", "ouled yacoub", "أولاد يعقوب"]),
     ],
@@ -442,6 +436,67 @@ COMMUNE_DOOR_SCOPED: Dict[str, List[Tuple[float, float, List[str]]]] = {
     ],
     "Ouled Yahia Khedrouche": [
         (43.0, 1.8, ["achbou", "أشبو", "aghebou", "أغبو", "aïn ahbil", "عين أحبيل", "beni hammou", "بني حمو", "beni souik", "بني سويك", "boumaâd", "بومعاد", "boumendjel", "بومنجل", "boussafsaf", "بوصفصاف", "messaïka", "مسايكة", "ouled askri", "أولاد عسكري", "ouled soltane", "أولاد سلطان", "ouled zidane", "أولاد زيدان", "talleft", "تالفت", "tamadna", "تامدنة"]),
+    ],
+}
+
+# Market-anchored 3-tier pattern built on Boucif Ouled Askeur:
+#   Center (market tariff) | Near villages (+200 DA) | Far / high-mountain villages (+400 DA)
+COMMUNE_TIER_OVERRIDES: Dict[str, List[Tuple[int, List[str]]]] = {
+    "Boucif Ouled Askeur": [
+        (2800, ["centre ville", "وسط المدينة", "souk tleta", "سوق الثلاثاء", "el kaada", "القعدة", "el oued", "الواد"]),
+        (3000, ["ouled allaoua", "أولاد علاوة", "ouled larbi", "أولاد العربي", "dar el kebir", "دار الكبير", "safsaf", "صفصاف", "touta", "توتة", "el arta", "الأرطى"]),
+        (3200, ["aïn barouk", "ain barouk", "عين باروك", "douilat", "دويلات", "ighil moulah", "إغيل مولاح", "nechma", "نشمة", "taghast", "تاغاست"]),
+    ],
+    "Erraguene": [
+        (2800, ["erraguene souici", "إيراقن سويسي", "zaouia", "الزاوية"]),
+        (3000, ["boughdir", "بوغدير", "aïn diba", "عين الديبة", "aïn lebna", "عين لبنة", "assoumar", "أسومار", "bouamara", "بوعمارة"]),
+        (3200, ["el kouf", "الكوف", "hadjer ennahl", "حجر النحل", "merdj el ghoul", "مرج الغول", "ouled bourenane", "أولاد بورنان", "serghina", "سرغينة", "tighladène", "تيغلادان", "zenata", "زناتة"]),
+    ],
+    "Selma Benziada": [
+        (2800, ["centre ville", "وسط المدينة", "djemaâ", "الجمعة", "mansourah", "منصورة"]),
+        (3000, ["aïn aghdou", "عين أغدو", "aïn foukka", "عين فوكة", "el ayoun", "العيون", "el ouldja", "الولجة", "kebaba", "كبابة"]),
+        (3200, ["boucerfane", "بوسرفان", "boulechbour", "بولشبورة", "boussafsaf", "بوصفصاف", "kaa el merdj", "قاع المرج", "nechma", "نشمة", "tamdichet", "تامديشت"]),
+    ],
+    "Bouraoui Belhadef": [
+        (1500, ["centre ville", "وسط المدينة", "es sebt", "السبت", "el dechra", "الدشرة"]),
+        (1700, ["beni mimoune", "بني ميمون", "bouhamed", "بوحامد", "bousbaa", "بوسبع", "dar ahmed", "دار أحمد", "el kitoune", "القيتون", "ouled amrane", "أولاد عمران"]),
+        (1900, ["bouyamène", "بويامان", "ghedir el kabch", "غدير الكبش", "ouled khellas", "أولاد خلاص", "ouled maafi", "أولاد معافي", "ouled messaouda", "أولاد مسعودة", "ouled mezni", "أولاد مزني"]),
+    ],
+    "Djimla": [
+        (1800, ["centre ville", "وسط المدينة", "tamentout", "تامنتوت", "ouled aïssa", "أولاد عيسى"]),
+        (2000, ["mechtat el adhama", "مشتة العظامة", "ouled ahssen", "أولاد أحسن", "ouled boutaleb", "أولاد بوطالب", "ben daoud", "بن داود", "laïoune", "العيون"]),
+        (2200, ["boudjouada", "بوجوادة", "el kebibat", "الكبيبات", "fedouless", "فدولس", "mardj abd allah", "مرج عبد الله", "mardj el oued", "مرج الواد", "stitra", "ستيترة"]),
+    ],
+    "Ghebala": [
+        (2900, ["centre ville", "وسط المدينة", "dar ahmed", "دار أحمد", "dzira", "دزيرة", "hadika", "حديقة"]),
+        (3100, ["adjissa", "عجيسة", "andlou", "أندلو", "beni daoud", "بني داود", "beni mouya", "بني موية", "lakliaa", "القلية"]),
+        (3300, ["beni sbih", "بني صبيح", "beni yezzar", "بني يزار", "bouhamed", "بوحامد", "ouled aliouane", "أولاد عليوان", "ouled rabah", "أولاد رابح"]),
+    ],
+    "Settara": [
+        (2300, ["centre ville", "وسط المدينة", "dar el oued", "دار الواد", "bordj ali", "برج علي"]),
+        (2500, ["aggouf", "أقوف", "boucharef", "بوشارف", "boufara", "بوفارة", "el akbia", "العقبية", "el kedia", "الكدية"]),
+        (2700, ["bouketène", "بوكاتان", "boulaarouk", "بولعروق", "bourouh", "بوروح", "el ghech", "الغش", "oudjelil", "وجليل", "tayrou", "تايرو"]),
+    ],
+    "Sidi Maarouf": [
+        (3500, ["centre ville", "وسط المدينة", "sidi zerrouk", "سيدي الزروق", "es sahel", "الساحل", "hamouda", "حمودة"]),
+        (3700, ["beni ghelb", "بني غلب", "beni hay", "بني حي", "el akbia", "العقبية", "el kitoune", "القيتون", "lemroudj", "المروج", "ouled lehdar", "أولاد لحضر"]),
+        (3900, ["boulahmame", "بولحمام", "bouzghar", "بوزغار", "chekrida", "شكريدة", "dardar", "دردار", "er rouachda", "الرواشدة", "lebhaïr", "البحاير", "sessenane", "سسنان"]),
+    ],
+    "El Ancer": [
+        (2300, ["centre ville", "وسط المدينة", "belghimouz", "بلغيموز", "el kaada", "القعدة", "ezzaouia", "الزاوية", "laâraba", "العرابة"]),
+        (2500, ["tamandjer", "تامندجر", "beni oudjhane", "بني وجان", "el kaïtoune", "القيتون", "ouled amor", "أولاد عمر", "ouled slimane", "أولاد سليمان", "ouled zaïd", "أولاد زايد"]),
+        (2700, ["beni sidhoum", "بني سيدهم", "boulahdaïd", "بولحدايد", "boulbalout", "بولبلوط", "el maharka", "المحارقة", "ouled boukrina", "أولاد بوكرينة", "ouled chebana", "أولاد شبانة", "ouled echeli", "أولاد الشلي"]),
+    ],
+    "Sidi Abdelaziz": [
+        (1200, ["centre ville", "وسط المدينة", "sidi ali", "سيدي علي", "el azib", "العزيب", "laaraba", "العرابة"]),
+        (1400, ["beni salah", "بني صالح", "el ma echerkia", "الماء الشرقية", "el ma el gharbia", "الماء الغربية", "el oued el kebir", "الواد الكبير", "r'mila", "الرميلة"]),
+        (1600, ["aïn tafalkout", "عين تفلكوت", "boudjenah", "بوجناح", "bouhader", "بوحضر", "chebouta", "شبوطة", "takerbouss", "تاكربوص"]),
+    ],
+    "Kaous": [
+        (900, ["centre ville", "وسط المدينة", "beni ahmed", "بني أحمد", "beni saber", "بني صابر", "souk larbaa", "سوق الأربعاء"]),
+        (1100, ["bouhlel", "بوهلال", "bouyassa", "بوياسة", "chaddia", "الشادية", "chemachma", "شماشمة", "laayoune", "العيون", "laâïchia", "العائشية"]),
+        (1300, ["merabet moussa", "مرابط موسى", "merchicha", "مرشيشة", "ouled djaballah", "أولاد جاب الله", "ouled haroun", "أولاد هارون", "ouled hank", "أولاد حنك", "tadrert", "تادررت"]),
+        (1900, ["el kelaâ el mroudj", "el kelaa el mroudj", "القلعة المروج", "قلعة المروج"]),
     ],
 }
 
@@ -455,13 +510,19 @@ def _detect_commune(low_addr: str) -> Optional[str]:
 
 def compute_door_to_door_tariff(address: str) -> Optional[int]:
     """Calculation-only helper: return fair rounded tariff (DA) from Taher hub
-    using commune-scoped rules and the unified formula:
-      max(400, 300 + km * 35 * terrain_multiplier)."""
+    using commune-scoped rules:
+      1) COMMUNE_TIER_OVERRIDES (3-tier Ouled Askeur pattern: Center / +200 / +400 DA)
+      2) COMMUNE_DOOR_SCOPED (unified formula: max(400, 300 + km * 35 * terrain_multiplier))
+      3) NEIGHBORHOOD_DOOR_RULES fallback for free-text addresses without commune name."""
     low = str(address or "").strip().lower()
     if not low:
         return None
     commune = _detect_commune(low)
     if commune is not None:
+        tiers = COMMUNE_TIER_OVERRIDES.get(commune) or []
+        for tariff_da, kws in tiers:
+            if any(kw.lower() in low for kw in kws):
+                return int(tariff_da)
         rules = COMMUNE_DOOR_SCOPED.get(commune) or []
         for km, mult, kws in rules:
             if any(kw.lower() in low for kw in kws):
