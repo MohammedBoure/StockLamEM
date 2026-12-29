@@ -402,8 +402,8 @@ COMMUNE_DOOR_SCOPED: Dict[str, List[Tuple[float, float, List[str]]]] = {
         (48.0, 1.8, ["aïn lebna", "ain lebna", "عين لبنة", "assoumar", "أسومار", "bouamara", "بوعمارة", "el kouf", "الكوف", "hadjer ennahl", "حجر النحل", "merdj el ghoul", "مرج الغول", "ouled bourenane", "أولاد بورنان", "serghina", "سرغينة", "tighladène", "tighladene", "تيغلادان", "zenata", "زناتة"]),
     ],
     "El Kennar Nouchfi": [
-        (17.0, 1.2, ["faza", "فازة", "nouchfi", "نشفي", "نوشفي", "el kennar", "القنار", "centre ville", "boutouil", "بوطويل"]),
         (20.0, 1.35, ["amridj", "أمريج", "beni hamza", "بني حمزة", "bouazzoun", "بوعزون", "debbouche", "دبوش", "el chorta", "الشرطة", "el m'zaïr", "el mzair", "المزاير", "ghedir", "غدير", "ras arssa", "رأس عرصة"]),
+        (17.0, 1.2, ["faza", "فازة", "centre ville", "boutouil", "بوطويل"]),
     ],
     "Chahna": [
         (26.0, 1.55, ["aïn deffel", "ain deffel", "عين الدفل", "aïn tiri", "ain tiri", "عين تيري", "el moudja", "الموجة", "khoula", "خولة", "lahfira", "الحفيرة", "tafrent", "تافرنت", "tamyest", "تامياست"]),
@@ -448,9 +448,9 @@ COMMUNE_TIER_OVERRIDES: Dict[str, List[Tuple[int, List[str]]]] = {
         (3200, ["aïn barouk", "ain barouk", "عين باروك", "douilat", "دويلات", "ighil moulah", "إغيل مولاح", "nechma", "نشمة", "taghast", "تاغاست"]),
     ],
     "Erraguene": [
-        (2800, ["erraguene souici", "إيراقن سويسي", "zaouia", "الزاوية"]),
-        (3000, ["boughdir", "بوغدير", "aïn diba", "عين الديبة", "aïn lebna", "عين لبنة", "assoumar", "أسومار", "bouamara", "بوعمارة"]),
         (3200, ["el kouf", "الكوف", "hadjer ennahl", "حجر النحل", "merdj el ghoul", "مرج الغول", "ouled bourenane", "أولاد بورنان", "serghina", "سرغينة", "tighladène", "تيغلادان", "zenata", "زناتة"]),
+        (3000, ["boughdir", "بوغدير", "aïn diba", "عين الديبة", "aïn lebna", "عين لبنة", "assoumar", "أسومار", "bouamara", "بوعمارة"]),
+        (2800, ["erraguene souici", "إيراقن سويسي", "zaouia", "الزاوية"]),
     ],
     "Selma Benziada": [
         (2800, ["centre ville", "وسط المدينة", "djemaâ", "الجمعة", "mansourah", "منصورة"]),
