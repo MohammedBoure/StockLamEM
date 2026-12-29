@@ -503,7 +503,23 @@ class _UnifiedBonProductsEditorMixin:
                                             ),
                                         )
                                         _left_after = round(_new_rem_due - _use_amt, 2)
-                                        if _left_after <= 0.01 and _auto_pc_to_pl:
+                                        if _inv_id is not None:
+                                            _wcur2.execute(
+                                                """
+                                                UPDATE Sales_Invoices
+                                                SET Amount_Paid_Wallet = COALESCE(Amount_Paid_Wallet, 0) + %s,
+                                                    Amount_Remaining_Credit = %s,
+                                                    Status = %s
+                                                WHERE Invoice_ID = %s
+                                                """,
+                                                (
+                                                    _use_amt,
+                                                    max(0.0, _left_after),
+                                                    "Paid" if _left_after <= 0.01 else "Partial",
+                                                    int(_inv_id),
+                                                ),
+                                            )
+                                        if _left_after <= 0.01 and bond_type != "BON_CREDIT":
                                             _wcur2.execute(
                                                 "UPDATE Sales_Orders_Theoretical SET Bond_Type = 'BON_C' WHERE Order_ID = %s",
                                                 (int(self.order_id),),

@@ -2,7 +2,7 @@
 """Retranslation, edit unlock, header badges, and bon type conversion mixin."""
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHeaderView, QMessageBox
+from PySide6.QtWidgets import QDialog, QHeaderView, QMessageBox
 
 from i18n import is_rtl, tr
 from ui.formatting import format_money_ltr
@@ -240,6 +240,59 @@ class _UnifiedBonHeaderI18nMixin:
             else ("WITHOUT_DELIVERY" if new_key == "BON_C" else None)
         )
         uid = int(self.current_user.get("User_ID") or 1)
+
+        # Guard 1: BON_VERSEMENT is strictly forbidden for Client Comptoir / Passager
+        if target_bt == "BON_VERSEMENT":
+            _cli_nm = str(self._order_full.get("Client_Name") or self.bon_data.get("Client_Name") or "").strip().lower()
+            if (not _cli_nm) or any(tok in _cli_nm for tok in ("comptoir", "passager", "عابر")):
+                QMessageBox.warning(
+                    self,
+                    "زبون مسجّل إجباري" if is_rtl() else "Client identifié obligatoire",
+                    "لا يمكن تحويل بون «الزبون العابر» (Client Comptoir) إلى Versement!\nيرجى اختيار زبون مسجّل أولاً."
+                    if is_rtl()
+                    else "Impossible de passer un bon Client Comptoir en Versement !\nVeuillez sélectionner un client identifié.",
+                )
+                self._refresh_header_badges()
+                return
+
+        # Guard 2: Switching to BON_CREDIT (CR) always requires AdminAuthModal
+        if target_bt == "BON_CREDIT" and old_type != "BON_CREDIT":
+            from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+            _tot = float(self._order_full.get("Total_Amount_TTC") or self.bon_data.get("Total_Amount_TTC") or 0.0)
+            modal = AdminAuthModal(
+                data_manager=self.data_manager,
+                client_name=str(self._order_full.get("Client_Name") or self.bon_data.get("Client_Name") or ""),
+                requested_amount=_tot,
+                credit_limit=0.0,
+                prior_debt=0.0,
+                parent=self,
+                window_title="Autorisation Administrateur — Conversion en Crédit",
+                header_title="Validation Administrateur Requise (Crédit CR)",
+                amount_label="Montant du Bon :",
+                confirm_text="Autoriser Crédit (CR)",
+                show_credit_limit=False,
+            )
+            if modal.exec() != QDialog.Accepted:
+                self._refresh_header_badges()
+                return
+            uid = int(getattr(modal, "admin_user_id", None) or uid)
+
+        # Guard 3: Never silently allow converting an unpaid bon to PC (BON_C)
+        _rem_cur = round(
+            float(self._order_full.get("Total_Amount_TTC") or self.bon_data.get("Total_Amount_TTC") or 0.0)
+            - float(getattr(self, "_total_paid", 0.0) or 0.0),
+            2,
+        )
+        if target_bt == "BON_C" and _rem_cur > 0.01:
+            QMessageBox.warning(
+                self,
+                "دفع غير مكتمل" if is_rtl() else "Paiement non complet",
+                f"لا يمكن تحويل بون غير خالص (باقي {_rem_cur:,.2f} DA) إلى PC!\n"
+                + ("مع التوصيل يكون PL، وبدون توصيل يكون Versement." if is_rtl() else "Avec livraison -> PL ; sans livraison -> Versement.")
+            )
+            self._refresh_header_badges()
+            return
+
         try:
             self._bonds_mgr.convert_caisse_bon_type(
                 order_id=self.order_id,
