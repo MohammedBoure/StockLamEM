@@ -31,16 +31,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from i18n import is_rtl
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money_ltr
 
 logger = logging.getLogger(__name__)
 
 _ZONE_CHIPS = [
-    ("تاسوست", 800),
-    ("شرق جيجل", 1100),
-    ("وسط/غرب جيجل", 1200),
-    ("العوانة", 1600),
+    ("tassoust", "تاسوست", 800),
+    ("jijel_east", "شرق جيجل", 1100),
+    ("jijel_center_west", "وسط/غرب جيجل", 1200),
+    ("el_aouana", "العوانة", 1600),
 ]
 
 
@@ -65,11 +65,7 @@ class BonDeliveryEditDialog(QDialog):
         self._client_info: Dict[str, Any] = {}
 
         self.setObjectName("BonDeliveryEditDialog")
-        ord_num = str(self.order_data.get("Order_Number") or f"#{self.order_id}")
-        self.setWindowTitle(
-            f"🚚 تعديل التوصيل — {ord_num}" if is_rtl() else f"🚚 Modifier la livraison — {ord_num}"
-        )
-        self.setLayoutDirection(Qt.RightToLeft if is_rtl() else Qt.LeftToRight)
+        self._ord_num = str(self.order_data.get("Order_Number") or f"#{self.order_id}")
         self.resize(600, 560)
         self.setMinimumSize(540, 510)
         self.setStyleSheet(
@@ -83,7 +79,9 @@ class BonDeliveryEditDialog(QDialog):
 
         self._load_client_and_transporters()
         self._build_ui()
+        self.retranslate_ui()
         self._populate_initial_values()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
     def _load_client_and_transporters(self) -> None:
         if not self.db:
@@ -112,18 +110,17 @@ class BonDeliveryEditDialog(QDialog):
             logger.warning("BonDeliveryEditDialog load error: %s", exc)
 
     def _build_ui(self) -> None:
-        ar = is_rtl()
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 14)
         root.setSpacing(10)
 
         # Live payment & type summary banner
         tot_ttc = float(self.order_data.get("Total_Amount_TTC") or 0.0)
-        rem = max(0.0, round(tot_ttc - self.total_paid, 2))
+        self._rem_amount = max(0.0, round(tot_ttc - self.total_paid, 2))
         b_type = str(self.order_data.get("Bond_Type") or "BON_C").upper()
-        b_lbl = {"BON_C": "PC", "BON_LIVRAISON": "PL", "BON_CREDIT": "CR", "BON_VERSEMENT": "V"}.get(b_type, b_type)
+        self._b_lbl = {"BON_C": "PC", "BON_LIVRAISON": "PL", "BON_CREDIT": "CR", "BON_VERSEMENT": "V"}.get(b_type, b_type)
         if b_type == "BON_C" and str(self.order_data.get("Delivery_Mode") or "").upper() == "WITH_DELIVERY":
-            b_lbl = "PC+L"
+            self._b_lbl = "PC+L"
 
         banner = QFrame()
         banner.setStyleSheet(
@@ -133,25 +130,20 @@ class BonDeliveryEditDialog(QDialog):
         bl = QHBoxLayout(banner)
         bl.setContentsMargins(12, 8, 12, 8)
         bl.setSpacing(12)
-        c_name = str(self._client_info.get("Client_Name") or self.order_data.get("Client_Name") or "زبون عابر")
-        lbl_b = QLabel(
-            f"<b>البون:</b> {b_lbl} &nbsp;|&nbsp; <b>الزبون:</b> {c_name} &nbsp;|&nbsp; "
-            f"<b>المدفوع:</b> <span style='color:#047857'>{format_money_ltr(self.total_paid, currency='DA')}</span> &nbsp;|&nbsp; "
-            f"<b>الباقي:</b> <span style='color:{'#B45309' if rem > 0.01 else '#047857'}'>{format_money_ltr(rem, currency='DA')}</span>"
-        )
-        lbl_b.setWordWrap(True)
-        bl.addWidget(lbl_b, 1)
+        self.lbl_banner = QLabel()
+        self.lbl_banner.setWordWrap(True)
+        bl.addWidget(self.lbl_banner, 1)
         root.addWidget(banner)
 
         # Delivery toggle + Urgent
         mode_row = QHBoxLayout()
         mode_row.setSpacing(14)
-        self.chk_delivery = QCheckBox("🚚 مع التوصيل (Avec livraison)" if ar else "🚚 Avec livraison")
+        self.chk_delivery = QCheckBox()
         self.chk_delivery.setStyleSheet("font-size:13px; font-weight:800; color:#0F766E;")
         self.chk_delivery.toggled.connect(self._sync_enabled)
         mode_row.addWidget(self.chk_delivery)
 
-        self.chk_urgent = QCheckBox("🚨 مستعجل (Urgent)" if ar else "🚨 Urgent")
+        self.chk_urgent = QCheckBox()
         self.chk_urgent.setStyleSheet("font-size:12.5px; font-weight:800; color:#B91C1C;")
         mode_row.addWidget(self.chk_urgent)
         mode_row.addStretch(1)
@@ -160,9 +152,11 @@ class BonDeliveryEditDialog(QDialog):
         # Quick Zone Tariff Chips
         z_row = QHBoxLayout()
         z_row.setSpacing(6)
-        z_row.addWidget(QLabel("مناطق سريعة:" if ar else "Zones:"))
-        for z_name, z_fee in _ZONE_CHIPS:
-            zb = QPushButton(f"{z_name} ({z_fee} DA)")
+        self.lbl_zones = QLabel()
+        z_row.addWidget(self.lbl_zones)
+        self._zone_btns: List[tuple[QPushButton, str, int]] = []
+        for z_key, z_name, z_fee in _ZONE_CHIPS:
+            zb = QPushButton()
             zb.setFixedHeight(28)
             zb.setCursor(Qt.PointingHandCursor)
             zb.setStyleSheet(
@@ -171,6 +165,7 @@ class BonDeliveryEditDialog(QDialog):
                 "QPushButton:hover { background:#CCFBF1; }"
             )
             zb.clicked.connect(lambda _=False, zn=z_name, zf=z_fee: self._apply_zone(zn, zf))
+            self._zone_btns.append((zb, z_key, z_fee))
             z_row.addWidget(zb)
         z_row.addStretch(1)
         root.addLayout(z_row)
@@ -185,13 +180,14 @@ class BonDeliveryEditDialog(QDialog):
         form.setContentsMargins(14, 12, 14, 12)
         form.setSpacing(9)
 
+        self.lbl_phone_cap = QLabel()
         self.txt_phone = QLineEdit()
         self.txt_phone.setPlaceholderText("05XX / 06XX / 07XX")
-        form.addRow("📞 رقم الهاتف:" if ar else "📞 Téléphone:", self.txt_phone)
+        form.addRow(self.lbl_phone_cap, self.txt_phone)
 
+        self.lbl_addr_cap = QLabel()
         self.txt_addr = QLineEdit()
-        self.txt_addr.setPlaceholderText("البلدية، الحي، العنوان الكامل...")
-        form.addRow("📍 عنوان التوصيل:" if ar else "📍 Adresse:", self.txt_addr)
+        form.addRow(self.lbl_addr_cap, self.txt_addr)
 
         fee_row = QHBoxLayout()
         fee_row.setSpacing(8)
@@ -202,17 +198,18 @@ class BonDeliveryEditDialog(QDialog):
         fee_row.addWidget(self.spn_fee, 1)
 
         self.cmb_payer = QComboBox()
-        self.cmb_payer.addItem("الزبون يدفع التوصيل" if ar else "Client paie", "CLIENT")
-        self.cmb_payer.addItem("المحل يدفع التوصيل" if ar else "Magasin paie", "MAGASIN")
+        self.cmb_payer.addItem("", "CLIENT")
+        self.cmb_payer.addItem("", "MAGASIN")
         fee_row.addWidget(self.cmb_payer, 1)
-        form.addRow("💰 تسعيرة النقل:" if ar else "💰 Tarif:", fee_row)
+        self.lbl_fee_cap = QLabel()
+        form.addRow(self.lbl_fee_cap, fee_row)
 
         sched_row = QHBoxLayout()
         sched_row.setSpacing(8)
         self.cmb_sched = QComboBox()
-        self.cmb_sched.addItem("📞 على اتصال الزبون" if ar else "📞 Sur appel client", "ON_CALL")
-        self.cmb_sched.addItem("📅 موعد محدد" if ar else "📅 Date & heure", "SCHEDULED")
-        self.cmb_sched.addItem("🏪 اتصال المحل" if ar else "🏪 Appel magasin", "ON_STORE_CALL")
+        self.cmb_sched.addItem("", "ON_CALL")
+        self.cmb_sched.addItem("", "SCHEDULED")
+        self.cmb_sched.addItem("", "ON_STORE_CALL")
         self.cmb_sched.currentIndexChanged.connect(lambda _i: self._sync_enabled())
         sched_row.addWidget(self.cmb_sched, 2)
 
@@ -225,23 +222,18 @@ class BonDeliveryEditDialog(QDialog):
         self.time_sched = QTimeEdit(QTime(10, 0))
         self.time_sched.setDisplayFormat("HH:mm")
         self.time_sched.setMinimumWidth(92)
-        self.time_sched.setToolTip("اكتب الساعة والدقائق يدوياً (مثال 14:30) أو استخدم الأسهم" if ar else "Saisir l'heure manuellement (ex: 14:30)")
         sched_row.addWidget(self.time_sched, 1)
-        form.addRow("⏰ وقت التوصيل:" if ar else "⏰ Horaire:", sched_row)
+        self.lbl_sched_cap = QLabel()
+        form.addRow(self.lbl_sched_cap, sched_row)
 
         # One-click quick time preset chips (auto-selects SCHEDULED + fills date/time)
         t_chips_row = QHBoxLayout()
         t_chips_row.setSpacing(6)
-        _presets = [
-            ("بعد 2 ساعة" if ar else "+2h", "PLUS2H"),
-            ("اليوم 10:00" if ar else "Auj. 10:00", "TODAY_AM"),
-            ("اليوم 15:00" if ar else "Auj. 15:00", "TODAY_PM"),
-            ("غداً 10:00" if ar else "Dem. 10:00", "TMR_AM"),
-            ("غداً 15:00" if ar else "Dem. 15:00", "TMR_PM"),
-        ]
+        _preset_codes = ("PLUS2H", "TODAY_AM", "TODAY_PM", "TMR_AM", "TMR_PM")
         self._time_preset_btns: List[QPushButton] = []
-        for p_lbl, p_code in _presets:
-            pb = QPushButton(p_lbl)
+        self._time_preset_codes = list(_preset_codes)
+        for p_code in _preset_codes:
+            pb = QPushButton()
             pb.setFixedHeight(28)
             pb.setCursor(Qt.PointingHandCursor)
             pb.setStyleSheet(
@@ -254,44 +246,98 @@ class BonDeliveryEditDialog(QDialog):
             self._time_preset_btns.append(pb)
             t_chips_row.addWidget(pb)
         t_chips_row.addStretch(1)
-        form.addRow("" if ar else "", t_chips_row)
+        form.addRow("", t_chips_row)
 
         self.cmb_driver = QComboBox()
-        self.cmb_driver.addItem("— غير معيّن بعد —" if ar else "— Non assigné —", 0)
+        self.cmb_driver.addItem("", 0)
         for trp in self._transporters:
             nm = str(trp.get("Full_Name") or "")
             ph = str(trp.get("Phone") or "")
             badge = "🛡️ " if int(trp.get("Approved") or 0) == 1 else ""
             disp = f"{badge}{nm} ({ph})" if ph else f"{badge}{nm}"
             self.cmb_driver.addItem(disp, int(trp["Transporter_ID"]))
-        form.addRow("🚛 السائق:" if ar else "🚛 Livreur:", self.cmb_driver)
+        self.lbl_driver_cap = QLabel()
+        form.addRow(self.lbl_driver_cap, self.cmb_driver)
 
         self.txt_notes = QLineEdit()
-        self.txt_notes.setPlaceholderText("ملاحظات التوصيل (اختياري)...")
-        form.addRow("📝 ملاحظات:" if ar else "📝 Notes:", self.txt_notes)
+        self.lbl_notes_cap = QLabel()
+        form.addRow(self.lbl_notes_cap, self.txt_notes)
         root.addWidget(card, 1)
 
         # Footer
         foot = QHBoxLayout()
         foot.addStretch(1)
-        btn_cancel = QPushButton("إلغاء" if ar else "Annuler")
-        btn_cancel.setFixedHeight(36)
-        btn_cancel.setStyleSheet(
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setFixedHeight(36)
+        self.btn_cancel.setStyleSheet(
             "QPushButton { background:#E2E8F0; color:#334155; border:none; border-radius:7px; padding:0 16px; font-weight:800; }"
         )
-        btn_cancel.clicked.connect(self.reject)
-        foot.addWidget(btn_cancel)
+        self.btn_cancel.clicked.connect(self.reject)
+        foot.addWidget(self.btn_cancel)
 
-        btn_save = QPushButton("💾 حفظ تعديلات التوصيل" if ar else "💾 Enregistrer")
-        btn_save.setFixedHeight(36)
-        btn_save.setCursor(Qt.PointingHandCursor)
-        btn_save.setStyleSheet(
+        self.btn_save = QPushButton()
+        self.btn_save.setFixedHeight(36)
+        self.btn_save.setCursor(Qt.PointingHandCursor)
+        self.btn_save.setStyleSheet(
             "QPushButton { background:#0F766E; color:#FFFFFF; border:none; border-radius:7px; padding:0 18px; font-weight:900; }"
             "QPushButton:hover { background:#0D9488; }"
         )
-        btn_save.clicked.connect(self._on_save)
-        foot.addWidget(btn_save)
+        self.btn_save.clicked.connect(self._on_save)
+        foot.addWidget(self.btn_save)
         root.addLayout(foot)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.RightToLeft if is_rtl() else Qt.LeftToRight)
+        self.setWindowTitle(tr("versement.delivery_edit.window_title", order_num=self._ord_num))
+        c_name = str(
+            self._client_info.get("Client_Name")
+            or self.order_data.get("Client_Name")
+            or tr("versement.delivery_edit.walkin_client")
+        )
+        rem_color = "#B45309" if self._rem_amount > 0.01 else "#047857"
+        self.lbl_banner.setText(
+            tr(
+                "versement.delivery_edit.banner_html",
+                bon=self._b_lbl,
+                client=c_name,
+                paid=format_money_ltr(self.total_paid, currency="DA"),
+                rem=format_money_ltr(self._rem_amount, currency="DA"),
+                rem_color=rem_color,
+            )
+        )
+        self.chk_delivery.setText(tr("versement.delivery_edit.chk_delivery"))
+        self.chk_urgent.setText(tr("versement.delivery_edit.chk_urgent"))
+        self.lbl_zones.setText(tr("versement.delivery_edit.lbl_zones"))
+        for zb, z_key, z_fee in self._zone_btns:
+            zb.setText(tr("versement.delivery_edit.zone_chip_fmt", zone=tr(f"versement.delivery_edit.zone_{z_key}"), fee=z_fee))
+
+        self.lbl_phone_cap.setText(tr("versement.delivery_edit.lbl_phone"))
+        self.lbl_addr_cap.setText(tr("versement.delivery_edit.lbl_addr"))
+        self.txt_addr.setPlaceholderText(tr("versement.delivery_edit.addr_placeholder"))
+        self.lbl_fee_cap.setText(tr("versement.delivery_edit.lbl_fee"))
+        payer_keys = ("versement.delivery_edit.payer_client", "versement.delivery_edit.payer_store")
+        for i, pk in enumerate(payer_keys):
+            if i < self.cmb_payer.count():
+                self.cmb_payer.setItemText(i, tr(pk))
+        self.lbl_sched_cap.setText(tr("versement.delivery_edit.lbl_sched"))
+        sched_keys = (
+            "versement.delivery_edit.sched_on_call",
+            "versement.delivery_edit.sched_scheduled",
+            "versement.delivery_edit.sched_store_call",
+        )
+        for i, sk in enumerate(sched_keys):
+            if i < self.cmb_sched.count():
+                self.cmb_sched.setItemText(i, tr(sk))
+        self.time_sched.setToolTip(tr("versement.delivery_edit.time_tooltip"))
+        for pb, code in zip(self._time_preset_btns, self._time_preset_codes):
+            pb.setText(tr(f"versement.delivery_edit.preset_{code}"))
+        self.lbl_driver_cap.setText(tr("versement.delivery_edit.lbl_driver"))
+        if self.cmb_driver.count() > 0:
+            self.cmb_driver.setItemText(0, tr("versement.delivery_edit.driver_unassigned"))
+        self.lbl_notes_cap.setText(tr("versement.delivery_edit.lbl_notes"))
+        self.txt_notes.setPlaceholderText(tr("versement.delivery_edit.notes_placeholder"))
+        self.btn_cancel.setText(tr("common.cancel"))
+        self.btn_save.setText(tr("versement.delivery_edit.btn_save"))
 
     def _apply_zone(self, zone_name: str, fee_da: int) -> None:
         self.chk_delivery.setChecked(True)
@@ -452,4 +498,4 @@ class BonDeliveryEditDialog(QDialog):
             self.accept()
         except Exception as exc:
             logger.error("BonDeliveryEditDialog save failed: %s", exc, exc_info=True)
-            QMessageBox.critical(self, "خطأ", f"تعذر حفظ تعديلات التوصيل:\n{exc}")
+            QMessageBox.critical(self, tr("common.error"), tr("versement.delivery_edit.err_save", err=exc))

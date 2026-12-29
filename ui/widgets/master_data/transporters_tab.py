@@ -110,10 +110,9 @@ class _TransporterDialog(QDialog):
         self.txt_notes = QLineEdit(str(self._data.get("Notes") or ""))
         self.txt_notes.setMinimumHeight(36)
 
-        self.lbl_pin = QLabel("🔑 رمز PIN (بوابة الناقل):")
+        self.lbl_pin = QLabel()
         self.txt_pin = QLineEdit(str(self._data.get("Portal_PIN") or ""))
         self.txt_pin.setMaxLength(6)
-        self.txt_pin.setPlaceholderText("4-6 أرقام (اتركه فارغاً للتوليد التلقائي)")
         self.txt_pin.setMinimumHeight(36)
 
         self._inputs = (
@@ -135,7 +134,7 @@ class _TransporterDialog(QDialog):
         self.form.addRow(self.lbl_id_card, self.txt_id_card)
         self.form.addRow(self.lbl_zone, self.txt_zone)
         self.form.addRow(self.lbl_notes, self.txt_notes)
-        self.chk_wh_approved = QCheckBox("🛡️ معتمد (يجيب السلعة من المخزن الرئيسي ETS Kenioua)")
+        self.chk_wh_approved = QCheckBox()
         self.chk_wh_approved.setChecked(bool(int(self._data.get("Is_Warehouse_Approved") or 0)))
         self.chk_wh_approved.setStyleSheet(
             "QCheckBox { font-weight:700; color:#0F766E; padding:4px 0; }"
@@ -184,6 +183,9 @@ class _TransporterDialog(QDialog):
         self.txt_name.setPlaceholderText(tr("master_data.transporters.name_placeholder"))
         self.lbl_phone.setText(tr("master_data.transporters.lbl_phone"))
         self.txt_phone.setPlaceholderText(tr("master_data.transporters.phone_placeholder"))
+        self.lbl_pin.setText(tr("master_data.transporters.lbl_pin"))
+        self.txt_pin.setPlaceholderText(tr("master_data.transporters.pin_placeholder"))
+        self.chk_wh_approved.setText(tr("master_data.transporters.chk_wh_approved"))
         self.lbl_vehicle.setText(tr("master_data.transporters.lbl_vehicle"))
         self.txt_vehicle.setPlaceholderText(tr("master_data.transporters.vehicle_placeholder"))
         self.lbl_plate.setText(tr("master_data.transporters.lbl_plate"))
@@ -313,16 +315,18 @@ class TransportersTab(QWidget):
             tr("master_data.transporters.headers.id"),
             tr("master_data.transporters.headers.name"),
             tr("master_data.transporters.headers.phone"),
-            "PIN 🔑",
+            tr("master_data.transporters.headers.pin"),
             tr("master_data.transporters.headers.vehicle"),
             tr("master_data.transporters.headers.plate"),
             tr("master_data.transporters.headers.id_card"),
             tr("master_data.transporters.headers.zone"),
-            "معتمد",
+            tr("master_data.transporters.headers.approved"),
             tr("master_data.transporters.headers.notes"),
         ])
         self.btn_edit.setText(tr("master_data.transporters.btn_edit"))
         self.btn_delete.setText(tr("master_data.transporters.btn_delete"))
+        if getattr(self, "_rows", None):
+            self._apply_filter()
 
     def load_data(self):
         self._rows = self._mgr.get_all_transporters(only_active=True) if self._mgr else []
@@ -354,7 +358,11 @@ class TransportersTab(QWidget):
             self.table.setItem(row_idx, 6, QTableWidgetItem(str(r.get("ID_Card_Number") or "")))
             self.table.setItem(row_idx, 7, QTableWidgetItem(str(r.get("Zone_Area") or "")))
             is_app = bool(int(r.get("Is_Warehouse_Approved") or 0))
-            it_app = QTableWidgetItem("🛡️ معتمد" if is_app else "عادي")
+            it_app = QTableWidgetItem(
+                tr("master_data.transporters.badge_approved")
+                if is_app
+                else tr("master_data.transporters.badge_standard")
+            )
             it_app.setTextAlignment(Qt.AlignCenter)
             if is_app:
                 it_app.setForeground(Qt.darkGreen)

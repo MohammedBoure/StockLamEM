@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 from database.installment_manager import InstallmentManager
+from i18n import get_translator, is_rtl
 from ._actions import _FaciliteDeskActionsMixin
 from ._ui import _FaciliteDeskUiMixin
 
@@ -28,6 +29,10 @@ class FaciliteDeskWidget(
         self._status_filter = "ALL"
 
         self.setObjectName("FaciliteDeskWidget")
-        self.setLayoutDirection(Qt.RightToLeft)
+        self.setLayoutDirection(
+            Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        )
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_data()

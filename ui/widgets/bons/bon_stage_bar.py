@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from i18n import is_rtl
+from i18n import get_translator, is_rtl, tr
 
 
 def compute_bon_stages(bon: Dict[str, Any]) -> Tuple[List[Dict[str, str]], bool]:
@@ -22,7 +22,6 @@ def compute_bon_stages(bon: Dict[str, Any]) -> Tuple[List[Dict[str, str]], bool]
     Returns `(stages, is_cancelled)`.
     Each stage dict has keys: `title`, `sub`, `state` ('done'|'active'|'warn'|'error'|'todo').
     """
-    ar = is_rtl()
     pay_state_raw = str(bon.get("Payment_State") or "").upper()
     ord_status = str(bon.get("Status") or "").upper()
     is_cancelled = pay_state_raw == "CANCELLED" or ord_status == "CANCELLED"
@@ -54,35 +53,35 @@ def compute_bon_stages(bon: Dict[str, Any]) -> Tuple[List[Dict[str, str]], bool]
 
     # 1. Order stage
     s1 = {
-        "title": "1. طلب مسجّل" if ar else "1. Commande",
+        "title": tr("bons.stage_bar.stage1_title"),
         "sub": ord_date or ord_num or "—",
         "state": "done",
     }
 
     # 2. Payment stage
     if surplus > 0.01:
-        s2_state, s2_sub = "done", ("فائض / رصيد" if ar else "Surplus / Avoir")
+        s2_state, s2_sub = "done", tr("bons.stage_bar.pay_surplus")
     elif rem <= 0.01 and (total_ttc > 0.0 or total_paid > 0.0):
-        s2_state, s2_sub = "done", ("خالص ✓" if ar else "Soldé ✓")
+        s2_state, s2_sub = "done", tr("bons.stage_bar.pay_settled")
     elif total_paid > 0.01:
-        s2_state, s2_sub = "warn", ("دفع جزئي" if ar else "Partiel")
+        s2_state, s2_sub = "warn", tr("bons.stage_bar.pay_partial")
     else:
-        s2_state, s2_sub = "error", ("غير مدفوع" if ar else "Non payé")
+        s2_state, s2_sub = "error", tr("bons.stage_bar.pay_unpaid")
     s2 = {
-        "title": "2. الدفع (Caisse)" if ar else "2. Paiement",
+        "title": tr("bons.stage_bar.stage2_title"),
         "sub": s2_sub,
         "state": s2_state,
     }
 
     # 3. Warehouse exit stage
     if stock_state == "DISPATCHED":
-        s3_state, s3_sub = "done", ("مخرج ✓" if ar else "Sorti ✓")
+        s3_state, s3_sub = "done", tr("bons.stage_bar.stock_dispatched")
     elif stock_state == "PARTIAL":
-        s3_state, s3_sub = "warn", ("مخرج جزئياً" if ar else "Partiel")
+        s3_state, s3_sub = "warn", tr("bons.stage_bar.stock_partial")
     else:
-        s3_state, s3_sub = ("active" if s2_state == "done" else "todo"), ("قيد التحضير" if ar else "En attente")
+        s3_state, s3_sub = ("active" if s2_state == "done" else "todo"), tr("bons.stage_bar.stock_pending")
     s3 = {
-        "title": "3. المخزن (BS)" if ar else "3. Stock (BS)",
+        "title": tr("bons.stage_bar.stage3_title"),
         "sub": s3_sub,
         "state": s3_state,
     }
@@ -93,29 +92,29 @@ def compute_bon_stages(bon: Dict[str, Any]) -> Tuple[List[Dict[str, str]], bool]
     is_ret_shop_tag = "[RETOUR_MAGASIN]" in d_notes_str and not is_deliv_tag
     if is_with_delivery:
         if is_deliv_tag:
-            s4_state, s4_sub = "done", ("مُسلّم ✓" if ar else "Livré ✓")
+            s4_state, s4_sub = "done", tr("bons.stage_bar.deliv_done")
         elif is_ret_shop_tag:
-            s4_state, s4_sub = "warn", ("↩ عاد للمحل" if ar else "↩ Retour magasin")
+            s4_state, s4_sub = "warn", tr("bons.stage_bar.deliv_returned")
         elif stock_state == "DISPATCHED":
             s4_state = "active"
-            s4_sub = t_name if t_name else ("في انتظار سائق" if ar else "Attente livreur")
+            s4_sub = t_name if t_name else tr("bons.stage_bar.deliv_wait_driver")
         else:
             s4_state = "todo"
-            s4_sub = t_name if t_name else ("مع توصيل" if ar else "Avec livraison")
+            s4_sub = t_name if t_name else tr("bons.stage_bar.deliv_with_delivery")
         s4 = {
-            "title": "4. التوصيل" if ar else "4. Livraison",
+            "title": tr("bons.stage_bar.stage4_delivery_title"),
             "sub": s4_sub,
             "state": s4_state,
         }
     else:
         if stock_state == "DISPATCHED" and s2_state == "done":
-            s4_state, s4_sub = "done", ("مغلق ✓" if ar else "Clôturé ✓")
+            s4_state, s4_sub = "done", tr("bons.stage_bar.close_done")
         elif stock_state == "DISPATCHED":
-            s4_state, s4_sub = "warn", ("خرج (يبقى دين)" if ar else "Sorti (solde dû)")
+            s4_state, s4_sub = "warn", tr("bons.stage_bar.close_debt")
         else:
-            s4_state, s4_sub = "todo", ("استلام مباشر" if ar else "Enlèvement")
+            s4_state, s4_sub = "todo", tr("bons.stage_bar.close_pickup")
         s4 = {
-            "title": "4. الإغلاق" if ar else "4. Clôture",
+            "title": tr("bons.stage_bar.stage4_close_title"),
             "sub": s4_sub,
             "state": s4_state,
         }
@@ -142,10 +141,20 @@ class BonStageBarWidget(QFrame):
         self.setStyleSheet(
             "QFrame#BonStageBar { background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px; }"
         )
+        self._current_bon: Optional[Dict[str, Any]] = None
+        self._current_placeholder: Optional[str] = None
         self._lay = QHBoxLayout(self)
         self._lay.setContentsMargins(10, 7, 10, 7)
         self._lay.setSpacing(6)
-        self.clear()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        if self._current_bon is not None:
+            self.update_from_bon(self._current_bon)
+        else:
+            self.clear(self._current_placeholder)
 
     def _clear_layout(self) -> None:
         while self._lay.count():
@@ -156,14 +165,12 @@ class BonStageBarWidget(QFrame):
                 w.deleteLater()
 
     def clear(self, placeholder: Optional[str] = None) -> None:
+        self._current_bon = None
+        self._current_placeholder = placeholder
         self.setUpdatesEnabled(False)
         try:
             self._clear_layout()
-            msg = placeholder or (
-                "اختر أي بون لعرض شريط مراحله (طلب ← دفع ← مخزن ← تسليم/إغلاق)"
-                if is_rtl()
-                else "Sélectionnez un bon pour afficher sa progression (Commande → Paiement → Stock → Clôture)"
-            )
+            msg = placeholder or tr("bons.stage_bar.placeholder")
             lbl = QLabel(msg, self)
             lbl.setAlignment(Qt.AlignCenter)
             lbl.setStyleSheet("color:#94A3B8; font-size:11.5px; font-weight:700; border:none; background:transparent;")
@@ -175,6 +182,8 @@ class BonStageBarWidget(QFrame):
         if not bon:
             self.clear()
             return
+        self._current_bon = bon
+        self._current_placeholder = None
         self.setUpdatesEnabled(False)
         try:
             self._clear_layout()
@@ -192,7 +201,7 @@ class BonStageBarWidget(QFrame):
             self._lay.addWidget(ref_chip)
 
             if is_cancelled:
-                lbl = QLabel("⛔ هذا البون مُلغى" if ar else "⛔ Ce bon est annulé", self)
+                lbl = QLabel(tr("bons.stage_bar.cancelled"), self)
                 lbl.setAlignment(Qt.AlignCenter)
                 lbl.setStyleSheet(
                     "background:#FEF2F2; color:#B91C1C; border:1.5px solid #EF4444; border-radius:8px; "

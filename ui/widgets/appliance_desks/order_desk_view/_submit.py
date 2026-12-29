@@ -177,19 +177,20 @@ class _OrderSubmitMixin:
         if suspicious_items:
             from .cashier_desk_view import AdminAuthModal
             details = "\n".join(
-                f"• {nm}: السعر المدخل {format_money(ps)} دج (المرجع: {format_money(pr)} دج)"
+                tr(
+                    "desks.order.low_price_item_line",
+                    name=nm,
+                    entered=format_money(ps),
+                    ref=format_money(pr),
+                )
                 for nm, ps, pr in suspicious_items
             )
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Warning)
-            box.setWindowTitle("⚠️ سعر منخفض بشكل غير معتاد")
-            box.setText(
-                "هذه المنتجات ليس لها سعر شراء مسجّل، والسعر المدخل أقل من 70% من السعر المرجعي:\n\n"
-                f"{details}\n\n"
-                "تحقّق من الأصفار قبل تأكيد البيع (مثلاً: مليون سنتيم بدل 10 ملايين)."
-            )
-            btn_admin = box.addButton("🔐 تأكيد بموافقة Admin", QMessageBox.AcceptRole)
-            btn_cancel = box.addButton("رجوع لتعديل السعر", QMessageBox.RejectRole)
+            box.setWindowTitle(tr("desks.order.low_price_title"))
+            box.setText(tr("desks.order.low_price_body", details=details))
+            btn_admin = box.addButton(tr("desks.order.low_price_btn_admin"), QMessageBox.AcceptRole)
+            btn_cancel = box.addButton(tr("desks.order.low_price_btn_back"), QMessageBox.RejectRole)
             box.setDefaultButton(btn_cancel)
             box.exec()
             if box.clickedButton() is not btn_admin:
@@ -201,10 +202,10 @@ class _OrderSubmitMixin:
                 credit_limit=0.0,
                 prior_debt=0.0,
                 parent=self,
-                window_title="موافقة Admin — سعر بيع منخفض",
-                header_title="تأكيد بيع منتج بدون سعر شراء بأقل من 70% من المرجع",
-                amount_label="السعر المدخل :",
-                confirm_text="تأكيد السعر",
+                window_title=tr("desks.order.low_price_auth_title"),
+                header_title=tr("desks.order.low_price_auth_header"),
+                amount_label=tr("desks.order.low_price_auth_amt_lbl"),
+                confirm_text=tr("desks.order.low_price_auth_confirm"),
                 show_credit_limit=False,
             )
             if modal.exec() != QDialog.Accepted:
@@ -265,16 +266,14 @@ class _OrderSubmitMixin:
             phone_digits = "".join(ch for ch in str(deliv_phone or "") if ch.isdigit())
             missing_parts = []
             if not deliv_addr:
-                missing_parts.append("• البلدية والحي / عنوان التوصيل")
+                missing_parts.append(tr("desks.order.delivery_missing_addr"))
             if len(phone_digits) < 6:
-                missing_parts.append("• رقم هاتف صحيح للتوصيل")
+                missing_parts.append(tr("desks.order.delivery_missing_phone"))
             if missing_parts:
                 QMessageBox.warning(
                     self,
-                    "🔒 بيانات التوصيل إلزامية",
-                    "لا يمكن تأكيد طلب «مع توصيل (Avec livraison)» بدون إكمال البيانات التالية:\n\n"
-                    + "\n".join(missing_parts)
-                    + "\n\nأكمل البيانات ثم أعد التأكيد.",
+                    tr("desks.order.delivery_required_title"),
+                    tr("desks.order.delivery_required_body", items="\n".join(missing_parts)),
                 )
                 if not deliv_addr:
                     self._open_delivery_details_dialog(force_reopen=True)

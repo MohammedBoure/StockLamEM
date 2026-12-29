@@ -40,20 +40,20 @@ from database.update_manager import (
     list_terminals,
     request_force_push_all,
 )
-from i18n import is_rtl
+from i18n import get_translator, is_rtl, tr
 from updater.config import get_env_config, get_update_client_ips, get_update_storage_dir, get_update_target_ips
 
 _TERM_BADGE = {
-    "UP_TO_DATE": ("✅ محدّث", "#DCFCE7", "#065F46", "#16A34A"),
-    "UPDATED": ("✅ اكتمل التثبيت", "#DCFCE7", "#065F46", "#16A34A"),
-    "AVAILABLE": ("🆕 بانتظار التحميل", "#FEF3C7", "#92400E", "#D97706"),
-    "DOWNLOADING": ("⬇️ جاري التحميل", "#E0F2FE", "#0C4A6E", "#0284C7"),
-    "VERIFYING": ("🔍 فحص SHA-256", "#E0F2FE", "#0C4A6E", "#0284C7"),
-    "READY": ("📦 جاهز للتثبيت", "#CCFBF1", "#115E59", "#0F766E"),
-    "APPLYING": ("🔄 جاري استبدال الملفات", "#EDE9FE", "#5B21B6", "#7C3AED"),
-    "FAILED": ("❌ فشل", "#FEE2E2", "#991B1B", "#DC2626"),
-    "FAILED_ROLLED_BACK": ("↩️ رجع للنسخة السابقة", "#FEF2F2", "#B91C1C", "#DC2626"),
-    "WAITING": ("⏳ بانتظار أول اتصال", "#F1F5F9", "#475569", "#94A3B8"),
+    "UP_TO_DATE": ("settings.release_publish.badge_up_to_date", "#DCFCE7", "#065F46", "#16A34A"),
+    "UPDATED": ("settings.release_publish.badge_updated", "#DCFCE7", "#065F46", "#16A34A"),
+    "AVAILABLE": ("settings.release_publish.badge_available", "#FEF3C7", "#92400E", "#D97706"),
+    "DOWNLOADING": ("settings.release_publish.badge_downloading", "#E0F2FE", "#0C4A6E", "#0284C7"),
+    "VERIFYING": ("settings.release_publish.badge_verifying", "#E0F2FE", "#0C4A6E", "#0284C7"),
+    "READY": ("settings.release_publish.badge_ready", "#CCFBF1", "#115E59", "#0F766E"),
+    "APPLYING": ("settings.release_publish.badge_applying", "#EDE9FE", "#5B21B6", "#7C3AED"),
+    "FAILED": ("settings.release_publish.badge_failed", "#FEE2E2", "#991B1B", "#DC2626"),
+    "FAILED_ROLLED_BACK": ("settings.release_publish.badge_rolled_back", "#FEF2F2", "#B91C1C", "#DC2626"),
+    "WAITING": ("settings.release_publish.badge_waiting", "#F1F5F9", "#475569", "#94A3B8"),
 }
 
 
@@ -148,14 +148,12 @@ class ReleasePublishDialog(QDialog):
         self._worker: Optional[_ReleasePackageWorker] = None
         self._last_log_msg = ""
         self._packaging_done = False
+        self._kpi_counts = (0, 0, 0, 0)
+        self._phase_key = "settings.release_publish.phase_preparing"
+        self._phase_kwargs: Dict[str, Any] = {}
+        self._title_is_push = False
 
         self.setObjectName("ReleasePublishDialog")
-        self.setWindowTitle(
-            "📦 نافذة التجميع والتوزيع التلقائي — StockLam LAN"
-            if is_rtl()
-            else "📦 Assemblage & Distribution LAN — StockLam"
-        )
-        self.setLayoutDirection(Qt.RightToLeft if is_rtl() else Qt.LeftToRight)
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
         self.resize(980, 700)
         self.setMinimumSize(840, 580)
@@ -165,6 +163,8 @@ class ReleasePublishDialog(QDialog):
         )
 
         self._build_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
 
         # Live fleet tracker timer (every 2 seconds)
         self._fleet_timer = QTimer(self)
@@ -196,18 +196,11 @@ class ReleasePublishDialog(QDialog):
         hl.setContentsMargins(16, 12, 16, 12)
         hl.setSpacing(4)
 
-        self.lbl_title = QLabel(
-            f"📦 التجميع والتوزيع التلقائي — الإصدار {self.target_version} (build {self.target_build})"
-        )
+        self.lbl_title = QLabel()
         self.lbl_title.setStyleSheet("font-size:15.5px; font-weight:900; color:#0F766E;")
         hl.addWidget(self.lbl_title)
 
-        src_txt = str(self.dist_dir) if self.dist_dir else "آخر إصدار منشور على السيرفر"
-        ips_txt = "  •  ".join(get_update_client_ips()) or "—"
-        self.lbl_sub = QLabel(
-            f"مسار التجميع: {src_txt}   •   الأجهزة المستهدفة: {ips_txt}\n"
-            "المحتوى: StockLam.exe + _internal فقط (يحمي .env وبيانات المستخدمين)"
-        )
+        self.lbl_sub = QLabel()
         self.lbl_sub.setWordWrap(True)
         self.lbl_sub.setStyleSheet("font-size:12px; font-weight:700; color:#475569;")
         hl.addWidget(self.lbl_sub)
@@ -217,13 +210,8 @@ class ReleasePublishDialog(QDialog):
         step_row = QHBoxLayout()
         step_row.setSpacing(8)
         self._step_labels: list[QLabel] = []
-        for idx, title in enumerate((
-            "1. فحص الملفات",
-            "2. التجميع والضغط (ZIP)",
-            "3. البصمة SHA-256 + DB",
-            "4. التوزيع التلقائي (LAN)",
-        )):
-            lb = QLabel(title)
+        for _idx in range(4):
+            lb = QLabel()
             lb.setAlignment(Qt.AlignCenter)
             lb.setFixedHeight(36)
             step_row.addWidget(lb, 1)
@@ -241,7 +229,7 @@ class ReleasePublishDialog(QDialog):
         pl.setContentsMargins(14, 10, 14, 10)
         pl.setSpacing(8)
 
-        self.lbl_phase = QLabel("⏳ جاري التحضير...")
+        self.lbl_phase = QLabel()
         self.lbl_phase.setStyleSheet("font-size:13px; font-weight:800; color:#0F172A;")
         pl.addWidget(self.lbl_phase)
 
@@ -269,23 +257,20 @@ class ReleasePublishDialog(QDialog):
         # KPI summary pills for LAN client installation
         kpi_row = QHBoxLayout()
         kpi_row.setSpacing(10)
-        self._kpi_total = self._make_kpi_pill("🖥️ إجمالي الأجهزة: 0", "#F1F5F9", "#0F172A", "#CBD5E1")
-        self._kpi_done = self._make_kpi_pill("✅ محدّث / مكتمل: 0", "#DCFCE7", "#065F46", "#86EFAC")
-        self._kpi_busy = self._make_kpi_pill("⬇️ جاري التوزيع: 0", "#E0F2FE", "#0C4A6E", "#7DD3FC")
-        self._kpi_fail = self._make_kpi_pill("❌ فشل / تراجع: 0", "#FEE2E2", "#991B1B", "#FCA5A5")
+        self._kpi_total = self._make_kpi_pill("", "#F1F5F9", "#0F172A", "#CBD5E1")
+        self._kpi_done = self._make_kpi_pill("", "#DCFCE7", "#065F46", "#86EFAC")
+        self._kpi_busy = self._make_kpi_pill("", "#E0F2FE", "#0C4A6E", "#7DD3FC")
+        self._kpi_fail = self._make_kpi_pill("", "#FEE2E2", "#991B1B", "#FCA5A5")
         for kp in (self._kpi_total, self._kpi_done, self._kpi_busy, self._kpi_fail):
             kpi_row.addWidget(kp, 1)
         root.addLayout(kpi_row)
 
         # Live Fleet Installation Table
-        lbl_tbl = QLabel("📡 مستوى التثبيت المباشر على باقي الأجهزة (يتحدث تلقائياً كل ثانيتين)")
-        lbl_tbl.setStyleSheet("font-size:12.5px; font-weight:900; color:#0F172A;")
-        root.addWidget(lbl_tbl)
+        self.lbl_tbl = QLabel()
+        self.lbl_tbl.setStyleSheet("font-size:12.5px; font-weight:900; color:#0F172A;")
+        root.addWidget(self.lbl_tbl)
 
         self.tbl_devices = QTableWidget(0, 6)
-        self.tbl_devices.setHorizontalHeaderLabels([
-            "المحطة", "الاسم و IP", "الإصدار الحالي", "حالة التثبيت", "مستوى التقدّم", "آخر تحديث / ملاحظة"
-        ])
         self.tbl_devices.verticalHeader().setVisible(False)
         self.tbl_devices.verticalHeader().setDefaultSectionSize(38)
         self.tbl_devices.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -304,7 +289,7 @@ class ReleasePublishDialog(QDialog):
         foot = QHBoxLayout()
         foot.setSpacing(8)
 
-        self.btn_resend = QPushButton("🚀 إعادة إرسال الإشعار لكل الأجهزة")
+        self.btn_resend = QPushButton()
         self.btn_resend.setFixedHeight(36)
         self.btn_resend.setCursor(Qt.PointingHandCursor)
         self.btn_resend.setEnabled(self.mode == "push_only")
@@ -318,7 +303,7 @@ class ReleasePublishDialog(QDialog):
 
         foot.addStretch(1)
 
-        self.btn_cancel = QPushButton("إلغاء التجميع")
+        self.btn_cancel = QPushButton()
         self.btn_cancel.setFixedHeight(36)
         self.btn_cancel.setCursor(Qt.PointingHandCursor)
         self.btn_cancel.setVisible(self.mode == "publish")
@@ -329,7 +314,7 @@ class ReleasePublishDialog(QDialog):
         self.btn_cancel.clicked.connect(self._on_cancel_clicked)
         foot.addWidget(self.btn_cancel)
 
-        self.btn_close = QPushButton("إغلاق")
+        self.btn_close = QPushButton()
         self.btn_close.setFixedHeight(36)
         self.btn_close.setCursor(Qt.PointingHandCursor)
         self.btn_close.setEnabled(self.mode == "push_only")
@@ -341,6 +326,46 @@ class ReleasePublishDialog(QDialog):
         self.btn_close.clicked.connect(self.accept)
         foot.addWidget(self.btn_close)
         root.addLayout(foot)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.RightToLeft if is_rtl() else Qt.LeftToRight)
+        self.setWindowTitle(tr("settings.release_publish.window_title"))
+        title_key = (
+            "settings.release_publish.header_push_title"
+            if self._title_is_push
+            else "settings.release_publish.header_title"
+        )
+        self.lbl_title.setText(tr(title_key, version=self.target_version, build=self.target_build))
+        src_txt = str(self.dist_dir) if self.dist_dir else tr("settings.release_publish.src_latest_server")
+        ips_txt = "  •  ".join(get_update_client_ips()) or "—"
+        self.lbl_sub.setText(tr("settings.release_publish.header_subtitle", src=src_txt, ips=ips_txt))
+        step_keys = (
+            "settings.release_publish.step_1",
+            "settings.release_publish.step_2",
+            "settings.release_publish.step_3",
+            "settings.release_publish.step_4",
+        )
+        for lb, sk in zip(self._step_labels, step_keys):
+            lb.setText(tr(sk))
+        if self._phase_key:
+            self.lbl_phase.setText(tr(self._phase_key, **self._phase_kwargs))
+        cnt_total, cnt_done, cnt_busy, cnt_fail = self._kpi_counts
+        self._kpi_total.setText(tr("settings.release_publish.kpi_total", count=cnt_total))
+        self._kpi_done.setText(tr("settings.release_publish.kpi_done", count=cnt_done))
+        self._kpi_busy.setText(tr("settings.release_publish.kpi_busy", count=cnt_busy))
+        self._kpi_fail.setText(tr("settings.release_publish.kpi_fail", count=cnt_fail))
+        self.lbl_tbl.setText(tr("settings.release_publish.table_title"))
+        self.tbl_devices.setHorizontalHeaderLabels([
+            tr("settings.release_publish.col_terminal"),
+            tr("settings.release_publish.col_name_ip"),
+            tr("settings.release_publish.col_version"),
+            tr("settings.release_publish.col_status"),
+            tr("settings.release_publish.col_progress"),
+            tr("settings.release_publish.col_note"),
+        ])
+        self.btn_resend.setText(tr("settings.release_publish.btn_resend"))
+        self.btn_cancel.setText(tr("settings.release_publish.btn_cancel"))
+        self.btn_close.setText(tr("common.close"))
 
     def _make_kpi_pill(self, text: str, bg: str, fg: str, br: str) -> QLabel:
         lb = QLabel(text)
@@ -382,9 +407,9 @@ class ReleasePublishDialog(QDialog):
     # ------------------------------------------------------------------
     def _start_packaging(self) -> None:
         if not self.dist_dir or not self.dist_dir.is_dir():
-            self._on_pack_failed(f"مسار التجميع غير موجود:\n{self.dist_dir}")
+            self._on_pack_failed(tr("settings.release_publish.err_dist_missing", path=self.dist_dir))
             return
-        self._append_log(f"بدء فحص مسار التجميع: {self.dist_dir}")
+        self._append_log(tr("settings.release_publish.log_scan_start", path=self.dist_dir))
         self._set_stage_visual(0)
         self._worker = _ReleasePackageWorker(
             dist_dir=self.dist_dir,
@@ -403,6 +428,7 @@ class ReleasePublishDialog(QDialog):
 
     def _start_push_only_view(self) -> None:
         self._packaging_done = True
+        self._title_is_push = True
         if self.db is not None:
             try:
                 active = get_active_release(self.db, brand_key=branding.get_brand_key())
@@ -411,17 +437,20 @@ class ReleasePublishDialog(QDialog):
                     self.target_version = str(active.get("version") or self.target_version)
                     self.target_build = int(active.get("build_number") or self.target_build)
                     self.lbl_title.setText(
-                        f"🚀 التوزيع التلقائي المباشر — الإصدار {self.target_version} (build {self.target_build})"
+                        tr("settings.release_publish.header_push_title", version=self.target_version, build=self.target_build)
                     )
             except Exception:
                 pass
         self._set_stage_visual(3)
         self.main_progress.setValue(100)
-        self.lbl_phase.setText("🚀 جاري التوزيع التلقائي على الأجهزة المتصلة...")
+        self._phase_key = "settings.release_publish.phase_pushing"
+        self._phase_kwargs = {}
+        self.lbl_phase.setText(tr(self._phase_key))
         self._on_resend_broadcast(silent_if_no_db=True)
 
     def _on_pack_progress(self, pct: int, msg: str) -> None:
         self.main_progress.setValue(int(pct))
+        self._phase_key = ""
         self.lbl_phase.setText(msg)
         self._append_log(msg)
         if pct < 8:
@@ -439,12 +468,15 @@ class ReleasePublishDialog(QDialog):
         self._set_stage_visual(4)  # All 4 green!
         self.main_progress.setValue(100)
         sz_mb = float(manifest.get("file_size_bytes") or 0) / (1024 * 1024)
-        self.lbl_phase.setText(
-            f"✅ اكتمل التجميع ({sz_mb:.1f} MB • {manifest.get('internal_file_count')} ملف) "
-            f"— تم إرسال الإشعار للأجهزة، راقب التثبيت في الأسفل"
-        )
+        self._phase_key = "settings.release_publish.phase_done"
+        self._phase_kwargs = {"size_mb": f"{sz_mb:.1f}", "count": manifest.get("internal_file_count")}
+        self.lbl_phase.setText(tr(self._phase_key, **self._phase_kwargs))
         self._append_log(
-            f"✓ جاهز للتوزيع: {manifest.get('zip_filename')} | SHA-256: {str(manifest.get('sha256_zip') or '')[:16]}..."
+            tr(
+                "settings.release_publish.log_ready",
+                filename=manifest.get("zip_filename"),
+                sha=str(manifest.get("sha256_zip") or "")[:16],
+            )
         )
         self.btn_cancel.setVisible(False)
         self.btn_resend.setEnabled(True)
@@ -459,7 +491,9 @@ class ReleasePublishDialog(QDialog):
             "font-size:12.5px; font-weight:900; color:#7F1D1D; }"
             "QProgressBar::chunk { background:#DC2626; border-radius:8px; }"
         )
-        self.lbl_phase.setText(f"❌ توقّفت العملية: {err}")
+        self._phase_key = "settings.release_publish.phase_failed"
+        self._phase_kwargs = {"err": err}
+        self.lbl_phase.setText(tr(self._phase_key, **self._phase_kwargs))
         self._append_log(f"ERROR: {err}")
         self.btn_cancel.setVisible(False)
         self.btn_close.setEnabled(True)
@@ -468,7 +502,7 @@ class ReleasePublishDialog(QDialog):
         if self._worker and self._worker.isRunning():
             self._worker.cancel()
             self.btn_cancel.setEnabled(False)
-            self._append_log("جاري إلغاء التجميع بأمان...")
+            self._append_log(tr("settings.release_publish.log_cancelling"))
 
     def _on_resend_broadcast(self, silent_if_no_db: bool = False) -> None:
         brand = branding.get_brand_key()
@@ -481,7 +515,7 @@ class ReleasePublishDialog(QDialog):
                     rel = get_active_release(self.db, brand_key=brand)
             except Exception as exc:
                 if not silent_if_no_db:
-                    QMessageBox.warning(self, "تحذير", str(exc))
+                    QMessageBox.warning(self, tr("common.warning"), str(exc))
         elif not silent_if_no_db:
             return
 
@@ -505,7 +539,12 @@ class ReleasePublishDialog(QDialog):
 
         t_str = ", ".join(targets) if targets else "broadcast"
         self._append_log(
-            f"🚀 إرسال إشعار التوزيع التلقائي ({t_str}) — DB: {flagged} | UDP: {'OK' if sent_udp else '—'}"
+            tr(
+                "settings.release_publish.log_broadcast",
+                targets=t_str,
+                flagged=flagged,
+                udp="OK" if sent_udp else "—",
+            )
         )
         self._refresh_fleet_table()
 
@@ -526,13 +565,13 @@ class ReleasePublishDialog(QDialog):
             if cip not in seen_ips:
                 terms.append({
                     "Terminal_Code": cip,
-                    "Terminal_Name": "جهاز عميل (بانتظار أول اتصال)",
+                    "Terminal_Name": tr("settings.release_publish.client_waiting_name"),
                     "IP_Address": cip,
                     "Current_Version": "—",
                     "Current_Build": 0,
                     "Update_Status": "WAITING",
                     "Progress_Pct": 0,
-                    "Last_Seen_At": "لم يتصل بعد",
+                    "Last_Seen_At": tr("settings.release_publish.not_connected_yet"),
                     "Last_Error": "",
                 })
 
@@ -546,7 +585,12 @@ class ReleasePublishDialog(QDialog):
         self.tbl_devices.setRowCount(cnt_total)
         for i, t in enumerate(terms):
             st_raw = str(t.get("Update_Status") or "UP_TO_DATE").upper()
-            st_txt, bg_h, fg_h, bar_color = _TERM_BADGE.get(st_raw, (st_raw, "#F1F5F9", "#334155", "#64748B"))
+            st_entry = _TERM_BADGE.get(st_raw)
+            if st_entry:
+                st_key, bg_h, fg_h, bar_color = st_entry
+                st_txt = tr(st_key)
+            else:
+                st_txt, bg_h, fg_h, bar_color = st_raw, "#F1F5F9", "#334155", "#64748B"
             c_ver = str(t.get("Current_Version") or "—")
             c_bld = int(t.get("Current_Build") or 0)
             pct = int(t.get("Progress_Pct") or 0)
@@ -602,14 +646,19 @@ class ReleasePublishDialog(QDialog):
                 note += f" — ⚠️ {t.get('Last_Error')}"
             self.tbl_devices.setItem(i, 5, QTableWidgetItem(note))
 
-        self._kpi_total.setText(f"🖥️ إجمالي الأجهزة: {cnt_total}")
-        self._kpi_done.setText(f"✅ محدّث / مكتمل: {cnt_done}")
-        self._kpi_busy.setText(f"⬇️ جاري التوزيع: {cnt_busy}")
-        self._kpi_fail.setText(f"❌ فشل / تراجع: {cnt_fail}")
+        self._kpi_counts = (cnt_total, cnt_done, cnt_busy, cnt_fail)
+        self._kpi_total.setText(tr("settings.release_publish.kpi_total", count=cnt_total))
+        self._kpi_done.setText(tr("settings.release_publish.kpi_done", count=cnt_done))
+        self._kpi_busy.setText(tr("settings.release_publish.kpi_busy", count=cnt_busy))
+        self._kpi_fail.setText(tr("settings.release_publish.kpi_fail", count=cnt_fail))
 
     def closeEvent(self, event) -> None:
         if self._worker and self._worker.isRunning():
-            QMessageBox.information(self, "قيد التنفيذ", "عملية التجميع لا تزال جارية — اضغط «إلغاء التجميع» أولاً.")
+            QMessageBox.information(
+                self,
+                tr("settings.release_publish.msg_busy_title"),
+                tr("settings.release_publish.msg_busy_body"),
+            )
             event.ignore()
             return
         self._fleet_timer.stop()

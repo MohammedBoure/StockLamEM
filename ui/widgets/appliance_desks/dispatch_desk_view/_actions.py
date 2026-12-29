@@ -49,9 +49,9 @@ class _DispatchActionsMixin:
             cnt = int(row.get("cnt") or 0)
             audio_cnt = int(row.get("audio_cnt") or 0)
             if cnt > 0:
-                a_txt = f" (🎙️ {audio_cnt} صوتية)" if audio_cnt > 0 else ""
+                a_txt = tr("desks.dispatch.wt_audio_suffix", count=audio_cnt) if audio_cnt > 0 else ""
                 self.btn_warehouse_tasks_banner.setText(
-                    f"🔔 مهام معلّقة للمخزن ({cnt}){a_txt} — اضغط هنا للاستماع والتأكيد (✓ تم)"
+                    tr("desks.dispatch.wt_banner_pending", count=cnt, audio=a_txt)
                 )
                 self.btn_warehouse_tasks_banner.setVisible(True)
             else:
@@ -80,9 +80,8 @@ class _DispatchActionsMixin:
         if self._is_returned_to_shop(order):
             QMessageBox.warning(
                 self,
-                "↩ البون عاد إلى المحل",
-                "لا يمكن تأكيد الوصول لبون مسجّل بأنه عاد إلى المحل.\n"
-                "أعد برمجة التوصيل أولاً ليخرج من جديد.",
+                tr("desks.dispatch.returned_block_title"),
+                tr("desks.dispatch.returned_block_body"),
             )
             return
         self._last_interacted_order_id = int(order_id)
@@ -250,8 +249,8 @@ class _DispatchActionsMixin:
         if self._is_delivered_order(order):
             QMessageBox.warning(
                 self,
-                "✅ تم التسليم مسبقاً",
-                "لا يمكن تسجيل عودة بون تم تأكيد تسليمه للزبون.",
+                tr("desks.dispatch.already_delivered_title"),
+                tr("desks.dispatch.already_delivered_body"),
             )
             return
 
@@ -265,36 +264,33 @@ class _DispatchActionsMixin:
             expected_qty = 1
 
         reasons = [
-            "الزبون لم يرد على الهاتف",
-            "الهاتف مغلق / خارج التغطية",
-            "الزبون طلب تأجيل الموعد",
-            "الزبون غير موجود بالمنزل",
-            "العنوان غير واضح",
-            "سبب آخر",
+            tr("desks.dispatch.ret_reason_no_answer"),
+            tr("desks.dispatch.ret_reason_phone_off"),
+            tr("desks.dispatch.ret_reason_postponed"),
+            tr("desks.dispatch.ret_reason_absent"),
+            tr("desks.dispatch.ret_reason_bad_addr"),
+            tr("desks.dispatch.ret_reason_other"),
         ]
 
         from PySide6.QtWidgets import QSpinBox
 
         # Crisp inline dialog: verify exact returned quantity (e.g. 3/3) + reason
         dlg_ret = QDialog(self)
-        dlg_ret.setWindowTitle(f"↩ عاد للمحل — قفل BS #1 ({ord_no})")
-        dlg_ret.setLayoutDirection(Qt.RightToLeft)
+        dlg_ret.setWindowTitle(tr("desks.dispatch.ret_dlg_title", order_num=ord_no))
+        dlg_ret.setLayoutDirection(Qt.RightToLeft if is_rtl() else Qt.LeftToRight)
         dlg_ret.setMinimumWidth(440)
         dlay = QVBoxLayout(dlg_ret)
         dlay.setContentsMargins(16, 14, 16, 14)
         dlay.setSpacing(10)
 
         lbl_info = QLabel(
-            f"<b>البون:</b> {ord_no} &nbsp;|&nbsp; <b>الكمية الخارجة:</b> {expected_qty} قطعة<br>"
-            "<span style='color:#64748B;font-size:11.5px;'>"
-            "سيُقفل وصل الخروج الأول (BS #1) كـ «راجع للديبو»، وتبقى السلعة محجوزة لنفس الزبون لإصدار BS #2 عند إعادة البرمجة."
-            "</span>"
+            tr("desks.dispatch.ret_dlg_info_html", order_num=ord_no, qty=expected_qty)
         )
         lbl_info.setWordWrap(True)
         dlay.addWidget(lbl_info)
 
         qty_row = QHBoxLayout()
-        qty_row.addWidget(QLabel("<b>عدد القطع التي رجعت فعلياً للديبو:</b>"))
+        qty_row.addWidget(QLabel(tr("desks.dispatch.ret_dlg_qty_lbl")))
         spn_ret_qty = QSpinBox()
         spn_ret_qty.setRange(0, expected_qty)
         spn_ret_qty.setValue(expected_qty)
@@ -305,7 +301,7 @@ class _DispatchActionsMixin:
         qty_row.addStretch(1)
         dlay.addLayout(qty_row)
 
-        lbl_short = QLabel("⚠️ تنبيه: العدد الراجع أقل من العدد الخارج — سيُسجّل تنبيه أمني أحمر في الرقابة المالية!")
+        lbl_short = QLabel(tr("desks.dispatch.ret_dlg_short_warn"))
         lbl_short.setStyleSheet(
             "background:#FEF2F2;color:#B91C1C;border:1px solid #FCA5A5;border-radius:6px;padding:6px;font-weight:700;font-size:11.5px;"
         )
@@ -314,7 +310,7 @@ class _DispatchActionsMixin:
         dlay.addWidget(lbl_short)
         spn_ret_qty.valueChanged.connect(lambda v: lbl_short.setVisible(int(v) < expected_qty))
 
-        dlay.addWidget(QLabel("<b>سبب عودة السلعة للديبو:</b>"))
+        dlay.addWidget(QLabel(tr("desks.dispatch.ret_dlg_reason_lbl")))
         cmb_reason = QComboBox()
         cmb_reason.setEditable(True)
         cmb_reason.addItems(reasons)
@@ -323,10 +319,10 @@ class _DispatchActionsMixin:
 
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
-        b_cancel = QPushButton("إلغاء")
+        b_cancel = QPushButton(tr("common.cancel"))
         b_cancel.setFixedHeight(34)
         b_cancel.clicked.connect(dlg_ret.reject)
-        b_ok = QPushButton("↩ تأكيد العودة وقفل BS #1")
+        b_ok = QPushButton(tr("desks.dispatch.ret_dlg_confirm_btn"))
         b_ok.setFixedHeight(34)
         b_ok.setStyleSheet(
             "QPushButton { background:#D97706;color:#FFFFFF;border:none;border-radius:7px;padding:0 14px;font-weight:800; }"
@@ -339,7 +335,7 @@ class _DispatchActionsMixin:
 
         if dlg_ret.exec() != QDialog.Accepted:
             return
-        reason = cmb_reason.currentText().strip() or "عاد للمحل"
+        reason = cmb_reason.currentText().strip() or tr("desks.dispatch.ret_default_reason")
         returned_qty = int(spn_ret_qty.value())
 
         drv_name = str(order.get("Transporter_Name") or "").strip()
@@ -347,10 +343,8 @@ class _DispatchActionsMixin:
         if drv_name:
             reached = QMessageBox.question(
                 self,
-                "أجرة محاولة السائق",
-                f"هل وصل السائق ({drv_name}) إلى عنوان الزبون فعلاً؟\n\n"
-                "• نعم = يُحتسب له تلقائياً +200 DA (محاولة فاشلة) في La Caisse.\n"
-                "• لا (رجع قبل الانطلاق) = 0 DA.",
+                tr("desks.dispatch.ret_attempt_title"),
+                tr("desks.dispatch.ret_attempt_body", driver=drv_name),
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.Yes,
             )
@@ -369,23 +363,26 @@ class _DispatchActionsMixin:
                 expected_qty=expected_qty,
                 reason=f"{reason}{attempt_tag}",
                 user_id=u.get("User_ID"),
-                user_name=str(u.get("Full_Name") or u.get("Username") or "مسؤول المخزن"),
+                user_name=str(u.get("Full_Name") or u.get("Username") or tr("desks.dispatch.default_storekeeper")),
             )
             if not res.get("success"):
-                QMessageBox.warning(self, tr("common.error"), str(res.get("message") or "تعذر التسجيل"))
+                QMessageBox.warning(self, tr("common.error"), str(res.get("message") or tr("desks.dispatch.ret_save_err")))
                 return
             short_msg = (
-                f"\n\n⚠️ تنبيه: راجع {returned_qty} من أصل {expected_qty} فقط! تم تسجيل تنبيه حرج في الرقابة المالية."
+                tr("desks.dispatch.ret_ok_short_suffix", returned=returned_qty, expected=expected_qty)
                 if res.get("is_short")
                 else ""
             )
             QMessageBox.information(
                 self,
-                "تم قفل BS #1 وتسجيل العودة",
-                f"↩ تم قفل وصل الخروج ({res.get('exit_bond_number')}) كـ «راجع للديبو» "
-                f"({returned_qty}/{expected_qty}).\n"
-                f"يمكنك الآن الضغط على «Modifier» لإعادة البرمجة وإصدار BS #2 جديد."
-                f"{short_msg}",
+                tr("desks.dispatch.ret_ok_title"),
+                tr(
+                    "desks.dispatch.ret_ok_body",
+                    exit_no=res.get("exit_bond_number"),
+                    returned=returned_qty,
+                    expected=expected_qty,
+                    short_msg=short_msg,
+                ),
             )
             self.refresh_dispatch_queue()
         except Exception as exc:
@@ -422,7 +419,7 @@ class _DispatchActionsMixin:
             from database.warehouse_slip_manager import count_pending_slips
             db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
             cnt = count_pending_slips(db=db_obj)
-            base = "📥 دخول للمخزن" if is_rtl() else "📥 Entrée Magasin"
+            base = tr("desks.dispatch.btn_entree_magasin")
             self.btn_entree_magasin.setText(f"{base} ({cnt})" if cnt > 0 else base)
         except Exception:
             pass

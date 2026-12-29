@@ -204,7 +204,7 @@ def print_batch_label(self):
             QMessageBox.warning(
                 self,
                 tr("common.warning"),
-                f"Aucun code-barres défini pour « {product_name} ».",
+                tr("inventory.batches.export.no_barcode_msg", product=product_name),
             )
             continue
 

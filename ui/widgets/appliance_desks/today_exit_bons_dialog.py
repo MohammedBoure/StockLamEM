@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from database.gate_exit_manager import list_exit_bonds_by_date
-from i18n import is_rtl
+from i18n import get_translator, is_rtl, tr
 
 logger = logging.getLogger(__name__)
 
@@ -38,15 +38,13 @@ class TodayExitBonsDialog(QDialog):
         self._rows: List[Dict[str, Any]] = []
         self._filtered: List[Dict[str, Any]] = []
 
-        self.setWindowTitle("📤 سجل الـ Bons de Sortie — خرجوا اليوم" if is_rtl() else "📤 Bons de Sortie du jour")
         self.resize(1120, 640)
-        if is_rtl():
-            self.setLayoutDirection(Qt.RightToLeft)
-
         self._build_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_data()
 
-    def _make_kpi(self, title: str, accent: str) -> tuple[QFrame, QLabel]:
+    def _make_kpi(self, title: str, accent: str) -> tuple[QFrame, QLabel, QLabel]:
         card = QFrame()
         card.setStyleSheet(
             f"QFrame {{ background:#FFFFFF; border:1px solid #E2E8F0; "
@@ -61,7 +59,7 @@ class TodayExitBonsDialog(QDialog):
         lbl_v.setStyleSheet(f"color:{accent}; font-size:22px; font-weight:900; border:none;")
         lay.addWidget(lbl_t)
         lay.addWidget(lbl_v)
-        return card, lbl_v
+        return card, lbl_t, lbl_v
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -70,9 +68,9 @@ class TodayExitBonsDialog(QDialog):
 
         # Header
         hdr = QHBoxLayout()
-        title = QLabel("📤 سجل وصولات الخروج (Bons de Sortie)" if is_rtl() else "📤 Registre des Bons de Sortie")
-        title.setStyleSheet("font-size:16px; font-weight:900; color:#0F172A;")
-        hdr.addWidget(title)
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet("font-size:16px; font-weight:900; color:#0F172A;")
+        hdr.addWidget(self.lbl_title)
         hdr.addStretch(1)
 
         self.date_edit = QDateEdit(QDate.currentDate())
@@ -86,58 +84,53 @@ class TodayExitBonsDialog(QDialog):
         self.date_edit.dateChanged.connect(lambda _d: self.refresh_data())
         hdr.addWidget(self.date_edit)
 
-        btn_today = QPushButton("اليوم" if is_rtl() else "Aujourd'hui")
-        btn_today.setFixedHeight(34)
-        btn_today.setCursor(Qt.PointingHandCursor)
-        btn_today.setStyleSheet(
+        self.btn_today = QPushButton()
+        self.btn_today.setFixedHeight(34)
+        self.btn_today.setCursor(Qt.PointingHandCursor)
+        self.btn_today.setStyleSheet(
             "QPushButton { background:#F0FDFA; color:#0F766E; border:1.5px solid #5EEAD4; "
             "border-radius:7px; padding:0 12px; font-weight:800; }"
             "QPushButton:hover { background:#CCFBF1; }"
         )
-        btn_today.clicked.connect(lambda: self.date_edit.setDate(QDate.currentDate()))
-        hdr.addWidget(btn_today)
+        self.btn_today.clicked.connect(lambda: self.date_edit.setDate(QDate.currentDate()))
+        hdr.addWidget(self.btn_today)
 
-        btn_yest = QPushButton("أمس" if is_rtl() else "Hier")
-        btn_yest.setFixedHeight(34)
-        btn_yest.setCursor(Qt.PointingHandCursor)
-        btn_yest.setStyleSheet(
+        self.btn_yest = QPushButton()
+        self.btn_yest.setFixedHeight(34)
+        self.btn_yest.setCursor(Qt.PointingHandCursor)
+        self.btn_yest.setStyleSheet(
             "QPushButton { background:#F8FAFC; color:#334155; border:1px solid #CBD5E1; "
             "border-radius:7px; padding:0 12px; font-weight:700; }"
             "QPushButton:hover { background:#E2E8F0; }"
         )
-        btn_yest.clicked.connect(lambda: self.date_edit.setDate(QDate.currentDate().addDays(-1)))
-        hdr.addWidget(btn_yest)
+        self.btn_yest.clicked.connect(lambda: self.date_edit.setDate(QDate.currentDate().addDays(-1)))
+        hdr.addWidget(self.btn_yest)
 
-        btn_refresh = QPushButton("🔄 تحديث" if is_rtl() else "🔄 Actualiser")
-        btn_refresh.setFixedHeight(34)
-        btn_refresh.setCursor(Qt.PointingHandCursor)
-        btn_refresh.setStyleSheet(
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setFixedHeight(34)
+        self.btn_refresh.setCursor(Qt.PointingHandCursor)
+        self.btn_refresh.setStyleSheet(
             "QPushButton { background:#0F766E; color:#FFFFFF; border:none; "
             "border-radius:7px; padding:0 14px; font-weight:800; }"
             "QPushButton:hover { background:#0D9488; }"
         )
-        btn_refresh.clicked.connect(self.refresh_data)
-        hdr.addWidget(btn_refresh)
+        self.btn_refresh.clicked.connect(self.refresh_data)
+        hdr.addWidget(self.btn_refresh)
         root.addLayout(hdr)
 
         # KPI cards
         kpis = QHBoxLayout()
         kpis.setSpacing(10)
-        c1, self.lbl_kpi_count = self._make_kpi("عدد الـ Bons de Sortie" if is_rtl() else "Bons de Sortie", "#0F766E")
-        c2, self.lbl_kpi_qty = self._make_kpi("إجمالي القطع الخارجة" if is_rtl() else "Pièces sorties", "#0369A1")
-        c3, self.lbl_kpi_drv = self._make_kpi("خروج مع سائق" if is_rtl() else "Avec livreur", "#B45309")
-        c4, self.lbl_kpi_direct = self._make_kpi("استلام مباشر (زبون)" if is_rtl() else "Enlèvement direct", "#475569")
+        c1, self.lbl_kpi_count_t, self.lbl_kpi_count = self._make_kpi("", "#0F766E")
+        c2, self.lbl_kpi_qty_t, self.lbl_kpi_qty = self._make_kpi("", "#0369A1")
+        c3, self.lbl_kpi_drv_t, self.lbl_kpi_drv = self._make_kpi("", "#B45309")
+        c4, self.lbl_kpi_direct_t, self.lbl_kpi_direct = self._make_kpi("", "#475569")
         for c in (c1, c2, c3, c4):
             kpis.addWidget(c)
         root.addLayout(kpis)
 
         # Search
         self.txt_search = QLineEdit()
-        self.txt_search.setPlaceholderText(
-            "🔎 ابحث برقم BS أو رقم الطلب أو الزبون أو السائق أو اسم المنتج..."
-            if is_rtl()
-            else "🔎 Rechercher par N° BS, Bon, client, livreur ou produit..."
-        )
         self.txt_search.setFixedHeight(36)
         self.txt_search.setClearButtonEnabled(True)
         self.txt_search.setStyleSheet(
@@ -150,19 +143,6 @@ class TodayExitBonsDialog(QDialog):
 
         # Table
         self.table = QTableWidget(0, 9)
-        self.table.setHorizontalHeaderLabels(
-            [
-                "N° BS",
-                "الوقت" if is_rtl() else "Heure",
-                "N° Bon",
-                "الزبون" if is_rtl() else "Client",
-                "العدد" if is_rtl() else "Qté",
-                "السلع" if is_rtl() else "Articles",
-                "السائق / الاستلام" if is_rtl() else "Livreur",
-                "مسؤول المخزن" if is_rtl() else "Magasinier",
-                "الحالة" if is_rtl() else "Statut",
-            ]
-        )
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -195,29 +175,55 @@ class TodayExitBonsDialog(QDialog):
         foot.addWidget(self.lbl_foot)
         foot.addStretch(1)
 
-        btn_close = QPushButton("إغلاق" if is_rtl() else "Fermer")
-        btn_close.setFixedHeight(36)
-        btn_close.setCursor(Qt.PointingHandCursor)
-        btn_close.setStyleSheet(
+        self.btn_close = QPushButton()
+        self.btn_close.setFixedHeight(36)
+        self.btn_close.setCursor(Qt.PointingHandCursor)
+        self.btn_close.setStyleSheet(
             "QPushButton { background:#F1F5F9; color:#334155; border:1px solid #CBD5E1; "
             "border-radius:7px; padding:0 18px; font-weight:800; }"
             "QPushButton:hover { background:#E2E8F0; }"
         )
-        btn_close.clicked.connect(self.accept)
-        foot.addWidget(btn_close)
+        self.btn_close.clicked.connect(self.accept)
+        foot.addWidget(self.btn_close)
         root.addLayout(foot)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.today_exit.title"))
+        self.lbl_title.setText(tr("desks.today_exit.header_title"))
+        self.btn_today.setText(tr("desks.today_exit.btn_today"))
+        self.btn_yest.setText(tr("desks.today_exit.btn_yesterday"))
+        self.btn_refresh.setText(tr("desks.today_exit.btn_refresh"))
+        self.lbl_kpi_count_t.setText(tr("desks.today_exit.kpi_count"))
+        self.lbl_kpi_qty_t.setText(tr("desks.today_exit.kpi_qty"))
+        self.lbl_kpi_drv_t.setText(tr("desks.today_exit.kpi_drv"))
+        self.lbl_kpi_direct_t.setText(tr("desks.today_exit.kpi_direct"))
+        self.txt_search.setPlaceholderText(tr("desks.today_exit.search_placeholder"))
+        self.table.setHorizontalHeaderLabels([
+            "N° BS",
+            tr("desks.today_exit.col_time"),
+            "N° Bon",
+            tr("desks.today_exit.col_client"),
+            tr("desks.today_exit.col_qty"),
+            tr("desks.today_exit.col_items"),
+            tr("desks.today_exit.col_driver"),
+            tr("desks.today_exit.col_storekeeper"),
+            tr("desks.today_exit.col_status"),
+        ])
+        self.btn_close.setText(tr("common.close"))
+        self._populate_table()
 
     def refresh_data(self) -> None:
         db = getattr(self.data_manager, "db", None) if self.data_manager else None
         if not db:
-            QMessageBox.warning(self, "تنبيه", "قاعدة البيانات غير متاحة.")
+            QMessageBox.warning(self, tr("common.warning"), tr("desks.today_exit.warn_no_db"))
             return
         target_date = self.date_edit.date().toString("yyyy-MM-dd")
         try:
             self._rows = list_exit_bonds_by_date(db, target_date)
         except Exception as exc:
             logger.error("list_exit_bonds_by_date failed: %s", exc, exc_info=True)
-            QMessageBox.critical(self, "خطأ", f"تعذر تحميل وصولات الخروج:\n{exc}")
+            QMessageBox.critical(self, tr("common.error"), tr("desks.today_exit.err_load", error=exc))
             self._rows = []
         self._apply_filter()
 
@@ -288,7 +294,7 @@ class TodayExitBonsDialog(QDialog):
             it_items = QTableWidgetItem(items_txt)
             it_items.setToolTip(items_txt)
 
-            it_drv = QTableWidgetItem(drv if drv else ("استلام مباشر" if is_rtl() else "Direct"))
+            it_drv = QTableWidgetItem(drv if drv else tr("desks.today_exit.driver_direct"))
             it_drv.setTextAlignment(Qt.AlignCenter)
             it_drv.setForeground(QColor("#B45309" if drv else "#64748B"))
 
@@ -298,13 +304,13 @@ class TodayExitBonsDialog(QDialog):
             st = str(r.get("exit_status") or "").upper()
             is_ret_depot = bool(r.get("depot_returned"))
             if st == "CANCELLED":
-                st_txt, st_fg, st_bg = ("مُلغى" if is_rtl() else "Annulé", "#B91C1C", "#FEE2E2")
+                st_txt, st_fg, st_bg = tr("desks.today_exit.status_cancelled"), "#B91C1C", "#FEE2E2"
             elif is_ret_depot:
                 rq = int(r.get("depot_returned_qty") or 0)
-                st_txt = f"↩ راجع للديبو ({rq})" if is_rtl() else f"↩ Retour dépôt ({rq})"
+                st_txt = tr("desks.today_exit.status_returned", qty=rq)
                 st_fg, st_bg = "#92400E", "#FEF3C7"
             else:
-                st_txt, st_fg, st_bg = ("مغلق ✓" if is_rtl() else "Clôturé ✓", "#047857", "#ECFDF5")
+                st_txt, st_fg, st_bg = tr("desks.today_exit.status_closed"), "#047857", "#ECFDF5"
             it_st = QTableWidgetItem(st_txt)
             it_st.setFont(bold_f)
             it_st.setForeground(QColor(st_fg))
@@ -312,9 +318,12 @@ class TodayExitBonsDialog(QDialog):
             it_st.setTextAlignment(Qt.AlignCenter)
             if is_ret_depot:
                 it_st.setToolTip(
-                    f"تاريخ العودة: {r.get('depot_returned_at') or '—'}\n"
-                    f"الكمية الراجعة: {r.get('depot_returned_qty') or 0}\n"
-                    f"السبب: {r.get('depot_return_reason') or '—'}"
+                    tr(
+                        "desks.today_exit.return_tooltip",
+                        at=r.get("depot_returned_at") or "—",
+                        qty=r.get("depot_returned_qty") or 0,
+                        reason=r.get("depot_return_reason") or "—",
+                    )
                 )
 
             for c, it in enumerate((it_bs, it_tm, it_ord, it_cli, it_qty, it_items, it_drv, it_sk, it_st)):
@@ -325,8 +334,4 @@ class TodayExitBonsDialog(QDialog):
         self.lbl_kpi_drv.setText(str(with_drv))
         self.lbl_kpi_direct.setText(str(direct))
         d_txt = self.date_edit.date().toString("yyyy-MM-dd")
-        self.lbl_foot.setText(
-            f"عرض {len(rows)} وصل خروج بتاريخ {d_txt}"
-            if is_rtl()
-            else f"{len(rows)} bon(s) de sortie le {d_txt}"
-        )
+        self.lbl_foot.setText(tr("desks.today_exit.foot_count", count=len(rows), date=d_txt))

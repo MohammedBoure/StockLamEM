@@ -131,12 +131,11 @@ class ApplianceWorkflowTab(QWidget):
         corner_layout.setContentsMargins(0, 0, 2, 6)
         corner_layout.setSpacing(6)
 
-        self.refresh_all_btn = QPushButton("Actualiser")
+        self.refresh_all_btn = QPushButton()
         self.refresh_all_btn.setIcon(get_duotone_icon("refresh", 16))
         self.refresh_all_btn.setIconSize(QSize(16, 16))
         self.refresh_all_btn.setCursor(Qt.PointingHandCursor)
         self.refresh_all_btn.setFixedHeight(34)
-        self.refresh_all_btn.setToolTip("Actualiser tous les bureaux (Commandes, Caisse, Sortie Magasin)")
         self.refresh_all_btn.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { padding: 0 14px; font-size: 12px; }")
         self.refresh_all_btn.clicked.connect(self.refresh_all_desks)
         corner_layout.addWidget(self.refresh_all_btn)
@@ -162,17 +161,17 @@ class ApplianceWorkflowTab(QWidget):
         self.desk_tabs.addTab(
             self.order_desk,
             get_duotone_icon("pos", 18),
-            "1. Commandes",
+            tr("desks.workflow.tab_orders"),
         )
         self.desk_tabs.addTab(
             self.cashier_desk,
             get_duotone_icon("payment", 18),
-            "2. Caisse",
+            tr("desks.workflow.tab_caisse"),
         )
         self.desk_tabs.addTab(
             self.dispatch_desk,
             get_duotone_icon("barcode_scan", 18),
-            "3. Gestion Magasin",
+            tr("desks.workflow.tab_dispatch"),
         )
         if getattr(self, "include_facilite", False):
             self.facilite_desk = FaciliteDeskWidget(
@@ -182,7 +181,7 @@ class ApplianceWorkflowTab(QWidget):
             self.desk_tabs.addTab(
                 self.facilite_desk,
                 get_duotone_icon("debts", 18),
-                "4. التقسيط CCP",
+                tr("desks.workflow.tab_facilite"),
             )
         else:
             self.facilite_desk = None
@@ -194,7 +193,7 @@ class ApplianceWorkflowTab(QWidget):
             self.desk_tabs.addTab(
                 self.sav_desk,
                 get_duotone_icon("wrench_sav", 18),
-                "4. Service Après-Vente (SAV)",
+                tr("desks.workflow.tab_sav"),
             )
         else:
             self.sav_desk = None
@@ -245,7 +244,7 @@ class ApplianceWorkflowTab(QWidget):
         if getattr(self, "facilite_desk", None) is not None:
             f_idx = self.desk_tabs.indexOf(self.facilite_desk)
             if f_idx >= 0:
-                self.desk_tabs.setTabText(f_idx, "4. التقسيط CCP" if rtl else "4. Facilité CCP")
+                self.desk_tabs.setTabText(f_idx, tr("desks.workflow.tab_facilite"))
         if getattr(self, "sav_desk", None) is not None:
             s_idx = self.desk_tabs.indexOf(self.sav_desk)
             if s_idx >= 0:

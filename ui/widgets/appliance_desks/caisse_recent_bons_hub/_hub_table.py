@@ -216,16 +216,16 @@ class _HubTableMixin:
 
             # 3. Financial Status pill (modern short badges — NEVER mark paid==0 as PAID!)
             if surplus > 0.01:
-                p_lbl = "↑ فائض"
+                p_lbl = tr("desks.caisse.recent_bons.pay_pill_surplus")
                 p_code = "PAY_SURPLUS"
             elif rem <= 0.01 and tot > 0.0 and paid > 0.01:
-                p_lbl = "✅ خالص"
+                p_lbl = tr("desks.caisse.recent_bons.pay_pill_paid")
                 p_code = "PAY_PAID"
             elif paid > 0.01:
-                p_lbl = "◐ جزئي"
+                p_lbl = tr("desks.caisse.recent_bons.pay_pill_partial")
                 p_code = "PAY_PARTIAL"
             else:
-                p_lbl = "⏳ غير خالص"
+                p_lbl = tr("desks.caisse.recent_bons.pay_pill_unpaid")
                 p_code = "PAY_UNPAID"
             it_pay_st = QTableWidgetItem(p_lbl)
             it_pay_st.setData(Qt.UserRole + 1, p_code)
@@ -282,32 +282,32 @@ class _HubTableMixin:
             is_delivered_bon = "[DÉLIVRÉ]" in d_notes_str
             if q_ord > 0 and q_disp >= q_ord:
                 if is_delivered_bon:
-                    st_lbl = "✅ مسلّم"
+                    st_lbl = tr("desks.caisse.recent_bons.stock_pill_delivered")
                     st_code = "STOCK_DELIVERED"
                 elif d_mode_up == "WITH_DELIVERY":
-                    st_lbl = "🚚 في التوصيل"
+                    st_lbl = tr("desks.caisse.recent_bons.stock_pill_in_delivery")
                     st_code = "STOCK_IN_DELIVERY"
                 else:
-                    st_lbl = "✅ خرج"
+                    st_lbl = tr("desks.caisse.recent_bons.stock_pill_dispatched")
                     st_code = "STOCK_DISPATCHED"
             elif q_disp > 0 or raw_st == "PARTIALLY_DISPATCHED":
-                st_lbl = f"◐ جزئي ({q_disp}/{q_ord})"
+                st_lbl = tr("desks.caisse.recent_bons.stock_pill_partial", disp=q_disp, total=q_ord)
                 st_code = "STOCK_PARTIAL"
             else:
                 d_sched_up = str(bon.get("Delivery_Schedule_Type") or "").upper()
                 b_type_up = str(bon.get("Bond_Type") or "").upper()
                 is_deliv = (d_mode_up == "WITH_DELIVERY" or b_type_up == "BON_LIVRAISON")
                 if is_deliv and "[URGENT]" in d_notes_str:
-                    st_lbl = "🚨 مستعجل"
+                    st_lbl = tr("desks.caisse.recent_bons.stock_pill_urgent")
                     st_code = "STOCK_URGENT"
                 elif is_deliv and "[CLIENT_APPELÉ]" in d_notes_str:
-                    st_lbl = "📞 جاهز"
+                    st_lbl = tr("desks.caisse.recent_bons.stock_pill_ready")
                     st_code = "STOCK_READY_CALLED"
                 elif is_deliv and d_sched_up == "ON_CALL":
-                    st_lbl = "⏳ ينتظر اتصال"
+                    st_lbl = tr("desks.caisse.recent_bons.stock_pill_wait_call")
                     st_code = "STOCK_WAIT_CALL"
                 else:
-                    st_lbl = "⏳ في المخزن"
+                    st_lbl = tr("desks.caisse.recent_bons.stock_pill_pending")
                     st_code = "STOCK_PENDING"
             it_st = QTableWidgetItem(st_lbl)
             it_st.setData(Qt.UserRole + 1, st_code)

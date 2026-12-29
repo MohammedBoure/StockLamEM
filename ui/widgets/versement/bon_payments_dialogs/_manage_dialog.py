@@ -488,7 +488,7 @@ class BonPaymentsManageDialog(QDialog):
                 btn_ed.setIconSize(QSize(14, 14))
                 btn_ed.setFixedSize(28, 28)
                 btn_ed.setCursor(Qt.PointingHandCursor)
-                btn_ed.setToolTip(tr("common.edit"))
+                btn_ed.setToolTip(tr("versement.workspace.btn_row_edit"))
                 btn_ed.setStyleSheet(
                     "QPushButton { background:#EFF6FF; border:1px solid #BFDBFE; border-radius:5px; }"
                     "QPushButton:hover { background:#DBEAFE; }"

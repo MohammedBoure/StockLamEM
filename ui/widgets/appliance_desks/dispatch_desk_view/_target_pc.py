@@ -153,19 +153,19 @@ class _DispatchTargetPcMixin:
         # Setting or clearing the designated basement PC requires Admin approval
         from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
         action_title = (
-            "إلغاء تحديد حاسوب المخزن (Sous-sol)"
+            tr("desks.dispatch.target_pc_auth_clear")
             if new_val is None
-            else f"تحديد حاسوب المخزن: {local['hostname']}"
+            else tr("desks.dispatch.target_pc_auth_set", host=local["hostname"])
         )
         auth = AdminAuthModal(
             client_name=action_title,
             requested_amount=0.0,
             data_manager=self.data_manager,
             parent=self,
-            window_title="موافقة الأدمن — حاسوب المخزن",
-            header_title="تغيير إعداد حاسوب المخزن (Sous-sol) يتطلب موافقة الأدمن",
-            amount_label="العملية",
-            confirm_text="مصادقة وتأكيد",
+            window_title=tr("desks.dispatch.target_pc_auth_title"),
+            header_title=tr("desks.dispatch.target_pc_auth_header"),
+            amount_label=tr("desks.dispatch.target_pc_auth_op_label"),
+            confirm_text=tr("desks.dispatch.target_pc_auth_confirm"),
             show_credit_limit=False,
         )
         if auth.exec() != QDialog.Accepted:

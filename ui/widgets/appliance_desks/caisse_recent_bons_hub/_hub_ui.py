@@ -230,11 +230,10 @@ class _HubUiMixin:
                 border-color: #E2E8F0;
             }
         """)
-        self.btn_driver_cash = QPushButton("💰 أموال السائقين PL")
+        self.btn_driver_cash = QPushButton()
         self.btn_driver_cash.setObjectName("BtnCaisseDriverCash")
         self.btn_driver_cash.setCursor(Qt.PointingHandCursor)
         self.btn_driver_cash.setFixedHeight(34)
-        self.btn_driver_cash.setToolTip("متابعة المبالغ المعلقة عند السائقين لوصولات الدفع عند الاستلام (PL) واستلامها في الصندوق")
         self.btn_driver_cash.setStyleSheet("""
             QPushButton#BtnCaisseDriverCash {
                 background-color: #FFFBEB;

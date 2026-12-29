@@ -306,7 +306,7 @@ class RescheduleDeliveryDialog(QDialog):
         root.addLayout(self.form)
 
         # --- Urgent priority checkbox (Modifier & Reporter) ---
-        self.chk_urgent = QCheckBox("🚨 مستعجل — خروج الآن فوراً (Urgent)")
+        self.chk_urgent = QCheckBox(tr("desks.dispatch.chk_urgent_now"))
         self.chk_urgent.setObjectName("ChkDeliveryUrgent")
         self.chk_urgent.setChecked("[URGENT]" in str(self.order.get("Delivery_Notes") or ""))
         self.chk_urgent.setCursor(Qt.PointingHandCursor)
@@ -396,7 +396,7 @@ class RescheduleDeliveryDialog(QDialog):
             self.date_edit.setDate(QDate.currentDate())
             self.time_edit.setTime(now_t)
             if hasattr(self, "btn_time_picker"):
-                self.btn_time_picker.setText("الآن")
+                self.btn_time_picker.setText(tr("desks.dispatch.time_now"))
             if hasattr(self, "btn_mode_modify") and self.btn_mode_reschedule.isChecked():
                 self.btn_mode_modify.setChecked(True)
         self.dt_widget.setEnabled(not checked)

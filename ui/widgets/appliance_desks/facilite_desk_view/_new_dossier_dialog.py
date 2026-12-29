@@ -28,6 +28,7 @@ from database.installment_manager import (
     calculate_installment_plan,
     validate_ccp_account,
 )
+from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
 from ui.theme_tokens import (
     COMBO_QSS,
@@ -53,24 +54,123 @@ class NewFaciliteDossierDialog(QDialog):
         self.created_result: Optional[Dict[str, Any]] = None
         self._clients: List[Dict[str, Any]] = []
         self._products: List[Dict[str, Any]] = []
+        self._last_overdue_chk: Optional[Dict[str, Any]] = None
 
         self.setObjectName("NewFaciliteDossierDialog")
-        self.setWindowTitle("➕ ملف بيع بالتقسيط جديد — CCP Commercial Business Cashless")
-        self.setLayoutDirection(Qt.RightToLeft)
         self.resize(980, 740)
         self.setMinimumSize(820, 580)
+        self._load_master_data()
+        self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+        fit_dialog_to_screen(self, center=True)
+
+    def _apply_dialog_style(self) -> None:
+        title_pos = "top right" if is_rtl() else "top left"
+        title_margin = "margin-right:16px;" if is_rtl() else "margin-left:16px;"
         self.setStyleSheet(
             "QDialog#NewFaciliteDossierDialog { background:#F3F6FA; color:#0F172A; }"
             "QLabel { background:transparent; border:none; font-size:12.5px; color:#1E293B; }"
             "QGroupBox { background:#FFFFFF; border:1px solid #D8E1EC; border-radius:10px; "
             "margin-top:16px; padding-top:14px; font-weight:800; color:#0F766E; }"
-            "QGroupBox::title { subcontrol-origin:margin; subcontrol-position:top right; "
-            "margin-right:16px; padding:0 10px; }"
+            f"QGroupBox::title {{ subcontrol-origin:margin; subcontrol-position:{title_pos}; "
+            f"{title_margin} padding:0 10px; }}"
         )
-        self._load_master_data()
-        self._init_ui()
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(
+            Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        )
+        self._apply_dialog_style()
+        self.setWindowTitle(tr("desks.facilite.new_dialog.window_title"))
+        self._lbl_legal_notice.setText(tr("desks.facilite.new_dialog.legal_notice"))
+
+        self._grp_cli.setTitle(tr("desks.facilite.new_dialog.grp_client"))
+        self._set_form_label(self._f_cli, self.cmb_client, tr("desks.facilite.new_dialog.lbl_client"))
+        if self.cmb_client.count() > 0:
+            self.cmb_client.setItemText(0, tr("desks.facilite.new_dialog.client_placeholder_item"))
+        self._set_form_label(self._f_cli, self.txt_cli_name, tr("desks.facilite.new_dialog.lbl_full_name"))
+        self._set_form_label(self._f_cli, self.txt_cli_phone, tr("desks.facilite.new_dialog.lbl_phone"))
+        self._set_form_label(self._f_cli, self.txt_cli_cni, tr("desks.facilite.new_dialog.lbl_cni"))
+        self.txt_cli_cni.setPlaceholderText(tr("desks.facilite.new_dialog.ph_cni"))
+        self._set_form_label(self._f_cli, self.txt_cli_addr, tr("desks.facilite.new_dialog.lbl_address"))
+        self._lbl_ccp.setText(tr("desks.facilite.new_dialog.lbl_ccp"))
+        self.txt_ccp.setPlaceholderText(tr("desks.facilite.new_dialog.ph_ccp"))
+        self.txt_ccp_key.setPlaceholderText(tr("desks.facilite.new_dialog.ph_ccp_key"))
+        self.btn_auto_key.setText(tr("desks.facilite.new_dialog.btn_auto_key"))
+        self.btn_auto_key.setToolTip(tr("desks.facilite.new_dialog.btn_auto_key_tip"))
+        self._set_form_label(self._f_cli, self.txt_employer, tr("desks.facilite.new_dialog.lbl_employer"))
+        self.txt_employer.setPlaceholderText(tr("desks.facilite.new_dialog.ph_employer"))
+        self._set_form_label(self._f_cli, self.spn_income, tr("desks.facilite.new_dialog.lbl_income"))
+
+        self._grp_g.setTitle(tr("desks.facilite.new_dialog.grp_guarantor"))
+        self._set_form_label(self._f_g, self.txt_g_name, tr("desks.facilite.new_dialog.lbl_g_name"))
+        self._set_form_label(self._f_g, self.txt_g_phone, tr("desks.facilite.new_dialog.lbl_g_phone"))
+        self._set_form_label(self._f_g, self.txt_g_cni, tr("desks.facilite.new_dialog.lbl_g_cni"))
+
+        self._grp_p.setTitle(tr("desks.facilite.new_dialog.grp_product"))
+        self._set_form_label(self._f_p, self.cmb_product, tr("desks.facilite.new_dialog.lbl_product"))
+        if self.cmb_product.count() > 0:
+            self.cmb_product.setItemText(0, tr("desks.facilite.new_dialog.product_placeholder_item"))
+        self._set_form_label(self._f_p, self.txt_prod_name, tr("desks.facilite.new_dialog.lbl_designation"))
+        self._set_form_label(self._f_p, self.txt_serial, tr("desks.facilite.new_dialog.lbl_serial"))
+        self.txt_serial.setPlaceholderText(tr("desks.facilite.new_dialog.ph_serial"))
+        self._set_form_label(self._f_p, self.spn_qty, tr("desks.facilite.new_dialog.lbl_qty"))
+
+        self.cmb_months.blockSignals(True)
+        for i in range(self.cmb_months.count()):
+            m = int(self.cmb_months.itemData(i) or 0)
+            key = "desks.facilite.new_dialog.months_short" if m <= 10 else "desks.facilite.new_dialog.months_long"
+            self.cmb_months.setItemText(i, tr(key, months=m))
+        self.cmb_months.blockSignals(False)
+
+        mode_keys = {
+            "CCP_PRELEVEMENT": "desks.facilite.new_dialog.mode_ccp_prelevement",
+            "CCP_VIREMENT": "desks.facilite.new_dialog.mode_ccp_virement",
+            "CASH_MENSUEL": "desks.facilite.new_dialog.mode_cash_mensuel",
+        }
+        self.cmb_mode.blockSignals(True)
+        for i in range(self.cmb_mode.count()):
+            code = str(self.cmb_mode.itemData(i) or "")
+            if code in mode_keys:
+                self.cmb_mode.setItemText(i, tr(mode_keys[code]))
+        self.cmb_mode.blockSignals(False)
+
+        self._set_form_label(self._f_p, self.spn_cash, tr("desks.facilite.new_dialog.lbl_cash_price"))
+        self._set_form_label(self._f_p, self.spn_markup, tr("desks.facilite.new_dialog.lbl_markup"))
+        self._set_form_label(self._f_p, self.spn_apport, tr("desks.facilite.new_dialog.lbl_apport"))
+        self._set_form_label(self._f_p, self.cmb_months, tr("desks.facilite.new_dialog.lbl_months"))
+        self._set_form_label(self._f_p, self.spn_due_day, tr("desks.facilite.new_dialog.lbl_due_day"))
+        self._set_form_label(self._f_p, self.dt_start, tr("desks.facilite.new_dialog.lbl_start_date"))
+        self._set_form_label(self._f_p, self.cmb_mode, tr("desks.facilite.new_dialog.lbl_mode"))
+
+        self._btn_cancel.setText(tr("desks.facilite.new_dialog.btn_cancel"))
+        self._btn_save.setText(tr("desks.facilite.new_dialog.btn_save"))
+
+        self._validate_ccp_live()
         self._recalc()
-        fit_dialog_to_screen(self, center=True)
+        self._refresh_overdue_banner()
+
+    @staticmethod
+    def _set_form_label(form: QFormLayout, field: QWidget, text: str) -> None:
+        lbl = form.labelForField(field)
+        if isinstance(lbl, QLabel):
+            lbl.setText(text)
+
+    def _refresh_overdue_banner(self) -> None:
+        chk = self._last_overdue_chk
+        if chk and chk.get("has_overdue"):
+            self.overdue_banner.setText(
+                tr(
+                    "desks.facilite.new_dialog.overdue_banner",
+                    count=chk["count"],
+                    amount=format_money(chk["amount"]),
+                    dossiers=", ".join(chk["dossiers"]),
+                )
+            )
+            self.overdue_banner.setVisible(True)
+        else:
+            self.overdue_banner.setVisible(False)
 
     def _load_master_data(self) -> None:
         if self.data_manager and hasattr(self.data_manager, "clients"):
@@ -97,7 +197,8 @@ class NewFaciliteDossierDialog(QDialog):
         )
         nl = QHBoxLayout(note)
         nl.setContentsMargins(10, 6, 10, 6)
-        nl.addWidget(QLabel("⚖️ حماية قانونية: سعر إجمالي ثابت وواضح + حساب CCP تجاري + عقد موقع وCNI/كفيل — بدون «شيك ضمان على بياض»."))
+        self._lbl_legal_notice = QLabel(tr("desks.facilite.new_dialog.legal_notice"))
+        nl.addWidget(self._lbl_legal_notice)
         root.addWidget(note)
 
         # Overdue client alert banner
@@ -114,118 +215,123 @@ class NewFaciliteDossierDialog(QDialog):
 
         # Right column: Client + CCP + Guarantor
         left_col = QVBoxLayout()
-        grp_cli = QGroupBox("1. بيانات الزبون وحساب CCP")
-        f_cli = QFormLayout(grp_cli)
+        self._grp_cli = QGroupBox(tr("desks.facilite.new_dialog.grp_client"))
+        f_cli = QFormLayout(self._grp_cli)
+        self._f_cli = f_cli
         f_cli.setSpacing(8)
 
         self.cmb_client = QComboBox()
         self.cmb_client.setStyleSheet(COMBO_QSS)
-        self.cmb_client.addItem("— اختر من قائمة الزبائن أو اكتب بالأسفل —", None)
+        self.cmb_client.addItem(tr("desks.facilite.new_dialog.client_placeholder_item"), None)
         for c in self._clients:
             nm = str(c.get("Client_Name") or "").strip()
             ph = str(c.get("Phone") or "").strip()
             self.cmb_client.addItem(f"{nm} ({ph})" if ph else nm, c)
         self.cmb_client.currentIndexChanged.connect(self._on_client_picked)
-        f_cli.addRow("الزبون:", self.cmb_client)
+        f_cli.addRow(tr("desks.facilite.new_dialog.lbl_client"), self.cmb_client)
 
         self.txt_cli_name = QLineEdit(); self.txt_cli_name.setStyleSheet(INPUT_QSS)
         self.txt_cli_phone = QLineEdit(); self.txt_cli_phone.setStyleSheet(INPUT_QSS)
-        self.txt_cli_cni = QLineEdit(); self.txt_cli_cni.setStyleSheet(INPUT_QSS); self.txt_cli_cni.setPlaceholderText("رقم بطاقة التعريف الوطنية")
+        self.txt_cli_cni = QLineEdit(); self.txt_cli_cni.setStyleSheet(INPUT_QSS); self.txt_cli_cni.setPlaceholderText(tr("desks.facilite.new_dialog.ph_cni"))
         self.txt_cli_addr = QLineEdit(); self.txt_cli_addr.setStyleSheet(INPUT_QSS)
-        f_cli.addRow("الاسم الكامل:", self.txt_cli_name)
-        f_cli.addRow("الهاتف:", self.txt_cli_phone)
-        f_cli.addRow("رقم CNI:", self.txt_cli_cni)
-        f_cli.addRow("العنوان:", self.txt_cli_addr)
+        f_cli.addRow(tr("desks.facilite.new_dialog.lbl_full_name"), self.txt_cli_name)
+        f_cli.addRow(tr("desks.facilite.new_dialog.lbl_phone"), self.txt_cli_phone)
+        f_cli.addRow(tr("desks.facilite.new_dialog.lbl_cni"), self.txt_cli_cni)
+        f_cli.addRow(tr("desks.facilite.new_dialog.lbl_address"), self.txt_cli_addr)
 
         ccp_row = QHBoxLayout()
-        self.txt_ccp = QLineEdit(); self.txt_ccp.setStyleSheet(INPUT_QSS); self.txt_ccp.setPlaceholderText("رقم حساب CCP")
-        self.txt_ccp_key = QLineEdit(); self.txt_ccp_key.setStyleSheet(INPUT_QSS); self.txt_ccp_key.setFixedWidth(72); self.txt_ccp_key.setPlaceholderText("Clé")
-        self.btn_auto_key = QPushButton("حساب")
+        self.txt_ccp = QLineEdit(); self.txt_ccp.setStyleSheet(INPUT_QSS); self.txt_ccp.setPlaceholderText(tr("desks.facilite.new_dialog.ph_ccp"))
+        self.txt_ccp_key = QLineEdit(); self.txt_ccp_key.setStyleSheet(INPUT_QSS); self.txt_ccp_key.setFixedWidth(72); self.txt_ccp_key.setPlaceholderText(tr("desks.facilite.new_dialog.ph_ccp_key"))
+        self.btn_auto_key = QPushButton(tr("desks.facilite.new_dialog.btn_auto_key"))
         self.btn_auto_key.setFixedHeight(32)
         self.btn_auto_key.setCursor(Qt.PointingHandCursor)
-        self.btn_auto_key.setToolTip("حساب مفتاح الـ CCP وتوليد الـ RIP آلياً")
+        self.btn_auto_key.setToolTip(tr("desks.facilite.new_dialog.btn_auto_key_tip"))
         self.btn_auto_key.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_auto_key.clicked.connect(self._auto_fill_ccp_key)
         ccp_row.addWidget(self.txt_ccp, 1)
         ccp_row.addWidget(self.txt_ccp_key)
         ccp_row.addWidget(self.btn_auto_key)
-        f_cli.addRow("حساب CCP:", ccp_row)
+        self._lbl_ccp = QLabel(tr("desks.facilite.new_dialog.lbl_ccp"))
+        f_cli.addRow(self._lbl_ccp, ccp_row)
 
-        self.lbl_ccp_status = QLabel("أدخل رقم حساب CCP للتحقق من المفتاح وتوليد RIP تلقائياً")
+        self.lbl_ccp_status = QLabel(tr("desks.facilite.new_dialog.ccp_status_hint"))
         self.lbl_ccp_status.setWordWrap(True)
         self.lbl_ccp_status.setStyleSheet(f"font-size:11px; font-weight:700; color:{TEXT_MUTED};")
         f_cli.addRow("", self.lbl_ccp_status)
         self.txt_ccp.textChanged.connect(self._validate_ccp_live)
         self.txt_ccp_key.textChanged.connect(self._validate_ccp_live)
 
-        self.txt_employer = QLineEdit(); self.txt_employer.setStyleSheet(INPUT_QSS); self.txt_employer.setPlaceholderText("مثال: تربية / صحة / متقاعد / خاص")
+        self.txt_employer = QLineEdit(); self.txt_employer.setStyleSheet(INPUT_QSS); self.txt_employer.setPlaceholderText(tr("desks.facilite.new_dialog.ph_employer"))
         self.spn_income = QDoubleSpinBox(); self.spn_income.setRange(0, 5000000); self.spn_income.setSingleStep(5000); self.spn_income.setSuffix(" DA"); self.spn_income.setStyleSheet(INPUT_QSS)
         self.spn_income.valueChanged.connect(self._recalc)
-        f_cli.addRow("جهة العمل:", self.txt_employer)
-        f_cli.addRow("الدخل الشهري:", self.spn_income)
-        left_col.addWidget(grp_cli)
+        f_cli.addRow(tr("desks.facilite.new_dialog.lbl_employer"), self.txt_employer)
+        f_cli.addRow(tr("desks.facilite.new_dialog.lbl_income"), self.spn_income)
+        left_col.addWidget(self._grp_cli)
 
-        grp_g = QGroupBox("2. الكفيل / الضامن (موصى به للمبالغ الكبيرة)")
-        f_g = QFormLayout(grp_g)
+        self._grp_g = QGroupBox(tr("desks.facilite.new_dialog.grp_guarantor"))
+        f_g = QFormLayout(self._grp_g)
+        self._f_g = f_g
         f_g.setSpacing(7)
         self.txt_g_name = QLineEdit(); self.txt_g_name.setStyleSheet(INPUT_QSS)
         self.txt_g_phone = QLineEdit(); self.txt_g_phone.setStyleSheet(INPUT_QSS)
         self.txt_g_cni = QLineEdit(); self.txt_g_cni.setStyleSheet(INPUT_QSS)
-        f_g.addRow("اسم الكفيل:", self.txt_g_name)
-        f_g.addRow("هاتف الكفيل:", self.txt_g_phone)
-        f_g.addRow("CNI الكفيل:", self.txt_g_cni)
-        left_col.addWidget(grp_g)
+        f_g.addRow(tr("desks.facilite.new_dialog.lbl_g_name"), self.txt_g_name)
+        f_g.addRow(tr("desks.facilite.new_dialog.lbl_g_phone"), self.txt_g_phone)
+        f_g.addRow(tr("desks.facilite.new_dialog.lbl_g_cni"), self.txt_g_cni)
+        left_col.addWidget(self._grp_g)
         cols.addLayout(left_col, 1)
 
         # Left column: Product + Smart Calculator
         right_col = QVBoxLayout()
-        grp_p = QGroupBox("3. السلعة والشروط المالية")
-        f_p = QFormLayout(grp_p)
+        self._grp_p = QGroupBox(tr("desks.facilite.new_dialog.grp_product"))
+        f_p = QFormLayout(self._grp_p)
+        self._f_p = f_p
         f_p.setSpacing(8)
 
         self.cmb_product = QComboBox()
         self.cmb_product.setStyleSheet(COMBO_QSS)
-        self.cmb_product.addItem("— اختر من المخزون أو اكتب بالأسفل —", None)
+        self.cmb_product.addItem(tr("desks.facilite.new_dialog.product_placeholder_item"), None)
         for p in self._products:
             pn = str(p.get("Product_Name") or "").strip()
             self.cmb_product.addItem(pn, p)
         self.cmb_product.currentIndexChanged.connect(self._on_product_picked)
-        f_p.addRow("المنتج:", self.cmb_product)
+        f_p.addRow(tr("desks.facilite.new_dialog.lbl_product"), self.cmb_product)
 
         self.txt_prod_name = QLineEdit(); self.txt_prod_name.setStyleSheet(INPUT_QSS)
-        self.txt_serial = QLineEdit(); self.txt_serial.setStyleSheet(INPUT_QSS); self.txt_serial.setPlaceholderText("اختياري")
+        self.txt_serial = QLineEdit(); self.txt_serial.setStyleSheet(INPUT_QSS); self.txt_serial.setPlaceholderText(tr("desks.facilite.new_dialog.ph_serial"))
         self.spn_qty = QSpinBox(); self.spn_qty.setRange(1, 50); self.spn_qty.setValue(1); self.spn_qty.setStyleSheet(INPUT_QSS)
         self.spn_qty.valueChanged.connect(self._recalc)
-        f_p.addRow("التسمية:", self.txt_prod_name)
-        f_p.addRow("N° Série:", self.txt_serial)
-        f_p.addRow("الكمية:", self.spn_qty)
+        f_p.addRow(tr("desks.facilite.new_dialog.lbl_designation"), self.txt_prod_name)
+        f_p.addRow(tr("desks.facilite.new_dialog.lbl_serial"), self.txt_serial)
+        f_p.addRow(tr("desks.facilite.new_dialog.lbl_qty"), self.spn_qty)
 
         self.spn_cash = QDoubleSpinBox(); self.spn_cash.setRange(0, 10000000); self.spn_cash.setSingleStep(1000); self.spn_cash.setValue(60000); self.spn_cash.setSuffix(" DA"); self.spn_cash.setStyleSheet(INPUT_QSS)
         self.spn_markup = QDoubleSpinBox(); self.spn_markup.setRange(0, 100); self.spn_markup.setSingleStep(1); self.spn_markup.setValue(15); self.spn_markup.setSuffix(" %"); self.spn_markup.setStyleSheet(INPUT_QSS)
         self.spn_apport = QDoubleSpinBox(); self.spn_apport.setRange(0, 10000000); self.spn_apport.setSingleStep(1000); self.spn_apport.setValue(15000); self.spn_apport.setSuffix(" DA"); self.spn_apport.setStyleSheet(INPUT_QSS)
         self.cmb_months = QComboBox(); self.cmb_months.setStyleSheet(COMBO_QSS)
         for m in (3, 6, 9, 12, 18):
-            self.cmb_months.addItem(f"{m} أشهر" if m <= 10 else f"{m} شهراً", m)
+            key = "desks.facilite.new_dialog.months_short" if m <= 10 else "desks.facilite.new_dialog.months_long"
+            self.cmb_months.addItem(tr(key, months=m), m)
         self.cmb_months.setCurrentIndex(1)  # 6 months default
         self.spn_due_day = QSpinBox(); self.spn_due_day.setRange(1, 28); self.spn_due_day.setValue(25); self.spn_due_day.setStyleSheet(INPUT_QSS)
         self.dt_start = QDateEdit(QDate.currentDate()); self.dt_start.setCalendarPopup(True); self.dt_start.setDisplayFormat("yyyy-MM-dd"); self.dt_start.setLayoutDirection(Qt.LeftToRight); self.dt_start.setStyleSheet(INPUT_QSS)
         self.cmb_mode = QComboBox(); self.cmb_mode.setStyleSheet(COMBO_QSS)
-        self.cmb_mode.addItem("🏦 اقتطاع CCP تجاري (Business Cashless)", "CCP_PRELEVEMENT")
-        self.cmb_mode.addItem("📲 تحويل CCP / BaridiMob شهري", "CCP_VIREMENT")
-        self.cmb_mode.addItem("💵 دفع نقدي شهري في المحل", "CASH_MENSUEL")
+        self.cmb_mode.addItem(tr("desks.facilite.new_dialog.mode_ccp_prelevement"), "CCP_PRELEVEMENT")
+        self.cmb_mode.addItem(tr("desks.facilite.new_dialog.mode_ccp_virement"), "CCP_VIREMENT")
+        self.cmb_mode.addItem(tr("desks.facilite.new_dialog.mode_cash_mensuel"), "CASH_MENSUEL")
 
         for w in (self.spn_cash, self.spn_markup, self.spn_apport):
             w.valueChanged.connect(self._recalc)
         self.cmb_months.currentIndexChanged.connect(self._recalc)
 
-        f_p.addRow("سعر الكاش:", self.spn_cash)
-        f_p.addRow("زيادة التقسيط (ثابتة):", self.spn_markup)
-        f_p.addRow("الدفعة الأولى (Apport):", self.spn_apport)
-        f_p.addRow("مدة التقسيط:", self.cmb_months)
-        f_p.addRow("يوم الاستحقاق:", self.spn_due_day)
-        f_p.addRow("تاريخ البداية:", self.dt_start)
-        f_p.addRow("طريقة التحصيل:", self.cmb_mode)
-        right_col.addWidget(grp_p)
+        f_p.addRow(tr("desks.facilite.new_dialog.lbl_cash_price"), self.spn_cash)
+        f_p.addRow(tr("desks.facilite.new_dialog.lbl_markup"), self.spn_markup)
+        f_p.addRow(tr("desks.facilite.new_dialog.lbl_apport"), self.spn_apport)
+        f_p.addRow(tr("desks.facilite.new_dialog.lbl_months"), self.cmb_months)
+        f_p.addRow(tr("desks.facilite.new_dialog.lbl_due_day"), self.spn_due_day)
+        f_p.addRow(tr("desks.facilite.new_dialog.lbl_start_date"), self.dt_start)
+        f_p.addRow(tr("desks.facilite.new_dialog.lbl_mode"), self.cmb_mode)
+        right_col.addWidget(self._grp_p)
 
         # Live summary card
         self.sum_box = QFrame()
@@ -251,22 +357,23 @@ class NewFaciliteDossierDialog(QDialog):
         # Footer buttons
         foot = QHBoxLayout()
         foot.addStretch(1)
-        btn_cancel = QPushButton("إلغاء")
-        btn_cancel.setFixedHeight(38)
-        btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_cancel.clicked.connect(self.reject)
-        btn_save = QPushButton("✅ إنشاء الملف وتوليد جدول الأقساط")
-        btn_save.setFixedHeight(38)
-        btn_save.setCursor(Qt.PointingHandCursor)
-        btn_save.setStyleSheet(PRIMARY_CTA_QSS)
-        btn_save.clicked.connect(self._on_save)
-        foot.addWidget(btn_cancel)
-        foot.addWidget(btn_save)
+        self._btn_cancel = QPushButton(tr("desks.facilite.new_dialog.btn_cancel"))
+        self._btn_cancel.setFixedHeight(38)
+        self._btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
+        self._btn_cancel.clicked.connect(self.reject)
+        self._btn_save = QPushButton(tr("desks.facilite.new_dialog.btn_save"))
+        self._btn_save.setFixedHeight(38)
+        self._btn_save.setCursor(Qt.PointingHandCursor)
+        self._btn_save.setStyleSheet(PRIMARY_CTA_QSS)
+        self._btn_save.clicked.connect(self._on_save)
+        foot.addWidget(self._btn_cancel)
+        foot.addWidget(self._btn_save)
         root.addLayout(foot)
 
     def _on_client_picked(self) -> None:
         c = self.cmb_client.currentData()
         if not isinstance(c, dict):
+            self._last_overdue_chk = None
             self.overdue_banner.setVisible(False)
             return
         self.txt_cli_name.setText(str(c.get("Client_Name") or ""))
@@ -274,14 +381,8 @@ class NewFaciliteDossierDialog(QDialog):
         self.txt_cli_addr.setText(str(c.get("Address") or c.get("City") or ""))
         # Et-Taj El-Akhdar overdue guard
         chk = self.manager.check_client_overdue(c.get("Client_ID"), str(c.get("Phone") or ""))
-        if chk.get("has_overdue"):
-            self.overdue_banner.setText(
-                f"⚠ تحذير: هذا الزبون لديه {chk['count']} قسط متأخر بقيمة \u2066{format_money(chk['amount'])} DA\u2069 "
-                f"في الملفات ({', '.join(chk['dossiers'])}) — يُنصح بعدم فتح ملف جديد قبل التسوية!"
-            )
-            self.overdue_banner.setVisible(True)
-        else:
-            self.overdue_banner.setVisible(False)
+        self._last_overdue_chk = chk
+        self._refresh_overdue_banner()
 
     def _on_product_picked(self) -> None:
         p = self.cmb_product.currentData()
@@ -302,33 +403,40 @@ class NewFaciliteDossierDialog(QDialog):
             monthly_income=self.spn_income.value(),
         )
         self.lbl_sum_total.setText(
-            f"الإجمالي بالتقسيط: \u2066{format_money(plan['total_facilite'])} DA\u2069   •   "
-            f"الدفعة الأولى: \u2066{plan['apport_pct']}%\u2069   •   "
-            f"الباقي: \u2066{format_money(plan['remaining'])} DA\u2069"
+            tr(
+                "desks.facilite.new_dialog.sum_total",
+                total=format_money(plan["total_facilite"]),
+                apport_pct=plan["apport_pct"],
+                remaining=format_money(plan["remaining"]),
+            )
         )
         self.lbl_sum_monthly.setText(
-            f"القسط الشهري: \u2066{format_money(plan['monthly_installment'])} DA\u2069 × {plan['months_count']} أشهر"
+            tr(
+                "desks.facilite.new_dialog.sum_monthly",
+                monthly=format_money(plan["monthly_installment"]),
+                months=plan["months_count"],
+            )
         )
         risk = plan["risk_level"]
         if risk == "SAFE":
-            self.lbl_sum_risk.setText(f"✅ آمن — نسبة القسط من الدخل: {plan['debt_ratio_pct']}% (≤ 30%)")
+            self.lbl_sum_risk.setText(tr("desks.facilite.new_dialog.risk_safe", ratio=plan["debt_ratio_pct"]))
             self.lbl_sum_risk.setStyleSheet("color:#047857; font-size:12px; font-weight:800;")
         elif risk == "WARN":
-            self.lbl_sum_risk.setText(f"⚠ مرتفع — نسبة القسط من الدخل: {plan['debt_ratio_pct']}% (يُنصح بكفيل أو رفع Apport)")
+            self.lbl_sum_risk.setText(tr("desks.facilite.new_dialog.risk_warn", ratio=plan["debt_ratio_pct"]))
             self.lbl_sum_risk.setStyleSheet("color:#B45309; font-size:12px; font-weight:800;")
         elif risk == "DANGER":
-            self.lbl_sum_risk.setText(f"🚨 خطر — نسبة القسط من الدخل: {plan['debt_ratio_pct']}% (> 40% — ارفع الدفعة الأولى أو المدة!)")
+            self.lbl_sum_risk.setText(tr("desks.facilite.new_dialog.risk_danger", ratio=plan["debt_ratio_pct"]))
             self.lbl_sum_risk.setStyleSheet("color:#DC2626; font-size:12px; font-weight:800;")
         else:
-            tip = " (⚠ يُنصح بدفعة أولى 20% على الأقل)" if plan["apport_pct"] < 20 else ""
-            self.lbl_sum_risk.setText(f"أدخل الدخل الشهري لفحص قاعدة الأمان 30%{tip}")
+            tip = tr("desks.facilite.new_dialog.risk_apport_tip") if plan["apport_pct"] < 20 else ""
+            self.lbl_sum_risk.setText(tr("desks.facilite.new_dialog.risk_unknown", tip=tip))
             self.lbl_sum_risk.setStyleSheet("color:#475569; font-size:11.5px; font-weight:700;")
 
     def _validate_ccp_live(self) -> None:
         acc = self.txt_ccp.text().strip()
         key = self.txt_ccp_key.text().strip()
         if not acc:
-            self.lbl_ccp_status.setText("أدخل رقم حساب CCP للتحقق من المفتاح وتوليد RIP تلقائياً")
+            self.lbl_ccp_status.setText(tr("desks.facilite.new_dialog.ccp_status_hint"))
             self.lbl_ccp_status.setStyleSheet(f"font-size:11px; font-weight:700; color:{TEXT_MUTED};")
             return
         res = validate_ccp_account(acc, key)
@@ -350,10 +458,18 @@ class NewFaciliteDossierDialog(QDialog):
         cli_name = self.txt_cli_name.text().strip()
         prod_name = self.txt_prod_name.text().strip()
         if not cli_name:
-            QMessageBox.warning(self, "بيانات ناقصة", "يرجى إدخال اسم الزبون.")
+            QMessageBox.warning(
+                self,
+                tr("desks.facilite.new_dialog.warn_missing_title"),
+                tr("desks.facilite.new_dialog.warn_missing_client"),
+            )
             return
         if not prod_name:
-            QMessageBox.warning(self, "بيانات ناقصة", "يرجى اختيار أو كتابة اسم المنتج.")
+            QMessageBox.warning(
+                self,
+                tr("desks.facilite.new_dialog.warn_missing_title"),
+                tr("desks.facilite.new_dialog.warn_missing_product"),
+            )
             return
         ccp_acc = self.txt_ccp.text().strip()
         ccp_key = self.txt_ccp_key.text().strip()
@@ -362,8 +478,8 @@ class NewFaciliteDossierDialog(QDialog):
             if not ccp_check["valid"]:
                 ans = QMessageBox.warning(
                     self,
-                    "تنبيه مفتاح CCP / RIP",
-                    f"{ccp_check['message']}\n\nهل تريد المتابعة رغم ذلك؟",
+                    tr("desks.facilite.new_dialog.warn_ccp_title"),
+                    tr("desks.facilite.new_dialog.warn_ccp_continue", message=ccp_check["message"]),
                     QMessageBox.Yes | QMessageBox.No,
                     QMessageBox.No,
                 )
@@ -401,9 +517,9 @@ class NewFaciliteDossierDialog(QDialog):
             self.created_result = self.manager.create_dossier(data, user_id=uid)
             QMessageBox.information(
                 self,
-                "تم إنشاء ملف التقسيط",
-                f"✅ تم إنشاء الملف {self.created_result['dossier_number']} وتوليد جدول الأقساط بنجاح.",
+                tr("desks.facilite.new_dialog.info_created_title"),
+                tr("desks.facilite.new_dialog.info_created_msg", dossier_number=self.created_result["dossier_number"]),
             )
             self.accept()
         except Exception as exc:
-            QMessageBox.warning(self, "خطأ", str(exc))
+            QMessageBox.warning(self, tr("desks.facilite.new_dialog.err_title"), str(exc))

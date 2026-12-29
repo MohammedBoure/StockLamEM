@@ -363,7 +363,7 @@ class _DeskQueueMixin:
             "QMenu::item { padding:8px 14px; border-radius:6px; font-weight:700; color:#DC2626; }"
             "QMenu::item:selected { background:#FEE2E2; }"
         )
-        act_del = menu.addAction(get_duotone_icon("trash", 14), "حذف البون (Supprimer — غير مدفوع)")
+        act_del = menu.addAction(get_duotone_icon("trash", 14), tr("desks.caisse.desk.ctx_delete_unpaid"))
         if menu.exec(self.queue_table.viewport().mapToGlobal(pos)) == act_del:
             self._remove_selected_bon()
 

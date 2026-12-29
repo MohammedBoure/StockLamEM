@@ -144,7 +144,7 @@ class OrderArticlesDialog(QDialog):
 
         b_row.addStretch()
 
-        self.btn_reprint_bon = QPushButton("🖨️ إعادة طباعة البون المحدّث")
+        self.btn_reprint_bon = QPushButton()
         self.btn_reprint_bon.setCursor(Qt.PointingHandCursor)
         self.btn_reprint_bon.setStyleSheet(
             "QPushButton { background:#1D4ED8; color:white; border:none; border-radius:6px; "
@@ -204,7 +204,7 @@ class OrderArticlesDialog(QDialog):
             tr("desks.caisse.articles_dialog.col_qty"),
             tr("desks.caisse.articles_dialog.col_unit_price"),
             tr("desks.caisse.articles_dialog.col_total_ttc"),
-            "المصدر",
+            tr("desks.caisse.articles_dialog.col_source"),
         ])
 
         nb_lines = len(self.lines)
@@ -212,6 +212,7 @@ class OrderArticlesDialog(QDialog):
         self.lbl_summary.setText(
             tr("desks.caisse.articles_dialog.lbl_summary", lines=nb_lines, units=total_units)
         )
+        self.btn_reprint_bon.setText(tr("desks.caisse.articles_dialog.btn_reprint_updated"))
         self.btn_close.setText(tr("desks.caisse.articles_dialog.btn_close"))
 
     def _populate_lines(self) -> None:
@@ -280,9 +281,9 @@ class OrderArticlesDialog(QDialog):
             line_id = int(line.get("Line_ID") or 0)
             curr_src = str(line.get("Fulfillment_Source") or "TAHER").strip().upper()
             cmb_src = QComboBox()
-            cmb_src.addItem("🏪 محل الطاهير", "TAHER")
-            cmb_src.addItem("🏭 مخزن بوشرقة", "ETS_KENIOUA")
-            cmb_src.addItem("📍 محل جيجل كنيوة", "JIJEL_CASINO")
+            cmb_src.addItem(tr("desks.caisse.articles_dialog.src_taher"), "TAHER")
+            cmb_src.addItem(tr("desks.caisse.articles_dialog.src_ets_kenioua"), "ETS_KENIOUA")
+            cmb_src.addItem(tr("desks.caisse.articles_dialog.src_jijel_casino"), "JIJEL_CASINO")
             c_idx = cmb_src.findData(curr_src)
             cmb_src.setCurrentIndex(c_idx if c_idx >= 0 else 0)
             self._style_source_combo(cmb_src, curr_src)
@@ -321,7 +322,11 @@ class OrderArticlesDialog(QDialog):
                 if not row:
                     return
                 if int(row["disp"] or 0) > 0:
-                    QMessageBox.warning(self, "تغيير المصدر", "لا يمكن تغيير المصدر بعد خروج القطعة فعلياً.")
+                    QMessageBox.warning(
+                        self,
+                        tr("desks.caisse.articles_dialog.src_change_title"),
+                        tr("desks.caisse.articles_dialog.src_change_dispatched_err"),
+                    )
                     return
                 old_src = str(row["old_src"] or "TAHER").upper()
                 cur.execute(
@@ -351,9 +356,11 @@ class OrderArticlesDialog(QDialog):
                 conn.commit()
             line["Fulfillment_Source"] = new_src
             self._style_source_combo(cb, new_src)
-            self.lbl_summary.setText(f"✅ تم التحديث: {cb.currentText()} — اضغط « إعادة طباعة البون المحدّث »")
+            self.lbl_summary.setText(
+                tr("desks.caisse.articles_dialog.src_updated_hint", source=cb.currentText())
+            )
         except Exception as exc:
-            QMessageBox.warning(self, "خطأ", str(exc))
+            QMessageBox.warning(self, tr("common.error"), str(exc))
 
     def _on_reprint_updated_bon(self) -> None:
         dm = getattr(self.parent(), "data_manager", None) if self.parent() is not None else None

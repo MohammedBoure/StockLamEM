@@ -17,7 +17,7 @@ from ..navigation_permissions import (
     can_view_purchase_price, has_permission as check_permission,
     has_navigation_permission as check_navigation_permission,
 )
-from i18n import is_rtl, tr
+from i18n import tr
 
 class MainWindowNavigationMixin:
     """Permission gating, lazy page loading, navigation routing, and cross-page helpers."""
@@ -176,7 +176,7 @@ class MainWindowNavigationMixin:
             if (self.has_permission("tab_set_system") or self.has_permission("tab_config")) and hasattr(widget, 'tab_updates'):
                 from updater.config import is_update_server as _is_upd_srv
                 if _is_upd_srv():
-                    widget.tabs.addTab(widget.tab_updates, get_duotone_icon("refresh", 16), "تحديثات الشبكة" if is_rtl() else "Mises à jour LAN")
+                    widget.tabs.addTab(widget.tab_updates, get_duotone_icon("refresh", 16), tr("main_window.lan_updates_tab"))
 
         # --- 5. Users ---
         elif page_id == 5:

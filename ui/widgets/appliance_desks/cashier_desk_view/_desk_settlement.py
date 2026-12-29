@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QPushButton, QVBoxLayout,
 )
 
-from i18n import tr
+from i18n import is_rtl, tr
 from ui.formatting import format_money
 from .._theme import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS
 from ._admin_auth_modal import AdminAuthModal
@@ -78,13 +78,13 @@ class _DeskSettlementMixin:
         payer = str(ord_item.get("Delivery_Cost_Payer") or "").upper()
         if val <= 0:
             if is_deliv and payer == "MAGASIN":
-                self.lbl_transport_total.setText("على المحل (توصيل مجاني للزبون)")
+                self.lbl_transport_total.setText(tr("desks.caisse.desk.transport_payer_magasin"))
                 self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:800; color:#B45309;")
             elif is_deliv and payer == "CLIENT":
-                self.lbl_transport_total.setText("⚠ على الزبون — اختر مبلغ النقل")
+                self.lbl_transport_total.setText(tr("desks.caisse.desk.transport_payer_client_warn"))
                 self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:900; color:#DC2626;")
             elif is_deliv:
-                self.lbl_transport_total.setText("توصيل بدون مبلغ (0 DA)")
+                self.lbl_transport_total.setText(tr("desks.caisse.desk.transport_none"))
                 self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:800; color:#64748B;")
             else:
                 self.lbl_transport_total.setText("")
@@ -92,10 +92,16 @@ class _DeskSettlementMixin:
             ord_tot = float(ord_item.get("Total_Amount_TTC") or 0.0)
             if ord_tot > 0:
                 self.lbl_transport_total.setText(
-                    f"+ \u2066{format_money(val)} DA\u2069 • مع النقل: \u2066{format_money(ord_tot + val)} DA\u2069 (على الزبون)"
+                    tr(
+                        "desks.caisse.desk.transport_with_total",
+                        fee=f"\u2066{format_money(val)} DA\u2069",
+                        total=f"\u2066{format_money(ord_tot + val)} DA\u2069",
+                    )
                 )
             else:
-                self.lbl_transport_total.setText(f"+ \u2066{format_money(val)} DA\u2069 (على الزبون)")
+                self.lbl_transport_total.setText(
+                    tr("desks.caisse.desk.transport_fee_only", fee=f"\u2066{format_money(val)} DA\u2069")
+                )
             self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:900; color:#059669;")
         self._recalculate_amounts()
         if was_exact and hasattr(self, "txt_cash"):
@@ -105,8 +111,8 @@ class _DeskSettlementMixin:
     def _prompt_custom_transport_fee(self) -> None:
         val, ok = QInputDialog.getInt(
             self,
-            "مبلغ النقل (Transport)",
-            "أدخل مبلغ النقل بالدينار الجزائري (DA):",
+            tr("desks.caisse.desk.transport_input_title"),
+            tr("desks.caisse.desk.transport_input_prompt"),
             value=int(self._transport_fee_da or 0),
             minValue=0,
             maxValue=50000,
@@ -183,22 +189,29 @@ class _DeskSettlementMixin:
         w_ded = float(self._get_wallet_deduction() or 0.0)
         due = max(0.0, round(tot - w_ded, 2))
         if due <= 0.01:
-            QMessageBox.information(self, "دفع مختلط", "المبلغ المتبقي يساوي صفراً — لا حاجة لدفع مختلط.")
+            QMessageBox.information(
+                self,
+                tr("desks.caisse.desk.split_title"),
+                tr("desks.caisse.desk.split_zero_due"),
+            )
             return
 
         from PySide6.QtWidgets import QComboBox as _QCombo, QDoubleSpinBox as _QDouble
 
         dlg = QDialog(self)
-        dlg.setWindowTitle(f"⚖️ دفع مختلط — {order_num}")
-        dlg.setLayoutDirection(Qt.RightToLeft)
+        dlg.setWindowTitle(tr("desks.caisse.desk.split_window_title", order_num=order_num))
+        dlg.setLayoutDirection(Qt.RightToLeft if is_rtl() else Qt.LeftToRight)
         dlg.setMinimumWidth(410)
         lay = QVBoxLayout(dlg)
         lay.setContentsMargins(16, 14, 16, 14)
         lay.setSpacing(10)
 
         lbl_due = QLabel(
-            f"<b>البون:</b> {order_num}<br/>"
-            f"<b>الإجمالي المطلوب الآن:</b> <span style='color:#0F766E;'>\u2066{format_money(due)} DA\u2069</span>"
+            tr(
+                "desks.caisse.desk.split_due_html",
+                order_num=order_num,
+                due=f"\u2066{format_money(due)} DA\u2069",
+            )
         )
         lbl_due.setStyleSheet(
             "background:#F0FDFA; border:1.5px solid #99F6E4; border-radius:8px; padding:10px; font-size:15px;"
@@ -207,15 +220,15 @@ class _DeskSettlementMixin:
 
         form = QGridLayout()
         form.setSpacing(8)
-        form.addWidget(QLabel("وسيلة البطاقة / التحويل:"), 0, 0)
+        form.addWidget(QLabel(tr("desks.caisse.desk.split_card_method_lbl")), 0, 0)
         cmb_card_m = _QCombo()
         cmb_card_m.setFixedHeight(36)
-        cmb_card_m.addItem("💳 TPE (بطاقة بنكية)", "TPE")
+        cmb_card_m.addItem(tr("desks.caisse.desk.split_method_tpe"), "TPE")
         cmb_card_m.addItem("📱 BaridiMob", "BaridiMob")
         cmb_card_m.addItem("🏛️ CCP", "CCP")
         form.addWidget(cmb_card_m, 0, 1)
 
-        form.addWidget(QLabel("المبلغ بالبطاقة / التحويل:"), 1, 0)
+        form.addWidget(QLabel(tr("desks.caisse.desk.split_card_amount_lbl")), 1, 0)
         spn_card = _QDouble()
         spn_card.setRange(0.0, due)
         spn_card.setDecimals(2)
@@ -244,18 +257,20 @@ class _DeskSettlementMixin:
 
         def _upd_cash(v: float) -> None:
             rem = max(0.0, round(due - float(v), 2))
-            lbl_cash_auto.setText(f"💵 الباقي تلقائياً نقداً (Cash): \u2066{format_money(rem)} DA\u2069")
+            lbl_cash_auto.setText(
+                tr("desks.caisse.desk.split_cash_rem", rem=f"\u2066{format_money(rem)} DA\u2069")
+            )
 
         spn_card.valueChanged.connect(_upd_cash)
         _upd_cash(spn_card.value())
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()
-        b_cancel = QPushButton("إلغاء")
+        b_cancel = QPushButton(tr("common.cancel"))
         b_cancel.setFixedHeight(36)
         b_cancel.setStyleSheet(SLATE_OUTLINE_QSS)
         b_cancel.clicked.connect(dlg.reject)
-        b_ok = QPushButton("✅ تأكيد الدفع المختلط وإصدار Bon")
+        b_ok = QPushButton(tr("desks.caisse.desk.split_btn_confirm"))
         b_ok.setFixedHeight(36)
         b_ok.setStyleSheet(PRIMARY_CTA_QSS)
         b_ok.clicked.connect(dlg.accept)
@@ -293,15 +308,20 @@ class _DeskSettlementMixin:
             self._maybe_print_settled_bon(order_snapshot, "BON_C", tot, 0.0)
             QMessageBox.information(
                 self,
-                "تم الدفع المختلط بنجاح",
-                f"✅ تم تسوية البون {order_num} في عملية واحدة ({pay_label}):\n"
-                f"• {card_method}: {format_money(card_amt)} DA\n"
-                f"• Cash (نقداً في الدرج): {format_money(cash_amt)} DA",
+                tr("desks.caisse.desk.split_ok_title"),
+                tr(
+                    "desks.caisse.desk.split_ok_body",
+                    order_num=order_num,
+                    pay_label=pay_label,
+                    card_method=card_method,
+                    card_amt=format_money(card_amt),
+                    cash_amt=format_money(cash_amt),
+                ),
             )
             self.refresh_queue()
             self.focus_scan_input()
         except Exception as err:
-            QMessageBox.critical(self, "خطأ في الدفع المختلط", str(err))
+            QMessageBox.critical(self, tr("desks.caisse.desk.split_err_title"), str(err))
 
     def _finalize_bon_c(self) -> None:
         if not self._selected_order:

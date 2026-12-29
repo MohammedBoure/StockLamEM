@@ -75,6 +75,13 @@ class _TreasuryFiltersLayoutMixin:
             if code in self.method_filter_buttons:
                 self.method_filter_buttons[code].setText(tr(key))
 
+        if hasattr(self, "cbo_account_filter") and self.cbo_account_filter.count() > 0:
+            self.cbo_account_filter.blockSignals(True)
+            for idx_acc in range(self.cbo_account_filter.count()):
+                if self.cbo_account_filter.itemData(idx_acc) == "ALL":
+                    self.cbo_account_filter.setItemText(idx_acc, tr("treasury.account_filter_all"))
+            self.cbo_account_filter.blockSignals(False)
+
         self.table.setHorizontalHeaderLabels(
             [
                 tr("treasury.col_dt"),

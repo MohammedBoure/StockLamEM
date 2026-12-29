@@ -207,7 +207,7 @@ class OrderDeliveryDetailsDialog(QDialog):
         lay.addWidget(grp_dest)
 
         # 2c. Auto-calculated Delivery Transport Fee (editable + quick pills)
-        grp_fee = QGroupBox("🚚 سعر التوصيل (تلقائي حسب البلدية والحي — قابل للتعديل)")
+        grp_fee = QGroupBox(tr("desks.order.delivery_fee_group"))
         lay_fee = QVBoxLayout(grp_fee)
         lay_fee.setSpacing(6)
         fee_top = QHBoxLayout()
@@ -222,7 +222,7 @@ class OrderDeliveryDetailsDialog(QDialog):
             "QSpinBox { font-size:13px; font-weight:800; color:#0F766E; background:#F0FDFA; "
             "border:1.5px solid #5EEAD4; border-radius:6px; padding:0 8px; }"
         )
-        fee_top.addWidget(QLabel("المبلغ:"))
+        fee_top.addWidget(QLabel(tr("desks.order.delivery_fee_amount_lbl")))
         fee_top.addWidget(self.spn_delivery_fee)
 
         self.lbl_auto_zone_hint = QLabel("")
@@ -233,7 +233,7 @@ class OrderDeliveryDetailsDialog(QDialog):
         pills_row = QHBoxLayout()
         pills_row.setSpacing(5)
         for _amt in (0, 500, 700, 1000, 1500, 2000):
-            _pb = QPushButton(f"{_amt}" if _amt > 0 else "مجاني (0)")
+            _pb = QPushButton(f"{_amt}" if _amt > 0 else tr("desks.order.delivery_fee_free"))
             _pb.setCursor(Qt.PointingHandCursor)
             _pb.setFixedHeight(28)
             _pb.setStyleSheet(
@@ -266,7 +266,7 @@ class OrderDeliveryDetailsDialog(QDialog):
         # 2b. Mandatory Delivery Phone input
         phone_row = QHBoxLayout()
         phone_row.setSpacing(8)
-        lbl_deliv_phone = QLabel("📞 رقم هاتف التوصيل :")
+        lbl_deliv_phone = QLabel(tr("desks.order.delivery_phone_lbl"))
         lbl_deliv_phone.setStyleSheet("font-weight: 700; color: #0F172A;")
         self.txt_phone = QLineEdit(self._existing_delivery_phone)
         self.txt_phone.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
@@ -303,20 +303,20 @@ class OrderDeliveryDetailsDialog(QDialog):
     def _set_manual_fee(self, amount: int) -> None:
         self._manual_fee_override = True
         self.spn_delivery_fee.setValue(int(amount))
-        self.lbl_auto_zone_hint.setText("تم التعديل يدوياً")
+        self.lbl_auto_zone_hint.setText(tr("desks.order.delivery_fee_manual_hint"))
 
     def _auto_fill_delivery_fee(self, force: bool = False) -> None:
         if not hasattr(self, "spn_delivery_fee"):
             return
         if self.rad_payer_magasin.isChecked():
             self.spn_delivery_fee.setValue(0)
-            self.lbl_auto_zone_hint.setText("على حساب المحل (0 DA)")
+            self.lbl_auto_zone_hint.setText(tr("desks.order.delivery_fee_store_paid"))
             return
         if self._manual_fee_override and not force:
             return
         addr = self.location_picker.text().strip()
         if not addr:
-            self.lbl_auto_zone_hint.setText("اختر البلدية والحي لحساب السعر تلقائياً")
+            self.lbl_auto_zone_hint.setText(tr("desks.order.delivery_fee_choose_zone"))
             return
         try:
             from ui.widgets.appliance_desks.taher_route_optimizer import (
@@ -328,7 +328,9 @@ class OrderDeliveryDetailsDialog(QDialog):
             if client_fee > 0:
                 self._manual_fee_override = False
                 self.spn_delivery_fee.setValue(int(client_fee))
-                self.lbl_auto_zone_hint.setText(f"تلقائي: {zone_lbl} ({int(client_fee)} DA)")
+                self.lbl_auto_zone_hint.setText(
+                    tr("desks.order.delivery_fee_auto_hint", zone=zone_lbl, fee=int(client_fee))
+                )
         except Exception:
             pass
 
@@ -338,14 +340,14 @@ class OrderDeliveryDetailsDialog(QDialog):
         digits = "".join(ch for ch in phone if ch.isdigit())
         missing = []
         if not addr:
-            missing.append("• البلدية والحي / عنوان التوصيل")
+            missing.append(tr("desks.order.delivery_missing_addr"))
         if len(digits) < 6:
-            missing.append("• رقم هاتف صحيح للتوصيل (6 أرقام على الأقل)")
+            missing.append(tr("desks.order.delivery_missing_phone_min6"))
         if missing:
             QMessageBox.warning(
                 self,
-                "🔒 بيانات التوصيل إلزامية",
-                "الرجاء إكمال البيانات التالية قبل التأكيد:\n\n" + "\n".join(missing),
+                tr("desks.order.delivery_required_title"),
+                tr("desks.order.delivery_dlg_required_body", items="\n".join(missing)),
             )
             if not addr:
                 self.location_picker.setFocus()

@@ -22,6 +22,10 @@ class _UnifiedBonHeaderI18nMixin:
         self.tabs.setTabText(2, tr("desks.caisse.unified.tab_history"))
 
         self.lbl_client_sel.setText(tr("desks.caisse.unified.lbl_client"))
+        if getattr(self, "_has_fallback_client_1", False) and hasattr(self, "cmb_client"):
+            idx_c1 = self.cmb_client.findData(1)
+            if idx_c1 >= 0:
+                self.cmb_client.setItemText(idx_c1, f"{tr('versement.workspace.client_walkin')} (0)")
         self.chk_delivery.setText(tr("desks.caisse.unified.chk_delivery"))
         self.txt_deliv_addr.setPlaceholderText(tr("desks.caisse.unified.ph_deliv_addr"))
         self.txt_deliv_phone.setPlaceholderText(tr("desks.caisse.unified.ph_deliv_phone"))
@@ -47,9 +51,19 @@ class _UnifiedBonHeaderI18nMixin:
 
         self.btn_save_products.setText(tr("desks.caisse.unified.btn_save_changes"))
         self.btn_add_cash.setText(tr("desks.caisse.unified.btn_add_cash"))
-        self.btn_refund_or_avoir.setText(
-            "↩️ استرجاع / Avoir (Admin)" if is_rtl() else "↩️ Rembourser / Avoir (Admin)"
-        )
+        self.btn_refund_or_avoir.setText(tr("versement.unified.btn_refund_avoir_admin"))
+        if hasattr(self, "btn_hub_retour"):
+            self.btn_hub_retour.setText(tr("versement.unified.btn_hub_retour"))
+        if hasattr(self, "btn_hub_delivery"):
+            self.btn_hub_delivery.setText(tr("versement.unified.btn_hub_delivery"))
+        if hasattr(self, "cmb_sched_type"):
+            for i_s, sk_s in enumerate((
+                "versement.delivery_edit.sched_on_call",
+                "versement.delivery_edit.sched_scheduled",
+                "versement.delivery_edit.sched_store_call",
+            )):
+                if i_s < self.cmb_sched_type.count():
+                    self.cmb_sched_type.setItemText(i_s, tr(sk_s))
 
         self.money_table.setHorizontalHeaderLabels([
             tr("versement.manage_dialog.col_date"),
@@ -164,11 +178,7 @@ class _UnifiedBonHeaderI18nMixin:
                 f"border-radius:8px; padding:2px 10px; font-size:11.5px; font-weight:800; }}"
                 f"QComboBox#CmbUnifiedBonType:disabled {{ background-color:{bg_h}; color:{fg_h}; border:1.5px solid {bc_h}; }}"
             )
-            self.cmb_bon_type.setToolTip(
-                "نوع البون يُحسب تلقائياً حسب المبلغ المدفوع وحالة الخروج/التوصيل (لا يُغيَّر يدوياً)."
-                if is_rtl()
-                else "Type de bon calculé automatiquement selon le paiement réel et l’état de sortie/livraison."
-            )
+            self.cmb_bon_type.setToolTip(tr("versement.unified.bon_type_auto_tip"))
             self.cmb_bon_type.blockSignals(False)
         if surplus > 0.01:
             p_txt = tr("desks.caisse.unified.badge_surplus", amount=format_money_ltr(surplus))

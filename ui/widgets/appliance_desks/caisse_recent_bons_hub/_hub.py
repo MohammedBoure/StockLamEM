@@ -409,6 +409,9 @@ class CaisseRecentBonsHub(_HubUiMixin, _HubTableMixin, _HubActionsMixin, QWidget
         self.btn_print_selected.setText(tr("desks.caisse.recent_bons.btn_print_selected"))
         self.btn_save_pdf.setText(tr("desks.caisse.recent_bons.btn_save_pdf"))
         self.btn_view_items.setText(tr("desks.caisse.recent_bons.btn_view_items"))
+        if hasattr(self, "btn_driver_cash"):
+            self.btn_driver_cash.setText(tr("desks.caisse.recent_bons.btn_driver_cash"))
+            self.btn_driver_cash.setToolTip(tr("desks.caisse.recent_bons.btn_driver_cash_tip"))
         self.btn_empty_reset.setText(tr("desks.caisse.recent_bons.btn_reset_filters"))
 
         if hasattr(self, "lbl_type_filter"):

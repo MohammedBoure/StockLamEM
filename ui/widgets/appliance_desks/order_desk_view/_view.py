@@ -176,12 +176,21 @@ class OrderDeskWidget(
         self._apply_session_bar_style()
         if hasattr(self, "btn_new_session"):
             self.btn_new_session.setText(tr("desks.order.btn_new_session"))
-        if hasattr(self, "lbl_tv_hint"):
-            self.lbl_tv_hint.setText(
-                "اضغط لإضافته للسلة • كليك يمين لتغيير الأيقونة أو الصورة"
-                if is_rtl()
-                else "Cliquez pour ajouter au panier • Clic droit pour personnaliser"
+        if hasattr(self, "btn_quick_comptoir"):
+            self.btn_quick_comptoir.setText(tr("desks.order.btn_quick_comptoir"))
+            self.btn_quick_comptoir.setToolTip(tr("desks.order.btn_quick_comptoir_tip"))
+        if hasattr(self, "btn_tactile_back"):
+            self.btn_tactile_back.setText(tr("desks.order.tactile_back"))
+        if hasattr(self, "btn_tactile_home"):
+            self.btn_tactile_home.setText(tr("desks.order.tactile_home"))
+        if hasattr(self, "btn_toggle_top_ventes"):
+            self.btn_toggle_top_ventes.setText(
+                tr("desks.order.tactile_hide")
+                if getattr(self, "_top_ventes_expanded", True)
+                else tr("desks.order.tactile_show")
             )
+        if hasattr(self, "_refresh_quick_sale_strip"):
+            self._refresh_quick_sale_strip()
         self._update_tab_close_buttons()
         if hasattr(self, "lbl_cart_count_pill") and self._active_session_id in self._sessions:
             self._refresh_cart_ui()

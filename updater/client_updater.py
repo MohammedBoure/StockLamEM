@@ -158,7 +158,8 @@ def download_with_resume(
 
     for attempt in range(1, max(1, retries) + 1):
         if is_cancelled and is_cancelled():
-            raise RuntimeError("تم إلغاء التحميل.")
+            from i18n import tr
+            raise RuntimeError(tr("updater.error.download_cancelled"))
         existing = part_path.stat().st_size if part_path.is_file() else 0
         if expected_size > 0 and existing > expected_size:
             part_path.unlink(missing_ok=True)
@@ -185,17 +186,23 @@ def download_with_resume(
                 with open(part_path, mode) as out_f:
                     while True:
                         if is_cancelled and is_cancelled():
-                            raise RuntimeError("تم إلغاء التحميل.")
+                            from i18n import tr
+                            raise RuntimeError(tr("updater.error.download_cancelled"))
                         chunk = resp.read(256 * 1024)
                         if not chunk:
                             break
                         out_f.write(chunk)
                         downloaded += len(chunk)
                         if progress_cb and total > 0:
+                            from i18n import tr
                             pct = min(85, int(downloaded * 85 / total))
                             progress_cb(
                                 pct,
-                                f"جاري تحميل التحديث... {downloaded / (1024*1024):.1f} / {total / (1024*1024):.1f} MB",
+                                tr(
+                                    "updater.status.downloading_progress",
+                                    downloaded=f"{downloaded / (1024*1024):.1f}",
+                                    total=f"{total / (1024*1024):.1f}",
+                                ),
                             )
             part_path.replace(dest_zip)
             return dest_zip
@@ -209,7 +216,8 @@ def download_with_resume(
         if attempt < retries:
             time.sleep(1.5 * attempt)
 
-    raise RuntimeError(f"فشل تحميل التحديث بعد {retries} محاولات: {last_err}")
+    from i18n import tr
+    raise RuntimeError(tr("updater.error.download_failed", retries=retries, err=last_err))
 
 
 def locate_apply_script_source() -> Optional[Path]:
@@ -235,11 +243,13 @@ def launch_external_updater(
     and spawns it detached to perform the atomic swap after this process exits.
     """
     if not getattr(sys, "frozen", False):
-        return False, "التبديل التلقائي معطّل في وضع التطوير (Python). يعمل فقط على نسخة StockLam.exe."
+        from i18n import tr
+        return False, tr("updater.error.dev_mode_disabled")
 
     src_ps1 = locate_apply_script_source()
     if src_ps1 is None:
-        return False, "تعذر العثور على ملف المُحدِّث الخارجي updater/apply_update.ps1."
+        from i18n import tr
+        return False, tr("updater.error.apply_script_missing")
 
     upd_dir = get_updater_dir()
     dst_ps1 = upd_dir / "apply_update.ps1"
@@ -287,7 +297,8 @@ def launch_external_updater(
     if os.name == "nt":
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     subprocess.Popen(cmd, close_fds=True, creationflags=creationflags)
-    return True, "تم تشغيل المُحدِّث الخارجي."
+    from i18n import tr
+    return True, tr("updater.status.external_launched")
 
 
 class UpdateCheckWorker(QThread):
@@ -307,10 +318,12 @@ class UpdateCheckWorker(QThread):
             q = urllib.parse.urlencode({"brand": brand, "terminal_code": code})
             data = _http_json(f"{self.server_url}/api/updates/latest?{q}", timeout=6)
             if not data.get("success"):
-                self.result_ready.emit(False, None, str(data.get("message") or "تعذر قراءة التحديثات."))
+                from i18n import tr
+                self.result_ready.emit(False, None, str(data.get("message") or tr("updater.error.read_updates_failed")))
                 return
             rel = data.get("release")
             if not data.get("available") or not isinstance(rel, dict):
+                from i18n import tr
                 report_status_to_server(
                     db=self.db,
                     server_url=self.server_url,
@@ -318,7 +331,7 @@ class UpdateCheckWorker(QThread):
                     progress_pct=0,
                     clear_force_flag=True,
                 )
-                self.result_ready.emit(False, None, "لا توجد تحديثات جديدة حالياً.")
+                self.result_ready.emit(False, None, tr("updater.status.no_updates"))
                 return
             newer = is_newer_release(
                 cur_ver,
@@ -327,14 +340,20 @@ class UpdateCheckWorker(QThread):
                 int(rel.get("build_number") or 0),
             )
             if newer:
+                from i18n import tr
                 report_status_to_server(
                     db=self.db,
                     server_url=self.server_url,
                     update_status="AVAILABLE",
                     progress_pct=0,
                 )
-                self.result_ready.emit(True, rel, f"تحديث متوفر: {rel.get('version')} (b{rel.get('build_number')})")
+                self.result_ready.emit(
+                    True,
+                    rel,
+                    tr("updater.status.update_available", version=rel.get("version"), build=rel.get("build_number")),
+                )
             else:
+                from i18n import tr
                 report_status_to_server(
                     db=self.db,
                     server_url=self.server_url,
@@ -342,9 +361,10 @@ class UpdateCheckWorker(QThread):
                     progress_pct=100,
                     clear_force_flag=True,
                 )
-                self.result_ready.emit(False, rel, "البرنامج محدّث على آخر إصدار.")
+                self.result_ready.emit(False, rel, tr("updater.status.up_to_date"))
         except Exception as exc:
-            self.result_ready.emit(False, None, f"تعذر الاتصال بسيرفر التحديثات: {exc}")
+            from i18n import tr
+            self.result_ready.emit(False, None, tr("updater.error.server_unreachable", err=exc))
 
 
 class UpdateDownloadWorker(QThread):
@@ -377,9 +397,13 @@ class UpdateDownloadWorker(QThread):
             needed = max(MIN_FREE_DISK_BYTES, expected_size * 3)
             ok_space, free_bytes = check_free_disk_space(stage_root, needed)
             if not ok_space:
+                from i18n import tr
                 raise RuntimeError(
-                    f"مساحة القرص غير كافية ({free_bytes / (1024*1024):.0f} MB متوفرة، "
-                    f"المطلوب {needed / (1024*1024):.0f} MB)."
+                    tr(
+                        "updater.error.disk_space",
+                        free_mb=f"{free_bytes / (1024*1024):.0f}",
+                        needed_mb=f"{needed / (1024*1024):.0f}",
+                    )
                 )
 
             zip_name = Path(str(self.manifest.get("zip_filename") or f"StockLam_{ver}_b{bld}.zip")).name
@@ -421,7 +445,8 @@ class UpdateDownloadWorker(QThread):
                     is_cancelled=lambda: self._cancelled,
                 )
 
-            self.progress.emit(88, "جاري التحقق من سلامة الحزمة (SHA-256)...")
+            from i18n import tr
+            self.progress.emit(88, tr("updater.status.verifying_sha"))
             report_status_to_server(
                 db=self.db,
                 server_url=self.server_url,
@@ -432,9 +457,9 @@ class UpdateDownloadWorker(QThread):
                 actual_zip = compute_sha256(dest_zip)
                 if actual_zip != expected_zip_sha:
                     dest_zip.unlink(missing_ok=True)
-                    raise RuntimeError(f"الحزمة تالفة (SHA-256 غير متطابق: {actual_zip[:12]}).")
+                    raise RuntimeError(tr("updater.error.corrupt_zip", sha=actual_zip[:12]))
 
-            self.progress.emit(93, "جاري فك الضغط والتحقق الأمني...")
+            self.progress.emit(93, tr("updater.status.extracting"))
             extract_zip_safely(dest_zip, extracted_dir, exe_filename=exe_name)
 
             ok_bundle, bundle_msg = validate_staged_bundle(
@@ -445,7 +470,7 @@ class UpdateDownloadWorker(QThread):
             if not ok_bundle:
                 raise RuntimeError(bundle_msg)
 
-            self.progress.emit(100, f"التحديث {ver} جاهز للتطبيق!")
+            self.progress.emit(100, tr("updater.status.ready_to_apply", version=ver))
             report_status_to_server(
                 db=self.db,
                 server_url=self.server_url,
@@ -546,7 +571,8 @@ class ClientUpdateController(QObject):
                         last_error=raw,
                         clear_force_flag=True,
                     )
-                    self.update_failed.emit(f"تم الرجوع تلقائياً للنسخة السابقة بسبب خطأ في التحديث: {raw}")
+                    from i18n import tr
+                    self.update_failed.emit(tr("updater.error.rolled_back", err=raw))
             except Exception as exc:
                 logger.warning("Failed reading update_failed.flag: %s", exc)
 
@@ -564,13 +590,15 @@ class ClientUpdateController(QObject):
         server_url = get_update_server_url()
         if not server_url:
             if force_manual:
-                self.status_changed.emit("IDLE", 0, "لم يتم تحديد عنوان سيرفر التحديث (UPDATE_SERVER_URL أو DB_HOST).")
+                from i18n import tr
+                self.status_changed.emit("IDLE", 0, tr("updater.error.server_url_missing"))
             return
         if is_update_server() and not force_manual:
             return
         if self._check_worker and self._check_worker.isRunning():
             return
-        self.status_changed.emit("CHECKING", 0, "جاري فحص التحديثات...")
+        from i18n import tr
+        self.status_changed.emit("CHECKING", 0, tr("updater.status.checking"))
         self._check_worker = UpdateCheckWorker(server_url, db=self.db, parent=self)
         self._check_worker.result_ready.connect(self._on_check_finished)
         self._check_worker.start()
@@ -595,12 +623,14 @@ class ClientUpdateController(QObject):
             return
         server_url = get_update_server_url()
         if not server_url:
-            self.update_failed.emit("عنوان سيرفر التحديث غير مضبوط.")
+            from i18n import tr
+            self.update_failed.emit(tr("updater.error.server_url_not_set"))
             return
         if self._dl_worker and self._dl_worker.isRunning():
             return
+        from i18n import tr
         self._pending_manifest = target
-        self.status_changed.emit("DOWNLOADING", 1, f"جاري تحميل الإصدار {target.get('version')}...")
+        self.status_changed.emit("DOWNLOADING", 1, tr("updater.status.downloading_version", version=target.get("version")))
         self._dl_worker = UpdateDownloadWorker(server_url, target, db=self.db, parent=self)
         self._dl_worker.progress.connect(lambda p, m: self.status_changed.emit("DOWNLOADING", p, m))
         self._dl_worker.ready.connect(self._on_download_ready)
@@ -608,9 +638,10 @@ class ClientUpdateController(QObject):
         self._dl_worker.start()
 
     def _on_download_ready(self, manifest: Dict[str, Any], extracted_dir: str) -> None:
+        from i18n import tr
         self._pending_manifest = manifest
         self._ready_extracted_dir = extracted_dir
-        self.status_changed.emit("READY", 100, f"الإصدار {manifest.get('version')} جاهز للتطبيق!")
+        self.status_changed.emit("READY", 100, tr("updater.status.version_ready", version=manifest.get("version")))
         self.update_ready.emit(manifest, extracted_dir)
 
     def _on_download_failed(self, err: str) -> None:

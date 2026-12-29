@@ -242,12 +242,12 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
             """)
             return lbl
 
-        self.lbl_kpi_total = make_badge("Total Demandes", "#1E293B", "#FFFFFF", "#CBD5E1")
-        self.lbl_kpi_received = make_badge("En Dépôt", "#007572", "#E6F4F1", "#A7F3D0")
-        self.lbl_kpi_sent = make_badge("En Atelier", "#D97706", "#FFFBEB", "#FDE68A")
-        self.lbl_kpi_returned = make_badge("Prêts Restitution", "#0284C7", "#F0F9FF", "#BAE6FD")
-        self.lbl_kpi_closed = make_badge("Clôturés", "#16A34A", "#F0FDF4", "#BBF7D0")
-        self.lbl_kpi_irreparable = make_badge("Irréparables", "#DC2626", "#FEF2F2", "#FECACA")
+        self.lbl_kpi_total = make_badge("", "#1E293B", "#FFFFFF", "#CBD5E1")
+        self.lbl_kpi_received = make_badge("", "#007572", "#E6F4F1", "#A7F3D0")
+        self.lbl_kpi_sent = make_badge("", "#D97706", "#FFFBEB", "#FDE68A")
+        self.lbl_kpi_returned = make_badge("", "#0284C7", "#F0F9FF", "#BAE6FD")
+        self.lbl_kpi_closed = make_badge("", "#16A34A", "#F0FDF4", "#BBF7D0")
+        self.lbl_kpi_irreparable = make_badge("", "#DC2626", "#FEF2F2", "#FECACA")
 
         layout.addWidget(self.lbl_kpi_total)
         layout.addWidget(self.lbl_kpi_received)

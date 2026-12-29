@@ -502,10 +502,10 @@ class DechargesTab(QWidget):
         # KPI Row (4x1 on wide screens, 2x2 on narrow screens)
         self.kpi_grid = QGridLayout()
         self.kpi_grid.setSpacing(10)
-        self.lbl_kpi_total, c1, self.lbl_kpi_total_title = self._make_kpi("TOTAL DÉCHARGES", "0,00 DA", "#DC2626", "waste_bin")
-        self.lbl_kpi_count, c2, self.lbl_kpi_count_title = self._make_kpi("OPÉRATIONS", "0", "#0F172A", "order_doc")
-        self.lbl_kpi_cash, c3, self.lbl_kpi_cash_title = self._make_kpi("ESPÈCES (CASH)", "0,00 DA", "#0E7471", "pay_cash")
-        self.lbl_kpi_bank, c4, self.lbl_kpi_bank_title = self._make_kpi("CCP / BARIDIMOB / TPE", "0,00 DA", "#2563EB", "pay_ccp")
+        self.lbl_kpi_total, c1, self.lbl_kpi_total_title = self._make_kpi("", "0,00 DA", "#DC2626", "waste_bin")
+        self.lbl_kpi_count, c2, self.lbl_kpi_count_title = self._make_kpi("", "0", "#0F172A", "order_doc")
+        self.lbl_kpi_cash, c3, self.lbl_kpi_cash_title = self._make_kpi("", "0,00 DA", "#0E7471", "pay_cash")
+        self.lbl_kpi_bank, c4, self.lbl_kpi_bank_title = self._make_kpi("", "0,00 DA", "#2563EB", "pay_ccp")
         self._kpi_cards = [c1, c2, c3, c4]
         self._kpi_is_2x2: Optional[bool] = None
         self._apply_kpi_grid(two_by_two=True)
@@ -545,7 +545,7 @@ class DechargesTab(QWidget):
         self.cbo_src_filter.setMinimumWidth(140)
         self.cbo_src_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.cbo_src_filter.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        self.cbo_src_filter.addItem(get_duotone_icon("filter", 15), "Toutes sources", "ALL")
+        self.cbo_src_filter.addItem(get_duotone_icon("filter", 15), "", "ALL")
         for code, lbl, ic_n in SOURCE_TILES:
             self.cbo_src_filter.addItem(get_duotone_icon(ic_n, 15), lbl, code)
         self.cbo_src_filter.currentIndexChanged.connect(self.refresh_data)
@@ -555,7 +555,6 @@ class DechargesTab(QWidget):
         self.txt_search.setMinimumWidth(250)
         self.txt_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.txt_search.setClearButtonEnabled(True)
-        self.txt_search.setPlaceholderText("Rechercher code, bénéficiaire, motif, réf...")
         self.txt_search.textChanged.connect(self.refresh_data)
 
         self.lbl_from = QLabel("Du:")
@@ -585,10 +584,6 @@ class DechargesTab(QWidget):
 
         # Table
         self.table = QTableWidget(0, 8)
-        self.table.setHorizontalHeaderLabels([
-            "Code", "Date", "Type de Décharge", "Source",
-            "Bénéficiaire", "Motif", "Montant (DA)", "Action"
-        ])
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(42)
         self.table.horizontalHeader().setFixedHeight(36)
@@ -880,15 +875,15 @@ class DechargesTab(QWidget):
         from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
         modal = AdminAuthModal(
             data_manager=self.data_manager,
-            client_name=f"Décharge {code}",
+            client_name=tr("decharges.admin_cancel_subject", code=code),
             requested_amount=0.0,
             credit_limit=0.0,
             prior_debt=0.0,
             parent=self,
-            window_title="Autorisation Administrateur — Annulation Décharge",
-            header_title="Validation Administrateur Requise (Annulation de décharge)",
-            amount_label="Montant :",
-            confirm_text="Autoriser l’annulation",
+            window_title=tr("decharges.admin_cancel_title"),
+            header_title=tr("decharges.admin_cancel_header"),
+            amount_label=tr("decharges.admin_cancel_amount"),
+            confirm_text=tr("decharges.admin_cancel_confirm"),
             show_credit_limit=False,
         )
         if modal.exec() != QDialog.Accepted:

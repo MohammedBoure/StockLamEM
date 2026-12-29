@@ -314,14 +314,13 @@ class _OrderScannerPricingMixin:
                 if show_dialogs:
                     box = QMessageBox(self)
                     box.setIcon(QMessageBox.Question)
-                    box.setWindowTitle("المخزون = 0 في محل الطاهير")
+                    box.setWindowTitle(tr("desks.order.ext_src_zero_title"))
                     box.setText(
-                        f"المنتج غير متوفر في محل الطاهير:\n<b>{ep.get('Product_Name')}</b>\n\n"
-                        "هل يُحضر مباشرة من مكان آخر؟"
+                        tr("desks.order.ext_src_zero_body", product=ep.get("Product_Name"))
                     )
-                    btn_bouch = box.addButton("🏭 مخزن بوشرقة", QMessageBox.AcceptRole)
-                    btn_jijel = box.addButton("📍 محل جيجل كنيوة", QMessageBox.AcceptRole)
-                    box.addButton("إلغاء", QMessageBox.RejectRole)
+                    btn_bouch = box.addButton(tr("desks.order.ext_src_boucherga"), QMessageBox.AcceptRole)
+                    btn_jijel = box.addButton(tr("desks.order.ext_src_jijel"), QMessageBox.AcceptRole)
+                    box.addButton(tr("common.cancel"), QMessageBox.RejectRole)
                     box.exec()
                     clicked = box.clickedButton()
                     if clicked == btn_bouch:

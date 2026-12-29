@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from i18n import is_rtl, tr
+from i18n import tr
 from ui.icons import get_duotone_icon
 from ui.widgets.flow_layout import FlowLayout
 from ._constants import _UNIFIED_BON_TYPES
@@ -120,7 +120,6 @@ class _UnifiedBonUIBuilderMixin:
         ah_lay = QHBoxLayout(action_hub)
         ah_lay.setContentsMargins(8, 6, 8, 6)
         ah_lay.setSpacing(8)
-        ar = is_rtl()
 
         def _hub_btn(label: str, bg: str, fg: str, br: str, hover: str, enabled: bool = True) -> QPushButton:
             b = QPushButton(label)
@@ -136,14 +135,14 @@ class _UnifiedBonUIBuilderMixin:
             return b
 
         self.btn_hub_retour = _hub_btn(
-            "↩️ إرجاع سلعة (Retour)" if ar else "↩️ Retour article",
+            tr("versement.unified.btn_hub_retour"),
             "#FFFBEB", "#92400E", "#FCD34D", "#FEF3C7",
             enabled=(not self.read_only),
         )
         self.btn_hub_retour.clicked.connect(self._open_retour_from_hub)
 
         self.btn_hub_delivery = _hub_btn(
-            "🚚 تعديل التوصيل" if ar else "🚚 Modifier la livraison",
+            tr("versement.unified.btn_hub_delivery"),
             "#F0FDFA", "#0F766E", "#5EEAD4", "#CCFBF1",
             enabled=(not self.read_only),
         )
@@ -241,8 +240,9 @@ class _UnifiedBonUIBuilderMixin:
         self.cmb_client.setMinimumWidth(260)
         self.cmb_client.setFixedHeight(36)
         has_client_1 = any(int(cl.get("Client_ID") or 0) == 1 for cl in self._clients_list)
+        self._has_fallback_client_1 = not has_client_1
         if not has_client_1:
-            self.cmb_client.addItem("Client Comptoir (0)", 1)
+            self.cmb_client.addItem(f"{tr('versement.workspace.client_walkin')} (0)", 1)
         for cl in self._clients_list:
             cid = int(cl.get("Client_ID") or 0)
             if cid <= 0:
@@ -284,9 +284,9 @@ class _UnifiedBonUIBuilderMixin:
         self.cmb_sched_type = QComboBox()
         self.cmb_sched_type.setFixedHeight(36)
         self.cmb_sched_type.setMinimumWidth(145)
-        self.cmb_sched_type.addItem("📞 على اتصال الزبون" if is_rtl() else "📞 Sur appel client", "ON_CALL")
-        self.cmb_sched_type.addItem("📅 موعد محدد" if is_rtl() else "📅 Date & heure", "SCHEDULED")
-        self.cmb_sched_type.addItem("🏪 اتصال المحل" if is_rtl() else "🏪 Appel magasin", "ON_STORE_CALL")
+        self.cmb_sched_type.addItem(tr("versement.delivery_edit.sched_on_call"), "ON_CALL")
+        self.cmb_sched_type.addItem(tr("versement.delivery_edit.sched_scheduled"), "SCHEDULED")
+        self.cmb_sched_type.addItem(tr("versement.delivery_edit.sched_store_call"), "ON_STORE_CALL")
         self.cmb_sched_type.setEnabled(not self.read_only)
         row_bot.addWidget(self.cmb_sched_type)
 

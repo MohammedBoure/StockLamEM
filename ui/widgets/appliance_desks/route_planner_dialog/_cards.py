@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QVBoxLayout,
 )
+from i18n import is_rtl, tr
 from ui.formatting import format_money
 
 class _RoutePlannerCardsMixin:
@@ -33,19 +34,19 @@ class _RoutePlannerCardsMixin:
 
         if stage == "ON_THE_WAY":
             bg, br, fg = "#E0F2FE", "#0284C7", "#0C4A6E"
-            st_lbl = "🚚 جاي في الطريق للمحل"
+            st_lbl = tr("desks.route_planner.cards.be_stage_on_way")
         elif stage == "ACCEPTED":
             bg, br, fg = "#FEF3C7", "#D97706", "#78350F"
-            st_lbl = "🟡 قبلها السائق — متّجه للمخزن"
+            st_lbl = tr("desks.route_planner.cards.be_stage_accepted")
         elif is_urg:
             bg, br, fg = "#FEF2F2", "#DC2626", "#7F1D1D"
-            st_lbl = "⏳ بانتظار انطلاق السائق المعتمد"
+            st_lbl = tr("desks.route_planner.cards.be_stage_urgent_wait")
         elif merged_with_route:
             bg, br, fg = "#D1FAE5", "#059669", "#064E3B"
-            st_lbl = "💰 في طريق الرجعة مع الجولة (توفير +400 DA)"
+            st_lbl = tr("desks.route_planner.cards.be_stage_merged")
         else:
             bg, br, fg = "#ECFDF5", "#059669", "#064E3B"
-            st_lbl = "⏳ بانتظار السائق المعتمد (أو الدمج)"
+            st_lbl = tr("desks.route_planner.cards.be_stage_wait")
 
         from PySide6.QtWidgets import QSizePolicy
         card = QFrame()
@@ -62,9 +63,9 @@ class _RoutePlannerCardsMixin:
         hdr = QHBoxLayout()
         hdr.setSpacing(10)
         title_txt = (
-            f"🚨 سحب مستعجل من المخزن — {slip.get('Slip_Ref')}"
+            tr("desks.route_planner.cards.be_title_urgent", ref=slip.get("Slip_Ref"))
             if is_urg
-            else f"📥 سحب من المخزن — {slip.get('Slip_Ref')}"
+            else tr("desks.route_planner.cards.be_title_normal", ref=slip.get("Slip_Ref"))
         )
         lbl_t = QLabel(title_txt)
         lbl_t.setStyleSheet(f"font-size:14.5px; font-weight:900; color:{fg};")
@@ -72,7 +73,9 @@ class _RoutePlannerCardsMixin:
         hdr.addStretch()
 
         if is_urg:
-            lbl_fee = QLabel(f"أجرة السائق: \u2066{fee_da:,} DA\u2069".replace(",", " "))
+            lbl_fee = QLabel(
+                tr("desks.route_planner.cards.driver_fee_badge", fee=f"{fee_da:,}".replace(",", " "))
+            )
             lbl_fee.setStyleSheet(
                 "background:#DC2626; color:#FFFFFF; border-radius:6px; padding:4px 10px; font-size:12px; font-weight:800;"
             )
@@ -88,20 +91,20 @@ class _RoutePlannerCardsMixin:
         # Clean structured 2-row summary instead of one cramped blob line
         meta_row = QHBoxLayout()
         meta_row.setSpacing(16)
-        lbl_src = QLabel(f"📍 <b>المصدر:</b> {slip.get('Source_Short') or '—'}")
+        lbl_src = QLabel(tr("desks.route_planner.cards.be_source_html", source=slip.get("Source_Short") or "—"))
         lbl_src.setStyleSheet("font-size:12.5px; color:#1E293B;")
-        lbl_drv = QLabel(f"🛡️ <b>السائق المعتمد:</b> {slip.get('Driver_Name') or '—'}")
+        lbl_drv = QLabel(tr("desks.route_planner.cards.be_driver_html", driver=slip.get("Driver_Name") or "—"))
         lbl_drv.setStyleSheet("font-size:12.5px; color:#1E293B;")
         meta_row.addWidget(lbl_src)
         meta_row.addWidget(lbl_drv)
         if slip.get("Pickup_OTP"):
-            lbl_otp = QLabel(f"🔑 <b>رمز التسليم:</b> <span style='font-family:Consolas; font-size:13px; color:#0F766E;'>{slip.get('Pickup_OTP')}</span>")
+            lbl_otp = QLabel(tr("desks.route_planner.cards.be_otp_html", otp=slip.get("Pickup_OTP")))
             meta_row.addWidget(lbl_otp)
         meta_row.addStretch()
         lay.addLayout(meta_row)
 
         items_txt = "   •   ".join(f"<b>{it.get('name')}</b> ×{it.get('qty')}" for it in (slip.get("items") or []))
-        items_box = QLabel(f"📦 <b>السلع:</b>  {items_txt or '—'}")
+        items_box = QLabel(tr("desks.route_planner.cards.be_items_html", items=items_txt or "—"))
         items_box.setWordWrap(True)
         items_box.setStyleSheet(
             "background:#F8FAFC; border:1px solid #E2E8F0; border-radius:7px; padding:7px 10px; font-size:12.5px; color:#0F172A;"
@@ -110,7 +113,7 @@ class _RoutePlannerCardsMixin:
 
         bot = QHBoxLayout()
         bot.addStretch()
-        btn_wa = QPushButton("💬 WhatsApp للسائق المعتمد")
+        btn_wa = QPushButton(tr("desks.route_planner.cards.btn_wa_approved_driver"))
         btn_wa.setFixedHeight(32)
         btn_wa.setCursor(Qt.PointingHandCursor)
         btn_wa.setStyleSheet(
@@ -128,16 +131,25 @@ class _RoutePlannerCardsMixin:
         from PySide6.QtWidgets import QApplication
         is_urg = bool(int(slip.get("Is_Urgent") or 0))
         fee_da = int(slip.get("Driver_Fee_DA") or 0)
+        title_key = (
+            "desks.route_planner.cards.wa_be_title_urgent"
+            if is_urg
+            else "desks.route_planner.cards.wa_be_title_normal"
+        )
         lines = [
-            f"{'🚨 *مهمة مستعجلة للمخزن*' if is_urg else '📥 *مهمة سحب من المخزن*'} — {slip.get('Slip_Ref')}",
-            f"📍 المصدر: {slip.get('Source_Short')} ({slip.get('Source_Address') or ''})",
-            f"🛡️ السائق المعتمد: {slip.get('Driver_Name') or '—'}",
+            tr(title_key, ref=slip.get("Slip_Ref")),
+            tr(
+                "desks.route_planner.cards.wa_be_source",
+                source=slip.get("Source_Short"),
+                address=slip.get("Source_Address") or "",
+            ),
+            tr("desks.route_planner.cards.wa_be_driver", driver=slip.get("Driver_Name") or "—"),
         ]
         if is_urg:
-            lines.append(f"💰 أجرة الرحلة: {fee_da} DA")
+            lines.append(tr("desks.route_planner.cards.wa_be_fee", fee=fee_da))
         if slip.get("Pickup_OTP"):
-            lines.append(f"🔑 رمز التسليم السري: {slip.get('Pickup_OTP')}")
-        lines.append("📦 السلع المطلوبة:")
+            lines.append(tr("desks.route_planner.cards.wa_be_otp", otp=slip.get("Pickup_OTP")))
+        lines.append(tr("desks.route_planner.cards.wa_be_items_hdr"))
         for it in slip.get("items") or []:
             lines.append(f"  • {it.get('name')} ×{it.get('qty')}")
         msg = "\n".join(lines)
@@ -173,7 +185,14 @@ class _RoutePlannerCardsMixin:
         top_hdr = QHBoxLayout()
         top_hdr.setSpacing(10)
         urg_prefix = "🚨 " if route["has_urgent"] else "🚚 "
-        lbl_r = QLabel(f"{urg_prefix}الجولة {route_idx}  —  {route['corridor_label']}")
+        lbl_r = QLabel(
+            tr(
+                "desks.route_planner.cards.route_title",
+                prefix=urg_prefix,
+                idx=route_idx,
+                corridor=route["corridor_label"],
+            )
+        )
         lbl_r.setWordWrap(False)
         lbl_r.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         lbl_r.setStyleSheet(
@@ -183,7 +202,7 @@ class _RoutePlannerCardsMixin:
         top_hdr.addWidget(lbl_r)
         top_hdr.addStretch(1)
 
-        lbl_meta = QLabel(f"📍 {route['unique_stops']} محطة")
+        lbl_meta = QLabel(tr("desks.route_planner.cards.stops_badge", count=route["unique_stops"]))
         lbl_meta.setStyleSheet(
             "background:#F1F5F9; color:#1E293B; border:1px solid #CBD5E1; border-radius:7px; "
             "padding:5px 10px; font-size:12px; font-weight:800;"
@@ -191,14 +210,16 @@ class _RoutePlannerCardsMixin:
         top_hdr.addWidget(lbl_meta)
 
         if route["cod_total"] > 0.01:
-            lbl_cod = QLabel(f"💰 تحصيل PL: \u2066{format_money(route['cod_total'])} DA\u2069")
+            lbl_cod = QLabel(
+                tr("desks.route_planner.cards.cod_due_badge", amount=format_money(route["cod_total"]))
+            )
             lbl_cod.setStyleSheet(
                 "background:#FEE2E2; color:#991B1B; border:1px solid #FCA5A5; border-radius:7px; "
                 "padding:5px 10px; font-size:12px; font-weight:800;"
             )
             top_hdr.addWidget(lbl_cod)
         else:
-            lbl_cod = QLabel("✅ خالص (0 DA)")
+            lbl_cod = QLabel(tr("desks.route_planner.cards.cod_paid_badge"))
             lbl_cod.setStyleSheet(
                 "background:#DCFCE7; color:#065F46; border:1px solid #86EFAC; border-radius:7px; "
                 "padding:5px 10px; font-size:12px; font-weight:800;"
@@ -208,9 +229,12 @@ class _RoutePlannerCardsMixin:
 
         pickup_srcs = route.get("pickup_sources") or []
         if pickup_srcs:
-            lbl_map = {"JIJEL_CASINO": "📍 محل جيجل كنيوة", "ETS_KENIOUA": "🏭 مخزن بوشرقة"}
+            lbl_map = {
+                "JIJEL_CASINO": tr("desks.route_planner.cards.pickup_jijel"),
+                "ETS_KENIOUA": tr("desks.route_planner.cards.pickup_kenioua"),
+            }
             p_tags = "  +  ".join(lbl_map.get(str(s).upper(), str(s)) for s in pickup_srcs)
-            lbl_pk = QLabel(f"📦 محطة استلام قبل التسليم: {p_tags}")
+            lbl_pk = QLabel(tr("desks.route_planner.cards.pickup_banner", sources=p_tags))
             lbl_pk.setStyleSheet(
                 "background:#FEF3C7; color:#92400E; border:1px solid #F59E0B; "
                 "border-radius:7px; padding:5px 12px; font-size:12px; font-weight:800;"
@@ -226,15 +250,15 @@ class _RoutePlannerCardsMixin:
         orders = route["orders"]
         tbl = QTableWidget(len(orders), 9)
         tbl.setHorizontalHeaderLabels([
-            "المحطة",
-            "التحميل",
-            "الحي / المنطقة",
-            "البون",
-            "الزبون والهاتف",
-            "العنوان",
-            "المنتجات",
-            "الدفع والموعد",
-            "نقاط",
+            tr("desks.route_planner.cards.hdr_stop"),
+            tr("desks.route_planner.cards.hdr_load"),
+            tr("desks.route_planner.cards.hdr_zone"),
+            tr("desks.route_planner.cards.hdr_bon"),
+            tr("desks.route_planner.cards.hdr_client"),
+            tr("desks.route_planner.cards.hdr_address"),
+            tr("desks.route_planner.cards.hdr_products"),
+            tr("desks.route_planner.cards.hdr_payment"),
+            tr("desks.route_planner.cards.hdr_pts"),
         ])
         tbl.verticalHeader().setVisible(False)
         tbl.verticalHeader().setDefaultSectionSize(72)
@@ -266,13 +290,15 @@ class _RoutePlannerCardsMixin:
         tbl.setColumnHidden(8, True)
 
         for r_i, o in enumerate(orders):
-            grp_tag = "\n(مجمّع)" if o.get("_is_grouped") else ""
-            it_stop = QTableWidgetItem(f"محطة {o['_stop_seq']}{grp_tag}")
+            grp_tag = tr("desks.route_planner.cards.grouped_tag") if o.get("_is_grouped") else ""
+            it_stop = QTableWidgetItem(
+                tr("desks.route_planner.cards.stop_cell", seq=o["_stop_seq"], tag=grp_tag)
+            )
             it_stop.setTextAlignment(Qt.AlignCenter)
             it_stop.setFont(QFont("Segoe UI", 10, QFont.Bold))
             tbl.setItem(r_i, 0, it_stop)
 
-            it_load = QTableWidgetItem(f"يُحمَّل #{o['_load_seq']}")
+            it_load = QTableWidgetItem(tr("desks.route_planner.cards.load_cell", seq=o["_load_seq"]))
             it_load.setTextAlignment(Qt.AlignCenter)
             it_load.setForeground(QColor("#6D28D9"))
             it_load.setFont(QFont("Segoe UI", 10, QFont.Bold))
@@ -280,7 +306,7 @@ class _RoutePlannerCardsMixin:
 
             z_lbl = str(o.get("_zone_label") or "")
             if o.get("_is_topup"):
-                z_lbl = f"➕ تكملة\n{z_lbl}"
+                z_lbl = tr("desks.route_planner.cards.topup_tag", zone=z_lbl)
             it_z = QTableWidgetItem(z_lbl)
             it_z.setTextAlignment(Qt.AlignCenter)
             if o.get("_is_topup"):
@@ -315,19 +341,23 @@ class _RoutePlannerCardsMixin:
 
             # Payment + scheduled time + payer
             b_type = str(o.get("Bond_Type") or "").upper()
-            payer = "المحل" if str(o.get("Delivery_Cost_Payer") or "").upper() == "MAGASIN" else "الزبون"
+            payer = (
+                tr("desks.route_planner.cards.payer_store")
+                if str(o.get("Delivery_Cost_Payer") or "").upper() == "MAGASIN"
+                else tr("desks.route_planner.cards.payer_client")
+            )
             has_cod_due = False
             if b_type == "BON_LIVRAISON":
                 tot_ttc = float(o.get("Total_Amount_TTC") or 0.0)
                 paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
                 rem_amt = max(0.0, tot_ttc - paid)
                 if rem_amt > 0.01:
-                    pay_line = f"PL تحصيل: {format_money(rem_amt)} DA"
+                    pay_line = tr("desks.route_planner.cards.pay_pl_due", amount=format_money(rem_amt))
                     has_cod_due = True
                 else:
-                    pay_line = "خالص مسبقاً (0 DA تحصيل)"
+                    pay_line = tr("desks.route_planner.cards.pay_pl_paid")
             else:
-                pay_line = "PC (خالص)"
+                pay_line = tr("desks.route_planner.cards.pay_pc_paid")
             d_req = str(o.get("Delivery_Requested_At") or "").strip()[:16]
             if len(d_req) >= 16 and "-" in d_req[:10]:
                 # Format cleanly as "DD/MM HH:MM" so both DAY and TIME are always visible
@@ -338,7 +368,10 @@ class _RoutePlannerCardsMixin:
                 dt_part = f"{d_req[8:10]}/{d_req[5:7]}"
             else:
                 dt_part = ""
-            meta_txt = f"{pay_line}\nالنقل: {payer}" + (f"\n\u2066{dt_part}\u2069" if dt_part else "")
+            meta_txt = (
+                tr("desks.route_planner.cards.meta_transport", pay_line=pay_line, payer=payer)
+                + (f"\n\u2066{dt_part}\u2069" if dt_part else "")
+            )
             it_meta = QTableWidgetItem(meta_txt)
             it_meta.setTextAlignment(Qt.AlignCenter)
             if has_cod_due:
@@ -389,19 +422,23 @@ class _RoutePlannerCardsMixin:
         auto_drv_cost = int(route.get("default_driver_cost") or 1200)
         auto_fee_each = int(route.get("default_client_fee") or 800)
 
-        lbl_drv_auto = QLabel(f"أجرة السائق: \u2066{format_money(auto_drv_cost)} DA\u2069")
+        lbl_drv_auto = QLabel(
+            tr("desks.route_planner.cards.driver_fee_badge", fee=format_money(auto_drv_cost))
+        )
         lbl_drv_auto.setStyleSheet(
             "background:#F0FDFA; color:#0F766E; border:1.5px solid #99F6E4; "
             "border-radius:6px; padding:5px 12px; font-size:13px; font-weight:900;"
         )
         pb.addWidget(lbl_drv_auto)
 
-        lbl_fee_auto = QLabel(f"الزبائن ({cli_cnt} على الزبون / {str_cnt} على المحل)")
+        lbl_fee_auto = QLabel(
+            tr("desks.route_planner.cards.fee_auto_label", cli_cnt=cli_cnt, str_cnt=str_cnt)
+        )
         lbl_fee_auto.setVisible(False)
         pb.addWidget(lbl_fee_auto)
 
         pb.addStretch()
-        lbl_locked_badge = QLabel("✓ تلقائي")
+        lbl_locked_badge = QLabel(tr("desks.route_planner.cards.badge_auto"))
         lbl_locked_badge.setVisible(False)
         pb.addWidget(lbl_locked_badge)
         lbl_net = QLabel("")
@@ -446,26 +483,32 @@ class _RoutePlannerCardsMixin:
             if caisse_cnt > 0:
                 untagged_cnt = max(0, cli_cnt - caisse_cnt)
                 collected_fees = caisse_tot + (untagged_cnt * fee_each)
-                src_tag = " [من لا كيس]"
+                src_tag = tr("desks.route_planner.cards.src_caisse_tag")
             else:
                 collected_fees = cli_cnt * fee_each
                 src_tag = ""
             net = collected_fees - drv_cost
             km_tag = ""
             if net > 0:
-                lbl_net.setText(f"✅ ربح النقل: +{format_money(net)} DA{src_tag}{km_tag}")
+                lbl_net.setText(
+                    tr("desks.route_planner.cards.profit_positive", net=format_money(net), src=src_tag, km=km_tag)
+                )
                 lbl_net.setStyleSheet(
                     "background:#D1FAE5; color:#065F46; border:1px solid #6EE7B7; "
                     "border-radius:6px; padding:4px 10px; font-size:12px; font-weight:800;"
                 )
             elif net == 0:
-                lbl_net.setText(f"⚖ متوازن: 0 DA{src_tag}{km_tag}")
+                lbl_net.setText(
+                    tr("desks.route_planner.cards.profit_even", src=src_tag, km=km_tag)
+                )
                 lbl_net.setStyleSheet(
                     "background:#DBEAFE; color:#1E40AF; border:1px solid #93C5FD; "
                     "border-radius:6px; padding:4px 10px; font-size:12px; font-weight:800;"
                 )
             else:
-                lbl_net.setText(f"⚠ خسارة: {format_money(net)} DA{km_tag} — يُنصح بتجميعة")
+                lbl_net.setText(
+                    tr("desks.route_planner.cards.profit_loss", net=format_money(net), km=km_tag)
+                )
                 lbl_net.setStyleSheet(
                     "background:#FEE2E2; color:#991B1B; border:1px solid #FCA5A5; "
                     "border-radius:6px; padding:4px 10px; font-size:12px; font-weight:800;"
@@ -473,7 +516,11 @@ class _RoutePlannerCardsMixin:
             if route["cod_total"] > 0.01:
                 to_hand_in = route["cod_total"] - drv_cost
                 lbl_settle.setText(
-                    f"صافي تسوية الكاس (PL − السائق {format_money(drv_cost)} DA): \u2066{format_money(to_hand_in)} DA\u2069"
+                    tr(
+                        "desks.route_planner.cards.caisse_settle",
+                        drv_cost=format_money(drv_cost),
+                        net=format_money(to_hand_in),
+                    )
                 )
                 lbl_settle.setVisible(True)
             else:
@@ -486,7 +533,7 @@ class _RoutePlannerCardsMixin:
 
         bot_wrap = QVBoxLayout()
         bot_wrap.setSpacing(6)
-        lbl_hint = QLabel("💡 #1 يُحمَّل أولاً في مؤخرة المركبة (الأبعد) • ➕ تكملة = مضافة من الطاهير لاستغلال المساحة الفارغة.")
+        lbl_hint = QLabel(tr("desks.route_planner.cards.load_hint"))
         lbl_hint.setWordWrap(True)
         lbl_hint.setStyleSheet("font-size:11px; color:#64748B; font-weight:600;")
         bot_wrap.addWidget(lbl_hint)
@@ -497,7 +544,7 @@ class _RoutePlannerCardsMixin:
 
         cmb_tr = QComboBox()
         cmb_tr.setMinimumWidth(175)
-        cmb_tr.addItem("— اختر السائق —", None)
+        cmb_tr.addItem(tr("desks.route_planner.cards.driver_placeholder"), None)
         for t in self._transporters:
             tname = str(t.get("Full_Name") or "").strip()
             tphone = str(t.get("Phone") or "").strip()
@@ -507,10 +554,10 @@ class _RoutePlannerCardsMixin:
                 cmb_tr.addItem(disp, t)
         bot.addWidget(cmb_tr)
 
-        btn_publish = QPushButton("📢 نشر للسائقين")
+        btn_publish = QPushButton(tr("desks.route_planner.cards.btn_publish"))
         btn_publish.setFixedHeight(34)
         btn_publish.setCursor(Qt.PointingHandCursor)
-        btn_publish.setToolTip("نشر الجولة على بوابة السائقين (معلومات عامة فقط قبل القبول — أول سائق يقبلها يحجزها فوراً)")
+        btn_publish.setToolTip(tr("desks.route_planner.cards.btn_publish_tip"))
         btn_publish.setStyleSheet(
             "QPushButton { background:#0F766E; color:#FFFFFF; border:none; "
             "border-radius:7px; padding:0 12px; font-weight:800; font-size:11.5px; }"
@@ -521,10 +568,10 @@ class _RoutePlannerCardsMixin:
         )
         bot.addWidget(btn_publish)
 
-        btn_wa = QPushButton("💬 WhatsApp للسائق")
+        btn_wa = QPushButton(tr("desks.route_planner.cards.btn_wa"))
         btn_wa.setFixedHeight(34)
         btn_wa.setCursor(Qt.PointingHandCursor)
-        btn_wa.setToolTip("نسخ ملخص الجولة وفتحه مباشرةً في WhatsApp لإرساله للسائق")
+        btn_wa.setToolTip(tr("desks.route_planner.cards.btn_wa_tip"))
         btn_wa.setStyleSheet(
             "QPushButton { background:#DCFCE7; color:#166534; border:1.5px solid #86EFAC; "
             "border-radius:7px; padding:0 12px; font-size:12px; font-weight:800; }"
@@ -535,7 +582,7 @@ class _RoutePlannerCardsMixin:
         )
         bot.addWidget(btn_wa)
 
-        btn_pdf = QPushButton("🖨️ ورقة الطريق PDF")
+        btn_pdf = QPushButton(tr("desks.route_planner.cards.btn_pdf"))
         btn_pdf.setFixedHeight(34)
         btn_pdf.setCursor(Qt.PointingHandCursor)
         btn_pdf.setStyleSheet(
@@ -548,7 +595,7 @@ class _RoutePlannerCardsMixin:
         )
         bot.addWidget(btn_pdf)
 
-        btn_assign = QPushButton("اعتماد وتعيين السائق")
+        btn_assign = QPushButton(tr("desks.route_planner.cards.btn_assign"))
         btn_assign.setFixedHeight(34)
         btn_assign.setCursor(Qt.PointingHandCursor)
         btn_assign.setStyleSheet(
@@ -608,21 +655,26 @@ class _RoutePlannerCardsMixin:
                     + ")"
                     for s in auto_list
                 )
-                chk_txt = (
-                    f"📥 سحب مدمج مع الجولة (في طريق الرجعة): {detail_txts}  •  "
-                    f"💰 توفير ترانسبور: +{savings_da:,} DA (0 DA زيادة)".replace(",", " ")
+                chk_txt = tr(
+                    "desks.route_planner.cards.be_merged_chk",
+                    details=detail_txts,
+                    savings=f"{savings_da:,}".replace(",", " "),
                 )
                 # Also add a prominent, unmistakable green banner INSIDE the route card itself
                 pk_card = QFrame()
+                accent_side = "border-right" if is_rtl() else "border-left"
                 pk_card.setStyleSheet(
-                    "QFrame { background:#ECFDF5; border:2px solid #059669; border-right:6px solid #059669; border-radius:9px; }"
+                    f"QFrame {{ background:#ECFDF5; border:2px solid #059669; {accent_side}:6px solid #059669; border-radius:9px; }}"
                     "QLabel { border:none; background:transparent; }"
                 )
                 pk_lay = QVBoxLayout(pk_card)
                 pk_lay.setContentsMargins(14, 10, 14, 10)
                 pk_lay.setSpacing(4)
                 pk_title = QLabel(
-                    f"📥 سحب سلعة مدمج مع هذه الجولة (في طريق الرجعة)   •   💰 توفير +{savings_da:,} DA".replace(",", " ")
+                    tr(
+                        "desks.route_planner.cards.be_merged_banner",
+                        savings=f"{savings_da:,}".replace(",", " "),
+                    )
                 )
                 pk_title.setStyleSheet("color:#065F46; font-size:13.5px; font-weight:900;")
                 pk_lay.addWidget(pk_title)
@@ -638,10 +690,7 @@ class _RoutePlannerCardsMixin:
                 lay.addWidget(pk_card)
             else:
                 n_sl = len(self._pending_be_slips)
-                chk_txt = (
-                    f"📥 إرفاق وصولات جلب المخزون المنتظرة ({n_sl}) مع هذه الجولة "
-                    "(المستعجل يبقى مستقلاً افتراضياً)"
-                )
+                chk_txt = tr("desks.route_planner.cards.be_attach_chk", count=n_sl)
 
             chk_be = QCheckBox(chk_txt)
             chk_be.setChecked(bool(auto_list))

@@ -201,33 +201,17 @@ class AutoBackupTab(QWidget):
         missing = [p for p in paths if p and not os.path.isdir(p)]
         rtl = is_rtl()
         if not enabled:
-            msg = (
-                "⚠ النسخ الاحتياطي التلقائي مُعطّل حالياً. يُنصح بتفعيله واختيار مجلد محفوظ ومستقر."
-                if rtl else
-                "⚠ La sauvegarde automatique est désactivée. Il est recommandé de l'activer avec un dossier valide."
-            )
+            msg = tr("settings.auto_backup.banner_disabled")
             qss = "background:#FFFBEB; color:#B45309; border:1px solid #FCD34D; border-radius:6px; padding:8px 10px; font-weight:700;"
         elif not paths:
-            msg = (
-                "⚠ لم يتم تحديد أي مجلد للنسخ الاحتياطي التلقائي."
-                if rtl else
-                "⚠ Aucun dossier de sauvegarde automatique n'est configuré."
-            )
+            msg = tr("settings.auto_backup.banner_no_folders")
             qss = "background:#FEF2F2; color:#B91C1C; border:1px solid #FCA5A5; border-radius:6px; padding:8px 10px; font-weight:700;"
         elif missing:
             joined = "، ".join(missing) if rtl else ", ".join(missing)
-            msg = (
-                f"⚠ مسارات نسخ احتياطي غير موجودة حالياً: {joined}"
-                if rtl else
-                f"⚠ Dossiers de sauvegarde introuvables : {joined}"
-            )
+            msg = tr("settings.auto_backup.banner_missing_folders", paths=joined)
             qss = "background:#FEF2F2; color:#B91C1C; border:1px solid #FCA5A5; border-radius:6px; padding:8px 10px; font-weight:700;"
         else:
-            msg = (
-                f"✓ النسخ الاحتياطي التلقائي جاهز ({len(paths)} مسار صالح)."
-                if rtl else
-                f"✓ Sauvegarde automatique prête ({len(paths)} dossier(s) valide(s))."
-            )
+            msg = tr("settings.auto_backup.banner_ready", count=len(paths))
             qss = "background:#ECFDF5; color:#047857; border:1px solid #6EE7B7; border-radius:6px; padding:8px 10px; font-weight:700;"
         self.lbl_readiness_banner.setText(msg)
         self.lbl_readiness_banner.setStyleSheet(qss)

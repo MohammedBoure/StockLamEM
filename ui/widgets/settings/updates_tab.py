@@ -42,7 +42,7 @@ from database.update_manager import (
     list_releases,
     list_terminals,
 )
-from i18n import get_translator, is_rtl
+from i18n import get_translator, is_rtl, tr
 from updater.config import (
     get_terminal_identity,
     get_update_client_ips,
@@ -55,16 +55,16 @@ from updater.config import (
 logger = logging.getLogger("StockLam.UpdatesTab")
 
 _STATUS_STYLE = {
-    "UP_TO_DATE": ("✅ محدّث", "✅ À jour", "#DCFCE7", "#065F46"),
-    "UPDATED": ("✅ تم التحديث", "✅ Mis à jour", "#DCFCE7", "#065F46"),
-    "AVAILABLE": ("🆕 تحديث متوفر", "🆕 Mise à jour dispo", "#FEF3C7", "#92400E"),
-    "DOWNLOADING": ("⬇️ جاري التحميل", "⬇️ Téléchargement", "#E0F2FE", "#0C4A6E"),
-    "VERIFYING": ("🔍 جاري التحقق", "🔍 Vérification", "#E0F2FE", "#0C4A6E"),
-    "READY": ("📦 جاهز للتثبيت", "📦 Prêt à installer", "#CCFBF1", "#115E59"),
-    "APPLYING": ("🔄 جاري التطبيق", "🔄 Application...", "#EDE9FE", "#5B21B6"),
-    "FAILED": ("❌ فشل", "❌ Échec", "#FEE2E2", "#991B1B"),
-    "FAILED_ROLLED_BACK": ("↩️ رجع للنسخة السابقة", "↩️ Restauré", "#FEF2F2", "#B91C1C"),
-    "WAITING": ("⏳ بانتظار الاتصال", "⏳ En attente", "#F1F5F9", "#475569"),
+    "UP_TO_DATE": ("settings.updates.status_up_to_date", "#DCFCE7", "#065F46"),
+    "UPDATED": ("settings.updates.status_updated", "#DCFCE7", "#065F46"),
+    "AVAILABLE": ("settings.updates.status_available", "#FEF3C7", "#92400E"),
+    "DOWNLOADING": ("settings.updates.status_downloading", "#E0F2FE", "#0C4A6E"),
+    "VERIFYING": ("settings.updates.status_verifying", "#E0F2FE", "#0C4A6E"),
+    "READY": ("settings.updates.status_ready", "#CCFBF1", "#115E59"),
+    "APPLYING": ("settings.updates.status_applying", "#EDE9FE", "#5B21B6"),
+    "FAILED": ("settings.updates.status_failed", "#FEE2E2", "#991B1B"),
+    "FAILED_ROLLED_BACK": ("settings.updates.status_rolled_back", "#FEF2F2", "#B91C1C"),
+    "WAITING": ("settings.updates.status_waiting", "#F1F5F9", "#475569"),
 }
 
 
@@ -100,9 +100,6 @@ class UpdatesTab(QWidget):
     def _auto_refresh(self) -> None:
         if self.isVisible() and self._is_server:
             self.refresh_all()
-
-    def _txt(self, ar: str, fr: str) -> str:
-        return ar if is_rtl() else fr
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
@@ -326,86 +323,69 @@ class UpdatesTab(QWidget):
 
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.RightToLeft if is_rtl() else Qt.LeftToRight)
-        t_code, t_name = get_terminal_identity()
+        t_code, _t_name = get_terminal_identity()
         cur_ver = f"{branding.APP_VERSION} (b{branding.get_app_build()})"
         srv_url = get_update_server_url() or "—"
 
-        self.lbl_title.setText(self._txt(
-            "التحديث الأوتوماتيكي عبر الشبكة المحلية",
-            "Mises à jour automatiques (LAN)",
-        ))
+        self.lbl_title.setText(tr("settings.updates.title"))
         self._pill_ver.setText(
-            f"<span style='color:#64748B;font-size:11px;'>{self._txt('الإصدار الحالي', 'Version actuelle')}</span><br/><b>{cur_ver}</b>"
+            f"<span style='color:#64748B;font-size:11px;'>{tr('settings.updates.pill_version')}</span><br/><b>{cur_ver}</b>"
         )
         self._pill_term.setText(
-            f"<span style='color:#64748B;font-size:11px;'>{self._txt('الجهاز / المحطة', 'Poste')}</span><br/><b>{t_code}</b>"
+            f"<span style='color:#64748B;font-size:11px;'>{tr('settings.updates.pill_terminal')}</span><br/><b>{t_code}</b>"
         )
-        role_txt = (
-            self._txt("🖥️ السيرفر الرئيسي", "🖥️ Serveur principal")
-            if self._is_server
-            else self._txt("💻 جهاز Client", "💻 Poste Client")
-        )
+        role_txt = tr("settings.updates.role_server") if self._is_server else tr("settings.updates.role_client")
         self._pill_role.setText(
-            f"<span style='color:#64748B;font-size:11px;'>{self._txt('الدور', 'Rôle')}</span><br/><b>{role_txt}</b>"
+            f"<span style='color:#64748B;font-size:11px;'>{tr('settings.updates.pill_role')}</span><br/><b>{role_txt}</b>"
         )
         self._pill_srv.setText(
-            f"<span style='color:#64748B;font-size:11px;'>{self._txt('رابط السيرفر', 'Serveur LAN')}</span><br/>"
+            f"<span style='color:#64748B;font-size:11px;'>{tr('settings.updates.pill_server')}</span><br/>"
             f"<bdi dir='ltr'><b>{srv_url}</b></bdi>"
         )
-        self.btn_check_now.setText(self._txt("🔍 فحص التحديثات الآن", "🔍 Vérifier les mises à jour"))
+        self.btn_check_now.setText(tr("settings.updates.btn_check_now"))
 
         if not self._last_status_msg:
-            self.lbl_client_status.setText(
-                self._txt("جاهز للفحص — يتم التحقق تلقائياً عند التشغيل وكل 60 ثانية.", "Prêt — vérification automatique au démarrage et toutes les 60 s.")
-            )
+            self.lbl_client_status.setText(tr("settings.updates.ready_hint"))
 
         if not self._is_server:
             if hasattr(self, "lbl_client_hint"):
-                self.lbl_client_hint.setText(self._txt(
-                    "ℹ️ هذا الجهاز مضبوط كمستقبل للتحديثات (Client). عند نشر إصدار جديد من السيرفر الرئيسي "
-                    "سيتم تحميله تلقائياً في الخلفية وإشعارك لإعادة التشغيل بأمان دون فقدان أي بيانات (.env محفوظ).",
-                    "ℹ️ Ce poste est configuré en mode Client. Lorsqu'une nouvelle version est publiée sur le serveur principal, "
-                    "elle se télécharge automatiquement en arrière-plan et vous invite à redémarrer en toute sécurité (.env conservé).",
-                ))
+                self.lbl_client_hint.setText(tr("settings.updates.client_hint"))
             return
 
-        self.btn_refresh.setText(self._txt("↻ تحديث", "↻ Actualiser"))
-        self.lbl_pub_title.setText(self._txt(
-            "📦 نشر تحديث جديد (StockLam.exe + _internal فقط — يحمي .env)",
-            "📦 Publier une nouvelle version (StockLam.exe + _internal uniquement — .env protégé)",
-        ))
-        self.lbl_src.setText(self._txt("مسار التجميع:", "Dossier build :"))
-        self.btn_browse.setText(self._txt("استعراض...", "Parcourir..."))
-        self.lbl_ver_cap.setText(self._txt("الإصدار:", "Version :"))
-        self.txt_notes.setPlaceholderText(self._txt("ملاحظات الإصدار...", "Notes de version..."))
-        self.chk_mandatory.setText(self._txt("إجباري (60ث)", "Obligatoire (60s)"))
-        self.btn_publish.setText(self._txt("📦 تغليف ونشر", "📦 Packager et publier"))
-        self.btn_force_push.setText(self._txt("🚀 إرسال للكل", "🚀 Diffuser à tous"))
+        self.btn_refresh.setText(tr("settings.updates.btn_refresh"))
+        self.lbl_pub_title.setText(tr("settings.updates.pub_title"))
+        self.lbl_src.setText(tr("settings.updates.lbl_src"))
+        self.btn_browse.setText(tr("settings.updates.btn_browse"))
+        self.lbl_ver_cap.setText(tr("settings.updates.lbl_version"))
+        self.txt_notes.setPlaceholderText(tr("settings.updates.notes_placeholder"))
+        self.chk_mandatory.setText(tr("settings.updates.chk_mandatory"))
+        self.btn_publish.setText(tr("settings.updates.btn_publish"))
+        self.btn_force_push.setText(tr("settings.updates.btn_force_push"))
 
         self.tbl_terminals.setHorizontalHeaderLabels([
-            self._txt("المحطة", "Poste"),
-            self._txt("الاسم", "Nom"),
+            tr("settings.updates.col_terminal"),
+            tr("settings.updates.col_name"),
             "IP",
-            self._txt("الإصدار", "Version"),
-            self._txt("الحالة", "Statut"),
-            self._txt("التقدّم", "Prog."),
-            self._txt("آخر ظهور / خطأ", "Dernière activité / Erreur"),
+            tr("settings.updates.col_version"),
+            tr("settings.updates.col_status"),
+            tr("settings.updates.col_progress"),
+            tr("settings.updates.col_last_activity"),
         ])
         self.tbl_releases.setHorizontalHeaderLabels([
-            self._txt("الإصدار", "Version"),
-            self._txt("الحجم", "Taille"),
-            self._txt("ملفات _internal", "Fichiers _internal"),
-            self._txt("التاريخ والناشر", "Date / Auteur"),
-            self._txt("الحالة / ملاحظات", "Statut / Notes"),
-            self._txt("إجراء", "Action"),
+            tr("settings.updates.col_version"),
+            tr("settings.updates.col_size"),
+            tr("settings.updates.col_internal_files"),
+            tr("settings.updates.col_date_author"),
+            tr("settings.updates.col_status_notes"),
+            tr("settings.updates.col_action"),
         ])
-        self.sub_tabs.setTabText(0, self._txt("🖥️ الأجهزة المتصلة", "🖥️ Postes Clients"))
-        self.sub_tabs.setTabText(1, self._txt("📚 سجل الإصدارات", "📚 Historique des versions"))
+        self.sub_tabs.setTabText(0, tr("settings.updates.subtab_clients"))
+        self.sub_tabs.setTabText(1, tr("settings.updates.subtab_releases"))
 
     def _browse_dist(self) -> None:
         chosen = QFileDialog.getExistingDirectory(
             self,
-            self._txt("اختر مسار التجميع", "Choisir le dossier de build"),
+            tr("settings.updates.browse_title"),
             self.txt_dist_dir.text().strip() or ".",
         )
         if chosen:
@@ -415,14 +395,14 @@ class UpdatesTab(QWidget):
         mw = self.window()
         ctrl = getattr(mw, "update_controller", None)
         if ctrl is not None:
-            self._last_status_msg = self._txt("⏳ جاري فحص السيرفر...", "⏳ Vérification du serveur...")
+            self._last_status_msg = tr("settings.updates.checking_server")
             self.lbl_client_status.setText(self._last_status_msg)
             ctrl.check_now(force_manual=True)
         else:
             QMessageBox.information(
                 self,
-                self._txt("تحديثات", "Mises à jour"),
-                self._txt("مدير التحديث غير مفعّل في هذه الجلسة.", "Le gestionnaire de mise à jour n'est pas actif."),
+                tr("settings.updates.msg_updates_title"),
+                tr("settings.updates.msg_manager_inactive"),
             )
 
     def _on_publish_clicked(self) -> None:
@@ -430,8 +410,8 @@ class UpdatesTab(QWidget):
         if not dist_p.is_dir():
             QMessageBox.warning(
                 self,
-                self._txt("خطأ", "Erreur"),
-                self._txt(f"مسار التجميع غير موجود:\n{dist_p}", f"Dossier introuvable :\n{dist_p}"),
+                tr("common.error"),
+                tr("settings.updates.msg_dist_missing", path=dist_p),
             )
             return
         ver = self.txt_ver.text().strip()
@@ -440,8 +420,8 @@ class UpdatesTab(QWidget):
         except ValueError:
             QMessageBox.warning(
                 self,
-                self._txt("خطأ", "Erreur"),
-                self._txt("رقم Build يجب أن يكون عدداً صحيحاً.", "Le numéro Build doit être un entier."),
+                tr("common.error"),
+                tr("settings.updates.msg_build_invalid"),
             )
             return
         notes = self.txt_notes.text().strip()
@@ -470,11 +450,8 @@ class UpdatesTab(QWidget):
             return
         reply = QMessageBox.question(
             self,
-            self._txt("تأكيد الإرسال", "Confirmer la diffusion"),
-            self._txt(
-                "هل تريد دفع آخر إصدار مفعّل فوراً لجميع الأجهزة وفتح نافذة التوزيع المباشر؟",
-                "Diffuser la dernière version active à tous les postes et ouvrir le suivi en direct ?",
-            ),
+            tr("settings.updates.confirm_push_title"),
+            tr("settings.updates.confirm_push_msg"),
             QMessageBox.Yes | QMessageBox.No,
         )
         if reply != QMessageBox.Yes:
@@ -500,18 +477,15 @@ class UpdatesTab(QWidget):
             return
         res = QMessageBox.question(
             self,
-            self._txt("تفعيل إصدار", "Activer une version"),
-            self._txt(
-                f"هل تريد تفعيل الإصدار {ver} ليصبح هو النشط لجميع الأجهزة؟",
-                f"Activer la version {ver} comme version active pour tous les postes ?",
-            ),
+            tr("settings.updates.confirm_activate_title"),
+            tr("settings.updates.confirm_activate_msg", version=ver),
             QMessageBox.Yes | QMessageBox.No,
         )
         if res != QMessageBox.Yes:
             return
         mf = activate_release(self.db, rid, storage_dir=get_update_storage_dir())
         if mf:
-            QMessageBox.information(self, self._txt("تم", "OK"), self._txt(f"تم تفعيل الإصدار {ver}.", f"Version {ver} activée."))
+            QMessageBox.information(self, tr("common.done"), tr("settings.updates.msg_activated", version=ver))
             self.refresh_all()
 
     def _compute_next_build_number(self) -> int:
@@ -550,21 +524,25 @@ class UpdatesTab(QWidget):
             if cip not in seen_ips:
                 terms.append({
                     "Terminal_Code": cip,
-                    "Terminal_Name": self._txt("جهاز عميل", "Poste Client"),
+                    "Terminal_Name": tr("settings.updates.client_default_name"),
                     "IP_Address": cip,
                     "Current_Version": "—",
                     "Current_Build": 0,
                     "Update_Status": "WAITING",
                     "Progress_Pct": 0,
-                    "Last_Seen_At": self._txt("لم يتصل بعد", "Pas encore connecté"),
+                    "Last_Seen_At": tr("settings.updates.not_connected_yet"),
                     "Last_Error": "",
                 })
 
         self.tbl_terminals.setRowCount(len(terms))
         for i, t in enumerate(terms):
             st_raw = str(t.get("Update_Status") or "UP_TO_DATE").upper()
-            ar_s, fr_s, bg_h, fg_h = _STATUS_STYLE.get(st_raw, (st_raw, st_raw, "#F1F5F9", "#334155"))
-            st_txt = self._txt(ar_s, fr_s)
+            st_entry = _STATUS_STYLE.get(st_raw)
+            if st_entry:
+                st_key, bg_h, fg_h = st_entry
+                st_txt = tr(st_key)
+            else:
+                st_txt, bg_h, fg_h = st_raw, "#F1F5F9", "#334155"
             ver_txt = f"{t.get('Current_Version') or '—'} (b{t.get('Current_Build') or 0})"
             last_info = str(t.get("Last_Seen_At") or "")[:19]
             if t.get("Last_Error"):
@@ -601,9 +579,9 @@ class UpdatesTab(QWidget):
             sz_mb = float(r.get("file_size_bytes") or 0) / (1024 * 1024)
             is_act = bool(r.get("is_active"))
             ver_s = f"{r.get('version')} (b{r.get('build_number')})"
-            meta_s = self._txt("🟢 نشط حالياً", "🟢 Active") if is_act else self._txt("أرشيف", "Archive")
+            meta_s = tr("settings.updates.release_active_badge") if is_act else tr("settings.updates.release_archive_badge")
             if r.get("is_mandatory"):
-                meta_s += self._txt(" • إجباري", " • Obligatoire")
+                meta_s += tr("settings.updates.release_mandatory_suffix")
             if r.get("release_notes"):
                 meta_s += f" — {r.get('release_notes')}"
             self.tbl_releases.setItem(i, 0, QTableWidgetItem(ver_s))
@@ -619,12 +597,12 @@ class UpdatesTab(QWidget):
             self.tbl_releases.setItem(i, 4, it_m)
 
             if is_act:
-                lbl_a = QLabel(self._txt("النشط", "Active"))
+                lbl_a = QLabel(tr("settings.updates.release_active_cell"))
                 lbl_a.setAlignment(Qt.AlignCenter)
                 lbl_a.setStyleSheet("color:#065F46; font-weight:800;")
                 self.tbl_releases.setCellWidget(i, 5, lbl_a)
             else:
-                btn_act = QPushButton(self._txt("↩️ تفعيل", "↩️ Activer"))
+                btn_act = QPushButton(tr("settings.updates.btn_activate_release"))
                 btn_act.setFixedHeight(28)
                 btn_act.setCursor(Qt.PointingHandCursor)
                 rid = int(r.get("release_id") or 0)

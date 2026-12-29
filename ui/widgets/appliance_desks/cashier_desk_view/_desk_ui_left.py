@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from i18n import is_rtl
+from i18n import is_rtl, tr
 from ui.icons import get_colored_tile_icon, get_duotone_icon
 from ui.widgets.flow_layout import FlowLayout
 from .._theme import (
@@ -115,9 +115,7 @@ class _DeskLeftUiMixin:
         # Row 2: Compact bilingual action toolbar (never crushes the mode tabs on 1366x705 / 1024x768)
         actions_row = FlowLayout(margin=2, h_spacing=6, v_spacing=4)
 
-        self.btn_route_planner_caisse = QPushButton(
-            "🗺️ جولات السائقين" if is_rtl() else "🗺️ Tournées"
-        )
+        self.btn_route_planner_caisse = QPushButton(tr("desks.caisse.desk.btn_route_planner"))
         self.btn_route_planner_caisse.setObjectName("BtnCaisseRoutePlanner")
         self.btn_route_planner_caisse.setCursor(Qt.PointingHandCursor)
         self.btn_route_planner_caisse.setFixedHeight(28)
@@ -146,7 +144,7 @@ class _DeskLeftUiMixin:
         ).strip().lower()
 
         self.btn_warehouse_tasks_caisse = QPushButton(
-            "📋 مهام المخزن" if is_rtl() else "📋 Tâches dépôt",
+            tr("desks.caisse.desk.btn_warehouse_tasks"),
             self,
         )
         self.btn_warehouse_tasks_caisse.setCursor(Qt.PointingHandCursor)
@@ -170,16 +168,12 @@ class _DeskLeftUiMixin:
         )
 
         self.btn_wh_slip_caisse = QPushButton(
-            "📝 وصل جلب سلعة" if is_rtl() else "📝 Bon dépôt",
+            tr("desks.caisse.desk.btn_wh_slip"),
             self,
         )
         self.btn_wh_slip_caisse.setCursor(Qt.PointingHandCursor)
         self.btn_wh_slip_caisse.setFixedHeight(28)
-        self.btn_wh_slip_caisse.setToolTip(
-            "طباعة وصل شكلي لجلب سلعة من ETS Kenioua أو Magasin Jijel عبر سائق معتمد (🛡️) — لا يلمس الستوك"
-            if is_rtl()
-            else "Bons de transfert / retrait dépôt (sans impact stock)"
-        )
+        self.btn_wh_slip_caisse.setToolTip(tr("desks.caisse.desk.btn_wh_slip_tip"))
         self.btn_wh_slip_caisse.setStyleSheet("""
             QPushButton {
                 background-color: #EFF6FF;
@@ -201,9 +195,7 @@ class _DeskLeftUiMixin:
                 cnt = int(count_pending_slips(db=db_obj) or 0)
                 if cnt > 0:
                     self.btn_wh_slip_caisse.setText(
-                        f"🔴 وصولات المخزن ({cnt} لم تدخل)"
-                        if is_rtl()
-                        else f"🔴 Dépôt ({cnt} en attente)"
+                        tr("desks.caisse.desk.wh_slip_pending", count=cnt)
                     )
                     self.btn_wh_slip_caisse.setStyleSheet("""
                         QPushButton {
@@ -218,11 +210,7 @@ class _DeskLeftUiMixin:
                         QPushButton:hover { background-color: #FECACA; }
                     """)
                 else:
-                    self.btn_wh_slip_caisse.setText(
-                        "🟢 وصولات المخزن (الكل دخل)"
-                        if is_rtl()
-                        else "🟢 Dépôt (OK)"
-                    )
+                    self.btn_wh_slip_caisse.setText(tr("desks.caisse.desk.wh_slip_ok"))
                     self.btn_wh_slip_caisse.setStyleSheet("""
                         QPushButton {
                             background-color: #DCFCE7;
@@ -254,7 +242,7 @@ class _DeskLeftUiMixin:
         actions_row.addWidget(self.btn_wh_slip_caisse)
 
         self.btn_admin_drivers_map_caisse = QPushButton(
-            "🛰️ تتبع الناقلين" if is_rtl() else "🛰️ Suivi livreurs",
+            tr("desks.caisse.desk.btn_drivers_map"),
             self,
         )
         self.btn_admin_drivers_map_caisse.setCursor(Qt.PointingHandCursor)

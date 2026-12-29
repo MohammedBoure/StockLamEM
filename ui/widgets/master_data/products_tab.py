@@ -32,7 +32,6 @@ class ProductsTab(QWidget):
         # --- Barre d'outils ---
         toolbar = FlowLayout(margin=0, h_spacing=8, v_spacing=6)
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Rechercher un produit (Nom, Famille, Marque)...")
         self.search_input.setMinimumHeight(35)
         self.search_input.setMinimumWidth(180)
         self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -40,13 +39,13 @@ class ProductsTab(QWidget):
 
         from ui.theme_tokens import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, DANGER_OUTLINE_QSS, CLEAN_TABLE_QSS
         from ui.icons import apply_button_icon
-        self.btn_add = QPushButton("Ajouter un Nouveau Produit")
+        self.btn_add = QPushButton()
         apply_button_icon(self.btn_add, "plus_white", 15)
         self.btn_add.setMinimumHeight(35)
         self.btn_add.setStyleSheet(PRIMARY_CTA_QSS)
         self.btn_add.clicked.connect(self.open_add_dialog)
 
-        self.btn_refresh = QPushButton("Actualiser")
+        self.btn_refresh = QPushButton()
         apply_button_icon(self.btn_refresh, "refresh", 15)
         self.btn_refresh.setMinimumHeight(35)
         self.btn_refresh.setStyleSheet(SLATE_OUTLINE_QSS)
@@ -60,18 +59,7 @@ class ProductsTab(QWidget):
         # --- Tableau avec colonnes essentielles uniquement ---
         self.table = QTableWidget()
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
-        columns = [
-            "ID",                  # 0 - مخفية
-            "Nom du Produit",      # 1
-            "Réf",                 # 2
-            "Famille",             # 3
-            "Marque",              # 4
-            "Seuil Min",           # 5
-            "Alertes",             # 6
-            "Code-Barres",         # 7
-        ]
-        self.table.setColumnCount(len(columns))
-        self.table.setHorizontalHeaderLabels(columns)
+        self.table.setColumnCount(8)
 
         self.table.setSortingEnabled(True)
         header = self.table.horizontalHeader()
@@ -93,13 +81,13 @@ class ProductsTab(QWidget):
 
         # --- Boutons d'actions ---
         actions = QHBoxLayout()
-        self.btn_edit = QPushButton("Modifier le Produit Sélectionné")
+        self.btn_edit = QPushButton()
         apply_button_icon(self.btn_edit, "edit", 15)
         self.btn_edit.setMinimumHeight(34)
         self.btn_edit.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_edit.clicked.connect(self.open_edit_dialog)
         
-        self.btn_delete = QPushButton("Supprimer")
+        self.btn_delete = QPushButton()
         apply_button_icon(self.btn_delete, "trash", 15)
         self.btn_delete.setMinimumHeight(34)
         self.btn_delete.setStyleSheet(DANGER_OUTLINE_QSS)

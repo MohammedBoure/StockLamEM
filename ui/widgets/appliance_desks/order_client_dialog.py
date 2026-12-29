@@ -245,7 +245,7 @@ class OrderClientDialog(QDialog):
         self.btn_quick_client.clicked.connect(self._open_quick_client_dialog)
         header_row.addWidget(self.btn_quick_client)
 
-        self.btn_dup_clients = QPushButton("🔍 مكررين")
+        self.btn_dup_clients = QPushButton()
         self.btn_dup_clients.setObjectName("OutlineBtn")
         self.btn_dup_clients.setCursor(Qt.PointingHandCursor)
         self.btn_dup_clients.clicked.connect(self._open_duplicate_clients_dialog)
@@ -421,6 +421,8 @@ class OrderClientDialog(QDialog):
         }
         self.mode_lbl.setText(tr(mode_keys.get(self.bond_type, "desks.order_client.mode_default")))
         self.btn_quick_client.setText(tr("desks.order_client.btn_quick_client"))
+        if hasattr(self, "btn_dup_clients"):
+            self.btn_dup_clients.setText(tr("desks.order_client.btn_dup_clients"))
         self.b_lbl.setText(tr("desks.order_client.mobile_banner"))
         self.v_lbl.setText(tr("desks.order_client.versement_banner"))
         self.lbl_search_client.setText(tr("desks.order_client.lbl_search_client"))

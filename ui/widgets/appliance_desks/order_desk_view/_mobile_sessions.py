@@ -506,15 +506,15 @@ class _OrderMobileSessionsMixin:
         if hasattr(self, "lbl_scanner_status"):
             who = f" ({actor})" if actor else ""
             detail = (
-                f"Session « {label} » réinitialisée"
+                tr("desks.order.mobile_session_reset", label=label)
                 if was_only_session
-                else f"Session « {label} » supprimée"
+                else tr("desks.order.mobile_session_deleted", label=label)
             )
             self.lbl_scanner_status.setText(f"Mobile{who} : {detail}")
 
         return {
             "success": True,
-            "message": f"Session « {label} » supprimée.",
+            "message": tr("desks.order.mobile_session_deleted", label=label),
             "sessions": self.get_mobile_sessions_snapshot(created_by=actor),
         }
 
@@ -581,7 +581,7 @@ class _OrderMobileSessionsMixin:
             who = f" ({actor})" if actor else ""
             loc_suffix = f" • 🚚 {clean_addr}" if clean_addr else (f" • 🏠 {clean_caddr}" if clean_caddr else "")
             self.lbl_scanner_status.setText(
-                f"Mobile{who} : Client mis à jour sur « {sdata['label']} »{loc_suffix}"
+                tr("desks.order.mobile_client_updated", who=who, label=sdata["label"], loc=loc_suffix)
             )
 
         return {
@@ -679,7 +679,7 @@ class _OrderMobileSessionsMixin:
         if hasattr(self, "lbl_scanner_status"):
             who = f" ({actor})" if actor else ""
             self.lbl_scanner_status.setText(
-                f"Mobile{who} : Type de bon « {norm} » défini sur « {sdata['label']} »"
+                tr("desks.order.mobile_bond_type_updated", who=who, bond_type=norm, label=sdata["label"])
             )
         return {
             "success": True,

@@ -7,10 +7,18 @@ import json
 import logging
 import os
 import sys
+import types
+import weakref
 from typing import Any, Callable, Dict, List, Optional
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QApplication, QWidget
+
+try:
+    from shiboken6 import isValid as _is_qt_valid
+except ImportError:
+    def _is_qt_valid(_obj: Any) -> bool:
+        return True
 
 logger = logging.getLogger(__name__)
 
@@ -196,16 +204,34 @@ class Translator(QObject):
         return val
 
     def connect_retranslate(self, owner: QWidget, callback: Callable[[], None]) -> None:
-        """Connect a widget's retranslate callback and auto-disconnect on destroy."""
+        """Connect a widget's retranslate callback using weak references and auto-disconnect on destroy."""
+        owner_ref = weakref.ref(owner) if owner is not None else None
+        is_bound = isinstance(callback, types.MethodType)
+        cb_ref = weakref.WeakMethod(callback) if is_bound else None
+        # Do not capture bound `callback` in _slot's closure, or it keeps `owner` alive.
+        raw_callback = None if is_bound else callback
+
         def _slot(_lang: str) -> None:
+            if owner_ref is not None:
+                obj = owner_ref()
+                if obj is None or not _is_qt_valid(obj):
+                    self._safe_disconnect(_slot)
+                    return
+            fn = cb_ref() if cb_ref is not None else raw_callback
+            if fn is None:
+                self._safe_disconnect(_slot)
+                return
             try:
-                callback()
+                fn()
             except RuntimeError:
-                pass
+                self._safe_disconnect(_slot)
 
         self.language_changed.connect(_slot)
         if owner is not None and hasattr(owner, "destroyed"):
-            owner.destroyed.connect(lambda *_args: self._safe_disconnect(_slot))
+            try:
+                owner.destroyed.connect(lambda *_args: self._safe_disconnect(_slot))
+            except (RuntimeError, TypeError):
+                pass
 
     def _safe_disconnect(self, slot: Callable[[str], None]) -> None:
         try:

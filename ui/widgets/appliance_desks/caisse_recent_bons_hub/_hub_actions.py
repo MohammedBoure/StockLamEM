@@ -123,30 +123,28 @@ class _HubActionsMixin:
             if can_call_dispatch:
                 menu.addSeparator()
                 lbl_called = (
-                    "📞 تحويل إلى PL وإرسال للخروج (اتصل الزبون)"
+                    tr("desks.caisse.recent_bons.act_convert_pl_called")
                     if b_type_up == "BON_VERSEMENT"
-                    else "📞 إرسال للخروج (اتصل الزبون)"
+                    else tr("desks.caisse.recent_bons.act_send_called")
                 )
                 act_called = menu.addAction(lbl_called)
                 act_called.setData(lambda b=b_norm: self._mark_bon_client_called(b, is_urgent=False))
                 lbl_urg = (
-                    "🚨 تحويل إلى PL مستعجل (Urgent)"
+                    tr("desks.caisse.recent_bons.act_convert_pl_urgent")
                     if b_type_up == "BON_VERSEMENT"
-                    else "🚨 تحويل إلى مستعجل (Urgent)"
+                    else tr("desks.caisse.recent_bons.act_mark_urgent")
                 )
                 act_urgent = menu.addAction(lbl_urg)
                 act_urgent.setData(lambda b=b_norm: self._mark_bon_client_called(b, is_urgent=True))
                 d_notes_cur = str(b_norm.get("Delivery_Notes") or "")
                 if "[QR_REVOKED]" not in d_notes_cur:
-                    act_revoke_qr = menu.addAction("🔒 إيقاف رابط QR (بون ضائع)")
+                    act_revoke_qr = menu.addAction(tr("desks.caisse.recent_bons.act_revoke_qr"))
                     act_revoke_qr.setData(lambda b=b_norm: self._revoke_bon_qr_link(b))
 
             menu.addSeparator()
             act_hub = menu.addAction(
                 get_duotone_icon("settings", 14),
-                "⚙️ مركز الإجراءات (دفع • تعديل • إرجاع • حذف)"
-                if is_rtl()
-                else "⚙️ Centre d'actions (Tout en 1)",
+                tr("desks.caisse.recent_bons.act_center_hub"),
             )
             act_hub.setData(lambda b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
 
@@ -157,7 +155,9 @@ class _HubActionsMixin:
                 menu.addSeparator()
                 act_monter = menu.addAction(
                     get_duotone_icon("arrow_up", 14),
-                    "✖ إلغاء إشعار الرفع للمحل" if already_monter else "⬆ يُطلع للمحل (إشعار المخزن السفلي)",
+                    tr("desks.caisse.recent_bons.act_cancel_monter")
+                    if already_monter
+                    else tr("desks.caisse.recent_bons.act_monter_magasin"),
                 )
                 act_monter.setData(lambda b=b_norm, en=(not already_monter): self._toggle_bring_up_to_shop(b, en))
 
@@ -177,14 +177,14 @@ class _HubActionsMixin:
             self.data_manager.bonds.set_bring_up_to_shop(int(order_id), enabled=bool(enabled), user_id=uid)
             order_no = str(bon.get("Order_Number") or f"#{order_id}")
             msg = (
-                f"⬆ تم إرسال إشعار فوري للمخزن السفلي لرفع البون {order_no} إلى المحل."
+                tr("desks.caisse.recent_bons.monter_enabled_msg", order_no=order_no)
                 if enabled
-                else f"تم إلغاء إشعار الرفع للمحل للبون {order_no}."
+                else tr("desks.caisse.recent_bons.monter_disabled_msg", order_no=order_no)
             )
-            QMessageBox.information(self, "إشعار المخزن (Monter au magasin)", msg)
+            QMessageBox.information(self, tr("desks.caisse.recent_bons.monter_title"), msg)
             self.refresh_bons()
         except Exception as exc:
-            QMessageBox.warning(self, "خطأ", str(exc))
+            QMessageBox.warning(self, tr("common.error"), str(exc))
 
 
     def _open_driver_cash_dialog(self) -> None:
@@ -202,10 +202,8 @@ class _HubActionsMixin:
             return
         reply = QMessageBox.question(
             self,
-            "🔒 إيقاف رابط QR",
-            f"هل أنت متأكد من إيقاف رابط QR للبون {ord_no}؟\n\n"
-            "لن يستطيع أي شخص يجد الورقة الضائعة استخدامها بعد الآن، "
-            "وسيتم تسجيل تنبيه للتحقق بالاتصال بالرقم الأصلي + CNI.",
+            tr("desks.caisse.recent_bons.qr_revoke_title"),
+            tr("desks.caisse.recent_bons.qr_revoke_confirm", order_no=ord_no),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -227,12 +225,12 @@ class _HubActionsMixin:
                     cur.close()
             QMessageBox.information(
                 self,
-                "تم الإيقاف",
-                f"🔒 تم إيقاف رابط QR للبون {ord_no} بنجاح.\nلا تسليم إلا بالاتصال بالرقم الأصلي + CNI.",
+                tr("desks.caisse.recent_bons.qr_revoke_done_title"),
+                tr("desks.caisse.recent_bons.qr_revoke_done_body", order_no=ord_no),
             )
             self.refresh()
         except Exception as exc:
-            QMessageBox.warning(self, tr("common.error"), f"تعذر إيقاف الرابط: {exc}")
+            QMessageBox.warning(self, tr("common.error"), tr("desks.caisse.recent_bons.qr_revoke_err", error=exc))
 
     def _mark_bon_client_called(self, b_norm: Dict[str, Any], is_urgent: bool = False) -> None:
         oid = int(b_norm.get("Order_ID") or 0)
@@ -275,7 +273,7 @@ class _HubActionsMixin:
                     pass
 
             dlg = QDialog(self)
-            dlg.setWindowTitle(f"تفعيل التوصيل — {ord_num}")
+            dlg.setWindowTitle(tr("desks.caisse.recent_bons.quick_deliv_title", order_no=ord_num))
             dlg.setMinimumWidth(560)
             dlg.setStyleSheet(
                 "QDialog { background:#FFFFFF; }"
@@ -288,7 +286,11 @@ class _HubActionsMixin:
             lay.setContentsMargins(20, 18, 20, 16)
             lay.setSpacing(12)
 
-            badge_txt = "🚨 مستعجل — Urgent" if is_urgent else "📞 اتصل الزبون — جاهز للخروج"
+            badge_txt = (
+                tr("desks.caisse.recent_bons.quick_deliv_badge_urgent")
+                if is_urgent
+                else tr("desks.caisse.recent_bons.quick_deliv_badge_called")
+            )
             if b_type_up == "BON_VERSEMENT":
                 badge_txt += "  (V → PL)"
             lbl_hdr = QLabel(f"{ord_num}  •  {badge_txt}")
@@ -310,8 +312,10 @@ class _HubActionsMixin:
             cc_lay = QHBoxLayout(client_card)
             cc_lay.setContentsMargins(14, 10, 14, 10)
             cc_lay.setSpacing(10)
-            lbl_cli = QLabel(f"الزبون : {client_name}")
-            lbl_cli_tel = QLabel(f"☎ {default_phone}" if default_phone else "☎ غير مسجل")
+            lbl_cli = QLabel(tr("desks.caisse.recent_bons.quick_deliv_client", client=client_name))
+            lbl_cli_tel = QLabel(
+                f"☎ {default_phone}" if default_phone else tr("desks.caisse.recent_bons.quick_deliv_no_phone")
+            )
             lbl_cli_tel.setStyleSheet(
                 "color:#0F766E; font-weight:800;" if default_phone else "color:#B45309; font-weight:700;"
             )
@@ -320,19 +324,19 @@ class _HubActionsMixin:
             lay.addWidget(client_card)
 
             # Phone field (ALWAYS editable & pre-filled with client's saved phone)
-            lbl_phone = QLabel("رقم الهاتف للتوصيل :")
+            lbl_phone = QLabel(tr("desks.caisse.recent_bons.quick_deliv_phone_lbl"))
             lbl_phone.setObjectName("QuickDelivLbl")
             lay.addWidget(lbl_phone)
             txt_phone = QLineEdit(default_phone)
-            txt_phone.setPlaceholderText("أدخل رقم الهاتف (05 / 06 / 07)...")
+            txt_phone.setPlaceholderText(tr("desks.caisse.recent_bons.quick_deliv_phone_ph"))
             txt_phone.setMinimumHeight(40)
             lay.addWidget(txt_phone)
 
             # Destination address toggle + full-width picker
             addr_hdr = QHBoxLayout()
-            lbl_addr = QLabel("جهة الإرسال / العنوان :")
+            lbl_addr = QLabel(tr("desks.caisse.recent_bons.quick_deliv_addr_lbl"))
             lbl_addr.setObjectName("QuickDelivLbl")
-            btn_change_dest = QPushButton("تغيير جهة الإرسال")
+            btn_change_dest = QPushButton(tr("desks.caisse.recent_bons.quick_deliv_change_dest"))
             btn_change_dest.setCheckable(True)
             btn_change_dest.setChecked(not bool(default_addr))
             btn_change_dest.setCursor(Qt.PointingHandCursor)
@@ -353,13 +357,13 @@ class _HubActionsMixin:
             lay.addWidget(addr_picker)
 
             # Clear 2-button toggle for Transport Payer (replaces cramped QComboBox)
-            lbl_payer = QLabel("مصاريف النقل (التوصيل) :")
+            lbl_payer = QLabel(tr("desks.caisse.recent_bons.quick_deliv_payer_lbl"))
             lbl_payer.setObjectName("QuickDelivLbl")
             lay.addWidget(lbl_payer)
             payer_row = QHBoxLayout()
             payer_row.setSpacing(10)
-            btn_pay_client = QPushButton("على الزبون (Client)")
-            btn_pay_magasin = QPushButton("على المحل (Magasin)")
+            btn_pay_client = QPushButton(tr("desks.caisse.recent_bons.quick_deliv_pay_client"))
+            btn_pay_magasin = QPushButton(tr("desks.caisse.recent_bons.quick_deliv_pay_magasin"))
             grp_payer = QButtonGroup(dlg)
             grp_payer.setExclusive(True)
             for b in (btn_pay_client, btn_pay_magasin):
@@ -386,14 +390,14 @@ class _HubActionsMixin:
             # Clear 2-button toggle for Exit Timing (ONLY for non-urgent; Urgent is always immediate)
             chosen_hour = [None]
             if not is_urgent:
-                lbl_hr = QLabel("وقت الخروج :")
+                lbl_hr = QLabel(tr("desks.caisse.recent_bons.quick_deliv_exit_time_lbl"))
                 lbl_hr.setObjectName("QuickDelivLbl")
                 lay.addWidget(lbl_hr)
                 hr_row = QHBoxLayout()
                 hr_row.setSpacing(10)
 
-                btn_exit_now = QPushButton("خروج الآن (فوري)")
-                btn_exit_sched = QPushButton("وقت خروج مبرمج")
+                btn_exit_now = QPushButton(tr("desks.caisse.recent_bons.quick_deliv_exit_now"))
+                btn_exit_sched = QPushButton(tr("desks.caisse.recent_bons.quick_deliv_exit_sched"))
                 grp_exit = QButtonGroup(dlg)
                 grp_exit.setExclusive(True)
                 for b in (btn_exit_now, btn_exit_sched):
@@ -412,15 +416,17 @@ class _HubActionsMixin:
 
                 def _select_exit_now() -> None:
                     chosen_hour[0] = None
-                    btn_exit_sched.setText("وقت خروج مبرمج")
+                    btn_exit_sched.setText(tr("desks.caisse.recent_bons.quick_deliv_exit_sched"))
 
                 def _pick_exit_hour() -> None:
                     cur_h = chosen_hour[0] if chosen_hour[0] is not None else max(7, min(21, _dt.now().hour))
                     h_dlg = DeliveryHourPickerDialog(selected_hour=cur_h, parent=dlg)
-                    h_dlg.setWindowTitle(f"وقت الخروج المبرمج — {ord_num}")
+                    h_dlg.setWindowTitle(tr("desks.caisse.recent_bons.quick_deliv_hour_title", order_no=ord_num))
                     if h_dlg.exec() == QDialog.Accepted:
                         chosen_hour[0] = int(h_dlg.selected_hour)
-                        btn_exit_sched.setText(f"مبرمج : {chosen_hour[0]:02d}:00")
+                        btn_exit_sched.setText(
+                            tr("desks.caisse.recent_bons.quick_deliv_exit_sched_val", time=f"{chosen_hour[0]:02d}:00")
+                        )
                         btn_exit_sched.setChecked(True)
                     elif chosen_hour[0] is None:
                         btn_exit_now.setChecked(True)
@@ -431,7 +437,7 @@ class _HubActionsMixin:
                 hr_row.addWidget(btn_exit_sched, 1)
                 lay.addLayout(hr_row)
             else:
-                lbl_urg_now = QLabel("⚡ وقت الخروج : فوري الآن (مستعجل — لا يمكن برمجة وقت لاحق)")
+                lbl_urg_now = QLabel(tr("desks.caisse.recent_bons.quick_deliv_urgent_now"))
                 lbl_urg_now.setAlignment(Qt.AlignCenter)
                 lbl_urg_now.setStyleSheet(
                     "background:#FEF2F2; color:#B91C1C; border:1px solid #FCA5A5; "
@@ -444,7 +450,9 @@ class _HubActionsMixin:
                 if editable and not addr_picker.text().strip():
                     addr_picker.cbo_commune.setFocus()
                 btn_change_dest.setText(
-                    "رجوع للعنوان الأصلي" if (editable and bool(default_addr)) else "تغيير جهة الإرسال"
+                    tr("desks.caisse.recent_bons.quick_deliv_restore_dest")
+                    if (editable and bool(default_addr))
+                    else tr("desks.caisse.recent_bons.quick_deliv_change_dest")
                 )
                 if not editable:
                     addr_picker.setText(default_addr)
@@ -453,8 +461,8 @@ class _HubActionsMixin:
             _sync_dest_enabled(not bool(default_addr))
 
             btn_box = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
-            btn_box.button(QDialogButtonBox.Save).setText("حفظ وإرسال للمخزن")
-            btn_box.button(QDialogButtonBox.Cancel).setText("إلغاء")
+            btn_box.button(QDialogButtonBox.Save).setText(tr("desks.caisse.recent_bons.quick_deliv_btn_save"))
+            btn_box.button(QDialogButtonBox.Cancel).setText(tr("common.cancel"))
             btn_box.button(QDialogButtonBox.Save).setFixedHeight(40)
             btn_box.button(QDialogButtonBox.Cancel).setFixedHeight(40)
             btn_box.button(QDialogButtonBox.Save).setStyleSheet(
@@ -487,7 +495,7 @@ class _HubActionsMixin:
 
             cur_h = max(7, min(21, _dt.now().hour))
             h_dlg = DeliveryHourPickerDialog(selected_hour=cur_h, parent=self)
-            h_dlg.setWindowTitle(f"وقت الخروج المبرمج — {ord_num}")
+            h_dlg.setWindowTitle(tr("desks.caisse.recent_bons.quick_deliv_hour_title", order_no=ord_num))
             if h_dlg.exec() == QDialog.Accepted:
                 scheduled_datetime = f"{_dt.now().strftime('%Y-%m-%d')} {int(h_dlg.selected_hour):02d}:00:00"
             else:

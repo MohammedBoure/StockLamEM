@@ -30,11 +30,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from i18n import get_translator, is_rtl, tr
 from ui.theme_tokens import (
     BRAND_TEAL_ALT, BRAND_TEAL_TINT, CLEAN_TABLE_QSS, FILTER_CHIP_QSS, PRIMARY_CTA_QSS,
     SLATE_OUTLINE_QSS, TEXT_MUTED, fit_dialog_to_screen,
 )
 from ui.formatting import format_money
+
+_UNASSIGNED_KEY = "__UNASSIGNED__"
 
 
 def _resolve_active_session_id(data_manager: Any) -> Optional[int]:
@@ -74,8 +77,6 @@ class DriverCashTrackingDialog(QDialog):
         self.settled_any = False
 
         self.setObjectName("DriverCashTrackingDialog")
-        self.setWindowTitle("💰 متابعة أموال السائقين — وصولات الدفع عند الاستلام (PL)")
-        self.setLayoutDirection(Qt.RightToLeft)
         self.resize(1220, 680)
         self.setMinimumSize(860, 500)
         self.setStyleSheet(
@@ -84,6 +85,8 @@ class DriverCashTrackingDialog(QDialog):
         )
 
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_data()
         fit_dialog_to_screen(self, center=True)
 
@@ -105,55 +108,53 @@ class DriverCashTrackingDialog(QDialog):
 
         title_v = QVBoxLayout()
         title_v.setSpacing(2)
-        lbl_t = QLabel("💰 متابعة أموال السائقين (PL / الدفع عند الاستلام)")
-        lbl_t.setStyleSheet(f"font-size:17px; font-weight:900; color:{BRAND_TEAL_ALT};")
-        lbl_s = QLabel("تُظهر هذه الشاشة كل بون PL مازال فيه مبلغ غير مسلّم للكاشير — اضغط «استلمت المبلغ» فور تسليم السائق.")
-        lbl_s.setStyleSheet(f"font-size:12px; color:{TEXT_MUTED};")
-        title_v.addWidget(lbl_t)
-        title_v.addWidget(lbl_s)
+        self._lbl_t = QLabel()
+        self._lbl_t.setStyleSheet(f"font-size:17px; font-weight:900; color:{BRAND_TEAL_ALT};")
+        self._lbl_s = QLabel()
+        self._lbl_s.setStyleSheet(f"font-size:12px; color:{TEXT_MUTED};")
+        title_v.addWidget(self._lbl_t)
+        title_v.addWidget(self._lbl_s)
         hl.addLayout(title_v, 1)
 
         self.cmb_method = QComboBox()
         self.cmb_method.setFixedHeight(34)
         self.cmb_method.addItems(["Cash", "BaridiMob", "CCP", "TPE"])
-        self.cmb_method.setToolTip("طريقة الاستلام عند تسوية المبلغ في الصندوق")
         self.cmb_method.setStyleSheet(
             "QComboBox { background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; "
             "padding:4px 10px; font-weight:700; font-size:12px; }"
         )
-        lbl_m = QLabel("طريقة الدفع:")
-        lbl_m.setStyleSheet("font-size:12px; font-weight:700; color:#334155;")
-        hl.addWidget(lbl_m)
+        self._lbl_m = QLabel()
+        self._lbl_m.setStyleSheet("font-size:12px; font-weight:700; color:#334155;")
+        hl.addWidget(self._lbl_m)
         hl.addWidget(self.cmb_method)
 
-        btn_pay_drv = QPushButton("💸 دفع أجرة السائق (Décharge)")
-        btn_pay_drv.setObjectName("BtnCaissePayDriverDecharge")
-        btn_pay_drv.setFixedHeight(34)
-        btn_pay_drv.setCursor(Qt.PointingHandCursor)
-        btn_pay_drv.setToolTip("حساب ودفع أجرة السائق أوتوماتيكياً من Décharge Transport & Livraison")
-        btn_pay_drv.setStyleSheet(
+        self._btn_pay_drv = QPushButton()
+        self._btn_pay_drv.setObjectName("BtnCaissePayDriverDecharge")
+        self._btn_pay_drv.setFixedHeight(34)
+        self._btn_pay_drv.setCursor(Qt.PointingHandCursor)
+        self._btn_pay_drv.setStyleSheet(
             "QPushButton#BtnCaissePayDriverDecharge { background:#FFFBEB; color:#B45309; "
             "border:1.5px solid #F59E0B; border-radius:8px; padding:0 14px; font-size:12px; font-weight:800; }"
             "QPushButton#BtnCaissePayDriverDecharge:hover { background:#FEF3C7; border-color:#D97706; }"
         )
-        btn_pay_drv.clicked.connect(self._pay_driver_decharge_auto)
-        hl.addWidget(btn_pay_drv)
+        self._btn_pay_drv.clicked.connect(self._pay_driver_decharge_auto)
+        hl.addWidget(self._btn_pay_drv)
 
-        btn_ref = QPushButton("🔄 تحديث")
-        btn_ref.setFixedHeight(34)
-        btn_ref.setCursor(Qt.PointingHandCursor)
-        btn_ref.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_ref.clicked.connect(self.refresh_data)
-        hl.addWidget(btn_ref)
+        self._btn_ref = QPushButton()
+        self._btn_ref.setFixedHeight(34)
+        self._btn_ref.setCursor(Qt.PointingHandCursor)
+        self._btn_ref.setStyleSheet(SLATE_OUTLINE_QSS)
+        self._btn_ref.clicked.connect(self.refresh_data)
+        hl.addWidget(self._btn_ref)
         root.addWidget(hdr)
 
         # KPI Strip
         kpi_row = QHBoxLayout()
         kpi_row.setSpacing(10)
-        self.kpi_total = self._make_kpi("إجمالي المبالغ المعلقة عند السائقين", "0 DA", "#DC2626", "#FEF2F2", "#FCA5A5")
-        self.kpi_dispatched = self._make_kpi("خرجت مع السائق (بانتظار التسليم)", "0 DA", "#B45309", "#FFFBEB", "#FCD34D")
-        self.kpi_bons = self._make_kpi("عدد الوصولات المعلقة", "0", BRAND_TEAL_ALT, BRAND_TEAL_TINT, "#99F6E4")
-        self.kpi_drivers = self._make_kpi("عدد السائقين المعنيين", "0", "#1D4ED8", "#EFF6FF", "#BFDBFE")
+        self.kpi_total = self._make_kpi("", "0 DA", "#DC2626", "#FEF2F2", "#FCA5A5")
+        self.kpi_dispatched = self._make_kpi("", "0 DA", "#B45309", "#FFFBEB", "#FCD34D")
+        self.kpi_bons = self._make_kpi("", "0", BRAND_TEAL_ALT, BRAND_TEAL_TINT, "#99F6E4")
+        self.kpi_drivers = self._make_kpi("", "0", "#1D4ED8", "#EFF6FF", "#BFDBFE")
         for card in (self.kpi_total, self.kpi_dispatched, self.kpi_bons, self.kpi_drivers):
             kpi_row.addWidget(card, 1)
         root.addLayout(kpi_row)
@@ -169,17 +170,6 @@ class DriverCashTrackingDialog(QDialog):
 
         # Table
         self.table = QTableWidget(0, 9)
-        self.table.setHorizontalHeaderLabels([
-            "رقم البون",
-            "السائق",
-            "الزبون والهاتف",
-            "العنوان",
-            "المجموع TTC",
-            "المدفوع مسبقاً",
-            "المبلغ عند السائق",
-            "الحالة",
-            "إجراء",
-        ])
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(48)
@@ -202,18 +192,52 @@ class DriverCashTrackingDialog(QDialog):
 
         # Footer
         foot = QHBoxLayout()
-        self.lbl_empty = QLabel("✅ ممتاز! لا توجد أي مبالغ معلقة عند السائقين حالياً.")
+        self.lbl_empty = QLabel()
         self.lbl_empty.setStyleSheet("font-size:13px; font-weight:800; color:#047857;")
         self.lbl_empty.setVisible(False)
         foot.addWidget(self.lbl_empty)
         foot.addStretch(1)
-        btn_close = QPushButton("إغلاق")
-        btn_close.setFixedHeight(34)
-        btn_close.setCursor(Qt.PointingHandCursor)
-        btn_close.setStyleSheet(SLATE_OUTLINE_QSS)
-        btn_close.clicked.connect(self.accept)
-        foot.addWidget(btn_close)
+        self._btn_close = QPushButton()
+        self._btn_close.setFixedHeight(34)
+        self._btn_close.setCursor(Qt.PointingHandCursor)
+        self._btn_close.setStyleSheet(SLATE_OUTLINE_QSS)
+        self._btn_close.clicked.connect(self.accept)
+        foot.addWidget(self._btn_close)
         root.addLayout(foot)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.driver_cash.title"))
+        self._lbl_t.setText(tr("desks.driver_cash.header_title"))
+        self._lbl_s.setText(tr("desks.driver_cash.header_subtitle"))
+        self.cmb_method.setToolTip(tr("desks.driver_cash.payment_method_tooltip"))
+        self._lbl_m.setText(tr("desks.driver_cash.payment_method_label"))
+        self._btn_pay_drv.setText(tr("desks.driver_cash.btn_pay_driver"))
+        self._btn_pay_drv.setToolTip(tr("desks.driver_cash.btn_pay_driver_tooltip"))
+        self._btn_ref.setText(tr("desks.driver_cash.btn_refresh"))
+        self._btn_close.setText(tr("desks.driver_cash.btn_close"))
+        self.lbl_empty.setText(tr("desks.driver_cash.empty_msg"))
+        for card, key in (
+            (self.kpi_total, "desks.driver_cash.kpi_total"),
+            (self.kpi_dispatched, "desks.driver_cash.kpi_dispatched"),
+            (self.kpi_bons, "desks.driver_cash.kpi_bons"),
+            (self.kpi_drivers, "desks.driver_cash.kpi_drivers"),
+        ):
+            lt = card.findChild(QLabel, "kpiTitle")
+            if lt:
+                lt.setText(tr(key))
+        self.table.setHorizontalHeaderLabels([
+            tr("desks.driver_cash.col_bon_num"), tr("desks.driver_cash.col_driver"),
+            tr("desks.driver_cash.col_client"), tr("desks.driver_cash.col_address"),
+            tr("desks.driver_cash.col_total_ttc"), tr("desks.driver_cash.col_paid"),
+            tr("desks.driver_cash.col_driver_amount"), tr("desks.driver_cash.col_status"),
+            tr("desks.driver_cash.col_action"),
+        ])
+        self._rebuild_driver_chips()
+        self._render_table()
+
+    def _drv_disp(self, key: str) -> str:
+        return tr("desks.driver_cash.unassigned") if key == _UNASSIGNED_KEY else key
 
     def _make_kpi(self, title: str, value: str, fg: str, bg: str, border: str) -> QFrame:
         f = QFrame()
@@ -225,6 +249,7 @@ class DriverCashTrackingDialog(QDialog):
         v.setContentsMargins(12, 9, 12, 9)
         v.setSpacing(2)
         lt = QLabel(title)
+        lt.setObjectName("kpiTitle")
         lt.setStyleSheet(f"font-size:11.5px; font-weight:700; color:{fg};")
         lv = QLabel(value)
         lv.setObjectName("kpiVal")
@@ -270,7 +295,7 @@ class DriverCashTrackingDialog(QDialog):
             item["_total"] = tot
             item["_paid"] = paid
             item["_remaining"] = rem
-            item["_driver_key"] = str(o.get("Transporter_Name") or "").strip() or "غير معيّن"
+            item["_driver_key"] = str(o.get("Transporter_Name") or "").strip() or _UNASSIGNED_KEY
             item["_is_dispatched"] = st in ("COMPLETED", "DISPATCHED_PENDING_COD", "PARTIALLY_DISPATCHED")
             rows.append(item)
 
@@ -282,7 +307,7 @@ class DriverCashTrackingDialog(QDialog):
     def _update_kpis(self) -> None:
         total_rem = sum(r["_remaining"] for r in self._rows)
         dispatched_rem = sum(r["_remaining"] for r in self._rows if r["_is_dispatched"])
-        drivers = {r["_driver_key"] for r in self._rows if r["_driver_key"] != "غير معيّن"}
+        drivers = {r["_driver_key"] for r in self._rows if r["_driver_key"] != _UNASSIGNED_KEY}
         self.kpi_total.findChild(QLabel, "kpiVal").setText(f"\u2066{format_money(total_rem)} DA\u2069")
         self.kpi_dispatched.findChild(QLabel, "kpiVal").setText(f"\u2066{format_money(dispatched_rem)} DA\u2069")
         self.kpi_bons.findChild(QLabel, "kpiVal").setText(str(len(self._rows)))
@@ -301,9 +326,9 @@ class DriverCashTrackingDialog(QDialog):
             dk = r["_driver_key"]
             totals_by_drv[dk] = totals_by_drv.get(dk, 0.0) + r["_remaining"]
 
-        chips = [("__ALL__", f"الكل ({len(self._rows)})")]
+        chips = [("__ALL__", tr("desks.driver_cash.filter_all", count=len(self._rows)))]
         for dk, amt in sorted(totals_by_drv.items(), key=lambda x: -x[1]):
-            chips.append((dk, f"🚚 {dk}: \u2066{format_money(amt)} DA\u2069"))
+            chips.append((dk, f"🚚 {self._drv_disp(dk)}: \u2066{format_money(amt)} DA\u2069"))
 
         valid_keys = {k for k, _ in chips}
         if self._selected_driver not in valid_keys:
@@ -342,9 +367,10 @@ class DriverCashTrackingDialog(QDialog):
             it_num.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
             self.table.setItem(row_idx, 0, it_num)
 
-            it_drv = QTableWidgetItem(r["_driver_key"])
+            drv_disp = self._drv_disp(r["_driver_key"])
+            it_drv = QTableWidgetItem(drv_disp)
             it_drv.setTextAlignment(Qt.AlignCenter)
-            it_drv.setForeground(QColor("#0F766E" if r["_driver_key"] != "غير معيّن" else "#94A3B8"))
+            it_drv.setForeground(QColor("#0F766E" if r["_driver_key"] != _UNASSIGNED_KEY else "#94A3B8"))
             self.table.setItem(row_idx, 1, it_drv)
 
             cli = str(r.get("Client_Name") or "").strip()
@@ -355,7 +381,7 @@ class DriverCashTrackingDialog(QDialog):
             addr_txt = str(r.get("Delivery_Address") or "—")
             it_addr = QTableWidgetItem(f"\u2066{addr_txt}\u2069" if addr_txt != "—" else "—")
             it_addr.setToolTip(addr_txt)
-            it_addr.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_addr.setTextAlignment((Qt.AlignRight if is_rtl() else Qt.AlignLeft) | Qt.AlignVCenter)
             self.table.setItem(row_idx, 3, it_addr)
 
             it_tot = QTableWidgetItem(f"\u2066{format_money(r['_total'])} DA\u2069")
@@ -375,13 +401,13 @@ class DriverCashTrackingDialog(QDialog):
 
             notes = str(r.get("Delivery_Notes") or "")
             if "[RETOUR_MAGASIN]" in notes:
-                st_txt, st_col = "↩ عاد للمحل", "#B45309"
+                st_txt, st_col = tr("desks.driver_cash.status_returned"), "#B45309"
             elif "[DÉLIVRÉ]" in notes:
-                st_txt, st_col = "✓ وصل (ينتظر المال)", "#DC2626"
+                st_txt, st_col = tr("desks.driver_cash.status_delivered_pending"), "#DC2626"
             elif r["_is_dispatched"]:
-                st_txt, st_col = "🚚 خرج مع السائق", "#1D4ED8"
+                st_txt, st_col = tr("desks.driver_cash.status_dispatched"), "#1D4ED8"
             else:
-                st_txt, st_col = "⏳ لم يخرج بعد", "#64748B"
+                st_txt, st_col = tr("desks.driver_cash.status_not_dispatched"), "#64748B"
             it_st = QTableWidgetItem(st_txt)
             it_st.setTextAlignment(Qt.AlignCenter)
             it_st.setForeground(QColor(st_col))
@@ -392,7 +418,7 @@ class DriverCashTrackingDialog(QDialog):
             wl = QHBoxLayout(wrap)
             wl.setContentsMargins(6, 4, 6, 4)
             wl.setAlignment(Qt.AlignCenter)
-            btn_settle = QPushButton("✓ استلمت المبلغ")
+            btn_settle = QPushButton(tr("desks.driver_cash.btn_received"))
             btn_settle.setFixedHeight(32)
             btn_settle.setCursor(Qt.PointingHandCursor)
             inv_id = r.get("Invoice_ID")
@@ -401,7 +427,7 @@ class DriverCashTrackingDialog(QDialog):
                 btn_settle.clicked.connect(lambda _=False, row=r: self._settle_row(row))
             else:
                 btn_settle.setEnabled(False)
-                btn_settle.setToolTip("لا يمكن تسوية المال قبل خروج البون من Sortie Magasin.")
+                btn_settle.setToolTip(tr("desks.driver_cash.btn_received_disabled_tip"))
                 btn_settle.setStyleSheet(SLATE_OUTLINE_QSS)
             wl.addWidget(btn_settle)
             self.table.setCellWidget(row_idx, 8, wrap)
@@ -414,13 +440,13 @@ class DriverCashTrackingDialog(QDialog):
         from ui.widgets.appliance_desks.taher_route_optimizer import build_harbin_routes
 
         if not self.data_manager or not hasattr(self.data_manager, "bonds") or not hasattr(self.data_manager, "decharges"):
-            QMessageBox.warning(self, "تنبيه", "نظام الوصولات أو Décharges غير متاح حالياً.")
+            QMessageBox.warning(self, tr("common.warning"), tr("desks.driver_cash.warn_system_unavailable"))
             return
 
         try:
             all_orders = self.data_manager.bonds.get_dispatch_order_queue(include_completed=True) or []
         except Exception as exc:
-            QMessageBox.warning(self, "خطأ", str(exc))
+            QMessageBox.warning(self, tr("common.error"), str(exc))
             return
 
         # 1) Regular unpaid deliveries assigned to a driver
@@ -455,20 +481,14 @@ class DriverCashTrackingDialog(QDialog):
         all_drivers = sorted(set(unpaid_by_driver.keys()) | set(attempts_by_driver.keys()))
         if not all_drivers:
             QMessageBox.information(
-                self,
-                "لا توجد مستحقات غير مدفوعة",
-                "✅ كل السائقين الذين لديهم طلبيات معيّنة قد تم دفعهم مسبقاً أو لا توجد طلبيات معيّنة حالياً.",
+                self, tr("desks.driver_cash.info_no_unpaid_title"), tr("desks.driver_cash.info_no_unpaid_body"),
             )
             return
 
         default_idx = all_drivers.index(self._selected_driver) if self._selected_driver in all_drivers else 0
         drv_name, ok = QInputDialog.getItem(
-            self,
-            "💸 دفع أجرة السائق (Décharge Transport)",
-            "اختر السائق الذي تريد حساب ودفع مستحقاته تلقائياً:",
-            all_drivers,
-            default_idx,
-            False,
+            self, tr("desks.driver_cash.pick_driver_title"), tr("desks.driver_cash.pick_driver_prompt"),
+            all_drivers, default_idx, False,
         )
         if not ok or not drv_name:
             return
@@ -498,7 +518,7 @@ class DriverCashTrackingDialog(QDialog):
 
         attempt_total = sum(int(a["amount"]) for a in drv_attempts)
         if drv_attempts:
-            formulas_list.append(f"محاولات فاشلة (عاد للمحل): {len(drv_attempts)} × 200 = {attempt_total} DA")
+            formulas_list.append(tr("desks.driver_cash.failed_attempts_formula", count=len(drv_attempts), total=attempt_total))
 
         auto_total = route_total + attempt_total
         if auto_total <= 0:
@@ -523,30 +543,35 @@ class DriverCashTrackingDialog(QDialog):
                 caisse_transport_cnt += 1
         est_net = caisse_transport_total - auto_total
         if caisse_transport_cnt > 0:
-            net_lbl = f"+{format_money(est_net)} DA ✅ ربح للمحل" if est_net >= 0 else f"{format_money(est_net)} DA ⚠ دعم من المحل"
-            caisse_line = (
-                f"• النقل المحصّل في لا كيس ({caisse_transport_cnt} بون): {format_money(caisse_transport_total)} DA\n"
-                f"• صافي فرق النقل المتوقع: {net_lbl}\n"
+            net_lbl = (
+                tr("desks.driver_cash.net_profit_label", amount=format_money(est_net))
+                if est_net >= 0
+                else tr("desks.driver_cash.net_support_label", amount=format_money(est_net))
+            )
+            caisse_line = tr(
+                "desks.driver_cash.caisse_transport_line",
+                count=caisse_transport_cnt, total=format_money(caisse_transport_total), net_lbl=net_lbl,
             )
         else:
-            caisse_line = "• النقل المحصّل في لا كيس: غير مسجّل بعد على هذه الوصولات\n"
+            caisse_line = tr("desks.driver_cash.caisse_transport_none")
 
         # Clean payout confirmation dialog with optional Admin-approved adjustment (+/-)
-        from PySide6.QtWidgets import QButtonGroup, QComboBox as _QCombo, QLineEdit as _QLine, QSpinBox as _QSpin
+        from PySide6.QtWidgets import QComboBox as _QCombo, QLineEdit as _QLine, QSpinBox as _QSpin
 
         adj_dlg = QDialog(self)
-        adj_dlg.setWindowTitle(f"تأكيد ودفع أجرة السائق — {drv_name}")
-        adj_dlg.setLayoutDirection(Qt.RightToLeft)
+        adj_dlg.setWindowTitle(tr("desks.driver_cash.adj_dialog_title", driver=drv_name))
+        adj_dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         adj_dlg.setMinimumWidth(470)
         adj_lay = QVBoxLayout(adj_dlg)
         adj_lay.setContentsMargins(16, 14, 16, 14)
         adj_lay.setSpacing(10)
 
         summary_lbl = QLabel(
-            f"<b>السائق:</b> {drv_name}<br/>"
-            f"<b>الوصولات ({len(ord_nums)}):</b> {ref_str}<br/>"
-            f"<b>الحساب الآلي:</b> {formulas}<br/>"
-            + caisse_line.replace("\n", "<br/>")
+            tr(
+                "desks.driver_cash.adj_summary_html",
+                driver=drv_name, count=len(ord_nums), refs=ref_str,
+                formulas=formulas, caisse_line=caisse_line.replace("\n", "<br/>"),
+            )
         )
         summary_lbl.setWordWrap(True)
         summary_lbl.setStyleSheet(
@@ -554,7 +579,7 @@ class DriverCashTrackingDialog(QDialog):
         )
         adj_lay.addWidget(summary_lbl)
 
-        adj_hdr = QLabel("🔐 تعديل يدوي على الأجرة (يتطلب موافقة الأدمن إذا تغيّر المبلغ):")
+        adj_hdr = QLabel(tr("desks.driver_cash.adj_header"))
         adj_hdr.setStyleSheet("font-size:12px; font-weight:800; color:#0F766E;")
         adj_lay.addWidget(adj_hdr)
 
@@ -568,7 +593,7 @@ class DriverCashTrackingDialog(QDialog):
         spn_adj.setFixedHeight(32)
 
         for delta in (-300, -200, 0, 200, 300, 500):
-            lbl_p = "0 (متفق)" if delta == 0 else (f"+{delta}" if delta > 0 else f"{delta}")
+            lbl_p = tr("desks.driver_cash.adj_pill_zero") if delta == 0 else (f"+{delta}" if delta > 0 else f"{delta}")
             pb = QPushButton(lbl_p)
             pb.setFixedHeight(30)
             pb.setCursor(Qt.PointingHandCursor)
@@ -584,7 +609,7 @@ class DriverCashTrackingDialog(QDialog):
         adj_lay.addLayout(pill_row)
 
         adj_ctrl = QHBoxLayout()
-        adj_ctrl.addWidget(QLabel("قيمة التعديل:"))
+        adj_ctrl.addWidget(QLabel(tr("desks.driver_cash.adj_value_label")))
         adj_ctrl.addWidget(spn_adj, 1)
         adj_lay.addLayout(adj_ctrl)
 
@@ -593,26 +618,27 @@ class DriverCashTrackingDialog(QDialog):
         rw_lay.setContentsMargins(0, 0, 0, 0)
         rw_lay.setSpacing(4)
         cmb_reason = _QCombo()
-        cmb_reason.addItems([
-            "طريق واعرة / حفر",
-            "انتظار طويل عند الزبون",
-            "مسافة إضافية / تحويل عنوان",
-            "تأخير / خصم مخالفة",
-            "سبب آخر…",
-        ])
+        for r_key, r_data in (
+            ("desks.driver_cash.reason_rough_road", "rough"),
+            ("desks.driver_cash.reason_long_wait", "wait"),
+            ("desks.driver_cash.reason_extra_dist", "dist"),
+            ("desks.driver_cash.reason_delay_penalty", "penalty"),
+            ("desks.driver_cash.reason_other", "other"),
+        ):
+            cmb_reason.addItem(tr(r_key), r_data)
         cmb_reason.setFixedHeight(30)
         txt_custom_reason = _QLine()
-        txt_custom_reason.setPlaceholderText("اكتب سبب التعديل بالتفصيل (إجباري)…")
+        txt_custom_reason.setPlaceholderText(tr("desks.driver_cash.reason_custom_placeholder"))
         txt_custom_reason.setFixedHeight(30)
         txt_custom_reason.setVisible(False)
-        cmb_reason.currentTextChanged.connect(lambda t: txt_custom_reason.setVisible(t == "سبب آخر…"))
-        rw_lay.addWidget(QLabel("سبب التعديل (إجباري للتعديل):"))
+        cmb_reason.currentIndexChanged.connect(lambda _i: txt_custom_reason.setVisible(cmb_reason.currentData() == "other"))
+        rw_lay.addWidget(QLabel(tr("desks.driver_cash.reason_label")))
         rw_lay.addWidget(cmb_reason)
         rw_lay.addWidget(txt_custom_reason)
         reason_wrap.setVisible(False)
         adj_lay.addWidget(reason_wrap)
 
-        lbl_final_pay = QLabel(f"الإجمالي النهائي للدفع: \u2066{format_money(auto_total)} DA\u2069")
+        lbl_final_pay = QLabel(tr("desks.driver_cash.final_total_label", amount=format_money(auto_total)))
         lbl_final_pay.setStyleSheet(
             "background:#F0FDFA; color:#0F766E; border:1.5px solid #99F6E4; "
             "border-radius:8px; padding:8px; font-size:14px; font-weight:900; qproperty-alignment:AlignCenter;"
@@ -623,16 +649,14 @@ class DriverCashTrackingDialog(QDialog):
             new_tot = max(0, auto_total + int(v))
             reason_wrap.setVisible(int(v) != 0)
             if int(v) == 0:
-                lbl_final_pay.setText(f"الإجمالي النهائي للدفع: \u2066{format_money(new_tot)} DA\u2069")
+                lbl_final_pay.setText(tr("desks.driver_cash.final_total_label", amount=format_money(new_tot)))
                 lbl_final_pay.setStyleSheet(
                     "background:#F0FDFA; color:#0F766E; border:1.5px solid #99F6E4; "
                     "border-radius:8px; padding:8px; font-size:14px; font-weight:900; qproperty-alignment:AlignCenter;"
                 )
             else:
                 sgn = f"+{v}" if v > 0 else f"{v}"
-                lbl_final_pay.setText(
-                    f"الإجمالي بعد التعديل ({sgn} DA): \u2066{format_money(new_tot)} DA\u2069 — 🔒 يتطلب الأدمن"
-                )
+                lbl_final_pay.setText(tr("desks.driver_cash.final_total_adj_label", sign=sgn, amount=format_money(new_tot)))
                 lbl_final_pay.setStyleSheet(
                     "background:#FFFBEB; color:#92400E; border:1.5px solid #FCD34D; "
                     "border-radius:8px; padding:8px; font-size:13px; font-weight:900; qproperty-alignment:AlignCenter;"
@@ -642,10 +666,10 @@ class DriverCashTrackingDialog(QDialog):
 
         btns_row = QHBoxLayout()
         btns_row.addStretch()
-        b_cancel = QPushButton("إلغاء")
+        b_cancel = QPushButton(tr("common.cancel"))
         b_cancel.setFixedHeight(34)
         b_cancel.clicked.connect(adj_dlg.reject)
-        b_ok = QPushButton("💸 تأكيد الدفع")
+        b_ok = QPushButton(tr("desks.driver_cash.btn_confirm_pay"))
         b_ok.setFixedHeight(34)
         b_ok.setStyleSheet(
             "QPushButton { background:#0F766E; color:#FFFFFF; border:none; border-radius:8px; "
@@ -667,29 +691,38 @@ class DriverCashTrackingDialog(QDialog):
         adj_note = ""
         approved_by = None
         if adj_delta != 0:
-            picked_r = cmb_reason.currentText().strip()
-            if picked_r == "سبب آخر…":
+            if cmb_reason.currentData() == "other":
                 picked_r = txt_custom_reason.text().strip()
                 if not picked_r:
-                    QMessageBox.warning(self, "السبب إجباري", "يرجى كتابة سبب تعديل أجرة السائق.")
+                    QMessageBox.warning(
+                        self, tr("desks.driver_cash.warn_reason_required_title"),
+                        tr("desks.driver_cash.warn_reason_required_body"),
+                    )
                     return
+            else:
+                picked_r = cmb_reason.currentText().strip()
             from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
             auth_dlg = AdminAuthModal(
-                client_name=f"السائق: {drv_name} ({picked_r})",
+                client_name=tr("desks.driver_cash.auth_client_label", driver=drv_name, reason=picked_r),
                 requested_amount=float(final_amount),
                 data_manager=self.data_manager,
                 parent=self,
-                window_title="موافقة الأدمن — تعديل أجرة السائق",
-                header_title=f"تعديل أجرة الجولة ({adj_delta:+d} DA) يتطلب موافقة الأدمن",
-                amount_label="المبلغ النهائي للدفع",
-                confirm_text="مصادقة وتأكيد",
+                window_title=tr("desks.driver_cash.auth_window_title"),
+                header_title=tr("desks.driver_cash.auth_header_title", delta=f"{adj_delta:+d}"),
+                amount_label=tr("desks.driver_cash.auth_amount_label"),
+                confirm_text=tr("desks.driver_cash.auth_confirm_text"),
                 show_credit_limit=False,
             )
             if auth_dlg.exec() != QDialog.Accepted:
-                QMessageBox.information(self, "تم الإلغاء", "لم تتم المصادقة من الأدمن — لم يُسجّل أي دفع.")
+                QMessageBox.information(
+                    self, tr("desks.driver_cash.info_cancelled_title"), tr("desks.driver_cash.info_cancelled_body"),
+                )
                 return
             approved_by = int(getattr(auth_dlg, "admin_user_id", 1) or 1)
-            adj_note = f" | الأساسي: {auto_total} DA | تعديل (موافقة أدمن #{approved_by}): {adj_delta:+d} DA ({picked_r})"
+            adj_note = tr(
+                "desks.driver_cash.decharge_adj_note",
+                base=auto_total, admin_id=approved_by, delta=f"{adj_delta:+d}", reason=picked_r,
+            )
 
         try:
             method = self.cmb_method.currentText() or "Cash"
@@ -700,14 +733,17 @@ class DriverCashTrackingDialog(QDialog):
             )
             type_id = int(transport_type["Type_ID"]) if transport_type else 4
             uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
-            reason = f"أجرة توصيل السائق {drv_name} ({len(ord_nums)} بون)"
+            reason = tr("desks.driver_cash.decharge_reason", driver=drv_name, count=len(ord_nums))
             final_net = caisse_transport_total - int(final_amount)
             net_note = (
-                f" | محصّل لا كيس: {caisse_transport_total} DA | الصافي: {final_net:+d} DA"
+                tr("desks.driver_cash.decharge_net_note", collected=caisse_transport_total, net=f"{final_net:+d}")
                 if caisse_transport_cnt > 0
                 else ""
             )
-            notes = f"{formulas} | الوصولات: {ref_str}{net_note}{adj_note}".strip(" |")
+            notes = tr(
+                "desks.driver_cash.decharge_notes",
+                formulas=formulas, refs=ref_str, net_note=net_note, adj_note=adj_note,
+            ).strip(" |")
 
             res = self.data_manager.decharges.create_decharge(
                 type_id=type_id,
@@ -755,39 +791,32 @@ class DriverCashTrackingDialog(QDialog):
 
             self.settled_any = True
             dech_no = str((res or {}).get("decharge_number") or (res or {}).get("Decharge_ID") or "")
+            dech_part = f" ({dech_no})" if dech_no else ""
             QMessageBox.information(
-                self,
-                "تم الدفع بنجاح",
-                f"✅ تم دفع {format_money(final_amount)} DA للسائق {drv_name} ({method})\n"
-                f"وتسجيلها تلقائياً في Décharge → Transport & Livraison"
-                + (f" ({dech_no})" if dech_no else "") + ".",
+                self, tr("desks.driver_cash.pay_success_title"),
+                tr("desks.driver_cash.pay_success_body",
+                   amount=format_money(final_amount), driver=drv_name, method=method, dech_part=dech_part),
             )
             self.refresh_data()
         except Exception as exc:
-            QMessageBox.warning(self, "تعذّر تسجيل الدفع", str(exc))
+            QMessageBox.warning(self, tr("desks.driver_cash.pay_error_title"), str(exc))
 
     def _settle_row(self, row: Dict[str, Any]) -> None:
         ord_no = str(row.get("Order_Number") or "")
         rem = float(row["_remaining"])
-        drv = str(row["_driver_key"])
+        drv = self._drv_disp(str(row["_driver_key"]))
         inv_id = int(row.get("Invoice_ID") or 0)
         method = self.cmb_method.currentText() or "Cash"
 
         if not inv_id:
-            QMessageBox.warning(self, "تنبيه", "هذا البون لا يحتوي على فاتورة خروج بعد.")
+            QMessageBox.warning(self, tr("common.warning"), tr("desks.driver_cash.warn_no_invoice"))
             return
 
         ans = QMessageBox.question(
-            self,
-            "تأكيد استلام المبلغ من السائق",
-            f"هل استلمت فعلاً مبلغ:\n\n"
-            f"• المبلغ: {format_money(rem)} DA\n"
-            f"• البون: {ord_no}\n"
-            f"• السائق: {drv}\n"
-            f"• طريقة الدفع: {method}\n\n"
-            "سيتم تسجيل المبلغ مباشرةً في الصندوق (La Caisse).",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.Yes,
+            self, tr("desks.driver_cash.confirm_settle_title"),
+            tr("desks.driver_cash.confirm_settle_body",
+               amount=format_money(rem), bon=ord_no, driver=drv, method=method),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes,
         )
         if ans != QMessageBox.Yes:
             return
@@ -807,7 +836,7 @@ class DriverCashTrackingDialog(QDialog):
             oid = int(row.get("Order_ID") or 0)
             stamp_iso = _dt.now().strftime("%Y-%m-%d %H:%M:%S")
             stamp_lbl = _dt.now().strftime("%d/%m %H:%M")
-            auto_note = f"[{stamp_lbl}] [DÉLIVRÉ] تلقائياً عند استلام مبلغ PL من السائق ({drv})"
+            auto_note = f"[{stamp_lbl}] [DÉLIVRÉ] {tr('desks.driver_cash.auto_delivered_note', driver=drv)}"
             if oid:
                 delivered_ok = False
                 if hasattr(self.data_manager.bonds, "mark_delivery_delivered"):
@@ -852,11 +881,9 @@ class DriverCashTrackingDialog(QDialog):
                         pass
             self.settled_any = True
             QMessageBox.information(
-                self,
-                "تمت التسوية والتسليم بنجاح",
-                f"✅ تم تسجيل {format_money(rem)} DA للبون {ord_no} في الصندوق ({method}).\n"
-                "✓ كما تم تحديث حالة البون في Sortie Magasin تلقائياً إلى: وصل للزبون.",
+                self, tr("desks.driver_cash.settle_success_title"),
+                tr("desks.driver_cash.settle_success_body", amount=format_money(rem), bon=ord_no, method=method),
             )
             self.refresh_data()
         except Exception as exc:
-            QMessageBox.warning(self, "تعذّرت التسوية", str(exc))
+            QMessageBox.warning(self, tr("desks.driver_cash.settle_error_title"), str(exc))

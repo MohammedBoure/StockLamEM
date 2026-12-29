@@ -28,19 +28,18 @@ class SuppliersTab(QWidget):
         # --- Barre d'outils (Toolbar) ---
         control_layout = QHBoxLayout()
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Rechercher un fournisseur (Nom, Email, Ville)...")
         self.search_input.setMinimumHeight(35)
         self.search_input.textChanged.connect(self.load_suppliers_data)
 
         from ui.theme_tokens import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, DANGER_OUTLINE_QSS, CLEAN_TABLE_QSS
         from ui.icons import apply_button_icon
-        self.add_button = QPushButton("Ajouter Fournisseur")
+        self.add_button = QPushButton()
         apply_button_icon(self.add_button, "plus_white", 15)
         self.add_button.setMinimumHeight(35)
         self.add_button.setStyleSheet(PRIMARY_CTA_QSS)
         self.add_button.clicked.connect(self.open_add_dialog)
         
-        self.refresh_button = QPushButton("Actualiser")
+        self.refresh_button = QPushButton()
         apply_button_icon(self.refresh_button, "refresh", 15)
         self.refresh_button.setMinimumHeight(35)
         self.refresh_button.setStyleSheet(SLATE_OUTLINE_QSS)
@@ -54,9 +53,7 @@ class SuppliersTab(QWidget):
         # --- Tableau (Table) ---
         self.suppliers_table = QTableWidget()
         self.suppliers_table.setStyleSheet(CLEAN_TABLE_QSS)
-        columns = ["ID", "Nom du Fournisseur", "Contact", "Téléphone", "Email", "Ville"]
-        self.suppliers_table.setColumnCount(len(columns))
-        self.suppliers_table.setHorizontalHeaderLabels(columns)
+        self.suppliers_table.setColumnCount(6)
 
         # 1. تفعيل الترتيب عند الضغط على العناوين
         self.suppliers_table.setSortingEnabled(True)
@@ -78,13 +75,13 @@ class SuppliersTab(QWidget):
 
         # --- Actions Inferieures ---
         actions_layout = QHBoxLayout()
-        self.edit_button = QPushButton("Modifier le Fournisseur")
+        self.edit_button = QPushButton()
         apply_button_icon(self.edit_button, "edit", 15)
         self.edit_button.setMinimumHeight(34)
         self.edit_button.setStyleSheet(SLATE_OUTLINE_QSS)
         self.edit_button.clicked.connect(self.open_edit_dialog)
         
-        self.delete_button = QPushButton("Supprimer")
+        self.delete_button = QPushButton()
         apply_button_icon(self.delete_button, "trash", 15)
         self.delete_button.setMinimumHeight(34)
         self.delete_button.setStyleSheet(DANGER_OUTLINE_QSS)
@@ -229,16 +226,16 @@ class SuppliersTab(QWidget):
             blockers = self.supplier_manager.get_supplier_deletion_blockers(supplier_id)
             reasons = []
             if blockers.get("purchase_orders", 0) > 0:
-                reasons.append(f"• لديه طلبات شراء غير ملغاة: {blockers['purchase_orders']}")
+                reasons.append(tr("master_data.suppliers.blocker_pos", count=blockers['purchase_orders']))
             if blockers.get("payments", 0) > 0:
-                reasons.append(f"• لديه دفعات مسجلة: {blockers['payments']}")
+                reasons.append(tr("master_data.suppliers.blocker_payments", count=blockers['payments']))
             if blockers.get("credit_notes", 0) > 0:
-                reasons.append(f"• لديه إشعارات دائنة (Avoirs): {blockers['credit_notes']}")
+                reasons.append(tr("master_data.suppliers.blocker_credit_notes", count=blockers['credit_notes']))
             if reasons:
                 QMessageBox.warning(
                     self,
-                    "ممنوع حذف المورد",
-                    f"لا يمكن حذف المورد «{supplier_name}» أبداً للأسباب التالية:\n\n" + "\n".join(reasons),
+                    tr("master_data.suppliers.delete_blocked_title"),
+                    tr("master_data.suppliers.delete_blocked_msg", name=supplier_name, reasons="\n".join(reasons)),
                 )
                 return
 
@@ -253,10 +250,10 @@ class SuppliersTab(QWidget):
             credit_limit=0.0,
             prior_debt=0.0,
             parent=self,
-            window_title="موافقة الأدمن — حذف مورد",
-            header_title="مطلوب موافقة الأدمن لحذف المورد (أرشفة فقط)",
-            amount_label="الرصيد / الدين :",
-            confirm_text="تأكيد الحذف",
+            window_title=tr("master_data.suppliers.admin_del_title"),
+            header_title=tr("master_data.suppliers.admin_del_header"),
+            amount_label=tr("master_data.suppliers.admin_del_amount"),
+            confirm_text=tr("master_data.suppliers.admin_del_confirm"),
             show_credit_limit=False,
         )
         if modal.exec() != QDialog.Accepted:

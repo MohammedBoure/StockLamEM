@@ -103,12 +103,12 @@ class AdminAuthModal(QDialog):
         self.lbl_info_limit_val = QLabel()
         info_form.addRow(self.lbl_info_limit_cap, self.lbl_info_limit_val)
         # Hide financial rows (0.00 DA / credit limit) for non-financial Admin prompts (e.g. sound / PC config)
-        if self._amount_label_override == "العملية" and float(amount or 0.0) == 0.0:
+        if not self._show_credit_limit and float(amount or 0.0) == 0.0:
             self.lbl_info_credit_cap.setVisible(False)
             self.lbl_info_credit_val.setVisible(False)
             self.lbl_info_limit_cap.setVisible(False)
             self.lbl_info_limit_val.setVisible(False)
-            self.lbl_info_client_cap.setText("العملية :")
+            self.lbl_info_client_cap.setText(tr("desks.caisse.admin_auth.lbl_operation"))
         layout.addWidget(info_card)
 
         self.lbl_admin_user = QLabel()
@@ -156,8 +156,12 @@ class AdminAuthModal(QDialog):
         self.lbl_warn.setText(
             self._header_title_override or tr("desks.caisse.admin_auth.header_title")
         )
-        is_non_financial = self._amount_label_override == "العملية" and float(self._requested_amount or 0.0) == 0.0
-        self.lbl_info_client_cap.setText("العملية :" if is_non_financial or "إغلاق" in str(self._client_name) else tr("desks.caisse.admin_auth.lbl_client"))
+        is_non_financial = (not self._show_credit_limit) and float(self._requested_amount or 0.0) == 0.0
+        self.lbl_info_client_cap.setText(
+            tr("desks.caisse.admin_auth.lbl_operation")
+            if is_non_financial or "إغلاق" in str(self._client_name)
+            else tr("desks.caisse.admin_auth.lbl_client")
+        )
         self.lbl_info_client_val.setText(f"<b style='font-size:13.5px; color:#0F172A;'>{self._client_name}</b>")
         self.lbl_info_credit_cap.setVisible(not is_non_financial)
         self.lbl_info_credit_val.setVisible(not is_non_financial)

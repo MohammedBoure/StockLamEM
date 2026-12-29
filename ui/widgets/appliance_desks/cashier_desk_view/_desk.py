@@ -190,20 +190,32 @@ class CashierDeskWidget(
         self.btn_val_livraison.setToolTip(tr("desks.caisse.desk.btn_val_livraison_tooltip"))
         self.btn_val_livraison_cod_later.setText(tr("desks.caisse.desk.btn_val_livraison_cod_later"))
         if hasattr(self, "chk_caisse_urgent"):
-            is_ar = is_rtl()
-            self.chk_caisse_urgent.setText(
-                "مستعجل — أولوية الإخراج" if is_ar else "Urgent — Priorité Sortie"
-            )
-            self.chk_caisse_urgent.setToolTip(
-                "يظهر في أعلى قائمة إخراج المخزن" if is_ar else "Apparaît en tête de Sortie Magasin"
-            )
+            self.chk_caisse_urgent.setText(tr("desks.caisse.desk.chk_urgent"))
+            self.chk_caisse_urgent.setToolTip(tr("desks.caisse.desk.chk_urgent_tip"))
         if hasattr(self, "chk_bring_up"):
             self.chk_bring_up.setText(
-                f"{tr('desks.caisse.desk.chk_bring_up')}  •  تجهيز سريع (إشعار فوري)"
-                if is_rtl()
-                else f"{tr('desks.caisse.desk.chk_bring_up')}  •  Préparation rapide"
+                f"{tr('desks.caisse.desk.chk_bring_up')}  •  {tr('desks.caisse.desk.chk_bring_up_fast_tag')}"
             )
             self.chk_bring_up.setToolTip(tr("desks.caisse.desk.chk_bring_up_tip"))
+        if hasattr(self, "btn_route_planner_caisse"):
+            self.btn_route_planner_caisse.setText(tr("desks.caisse.desk.btn_route_planner"))
+        if hasattr(self, "btn_warehouse_tasks_caisse"):
+            self.btn_warehouse_tasks_caisse.setText(tr("desks.caisse.desk.btn_warehouse_tasks"))
+        if hasattr(self, "btn_wh_slip_caisse"):
+            self.btn_wh_slip_caisse.setToolTip(tr("desks.caisse.desk.btn_wh_slip_tip"))
+            if hasattr(self, "_refresh_wh_slip_badge"):
+                self._refresh_wh_slip_badge(force=True)
+        if hasattr(self, "btn_admin_drivers_map_caisse"):
+            self.btn_admin_drivers_map_caisse.setText(tr("desks.caisse.desk.btn_drivers_map"))
+        if hasattr(self, "btn_split_payment"):
+            self.btn_split_payment.setText(tr("desks.caisse.desk.btn_split_payment"))
+            self.btn_split_payment.setToolTip(tr("desks.caisse.desk.btn_split_payment_tip"))
+        if hasattr(self, "lbl_tf_t"):
+            self.lbl_tf_t.setText(tr("desks.caisse.desk.lbl_transport_fee"))
+        if hasattr(self, "_transport_fee_btns") and 0 in self._transport_fee_btns:
+            self._transport_fee_btns[0].setText(tr("desks.caisse.desk.transport_free"))
+        if hasattr(self, "_tf_btn_custom"):
+            self._tf_btn_custom.setText(tr("desks.caisse.desk.transport_custom"))
         self.btn_val_livraison_cod_later.setToolTip(tr("desks.caisse.desk.btn_val_livraison_cod_later_tooltip"))
 
         if hasattr(self, "lbl_bon_mode"):

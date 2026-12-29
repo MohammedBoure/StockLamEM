@@ -118,7 +118,7 @@ class _DeskRightUiMixin:
         self.lbl_selected_info.setStyleSheet(f"font-size: 14.5px; color: {TEXT_BODY}; line-height: 1.4;")
         sel_layout.addWidget(self.lbl_selected_info)
 
-        self.chk_caisse_urgent = QCheckBox("Urgent — Priorité Sortie Magasin")
+        self.chk_caisse_urgent = QCheckBox()
         self.chk_caisse_urgent.setObjectName("ChkCaisseUrgent")
         self.chk_caisse_urgent.setCursor(Qt.PointingHandCursor)
         self.chk_caisse_urgent.setVisible(False)
@@ -337,7 +337,7 @@ class _DeskRightUiMixin:
         )
         reste_col.addWidget(self.lbl_reste_cap)
 
-        self.lbl_rem_due = QLabel("Reste : 0,00 DA")
+        self.lbl_rem_due = QLabel("0,00 DA")
         self.lbl_rem_due.setObjectName("LblCaisseResteDue")
         self.lbl_rem_due.setWordWrap(True)
         self.lbl_rem_due.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -459,16 +459,9 @@ class _DeskRightUiMixin:
         self.btn_exact_cash.clicked.connect(self._fill_exact_amount)
         cash_input_row.addWidget(self.btn_exact_cash)
 
-        self.btn_split_payment = QPushButton(
-            "⚖️ مختلط\nCash+TPE" if is_rtl() else "⚖️ Mixte\nCash+TPE"
-        )
+        self.btn_split_payment = QPushButton()
         self.btn_split_payment.setCursor(Qt.PointingHandCursor)
         self.btn_split_payment.setFixedHeight(46)
-        self.btn_split_payment.setToolTip(
-            "دفع مختلط في عملية واحدة (مثلاً: 40 000 DA بالـ TPE والباقي تلقائياً Cash)"
-            if is_rtl()
-            else "Paiement mixte en une opération (ex: TPE + Cash)"
-        )
         self.btn_split_payment.setStyleSheet(
             "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1.5px solid #93C5FD; "
             "border-radius:9px; padding:0 10px; font-size:13px; font-weight:800; }"
@@ -732,11 +725,11 @@ class _DeskRightUiMixin:
 
         tf_hdr = QHBoxLayout()
         tf_hdr.setSpacing(6)
-        lbl_tf_t = QLabel("🚚 النقل (Transport):")
-        lbl_tf_t.setStyleSheet("font-size:14px; font-weight:800; color:#0F766E;")
-        tf_hdr.addWidget(lbl_tf_t)
+        self.lbl_tf_t = QLabel()
+        self.lbl_tf_t.setStyleSheet("font-size:14px; font-weight:800; color:#0F766E;")
+        tf_hdr.addWidget(self.lbl_tf_t)
         tf_hdr.addStretch()
-        self.lbl_transport_total = QLabel("بدون نقل (0 DA)")
+        self.lbl_transport_total = QLabel("")
         self.lbl_transport_total.setStyleSheet("font-size:13.5px; font-weight:800; color:#64748B;")
         tf_hdr.addWidget(self.lbl_transport_total)
         tf_lay.addLayout(tf_hdr)
@@ -750,7 +743,7 @@ class _DeskRightUiMixin:
             r_h.setContentsMargins(0, 0, 0, 0)
             r_h.setSpacing(5)
             for amt in row_vals:
-                amt_lbl = "0 (مجاني)" if amt == 0 else f"{amt:,}".replace(",", " ")
+                amt_lbl = "" if amt == 0 else f"{amt:,}".replace(",", " ")
                 b = QPushButton(amt_lbl)
                 b.setCheckable(True)
                 b.setFixedHeight(32)
@@ -766,16 +759,16 @@ class _DeskRightUiMixin:
                 self._transport_fee_btns[amt] = b
                 r_h.addWidget(b, 1)
             if 4000 in row_vals:
-                btn_custom = QPushButton("مبلغ حر…")
-                btn_custom.setFixedHeight(32)
-                btn_custom.setCursor(Qt.PointingHandCursor)
-                btn_custom.setStyleSheet(
+                self._tf_btn_custom = QPushButton()
+                self._tf_btn_custom.setFixedHeight(32)
+                self._tf_btn_custom.setCursor(Qt.PointingHandCursor)
+                self._tf_btn_custom.setStyleSheet(
                     "QPushButton { background:#FFFFFF; color:#475569; border:1.5px dashed #94A3B8; "
                     "border-radius:7px; font-size:13.5px; font-weight:800; padding:0 4px; }"
                     "QPushButton:hover { background:#F1F5F9; }"
                 )
-                btn_custom.clicked.connect(self._prompt_custom_transport_fee)
-                r_h.addWidget(btn_custom, 1)
+                self._tf_btn_custom.clicked.connect(self._prompt_custom_transport_fee)
+                r_h.addWidget(self._tf_btn_custom, 1)
             tf_lay.addWidget(r_wrap)
         self._transport_fee_btns[0].setChecked(True)
         self.transport_fee_strip.setVisible(False)

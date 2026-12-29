@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from database.base.database import Database
 from database.name_search_utils import matches_bilingual_query, normalize_phone
+from i18n import get_translator, is_rtl, tr
 
 
 def find_duplicate_client_pairs(clients: List[Dict[str, Any]]) -> List[Tuple[Dict[str, Any], Dict[str, Any], str]]:
@@ -41,10 +42,10 @@ def find_duplicate_client_pairs(clients: List[Dict[str, Any]]) -> List[Tuple[Dic
             d2 = {d for d in (normalize_phone(c2.get("Phone")), normalize_phone(c2.get("Phone_2"))) if len(d) >= 8}
             n2 = str(c2.get("Client_Name") or "").strip()
             if d1 and d2 and (d1 & d2):
-                pairs.append((c1, c2, "نفس رقم الهاتف"))
+                pairs.append((c1, c2, tr("desks.duplicate_clients.reason_same_phone")))
             elif n1 and n2 and len(n1) >= 4 and len(n2) >= 4:
                 if matches_bilingual_query(n1, n2) and matches_bilingual_query(n2, n1):
-                    pairs.append((c1, c2, "تشابه الاسم (عربي ⇄ فرنسي)"))
+                    pairs.append((c1, c2, tr("desks.duplicate_clients.reason_similar_name")))
     return pairs
 
 
@@ -52,12 +53,15 @@ class DuplicateClientsDialog(QDialog):
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self.db = Database()
+        self._clients: List[Dict[str, Any]] = []
         self._pairs: List[Tuple[Dict[str, Any], Dict[str, Any], str]] = []
+        self._scan_error: Optional[str] = None
+        self._scanned = False
         self.any_merged = False
-        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.setWindowTitle("🔍 كشف الزبائن المكررين (عربي ⇄ فرنسي / رقم الهاتف)")
         self.resize(840, 480)
         self._build_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self._scan()
 
     def _build_ui(self) -> None:
@@ -65,12 +69,11 @@ class DuplicateClientsDialog(QDialog):
         root.setContentsMargins(16, 14, 16, 14)
         root.setSpacing(10)
 
-        self.lbl_info = QLabel("جاري فحص قاعدة الزبائن...")
+        self.lbl_info = QLabel()
         self.lbl_info.setStyleSheet("font-size:13px; font-weight:800; color:#1E3A8A;")
         root.addWidget(self.lbl_info)
 
         self.tbl = QTableWidget(0, 4)
-        self.tbl.setHorizontalHeaderLabels(["الزبون الأول (الاحتفاظ)", "الزبون الثاني (مكرر)", "السبب", "العملية"])
         self.tbl.verticalHeader().setVisible(False)
         self.tbl.verticalHeader().setDefaultSectionSize(40)
         self.tbl.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -82,16 +85,35 @@ class DuplicateClientsDialog(QDialog):
         root.addWidget(self.tbl, 1)
 
         bot = QHBoxLayout()
-        btn_rescan = QPushButton("🔄 إعادة الفحص")
-        btn_rescan.clicked.connect(self._scan)
-        bot.addWidget(btn_rescan)
+        self.btn_rescan = QPushButton()
+        self.btn_rescan.clicked.connect(self._scan)
+        bot.addWidget(self.btn_rescan)
         bot.addStretch(1)
-        btn_close = QPushButton("إغلاق")
-        btn_close.clicked.connect(self.accept)
-        bot.addWidget(btn_close)
+        self.btn_close = QPushButton()
+        self.btn_close.clicked.connect(self.accept)
+        bot.addWidget(self.btn_close)
         root.addLayout(bot)
 
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.duplicate_clients.title"))
+        self.tbl.setHorizontalHeaderLabels([
+            tr("desks.duplicate_clients.col_keep"),
+            tr("desks.duplicate_clients.col_dup"),
+            tr("desks.duplicate_clients.col_reason"),
+            tr("desks.duplicate_clients.col_action"),
+        ])
+        self.btn_rescan.setText(tr("desks.duplicate_clients.btn_rescan"))
+        self.btn_close.setText(tr("common.close"))
+        if not self._scanned:
+            self.lbl_info.setText(tr("desks.duplicate_clients.status_scanning"))
+        elif self._scan_error is not None:
+            self.lbl_info.setText(tr("desks.duplicate_clients.status_error", error=self._scan_error))
+        else:
+            self._render_pairs()
+
     def _scan(self) -> None:
+        self._scan_error = None
         try:
             with self.db.get_db_connection() as conn:
                 cur = conn.cursor(dictionary=True)
@@ -99,18 +121,27 @@ class DuplicateClientsDialog(QDialog):
                     "SELECT Client_ID, Client_Code, Client_Name, Phone, Phone_2 "
                     "FROM Clients WHERE Deleted_At IS NULL ORDER BY Client_ID ASC"
                 )
-                clients = cur.fetchall() or []
+                self._clients = cur.fetchall() or []
         except Exception as exc:
-            self.lbl_info.setText(f"خطأ في الفحص: {exc}")
+            self._scanned = True
+            self._scan_error = str(exc)
+            self.lbl_info.setText(tr("desks.duplicate_clients.status_error", error=exc))
             return
 
+        self._scanned = True
+        self._render_pairs()
+
+    def _render_pairs(self) -> None:
+        clients = self._clients
         self._pairs = find_duplicate_client_pairs(clients)
         self.tbl.setRowCount(0)
         if not self._pairs:
-            self.lbl_info.setText(f"✅ ممتاز! تم فحص {len(clients)} زبون — لا يوجد أي تكرار.")
+            self.lbl_info.setText(tr("desks.duplicate_clients.status_none", count=len(clients)))
             return
 
-        self.lbl_info.setText(f"⚠️ تم العثور على {len(self._pairs)} حالة تشابه محتملة (من أصل {len(clients)} زبون):")
+        self.lbl_info.setText(
+            tr("desks.duplicate_clients.status_found", pairs=len(self._pairs), count=len(clients))
+        )
         for keep, dup, reason in self._pairs:
             ri = self.tbl.rowCount()
             self.tbl.insertRow(ri)
@@ -122,7 +153,7 @@ class DuplicateClientsDialog(QDialog):
             it_r.setTextAlignment(Qt.AlignCenter)
             self.tbl.setItem(ri, 2, it_r)
 
-            btn_m = QPushButton("🔗 دمج")
+            btn_m = QPushButton(tr("desks.duplicate_clients.btn_merge"))
             btn_m.setCursor(Qt.PointingHandCursor)
             btn_m.setStyleSheet(
                 "QPushButton { background:#0F766E; color:white; font-weight:800; "
@@ -135,10 +166,14 @@ class DuplicateClientsDialog(QDialog):
         kid, did = int(keep["Client_ID"]), int(dup["Client_ID"])
         ans = QMessageBox.question(
             self,
-            "تأكيد الدمج",
-            f"سيتم دمج الزبون:\n<b>{dup['Client_Name']}</b> (#{did})\n\n"
-            f"داخل:\n<b>{keep['Client_Name']}</b> (#{kid})\n\n"
-            "• نقل الطلبيات والفواتير والمدفوعات\n• حفظ الهاتف الثاني في Phone_2 إن وُجد\n• أرشفة الحساب المكرر\n\nهل تريد المتابعة؟",
+            tr("desks.duplicate_clients.confirm_merge_title"),
+            tr(
+                "desks.duplicate_clients.confirm_merge_body",
+                dup_name=dup["Client_Name"],
+                dup_id=did,
+                keep_name=keep["Client_Name"],
+                keep_id=kid,
+            ),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -160,7 +195,11 @@ class DuplicateClientsDialog(QDialog):
                 cur.execute("UPDATE Clients SET Deleted_At = NOW() WHERE Client_ID = %s", (did,))
                 conn.commit()
             self.any_merged = True
-            QMessageBox.information(self, "تم الدمج", f"تم دمج #{did} داخل #{kid} بنجاح ✅")
+            QMessageBox.information(
+                self,
+                tr("desks.duplicate_clients.merge_success_title"),
+                tr("desks.duplicate_clients.merge_success_body", dup_id=did, keep_id=kid),
+            )
             self._scan()
         except Exception as exc:
-            QMessageBox.critical(self, "خطأ أثناء الدمج", str(exc))
+            QMessageBox.critical(self, tr("desks.duplicate_clients.merge_error_title"), str(exc))

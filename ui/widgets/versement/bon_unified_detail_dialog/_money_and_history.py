@@ -87,10 +87,10 @@ class _UnifiedBonMoneyHistoryMixin:
             credit_limit=0.0,
             prior_debt=0.0,
             parent=self,
-            window_title="Autorisation Administrateur — Retour / Remboursement d’argent",
-            header_title="Validation Administrateur Requise (Remboursement / Avoir)",
-            amount_label="Montant concerné :",
-            confirm_text="Autoriser l’opération",
+            window_title=tr("versement.unified.admin_auth_window_title"),
+            header_title=tr("versement.unified.admin_auth_header_title"),
+            amount_label=tr("versement.unified.admin_auth_amount_label"),
+            confirm_text=tr("versement.unified.admin_auth_confirm"),
             show_credit_limit=False,
         )
         if modal.exec() != QDialog.Accepted:
@@ -99,7 +99,7 @@ class _UnifiedBonMoneyHistoryMixin:
 
         amt_val, ok = QInputDialog.getDouble(
             self,
-            "استرجاع / Avoir" if is_rtl() else "Remboursement / Avoir",
+            tr("versement.unified.prompt_refund_title"),
             tr("desks.caisse.unified.prompt_money_amount", max_amt=format_money_ltr(self._total_paid)),
             default_amt,
             0.01,

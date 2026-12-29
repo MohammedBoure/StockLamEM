@@ -419,7 +419,7 @@ class BarcodeVisualEditor(QWidget):
             
         # Product
         if els["product"]["show"]:
-            sample_prod = "منتج تجريبي 123" if is_rtl() else "PRODUIT TEST 123"
+            sample_prod = tr("settings.barcode.sample_product")
             draw_text(sample_prod, els["product"]["x"], els["product"]["y"], els["product"]["size"], els["product"]["angle"])
             
         # Réf

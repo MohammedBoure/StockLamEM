@@ -42,6 +42,19 @@ from database.warehouse_slip_manager import (
     DEFAULT_URGENT_FEE_DA, SOURCES, create_slip, ensure_warehouse_slip_schema,
     list_approved_drivers, list_catalog_products, list_slips,
 )
+from i18n import get_translator, is_rtl, tr
+
+
+def _source_label(code: str) -> str:
+    key = "desks.warehouse_slip.source_jijel_casino_label" if str(code).upper() == "JIJEL_CASINO" else "desks.warehouse_slip.source_ets_kenioua_label"
+    fallback = (SOURCES.get(str(code).upper()) or SOURCES["ETS_KENIOUA"])["label"]
+    return tr(key, fallback)
+
+
+def _source_address(code: str) -> str:
+    key = "desks.warehouse_slip.source_jijel_casino_address" if str(code).upper() == "JIJEL_CASINO" else "desks.warehouse_slip.source_ets_kenioua_address"
+    fallback = (SOURCES.get(str(code).upper()) or SOURCES["ETS_KENIOUA"])["address"]
+    return tr(key, fallback)
 
 
 class WarehouseSlipDialog(QDialog):
@@ -54,10 +67,9 @@ class WarehouseSlipDialog(QDialog):
         self.user_id = user_id
         self._draft_items: List[Dict[str, Any]] = []
         self._catalog_map: Dict[str, Dict[str, Any]] = {}
+        self._archive_rows: List[Dict[str, Any]] = []
 
         self.setObjectName("WarehouseSlipDialog")
-        self.setWindowTitle("📝 وصل جلب سلعة من المخزن (يظهر في دخول المخزن)")
-        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.setMinimumSize(1120, 680)
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
         self.resize(1360, 820)
@@ -77,6 +89,8 @@ class WarehouseSlipDialog(QDialog):
         except Exception:
             pass
         self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self._load_approved_drivers()
         self._load_catalog_products()
         self._reload_archive()
@@ -91,16 +105,13 @@ class WarehouseSlipDialog(QDialog):
         hl = QVBoxLayout(hdr)
         hl.setContentsMargins(12, 8, 12, 8)
         hl.setSpacing(2)
-        lbl_t = QLabel("📝 وصل جلب سلعة من المخزن — مرتبط بقاعدة الستوك (بدون تعديل تلقائي)")
-        lbl_t.setStyleSheet("font-size:14px; font-weight:900; color:#0F766E; border:none;")
-        lbl_sub = QLabel(
-            "اختر السلع من الكتالوج والسائق المعتمد (🛡️). يظهر الوصل مباشرة تحت «📥 دخول للمخزن (Entrée Magasin)» "
-            "لتأكيد ما وصل فعلياً (مثلاً 3 من 4) وإدخال رقم البون الورقي (N° BL) فيُضاف تلقائياً للستوك."
-        )
-        lbl_sub.setWordWrap(True)
-        lbl_sub.setStyleSheet("font-size:11.5px; color:#475569; border:none;")
-        hl.addWidget(lbl_t)
-        hl.addWidget(lbl_sub)
+        self._lbl_title = QLabel()
+        self._lbl_title.setStyleSheet("font-size:14px; font-weight:900; color:#0F766E; border:none;")
+        self._lbl_sub = QLabel()
+        self._lbl_sub.setWordWrap(True)
+        self._lbl_sub.setStyleSheet("font-size:11.5px; color:#475569; border:none;")
+        hl.addWidget(self._lbl_title)
+        hl.addWidget(self._lbl_sub)
         root.addWidget(hdr)
 
         card = QFrame()
@@ -111,28 +122,27 @@ class WarehouseSlipDialog(QDialog):
 
         row_top = QHBoxLayout()
         row_top.setSpacing(8)
-        row_top.addWidget(QLabel("المصدر:"))
+        self._lbl_source = QLabel()
+        row_top.addWidget(self._lbl_source)
         self.cmb_source = QComboBox()
-        self.cmb_source.addItem(SOURCES["ETS_KENIOUA"]["label"], "ETS_KENIOUA")
-        self.cmb_source.addItem(SOURCES["JIJEL_CASINO"]["label"], "JIJEL_CASINO")
+        self.cmb_source.addItem("", "ETS_KENIOUA")
+        self.cmb_source.addItem("", "JIJEL_CASINO")
         self.cmb_source.setMinimumWidth(250)
         row_top.addWidget(self.cmb_source)
 
-        row_top.addWidget(QLabel("السائق المعتمد (🛡️):"))
+        self._lbl_driver = QLabel()
+        row_top.addWidget(self._lbl_driver)
         self.cmb_driver = QComboBox()
         self.cmb_driver.setMinimumWidth(230)
         row_top.addWidget(self.cmb_driver, 1)
 
-        btn_refresh_drv = QPushButton("↻")
-        btn_refresh_drv.setToolTip("تحديث قائمة السائقين المعتمدين")
-        btn_refresh_drv.setFixedSize(34, 34)
-        btn_refresh_drv.clicked.connect(self._load_approved_drivers)
-        row_top.addWidget(btn_refresh_drv)
+        self._btn_refresh_drv = QPushButton("↻")
+        self._btn_refresh_drv.setFixedSize(34, 34)
+        self._btn_refresh_drv.clicked.connect(self._load_approved_drivers)
+        row_top.addWidget(self._btn_refresh_drv)
         cl.addLayout(row_top)
 
-        self.lbl_drv_warn = QLabel(
-            "⚠ لا يوجد سائق معتمد حالياً. لتحديد سائق معتمد: Données de Base ← Transporteurs ← تعديل السائق ← «معتمد (🛡️)»."
-        )
+        self.lbl_drv_warn = QLabel()
         self.lbl_drv_warn.setStyleSheet(
             "font-size:11px; font-weight:700; color:#B45309; background:#FFFBEB; "
             "border:1px solid #FCD34D; border-radius:6px; padding:4px 8px;"
@@ -147,31 +157,31 @@ class WarehouseSlipDialog(QDialog):
         self.cmb_product.setEditable(True)
         self.cmb_product.setInsertPolicy(QComboBox.NoInsert)
         self.cmb_product.setMinimumWidth(360)
-        self.cmb_product.lineEdit().setPlaceholderText("اختر المنتج من قاعدة الستوك (بحث بالاسم أو المرجع)...")
-        row_item.addWidget(QLabel("المنتج:"))
+        self._lbl_product = QLabel()
+        row_item.addWidget(self._lbl_product)
         row_item.addWidget(self.cmb_product, 1)
 
         self.spn_qty = QSpinBox()
         self.spn_qty.setRange(1, 999)
         self.spn_qty.setValue(1)
         self.spn_qty.setMinimumWidth(70)
-        row_item.addWidget(QLabel("الكمية:"))
+        self._lbl_qty = QLabel()
+        row_item.addWidget(self._lbl_qty)
         row_item.addWidget(self.spn_qty)
 
-        btn_add_item = QPushButton("➕ أضف")
-        btn_add_item.setCursor(Qt.PointingHandCursor)
-        btn_add_item.setFixedHeight(34)
-        btn_add_item.setStyleSheet(
+        self._btn_add_item = QPushButton()
+        self._btn_add_item.setCursor(Qt.PointingHandCursor)
+        self._btn_add_item.setFixedHeight(34)
+        self._btn_add_item.setStyleSheet(
             "QPushButton { background:#0F766E; color:#FFFFFF; border:none; border-radius:7px; "
             "padding:0 14px; font-weight:800; font-size:12px; }"
             "QPushButton:hover { background:#0A5C59; }"
         )
-        btn_add_item.clicked.connect(self._add_draft_item)
-        row_item.addWidget(btn_add_item)
+        self._btn_add_item.clicked.connect(self._add_draft_item)
+        row_item.addWidget(self._btn_add_item)
         cl.addLayout(row_item)
 
         self.tbl_draft = QTableWidget(0, 4)
-        self.tbl_draft.setHorizontalHeaderLabels(["المنتج", "الكمية", "مرتبط بالكتالوج؟", "حذف"])
         self.tbl_draft.verticalHeader().setVisible(False)
         self.tbl_draft.setFixedHeight(125)
         self.tbl_draft.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -185,7 +195,7 @@ class WarehouseSlipDialog(QDialog):
         # Urgent 400 DA row
         urg_row = QHBoxLayout()
         urg_row.setSpacing(10)
-        self.chk_urgent = QCheckBox("🚨 مستعجل — جولة سريعة لجلب السلعة من المخزن")
+        self.chk_urgent = QCheckBox()
         self.chk_urgent.setCursor(Qt.PointingHandCursor)
         self.chk_urgent.setStyleSheet(
             "QCheckBox { background:#FEF2F2; color:#DC2626; border:1px solid #FCA5A5; "
@@ -194,8 +204,8 @@ class WarehouseSlipDialog(QDialog):
         )
         urg_row.addWidget(self.chk_urgent)
 
-        lbl_fee = QLabel("أجرة السائق:")
-        lbl_fee.setStyleSheet("font-size:12px; font-weight:700; color:#334155;")
+        self._lbl_fee = QLabel()
+        self._lbl_fee.setStyleSheet("font-size:12px; font-weight:700; color:#334155;")
         self.spn_fee = QSpinBox()
         self.spn_fee.setRange(0, 20000)
         self.spn_fee.setSingleStep(100)
@@ -204,7 +214,7 @@ class WarehouseSlipDialog(QDialog):
         self.spn_fee.setEnabled(False)
         self.spn_fee.setMinimumWidth(110)
         self.chk_urgent.toggled.connect(self.spn_fee.setEnabled)
-        urg_row.addWidget(lbl_fee)
+        urg_row.addWidget(self._lbl_fee)
         urg_row.addWidget(self.spn_fee)
         urg_row.addStretch()
         cl.addLayout(urg_row)
@@ -212,31 +222,28 @@ class WarehouseSlipDialog(QDialog):
         row_save = QHBoxLayout()
         row_save.setSpacing(8)
         self.txt_notes = QLineEdit()
-        self.txt_notes.setPlaceholderText("ملاحظة اختيارية على الوصل (مثلاً: اللون أبيض، كرتونة مختومة...)")
-        row_save.addWidget(QLabel("ملاحظة:"))
+        self._lbl_notes = QLabel()
+        row_save.addWidget(self._lbl_notes)
         row_save.addWidget(self.txt_notes, 1)
 
-        btn_save_print = QPushButton("🖨️ حفظ وطباعة الوصل (PDF)")
-        btn_save_print.setCursor(Qt.PointingHandCursor)
-        btn_save_print.setFixedHeight(36)
-        btn_save_print.setStyleSheet(
+        self._btn_save_print = QPushButton()
+        self._btn_save_print.setCursor(Qt.PointingHandCursor)
+        self._btn_save_print.setFixedHeight(36)
+        self._btn_save_print.setStyleSheet(
             "QPushButton { background:#1D4ED8; color:#FFFFFF; border:none; border-radius:7px; "
             "padding:0 16px; font-weight:800; font-size:12.5px; }"
             "QPushButton:hover { background:#1E40AF; }"
         )
-        btn_save_print.clicked.connect(self._on_save_and_print)
-        row_save.addWidget(btn_save_print)
+        self._btn_save_print.clicked.connect(self._on_save_and_print)
+        row_save.addWidget(self._btn_save_print)
         cl.addLayout(row_save)
         root.addWidget(card)
 
-        lbl_arch = QLabel("📋 أرشيف الوصولات (المنتظرة تظهر أيضاً في شاشة Sortie/Entrée Magasin ← «📥 دخول للمخزن»)")
-        lbl_arch.setStyleSheet("font-size:12.5px; font-weight:800; color:#334155;")
-        root.addWidget(lbl_arch)
+        self._lbl_arch = QLabel()
+        self._lbl_arch.setStyleSheet("font-size:12.5px; font-weight:800; color:#334155;")
+        root.addWidget(self._lbl_arch)
 
         self.tbl_archive = QTableWidget(0, 7)
-        self.tbl_archive.setHorizontalHeaderLabels([
-            "المرجع", "التاريخ", "المصدر", "السائق المعتمد", "الأولوية", "السلع المطلوبة", "الحالة / إجراءات"
-        ])
         self.tbl_archive.verticalHeader().setVisible(False)
         self.tbl_archive.verticalHeader().setDefaultSectionSize(44)
         self.tbl_archive.setAlternatingRowColors(False)
@@ -265,7 +272,8 @@ class WarehouseSlipDialog(QDialog):
                 painter.setFont(font)
                 painter.setPen(fg_c)
                 al_val = index.data(Qt.TextAlignmentRole)
-                al = int(al_val) if al_val else int(Qt.AlignVCenter | Qt.AlignLeft)
+                default_al = Qt.AlignVCenter | (Qt.AlignRight if is_rtl() else Qt.AlignLeft)
+                al = int(al_val) if al_val else int(default_al)
                 painter.drawText(r.adjusted(6, 2, -6, -2), al, str(index.data(Qt.DisplayRole) or ""))
                 painter.restore()
         self.tbl_archive.setItemDelegate(_SlipArchiveColorDelegate(self.tbl_archive))
@@ -286,16 +294,58 @@ class WarehouseSlipDialog(QDialog):
 
         bot = QHBoxLayout()
         bot.addStretch()
-        btn_close = QPushButton("إغلاق")
-        btn_close.setFixedHeight(34)
-        btn_close.setCursor(Qt.PointingHandCursor)
-        btn_close.setStyleSheet(
+        self._btn_close = QPushButton()
+        self._btn_close.setFixedHeight(34)
+        self._btn_close.setCursor(Qt.PointingHandCursor)
+        self._btn_close.setStyleSheet(
             "QPushButton { background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; "
             "border-radius:7px; padding:0 18px; font-weight:700; }"
         )
-        btn_close.clicked.connect(self.accept)
-        bot.addWidget(btn_close)
+        self._btn_close.clicked.connect(self.accept)
+        bot.addWidget(self._btn_close)
         root.addLayout(bot)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.warehouse_slip.title"))
+        self._lbl_title.setText(tr("desks.warehouse_slip.header_title"))
+        self._lbl_sub.setText(tr("desks.warehouse_slip.header_subtitle"))
+        self._lbl_source.setText(tr("desks.warehouse_slip.lbl_source"))
+        for i in range(self.cmb_source.count()):
+            code = str(self.cmb_source.itemData(i) or "ETS_KENIOUA")
+            self.cmb_source.setItemText(i, _source_label(code))
+        self._lbl_driver.setText(tr("desks.warehouse_slip.lbl_driver"))
+        self._btn_refresh_drv.setToolTip(tr("desks.warehouse_slip.btn_refresh_drivers_tip"))
+        self.lbl_drv_warn.setText(tr("desks.warehouse_slip.lbl_driver_warn"))
+        self._lbl_product.setText(tr("desks.warehouse_slip.lbl_product"))
+        self.cmb_product.lineEdit().setPlaceholderText(tr("desks.warehouse_slip.product_placeholder"))
+        self._lbl_qty.setText(tr("desks.warehouse_slip.lbl_qty"))
+        self._btn_add_item.setText(tr("desks.warehouse_slip.btn_add_item"))
+        self.tbl_draft.setHorizontalHeaderLabels([
+            tr("desks.warehouse_slip.draft_col_product"),
+            tr("desks.warehouse_slip.draft_col_qty"),
+            tr("desks.warehouse_slip.draft_col_linked"),
+            tr("desks.warehouse_slip.draft_col_delete"),
+        ])
+        self.chk_urgent.setText(tr("desks.warehouse_slip.chk_urgent"))
+        self._lbl_fee.setText(tr("desks.warehouse_slip.lbl_fee"))
+        self._lbl_notes.setText(tr("desks.warehouse_slip.lbl_notes"))
+        self.txt_notes.setPlaceholderText(tr("desks.warehouse_slip.notes_placeholder"))
+        self._btn_save_print.setText(tr("desks.warehouse_slip.btn_save_print"))
+        self._lbl_arch.setText(tr("desks.warehouse_slip.lbl_archive"))
+        self.tbl_archive.setHorizontalHeaderLabels([
+            tr("desks.warehouse_slip.arch_col_ref"),
+            tr("desks.warehouse_slip.arch_col_date"),
+            tr("desks.warehouse_slip.arch_col_source"),
+            tr("desks.warehouse_slip.arch_col_driver"),
+            tr("desks.warehouse_slip.arch_col_priority"),
+            tr("desks.warehouse_slip.arch_col_items"),
+            tr("desks.warehouse_slip.arch_col_status"),
+        ])
+        self._btn_close.setText(tr("common.close"))
+        self._refresh_draft_table()
+        if self._archive_rows:
+            self._render_archive()
 
     def _load_approved_drivers(self) -> None:
         drivers = list_approved_drivers(self.db)
@@ -359,9 +409,8 @@ class WarehouseSlipDialog(QDialog):
         else:
             QMessageBox.warning(
                 self,
-                "منتج غير معروف في الستوك",
-                f"المنتج «{typed}» غير مطابق لأي منتج في قاعدة الستوك.\n"
-                "اختر المنتج الصحيح من القائمة المنسدلة حتى يمكن تأكيد دخوله للستوك لاحقاً.",
+                tr("desks.warehouse_slip.warn_unknown_product_title"),
+                tr("desks.warehouse_slip.warn_unknown_product_body", name=typed),
             )
             self.cmb_product.setFocus()
             return
@@ -378,7 +427,9 @@ class WarehouseSlipDialog(QDialog):
             iq.setTextAlignment(Qt.AlignCenter)
             self.tbl_draft.setItem(i, 1, iq)
             linked = bool(it.get("product_id"))
-            il = QTableWidgetItem("✅ مرتبط بالستوك" if linked else "كتابة حرة")
+            il = QTableWidgetItem(
+                tr("desks.warehouse_slip.linked_yes") if linked else tr("desks.warehouse_slip.linked_free")
+            )
             il.setTextAlignment(Qt.AlignCenter)
             if linked:
                 il.setForeground(Qt.darkGreen)
@@ -398,15 +449,14 @@ class WarehouseSlipDialog(QDialog):
         if self.cmb_product.currentText().strip():
             self._add_draft_item()
         if not self._draft_items:
-            QMessageBox.warning(self, "تنبيه", "أضف منتجاً واحداً على الأقل.")
+            QMessageBox.warning(self, tr("common.warning"), tr("desks.warehouse_slip.warn_need_item"))
             return
         drv = self.cmb_driver.currentData()
         if not isinstance(drv, dict):
             QMessageBox.warning(
                 self,
-                "🛡️ سائق معتمد مطلوب",
-                "يرجى اختيار سائق معتمد (🛡️) أولاً.\n"
-                "لتفعيل اعتماد السائق: Données de Base ← Transporteurs ← تعديل السائق ← «معتمد (🛡️)».",
+                tr("desks.warehouse_slip.warn_need_driver_title"),
+                tr("desks.warehouse_slip.warn_need_driver_body"),
             )
             return
         src = str(self.cmb_source.currentData() or "ETS_KENIOUA")
@@ -432,7 +482,7 @@ class WarehouseSlipDialog(QDialog):
             self._reload_archive()
             self._export_slip_pdf(slip)
         except Exception as exc:
-            QMessageBox.warning(self, "خطأ", str(exc))
+            QMessageBox.warning(self, tr("common.error"), str(exc))
 
     def _archive_fingerprint(self) -> Optional[str]:
         try:
@@ -472,7 +522,11 @@ class WarehouseSlipDialog(QDialog):
 
     def _reload_archive(self) -> None:
         self._archive_fp = self._archive_fingerprint()
-        rows = list_slips(limit=40, db=self.db)
+        self._archive_rows = list_slips(limit=40, db=self.db)
+        self._render_archive()
+
+    def _render_archive(self) -> None:
+        rows = self._archive_rows
         self.tbl_archive.setRowCount(len(rows))
         for r_idx, r in enumerate(rows):
             st = str(r.get("Status") or "PENDING").upper()
@@ -498,9 +552,12 @@ class WarehouseSlipDialog(QDialog):
             it_dt = QTableWidgetItem(dt_raw)
             it_src = QTableWidgetItem(str(r.get("Source_Short") or ""))
             it_drv = QTableWidgetItem(f"🛡️ {r.get('Driver_Name') or '—'}")
-            it_u = QTableWidgetItem(f"🚨 مستعجل ({fee} DA)" if is_urg else "عادي")
+            it_u = QTableWidgetItem(
+                tr("desks.warehouse_slip.priority_urgent", fee=fee) if is_urg else tr("desks.warehouse_slip.priority_normal")
+            )
             it_u.setTextAlignment(Qt.AlignCenter)
-            summary = " ، ".join(f"{it.get('name')} ×{it.get('qty')}" for it in (r.get("items") or []))
+            sep = " ، " if is_rtl() else ", "
+            summary = sep.join(f"{it.get('name')} ×{it.get('qty')}" for it in (r.get("items") or []))
             if r.get("Notes"):
                 summary += f"  ({r['Notes']})"
             it_sum = QTableWidgetItem(summary)
@@ -510,7 +567,6 @@ class WarehouseSlipDialog(QDialog):
                 it_c.setForeground(row_fg)
                 self.tbl_archive.setItem(r_idx, col_i, it_c)
 
-            sid = int(r["Slip_ID"])
             aw = QWidget()
             aw.setStyleSheet(f"background:{row_bg.name()};")
             al = QHBoxLayout(aw)
@@ -518,27 +574,27 @@ class WarehouseSlipDialog(QDialog):
             al.setSpacing(4)
             if st == "PENDING":
                 if stage == "ON_THE_WAY":
-                    lbl_p = QLabel("🚚 جاي في الطريق")
+                    lbl_p = QLabel(tr("desks.warehouse_slip.status_on_the_way"))
                     lbl_p.setStyleSheet("color:#0C4A6E; font-size:10.5px; font-weight:800;")
                 elif stage == "ACCEPTED":
-                    lbl_p = QLabel("🟡 قبلها السائق")
+                    lbl_p = QLabel(tr("desks.warehouse_slip.status_accepted"))
                     lbl_p.setStyleSheet("color:#78350F; font-size:10.5px; font-weight:800;")
                 else:
-                    lbl_p = QLabel("🔴 لم تدخل بعد")
+                    lbl_p = QLabel(tr("desks.warehouse_slip.status_pending"))
                     lbl_p.setStyleSheet("color:#991B1B; font-size:10.5px; font-weight:800;")
                 al.addWidget(lbl_p)
             elif st in ("ARRIVED", "CONFIRMED"):
                 bl_txt = f" ({r.get('Warehouse_BL_Ref')})" if r.get("Warehouse_BL_Ref") else ""
-                lbl = QLabel(f"🟢 دخل للستوك{bl_txt}")
+                lbl = QLabel(tr("desks.warehouse_slip.status_entered", bl=bl_txt))
                 lbl.setStyleSheet("color:#065F46; font-size:10.5px; font-weight:800;")
                 al.addWidget(lbl)
             else:
-                lbl = QLabel("⛔ ملغى")
+                lbl = QLabel(tr("desks.warehouse_slip.status_cancelled"))
                 lbl.setStyleSheet("color:#475569; font-size:11px; font-weight:700;")
                 al.addWidget(lbl)
 
             btn_pdf = QPushButton("🖨️")
-            btn_pdf.setToolTip("إعادة طباعة الوصل")
+            btn_pdf.setToolTip(tr("desks.warehouse_slip.btn_reprint_tip"))
             btn_pdf.setCursor(Qt.PointingHandCursor)
             btn_pdf.clicked.connect(lambda _=False, sl=r: self._export_slip_pdf(sl))
             al.addWidget(btn_pdf)
@@ -550,7 +606,7 @@ class WarehouseSlipDialog(QDialog):
         default_name = f"Bon_Demande_{sref}.pdf"
         out_path, _ = QFileDialog.getSaveFileName(
             self,
-            "حفظ الوصل الشكلي (PDF)",
+            tr("desks.warehouse_slip.save_pdf_title"),
             os.path.join(os.path.expanduser("~"), "Desktop", default_name),
             "PDF Files (*.pdf)",
         )
@@ -559,6 +615,7 @@ class WarehouseSlipDialog(QDialog):
 
         src_code = str(slip.get("Source_Code") or "ETS_KENIOUA").upper()
         meta = SOURCES.get(src_code) or SOURCES["ETS_KENIOUA"]
+        src_addr = _source_address(src_code)
         is_urg = bool(int(slip.get("Is_Urgent") or 0))
         fee_da = int(slip.get("Driver_Fee_DA") or 0)
         accent = "#DC2626" if is_urg else ("#B45309" if src_code == "JIJEL_CASINO" else "#1D4ED8")
@@ -568,7 +625,7 @@ class WarehouseSlipDialog(QDialog):
         note = escape(str(slip.get("Notes") or ""))
         urg_badge = (
             f"<span style='background:#DC2626; color:#FFFFFF; padding:3px 9px; font-weight:bold; font-size:9pt;'>"
-            f"🚨 مستعجل — {fee_da} DA</span>&nbsp;&nbsp;"
+            f"{escape(tr('desks.warehouse_slip.pdf_urgent_badge', fee=fee_da))}</span>&nbsp;&nbsp;"
             if is_urg
             else ""
         )
@@ -583,18 +640,24 @@ class WarehouseSlipDialog(QDialog):
                 f"<td style='border:1px solid #94A3B8; padding:6px; width:120px;'>&nbsp;</td>"
                 f"</tr>"
             )
-        note_html = f"<p style='margin:8px 0; font-size:9pt;'><b>ملاحظات:</b> {note}</p>" if note else ""
+        note_html = (
+            f"<p style='margin:8px 0; font-size:9pt;'><b>{escape(tr('desks.warehouse_slip.pdf_notes'))}</b> {note}</p>"
+            if note
+            else ""
+        )
+        dir_val = "rtl" if is_rtl() else "ltr"
+        opp_align = "left" if is_rtl() else "right"
 
         html = f"""
-        <html dir='rtl'>
+        <html dir='{dir_val}'>
         <body style='font-family: Cairo, Segoe UI, Arial; color:#0F172A;'>
           <div style='border:2px solid {accent}; border-radius:8px; padding:14px 16px;'>
             <table style='width:100%; border-collapse:collapse;'>
               <tr>
                 <td style='font-size:13pt; font-weight:bold; color:{accent};'>
-                  وصل جلب سلعة من المخزن — {escape(meta['short'])}
+                  {escape(tr('desks.warehouse_slip.pdf_title', source=meta['short']))}
                 </td>
-                <td style='text-align:left; font-size:9.5pt;'>
+                <td style='text-align:{opp_align}; font-size:9.5pt;'>
                   {urg_badge}
                   <span style='background:{soft_bg}; color:{accent}; border:1px solid {accent}; padding:3px 9px; font-weight:bold;'>
                     {escape(sref)}
@@ -603,28 +666,28 @@ class WarehouseSlipDialog(QDialog):
               </tr>
             </table>
             <p style='margin:6px 0 10px 0; font-size:9.5pt; color:#334155;'>
-              <b>المصدر:</b> {escape(meta['address'])} &nbsp;|&nbsp;
-              <b>السائق المعتمد 🛡️:</b> {drv_name} &nbsp;|&nbsp;
-              <b>التاريخ:</b> {escape(dt_str)}
+              <b>{escape(tr('desks.warehouse_slip.pdf_source'))}</b> {escape(src_addr)} &nbsp;|&nbsp;
+              <b>{escape(tr('desks.warehouse_slip.pdf_driver'))}</b> {drv_name} &nbsp;|&nbsp;
+              <b>{escape(tr('desks.warehouse_slip.pdf_date'))}</b> {escape(dt_str)}
             </p>
             <table style='width:100%; border-collapse:collapse; font-size:9.5pt;'>
               <tr style='background:{soft_bg};'>
                 <th style='border:1px solid #94A3B8; padding:6px; width:36px;'>#</th>
-                <th style='border:1px solid #94A3B8; padding:6px;'>السلعة المطلوبة</th>
-                <th style='border:1px solid #94A3B8; padding:6px; width:70px;'>الكمية</th>
-                <th style='border:1px solid #94A3B8; padding:6px; width:120px;'>تم التسليم / ملاحظة</th>
+                <th style='border:1px solid #94A3B8; padding:6px;'>{escape(tr('desks.warehouse_slip.pdf_col_item'))}</th>
+                <th style='border:1px solid #94A3B8; padding:6px; width:70px;'>{escape(tr('desks.warehouse_slip.pdf_col_qty'))}</th>
+                <th style='border:1px solid #94A3B8; padding:6px; width:120px;'>{escape(tr('desks.warehouse_slip.pdf_col_delivered'))}</th>
               </tr>
               {''.join(rows_html)}
             </table>
             {note_html}
             <p style='margin:10px 0 0 0; font-size:8.5pt; color:#64748B;'>
-              * عند وصول السلعة إلى محل الطاهير، يتم تأكيد الاستلام ورقم البون (N° BL) من شاشة «دخول للمخزن — Entrée Magasin» لإضافتها للستوك.
+              {escape(tr('desks.warehouse_slip.pdf_footnote'))}
             </p>
             <table style='width:100%; margin-top:24px; font-size:9pt; text-align:center;'>
               <tr>
-                <td style='width:33%;'><b>الطالب (محل الطاهير)</b><br/><br/>___________________</td>
-                <td style='width:33%;'><b>مسؤول {escape(meta['short'])}</b><br/><br/>___________________</td>
-                <td style='width:34%;'><b>السائق المعتمد 🛡️</b><br/><br/>___________________</td>
+                <td style='width:33%;'><b>{escape(tr('desks.warehouse_slip.pdf_sig_requester'))}</b><br/><br/>___________________</td>
+                <td style='width:33%;'><b>{escape(tr('desks.warehouse_slip.pdf_sig_source', source=meta['short']))}</b><br/><br/>___________________</td>
+                <td style='width:34%;'><b>{escape(tr('desks.warehouse_slip.pdf_sig_driver'))}</b><br/><br/>___________________</td>
               </tr>
             </table>
           </div>

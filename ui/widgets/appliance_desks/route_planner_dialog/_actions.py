@@ -11,6 +11,7 @@ from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import QComboBox, QFileDialog, QMessageBox
+from i18n import is_rtl, tr
 from ui.formatting import format_money
 
 class _RoutePlannerActionsMixin:
@@ -23,12 +24,28 @@ class _RoutePlannerActionsMixin:
 
         db_obj = getattr(self.data_manager, "db", None)
         if not db_obj:
-            QMessageBox.warning(self, "تنبيه", "قاعدة البيانات غير متاحة حالياً.")
+            QMessageBox.warning(
+                self,
+                tr("desks.route_planner.actions.warn_title"),
+                tr("desks.route_planner.actions.db_unavailable"),
+            )
             return
 
-        period_lbl = self.cmb_period.currentText() if hasattr(self, "cmb_period") else "كل اليوم"
+        period_lbl = (
+            self.cmb_period.currentText()
+            if hasattr(self, "cmb_period")
+            else tr("desks.route_planner.period_all")
+        )
         used_pts = float(route.get("used_pts") or 1.0)
-        load_type = "شحنة خفيفة — توصيل سريع" if used_pts <= 3.0 else ("شحنة متوسطة — توصيل مجمّع" if used_pts <= 6.0 else "شحنة ثقيلة")
+        load_type = (
+            tr("desks.route_planner.actions.load_light")
+            if used_pts <= 3.0
+            else (
+                tr("desks.route_planner.actions.load_medium")
+                if used_pts <= 6.0
+                else tr("desks.route_planner.actions.load_heavy")
+            )
+        )
 
         private_stops = []
         for o in route.get("orders") or []:
@@ -38,12 +55,12 @@ class _RoutePlannerActionsMixin:
                 paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
                 rem = max(0.0, tot - paid)
                 pay_s = (
-                    f"PL تحصيل: \u2066{format_money(rem)} DA\u2069"
+                    tr("desks.route_planner.actions.pay_pl_due", amount=format_money(rem))
                     if rem > 0.01
-                    else "خالص مسبقاً (\u20660 DA\u2069)"
+                    else tr("desks.route_planner.actions.pay_pl_paid")
                 )
             else:
-                pay_s = "خالص (PC)"
+                pay_s = tr("desks.route_planner.actions.pay_pc_paid")
             # PRIVACY: NEVER include CLIENT/MAGASIN payer or store transport fee!
             private_stops.append({
                 "order_number": str(o.get("Order_Number") or ""),
@@ -71,27 +88,51 @@ class _RoutePlannerActionsMixin:
             drv_fee_disp = f"{drv_fee_int:,}".replace(",", " ")
             QMessageBox.information(
                 self,
-                "تم نشر الجولة للسائقين",
-                f"✅ تم نشر الجولة بنجاح برمز: \u2066{res['route_code']}\u2069\n"
-                f"• الأجرة الظاهرة للسائقين: \u2066{drv_fee_disp} DA\u2069\n"
-                f"• رابط بوابة السائقين (تم نسخه للحافظة):\n\u2066{url}\u2069",
+                tr("desks.route_planner.actions.publish_ok_title"),
+                tr(
+                    "desks.route_planner.actions.publish_ok_msg",
+                    code=res["route_code"],
+                    fee=drv_fee_disp,
+                    url=url,
+                ),
             )
         except Exception as exc:
-            QMessageBox.warning(self, "خطأ في النشر", str(exc))
+            QMessageBox.warning(
+                self,
+                tr("desks.route_planner.actions.publish_err_title"),
+                str(exc),
+            )
 
     def _send_route_whatsapp(self, route_idx: int, route: Dict[str, Any], cmb_tr: QComboBox) -> None:
-        """Copy formatted Arabic route sheet to clipboard and open WhatsApp Web/App for the selected driver."""
+        """Copy formatted route sheet to clipboard and open WhatsApp Web/App for the selected driver."""
         from urllib.parse import quote
         from PySide6.QtWidgets import QApplication
 
-        period_lbl = self.cmb_period.currentText() if hasattr(self, "cmb_period") else "كل اليوم"
+        period_lbl = (
+            self.cmb_period.currentText()
+            if hasattr(self, "cmb_period")
+            else tr("desks.route_planner.period_all")
+        )
         lines = [
-            f"🚚 *جولة {route_idx} — {route['corridor_label']}* ({period_lbl})",
-            f"📍 الانطلاق: الطاهير وسط المدينة",
-            f"📌 {route['unique_stops']} محطة • ⏱ ~{route['est_duration_min']} د • الحجم: {route['used_pts']}/{route['capacity_pts']} نقطة",
+            tr(
+                "desks.route_planner.actions.wa_route_hdr",
+                idx=route_idx,
+                corridor=route["corridor_label"],
+                period=period_lbl,
+            ),
+            tr("desks.route_planner.actions.wa_route_start"),
+            tr(
+                "desks.route_planner.actions.wa_route_stats",
+                stops=route["unique_stops"],
+                duration=route["est_duration_min"],
+                used=route["used_pts"],
+                cap=route["capacity_pts"],
+            ),
         ]
         if float(route.get("cod_total") or 0.0) > 0.01:
-            lines.append(f"💰 *مجموع تحصيل PL: {format_money(route['cod_total'])} DA*")
+            lines.append(
+                tr("desks.route_planner.actions.wa_route_cod", amount=format_money(route["cod_total"]))
+            )
         lines.append("──────────────")
 
         for o in route.get("orders") or []:
@@ -100,23 +141,43 @@ class _RoutePlannerActionsMixin:
             tel = str(o.get("Delivery_Phone") or o.get("Client_Phone") or "").strip()
             addr = str(o.get("Delivery_Address") or "—").strip()
             zone = str(o.get("_zone_label") or "").strip()
-            urg = " 🚨 مستعجل" if "[URGENT]" in str(o.get("Delivery_Notes") or "") else ""
+            urg = (
+                tr("desks.route_planner.actions.wa_urgent_tag")
+                if "[URGENT]" in str(o.get("Delivery_Notes") or "")
+                else ""
+            )
             b_type = str(o.get("Bond_Type") or "").upper()
             if b_type == "BON_LIVRAISON":
                 tot = float(o.get("Total_Amount_TTC") or 0.0)
                 paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
                 rem = max(0.0, tot - paid)
-                pay_s = f"PL تحصيل: {format_money(rem)} DA" if rem > 0.01 else "خالص مسبقاً (0 DA تحصيل)"
+                pay_s = (
+                    tr("desks.route_planner.cards.pay_pl_due", amount=format_money(rem))
+                    if rem > 0.01
+                    else tr("desks.route_planner.cards.pay_pl_paid")
+                )
             else:
-                pay_s = "PC (خالص)"
+                pay_s = tr("desks.route_planner.cards.pay_pc_paid")
             pickup_srcs = [str(s).upper() for s in (o.get("_pickup_sources") or [])]
             pickup_lbls = []
             if "ETS_KENIOUA" in pickup_srcs:
-                pickup_lbls.append("مخزن بوشرقة")
+                pickup_lbls.append(tr("desks.route_planner.actions.wa_pickup_kenioua"))
             if "JIJEL_CASINO" in pickup_srcs:
-                pickup_lbls.append("محل جيجل كنيوة")
-            pickup_line = f"   📦 استلام قبل التسليم: {' + '.join(pickup_lbls)}" if pickup_lbls else ""
-            lines.append(f"*{o['_stop_seq']}. {ord_no}*{urg} (تحميل #{o['_load_seq']})")
+                pickup_lbls.append(tr("desks.route_planner.actions.wa_pickup_jijel"))
+            pickup_line = (
+                tr("desks.route_planner.actions.wa_pickup_line", sources=" + ".join(pickup_lbls))
+                if pickup_lbls
+                else ""
+            )
+            lines.append(
+                tr(
+                    "desks.route_planner.actions.wa_stop_hdr",
+                    seq=o["_stop_seq"],
+                    ord_no=ord_no,
+                    urg=urg,
+                    load=o["_load_seq"],
+                )
+            )
             if pickup_line:
                 lines.append(pickup_line)
             lines.append(f"   📍 {zone + ' — ' if zone else ''}{addr}")
@@ -126,9 +187,13 @@ class _RoutePlannerActionsMixin:
         attached_be = route.get("_attached_be_slips") or []
         if attached_be:
             lines.append("──────────────")
-            lines.append("📥 *في طريق الرجعة للمحل — سحب من المخزن (BE):*")
+            lines.append(tr("desks.route_planner.actions.wa_be_return_hdr"))
             for sl in attached_be:
-                urg = f" 🚨 مستعجل ({int(sl.get('Driver_Fee_DA') or 0)} DA)" if int(sl.get("Is_Urgent") or 0) else ""
+                urg = (
+                    tr("desks.route_planner.actions.wa_be_urgent_tag", fee=int(sl.get("Driver_Fee_DA") or 0))
+                    if int(sl.get("Is_Urgent") or 0)
+                    else ""
+                )
                 its = " ، ".join(f"{it.get('name')} ×{it.get('qty')}" for it in (sl.get("items") or []))
                 lines.append(f"• {sl.get('Slip_Ref')} — {sl.get('Source_Short')}{urg}: {its}")
 
@@ -140,9 +205,8 @@ class _RoutePlannerActionsMixin:
             if not int(drv.get("Is_Warehouse_Approved") or 0):
                 QMessageBox.warning(
                     self,
-                    "🛡️ سائق غير معتمد",
-                    f"الجولة تتضمن وصولات سحب من المخزن.\n"
-                    f"لا يمكن إرسالها عبر WhatsApp للسائق غير المعتمد «{drv.get('Full_Name')}» — اختر سائقاً معتمداً (🛡️).",
+                    tr("desks.route_planner.actions.unapproved_title"),
+                    tr("desks.route_planner.actions.unapproved_wa_msg", driver=drv.get("Full_Name")),
                 )
                 return
         raw_phone = str((drv or {}).get("Phone") or "") if isinstance(drv, dict) else ""
@@ -156,23 +220,31 @@ class _RoutePlannerActionsMixin:
 
         wa_url = f"https://wa.me/{digits}?text={quote(msg)}" if digits else f"https://wa.me/?text={quote(msg)}"
         QDesktopServices.openUrl(QUrl(wa_url))
+        recipient = (
+            tr("desks.route_planner.actions.wa_recipient_known", name=drv.get("Full_Name"), phone=raw_phone)
+            if digits
+            else tr("desks.route_planner.actions.wa_recipient_pick")
+        )
         QMessageBox.information(
             self,
-            "تم تجهيز رسالة WhatsApp",
-            "✅ تم نسخ تفاصيل الجولة إلى الحافظة وفتح WhatsApp.\n"
-            + (f"المستلم: {drv.get('Full_Name')} ({raw_phone})" if digits else "اختر السائق من WhatsApp ثم اضغط إرسال."),
+            tr("desks.route_planner.actions.wa_ready_title"),
+            tr("desks.route_planner.actions.wa_ready_msg", recipient=recipient),
         )
 
     def _export_route_pdf(self, route_idx: int, route: Dict[str, Any], combo: QComboBox) -> None:
         sel = combo.currentData()
-        drv_name = str(sel.get("Full_Name") or "").strip() if isinstance(sel, dict) else "غير معيّن"
+        drv_name = (
+            str(sel.get("Full_Name") or "").strip()
+            if isinstance(sel, dict)
+            else tr("desks.route_planner.actions.unassigned_driver")
+        )
         drv_phone = str(sel.get("Phone") or "").strip() if isinstance(sel, dict) else ""
         default_name = f"Feuille_Route_G{route_idx}_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf"
         out_path, _ = QFileDialog.getSaveFileName(
             self,
-            "حفظ ورقة الطريق والتحميل (PDF)",
+            tr("desks.route_planner.actions.pdf_save_title"),
             os.path.join(os.path.expanduser("~"), "Desktop", default_name),
-            "PDF Files (*.pdf)",
+            tr("desks.route_planner.actions.pdf_filter"),
         )
         if not out_path:
             return
@@ -190,9 +262,13 @@ class _RoutePlannerActionsMixin:
                 tot_ttc = float(o.get("Total_Amount_TTC") or 0.0)
                 paid = float(o.get("Amount_Paid_Total") or o.get("Deposit_Paid") or 0.0)
                 rem = max(0.0, tot_ttc - paid)
-                pay_txt = f"PL — تحصيل {format_money(rem)} DA" if rem > 0.01 else "خالص مسبقاً (0 DA تحصيل)"
+                pay_txt = (
+                    tr("desks.route_planner.actions.pdf_pay_pl_due", amount=format_money(rem))
+                    if rem > 0.01
+                    else tr("desks.route_planner.cards.pay_pl_paid")
+                )
             else:
-                pay_txt = "PC (خالص)"
+                pay_txt = tr("desks.route_planner.cards.pay_pc_paid")
             p_parts = []
             for ln in (o.get("lines") or []):
                 rem_q = max(0, int(ln.get("Quantity_Ordered") or 0) - int(ln.get("Quantity_Dispatched") or 0))
@@ -200,14 +276,14 @@ class _RoutePlannerActionsMixin:
                     p_parts.append(f"{_html.escape(str(ln.get('Product_Name') or ''))} ×{rem_q}")
             pickup_srcs = [str(s).upper() for s in (o.get("_pickup_sources") or [])]
             if "ETS_KENIOUA" in pickup_srcs:
-                p_parts.append("<b>[📦 استلام: مخزن بوشرقة]</b>")
+                p_parts.append(tr("desks.route_planner.actions.pdf_pickup_kenioua"))
             if "JIJEL_CASINO" in pickup_srcs:
-                p_parts.append("<b>[📦 استلام: محل جيجل كنيوة]</b>")
+                p_parts.append(tr("desks.route_planner.actions.pdf_pickup_jijel"))
             prods_txt = "<br/>".join(p_parts) if p_parts else "—"
             rows_html.append(
                 f"<tr>"
                 f"<td align='center'>☐</td>"
-                f"<td align='center'><b>محطة {o['_stop_seq']}</b></td>"
+                f"<td align='center'><b>{tr('desks.route_planner.actions.pdf_stop_cell', seq=o['_stop_seq'])}</b></td>"
                 f"<td align='center'><b>#{o['_load_seq']}</b></td>"
                 f"<td align='center'><b>{ord_no}</b></td>"
                 f"<td>{zone}</td>"
@@ -229,7 +305,11 @@ class _RoutePlannerActionsMixin:
                 for it in (sl.get("items") or [])
             )
             bg = "#FECACA" if is_u else "#BBF7D0"
-            pay_s = f"🚨 مستعجل ({fee} DA)" if is_u else "دخول مخزن (BE)"
+            pay_s = (
+                tr("desks.route_planner.actions.pdf_be_urgent", fee=fee)
+                if is_u
+                else tr("desks.route_planner.actions.pdf_be_entry")
+            )
             rows_html.append(
                 f"<tr style='background:{bg};'>"
                 f"<td align='center'>☐</td>"
@@ -245,30 +325,27 @@ class _RoutePlannerActionsMixin:
             )
 
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+        doc_dir = "rtl" if is_rtl() else "ltr"
+        drv_disp = f"{drv_name} ({drv_phone})" if drv_phone else drv_name
         html = f"""
-        <html dir='rtl'>
+        <html dir='{doc_dir}'>
         <body style='font-family: Cairo, Segoe UI, Arial; font-size: 9.5pt; color: #0F172A;'>
-          <h2 style='margin:0; color:#0F766E;'>ورقة الطريق والتحميل — الجولة {route_idx}</h2>
+          <h2 style='margin:0; color:#0F766E;'>{tr('desks.route_planner.actions.pdf_title', idx=route_idx)}</h2>
           <p style='margin:4px 0;'>
-            <b>نقطة الانطلاق:</b> الطاهير (وسط المدينة) &nbsp;|&nbsp;
-            <b>المحور:</b> {route['corridor_label']} &nbsp;|&nbsp;
-            <b>التاريخ:</b> {now_str}
+            {tr('desks.route_planner.actions.pdf_meta1', corridor=route['corridor_label'], now=now_str)}
           </p>
           <p style='margin:4px 0;'>
-            <b>السائق:</b> {drv_name} {f'({drv_phone})' if drv_phone else ''} &nbsp;|&nbsp;
-            <b>الامتلاء:</b> {route['used_pts']}/{route['capacity_pts']} نقطة ({route['fill_pct']}%) &nbsp;|&nbsp;
-            <b>الوقت التقديري:</b> ~{route['est_duration_min']} دقيقة &nbsp;|&nbsp;
-            <b>مجموع تحصيل PL:</b> {format_money(route['cod_total'])} DA
+            {tr('desks.route_planner.actions.pdf_meta2', driver=drv_disp, used=route['used_pts'], cap=route['capacity_pts'], pct=route['fill_pct'], duration=route['est_duration_min'], cod=format_money(route['cod_total']))}
           </p>
           <table width='100%' border='1' cellspacing='0' cellpadding='5' style='border-collapse:collapse; margin-top:10px;'>
             <tr style='background:#E6F4F1;'>
-              <th>تم</th><th>المحطة</th><th>التحميل</th><th>البون</th>
-              <th>الحي / المنطقة</th><th>الزبون والهاتف</th><th>العنوان</th><th>المنتجات</th><th>الدفع</th>
+              <th>{tr('desks.route_planner.actions.pdf_th_done')}</th><th>{tr('desks.route_planner.cards.hdr_stop')}</th><th>{tr('desks.route_planner.cards.hdr_load')}</th><th>{tr('desks.route_planner.cards.hdr_bon')}</th>
+              <th>{tr('desks.route_planner.cards.hdr_zone')}</th><th>{tr('desks.route_planner.cards.hdr_client')}</th><th>{tr('desks.route_planner.cards.hdr_address')}</th><th>{tr('desks.route_planner.cards.hdr_products')}</th><th>{tr('desks.route_planner.actions.pdf_th_pay')}</th>
             </tr>
             {''.join(rows_html)}
           </table>
           <p style='margin-top:10px; font-size:9pt; color:#475569;'>
-            * التحميل بالعكس: القطعة رقم <b>#1</b> تُحمَّل أولاً في مؤخرة المركبة (الأبعد)، وآخر رقم عند الباب (الأقرب للطاهير).
+            {tr('desks.route_planner.actions.pdf_footer')}
           </p>
         </body>
         </html>
@@ -284,7 +361,11 @@ class _RoutePlannerActionsMixin:
     def _assign_route_driver(self, route: Dict[str, Any], combo: QComboBox) -> None:
         sel = combo.currentData()
         if not isinstance(sel, dict):
-            QMessageBox.warning(self, "تنبيه", "الرجاء اختيار السائق أولاً.")
+            QMessageBox.warning(
+                self,
+                tr("desks.route_planner.actions.warn_title"),
+                tr("desks.route_planner.actions.select_driver_first"),
+            )
             return
         if not self.data_manager or not hasattr(self.data_manager, "bonds"):
             return
@@ -294,9 +375,8 @@ class _RoutePlannerActionsMixin:
         if (route.get("_attached_be_slips") or []) and not int(sel.get("Is_Warehouse_Approved") or 0):
             QMessageBox.warning(
                 self,
-                "🛡️ سائق غير معتمد",
-                f"الجولة تتضمن وصولات سحب من المخزن.\n"
-                f"لا يمكن تعيين السائق غير المعتمد «{tname}» — اختر سائقاً معتمداً (🛡️) أو أزل علامة الإرفاق.",
+                tr("desks.route_planner.actions.unapproved_title"),
+                tr("desks.route_planner.actions.unapproved_assign_msg", driver=tname),
             )
             return
         uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
@@ -324,9 +404,12 @@ class _RoutePlannerActionsMixin:
                             if c_name and c_name.lower() != tname.lower():
                                 QMessageBox.warning(
                                     self,
-                                    "🔒 جولة محجوزة عبر بوابة السائقين",
-                                    f"هذه الجولة محجوزة حالياً ({cr.get('Route_Code')}) باسم السائق: {c_name}.\n"
-                                    "لتغيير السائق، اسحب الجولة أولاً بموافقة Admin من شاشة Sortie Magasin.",
+                                    tr("desks.route_planner.actions.claimed_guard_title"),
+                                    tr(
+                                        "desks.route_planner.actions.claimed_guard_msg",
+                                        code=cr.get("Route_Code"),
+                                        driver=c_name,
+                                    ),
                                 )
                                 return
             except Exception:
@@ -352,6 +435,11 @@ class _RoutePlannerActionsMixin:
             self.any_assigned = True
             QMessageBox.information(
                 self,
-                "تم تعيين الجولة",
-                f"تم تعيين السائق «{tname}» لـ {ok_cnt} طلبية على محور:\n{route['corridor_label']}",
+                tr("desks.route_planner.actions.assign_ok_title"),
+                tr(
+                    "desks.route_planner.actions.assign_ok_msg",
+                    driver=tname,
+                    count=ok_cnt,
+                    corridor=route["corridor_label"],
+                ),
             )

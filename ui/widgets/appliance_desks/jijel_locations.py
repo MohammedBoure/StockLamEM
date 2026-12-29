@@ -10,6 +10,7 @@ Optional 2-step Wilaya de Jijel (18) location selector:
 
 from typing import Dict, List, Optional
 
+from i18n import get_translator, is_rtl, tr
 from PySide6.QtCore import Qt, QStringListModel
 from PySide6.QtWidgets import (
     QComboBox,
@@ -574,14 +575,14 @@ class JijelLocationPicker(QWidget):
         combos_row.setSpacing(6)
 
         self.cbo_commune = QComboBox(self)
-        self.cbo_commune.addItem("— Commune / البلدية (optionnel) —", None)
+        self.cbo_commune.addItem(tr("desks.jijel_locations.commune_placeholder"), None)
         for commune in JIJEL_COMMUNES_MAP.keys():
             self.cbo_commune.addItem(commune, commune)
         self.cbo_commune.currentIndexChanged.connect(self._on_commune_changed)
         combos_row.addWidget(self.cbo_commune, 1)
 
         self.cbo_quartier = QComboBox(self)
-        self.cbo_quartier.addItem("— Quartier / الحي —", None)
+        self.cbo_quartier.addItem(tr("desks.jijel_locations.quartier_placeholder"), None)
         self.cbo_quartier.setVisible(False)
         self.cbo_quartier.currentIndexChanged.connect(self._on_quartier_changed)
         combos_row.addWidget(self.cbo_quartier, 1)
@@ -596,6 +597,15 @@ class JijelLocationPicker(QWidget):
         else:
             self.completer = attach_jijel_location_completer(self.line_edit)
         layout.addWidget(self.line_edit)
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        if self.cbo_commune.count() > 0 and self.cbo_commune.itemData(0) is None:
+            self.cbo_commune.setItemText(0, tr("desks.jijel_locations.commune_placeholder"))
+        if self.cbo_quartier.count() > 0 and self.cbo_quartier.itemData(0) is None:
+            self.cbo_quartier.setItemText(0, tr("desks.jijel_locations.quartier_placeholder"))
 
     def _clear_legacy_commune_item(self) -> None:
         base_count = 1 + len(JIJEL_COMMUNES_MAP)
@@ -606,7 +616,7 @@ class JijelLocationPicker(QWidget):
         commune = self.cbo_commune.currentData()
         self.cbo_quartier.blockSignals(True)
         self.cbo_quartier.clear()
-        self.cbo_quartier.addItem("— Quartier / الحي —", None)
+        self.cbo_quartier.addItem(tr("desks.jijel_locations.quartier_placeholder"), None)
         if self.commune_only:
             self.cbo_quartier.setVisible(False)
             if commune and commune in JIJEL_COMMUNES_MAP:
@@ -674,7 +684,7 @@ class JijelLocationPicker(QWidget):
                 self.cbo_quartier.setVisible(False)
             else:
                 self.cbo_quartier.clear()
-                self.cbo_quartier.addItem("— Quartier / الحي —", None)
+                self.cbo_quartier.addItem(tr("desks.jijel_locations.quartier_placeholder"), None)
                 for q in JIJEL_COMMUNES_MAP[matched_commune]:
                     self.cbo_quartier.addItem(q, q)
                 self.cbo_quartier.setVisible(True)

@@ -67,32 +67,32 @@ class _DispatchTableMixin:
                 bl_ref_s = str(slip.get("Warehouse_BL_Ref") or "").strip()
                 row_bg_hex, row_border_hex = "#86EFAC", "#059669"
                 fg_main = QColor("#065F46")
-                status_txt = f"🟢 دخل للمخزن {done_t}" + (f" ({bl_ref_s})" if bl_ref_s else "")
+                status_txt = tr("desks.dispatch.be_status_arrived", time=done_t) + (f" ({bl_ref_s})" if bl_ref_s else "")
                 status_fg = QColor("#065F46")
             elif be_status == "CANCELLED":
                 row_bg_hex, row_border_hex = "#E2E8F0", "#94A3B8"
                 fg_main = QColor("#475569")
-                status_txt = "⛔ ملغى"
+                status_txt = tr("desks.dispatch.be_status_cancelled")
                 status_fg = QColor("#475569")
             elif stage == "ON_THE_WAY":
                 row_bg_hex, row_border_hex = "#BAE6FD", "#0284C7"
                 fg_main = QColor("#0C4A6E")
-                status_txt = f"🚚 في الطريق للمحل ({way_t})" if way_t else "🚚 في الطريق للمحل"
+                status_txt = tr("desks.dispatch.be_status_on_way_time", time=way_t) if way_t else tr("desks.dispatch.be_status_on_way")
                 status_fg = QColor("#0369A1")
             elif stage == "ACCEPTED":
                 row_bg_hex, row_border_hex = "#FDE68A", "#D97706"
                 fg_main = QColor("#78350F")
-                status_txt = f"🟡 قبلها السائق ({acc_t})" if acc_t else "🟡 قبلها السائق"
+                status_txt = tr("desks.dispatch.be_status_accepted_time", time=acc_t) if acc_t else tr("desks.dispatch.be_status_accepted")
                 status_fg = QColor("#92400E")
             elif is_urg:
                 row_bg_hex, row_border_hex = "#FECACA", "#DC2626"
                 fg_main = QColor("#7F1D1D")
-                status_txt = "🚨 ينتظر قبول سائق معتمد"
+                status_txt = tr("desks.dispatch.be_status_wait_driver_urgent")
                 status_fg = QColor("#7F1D1D")
             else:
                 row_bg_hex, row_border_hex = "#FEE2E2", "#EF4444"
                 fg_main = QColor("#991B1B")
-                status_txt = "🔴 ينتظر قبول سائق معتمد"
+                status_txt = tr("desks.dispatch.be_status_wait_driver")
                 status_fg = QColor("#991B1B")
 
             row_bg = QColor(row_bg_hex)
@@ -102,12 +102,12 @@ class _DispatchTableMixin:
 
             cells = [
                 (sref, True, Qt.AlignCenter, fg_main),
-                ("📥 دخول BE", True, Qt.AlignCenter, fg_main),
-                (f"من: {slip.get('Source_Short') or '—'}", True, Qt.AlignVCenter | Qt.AlignRight, fg_main),
+                (tr("desks.dispatch.be_col_type"), True, Qt.AlignCenter, fg_main),
+                (tr("desks.dispatch.be_col_from", src=slip.get("Source_Short") or "—"), True, Qt.AlignVCenter | Qt.AlignRight, fg_main),
                 (str(slip.get("Created_At") or "")[:16], True, Qt.AlignCenter, fg_main),
-                (f"{len(items)} أصناف • {tot_q} قطع", True, Qt.AlignCenter, fg_main),
+                (tr("desks.dispatch.be_col_items", lines=len(items), qty=tot_q), True, Qt.AlignCenter, fg_main),
                 (f"🚨 {fee_da} DA" if is_urg else "—", True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
-                ("🚨 دخول مستعجل للمخزن" if is_urg else "دخول للمخزن (BE)", True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
+                (tr("desks.dispatch.be_col_deliv_urgent") if is_urg else tr("desks.dispatch.be_col_deliv"), True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
                 (f"🛡️ {slip.get('Driver_Name') or '—'}", True, Qt.AlignCenter, fg_main),
                 (status_txt, True, Qt.AlignCenter, status_fg),
             ]
@@ -128,21 +128,21 @@ class _DispatchTableMixin:
             al.setContentsMargins(8, 4, 8, 4)
             al.setSpacing(6)
             if be_status in ("ARRIVED", "CONFIRMED"):
-                btn_in = QPushButton("👁️ تم الدخول (مقفل)")
+                btn_in = QPushButton(tr("desks.dispatch.be_btn_locked"))
                 btn_in.setStyleSheet(
                     "QPushButton { background:#FFFFFF; color:#065F46; border:1.5px solid #059669; "
                     "border-radius:6px; padding:0 14px; font-size:12px; font-weight:800; }"
                     "QPushButton:hover { background:#DCFCE7; }"
                 )
             elif be_status == "CANCELLED":
-                btn_in = QPushButton("⛔ ملغى (عرض)")
+                btn_in = QPushButton(tr("desks.dispatch.be_btn_cancelled"))
                 btn_in.setStyleSheet(
                     "QPushButton { background:#FFFFFF; color:#64748B; border:1px solid #94A3B8; "
                     "border-radius:6px; padding:0 14px; font-size:12px; font-weight:700; }"
                     "QPushButton:hover { background:#E2E8F0; }"
                 )
             else:
-                btn_in = QPushButton("✅ تأكيد الاستلام ← ستوك")
+                btn_in = QPushButton(tr("desks.dispatch.be_btn_confirm_in"))
                 btn_bg = "#B91C1C" if is_urg else "#047857"
                 btn_hv = "#991B1B" if is_urg else "#065F46"
                 btn_in.setStyleSheet(
@@ -161,7 +161,7 @@ class _DispatchTableMixin:
                 max_action_w = hw
 
         if show_be and hasattr(self, "btn_entree_magasin"):
-            base_be = "📥 دخول للمخزن" if is_rtl() else "📥 Entrée Magasin"
+            base_be = tr("desks.dispatch.btn_entree_magasin")
             self.btn_entree_magasin.setText(f"{base_be} ({be_offset})" if be_offset > 0 else base_be)
         else:
             self._refresh_entree_badge()
@@ -272,11 +272,11 @@ class _DispatchTableMixin:
                         _tgt = _d_cls.fromisoformat(d_req[:10])
                         _delta = (_tgt - _d_cls.today()).days
                         if _delta == 0:
-                            d_day_label = f"اليوم {d_hhmm}".strip()
+                            d_day_label = f"{tr('desks.dispatch.day_today')} {d_hhmm}".strip()
                         elif _delta == 1:
-                            d_day_label = f"غداً {d_hhmm}".strip()
+                            d_day_label = f"{tr('desks.dispatch.day_tomorrow')} {d_hhmm}".strip()
                         elif _delta == 2:
-                            d_day_label = f"بعد غد {d_hhmm}".strip()
+                            d_day_label = f"{tr('desks.dispatch.day_after_tomorrow')} {d_hhmm}".strip()
                         elif _delta < 0:
                             d_day_label = f"{_tgt.strftime('%d/%m')} • {d_hhmm}".strip(" •")
                             d_is_overdue = True
@@ -286,62 +286,63 @@ class _DispatchTableMixin:
                         d_day_label = d_hhmm
                 else:
                     d_day_label = d_hhmm
+                _with_deliv = tr("desks.order.btn_with_delivery")
                 if is_comp and self._is_delivery_delivered(order):
-                    deliv_pill_text = "Avec livraison\n✓ وصل للزبون"
+                    deliv_pill_text = f"{_with_deliv}\n{tr('desks.dispatch.pill_reached_client')}"
                     deliv_color = "#047857"
                     deliv_bg = "#D1FAE5"
                     deliv_border = "#6EE7B7"
                 elif self._is_returned_to_shop(order):
-                    deliv_pill_text = "Avec livraison\n↩ عاد للمحل — أعد البرمجة"
+                    deliv_pill_text = f"{_with_deliv}\n{tr('desks.dispatch.pill_returned_resched')}"
                     deliv_color = "#B45309"
                     deliv_bg = "#FEF3C7"
                     deliv_border = "#F59E0B"
                 elif is_comp:
-                    deliv_pill_text = "Avec livraison\nقيد التوصيل"
+                    deliv_pill_text = f"{_with_deliv}\n{tr('desks.dispatch.pill_in_delivery')}"
                     deliv_color = "#1D4ED8"
                     deliv_bg = "#DBEAFE"
                     deliv_border = "#93C5FD"
                 elif self._is_urgent_order(order):
-                    deliv_pill_text = "Avec livraison\n🚨 مستعجل • الآن"
+                    deliv_pill_text = f"{_with_deliv}\n{tr('desks.dispatch.pill_urgent_now')}"
                     deliv_color = "#B91C1C"
                     deliv_bg = "#FEE2E2"
                     deliv_border = "#F87171"
                 elif self._is_client_called_order(order):
-                    _sub = f"✓ جاهز • {d_day_label}" if d_day_label else "✓ جاهز للخروج"
-                    deliv_pill_text = f"Avec livraison\n{_sub}"
+                    _sub = tr("desks.dispatch.pill_ready_time", time=d_day_label) if d_day_label else tr("desks.dispatch.pill_ready_exit")
+                    deliv_pill_text = f"{_with_deliv}\n{_sub}"
                     deliv_color = "#047857"
                     deliv_bg = "#D1FAE5"
                     deliv_border = "#6EE7B7"
                 elif d_sched == "ON_CALL":
-                    _sub = "⬆ المحل • حتى يتصل" if is_bring_up else "⏳ حتى يتصل العميل"
-                    deliv_pill_text = f"Avec livraison • غير مبرمجة\n{_sub}"
+                    _sub = tr("desks.dispatch.pill_shop_on_call") if is_bring_up else tr("desks.dispatch.pill_wait_client_call")
+                    deliv_pill_text = f"{_with_deliv} • {tr('desks.dispatch.pill_unscheduled')}\n{_sub}"
                     deliv_color = "#B45309"
                     deliv_bg = "#FEF3C7"
                     deliv_border = "#FCD34D"
                 elif d_is_overdue and d_day_label:
-                    deliv_pill_text = f"Avec livraison • مبرمجة\n⚠ متأخر {d_day_label}"
+                    deliv_pill_text = f"{_with_deliv} • {tr('desks.dispatch.pill_scheduled')}\n{tr('desks.dispatch.pill_overdue', time=d_day_label)}"
                     deliv_color = "#C2410C"
                     deliv_bg = "#FFEDD5"
                     deliv_border = "#FB923C"
                 elif is_bring_up:
-                    _sub = f"⬆ المحل • {d_day_label}" if d_day_label else "⬆ المحل • توصيل"
-                    _tag = "مبرمجة" if d_day_label else "غير مبرمجة"
-                    deliv_pill_text = f"Avec livraison • {_tag}\n{_sub}"
+                    _sub = tr("desks.dispatch.pill_shop_time", time=d_day_label) if d_day_label else tr("desks.dispatch.pill_shop_delivery")
+                    _tag = tr("desks.dispatch.pill_scheduled") if d_day_label else tr("desks.dispatch.pill_unscheduled")
+                    deliv_pill_text = f"{_with_deliv} • {_tag}\n{_sub}"
                     deliv_color = "#6D28D9"
                     deliv_bg = "#EDE9FE"
                     deliv_border = "#C4B5FD"
                 else:
                     if d_day_label:
-                        deliv_pill_text = f"Avec livraison • مبرمجة\n⏰ {d_day_label}"
+                        deliv_pill_text = f"{_with_deliv} • {tr('desks.dispatch.pill_scheduled')}\n⏰ {d_day_label}"
                     else:
-                        deliv_pill_text = "Avec livraison\nغير مبرمجة"
+                        deliv_pill_text = f"{_with_deliv}\n{tr('desks.dispatch.pill_unscheduled')}"
                     deliv_color = "#0F766E"
                     deliv_bg = "#CCFBF1"
                     deliv_border = "#5EEAD4"
             elif is_bring_up:
                 deliv_short = tr("desks.dispatch.badge_bring_up")
                 deliv_pill_text = (
-                    "✓ تم التسليم (المحل)"
+                    tr("desks.dispatch.pill_delivered_shop")
                     if (is_comp and self._is_delivery_delivered(order))
                     else deliv_short
                 )
@@ -439,10 +440,10 @@ class _DispatchTableMixin:
                 doc_tag = tr("desks.dispatch.doc_bon_rouge") if order.get("Exit_Doc_Type") == "BON_ROUGE" else tr("desks.dispatch.doc_bon_sortie")
                 exit_part = f" ({exit_no})" if exit_no else ""
                 if self._is_delivery_delivered(order):
-                    st_text = f"✓ تم التسليم{exit_part}"
+                    st_text = f"{tr('desks.dispatch.status_delivered')}{exit_part}"
                     st_color = "#047857"
                 elif d_mode == "WITH_DELIVERY":
-                    st_text = f"قيد التوصيل{exit_part}"
+                    st_text = f"{tr('desks.dispatch.pill_in_delivery')}{exit_part}"
                     st_color = "#1D4ED8"
                 else:
                     st_text = tr("desks.dispatch.status_completed_fmt", doc_tag=doc_tag, exit_part=exit_part)
@@ -509,7 +510,11 @@ class _DispatchTableMixin:
                     deliv_trace = self._delivered_trace_line(order)
                     is_returned_shop = self._is_returned_to_shop(order)
                     if already_deliv or not is_returned_shop:
-                        btn_deliv_done = QPushButton("تم التسليم" if already_deliv else "تأكيد الوصول")
+                        btn_deliv_done = QPushButton(
+                            tr("desks.dispatch.btn_delivered_done")
+                            if already_deliv
+                            else tr("desks.dispatch.btn_confirm_arrival")
+                        )
                         btn_deliv_done.setObjectName("BtnDispatchDelivered")
                         btn_deliv_done.setIcon(
                             qta.icon("fa5s.check-double", color="#FFFFFF" if already_deliv else "#047857")
@@ -539,11 +544,11 @@ class _DispatchTableMixin:
                         cell_lay.addWidget(btn_deliv_done)
 
                     if not already_deliv and d_mode == "WITH_DELIVERY" and not is_returned_shop:
-                        btn_ret_shop = QPushButton("↩ عاد للمحل")
+                        btn_ret_shop = QPushButton(tr("desks.dispatch.btn_return_shop"))
                         btn_ret_shop.setObjectName("BtnDispatchReturnShop")
                         btn_ret_shop.setFixedHeight(32)
                         btn_ret_shop.setCursor(Qt.PointingHandCursor)
-                        btn_ret_shop.setToolTip("تسجيل عودة السلعة للمحل (لم يرد الزبون / مؤجل) بدون إلغاء البون")
+                        btn_ret_shop.setToolTip(tr("desks.dispatch.btn_return_shop_tip"))
                         btn_ret_shop.setStyleSheet(
                             "QPushButton#BtnDispatchReturnShop { background:#FFFBEB; color:#B45309; "
                             "border:1px solid #FCD34D; border-radius:6px; padding:0 9px; font-size:11px; font-weight:800; }"

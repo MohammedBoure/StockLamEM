@@ -299,11 +299,18 @@ def validate_staged_bundle(
     exe_path = stage / exe_filename
     internal_dir = stage / "_internal"
     if not exe_path.is_file():
-        return False, f"الملف التنفيذي مفقود بعد فك الضغط: {exe_filename}"
+        from i18n import tr
+        return False, tr("updater.error.exe_missing", exe_filename=exe_filename)
     if not internal_dir.is_dir() or not any(internal_dir.iterdir()):
-        return False, "مجلد _internal مفقود أو فارغ بعد فك الضغط."
+        from i18n import tr
+        return False, tr("updater.error.internal_missing")
     if expected_exe_sha256:
         actual = compute_sha256(exe_path)
         if actual.lower() != str(expected_exe_sha256).strip().lower():
-            return False, f"بصمة SHA-256 للملف التنفيذي غير متطابقة ({actual[:12]} != {str(expected_exe_sha256)[:12]})."
+            from i18n import tr
+            return False, tr(
+                "updater.error.exe_sha_mismatch",
+                actual=actual[:12],
+                expected=str(expected_exe_sha256)[:12],
+            )
     return True, "OK"

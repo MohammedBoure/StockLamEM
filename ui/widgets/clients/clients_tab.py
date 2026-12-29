@@ -311,7 +311,7 @@ class ClientsTab(QWidget):
         ob_lay.setContentsMargins(14, 8, 14, 8)
         ob_lay.setSpacing(12)
         self.lbl_overdue_banner = QLabel("")
-        self.btn_view_overdue = QPushButton("عرض المتأخرين")
+        self.btn_view_overdue = QPushButton()
         self.btn_view_overdue.setCursor(Qt.PointingHandCursor)
         self.btn_view_overdue.setFixedHeight(30)
         self.btn_view_overdue.setStyleSheet(
@@ -501,8 +501,12 @@ class ClientsTab(QWidget):
             tr("clients.tab.headers.rc"),
         ])
         self.btn_load_more.setText(tr("clients.tab.btn_load_more"))
+        self.btn_view_overdue.setText(tr("clients.tab.btn_view_overdue"))
         self.edit_button.setText(tr("clients.tab.btn_edit"))
         self.delete_button.setText(tr("clients.tab.btn_delete"))
+        if hasattr(self, "_overdue_clients_cache") and self._overdue_clients_cache:
+            tot_ov = sum(float(d.get("Current_Balance") or 0.0) for d in self._overdue_clients_cache)
+            self.lbl_overdue_banner.setText(tr("clients.tab.overdue_banner", count=len(self._overdue_clients_cache), amount=format_money(tot_ov)))
         if self._initialized and (self._loaded_ids or self._total_count > 0):
             self.load_clients_data(reset=True)
         else:
@@ -561,9 +565,7 @@ class ClientsTab(QWidget):
                 self.overdue_banner.setVisible(False)
                 return
             tot_overdue = sum(float(d.get("Current_Balance") or 0.0) for d in overdue_list)
-            self.lbl_overdue_banner.setText(
-                f"⚠ تنبيه ديون مستحقة/متأخرة : {len(overdue_list)} زبائن  •  المجموع : \u2066{format_money(tot_overdue)} DA\u2069"
-            )
+            self.lbl_overdue_banner.setText(tr("clients.tab.overdue_banner", count=len(overdue_list), amount=format_money(tot_overdue)))
             self.overdue_banner.setVisible(True)
         except Exception:
             self.overdue_banner.setVisible(False)
@@ -572,18 +574,22 @@ class ClientsTab(QWidget):
         from PySide6.QtWidgets import QDialog, QDialogButtonBox
         overdue = list(getattr(self, "_overdue_clients_cache", []) or [])
         dlg = QDialog(self)
-        dlg.setWindowTitle("الزبائن المتأخرون في السداد")
+        dlg.setWindowTitle(tr("clients.tab.overdue_dlg_title"))
+        dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
         dlg.setMinimumSize(640, 360)
         lay = QVBoxLayout(dlg)
         lay.setContentsMargins(16, 16, 16, 14)
         lay.setSpacing(10)
 
-        lbl = QLabel(f"قائمة الزبائن المتأخرين ({len(overdue)}) — مرتّبة حسب أعلى مبلغ:")
+        lbl = QLabel(tr("clients.tab.overdue_dlg_header", count=len(overdue)))
         lbl.setStyleSheet("font-size:13px; font-weight:800; color:#991B1B;")
         lay.addWidget(lbl)
 
         tbl = QTableWidget(len(overdue), 4)
-        tbl.setHorizontalHeaderLabels(["الزبون", "الهاتف", "عدد الفواتير المتأخرة", "الدين المتبقي (DA)"])
+        tbl.setHorizontalHeaderLabels([
+            tr("clients.tab.overdue_col_client"), tr("clients.tab.overdue_col_phone"),
+            tr("clients.tab.overdue_col_count"), tr("clients.tab.overdue_col_amount"),
+        ])
         tbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         tbl.verticalHeader().setVisible(False)
         tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -600,7 +606,7 @@ class ClientsTab(QWidget):
         lay.addWidget(tbl, 1)
 
         bb = QDialogButtonBox(QDialogButtonBox.Close)
-        bb.button(QDialogButtonBox.Close).setText("إغلاق")
+        bb.button(QDialogButtonBox.Close).setText(tr("common.close"))
         bb.rejected.connect(dlg.reject)
         lay.addWidget(bb)
         dlg.exec()
@@ -851,19 +857,15 @@ class ClientsTab(QWidget):
             blockers = self.client_manager.get_client_deletion_blockers(client_id)
             reasons = []
             if blockers.get("debt", 0.0) > 0.01:
-                reasons.append(f"• لديه دين (Crédit): {format_money(blockers['debt'])} DA")
+                reasons.append(tr("clients.tab.blocker_debt", amount=format_money(blockers['debt'])))
             if blockers.get("wallet_balance", 0.0) > 0.01:
-                reasons.append(f"• لديه رصيد في المحفظة (Portefeuille): {format_money(blockers['wallet_balance'])} DA")
+                reasons.append(tr("clients.tab.blocker_wallet", amount=format_money(blockers['wallet_balance'])))
             if blockers.get("invoices", 0) > 0:
-                reasons.append(f"• لديه فواتير مسجلة: {blockers['invoices']}")
+                reasons.append(tr("clients.tab.blocker_invoices", count=blockers['invoices']))
             if blockers.get("active_orders", 0) > 0:
-                reasons.append(f"• لديه بونات/طلبيات غير ملغاة: {blockers['active_orders']}")
+                reasons.append(tr("clients.tab.blocker_orders", count=blockers['active_orders']))
             if reasons:
-                QMessageBox.warning(
-                    self,
-                    "ممنوع حذف الزبون",
-                    f"لا يمكن حذف الزبون «{client_name}» أبداً للأسباب التالية:\n\n" + "\n".join(reasons),
-                )
+                QMessageBox.warning(self, tr("clients.tab.delete_blocked_title"), tr("clients.tab.delete_blocked_msg", name=client_name, reasons="\n".join(reasons)))
                 return
 
         # 2. Even for a clean client (0 debt / 0 wallet / 0 bons), require Admin authorization
@@ -877,10 +879,10 @@ class ClientsTab(QWidget):
             credit_limit=0.0,
             prior_debt=0.0,
             parent=self,
-            window_title="موافقة الأدمن — حذف زبون",
-            header_title="مطلوب موافقة الأدمن لحذف الزبون (أرشفة فقط)",
-            amount_label="الرصيد / الدين :",
-            confirm_text="تأكيد الحذف",
+            window_title=tr("clients.tab.admin_del_title"),
+            header_title=tr("clients.tab.admin_del_header"),
+            amount_label=tr("clients.tab.admin_del_amount"),
+            confirm_text=tr("clients.tab.admin_del_confirm"),
             show_credit_limit=False,
         )
         if modal.exec() != QDialog.Accepted:

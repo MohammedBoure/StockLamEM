@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from database.z_report_manager import build_z_report, save_z_report_closing
-from i18n import is_rtl
+from i18n import get_translator, is_rtl, tr
 
 logger = logging.getLogger(__name__)
 
@@ -51,17 +51,15 @@ class ZReportDialog(QDialog):
         self.data_manager = data_manager
         self.db = getattr(data_manager, "db", None)
         self.user_id = user_id
-        self.user_name = user_name or str(
+        self._explicit_user_name = user_name or str(
             (getattr(data_manager, "current_user", None) or {}).get("Full_Name")
             or (getattr(data_manager, "current_user", None) or {}).get("Username")
-            or "الكاشيي"
+            or ""
         )
+        self.user_name = self._explicit_user_name or tr("desks.z_report.default_cashier")
         self._report: Dict[str, Any] = {}
 
         self.setObjectName("ZReportDialog")
-        self.setWindowTitle("🧾 إغلاق يومي Z-Report للاكيس" if is_rtl() else "🧾 Z-Report — Clôture journalière")
-        if is_rtl():
-            self.setLayoutDirection(Qt.RightToLeft)
         self.resize(900, 620)
         self.setMinimumSize(820, 580)
         self.setStyleSheet(
@@ -70,9 +68,11 @@ class ZReportDialog(QDialog):
         )
 
         self._build_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_report()
 
-    def _make_kpi(self, title: str, accent: str) -> tuple[QFrame, QLabel]:
+    def _make_kpi(self, title: str, accent: str) -> tuple[QFrame, QLabel, QLabel]:
         card = QFrame()
         card.setStyleSheet(
             f"QFrame {{ background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px; "
@@ -87,7 +87,7 @@ class ZReportDialog(QDialog):
         lv.setStyleSheet(f"color:{accent}; font-size:17px; font-weight:900; border:none;")
         lay.addWidget(lt)
         lay.addWidget(lv)
-        return card, lv
+        return card, lt, lv
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -96,9 +96,9 @@ class ZReportDialog(QDialog):
 
         # Header
         hdr = QHBoxLayout()
-        title = QLabel("🧾 إغلاق يومي Z-Report (Cash + TPE + فرق)" if is_rtl() else "🧾 Z-Report Journalier (Cash + TPE + Écart)")
-        title.setStyleSheet("font-size:16px; font-weight:900; color:#0F172A;")
-        hdr.addWidget(title)
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet("font-size:16px; font-weight:900; color:#0F172A;")
+        hdr.addWidget(self.lbl_title)
         hdr.addStretch(1)
 
         self.date_edit = QDateEdit(QDate.currentDate())
@@ -112,8 +112,9 @@ class ZReportDialog(QDialog):
         self.date_edit.dateChanged.connect(lambda _d: self.refresh_report())
         hdr.addWidget(self.date_edit)
 
-        for label, offset in (("اليوم" if is_rtl() else "Aujourd'hui", 0), ("أمس" if is_rtl() else "Hier", -1)):
-            b = QPushButton(label)
+        self._quick_date_btns = []
+        for offset in (0, -1):
+            b = QPushButton()
             b.setFixedHeight(34)
             b.setCursor(Qt.PointingHandCursor)
             b.setStyleSheet(
@@ -123,17 +124,18 @@ class ZReportDialog(QDialog):
             )
             b.clicked.connect(lambda _=False, off=offset: self.date_edit.setDate(QDate.currentDate().addDays(off)))
             hdr.addWidget(b)
+            self._quick_date_btns.append(b)
 
-        btn_ref = QPushButton("🔄 تحديث" if is_rtl() else "🔄 Actualiser")
-        btn_ref.setFixedHeight(34)
-        btn_ref.setCursor(Qt.PointingHandCursor)
-        btn_ref.setStyleSheet(
+        self.btn_ref = QPushButton()
+        self.btn_ref.setFixedHeight(34)
+        self.btn_ref.setCursor(Qt.PointingHandCursor)
+        self.btn_ref.setStyleSheet(
             "QPushButton { background:#0F766E; color:#FFFFFF; border:none; "
             "border-radius:7px; padding:0 14px; font-weight:800; }"
             "QPushButton:hover { background:#0D9488; }"
         )
-        btn_ref.clicked.connect(self.refresh_report)
-        hdr.addWidget(btn_ref)
+        self.btn_ref.clicked.connect(self.refresh_report)
+        hdr.addWidget(self.btn_ref)
         root.addLayout(hdr)
 
         # Last closing badge
@@ -148,25 +150,16 @@ class ZReportDialog(QDialog):
         # KPI cards
         kpis = QHBoxLayout()
         kpis.setSpacing(10)
-        c1, self.lbl_kpi_cash = self._make_kpi("المتوقّع في الصندوق (Cash)" if is_rtl() else "Cash attendu", "#0F766E")
-        c2, self.lbl_kpi_noncash = self._make_kpi("غير نقدي (TPE / BaridiMob / CCP)" if is_rtl() else "Non-cash (TPE/Banque)", "#1D4ED8")
-        c3, self.lbl_kpi_total = self._make_kpi("إجمالي مقبوضات اليوم" if is_rtl() else "Total encaissé", "#047857")
-        c4, self.lbl_kpi_bs = self._make_kpi("وصولات الخروج (BS)" if is_rtl() else "Bons de Sortie", "#B45309")
+        c1, self.lbl_kpi_cash_t, self.lbl_kpi_cash = self._make_kpi("", "#0F766E")
+        c2, self.lbl_kpi_noncash_t, self.lbl_kpi_noncash = self._make_kpi("", "#1D4ED8")
+        c3, self.lbl_kpi_total_t, self.lbl_kpi_total = self._make_kpi("", "#047857")
+        c4, self.lbl_kpi_bs_t, self.lbl_kpi_bs = self._make_kpi("", "#B45309")
         for c in (c1, c2, c3, c4):
             kpis.addWidget(c)
         root.addLayout(kpis)
 
         # Breakdown table
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(
-            [
-                "وسيلة الدفع" if is_rtl() else "Moyen",
-                "مبيعات لاكيس" if is_rtl() else "Ventes Caisse",
-                "فيرسمون زبائن" if is_rtl() else "Versements",
-                "مصاريف / خروج" if is_rtl() else "Dépenses",
-                "الصافي" if is_rtl() else "Net",
-            ]
-        )
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
@@ -193,9 +186,9 @@ class ZReportDialog(QDialog):
         dl.setContentsMargins(14, 10, 14, 10)
         dl.setSpacing(12)
 
-        lbl_cnt = QLabel("المبلغ المعدود في الصندوق (Cash):" if is_rtl() else "Cash compté:")
-        lbl_cnt.setStyleSheet("font-size:13px; font-weight:800; color:#0F172A;")
-        dl.addWidget(lbl_cnt)
+        self.lbl_cnt = QLabel()
+        self.lbl_cnt.setStyleSheet("font-size:13px; font-weight:800; color:#0F172A;")
+        dl.addWidget(self.lbl_cnt)
 
         self.spn_counted = QDoubleSpinBox()
         self.spn_counted.setRange(0.0, 999999999.0)
@@ -211,7 +204,7 @@ class ZReportDialog(QDialog):
         self.spn_counted.valueChanged.connect(self._update_diff_badge)
         dl.addWidget(self.spn_counted)
 
-        self.lbl_diff = QLabel("الفرق: 0.00 DA")
+        self.lbl_diff = QLabel()
         self.lbl_diff.setAlignment(Qt.AlignCenter)
         self.lbl_diff.setFixedHeight(38)
         self.lbl_diff.setMinimumWidth(210)
@@ -221,11 +214,6 @@ class ZReportDialog(QDialog):
         # Notes
         self.txt_notes = QLineEdit()
         self.txt_notes.setFixedHeight(34)
-        self.txt_notes.setPlaceholderText(
-            "ملاحظات الإغلاق (مثلاً: سبب الفائض أو العجز إن وُجد)..."
-            if is_rtl()
-            else "Notes de clôture (ex: motif de l'écart éventuel)..."
-        )
         self.txt_notes.setStyleSheet(
             "QLineEdit { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:7px; padding:0 10px; }"
         )
@@ -239,38 +227,67 @@ class ZReportDialog(QDialog):
         foot.addWidget(self.lbl_opening_info)
         foot.addStretch(1)
 
-        btn_print = QPushButton("🖨️ طباعة / PDF" if is_rtl() else "🖨️ Imprimer / PDF")
-        btn_print.setFixedHeight(38)
-        btn_print.setCursor(Qt.PointingHandCursor)
-        btn_print.setStyleSheet(
+        self.btn_print = QPushButton()
+        self.btn_print.setFixedHeight(38)
+        self.btn_print.setCursor(Qt.PointingHandCursor)
+        self.btn_print.setStyleSheet(
             "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1.5px solid #93C5FD; "
             "border-radius:8px; padding:0 14px; font-weight:800; }"
             "QPushButton:hover { background:#DBEAFE; }"
         )
-        btn_print.clicked.connect(self._export_pdf)
-        foot.addWidget(btn_print)
+        self.btn_print.clicked.connect(self._export_pdf)
+        foot.addWidget(self.btn_print)
 
-        btn_save = QPushButton("💾 حفظ الإغلاق اليومي (Z-Report)" if is_rtl() else "💾 Enregistrer la clôture")
-        btn_save.setFixedHeight(38)
-        btn_save.setCursor(Qt.PointingHandCursor)
-        btn_save.setStyleSheet(
+        self.btn_save = QPushButton()
+        self.btn_save.setFixedHeight(38)
+        self.btn_save.setCursor(Qt.PointingHandCursor)
+        self.btn_save.setStyleSheet(
             "QPushButton { background:#0F766E; color:#FFFFFF; border:none; "
             "border-radius:8px; padding:0 18px; font-weight:900; font-size:12.5px; }"
             "QPushButton:hover { background:#0D9488; }"
         )
-        btn_save.clicked.connect(self._save_closing)
-        foot.addWidget(btn_save)
+        self.btn_save.clicked.connect(self._save_closing)
+        foot.addWidget(self.btn_save)
 
-        btn_close = QPushButton("إغلاق" if is_rtl() else "Fermer")
-        btn_close.setFixedHeight(38)
-        btn_close.setCursor(Qt.PointingHandCursor)
-        btn_close.setStyleSheet(
+        self.btn_close = QPushButton()
+        self.btn_close.setFixedHeight(38)
+        self.btn_close.setCursor(Qt.PointingHandCursor)
+        self.btn_close.setStyleSheet(
             "QPushButton { background:#E2E8F0; color:#334155; border:none; "
             "border-radius:8px; padding:0 16px; font-weight:800; }"
         )
-        btn_close.clicked.connect(self.accept)
-        foot.addWidget(btn_close)
+        self.btn_close.clicked.connect(self.accept)
+        foot.addWidget(self.btn_close)
         root.addLayout(foot)
+
+    def retranslate_ui(self) -> None:
+        self.user_name = self._explicit_user_name or tr("desks.z_report.default_cashier")
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.z_report.title"))
+        self.lbl_title.setText(tr("desks.z_report.header_title"))
+        self._quick_date_btns[0].setText(tr("desks.z_report.btn_today"))
+        self._quick_date_btns[1].setText(tr("desks.z_report.btn_yesterday"))
+        self.btn_ref.setText(tr("desks.z_report.btn_refresh"))
+        self.lbl_kpi_cash_t.setText(tr("desks.z_report.kpi_cash"))
+        self.lbl_kpi_noncash_t.setText(tr("desks.z_report.kpi_noncash"))
+        self.lbl_kpi_total_t.setText(tr("desks.z_report.kpi_total"))
+        self.lbl_kpi_bs_t.setText(tr("desks.z_report.kpi_bs"))
+        self.table.setHorizontalHeaderLabels([
+            tr("desks.z_report.col_method"),
+            tr("desks.z_report.col_sales"),
+            tr("desks.z_report.col_versements"),
+            tr("desks.z_report.col_expenses"),
+            tr("desks.z_report.col_net"),
+        ])
+        self.lbl_cnt.setText(tr("desks.z_report.lbl_counted"))
+        self.txt_notes.setPlaceholderText(tr("desks.z_report.notes_placeholder"))
+        self.btn_print.setText(tr("desks.z_report.btn_print_pdf"))
+        self.btn_save.setText(tr("desks.z_report.btn_save_closing"))
+        self.btn_close.setText(tr("desks.z_report.btn_close"))
+        if self._report:
+            self._render_report(update_spin=False)
+        else:
+            self._update_diff_badge()
 
     def refresh_report(self) -> None:
         if not self.db:
@@ -280,16 +297,25 @@ class ZReportDialog(QDialog):
             self._report = build_z_report(self.db, d_str)
         except Exception as exc:
             logger.error("build_z_report failed: %s", exc, exc_info=True)
-            QMessageBox.critical(self, "خطأ", f"تعذر حساب Z-Report:\n{exc}")
+            QMessageBox.critical(self, tr("common.error"), tr("desks.z_report.err_calc", error=exc))
             return
 
+        self._render_report(update_spin=True)
+
+    def _render_report(self, update_spin: bool = True) -> None:
+        d_str = self._report.get("date") or self.date_edit.date().toString("yyyy-MM-dd")
         r = self._report
         self.lbl_kpi_cash.setText(_fmt(r["expected_cash"]))
         self.lbl_kpi_noncash.setText(_fmt(r["non_cash_total"]))
         self.lbl_kpi_total.setText(_fmt(r["grand_total"]))
         self.lbl_kpi_bs.setText(str(int(r["bs_count"])))
         self.lbl_opening_info.setText(
-            f"رصيد الافتتاح: {_fmt(r['opening_cash'])}  •  عمليات بيع: {r['pos_count']}  •  فيرسمون: {r['versement_count']}"
+            tr(
+                "desks.z_report.opening_info",
+                opening=_fmt(r["opening_cash"]),
+                pos_count=r["pos_count"],
+                versement_count=r["versement_count"],
+            )
         )
 
         rows = r.get("breakdown") or []
@@ -319,13 +345,21 @@ class ZReportDialog(QDialog):
         if lc:
             self.lbl_last_closing.setVisible(True)
             self.lbl_last_closing.setText(
-                f"✅ آخر إغلاق مسجّل بتاريخ {d_str}: المعدود {_fmt(lc['counted_cash'])}  |  "
-                f"الفرق: {lc['cash_difference']:+,.2f} DA  |  بواسطة: {lc['closed_by_name']} ({lc['closed_at']})"
+                tr(
+                    "desks.z_report.last_closing",
+                    date=d_str,
+                    counted=_fmt(lc["counted_cash"]),
+                    diff=f"{lc['cash_difference']:+,.2f}",
+                    name=lc["closed_by_name"],
+                    at=lc["closed_at"],
+                )
             )
-            self.spn_counted.setValue(float(lc["counted_cash"]))
+            if update_spin:
+                self.spn_counted.setValue(float(lc["counted_cash"]))
         else:
             self.lbl_last_closing.setVisible(False)
-            self.spn_counted.setValue(float(r["expected_cash"]))
+            if update_spin:
+                self.spn_counted.setValue(float(r["expected_cash"]))
 
         self._update_diff_badge()
 
@@ -334,19 +368,19 @@ class ZReportDialog(QDialog):
         counted = float(self.spn_counted.value())
         diff = round(counted - expected, 2)
         if abs(diff) <= 0.01:
-            self.lbl_diff.setText("✅ مطابق تماماً (0.00 DA)")
+            self.lbl_diff.setText(tr("desks.z_report.diff_exact"))
             self.lbl_diff.setStyleSheet(
                 "background:#ECFDF5; color:#047857; border:1.5px solid #10B981; "
                 "border-radius:8px; font-weight:900; font-size:13px;"
             )
         elif diff > 0:
-            self.lbl_diff.setText(f"🔵 فائض: +{diff:,.2f} DA".replace(",", " "))
+            self.lbl_diff.setText(tr("desks.z_report.diff_surplus", diff=f"{diff:,.2f}".replace(",", " ")))
             self.lbl_diff.setStyleSheet(
                 "background:#EFF6FF; color:#1D4ED8; border:1.5px solid #3B82F6; "
                 "border-radius:8px; font-weight:900; font-size:13px;"
             )
         else:
-            self.lbl_diff.setText(f"🚨 عجز: {diff:,.2f} DA".replace(",", " "))
+            self.lbl_diff.setText(tr("desks.z_report.diff_deficit", diff=f"{diff:,.2f}".replace(",", " ")))
             self.lbl_diff.setStyleSheet(
                 "background:#FEF2F2; color:#B91C1C; border:1.5px solid #EF4444; "
                 "border-radius:8px; font-weight:900; font-size:13px;"
@@ -363,15 +397,15 @@ class ZReportDialog(QDialog):
         from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
         modal = AdminAuthModal(
             data_manager=self.data_manager,
-            client_name=f"إغلاق لاكيس ليوم {self._report['date']}",
+            client_name=tr("desks.z_report.auth_client_label", date=self._report["date"]),
             requested_amount=counted,
             credit_limit=0.0,
             prior_debt=0.0,
             parent=self,
-            window_title="Autorisation Administrateur — Clôture Caisse (Z-Report)",
-            header_title="Validation Administrateur Requise (إغلاق يومي للاكيس)",
-            amount_label="Montant compté (Cash) :",
-            confirm_text="تأكيد وإغلاق لاكيس",
+            window_title=tr("desks.z_report.auth_window_title"),
+            header_title=tr("desks.z_report.auth_header_title"),
+            amount_label=tr("desks.z_report.auth_amount_label"),
+            confirm_text=tr("desks.z_report.auth_confirm_text"),
             show_credit_limit=False,
         )
         if modal.exec() != QDialog.Accepted:
@@ -381,11 +415,14 @@ class ZReportDialog(QDialog):
 
         reply = QMessageBox.question(
             self,
-            "تأكيد الإغلاق اليومي",
-            f"هل تريد حفظ إغلاق يوم {self._report['date']}؟\n"
-            f"• المتوقّع (Cash): {_fmt(expected)}\n"
-            f"• المعدود: {_fmt(counted)}\n"
-            f"• الفرق: {diff:+,.2f} DA",
+            tr("desks.z_report.confirm_save_title"),
+            tr(
+                "desks.z_report.confirm_save_body",
+                date=self._report["date"],
+                expected=_fmt(expected),
+                counted=_fmt(counted),
+                diff=f"{diff:+,.2f}",
+            ),
             QMessageBox.Yes | QMessageBox.No,
         )
         if reply != QMessageBox.Yes:
@@ -399,15 +436,15 @@ class ZReportDialog(QDialog):
                 user_id=auth_uid,
                 user_name=auth_name,
             )
+            note_txt = tr("desks.z_report.save_note_diff") if abs(diff) > 0.01 else tr("desks.z_report.save_note_exact")
             QMessageBox.information(
                 self,
-                "تم الحفظ",
-                f"✅ تم حفظ الإغلاق اليومي Z-Report #{res['closing_id']} بنجاح.\n"
-                + ("⚠️ تم تسجيل تنبيه بالفرق في الرقابة المالية." if abs(diff) > 0.01 else "الصندوق مطابق تماماً!"),
+                tr("desks.z_report.save_success_title"),
+                tr("desks.z_report.save_success_body", id=res["closing_id"], note=note_txt),
             )
             self.refresh_report()
         except Exception as exc:
-            QMessageBox.critical(self, "خطأ", f"تعذر حفظ الإغلاق:\n{exc}")
+            QMessageBox.critical(self, tr("common.error"), tr("desks.z_report.err_save", error=exc))
 
     def _export_pdf(self) -> None:
         if not self._report:
@@ -425,30 +462,31 @@ class ZReportDialog(QDialog):
             f"</tr>"
             for b in (r.get("breakdown") or [])
         )
+        dir_attr = 'dir="rtl" lang="ar"' if is_rtl() else 'dir="ltr" lang="fr"'
         html = f"""
-        <html dir="rtl" lang="ar"><head><meta charset="utf-8">
+        <html {dir_attr}><head><meta charset="utf-8">
         <style>body {{ font-family:'Segoe UI','Tahoma',sans-serif; color:#0F172A; }}</style></head>
         <body>
-          <h2 style="color:#0F766E;margin-bottom:4px;">تقرير الإغلاق اليومي — Z-Report ({escape(r['date'])})</h2>
-          <p style="color:#475569;margin-top:0;">المسؤول: {escape(self.user_name)} &nbsp;|&nbsp; عدد الـ BS: {r['bs_count']}</p>
+          <h2 style="color:#0F766E;margin-bottom:4px;">{escape(tr('desks.z_report.pdf_title', date=r['date']))}</h2>
+          <p style="color:#475569;margin-top:0;">{tr('desks.z_report.pdf_meta', user=escape(self.user_name), bs_count=r['bs_count'])}</p>
           <table style="width:100%;border-collapse:collapse;margin-top:10px;">
             <thead><tr style="background:#F1F5F9;">
-              <th style="border:1px solid #CBD5E1;padding:6px;">وسيلة الدفع</th>
-              <th style="border:1px solid #CBD5E1;padding:6px;">مبيعات لاكيس</th>
-              <th style="border:1px solid #CBD5E1;padding:6px;">فيرسمون</th>
-              <th style="border:1px solid #CBD5E1;padding:6px;">مصاريف</th>
-              <th style="border:1px solid #CBD5E1;padding:6px;">الصافي</th>
+              <th style="border:1px solid #CBD5E1;padding:6px;">{escape(tr('desks.z_report.col_method'))}</th>
+              <th style="border:1px solid #CBD5E1;padding:6px;">{escape(tr('desks.z_report.col_sales'))}</th>
+              <th style="border:1px solid #CBD5E1;padding:6px;">{escape(tr('desks.z_report.col_versements'))}</th>
+              <th style="border:1px solid #CBD5E1;padding:6px;">{escape(tr('desks.z_report.col_expenses'))}</th>
+              <th style="border:1px solid #CBD5E1;padding:6px;">{escape(tr('desks.z_report.col_net'))}</th>
             </tr></thead>
             <tbody>{rows_html}</tbody>
           </table>
           <div style="margin-top:14px;padding:10px;border:1.5px solid #0F766E;border-radius:6px;background:#F0FDFA;">
-            <b>رصيد الافتتاح:</b> {escape(_fmt(r['opening_cash']))} &nbsp;|&nbsp;
-            <b>المتوقّع كاش:</b> {escape(_fmt(r['expected_cash']))} &nbsp;|&nbsp;
-            <b>المعدود:</b> {escape(_fmt(counted))} &nbsp;|&nbsp;
-            <b>الفرق:</b> <span style="color:{'#047857' if abs(diff)<=0.01 else '#B91C1C'};font-weight:bold;">{diff:+,.2f} DA</span>
+            <b>{escape(tr('desks.z_report.pdf_opening'))}</b> {escape(_fmt(r['opening_cash']))} &nbsp;|&nbsp;
+            <b>{escape(tr('desks.z_report.pdf_expected'))}</b> {escape(_fmt(r['expected_cash']))} &nbsp;|&nbsp;
+            <b>{escape(tr('desks.z_report.pdf_counted'))}</b> {escape(_fmt(counted))} &nbsp;|&nbsp;
+            <b>{escape(tr('desks.z_report.pdf_diff'))}</b> <span style="color:{'#047857' if abs(diff)<=0.01 else '#B91C1C'};font-weight:bold;">{diff:+,.2f} DA</span>
           </div>
-          <p style="margin-top:8px;"><b>غير نقدي (TPE/بنك):</b> {escape(_fmt(r['non_cash_total']))} &nbsp;|&nbsp; <b>الإجمالي العام:</b> {escape(_fmt(r['grand_total']))}</p>
-          <p><b>ملاحظات:</b> {escape(self.txt_notes.text().strip() or '—')}</p>
+          <p style="margin-top:8px;"><b>{escape(tr('desks.z_report.pdf_noncash'))}</b> {escape(_fmt(r['non_cash_total']))} &nbsp;|&nbsp; <b>{escape(tr('desks.z_report.pdf_grand_total'))}</b> {escape(_fmt(r['grand_total']))}</p>
+          <p><b>{escape(tr('desks.z_report.pdf_notes'))}</b> {escape(self.txt_notes.text().strip() or '—')}</p>
         </body></html>
         """
         try:
@@ -465,4 +503,4 @@ class ZReportDialog(QDialog):
             doc.print_(printer)
             os.startfile(path)
         except Exception as exc:
-            QMessageBox.critical(self, "خطأ", f"تعذر إنشاء PDF:\n{exc}")
+            QMessageBox.critical(self, tr("common.error"), tr("desks.z_report.err_pdf", error=exc))

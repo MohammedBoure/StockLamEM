@@ -23,9 +23,9 @@ def _format_statement_op_label(raw_type: Any, doc_lang: str) -> str:
         return doc_tr("pdf_docs.bon_versement", doc_lang)
     if is_ar:
         if "règlement caisse" in low or "paiement caisse" in low:
-            return "تحصيل في الصندوق"
+            return doc_tr("clients.statement.op_cash_collection", doc_lang)
         if low.startswith("règlement"):
-            return txt.replace("Règlement", "تسوية دفعة", 1)
+            return txt.replace("Règlement", doc_tr("clients.statement.op_settlement", doc_lang), 1)
     return txt
 
 

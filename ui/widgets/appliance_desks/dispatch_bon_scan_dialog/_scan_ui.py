@@ -253,13 +253,13 @@ class _DispatchBonScanUiMixin:
         # 3. Pre-selected Products Table
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels([
-            "Produit",
-            "Marque / Couleur",
-            "Réf / Code-Barres",
-            "Qté Attendue",
-            "Scanné",
-            "Dernier Code Scanné",
-            "Statut",
+            tr("desks.dispatch_scan.col_product"),
+            tr("desks.dispatch_scan.col_brand_color"),
+            tr("desks.dispatch_scan.col_ref_barcode"),
+            tr("desks.dispatch_scan.col_qty_expected"),
+            tr("desks.dispatch_scan.col_scanned"),
+            tr("desks.dispatch_scan.col_last_code"),
+            tr("desks.dispatch_scan.col_status"),
         ])
         self.table.setStyleSheet(BUREAUX_TABLE_QSS)
         self.table.verticalHeader().setVisible(False)
@@ -485,10 +485,14 @@ class _DispatchBonScanUiMixin:
             self.table.setItem(row, 5, it_last)
 
             if is_external:
-                ext_lbl = "📍 يُحضر من محل جيجل كنيوة" if f_src == "JIJEL_CASINO" else "🏭 يُحضر من مخزن بوشرقة"
+                ext_lbl = (
+                    tr("desks.dispatch_scan.src_jijel_casino")
+                    if f_src == "JIJEL_CASINO"
+                    else tr("desks.dispatch_scan.src_ets_kenioua")
+                )
                 ext_bg = "#FEF3C7" if f_src == "JIJEL_CASINO" else "#DBEAFE"
                 ext_fg = "#92400E" if f_src == "JIJEL_CASINO" else "#1E40AF"
-                it_st = QTableWidgetItem(f"{ext_lbl} (لا يحتاج سكان)")
+                it_st = QTableWidgetItem(f"{ext_lbl} {tr('desks.dispatch_scan.no_scan_needed')}")
                 it_st.setTextAlignment(Qt.AlignCenter)
                 it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
                 it_st.setBackground(QColor(ext_bg))

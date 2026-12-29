@@ -123,10 +123,10 @@ class _DispatchDeskUiMixin:
         from PySide6.QtCore import QDate
         from PySide6.QtWidgets import QDateEdit
         self.cmb_date_filter = QComboBox()
-        self.cmb_date_filter.addItem("📅 كل التواريخ" if is_rtl() else "📅 Toutes dates", "ALL")
-        self.cmb_date_filter.addItem("اليوم" if is_rtl() else "Aujourd'hui", "TODAY")
-        self.cmb_date_filter.addItem("أمس" if is_rtl() else "Hier", "YESTERDAY")
-        self.cmb_date_filter.addItem("تاريخ محدد" if is_rtl() else "Date précise", "CUSTOM")
+        self.cmb_date_filter.addItem(tr("desks.dispatch.date_all"), "ALL")
+        self.cmb_date_filter.addItem(tr("desks.dispatch.date_today"), "TODAY")
+        self.cmb_date_filter.addItem(tr("desks.dispatch.date_yesterday"), "YESTERDAY")
+        self.cmb_date_filter.addItem(tr("desks.dispatch.date_custom"), "CUSTOM")
         self.cmb_date_filter.setFixedHeight(32)
         self.cmb_date_filter.setStyleSheet(
             "QComboBox { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:6px; "
@@ -176,15 +176,10 @@ class _DispatchDeskUiMixin:
         self._sound_settings = QSettings("StockLam", "DispatchDesk")
         # Default False (opt-in) so non-target Sortie PCs never ring accidentally
         sound_enabled = self._sound_settings.value("bring_up_sound_enabled", False, type=bool)
-        self.btn_route_planner = QPushButton("🗺️ جولات السائقين" if is_rtl() else "🗺️ Tournées")
+        self.btn_route_planner = QPushButton()
         self.btn_route_planner.setObjectName("BtnDispatchRoutePlanner")
         self.btn_route_planner.setCursor(Qt.PointingHandCursor)
         self.btn_route_planner.setFixedHeight(30)
-        self.btn_route_planner.setToolTip(
-            "اقتراح أفضل جولات الناقلين والتوصيل من الطاهير (وسط المدينة) حسب المحور والأولوية"
-            if is_rtl()
-            else "Optimiser les tournées Harbin depuis Taher (centre-ville)"
-        )
         self.btn_route_planner.setStyleSheet(
             "QPushButton#BtnDispatchRoutePlanner { background:#F0FDFA; color:#0F766E; "
             "border:1.5px solid #5EEAD4; border-radius:6px; padding:0 12px; font-size:11.5px; font-weight:800; }"
@@ -193,13 +188,10 @@ class _DispatchDeskUiMixin:
         self.btn_route_planner.clicked.connect(self._open_route_planner)
         tools_row.addWidget(self.btn_route_planner)
 
-        self.btn_entree_magasin = QPushButton("📥 دخول للمخزن" if is_rtl() else "📥 Entrée Magasin")
+        self.btn_entree_magasin = QPushButton()
         self.btn_entree_magasin.setObjectName("BtnDispatchEntreeMagasin")
         self.btn_entree_magasin.setCursor(Qt.PointingHandCursor)
         self.btn_entree_magasin.setFixedHeight(30)
-        self.btn_entree_magasin.setToolTip(
-            "تأكيد دخول السلع المطلوبة من مخزن ETS Kenioua أو محل جيجل (اختيار ما وصل فعلياً + رقم البون N° BL)"
-        )
         self.btn_entree_magasin.setStyleSheet(
             "QPushButton { background:#ECFDF5; color:#065F46; border:1.5px solid #6EE7B7; "
             "border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
@@ -208,13 +200,10 @@ class _DispatchDeskUiMixin:
         self.btn_entree_magasin.clicked.connect(self._open_entree_magasin)
         tools_row.addWidget(self.btn_entree_magasin)
 
-        self.btn_request_slip_dispatch = QPushButton("📝 طلب سحب (عادي/مستعجل)" if is_rtl() else "📝 Demande retrait")
+        self.btn_request_slip_dispatch = QPushButton()
         self.btn_request_slip_dispatch.setObjectName("BtnDispatchRequestSlip")
         self.btn_request_slip_dispatch.setCursor(Qt.PointingHandCursor)
         self.btn_request_slip_dispatch.setFixedHeight(30)
-        self.btn_request_slip_dispatch.setToolTip(
-            "إنشاء وصل جلب سلعة يدوي (عادي أو مستعجل 🚨) من ETS Kenioua أو Magasin Jijel"
-        )
         self.btn_request_slip_dispatch.setStyleSheet(
             "QPushButton { background:#FFF7ED; color:#C2410C; border:1.5px solid #FDBA74; "
             "border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
@@ -223,15 +212,10 @@ class _DispatchDeskUiMixin:
         self.btn_request_slip_dispatch.clicked.connect(self._open_warehouse_slip_request)
         tools_row.addWidget(self.btn_request_slip_dispatch)
 
-        self.btn_today_exit_bons = QPushButton("📤 خرجوا اليوم (BS)" if is_rtl() else "📤 Sortis aujourd'hui")
+        self.btn_today_exit_bons = QPushButton()
         self.btn_today_exit_bons.setObjectName("BtnDispatchTodayExitBons")
         self.btn_today_exit_bons.setCursor(Qt.PointingHandCursor)
         self.btn_today_exit_bons.setFixedHeight(30)
-        self.btn_today_exit_bons.setToolTip(
-            "عرض كل وصولات الخروج (Bons de Sortie) التي خرجت اليوم أو في أي تاريخ"
-            if is_rtl()
-            else "Afficher tous les Bons de Sortie émis aujourd'hui"
-        )
         self.btn_today_exit_bons.setStyleSheet(
             "QPushButton#BtnDispatchTodayExitBons { background:#EFF6FF; color:#1D4ED8; "
             "border:1.5px solid #93C5FD; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
@@ -310,9 +294,7 @@ class _DispatchDeskUiMixin:
         self.txt_order_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.txt_order_search.setClearButtonEnabled(True)
         self.txt_order_search.setStyleSheet(INPUT_QSS)
-        self.txt_order_search.setPlaceholderText(
-            "Rechercher ou scanner N° Bon, N° Sortie, Client ou Téléphone..."
-        )
+        self.txt_order_search.setPlaceholderText(tr("desks.dispatch.search_placeholder"))
         self.txt_order_search.textChanged.connect(self._apply_order_filters)
         self.txt_order_search.returnPressed.connect(self._on_search_enter)
         f_layout.addWidget(self.txt_order_search, 1)
@@ -349,16 +331,16 @@ class _DispatchDeskUiMixin:
                 painter.restore()
         self.table.setItemDelegate(_DispatchRowBgDelegate(self.table))
         self.table.setHorizontalHeaderLabels([
-            "N° Bon",
-            "Type",
-            "Client",
-            "Date",
-            "Articles",
-            "Total TTC",
-            "Livraison",
-            "Transporteur",
-            "Statut Sortie",
-            "Action",
+            tr("desks.dispatch.col_bon_num"),
+            tr("desks.dispatch.col_type"),
+            tr("desks.dispatch.col_client"),
+            tr("desks.dispatch.col_date"),
+            tr("desks.dispatch.col_items"),
+            tr("desks.dispatch.col_total_ttc"),
+            tr("desks.dispatch.col_delivery"),
+            tr("desks.dispatch.col_transporter"),
+            tr("desks.dispatch.col_status"),
+            tr("desks.dispatch.col_action"),
         ])
         self.table.setStyleSheet(BUREAUX_TABLE_QSS)
         self.table.verticalHeader().setVisible(False)
@@ -405,19 +387,17 @@ class _DispatchDeskUiMixin:
         de_icon.setPixmap(get_duotone_icon("truck_delivery", 40).pixmap(40, 40))
         de_lay.addWidget(de_icon)
 
-        self.lbl_dispatch_empty_title = QLabel("Aucun bon trouvé")
+        self.lbl_dispatch_empty_title = QLabel()
         self.lbl_dispatch_empty_title.setAlignment(Qt.AlignCenter)
         self.lbl_dispatch_empty_title.setStyleSheet(f"font-size: 14px; font-weight: 800; color: {TEXT_PRIMARY};")
         de_lay.addWidget(self.lbl_dispatch_empty_title)
 
-        self.lbl_dispatch_empty_desc = QLabel(
-            "Aucun bon ne correspond aux filtres sélectionnés (En attente / Complétés)."
-        )
+        self.lbl_dispatch_empty_desc = QLabel()
         self.lbl_dispatch_empty_desc.setAlignment(Qt.AlignCenter)
         self.lbl_dispatch_empty_desc.setStyleSheet("font-size: 12px; color: #64748B;")
         de_lay.addWidget(self.lbl_dispatch_empty_desc)
 
-        self.btn_empty_reset = QPushButton("Afficher tous les bons")
+        self.btn_empty_reset = QPushButton()
         self.btn_empty_reset.setIcon(get_duotone_icon("refresh", 16))
         self.btn_empty_reset.setIconSize(QSize(16, 16))
         self.btn_empty_reset.setFixedHeight(34)
@@ -474,13 +454,23 @@ class _DispatchDeskUiMixin:
         self.btn_empty_reset.setText(tr("desks.dispatch.btn_empty_reset"))
         if hasattr(self, "chk_bring_up_sound"):
             self.chk_bring_up_sound.setText(tr("desks.dispatch.chk_sound_basement"))
+        if hasattr(self, "cmb_date_filter"):
+            _date_keys = ("desks.dispatch.date_all", "desks.dispatch.date_today", "desks.dispatch.date_yesterday", "desks.dispatch.date_custom")
+            for _di, _dk in enumerate(_date_keys):
+                if _di < self.cmb_date_filter.count():
+                    self.cmb_date_filter.setItemText(_di, tr(_dk))
         if hasattr(self, "btn_route_planner"):
-            self.btn_route_planner.setText("🗺️ جولات السائقين" if is_rtl() else "🗺️ Tournées")
-            self.btn_route_planner.setToolTip(
-                "اقتراح أفضل جولات الناقلين والتوصيل من الطاهير (وسط المدينة) حسب المحور والأولوية"
-                if is_rtl()
-                else "Optimiser les tournées Harbin depuis Taher (centre-ville)"
-            )
+            self.btn_route_planner.setText(tr("desks.dispatch.btn_route_planner"))
+            self.btn_route_planner.setToolTip(tr("desks.dispatch.btn_route_planner_tip"))
+        if hasattr(self, "btn_entree_magasin"):
+            self.btn_entree_magasin.setText(tr("desks.dispatch.btn_entree_magasin"))
+            self.btn_entree_magasin.setToolTip(tr("desks.dispatch.btn_entree_magasin_tip"))
+        if hasattr(self, "btn_request_slip_dispatch"):
+            self.btn_request_slip_dispatch.setText(tr("desks.dispatch.btn_request_slip"))
+            self.btn_request_slip_dispatch.setToolTip(tr("desks.dispatch.btn_request_slip_tip"))
+        if hasattr(self, "btn_today_exit_bons"):
+            self.btn_today_exit_bons.setText(tr("desks.dispatch.btn_today_exit_bons"))
+            self.btn_today_exit_bons.setToolTip(tr("desks.dispatch.btn_today_exit_bons_tip"))
         if hasattr(self, "btn_target_pc"):
             self._update_target_pc_ui()
 

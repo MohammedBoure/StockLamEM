@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from i18n import is_rtl, tr
+from i18n import tr
 from ui.formatting import format_money_ltr
 from ui.icons import get_duotone_icon
 from ..bon_money_choice_dialog import BonMoneyChoiceDialog
@@ -81,7 +81,7 @@ class _UnifiedBonProductsEditorMixin:
             if can_add:
                 it_add.setForeground(QColor("#0F766E"))
                 it_add.setBackground(QColor("#CCFBF1"))
-                it_add.setToolTip("إضافة المنتج إلى البون")
+                it_add.setToolTip(tr("versement.unified.cat_add_tip"))
             else:
                 it_add.setForeground(QColor("#94A3B8"))
             self.cat_table.setItem(row_idx, 3, it_add)
@@ -437,9 +437,12 @@ class _UnifiedBonProductsEditorMixin:
                         _use_amt = round(min(_wbal, _new_rem_due), 2)
                         _ask = QMessageBox.question(
                             self,
-                            "💰 رصيد Portefeuille متوفر",
-                            f"لدى الزبون رصيد {_wbal:,.2f} DA في الـ Portefeuille (Avoir)!\n\n"
-                            f"هل تريد خصم {_use_amt:,.2f} DA تلقائياً من رصيده لسداد البون الآن؟",
+                            tr("versement.unified.wallet_available_title"),
+                            tr(
+                                "versement.unified.wallet_available_body",
+                                balance=f"{_wbal:,.2f}",
+                                use_amt=f"{_use_amt:,.2f}",
+                            ),
                             QMessageBox.Yes | QMessageBox.No,
                             QMessageBox.Yes,
                         )
@@ -471,7 +474,7 @@ class _UnifiedBonProductsEditorMixin:
                                                 _inv_id,
                                                 _use_amt,
                                                 self._ord_num,
-                                                f"خصم تلقائي من Portefeuille عند تعديل البون {self._ord_num}",
+                                                tr("versement.unified.wallet_auto_deduct_note", order_num=self._ord_num),
                                                 int(uid),
                                             ),
                                         )
@@ -492,13 +495,9 @@ class _UnifiedBonProductsEditorMixin:
             self._reload_bon_state()
             _msg_done = tr("desks.caisse.unified.msg_saved")
             if _wallet_applied > 0.01:
-                _msg_done += f"\n\n💰 تم خصم {_wallet_applied:,.2f} DA تلقائياً من Portefeuille الزبون!"
+                _msg_done += tr("versement.unified.msg_wallet_applied", amount=f"{_wallet_applied:,.2f}")
             if _auto_pc_to_pl:
-                _msg_done += (
-                    f"\n\n🔄 تم تحويل البون تلقائياً من PC إلى PL لأن المبلغ زاد وبقي {_new_rem_due:,.2f} DA غير مدفوع."
-                    if is_rtl()
-                    else f"\n\n🔄 Bon converti automatiquement de PC vers PL (reste à payer : {_new_rem_due:,.2f} DA)."
-                )
+                _msg_done += tr("versement.unified.msg_auto_pc_to_pl", rem=f"{_new_rem_due:,.2f}")
             QMessageBox.information(self, tr("common.success"), _msg_done)
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))

@@ -86,10 +86,10 @@ class VersementDialog(QDialog):
         client_row.setSpacing(6)
         client_row.addWidget(self.cbo_client, 1)
 
-        self.btn_quick_add_client = QPushButton("➕ زبون جديد")
+        self.btn_quick_add_client = QPushButton(tr("desks.caisse.versement_dialog.btn_quick_add_client"))
         self.btn_quick_add_client.setCursor(Qt.PointingHandCursor)
         self.btn_quick_add_client.setFixedHeight(36)
-        self.btn_quick_add_client.setToolTip("إضافة زبون جديد مباشرة دون مغادرة نافذة الإيداع")
+        self.btn_quick_add_client.setToolTip(tr("desks.caisse.versement_dialog.btn_quick_add_client_tip"))
         self.btn_quick_add_client.setStyleSheet(
             "QPushButton { background:#F0FDFA; color:#0F766E; border:1.5px solid #5EEAD4; "
             "border-radius:6px; padding:0 12px; font-size:12px; font-weight:800; }"
@@ -119,9 +119,9 @@ class VersementDialog(QDialog):
         w_layout.setContentsMargins(12, 8, 12, 8)
         w_layout.setSpacing(2)
 
-        self.lbl_current_bal = QLabel("Solde Portefeuille Actuel : 0.00 DA")
+        self.lbl_current_bal = QLabel()
         self.lbl_current_bal.setStyleSheet("font-size: 12px; font-weight: 700; color: #007572;")
-        self.lbl_sub_bal = QLabel("Dépôt Espèces : 0.00 DA  |  Avoir Virtuel : 0.00 DA")
+        self.lbl_sub_bal = QLabel()
         self.lbl_sub_bal.setStyleSheet("font-size: 11px; color: #64748B;")
         w_layout.addWidget(self.lbl_current_bal)
         w_layout.addWidget(self.lbl_sub_bal)
@@ -157,9 +157,9 @@ class VersementDialog(QDialog):
         layout.addWidget(self.spin_amount)
 
         # Payment Method Selector (Cash / BaridiMob / CIB / CCP / Bank / Chèque)
-        lbl_meth = QLabel("طريقة الدفع :")
-        lbl_meth.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
-        layout.addWidget(lbl_meth)
+        self.lbl_meth = QLabel(tr("desks.caisse.versement_dialog.lbl_pay_method"))
+        self.lbl_meth.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        layout.addWidget(self.lbl_meth)
 
         self.cmb_method = QComboBox()
         self.cmb_method.setFixedHeight(36)
@@ -221,7 +221,7 @@ class VersementDialog(QDialog):
             if mc in ("CASH", "ESPECE", "ESPÈCE"):
                 self.lbl_method_hint.setVisible(False)
             else:
-                self.lbl_method_hint.setText("ℹ️ لا يُضاف للدرج النقدي (Espèces) — يُسجَّل كإيداع غير نقدي")
+                self.lbl_method_hint.setText(tr("desks.caisse.versement_dialog.non_cash_hint"))
                 self.lbl_method_hint.setVisible(True)
         self.cmb_method.currentIndexChanged.connect(_on_method_changed)
 
@@ -248,7 +248,7 @@ class VersementDialog(QDialog):
         layout.addWidget(self.txt_notes)
 
         # Projected Balance Preview
-        self.lbl_projected = QLabel("Nouveau solde portefeuille après versement : 10 000.00 DA")
+        self.lbl_projected = QLabel()
         self.lbl_projected.setStyleSheet("""
             font-size: 12px;
             font-weight: 700;
@@ -307,6 +307,13 @@ class VersementDialog(QDialog):
         self.setWindowTitle(tr("desks.caisse.versement_dialog.window_title"))
         self.lbl_hdr_title.setText(tr("desks.caisse.versement_dialog.header_title"))
         self.lbl_client_title.setText(tr("desks.caisse.versement_dialog.lbl_client"))
+        if hasattr(self, "btn_quick_add_client"):
+            self.btn_quick_add_client.setText(tr("desks.caisse.versement_dialog.btn_quick_add_client"))
+            self.btn_quick_add_client.setToolTip(tr("desks.caisse.versement_dialog.btn_quick_add_client_tip"))
+        if hasattr(self, "lbl_meth"):
+            self.lbl_meth.setText(tr("desks.caisse.versement_dialog.lbl_pay_method"))
+        if hasattr(self, "lbl_method_hint") and self.lbl_method_hint.isVisible():
+            self.lbl_method_hint.setText(tr("desks.caisse.versement_dialog.non_cash_hint"))
         self.lbl_no_client_warn.setText(tr("desks.caisse.versement_dialog.lbl_no_client_warn"))
         self.lbl_amt_title.setText(tr("desks.caisse.versement_dialog.lbl_amount"))
         self.spin_amount.setSuffix(tr("desks.caisse.versement_dialog.suffix_da"))

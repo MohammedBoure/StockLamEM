@@ -333,7 +333,7 @@ def _build_right_filters(self):
     reset_layout.addWidget(self.btn_refresh)
     reset_layout.addWidget(self.btn_reset)
 
-    self.btn_jijel_balance = QPushButton("⚖️ مقاصة جيجل")
+    self.btn_jijel_balance = QPushButton()
     self.btn_jijel_balance.setCursor(Qt.PointingHandCursor)
     self.btn_jijel_balance.setStyleSheet(
         "QPushButton { background-color: #F0FDFA; color: #0F766E; font-weight: 700; border: 1.5px solid #99F6E4; border-radius: 4px; padding: 4px 10px; min-height: 28px; }"
@@ -712,6 +712,8 @@ def retranslate_ui(self):
     self.btn_refresh.setToolTip(tr("inventory.batches.filters.btn_refresh_tip"))
     self.btn_reset.setText(tr("inventory.batches.filters.btn_reset"))
     self.btn_reset.setToolTip(tr("inventory.batches.filters.btn_reset_tip"))
+    if hasattr(self, "btn_jijel_balance"):
+        self.btn_jijel_balance.setText(tr("inventory.batches.filters.btn_jijel_balance"))
 
     cols = [tr(f"inventory.batches.headers.col_{i}") for i in range(26)]
     self.table.setHorizontalHeaderLabels(cols)

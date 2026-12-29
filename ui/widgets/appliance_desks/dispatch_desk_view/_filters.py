@@ -142,7 +142,7 @@ class _DispatchFiltersMixin:
             self.btn_filter_bring_up.setText(tr("desks.dispatch.type_bring_up", count=up_cnt))
         if hasattr(self, "btn_filter_urgent"):
             urg_cnt = sum(1 for o in orders if self._is_urgent_order(o))
-            self.btn_filter_urgent.setText(f"مستعجل ({urg_cnt})")
+            self.btn_filter_urgent.setText(tr("desks.dispatch.type_urgent", count=urg_cnt))
 
     def _on_dispatch_date_filter_changed(self) -> None:
         if hasattr(self, "cmb_date_filter") and hasattr(self, "date_dispatch_filter"):

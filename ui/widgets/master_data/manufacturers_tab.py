@@ -25,7 +25,6 @@ class ManufacturersTab(QWidget):
         # --- Barre d'outils (Toolbar) ---
         toolbar = QHBoxLayout()
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Rechercher une marque...")
         self.search_input.setMinimumHeight(35)
         self.search_input.textChanged.connect(self.load_data)
         
@@ -53,7 +52,6 @@ class ManufacturersTab(QWidget):
         self.table.setStyleSheet(CLEAN_TABLE_QSS)
         # "ID" موجود برمجياً في العمود 0 ولكن سيتم إخفاؤه عن المستخدم
         self.table.setColumnCount(4)
-        self.table.setHorizontalHeaderLabels(["ID", "Nom de la Marque", "Pays d'Origine", "Site Web"])
         
         # 1. تفعيل الترتيب عند الضغط على العناوين
         self.table.setSortingEnabled(True)
@@ -75,13 +73,13 @@ class ManufacturersTab(QWidget):
 
         # --- Actions Inferieures ---
         actions = QHBoxLayout()
-        self.btn_edit = QPushButton("Modifier")
+        self.btn_edit = QPushButton()
         apply_button_icon(self.btn_edit, "edit", 15)
         self.btn_edit.setMinimumHeight(34)
         self.btn_edit.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_edit.clicked.connect(self.open_edit_dialog)
         
-        self.btn_delete = QPushButton("Supprimer")
+        self.btn_delete = QPushButton()
         apply_button_icon(self.btn_delete, "trash", 15)
         self.btn_delete.setMinimumHeight(34)
         self.btn_delete.setStyleSheet(DANGER_OUTLINE_QSS)

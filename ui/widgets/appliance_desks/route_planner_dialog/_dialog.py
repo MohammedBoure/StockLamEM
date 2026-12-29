@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QWidget
+from i18n import get_translator, is_rtl, tr
 from ._actions import _RoutePlannerActionsMixin
 from ._cards import _RoutePlannerCardsMixin
 from ._ui import _RoutePlannerUiMixin
@@ -32,10 +33,13 @@ class RoutePlannerDialog(
         self.data_manager = data_manager
         self._transporters = list(transporters or [])
         self.any_assigned = False
+        self._last_sync_hms: Optional[str] = None
 
         self.setObjectName("RoutePlannerDialog")
-        self.setWindowTitle("تنظيم جولات الناقلين والتوصيل — الانطلاق من الطاهير (وسط المدينة)")
-        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.setWindowTitle(tr("desks.route_planner.window_title"))
+        self.setLayoutDirection(
+            Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        )
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
         self.setMinimumSize(1024, 640)
         try:
@@ -68,7 +72,8 @@ class RoutePlannerDialog(
         )
         self._init_ui()
         self._last_sync_fingerprint: Optional[str] = self._compute_sync_fingerprint()
-        self._rebuild_routes()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         self._sync_timer = QTimer(self)
         self._sync_timer.setInterval(5000)
         self._sync_timer.timeout.connect(self._poll_live_sync)
@@ -128,8 +133,10 @@ class RoutePlannerDialog(
                 self._orders = list(fresh)
         self._rebuild_routes()
         if hasattr(self, "lbl_live_sync"):
-            now_hms = datetime.now().strftime("%H:%M:%S")
-            self.lbl_live_sync.setText(f"🟢 متزامن • {now_hms}")
+            self._last_sync_hms = datetime.now().strftime("%H:%M:%S")
+            self.lbl_live_sync.setText(
+                tr("desks.route_planner.live_sync_time", time=self._last_sync_hms)
+            )
 
     def closeEvent(self, event) -> None:
         if hasattr(self, "_sync_timer") and self._sync_timer is not None:

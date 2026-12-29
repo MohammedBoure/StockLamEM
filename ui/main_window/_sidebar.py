@@ -78,7 +78,7 @@ class MainWindowSidebarMixin:
             (2, tr("nav.procurement"), "procurement"),
             (3, tr("nav.inventory"), "inventory"),
             (14, tr("nav.bureaux"), "barcode_scan"),
-            (22, "التقسيط CCP" if is_rtl() else "Facilité CCP", "debts"),
+            (22, tr("main_window.nav_facilite"), "debts"),
             (17, tr("nav.bons"), "kpi_wallet"),
             (19, tr("nav.treasury"), "treasury"),
             (20, tr("nav.decharges"), "return_arrow"),
@@ -144,15 +144,15 @@ class MainWindowSidebarMixin:
             or ""
         ).strip().lower()
         if _cur_role in ("admin", "superadmin", "administrator"):
-            self.btn_money_audit = QPushButton("الرقابة المالية")
+            self.btn_money_audit = QPushButton(tr("main_window.btn_money_audit"))
             self.btn_money_audit.setIcon(get_colored_tile_icon("shield", bg_hex="#B91C1C", size=64, fg_hex="#FFFFFF"))
             self.btn_money_audit.setIconSize(QSize(26, 26))
             self.btn_money_audit.setMinimumHeight(42)
             self.btn_money_audit.setProperty("class", "nav_button")
             self.btn_money_audit.setCursor(Qt.PointingHandCursor)
-            self.btn_money_audit.setToolTip("🛡️ سجل الرقابة المالية الدائم (للأدمين فقط — غير قابل للحذف)")
+            self.btn_money_audit.setToolTip(tr("main_window.btn_money_audit_tip"))
             self.btn_money_audit.clicked.connect(self._open_money_audit)
-            self.button_texts[self.btn_money_audit] = "الرقابة المالية"
+            self.button_texts[self.btn_money_audit] = tr("main_window.btn_money_audit")
             nav_layout.addWidget(self.btn_money_audit)
         nav_layout.addStretch()
         nav_scroll.setWidget(nav_widget)
@@ -268,18 +268,11 @@ class MainWindowSidebarMixin:
         self.button_tooltips = {
             btn_id: tr(key) for btn_id, key in self.nav_tooltip_keys.items()
         }
-        self.button_tooltips[22] = (
-            "إدارة عقود البيع بالتقسيط CCP" if rtl_flag else "Gestion des ventes par Facilité CCP"
-        )
 
         for btn_id, key in self.nav_text_keys.items():
             btn = self.nav_group.button(btn_id)
             if btn:
-                text = (
-                    ("التقسيط CCP" if rtl_flag else "Facilité CCP")
-                    if btn_id == 22
-                    else tr(key)
-                )
+                text = tr(key)
                 self.button_texts[btn] = text
                 if self.is_sidebar_expanded:
                     btn.setText(text)
@@ -287,6 +280,21 @@ class MainWindowSidebarMixin:
                 else:
                     btn.setText("")
                     btn.setToolTip(self.button_tooltips.get(btn_id, text.replace("&&", "&")))
+
+        if hasattr(self, "btn_money_audit"):
+            audit_text = tr("main_window.btn_money_audit")
+            self.button_texts[self.btn_money_audit] = audit_text
+            if self.is_sidebar_expanded:
+                self.btn_money_audit.setText(audit_text)
+                self.btn_money_audit.setToolTip(tr("main_window.btn_money_audit_tip"))
+            else:
+                self.btn_money_audit.setText("")
+                self.btn_money_audit.setToolTip(tr("main_window.btn_money_audit_tip"))
+
+        if hasattr(self, "backup_status_btn"):
+            self.backup_status_btn.setText(tr("main_window.backup.pill_loading"))
+            if hasattr(self, "refresh_backup_status_pill"):
+                self.refresh_backup_status_pill()
 
         logout_text = tr("nav.logout")
         self.button_texts[self.btn_logout] = logout_text
@@ -331,6 +339,9 @@ class MainWindowSidebarMixin:
             3: (
                 ("batches_tab", "tabs_main.inventory.batches"),
             ),
+            4: (
+                ("tab_updates", "main_window.lan_updates_tab"),
+            ),
         }
 
         for page_id in (0, 1, 2, 3, 4):
@@ -339,7 +350,7 @@ class MainWindowSidebarMixin:
                 continue
             if hasattr(widget, "retranslate_tab_titles"):
                 widget.retranslate_tab_titles()
-            elif page_id in page_tab_mappings and hasattr(widget, "tabs"):
+            if page_id in page_tab_mappings and hasattr(widget, "tabs"):
                 for attr_name, i18n_key in page_tab_mappings[page_id]:
                     sub_tab = getattr(widget, attr_name, None)
                     if sub_tab is not None:

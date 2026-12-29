@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from i18n import is_rtl
+from i18n import tr
 from ui.formatting import format_money
 
 from ._constants import qta
@@ -21,18 +21,18 @@ class _OrderTopVentesMixin:
     """Top Ventes tactile quick-sale strip, category/brand drilldown, and icon customization."""
 
     _TOP_VENTES_ICON_GALLERY = [
-        ("تبريد / مكيف / ثلاجة", "fa5s.snowflake", "#0284C7", "#E0F2FE"),
-        ("مكنسة / شفاط / تهوية", "fa5s.wind", "#0E7471", "#E6F4F1"),
-        ("غسالة / ملابس", "fa5s.tshirt", "#6D28D9", "#F3E8FF"),
-        ("مطبخ / غسالة صحون", "fa5s.utensils", "#B45309", "#FEF3C7"),
-        ("مكواة / تدفئة / فرن", "fa5s.fire", "#DC2626", "#FEE2E2"),
-        ("تلفزيون / شاشة", "fa5s.tv", "#1D4ED8", "#DBEAFE"),
-        ("هاتف / أجهزة ذكية", "fa5s.mobile-alt", "#0F766E", "#CCFBF1"),
-        ("قهوة / أجهزة صغيرة", "fa5s.coffee", "#92400E", "#FEF3C7"),
-        ("كهرباء / إضاءة", "fa5s.bolt", "#CA8A04", "#FEF9C3"),
-        ("منزل / أثاث", "fa5s.home", "#4338CA", "#E0E7FF"),
-        ("مميز / عرض خاص", "fa5s.star", "#B45309", "#FEF3C7"),
-        ("صندوق افتراضي", "fa5s.box-open", "#475569", "#F1F5F9"),
+        ("desks.order.tv_icon_cooling", "fa5s.snowflake", "#0284C7", "#E0F2FE"),
+        ("desks.order.tv_icon_vacuum", "fa5s.wind", "#0E7471", "#E6F4F1"),
+        ("desks.order.tv_icon_washer", "fa5s.tshirt", "#6D28D9", "#F3E8FF"),
+        ("desks.order.tv_icon_kitchen", "fa5s.utensils", "#B45309", "#FEF3C7"),
+        ("desks.order.tv_icon_heating", "fa5s.fire", "#DC2626", "#FEE2E2"),
+        ("desks.order.tv_icon_tv", "fa5s.tv", "#1D4ED8", "#DBEAFE"),
+        ("desks.order.tv_icon_phone", "fa5s.mobile-alt", "#0F766E", "#CCFBF1"),
+        ("desks.order.tv_icon_coffee", "fa5s.coffee", "#92400E", "#FEF3C7"),
+        ("desks.order.tv_icon_electric", "fa5s.bolt", "#CA8A04", "#FEF9C3"),
+        ("desks.order.tv_icon_home", "fa5s.home", "#4338CA", "#E0E7FF"),
+        ("desks.order.tv_icon_featured", "fa5s.star", "#B45309", "#FEF3C7"),
+        ("desks.order.tv_icon_default", "fa5s.box-open", "#475569", "#F1F5F9"),
     ]
 
     @staticmethod
@@ -94,7 +94,7 @@ class _OrderTopVentesMixin:
         s = self._top_ventes_settings()
 
         if slot_idx >= 0:
-            act_swap = menu.addAction("تغيير المنتوج في هذا المربع...")
+            act_swap = menu.addAction(tr("desks.order.tv_menu_swap"))
             if qta:
                 act_swap.setIcon(qta.icon("fa5s.exchange-alt", color="#0E7471"))
 
@@ -120,13 +120,13 @@ class _OrderTopVentesMixin:
                 all_prods.sort(key=lambda x: str(x.get("Product_Name") or "").lower())
 
                 dlg = QDialog(self)
-                dlg.setWindowTitle(f"اختيار المنتوج للمربع رقم {slot_idx + 1}")
+                dlg.setWindowTitle(tr("desks.order.tv_pick_title", slot=slot_idx + 1))
                 dlg.setMinimumSize(460, 420)
                 dl = QVBoxLayout(dlg)
                 dl.setContentsMargins(14, 14, 14, 14)
                 dl.setSpacing(8)
                 search = QLineEdit()
-                search.setPlaceholderText("ابحث باسم المنتوج أو المرجع أو الباركود...")
+                search.setPlaceholderText(tr("desks.order.tv_pick_search_ph"))
                 search.setFixedHeight(38)
                 dl.addWidget(search)
                 lst = QListWidget()
@@ -150,7 +150,7 @@ class _OrderTopVentesMixin:
                 _populate("")
                 search.textChanged.connect(_populate)
                 lst.itemDoubleClicked.connect(lambda _it: dlg.accept())
-                btn_ok = QPushButton("تثبيت في هذا المربع")
+                btn_ok = QPushButton(tr("desks.order.tv_pick_pin_btn"))
                 btn_ok.setFixedHeight(38)
                 btn_ok.setCursor(Qt.PointingHandCursor)
                 btn_ok.setStyleSheet(
@@ -168,10 +168,10 @@ class _OrderTopVentesMixin:
             act_swap.triggered.connect(_pick_product)
             menu.addSeparator()
 
-        icon_sub = menu.addMenu("تغيير الأيقونة")
+        icon_sub = menu.addMenu(tr("desks.order.tv_menu_icon"))
 
-        for label, icon_name, fg, bg in self._TOP_VENTES_ICON_GALLERY:
-            act = icon_sub.addAction(label)
+        for label_key, icon_name, fg, bg in self._TOP_VENTES_ICON_GALLERY:
+            act = icon_sub.addAction(tr(label_key))
             if qta:
                 act.setIcon(qta.icon(icon_name, color=fg))
             act.triggered.connect(
@@ -184,13 +184,13 @@ class _OrderTopVentesMixin:
                 )
             )
 
-        act_img = menu.addAction("اختيار صورة مخصصة...")
+        act_img = menu.addAction(tr("desks.order.tv_menu_image"))
         if qta:
             act_img.setIcon(qta.icon("fa5s.image", color="#0E7471"))
         def _pick_image() -> None:
             path, _ = QFileDialog.getOpenFileName(
                 self,
-                "اختيار صورة للمنتج",
+                tr("desks.order.tv_pick_image_title"),
                 "",
                 "Images (*.png *.jpg *.jpeg *.webp *.bmp)",
             )
@@ -199,7 +199,7 @@ class _OrderTopVentesMixin:
                 self._refresh_quick_sale_strip()
         act_img.triggered.connect(_pick_image)
 
-        act_price = menu.addAction("تحديد سعر ثابت لهذا المربع...")
+        act_price = menu.addAction(tr("desks.order.tv_menu_fixed_price"))
         if qta:
             act_price.setIcon(qta.icon("fa5s.tag", color="#B45309"))
 
@@ -209,8 +209,8 @@ class _OrderTopVentesMixin:
             cur_val = float(cur_raw) if cur_raw not in (None, "", "None") else float(prod.get("Unit_Price_TTC") or prod.get("Selling_Price_1") or 0.0)
             val, ok = QInputDialog.getInt(
                 self,
-                "تحديد سعر ثابت",
-                f"أدخل السعر الثابت (DA) لـ:\n{str(prod.get('Product_Name') or '')}",
+                tr("desks.order.tv_fixed_price_title"),
+                tr("desks.order.tv_fixed_price_prompt", name=str(prod.get("Product_Name") or "")),
                 int(round(cur_val)),
                 0,
                 100_000_000,
@@ -223,7 +223,7 @@ class _OrderTopVentesMixin:
         act_price.triggered.connect(_pick_fixed_price)
 
         menu.addSeparator()
-        act_reset = menu.addAction("إعادة الضبط للافتراضي")
+        act_reset = menu.addAction(tr("desks.order.tv_menu_reset"))
         if qta:
             act_reset.setIcon(qta.icon("fa5s.undo", color="#64748B"))
         act_reset.triggered.connect(
@@ -270,10 +270,12 @@ class _OrderTopVentesMixin:
         return out
 
     def _tactile_cat_of(self, item: Dict[str, Any]) -> str:
-        return str(item.get("Category_Name") or item.get("Family_Name") or "أخرى").strip() or "أخرى"
+        fallback = tr("desks.order.tactile_other_cat")
+        return str(item.get("Category_Name") or item.get("Family_Name") or fallback).strip() or fallback
 
     def _tactile_brand_of(self, item: Dict[str, Any]) -> str:
-        return str(item.get("Brand_Mark") or item.get("Manuf_Name") or "عام").strip() or "عام"
+        fallback = tr("desks.order.tactile_general_brand")
+        return str(item.get("Brand_Mark") or item.get("Manuf_Name") or fallback).strip() or fallback
 
     def _tactile_go_home(self) -> None:
         self._tactile_level = "categories"
@@ -289,9 +291,9 @@ class _OrderTopVentesMixin:
             self.lbl_tv_hint.setVisible(self._top_ventes_expanded)
         if hasattr(self, "btn_toggle_top_ventes"):
             if self._top_ventes_expanded:
-                self.btn_toggle_top_ventes.setText("▾ إخفاء" if is_rtl() else "▾ Masquer")
+                self.btn_toggle_top_ventes.setText(tr("desks.order.tactile_hide"))
             else:
-                self.btn_toggle_top_ventes.setText("▸ إظهار" if is_rtl() else "▸ Afficher")
+                self.btn_toggle_top_ventes.setText(tr("desks.order.tactile_show"))
 
     def _tactile_go_back(self) -> None:
         if self._tactile_level == "models":
@@ -360,17 +362,9 @@ class _OrderTopVentesMixin:
         # --- STEP 1: CATEGORIES (compact bilingual tactile cards) ---
         if level == "categories":
             if hasattr(self, "lbl_tv_title"):
-                self.lbl_tv_title.setText(
-                    "⭐ البيع السريع باللمس — الفئات"
-                    if is_rtl()
-                    else "⭐ Vente rapide tactile — Catégories"
-                )
+                self.lbl_tv_title.setText(tr("desks.order.tactile_title_cats"))
             if hasattr(self, "lbl_tv_hint"):
-                self.lbl_tv_hint.setText(
-                    "اضغط على الفئة ← العلامة ← الموديل"
-                    if is_rtl()
-                    else "Catégorie → Marque → Modèle"
-                )
+                self.lbl_tv_hint.setText(tr("desks.order.tactile_hint_cats"))
 
             by_cat: Dict[str, List[Dict[str, Any]]] = {}
             for it in all_items:
@@ -438,9 +432,7 @@ class _OrderTopVentesMixin:
                 name_lbl.setToolTip(cname)
                 cl.addWidget(name_lbl, 1)
 
-                sub_lbl = QLabel(
-                    f"{mod_cnt} موديل ◂" if is_rtl() else f"{mod_cnt} mod. ▸"
-                )
+                sub_lbl = QLabel(tr("desks.order.tactile_models_arrow", count=mod_cnt))
                 sub_lbl.setStyleSheet("font-size: 10px; font-weight: 700; color: #0E7471;")
                 cl.addWidget(sub_lbl)
 
@@ -453,17 +445,9 @@ class _OrderTopVentesMixin:
         # --- STEP 2: BRANDS (compact bilingual tactile buttons) ---
         if level == "brands":
             if hasattr(self, "lbl_tv_title"):
-                self.lbl_tv_title.setText(
-                    f"الفئات  ›  {cat_sel}  —  اختر العلامة"
-                    if is_rtl()
-                    else f"Catégories  ›  {cat_sel}  —  Marque"
-                )
+                self.lbl_tv_title.setText(tr("desks.order.tactile_title_brands", cat=cat_sel))
             if hasattr(self, "lbl_tv_hint"):
-                self.lbl_tv_hint.setText(
-                    "المس العلامة لعرض كل الموديلات والقياسات"
-                    if is_rtl()
-                    else "Touchez une marque pour voir les modèles"
-                )
+                self.lbl_tv_hint.setText(tr("desks.order.tactile_hint_brands"))
 
             cat_items = [it for it in all_items if self._tactile_cat_of(it) == cat_sel]
             by_brand: Dict[str, List[Dict[str, Any]]] = {}
@@ -482,11 +466,7 @@ class _OrderTopVentesMixin:
             brand_entries.append(("__ALL__", len(cat_items), sum(t[2] for t in brand_entries)))
 
             for idx, (bname, bcnt, bstock) in enumerate(brand_entries[:8]):
-                display_b = (
-                    ("🌐 عرض كل العلامات" if is_rtl() else "🌐 Toutes marques")
-                    if bname == "__ALL__"
-                    else bname
-                )
+                display_b = tr("desks.order.tactile_all_brands") if bname == "__ALL__" else bname
                 btn_bg = "#F0FDFA" if bname == "__ALL__" else "#FFFFFF"
                 btn_bd = "#0E7471" if bname == "__ALL__" else "#CBD5E1"
                 card = QFrame()
@@ -512,11 +492,7 @@ class _OrderTopVentesMixin:
                 l_name.setAlignment(Qt.AlignCenter)
                 l_name.setStyleSheet("font-size: 13px; font-weight: 900; color: #0F172A;")
                 cl.addWidget(l_name, 1)
-                l_meta = QLabel(
-                    f"{bcnt} موديل  •  متوفر: {bstock}"
-                    if is_rtl()
-                    else f"{bcnt} mod.  •  Dispo: {bstock}"
-                )
+                l_meta = QLabel(tr("desks.order.tactile_brand_meta", count=bcnt, stock=bstock))
                 l_meta.setAlignment(Qt.AlignCenter)
                 l_meta.setStyleSheet("font-size: 10.5px; font-weight: 700; color: #0E7471;")
                 cl.addWidget(l_meta)
@@ -527,19 +503,11 @@ class _OrderTopVentesMixin:
             return
 
         # --- STEP 3: MODELS / SIZES (compact bold cards, in-stock first) ---
-        brand_title = ("الكل" if is_rtl() else "Toutes") if brand_sel == "__ALL__" else brand_sel
+        brand_title = tr("desks.order.filter_all") if brand_sel == "__ALL__" else brand_sel
         if hasattr(self, "lbl_tv_title"):
-            self.lbl_tv_title.setText(
-                f"الفئات  ›  {cat_sel}  ›  {brand_title}"
-                if is_rtl()
-                else f"Catégories  ›  {cat_sel}  ›  {brand_title}"
-            )
+            self.lbl_tv_title.setText(tr("desks.order.tactile_title_models", cat=cat_sel, brand=brand_title))
         if hasattr(self, "lbl_tv_hint"):
-            self.lbl_tv_hint.setText(
-                "المس الموديل لإضافته فوراً إلى السلة"
-                if is_rtl()
-                else "Touchez un modèle pour l'ajouter au panier"
-            )
+            self.lbl_tv_hint.setText(tr("desks.order.tactile_hint_models"))
 
         picks = [
             it for it in all_items
@@ -569,7 +537,9 @@ class _OrderTopVentesMixin:
             card.setObjectName("TopVenteCard")
             card.setCursor(Qt.PointingHandCursor)
             card.setMinimumHeight(74)
-            card.setToolTip(f"{pname}\nPrix : {format_money(price)} DA\nDispo : {avail}")
+            card.setToolTip(
+                tr("desks.order.tactile_model_tip", name=pname, price=format_money(price), avail=avail)
+            )
             card.setStyleSheet("""
                 QFrame#TopVenteCard {
                     background-color: #FFFFFF;

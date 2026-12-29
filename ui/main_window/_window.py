@@ -65,7 +65,7 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
             2: "nav.procurement",
             3: "nav.inventory",
             14: "nav.bureaux",
-            22: "nav.facilite",
+            22: "main_window.nav_facilite",
             17: "nav.bons",
             19: "nav.treasury",
             20: "nav.decharges",
@@ -79,13 +79,11 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
             15: "nav.tooltip_sav",
             17: "nav.tooltip_bons",
             19: "nav.tooltip_treasury",
+            22: "main_window.tooltip_facilite",
         }
         self.button_tooltips = {
             btn_id: tr(key) for btn_id, key in self.nav_tooltip_keys.items()
         }
-        self.button_tooltips[22] = (
-            "إدارة عقود البيع بالتقسيط CCP" if is_rtl() else "Gestion des ventes par Facilité CCP"
-        )
 
         full_name = (
             self.current_user.get('Full_Name') or tr("nav.default_user")
@@ -203,7 +201,7 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
 
     def _setup_backup_status_pill(self):
         """Compact always-visible backup health indicator in the bottom status bar."""
-        self.backup_status_btn = QPushButton("💾 النسخ الاحتياطي...")
+        self.backup_status_btn = QPushButton(tr("main_window.backup.pill_loading"))
         self.backup_status_btn.setCursor(Qt.PointingHandCursor)
         self.backup_status_btn.setFixedHeight(22)
         self.backup_status_btn.clicked.connect(self._on_backup_status_clicked)
@@ -214,6 +212,51 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
         self._backup_status_timer.timeout.connect(self.refresh_backup_status_pill)
         self._backup_status_timer.start()
 
+    @staticmethod
+    def _format_backup_status_texts(info):
+        """Format backup status pill label and detail summary in the active UI language."""
+        paths = list(info.get("paths") or [])
+        existing_paths = [str(p) for p in paths if p and os.path.isdir(str(p))]
+        if not paths:
+            return tr("main_window.backup.not_configured_short"), tr("main_window.backup.not_configured_detail")
+        if not existing_paths:
+            return (
+                tr("main_window.backup.dir_missing_short"),
+                tr("main_window.backup.dir_missing_detail", paths="\n".join(str(p) for p in paths)),
+            )
+        latest_file = info.get("latest_file")
+        if not latest_file:
+            return tr("main_window.backup.no_backup_short"), tr("main_window.backup.no_backup_detail")
+
+        age_hours = float(info.get("age_hours") or 0.0)
+        if age_hours < 1:
+            age_txt = tr("main_window.backup.age_lt_hour")
+        elif age_hours < 24:
+            age_txt = tr("main_window.backup.age_hours", count=int(age_hours))
+        else:
+            age_txt = tr("main_window.backup.age_days", count=int(age_hours // 24))
+
+        level = info.get("level")
+        if level == "ok":
+            short = tr("main_window.backup.status_ok_short", age=age_txt)
+        elif level == "warn":
+            short = tr("main_window.backup.status_warn_short", age=age_txt)
+        else:
+            short = tr("main_window.backup.status_old_short", age=age_txt)
+
+        mode_txt = tr("main_window.backup.mode_auto_on") if info.get("enabled") else tr("main_window.backup.mode_auto_off")
+        dt = info.get("latest_time")
+        dt_str = dt.strftime("%Y-%m-%d %H:%M") if dt is not None else "—"
+        detail = tr(
+            "main_window.backup.detail_fmt",
+            mode=mode_txt,
+            file=os.path.basename(str(latest_file)),
+            date=dt_str,
+            age=age_txt,
+            folders=", ".join(existing_paths),
+        )
+        return short, detail
+
     def refresh_backup_status_pill(self):
         if not hasattr(self, "backup_status_btn") or not self.data_manager:
             return
@@ -222,8 +265,9 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
         except Exception as exc:
             logging.debug(f"Backup status check skipped: {exc}")
             return
-        self.backup_status_btn.setText(info["short_label"])
-        self.backup_status_btn.setToolTip(info["detail"])
+        short_label, detail = self._format_backup_status_texts(info)
+        self.backup_status_btn.setText(short_label)
+        self.backup_status_btn.setToolTip(detail)
         palette = {
             "ok": ("#ECFDF5", "#065F46", "#6EE7B7"),
             "warn": ("#FFFBEB", "#92400E", "#FCD34D"),
@@ -240,14 +284,15 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
         if not self.data_manager:
             return
         info = get_backup_status_summary(self.data_manager)
+        _short_label, detail = self._format_backup_status_texts(info)
         box = QMessageBox(self)
-        box.setWindowTitle("حالة النسخ الاحتياطي (حماية البيانات)")
-        box.setLayoutDirection(Qt.RightToLeft)
-        box.setText(info["detail"])
+        box.setWindowTitle(tr("main_window.backup.dialog_title"))
+        box.setLayoutDirection(Qt.RightToLeft if is_rtl() else Qt.LeftToRight)
+        box.setText(detail)
         btn_now = None
         if info["paths"] and getattr(self.data_manager, "db", None):
-            btn_now = box.addButton("💾 نسخ احتياطي الآن", QMessageBox.ActionRole)
-        btn_close = box.addButton("إغلاق", QMessageBox.RejectRole)
+            btn_now = box.addButton(tr("main_window.backup.btn_now"), QMessageBox.ActionRole)
+        btn_close = box.addButton(tr("common.close"), QMessageBox.RejectRole)
         box.setDefaultButton(btn_close)
         box.exec()
         if btn_now and box.clickedButton() == btn_now:
@@ -261,11 +306,11 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
                     max_auto_backups=int(cfg.get("auto_backup_max_files", 5)),
                 )
                 if ok:
-                    QMessageBox.information(self, "تم النسخ الاحتياطي", f"✅ تم حفظ نسخة احتياطية جديدة بنجاح:\n{msg}")
+                    QMessageBox.information(self, tr("main_window.backup.success_title"), tr("main_window.backup.success_msg", path=msg))
                 else:
-                    QMessageBox.warning(self, "فشل النسخ الاحتياطي", str(msg))
+                    QMessageBox.warning(self, tr("main_window.backup.fail_title"), str(msg))
             except Exception as exc:
-                QMessageBox.warning(self, "خطأ", str(exc))
+                QMessageBox.warning(self, tr("common.error"), str(exc))
             self.refresh_backup_status_pill()
 
     def load_stylesheet(self):

@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 import branding
-from i18n import is_rtl
+from i18n import get_translator, is_rtl, tr
 from .client_updater import (
     UpdateDownloadWorker,
     _http_json,
@@ -55,10 +55,7 @@ class StartupUpdateDialog(QDialog):
         self._dl_worker: Optional[UpdateDownloadWorker] = None
         self._is_mandatory = bool(manifest.get("force_update") or manifest.get("is_mandatory"))
 
-        ar = is_rtl()
         self.setObjectName("StartupUpdateDialog")
-        self.setWindowTitle("تحديث البرنامج" if ar else "Mise à jour")
-        self.setLayoutDirection(Qt.RightToLeft if ar else Qt.LeftToRight)
         self.setWindowFlags(Qt.Dialog | Qt.WindowTitleHint | Qt.CustomizeWindowHint | Qt.WindowStaysOnTopHint)
         self.setFixedSize(460, 250)
         self.setStyleSheet(
@@ -67,11 +64,14 @@ class StartupUpdateDialog(QDialog):
             "QLabel { color:#0F172A; border:none; background:transparent; }"
         )
 
-        self._build_ui(ar)
+        self._status_key = ""
+        self._build_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
         if self._is_mandatory:
             QTimer.singleShot(350, self._start_update)
 
-    def _build_ui(self, ar: bool) -> None:
+    def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 16, 16, 16)
 
@@ -85,9 +85,9 @@ class StartupUpdateDialog(QDialog):
         ver_new = f"{self.manifest.get('version') or ''} (b{int(self.manifest.get('build_number') or 0)})"
         size_mb = float(self.manifest.get("file_size_bytes") or 0) / (1024 * 1024)
 
-        title = QLabel("يتوفر تحديث جديد للبرنامج" if ar else "Nouvelle mise à jour disponible")
-        title.setStyleSheet("font-size:16px; font-weight:900; color:#0F766E;")
-        lay.addWidget(title)
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet("font-size:16px; font-weight:900; color:#0F766E;")
+        lay.addWidget(self.lbl_title)
 
         ver_lbl = QLabel(
             f"<bdi dir='ltr'><b>{ver_old}  →  {ver_new}</b></bdi>   •   <bdi dir='ltr'>{size_mb:.1f} MB</bdi>"
@@ -98,14 +98,7 @@ class StartupUpdateDialog(QDialog):
         )
         lay.addWidget(ver_lbl)
 
-        notes = str(self.manifest.get("release_notes") or "").strip()
-        self.lbl_status = QLabel(
-            notes or (
-                "اضغط «تحديث الآن» لتجهيز وتثبيت النسخة الجديدة بأمان."
-                if ar
-                else "Cliquez sur « Mettre à jour » pour installer la nouvelle version."
-            )
-        )
+        self.lbl_status = QLabel()
         self.lbl_status.setWordWrap(True)
         self.lbl_status.setStyleSheet("font-size:12px; color:#475569; font-weight:600;")
         lay.addWidget(self.lbl_status)
@@ -127,7 +120,7 @@ class StartupUpdateDialog(QDialog):
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)
 
-        self.btn_skip = QPushButton("لاحقاً" if ar else "Plus tard")
+        self.btn_skip = QPushButton()
         self.btn_skip.setFixedHeight(36)
         self.btn_skip.setCursor(Qt.PointingHandCursor)
         self.btn_skip.setVisible(not self._is_mandatory)
@@ -141,7 +134,7 @@ class StartupUpdateDialog(QDialog):
 
         btn_row.addStretch(1)
 
-        self.btn_update = QPushButton("تحديث الآن" if ar else "Mettre à jour")
+        self.btn_update = QPushButton()
         self.btn_update.setFixedHeight(36)
         self.btn_update.setCursor(Qt.PointingHandCursor)
         self.btn_update.setStyleSheet(
@@ -156,13 +149,26 @@ class StartupUpdateDialog(QDialog):
 
         outer.addWidget(card)
 
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.RightToLeft if is_rtl() else Qt.LeftToRight)
+        self.setWindowTitle(tr("updater.dialog.window_title"))
+        self.lbl_title.setText(tr("updater.dialog.title"))
+        notes = str(self.manifest.get("release_notes") or "").strip()
+        if self._status_key:
+            self.lbl_status.setText(tr(self._status_key))
+        else:
+            self.lbl_status.setText(notes or tr("updater.dialog.default_prompt"))
+        self.btn_skip.setText(tr("updater.dialog.btn_later"))
+        self.btn_update.setText(tr("updater.dialog.btn_update_now"))
+
     def _start_update(self) -> None:
         if self._dl_worker and self._dl_worker.isRunning():
             return
         self.btn_update.setEnabled(False)
         self.progress.setVisible(True)
         self.progress.setValue(2)
-        self.lbl_status.setText("جاري تحميل التحديث..." if is_rtl() else "Téléchargement en cours...")
+        self._status_key = "updater.dialog.status_downloading"
+        self.lbl_status.setText(tr(self._status_key))
 
         self._dl_worker = UpdateDownloadWorker(self.server_url, self.manifest, db=None, parent=self)
         self._dl_worker.progress.connect(self._on_progress)
@@ -172,15 +178,13 @@ class StartupUpdateDialog(QDialog):
 
     def _on_progress(self, pct: int, msg: str) -> None:
         self.progress.setValue(max(0, min(100, int(pct))))
+        self._status_key = ""
         self.lbl_status.setText(msg)
 
     def _on_ready(self, manifest: Dict[str, Any], extracted_dir: str) -> None:
         self.progress.setValue(100)
-        self.lbl_status.setText(
-            "جاري تثبيت التحديث وإعادة التشغيل..."
-            if is_rtl()
-            else "Installation et redémarrage en cours..."
-        )
+        self._status_key = "updater.dialog.status_applying"
+        self.lbl_status.setText(tr(self._status_key))
         report_status_to_server(
             server_url=self.server_url,
             update_status="APPLYING",
@@ -201,6 +205,7 @@ class StartupUpdateDialog(QDialog):
             "text-align:center; font-size:11px; font-weight:800; color:#7F1D1D; }"
             "QProgressBar::chunk { background:#DC2626; border-radius:7px; }"
         )
+        self._status_key = ""
         self.lbl_status.setText(f"⚠️ {err}")
 
     def _on_skip(self) -> None:

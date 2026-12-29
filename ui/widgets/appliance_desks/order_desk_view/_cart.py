@@ -143,15 +143,11 @@ class _OrderCartMixin:
         self.btn_select_client.clicked.connect(self._on_pick_session_client)
         cc_lay.addWidget(self.btn_select_client)
 
-        self.btn_quick_comptoir = QPushButton("⚡ زبون عابر" if is_rtl() else "⚡ Passager")
+        self.btn_quick_comptoir = QPushButton(tr("desks.order.btn_quick_comptoir"))
         self.btn_quick_comptoir.setObjectName("BtnQuickComptoir")
         self.btn_quick_comptoir.setCursor(Qt.PointingHandCursor)
         self.btn_quick_comptoir.setFixedHeight(26)
-        self.btn_quick_comptoir.setToolTip(
-            "تحديد الزبون العابر (Client Comptoir) فوراً بدون نافذة اختيار"
-            if is_rtl()
-            else "Sélectionner immédiatement le Client Comptoir"
-        )
+        self.btn_quick_comptoir.setToolTip(tr("desks.order.btn_quick_comptoir_tip"))
         self.btn_quick_comptoir.setStyleSheet("""
             QPushButton#BtnQuickComptoir {
                 background-color: #ECFDF5;

@@ -123,22 +123,39 @@ class _UnifiedBonStateMixin:
             if hasattr(self, "_sync_sched_controls"):
                 self._sync_sched_controls()
             if hasattr(self, "lbl_deliv_summary"):
+                from i18n import tr
                 if dmode == "WITH_DELIVERY" or btype == "BON_LIVRAISON":
                     _addr_s = str(self._order_full.get("Delivery_Address") or "—").strip()
                     _ph_s = deliv_ph or "—"
                     _req_s = str(self._order_full.get("Delivery_Requested_At") or "").strip()[:16]
                     _st_s = str(self._order_full.get("Delivery_Schedule_Type") or "ON_CALL").upper()
-                    _when_s = _req_s if (_st_s == "SCHEDULED" and _req_s) else ("اتصال الزبون" if _st_s == "ON_CALL" else "اتصال المحل")
-                    _drv_s = str(self._order_full.get("Transporter_Name") or "").strip() or "غير معيّن"
+                    _when_s = (
+                        _req_s
+                        if (_st_s == "SCHEDULED" and _req_s)
+                        else tr(
+                            "versement.unified.deliv_when_client_call"
+                            if _st_s == "ON_CALL"
+                            else "versement.unified.deliv_when_store_call"
+                        )
+                    )
+                    _drv_s = str(self._order_full.get("Transporter_Name") or "").strip() or tr(
+                        "versement.delivery_edit.driver_unassigned"
+                    )
                     self.lbl_deliv_summary.setText(
-                        f"🚚 مع التوصيل  •  📍 {_addr_s}  •  📞 {_ph_s}  •  ⏰ {_when_s}  •  🚛 {_drv_s}"
+                        tr(
+                            "versement.unified.deliv_summary_with",
+                            addr=_addr_s,
+                            phone=_ph_s,
+                            when=_when_s,
+                            driver=_drv_s,
+                        )
                     )
                     self.lbl_deliv_summary.setStyleSheet(
                         "background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
                         "border-radius:7px; padding:6px 10px; font-size:12px; font-weight:700;"
                     )
                 else:
-                    self.lbl_deliv_summary.setText("🏪 استلام مباشر من المحل (Sans livraison)")
+                    self.lbl_deliv_summary.setText(tr("versement.unified.deliv_summary_pickup"))
                     self.lbl_deliv_summary.setStyleSheet(
                         "background:#F8FAFC; color:#475569; border:1px solid #CBD5E1; "
                         "border-radius:7px; padding:6px 10px; font-size:12px; font-weight:700;"

@@ -236,7 +236,7 @@ class _WorkspaceDataFiltersMixin:
             self.btn_filter_pc.setText(f"PC ({type_counts['BON_C']})")
             self.btn_filter_pl.setText(f"PL ({type_counts['BON_LIVRAISON']})")
             self.btn_filter_cr.setText(f"CR ({type_counts['BON_CREDIT']})")
-            self.btn_filter_vrs.setText(f"Versement ({type_counts['BON_VERSEMENT']})")
+            self.btn_filter_vrs.setText(tr("versement.workspace.filter_vrs_count", count=type_counts["BON_VERSEMENT"]))
         else:
             self.btn_filter_pending.setText(tr("versement.workspace.filter_pending_count", count=pending_count))
             if hasattr(self, "btn_filter_surplus"):

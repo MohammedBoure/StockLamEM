@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from i18n import is_rtl, tr
 from ui.formatting import format_money
 from ui.widgets.appliance_desks.taher_route_optimizer import (
     DEFAULT_DRIVER_COUNT,
@@ -40,46 +41,46 @@ class _RoutePlannerUiMixin:
         h_lay.setContentsMargins(12, 8, 12, 8)
         h_lay.setSpacing(10)
 
-        lbl_title = QLabel("🚚 تنظيم جولات الناقلين والتوصيل  •  الطاهير (وسط المدينة)")
-        lbl_title.setWordWrap(True)
-        lbl_title.setStyleSheet("font-size:14.5px; font-weight:900; color:#0F766E; border:none;")
-        h_lay.addWidget(lbl_title, 1)
+        self._lbl_title = QLabel(tr("desks.route_planner.header_title"))
+        self._lbl_title.setWordWrap(True)
+        self._lbl_title.setStyleSheet("font-size:14.5px; font-weight:900; color:#0F766E; border:none;")
+        h_lay.addWidget(self._lbl_title, 1)
 
-        self.lbl_live_sync = QLabel("🟢 متزامن تلقائياً")
+        self.lbl_live_sync = QLabel(tr("desks.route_planner.live_sync_auto"))
         self.lbl_live_sync.setStyleSheet(
             "background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
             "border-radius:10px; padding:4px 10px; font-size:11px; font-weight:800;"
         )
         h_lay.addWidget(self.lbl_live_sync)
 
-        lbl_cap = QLabel("سعة المركبة :")
-        lbl_cap.setStyleSheet("font-size:12px; font-weight:700; color:#334155; border:none;")
+        self._lbl_cap = QLabel(tr("desks.route_planner.lbl_capacity"))
+        self._lbl_cap.setStyleSheet("font-size:12px; font-weight:700; color:#334155; border:none;")
         self.cmb_cap = QComboBox()
         for pts in (8, 10, 12, 14, 16, 20):
-            self.cmb_cap.addItem(f"{pts} نقاط", float(pts))
+            self.cmb_cap.addItem(tr("desks.route_planner.capacity_pts", pts=pts), float(pts))
         self.cmb_cap.setCurrentIndex(3)  # Default 14 pts (max profitable stacking)
         self.cmb_cap.currentIndexChanged.connect(self._rebuild_routes)
-        h_lay.addWidget(lbl_cap)
+        h_lay.addWidget(self._lbl_cap)
         h_lay.addWidget(self.cmb_cap)
 
-        lbl_drv = QLabel("السائقون :")
-        lbl_drv.setStyleSheet("font-size:12px; font-weight:700; color:#334155; border:none;")
+        self._lbl_drv = QLabel(tr("desks.route_planner.lbl_drivers"))
+        self._lbl_drv.setStyleSheet("font-size:12px; font-weight:700; color:#334155; border:none;")
         self.cmb_drivers = QComboBox()
         for n in (1, 2, 3, 4, 5):
             self.cmb_drivers.addItem(f"{n}", n)
         self.cmb_drivers.setCurrentIndex(DEFAULT_DRIVER_COUNT - 1)
         self.cmb_drivers.currentIndexChanged.connect(self._rebuild_routes)
-        h_lay.addWidget(lbl_drv)
+        h_lay.addWidget(self._lbl_drv)
         h_lay.addWidget(self.cmb_drivers)
 
-        lbl_per = QLabel("الفترة :")
-        lbl_per.setStyleSheet("font-size:12px; font-weight:700; color:#334155; border:none;")
+        self._lbl_per = QLabel(tr("desks.route_planner.lbl_period"))
+        self._lbl_per.setStyleSheet("font-size:12px; font-weight:700; color:#334155; border:none;")
         self.cmb_period = QComboBox()
-        self.cmb_period.addItem("كل اليوم", "ALL")
-        self.cmb_period.addItem("🌅 الصباحية (08–12)", "MORNING")
-        self.cmb_period.addItem("🌇 المسائية (13–21)", "AFTERNOON")
+        self.cmb_period.addItem(tr("desks.route_planner.period_all"), "ALL")
+        self.cmb_period.addItem(tr("desks.route_planner.period_morning"), "MORNING")
+        self.cmb_period.addItem(tr("desks.route_planner.period_afternoon"), "AFTERNOON")
         self.cmb_period.currentIndexChanged.connect(self._rebuild_routes)
-        h_lay.addWidget(lbl_per)
+        h_lay.addWidget(self._lbl_per)
         h_lay.addWidget(self.cmb_period)
 
         root.addWidget(hdr)
@@ -88,13 +89,14 @@ class _RoutePlannerUiMixin:
         self.kpi_row = QHBoxLayout()
         self.kpi_row.setSpacing(10)
         self._kpi_labels: Dict[str, QLabel] = {}
-        for k, title, fg, bg, br in (
-            ("ready", "الطلبيات الجاهزة", "#0F766E", "#F0FDFA", "#5EEAD4"),
-            ("routes", "جولات الناقلين", "#1D4ED8", "#EFF6FF", "#93C5FD"),
-            ("pts", "مجموع الحجم", "#6D28D9", "#F5F3FF", "#C4B5FD"),
-            ("drv_total", "مستحقات الناقلين (اليوم)", "#065F46", "#ECFDF5", "#6EE7B7"),
-            ("cod", "مجموع تحصيل PL", "#B91C1C", "#FEF2F2", "#FCA5A5"),
-            ("overflow", "لجولة لاحقة", "#B45309", "#FFFBEB", "#FCD34D"),
+        self._kpi_title_labels: Dict[str, QLabel] = {}
+        for k, key, fg, bg, br in (
+            ("ready", "desks.route_planner.kpi_ready", "#0F766E", "#F0FDFA", "#5EEAD4"),
+            ("routes", "desks.route_planner.kpi_routes", "#1D4ED8", "#EFF6FF", "#93C5FD"),
+            ("pts", "desks.route_planner.kpi_pts", "#6D28D9", "#F5F3FF", "#C4B5FD"),
+            ("drv_total", "desks.route_planner.kpi_drv_total", "#065F46", "#ECFDF5", "#6EE7B7"),
+            ("cod", "desks.route_planner.kpi_cod", "#B91C1C", "#FEF2F2", "#FCA5A5"),
+            ("overflow", "desks.route_planner.kpi_overflow", "#B45309", "#FFFBEB", "#FCD34D"),
         ):
             box = QFrame()
             box.setStyleSheet(
@@ -104,12 +106,13 @@ class _RoutePlannerUiMixin:
             bl = QVBoxLayout(box)
             bl.setContentsMargins(10, 6, 10, 6)
             bl.setSpacing(2)
-            t_lbl = QLabel(title)
+            t_lbl = QLabel(tr(key))
             t_lbl.setStyleSheet(f"font-size:11px; font-weight:700; color:{fg};")
             v_lbl = QLabel("—")
             v_lbl.setStyleSheet(f"font-size:15px; font-weight:900; color:{fg};")
             bl.addWidget(t_lbl)
             bl.addWidget(v_lbl)
+            self._kpi_title_labels[k] = t_lbl
             self._kpi_labels[k] = v_lbl
             self.kpi_row.addWidget(box, 1)
         root.addLayout(self.kpi_row)
@@ -162,17 +165,66 @@ class _RoutePlannerUiMixin:
 
         foot = QHBoxLayout()
         foot.addStretch()
-        btn_close = QPushButton("إغلاق")
-        btn_close.setFixedHeight(36)
-        btn_close.setCursor(Qt.PointingHandCursor)
-        btn_close.setStyleSheet(
+        self._btn_close = QPushButton(tr("desks.route_planner.btn_close"))
+        self._btn_close.setFixedHeight(36)
+        self._btn_close.setCursor(Qt.PointingHandCursor)
+        self._btn_close.setStyleSheet(
             "QPushButton { background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; "
             "border-radius:7px; padding:0 18px; font-size:12.5px; font-weight:700; }"
             "QPushButton:hover { background:#F1F5F9; }"
         )
-        btn_close.clicked.connect(self.accept)
-        foot.addWidget(btn_close)
+        self._btn_close.clicked.connect(self.accept)
+        foot.addWidget(self._btn_close)
         root.addLayout(foot)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(
+            Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        )
+        self.setWindowTitle(tr("desks.route_planner.window_title"))
+        self._lbl_title.setText(tr("desks.route_planner.header_title"))
+        if getattr(self, "_last_sync_hms", None):
+            self.lbl_live_sync.setText(
+                tr("desks.route_planner.live_sync_time", time=self._last_sync_hms)
+            )
+        else:
+            self.lbl_live_sync.setText(tr("desks.route_planner.live_sync_auto"))
+
+        self._lbl_cap.setText(tr("desks.route_planner.lbl_capacity"))
+        self.cmb_cap.blockSignals(True)
+        for i in range(self.cmb_cap.count()):
+            pts = int(float(self.cmb_cap.itemData(i) or 0))
+            self.cmb_cap.setItemText(i, tr("desks.route_planner.capacity_pts", pts=pts))
+        self.cmb_cap.blockSignals(False)
+
+        self._lbl_drv.setText(tr("desks.route_planner.lbl_drivers"))
+        self._lbl_per.setText(tr("desks.route_planner.lbl_period"))
+        period_keys = {
+            "ALL": "desks.route_planner.period_all",
+            "MORNING": "desks.route_planner.period_morning",
+            "AFTERNOON": "desks.route_planner.period_afternoon",
+        }
+        self.cmb_period.blockSignals(True)
+        for i in range(self.cmb_period.count()):
+            code = str(self.cmb_period.itemData(i) or "")
+            if code in period_keys:
+                self.cmb_period.setItemText(i, tr(period_keys[code]))
+        self.cmb_period.blockSignals(False)
+
+        for k, key in (
+            ("ready", "desks.route_planner.kpi_ready"),
+            ("routes", "desks.route_planner.kpi_routes"),
+            ("pts", "desks.route_planner.kpi_pts"),
+            ("drv_total", "desks.route_planner.kpi_drv_total"),
+            ("cod", "desks.route_planner.kpi_cod"),
+            ("overflow", "desks.route_planner.kpi_overflow"),
+        ):
+            lbl = self._kpi_title_labels.get(k)
+            if lbl is not None:
+                lbl.setText(tr(key))
+
+        self._btn_close.setText(tr("desks.route_planner.btn_close"))
+        self._rebuild_routes()
 
     def _clear_cards(self) -> None:
         while self.cards_lay.count():
@@ -260,13 +312,13 @@ class _RoutePlannerUiMixin:
         tot_pts = round(sum(float(r["used_pts"]) for r in routes), 1)
         tot_cod = sum(float(r["cod_total"]) for r in routes)
         tot_drv = sum(float(r.get("default_driver_cost") or 0.0) for r in routes)
-        self._kpi_labels["ready"].setText(f"{plan['total_ready']} طلبية")
-        self._kpi_labels["routes"].setText(f"{len(routes)} جولة")
-        self._kpi_labels["pts"].setText(f"{tot_pts} نقطة")
+        self._kpi_labels["ready"].setText(tr("desks.route_planner.kpi_ready_val", count=plan["total_ready"]))
+        self._kpi_labels["routes"].setText(tr("desks.route_planner.kpi_routes_val", count=len(routes)))
+        self._kpi_labels["pts"].setText(tr("desks.route_planner.kpi_pts_val", pts=tot_pts))
         if "drv_total" in self._kpi_labels:
             self._kpi_labels["drv_total"].setText(f"\u2066{format_money(tot_drv)} DA\u2069")
         self._kpi_labels["cod"].setText(f"\u2066{format_money(tot_cod)} DA\u2069")
-        self._kpi_labels["overflow"].setText(f"{len(overflow)} طلبية")
+        self._kpi_labels["overflow"].setText(tr("desks.route_planner.kpi_overflow_val", count=len(overflow)))
 
         # Live strip showing routes already CLAIMED by drivers via /driver portal
         try:
@@ -286,14 +338,19 @@ class _RoutePlannerUiMixin:
                     claimed_rows = cur.fetchall() or []
                 if claimed_rows:
                     lines_txt = [
-                        f"• <b>{r.get('Route_Code')}</b> — السائق: <b>{r.get('Claimed_By_Name')}</b> "
-                        f"(<bdi dir='ltr'>{r.get('Claimed_By_Phone') or ''}</bdi>) — "
-                        f"{r.get('Corridor_Label')} — <bdi dir='ltr'>{int(r.get('Driver_Fee_DA') or 0):,} DA</bdi>".replace(",", " ")
+                        tr(
+                            "desks.route_planner.claimed_line",
+                            code=r.get("Route_Code"),
+                            driver=r.get("Claimed_By_Name"),
+                            phone=r.get("Claimed_By_Phone") or "",
+                            corridor=r.get("Corridor_Label"),
+                            fee=f"{int(r.get('Driver_Fee_DA') or 0):,}".replace(",", " "),
+                        )
                         for r in claimed_rows
                     ]
                     lbl_claimed = QLabel(
                         f"<div style='font-size:12.5px;font-weight:900;color:#065F46;margin-bottom:4px;'>"
-                        f"🟢 جولات قبلها السائقون الآن ({len(claimed_rows)}):</div>"
+                        f"{tr('desks.route_planner.claimed_title', count=len(claimed_rows))}</div>"
                         + "<br/>".join(lines_txt)
                     )
                     lbl_claimed.setWordWrap(True)
@@ -318,10 +375,7 @@ class _RoutePlannerUiMixin:
                 self.cards_lay.addWidget(self._build_be_slip_route_card(sl, merged_with_route=False))
 
         if not routes and not all_pending_slips:
-            lbl_empty = QLabel(
-                "لا توجد طلبيات جاهزة للتوصيل حالياً.\n"
-                "(الطّلبيات «حتى يتصل العميل» أو «طلع للمحل» لا تدخل في الجولات حتى تصبح جاهزة.)"
-            )
+            lbl_empty = QLabel(tr("desks.route_planner.empty_state"))
             lbl_empty.setAlignment(Qt.AlignCenter)
             lbl_empty.setStyleSheet(
                 "background:#FFFFFF; border:1px dashed #CBD5E1; border-radius:10px; "
@@ -337,9 +391,9 @@ class _RoutePlannerUiMixin:
             is_morning_ov = (
                 hasattr(self, "cmb_period") and str(self.cmb_period.currentData() or "").upper() == "MORNING"
             )
-            ov_txt = f"⚠ طلبيات لم يجد لها ناقل هاربين (أولوية الهاربين مكتملة): {names}"
+            ov_txt = tr("desks.route_planner.overflow_warning", names=names)
             if car_ov and not is_morning_ov:
-                ov_txt += f"\n🚗 مناسبة لسيارة عامل (بعد غلق المحل فقط — لا يوجد ناقل متاح): {', '.join(car_ov)}"
+                ov_txt += tr("desks.route_planner.overflow_car_note", names=", ".join(car_ov))
             lbl_ov = QLabel(ov_txt)
             lbl_ov.setWordWrap(True)
             lbl_ov.setStyleSheet(

@@ -137,7 +137,7 @@ class QuickClientDialog(QDialog):
         form_grid.addWidget(self.txt_phone, 1, 1)
 
         # 2b. Téléphone 2 (optionnel)
-        self.lbl_phone_2 = QLabel("الهاتف 2 (اختياري):" if is_rtl() else "Téléphone 2 (optionnel) :")
+        self.lbl_phone_2 = QLabel()
         form_grid.addWidget(self.lbl_phone_2, 2, 0)
         self.txt_phone_2 = QLineEdit()
         self.txt_phone_2.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
@@ -196,6 +196,7 @@ class QuickClientDialog(QDialog):
         self.txt_name.setPlaceholderText(tr("desks.quick_client.name_placeholder"))
         self.lbl_phone.setText(tr("desks.quick_client.lbl_phone"))
         self.txt_phone.setPlaceholderText(tr("desks.quick_client.phone_placeholder"))
+        self.lbl_phone_2.setText(tr("desks.quick_client.lbl_phone_2"))
         self.lbl_address.setText(tr("desks.quick_client.lbl_address"))
         self.txt_address.setPlaceholderText(tr("desks.quick_client.address_placeholder"))
         self.lbl_tier.setText(tr("desks.quick_client.lbl_tier"))
@@ -244,9 +245,12 @@ class QuickClientDialog(QDialog):
                     if any(d in ex_digits for d in new_digits):
                         QMessageBox.warning(
                             self,
-                            "زبون مسجّل مسبقاً",
-                            f"رقم الهاتف هذا مسجّل بالفعل باسم:\n\n<b>{ex.get('Client_Name')}</b> ({ex.get('Phone') or ex.get('Phone_2')})\n\n"
-                            "ابحث عنه مباشرة (بالعربية أو الفرنسية) بدل إنشاء حساب مكرر.",
+                            tr("desks.quick_client.dup_phone_title"),
+                            tr(
+                                "desks.quick_client.dup_phone_body",
+                                name=ex.get("Client_Name"),
+                                phone=ex.get("Phone") or ex.get("Phone_2"),
+                            ),
                         )
                         return
 
@@ -264,9 +268,13 @@ class QuickClientDialog(QDialog):
                     if same_name:
                         ans = QMessageBox.question(
                             self,
-                            "زبون بنفس الاسم موجود مسبقاً",
-                            f"يوجد زبون بنفس الاسم:\n<b>{same_name.get('Client_Name')}</b> (هاتف: {same_name.get('Phone') or '—'})\n\n"
-                            f"هل تريد إضافة الرقم الجديد <b>{phone}</b> كـ <b>هاتف 2</b> له بدل إنشاء حساب مكرر؟",
+                            tr("desks.quick_client.dup_name_title"),
+                            tr(
+                                "desks.quick_client.dup_name_body",
+                                existing_name=same_name.get("Client_Name"),
+                                existing_phone=same_name.get("Phone") or "—",
+                                new_phone=phone,
+                            ),
                             QMessageBox.Yes | QMessageBox.No,
                             QMessageBox.Yes,
                         )

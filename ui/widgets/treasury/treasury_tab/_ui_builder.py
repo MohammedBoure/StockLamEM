@@ -192,7 +192,7 @@ class _TreasuryUIBuilderMixin:
         self.btn_entry.setCursor(Qt.PointingHandCursor)
         self.btn_entry.setIcon(get_duotone_icon("payment_white", 16))
         self.btn_entry.setIconSize(QSize(15, 15))
-        self.btn_entry.setToolTip("Enregistrer une Entrée d'argent (دخول / Alimentation)")
+        self.btn_entry.setToolTip("")
         self.btn_entry.setStyleSheet(
             """
             QPushButton#BtnTreasuryEntry {
@@ -209,7 +209,7 @@ class _TreasuryUIBuilderMixin:
         self.btn_exit.setObjectName("BtnTreasuryExit")
         self.btn_exit.setFixedHeight(34)
         self.btn_exit.setCursor(Qt.PointingHandCursor)
-        self.btn_exit.setToolTip("Enregistrer une Sortie d'argent (خروج / Dépense / Retrait)")
+        self.btn_exit.setToolTip("")
         self.btn_exit.setStyleSheet(
             """
             QPushButton#BtnTreasuryExit {

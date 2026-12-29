@@ -271,11 +271,7 @@ class BonPaymentAddDialog(QDialog):
         # Optional informational expected date (for Versement follow-up)
         exp_row = QHBoxLayout()
         exp_row.setSpacing(8)
-        self.chk_expected_date = QCheckBox(
-            "📅 التاريخ المتوقّع للدفعة/الاستلام (شكلي للتذكير فقط):"
-            if is_rtl()
-            else "📅 Date prévue approximative (à titre indicatif) :"
-        )
+        self.chk_expected_date = QCheckBox()
         self.chk_expected_date.setStyleSheet("font-size: 12px; font-weight: 700; color: #0F766E;")
         self.expected_date_edit = QDateEdit()
         self.expected_date_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
@@ -363,6 +359,8 @@ class BonPaymentAddDialog(QDialog):
         self.lbl_date_lbl.setText(tr("versement.add_dialog.lbl_date"))
         self.lbl_notes_lbl.setText(tr("versement.add_dialog.lbl_notes"))
         self.txt_notes.setPlaceholderText(tr("versement.add_dialog.notes_placeholder"))
+        if hasattr(self, "chk_expected_date"):
+            self.chk_expected_date.setText(tr("versement.add_dialog.lbl_expected_date"))
         self.btn_cancel.setText(tr("versement.add_dialog.btn_cancel"))
         self.btn_save.setText(tr("versement.add_dialog.btn_save"))
         self._validate_live()
@@ -422,7 +420,7 @@ class BonPaymentAddDialog(QDialog):
         notes = self.txt_notes.text().strip()
         if hasattr(self, "chk_expected_date") and self.chk_expected_date.isChecked():
             exp_d = self.expected_date_edit.date().toString("yyyy-MM-dd")
-            tag = f"[تاريخ متوقّع: {exp_d}]" if is_rtl() else f"[Date prévue: {exp_d}]"
+            tag = tr("versement.add_dialog.expected_date_tag", date=exp_d)
             notes = f"{notes}  {tag}".strip() if notes else tag
         user_id = int(self.current_user.get("User_ID") or 1) if isinstance(self.current_user, dict) else 1
 

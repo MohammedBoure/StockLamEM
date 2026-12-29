@@ -220,7 +220,7 @@ class _OrderCatalogPanelMixin:
         tv_hdr.setContentsMargins(0, 0, 0, 0)
         tv_hdr.setSpacing(6)
 
-        self.btn_tactile_back = QPushButton("⬅ رجوع" if is_rtl() else "← Retour")
+        self.btn_tactile_back = QPushButton(tr("desks.order.tactile_back"))
         self.btn_tactile_back.setCursor(Qt.PointingHandCursor)
         self.btn_tactile_back.setFixedHeight(26)
         self.btn_tactile_back.setStyleSheet(
@@ -232,7 +232,7 @@ class _OrderCatalogPanelMixin:
         self.btn_tactile_back.setVisible(False)
         tv_hdr.addWidget(self.btn_tactile_back)
 
-        self.btn_tactile_home = QPushButton("🏠 الفئات" if is_rtl() else "🏠 Catégories")
+        self.btn_tactile_home = QPushButton(tr("desks.order.tactile_home"))
         self.btn_tactile_home.setCursor(Qt.PointingHandCursor)
         self.btn_tactile_home.setFixedHeight(26)
         self.btn_tactile_home.setStyleSheet(
@@ -244,26 +244,16 @@ class _OrderCatalogPanelMixin:
         self.btn_tactile_home.setVisible(False)
         tv_hdr.addWidget(self.btn_tactile_home)
 
-        self.lbl_tv_title = QLabel(
-            "⭐ البيع السريع باللمس — الفئات"
-            if is_rtl()
-            else "⭐ Vente rapide tactile — Catégories"
-        )
+        self.lbl_tv_title = QLabel(tr("desks.order.tactile_title_cats"))
         self.lbl_tv_title.setStyleSheet("font-size: 12px; font-weight: 800; color: #0F172A;")
         tv_hdr.addWidget(self.lbl_tv_title)
         tv_hdr.addStretch(1)
-        self.lbl_tv_hint = QLabel(
-            "اضغط على الفئة ← العلامة ← الموديل"
-            if is_rtl()
-            else "Catégorie → Marque → Modèle"
-        )
+        self.lbl_tv_hint = QLabel(tr("desks.order.tactile_hint_cats"))
         self.lbl_tv_hint.setStyleSheet("font-size: 10.5px; font-weight: 600; color: #64748B;")
         tv_hdr.addWidget(self.lbl_tv_hint)
 
         self._top_ventes_expanded = True
-        self.btn_toggle_top_ventes = QPushButton(
-            "▾ إخفاء" if is_rtl() else "▾ Masquer"
-        )
+        self.btn_toggle_top_ventes = QPushButton(tr("desks.order.tactile_hide"))
         self.btn_toggle_top_ventes.setCursor(Qt.PointingHandCursor)
         self.btn_toggle_top_ventes.setFixedHeight(22)
         self.btn_toggle_top_ventes.setStyleSheet(
