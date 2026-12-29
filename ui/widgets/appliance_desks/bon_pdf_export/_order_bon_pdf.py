@@ -320,6 +320,8 @@ def export_order_bon_to_pdf(
         elements.append(Spacer(1, metrics["spacer_sm"]))
 
         # Second Code128 Barcode for modified bons (6-digit unique revision code required at Dispatch)
+        # Rendered at the bottom of the page (far from the header barcode) to prevent accidental mis-scans.
+        pending_rev_tbl = None
         rev_code = str(full_order.get("Current_Revision_Code") or full_order.get("revision_code") or "").strip()
         if rev_code:
             rev_label = (
@@ -340,8 +342,8 @@ def export_order_bon_to_pdf(
                 rev_txt_p = make_paragraph(rev_label, styles["body"], max_width_pt=metrics["avail_w"] * 0.40, bold=True)
                 rev_row = rtl_row([rev_txt_p, rev_bc], doc_lang)
                 rev_widths = rtl_widths([metrics["avail_w"] * 0.42, metrics["avail_w"] * 0.58], doc_lang)
-                rev_tbl = Table([rev_row], colWidths=rev_widths)
-                rev_tbl.setStyle(
+                pending_rev_tbl = Table([rev_row], colWidths=rev_widths)
+                pending_rev_tbl.setStyle(
                     TableStyle(
                         [
                             ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FFFBEB")),
@@ -355,8 +357,6 @@ def export_order_bon_to_pdf(
                         ]
                     )
                 )
-                elements.append(rev_tbl)
-                elements.append(Spacer(1, metrics["spacer_sm"]))
 
         c_col0 = max(40.0, metrics["avail_w"] * 0.56 - 2 * pad)
         c_col1 = max(40.0, metrics["avail_w"] * 0.44 - 2 * pad)
@@ -597,6 +597,11 @@ def export_order_bon_to_pdf(
                     client_lbl,
                 )
             )
+
+        if pending_rev_tbl is not None:
+            elements.append(Spacer(1, metrics["spacer_md"]))
+            elements.append(pending_rev_tbl)
+            elements.append(Spacer(1, metrics["spacer_sm"]))
 
         # Customer QR Code block for instant delivery confirmation by phone camera
         try:
