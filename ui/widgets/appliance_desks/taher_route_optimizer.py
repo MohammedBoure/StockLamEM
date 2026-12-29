@@ -353,6 +353,10 @@ COMMUNE_KEYS: List[Tuple[str, List[str]]] = [
     ("Djimla", ["djimla", "جيملة"]),
     ("Bouraoui Belhadef", ["bouraoui", "بوراوي"]),
     ("Boudriaa Ben Yadjis", ["boudriaa", "بودريعة"]),
+    ("El Milia", ["el milia", "الميلية"]),
+    ("Sidi Maarouf", ["sidi maarouf", "سيدي معروف"]),
+    ("Ouled Rabah", ["ouled rabah", "أولاد رابح"]),
+    ("Ouled Yahia Khedrouche", ["ouled yahia khedrouche", "أولاد يحيى خدروش", "ouled yahia", "أولاد يحيى"]),
     ("Boucif Ouled Askeur", ["boucif", "بوسيف", "ouled askeur", "أولاد عسكر"]),
     ("Kheïri Oued Adjoul", ["kheiri", "kheïri", "خيري", "oued adjoul", "واد عجول"]),
     ("Djemaa Beni Habibi", ["djemaa beni habibi", "beni habibi", "الجمعة بني حبيبي", "بني حبيبي"]),
@@ -360,10 +364,6 @@ COMMUNE_KEYS: List[Tuple[str, List[str]]] = [
     ("El Ancer", ["el ancer", "العنصر"]),
     ("Settara", ["settara", "السطارة"]),
     ("Ghebala", ["ghebala", "غبالة"]),
-    ("Ouled Yahia Khedrouche", ["ouled yahia", "أولاد يحيى"]),
-    ("El Milia", ["el milia", "الميلية"]),
-    ("Sidi Maarouf", ["sidi maarouf", "سيدي معروف"]),
-    ("Ouled Rabah", ["ouled rabah", "أولاد رابح"]),
 ]
 
 # Explicit commune-scoped distance/terrain overrides for collision-free accuracy
@@ -443,6 +443,11 @@ COMMUNE_DOOR_SCOPED: Dict[str, List[Tuple[float, float, List[str]]]] = {
 # Market-anchored 3-tier pattern built on Boucif Ouled Askeur:
 #   Center (market tariff) | Near villages (+200 DA) | Far / high-mountain villages (+400 DA)
 COMMUNE_TIER_OVERRIDES: Dict[str, List[Tuple[int, List[str]]]] = {
+    "Emir Abdelkader": [
+        (800, ["tassoust", "تاسوست"]),
+        (900, ["bouhamdoune", "بوحمدون", "boutro", "بوطرو", "hedjira", "هجيرة", "hemara", "حمارة", "medechra", "مدشرة", "tamilla", "تاميلة"]),
+        (700, ["centre ville", "وسط المدينة", "el achouat", "الأشواط", "ouled ali", "أولاد علي", "zone d'activité", "المنطقة الصناعية"]),
+    ],
     "Boucif Ouled Askeur": [
         (2800, ["centre ville", "وسط المدينة", "souk tleta", "سوق الثلاثاء", "el kaada", "القعدة", "el oued", "الواد"]),
         (3000, ["ouled allaoua", "أولاد علاوة", "ouled larbi", "أولاد العربي", "dar el kebir", "دار الكبير", "safsaf", "صفصاف", "touta", "توتة", "el arta", "الأرطى"]),
