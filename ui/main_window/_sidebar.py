@@ -10,7 +10,7 @@ from PySide6.QtGui import QPixmap
 import qtawesome as qta
 from ..icons import get_colored_tile_icon, get_duotone_icon
 from i18n import is_rtl, tr
-from branding import get_app_name, get_logo_path
+from branding import APP_VERSION, get_app_build, get_app_name, get_logo_path
 
 class MainWindowSidebarMixin:
     """Sidebar construction, responsive header, collapse animation, and dynamic retranslation."""
@@ -46,8 +46,12 @@ class MainWindowSidebarMixin:
         lbl_title.setStyleSheet("font-family: 'Cairo', 'Segoe UI', sans-serif; font-size: 17px; font-weight: 900; color: #0F172A; letter-spacing: 0.2px;")
         self.lbl_sub = QLabel(tr("nav.subtitle"))
         self.lbl_sub.setStyleSheet("font-size: 10px; font-weight: 700; color: #0D9488; letter-spacing: 0.8px;")
+        self.lbl_version_tag = QLabel(f"v{APP_VERSION}  •  b{get_app_build()}")
+        self.lbl_version_tag.setObjectName("LblSidebarVersion")
+        self.lbl_version_tag.setStyleSheet("font-size: 9.5px; font-weight: 700; color: #64748B; letter-spacing: 0.4px;")
         text_layout.addWidget(lbl_title)
         text_layout.addWidget(self.lbl_sub)
+        text_layout.addWidget(self.lbl_version_tag)
 
         self.btn_toggle = QPushButton()
         self.btn_toggle.setObjectName("btn_sidebar_toggle")
