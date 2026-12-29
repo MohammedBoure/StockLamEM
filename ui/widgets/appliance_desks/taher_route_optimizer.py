@@ -250,7 +250,7 @@ ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
     "برج الطهر — الأحياء القريبة": (1500, 1500),
     "برج الطهر — المداشر البعيدة": (1700, 1700),
     "بوراوي بلهادف": (1500, 1500),
-    "بوسيف أولاد عسكر": (2200, 2200),
+    "بوسيف أولاد عسكر": (2800, 2800),
     "سيدي عبد العزيز": (1200, 1200),
     "الجناح": (1700, 1700),
     "الجمعة بني حبيبي": (1800, 1800),
@@ -429,10 +429,10 @@ COMMUNE_DOOR_SCOPED: Dict[str, List[Tuple[float, float, List[str]]]] = {
         (36.0, 1.8, ["afoudjou", "أفوجو", "aghaldène", "aghaldene", "أغالدان", "agrour", "أغرور", "beni faren", "بني فارن", "bouchekaïf", "bouchkaif", "بوشكايف", "boudjouada", "بوجوادة", "boukrama", "بوكرامة", "ghedir m'sila", "غدير مسيلة", "nador", "الناظور", "ras el bour", "رأس البور", "setitra", "ستيترة", "tamra", "تمرة"]),
     ],
     "Boucif Ouled Askeur": [
-        # ~18 km from Taher via rough mountain road CW135 (alt ~730m -> boosted rough multiplier 2.15)
-        (18.0, 2.15, ["centre ville", "وسط المدينة", "souk tleta", "سوق الثلاثاء", "el kaada", "القعدة", "el oued", "الواد"]),
-        (21.0, 2.15, ["ouled allaoua", "أولاد علاوة", "ouled larbi", "أولاد العربي", "dar el kebir", "دار الكبير", "safsaf", "صفصاف", "touta", "توتة", "el arta", "الأرطى"]),
-        (24.0, 2.15, ["aïn barouk", "ain barouk", "عين باروك", "douilat", "دويلات", "ighil moulah", "إغيل مولاح", "nechma", "نشمة", "taghast", "تاغاست"]),
+        # Driver market anchor on rough mountain road CW135 (~18 km, alt ~730m): 2800 / 3000 / 3200 DA
+        (18.0, 3.97, ["centre ville", "وسط المدينة", "souk tleta", "سوق الثلاثاء", "el kaada", "القعدة", "el oued", "الواد"]),
+        (21.0, 3.67, ["ouled allaoua", "أولاد علاوة", "ouled larbi", "أولاد العربي", "dar el kebir", "دار الكبير", "safsaf", "صفصاف", "touta", "توتة", "el arta", "الأرطى"]),
+        (24.0, 3.45, ["aïn barouk", "ain barouk", "عين باروك", "douilat", "دويلات", "ighil moulah", "إغيل مولاح", "nechma", "نشمة", "taghast", "تاغاست"]),
     ],
     "Kheïri Oued Adjoul": [
         (27.0, 1.55, ["beni merouane", "بني مروان", "boulahdjar", "بولحجار", "el ghalta", "الغلطة", "el merbaa", "المربعة", "er rahala", "الرحالة", "er remila", "الرميلة", "ouled idris", "أولاد إدريس", "ouled izel", "أولاد إيزل", "ouled kaïd", "أولاد قايد", "ouled mebarek", "أولاد مبارك", "ouled m'hamed", "أولاد امحمد", "ouled yacoub", "أولاد يعقوب"]),
