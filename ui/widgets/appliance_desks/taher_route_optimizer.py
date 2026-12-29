@@ -315,12 +315,47 @@ NEIGHBORHOOD_DOOR_RULES: List[Tuple[float, float, List[str]]] = [
 ]
 
 
+# Local Taher outskirts separated from "الطاهير وسط المدينة" (400 DA) because
+# they are outside the immediate town center (real extra mileage / local roads / hills).
+# Anchored on: Centre Ville = 400 DA | Dekkara = 700 DA | Bazoul = 700 DA.
+# Format: (tariff_da, keywords[])
+TAHER_OUTSKIRTS_RULES: List[Tuple[int, List[str]]] = [
+    (500, ["tassift", "تاسيفت"]),
+    (600, [
+        "beni metrane", "بني متران",
+        "port djen djen", "djen djen", "جن جن",
+        "aéroport", "aeroport", "ferhat abbas", "المطار",
+        "ouled salah", "أولاد صلاح",
+        "ouled souici", "أولاد سويسي",
+        "el kedia", "الكدية",
+        "demina", "الدمينة",
+    ]),
+    (700, [
+        "bazoul", "بازول",
+        "dekkara", "dekara", "دكارة", "الدكارة",
+        "tleta", "الثلاثة",
+        "dar el oued", "دار الواد",
+        "merdj el bir", "مرج البير",
+    ]),
+    (800, [
+        "thar ouassaf", "ظهر وصاف",
+        "bouachir", "بوعشير",
+        "bouazzem", "بوعزام",
+        "oum djelal", "أم جلال",
+    ]),
+]
+
+
 def compute_door_to_door_tariff(address: str) -> Optional[int]:
     """Calculation-only helper: return fair rounded tariff (DA) from Taher hub
     for a specific neighborhood including terrain & road curves, or None if no override."""
     low = str(address or "").strip().lower()
     if not low:
         return None
+    for tariff_da, kws in TAHER_OUTSKIRTS_RULES:
+        for kw in kws:
+            if kw.lower() in low:
+                return int(tariff_da)
     for km, mult, kws in NEIGHBORHOOD_DOOR_RULES:
         for kw in kws:
             if kw.lower() in low:
