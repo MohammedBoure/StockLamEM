@@ -418,8 +418,8 @@ class _DispatchTableMixin:
             transporter_name = str(order.get("Transporter_Name") or "").strip()
             transporter_phone = str(order.get("Transporter_Phone") or "").strip()
 
-            # Column 7: Clean text cell (no heavy per-row QComboBox); edit transporter via details dialog
-            if transporter_name:
+            # Column 7: Clean text cell (only meaningful when Delivery_Mode == WITH_DELIVERY)
+            if d_mode == "WITH_DELIVERY" and transporter_name:
                 t_disp = f"{transporter_name} ({transporter_phone})" if transporter_phone else transporter_name
                 t_color = "#0E7471"
             elif d_mode == "WITH_DELIVERY":
@@ -431,8 +431,9 @@ class _DispatchTableMixin:
             it_tr = QTableWidgetItem(t_disp)
             it_tr.setTextAlignment(Qt.AlignCenter)
             it_tr.setForeground(QColor(t_color))
-            it_tr.setFont(QFont("Segoe UI", 9, QFont.Bold if transporter_name else QFont.Normal))
-            it_tr.setToolTip(tr("desks.dispatch.transporter_click_tip"))
+            it_tr.setFont(QFont("Segoe UI", 9, QFont.Bold if (d_mode == "WITH_DELIVERY" and transporter_name) else QFont.Normal))
+            if d_mode == "WITH_DELIVERY":
+                it_tr.setToolTip(tr("desks.dispatch.transporter_click_tip"))
             self.table.setItem(row_idx, 7, it_tr)
 
             if is_comp:
@@ -474,20 +475,23 @@ class _DispatchTableMixin:
             cell_lay.setSpacing(6)
             cell_lay.setAlignment(Qt.AlignCenter)
 
-            btn_deliv_info = QPushButton()
-            btn_deliv_info.setIcon(get_duotone_icon("truck_delivery", 15))
-            btn_deliv_info.setIconSize(QSize(15, 15))
-            btn_deliv_info.setFixedSize(34, 32)
-            btn_deliv_info.setCursor(Qt.PointingHandCursor)
-            btn_deliv_info.setToolTip(tr("desks.dispatch.btn_delivery_info_tip"))
-            btn_deliv_info.setStyleSheet(SLATE_OUTLINE_QSS)
-            btn_deliv_info.clicked.connect(
-                lambda _=False, o=order: self._open_delivery_info(o)
-            )
-            cell_lay.addWidget(btn_deliv_info)
+            if d_mode == "WITH_DELIVERY":
+                btn_deliv_info = QPushButton()
+                btn_deliv_info.setIcon(get_duotone_icon("truck_delivery", 15))
+                btn_deliv_info.setIconSize(QSize(15, 15))
+                btn_deliv_info.setFixedSize(34, 32)
+                btn_deliv_info.setCursor(Qt.PointingHandCursor)
+                btn_deliv_info.setToolTip(tr("desks.dispatch.btn_delivery_info_tip"))
+                btn_deliv_info.setStyleSheet(SLATE_OUTLINE_QSS)
+                btn_deliv_info.clicked.connect(
+                    lambda _=False, o=order: self._open_delivery_info(o)
+                )
+                cell_lay.addWidget(btn_deliv_info)
 
             if order.get("Order_ID"):
-                if (not is_comp) or self._is_returned_to_shop(order):
+                already_deliv = self._is_delivery_delivered(order) if is_comp else False
+                is_returned_shop = self._is_returned_to_shop(order) if is_comp else False
+                if (not is_comp) or (is_returned_shop and not already_deliv):
                     btn_resched = QPushButton(tr("desks.dispatch.btn_modify"))
                     btn_resched.setObjectName("BtnDispatchReschedule")
                     btn_resched.setIcon(qta.icon("fa5s.edit", color="#1D4ED8"))
@@ -505,10 +509,8 @@ class _DispatchTableMixin:
                     )
                     cell_lay.addWidget(btn_resched)
 
-                if is_comp:
-                    already_deliv = self._is_delivery_delivered(order)
+                if is_comp and d_mode == "WITH_DELIVERY":
                     deliv_trace = self._delivered_trace_line(order)
-                    is_returned_shop = self._is_returned_to_shop(order)
                     if already_deliv or not is_returned_shop:
                         btn_deliv_done = QPushButton(
                             tr("desks.dispatch.btn_delivered_done")
