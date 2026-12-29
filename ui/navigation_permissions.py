@@ -124,6 +124,12 @@ NAVIGATION_PERMISSION_FALLBACKS = {
         "tab_desk_order",
         "tab_desk_caisse",
     ),
+    "nav_facturation": (
+        "nav_bons",
+        "tab_desk_caisse",
+        "tab_desk_order",
+        "nav_clients",
+    ),
     "nav_sav": (
         "tab_sav_all",
         "tab_sav_received",

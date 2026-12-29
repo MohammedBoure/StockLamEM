@@ -30,6 +30,7 @@ from .sav_workflow_manager import SAVWorkflowManager
 from .treasury_manager import TreasuryManager
 from .decharge_manager import DechargeManager
 from .transporter_manager import TransporterManager
+from .commercial_document_manager import CommercialDocumentManager
 class LabDataManager:
 
     def __init__(self, db_instance: Database):
@@ -79,3 +80,4 @@ class LabDataManager:
         self.treasury = TreasuryManager(db_instance)
         self.decharges = DechargeManager(db_instance)
         self.transporters = TransporterManager(db_instance)
+        self.commercial_docs = CommercialDocumentManager(db_instance)

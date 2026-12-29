@@ -83,6 +83,7 @@ class MainWindowSidebarMixin:
             (3, tr("nav.inventory"), "inventory"),
             (14, tr("nav.bureaux"), "barcode_scan"),
             (22, tr("main_window.nav_facilite"), "debts"),
+            (23, "الفوترة والوثائق" if is_rtl() else "Facturation", "doc_file"),
             (17, tr("nav.bons"), "kpi_wallet"),
             (19, tr("nav.treasury"), "treasury"),
             (20, tr("nav.decharges"), "return_arrow"),
@@ -116,6 +117,7 @@ class MainWindowSidebarMixin:
             3: "#0284C7",   # Stock / Inventory — Sky Blue (requested!)
             14: "#0F766E",  # Bureaux — Brand Teal
             22: "#0369A1",  # Facilité CCP — Deep Azure
+            23: "#0E7490",  # Facturation — Cyan Teal
             17: "#059669",  # Bons — Emerald
             19: "#7C3AED",  # Trésorerie — Violet
             20: "#EA580C",  # Décharges — Orange
