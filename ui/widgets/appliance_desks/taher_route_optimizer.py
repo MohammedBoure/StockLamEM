@@ -428,6 +428,12 @@ COMMUNE_DOOR_SCOPED: Dict[str, List[Tuple[float, float, List[str]]]] = {
     "Boudriaa Ben Yadjis": [
         (36.0, 1.8, ["afoudjou", "أفوجو", "aghaldène", "aghaldene", "أغالدان", "agrour", "أغرور", "beni faren", "بني فارن", "bouchekaïf", "bouchkaif", "بوشكايف", "boudjouada", "بوجوادة", "boukrama", "بوكرامة", "ghedir m'sila", "غدير مسيلة", "nador", "الناظور", "ras el bour", "رأس البور", "setitra", "ستيترة", "tamra", "تمرة"]),
     ],
+    "Boucif Ouled Askeur": [
+        # ~18 km from Taher via mountain road CW135 (alt ~730m -> terrain multiplier 1.8)
+        (18.0, 1.8, ["centre ville", "وسط المدينة", "souk tleta", "سوق الثلاثاء", "el kaada", "القعدة", "el oued", "الواد"]),
+        (21.0, 1.8, ["ouled allaoua", "أولاد علاوة", "ouled larbi", "أولاد العربي", "dar el kebir", "دار الكبير", "safsaf", "صفصاف", "touta", "توتة", "el arta", "الأرطى"]),
+        (24.0, 1.8, ["aïn barouk", "ain barouk", "عين باروك", "douilat", "دويلات", "ighil moulah", "إغيل مولاح", "nechma", "نشمة", "taghast", "تاغاست"]),
+    ],
     "Kheïri Oued Adjoul": [
         (27.0, 1.55, ["beni merouane", "بني مروان", "boulahdjar", "بولحجار", "el ghalta", "الغلطة", "el merbaa", "المربعة", "er rahala", "الرحالة", "er remila", "الرميلة", "ouled idris", "أولاد إدريس", "ouled izel", "أولاد إيزل", "ouled kaïd", "أولاد قايد", "ouled mebarek", "أولاد مبارك", "ouled m'hamed", "أولاد امحمد", "ouled yacoub", "أولاد يعقوب"]),
     ],
