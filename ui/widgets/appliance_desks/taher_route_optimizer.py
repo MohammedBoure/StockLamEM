@@ -267,10 +267,11 @@ ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
 }
 
 # Calculation-only door-to-door pricing formula anchored on BOTH:
-#   Taher -> Taher center (1-2 km, flat) = 400 DA minimum
-#   Taher -> Jijel center (20 km, flat)  = 300 + 20 * 35 * 1.0 = 1 000 DA
-# Terrain/curves multipliers:
-#   1.0 = flat/coastal | 1.1 = light hills | 1.2 = medium climb/curves | 1.4 = mountain | 1.6 = steep/rough mountain
+#   Taher -> Taher center (1-2 km, flat)  = 400 DA minimum
+#   Taher -> Beni Metrane (3.5 km, 1.35)  = 300 + 3.5 * 35 * 1.35 = 465 -> 500 DA
+#   Taher -> Jijel center (20 km, flat)   = 300 + 20 * 35 * 1.0 = 1 000 DA
+# Strengthened terrain/curves multipliers:
+#   1.0 = flat/coastal | 1.2 = light hills | 1.35 = medium climb/curves | 1.55 = mountain | 1.8 = steep/rough mountain
 BASE_LAUNCH_FEE_DA = 300.0
 BASE_DA_PER_KM = 35.0
 MIN_DOOR_TARIFF_DA = 400
@@ -279,52 +280,52 @@ MIN_DOOR_TARIFF_DA = 400
 # Separated purely for calculation — checked before generic commune fallback.
 NEIGHBORHOOD_DOOR_RULES: List[Tuple[float, float, List[str]]] = [
     # --- Taher (الطاهير) — real distances from town center ---
-    (2.0, 1.1, ["tleta", "الثلاثة"]),
+    (2.0, 1.2, ["tleta", "الثلاثة"]),
     (2.5, 1.0, ["tassift", "تاسيفت"]),
-    (3.5, 1.2, ["beni metrane", "بني متران"]),
+    (3.5, 1.35, ["beni metrane", "بني متران"]),
     (3.5, 1.0, ["ouled salah", "أولاد صلاح", "ouled souici", "أولاد سويسي"]),
     (4.0, 1.0, ["port djen djen", "djen djen", "جن جن"]),
-    (4.0, 1.4, ["dekkara", "dekara", "دكارة", "الدكارة"]),
-    (4.5, 1.1, ["bazoul", "بازول"]),
-    (4.5, 1.2, ["demina", "الدمينة", "el kedia", "الكدية"]),
+    (4.0, 1.55, ["dekkara", "dekara", "دكارة", "الدكارة"]),
+    (4.5, 1.2, ["bazoul", "بازول"]),
+    (4.5, 1.35, ["demina", "الدمينة", "el kedia", "الكدية"]),
     (5.0, 1.0, ["aéroport", "aeroport", "ferhat abbas", "المطار"]),
-    (5.0, 1.4, ["bouachir", "بوعشير", "thar ouassaf", "ظهر وصاف", "bouazzem", "بوعزام", "merdj el bir", "مرج البير", "oum djelal", "أم جلال"]),
+    (5.0, 1.55, ["bouachir", "بوعشير", "thar ouassaf", "ظهر وصاف", "bouazzem", "بوعزام", "merdj el bir", "مرج البير", "oum djelal", "أم جلال"]),
     # --- El Aouana (العوانة) ---
-    (38.0, 1.2, ["aftis", "أفتيس"]),
+    (38.0, 1.35, ["aftis", "أفتيس"]),
     (30.0, 1.0, ["kissir", "كيسير", "واد كيسير"]),
-    (38.0, 1.4, ["timizer", "تيمزيرت", "el khnak", "الخنق", "el hbika", "الحبيقة", "taghnimet", "تغنيمت", "bouyacoub", "بويعقوب", "hamza beni kettit", "حمزة بني كطيط", "boughoula", "بوغولة", "laakiba"]),
+    (38.0, 1.55, ["timizer", "تيمزيرت", "el khnak", "الخنق", "el hbika", "الحبيقة", "taghnimet", "تغنيمت", "bouyacoub", "بويعقوب", "hamza beni kettit", "حمزة بني كطيط", "boughoula", "بوغولة", "laakiba"]),
     # --- Jijel outer heights ---
-    (23.0, 1.2, ["ouled bounar", "أولاد بوالنار", "leghrifet", "لغريفت", "المنارة الكبرى", "grand phare", "el djarf", "الجرف", "boughdir", "بوغدير", "boukhenous", "بوخنوس", "amezoui", "أمزاوي", "assoule", "أصول", "thora", "ثورة"]),
+    (23.0, 1.35, ["ouled bounar", "أولاد بوالنار", "leghrifet", "لغريفت", "المنارة الكبرى", "grand phare", "el djarf", "الجرف", "boughdir", "بوغدير", "boukhenous", "بوخنوس", "amezoui", "أمزاوي", "assoule", "أصول", "thora", "ثورة"]),
     # --- Ziama Mansouriah (زيامة منصورية) ---
-    (48.0, 1.2, ["taza", "تاذة", "ghar el baz", "غار الباز", "boublatène", "boublatene", "بوبلاطن", "plage rouge", "الشاطئ الأحمر"]),
-    (58.0, 1.4, ["aït achour", "ait achour", "آيت عاشور", "aït saadallah", "ait saadallah", "آيت سعد الله", "aït issad", "ait issad", "آيت عيساد", "aït khalfellah", "ait khalfellah", "آيت خلف الله", "bougherda", "بوغردة", "bir ghezala", "بئر غزالة", "taghzoult", "تاغزولت"]),
+    (48.0, 1.35, ["taza", "تاذة", "ghar el baz", "غار الباز", "boublatène", "boublatene", "بوبلاطن", "plage rouge", "الشاطئ الأحمر"]),
+    (58.0, 1.55, ["aït achour", "ait achour", "آيت عاشور", "aït saadallah", "ait saadallah", "آيت سعد الله", "aït issad", "ait issad", "آيت عيساد", "aït khalfellah", "ait khalfellah", "آيت خلف الله", "bougherda", "بوغردة", "bir ghezala", "بئر غزالة", "taghzoult", "تاغزولت"]),
     # --- Erraguene / Selma (إيراقن / سلمى) ---
-    (48.0, 1.6, ["aïn lebna", "ain lebna", "عين لبنة", "assoumar", "أسومار", "bouamara", "بوعمارة", "el kouf", "الكوف", "hadjer ennahl", "حجر النحل", "merdj el ghoul", "مرج الغول", "ouled bourenane", "أولاد بورنان", "serghina", "سرغينة", "tighladène", "tighladene", "تيغلادان", "zenata", "زناتة"]),
+    (48.0, 1.8, ["aïn lebna", "ain lebna", "عين لبنة", "assoumar", "أسومار", "bouamara", "بوعمارة", "el kouf", "الكوف", "hadjer ennahl", "حجر النحل", "merdj el ghoul", "مرج الغول", "ouled bourenane", "أولاد بورنان", "serghina", "سرغينة", "tighladène", "tighladene", "تيغلادان", "zenata", "زناتة"]),
     # --- El Kennar Nouchfi (القنار نشفي) ---
-    (20.0, 1.2, ["amridj", "أمريج", "beni hamza", "بني حمزة", "bouazzoun", "بوعزون", "debbouche", "دبوش", "el chorta", "الشرطة", "el m'zaïr", "el mzair", "المزاير", "ghedir", "غدير", "ras arssa", "رأس عرصة"]),
-    (17.0, 1.1, ["faza", "فازة", "nouchfi", "نشفي", "نوشفي"]),
+    (20.0, 1.35, ["amridj", "أمريج", "beni hamza", "بني حمزة", "bouazzoun", "بوعزون", "debbouche", "دبوش", "el chorta", "الشرطة", "el m'zaïr", "el mzair", "المزاير", "ghedir", "غدير", "ras arssa", "رأس عرصة"]),
+    (17.0, 1.2, ["faza", "فازة", "nouchfi", "نشفي", "نوشفي"]),
     # --- Chahna outer villages (مداشر الشحنة البعيدة) ---
-    (26.0, 1.4, ["aïn deffel", "ain deffel", "عين الدفل", "aïn tiri", "ain tiri", "عين تيري", "el moudja", "الموجة", "khoula", "خولة", "lahfira", "الحفيرة", "tafrent", "تافرنت", "tamyest", "تامياست"]),
+    (26.0, 1.55, ["aïn deffel", "ain deffel", "عين الدفل", "aïn tiri", "ain tiri", "عين تيري", "el moudja", "الموجة", "khoula", "خولة", "lahfira", "الحفيرة", "tafrent", "تافرنت", "tamyest", "تامياست"]),
     # --- Oudjana outer villages (قرى وجانة) ---
-    (22.0, 1.2, ["aïn soltane", "ain soltane", "عين سلطان", "aïn lahmam", "ain lahmam", "عين الحمام", "amzour", "أمزار", "assemar", "أسمار", "ben khettab", "بن خطاب", "bir ali", "بئر علي", "bouafroune", "بوعفرون", "el kandoula", "القندولة", "el maïda", "el maida", "المايدة"]),
+    (22.0, 1.35, ["aïn soltane", "ain soltane", "عين سلطان", "aïn lahmam", "ain lahmam", "عين الحمام", "amzour", "أمزار", "assemar", "أسمار", "ben khettab", "بن خطاب", "bir ali", "بئر علي", "bouafroune", "بوعفرون", "el kandoula", "القندولة", "el maïda", "el maida", "المايدة"]),
     # --- Texenna outer (تاكسنة) ---
-    (27.0, 1.4, ["el merdja", "المرجة", "el ouldja", "الولجة", "horma", "حرمة", "merdj youcef", "مرج يوسف", "sidi saadallah", "سيدي سعد الله", "tazrout", "تازروت", "el hout", "الحوت"]),
-    (23.0, 1.3, ["ahebassa", "أحباسة", "aïn serrak", "ain serrak", "عين السراق", "amalou", "أمالو", "assaka", "أسكا", "belaïdène", "belaidene", "بلعيدان", "beni mehrez", "بني محرز", "boukhlef", "بوخلف", "el gzira", "الجزيرة", "el hammara", "الحمارة"]),
+    (27.0, 1.55, ["el merdja", "المرجة", "el ouldja", "الولجة", "horma", "حرمة", "merdj youcef", "مرج يوسف", "sidi saadallah", "سيدي سعد الله", "tazrout", "تازروت", "el hout", "الحوت"]),
+    (23.0, 1.45, ["ahebassa", "أحباسة", "aïn serrak", "ain serrak", "عين السراق", "amalou", "أمالو", "assaka", "أسكا", "belaïdène", "belaidene", "بلعيدان", "beni mehrez", "بني محرز", "boukhlef", "بوخلف", "el gzira", "الجزيرة", "el hammara", "الحمارة"]),
     # --- Bouraoui Belhadef (القلعة المروج) ---
-    (29.0, 1.4, ["el kelaâ el mroudj", "el kelaa el mroudj", "القلعة المروج", "قلعة المروج"]),
+    (29.0, 1.55, ["el kelaâ el mroudj", "el kelaa el mroudj", "القلعة المروج", "قلعة المروج"]),
     # --- El Milia outer (الميلية) ---
-    (53.0, 1.4, ["beni ferguène", "بني فرقان", "aïn el kebira", "ain el kebira", "عين الكبيرة", "el khemis", "الخميس"]),
-    (50.0, 1.1, ["bellara", "بلارة", "tanafdour", "تانفدور"]),
+    (53.0, 1.55, ["beni ferguène", "بني فرقان", "aïn el kebira", "ain el kebira", "عين الكبيرة", "el khemis", "الخميس"]),
+    (50.0, 1.2, ["bellara", "بلارة", "tanafdour", "تانفدور"]),
     # --- Ouled Rabah / Sidi Maarouf outer ---
-    (54.0, 1.6, ["aghaouar", "أغوار", "boumessaoud", "بومسعود", "el aanab", "العناب", "el belada", "البلادة", "ghar ed diba", "غار الذيبة", "ghedir el kettane", "غدير الكتان", "laïssaoui", "العيساوي", "meriouma", "مريومة", "ras laâoued", "رأس العود", "tamakhert", "تاماخرت"]),
+    (54.0, 1.8, ["aghaouar", "أغوار", "boumessaoud", "بومسعود", "el aanab", "العناب", "el belada", "البلادة", "ghar ed diba", "غار الذيبة", "ghedir el kettane", "غدير الكتان", "laïssaoui", "العيساوي", "meriouma", "مريومة", "ras laâoued", "رأس العود", "tamakhert", "تاماخرت"]),
     # --- Boudriaa Ben Yadjis outer ---
-    (36.0, 1.6, ["afoudjou", "أفوجو", "aghaldène", "aghaldene", "أغالدان", "agrour", "أغرور", "beni faren", "بني فارن", "bouchekaïf", "bouchkaif", "بوشكايف", "boudjouada", "بوجوادة", "boukrama", "بوكرامة", "ghedir m'sila", "غدير مسيلة", "nador", "الناظور", "ras el bour", "رأس البور", "setitra", "ستيترة", "tamra", "تمرة"]),
+    (36.0, 1.8, ["afoudjou", "أفوجو", "aghaldène", "aghaldene", "أغالدان", "agrour", "أغرور", "beni faren", "بني فارن", "bouchekaïf", "bouchkaif", "بوشكايف", "boudjouada", "بوجوادة", "boukrama", "بوكرامة", "ghedir m'sila", "غدير مسيلة", "nador", "الناظور", "ras el bour", "رأس البور", "setitra", "ستيترة", "tamra", "تمرة"]),
     # --- Kheiri Oued Adjoul outer ---
-    (27.0, 1.4, ["beni merouane", "بني مروان", "boulahdjar", "بولحجار", "el ghalta", "الغلطة", "el merbaa", "المربعة", "er rahala", "الرحالة", "er remila", "الرميلة", "ouled idris", "أولاد إدريس", "ouled izel", "أولاد إيزل", "ouled kaïd", "أولاد قايد", "ouled mebarek", "أولاد مبارك", "ouled m'hamed", "أولاد امحمد", "ouled yacoub", "أولاد يعقوب"]),
+    (27.0, 1.55, ["beni merouane", "بني مروان", "boulahdjar", "بولحجار", "el ghalta", "الغلطة", "el merbaa", "المربعة", "er rahala", "الرحالة", "er remila", "الرميلة", "ouled idris", "أولاد إدريس", "ouled izel", "أولاد إيزل", "ouled kaïd", "أولاد قايد", "ouled mebarek", "أولاد مبارك", "ouled m'hamed", "أولاد امحمد", "ouled yacoub", "أولاد يعقوب"]),
     # --- Djemaa Beni Habibi outer ---
-    (31.0, 1.4, ["aïlel", "عيلل", "boulaaneb", "بولعنب", "boualoui", "بوعلوي", "el aouiana", "العوينة", "el bacira", "البصيرة", "el houch", "الحوش", "hamdoun", "حمدون", "ihedadane", "إحدادان", "rouinet", "الروينات", "tamezrar", "تامزرار"]),
+    (31.0, 1.55, ["aïlel", "عيلل", "boulaaneb", "بولعنب", "boualoui", "بوعلوي", "el aouiana", "العوينة", "el bacira", "البصيرة", "el houch", "الحوش", "hamdoun", "حمدون", "ihedadane", "إحدادان", "rouinet", "الروينات", "tamezrar", "تامزرار"]),
     # --- Ouled Yahia Khedrouche outer ---
-    (43.0, 1.6, ["achbou", "أشبو", "aghebou", "أغبو", "aïn ahbil", "عين أحبيل", "beni hammou", "بني حمو", "beni souik", "بني سويك", "boumaâd", "بومعاد", "boumendjel", "بومنجل", "boussafsaf", "بوصفصاف", "messaïka", "مسايكة", "ouled askri", "أولاد عسكري", "ouled soltane", "أولاد سلطان", "ouled zidane", "أولاد زيدان", "talleft", "تالفت", "tamadna", "تامدنة"]),
+    (43.0, 1.8, ["achbou", "أشبو", "aghebou", "أغبو", "aïn ahbil", "عين أحبيل", "beni hammou", "بني حمو", "beni souik", "بني سويك", "boumaâd", "بومعاد", "boumendjel", "بومنجل", "boussafsaf", "بوصفصاف", "messaïka", "مسايكة", "ouled askri", "أولاد عسكري", "ouled soltane", "أولاد سلطان", "ouled zidane", "أولاد زيدان", "talleft", "تالفت", "tamadna", "تامدنة"]),
 ]
 
 
