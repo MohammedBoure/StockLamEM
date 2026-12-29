@@ -266,16 +266,29 @@ ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
     "سيدي معروف / أولاد رابح": (3500, 3500),
 }
 
-# Calculation-only door-to-door pricing formula anchored on:
-#   Taher -> Jijel center (20 km, flat) = 1 000 DA => 50 DA/km base rate.
+# Calculation-only door-to-door pricing formula anchored on BOTH:
+#   Taher -> Taher center (1-2 km, flat) = 400 DA minimum
+#   Taher -> Jijel center (20 km, flat)  = 300 + 20 * 35 * 1.0 = 1 000 DA
 # Terrain/curves multipliers:
 #   1.0 = flat/coastal | 1.1 = light hills | 1.2 = medium climb/curves | 1.4 = mountain | 1.6 = steep/rough mountain
-BASE_DA_PER_KM = 50.0
+BASE_LAUNCH_FEE_DA = 300.0
+BASE_DA_PER_KM = 35.0
 MIN_DOOR_TARIFF_DA = 400
 
 # (distance_km_from_taher, terrain_multiplier, keywords[])
 # Separated purely for calculation — checked before generic commune fallback.
 NEIGHBORHOOD_DOOR_RULES: List[Tuple[float, float, List[str]]] = [
+    # --- Taher (الطاهير) — real distances from town center ---
+    (2.0, 1.1, ["tleta", "الثلاثة"]),
+    (2.5, 1.0, ["tassift", "تاسيفت"]),
+    (3.5, 1.2, ["beni metrane", "بني متران"]),
+    (3.5, 1.0, ["ouled salah", "أولاد صلاح", "ouled souici", "أولاد سويسي"]),
+    (4.0, 1.0, ["port djen djen", "djen djen", "جن جن"]),
+    (4.0, 1.4, ["dekkara", "dekara", "دكارة", "الدكارة"]),
+    (4.5, 1.1, ["bazoul", "بازول"]),
+    (4.5, 1.2, ["demina", "الدمينة", "el kedia", "الكدية"]),
+    (5.0, 1.0, ["aéroport", "aeroport", "ferhat abbas", "المطار"]),
+    (5.0, 1.4, ["bouachir", "بوعشير", "thar ouassaf", "ظهر وصاف", "bouazzem", "بوعزام", "merdj el bir", "مرج البير", "oum djelal", "أم جلال"]),
     # --- El Aouana (العوانة) ---
     (38.0, 1.2, ["aftis", "أفتيس"]),
     (30.0, 1.0, ["kissir", "كيسير", "واد كيسير"]),
@@ -315,50 +328,16 @@ NEIGHBORHOOD_DOOR_RULES: List[Tuple[float, float, List[str]]] = [
 ]
 
 
-# Local Taher outskirts separated from "الطاهير وسط المدينة" (400 DA) because
-# they are outside the immediate town center (real extra mileage / local roads / hills).
-# Anchored on: Centre Ville = 400 DA | Dekkara = 700 DA | Bazoul = 700 DA.
-# Format: (tariff_da, keywords[])
-TAHER_OUTSKIRTS_RULES: List[Tuple[int, List[str]]] = [
-    (500, ["tassift", "تاسيفت", "tleta", "الثلاثة"]),
-    (600, [
-        "beni metrane", "بني متران",
-        "port djen djen", "djen djen", "جن جن",
-        "aéroport", "aeroport", "ferhat abbas", "المطار",
-        "ouled salah", "أولاد صلاح",
-        "ouled souici", "أولاد سويسي",
-        "el kedia", "الكدية",
-        "demina", "الدمينة",
-    ]),
-    (700, [
-        "bazoul", "بازول",
-        "dekkara", "dekara", "دكارة", "الدكارة",
-        "dar el oued", "دار الواد",
-        "merdj el bir", "مرج البير",
-    ]),
-    (800, [
-        "thar ouassaf", "ظهر وصاف",
-        "bouachir", "بوعشير",
-        "bouazzem", "بوعزام",
-        "oum djelal", "أم جلال",
-    ]),
-]
-
-
 def compute_door_to_door_tariff(address: str) -> Optional[int]:
     """Calculation-only helper: return fair rounded tariff (DA) from Taher hub
-    for a specific neighborhood including terrain & road curves, or None if no override."""
+    using the unified formula: max(400, 300 + km * 35 * terrain_multiplier)."""
     low = str(address or "").strip().lower()
     if not low:
         return None
-    for tariff_da, kws in TAHER_OUTSKIRTS_RULES:
-        for kw in kws:
-            if kw.lower() in low:
-                return int(tariff_da)
     for km, mult, kws in NEIGHBORHOOD_DOOR_RULES:
         for kw in kws:
             if kw.lower() in low:
-                raw = max(MIN_DOOR_TARIFF_DA, km * BASE_DA_PER_KM * mult)
+                raw = max(MIN_DOOR_TARIFF_DA, BASE_LAUNCH_FEE_DA + km * BASE_DA_PER_KM * mult)
                 return int(round(raw / 100.0) * 100)
     return None
 
