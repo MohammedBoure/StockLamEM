@@ -75,14 +75,26 @@ def get_update_token() -> str:
     return tok or DEFAULT_UPDATE_TOKEN
 
 
+def _is_loopback_host(host: str) -> bool:
+    return str(host or "").strip().lower() in ("127.0.0.1", "localhost", "::1")
+
+
 def is_update_server() -> bool:
     cfg = get_env_config()
-    return _as_bool(cfg.get("IS_UPDATE_SERVER"), default=False)
+    raw = (cfg.get("IS_UPDATE_SERVER") or "").strip()
+    if raw != "":
+        return _as_bool(raw, default=False)
+    # Zero-config fallback: local DB host acts as update server, remote IP acts as client.
+    db_host = (cfg.get("DB_HOST") or "").strip()
+    return _is_loopback_host(db_host) if db_host else False
 
 
 def is_auto_update_enabled() -> bool:
     cfg = get_env_config()
-    return _as_bool(cfg.get("AUTO_UPDATE_ENABLED"), default=True)
+    raw = (cfg.get("AUTO_UPDATE_ENABLED") or "").strip()
+    if raw != "":
+        return _as_bool(raw, default=True)
+    return not is_update_server()
 
 
 def get_update_storage_dir() -> Path:
@@ -150,7 +162,7 @@ def get_update_server_url() -> str:
     if explicit:
         return explicit
     db_host = (cfg.get("DB_HOST") or "").strip()
-    if not db_host or db_host.lower() in ("127.0.0.1", "localhost", "::1"):
+    if not db_host or _is_loopback_host(db_host):
         return ""
     api_port = (cfg.get("INVENTORY_MOBILE_API_PORT") or "8787").strip()
     return f"http://{db_host}:{api_port}"
