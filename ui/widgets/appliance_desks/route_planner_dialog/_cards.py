@@ -689,11 +689,14 @@ class _RoutePlannerCardsMixin:
                     pk_lay.addWidget(_line)
                 lay.addWidget(pk_card)
             else:
-                n_sl = len(self._pending_be_slips)
+                non_urgent = [s for s in self._pending_be_slips if not int(s.get("Is_Urgent") or 0)]
+                auto_attach = non_urgent or list(self._pending_be_slips)
+                route["_attached_be_slips"] = list(auto_attach)
+                n_sl = len(auto_attach)
                 chk_txt = tr("desks.route_planner.cards.be_attach_chk", count=n_sl)
 
             chk_be = QCheckBox(chk_txt)
-            chk_be.setChecked(bool(auto_list))
+            chk_be.setChecked(True)
             chk_be.setCursor(Qt.PointingHandCursor)
             chk_be.setStyleSheet(
                 "QCheckBox { background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
