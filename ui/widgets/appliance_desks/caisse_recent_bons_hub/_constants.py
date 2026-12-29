@@ -22,6 +22,7 @@ BON_TYPE_SHORT_CODES: Dict[str, str] = {
     "BON_LIVRAISON": "PL",
     "BON_VERSEMENT": "V",
     "BON_CREDIT": "CR",
+    "BON_ENTREE": "BE",
 }
 
 BON_TYPE_THEME: Dict[str, Dict[str, str]] = {
@@ -64,6 +65,16 @@ BON_TYPE_THEME: Dict[str, Dict[str, str]] = {
         "pill_bc": "#FDE68A",
         "icon": "shield_admin",
         "title_key": "desks.caisse.recent_bons.card_bon_credit_title",
+    },
+    "BON_ENTREE": {
+        "accent": "#0369A1",
+        "bg": "#F0F9FF",
+        "border": "#7DD3FC",
+        "pill_bg": "#E0F2FE",
+        "pill_fg": "#0369A1",
+        "pill_bc": "#7DD3FC",
+        "icon": "procurement",
+        "title_key": "desks.caisse.recent_bons.card_bon_entree_title",
     },
 }
 

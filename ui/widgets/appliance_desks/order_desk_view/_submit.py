@@ -85,6 +85,16 @@ class _OrderSubmitMixin:
             bond_type = "BON_VERSEMENT"
         elif hasattr(self, "btn_bon_c") and self.btn_bon_c.isChecked():
             bond_type = "BON_C"
+        if bond_type == "BON_VERSEMENT":
+            _cid = sdata.get("client_id")
+            _cn = str(sdata.get("client_name") or "").strip().lower()
+            if (not _cid) or (not _cn) or any(tok in _cn for tok in ("comptoir", "passager", "عابر")):
+                QMessageBox.warning(
+                    self,
+                    tr("desks.order.versement_client_req_title"),
+                    tr("desks.order.versement_client_req_body"),
+                )
+                return
         self._submit_order(bond_type)
 
     def _prompt_order_client(self, sdata: Dict[str, Any], bond_type: str = "BON_C") -> Optional[Dict[str, Any]]:

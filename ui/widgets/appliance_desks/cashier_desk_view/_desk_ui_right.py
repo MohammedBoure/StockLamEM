@@ -133,6 +133,7 @@ class _DeskRightUiMixin:
 
         # 2c. Customer Wallet Strip (Calm Minimalist Card)
         wallet_box = QFrame()
+        self.wallet_box = wallet_box
         wallet_box.setObjectName("CustomerWalletCard")
         wallet_box.setStyleSheet(f"""
             QFrame#CustomerWalletCard {{
@@ -256,15 +257,15 @@ class _DeskRightUiMixin:
         val_slot_lay.addWidget(self.btn_val_credit)
 
         self.btn_val_livraison = QPushButton()
-        self.btn_val_livraison.setIcon(get_duotone_icon("truck_delivery_white", 22))
-        self.btn_val_livraison.setIconSize(QSize(22, 22))
+        self.btn_val_livraison.setIcon(get_duotone_icon("truck_delivery_white", 20))
+        self.btn_val_livraison.setIconSize(QSize(20, 20))
         self.btn_val_livraison.setMinimumWidth(0)
-        self.btn_val_livraison.setMinimumHeight(46)
+        self.btn_val_livraison.setMinimumHeight(40)
         self.btn_val_livraison.setCursor(Qt.PointingHandCursor)
-        self.btn_val_livraison.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.btn_val_livraison.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.btn_val_livraison.setStyleSheet(
-            "QPushButton { background:#2563EB; color:#FFFFFF; border:none; min-height:46px; "
-            "font-size:14px; font-weight:900; padding:0 12px; border-radius:9px; }"
+            "QPushButton { background:#2563EB; color:#FFFFFF; border:none; min-height:40px; "
+            "font-size:13px; font-weight:900; padding:0 12px; border-radius:8px; }"
             "QPushButton:hover { background:#1D4ED8; }"
             "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
         )
@@ -272,14 +273,14 @@ class _DeskRightUiMixin:
         val_slot_lay.addWidget(self.btn_val_livraison)
 
         self.btn_val_livraison_cod_later = QPushButton()
-        self.btn_val_livraison_cod_later.setIcon(get_duotone_icon("truck_delivery", 20))
-        self.btn_val_livraison_cod_later.setIconSize(QSize(20, 20))
+        self.btn_val_livraison_cod_later.setIcon(get_duotone_icon("truck_delivery", 18))
+        self.btn_val_livraison_cod_later.setIconSize(QSize(18, 18))
         self.btn_val_livraison_cod_later.setMinimumWidth(0)
-        self.btn_val_livraison_cod_later.setFixedHeight(36)
+        self.btn_val_livraison_cod_later.setFixedHeight(34)
         self.btn_val_livraison_cod_later.setCursor(Qt.PointingHandCursor)
         self.btn_val_livraison_cod_later.setStyleSheet(
-            "QPushButton { background:#EEF2FF; color:#3730A3; border:2px solid #6366F1; min-height:36px; "
-            "font-size:13px; font-weight:800; padding:0 10px; border-radius:8px; }"
+            "QPushButton { background:#EEF2FF; color:#3730A3; border:1.5px solid #6366F1; min-height:34px; "
+            "font-size:12px; font-weight:800; padding:0 10px; border-radius:8px; }"
             "QPushButton:hover { background:#E0E7FF; }"
             "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
         )

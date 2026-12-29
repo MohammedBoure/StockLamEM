@@ -34,6 +34,7 @@ Ce dossier regroupe tous les gestionnaires d'accès aux données (Managers), les
 - **`product_manager/`** : Package de gestion du catalogue maître des produits (`_helpers`, `_crud`, `_split_pairs`, `_companions`) : références uniques (`Manuf_Cat_No`), paires fractionnées et produits compagnons liés (`get_linked_bundle_for_product`).
 - **`purchase_order_manager.py`** : Gestion des bons de commande d'achat (`Purchase_Orders`) et cycle de validation.
 - **`reception_log_manager/`** : Package de journalisation et validation des réceptions (`_helpers`, `_headers`, `_lines`, `_queries`).
+- **`reception_trace.py`** : Assistant en lecture seule de traçage des Bons d'Entrée (`fetch_recent_reception_traces`, `count_today_receptions`), unifiant et dédupliquant par référence BL les réceptions fournisseurs (`reception_log` + `inventory_batches`) et les bons de transfert entrepôt confirmés (`warehouse_pickup_slips` `ARRIVED`).
 - **`sales_manager/`** : Package de gestion des ventes, facturation et cycle commercial (`_schema_helpers`, `_wholesale`, `_queries`) :
   - Support de la Vente en Gros B2B (`create_wholesale_document`) avec statuts Draft (Devis, BC) et déduction atomique (BL, Facture).
   - Génération de numérotation séquentielle par type de document (`DEV`, `BC`, `BL`, `FAC`).

@@ -20,7 +20,19 @@ class _HubActionsMixin:
         if bon:
             self._open_unified_card_bon(bon, initial_tab=initial_tab)
 
+    def _open_entry_trace_dialog(self, bon: Dict[str, Any]) -> None:
+        from ui.widgets.appliance_desks.reception_trace_dialog import ReceptionTraceDialog
+        dlg = ReceptionTraceDialog(
+            data_manager=self.data_manager,
+            parent=self,
+            single_bon=bon,
+        )
+        dlg.exec()
+
     def _open_unified_card_bon(self, bon: Dict[str, Any], initial_tab: int = 0) -> None:
+        if bon.get("is_entry_trace"):
+            self._open_entry_trace_dialog(bon)
+            return
         from ui.widgets.versement.bon_unified_detail_dialog import BonUnifiedDetailDialog
 
         oid = int(bon.get("Order_ID") or 0)
@@ -63,6 +75,9 @@ class _HubActionsMixin:
 
     def _open_bon_actions_menu(self, bon: Dict[str, Any], anchor_btn: QPushButton) -> None:
         """Opens a unified contextual menu listing all possible operations for the selected bon."""
+        if bon.get("is_entry_trace"):
+            self._open_entry_trace_dialog(bon)
+            return
         b_norm = self._normalize_bon_payload(bon)
         raw_st = str(b_norm.get("Status") or "").upper()
         has_oid = bool(b_norm.get("Order_ID"))

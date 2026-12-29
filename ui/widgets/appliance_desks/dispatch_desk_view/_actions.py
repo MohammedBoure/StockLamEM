@@ -407,6 +407,30 @@ class _DispatchActionsMixin:
         dlg.exec()
         self._populate_bons_table()
 
+    def _refresh_entry_traces_badge(self) -> None:
+        if not hasattr(self, "btn_entry_traces_dispatch"):
+            return
+        try:
+            from database.reception_trace import count_today_receptions
+            cnt = count_today_receptions(data_manager=self.data_manager)
+            if cnt > 0:
+                txt = tr("desks.dispatch.btn_entry_traces_count", count=cnt)
+            else:
+                txt = tr("desks.dispatch.btn_entry_traces")
+            self.btn_entry_traces_dispatch.setText(txt)
+        except Exception:
+            self.btn_entry_traces_dispatch.setText(tr("desks.dispatch.btn_entry_traces"))
+
+    def _open_entry_traces_dialog(self) -> None:
+        from ui.widgets.appliance_desks.reception_trace_dialog import ReceptionTraceDialog
+        dlg = ReceptionTraceDialog(
+            data_manager=self.data_manager,
+            parent=self,
+            initial_today_only=True,
+        )
+        dlg.exec()
+        self._refresh_entry_traces_badge()
+
     def _open_today_exit_bons(self) -> None:
         from ui.widgets.appliance_desks.today_exit_bons_dialog import TodayExitBonsDialog
         dlg = TodayExitBonsDialog(parent=self, data_manager=self.data_manager)

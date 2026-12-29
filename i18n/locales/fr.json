@@ -4013,7 +4013,9 @@
       "low_price_auth_title": "Accord Admin — Prix de vente bas",
       "low_price_auth_header": "Valider une vente sans prix d'achat à moins de 70% de la référence",
       "low_price_auth_amt_lbl": "Prix saisi :",
-      "low_price_auth_confirm": "Confirmer le prix"
+      "low_price_auth_confirm": "Confirmer le prix",
+      "versement_client_req_title": "Client identifié obligatoire",
+      "versement_client_req_body": "Impossible de créer un bon Versement sans client identifié (ou avec Client Comptoir).\nVeuillez sélectionner ou ajouter un client d'abord."
     },
     "order_bons": {
       "bond_type_bon_c": "Paiement Complet (PC)",
@@ -4631,7 +4633,10 @@
       "btn_return_shop": "↩ Retour magasin",
       "btn_return_shop_tip": "Enregistrer le retour au magasin (client absent / reporté) sans annuler le bon",
       "chk_urgent_now": "🚨 Urgent — Sortie immédiate",
-      "time_now": "Maintenant"
+      "time_now": "Maintenant",
+      "btn_entry_traces": "Entrées (Trace)",
+      "btn_entry_traces_count": "Entrées ({count})",
+      "btn_entry_traces_tip": "Voir les Bons d'Entrée / BL enregistrés dans Achats & Entrées (lecture seule)"
     },
     "dispatch_scan": {
       "window_title": "Sortie Magasin — {order_num}",
@@ -4965,7 +4970,15 @@
         "btn_quick_add_client": "➕ Nouveau client",
         "btn_quick_add_client_tip": "Ajouter un client sans quitter la fenêtre de versement",
         "lbl_pay_method": "Mode de paiement :",
-        "non_cash_hint": "ℹ️ Hors tiroir-caisse (Espèces) — enregistré comme dépôt non liquide"
+        "non_cash_hint": "ℹ️ Hors tiroir-caisse (Espèces) — enregistré comme dépôt non liquide",
+        "lbl_alloc_title": "Affectation du versement :",
+        "alloc_free_option": "Garder dans le Portefeuille (solde libre)",
+        "alloc_bon_option": "{order_num}  •  Reste : {remaining} DA",
+        "lbl_projected_alloc": "{paid} DA affectés à {order_num}  •  {surplus} DA en Portefeuille",
+        "chk_print_receipt": "Imprimer le reçu de versement après validation",
+        "blocked_comptoir_title": "Interdit pour Client Comptoir",
+        "blocked_comptoir_deposit_body": "Impossible d'enregistrer un Versement ou un solde Portefeuille pour le Client Comptoir.\nVeuillez sélectionner ou ajouter un client identifié.",
+        "blocked_comptoir_bon_body": "Impossible de valider un bon Client Comptoir en Versement.\nVeuillez identifier le client ou encaisser la totalité en Paiement complet (PC)."
       },
       "desk": {
         "queue_title": "File d'attente",
@@ -5350,7 +5363,15 @@
         "stock_pill_wait_call": "⏳ Attente appel",
         "stock_pill_pending": "⏳ Au dépôt",
         "btn_driver_cash": "💰 Cash livreurs PL",
-        "btn_driver_cash_tip": "Suivre et encaisser les montants PL détenus par les livreurs"
+        "btn_driver_cash_tip": "Suivre et encaisser les montants PL détenus par les livreurs",
+        "card_bon_entree_title": "Bon d'Entrée (Trace)",
+        "dir_sortie": "Sortie ({count})",
+        "dir_entree": "Entrée ({count})",
+        "trace_type_tip": "Bon d'Entrée — Trace (lecture seule)",
+        "trace_only_badge": "Trace",
+        "trace_qty_fmt": "+{qty} u.",
+        "trace_stock_in": "Entré stock",
+        "btn_view_trace": "Détails"
       },
       "unified": {
         "bons_hub_title": "Registre Unifié des Bons (Lecture Seule)",
@@ -5434,6 +5455,20 @@
           "DISPATCH_CANCELLED": "Annulation Sortie",
           "CANCELLED": "Suppression / Annulation"
         }
+      },
+      "versement_receipt": {
+        "title": "REÇU DE VERSEMENT",
+        "alloc_bon": "Affecté au bon {order_num} ({amount} DA)",
+        "alloc_free": "Dépôt libre en Portefeuille",
+        "lbl_client": "Client :",
+        "lbl_method": "Mode de paiement :",
+        "lbl_alloc": "Affectation :",
+        "lbl_prev_balance": "Ancien solde :",
+        "lbl_new_balance": "Nouveau solde :",
+        "lbl_notes": "Observation :",
+        "sig_client": "Signature client",
+        "sig_store": "Cachet & signature magasin",
+        "footer": "Ce reçu atteste le versement enregistré sur le Portefeuille Client."
       }
     },
     "driver_cash": {
@@ -6097,6 +6132,40 @@
     "jijel_locations": {
       "commune_placeholder": "— Commune (optionnel) —",
       "quartier_placeholder": "— Quartier / Village —"
+    },
+    "reception_trace": {
+      "window_title": "Trace des Entrées (Fournisseurs & Dépôts — Lecture seule)",
+      "banner": "Trace unifiée en lecture seule (aucun impact stock/caisse) — Fournisseurs (Achats & Entrées) + Dépôts validés",
+      "search_ph": "N° BL, fournisseur/dépôt, chauffeur ou produit...",
+      "src_all": "Tout",
+      "src_supplier": "Fournisseur",
+      "src_warehouse": "Dépôt",
+      "badge_supplier": "Entrée Fournisseur",
+      "badge_warehouse": "Entrée Dépôt",
+      "btn_today": "Aujourd'hui",
+      "btn_all_days": "Tout l'historique",
+      "btn_refresh_tip": "Actualiser",
+      "col_type": "Type",
+      "col_ref": "Réf / N° BL",
+      "col_source": "Source / Fournisseur",
+      "col_date": "Date & heure",
+      "col_items": "Articles",
+      "col_qty": "Qté",
+      "col_receiver": "Reçu par / Chauffeur",
+      "item_col_product": "Produit",
+      "item_col_ref": "Référence",
+      "item_col_qty": "Qté entrée",
+      "item_col_note": "Note",
+      "single_meta": "BL: {bl}   |   Date : {date}   |   Qté : +{qty}   |   Reçu par / Chauffeur : {receiver}",
+      "note_line": "Note : {note}",
+      "kpi_total": "{count} bon(s)",
+      "kpi_supplier": "{count} Fournisseur",
+      "kpi_warehouse": "{count} Dépôt",
+      "kpi_qty": "+{qty} unité(s)",
+      "scope_today": "aujourd'hui",
+      "scope_all": "total",
+      "footer": "{count} bon(s) d'entrée ({scope})  •  +{qty} unité(s)",
+      "empty_state": "Aucun Bon d'Entrée enregistré sur cette période"
     }
   },
   "versement": {

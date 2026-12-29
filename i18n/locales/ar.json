@@ -4013,7 +4013,9 @@
       "low_price_auth_title": "موافقة Admin — سعر بيع منخفض",
       "low_price_auth_header": "تأكيد بيع منتج بدون سعر شراء بأقل من 70% من المرجع",
       "low_price_auth_amt_lbl": "السعر المدخل :",
-      "low_price_auth_confirm": "تأكيد السعر"
+      "low_price_auth_confirm": "تأكيد السعر",
+      "versement_client_req_title": "زبون مسجّل إجباري",
+      "versement_client_req_body": "لا يمكن إنشاء بون Versement بدون اختيار زبون حقيقي مسجّل (أو مع الزبون العابر Client Comptoir).\nيرجى اختيار زبون مسجّل أو إضافته أولاً."
     },
     "order_bons": {
       "bond_type_bon_c": "دفع كامل (PC)",
@@ -4631,7 +4633,10 @@
       "btn_return_shop": "↩ عاد للمحل",
       "btn_return_shop_tip": "تسجيل عودة السلعة للمحل (لم يرد الزبون / مؤجل) بدون إلغاء البون",
       "chk_urgent_now": "🚨 مستعجل — خروج الآن فوراً (Urgent)",
-      "time_now": "الآن"
+      "time_now": "الآن",
+      "btn_entry_traces": "دخول اليوم (تتبع)",
+      "btn_entry_traces_count": "دخول اليوم ({count})",
+      "btn_entry_traces_tip": "عرض بونات دخول السلعة (للقراءة فقط — المسجلة في المشتريات والمدخلات مع رقم BL)"
     },
     "dispatch_scan": {
       "window_title": "إخراج المخزن — {order_num}",
@@ -4965,7 +4970,15 @@
         "btn_quick_add_client": "➕ زبون جديد",
         "btn_quick_add_client_tip": "إضافة زبون جديد مباشرة دون مغادرة نافذة الإيداع",
         "lbl_pay_method": "طريقة الدفع :",
-        "non_cash_hint": "ℹ️ لا يُضاف للدرج النقدي (Espèces) — يُسجَّل كإيداع غير نقدي"
+        "non_cash_hint": "ℹ️ لا يُضاف للدرج النقدي (Espèces) — يُسجَّل كإيداع غير نقدي",
+        "lbl_alloc_title": "أين يذهب المبلغ؟",
+        "alloc_free_option": "يبقى في المحفظة (رصيد حر)",
+        "alloc_bon_option": "{order_num}  •  المتبقي : {remaining} DA",
+        "lbl_projected_alloc": "{paid} DA تُسدّد {order_num}  •  {surplus} DA تبقى في المحفظة",
+        "chk_print_receipt": "طباعة وصل الإيداع تلقائياً بعد الحفظ",
+        "blocked_comptoir_title": "ممنوع للزبون العابر",
+        "blocked_comptoir_deposit_body": "لا يمكن تسجيل إيداع أو رصيد محفظة للزبون العابر (Client Comptoir).\nيرجى اختيار زبون مسجّل أو إضافة زبون جديد.",
+        "blocked_comptoir_bon_body": "لا يمكن تحويل أو تسوية بون «الزبون العابر» (Client Comptoir) كـ Versement.\nيجب تغيير الزبون إلى زبون حقيقي مسجّل أولاً أو الدفع الكامل (PC)."
       },
       "desk": {
         "queue_title": "قائمة الانتظار",
@@ -5350,7 +5363,15 @@
         "stock_pill_wait_call": "⏳ ينتظر اتصال",
         "stock_pill_pending": "⏳ في المخزن",
         "btn_driver_cash": "💰 أموال السائقين PL",
-        "btn_driver_cash_tip": "متابعة المبالغ المعلقة عند السائقين لوصولات الدفع عند الاستلام (PL) واستلامها في الصندوق"
+        "btn_driver_cash_tip": "متابعة المبالغ المعلقة عند السائقين لوصولات الدفع عند الاستلام (PL) واستلامها في الصندوق",
+        "card_bon_entree_title": "بون دخول (تتبع)",
+        "dir_sortie": "خروج ({count})",
+        "dir_entree": "دخول ({count})",
+        "trace_type_tip": "بون دخول سلعة — تتبع فقط (للقراءة فقط)",
+        "trace_only_badge": "تتبع فقط",
+        "trace_qty_fmt": "+{qty} قطعة",
+        "trace_stock_in": "دخل للمخزون",
+        "btn_view_trace": "عرض"
       },
       "unified": {
         "bons_hub_title": "سجل البونات الموحد (عرض فقط)",
@@ -5434,6 +5455,20 @@
           "DISPATCH_CANCELLED": "إلغاء خروج المخزن",
           "CANCELLED": "حذف / إلغاء البون"
         }
+      },
+      "versement_receipt": {
+        "title": "وصل إيداع مالي (Versement)",
+        "alloc_bon": "تسوية البون {order_num} ({amount} DA)",
+        "alloc_free": "رصيد حر في المحفظة (Portefeuille)",
+        "lbl_client": "الزبون :",
+        "lbl_method": "طريقة الدفع :",
+        "lbl_alloc": "الوجهة :",
+        "lbl_prev_balance": "الرصيد السابق :",
+        "lbl_new_balance": "الرصيد الجديد :",
+        "lbl_notes": "ملاحظة :",
+        "sig_client": "إمضاء الزبون",
+        "sig_store": "إمضاء وختم المحل",
+        "footer": "هذا الوصل يثبت استلام المبلغ في حساب الزبون (Portefeuille Client)."
       }
     },
     "driver_cash": {
@@ -6097,6 +6132,40 @@
     "jijel_locations": {
       "commune_placeholder": "— البلدية (اختياري) —",
       "quartier_placeholder": "— الحي / القرية —"
+    },
+    "reception_trace": {
+      "window_title": "تتبع دخول السلعة (مورّد + مخزن — للقراءة فقط)",
+      "banner": "تتبع موحّد للقراءة فقط (بدون أي تعديل على المخزون أو الصندوق) — يجمع المورّدين ووصولات المخزن المؤكدة",
+      "search_ph": "بحث برقم BL، المورّد/المخزن، السائق أو المنتج...",
+      "src_all": "الكل",
+      "src_supplier": "مورّد",
+      "src_warehouse": "مخزن",
+      "badge_supplier": "دخول مورّد",
+      "badge_warehouse": "دخول مخزن",
+      "btn_today": "اليوم فقط",
+      "btn_all_days": "كل الأيام",
+      "btn_refresh_tip": "تحديث",
+      "col_type": "النوع",
+      "col_ref": "المرجع / BL",
+      "col_source": "المصدر / المورّد",
+      "col_date": "التاريخ والوقت",
+      "col_items": "السلعة الداخلة",
+      "col_qty": "القطع",
+      "col_receiver": "المستلِم / السائق",
+      "item_col_product": "المنتج",
+      "item_col_ref": "المرجع",
+      "item_col_qty": "الكمية الداخلة",
+      "item_col_note": "ملاحظة",
+      "single_meta": "BL: {bl}   |   التاريخ: {date}   |   القطع: +{qty}   |   المستلِم / السائق: {receiver}",
+      "note_line": "ملاحظة: {note}",
+      "kpi_total": "{count} بون",
+      "kpi_supplier": "{count} مورّد",
+      "kpi_warehouse": "{count} مخزن",
+      "kpi_qty": "+{qty} قطعة",
+      "scope_today": "اليوم",
+      "scope_all": "الكل",
+      "footer": "{count} بون دخول ({scope})  •  +{qty} قطعة",
+      "empty_state": "لا توجد بونات دخول مسجلة في هذه الفترة"
     }
   },
   "versement": {

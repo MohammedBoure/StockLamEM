@@ -37,6 +37,7 @@ class CaisseRecentBonsHub(_HubUiMixin, _HubTableMixin, _HubActionsMixin, QWidget
         self._all_bons: List[Dict[str, Any]] = []
         self._filtered_bons: List[Dict[str, Any]] = []
         self._active_type: str = "ALL"
+        self._dir_filter: str = "ALL"  # ALL | SORTIE | ENTREE
         self._status_filter: str = "ALL"
         self._daily_status: Dict[str, Any] = {
             "status": "NOT_OPENED",
@@ -84,14 +85,22 @@ class CaisseRecentBonsHub(_HubUiMixin, _HubTableMixin, _HubActionsMixin, QWidget
         if not bons and fallback_orders:
             bons = [dict(o) for o in fallback_orders]
 
-        # Include all 4 Bon types (PC / PL / V / CR)
+        # Include all 4 Bon types (PC / PL / V / CR) + read-only Bon d'Entrée traces (BE)
         bons = [
             b for b in bons
             if str(b.get("Bond_Type") or "BON_C").upper() in BON_TYPE_ORDER
         ]
+        try:
+            from database.reception_trace import fetch_recent_reception_traces
+            entry_traces = fetch_recent_reception_traces(data_manager=self.data_manager, limit=30)
+            bons = list(entry_traces) + list(bons)
+            bons.sort(key=lambda x: str(x.get("Order_Date") or ""), reverse=True)
+        except Exception as err:
+            logger.debug(f"Reception traces skipped in Caisse recent bons: {err}")
 
         self._all_bons = bons
-        self.bonsCountChanged.emit(len(bons))
+        sales_only_count = sum(1 for b in bons if not b.get("is_entry_trace"))
+        self.bonsCountChanged.emit(sales_only_count)
         self.refresh_caisse_status()
         self._update_type_cards()
         self._apply_filters()
@@ -343,6 +352,20 @@ class CaisseRecentBonsHub(_HubUiMixin, _HubTableMixin, _HubActionsMixin, QWidget
                 btn.setChecked(btype == self._active_type)
                 btn.blockSignals(False)
         self.btn_show_all_types.setChecked(self._active_type == "ALL")
+        self._apply_filters()
+
+    def _on_dir_filter_clicked(self, mode: str) -> None:
+        self._dir_filter = "ALL" if self._dir_filter == mode else mode
+        if hasattr(self, "btn_dir_sortie"):
+            self.btn_dir_sortie.setChecked(self._dir_filter == "SORTIE")
+        if hasattr(self, "btn_dir_entree"):
+            self.btn_dir_entree.setChecked(self._dir_filter == "ENTREE")
+        if self._dir_filter == "ENTREE":
+            self._active_type = "ALL"
+            for k, btn in getattr(self, "_type_filter_btns", {}).items():
+                btn.blockSignals(True)
+                btn.setChecked(k == "ALL")
+                btn.blockSignals(False)
         self._apply_filters()
 
 

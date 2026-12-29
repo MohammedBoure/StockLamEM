@@ -503,6 +503,52 @@ class _HubUiMixin:
             self._type_filter_btns[t_key] = t_btn
             type_row.addWidget(t_btn)
         self._type_filter_group.buttonClicked.connect(lambda b: self.select_bon_type(str(b.property("bond_type_key") or "ALL")))
+
+        # Direction separator + Sortie / Entrée quick filter pills
+        sep_dir = QFrame()
+        sep_dir.setFrameShape(QFrame.VLine)
+        sep_dir.setFixedHeight(18)
+        sep_dir.setStyleSheet("color: #CBD5E1; background-color: #CBD5E1; margin: 0 4px;")
+        type_row.addWidget(sep_dir)
+
+        self.btn_dir_sortie = QPushButton()
+        self.btn_dir_sortie.setObjectName("BtnRecentDirSortie")
+        self.btn_dir_sortie.setIcon(get_duotone_icon("truck_delivery", 14))
+        self.btn_dir_sortie.setIconSize(QSize(14, 14))
+        self.btn_dir_sortie.setCheckable(True)
+        self.btn_dir_sortie.setCursor(Qt.PointingHandCursor)
+        self.btn_dir_sortie.setFixedHeight(28)
+        self.btn_dir_sortie.setStyleSheet("""
+            QPushButton#BtnRecentDirSortie {
+                background-color: #FFFFFF; color: #0F766E;
+                border: 1.5px solid #5EEAD4; border-radius: 14px;
+                padding: 0 12px; font-size: 11.5px; font-weight: 800;
+            }
+            QPushButton#BtnRecentDirSortie:hover:!checked { background-color: #F0FDFA; }
+            QPushButton#BtnRecentDirSortie:checked { background-color: #0F766E; color: #FFFFFF; border-color: #0F766E; }
+        """)
+        self.btn_dir_sortie.clicked.connect(lambda: self._on_dir_filter_clicked("SORTIE"))
+        type_row.addWidget(self.btn_dir_sortie)
+
+        self.btn_dir_entree = QPushButton()
+        self.btn_dir_entree.setObjectName("BtnRecentDirEntree")
+        self.btn_dir_entree.setIcon(get_duotone_icon("procurement", 14))
+        self.btn_dir_entree.setIconSize(QSize(14, 14))
+        self.btn_dir_entree.setCheckable(True)
+        self.btn_dir_entree.setCursor(Qt.PointingHandCursor)
+        self.btn_dir_entree.setFixedHeight(28)
+        self.btn_dir_entree.setStyleSheet("""
+            QPushButton#BtnRecentDirEntree {
+                background-color: #FFFFFF; color: #0369A1;
+                border: 1.5px solid #7DD3FC; border-radius: 14px;
+                padding: 0 12px; font-size: 11.5px; font-weight: 800;
+            }
+            QPushButton#BtnRecentDirEntree:hover:!checked { background-color: #E0F2FE; }
+            QPushButton#BtnRecentDirEntree:checked { background-color: #0284C7; color: #FFFFFF; border-color: #0284C7; }
+        """)
+        self.btn_dir_entree.clicked.connect(lambda: self._on_dir_filter_clicked("ENTREE"))
+        type_row.addWidget(self.btn_dir_entree)
+
         type_row.addStretch(1)
         c_lay.addLayout(type_row)
 

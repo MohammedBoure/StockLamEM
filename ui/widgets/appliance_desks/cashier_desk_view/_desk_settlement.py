@@ -364,6 +364,14 @@ class _DeskSettlementMixin:
             self._target_bond_type = "BON_C"
 
         if b_type == "BON_VERSEMENT":
+            _cli_name_low = str(order_snapshot.get("Client_Name") or "").strip().lower()
+            if any(tok in _cli_name_low for tok in ("comptoir", "passager", "عابر")):
+                QMessageBox.warning(
+                    self,
+                    tr("desks.caisse.versement_dialog.blocked_comptoir_title"),
+                    tr("desks.caisse.versement_dialog.blocked_comptoir_bon_body"),
+                )
+                return
             if cash_val + w_ded <= 0:
                 QMessageBox.warning(
                     self,

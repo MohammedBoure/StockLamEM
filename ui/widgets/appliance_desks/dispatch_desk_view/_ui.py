@@ -224,6 +224,21 @@ class _DispatchDeskUiMixin:
         self.btn_today_exit_bons.clicked.connect(self._open_today_exit_bons)
         tools_row.addWidget(self.btn_today_exit_bons)
 
+        self.btn_entry_traces_dispatch = QPushButton()
+        self.btn_entry_traces_dispatch.setObjectName("BtnDispatchEntryTraces")
+        self.btn_entry_traces_dispatch.setIcon(get_duotone_icon("procurement", 15))
+        self.btn_entry_traces_dispatch.setIconSize(QSize(15, 15))
+        self.btn_entry_traces_dispatch.setCursor(Qt.PointingHandCursor)
+        self.btn_entry_traces_dispatch.setFixedHeight(30)
+        self.btn_entry_traces_dispatch.setStyleSheet(
+            "QPushButton#BtnDispatchEntryTraces { background:#E0F2FE; color:#0369A1; "
+            "border:1.5px solid #38BDF8; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
+            "QPushButton#BtnDispatchEntryTraces:hover { background:#BAE6FD; border-color:#0284C7; }"
+        )
+        self.btn_entry_traces_dispatch.clicked.connect(self._open_entry_traces_dialog)
+        tools_row.addWidget(self.btn_entry_traces_dispatch)
+        self._refresh_entry_traces_badge()
+
         self.btn_target_pc = QPushButton()
         self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
         self.btn_target_pc.setCursor(Qt.PointingHandCursor)
@@ -471,6 +486,9 @@ class _DispatchDeskUiMixin:
         if hasattr(self, "btn_today_exit_bons"):
             self.btn_today_exit_bons.setText(tr("desks.dispatch.btn_today_exit_bons"))
             self.btn_today_exit_bons.setToolTip(tr("desks.dispatch.btn_today_exit_bons_tip"))
+        if hasattr(self, "btn_entry_traces_dispatch"):
+            self.btn_entry_traces_dispatch.setToolTip(tr("desks.dispatch.btn_entry_traces_tip"))
+            self._refresh_entry_traces_badge()
         if hasattr(self, "btn_target_pc"):
             self._update_target_pc_ui()
 

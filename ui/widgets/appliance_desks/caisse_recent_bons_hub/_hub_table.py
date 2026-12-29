@@ -3,11 +3,12 @@
 
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QTableWidgetItem, QWidget
 
 from i18n import tr
+from ui.icons import get_duotone_icon
 from ._constants import (
     BON_TYPE_ORDER,
     BON_TYPE_SHORT_CODES,
@@ -65,9 +66,21 @@ class _HubTableMixin:
                 if not dt_raw or dt_raw < d_from_str or dt_raw > d_to_str:
                     continue
             date_scoped.append(b)
+            is_ent = bool(b.get("is_entry_trace"))
+            if self._dir_filter == "SORTIE" and is_ent:
+                continue
+            if self._dir_filter == "ENTREE" and not is_ent:
+                continue
             if self._active_type != "ALL" and b_type != self._active_type:
                 continue
             type_scoped.append(b)
+
+        # Update Sortie / Entrée quick pill counts
+        if hasattr(self, "btn_dir_sortie") and hasattr(self, "btn_dir_entree"):
+            cnt_ent = sum(1 for x in date_scoped if x.get("is_entry_trace"))
+            cnt_srt = len(date_scoped) - cnt_ent
+            self.btn_dir_sortie.setText(tr("desks.caisse.recent_bons.dir_sortie", count=cnt_srt))
+            self.btn_dir_entree.setText(tr("desks.caisse.recent_bons.dir_entree", count=cnt_ent))
 
         # Update PC / PL / V / CR type filter pill counts
         if hasattr(self, "_type_filter_btns"):
@@ -118,11 +131,13 @@ class _HubTableMixin:
             if q:
                 fields = [
                     b.get("Order_Number") or "",
+                    b.get("Supplier_BL_Ref") or "",
                     b.get("Invoice_No") or "",
                     b.get("Client_Name") or "",
                     b.get("Client_Phone") or "",
                     b.get("Delivery_Address") or "",
                     b.get("Delivery_Phone") or "",
+                    b.get("Items_Summary") or "",
                 ]
                 for ln in b.get("lines") or []:
                     fields.extend([ln.get("Product_Name") or "", ln.get("Brand_Mark") or "", ln.get("Barcode") or ""])
@@ -155,6 +170,8 @@ class _HubTableMixin:
             self.table.insertRow(row_idx)
 
             # 0. Bon Number (modern monospace pill badge, keep Order_ID in item UserRole)
+            is_trace = bool(bon.get("is_entry_trace"))
+            is_wh_trace = is_trace and str(bon.get("Entry_Source") or "").upper() == "WAREHOUSE"
             bon_num_str = str(bon.get("Order_Number") or "")
             it_no = QTableWidgetItem("")
             it_no.setData(Qt.UserRole, bon.get("Order_ID"))
@@ -162,11 +179,24 @@ class _HubTableMixin:
             no_lbl = QLabel(bon_num_str)
             no_lbl.setAlignment(Qt.AlignCenter)
             no_lbl.setLayoutDirection(Qt.LeftToRight)
-            no_lbl.setStyleSheet(
-                "QLabel { background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
-                "border-radius:7px; padding:3px 9px; font-family:'Consolas','Segoe UI',monospace; "
-                "font-size:12.5px; font-weight:800; letter-spacing:0.4px; }"
-            )
+            if is_wh_trace:
+                no_lbl.setStyleSheet(
+                    "QLabel { background:#DCFCE7; color:#047857; border:1.5px solid #6EE7B7; "
+                    "border-radius:7px; padding:3px 9px; font-family:'Consolas','Segoe UI',monospace; "
+                    "font-size:12px; font-weight:800; letter-spacing:0.3px; }"
+                )
+            elif is_trace:
+                no_lbl.setStyleSheet(
+                    "QLabel { background:#E0F2FE; color:#0369A1; border:1.5px solid #7DD3FC; "
+                    "border-radius:7px; padding:3px 9px; font-family:'Consolas','Segoe UI',monospace; "
+                    "font-size:12px; font-weight:800; letter-spacing:0.3px; }"
+                )
+            else:
+                no_lbl.setStyleSheet(
+                    "QLabel { background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
+                    "border-radius:7px; padding:3px 9px; font-family:'Consolas','Segoe UI',monospace; "
+                    "font-size:12.5px; font-weight:800; letter-spacing:0.4px; }"
+                )
             no_wrap = QWidget()
             no_wrap.setStyleSheet("background: transparent;")
             no_lay = QHBoxLayout(no_wrap)
@@ -175,20 +205,82 @@ class _HubTableMixin:
             no_lay.addWidget(no_lbl)
             self.table.setCellWidget(row_idx, 0, no_wrap)
 
-            # 1. Bon Type pill (PC / PL / V / CR)
+            # 1. Bon Type pill (PC / PL / V / CR / BE)
             b_type = str(bon.get("Bond_Type") or "BON_C").upper()
             b_short = BON_TYPE_SHORT_CODES.get(b_type, b_type)
             it_type = QTableWidgetItem(b_short)
             it_type.setData(Qt.UserRole + 1, b_type)
-            it_type.setToolTip(tr(BON_TYPE_THEME.get(b_type, {}).get("title_key", f"desks.caisse.bond_types.{b_type}")))
+            it_type.setToolTip(
+                tr("desks.caisse.recent_bons.trace_type_tip")
+                if is_trace
+                else tr(BON_TYPE_THEME.get(b_type, {}).get("title_key", f"desks.caisse.bond_types.{b_type}"))
+            )
             self.table.setItem(row_idx, 1, it_type)
 
             # 2. Date
             dt_str = str(bon.get("Order_Date") or "")[:16]
             it_dt = QTableWidgetItem(dt_str)
             it_dt.setTextAlignment(Qt.AlignCenter)
-            it_dt.setForeground(QColor("#475569"))
+            it_dt.setForeground(QColor("#0369A1" if is_trace else "#475569"))
             self.table.setItem(row_idx, 2, it_dt)
+
+            if is_trace:
+                # Strictly read-only trace row (no payment/credit/cash impact)
+                it_pay_st = QTableWidgetItem(tr("desks.caisse.recent_bons.trace_only_badge"))
+                it_pay_st.setData(Qt.UserRole + 1, "PAY_PAID")
+                it_pay_st.setFont(QFont("Segoe UI", 10, QFont.Bold))
+                self.table.setItem(row_idx, 3, it_pay_st)
+
+                sup_label = str(bon.get("Supplier_Name") or bon.get("Client_Name") or "")
+                it_cli = QTableWidgetItem(sup_label)
+                it_cli.setFont(QFont("Segoe UI", 10, QFont.Bold))
+                it_cli.setForeground(QColor("#0C4A6E"))
+                it_cli.setToolTip(f"{sup_label}\n{bon.get('Items_Summary') or ''}")
+                self.table.setItem(row_idx, 4, it_cli)
+
+                qty_in = int(bon.get("Total_Qty") or 0)
+                it_tot = QTableWidgetItem(tr("desks.caisse.recent_bons.trace_qty_fmt", qty=qty_in))
+                it_tot.setTextAlignment(Qt.AlignCenter)
+                it_tot.setFont(QFont("Segoe UI", 10, QFont.Bold))
+                it_tot.setForeground(QColor("#0369A1"))
+                self.table.setItem(row_idx, 5, it_tot)
+
+                it_paid = QTableWidgetItem("—")
+                it_paid.setTextAlignment(Qt.AlignCenter)
+                it_paid.setForeground(QColor("#94A3B8"))
+                self.table.setItem(row_idx, 6, it_paid)
+
+                it_rem = QTableWidgetItem("—")
+                it_rem.setTextAlignment(Qt.AlignCenter)
+                it_rem.setForeground(QColor("#94A3B8"))
+                self.table.setItem(row_idx, 7, it_rem)
+
+                it_st = QTableWidgetItem(tr("desks.caisse.recent_bons.trace_stock_in"))
+                it_st.setData(Qt.UserRole + 1, "STOCK_DELIVERED")
+                it_st.setFont(QFont("Segoe UI", 10, QFont.Bold))
+                self.table.setItem(row_idx, 8, it_st)
+
+                act_box = QWidget()
+                act_box.setStyleSheet("background: transparent;")
+                a_lay = QHBoxLayout(act_box)
+                a_lay.setContentsMargins(4, 0, 4, 0)
+                a_lay.setAlignment(Qt.AlignCenter)
+                btn_view_tr = QPushButton(tr("desks.caisse.recent_bons.btn_view_trace"))
+                btn_view_tr.setObjectName("BtnRecentBonRowTrace")
+                btn_view_tr.setIcon(get_duotone_icon("eye_open", 14))
+                btn_view_tr.setIconSize(QSize(14, 14))
+                btn_view_tr.setCursor(Qt.PointingHandCursor)
+                btn_view_tr.setFixedHeight(28)
+                btn_view_tr.setMinimumWidth(92)
+                btn_view_tr.setStyleSheet(
+                    "QPushButton#BtnRecentBonRowTrace { background:#E0F2FE; color:#0369A1; border:1.5px solid #38BDF8; "
+                    "border-radius:6px; padding:0 10px; font-size:11px; font-weight:800; }"
+                    "QPushButton#BtnRecentBonRowTrace:hover { background:#0284C7; color:#FFFFFF; }"
+                )
+                btn_view_tr.clicked.connect(lambda _=False, b=bon: self._open_entry_trace_dialog(b))
+                a_lay.addWidget(btn_view_tr)
+                self.table.setCellWidget(row_idx, 9, act_box)
+                continue
 
             tot = float(bon.get("Total_Amount_TTC") or 0.0)
             paid = float(
@@ -352,7 +444,11 @@ class _HubTableMixin:
 
             self.table.setCellWidget(row_idx, 9, act_box)
 
-        shown_tot = sum(float(b.get("Total_Amount_TTC") or 0.0) for b in self._filtered_bons)
+        shown_tot = sum(
+            float(b.get("Total_Amount_TTC") or 0.0)
+            for b in self._filtered_bons
+            if not b.get("is_entry_trace")
+        )
         self.lbl_footer.setText(
             tr(
                 "desks.caisse.recent_bons.footer",

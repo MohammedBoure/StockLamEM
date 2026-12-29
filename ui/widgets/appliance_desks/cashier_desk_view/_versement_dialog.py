@@ -2,12 +2,12 @@
 """VersementDialog for recording real client wallet deposits at Caisse."""
 
 from decimal import Decimal
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QCompleter, QDialog, QDoubleSpinBox, QFrame, QHBoxLayout,
-    QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QCompleter, QDialog, QDoubleSpinBox, QFrame, QHBoxLayout,
+    QLabel, QLineEdit, QMessageBox, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from i18n import get_translator, is_rtl, tr
@@ -32,8 +32,9 @@ class VersementDialog(QDialog):
             "real_deposit_balance": 0.0,
             "virtual_credit_balance": 0.0,
         }
-        self.resize(540, 530)
-        self.setMinimumSize(380, 380)
+        self.resize(560, 640)
+        self.setMinimumSize(460, 600)
+        self._unpaid_bons: List[Dict[str, Any]] = []
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
@@ -52,8 +53,8 @@ class VersementDialog(QDialog):
             }
         """)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 20, 22, 20)
-        layout.setSpacing(12)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(8)
 
         self.lbl_hdr_title = QLabel()
         self.lbl_hdr_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #007572;")
@@ -211,19 +212,38 @@ class VersementDialog(QDialog):
         )
         layout.addWidget(self.cmb_method)
 
-        self.lbl_method_hint = QLabel("")
-        self.lbl_method_hint.setStyleSheet("font-size: 11px; color: #0369A1; font-weight: 700;")
-        self.lbl_method_hint.setVisible(False)
-        layout.addWidget(self.lbl_method_hint)
+        # Single unified allocation choice: Keep in Portefeuille OR allocate to an unpaid Bon
+        alloc_card = QFrame()
+        alloc_card.setObjectName("VersementAllocCard")
+        alloc_card.setMinimumHeight(76)
+        alloc_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        alloc_card.setStyleSheet("""
+            QFrame#VersementAllocCard {
+                background-color: #F8FAFC;
+                border: 1.5px solid #CBD5E1;
+                border-radius: 7px;
+            }
+            QFrame#VersementAllocCard QLabel { border: none; background: transparent; }
+        """)
+        al_lay = QVBoxLayout(alloc_card)
+        al_lay.setContentsMargins(10, 8, 10, 10)
+        al_lay.setSpacing(6)
 
-        def _on_method_changed(_idx: int) -> None:
-            mc = str(self.cmb_method.currentData() or "CASH").upper()
-            if mc in ("CASH", "ESPECE", "ESPÈCE"):
-                self.lbl_method_hint.setVisible(False)
-            else:
-                self.lbl_method_hint.setText(tr("desks.caisse.versement_dialog.non_cash_hint"))
-                self.lbl_method_hint.setVisible(True)
-        self.cmb_method.currentIndexChanged.connect(_on_method_changed)
+        self.lbl_alloc_title = QLabel()
+        self.lbl_alloc_title.setStyleSheet("font-size: 12px; font-weight: 800; color: #0F172A;")
+        al_lay.addWidget(self.lbl_alloc_title)
+
+        self.cmb_alloc_bon = QComboBox()
+        self.cmb_alloc_bon.setObjectName("CmbVersementAllocBon")
+        self.cmb_alloc_bon.setFixedHeight(36)
+        self.cmb_alloc_bon.setStyleSheet(
+            "QComboBox#CmbVersementAllocBon { background:#FFFFFF; border:1.5px solid #94A3B8; border-radius:6px; "
+            "padding:0 10px; font-size:12px; font-weight:700; color:#0F172A; }"
+            "QComboBox#CmbVersementAllocBon:focus { border-color:#007572; }"
+        )
+        self.cmb_alloc_bon.currentIndexChanged.connect(self._recalc_projected)
+        al_lay.addWidget(self.cmb_alloc_bon)
+        layout.addWidget(alloc_card)
 
         # Notes / Reference
         self.lbl_notes_title = QLabel()
@@ -256,6 +276,12 @@ class VersementDialog(QDialog):
             padding: 4px 0;
         """)
         layout.addWidget(self.lbl_projected)
+
+        self.chk_print_receipt = QCheckBox()
+        self.chk_print_receipt.setChecked(True)
+        self.chk_print_receipt.setCursor(Qt.PointingHandCursor)
+        self.chk_print_receipt.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #334155;")
+        layout.addWidget(self.chk_print_receipt)
 
         layout.addStretch()
 
@@ -312,8 +338,12 @@ class VersementDialog(QDialog):
             self.btn_quick_add_client.setToolTip(tr("desks.caisse.versement_dialog.btn_quick_add_client_tip"))
         if hasattr(self, "lbl_meth"):
             self.lbl_meth.setText(tr("desks.caisse.versement_dialog.lbl_pay_method"))
-        if hasattr(self, "lbl_method_hint") and self.lbl_method_hint.isVisible():
-            self.lbl_method_hint.setText(tr("desks.caisse.versement_dialog.non_cash_hint"))
+        if hasattr(self, "lbl_alloc_title"):
+            self.lbl_alloc_title.setText(tr("desks.caisse.versement_dialog.lbl_alloc_title"))
+        if hasattr(self, "chk_print_receipt"):
+            self.chk_print_receipt.setText(tr("desks.caisse.versement_dialog.chk_print_receipt"))
+        if hasattr(self, "cmb_alloc_bon") and self.cmb_alloc_bon.count() > 0 and self.cmb_alloc_bon.itemData(0) is None:
+            self.cmb_alloc_bon.setItemText(0, tr("desks.caisse.versement_dialog.alloc_free_option"))
         self.lbl_no_client_warn.setText(tr("desks.caisse.versement_dialog.lbl_no_client_warn"))
         self.lbl_amt_title.setText(tr("desks.caisse.versement_dialog.lbl_amount"))
         self.spin_amount.setSuffix(tr("desks.caisse.versement_dialog.suffix_da"))
@@ -359,16 +389,25 @@ class VersementDialog(QDialog):
         self.btn_confirm.setEnabled(True)
 
         target_idx = 0
-        for idx, c in enumerate(clients):
+        added_idx = 0
+        for c in clients:
             cid = c.get("Client_ID") or c.get("id")
             if cid is None:
                 continue
-            name = c.get("Client_Name") or f"Client #{cid}"
+            name = str(c.get("Client_Name") or f"Client #{cid}")
+            _nlow = name.strip().lower()
+            if any(tok in _nlow for tok in ("comptoir", "passager", "عابر")):
+                continue
             phone = c.get("Phone") or c.get("Phone_Number") or ""
             disp = f"{name} (ID: {cid})" + (f" - {phone}" if phone else "")
             self.cbo_client.addItem(disp, int(cid))
             if self.default_client_id and int(cid) == int(self.default_client_id):
-                target_idx = idx
+                target_idx = added_idx
+            added_idx += 1
+
+        if added_idx == 0:
+            self.lbl_no_client_warn.setVisible(True)
+            self.btn_confirm.setEnabled(False)
 
         completer = QCompleter(self.cbo_client.model(), self.cbo_client)
         completer.setFilterMode(Qt.MatchContains)
@@ -431,11 +470,64 @@ class VersementDialog(QDialog):
                 virt=format_money(cur_virt),
             )
         )
+        self._load_unpaid_bons_for_client(int(cid))
         self._recalc_projected()
+
+    def _load_unpaid_bons_for_client(self, client_id: int) -> None:
+        self._unpaid_bons = []
+        if not hasattr(self, "cmb_alloc_bon"):
+            return
+        self.cmb_alloc_bon.blockSignals(True)
+        self.cmb_alloc_bon.clear()
+        self.cmb_alloc_bon.addItem(tr("desks.caisse.versement_dialog.alloc_free_option"), None)
+        try:
+            if (
+                self.data_manager
+                and hasattr(self.data_manager, "bonds")
+                and hasattr(self.data_manager.bonds, "get_caisse_recent_bons")
+            ):
+                all_b = self.data_manager.bonds.get_caisse_recent_bons(limit=200) or []
+                for b in all_b:
+                    if int(b.get("Client_ID") or 0) != int(client_id):
+                        continue
+                    rem = float(b.get("Amount_Remaining_Credit") or 0.0)
+                    st = str(b.get("Status") or "").upper()
+                    if st == "CANCELLED" or rem <= 0.01:
+                        continue
+                    self._unpaid_bons.append(b)
+                    b_num = str(b.get("Order_Number") or f"#{b.get('Order_ID')}")
+                    self.cmb_alloc_bon.addItem(
+                        tr(
+                            "desks.caisse.versement_dialog.alloc_bon_option",
+                            order_num=b_num,
+                            remaining=format_money(rem),
+                        ),
+                        int(b.get("Order_ID") or 0),
+                    )
+        except Exception as err:
+            logger.debug(f"Could not load client unpaid bons: {err}")
+        self.cmb_alloc_bon.blockSignals(False)
 
     def _recalc_projected(self) -> None:
         amt = float(self.spin_amount.value())
         cur_tot = float(self._wallet_info.get("current_balance") or 0.0)
+        sel_oid = self.cmb_alloc_bon.currentData() if hasattr(self, "cmb_alloc_bon") else None
+        if sel_oid:
+            bon = next((b for b in self._unpaid_bons if int(b.get("Order_ID") or 0) == int(sel_oid)), None)
+            if bon is not None:
+                rem = max(0.0, float(bon.get("Amount_Remaining_Credit") or 0.0))
+                b_num = str(bon.get("Order_Number") or f"#{sel_oid}")
+                pay_to_bon = min(amt, rem)
+                surplus = max(0.0, amt - rem)
+                self.lbl_projected.setText(
+                    tr(
+                        "desks.caisse.versement_dialog.lbl_projected_alloc",
+                        paid=format_money(pay_to_bon),
+                        order_num=b_num,
+                        surplus=format_money(surplus),
+                    )
+                )
+                return
         proj = cur_tot + amt
         self.lbl_projected.setText(
             tr("desks.caisse.versement_dialog.lbl_projected", amount=format_money(proj))
@@ -448,6 +540,15 @@ class VersementDialog(QDialog):
                 self,
                 tr("desks.caisse.versement_dialog.msg_client_req_title"),
                 tr("desks.caisse.versement_dialog.msg_client_req_body"),
+            )
+            return
+
+        _sel_txt = str(self.cbo_client.currentText() or "").strip().lower()
+        if any(tok in _sel_txt for tok in ("comptoir", "passager", "عابر")):
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.versement_dialog.blocked_comptoir_title"),
+                tr("desks.caisse.versement_dialog.blocked_comptoir_deposit_body"),
             )
             return
 
@@ -474,6 +575,22 @@ class VersementDialog(QDialog):
                     notes=notes,
                     payment_method=pay_method,
                 )
+                sel_oid = self.cmb_alloc_bon.currentData() if hasattr(self, "cmb_alloc_bon") else None
+                if sel_oid and hasattr(self.data_manager.bonds, "add_payment_to_bon"):
+                    bon = next((b for b in self._unpaid_bons if int(b.get("Order_ID") or 0) == int(sel_oid)), None)
+                    rem_dec = Decimal(str((bon or {}).get("Amount_Remaining_Credit") or amt)).quantize(Decimal("0.01"))
+                    alloc_amt = min(amt, rem_dec) if rem_dec > Decimal("0.00") else amt
+                    if alloc_amt > Decimal("0.00"):
+                        self.data_manager.bonds.add_payment_to_bon(
+                            order_id=int(sel_oid),
+                            amount=alloc_amt,
+                            payment_method=pay_method,
+                            notes=f"[Portefeuille] {notes}",
+                            user_id=uid,
+                            cash_session_id=_resolve_active_cash_session_id(self.data_manager, uid),
+                        )
+                        res["allocated_order_id"] = int(sel_oid)
+                        res["allocated_amount"] = float(alloc_amt)
                 try:
                     from database.money_audit_manager import log_money_event
                     log_money_event(
@@ -496,6 +613,31 @@ class VersementDialog(QDialog):
                     "deposit_amount": float(amt),
                     "new_wallet_balance": cur_tot + float(amt),
                 }
+
+            if hasattr(self, "chk_print_receipt") and self.chk_print_receipt.isChecked():
+                try:
+                    from ui.widgets.appliance_desks.versement_receipt_pdf import export_versement_receipt_pdf
+                    sel_oid = res.get("allocated_order_id")
+                    alloc_num = ""
+                    if sel_oid:
+                        bon = next((b for b in self._unpaid_bons if int(b.get("Order_ID") or 0) == int(sel_oid)), None)
+                        alloc_num = str((bon or {}).get("Order_Number") or f"#{sel_oid}")
+                    prev_bal = float(self._wallet_info.get("current_balance") or 0.0)
+                    new_bal = float(res.get("new_wallet_balance") or (prev_bal + float(amt)))
+                    export_versement_receipt_pdf(
+                        client_name=self.cbo_client.currentText(),
+                        client_id=int(cid),
+                        amount=float(amt),
+                        payment_method=pay_method,
+                        prev_balance=prev_bal,
+                        new_balance=new_bal,
+                        notes=notes,
+                        allocated_order_num=alloc_num,
+                        allocated_amount=float(res.get("allocated_amount") or 0.0),
+                        open_after=True,
+                    )
+                except Exception as pr_err:
+                    logger.warning(f"Versement receipt PDF failed: {pr_err}")
 
             self.result_data = res
             self.accept()
