@@ -300,6 +300,8 @@ class CommercialDocumentManager:
         dtype = str(doc_type or "PROFORMA").upper()
         if dtype not in DOC_TYPES:
             raise ValueError(f"Type de document invalide: {dtype}")
+        if dtype == "PROFORMA":
+            deduct_stock = False
         if not lines:
             raise ValueError("Le document doit contenir au moins une ligne.")
         d_obj = (
@@ -399,6 +401,8 @@ class CommercialDocumentManager:
         self.ensure_schema()
         if not lines:
             raise ValueError("Le document doit contenir au moins une ligne.")
+        if str(doc_type or "").upper() == "PROFORMA":
+            deduct_stock = False
         d_obj = (
             datetime.strptime(str(doc_date)[:10], "%Y-%m-%d").date()
             if doc_date

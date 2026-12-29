@@ -80,6 +80,7 @@ class DocumentEditorDialog(QDialog):
         self._build_ui()
         if existing_doc:
             self._populate_existing(existing_doc)
+        self._sync_type_rules()
         self._recalc_totals()
 
     def _load_lookups(self) -> None:
@@ -122,6 +123,7 @@ class DocumentEditorDialog(QDialog):
         idx = self.cbo_type.findData(self.initial_type)
         if idx >= 0:
             self.cbo_type.setCurrentIndex(idx)
+        self.cbo_type.currentIndexChanged.connect(self._sync_type_rules)
         top_row.addWidget(self.cbo_type)
 
         top_row.addWidget(QLabel("<b>Date / التاريخ :</b>"))
@@ -325,6 +327,16 @@ class DocumentEditorDialog(QDialog):
         btn_save_pdf.clicked.connect(lambda: self._save(print_after=True))
         btns.addWidget(btn_save_pdf)
         root.addLayout(btns)
+
+    def _sync_type_rules(self) -> None:
+        is_proforma = str(self.cbo_type.currentData() or "").upper() == "PROFORMA"
+        if is_proforma:
+            self.chk_stock.setChecked(False)
+            self.chk_stock.setEnabled(False)
+            self.chk_stock.setVisible(False)
+        else:
+            self.chk_stock.setEnabled(True)
+            self.chk_stock.setVisible(True)
 
     def _on_client_picked(self, index: int) -> None:
         data = self.cbo_client.itemData(index)
