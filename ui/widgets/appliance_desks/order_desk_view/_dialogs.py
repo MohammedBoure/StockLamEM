@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Modal dialogs for configuring order delivery details and delivery hour slots."""
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QDate, QTime, Qt
 from PySide6.QtWidgets import (
@@ -415,11 +415,19 @@ class OrderDeliveryDetailsDialog(QDialog):
 
 
 class DeliveryHourPickerDialog(QDialog):
-    """Modal dialog displaying clean hour buttons (07:00..21:00) for fast touch/click selection."""
+    """Modal dialog displaying day chips + calendar date + clean hour buttons (07:00..21:00)."""
 
-    def __init__(self, selected_hour: int = 10, parent: Optional[QWidget] = None):
+    def __init__(
+        self,
+        selected_hour: int = 10,
+        parent: Optional[QWidget] = None,
+        selected_date: Optional[QDate] = None,
+        show_date: bool = True,
+    ):
         super().__init__(parent)
         self.selected_hour = max(7, min(21, int(selected_hour)))
+        self.selected_date: QDate = selected_date if isinstance(selected_date, QDate) and selected_date.isValid() else QDate.currentDate()
+        self._show_date = bool(show_date)
         self.setObjectName("DeliveryHourPickerDialog")
         self.setModal(True)
         self.setWindowTitle(tr("desks.order.delivery_hour_dlg_title"))
@@ -429,6 +437,45 @@ class DeliveryHourPickerDialog(QDialog):
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
         root.setSpacing(10)
+
+        if self._show_date:
+            ar = is_rtl()
+            day_row = QHBoxLayout()
+            day_row.setSpacing(6)
+            self._day_btns: List[tuple[int, QPushButton]] = []
+            for offset, lbl in (
+                (0, "اليوم" if ar else "Aujourd'hui"),
+                (1, "غدوة" if ar else "Demain"),
+                (2, "بعد غد" if ar else "Après-demain"),
+            ):
+                dbtn = QPushButton(lbl)
+                dbtn.setCheckable(True)
+                dbtn.setCursor(Qt.PointingHandCursor)
+                dbtn.setFixedHeight(32)
+                dbtn.setStyleSheet(
+                    "QPushButton { background:#F8FAFC; color:#334155; border:1.5px solid #CBD5E1; "
+                    "border-radius:8px; padding:0 10px; font-size:12px; font-weight:700; }"
+                    "QPushButton:hover:!checked { background:#F0FDFA; border-color:#007572; color:#007572; }"
+                    "QPushButton:checked { background:#007572; color:#FFFFFF; border-color:#007572; }"
+                )
+                dbtn.clicked.connect(lambda _=False, off=offset: self._pick_day_offset(off))
+                self._day_btns.append((offset, dbtn))
+                day_row.addWidget(dbtn, 1)
+
+            self.date_edit = QDateEdit(self.selected_date)
+            self.date_edit.setCalendarPopup(True)
+            self.date_edit.setDisplayFormat("yyyy-MM-dd")
+            self.date_edit.setFixedHeight(32)
+            self.date_edit.setMinimumWidth(116)
+            self.date_edit.setStyleSheet(
+                "QDateEdit { background:#FFFFFF; color:#0F172A; border:1.5px solid #94A3B8; "
+                "border-radius:8px; padding:0 8px; font-size:12.5px; font-weight:700; }"
+                "QDateEdit:focus { border-color:#007572; }"
+            )
+            self.date_edit.dateChanged.connect(self._on_date_edit_changed)
+            day_row.addWidget(self.date_edit)
+            root.addLayout(day_row)
+            self._sync_day_buttons()
 
         grid = QGridLayout()
         grid.setSpacing(10)
@@ -456,6 +503,29 @@ class DeliveryHourPickerDialog(QDialog):
             grid.addWidget(btn, idx // 5, idx % 5)
         root.addLayout(grid)
 
+    def _pick_day_offset(self, offset: int) -> None:
+        d = QDate.currentDate().addDays(int(offset))
+        self.selected_date = d
+        if hasattr(self, "date_edit"):
+            self.date_edit.blockSignals(True)
+            self.date_edit.setDate(d)
+            self.date_edit.blockSignals(False)
+        self._sync_day_buttons()
+
+    def _on_date_edit_changed(self, d: QDate) -> None:
+        self.selected_date = d
+        self._sync_day_buttons()
+
+    def _sync_day_buttons(self) -> None:
+        today = QDate.currentDate()
+        for off, b in getattr(self, "_day_btns", []):
+            b.setChecked(self.selected_date == today.addDays(off))
+
+    def selected_datetime_str(self) -> str:
+        return f"{self.selected_date.toString('yyyy-MM-dd')} {int(self.selected_hour):02d}:00:00"
+
     def _pick_hour(self, hour: int) -> None:
         self.selected_hour = int(hour)
+        if hasattr(self, "date_edit"):
+            self.selected_date = self.date_edit.date()
         self.accept()

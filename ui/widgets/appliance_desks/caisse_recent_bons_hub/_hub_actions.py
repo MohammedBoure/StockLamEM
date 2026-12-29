@@ -429,18 +429,23 @@ class _HubActionsMixin:
                     )
                 btn_exit_now.setChecked(True)
 
+                chosen_date = [None]
+
                 def _select_exit_now() -> None:
                     chosen_hour[0] = None
+                    chosen_date[0] = None
                     btn_exit_sched.setText(tr("desks.caisse.recent_bons.quick_deliv_exit_sched"))
 
                 def _pick_exit_hour() -> None:
                     cur_h = chosen_hour[0] if chosen_hour[0] is not None else max(7, min(21, _dt.now().hour))
-                    h_dlg = DeliveryHourPickerDialog(selected_hour=cur_h, parent=dlg)
+                    h_dlg = DeliveryHourPickerDialog(selected_hour=cur_h, selected_date=chosen_date[0], parent=dlg)
                     h_dlg.setWindowTitle(tr("desks.caisse.recent_bons.quick_deliv_hour_title", order_no=ord_num))
                     if h_dlg.exec() == QDialog.Accepted:
                         chosen_hour[0] = int(h_dlg.selected_hour)
+                        chosen_date[0] = h_dlg.selected_date
+                        dt_disp = f"{chosen_date[0].toString('dd/MM')} {chosen_hour[0]:02d}:00"
                         btn_exit_sched.setText(
-                            tr("desks.caisse.recent_bons.quick_deliv_exit_sched_val", time=f"{chosen_hour[0]:02d}:00")
+                            tr("desks.caisse.recent_bons.quick_deliv_exit_sched_val", time=dt_disp)
                         )
                         btn_exit_sched.setChecked(True)
                     elif chosen_hour[0] is None:
@@ -501,9 +506,14 @@ class _HubActionsMixin:
             delivery_phone = txt_phone.text().strip()
             delivery_cost_payer = "MAGASIN" if btn_pay_magasin.isChecked() else "CLIENT"
             if chosen_hour[0] is not None:
-                scheduled_datetime = f"{_dt.now().strftime('%Y-%m-%d')} {chosen_hour[0]:02d}:00:00"
+                _d_str = (
+                    chosen_date[0].toString("yyyy-MM-dd")
+                    if chosen_date[0] is not None
+                    else _dt.now().strftime("%Y-%m-%d")
+                )
+                scheduled_datetime = f"{_d_str} {chosen_hour[0]:02d}:00:00"
         elif not is_urgent:
-            # For orders already WITH_DELIVERY, let user pick the scheduled exit hour (07:00 → 21:00)
+            # For orders already WITH_DELIVERY, let user pick both the DAY and scheduled exit hour (07:00 → 21:00)
             from datetime import datetime as _dt
             from PySide6.QtWidgets import QDialog
             from ui.widgets.appliance_desks.order_desk_view import DeliveryHourPickerDialog
@@ -512,7 +522,7 @@ class _HubActionsMixin:
             h_dlg = DeliveryHourPickerDialog(selected_hour=cur_h, parent=self)
             h_dlg.setWindowTitle(tr("desks.caisse.recent_bons.quick_deliv_hour_title", order_no=ord_num))
             if h_dlg.exec() == QDialog.Accepted:
-                scheduled_datetime = f"{_dt.now().strftime('%Y-%m-%d')} {int(h_dlg.selected_hour):02d}:00:00"
+                scheduled_datetime = h_dlg.selected_datetime_str()
             else:
                 return
 
