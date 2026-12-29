@@ -8,7 +8,6 @@ try:
     from ui.widgets.settings.auto_backup_tab import AutoBackupTab
     from ui.widgets.settings.settings_tab import SettingsTab
     from ui.navigation_permissions import has_navigation_permission, has_permission, NAVIGATION_PERMISSION_FALLBACKS
-    from ui.widgets.inventory.tabs_dispatch import DispatchTab
     from ui.widgets.procurement.procurement_tabs import PurchaseOrdersTab
     HAS_PYSIDE6 = True
 except ImportError:
@@ -102,18 +101,6 @@ class ThemeAndSettingsFixesTests(unittest.TestCase):
         user = {"Permissions": {"tab_auto_backup": True}}
         self.assertTrue(has_navigation_permission(user, "nav_settings"))
         self.assertTrue(has_permission(user, "tab_auto_backup"))
-
-    def test_dispatch_tab_barcode_no_dot_emoji(self):
-        mock_dm = MagicMock()
-        mock_dm.db = MagicMock()
-        mock_dm.db.get_db_connection = MagicMock()
-        mock_dm.locations = MagicMock()
-        mock_dm.locations.get_all_locations.return_value = []
-
-        tab = DispatchTab(mock_dm)
-        placeholder = tab.barcode_input.placeholderText()
-        self.assertNotIn("🔴", placeholder)
-        self.assertIn("Scannez", placeholder)
 
     def test_procurement_date_fields_not_cropped(self):
         mock_dm = MagicMock()

@@ -5,11 +5,9 @@ import uuid
 from decimal import Decimal
 from typing import Any
 
-import mysql.connector
 
 from ..pos_feature_manager import money
 from ..system_logger import log_methods
-
 
 @log_methods("SalesManager")
 class SalesWholesaleMixin:
@@ -196,23 +194,4 @@ class SalesWholesaleMixin:
         finally:
             if conn and conn.is_connected():
                 conn.close()
-
-
-    def update_invoice_status(self, invoice_id, status):
-        """
-        تحديث حالة الفاتورة (Draft, Validated, Paid, Cancelled).
-        """
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor()
-                query = "UPDATE Sales_Invoices SET Status = %s, Updated_At = NOW() WHERE Invoice_ID = %s"
-                cursor.execute(query, (status, invoice_id))
-                if cursor.rowcount > 0:
-                    logging.info(f"Invoice {invoice_id} status updated to {status}.")
-                    return True
-                return False
-        except mysql.connector.Error as e:
-            logging.error(f"Error updating invoice {invoice_id} status: {e}")
-            return False
-
 

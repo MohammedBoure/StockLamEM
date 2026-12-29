@@ -6,7 +6,6 @@ import os
 from datetime import datetime, date
 from decimal import Decimal
 
-
 try:
     sys.stdout.reconfigure(encoding='utf-8')
     sys.stderr.reconfigure(encoding='utf-8')
@@ -16,7 +15,6 @@ except (AttributeError, TypeError):
         sys.stderr = codecs.getwriter('utf-8')(sys.stderr.buffer, 'strict')
     except Exception as e:
         print(f"Warning: Could not force console to UTF-8. {e}")
-
 
 logger = logging.getLogger("MODERNLAM")
 
@@ -35,14 +33,10 @@ TABLE_IMPORT_ORDER = [
     'Supplier_Credit_Notes', 'Credit_Note_Details', 'Supplier_Payments', 'Print_Templates', 'SystemLogs' # <-- تمت الإضافة هنا
 ]
 
-ARCHIVE_VIEW_FLAG_FILE = 'archive_view.flag'
-
-
 def get_external_path(filename):
     if hasattr(sys, '_MEIPASS'):
         return os.path.join(os.path.dirname(sys.executable), filename)
     return os.path.join(os.path.abspath("."), filename)
-
 
 def _coerce_bool(value, default=False):
     if value is None:
@@ -59,13 +53,11 @@ def _coerce_bool(value, default=False):
         return False
     return default
 
-
 def get_env_bool(env_name, default=False):
     env_value = os.getenv(env_name)
     if env_value is not None:
         return _coerce_bool(env_value, default)
     return default
-
 
 class CustomJSONEncoder(json.JSONEncoder):
     def default(self, obj):

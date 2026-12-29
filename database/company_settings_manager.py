@@ -4,7 +4,6 @@ import socket
 import uuid
 from .base import Database
 
-
 def get_local_device_identity() -> dict:
     """Return stable local PC identity matching api/server.py format."""
     hostname = socket.gethostname() or "StockLam PC"
@@ -12,7 +11,6 @@ def get_local_device_identity() -> dict:
         "hostname": hostname,
         "device_id": f"{hostname}-{uuid.getnode():012x}",
     }
-
 
 class CompanySettingsManager:
     def __init__(self, db_instance: Database):
@@ -52,33 +50,6 @@ class CompanySettingsManager:
                 conn.commit()
         except Exception as e:
             logging.error(f"Error ensuring PDF schema: {e}")
-
-    def sync_to_local(self):
-        """
-        Synchronise les paramètres de la base de données vers le fichier local pdf_settings.json
-        et enregistre l'image du banner localement pour la rétrocompatibilité avec d'autres systèmes.
-        """
-        import os
-        try:
-            cwd = os.getcwd()
-            json_path = os.path.join(cwd, "pdf_settings.json")
-            image_path = os.path.join(cwd, "banner_downloaded.png")
-
-            settings = self.get_settings()
-            image_bytes = self.get_banner_image()
-
-            if image_bytes:
-                with open(image_path, "wb") as f:
-                    f.write(image_bytes)
-                settings["banner_path"] = image_path
-
-            if settings:
-                with open(json_path, "w", encoding="utf-8") as f:
-                    json.dump(settings, f, ensure_ascii=False, indent=4)
-
-            logging.info("🔄 pdf_settings.json synchronisé avec succès depuis la BD.")
-        except Exception as e:
-            logging.error(f"Erreur lors de la synchronisation locale des paramètres PDF: {e}")
 
     def get_settings(self):
         """Returns the settings as a dictionary."""
@@ -139,19 +110,6 @@ class CompanySettingsManager:
         except Exception as e:
             logging.error(f"Error updating company settings: {e}")
             return False
-
-    def get_banner_image(self):
-        """Returns the banner image as bytes."""
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
-                cursor.execute("SELECT Banner_Image FROM Company_Settings WHERE Settings_ID = 1;")
-                result = cursor.fetchone()
-                if result and result.get('Banner_Image'):
-                    return result['Banner_Image']
-        except Exception as e:
-            logging.error(f"Error fetching banner image: {e}")
-        return None
 
     def get_stamps(self, include_image=True):
         """Return the independent PNG stamp library and each stamp's layout."""
@@ -234,51 +192,6 @@ class CompanySettingsManager:
         except Exception as e:
             logging.error(f"Error adding company stamp: {e}")
             return None
-
-    def update_stamp(
-        self,
-        stamp_id,
-        stamp_name,
-        position_x_cm,
-        position_y_cm,
-        width_cm,
-        height_cm,
-    ):
-        """Persist the selected stamp's name and independent layout."""
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor()
-                cursor.execute(
-                    """
-                    UPDATE Company_Stamps
-                    SET Stamp_Name = %s,
-                        Position_X_CM = %s,
-                        Position_Y_CM = %s,
-                        Width_CM = %s,
-                        Height_CM = %s
-                    WHERE Stamp_ID = %s
-                    """,
-                    (
-                        str(stamp_name).strip()[:150],
-                        float(position_x_cm),
-                        float(position_y_cm),
-                        float(width_cm),
-                        float(height_cm),
-                        int(stamp_id),
-                    ),
-                )
-                updated = cursor.rowcount > 0
-                if not updated:
-                    cursor.execute(
-                        "SELECT Stamp_ID FROM Company_Stamps WHERE Stamp_ID = %s",
-                        (int(stamp_id),),
-                    )
-                    updated = cursor.fetchone() is not None
-                conn.commit()
-                return updated
-        except Exception as e:
-            logging.error(f"Error updating company stamp: {e}")
-            return False
 
     def set_active_stamp(self, stamp_id):
         """Make one stamp active for PDFs, or disable stamping with None."""

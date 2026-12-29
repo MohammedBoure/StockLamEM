@@ -16,7 +16,6 @@ from ui.navigation_permissions import (
     NAVIGATION_PERMISSION_FALLBACKS,
     has_navigation_permission,
 )
-from ui.widgets.paiement_livraison import PaiementLivraisonTab
 from ui.widgets.users.user_management_tab import SYSTEM_PERMISSIONS
 from ui.widgets.versement import VersementTab
 
@@ -80,32 +79,19 @@ class TestNavbarVersementAndPaiementLivraison(unittest.TestCase):
                 win = MainWindow(data_manager=self.mock_dm, current_user=self.admin_user)
 
                 btn_17 = win.nav_group.button(17)
-                btn_18 = win.nav_group.button(18)
 
                 self.assertIsNotNone(btn_17)
                 self.assertEqual(btn_17.text(), "Versement")
                 self.assertFalse(btn_17.icon().isNull())
                 self.assertIn("Versement", btn_17.toolTip())
 
-                self.assertIsNotNone(btn_18)
-                self.assertEqual(btn_18.text(), "Paiement Livraison")
-                self.assertFalse(btn_18.icon().isNull())
-                self.assertIn("Livraison", btn_18.toolTip())
-
                 win.switch_page(17)
                 self.assertIsInstance(win.content_area.currentWidget(), VersementTab)
 
-                win.switch_page(18)
-                self.assertIsInstance(
-                    win.content_area.currentWidget(), PaiementLivraisonTab
-                )
-
                 win.toggle_sidebar_compact()
                 self.assertEqual(btn_17.text(), "")
-                self.assertEqual(btn_18.text(), "")
                 win.toggle_sidebar_compact()
                 self.assertEqual(btn_17.text(), "Versement")
-                self.assertEqual(btn_18.text(), "Paiement Livraison")
 
                 win.deleteLater()
                 app.processEvents()

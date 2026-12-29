@@ -140,24 +140,3 @@ class SystemLogManager:
                 return [row[0] for row in cursor.fetchall()]
         except mysql.connector.Error:
             return []
-
-    def get_available_actions(self, module_name: Optional[str] = None) -> List[str]:
-        """
-        Fetches distinct actions, optionally filtered by module. Useful for a dependent ComboBox.
-        """
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor()
-                query = "SELECT DISTINCT action FROM SystemLogs WHERE action IS NOT NULL"
-                params = []
-                
-                if module_name:
-                    query += " AND module = %s"
-                    params.append(module_name)
-                    
-                query += " ORDER BY action"
-                
-                cursor.execute(query, tuple(params))
-                return [row[0] for row in cursor.fetchall()]
-        except mysql.connector.Error:
-            return []

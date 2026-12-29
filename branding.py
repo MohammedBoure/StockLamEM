@@ -231,7 +231,3 @@ def _existing_brand_asset(asset_key):
 
 def get_logo_path():
     return _existing_brand_asset("logo") or get_resource_path(os.path.join("ui", "logo.png"))
-
-
-def get_banner_path():
-    return _existing_brand_asset("banner") or get_logo_path()

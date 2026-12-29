@@ -4,12 +4,11 @@ import zipfile
 import logging
 import pandas as pd
 import numpy as np
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from sqlalchemy import text, inspect as sa_inspect
 import sqlalchemy
 
 from .config import TABLE_IMPORT_ORDER
-
 
 class BackupManagerMixin:
     """Mixin that provides CSV/Excel backup and restore methods to the Database class."""
@@ -131,78 +130,6 @@ class BackupManagerMixin:
     # -------------------------------------------------------------------------
     # CSV BACKUP
     # -------------------------------------------------------------------------
-
-    def backup_database_csv(self, output_zip_path):
-        """تصدير كامل لقاعدة البيانات مع معالجة دقيقة للمسارات والاتصالات."""
-        temp_dir = os.path.abspath('temp_backup_csv')
-        conn_sqlalchemy = None
-
-        try:
-            if os.path.exists(temp_dir):
-                shutil.rmtree(temp_dir)
-            os.makedirs(temp_dir, exist_ok=True)
-
-            try:
-                conn_sqlalchemy = self.engine.connect()
-            except Exception as e:
-                logging.error(f"❌ SQLAlchemy Connection Failed: {e}")
-                return False, f"فشل الاتصال بمحرك SQLAlchemy: {e}"
-
-            inspector = sqlalchemy.inspect(self.engine)
-            all_db_tables = inspector.get_table_names()
-
-            if not all_db_tables:
-                return False, "قاعدة البيانات فارغة، لا توجد جداول لتصديرها."
-
-            tables_to_export = [tbl for tbl in TABLE_IMPORT_ORDER if tbl in all_db_tables]
-            for tbl in all_db_tables:
-                if tbl not in tables_to_export:
-                    tables_to_export.append(tbl)
-
-            exported_count = 0
-
-            for table_name in tables_to_export:
-                csv_path = os.path.join(temp_dir, f"{table_name}.csv")
-                try:
-                    df = pd.read_sql_query(
-                        text(f"SELECT * FROM `{table_name}`"), conn_sqlalchemy
-                    )
-
-                    if df.empty:
-                        df.to_csv(csv_path, index=False, encoding='utf-8', na_rep='<NULL>')
-                        logging.info(f"⚪ Table {table_name} is empty, exported header only.")
-                    else:
-                        for col in df.select_dtypes(
-                            include=['datetime64[ns]', 'datetime']
-                        ).columns:
-                            df[col] = df[col].dt.strftime('%Y-%m-%d %H:%M:%S').replace('NaT', None)
-
-                        df.to_csv(csv_path, index=False, encoding='utf-8', na_rep='<NULL>')
-                        exported_count += 1
-                        logging.info(f"✅ Exported table: {table_name} ({len(df)} rows)")
-
-                except Exception as e:
-                    logging.warning(f"⚠️ Could not backup table {table_name}: {e}")
-
-            if exported_count >= 0:
-                with zipfile.ZipFile(output_zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                    for root, _, files in os.walk(temp_dir):
-                        for file in files:
-                            zipf.write(os.path.join(root, file), file)
-
-                return True, f"تم إنشاء النسخة الاحتياطية بنجاح: {os.path.basename(output_zip_path)}"
-            else:
-                return False, "فشل تصدير أي بيانات."
-
-        except Exception as e:
-            logging.error(f"❌ Backup failed: {e}")
-            return False, f"خطأ غير متوقع أثناء النسخ الاحتياطي: {str(e)}"
-
-        finally:
-            if conn_sqlalchemy:
-                conn_sqlalchemy.close()
-            if os.path.exists(temp_dir):
-                shutil.rmtree(temp_dir)
 
     # -------------------------------------------------------------------------
     # CSV RESTORE
@@ -513,84 +440,9 @@ class BackupManagerMixin:
     # ARCHIVE (Export & Purge old logs)
     # -------------------------------------------------------------------------
 
-    def export_and_purge_tables(self, output_zip_path, days_to_keep=365):
-        tables_to_archive = ['Stock_Movement_Log', 'Reception_Log']
-        cutoff_date = date.today() - timedelta(days=days_to_keep)
-        temp_dir = 'temp_archive_logs'
-
-        try:
-            if os.path.exists(temp_dir):
-                shutil.rmtree(temp_dir)
-            os.makedirs(temp_dir)
-
-            has_data = False
-            with self.engine.connect() as conn:
-                for table in tables_to_archive:
-                    col_date = 'Transaction_Date' if table == 'Stock_Movement_Log' else 'Reception_Date'
-                    query = text(f"SELECT * FROM {table} WHERE {col_date} < :cutoff")
-                    df = pd.read_sql(query, conn, params={"cutoff": cutoff_date})
-
-                    if not df.empty:
-                        has_data = True
-                        csv_path = os.path.join(temp_dir, f"{table}.csv")
-                        df.to_csv(csv_path, index=False, encoding='utf-8')
-
-            if has_data:
-                with self.get_db_connection() as del_conn:
-                    del_cursor = del_conn.cursor()
-                    for table in tables_to_archive:
-                        col_date = 'Transaction_Date' if table == 'Stock_Movement_Log' else 'Reception_Date'
-                        del_query = f"DELETE FROM {table} WHERE {col_date} < %s"
-                        del_cursor.execute(del_query, (cutoff_date,))
-                    del_conn.commit()
-
-                with zipfile.ZipFile(output_zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                    for root, _, files in os.walk(temp_dir):
-                        for file in files:
-                            zipf.write(os.path.join(root, file), file)
-
-                return True, f"تمت أرشفة وحذف السجلات القديمة بنجاح في:\n{output_zip_path}"
-            else:
-                return False, "لا توجد سجلات قديمة تتجاوز المدة المحددة للأرشفة."
-
-        except Exception as e:
-            logging.error(f"Archive Log Error: {e}")
-            return False, str(e)
-        finally:
-            if os.path.exists(temp_dir):
-                shutil.rmtree(temp_dir)
-
     # -------------------------------------------------------------------------
     # RESTORE SINGLE TABLE
     # -------------------------------------------------------------------------
-
-    def restore_table_from_file(self, table_name, file_path):
-        try:
-            if file_path.endswith('.csv'):
-                df = pd.read_csv(file_path)
-            else:
-                df = pd.read_excel(file_path)
-
-            df.columns = df.columns.astype(str)
-            df = df.loc[:, ~df.columns.str.contains('^Unnamed', na=False)]
-            valid_cols = [c for c in df.columns if c.lower() != 'nan' and c.strip() != '']
-            df = df[valid_cols]
-            df = df.where(pd.notnull(df), None)
-
-            with self.engine.begin() as conn:
-                df.to_sql(
-                    name=table_name,
-                    con=conn,
-                    if_exists='append',
-                    index=False
-                )
-
-            logging.info(f"✅ Successfully restored {len(df)} rows to {table_name}")
-            return True
-
-        except Exception as e:
-            logging.error(f"❌ Restore Failed for {table_name}: {e}")
-            return False
 
     # -------------------------------------------------------------------------
     # MULTI-PATH BACKUP (AUTO & MANUAL)
@@ -714,15 +566,3 @@ class BackupManagerMixin:
     # -------------------------------------------------------------------------
     # ALIASES (backward compatibility)
     # -------------------------------------------------------------------------
-
-    def export_all_tables_to_csv_zip(self, output_zip_path='backup_csv.zip'):
-        return self.backup_database_csv(output_zip_path)
-
-    def restore_from_archive_zip_destructive(self, input_zip_path, tables_to_restore=None):
-        return self.restore_database_csv(input_zip_path)
-
-    def get_available_archives(self):
-        return []
-
-    def truncate_all_tables(self):
-        return False, "Not Implemented"

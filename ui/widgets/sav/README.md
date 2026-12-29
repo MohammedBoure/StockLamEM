@@ -5,5 +5,5 @@ Dedicated UI module for the **SAV** navigation bar workspace (`Page 15`, `nav_sa
 ## Files and Purpose
 
 - **`__init__.py`**: Package initializer exporting `SAVWorkspaceTab`, `SAVKanbanWidget`, `SAVReceptionDialog`, and `IrreparableDefectModal`.
-- **`sav_workspace_view.py`**: Clean flat SAV & Repairs workspace (`SAVWorkspaceTab`) with underline stage tabs (`Toutes`, `Réception`, `Atelier`, `Prêts Restitution`, `Clôturés`, `Irréparables`) displaying inline counts directly in the tab bar (redundant KPI bar hidden), non-clipping table headers, RBAC enforcement, minimal `SAVReceptionResolutionDialog`, and bilingual `A4`/`A5` PDF export (`export_sav_bon_to_pdf`).
-- **`sav_kanban_view.py`**: 4-stage SAV repair workflow dialogs and Kanban view (`SAVKanbanWidget`, minimalist distraction-free `SAVReceptionDialog` with scoped QSS, underline lookup tabs for Bon Rouge & client search, auto-sync product selection into the flat 2-column intake form, plus `IrreparableDefectModal` issuing virtual wallet credit with zero physical cash till impact).
+- **`sav_workspace_view/`**: Modular SAV & Repairs workspace package (`_dialogs.py`, `_actions.py`, `_workspace.py`) exposing `SAVWorkspaceTab`, `SAVReceptionResolutionDialog`, `ActionCellWidget`, and `TABLE_STYLE`.
+- **`sav_kanban_view/`**: Modular 4-stage SAV workflow dialogs and Kanban board package (`_modals.py`, `_reception_dialog.py`, `_kanban.py`) exposing `SAVKanbanWidget`, `SAVReceptionDialog`, `IrreparableDefectModal`, and `INPUT_STYLE`.

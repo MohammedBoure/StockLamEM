@@ -1,0 +1,245 @@
+# -*- coding: utf-8 -*-
+"""Retranslation, edit unlock, header badges, and bon type conversion mixin."""
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QHeaderView, QMessageBox
+
+from i18n import is_rtl, tr
+from ui.formatting import format_money_ltr
+from ._constants import _UNIFIED_BON_TYPES, _UNIFIED_BON_TYPE_STYLE
+
+
+class _UnifiedBonHeaderI18nMixin:
+    """Handles retranslate_ui, _enable_editing_mode, _refresh_header_badges, and _on_bon_type_changed."""
+
+    def retranslate_ui(self) -> None:
+        _target_dir = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        if self.layoutDirection() != _target_dir:
+            self.setLayoutDirection(_target_dir)
+        self.setWindowTitle(tr("desks.caisse.unified.card_window_title", order_num=self._ord_num))
+        self.tabs.setTabText(0, tr("desks.caisse.unified.tab_products"))
+        self.tabs.setTabText(1, tr("desks.caisse.unified.tab_money"))
+        self.tabs.setTabText(2, tr("desks.caisse.unified.tab_history"))
+
+        self.lbl_client_sel.setText(tr("desks.caisse.unified.lbl_client"))
+        self.chk_delivery.setText(tr("desks.caisse.unified.chk_delivery"))
+        self.txt_deliv_addr.setPlaceholderText(tr("desks.caisse.unified.ph_deliv_addr"))
+        self.txt_deliv_phone.setPlaceholderText(tr("desks.caisse.unified.ph_deliv_phone"))
+        self.txt_deliv_notes.setPlaceholderText(tr("desks.caisse.unified.ph_deliv_notes"))
+        self.txt_cat_search.setPlaceholderText(tr("versement.products_dialog.catalog_search_placeholder"))
+
+        self.cat_table.setHorizontalHeaderLabels([
+            tr("versement.products_dialog.cat_col_product"),
+            tr("versement.products_dialog.cat_col_ref"),
+            tr("versement.products_dialog.cat_col_stock"),
+            "",
+        ])
+        line_hdrs = [
+            tr("versement.products_dialog.lines_col_product"),
+            tr("versement.products_dialog.lines_col_qty"),
+            tr("desks.caisse.unified.col_dispatched"),
+            tr("versement.products_dialog.lines_col_unit_price"),
+            tr("versement.products_dialog.lines_col_total_ttc"),
+        ]
+        if not self.read_only:
+            line_hdrs.append(tr("versement.products_dialog.lines_col_remove"))
+        self.lines_table.setHorizontalHeaderLabels(line_hdrs)
+
+        self.btn_save_products.setText(tr("desks.caisse.unified.btn_save_changes"))
+        self.btn_add_cash.setText(tr("desks.caisse.unified.btn_add_cash"))
+        self.btn_refund_or_avoir.setText(
+            "↩️ استرجاع / Avoir (Admin)" if is_rtl() else "↩️ Rembourser / Avoir (Admin)"
+        )
+
+        self.money_table.setHorizontalHeaderLabels([
+            tr("versement.manage_dialog.col_date"),
+            tr("versement.manage_dialog.col_source"),
+            tr("versement.manage_dialog.col_mode"),
+            tr("versement.manage_dialog.col_amount"),
+            tr("versement.manage_dialog.col_notes"),
+        ])
+        self.lbl_hist_sub.setText(tr("desks.caisse.unified.hist_subtitle"))
+        self.btn_hist_refresh.setText(tr("common.refresh"))
+        self.hist_table.setHorizontalHeaderLabels([
+            tr("desks.caisse.unified.hcol_date"),
+            tr("desks.revision.hcol_code"),
+            tr("desks.caisse.unified.hcol_user"),
+            tr("desks.caisse.unified.hcol_event"),
+            tr("desks.caisse.unified.hcol_old"),
+            tr("desks.caisse.unified.hcol_new"),
+            tr("desks.caisse.unified.hcol_summary"),
+            tr("desks.revision.hcol_details"),
+        ])
+        self.btn_print.setText(tr("desks.caisse.recent_bons.btn_row_print"))
+        self.btn_pdf.setText(tr("desks.caisse.recent_bons.btn_save_pdf"))
+        if hasattr(self, "btn_unlock_edit"):
+            self.btn_unlock_edit.setText(tr("desks.caisse.unified.btn_unlock_edit"))
+        self.btn_delete_bon.setText(tr("desks.caisse.recent_bons.act_cancel_refund"))
+        self.btn_close.setText(tr("common.close"))
+
+        self._refresh_header_badges()
+        self._update_edit_totals()
+        self._render_money_tab()
+        self._render_history_tab()
+
+    def _enable_editing_mode(self) -> None:
+        """Unlocks the unified card from read-only consultation into edit/return mode."""
+        if not self.read_only:
+            return
+        self.read_only = False
+        if hasattr(self, "btn_unlock_edit"):
+            self.btn_unlock_edit.setVisible(False)
+        if hasattr(self, "btn_delete_bon"):
+            self.btn_delete_bon.setVisible(True)
+        if hasattr(self, "btn_save_products"):
+            self.btn_save_products.setVisible(True)
+        if hasattr(self, "left_cat_panel"):
+            self.left_cat_panel.setVisible(True)
+        if hasattr(self, "_money_act_wrap"):
+            self._money_act_wrap.setVisible(True)
+        if hasattr(self, "cmb_client"):
+            self.cmb_client.setEnabled(True)
+        if hasattr(self, "chk_delivery"):
+            self.chk_delivery.setEnabled(True)
+        for txt in (getattr(self, "txt_deliv_addr", None), getattr(self, "txt_deliv_phone", None), getattr(self, "txt_deliv_notes", None)):
+            if txt is not None:
+                txt.setReadOnly(False)
+        if hasattr(self, "lines_table"):
+            self.lines_table.setColumnCount(6)
+            lh = self.lines_table.horizontalHeader()
+            lh.setSectionResizeMode(5, QHeaderView.Fixed)
+            self.lines_table.setColumnWidth(5, 44)
+        self._load_catalog_and_clients()
+        self._filter_catalog()
+        self._rebuild_lines_table()
+        self.retranslate_ui()
+
+    def _refresh_header_badges(self) -> None:
+        if hasattr(self, "btn_unlock_edit"):
+            st_up_chk = str(self._order_full.get("Status") or "").upper()
+            self.btn_unlock_edit.setVisible(self.read_only and self._bonds_mgr is not None and st_up_chk != "CANCELLED")
+        self.lbl_bon_title.setText(f"Bon {self._ord_num}")
+        cname = str(self._order_full.get("Client_Name") or self.bon_data.get("Client_Name") or "Client Comptoir")
+        cphone = str(self._order_full.get("Client_Phone") or self.bon_data.get("Client_Phone") or "").strip()
+        self.lbl_client_hdr.setText(f"{cname} ({cphone})" if cphone else cname)
+
+        tot = float(self._order_full.get("Total_Amount_TTC") or self.bon_data.get("Total_Amount_TTC") or 0.0)
+        rem = max(0.0, round(tot - self._total_paid, 2))
+        surplus = max(0.0, round(self._total_paid - tot, 2))
+        btype_cur = str(self._order_full.get("Bond_Type") or self.bon_data.get("Bond_Type") or "BON_C").upper()
+        dmode_cur = str(self._order_full.get("Delivery_Mode") or self.bon_data.get("Delivery_Mode") or "WITHOUT_DELIVERY").upper()
+        st_up_raw = str(self._order_full.get("Status") or "").upper()
+        is_with_deliv = (dmode_cur == "WITH_DELIVERY") or (btype_cur == "BON_LIVRAISON")
+
+        # Derive displayed bond mode strictly from REAL money paid + REAL delivery/sortie state
+        if st_up_raw in ("CANCELLED", "VOIDED", "REFUNDED"):
+            combo_key = btype_cur
+        elif tot > 0.0 and rem <= 0.01:
+            combo_key = "BON_C__WITH_DELIVERY" if is_with_deliv else "BON_C"
+        elif btype_cur == "BON_CREDIT":
+            combo_key = "BON_CREDIT"
+        elif btype_cur == "BON_VERSEMENT":
+            combo_key = "BON_VERSEMENT"
+        elif is_with_deliv:
+            combo_key = "BON_LIVRAISON"
+        else:
+            combo_key = btype_cur
+
+        if hasattr(self, "cmb_bon_type"):
+            self.cmb_bon_type.blockSignals(True)
+            for idx_t, (b_code, b_short) in enumerate(_UNIFIED_BON_TYPES):
+                if b_code == "BON_C__WITH_DELIVERY":
+                    label_t = "PC+L — Paiement Complet + Livraison"
+                else:
+                    label_t = f"{b_short} — {tr(f'desks.caisse.bond_types.{b_code}', default=b_short)}"
+                self.cmb_bon_type.setItemText(idx_t, label_t)
+            cur_idx = self.cmb_bon_type.findData(combo_key)
+            if cur_idx >= 0:
+                self.cmb_bon_type.setCurrentIndex(cur_idx)
+            # Never allow arbitrary manual switching; type follows real payment & sortie/delivery state
+            self.cmb_bon_type.setEnabled(False)
+            bg_h, fg_h, bc_h = _UNIFIED_BON_TYPE_STYLE.get(combo_key, ("#F1F5F9", "#334155", "#CBD5E1"))
+            self.cmb_bon_type.setStyleSheet(
+                f"QComboBox#CmbUnifiedBonType {{ background-color:{bg_h}; color:{fg_h}; border:1.5px solid {bc_h}; "
+                f"border-radius:8px; padding:2px 10px; font-size:11.5px; font-weight:800; }}"
+                f"QComboBox#CmbUnifiedBonType:disabled {{ background-color:{bg_h}; color:{fg_h}; border:1.5px solid {bc_h}; }}"
+            )
+            self.cmb_bon_type.setToolTip(
+                "نوع البون يُحسب تلقائياً حسب المبلغ المدفوع وحالة الخروج/التوصيل (لا يُغيَّر يدوياً)."
+                if is_rtl()
+                else "Type de bon calculé automatiquement selon le paiement réel et l’état de sortie/livraison."
+            )
+            self.cmb_bon_type.blockSignals(False)
+        if surplus > 0.01:
+            p_txt = tr("desks.caisse.unified.badge_surplus", amount=format_money_ltr(surplus))
+            p_css = "background:#DCFCE7; color:#15803D; border:1px solid #86EFAC; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        elif rem <= 0.01 and tot > 0.0:
+            p_txt = tr("desks.caisse.unified.badge_paid")
+            p_css = "background:#DCFCE7; color:#15803D; border:1px solid #86EFAC; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        elif self._total_paid > 0.01:
+            p_txt = tr("desks.caisse.unified.badge_partial", rem=format_money_ltr(rem))
+            p_css = "background:#FEF3C7; color:#B45309; border:1px solid #FDE68A; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        else:
+            p_txt = tr("desks.caisse.unified.badge_unpaid")
+            p_css = "background:#FEE2E2; color:#B91C1C; border:1px solid #FCA5A5; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        self.lbl_pay_badge.setText(p_txt)
+        self.lbl_pay_badge.setStyleSheet(p_css)
+
+        q_ord = sum(int(ln.get("quantity") or 0) for ln in self._bon_lines)
+        q_disp = sum(int(ln.get("dispatched") or 0) for ln in self._bon_lines)
+        st_up = str(self._order_full.get("Status") or "").upper()
+        if st_up == "CANCELLED":
+            s_txt = tr("desks.caisse.unified.stock_cancelled")
+            s_css = "background:#F1F5F9; color:#64748B; border:1px solid #CBD5E1; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        elif q_ord > 0 and q_disp >= q_ord:
+            s_txt = tr("desks.caisse.unified.stock_dispatched")
+            s_css = "background:#CCFBF1; color:#0F766E; border:1px solid #99F6E4; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        elif q_disp > 0 or st_up == "PARTIALLY_DISPATCHED":
+            s_txt = tr("desks.caisse.unified.stock_partial", disp=q_disp, tot=q_ord)
+            s_css = "background:#FEF3C7; color:#B45309; border:1px solid #FDE68A; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        else:
+            s_txt = tr("desks.caisse.unified.stock_pending")
+            s_css = "background:#E0F2FE; color:#0369A1; border:1px solid #BAE6FD; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+        self.lbl_stock_badge.setText(s_txt)
+        self.lbl_stock_badge.setStyleSheet(s_css)
+
+        if hasattr(self, "lbl_rev_code_badge"):
+            cur_rev = str(self._order_full.get("Current_Revision_Code") or "").strip()
+            if cur_rev:
+                self.lbl_rev_code_badge.setText(tr("desks.revision.badge_valid", code=cur_rev))
+                self.lbl_rev_code_badge.setStyleSheet(
+                    "background:#FFFBEB; color:#B45309; border:1.5px solid #FDE68A; "
+                    "padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
+                )
+                self.lbl_rev_code_badge.setVisible(True)
+            else:
+                self.lbl_rev_code_badge.setVisible(False)
+
+    def _on_bon_type_changed(self, _idx: int) -> None:
+        if self.read_only or not self._bonds_mgr or not hasattr(self._bonds_mgr, "convert_caisse_bon_type"):
+            return
+        new_key = str(self.cmb_bon_type.currentData() or "").upper()
+        old_type = str(self._order_full.get("Bond_Type") or self.bon_data.get("Bond_Type") or "BON_C").upper()
+        old_deliv = str(self._order_full.get("Delivery_Mode") or self.bon_data.get("Delivery_Mode") or "WITHOUT_DELIVERY").upper()
+        old_key = "BON_C__WITH_DELIVERY" if (old_type == "BON_C" and old_deliv == "WITH_DELIVERY") else old_type
+        if not new_key or new_key == old_key:
+            return
+        target_bt = "BON_C" if new_key == "BON_C__WITH_DELIVERY" else new_key
+        target_dm = (
+            "WITH_DELIVERY" if new_key in ("BON_C__WITH_DELIVERY", "BON_LIVRAISON")
+            else ("WITHOUT_DELIVERY" if new_key == "BON_C" else None)
+        )
+        uid = int(self.current_user.get("User_ID") or 1)
+        try:
+            self._bonds_mgr.convert_caisse_bon_type(
+                order_id=self.order_id,
+                target_bond_type=target_bt,
+                cashier_user_id=uid,
+                delivery_mode=target_dm,
+                reason=f"Conversion via Modification Bon ({old_key} -> {new_key})",
+            )
+            self.has_changes = True
+            self._reload_bon_state()
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
+            self._refresh_header_badges()

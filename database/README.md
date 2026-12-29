@@ -5,44 +5,36 @@ Ce dossier regroupe tous les gestionnaires d'accès aux données (Managers), les
 ## Fichiers et Rôles
 
 - **`__init__.py`** : Point d'entrée du package database exposant les gestionnaires et les classes de base.
-- **`active_container_manager.py`** : Gestion du cycle de vie des flacons/conteneurs ouverts (FEFO, suivi de la quantité restante, déclassement en déchet).
 - **`auto_backup_worker.py`** : Worker asynchrone pour la sauvegarde automatisée de la base de données.
 - **`cash_session_manager.py`** : Gestion des sessions de caisse POS et clôtures.
-- **`client_credit_note_manager.py`** : Gestion des avoirs et retours clients.
-- **`client_manager.py`** : Gestion du répertoire des clients :
+- **`client_manager/`** : Package de gestion du répertoire des clients (`_crud`, `_balances`, `_debts`, `_ledger`, `_activity`) :
   - Génération en temps constant $O(1)$ d'un numéro client unique d'apparence aléatoire d'au moins 4 chiffres (`Client_Code`, `generate_unique_client_code`) via une bijection mathématique par paliers décimaux sans coût de calcul ni balayage proportionnel au nombre de clients.
   - Support de la catégorie tarifaire (`Price_Tier` : Prix 1 à 4) et du plafond de crédit (`Credit_Limit`).
   - Calcul dynamique et instantané du solde débiteur client (`get_client_balance`, `get_all_clients_with_balances`) avec ségrégation comptable stricte : exclusion des devis (`DEV-`) et commandes brouillons (`BC-` / `Status='Draft'`) qui n'engendrent aucune dette légale.
   - Génération du grand livre client chronologique pour relevé de compte (`get_client_ledger`) avec calcul du solde antérieur, débits, crédits et solde progressif en ignorant l'impact financier des pièces pro-forma / devis.
   - Audit d'intégrité comptable (`audit_client_debt_balance`) réconciliant le solde actuel avec la somme des factures, règlements et avoirs.
   - Indicateurs clés (KPIs) des créances clients (`get_debts_analytics`), extraction des factures impayées avec vieillissement (`get_client_unpaid_invoices`) et synthèse des débiteurs (`get_debtor_clients_summary`) basés sur le calcul dynamique des montants réglés (`POS_Sale_Payments` + `Client_Payments`).
-- **`client_payment_manager.py`** : Gestion des encaissements et règlements clients :
-  - Lettrage de facture unitaire (`add_payment`) avec validation d'existence du client prévenant les erreurs de contrainte de clé étrangère (FK 1452), calcul dynamique du cumul réglé et mise à jour automatique du statut en `Paid` à solde complet.
-  - Règlements globaux et acomptes (`add_global_payment`) avec ventilation automatique FIFO sur les factures les plus anciennes et enregistrement de surplus en acompte libre.
 - **`company_settings_manager.py`** : Configuration générale de l'entreprise, devise, seuils, cachets et paramètres globaux.
-- **`external_transfer_manager/`** : Gestion des bons de livraison (BL) et bons de retour (BR), unifié directement avec le répertoire central des Clients (`Clients`) avec repli transparent vers `External_Partners`, incluant la récupération des prix d'acquisition TTC, remises et TVA des lots retournables.
-- **`inventory_batch_manager.py`** : Gestion des lots en inventaire :
+- **`inventory_batch_manager/`** : Package de gestion des lots en inventaire (`_barcode`, `_queries_pricing`, `_reception`, `_stock_ops`) :
   - Traçabilité et lignage des lots (`Parent_Batch_ID`, `Batch_Type` : Standard Bulk vs Extracted Retail).
   - Validation et enregistrement direct des lots (`add_direct_batch`) avec vérification stricte de l'intégralité des données (Produit, Emplacement, Fournisseur, N° de Lot valide, Quantité > 0, Prix d'achat HT > 0), persistance de `Ref_Code` (`_ensure_ref_code_column`), mise à jour et synchronisation de la couleur / finition (`Color_Finish`) sur `Products_Master` et référencement automatique dans `Product_Colors`.
   - Modification complète des lots directs (`update_direct_batch`) incluant la mise à jour de la couleur/finition (`Color_Finish`) et de `Ref_Code`.
   - Requête d'inventaire détaillée (`get_all_batches_with_details`) intégrant l'attribut `Color_Finish` ainsi que `Ref_Code`, `Primary_Ref` et `All_Refs`.
   - Extraction atomique de lots de détail (`extract_retail_batch`) avec déduction du lot parent et écriture de log `BULK_EXTRACTION`.
   - Déconditionnement (`unpack_and_transfer_batch`), génération de codes-barres internes par Bon de Réception (`get_barcode_prefix_for_br`, `get_next_reception_barcode`, `_generate_next_br_barcode` au format `BR<BR_ID>-<NNN>`), génération EAN-13 unique et vérification de collision code-barres.
-- **`inventory_count_manager.py`** : Gestion des sessions de comptage d'inventaire physique, réconciliation d'écarts, détection des conflits de snapshot (`get_session_conflicts`), résolutions d'arbitrage paramétrables (`force_counted`, `apply_delta`, `skip` via `conflict_resolutions`), suppression de sessions et recherche multi-code-barres (`FIND_IN_SET`).
+- **`inventory_count_manager/`** : Package de gestion des sessions de comptage d'inventaire physique (`_base`, `_sessions`, `_counting`), réconciliation d'écarts et résolution de conflits.
 - **`location_manager.py`** : Gestion des emplacements de stockage avec contrôles de visibilité (`Visibility` : Public / Privé), éligibilité à la vente POS (`Allow_POS_Sales`), récupération filtrée pour les caisses (`get_pos_locations`), et résolution/création de l'emplacement actif par défaut (`resolve_default_location_id`).
 - **`manufacturer_manager.py`** : Gestion des fabricants et marques d'équipements / réactifs.
 - **`packaging_unit_manager.py`** : Gestion des unités de conditionnement et facteurs de conversion.
-- **`po_details_manager.py`** : Gestion des lignes de commandes d'achat et suivi de réception détaillée.
-- **`pos_feature_manager.py`** : Gestion des fonctionnalités avancées de point de vente (promotions, fidélité, retours sans facture).
+- **`pos_feature_manager/`** : Package de schéma POS et utilitaires partagés de paiement/arrondi (`PAYMENT_METHODS`, `money`).
 - **`pos_terminal_manager.py`** : Gestion des terminaux de point de vente.
 - **`label_text_utils.py`** : Utilitaires de rendu de texte arabe et latin pour les étiquettes codes-barres Pillow (résolution prioritaire de la police `assets/fonts/Cairo.ttf`, support natif `libraqm` avec repli de mise en forme contextuelle + BiDi RTL intégré).
 - **`printer_manager.py`** : Configuration des imprimantes d'étiquettes et paramètres d'impression code-barres.
-- **`product_document_manager.py`** : Gestion des pièces jointes et fiches techniques (FDS / Notice) associées aux produits.
-- **`product_family_manager.py`** : Gestion des familles et sous-familles de produits de laboratoire.
-- **`product_manager.py`** : Gestion du catalogue maître des produits (`Products_Master`), seuils d'alerte, unités, référence unique directe par produit (`Manuf_Cat_No` / `set_product_ref`), et liaison bidirectionnelle de produits compagnons à prix 0 (`Product_Linked_Companions`, `get_zero_price_companion_candidates`, `set_linked_companions`, `get_linked_bundle_for_product`).
+- **`product_family_manager.py`** : Gestion des familles et sous-familles de produits.
+- **`product_manager/`** : Package de gestion du catalogue maître des produits (`_helpers`, `_crud`, `_split_pairs`, `_companions`) : références uniques (`Manuf_Cat_No`), paires fractionnées et produits compagnons liés (`get_linked_bundle_for_product`).
 - **`purchase_order_manager.py`** : Gestion des bons de commande d'achat (`Purchase_Orders`) et cycle de validation.
-- **`reception_log_manager.py`** : Journalisation et validation des réceptions de commandes (`Reception_Log`, `Inventory_Batches`) avec allocation atomique et unifiée des codes-barres internes au format `BR<BR_ID>-<NNN>` sous verrou `GET_LOCK` et vérification globale d'unicité (`_allocate_reception_barcode`, `_generate_next_reception_barcode`), calcul des coûts TTC, remises par ligne et remise globale sur le bon (`Bon_Discount_Value`, `Bon_Discount_Type`, `update_bon_discount`), persistance et synchronisation du prix de vente de base (`Selling_Price_HT` vers `Products_Master.Default_Selling_Price_HT`), persistance de `Ref_Code` (`_ensure_ref_code_column`), persistance et synchronisation de la couleur/finition du produit (`Color_Finish`) sur `Products_Master` et référencement automatique dans `Product_Colors` lors de l'ajout, modification ou réception complète de lignes de réception.
-- **`sales_manager.py`** : Gestion des ventes, facturation et cycle commercial :
+- **`reception_log_manager/`** : Package de journalisation et validation des réceptions (`_helpers`, `_headers`, `_lines`, `_queries`).
+- **`sales_manager/`** : Package de gestion des ventes, facturation et cycle commercial (`_schema_helpers`, `_wholesale`, `_queries`) :
   - Support de la Vente en Gros B2B (`create_wholesale_document`) avec statuts Draft (Devis, BC) et déduction atomique (BL, Facture).
   - Génération de numérotation séquentielle par type de document (`DEV`, `BC`, `BL`, `FAC`).
   - Suivi des échéances (`Due_Date`) et calcul du vieillissement des créances (`Days_Overdue`).
@@ -58,7 +50,7 @@ Ce dossier regroupe tous les gestionnaires d'accès aux données (Managers), les
 - **`user_manager.py`** : Gestion des utilisateurs, authentification, rôles et permissions d'accès.
 - **`waste_reason_manager.py`** : Référentiel des motifs de rebut et de perte (périmé, altéré, bris, etc.).
 - **`serial_tracking_manager.py`** : Gestion des lots d'arrivage d'appareils électroménagers (`Inventory_Batches`), attributs produits (`Brand_Mark`, `Category_Name`, `Color_Finish`, `Requires_Serial_Tracking`), numéros de série uniques (`Product_Serials` / `N° de Série`), historique immuable (`Product_Serial_History`), calcul du stock théorique disponible sans réservation physique (`get_catalog_with_theoretical_stock` avec support multilingue FR/EN/AR des jokers `"Tous"` / `"الكل"`, filtre `product_id`, et extraction du coût d'achat effectif `Purchase_Price_TTC`), résolution universelle de tout code-barres (`find_product_by_any_barcode` scannant `Products_Master`, `Inventory_Batches` et `Product_Serials`), corrélation directe et précise avec le stock physique réel (`get_product_stock_summary`), et journalisation de traçabilité des réceptions de lots dans `Stock_Movement_Log`.
-- **`bond_lifecycle_manager.py`** : Orchestration du cycle complet des Bons à travers les bureaux (Vente, Caisse, Magasin/Sortie) :
+- **`bond_lifecycle_manager/`** : Package d'orchestration du cycle complet des Bons (`_common`, `_order_desk`, `_history`, `_wallet`, `_caisse/`, `_dispatch/`, `_queries_payments/`) :
   - Standardisation de la numérotation et préfixes de codes-barres par chiffre indicateur de type : `1-PC` pour `Paiement Complet (PC)` (chiffre 1), `2-CR` pour `Paiement à Crédit (CR)` (chiffre 2), `3-PL` pour `Paiement à la Livraison (PL)` (chiffre 3), et `4-VER` pour `Versement (VER)` (chiffre 4).
   - Gestion des encaissements et validations financières : `Bon Comptant` (vente directe avec paiement immédiat), `Bon Crédit` (vente à terme avec autorisation Superviseur Admin), `Bon de Livraison` (avance en caisse et solde à la livraison COD), `Versement` (dépôt réel espèces en caisse avec vérification d'existence du client évitant l'erreur FK 1452), et sélection ciblée du portefeuille client lors du débit (`wallet_source`: `AUTO`, `REAL` pour `Real_Deposit_Balance`, `VIRTUAL` pour `Virtual_Credit_Balance` dans `_debit_client_wallet_locked`, `validate_bon_c_cash`, `validate_bon_versement`, `authorize_bon_credit`, et `validate_bon_livraison_advance`).
   - Consultation détaillée des articles achetés (`get_order_lines`, `get_order_by_id`, et intégration des lignes de produits `lines` dans `get_caisse_order_queue`) permettant d'inspecter les désignations, marques, couleurs, quantités et prix TTC de chaque bon.

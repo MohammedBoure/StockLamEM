@@ -5,15 +5,14 @@ import os
 import sys
 import unittest
 from decimal import Decimal
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["PYTEST_CURRENT_TEST"] = "1"
 
-from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QPushButton
 
 from database.bond_lifecycle_manager import BondLifecycleManager
-from ui.widgets.paiement_livraison import PaiementLivraisonTab
 from ui.widgets.versement import BonPaymentAddDialog, BonPaymentsManageDialog
 
 app = QApplication.instance() or QApplication(sys.argv)
@@ -118,73 +117,6 @@ class _FakeConn:
 class TestPaiementLivraisonTab(unittest.TestCase):
     def tearDown(self):
         app.processEvents()
-
-    def test_paiement_livraison_tab_mirrors_versement_for_bon_livraison(self):
-        sample_bons = [
-            {
-                "Order_ID": 201,
-                "Order_Number": "3-BLV-20261116-00201",
-                "Client_ID": 15,
-                "Client_Name": "EURL Maison",
-                "Client_Phone": "0555001122",
-                "Delivery_Address": "Alger Centre",
-                "Bond_Type": "BON_LIVRAISON",
-                "Total_Amount_TTC": 120000.0,
-                "Total_Paid": 20000.0,
-                "Remaining_Amount": 100000.0,
-                "Payments_Count": 1,
-                "Payment_State": "PARTIAL",
-                "Order_Date": "2026-11-16 09:00:00",
-                "Invoice_ID": 601,
-                "Invoice_No": "BL-LIV-20261116-201",
-            },
-            {
-                "Order_ID": 202,
-                "Order_Number": "3-BLV-20261116-00202",
-                "Client_ID": 16,
-                "Client_Name": "Mme Salima",
-                "Client_Phone": "0770334455",
-                "Delivery_Address": "Blida",
-                "Bond_Type": "BON_LIVRAISON",
-                "Total_Amount_TTC": 80000.0,
-                "Total_Paid": 80000.0,
-                "Remaining_Amount": 0.0,
-                "Payments_Count": 2,
-                "Payment_State": "PAID",
-                "Order_Date": "2026-11-15 16:20:00",
-                "Invoice_ID": 602,
-                "Invoice_No": "BL-LIV-20261116-202",
-            },
-        ]
-
-        dm = MagicMock()
-        dm.bonds = MagicMock()
-        dm.bonds.get_bons_with_payments.return_value = sample_bons
-
-        tab = PaiementLivraisonTab(data_manager=dm, current_user={"User_ID": 4})
-        app.processEvents()
-
-        dm.bonds.get_bons_with_payments.assert_called_with(bond_type="BON_LIVRAISON")
-        self.assertEqual(tab.lbl_title.text(), "Gestion des Paiements Livraison")
-        self.assertEqual(tab.bons_table.rowCount(), 2)
-        self.assertEqual(tab.lbl_kpi_count.text(), "2")
-
-        # Every row has '+ Paiement' and 'Modifier' buttons
-        for r in range(2):
-            cell = tab.bons_table.cellWidget(r, 9)
-            add_btn = cell.findChild(QPushButton, "btn_row_add")
-            edit_btn = cell.findChild(QPushButton, "btn_row_edit")
-            self.assertEqual(add_btn.text(), "+ Paiement")
-            self.assertEqual(edit_btn.text(), "Modifier")
-            self.assertEqual(add_btn.isEnabled(), r == 0)
-
-        # Search by delivery address works
-        tab.txt_search.setText("Alger Centre")
-        app.processEvents()
-        self.assertEqual(tab.bons_table.rowCount(), 1)
-        self.assertEqual(tab.bons_table.item(0, 0).text(), "3-BLV-20261116-00201")
-
-        tab.deleteLater()
 
     def test_add_and_manage_dialogs_work_for_bon_livraison(self):
         dm = MagicMock()

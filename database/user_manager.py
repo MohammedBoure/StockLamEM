@@ -101,11 +101,6 @@ class UserManager:
         },
     }
 
-    @classmethod
-    def get_role_preset_permissions(cls, role_key: str) -> Dict[str, bool]:
-        """إرجاع الصلاحيات المسبقة لدور مكتب معين (Order_Desk, Cashier_Desk, Dispatch_Desk, SAV_Desk, Admin)."""
-        return dict(cls.ROLE_PERMISSION_PRESETS.get(role_key, {}))
-
     def __init__(self, db_instance):
         self.db = db_instance
 
@@ -223,26 +218,4 @@ class UserManager:
                 return users
         except mysql.connector.Error as e:
             logging.error(f"Error fetching users: {e}")
-            return []
-
-    def get_user_events(self, user_id, limit=100):
-        """
-        جلب سجل الأحداث (العمليات) التي قام بها مستخدم معين.
-        تربط بين سجل الحركات وجدول المنتجات.
-        """
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
-                query = """
-                    SELECT sml.*, pm.Product_Name 
-                    FROM Stock_Movement_Log sml
-                    JOIN Products_Master pm ON sml.Product_ID = pm.Product_ID
-                    WHERE sml.User_ID = %s
-                    ORDER BY sml.Transaction_Date DESC
-                    LIMIT %s
-                """
-                cursor.execute(query, (user_id, limit))
-                return cursor.fetchall()
-        except mysql.connector.Error as e:
-            logging.error(f"Error fetching events for user {user_id}: {e}")
             return []

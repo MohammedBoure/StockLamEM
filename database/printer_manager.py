@@ -83,15 +83,6 @@ class PrinterManager:
         except Exception as e:
             logging.error(f"PrinterManager settings load failed: {e}")
 
-    def get_available_printers(self):
-        """ Retourne la liste des imprimantes installées sur le système """
-        try:
-            printers = win32print.EnumPrinters(2)
-            return [p[2] for p in printers] if printers else []
-        except Exception as e:
-            logging.error(f"Erreur lors de la récupération des imprimantes : {e}")
-            return []
-
     # ----------------------------------------------------------------
     # 1. CONCEPTION DE L'ÉTIQUETTE
     # ----------------------------------------------------------------
@@ -729,49 +720,3 @@ class PrinterManager:
                 logging.error(f"Error drawing receipt barcode: {e}")
 
         return img.crop((0, 0, w_px, current_y + margin)).convert("1")
-
-    def print_receipt(self, invoice_data):
-        self.reload_settings()
-        printer_name = self.config.get('selected_receipt_printer') or self.config.get('selected_printer')
-        if not printer_name:
-            return False, "Aucune imprimante sélectionnée."
-
-        try:
-            img = self._create_receipt_image(invoice_data)
-            
-            # Simple ESC/POS conversion for raster image
-            width, height = img.size
-            width_bytes = (width + 7) // 8
-            
-            # ESC/POS raster print command
-            header = b'\x1d\x76\x30\x00' + width_bytes.to_bytes(2, 'little') + height.to_bytes(2, 'little')
-            
-            data = bytearray()
-            pixels = img.load()
-            for y in range(height):
-                for x in range(0, width, 8):
-                    byte = 0
-                    for bit in range(8):
-                        if x + bit < width and pixels[x + bit, y] == 0:  # Black pixel = 1
-                            byte |= (1 << (7 - bit))
-                    data.append(byte)
-            
-            footer = b'\n\n\n\n\x1d\x56\x41\x00' # Cut paper
-            
-            raw_data = header + data + footer
-
-            hprinter = win32print.OpenPrinter(printer_name)
-            try:
-                job_info = ("Facture Thermique", None, "RAW")
-                win32print.StartDocPrinter(hprinter, 1, job_info)
-                win32print.StartPagePrinter(hprinter)
-                win32print.WritePrinter(hprinter, raw_data)
-                win32print.EndPagePrinter(hprinter)
-                win32print.EndDocPrinter(hprinter)
-            finally:
-                win32print.ClosePrinter(hprinter)
-            
-            return True, "Facture imprimée avec succès."
-        except Exception as e:
-            logging.error(f"Receipt print error: {e}")
-            return False, f"Erreur d'impression : {e}"

@@ -10,10 +10,8 @@ from ui.widgets.appliance_desks.appliance_workflow_tab import ApplianceWorkflowT
 from ui.widgets.appliance_desks.cashier_desk_view import BonRetourDialog, CashierDeskWidget
 from ui.widgets.appliance_desks.dispatch_desk_view import DispatchDeskWidget
 from ui.widgets.appliance_desks.serial_batch_view import SerialBatchRegistryWidget
-from ui.widgets.dashboard.ai_analytics_tab import AiAnalyticsTab
 from ui.widgets.dashboard.dashboard_view import DashboardTab
 from ui.widgets.dashboard.kpi_cards import KPICard, KPICardsSection
-from ui.widgets.dashboard.statistics_tabs import WasteAnalysisTab
 from ui.widgets.users.user_management_tab import SYSTEM_PERMISSIONS
 
 
@@ -105,10 +103,6 @@ def test_dashboard_waste_ai_and_permissions_emoji_free_and_scoped(qapp):
     assert dash.tabs.documentMode() is True
     assert "border-bottom: 2px solid #007572" in dash.tabs.styleSheet()
 
-    waste = WasteAnalysisTab()
-    assert waste.kpi_total_loss.objectName() == "WasteMiniKpi"
-    assert "QFrame#WasteMiniKpi" in waste.kpi_total_loss.styleSheet()
-
     kpi_card = KPICard("VALEUR STOCK", "1 000 DA", "", "#27ae60")
     assert kpi_card.objectName() == "DashboardKpiCard"
     assert "QFrame#DashboardKpiCard" in kpi_card.styleSheet()
@@ -116,13 +110,6 @@ def test_dashboard_waste_ai_and_permissions_emoji_free_and_scoped(qapp):
     kpi_sec = KPICardsSection()
     kpi_sec.update_data({"total_stock_value": 10, "total_consumption_value": 5, "total_out_units": 2, "total_waste_units": 0, "total_waste_value": 0})
     assert kpi_sec.layout.count() == 4
-
-    ai = AiAnalyticsTab()
-    assert ai.tabs.documentMode() is True
-    assert "linear-gradient" not in ai.styleSheet()
-    for i in range(ai.tabs.count()):
-        for ch in ("🔮", "⚠️", "🚨"):
-            assert ch not in ai.tabs.tabText(i)
 
     for grp in SYSTEM_PERMISSIONS.values():
         for ch in ("📊", "📚", "👥", "🛒", "⚠️", "📦", "📜", "🔧", "🏢"):

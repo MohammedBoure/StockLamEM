@@ -1,0 +1,473 @@
+# -*- coding: utf-8 -*-
+
+"""UI construction, KPIs, and table rendering mixin for FaciliteDeskWidget."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+from ui.formatting import format_money
+from ui.theme_tokens import (
+    BRAND_TEAL_ALT,
+    BRAND_TEAL_TINT,
+    CLEAN_TABLE_QSS,
+    FILTER_CHIP_QSS,
+    INPUT_QSS,
+    PRIMARY_CTA_QSS,
+    SLATE_OUTLINE_QSS,
+)
+
+class _FaciliteDeskUiMixin:
+    """UI layout, KPIs, filtering, dossier table, and installment schedule rendering."""
+
+    def _init_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(6, 4, 6, 4)
+        root.setSpacing(10)
+
+        # KPI Strip
+        kpi_row = QHBoxLayout()
+        kpi_row.setSpacing(10)
+        self.kpi_remaining = self._make_kpi("إجمالي المبالغ المتبقية", "0 DA", BRAND_TEAL_ALT, BRAND_TEAL_TINT, "#99F6E4")
+        self.kpi_overdue = self._make_kpi("الأقساط المتأخرة (الخطر)", "0 DA", "#DC2626", "#FEF2F2", "#FCA5A5")
+        self.kpi_active = self._make_kpi("الملفات النشطة", "0", "#1D4ED8", "#EFF6FF", "#BFDBFE")
+        self.kpi_paid = self._make_kpi("الملفات المخلّصة", "0", "#059669", "#ECFDF5", "#6EE7B7")
+        for c in (self.kpi_remaining, self.kpi_overdue, self.kpi_active, self.kpi_paid):
+            kpi_row.addWidget(c, 1)
+        root.addLayout(kpi_row)
+
+        # Toolbar
+        tb = QHBoxLayout()
+        tb.setSpacing(8)
+        self.txt_search = QLineEdit()
+        self.txt_search.setFixedHeight(34)
+        self.txt_search.setClearButtonEnabled(True)
+        self.txt_search.setStyleSheet(INPUT_QSS)
+        self.txt_search.setPlaceholderText("ابحث بالاسم، رقم الملف، الهاتف، أو رقم CCP...")
+        self.txt_search.textChanged.connect(self._render_dossiers)
+        tb.addWidget(self.txt_search, 1)
+
+        self._fgroup = QButtonGroup(self)
+        self._fgroup.setExclusive(True)
+        for code, lbl in (
+            ("ALL", "الكل"),
+            ("OVERDUE", "⚠ متأخر"),
+            ("ACTIVE", "نشط"),
+            ("PAID_OFF", "✓ مخلّص"),
+        ):
+            b = QPushButton(lbl)
+            b.setCheckable(True)
+            b.setChecked(code == "ALL")
+            b.setFixedHeight(34)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setStyleSheet(FILTER_CHIP_QSS)
+            b.clicked.connect(lambda _=False, c=code: self._set_filter(c))
+            self._fgroup.addButton(b)
+            tb.addWidget(b)
+
+        btn_reconcile = QPushButton("📥 مطابقة كشف CCP")
+        btn_reconcile.setFixedHeight(34)
+        btn_reconcile.setCursor(Qt.PointingHandCursor)
+        btn_reconcile.setToolTip("استيراد ملف النتائج الراجع من بريد الجزائر (CSV) ومطابقة الأقساط المدفوعة والمرفوضة تلقائياً")
+        btn_reconcile.setStyleSheet(SLATE_OUTLINE_QSS)
+        btn_reconcile.clicked.connect(self._import_ccp_reconciliation_csv)
+        tb.addWidget(btn_reconcile)
+
+        btn_csv = QPushButton("📤 دفعة اقتطاع CCP")
+        btn_csv.setFixedHeight(34)
+        btn_csv.setCursor(Qt.PointingHandCursor)
+        btn_csv.setToolTip("تصدير ملف CSV لجميع الأقساط المستحقة لهذا الشهر لإرساله لبريد الجزائر (Business Cashless)")
+        btn_csv.setStyleSheet(SLATE_OUTLINE_QSS)
+        btn_csv.clicked.connect(self._export_ccp_batch_csv)
+        tb.addWidget(btn_csv)
+
+        btn_new = QPushButton("➕ ملف تقسيط جديد")
+        btn_new.setFixedHeight(34)
+        btn_new.setCursor(Qt.PointingHandCursor)
+        btn_new.setStyleSheet(PRIMARY_CTA_QSS)
+        btn_new.clicked.connect(self._open_new_dossier_dialog)
+        tb.addWidget(btn_new)
+        root.addLayout(tb)
+
+        # Split view: Dossiers (top) + Selected Échéancier (bottom)
+        splitter = QSplitter(Qt.Vertical)
+
+        self.tbl_dossiers = QTableWidget(0, 9)
+        self.tbl_dossiers.setHorizontalHeaderLabels([
+            "رقم الملف",
+            "الزبون والهاتف",
+            "حساب CCP",
+            "المنتج",
+            "الإجمالي",
+            "الباقي",
+            "المتأخر",
+            "القسط القادم",
+            "الحالة",
+        ])
+        self.tbl_dossiers.setStyleSheet(CLEAN_TABLE_QSS)
+        self.tbl_dossiers.verticalHeader().setVisible(False)
+        self.tbl_dossiers.verticalHeader().setDefaultSectionSize(42)
+        self.tbl_dossiers.horizontalHeader().setFixedHeight(36)
+        self.tbl_dossiers.setAlternatingRowColors(True)
+        self.tbl_dossiers.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tbl_dossiers.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.tbl_dossiers.setSelectionMode(QAbstractItemView.SingleSelection)
+        hd = self.tbl_dossiers.horizontalHeader()
+        hd.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        hd.setSectionResizeMode(1, QHeaderView.Stretch)
+        hd.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        hd.setSectionResizeMode(3, QHeaderView.Stretch)
+        for col in (4, 5, 6, 7, 8):
+            hd.setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        self.tbl_dossiers.itemSelectionChanged.connect(self._on_dossier_selected)
+        splitter.addWidget(self.tbl_dossiers)
+
+        # Bottom detail frame: Échéancier
+        det = QFrame()
+        det.setStyleSheet(
+            "QFrame { background:#FFFFFF; border:1px solid #D8E1EC; border-radius:10px; }"
+            "QLabel { border:none; background:transparent; }"
+        )
+        dl = QVBoxLayout(det)
+        dl.setContentsMargins(12, 8, 12, 8)
+        dl.setSpacing(6)
+
+        dh = QHBoxLayout()
+        self.lbl_det_title = QLabel("اختر ملف تقسيط لعرض جدول الأقساط (Échéancier)")
+        self.lbl_det_title.setStyleSheet(f"font-size:13.5px; font-weight:800; color:{BRAND_TEAL_ALT};")
+        dh.addWidget(self.lbl_det_title, 1)
+
+        self.btn_wa_remind = QPushButton("💬 تذكير WhatsApp")
+        self.btn_wa_remind.setFixedHeight(32)
+        self.btn_wa_remind.setEnabled(False)
+        self.btn_wa_remind.setCursor(Qt.PointingHandCursor)
+        self.btn_wa_remind.setStyleSheet(
+            "QPushButton { background:#DCFCE7; color:#166534; border:1px solid #86EFAC; "
+            "border-radius:7px; padding:0 12px; font-weight:800; font-size:11.5px; }"
+            "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#E2E8F0; }"
+        )
+        self.btn_wa_remind.clicked.connect(self._send_whatsapp_reminder)
+        dh.addWidget(self.btn_wa_remind)
+
+        self.btn_auth_pdf = QPushButton("📄 ترخيص اقتطاع CCP")
+        self.btn_auth_pdf.setFixedHeight(32)
+        self.btn_auth_pdf.setEnabled(False)
+        self.btn_auth_pdf.setCursor(Qt.PointingHandCursor)
+        self.btn_auth_pdf.setToolTip("طباعة وثيقة الترخيص بالاقتطاع الشهري من CCP مع رقم RIP")
+        self.btn_auth_pdf.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_auth_pdf.clicked.connect(self._export_autorisation_pdf)
+        dh.addWidget(self.btn_auth_pdf)
+
+        self.btn_swap_serial = QPushButton("🔄 تبديل الجهاز")
+        self.btn_swap_serial.setFixedHeight(32)
+        self.btn_swap_serial.setEnabled(False)
+        self.btn_swap_serial.setCursor(Qt.PointingHandCursor)
+        self.btn_swap_serial.setToolTip("استبدال جهاز معيب تحت الضمان وتغيير الرقم التسلسلي (N° Série) مع استمرار عقد التقسيط")
+        self.btn_swap_serial.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_swap_serial.clicked.connect(self._open_swap_serial_dialog)
+        dh.addWidget(self.btn_swap_serial)
+
+        self.btn_cancel_dossier = QPushButton("🚫 إلغاء وإيقاف CCP")
+        self.btn_cancel_dossier.setFixedHeight(32)
+        self.btn_cancel_dossier.setEnabled(False)
+        self.btn_cancel_dossier.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel_dossier.setToolTip("إلغاء الملف بعد إرجاع المنتج وإيقاف الاقتطاعات المستقبلية مع طباعة وثيقة الإلغاء PDF")
+        self.btn_cancel_dossier.setStyleSheet(
+            "QPushButton { background:#F1F5F9; color:#475569; border:1px solid #CBD5E1; "
+            "border-radius:7px; padding:0 10px; font-weight:800; font-size:11.5px; }"
+            "QPushButton:disabled { background:#F8FAFC; color:#CBD5E1; border-color:#E2E8F0; }"
+        )
+        self.btn_cancel_dossier.clicked.connect(self._open_cancel_dossier_dialog)
+        dh.addWidget(self.btn_cancel_dossier)
+
+        self.btn_early_settle = QPushButton("✅ تسوية مسبقة")
+        self.btn_early_settle.setFixedHeight(32)
+        self.btn_early_settle.setEnabled(False)
+        self.btn_early_settle.setCursor(Qt.PointingHandCursor)
+        self.btn_early_settle.setToolTip("تسديد كامل الأقساط المتبقية دفعة واحدة وإغلاق الملف كـ مخلّص (مع خصم اختياري)")
+        self.btn_early_settle.setStyleSheet(
+            "QPushButton { background:#ECFDF5; color:#065F46; border:1px solid #6EE7B7; "
+            "border-radius:7px; padding:0 10px; font-weight:800; font-size:11.5px; }"
+            "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#E2E8F0; }"
+        )
+        self.btn_early_settle.clicked.connect(self._open_early_settlement_dialog)
+        dh.addWidget(self.btn_early_settle)
+
+        self.btn_notice_pdf = QPushButton("⚠️ إعذار متأخر PDF")
+        self.btn_notice_pdf.setFixedHeight(32)
+        self.btn_notice_pdf.setEnabled(False)
+        self.btn_notice_pdf.setCursor(Qt.PointingHandCursor)
+        self.btn_notice_pdf.setToolTip("طباعة إعذار رسمي بالتسديد للأقساط المتأخرة (Mise en demeure)")
+        self.btn_notice_pdf.setStyleSheet(
+            "QPushButton { background:#FEF2F2; color:#991B1B; border:1px solid #FCA5A5; "
+            "border-radius:7px; padding:0 10px; font-weight:800; font-size:11.5px; }"
+            "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#E2E8F0; }"
+        )
+        self.btn_notice_pdf.clicked.connect(self._export_mise_en_demeure_pdf)
+        dh.addWidget(self.btn_notice_pdf)
+
+        self.btn_pdf = QPushButton("🖨️ عقد وجدول الأقساط PDF")
+        self.btn_pdf.setFixedHeight(32)
+        self.btn_pdf.setEnabled(False)
+        self.btn_pdf.setCursor(Qt.PointingHandCursor)
+        self.btn_pdf.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_pdf.clicked.connect(self._export_contract_pdf)
+        dh.addWidget(self.btn_pdf)
+        dl.addLayout(dh)
+
+        self.tbl_inst = QTableWidget(0, 7)
+        self.tbl_inst.setHorizontalHeaderLabels([
+            "القسط",
+            "تاريخ الاستحقاق",
+            "المبلغ المطلوب",
+            "المدفوع",
+            "الحالة",
+            "مرجع CCP / الوصل",
+            "إجراء",
+        ])
+        self.tbl_inst.setStyleSheet(CLEAN_TABLE_QSS)
+        self.tbl_inst.verticalHeader().setVisible(False)
+        self.tbl_inst.verticalHeader().setDefaultSectionSize(42)
+        self.tbl_inst.horizontalHeader().setFixedHeight(34)
+        self.tbl_inst.setAlternatingRowColors(True)
+        self.tbl_inst.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        hi = self.tbl_inst.horizontalHeader()
+        for col in (0, 1, 2, 3, 4):
+            hi.setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        hi.setSectionResizeMode(5, QHeaderView.Stretch)
+        hi.setSectionResizeMode(6, QHeaderView.Fixed)
+        self.tbl_inst.setColumnWidth(6, 150)
+        dl.addWidget(self.tbl_inst, 1)
+
+        splitter.addWidget(det)
+        splitter.setSizes([320, 260])
+        root.addWidget(splitter, 1)
+
+    def _make_kpi(self, title: str, val: str, fg: str, bg: str, br: str) -> QFrame:
+        f = QFrame()
+        f.setStyleSheet(
+            f"QFrame {{ background:{bg}; border:1.5px solid {br}; border-radius:10px; }}"
+            "QLabel { border:none; background:transparent; }"
+        )
+        v = QVBoxLayout(f)
+        v.setContentsMargins(12, 8, 12, 8)
+        v.setSpacing(2)
+        lt = QLabel(title); lt.setStyleSheet(f"font-size:11.5px; font-weight:700; color:{fg};")
+        lv = QLabel(val); lv.setObjectName("v"); lv.setStyleSheet(f"font-size:18px; font-weight:900; color:{fg};")
+        v.addWidget(lt); v.addWidget(lv)
+        return f
+
+    def _set_filter(self, code: str) -> None:
+        self._status_filter = code
+        self._render_dossiers()
+
+    def refresh_data(self) -> None:
+        try:
+            self._dossiers = self.manager.get_dossiers() or []
+        except Exception:
+            self._dossiers = []
+        tot_rem = sum(float(d.get("Reste_Total") or 0.0) for d in self._dossiers if d.get("Status") != "CANCELLED")
+        tot_ov = sum(float(d.get("Overdue_Amount") or 0.0) for d in self._dossiers if d.get("Status") != "CANCELLED")
+        cnt_act = sum(1 for d in self._dossiers if str(d.get("Status") or "") == "ACTIVE")
+        cnt_paid = sum(1 for d in self._dossiers if str(d.get("Status") or "") == "PAID_OFF")
+        self.kpi_remaining.findChild(QLabel, "v").setText(f"\u2066{format_money(tot_rem)} DA\u2069")
+        self.kpi_overdue.findChild(QLabel, "v").setText(f"\u2066{format_money(tot_ov)} DA\u2069")
+        self.kpi_active.findChild(QLabel, "v").setText(str(cnt_act))
+        self.kpi_paid.findChild(QLabel, "v").setText(str(cnt_paid))
+        self._render_dossiers()
+
+    def _render_dossiers(self) -> None:
+        q = self.txt_search.text().strip().lower()
+        shown = []
+        for d in self._dossiers:
+            ov = int(d.get("Overdue_Count") or 0)
+            st = str(d.get("Status") or "")
+            if self._status_filter == "OVERDUE" and ov <= 0:
+                continue
+            if self._status_filter == "ACTIVE" and st != "ACTIVE":
+                continue
+            if self._status_filter == "PAID_OFF" and st != "PAID_OFF":
+                continue
+            if q:
+                blob = f"{d.get('Dossier_Number','')} {d.get('Client_Name','')} {d.get('Client_Phone','')} {d.get('CCP_Account','')} {d.get('Product_Name','')}".lower()
+                if q not in blob:
+                    continue
+            shown.append(d)
+
+        self.tbl_dossiers.setRowCount(0)
+        for ri, d in enumerate(shown):
+            self.tbl_dossiers.insertRow(ri)
+            it0 = QTableWidgetItem(str(d.get("Dossier_Number") or ""))
+            it0.setData(Qt.UserRole, d)
+            it0.setTextAlignment(Qt.AlignCenter)
+            it0.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
+            self.tbl_dossiers.setItem(ri, 0, it0)
+
+            ph = str(d.get("Client_Phone") or "")
+            cli = str(d.get("Client_Name") or "")
+            self.tbl_dossiers.setItem(ri, 1, QTableWidgetItem(f"{cli} ({ph})" if ph else cli))
+
+            ccp = str(d.get("CCP_Account") or "—")
+            key = str(d.get("CCP_Key") or "")
+            it_ccp = QTableWidgetItem(f"{ccp}/{key}" if key else ccp)
+            it_ccp.setTextAlignment(Qt.AlignCenter)
+            self.tbl_dossiers.setItem(ri, 2, it_ccp)
+
+            self.tbl_dossiers.setItem(ri, 3, QTableWidgetItem(str(d.get("Product_Name") or "")))
+
+            it_tot = QTableWidgetItem(f"\u2066{format_money(float(d.get('Total_Facilite_TTC') or 0))} DA\u2069")
+            it_tot.setTextAlignment(Qt.AlignCenter)
+            self.tbl_dossiers.setItem(ri, 4, it_tot)
+
+            it_rem = QTableWidgetItem(f"\u2066{format_money(float(d.get('Reste_Total') or 0))} DA\u2069")
+            it_rem.setTextAlignment(Qt.AlignCenter)
+            it_rem.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
+            self.tbl_dossiers.setItem(ri, 5, it_rem)
+
+            ov_cnt = int(d.get("Overdue_Count") or 0)
+            ov_amt = float(d.get("Overdue_Amount") or 0.0)
+            it_ov = QTableWidgetItem(
+                f"⚠ {ov_cnt} (\u2066{format_money(ov_amt)} DA\u2069)" if ov_cnt > 0 else "—"
+            )
+            it_ov.setTextAlignment(Qt.AlignCenter)
+            it_ov.setForeground(QColor("#DC2626" if ov_cnt > 0 else "#94A3B8"))
+            self.tbl_dossiers.setItem(ri, 6, it_ov)
+
+            nd = str(d.get("Next_Due_Date") or "—")[:10]
+            it_nd = QTableWidgetItem(nd)
+            it_nd.setTextAlignment(Qt.AlignCenter)
+            self.tbl_dossiers.setItem(ri, 7, it_nd)
+
+            st = str(d.get("Status") or "ACTIVE")
+            if st == "PAID_OFF":
+                st_lbl, st_col = "✓ مخلّص", "#059669"
+            elif st == "CANCELLED":
+                st_lbl, st_col = "🚫 ملغى", "#64748B"
+            elif ov_cnt > 0:
+                st_lbl, st_col = "⚠ متأخر", "#DC2626"
+            else:
+                st_lbl, st_col = "نشط", "#1D4ED8"
+            it_st = QTableWidgetItem(st_lbl)
+            it_st.setTextAlignment(Qt.AlignCenter)
+            it_st.setForeground(QColor(st_col))
+            it_st.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
+            self.tbl_dossiers.setItem(ri, 8, it_st)
+
+        if shown:
+            self.tbl_dossiers.selectRow(0)
+        else:
+            self._selected_dossier = None
+            self._selected_installments = []
+            self.tbl_inst.setRowCount(0)
+            self.lbl_det_title.setText("لا توجد ملفات تقسيط حالياً — اضغط «➕ ملف تقسيط جديد» للبدء.")
+            self.btn_pdf.setEnabled(False)
+            self.btn_auth_pdf.setEnabled(False)
+            self.btn_notice_pdf.setEnabled(False)
+            self.btn_swap_serial.setEnabled(False)
+            self.btn_cancel_dossier.setEnabled(False)
+            self.btn_early_settle.setEnabled(False)
+            self.btn_wa_remind.setEnabled(False)
+
+    def _on_dossier_selected(self) -> None:
+        rows = self.tbl_dossiers.selectionModel().selectedRows()
+        if not rows:
+            return
+        d = self.tbl_dossiers.item(rows[0].row(), 0).data(Qt.UserRole)
+        if not isinstance(d, dict):
+            return
+        self._selected_dossier = d
+        oid = int(d["Dossier_ID"])
+        self._selected_installments = self.manager.get_installments(oid) or []
+        has_overdue = any(
+            str(i.get("Effective_Status") or "").upper() == "OVERDUE"
+            for i in self._selected_installments
+        )
+        d_status = str(d.get("Status") or "ACTIVE").upper()
+        is_active = d_status == "ACTIVE"
+        has_unpaid = is_active and any(
+            str(i.get("Status") or "").upper() not in ("PAID", "CANCELLED")
+            for i in self._selected_installments
+        )
+        self.lbl_det_title.setText(
+            f"جدول أقساط الملف {d['Dossier_Number']} — {d['Client_Name']} ({d['Product_Name']})"
+        )
+        self.btn_pdf.setEnabled(True)
+        self.btn_auth_pdf.setEnabled(True)
+        self.btn_notice_pdf.setEnabled(has_overdue and is_active)
+        self.btn_swap_serial.setEnabled(is_active)
+        self.btn_cancel_dossier.setEnabled(is_active)
+        self.btn_early_settle.setEnabled(has_unpaid)
+        self.btn_wa_remind.setEnabled(is_active)
+        self._render_installments()
+
+    def _render_installments(self) -> None:
+        self.tbl_inst.setRowCount(0)
+        for ri, inst in enumerate(self._selected_installments):
+            self.tbl_inst.insertRow(ri)
+            it0 = QTableWidgetItem(f"#{inst['Installment_No']}")
+            it0.setTextAlignment(Qt.AlignCenter)
+            it0.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
+            self.tbl_inst.setItem(ri, 0, it0)
+
+            it_due = QTableWidgetItem(str(inst.get("Due_Date") or "")[:10])
+            it_due.setTextAlignment(Qt.AlignCenter)
+            self.tbl_inst.setItem(ri, 1, it_due)
+
+            due = float(inst.get("Amount_Due") or 0.0)
+            paid = float(inst.get("Amount_Paid") or 0.0)
+            rem = max(0.0, due - paid)
+            it_amt = QTableWidgetItem(f"\u2066{format_money(due)} DA\u2069")
+            it_amt.setTextAlignment(Qt.AlignCenter)
+            self.tbl_inst.setItem(ri, 2, it_amt)
+
+            it_pd = QTableWidgetItem(f"\u2066{format_money(paid)} DA\u2069")
+            it_pd.setTextAlignment(Qt.AlignCenter)
+            it_pd.setForeground(QColor("#059669" if paid > 0 else "#64748B"))
+            self.tbl_inst.setItem(ri, 3, it_pd)
+
+            eff = str(inst.get("Effective_Status") or inst.get("Status") or "PENDING")
+            days_late = int(inst.get("Days_Late") or 0)
+            if eff == "PAID":
+                lbl, col = "✓ مدفوع", "#059669"
+            elif eff == "OVERDUE":
+                lbl, col = f"⚠ متأخر ({days_late} يوم)", "#DC2626"
+            elif eff == "PARTIAL":
+                lbl, col = f"جزئي (باقي {format_money(rem)} DA)", "#B45309"
+            else:
+                lbl, col = "قادم", "#475569"
+            it_st = QTableWidgetItem(lbl)
+            it_st.setTextAlignment(Qt.AlignCenter)
+            it_st.setForeground(QColor(col))
+            it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            self.tbl_inst.setItem(ri, 4, it_st)
+
+            self.tbl_inst.setItem(ri, 5, QTableWidgetItem(str(inst.get("CCP_Ref") or "—")))
+
+            wrap = QWidget()
+            wl = QHBoxLayout(wrap)
+            wl.setContentsMargins(6, 4, 6, 4)
+            wl.setAlignment(Qt.AlignCenter)
+            btn_pay = QPushButton("✓ مدفوع" if eff == "PAID" else "تحصيل القسط")
+            btn_pay.setFixedHeight(30)
+            btn_pay.setEnabled(eff != "PAID")
+            btn_pay.setCursor(Qt.PointingHandCursor)
+            btn_pay.setStyleSheet(PRIMARY_CTA_QSS if eff != "PAID" else SLATE_OUTLINE_QSS)
+            if eff != "PAID":
+                btn_pay.clicked.connect(lambda _=False, row=inst: self._collect_installment(row))
+            wl.addWidget(btn_pay)
+            self.tbl_inst.setCellWidget(ri, 6, wrap)

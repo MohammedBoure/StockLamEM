@@ -45,8 +45,6 @@ while _i < len(sys.argv):
     _i += 1
 sys.argv[:] = _cleaned_args
 
-import pandas as pd
-
 from dotenv import dotenv_values
 from PySide6.QtWidgets import (
     QApplication,

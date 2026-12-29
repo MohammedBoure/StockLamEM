@@ -1,0 +1,504 @@
+# -*- coding: utf-8 -*-
+"""Catalog search, line editing, totals preview, and save mixin for BonUnifiedDetailDialog."""
+
+import logging
+from decimal import Decimal
+from typing import Any, Dict, List
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QDialog,
+    QDoubleSpinBox,
+    QHBoxLayout,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QTableWidgetItem,
+    QWidget,
+)
+
+from i18n import is_rtl, tr
+from ui.formatting import format_money_ltr
+from ui.icons import get_duotone_icon
+from ..bon_money_choice_dialog import BonMoneyChoiceDialog
+
+logger = logging.getLogger("StockLam.UI.BonUnifiedDetailDialog")
+
+
+class _UnifiedBonProductsEditorMixin:
+    """Manages product catalog filtering, line add/qty/price/remove, admin gate, and save."""
+
+    def _filter_catalog(self) -> None:
+        if not hasattr(self, "cat_table"):
+            return
+        q = self.txt_cat_search.text().strip().lower()
+        res: List[Dict[str, Any]] = []
+        for p in self._catalog_items:
+            if q:
+                hay = " ".join([
+                    str(p.get("Product_Name") or ""),
+                    str(p.get("Primary_Ref") or ""),
+                    str(p.get("All_Refs") or ""),
+                    str(p.get("Manuf_Cat_No") or ""),
+                    str(p.get("Barcode") or ""),
+                    str(p.get("Split_Partner_Barcode") or ""),
+                    str(p.get("Brand_Mark") or ""),
+                    str(p.get("Category_Name") or ""),
+                    str(p.get("Color_Finish") or ""),
+                ]).lower()
+                if q not in hay:
+                    continue
+            res.append(p)
+        self._filtered_catalog = res[:80]
+        self.cat_table.setRowCount(0)
+        for row_idx, p in enumerate(self._filtered_catalog):
+            self.cat_table.insertRow(row_idx)
+            it_name = QTableWidgetItem(str(p.get("Product_Name") or ""))
+            self.cat_table.setItem(row_idx, 0, it_name)
+
+            ref_c = str(p.get("Primary_Ref") or p.get("Manuf_Cat_No") or p.get("Barcode") or "—")
+            it_ref = QTableWidgetItem(ref_c)
+            it_ref.setTextAlignment(Qt.AlignCenter)
+            self.cat_table.setItem(row_idx, 1, it_ref)
+
+            phys_raw = p.get("Physical_Qty") if p.get("Physical_Qty") is not None else p.get("Physical_Stock_Qty")
+            phys_q = int(phys_raw or 0)
+            avail = int(p.get("Available_Theoretical_Qty") if p.get("Available_Theoretical_Qty") is not None else phys_q)
+            it_stk = QTableWidgetItem(str(avail))
+            it_stk.setTextAlignment(Qt.AlignCenter)
+            it_stk.setForeground(QColor("#15803D" if avail > 0 else ("#D97706" if phys_q > 0 else "#DC2626")))
+            self.cat_table.setItem(row_idx, 2, it_stk)
+
+            can_add = (avail > 0 or phys_q > 0) and not self.read_only
+            it_add = QTableWidgetItem("+" if can_add else "—")
+            it_add.setTextAlignment(Qt.AlignCenter)
+            f_add = it_add.font()
+            f_add.setBold(True)
+            f_add.setPointSize(12)
+            it_add.setFont(f_add)
+            if can_add:
+                it_add.setForeground(QColor("#0F766E"))
+                it_add.setBackground(QColor("#CCFBF1"))
+                it_add.setToolTip("إضافة المنتج إلى البون")
+            else:
+                it_add.setForeground(QColor("#94A3B8"))
+            self.cat_table.setItem(row_idx, 3, it_add)
+
+    def _on_catalog_cell_click(self, row: int, col: int) -> None:
+        if col == 3 and not self.read_only and 0 <= row < len(self._filtered_catalog):
+            self._add_product(self._filtered_catalog[row])
+
+    def _on_catalog_double_click(self, index) -> None:
+        if self.read_only:
+            return
+        r = index.row()
+        if 0 <= r < len(self._filtered_catalog):
+            self._add_product(self._filtered_catalog[r])
+
+    def _add_product(self, prod: Dict[str, Any]) -> None:
+        if self.read_only:
+            return
+        phys_raw = prod.get("Physical_Qty") if prod.get("Physical_Qty") is not None else prod.get("Physical_Stock_Qty")
+        phys_q = int(phys_raw or 0)
+        avail = int(prod.get("Available_Theoretical_Qty") if prod.get("Available_Theoretical_Qty") is not None else phys_q)
+        if avail <= 0 and phys_q <= 0:
+            return
+        pid = int(prod.get("Product_ID") or 0)
+        if pid <= 0:
+            return
+        for ln in self._bon_lines:
+            if ln["product_id"] == pid:
+                ln["quantity"] += 1
+                self._rebuild_lines_table()
+                return
+        raw_pr = prod.get("Retail_Selling_Price_TTC") or prod.get("Unit_Price_TTC") or prod.get("Selling_Price") or 0.0
+        self._bon_lines.append(
+            {
+                "product_id": pid,
+                "name": str(prod.get("Product_Name") or f"Produit #{pid}"),
+                "brand": str(prod.get("Brand_Mark") or ""),
+                "color": str(prod.get("Color_Finish") or ""),
+                "barcode": str(prod.get("Barcode") or ""),
+                "quantity": 1,
+                "dispatched": 0,
+                "unit_price_ttc": float(raw_pr),
+            }
+        )
+        self._rebuild_lines_table()
+
+    def _rebuild_lines_table(self) -> None:
+        if not hasattr(self, "lines_table"):
+            return
+        self.lines_table.setRowCount(0)
+        bold = QFont("Segoe UI", 9, QFont.Bold)
+        for idx, ln in enumerate(self._bon_lines):
+            self.lines_table.insertRow(idx)
+            it_n = QTableWidgetItem(ln["name"])
+            it_n.setFont(bold)
+            self.lines_table.setItem(idx, 0, it_n)
+
+            if self.read_only:
+                it_q = QTableWidgetItem(str(int(ln["quantity"])))
+                it_q.setTextAlignment(Qt.AlignCenter)
+                self.lines_table.setItem(idx, 1, it_q)
+            else:
+                q_wrap = QWidget(self.lines_table)
+                q_lay = QHBoxLayout(q_wrap)
+                q_lay.setContentsMargins(2, 2, 2, 2)
+                q_lay.setSpacing(3)
+
+                btn_minus = QPushButton("−", q_wrap)
+                btn_minus.setFixedSize(28, 28)
+                btn_minus.setCursor(Qt.PointingHandCursor)
+                btn_minus.setStyleSheet(
+                    "QPushButton { background:#F1F5F9; color:#0F172A; border:1px solid #CBD5E1; "
+                    "border-radius:6px; font-size:15px; font-weight:900; padding:0; }"
+                    "QPushButton:hover { background:#FEE2E2; color:#B91C1C; border-color:#FCA5A5; }"
+                )
+
+                sp_q = QSpinBox(q_wrap)
+                sp_q.setButtonSymbols(QAbstractSpinBox.NoButtons)
+                sp_q.setAlignment(Qt.AlignCenter)
+                sp_q.setRange(1, 9999)
+                sp_q.setValue(int(ln["quantity"]))
+                sp_q.setFixedSize(44, 28)
+                sp_q.setStyleSheet(
+                    "QSpinBox { background:#FFFFFF; color:#0F172A; border:1.5px solid #0F766E; "
+                    "border-radius:6px; font-size:13px; font-weight:900; padding:0 2px; }"
+                )
+
+                btn_plus = QPushButton("+", q_wrap)
+                btn_plus.setFixedSize(28, 28)
+                btn_plus.setCursor(Qt.PointingHandCursor)
+                btn_plus.setStyleSheet(
+                    "QPushButton { background:#CCFBF1; color:#0F766E; border:1px solid #5EEAD4; "
+                    "border-radius:6px; font-size:15px; font-weight:900; padding:0; }"
+                    "QPushButton:hover { background:#0F766E; color:#FFFFFF; }"
+                )
+
+                btn_minus.clicked.connect(lambda _=False, s=sp_q: s.setValue(max(1, s.value() - 1)))
+                btn_plus.clicked.connect(lambda _=False, s=sp_q: s.setValue(min(9999, s.value() + 1)))
+                sp_q.valueChanged.connect(lambda val, i=idx: self._on_qty_changed(i, val))
+
+                q_lay.addWidget(btn_minus)
+                q_lay.addWidget(sp_q)
+                q_lay.addWidget(btn_plus)
+                self.lines_table.setCellWidget(idx, 1, q_wrap)
+
+            disp_q = int(ln.get("dispatched") or 0)
+            it_d = QTableWidgetItem(f"{disp_q} / {int(ln['quantity'])}")
+            it_d.setTextAlignment(Qt.AlignCenter)
+            it_d.setForeground(QColor("#0F766E" if disp_q >= int(ln["quantity"]) else "#B45309"))
+            self.lines_table.setItem(idx, 2, it_d)
+
+            if self.read_only:
+                it_p = QTableWidgetItem(format_money_ltr(float(ln["unit_price_ttc"]), currency="DA"))
+                it_p.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                self.lines_table.setItem(idx, 3, it_p)
+            else:
+                sp_p = QDoubleSpinBox()
+                sp_p.setButtonSymbols(QAbstractSpinBox.NoButtons)
+                sp_p.setAlignment(Qt.AlignCenter)
+                sp_p.setRange(0.0, 99999999.0)
+                sp_p.setDecimals(2)
+                sp_p.setValue(float(ln["unit_price_ttc"]))
+                sp_p.setFixedHeight(30)
+                sp_p.valueChanged.connect(lambda val, i=idx: self._on_price_changed(i, val))
+                self.lines_table.setCellWidget(idx, 3, sp_p)
+
+            ltot = float(ln["quantity"]) * float(ln["unit_price_ttc"])
+            it_t = QTableWidgetItem(format_money_ltr(ltot, currency="DA"))
+            it_t.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_t.setFont(bold)
+            self.lines_table.setItem(idx, 4, it_t)
+
+            if not self.read_only:
+                btn_rm = QPushButton()
+                btn_rm.setIcon(get_duotone_icon("trash", 14))
+                btn_rm.setFixedSize(28, 28)
+                btn_rm.setCursor(Qt.PointingHandCursor)
+                btn_rm.setStyleSheet(
+                    "QPushButton { background:#FEF2F2; border:1px solid #FCA5A5; border-radius:5px; }"
+                    "QPushButton:hover { background:#FEE2E2; }"
+                )
+                btn_rm.clicked.connect(lambda _=False, i=idx: self._remove_line(i))
+                wrap = QWidget()
+                wl = QHBoxLayout(wrap)
+                wl.setContentsMargins(2, 2, 2, 2)
+                wl.setAlignment(Qt.AlignCenter)
+                wl.addWidget(btn_rm)
+                self.lines_table.setCellWidget(idx, 5, wrap)
+        self._update_edit_totals()
+
+    def _on_qty_changed(self, idx: int, val: int) -> None:
+        if 0 <= idx < len(self._bon_lines):
+            self._bon_lines[idx]["quantity"] = int(val)
+            ltot = float(val) * float(self._bon_lines[idx]["unit_price_ttc"])
+            it_t = self.lines_table.item(idx, 4)
+            if it_t:
+                it_t.setText(format_money_ltr(ltot, currency="DA"))
+            disp_q = int(self._bon_lines[idx].get("dispatched") or 0)
+            it_d = self.lines_table.item(idx, 2)
+            if it_d:
+                it_d.setText(f"{disp_q} / {int(val)}")
+                it_d.setForeground(QColor("#0F766E" if disp_q >= int(val) else "#B45309"))
+            self._update_edit_totals()
+
+    def _on_price_changed(self, idx: int, val: float) -> None:
+        if 0 <= idx < len(self._bon_lines):
+            self._bon_lines[idx]["unit_price_ttc"] = float(val)
+            ltot = float(self._bon_lines[idx]["quantity"]) * float(val)
+            it_t = self.lines_table.item(idx, 4)
+            if it_t:
+                it_t.setText(format_money_ltr(ltot, currency="DA"))
+            self._update_edit_totals()
+
+    def _remove_line(self, idx: int) -> None:
+        if 0 <= idx < len(self._bon_lines):
+            self._bon_lines.pop(idx)
+            self._rebuild_lines_table()
+
+    def _update_edit_totals(self) -> None:
+        if not hasattr(self, "lbl_edit_totals"):
+            return
+        new_tot = sum(float(ln["quantity"]) * float(ln["unit_price_ttc"]) for ln in self._bon_lines)
+        rem = max(0.0, new_tot - self._total_paid)
+        surplus = max(0.0, self._total_paid - new_tot)
+        if surplus > 0.01:
+            bal_str = tr("desks.caisse.unified.lbl_surplus_preview", amount=format_money_ltr(surplus))
+        else:
+            bal_str = tr("versement.products_dialog.lbl_new_rem", amount=format_money_ltr(rem))
+        self.lbl_edit_totals.setText(
+            f"{tr('versement.products_dialog.lbl_new_total', amount=format_money_ltr(new_tot))}   •   {bal_str}"
+            + (f"   •   {tr('desks.caisse.unified.hint_empty_lines_delete')}" if not self._bon_lines and not self.read_only else "")
+        )
+        if hasattr(self, "btn_save_products"):
+            self.btn_save_products.setEnabled(bool(self._bon_lines) and not self.read_only)
+
+    def _save_products_changes(self) -> None:
+        if self.read_only or not self._bon_lines or not self._bonds_mgr:
+            return
+        client_id = int(self.cmb_client.currentData() or self._order_full.get("Client_ID") or 1)
+        is_deliv = self.chk_delivery.isChecked()
+        bond_type = str(self._order_full.get("Bond_Type") or "BON_C")
+        if not is_deliv and bond_type == "BON_LIVRAISON":
+            bond_type = "BON_C"
+
+        new_total_ttc = sum(
+            float(ln.get("unit_price_ttc") or 0.0) * int(ln.get("quantity") or 0)
+            for ln in self._bon_lines
+        )
+        # Rule: Pure additions / quantity increases do NOT require Admin authorization.
+        # Removing a product, reducing quantity, lowering a price, or dropping the total DOES require Admin.
+        orig_lines = self._order_full.get("lines") or []
+        orig_qty_by_pid: Dict[int, int] = {}
+        orig_price_by_pid: Dict[int, float] = {}
+        orig_total_ttc = 0.0
+        for ol in orig_lines:
+            pid = int(ol.get("Product_ID") or ol.get("product_id") or 0)
+            q_old = int(ol.get("Quantity_Ordered") or ol.get("quantity") or 0)
+            p_old = float(ol.get("Unit_Price_TTC") or ol.get("unit_price_ttc") or 0.0)
+            if pid > 0:
+                orig_qty_by_pid[pid] = orig_qty_by_pid.get(pid, 0) + q_old
+                if pid not in orig_price_by_pid or p_old < orig_price_by_pid[pid]:
+                    orig_price_by_pid[pid] = p_old
+            orig_total_ttc += q_old * p_old
+
+        new_qty_by_pid: Dict[int, int] = {}
+        new_price_by_pid: Dict[int, float] = {}
+        for nl in self._bon_lines:
+            pid = int(nl.get("product_id") or 0)
+            q_new = int(nl.get("quantity") or 0)
+            p_new = float(nl.get("unit_price_ttc") or 0.0)
+            if pid > 0:
+                new_qty_by_pid[pid] = new_qty_by_pid.get(pid, 0) + q_new
+                if pid not in new_price_by_pid or p_new < new_price_by_pid[pid]:
+                    new_price_by_pid[pid] = p_new
+
+        has_removal = any(
+            new_qty_by_pid.get(pid, 0) < q_old
+            for pid, q_old in orig_qty_by_pid.items()
+        )
+        has_price_drop = any(
+            pid in new_price_by_pid and new_price_by_pid[pid] < p_old - 0.01
+            for pid, p_old in orig_price_by_pid.items()
+        )
+        has_total_drop = new_total_ttc < orig_total_ttc - 0.01
+        needs_admin = bool(orig_lines) and (has_removal or has_price_drop or has_total_drop)
+
+        if needs_admin:
+            from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+            modal = AdminAuthModal(
+                data_manager=self.data_manager,
+                client_name=str(self._order_full.get("Client_Name") or ""),
+                requested_amount=new_total_ttc,
+                credit_limit=0.0,
+                prior_debt=0.0,
+                parent=self,
+                window_title="Autorisation Administrateur — Retrait / Réduction",
+                header_title="Validation Administrateur Requise (Retrait produit / Baisse prix)",
+                amount_label="Nouveau Total TTC :",
+                confirm_text="Autoriser la modification",
+                show_credit_limit=False,
+            )
+            if modal.exec() != QDialog.Accepted:
+                return
+            uid = int(getattr(modal, "admin_user_id", None) or self.current_user.get("User_ID") or 1)
+        else:
+            uid = int(self.current_user.get("User_ID") or 1)
+
+        items_payload = [
+            {
+                "product_id": int(ln["product_id"]),
+                "quantity": int(ln["quantity"]),
+                "unit_price_ttc": Decimal(str(ln["unit_price_ttc"])).quantize(Decimal("0.01")),
+                "color": ln.get("color") or None,
+            }
+            for ln in self._bon_lines
+        ]
+        try:
+            # Logical auto-conversion: if a PC (BON_C) bon is edited upward so a balance remains due,
+            # it can no longer stay "Paiement Complet" (PC) -> auto-convert to PL (BON_LIVRAISON)!
+            _new_rem_due = round(new_total_ttc - self._total_paid, 2)
+            _auto_pc_to_pl = False
+            if bond_type == "BON_C" and _new_rem_due > 0.01:
+                bond_type = "BON_LIVRAISON"
+                _auto_pc_to_pl = True
+
+            _sched_type = str(self.cmb_sched_type.currentData() or "ON_CALL") if is_deliv else None
+            _sched_at = (
+                self.dt_sched_at.dateTime().toString("yyyy-MM-dd HH:mm:ss")
+                if (is_deliv and _sched_type == "SCHEDULED")
+                else None
+            )
+            res = self._bonds_mgr.update_sales_order_draft(
+                order_id=self.order_id,
+                client_id=client_id,
+                bond_type=bond_type,
+                items=items_payload,
+                delivery_address=self.txt_deliv_addr.text().strip() or None,
+                user_id=uid,
+                delivery_mode="WITH_DELIVERY" if is_deliv else "WITHOUT_DELIVERY",
+                delivery_cost_payer=self._order_full.get("Delivery_Cost_Payer"),
+                delivery_schedule_type=_sched_type,
+                delivery_requested_at=_sched_at,
+                delivery_notes=self.txt_deliv_notes.text().strip() or None,
+                delivery_phone=(
+                    self.txt_deliv_phone.text().strip()
+                    or next(
+                        (
+                            str(cl.get("Phone") or "").strip()
+                            for cl in self._clients_list
+                            if int(cl.get("Client_ID") or 0) == client_id
+                        ),
+                        "",
+                    )
+                    or None
+                ),
+            )
+            self.has_changes = True
+            surplus = float((res or {}).get("surplus") or 0.0)
+            if surplus > 0.01 and hasattr(self._bonds_mgr, "record_bon_money_adjustment"):
+                choice = BonMoneyChoiceDialog(
+                    order_number=self._ord_num,
+                    amount=surplus,
+                    context_mode="SURPLUS",
+                    client_name=str(self._order_full.get("Client_Name") or ""),
+                    parent=self,
+                )
+                if choice.exec() == QDialog.Accepted and choice.chosen_action in ("REFUND_CAISSE", "CLIENT_AVOIR"):
+                    self._bonds_mgr.record_bon_money_adjustment(
+                        order_id=self.order_id,
+                        user_id=uid,
+                        action=choice.chosen_action,
+                        amount=Decimal(str(surplus)).quantize(Decimal("0.01")),
+                        payment_method=getattr(choice, "refund_method", "Cash") or "Cash",
+                        reason=choice.reason_text or f"Surplus modif {self._ord_num}",
+                    )
+            # Check if client has available Portefeuille (Avoir) balance to apply automatically when total increases!
+            _wallet_applied = 0.0
+            if _new_rem_due > 0.01 and client_id > 0 and self.data_manager and hasattr(self.data_manager, "db"):
+                try:
+                    with self.data_manager.db.get_db_connection() as _wc:
+                        _wcur = _wc.cursor(dictionary=True)
+                        try:
+                            _wcur.execute(
+                                "SELECT Wallet_ID, COALESCE(Current_Balance, 0) AS Bal "
+                                "FROM Client_Wallets WHERE Client_ID = %s LIMIT 1",
+                                (int(client_id),),
+                            )
+                            _wrow = _wcur.fetchone()
+                            _wbal = float((_wrow or {}).get("Bal") or 0.0)
+                        finally:
+                            _wcur.close()
+                    if _wbal > 0.01:
+                        _use_amt = round(min(_wbal, _new_rem_due), 2)
+                        _ask = QMessageBox.question(
+                            self,
+                            "💰 رصيد Portefeuille متوفر",
+                            f"لدى الزبون رصيد {_wbal:,.2f} DA في الـ Portefeuille (Avoir)!\n\n"
+                            f"هل تريد خصم {_use_amt:,.2f} DA تلقائياً من رصيده لسداد البون الآن؟",
+                            QMessageBox.Yes | QMessageBox.No,
+                            QMessageBox.Yes,
+                        )
+                        if _ask == QMessageBox.Yes:
+                            with self.data_manager.db.get_db_connection() as _wc2:
+                                _wcur2 = _wc2.cursor()
+                                try:
+                                    _wcur2.execute(
+                                        "UPDATE Client_Wallets SET Current_Balance = Current_Balance - %s "
+                                        "WHERE Client_ID = %s AND Current_Balance >= %s",
+                                        (_use_amt, int(client_id), _use_amt),
+                                    )
+                                    if _wcur2.rowcount > 0:
+                                        _wcur2.execute(
+                                            "SELECT Invoice_ID FROM Sales_Invoices WHERE Order_ID = %s ORDER BY Invoice_ID DESC LIMIT 1",
+                                            (int(self.order_id),),
+                                        )
+                                        _inv_r = _wcur2.fetchone()
+                                        _inv_id = int(_inv_r[0]) if _inv_r else None
+                                        _wcur2.execute(
+                                            """
+                                            INSERT INTO client_payments (
+                                                Client_ID, Invoice_ID, Payment_Date, Amount,
+                                                Payment_Method, Reference, Notes, Created_By
+                                            ) VALUES (%s, %s, CURDATE(), %s, 'Avoir / Portefeuille', %s, %s, %s)
+                                            """,
+                                            (
+                                                int(client_id),
+                                                _inv_id,
+                                                _use_amt,
+                                                self._ord_num,
+                                                f"خصم تلقائي من Portefeuille عند تعديل البون {self._ord_num}",
+                                                int(uid),
+                                            ),
+                                        )
+                                        _left_after = round(_new_rem_due - _use_amt, 2)
+                                        if _left_after <= 0.01 and _auto_pc_to_pl:
+                                            _wcur2.execute(
+                                                "UPDATE Sales_Orders_Theoretical SET Bond_Type = 'BON_C' WHERE Order_ID = %s",
+                                                (int(self.order_id),),
+                                            )
+                                            _auto_pc_to_pl = False
+                                        _wallet_applied = _use_amt
+                                    _wc2.commit()
+                                finally:
+                                    _wcur2.close()
+                except Exception as _w_err:
+                    logger.warning("Auto wallet apply warning: %s", _w_err)
+
+            self._reload_bon_state()
+            _msg_done = tr("desks.caisse.unified.msg_saved")
+            if _wallet_applied > 0.01:
+                _msg_done += f"\n\n💰 تم خصم {_wallet_applied:,.2f} DA تلقائياً من Portefeuille الزبون!"
+            if _auto_pc_to_pl:
+                _msg_done += (
+                    f"\n\n🔄 تم تحويل البون تلقائياً من PC إلى PL لأن المبلغ زاد وبقي {_new_rem_due:,.2f} DA غير مدفوع."
+                    if is_rtl()
+                    else f"\n\n🔄 Bon converti automatiquement de PC vers PL (reste à payer : {_new_rem_due:,.2f} DA)."
+                )
+            QMessageBox.information(self, tr("common.success"), _msg_done)
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))

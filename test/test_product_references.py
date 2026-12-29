@@ -53,7 +53,10 @@ class TestSingleProductRefAndMarque(unittest.TestCase):
         self.assertFalse((PROJECT_ROOT / "ui" / "widgets" / "master_data" / "product_references_tab.py").exists())
         self.assertFalse((PROJECT_ROOT / "database" / "product_reference_manager.py").exists())
 
-        main_window_src = (PROJECT_ROOT / "ui" / "main_window.py").read_text(encoding="utf-8")
+        main_window_src = "\n".join(
+            p.read_text(encoding="utf-8")
+            for p in sorted((PROJECT_ROOT / "ui" / "main_window").glob("*.py"))
+        )
         self.assertIn('addTab(widget.tab_manufacturers', main_window_src)
         from i18n import tr
         self.assertEqual(tr("tabs_main.master_data.manufacturers"), "Marque")

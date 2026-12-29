@@ -10,7 +10,6 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("StockLam.Database.TransporterManager")
 
-
 class TransporterManager:
     """Handles CRUD operations on the Transporters table."""
 
@@ -136,49 +135,6 @@ class TransporterManager:
             except Exception:
                 pass
             self._close_conn(conn)
-
-    def get_transporter_by_id(self, transporter_id: int) -> Optional[Dict[str, Any]]:
-        self._ensure_schema()
-        conn = self._get_connection()
-        if conn is None:
-            return None
-        cursor = conn.cursor(dictionary=True)
-        try:
-            cursor.execute(
-                """
-                SELECT Transporter_ID, Full_Name, Phone, Vehicle_Type, Vehicle_Plate,
-                       ID_Card_Number, Zone_Area, Notes, Portal_PIN,
-                       COALESCE(Is_Warehouse_Approved, 0) AS Is_Warehouse_Approved,
-                       Is_Active, Created_At, Updated_At
-                FROM Transporters
-                WHERE Transporter_ID = %s AND Deleted_At IS NULL
-                LIMIT 1
-                """,
-                (int(transporter_id),),
-            )
-            return cursor.fetchone()
-        except Exception as err:
-            logger.error(f"get_transporter_by_id error: {err}")
-            return None
-        finally:
-            try:
-                cursor.close()
-            except Exception:
-                pass
-            self._close_conn(conn)
-
-    def search_transporters(self, query: str) -> List[Dict[str, Any]]:
-        q = str(query or "").strip().lower()
-        rows = self.get_all_transporters(only_active=True)
-        if not q:
-            return rows
-        return [
-            r for r in rows
-            if any(
-                q in str(r.get(k) or "").lower()
-                for k in ("Full_Name", "Phone", "Vehicle_Type", "Vehicle_Plate", "ID_Card_Number", "Zone_Area", "Notes")
-            )
-        ]
 
     def add_transporter(self, data: Dict[str, Any]) -> int:
         self._ensure_schema()

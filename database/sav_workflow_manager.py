@@ -25,13 +25,6 @@ logger = logging.getLogger("StockLam.Backend.SAVWorkflow")
 class SAVWorkflowManager:
     """Manages the 4-stage SAV repair state machine and irreparable virtual wallet compensation."""
 
-    VALID_STAGES = (
-        "SAV_RECEIVED",
-        "SAV_SENT_TO_TECH",
-        "SAV_RETURNED_FROM_TECH",
-        "SAV_CLOSED_DELIVERED",
-    )
-
     def __init__(self, db_instance):
         self.db = db_instance
 

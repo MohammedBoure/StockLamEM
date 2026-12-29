@@ -20,7 +20,6 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-
 def compute_ccp_key(ccp_account: str) -> Optional[str]:
     """Compute the 2-digit Algérie Poste CCP check key (weighted sum from right starting at 4, mod 100)."""
     digits = "".join(ch for ch in str(ccp_account or "") if ch.isdigit())
@@ -28,7 +27,6 @@ def compute_ccp_key(ccp_account: str) -> Optional[str]:
         return None
     total = sum(int(ch) * (idx + 4) for idx, ch in enumerate(reversed(digits)))
     return f"{total % 100:02d}"
-
 
 def compute_rip_from_ccp(ccp_account: str) -> Optional[str]:
     """Generate the official 20-digit Algérie Poste RIP: 007 + 99999 + 10-digit CCP + 2-digit mod-97 key."""
@@ -39,7 +37,6 @@ def compute_rip_from_ccp(ccp_account: str) -> Optional[str]:
     base_18 = f"00799999{ccp_10}"
     key_rip = 97 - (int(base_18 + "00") % 97)
     return f"{base_18}{key_rip:02d}"
-
 
 def validate_ccp_account(ccp_account: str, ccp_key: str = "") -> Dict[str, Any]:
     """Validate an Algérie Poste CCP account number and optional 2-digit key, returning RIP."""
@@ -73,14 +70,12 @@ def validate_ccp_account(ccp_account: str, ccp_key: str = "") -> Dict[str, Any]:
         "message": f"المفتاح المقترح: {expected_key} — RIP: {rip}",
     }
 
-
 def _add_months(base_date: date, months: int, due_day: int) -> date:
     """Add `months` to `base_date` and clamp day safely (e.g. Feb 28/29)."""
     year = base_date.year + (base_date.month - 1 + months) // 12
     month = (base_date.month - 1 + months) % 12 + 1
     last_day = calendar.monthrange(year, month)[1]
     return date(year, month, min(max(1, int(due_day)), last_day))
-
 
 def calculate_installment_plan(
     cash_price: float,
@@ -129,7 +124,6 @@ def calculate_installment_plan(
         "debt_ratio_pct": debt_ratio_pct,
         "risk_level": risk_level,
     }
-
 
 class InstallmentManager:
     """Manages CCP Commercial installment dossiers, schedules, payments, and overdue detection."""
@@ -494,16 +488,6 @@ class InstallmentManager:
                     "status": new_status,
                     "dossier_paid_off": rem_cnt == 0,
                 }
-            finally:
-                cur.close()
-
-    def get_dossier_by_id(self, dossier_id: int) -> Optional[Dict[str, Any]]:
-        self.ensure_schema()
-        with self.db.get_db_connection() as conn:
-            cur = conn.cursor(dictionary=True)
-            try:
-                cur.execute("SELECT * FROM Facilite_Dossiers WHERE Dossier_ID = %s", (int(dossier_id),))
-                return cur.fetchone()
             finally:
                 cur.close()
 
@@ -881,16 +865,5 @@ class InstallmentManager:
             except Exception:
                 conn.rollback()
                 raise
-            finally:
-                cur.close()
-
-    def delete_dossier(self, dossier_id: int) -> None:
-        self.ensure_schema()
-        with self.db.get_db_connection() as conn:
-            cur = conn.cursor()
-            try:
-                cur.execute("DELETE FROM Facilite_Installments WHERE Dossier_ID = %s", (int(dossier_id),))
-                cur.execute("DELETE FROM Facilite_Dossiers WHERE Dossier_ID = %s", (int(dossier_id),))
-                conn.commit()
             finally:
                 cur.close()

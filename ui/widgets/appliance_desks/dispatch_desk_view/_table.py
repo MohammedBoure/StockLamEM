@@ -1,0 +1,591 @@
+# -*- coding: utf-8 -*-
+
+"""Table population and transporter cache mixin for DispatchDeskWidget."""
+
+import qtawesome as qta
+from typing import Any, Dict, List
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+from i18n import is_rtl, tr
+from ui.formatting import format_money
+from ui.icons import get_duotone_icon
+from ui.widgets.appliance_desks._theme import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS
+
+class _DispatchTableMixin:
+    """Dispatch bons table rendering and transporters cache loading."""
+
+    def _populate_bons_table(self) -> None:
+        self.table.setRowCount(0)
+        self._table_be_slips: List[Dict[str, Any]] = []
+        show_be = not (hasattr(self, "btn_status_completed") and self.btn_status_completed.isChecked())
+        # Show pending Bon d'Entrée (BE) slips inside the SAME waiting queue, pinned at top
+        try:
+            from database.warehouse_slip_manager import list_slips
+            db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
+            if show_be:
+                status_sel = ""
+                if self._status_filter_group.checkedButton():
+                    status_sel = str(self._status_filter_group.checkedButton().property("status_code") or "ALL")
+                self._table_be_slips = list_slips(
+                    limit=50,
+                    only_pending=(status_sel == "PENDING"),
+                    status_filter=("ARRIVED" if status_sel == "COMPLETED" else None),
+                    db=db_obj,
+                )
+        except Exception:
+            self._table_be_slips = []
+
+        be_offset = len(self._table_be_slips)
+        has_rows = (be_offset + len(self._dispatch_orders)) > 0
+        self.table.setVisible(has_rows)
+        self.dispatch_empty_state.setVisible(not has_rows)
+        has_completed = any(self._is_order_completed(o) for o in self._dispatch_orders)
+        min_action_w = 350 if has_completed else 270
+        max_action_w = min_action_w
+        bold_font = QFont("Segoe UI", 10, QFont.Bold)
+
+        for be_idx, slip in enumerate(self._table_be_slips):
+            self.table.insertRow(be_idx)
+            is_urg = bool(int(slip.get("Is_Urgent") or 0))
+            fee_da = int(slip.get("Driver_Fee_DA") or 0)
+            stage = str(slip.get("Driver_Stage") or "WAITING").upper()
+            acc_t = str(slip.get("Driver_Accepted_At") or "")[11:16]
+            way_t = str(slip.get("Driver_OnWay_At") or "")[11:16]
+
+            be_status = str(slip.get("Status") or "PENDING").upper()
+            if be_status in ("ARRIVED", "CONFIRMED"):
+                done_t = str(slip.get("Updated_At") or slip.get("Created_At") or "")[11:16]
+                bl_ref_s = str(slip.get("Warehouse_BL_Ref") or "").strip()
+                row_bg_hex, row_border_hex = "#86EFAC", "#059669"
+                fg_main = QColor("#065F46")
+                status_txt = f"🟢 دخل للمخزن {done_t}" + (f" ({bl_ref_s})" if bl_ref_s else "")
+                status_fg = QColor("#065F46")
+            elif be_status == "CANCELLED":
+                row_bg_hex, row_border_hex = "#E2E8F0", "#94A3B8"
+                fg_main = QColor("#475569")
+                status_txt = "⛔ ملغى"
+                status_fg = QColor("#475569")
+            elif stage == "ON_THE_WAY":
+                row_bg_hex, row_border_hex = "#BAE6FD", "#0284C7"
+                fg_main = QColor("#0C4A6E")
+                status_txt = f"🚚 في الطريق للمحل ({way_t})" if way_t else "🚚 في الطريق للمحل"
+                status_fg = QColor("#0369A1")
+            elif stage == "ACCEPTED":
+                row_bg_hex, row_border_hex = "#FDE68A", "#D97706"
+                fg_main = QColor("#78350F")
+                status_txt = f"🟡 قبلها السائق ({acc_t})" if acc_t else "🟡 قبلها السائق"
+                status_fg = QColor("#92400E")
+            elif is_urg:
+                row_bg_hex, row_border_hex = "#FECACA", "#DC2626"
+                fg_main = QColor("#7F1D1D")
+                status_txt = "🚨 ينتظر قبول سائق معتمد"
+                status_fg = QColor("#7F1D1D")
+            else:
+                row_bg_hex, row_border_hex = "#FEE2E2", "#EF4444"
+                fg_main = QColor("#991B1B")
+                status_txt = "🔴 ينتظر قبول سائق معتمد"
+                status_fg = QColor("#991B1B")
+
+            row_bg = QColor(row_bg_hex)
+            sref = str(slip.get("Slip_Ref") or "")
+            items = slip.get("items") or []
+            tot_q = sum(int(it.get("qty") or 0) for it in items)
+
+            cells = [
+                (sref, True, Qt.AlignCenter, fg_main),
+                ("📥 دخول BE", True, Qt.AlignCenter, fg_main),
+                (f"من: {slip.get('Source_Short') or '—'}", True, Qt.AlignVCenter | Qt.AlignRight, fg_main),
+                (str(slip.get("Created_At") or "")[:16], True, Qt.AlignCenter, fg_main),
+                (f"{len(items)} أصناف • {tot_q} قطع", True, Qt.AlignCenter, fg_main),
+                (f"🚨 {fee_da} DA" if is_urg else "—", True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
+                ("🚨 دخول مستعجل للمخزن" if is_urg else "دخول للمخزن (BE)", True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
+                (f"🛡️ {slip.get('Driver_Name') or '—'}", True, Qt.AlignCenter, fg_main),
+                (status_txt, True, Qt.AlignCenter, status_fg),
+            ]
+            for col_i, (txt, is_b, align, fg_c) in enumerate(cells):
+                it = QTableWidgetItem(txt)
+                it.setTextAlignment(align)
+                it.setData(Qt.BackgroundRole, row_bg)
+                it.setForeground(fg_c)
+                if is_b:
+                    it.setFont(bold_font)
+                self.table.setItem(be_idx, col_i, it)
+
+            aw = QWidget()
+            aw.setStyleSheet(
+                f"background-color: {row_bg_hex}; border-left: 4px solid {row_border_hex};"
+            )
+            al = QHBoxLayout(aw)
+            al.setContentsMargins(8, 4, 8, 4)
+            al.setSpacing(6)
+            if be_status in ("ARRIVED", "CONFIRMED"):
+                btn_in = QPushButton("👁️ تم الدخول (مقفل)")
+                btn_in.setStyleSheet(
+                    "QPushButton { background:#FFFFFF; color:#065F46; border:1.5px solid #059669; "
+                    "border-radius:6px; padding:0 14px; font-size:12px; font-weight:800; }"
+                    "QPushButton:hover { background:#DCFCE7; }"
+                )
+            elif be_status == "CANCELLED":
+                btn_in = QPushButton("⛔ ملغى (عرض)")
+                btn_in.setStyleSheet(
+                    "QPushButton { background:#FFFFFF; color:#64748B; border:1px solid #94A3B8; "
+                    "border-radius:6px; padding:0 14px; font-size:12px; font-weight:700; }"
+                    "QPushButton:hover { background:#E2E8F0; }"
+                )
+            else:
+                btn_in = QPushButton("✅ تأكيد الاستلام ← ستوك")
+                btn_bg = "#B91C1C" if is_urg else "#047857"
+                btn_hv = "#991B1B" if is_urg else "#065F46"
+                btn_in.setStyleSheet(
+                    f"QPushButton {{ background:{btn_bg}; color:#FFFFFF; border:none; border-radius:6px; "
+                    "padding:0 14px; font-size:12px; font-weight:800; }"
+                    f"QPushButton:hover {{ background:{btn_hv}; }}"
+                )
+            btn_in.setFixedHeight(36)
+            btn_in.setCursor(Qt.PointingHandCursor)
+            sid = int(slip.get("Slip_ID") or 0)
+            btn_in.clicked.connect(lambda _=False, x=sid: self._open_entree_magasin(initial_slip_id=x))
+            al.addWidget(btn_in)
+            self.table.setCellWidget(be_idx, 9, aw)
+            hw = aw.sizeHint().width() + 24
+            if hw > max_action_w:
+                max_action_w = hw
+
+        if show_be and hasattr(self, "btn_entree_magasin"):
+            base_be = "📥 دخول للمخزن" if is_rtl() else "📥 Entrée Magasin"
+            self.btn_entree_magasin.setText(f"{base_be} ({be_offset})" if be_offset > 0 else base_be)
+        else:
+            self._refresh_entree_badge()
+
+        for ord_idx, order in enumerate(self._dispatch_orders):
+            row_idx = be_offset + ord_idx
+            self.table.insertRow(row_idx)
+            is_comp = self._is_order_completed(order)
+            short_t = self._order_short_type(order)
+            ord_num = str(order.get("Order_Number") or f"#{order.get('Order_ID', '')}")
+            client_name = str(order.get("Client_Name") or tr("desks.dispatch.client_walkin"))
+            d_mode_row = str(order.get("Delivery_Mode") or "").upper()
+            d_phone_row = str(order.get("Delivery_Phone") or "").strip()
+            phone = (d_phone_row if (d_mode_row == "WITH_DELIVERY" and d_phone_row) else str(order.get("Client_Phone") or d_phone_row or "")).strip()
+            client_disp = f"{client_name} ({phone})" if phone else client_name
+            date_disp = str(order.get("Order_Date") or "")[:16]
+
+            lines = order.get("lines") or []
+            total_units = sum(int(l.get("Quantity_Ordered") or 0) for l in lines)
+            disp_units = sum(int(l.get("Quantity_Dispatched") or 0) for l in lines)
+            if is_comp and disp_units == 0 and total_units > 0:
+                disp_units = total_units
+            articles_disp = tr("desks.dispatch.articles_fmt", disp=disp_units, total=total_units, refs=len(lines))
+            total_ttc = float(order.get("Total_Amount_TTC") or 0.0)
+
+            disp_ord_num = f"\u2066{ord_num}\u2069" if (is_rtl() and ord_num) else ord_num
+            it_num = QTableWidgetItem(disp_ord_num)
+            it_num.setFont(bold_font)
+            it_num.setData(Qt.UserRole, order)
+            self.table.setItem(row_idx, 0, it_num)
+
+            it_type = QTableWidgetItem(short_t)
+            it_type.setTextAlignment(Qt.AlignCenter)
+            it_type.setFont(bold_font)
+            type_colors = {"PC": "#0F766E", "PL": "#B45309", "CR": "#1D4ED8"}
+            it_type.setForeground(QColor(type_colors.get(short_t, "#334155")))
+            self.table.setItem(row_idx, 1, it_type)
+
+            self.table.setItem(row_idx, 2, QTableWidgetItem(client_disp))
+
+            it_date = QTableWidgetItem(date_disp)
+            it_date.setTextAlignment(Qt.AlignCenter)
+            it_date.setForeground(QColor("#475569"))
+            self.table.setItem(row_idx, 3, it_date)
+
+            it_art = QTableWidgetItem(articles_disp)
+            it_art.setTextAlignment(Qt.AlignCenter)
+            if lines:
+                tip_lines = []
+                for ln in lines:
+                    bc = str(ln.get("Barcode") or ln.get("Manuf_Cat_No") or "").strip()
+                    pname = str(ln.get("Product_Name") or "").strip()
+                    q_ord = int(ln.get("Quantity_Ordered") or 0)
+                    tip_lines.append(f"[{bc}] {pname} × {q_ord}" if bc else f"{pname} × {q_ord}")
+                it_art.setToolTip("\n".join(tip_lines))
+            self.table.setItem(row_idx, 4, it_art)
+
+            it_tot = QTableWidgetItem(f"\u2066{format_money(total_ttc)} DA\u2069")
+            it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_tot.setFont(bold_font)
+            self.table.setItem(row_idx, 5, it_tot)
+
+            # Column 6: Delivery summary + full tooltip
+            d_mode = str(order.get("Delivery_Mode") or "").upper()
+            d_payer = str(order.get("Delivery_Cost_Payer") or "").upper()
+            d_sched = str(order.get("Delivery_Schedule_Type") or "").upper()
+            d_req = str(order.get("Delivery_Requested_At") or "")[:16]
+            d_addr = str(order.get("Delivery_Address") or "").strip()
+            d_phone = str(order.get("Delivery_Phone") or "").strip()
+            d_notes = str(order.get("Delivery_Notes") or "").strip()
+            is_bring_up = self._is_bring_up_order(order)
+            deliv_bg = "#F1F5F9"
+            deliv_border = "#CBD5E1"
+            deliv_bold = True
+            if d_mode == "WITH_DELIVERY":
+                payer_lbl = tr("desks.order.delivery_payer_magasin") if d_payer == "MAGASIN" else tr("desks.order.delivery_payer_client")
+                sched_lbl = (
+                    tr("desks.order.delivery_on_call_short")
+                    if d_sched == "ON_CALL"
+                    else (
+                        tr("desks.order.delivery_on_store_call_short")
+                        if d_sched == "ON_STORE_CALL"
+                        else (d_req or "")
+                    )
+                )
+                parts = [tr("desks.order.btn_with_delivery"), payer_lbl]
+                if is_bring_up:
+                    parts.insert(0, tr("desks.dispatch.badge_bring_up"))
+                if d_addr:
+                    parts.append(d_addr)
+                if sched_lbl:
+                    parts.append(sched_lbl)
+                if d_phone:
+                    parts.append(d_phone)
+                deliv_short = " • ".join(p for p in parts if p)
+                tip_parts = list(parts)
+                if is_bring_up:
+                    tip_parts.insert(0, tr("desks.dispatch.badge_bring_up_tip"))
+                if d_notes:
+                    tip_parts.append(d_notes)
+                deliv_tip = "\n".join(tip_parts)
+                d_hhmm = d_req[11:16] if len(d_req) >= 16 and ":" in d_req[11:16] else ""
+                d_day_label = ""
+                d_is_overdue = False
+                if len(d_req) >= 10 and d_req[4] == "-" and d_req[7] == "-":
+                    try:
+                        from datetime import date as _d_cls
+                        _tgt = _d_cls.fromisoformat(d_req[:10])
+                        _delta = (_tgt - _d_cls.today()).days
+                        if _delta == 0:
+                            d_day_label = f"اليوم {d_hhmm}".strip()
+                        elif _delta == 1:
+                            d_day_label = f"غداً {d_hhmm}".strip()
+                        elif _delta == 2:
+                            d_day_label = f"بعد غد {d_hhmm}".strip()
+                        elif _delta < 0:
+                            d_day_label = f"{_tgt.strftime('%d/%m')} • {d_hhmm}".strip(" •")
+                            d_is_overdue = True
+                        else:
+                            d_day_label = f"{_tgt.strftime('%d/%m')} • {d_hhmm}".strip(" •")
+                    except Exception:
+                        d_day_label = d_hhmm
+                else:
+                    d_day_label = d_hhmm
+                if is_comp and self._is_delivery_delivered(order):
+                    deliv_pill_text = "Avec livraison\n✓ وصل للزبون"
+                    deliv_color = "#047857"
+                    deliv_bg = "#D1FAE5"
+                    deliv_border = "#6EE7B7"
+                elif self._is_returned_to_shop(order):
+                    deliv_pill_text = "Avec livraison\n↩ عاد للمحل — أعد البرمجة"
+                    deliv_color = "#B45309"
+                    deliv_bg = "#FEF3C7"
+                    deliv_border = "#F59E0B"
+                elif is_comp:
+                    deliv_pill_text = "Avec livraison\nقيد التوصيل"
+                    deliv_color = "#1D4ED8"
+                    deliv_bg = "#DBEAFE"
+                    deliv_border = "#93C5FD"
+                elif self._is_urgent_order(order):
+                    deliv_pill_text = "Avec livraison\n🚨 مستعجل • الآن"
+                    deliv_color = "#B91C1C"
+                    deliv_bg = "#FEE2E2"
+                    deliv_border = "#F87171"
+                elif self._is_client_called_order(order):
+                    _sub = f"✓ جاهز • {d_day_label}" if d_day_label else "✓ جاهز للخروج"
+                    deliv_pill_text = f"Avec livraison\n{_sub}"
+                    deliv_color = "#047857"
+                    deliv_bg = "#D1FAE5"
+                    deliv_border = "#6EE7B7"
+                elif d_sched == "ON_CALL":
+                    _sub = "⬆ المحل • حتى يتصل" if is_bring_up else "⏳ حتى يتصل العميل"
+                    deliv_pill_text = f"Avec livraison • غير مبرمجة\n{_sub}"
+                    deliv_color = "#B45309"
+                    deliv_bg = "#FEF3C7"
+                    deliv_border = "#FCD34D"
+                elif d_is_overdue and d_day_label:
+                    deliv_pill_text = f"Avec livraison • مبرمجة\n⚠ متأخر {d_day_label}"
+                    deliv_color = "#C2410C"
+                    deliv_bg = "#FFEDD5"
+                    deliv_border = "#FB923C"
+                elif is_bring_up:
+                    _sub = f"⬆ المحل • {d_day_label}" if d_day_label else "⬆ المحل • توصيل"
+                    _tag = "مبرمجة" if d_day_label else "غير مبرمجة"
+                    deliv_pill_text = f"Avec livraison • {_tag}\n{_sub}"
+                    deliv_color = "#6D28D9"
+                    deliv_bg = "#EDE9FE"
+                    deliv_border = "#C4B5FD"
+                else:
+                    if d_day_label:
+                        deliv_pill_text = f"Avec livraison • مبرمجة\n⏰ {d_day_label}"
+                    else:
+                        deliv_pill_text = "Avec livraison\nغير مبرمجة"
+                    deliv_color = "#0F766E"
+                    deliv_bg = "#CCFBF1"
+                    deliv_border = "#5EEAD4"
+            elif is_bring_up:
+                deliv_short = tr("desks.dispatch.badge_bring_up")
+                deliv_pill_text = (
+                    "✓ تم التسليم (المحل)"
+                    if (is_comp and self._is_delivery_delivered(order))
+                    else deliv_short
+                )
+                deliv_tip = tr("desks.dispatch.badge_bring_up_tip")
+                if is_comp and self._is_delivery_delivered(order):
+                    deliv_color = "#047857"
+                    deliv_bg = "#D1FAE5"
+                    deliv_border = "#6EE7B7"
+                else:
+                    deliv_color = "#6D28D9"
+                    deliv_bg = "#EDE9FE"
+                    deliv_border = "#C4B5FD"
+            else:
+                # Never fall back to Clients.Address when Delivery_Mode != WITH_DELIVERY (Video 5 & 9)
+                deliv_short = tr("desks.dispatch.sans_livraison")
+                deliv_pill_text = deliv_short
+                deliv_tip = tr("desks.dispatch.sans_livraison")
+                deliv_color = "#DC2626"
+                deliv_bg = "#FEF2F2"
+                deliv_border = "#FCA5A5"
+                deliv_bold = True
+            it_deliv = QTableWidgetItem("")
+            it_deliv.setTextAlignment(Qt.AlignCenter)
+            if deliv_tip:
+                it_deliv.setToolTip(deliv_tip)
+            self.table.setItem(row_idx, 6, it_deliv)
+
+            deliv_wrap = QWidget()
+            deliv_wrap.setStyleSheet("background: transparent;")
+            deliv_lay = QHBoxLayout(deliv_wrap)
+            deliv_lay.setContentsMargins(6, 4, 6, 4)
+            deliv_lay.setAlignment(Qt.AlignCenter)
+
+            pill_frame = QFrame()
+            pill_frame.setObjectName("DispatchDelivPill")
+            pill_frame.setToolTip(deliv_tip)
+            pill_frame.setStyleSheet(
+                f"QFrame#DispatchDelivPill {{ background:{deliv_bg}; "
+                f"border:1.5px solid {deliv_border}; border-radius:10px; }}"
+                "QFrame#DispatchDelivPill QLabel { border:none; background:transparent; padding:0px; margin:0px; }"
+            )
+            pill_v = QVBoxLayout(pill_frame)
+            pill_v.setContentsMargins(12, 6, 12, 7)
+            pill_v.setSpacing(3)
+            pill_v.setAlignment(Qt.AlignCenter)
+
+            pill_lines = [ln.strip() for ln in str(deliv_pill_text or "").splitlines() if ln.strip()]
+            if not pill_lines:
+                pill_lines = [""]
+            for li, ln_txt in enumerate(pill_lines):
+                sub_lbl = QLabel(ln_txt)
+                sub_lbl.setAlignment(Qt.AlignCenter)
+                sub_lbl.setMinimumHeight(19)
+                sub_lbl.setToolTip(deliv_tip)
+                if len(pill_lines) == 1:
+                    sub_lbl.setStyleSheet(
+                        f"color:{deliv_color}; font-size:12px; font-weight:800;"
+                    )
+                elif li == 0:
+                    sub_lbl.setStyleSheet(
+                        f"color:{deliv_color}; font-size:11px; font-weight:800;"
+                    )
+                else:
+                    sub_lbl.setStyleSheet(
+                        f"color:{deliv_color}; font-size:11.5px; font-weight:700;"
+                    )
+                pill_v.addWidget(sub_lbl)
+
+            deliv_lay.addWidget(pill_frame)
+            self.table.setCellWidget(row_idx, 6, deliv_wrap)
+            self.table.setRowHeight(row_idx, 68)
+
+            transporter_name = str(order.get("Transporter_Name") or "").strip()
+            transporter_phone = str(order.get("Transporter_Phone") or "").strip()
+
+            # Column 7: Clean text cell (no heavy per-row QComboBox); edit transporter via details dialog
+            if transporter_name:
+                t_disp = f"{transporter_name} ({transporter_phone})" if transporter_phone else transporter_name
+                t_color = "#0E7471"
+            elif d_mode == "WITH_DELIVERY":
+                t_disp = tr("desks.dispatch.transporter_unassigned")
+                t_color = "#94A3B8"
+            else:
+                t_disp = "—"
+                t_color = "#94A3B8"
+            it_tr = QTableWidgetItem(t_disp)
+            it_tr.setTextAlignment(Qt.AlignCenter)
+            it_tr.setForeground(QColor(t_color))
+            it_tr.setFont(QFont("Segoe UI", 9, QFont.Bold if transporter_name else QFont.Normal))
+            it_tr.setToolTip(tr("desks.dispatch.transporter_click_tip"))
+            self.table.setItem(row_idx, 7, it_tr)
+
+            if is_comp:
+                exit_no = str(order.get("Exit_Bond_Number") or "")
+                doc_tag = tr("desks.dispatch.doc_bon_rouge") if order.get("Exit_Doc_Type") == "BON_ROUGE" else tr("desks.dispatch.doc_bon_sortie")
+                exit_part = f" ({exit_no})" if exit_no else ""
+                if self._is_delivery_delivered(order):
+                    st_text = f"✓ تم التسليم{exit_part}"
+                    st_color = "#047857"
+                elif d_mode == "WITH_DELIVERY":
+                    st_text = f"قيد التوصيل{exit_part}"
+                    st_color = "#1D4ED8"
+                else:
+                    st_text = tr("desks.dispatch.status_completed_fmt", doc_tag=doc_tag, exit_part=exit_part)
+                    st_color = "#B91C1C" if order.get("Exit_Doc_Type") == "BON_ROUGE" else "#15803D"
+            else:
+                q_ord_tot = sum(int(ln.get("Quantity_Ordered") or 0) for ln in lines)
+                q_disp_tot = sum(int(ln.get("Quantity_Dispatched") or 0) for ln in lines)
+                if q_disp_tot > 0 or str(order.get("Status") or "").upper() == "PARTIALLY_DISPATCHED":
+                    st_text = tr("desks.caisse.unified.dispatch_new_items", disp=q_disp_tot, tot=q_ord_tot)
+                    st_color = "#B45309"
+                else:
+                    st_text = tr("desks.dispatch.status_pending")
+                    st_color = "#D97706"
+
+            it_st = QTableWidgetItem(st_text)
+            it_st.setTextAlignment(Qt.AlignCenter)
+            it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            it_st.setForeground(QColor(st_color))
+            if transporter_name:
+                tr_tip = f"{transporter_name} ({transporter_phone})" if transporter_phone else transporter_name
+                it_st.setToolTip(tr("desks.dispatch_scan.transporter_assigned_badge", name=tr_tip))
+            self.table.setItem(row_idx, 8, it_st)
+
+            # Action Button Cell
+            cell_w = QWidget()
+            cell_lay = QHBoxLayout(cell_w)
+            cell_lay.setContentsMargins(6, 4, 6, 4)
+            cell_lay.setSpacing(6)
+            cell_lay.setAlignment(Qt.AlignCenter)
+
+            btn_deliv_info = QPushButton()
+            btn_deliv_info.setIcon(get_duotone_icon("truck_delivery", 15))
+            btn_deliv_info.setIconSize(QSize(15, 15))
+            btn_deliv_info.setFixedSize(34, 32)
+            btn_deliv_info.setCursor(Qt.PointingHandCursor)
+            btn_deliv_info.setToolTip(tr("desks.dispatch.btn_delivery_info_tip"))
+            btn_deliv_info.setStyleSheet(SLATE_OUTLINE_QSS)
+            btn_deliv_info.clicked.connect(
+                lambda _=False, o=order: self._open_delivery_info(o)
+            )
+            cell_lay.addWidget(btn_deliv_info)
+
+            if order.get("Order_ID"):
+                if (not is_comp) or self._is_returned_to_shop(order):
+                    btn_resched = QPushButton(tr("desks.dispatch.btn_modify"))
+                    btn_resched.setObjectName("BtnDispatchReschedule")
+                    btn_resched.setIcon(qta.icon("fa5s.edit", color="#1D4ED8"))
+                    btn_resched.setIconSize(QSize(13, 13))
+                    btn_resched.setFixedHeight(32)
+                    btn_resched.setCursor(Qt.PointingHandCursor)
+                    btn_resched.setToolTip(tr("desks.dispatch.btn_modify_tip"))
+                    btn_resched.setStyleSheet(
+                        "QPushButton#BtnDispatchReschedule { background:#EFF6FF; color:#1D4ED8; "
+                        "border:1px solid #93C5FD; border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
+                        "QPushButton#BtnDispatchReschedule:hover { background:#DBEAFE; border-color:#2563EB; }"
+                    )
+                    btn_resched.clicked.connect(
+                        lambda _=False, o=order, comp=is_comp: self._reschedule_delivery(o, is_completed=comp)
+                    )
+                    cell_lay.addWidget(btn_resched)
+
+                if is_comp:
+                    already_deliv = self._is_delivery_delivered(order)
+                    deliv_trace = self._delivered_trace_line(order)
+                    is_returned_shop = self._is_returned_to_shop(order)
+                    if already_deliv or not is_returned_shop:
+                        btn_deliv_done = QPushButton("تم التسليم" if already_deliv else "تأكيد الوصول")
+                        btn_deliv_done.setObjectName("BtnDispatchDelivered")
+                        btn_deliv_done.setIcon(
+                            qta.icon("fa5s.check-double", color="#FFFFFF" if already_deliv else "#047857")
+                        )
+                        btn_deliv_done.setIconSize(QSize(13, 13))
+                        btn_deliv_done.setFixedHeight(32)
+                        btn_deliv_done.setToolTip(deliv_trace or tr("desks.dispatch.delivered_manual_hint"))
+                        if already_deliv:
+                            btn_deliv_done.setEnabled(False)
+                            btn_deliv_done.setCursor(Qt.ArrowCursor)
+                            btn_deliv_done.setStyleSheet(
+                                "QPushButton#BtnDispatchDelivered { background:#059669; color:#FFFFFF; "
+                                "border:1px solid #047857; border-radius:6px; padding:0 10px; font-size:11px; font-weight:800; }"
+                                "QPushButton#BtnDispatchDelivered:disabled { background:#059669; color:#FFFFFF; "
+                                "border:1px solid #047857; }"
+                            )
+                        else:
+                            btn_deliv_done.setCursor(Qt.PointingHandCursor)
+                            btn_deliv_done.setStyleSheet(
+                                "QPushButton#BtnDispatchDelivered { background:#ECFDF5; color:#047857; "
+                                "border:1px solid #6EE7B7; border-radius:6px; padding:0 10px; font-size:11px; font-weight:700; }"
+                                "QPushButton#BtnDispatchDelivered:hover { background:#D1FAE5; border-color:#059669; }"
+                            )
+                            btn_deliv_done.clicked.connect(
+                                lambda _=False, o=order, comp=is_comp: self._mark_delivery_delivered(o, is_completed=comp)
+                            )
+                        cell_lay.addWidget(btn_deliv_done)
+
+                    if not already_deliv and d_mode == "WITH_DELIVERY" and not is_returned_shop:
+                        btn_ret_shop = QPushButton("↩ عاد للمحل")
+                        btn_ret_shop.setObjectName("BtnDispatchReturnShop")
+                        btn_ret_shop.setFixedHeight(32)
+                        btn_ret_shop.setCursor(Qt.PointingHandCursor)
+                        btn_ret_shop.setToolTip("تسجيل عودة السلعة للمحل (لم يرد الزبون / مؤجل) بدون إلغاء البون")
+                        btn_ret_shop.setStyleSheet(
+                            "QPushButton#BtnDispatchReturnShop { background:#FFFBEB; color:#B45309; "
+                            "border:1px solid #FCD34D; border-radius:6px; padding:0 9px; font-size:11px; font-weight:800; }"
+                            "QPushButton#BtnDispatchReturnShop:hover { background:#FEF3C7; border-color:#D97706; }"
+                        )
+                        btn_ret_shop.clicked.connect(
+                            lambda _=False, o=order: self._mark_returned_to_shop(o)
+                        )
+                        cell_lay.addWidget(btn_ret_shop)
+
+            btn_open = QPushButton(tr("desks.dispatch.btn_view_pdf") if is_comp else tr("desks.dispatch.btn_scan_bon"))
+            btn_open.setIcon(get_duotone_icon("print" if is_comp else "barcode_scan_white", 15))
+            btn_open.setIconSize(QSize(15, 15))
+            btn_open.setFixedHeight(32)
+            btn_open.setCursor(Qt.PointingHandCursor)
+            btn_open.setStyleSheet(SLATE_OUTLINE_QSS if is_comp else PRIMARY_CTA_QSS)
+            btn_open.clicked.connect(lambda _=False, o=order: self.open_bon_scan_dialog(o))
+            cell_lay.addWidget(btn_open)
+
+            self.table.setCellWidget(row_idx, 9, cell_w)
+            hint_w = cell_w.sizeHint().width() + 30
+            if hint_w > max_action_w:
+                max_action_w = hint_w
+
+        self.table.setColumnWidth(9, max_action_w)
+
+        if has_rows:
+            self.table.selectRow(0)
+            self.table.setCurrentCell(0, 0)
+            self.table.scrollToTop()
+
+    def _load_transporters_cache(self) -> None:
+        transporters: List[Dict[str, Any]] = []
+        if self.data_manager:
+            if hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "get_transporters"):
+                try:
+                    transporters = self.data_manager.bonds.get_transporters(active_only=True) or []
+                except Exception:
+                    transporters = []
+            elif hasattr(self.data_manager, "transporters") and hasattr(self.data_manager.transporters, "get_all_transporters"):
+                try:
+                    transporters = self.data_manager.transporters.get_all_transporters(only_active=True) or []
+                except Exception:
+                    transporters = []
+        self._transporters_cache = transporters

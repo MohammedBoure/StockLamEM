@@ -1,0 +1,571 @@
+# -*- coding: utf-8 -*-
+"""Bon de Retour and Client Wallet inspection dialogs."""
+
+from decimal import Decimal
+from typing import Any, Dict, Optional
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import (
+    QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout,
+    QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox,
+    QTableWidget, QTableWidgetItem, QVBoxLayout,
+)
+
+from i18n import get_translator, is_rtl, tr
+from ui.formatting import format_money
+from ui.icons import get_duotone_icon
+from .._theme import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS
+from ..order_desk_view import TABLE_STYLE
+from ._admin_auth_modal import AdminAuthModal
+from ._constants import logger
+
+class BonRetourDialog(QDialog):
+    """Dialog to process a Bon de Retour and issue a Versement Virtuel with zero cash drawer impact."""
+
+    def __init__(self, data_manager=None, parent=None):
+        super().__init__(parent)
+        self.resize(520, 450)
+        self.setMinimumSize(360, 340)
+        self.setStyleSheet("""
+            QDialog {
+                background-color: #FFFFFF;
+                color: #1E293B;
+            }
+            QLabel {
+                border: none;
+                background: transparent;
+            }
+        """)
+        self.data_manager = data_manager
+        self.result_data: Optional[Dict[str, Any]] = None
+        self._serial_detected: Optional[Dict[str, str]] = None
+        self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def _init_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(12)
+
+        banner_card = QFrame()
+        banner_card.setObjectName("RetourFirewallBanner")
+        banner_card.setStyleSheet("""
+            QFrame#RetourFirewallBanner {
+                background-color: #F8FAFC;
+                border: none;
+                border-left: 3px solid #0E7471;
+                border-radius: 4px;
+            }
+            QLabel {
+                border: none;
+                background: transparent;
+            }
+        """)
+        b_layout = QVBoxLayout(banner_card)
+        b_layout.setContentsMargins(12, 8, 12, 8)
+        self.b_title = QLabel()
+        self.b_title.setStyleSheet("font-size: 12px; font-weight: 800; color: #0E7471;")
+        b_layout.addWidget(self.b_title)
+        self.b_desc = QLabel()
+        self.b_desc.setWordWrap(True)
+        self.b_desc.setStyleSheet("font-size: 11px; color: #64748B;")
+        b_layout.addWidget(self.b_desc)
+        layout.addWidget(banner_card)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.lbl_inv_id = QLabel()
+        self.spn_inv = QSpinBox()
+        self.spn_inv.setFixedHeight(34)
+        self.spn_inv.setRange(1, 99999999)
+        self.spn_inv.setValue(1)
+        form.addRow(self.lbl_inv_id, self.spn_inv)
+
+        self.lbl_client_id = QLabel()
+        self.spn_client = QSpinBox()
+        self.spn_client.setFixedHeight(34)
+        self.spn_client.setRange(1, 99999999)
+        self.spn_client.setValue(1)
+        form.addRow(self.lbl_client_id, self.spn_client)
+
+        self.lbl_serial = QLabel()
+        self.txt_serial = QLineEdit()
+        self.txt_serial.setFixedHeight(34)
+        self.txt_serial.textChanged.connect(self._on_serial_changed)
+        form.addRow(self.lbl_serial, self.txt_serial)
+
+        self.lbl_serial_spacer = QLabel("")
+        self.lbl_serial_info = QLabel()
+        self.lbl_serial_info.setWordWrap(True)
+        self.lbl_serial_info.setStyleSheet("font-size: 11px; color: #64748B;")
+        form.addRow(self.lbl_serial_spacer, self.lbl_serial_info)
+
+        self.lbl_condition = QLabel()
+        self.cbo_condition = QComboBox()
+        self.cbo_condition.setFixedHeight(34)
+        self.cbo_condition.addItem("", "LIKE_NEW_RESTOCK")
+        self.cbo_condition.addItem("", "DEFECTIVE_NEEDS_SAV")
+        self.cbo_condition.addItem("", "SCRAP_TOTAL_LOSS")
+        form.addRow(self.lbl_condition, self.cbo_condition)
+
+        self.lbl_credit_val = QLabel()
+        self.spn_val = QDoubleSpinBox()
+        self.spn_val.setFixedHeight(34)
+        self.spn_val.setRange(0.0, 10000000.0)
+        self.spn_val.setDecimals(2)
+        self.spn_val.setValue(45000.0)
+        form.addRow(self.lbl_credit_val, self.spn_val)
+
+        self.lbl_reason = QLabel()
+        self.txt_reason = QLineEdit(tr("desks.caisse.bon_retour.default_reason"))
+        self.txt_reason.setFixedHeight(34)
+        form.addRow(self.lbl_reason, self.txt_reason)
+
+        layout.addLayout(form)
+        layout.addStretch()
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { min-height: 38px; padding: 0 14px; }")
+        self.btn_cancel.setFixedHeight(40)
+        self.btn_cancel.clicked.connect(self.reject)
+        btn_row.addWidget(self.btn_cancel)
+
+        self.btn_ok = QPushButton()
+        self.btn_ok.setIcon(get_duotone_icon("return_arrow_white", 16))
+        self.btn_ok.setIconSize(QSize(16, 16))
+        self.btn_ok.setCursor(Qt.PointingHandCursor)
+        self.btn_ok.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 38px; padding: 0 16px; }")
+        self.btn_ok.setFixedHeight(40)
+        self.btn_ok.clicked.connect(self._process_return)
+        btn_row.addWidget(self.btn_ok)
+        layout.addLayout(btn_row)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.caisse.bon_retour.window_title"))
+        self.b_title.setText(tr("desks.caisse.bon_retour.banner_title"))
+        self.b_desc.setText(tr("desks.caisse.bon_retour.banner_desc"))
+        self.lbl_inv_id.setText(tr("desks.caisse.bon_retour.lbl_inv_id"))
+        self.lbl_client_id.setText(tr("desks.caisse.bon_retour.lbl_client_id"))
+        self.lbl_serial.setText(tr("desks.caisse.bon_retour.lbl_serial"))
+        self.txt_serial.setPlaceholderText(tr("desks.caisse.bon_retour.serial_placeholder"))
+        if self._serial_detected:
+            self.lbl_serial_info.setText(
+                tr("desks.caisse.bon_retour.serial_info_detected", **self._serial_detected)
+            )
+        else:
+            self.lbl_serial_info.setText(tr("desks.caisse.bon_retour.serial_info_default"))
+        self.lbl_condition.setText(tr("desks.caisse.bon_retour.lbl_condition"))
+        self.cbo_condition.setItemText(0, tr("desks.caisse.bon_retour.cond_like_new"))
+        self.cbo_condition.setItemText(1, tr("desks.caisse.bon_retour.cond_defective"))
+        self.cbo_condition.setItemText(2, tr("desks.caisse.bon_retour.cond_scrap"))
+        self.lbl_credit_val.setText(tr("desks.caisse.bon_retour.lbl_credit_val"))
+        self.spn_val.setSuffix(tr("desks.caisse.bon_retour.suffix_da"))
+        self.lbl_reason.setText(tr("desks.caisse.bon_retour.lbl_reason"))
+        self.btn_cancel.setText(tr("desks.caisse.bon_retour.btn_cancel"))
+        self.btn_ok.setText(tr("desks.caisse.bon_retour.btn_confirm"))
+
+    def _on_serial_changed(self, text: str) -> None:
+        sn = (text or "").strip()
+        if len(sn) < 3 or not self.data_manager or not hasattr(self.data_manager, "serials"):
+            return
+        try:
+            details = self.data_manager.serials.get_serial_details(sn)
+            if details and isinstance(details, dict):
+                inv_id = details.get("Original_Sales_Invoice_ID")
+                cid = details.get("Resolved_Client_ID") or details.get("Original_Client_ID")
+                price = float(details.get("Selling_Price_TTC") or 0.0)
+                if inv_id:
+                    self.spn_inv.setValue(int(inv_id))
+                if cid:
+                    self.spn_client.setValue(int(cid))
+                if price > 0:
+                    self.spn_val.setValue(price)
+                p_name = details.get("Product_Name") or tr("desks.caisse.bon_retour.default_product_name")
+                c_name = details.get("Original_Client_Name") or tr(
+                    "desks.caisse.bon_retour.default_client_name", id=cid or 1
+                )
+                inv_no = details.get("Original_Invoice_No") or f"#{inv_id or 1}"
+                self._serial_detected = {"product": p_name, "client": c_name, "invoice": inv_no}
+                self.lbl_serial_info.setText(
+                    tr("desks.caisse.bon_retour.serial_info_detected", **self._serial_detected)
+                )
+        except Exception as err:
+            logger.debug(f"Serial auto-lookup in BonRetourDialog skipped: {err}")
+
+    def _process_return(self) -> None:
+        sn = self.txt_serial.text().strip()
+        if not sn:
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.bon_retour.msg_missing_title"),
+                tr("desks.caisse.bon_retour.msg_missing_body"),
+            )
+            return
+        modal = AdminAuthModal(
+            data_manager=self.data_manager,
+            client_name=str((self._serial_detected or {}).get("client") or f"Client #{self.spn_client.value()}"),
+            requested_amount=float(self.spn_val.value()),
+            credit_limit=0.0,
+            prior_debt=0.0,
+            parent=self,
+            window_title="Autorisation Administrateur — Bon de Retour",
+            header_title="Validation Administrateur Requise (Retour Produit & Avoir)",
+            amount_label="Valeur de retour :",
+            confirm_text="Autoriser le retour",
+            show_credit_limit=False,
+        )
+        if modal.exec() != QDialog.Accepted:
+            return
+        authorized_uid = int(getattr(modal, "admin_user_id", None) or 0)
+        try:
+            if self.data_manager and hasattr(self.data_manager, "bonds"):
+                uid = authorized_uid or int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+                self.result_data = self.data_manager.bonds.process_bon_retour(
+                    original_invoice_id=self.spn_inv.value(),
+                    client_id=self.spn_client.value(),
+                    received_by_user_id=uid,
+                    return_reason=self.txt_reason.text().strip(),
+                    returned_serials=[{
+                        "serial_number": sn,
+                        "inspection_condition": self.cbo_condition.currentData(),
+                        "unit_credit_value": Decimal(str(self.spn_val.value())),
+                    }],
+                    verify_dispatched_on_invoice=False,
+                )
+            else:
+                self.result_data = {
+                    "success": True,
+                    "return_bond_number": "BR-SIM-001",
+                    "credited_virtual_amount": self.spn_val.value(),
+                    "physical_till_delta": 0.0,
+                }
+            self.accept()
+        except Exception as err:
+            QMessageBox.critical(self, tr("desks.caisse.bon_retour.msg_error_title"), str(err))
+
+
+class ClientWalletDialog(QDialog):
+    """
+    Dialog allowing cashiers to view the Versement & Virtual Credit Wallet balance of any client.
+    Displays:
+    - Versement (Dépôt Espèces en Caisse)
+    - Versement Virtuel (Avoirs Retours & SAV)
+    - Total Portefeuille Disponible
+    - Historique des transactions récentes
+    """
+
+    def __init__(self, data_manager=None, parent=None, default_client_id: Optional[int] = None):
+        super().__init__(parent)
+        self.data_manager = data_manager
+        self.default_client_id = default_client_id
+        self.resize(700, 520)
+        self.setMinimumSize(500, 380)
+        self.setModal(True)
+        self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+        self._load_clients()
+
+    def _init_ui(self):
+        self.setStyleSheet("""
+            QDialog {
+                background-color: #FFFFFF;
+                color: #1E293B;
+            }
+            QLabel {
+                border: none;
+                background: transparent;
+            }
+        """)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(14)
+
+        # Minimalist Header + Client Selector Row (no extra container frames)
+        sel_layout = QHBoxLayout()
+        sel_layout.setContentsMargins(0, 0, 0, 0)
+        sel_layout.setSpacing(10)
+
+        self.lbl_c = QLabel()
+        self.lbl_c.setStyleSheet("font-weight: 700; color: #334155; font-size: 12px; border: none; background: transparent;")
+        sel_layout.addWidget(self.lbl_c)
+
+        self.cbo_clients = QComboBox()
+        self.cbo_clients.setEditable(True)
+        self.cbo_clients.setFixedHeight(34)
+        self.cbo_clients.setStyleSheet("""
+            QComboBox {
+                background-color: #FFFFFF;
+                border: 1px solid #CBD5E1;
+                border-radius: 4px;
+                padding: 4px 10px;
+                font-size: 12px;
+                color: #1E293B;
+            }
+            QComboBox:focus {
+                border: 1.5px solid #007572;
+            }
+            QComboBox::drop-down {
+                border: none;
+                width: 20px;
+            }
+        """)
+        self.cbo_clients.currentIndexChanged.connect(self._on_client_selection_changed)
+        sel_layout.addWidget(self.cbo_clients, 1)
+
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setIcon(get_duotone_icon("refresh", 13))
+        self.btn_refresh.setIconSize(QSize(13, 13))
+        self.btn_refresh.setCursor(Qt.PointingHandCursor)
+        self.btn_refresh.setFixedHeight(34)
+        self.btn_refresh.setStyleSheet("""
+            QPushButton {
+                background-color: #FFFFFF;
+                color: #007572;
+                border: 1px solid #007572;
+                font-weight: 700;
+                font-size: 11px;
+                padding: 0 12px;
+                border-radius: 4px;
+            }
+            QPushButton:hover { background-color: #E6F4F1; }
+        """)
+        self.btn_refresh.clicked.connect(self._refresh_client_wallet)
+        sel_layout.addWidget(self.btn_refresh)
+
+        layout.addLayout(sel_layout)
+
+        # 3 Clean Scoped Metric KPI Cards (strictly scoped by objectName so QLabel children never get borders)
+        cards_layout = QHBoxLayout()
+        cards_layout.setSpacing(10)
+
+        self.card_real = self._create_kpi_card(
+            obj_name="WalletCardReal",
+            title="",
+            value="0.00 DA",
+            accent_color="#007572",
+            bg_color="#F0FDFA",
+            border_color="#BCE3DC",
+        )
+        cards_layout.addWidget(self.card_real)
+
+        self.card_virt = self._create_kpi_card(
+            obj_name="WalletCardVirt",
+            title="",
+            value="0.00 DA",
+            accent_color="#0284C7",
+            bg_color="#F0F9FF",
+            border_color="#BAE6FD",
+        )
+        cards_layout.addWidget(self.card_virt)
+
+        self.card_tot = self._create_kpi_card(
+            obj_name="WalletCardTot",
+            title="",
+            value="0.00 DA",
+            accent_color="#0F172A",
+            bg_color="#F8FAFC",
+            border_color="#CBD5E1",
+        )
+        cards_layout.addWidget(self.card_tot)
+
+        layout.addLayout(cards_layout)
+
+        self.table_tx = QTableWidget()
+        self.table_tx.setColumnCount(5)
+        self.table_tx.setStyleSheet(TABLE_STYLE)
+        self.table_tx.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.table_tx.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.table_tx.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.table_tx.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        self.table_tx.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
+        self.table_tx.verticalHeader().setVisible(False)
+        self.table_tx.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table_tx.setAlternatingRowColors(True)
+        layout.addWidget(self.table_tx, 1)
+
+        # Bottom close button
+        btn_box = QHBoxLayout()
+        btn_box.addStretch()
+
+        self.btn_close = QPushButton()
+        self.btn_close.setCursor(Qt.PointingHandCursor)
+        self.btn_close.setFixedHeight(36)
+        self.btn_close.setStyleSheet("""
+            QPushButton {
+                background-color: #FFFFFF;
+                color: #475569;
+                border: 1.5px solid #CBD5E1;
+                font-weight: 700;
+                font-size: 12px;
+                padding: 0 20px;
+                border-radius: 5px;
+            }
+            QPushButton:hover { background-color: #F1F5F9; border-color: #94A3B8; color: #1E293B; }
+        """)
+        self.btn_close.clicked.connect(self.accept)
+        btn_box.addWidget(self.btn_close)
+        layout.addLayout(btn_box)
+
+    def _create_kpi_card(self, obj_name, title, value, accent_color, bg_color, border_color):
+        card = QFrame()
+        card.setObjectName(obj_name)
+        card.setStyleSheet(f"""
+            QFrame#{obj_name} {{
+                background-color: {bg_color};
+                border: 1px solid {border_color};
+                border-radius: 6px;
+            }}
+            QFrame#{obj_name} QLabel {{
+                border: none;
+                background: transparent;
+            }}
+        """)
+        l = QVBoxLayout(card)
+        l.setContentsMargins(12, 8, 12, 8)
+        l.setSpacing(2)
+
+        lbl_t = QLabel(title)
+        lbl_t.setObjectName("lbl_kpi_title")
+        lbl_t.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {accent_color}; border: none; background: transparent;")
+        l.addWidget(lbl_t)
+
+        lbl_v = QLabel(value)
+        lbl_v.setObjectName("lbl_kpi_val")
+        lbl_v.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {accent_color}; border: none; background: transparent;")
+        l.addWidget(lbl_v)
+        return card
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.caisse.wallet_dialog.window_title"))
+        self.lbl_c.setText(tr("desks.caisse.wallet_dialog.lbl_client"))
+        self.btn_refresh.setText(tr("desks.caisse.wallet_dialog.btn_refresh"))
+        self.btn_close.setText(tr("desks.caisse.wallet_dialog.btn_close"))
+        for card, key in (
+            (self.card_real, "desks.caisse.wallet_dialog.card_real_title"),
+            (self.card_virt, "desks.caisse.wallet_dialog.card_virt_title"),
+            (self.card_tot, "desks.caisse.wallet_dialog.card_tot_title"),
+        ):
+            lbl_t = card.findChild(QLabel, "lbl_kpi_title")
+            if lbl_t:
+                lbl_t.setText(tr(key))
+        self.table_tx.setHorizontalHeaderLabels([
+            tr("desks.caisse.wallet_dialog.col_datetime"),
+            tr("desks.caisse.wallet_dialog.col_type"),
+            tr("desks.caisse.wallet_dialog.col_amount"),
+            tr("desks.caisse.wallet_dialog.col_new_balance"),
+            tr("desks.caisse.wallet_dialog.col_notes"),
+        ])
+        if self.cbo_clients.count() > 0:
+            self._refresh_client_wallet()
+
+    def _load_clients(self):
+        clients = []
+        if self.data_manager and hasattr(self.data_manager, "clients"):
+            try:
+                if hasattr(self.data_manager.clients, "get_all_clients"):
+                    clients = self.data_manager.clients.get_all_clients() or []
+                elif hasattr(self.data_manager.clients, "get_all_clients_with_balances"):
+                    clients = self.data_manager.clients.get_all_clients_with_balances() or []
+            except Exception as e:
+                logger.error(f"Error loading clients: {e}")
+
+        if not clients and self.default_client_id:
+            clients = [{"Client_ID": self.default_client_id, "Client_Name": f"Client #{self.default_client_id}"}]
+
+        self.cbo_clients.blockSignals(True)
+        self.cbo_clients.clear()
+        target_index = 0
+        for idx, c in enumerate(clients):
+            cid = c.get("Client_ID") or c.get("id") or (idx + 1)
+            name = c.get("Client_Name") or f"Client #{cid}"
+            phone = c.get("Phone") or ""
+            disp = f"{name} (ID: {cid})" + (f" - {phone}" if phone else "")
+            self.cbo_clients.addItem(disp, cid)
+            if self.default_client_id and int(cid) == int(self.default_client_id):
+                target_index = idx
+
+        if self.cbo_clients.count() > 0:
+            self.cbo_clients.setCurrentIndex(target_index)
+        self.cbo_clients.blockSignals(False)
+
+        self._refresh_client_wallet()
+
+    def _on_client_selection_changed(self):
+        self._refresh_client_wallet()
+
+    def _refresh_client_wallet(self):
+        cid = self.cbo_clients.currentData()
+        if not cid:
+            return
+
+        wallet_info = {"current_balance": 0.0, "real_deposit_balance": 0.0, "virtual_credit_balance": 0.0}
+        txs = []
+        if self.data_manager and hasattr(self.data_manager, "bonds"):
+            try:
+                wallet_info = self.data_manager.bonds.get_client_wallet(int(cid))
+                if hasattr(self.data_manager.bonds, "get_client_wallet_transactions"):
+                    txs = self.data_manager.bonds.get_client_wallet_transactions(int(cid))
+            except Exception as e:
+                logger.error(f"Error fetching wallet details for client {cid}: {e}")
+
+        real_val = float(wallet_info.get("real_deposit_balance", 0.0))
+        virt_val = float(wallet_info.get("virtual_credit_balance", 0.0))
+        tot_val = float(wallet_info.get("current_balance", 0.0))
+
+        lbl_r = self.card_real.findChild(QLabel, "lbl_kpi_val")
+        if lbl_r:
+            lbl_r.setText(f"{format_money(real_val)} DA")
+
+        lbl_v = self.card_virt.findChild(QLabel, "lbl_kpi_val")
+        if lbl_v:
+            lbl_v.setText(f"{format_money(virt_val)} DA")
+
+        lbl_t = self.card_tot.findChild(QLabel, "lbl_kpi_val")
+        if lbl_t:
+            lbl_t.setText(f"{format_money(tot_val)} DA")
+
+        # Populate Transactions Table
+        self.table_tx.setRowCount(0)
+        type_labels = {
+            "REAL_CASH_VERSEMENT": tr("desks.caisse.wallet_dialog.tx_real_cash"),
+            "RETURN_VIRTUAL_CREDIT": tr("desks.caisse.wallet_dialog.tx_return_virtual"),
+            "SAV_IRREPARABLE_COMPENSATION": tr("desks.caisse.wallet_dialog.tx_sav_comp"),
+            "SALES_PURCHASE_DEBIT": tr("desks.caisse.wallet_dialog.tx_sales_debit"),
+            "ADMIN_ADJUSTMENT": tr("desks.caisse.wallet_dialog.tx_admin_adj"),
+            "CASH_DISBURSEMENT_REFUND": tr("desks.caisse.wallet_dialog.tx_cash_refund"),
+        }
+        for tx in txs:
+            row = self.table_tx.rowCount()
+            self.table_tx.insertRow(row)
+
+            dt = str(tx.get("Created_At") or "")[:19]
+            self.table_tx.setItem(row, 0, QTableWidgetItem(dt))
+
+            raw_t = str(tx.get("Transaction_Type") or "")
+            it_type = QTableWidgetItem(type_labels.get(raw_t, raw_t))
+            self.table_tx.setItem(row, 1, it_type)
+
+            amt = float(tx.get("Amount") or 0.0)
+            is_credit = raw_t in ("REAL_CASH_VERSEMENT", "RETURN_VIRTUAL_CREDIT", "SAV_IRREPARABLE_COMPENSATION")
+            amt_str = f"{'+' if is_credit else '-'} {format_money(amt)} DA"
+            it_amt = QTableWidgetItem(amt_str)
+            it_amt.setForeground(QColor("#007572" if is_credit else "#DC2626"))
+            it_amt.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            self.table_tx.setItem(row, 2, it_amt)
+
+            bal_after = float(tx.get("Balance_After") or 0.0)
+            it_bal = QTableWidgetItem(f"{format_money(bal_after)} DA")
+            it_bal.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            self.table_tx.setItem(row, 3, it_bal)
+
+            notes = str(tx.get("Transaction_Notes") or "")
+            self.table_tx.setItem(row, 4, QTableWidgetItem(notes))

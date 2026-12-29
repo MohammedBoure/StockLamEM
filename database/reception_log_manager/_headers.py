@@ -1,14 +1,12 @@
 # database/reception_log_manager/_headers.py
 
 import logging
-from datetime import datetime
 from decimal import Decimal
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Optional
 
 import mysql.connector
 
 from ..system_logger import log_methods
-
 
 @log_methods("ReceptionLogManager")
 class ReceptionHeadersMixin:
@@ -55,7 +53,6 @@ class ReceptionHeadersMixin:
                 logging.error(f"Error creating reception header: {e}")
                 raise e # نعيد رفع الأخطاء الأخرى ليراها المطور
 
-
     def update_reception_header_info(self, br_id: int, data: Dict) -> bool:
         """تحديث المعلومات الوصفية للفاتورة (الرقم، التاريخ...)."""
         try:
@@ -93,7 +90,6 @@ class ReceptionHeadersMixin:
             logging.error(f"Error updating header info: {e}")
             return False
 
-
     def update_bon_discount(self, br_id: int, discount_value: float, discount_type: str = '%') -> bool:
         """حفظ خصم البون الإجمالي وإعادة حساب المجاميع."""
         try:
@@ -112,7 +108,6 @@ class ReceptionHeadersMixin:
         except Exception as e:
             logging.error(f"Error updating bon discount for BR {br_id}: {e}")
             return False
-
 
     def _recalculate_reception_totals(self, br_id: int):
         """
@@ -227,7 +222,6 @@ class ReceptionHeadersMixin:
         except Exception as e:
             logging.error(f"Error recalculating totals: {e}")
 
-
     def process_full_reception(self, header_data, items, user_id=None):
         """
         حفظ عملية استلام جديدة وتسجيل الحركة في السجل.
@@ -324,211 +318,4 @@ class ReceptionHeadersMixin:
             if cursor and barcode_lock_acquired:
                 self._release_barcode_generation_lock(cursor)
             if conn: conn.close()
-
-
-    def update_reception(self, br_id: int, header_data: Dict, items: List[Dict], user_id=None) -> Tuple[bool, str]:
-        """
-        تحديث استلام سابق.
-        المنطق الجديد: 
-        1. نحافظ على السجلات القديمة كما هي (للتاريخ).
-        2. نسجل حركة جديدة بالفرق (Delta) باسم المستخدم الجديد الذي قام بالتعديل.
-        """
-        conn = None
-        cursor = None
-        barcode_lock_acquired = False
-        try:
-            conn = self.db.get_raw_connection()
-            conn.start_transaction()
-            cursor = conn.cursor(dictionary=True)
-            self._acquire_barcode_generation_lock(cursor)
-            barcode_lock_acquired = True
-
-            # 1. تحديث الرأس (Header) - يتم تحديثه لأنه يمثل الحالة الحالية للفاتورة
-            query_update_header = """
-                UPDATE Reception_Log 
-                SET Supplier_Invoice_Ref = %s, Supplier_BL_Ref = %s, Document_Type = %s,
-                    Reception_Date = %s, Invoice_Total_HT = %s, Invoice_Total_TVA = %s,
-                    Invoice_Total_TTC = %s, Total_Discount = %s, Received_By = %s
-                WHERE BR_ID = %s
-            """
-            cursor.execute(query_update_header, (
-                header_data.get('Supplier_Invoice_Ref'), header_data.get('Supplier_BL_Ref'),
-                header_data.get('Document_Type', 'Facture'), header_data['Reception_Date'], 
-                header_data['Invoice_Total_HT'], header_data['Invoice_Total_TVA'], 
-                header_data['Invoice_Total_TTC'], header_data.get('Total_Discount', 0),
-                user_id, # المستخدم الأخير الذي عدل
-                br_id
-            ))
-
-            # 2. جلب البيانات القديمة
-            cursor.execute("""
-                SELECT Batch_ID, Quantity_Initial, Quantity_Current, Product_ID,
-                       Internal_Barcode, Reception_Note
-                FROM Inventory_Batches
-                WHERE BR_ID = %s
-                """, (br_id,))
-            existing_batches = {row['Batch_ID']: row for row in cursor.fetchall()}
-            
-            incoming_ids = [int(item['Batch_ID']) for item in items if item.get('Batch_ID')]
-
-            # 3. الحذف (Deletion)
-            batches_to_delete = []
-            for bid, b_data in existing_batches.items():
-                if bid not in incoming_ids:
-                    if b_data['Quantity_Current'] < b_data['Quantity_Initial']:
-                        conn.rollback()
-                        return False, f"Impossible de supprimer le produit ID {b_data['Product_ID']} : stock déjà consommé."
-                    batches_to_delete.append(bid)
-
-            # عند الحذف، هنا يمكننا إما حذف السجلات (كما في السابق) أو إضافة حركة عكسية.
-            # للحفاظ على نظافة قاعدة البيانات في حال الحذف الكامل للسطر، سنحذفه (أو يمكنك تغيير المنطق لأرشفته).
-            if batches_to_delete:
-                format_strings = ','.join(['%s'] * len(batches_to_delete))
-                cursor.execute(f"DELETE FROM Stock_Movement_Log WHERE Batch_ID IN ({format_strings})", tuple(batches_to_delete))
-                cursor.execute(f"DELETE FROM Inventory_Batches WHERE Batch_ID IN ({format_strings})", tuple(batches_to_delete))
-
-            # 4. التعديل والإضافة
-            po_id = header_data.get('PO_ID') or br_id
-            edit_timestamp = datetime.now().strftime("%d/%m/%Y %H:%M")
-
-            for i, item in enumerate(items):
-                current_batch_id = item.get('Batch_ID')
-
-                if current_batch_id:
-                    # === تعديل سطر موجود ===
-                    bid = int(current_batch_id)
-                    if bid not in existing_batches: continue 
-
-                    old_data = existing_batches[bid]
-                    old_initial = float(old_data['Quantity_Initial'])
-                    old_current = float(old_data['Quantity_Current'])
-                    new_initial = float(item['Qty_Received'])
-                    
-                    # حساب الفرق (Delta)
-                    qty_delta = new_initial - old_initial
-                    new_current = old_current + qty_delta
-
-                    if new_current < 0:
-                        conn.rollback()
-                        return False, f"Stock insuffisant pour réduire la quantité (ID: {bid})."
-
-                    # تحديث الباتش (Inventory_Batches) ليعكس الوضع الحالي
-                    update_query = """
-                        UPDATE Inventory_Batches 
-                        SET Product_ID=%s, Location_ID=%s, Lot_Number=%s, Expiry_Date=%s, 
-                            Quantity_Initial=%s, Quantity_Current=%s, Reception_Note=%s,
-                            Unit_Price_Received=%s, Tax_Rate_Percent=%s, Discount_Percent=%s
-                        WHERE Batch_ID=%s
-                    """
-                    barcode_to_save = old_data.get('Internal_Barcode')
-                    cursor.execute(update_query, (
-                        item['Product_ID'], item['Location_ID'], item.get('Lot_Number'), item['Expiry_Date'],
-                        new_initial, new_current, item.get('Line_Note', ''),
-                        item['Unit_Price_Received'], item['Tax_Rate_Percent'], item.get('Discount_Percent', 0),
-                        bid
-                    ))
-
-                    # === التغيير الجذري هنا: تسجيل الفرق كحركة جديدة ===
-                    if abs(qty_delta) > 0.0001:
-                        # صياغة ملاحظة توضح أن هذا تعديل
-                        note = f"Correction BR #{br_id}: {int(round(old_initial))} -> {int(round(new_initial))}"
-                        if item.get('Line_Note'): note += f" | {item.get('Line_Note')}"
-                        
-                        # إنشاء سجل جديد بالفرق فقط!
-                        # لا نستخدم movement_type='Purchase_Receive' لكي لا يظن النظام أنه استلام جديد كلياً في التقارير، 
-                        # بل نستخدم 'Adjustment' أو نبقيه 'Purchase_Receive' مع ملاحظة واضحة.
-                        # سنبقيه 'Purchase_Receive' لكي يظهر عند فلترة الاستلامات، لكنه سيكون بتاريخ اليوم وباسم المستخدم الحالي.
-                        self.stock_movement_log.create_movement_log(
-                            product_id=item['Product_ID'],
-                            movement_type='Purchase_Receive', # أو 'Adjustment'
-                            qty_change=Decimal(str(qty_delta)), # نسجل الفرق فقط (+6 أو -2)
-                            unit_used=item.get('Unit_Label', 'U'),
-                            batch_id=bid,
-                            user_id=user_id, # <--- هنا سيظهر اسمك أنت (المعدل)
-                            notes=note,
-                            external_cursor=cursor
-                        )
-                    elif item.get('Line_Note') != old_data.get('Reception_Note'):
-                         # إذا تغيرت الملاحظة فقط دون الكمية، يمكننا إضافة سجل ملاحظة (اختياري)
-                         pass
-
-                else:
-                    # === إضافة سطر جديد ===
-                    smart_barcode = self._allocate_reception_barcode(
-                        cursor,
-                        br_id,
-                        item.get('Internal_Barcode'),
-                        po_id=po_id,
-                        product_id=item.get('Product_ID'),
-                    )
-                    loc_id = item.get('Location_ID') or self._resolve_default_location_id(cursor)
-
-                    batch_query = """
-                        INSERT INTO Inventory_Batches 
-                        (Product_ID, Location_ID, Lot_Number, Expiry_Date, Quantity_Initial, Quantity_Current, 
-                        PO_ID, BR_ID, Status, Reception_Note, Unit_Price_Received, Tax_Rate_Percent, 
-                        Discount_Percent, Internal_Barcode, Created_At) 
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'Available', %s, %s, %s, %s, %s, NOW())
-                    """
-                    cursor.execute(batch_query, (
-                        item['Product_ID'], loc_id, item.get('Lot_Number'), item['Expiry_Date'],
-                        item['Qty_Received'], item['Qty_Received'], header_data.get('PO_ID'), br_id, 
-                        item.get('Line_Note', ''), item['Unit_Price_Received'], item['Tax_Rate_Percent'], 
-                        item.get('Discount_Percent', 0), smart_barcode
-                    ))
-                    new_batch_id = cursor.lastrowid
-
-                    # تسجيل حركة جديدة
-                    self.stock_movement_log.create_movement_log(
-                        product_id=item['Product_ID'],
-                        movement_type='Purchase_Receive',
-                        qty_change=Decimal(str(item['Qty_Received'])),
-                        unit_used=item.get('Unit_Label', 'U'),
-                        batch_id=new_batch_id,
-                        user_id=user_id, 
-                        notes=f"Ajouté lors de correction ({edit_timestamp})",
-                        external_cursor=cursor
-                    )
-
-            conn.commit()
-            self._release_barcode_generation_lock(cursor)
-            barcode_lock_acquired = False
-            return True, "Mise à jour réussie (Historique conservé)."
-
-        except Exception as e:
-            if conn: conn.rollback()
-            logging.error(f"Error update_reception: {e}")
-            return False, str(e)
-        finally:
-            if cursor and barcode_lock_acquired:
-                self._release_barcode_generation_lock(cursor)
-            if conn: conn.close()
-
-
-    def delete_reception(self, br_id: int) -> Tuple[bool, str]:
-        # نفس الكود الموجود في رسالتك السابقة (هو صحيح)
-        conn = None
-        try:
-            conn = self.db.get_raw_connection()
-            conn.start_transaction()
-            cursor = conn.cursor()
-            
-            check_usage = "SELECT Count(*) FROM Inventory_Batches WHERE BR_ID = %s AND Quantity_Current < Quantity_Initial"
-            cursor.execute(check_usage, (br_id,))
-            if cursor.fetchone()[0] > 0:
-                conn.rollback()
-                return False, "Impossible de supprimer : Des articles ont déjà été consommés."
-
-            cursor.execute("DELETE sml FROM Stock_Movement_Log sml JOIN Inventory_Batches ib ON sml.Batch_ID = ib.Batch_ID WHERE ib.BR_ID = %s", (br_id,))
-            cursor.execute("DELETE FROM Inventory_Batches WHERE BR_ID = %s", (br_id,))
-            cursor.execute("DELETE FROM Reception_Log WHERE BR_ID = %s", (br_id,))
-            
-            conn.commit()
-            return True, "Réception supprimée."
-        except Exception as e:
-            if conn: conn.rollback()
-            return False, str(e)
-        finally:
-            if conn: conn.close()
-
 

@@ -1,12 +1,8 @@
 # database/inventory_batch_manager/_stock_ops.py
 
 import logging
-from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, Optional, Tuple
-
-
-
 
 class BatchStockOpsMixin:
     """Ajustements, ouvertures de conditionnement, transferts et prélèvements."""
@@ -139,101 +135,6 @@ class BatchStockOpsMixin:
             logging.error(f"Error in adjust_batch_quantity: {e}")
             return False
 
-
-    def open_pack_transaction(self, data: Dict, user_id: Optional[int] = None) -> bool:
-        conn = None
-        cursor = None
-        try:
-            qty_to_open = Decimal(str(data.get('Qty_To_Open', 0)))
-            if qty_to_open <= 0:
-                return False
-
-            conn = self.db.get_raw_connection()
-            conn.start_transaction()
-            cursor = conn.cursor(dictionary=True)
-
-            cursor.execute("""
-                SELECT b.Product_ID, b.Quantity_Current, b.Expiry_Date, b.Location_ID,
-                       p.Open_Vial_Stability_Days, p.Stock_Unit
-                FROM Inventory_Batches b
-                JOIN Products_Master p ON b.Product_ID = p.Product_ID
-                WHERE b.Batch_ID = %s
-                FOR UPDATE
-            """, (data['Batch_ID'],))
-            batch = cursor.fetchone()
-            if not batch or Decimal(str(batch['Quantity_Current'])) < qty_to_open:
-                conn.rollback()
-                return False
-
-            open_expiry = data.get('Calculated_Open_Expiry')
-            if not open_expiry:
-                official_expiry = batch.get('Expiry_Date')
-                if isinstance(official_expiry, datetime):
-                    official_expiry = official_expiry.date()
-                elif isinstance(official_expiry, str):
-                    try:
-                        official_expiry = datetime.strptime(official_expiry[:10], "%Y-%m-%d").date()
-                    except ValueError:
-                        official_expiry = None
-
-                stability_days = int(batch.get('Open_Vial_Stability_Days') or 30)
-                calculated_expiry = date.today() + timedelta(days=stability_days)
-                open_expiry = min(official_expiry, calculated_expiry) if official_expiry else calculated_expiry
-
-            # خصم من المخزن المغلق
-            new_parent_qty = Decimal(str(batch['Quantity_Current'])) - qty_to_open
-            parent_status = 'Depleted' if new_parent_qty <= 0 else batch.get('Status', 'Available')
-            cursor.execute("""
-                UPDATE Inventory_Batches
-                SET Quantity_Current = %s,
-                    Status = %s
-                WHERE Batch_ID = %s
-            """, (new_parent_qty, parent_status, data['Batch_ID']))
-
-            # إنشاء الحاوية المفتوحة (المنطق المختصر)
-            cursor.execute("""
-                INSERT INTO Active_Containers
-                (Parent_Batch_ID, Product_ID, Date_Opened, Open_Expiration_Date,
-                 Initial_Usage_Qty, Remaining_Usage_Qty, Current_Location_ID, Status)
-                VALUES (%s, %s, NOW(), %s, %s, %s, %s, 'In_Use')
-            """, (
-                data['Batch_ID'],
-                batch['Product_ID'],
-                open_expiry,
-                qty_to_open,
-                qty_to_open,
-                data.get('Current_Location_ID') or batch.get('Location_ID')
-            ))
-            container_id = cursor.lastrowid
-
-            # [التصحيح]: تسجيل الحركة مع User_ID
-            movement_id = self.stock_movement_log.create_movement_log(
-                product_id=batch['Product_ID'],
-                movement_type='Open_Pack',
-                qty_change=-abs(qty_to_open),
-                unit_used=batch.get('Stock_Unit') or 'Stock_Unit',
-                batch_id=data['Batch_ID'],
-                container_id=container_id,
-                user_id=user_id,
-                notes="Ouverture de paquet",
-                external_cursor=cursor
-            )
-            if not movement_id:
-                conn.rollback()
-                return False
-
-            conn.commit(); return True
-        except Exception as e:
-            if conn: conn.rollback()
-            logging.error(f"Error in open_pack_transaction: {e}", exc_info=True)
-            return False
-        finally:
-            if conn and conn.is_connected():
-                if cursor:
-                    cursor.close()
-                conn.close()
-
-
     def direct_consume_batch_unit(self, batch_id: int, qty: int = 1, user_id: Optional[int] = None, notes: Optional[str] = None) -> bool:
         """
         تم تصحيح الخطأ Ambiguous Product_ID هنا عن طريق تحديد b.Product_ID
@@ -327,7 +228,6 @@ class BatchStockOpsMixin:
         except Exception as e:
             logging.error(f"Error in direct_consume_batch_unit: {e}", exc_info=True)
             return False
-
 
     def transfer_batch_location(self, batch_id: int, new_location_id: int, qty: int, user_id: Optional[int] = None) -> bool:
         """
@@ -529,7 +429,6 @@ class BatchStockOpsMixin:
             logging.error(f"Critical Error in transfer_batch_location: {e}", exc_info=True)
             return False
 
-
     def unpack_and_transfer_batch(
         self,
         batch_id: int,
@@ -730,7 +629,6 @@ class BatchStockOpsMixin:
             logging.error(f"Critical Error in unpack_and_transfer_batch: {e}", exc_info=True)
             return False, str(e), None
 
-
     def extract_retail_batch(
         self,
         parent_batch_id: int,
@@ -894,5 +792,4 @@ class BatchStockOpsMixin:
         except Exception as e:
             logging.error(f"Database error in extract_retail_batch: {e}", exc_info=True)
             return {"success": False, "message": str(e)}
-
 

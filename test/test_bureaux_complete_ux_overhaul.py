@@ -21,7 +21,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QDialog, QPushButton, QScrollArea, QHeaderView
+from PySide6.QtWidgets import QApplication, QPushButton, QScrollArea, QHeaderView
 
 from i18n import set_language
 
@@ -271,8 +271,6 @@ def test_phase2_dispatch_sans_livraison_completed_units_and_pdf(qapp, tmp_path: 
 # =============================================================================
 
 def test_phase3_credit_tab_permissions_0da_paid_and_products_guard(qapp):
-    from ui.widgets.credit import CreditTab
-    from ui.widgets.paiement_livraison import PaiementLivraisonTab
     from ui.widgets.versement.bon_products_edit_dialog import BonProductsEditDialog
     from ui.navigation_permissions import NAVIGATION_PERMISSION_FALLBACKS
     from database.bond_lifecycle_manager._queries_payments import BondQueriesAndPaymentsMixin
@@ -283,61 +281,6 @@ def test_phase3_credit_tab_permissions_0da_paid_and_products_guard(qapp):
     assert UserManager.ROLE_PERMISSION_PRESETS["Admin"].get("nav_credit") is True
 
     dm = _make_base_dm()
-    dm.bonds.get_bons_with_payments.return_value = [
-        {
-            "Order_ID": 51,
-            "Order_Number": "2-CR-0051",
-            "Client_Name": "Crédit Client",
-            "Total_Amount_TTC": 80000.0,
-            "Total_Paid": 20000.0,
-            "Remaining_Amount": 60000.0,
-            "Payments_Count": 1,
-            "Payment_State": "PARTIAL",
-        }
-    ]
-    ctab = CreditTab(data_manager=dm, current_user=dm.current_user)
-    dm.bonds.get_bons_with_payments.assert_called_with(bond_type="BON_CREDIT")
-    assert ctab.bons_table.rowCount() == 1
-    ctab.deleteLater()
-
-    # PaiementLivraisonTab transporter filter + col 3 + 0 DA PAID
-    dm.bonds.get_bons_with_payments.return_value = [
-        {
-            "Order_ID": 61,
-            "Order_Number": "3-PL-0061",
-            "Client_Name": "Client Zéro",
-            "Delivery_Mode": "WITH_DELIVERY",
-            "Transporter_Name": "Ali Express",
-            "Transporter_Phone": "0770123456",
-            "Total_Amount_TTC": 0.0,
-            "Total_Paid": 0.0,
-            "Remaining_Amount": 0.0,
-            "Payments_Count": 0,
-            "Payment_State": "PAID",
-        },
-        {
-            "Order_ID": 62,
-            "Order_Number": "3-PL-0062",
-            "Client_Name": "Client Sans",
-            "Delivery_Mode": "WITHOUT_DELIVERY",
-            "Transporter_Name": "",
-            "Total_Amount_TTC": 40000.0,
-            "Total_Paid": 0.0,
-            "Remaining_Amount": 40000.0,
-            "Payments_Count": 0,
-            "Payment_State": "UNPAID",
-        },
-    ]
-    pl_tab = PaiementLivraisonTab(data_manager=dm, current_user=dm.current_user)
-    assert hasattr(pl_tab, "cbo_transporter_filter")
-    assert pl_tab.bons_table.rowCount() == 2
-    assert "Ali Express" in pl_tab.bons_table.item(0, 3).text()
-    assert pl_tab.bons_table.item(0, 7).text() == "Soldé"
-    idx_ali = pl_tab.cbo_transporter_filter.findData("Ali Express")
-    assert idx_ali >= 0
-    pl_tab.cbo_transporter_filter.setCurrentIndex(idx_ali)
-    assert pl_tab.bons_table.rowCount() == 1
-    pl_tab.deleteLater()
 
     # Backend 0 DA fix check on BondPaymentQueriesMixin
     class _FakeCursor:

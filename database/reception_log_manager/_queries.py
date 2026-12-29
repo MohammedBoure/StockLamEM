@@ -3,9 +3,6 @@
 import logging
 from typing import Dict, List
 
-
-
-
 class ReceptionQueriesMixin:
     """Consultation des réceptions, détails, anomalies et historiques."""
 
@@ -52,7 +49,6 @@ class ReceptionQueriesMixin:
         except Exception as e:
             logging.error(f"Error fetching reception summary: {e}")
             return {"Header": {}, "Batches": []}
-
 
     def get_reception_full_details(self, br_id: int) -> Dict:
         # نفس الكود الموجود في رسالتك السابقة (هو صحيح)
@@ -109,7 +105,6 @@ class ReceptionQueriesMixin:
             logging.error(f"Error: {e}")
             return None
 
-
     def get_all_receptions(self):
         try:
             with self.db.get_db_connection() as conn:
@@ -129,7 +124,6 @@ class ReceptionQueriesMixin:
         except Exception as e:
             logging.error(f"Error fetching receptions: {e}")
             return []
-
 
     def get_receptions_for_product(self, product_id: int) -> List[Dict]:
         """جلب قائمة وصول الاستلام التي تحتوي على منتج محدد."""
@@ -158,7 +152,6 @@ class ReceptionQueriesMixin:
             logging.error(f"Error fetching receptions for product {product_id}: {e}")
             return []
 
-
     def get_reception_details(self, br_id: int) -> Dict:
         try:
             with self.db.get_db_connection() as conn:
@@ -185,7 +178,6 @@ class ReceptionQueriesMixin:
         except Exception as e:
             logging.error(f"Error fetching details: {e}")
             return None
-
 
     def get_receptions_with_issues(self):
         try:
@@ -219,84 +211,4 @@ class ReceptionQueriesMixin:
         except Exception as e:
             logging.error(f"Error fetching receptions with issues: {e}")
             return []
-
-
-    def get_reception_with_batches_by_ref(self, ref):
-        """
-        البحث عن وصل الاستلام باستخدام رقم الفاتورة أو رقم الـ BL
-        وجلب جميع المنتجات (الحصص) المرتبطة بهذا الوصل.
-        """
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
-                
-                # 1. جلب المعلومات العامة للوصل (Header)
-                query_header = """
-                    SELECT * FROM Reception_Log 
-                    WHERE Supplier_Invoice_Ref = %s OR Supplier_BL_Ref = %s
-                    LIMIT 1
-                """
-                cursor.execute(query_header, (ref, ref))
-                header = cursor.fetchone()
-                
-                if not header:
-                    return None  # لم يتم العثور على الوصل
-                    
-                br_id = header['BR_ID']
-                
-                query_batches = """
-                    SELECT 
-                        b.Batch_ID, b.Product_ID, b.Lot_Number, b.Expiry_Date, 
-                        b.Quantity_Current, b.Unit_Price_Received, b.Internal_Barcode,
-                        p.Product_Name, p.Barcode
-                    FROM Inventory_Batches b
-                    JOIN Products_Master p ON b.Product_ID = p.Product_ID
-                    WHERE b.BR_ID = %s AND b.Quantity_Initial > 0
-                """
-                cursor.execute(query_batches, (br_id,))
-                batches = cursor.fetchall()
-                
-                return {
-                    'Header': header,
-                    'Batches': batches
-                }
-                
-        except Exception as e:
-            import logging
-            logging.error(f"Erreur get_reception_with_batches_by_ref: {e}")
-            raise e
-
-
-    def get_reception_with_batches_by_id(self, br_id):
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
-                cursor.execute("SELECT * FROM Reception_Log WHERE BR_ID = %s", (br_id,))
-                header = cursor.fetchone()
-                if not header:
-                    return None
-
-                query_batches = """
-                    SELECT
-                        b.Batch_ID, b.Product_ID, b.Lot_Number, b.Expiry_Date,
-                        b.Quantity_Current, b.Unit_Price_Received, b.Internal_Barcode,
-                        p.Product_Name, p.Barcode
-                    FROM Inventory_Batches b
-                    JOIN Products_Master p ON b.Product_ID = p.Product_ID
-                    WHERE b.BR_ID = %s AND b.Quantity_Initial > 0
-                """
-                cursor.execute(query_batches, (br_id,))
-                return {'Header': header, 'Batches': cursor.fetchall()}
-        except Exception as e:
-            logging.error(f"Erreur get_reception_with_batches_by_id: {e}")
-            raise e
-
-
-    def get_reception_by_id(self, br_id):
-        """جلب بيانات رأس وصل استلام محدد بواسطة معرفه"""
-        with self.db.get_db_connection() as conn:
-            cursor = conn.cursor(dictionary=True)
-            cursor.execute("SELECT * FROM Reception_Log WHERE BR_ID = %s", (br_id,))
-            return cursor.fetchone()
-
 

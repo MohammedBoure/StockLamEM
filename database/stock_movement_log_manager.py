@@ -1,8 +1,7 @@
 # database/managers/stock_movement_log_manager.py
 
-import mysql.connector
 import logging
-from datetime import datetime, date
+from datetime import datetime
 from typing import List, Dict, Optional
 from decimal import Decimal
 from .base.config import get_env_bool
@@ -23,7 +22,6 @@ class StockMovementLogManager:
             self._ensure_schema()
         else:
             logging.debug("Stock movement schema check skipped by startup config.")
-
 
     def _ensure_schema(self):
         """Ensure Stock_Movement_Log columns and enum values are ready."""
@@ -135,107 +133,6 @@ class StockMovementLogManager:
             logging.error(f"❌ Erreur Stock_Movement_Log: {e}", exc_info=True)
             if conn: conn.rollback()
             return None
-
-    def get_log_by_batch_or_container(self, item_id: int, is_batch: bool = True) -> List[Dict]:
-        """جلب حركات مخزون مادة معينة مع اسم المستخدم المسؤول."""
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
-                field = "Batch_ID" if is_batch else "Container_ID"
-
-                query = f"""
-                    SELECT
-                        sml.*,
-                        r.Reason_Name,
-                        p.Product_Name,
-                        COALESCE(u.Full_Name, 'Système') as Operator_Name
-                    FROM Stock_Movement_Log sml
-                    LEFT JOIN Waste_Reasons r ON sml.Reason_ID = r.Reason_ID
-                    JOIN Products_Master p ON sml.Product_ID = p.Product_ID
-                    LEFT JOIN Users u ON sml.User_ID = u.User_ID
-                    WHERE sml.{field} = %s
-                    ORDER BY sml.Transaction_Date DESC
-                """
-                cursor.execute(query, (item_id,))
-                return cursor.fetchall()
-        except mysql.connector.Error as e:
-            logging.error(f"Error fetching log: {e}")
-            raise
-
-    def get_movement_summary_by_type(self, start_date: date, end_date: date, movement_type: Optional[str] = None) -> List[Dict]:
-        """جلب ملخص إحصائي للحركات حسب النوع للفترة المحددة."""
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
-                query = """
-                    SELECT
-                        sml.Movement_Type,
-                        COUNT(sml.Movement_ID) AS Total_Events,
-                        SUM(sml.Qty_Change) AS Total_Qty_Change
-                    FROM Stock_Movement_Log sml
-                    WHERE DATE(sml.Transaction_Date) BETWEEN %s AND %s
-                """
-                params = [start_date, end_date]
-
-                if movement_type:
-                    query += " AND sml.Movement_Type = %s"
-                    params.append(movement_type)
-
-                query += " GROUP BY sml.Movement_Type ORDER BY Total_Events DESC"
-
-                cursor.execute(query, tuple(params))
-                rows = cursor.fetchall() or []
-                import re
-                price_note_re = re.compile(r"Prix:\s*([0-9]+(?:\.[0-9]+)?)\s*DA", re.IGNORECASE)
-                for row in rows:
-                    if row.get("Movement_Type") == "Sale":
-                        avg_cost = float(row.get("Avg_Purchase_Price") or 0.0)
-                        unit_sale = float(row.get("Unit_Sale_Price") or 0.0)
-                        notes_txt = str(row.get("Notes") or "")
-                        m_price = price_note_re.search(notes_txt)
-                        if m_price:
-                            try:
-                                unit_sale = float(m_price.group(1))
-                                row["Unit_Sale_Price"] = unit_sale
-                            except (TypeError, ValueError):
-                                pass
-                        qty_abs = abs(float(row.get("Qty_Change") or 0.0))
-                        row["Sale_Profit"] = round((unit_sale - avg_cost) * qty_abs, 2)
-                    else:
-                        row["Sale_Profit"] = None
-                return rows
-        except mysql.connector.Error as e:
-            logging.error(f"Error fetching movement summary: {e}")
-            raise
-
-    def get_waste_summary(self, start_date: date, end_date: date) -> List[Dict]:
-        """جلب ملخص التلف."""
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
-                query = """
-                    SELECT
-                        r.Reason_Name,
-                        p.Product_Name,
-                        sml.Unit_Used,
-                        SUM(ABS(sml.Qty_Change)) AS Total_Wasted_Qty,
-                        COUNT(sml.Movement_ID) AS Total_Waste_Events
-                    FROM Stock_Movement_Log sml
-                    JOIN Products_Master p ON sml.Product_ID = p.Product_ID
-                    LEFT JOIN Waste_Reasons r ON sml.Reason_ID = r.Reason_ID
-                    WHERE sml.Movement_Type IN ('Waste', 'Adjustment')
-                      AND sml.Qty_Change < 0
-                      AND DATE(sml.Transaction_Date) BETWEEN %s AND %s
-                    GROUP BY r.Reason_Name, p.Product_Name, sml.Unit_Used
-                    ORDER BY Total_Wasted_Qty DESC
-                """
-                params = (start_date, end_date)
-                cursor.execute(query, params)
-                results = cursor.fetchall()
-                return results
-        except mysql.connector.Error as e:
-            logging.error(f"Error fetching waste summary: {e}")
-            raise
 
     def get_movements_log(
         self,
@@ -393,7 +290,6 @@ class StockMovementLogManager:
             logging.error(f"Error fetching movement log: {e}")
             return []
 
-
     def get_movements_count(
         self,
         product_id: Optional[int] = None,
@@ -488,28 +384,6 @@ class StockMovementLogManager:
             logging.error(f"Erreur KPIs (Calcul TTC): {e}")
             return stats
 
-    def get_total_consumed_value(self, start_date, end_date):
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
-                query = """
-                    SELECT SUM(
-                        ABS(sml.Qty_Change) * (
-                            b.Unit_Price_Received * (1 - b.Discount_Percent / 100) * (1 + b.Tax_Rate_Percent / 100)
-                        )
-                    ) as total_val
-                    FROM Stock_Movement_Log sml
-                    JOIN Inventory_Batches b ON sml.Batch_ID = b.Batch_ID
-                    WHERE sml.Movement_Type IN ('Patient_Test', 'QC_Run')
-                      AND DATE(sml.Transaction_Date) BETWEEN %s AND %s
-                """
-                cursor.execute(query, (start_date, end_date))
-                res = cursor.fetchone()
-                return float(res['total_val']) if res and res['total_val'] else 0.0
-        except Exception as e:
-            logging.error(f"Error calculating TTC consumed value: {e}")
-            return 0.0
-
     def get_consumption_trend(self, start_date, end_date):
         try:
             with self.db.get_db_connection() as conn:
@@ -557,23 +431,6 @@ class StockMovementLogManager:
         except Exception as e:
             logging.error(f"Error in detailed TTC report: {e}")
             return []
-
-    def get_total_consumed_quantity(self, start_date, end_date):
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor(dictionary=True)
-                query = """
-                    SELECT SUM(ABS(Qty_Change)) as total_qty
-                    FROM Stock_Movement_Log
-                    WHERE Movement_Type IN ('Patient_Test', 'QC_Run', 'Waste')
-                      AND DATE(Transaction_Date) BETWEEN %s AND %s
-                """
-                cursor.execute(query, (start_date, end_date))
-                res = cursor.fetchone()
-                return float(res['total_qty']) if res and res['total_qty'] else 0.0
-        except Exception as e:
-            logging.error(f"Error fetching total qty: {e}")
-            return 0.0
 
     def get_active_alerts(self):
         alerts = []

@@ -167,21 +167,6 @@ class PurchaseOrderManager:
             logging.error(f"Error deleting PO line: {e}")
             return False
 
-    def create_purchase_order(self, supplier_id: int, order_date: Any, expected_delivery_date: Optional[Any] = None, notes: Optional[str] = None) -> Optional[int]:
-        new_po_id = self.generate_custom_po_id()
-        if not new_po_id: return None
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor()
-                query = """INSERT INTO Purchase_Orders (PO_ID, Supplier_ID, Order_Date, Expected_Delivery_Date, Notes, Status) 
-                           VALUES (%s, %s, %s, %s, %s, 'Draft')"""
-                cursor.execute(query, (new_po_id, supplier_id, order_date, expected_delivery_date, notes))
-                conn.commit()
-                return new_po_id
-        except Exception as err:
-            logging.error(f"Erreur DB: {err}")
-            return None
-
     @staticmethod
     def calculate_unit_conversion_factor(line_unit: Optional[str], ordering_unit: Optional[str], 
                                          stock_unit: Optional[str], stock_qty_per_order_unit: Any = 1, 
@@ -520,55 +505,6 @@ class PurchaseOrderManager:
         except Exception as e:
             logging.error(f"Error fetching full order {po_id}: {e}")
             return None
-
-    def update_full_order(self, po_id: int, data: Dict) -> bool:
-        """تحديث شامل للرأس والأسطر (تم التعديل لحفظ Ordering_Unit)."""
-        try:
-            with self.db.get_db_connection() as conn:
-                conn.start_transaction()
-                cursor = conn.cursor()
-
-                # 1. تحديث الرأس
-                cursor.execute("""
-                    UPDATE Purchase_Orders 
-                    SET Supplier_ID=%s, Order_Date=%s, Expected_Delivery_Date=%s, Notes=%s
-                    WHERE PO_ID=%s
-                """, (data['Supplier_ID'], data['Order_Date'], data.get('Expected_Delivery_Date'), data.get('Notes', ''), po_id))
-
-                # 2. استبدال الأسطر
-                cursor.execute("DELETE FROM PO_Details WHERE PO_ID = %s", (po_id,))
-
-                for item in data.get('Items', []):
-                    # حسابات مالية بسيطة للأسطر
-                    qty = float(item['Qty_Ordered'])
-                    price = float(item.get('Unit_Price_HT', 0))
-                    discount = float(item.get('Discount_Percent', 0))
-                    tax = float(item.get('Tax_Rate_Percent', 0))
-                    
-                    line_ht = qty * price * (1 - discount/100)
-                    line_ttc = line_ht * (1 + tax/100)
-
-                    # [FIX] إضافة Ordering_Unit لجملة الإدخال
-                    insert_detail = """
-                        INSERT INTO PO_Details 
-                        (PO_ID, Product_ID, Qty_Ordered, Item_Note, Ordering_Unit,
-                         Unit_Price_HT, Discount_Percent, Tax_Rate_Percent, Line_Total_HT, Line_Total_TTC)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """
-                    cursor.execute(insert_detail, (
-                        po_id, item['Product_ID'], qty, item.get('Item_Note', ''),
-                        item.get('Ordering_Unit', 'U'), # <--- حفظ الوحدة المختارة
-                        price, discount, tax, line_ht, line_ttc
-                    ))
-
-                # 3. تحديث إجماليات الرأس
-                self._recalculate_po_totals(conn, po_id)
-                conn.commit()
-                return True
-        except Exception as e:
-            if conn: conn.rollback()
-            logging.error(f"Error updating full order {po_id}: {e}")
-            return False
 
     def update_status(self, po_id: int, new_status: str) -> bool:
         """تحديث حالة الطلب."""

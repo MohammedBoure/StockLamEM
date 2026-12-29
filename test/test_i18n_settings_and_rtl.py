@@ -25,7 +25,6 @@ from i18n import (
 from ui.login_dialog import LoginDialog
 from ui.widgets.settings.local_settings import LocalSettingsStore
 from ui.widgets.settings.pdf.pdf_config_dialog import PdfConfigDialog
-from ui.widgets.settings.pdf.pdf_visual_editor import VisualPdfEditorDialog
 from ui.widgets.settings.settings_tab import SettingsTab
 
 
@@ -243,17 +242,12 @@ class TestI18nLocalesAndSettings(unittest.TestCase):
             saved = user_store.load_general({})
             self.assertEqual(saved.get("language"), "ar")
 
-            # Verify PDF dialog & visual editor in Arabic
+            # Verify PDF dialog in Arabic
             pdf_dlg = PdfConfigDialog(mock_dm, current_user={"Username": "tester"}, local_store=user_store)
             self.assertEqual(pdf_dlg.layoutDirection(), Qt.LayoutDirection.RightToLeft)
             self.assertEqual(pdf_dlg.btn_back.text(), "رجوع ←")
             self.assertEqual(pdf_dlg.config_widget.tabs.tabText(0), "1. الهوية")
             pdf_dlg.deleteLater()
-
-            vis_dlg = VisualPdfEditorDialog(pdf_dlg.config_widget.settings)
-            self.assertEqual(vis_dlg.windowTitle(), "المحرر المرئي لملفات PDF (WYSIWYG)")
-            self.assertEqual(vis_dlg.layoutDirection(), Qt.LayoutDirection.RightToLeft)
-            vis_dlg.deleteLater()
 
             tab.deleteLater()
 

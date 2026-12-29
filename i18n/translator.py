@@ -149,11 +149,6 @@ class Translator(QObject):
         priority = {"fr": 0, "ar": 1}
         return sorted(found.values(), key=lambda item: (priority.get(item["code"], 99), item["code"]))
 
-    def reload(self) -> None:
-        """Reload current and fallback JSON files from disk."""
-        self._fallback_data = _read_locale_json(DEFAULT_LANGUAGE)
-        self.set_language(self._language, apply_qt=True)
-
     def set_language(self, lang_code: str, apply_qt: bool = True) -> str:
         """Switch active language, apply Qt layout direction, and notify listeners."""
         code = str(lang_code or DEFAULT_LANGUAGE).strip().lower()

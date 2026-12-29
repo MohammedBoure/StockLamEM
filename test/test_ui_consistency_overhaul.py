@@ -65,11 +65,8 @@ def test_theme_tokens_and_scoped_helpers(qapp):
 
 
 def test_modernized_views_emoji_free_and_disabled_tooltips(qapp):
-    from ui.widgets.inventory.tabs_consumption import ConsumptionTab
-    from ui.widgets.inventory.tabs_dispatch import DispatchTab
     from ui.widgets.procurement.procurement_tabs import PurchaseOrdersTab
     from ui.widgets.procurement.reception_tab import ReceptionTab
-    from ui.widgets.dashboard.family_reception_tab import FamilyReceptionTab
     from ui.widgets.settings.auto_backup_tab import AutoBackupTab
     from ui.widgets.users.user_management_tab import UserManagementTab
 
@@ -84,24 +81,11 @@ def test_modernized_views_emoji_free_and_disabled_tooltips(qapp):
     dm.po.get_orders_by_date_range.return_value = []
     dm.po.get_all_pos_with_stats.return_value = []
 
-    cons = ConsumptionTab(dm)
-    assert "🚀" not in cons.btn_execute.text() and "⚡" not in cons.btn_execute.text()
-    assert "🗑️" not in cons.btn_clear.text()
-
-    disp = DispatchTab(dm)
-    assert "📉" not in disp.btn_consume.text()
-    assert "🚚" not in disp.btn_transfer.text()
-
     po_tab = PurchaseOrdersTab(dm)
     assert po_tab is not None
 
     rec_tab = ReceptionTab(dm)
     assert "#ecf0f1" not in rec_tab.table.styleSheet().lower()
-
-    fam_tab = FamilyReceptionTab(dm)
-    for i in range(fam_tab.combo_unit.count()):
-        for em in ("📦", "🚚", "🧪"):
-            assert em not in fam_tab.combo_unit.itemText(i)
 
     backup = AutoBackupTab(settings={}, data_manager=dm)
     assert "▶️" not in backup.btn_force_auto.text()

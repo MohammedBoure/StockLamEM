@@ -3,7 +3,7 @@
 
 Exposes LAN-based REST API and UDP discovery for:
 - Barcode scanning, lookup & product resolution
-- Safe stock consumption with FEFO/FIFO validation (identical to ui/widgets/inventory/tabs_dispatch.py)
+- Safe stock consumption with FEFO/FIFO validation
 - Safe stock location transfer
 - Storage location reference catalog
 - Remote desktop barcode scanning bridge

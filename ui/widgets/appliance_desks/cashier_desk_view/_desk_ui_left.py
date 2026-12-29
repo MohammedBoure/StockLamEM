@@ -1,0 +1,538 @@
+# -*- coding: utf-8 -*-
+"""Mode header toolbar and left queue panel builder mixin for CashierDeskWidget."""
+
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QButtonGroup, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QPushButton, QScroller, QSplitter, QStackedWidget, QTableWidget,
+    QVBoxLayout,
+)
+
+from i18n import is_rtl
+from ui.icons import get_colored_tile_icon, get_duotone_icon
+from ui.widgets.flow_layout import FlowLayout
+from .._theme import (
+    BORDER_CONTROL, BORDER_SUBTLE, BUREAUX_TABLE_QSS, CANVAS_BG, CARD_BG,
+    CHECKBOX_QSS, DANGER_OUTLINE_QSS, INPUT_QSS, SECONDARY_OUTLINE_QSS,
+    SLATE_OUTLINE_QSS, SPLITTER_QSS, SUBTLE_BG, TEXT_BODY, TEXT_PRIMARY,
+)
+from ..caisse_recent_bons_hub import CaisseRecentBonsHub
+
+
+class _DeskLeftUiMixin:
+    """Builds the top mode bar, left queue panel, and assembles the main stack."""
+
+    def _init_ui(self) -> None:
+        self.setObjectName("CashierDeskRoot")
+        self.setStyleSheet(
+            f"QWidget#CashierDeskRoot {{ background-color: {CANVAS_BG}; }}\n{CHECKBOX_QSS}"
+        )
+
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(6, 4, 6, 6)
+        root_layout.setSpacing(6)
+
+        # Top Mode Switcher Row 1: Encaissement | Bons récents | Caisse + Dépôt Client
+        mode_top_wrap = QVBoxLayout()
+        mode_top_wrap.setContentsMargins(0, 0, 0, 0)
+        mode_top_wrap.setSpacing(4)
+
+        mode_row = QHBoxLayout()
+        mode_row.setContentsMargins(2, 0, 2, 0)
+        mode_row.setSpacing(6)
+
+        mode_track = QFrame()
+        mode_track.setObjectName("CaisseModeTrack")
+        mode_track.setStyleSheet("""
+            QFrame#CaisseModeTrack {
+                background-color: #F1F5F9;
+                border: 1px solid #E2E8F0;
+                border-radius: 8px;
+            }
+        """)
+        mt_lay = QHBoxLayout(mode_track)
+        mt_lay.setContentsMargins(3, 2, 3, 2)
+        mt_lay.setSpacing(4)
+
+        self._caisse_mode_group = QButtonGroup(self)
+        self._caisse_mode_group.setExclusive(True)
+
+        self.btn_mode_queue = QPushButton()
+        self.btn_mode_queue.setObjectName("CaisseModeBtn")
+        self.btn_mode_queue.setIcon(get_colored_tile_icon("payment_white", bg_hex="#059669", size=64, fg_hex="#FFFFFF"))
+        self.btn_mode_queue.setIconSize(QSize(18, 18))
+        self.btn_mode_queue.setCheckable(True)
+        self.btn_mode_queue.setChecked(True)
+        self.btn_mode_queue.setCursor(Qt.PointingHandCursor)
+        self.btn_mode_queue.setFixedHeight(30)
+        self.btn_mode_queue.setStyleSheet(
+            "QPushButton#CaisseModeBtn { background:transparent; color:#334155; border:1.5px solid transparent; "
+            "border-radius:6px; padding:0 10px; font-size:12px; font-weight:800; }"
+            "QPushButton#CaisseModeBtn:hover:!checked { background:#ECFDF5; color:#047857; border-color:#A7F3D0; }"
+            "QPushButton#CaisseModeBtn:checked { background:#FFFFFF; color:#047857; border:1.5px solid #059669; }"
+        )
+
+        self.btn_mode_recent = QPushButton()
+        self.btn_mode_recent.setObjectName("CaisseModeBtn")
+        self.btn_mode_recent.setIcon(get_colored_tile_icon("print", bg_hex="#2563EB", size=64, fg_hex="#FFFFFF"))
+        self.btn_mode_recent.setIconSize(QSize(18, 18))
+        self.btn_mode_recent.setCheckable(True)
+        self.btn_mode_recent.setCursor(Qt.PointingHandCursor)
+        self.btn_mode_recent.setFixedHeight(30)
+        self.btn_mode_recent.setStyleSheet(
+            "QPushButton#CaisseModeBtn { background:transparent; color:#334155; border:1.5px solid transparent; "
+            "border-radius:6px; padding:0 10px; font-size:12px; font-weight:800; }"
+            "QPushButton#CaisseModeBtn:hover:!checked { background:#EFF6FF; color:#1D4ED8; border-color:#BFDBFE; }"
+            "QPushButton#CaisseModeBtn:checked { background:#FFFFFF; color:#1D4ED8; border:1.5px solid #2563EB; }"
+        )
+
+        self.btn_mode_caisse_status = QPushButton()
+        self.btn_mode_caisse_status.setObjectName("CaisseModeBtn")
+        self.btn_mode_caisse_status.setIcon(get_colored_tile_icon("kpi_wallet", bg_hex="#7C3AED", size=64, fg_hex="#FFFFFF"))
+        self.btn_mode_caisse_status.setIconSize(QSize(18, 18))
+        self.btn_mode_caisse_status.setCheckable(True)
+        self.btn_mode_caisse_status.setCursor(Qt.PointingHandCursor)
+        self.btn_mode_caisse_status.setFixedHeight(30)
+        self.btn_mode_caisse_status.setStyleSheet(
+            "QPushButton#CaisseModeBtn { background:transparent; color:#334155; border:1.5px solid transparent; "
+            "border-radius:6px; padding:0 10px; font-size:12px; font-weight:800; }"
+            "QPushButton#CaisseModeBtn:hover:!checked { background:#F5F3FF; color:#6D28D9; border-color:#DDD6FE; }"
+            "QPushButton#CaisseModeBtn:checked { background:#FFFFFF; color:#6D28D9; border:1.5px solid #7C3AED; }"
+        )
+
+        self._caisse_mode_group.addButton(self.btn_mode_queue, 0)
+        self._caisse_mode_group.addButton(self.btn_mode_recent, 1)
+        self._caisse_mode_group.addButton(self.btn_mode_caisse_status, 2)
+        self._caisse_mode_group.idClicked.connect(self._on_caisse_mode_changed)
+
+        mt_lay.addWidget(self.btn_mode_queue)
+        mt_lay.addWidget(self.btn_mode_recent)
+        mt_lay.addWidget(self.btn_mode_caisse_status)
+        mode_row.addWidget(mode_track)
+        mode_row.addStretch(1)
+
+        # Row 2: Compact bilingual action toolbar (never crushes the mode tabs on 1366x705 / 1024x768)
+        actions_row = FlowLayout(margin=2, h_spacing=6, v_spacing=4)
+
+        self.btn_route_planner_caisse = QPushButton(
+            "🗺️ جولات السائقين" if is_rtl() else "🗺️ Tournées"
+        )
+        self.btn_route_planner_caisse.setObjectName("BtnCaisseRoutePlanner")
+        self.btn_route_planner_caisse.setCursor(Qt.PointingHandCursor)
+        self.btn_route_planner_caisse.setFixedHeight(28)
+        self.btn_route_planner_caisse.setStyleSheet("""
+            QPushButton#BtnCaisseRoutePlanner {
+                background-color: #F0FDFA;
+                color: #0F766E;
+                border: 1px solid #5EEAD4;
+                border-radius: 6px;
+                padding: 0 10px;
+                font-size: 11.5px;
+                font-weight: 800;
+            }
+            QPushButton#BtnCaisseRoutePlanner:hover {
+                background-color: #CCFBF1;
+                border-color: #0F766E;
+            }
+        """)
+        self.btn_route_planner_caisse.clicked.connect(self._open_route_planner_from_caisse)
+        actions_row.addWidget(self.btn_route_planner_caisse)
+
+        _cur_role = str(
+            ((getattr(self.data_manager, "current_user", None) or {}).get("Role"))
+            or ((getattr(self, "current_user", None) or {}).get("Role"))
+            or ""
+        ).strip().lower()
+
+        self.btn_warehouse_tasks_caisse = QPushButton(
+            "📋 مهام المخزن" if is_rtl() else "📋 Tâches dépôt",
+            self,
+        )
+        self.btn_warehouse_tasks_caisse.setCursor(Qt.PointingHandCursor)
+        self.btn_warehouse_tasks_caisse.setFixedHeight(28)
+        self.btn_warehouse_tasks_caisse.setStyleSheet("""
+            QPushButton {
+                background-color: #FFFBEB;
+                color: #92400E;
+                border: 1px solid #FCD34D;
+                border-radius: 6px;
+                padding: 0 10px;
+                font-size: 11.5px;
+                font-weight: 800;
+            }
+            QPushButton:hover { background-color: #FEF3C7; }
+        """)
+        self.btn_warehouse_tasks_caisse.clicked.connect(self._open_warehouse_tasks_from_caisse)
+        actions_row.addWidget(self.btn_warehouse_tasks_caisse)
+        self.btn_warehouse_tasks_caisse.setVisible(
+            _cur_role in ("admin", "superadmin", "administrator", "manager", "")
+        )
+
+        self.btn_wh_slip_caisse = QPushButton(
+            "📝 وصل جلب سلعة" if is_rtl() else "📝 Bon dépôt",
+            self,
+        )
+        self.btn_wh_slip_caisse.setCursor(Qt.PointingHandCursor)
+        self.btn_wh_slip_caisse.setFixedHeight(28)
+        self.btn_wh_slip_caisse.setToolTip(
+            "طباعة وصل شكلي لجلب سلعة من ETS Kenioua أو Magasin Jijel عبر سائق معتمد (🛡️) — لا يلمس الستوك"
+            if is_rtl()
+            else "Bons de transfert / retrait dépôt (sans impact stock)"
+        )
+        self.btn_wh_slip_caisse.setStyleSheet("""
+            QPushButton {
+                background-color: #EFF6FF;
+                color: #1D4ED8;
+                border: 1px solid #93C5FD;
+                border-radius: 6px;
+                padding: 0 10px;
+                font-size: 11.5px;
+                font-weight: 800;
+            }
+            QPushButton:hover { background-color: #DBEAFE; }
+        """)
+        def _refresh_wh_slip_badge(force: bool = False):
+            if not force and not self.isVisible():
+                return
+            try:
+                from database.warehouse_slip_manager import count_pending_slips
+                db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
+                cnt = int(count_pending_slips(db=db_obj) or 0)
+                if cnt > 0:
+                    self.btn_wh_slip_caisse.setText(
+                        f"🔴 وصولات المخزن ({cnt} لم تدخل)"
+                        if is_rtl()
+                        else f"🔴 Dépôt ({cnt} en attente)"
+                    )
+                    self.btn_wh_slip_caisse.setStyleSheet("""
+                        QPushButton {
+                            background-color: #FEE2E2;
+                            color: #991B1B;
+                            border: 1px solid #F87171;
+                            border-radius: 6px;
+                            padding: 0 10px;
+                            font-size: 11.5px;
+                            font-weight: 800;
+                        }
+                        QPushButton:hover { background-color: #FECACA; }
+                    """)
+                else:
+                    self.btn_wh_slip_caisse.setText(
+                        "🟢 وصولات المخزن (الكل دخل)"
+                        if is_rtl()
+                        else "🟢 Dépôt (OK)"
+                    )
+                    self.btn_wh_slip_caisse.setStyleSheet("""
+                        QPushButton {
+                            background-color: #DCFCE7;
+                            color: #065F46;
+                            border: 1px solid #4ADE80;
+                            border-radius: 6px;
+                            padding: 0 10px;
+                            font-size: 11.5px;
+                            font-weight: 800;
+                        }
+                        QPushButton:hover { background-color: #BBF7D0; }
+                    """)
+            except Exception:
+                pass
+        self._refresh_wh_slip_badge = _refresh_wh_slip_badge
+        _refresh_wh_slip_badge(force=True)
+
+        def _open_wh_slip_from_caisse():
+            from ui.widgets.appliance_desks.warehouse_slip_dialog import WarehouseSlipDialog
+            uid = getattr(self.data_manager, "current_user_id", None) if self.data_manager else None
+            dlg = WarehouseSlipDialog(parent=self, data_manager=self.data_manager, user_id=uid)
+            dlg.exec()
+            _refresh_wh_slip_badge(force=True)
+        self.btn_wh_slip_caisse.clicked.connect(_open_wh_slip_from_caisse)
+        self._wh_slip_badge_timer = QTimer(self)
+        self._wh_slip_badge_timer.setInterval(10000)
+        self._wh_slip_badge_timer.timeout.connect(_refresh_wh_slip_badge)
+        self._wh_slip_badge_timer.start()
+        actions_row.addWidget(self.btn_wh_slip_caisse)
+
+        self.btn_admin_drivers_map_caisse = QPushButton(
+            "🛰️ تتبع الناقلين" if is_rtl() else "🛰️ Suivi livreurs",
+            self,
+        )
+        self.btn_admin_drivers_map_caisse.setCursor(Qt.PointingHandCursor)
+        self.btn_admin_drivers_map_caisse.setFixedHeight(28)
+        self.btn_admin_drivers_map_caisse.setStyleSheet("""
+            QPushButton {
+                background-color: #ECFDF5;
+                color: #065F46;
+                border: 1px solid #6EE7B7;
+                border-radius: 6px;
+                padding: 0 10px;
+                font-size: 11.5px;
+                font-weight: 800;
+            }
+            QPushButton:hover { background-color: #D1FAE5; }
+        """)
+        self.btn_admin_drivers_map_caisse.clicked.connect(self._open_admin_drivers_map_from_caisse)
+        actions_row.addWidget(self.btn_admin_drivers_map_caisse)
+        self.btn_admin_drivers_map_caisse.setVisible(
+            _cur_role in ("admin", "superadmin", "administrator", "")
+        )
+
+        self.btn_new_wallet_versement = QPushButton()
+        self.btn_new_wallet_versement.setObjectName("BtnNewWalletVersement")
+        self.btn_new_wallet_versement.setIcon(get_duotone_icon("kpi_wallet", 14))
+        self.btn_new_wallet_versement.setIconSize(QSize(14, 14))
+        self.btn_new_wallet_versement.setCursor(Qt.PointingHandCursor)
+        self.btn_new_wallet_versement.setFixedHeight(30)
+        self.btn_new_wallet_versement.setStyleSheet("""
+            QPushButton#BtnNewWalletVersement {
+                background-color: #FFFFFF;
+                color: #0E7471;
+                border: 1.5px solid #0E7471;
+                border-radius: 6px;
+                padding: 0 12px;
+                font-size: 12px;
+                font-weight: 800;
+            }
+            QPushButton#BtnNewWalletVersement:hover {
+                background-color: #E6F4F1;
+            }
+            QPushButton#BtnNewWalletVersement:pressed {
+                background-color: #CCFBF1;
+            }
+        """)
+        self.btn_new_wallet_versement.clicked.connect(self._open_versement_dialog)
+        mode_row.addWidget(self.btn_new_wallet_versement)
+
+        mode_top_wrap.addLayout(mode_row)
+        mode_top_wrap.addLayout(actions_row)
+        root_layout.addLayout(mode_top_wrap)
+
+        self.main_stack = QStackedWidget()
+
+        self.splitter = QSplitter(Qt.Horizontal)
+        self.splitter.setObjectName("CaisseMainSplitter")
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setStyleSheet(SPLITTER_QSS)
+
+
+        left_panel = self._build_queue_panel()
+        right_panel = self._build_settlement_panel()
+
+        self.splitter.addWidget(left_panel)
+        self.splitter.addWidget(right_panel)
+        self.splitter.setStretchFactor(0, 3)
+        self.splitter.setStretchFactor(1, 2)
+        self._restore_caisse_splitter()
+        self.splitter.splitterMoved.connect(self._save_caisse_splitter)
+
+        self.recent_bons_hub = CaisseRecentBonsHub(
+            data_manager=self.data_manager,
+            on_view_articles=self._show_articles_for_bon,
+            embed_status_panel=False,
+            parent=self,
+        )
+        self.recent_bons_hub.bonsCountChanged.connect(self._update_mode_switcher_counts)
+
+        self.main_stack.addWidget(self.splitter)
+        self.main_stack.addWidget(self.recent_bons_hub)
+        self.main_stack.addWidget(self.recent_bons_hub.caisse_status_panel)
+        root_layout.addWidget(self.main_stack, 1)
+
+    def _build_queue_panel(self) -> QFrame:
+        left_panel = QFrame()
+        left_panel.setObjectName("CaisseQueuePanel")
+        left_panel.setMinimumWidth(340)
+        left_panel.setStyleSheet(f"""
+            QFrame#CaisseQueuePanel {{
+                background-color: {CARD_BG};
+                border: 1px solid #E2E8F0;
+                border-radius: 8px;
+            }}
+            QFrame#CaisseQueuePanel QLabel {{
+                border: none;
+                background: transparent;
+            }}
+        """)
+        l_layout = QVBoxLayout(left_panel)
+        l_layout.setContentsMargins(14, 14, 14, 14)
+        l_layout.setSpacing(10)
+
+        # 1a. Header Row
+        top_q = QHBoxLayout()
+        top_q.setSpacing(8)
+        q_icon = QLabel()
+        q_icon.setPixmap(get_duotone_icon("payment", 18).pixmap(18, 18))
+        top_q.addWidget(q_icon)
+
+        self.lbl_q = QLabel()
+        self.lbl_q.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {TEXT_PRIMARY};")
+        top_q.addWidget(self.lbl_q)
+
+        self.lbl_queue_summary = QLabel()
+        self.lbl_queue_summary.setStyleSheet(f"""
+            background-color: {SUBTLE_BG};
+            color: {TEXT_BODY};
+            border: 1px solid {BORDER_SUBTLE};
+            border-radius: 10px;
+            padding: 2px 10px;
+            font-size: 13px;
+            font-weight: 700;
+        """)
+        top_q.addWidget(self.lbl_queue_summary)
+        top_q.addStretch()
+
+        self.btn_remove_bon = QPushButton()
+        self.btn_remove_bon.setObjectName("BtnRemoveBon")
+        self.btn_remove_bon.setIcon(get_duotone_icon("trash", 16))
+        self.btn_remove_bon.setIconSize(QSize(16, 16))
+        self.btn_remove_bon.setCursor(Qt.PointingHandCursor)
+        self.btn_remove_bon.setFixedHeight(40)
+        self.btn_remove_bon.setStyleSheet(DANGER_OUTLINE_QSS)
+        self.btn_remove_bon.clicked.connect(self._remove_selected_bon)
+        self.btn_remove_bon.setVisible(False)
+        top_q.addWidget(self.btn_remove_bon)
+        l_layout.addLayout(top_q)
+
+        # 1b. Quick Filter Chips + Barcode Scan Bar (Touch-Friendly)
+        chips_row = FlowLayout(margin=0, h_spacing=6, v_spacing=6)
+        self._caisse_filter_group = QButtonGroup(self)
+        self._caisse_filter_group.setExclusive(True)
+
+        self.btn_filter_all = QPushButton()
+        self.btn_filter_bc = QPushButton()
+        self.btn_filter_credit = QPushButton()
+        self.btn_filter_bl = QPushButton()
+        self.btn_filter_vrs = QPushButton()
+
+        _chip_specs = [
+            (self.btn_filter_all, "ALL", "statement", "#334155", "#F1F5F9", "#0F172A"),
+            (self.btn_filter_bc, "BON_C", "payment_white", "#059669", "#ECFDF5", "#065F46"),
+            (self.btn_filter_credit, "BON_CREDIT", "shield_admin", "#D97706", "#FFFBEB", "#92400E"),
+            (self.btn_filter_bl, "BON_LIVRAISON", "truck_delivery_white", "#2563EB", "#EFF6FF", "#1E40AF"),
+            (self.btn_filter_vrs, "BON_VERSEMENT", "kpi_wallet", "#7C3AED", "#F5F3FF", "#5B21B6"),
+        ]
+        for btn, code, icon_k, accent_hex, soft_bg, fg_hex in _chip_specs:
+            btn.setCheckable(True)
+            btn.setFixedHeight(34)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setIcon(get_colored_tile_icon(icon_k, bg_hex=accent_hex, size=64, fg_hex="#FFFFFF"))
+            btn.setIconSize(QSize(18, 18))
+            btn.setStyleSheet(
+                f"QPushButton {{ background:#FFFFFF; color:{fg_hex}; border:1.5px solid #CBD5E1; "
+                f"border-radius:8px; font-size:11.5px; font-weight:800; padding:0 9px; }}"
+                f"QPushButton:hover {{ background:{soft_bg}; border-color:{accent_hex}; }}"
+                f"QPushButton:checked {{ background:{accent_hex}; color:#FFFFFF; border:1.5px solid {accent_hex}; }}"
+            )
+            btn.setProperty("filter_code", code)
+            self._caisse_filter_group.addButton(btn)
+            chips_row.addWidget(btn)
+
+        self.btn_filter_all.setChecked(True)
+        self._caisse_filter_group.buttonClicked.connect(self._on_type_chip_clicked)
+        l_layout.addLayout(chips_row)
+
+        scan_frame = QFrame()
+        scan_frame.setObjectName("CaisseScanFrame")
+        scan_frame.setStyleSheet(f"""
+            QFrame#CaisseScanFrame {{
+                background-color: {SUBTLE_BG};
+                border: none;
+                border-bottom: 1px solid #E2E8F0;
+                border-radius: 6px;
+            }}
+            QFrame#CaisseScanFrame QLabel {{
+                border: none;
+                background: transparent;
+            }}
+        """)
+        scan_layout = QHBoxLayout(scan_frame)
+        scan_layout.setContentsMargins(8, 6, 8, 6)
+        scan_layout.setSpacing(8)
+
+        sc_icon = QLabel()
+        sc_icon.setPixmap(get_duotone_icon("barcode_scan", 16).pixmap(16, 16))
+        scan_layout.addWidget(sc_icon)
+
+        self.txt_scan_bon = QLineEdit()
+        self.txt_scan_bon.setClearButtonEnabled(True)
+        self.txt_scan_bon.setFixedHeight(42)
+        self.txt_scan_bon.setStyleSheet(INPUT_QSS + "QLineEdit { font-size: 15px; }")
+        self.txt_scan_bon.textChanged.connect(self._on_scan_text_changed)
+        self.txt_scan_bon.returnPressed.connect(self._on_bon_scanned)
+        scan_layout.addWidget(self.txt_scan_bon, 1)
+
+        self.lbl_scan_type_badge = QLabel()
+        self.lbl_scan_type_badge.setFixedHeight(34)
+        self.lbl_scan_type_badge.setAlignment(Qt.AlignCenter)
+        self.lbl_scan_type_badge.setStyleSheet(f"""
+            background-color: {CARD_BG};
+            color: {TEXT_BODY};
+            border: 1px solid {BORDER_CONTROL};
+            border-radius: 6px;
+            padding: 2px 10px;
+            font-size: 13px;
+            font-weight: 700;
+        """)
+        scan_layout.addWidget(self.lbl_scan_type_badge)
+
+        self.btn_scan_find = QPushButton()
+        self.btn_scan_find.setIcon(get_duotone_icon("search", 16))
+        self.btn_scan_find.setIconSize(QSize(16, 16))
+        self.btn_scan_find.setCursor(Qt.PointingHandCursor)
+        self.btn_scan_find.setFixedHeight(42)
+        self.btn_scan_find.setStyleSheet(SECONDARY_OUTLINE_QSS + "QPushButton { font-size: 14px; padding: 0 14px; }")
+        self.btn_scan_find.clicked.connect(self._on_bon_scanned)
+        scan_layout.addWidget(self.btn_scan_find)
+
+        self.btn_clear_scan = QPushButton()
+        self.btn_clear_scan.setIcon(get_duotone_icon("refresh", 16))
+        self.btn_clear_scan.setIconSize(QSize(16, 16))
+        self.btn_clear_scan.setCursor(Qt.PointingHandCursor)
+        self.btn_clear_scan.setFixedHeight(42)
+        self.btn_clear_scan.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 14px; padding: 0 12px; }")
+        self.btn_clear_scan.clicked.connect(self._reset_scan_filter)
+        scan_layout.addWidget(self.btn_clear_scan)
+
+        self._esc_shortcut = QShortcut(QKeySequence(Qt.Key_Escape), self)
+        self._esc_shortcut.setContext(Qt.WidgetWithChildrenShortcut)
+        self._esc_shortcut.activated.connect(self._reset_scan_filter)
+
+        l_layout.addWidget(scan_frame)
+
+        # 1c. Queue Table
+        self.queue_table = QTableWidget(0, 5)
+        if self.queue_table.horizontalHeaderItem(3) is not None:
+            self.queue_table.horizontalHeaderItem(3).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.queue_table.setStyleSheet(
+            BUREAUX_TABLE_QSS
+            + "QTableWidget { background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px; }"
+            "QTableWidget::item { border-bottom:1px solid #F1F5F9; padding:4px 8px; }"
+            "QTableWidget::item:hover { background:#F8FAFC; }"
+            "QTableWidget::item:selected { background:#F0FDFA; color:#0F172A; }"
+            "QHeaderView::section { background:#F8FAFC; color:#475569; font-weight:800; "
+            "font-size:12.5px; border:none; border-bottom:2px solid #E2E8F0; padding:6px 8px; }"
+        )
+        self.queue_table.verticalHeader().setVisible(False)
+        self.queue_table.verticalHeader().setDefaultSectionSize(58)
+        self.queue_table.horizontalHeader().setFixedHeight(42)
+        self.queue_table.setShowGrid(False)
+        self.queue_table.setAlternatingRowColors(False)
+        self.queue_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.queue_table.setSelectionMode(QTableWidget.SingleSelection)
+        self.queue_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        QScroller.grabGesture(self.queue_table.viewport(), QScroller.LeftMouseButtonGesture)
+
+        qh = self.queue_table.horizontalHeader()
+        qh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        qh.setSectionResizeMode(1, QHeaderView.Stretch)
+        qh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        qh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        qh.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+
+        self.queue_table.itemSelectionChanged.connect(self._on_order_selected)
+        self.queue_table.cellDoubleClicked.connect(self._on_table_cell_double_clicked)
+        self.queue_table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.queue_table.customContextMenuRequested.connect(self._on_queue_context_menu)
+        l_layout.addWidget(self.queue_table, 1)
+
+        return left_panel

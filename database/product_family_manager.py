@@ -145,14 +145,3 @@ class ProductFamilyManager:
         except mysql.connector.Error as e:
             logging.error(f"Database error deleting family {family_id}: {e}")
             return False, str(e)
-
-    def reactivate_family(self, family_id):
-        """إعادة تفعيل عائلة محذوفة"""
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor()
-                cursor.execute("UPDATE Product_Families SET Deleted_At = NULL WHERE Family_ID = %s", (family_id,))
-                return cursor.rowcount > 0
-        except mysql.connector.Error as e:
-            logging.error(f"Error reactivating family {family_id}: {e}")
-            return False

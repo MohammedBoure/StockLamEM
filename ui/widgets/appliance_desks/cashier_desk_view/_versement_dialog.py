@@ -1,0 +1,497 @@
+# -*- coding: utf-8 -*-
+"""VersementDialog for recording real client wallet deposits at Caisse."""
+
+from decimal import Decimal
+from typing import Any, Dict, Optional
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox, QCompleter, QDialog, QDoubleSpinBox, QFrame, QHBoxLayout,
+    QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout, QWidget,
+)
+
+from i18n import get_translator, is_rtl, tr
+from ui.formatting import format_money
+from ._constants import _resolve_active_cash_session_id, logger
+
+class VersementDialog(QDialog):
+    """Dialogue modal d'enregistrement d'un versement espèces client (Caisse physique)."""
+
+    def __init__(
+        self,
+        data_manager: Any = None,
+        default_client_id: Optional[int] = None,
+        parent: Optional[QWidget] = None,
+    ):
+        super().__init__(parent)
+        self.data_manager = data_manager
+        self.default_client_id = default_client_id
+        self.result_data: Optional[Dict[str, Any]] = None
+        self._wallet_info: Dict[str, Any] = {
+            "current_balance": 0.0,
+            "real_deposit_balance": 0.0,
+            "virtual_credit_balance": 0.0,
+        }
+        self.resize(540, 530)
+        self.setMinimumSize(380, 380)
+        self._init_ui()
+        self.retranslate_ui()
+        get_translator().connect_retranslate(self, self.retranslate_ui)
+        self._load_clients()
+
+    def _init_ui(self) -> None:
+        self.setStyleSheet("""
+            QDialog {
+                background-color: #FFFFFF;
+                color: #1E293B;
+            }
+            QLabel {
+                border: none;
+                background: transparent;
+                font-family: 'Segoe UI', -apple-system, sans-serif;
+            }
+        """)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 20, 22, 20)
+        layout.setSpacing(12)
+
+        self.lbl_hdr_title = QLabel()
+        self.lbl_hdr_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #007572;")
+        layout.addWidget(self.lbl_hdr_title)
+
+        # Client Selection Box
+        self.lbl_client_title = QLabel()
+        self.lbl_client_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        layout.addWidget(self.lbl_client_title)
+
+        self.cbo_client = QComboBox()
+        self.cbo_client.setEditable(True)
+        self.cbo_client.setFixedHeight(36)
+        self.cbo_client.setStyleSheet("""
+            QComboBox {
+                background-color: #FFFFFF;
+                border: 1px solid #CBD5E1;
+                border-radius: 5px;
+                padding: 4px 10px;
+                font-size: 12px;
+                color: #1E293B;
+            }
+            QComboBox:focus {
+                border-color: #007572;
+            }
+        """)
+        self.cbo_client.currentIndexChanged.connect(self._on_client_changed)
+        client_row = QHBoxLayout()
+        client_row.setContentsMargins(0, 0, 0, 0)
+        client_row.setSpacing(6)
+        client_row.addWidget(self.cbo_client, 1)
+
+        self.btn_quick_add_client = QPushButton("➕ زبون جديد")
+        self.btn_quick_add_client.setCursor(Qt.PointingHandCursor)
+        self.btn_quick_add_client.setFixedHeight(36)
+        self.btn_quick_add_client.setToolTip("إضافة زبون جديد مباشرة دون مغادرة نافذة الإيداع")
+        self.btn_quick_add_client.setStyleSheet(
+            "QPushButton { background:#F0FDFA; color:#0F766E; border:1.5px solid #5EEAD4; "
+            "border-radius:6px; padding:0 12px; font-size:12px; font-weight:800; }"
+            "QPushButton:hover { background:#CCFBF1; border-color:#14B8A6; }"
+        )
+        self.btn_quick_add_client.clicked.connect(self._open_quick_add_client)
+        client_row.addWidget(self.btn_quick_add_client)
+        layout.addLayout(client_row)
+
+        self.lbl_no_client_warn = QLabel()
+        self.lbl_no_client_warn.setStyleSheet("font-size: 11px; color: #DC2626; font-weight: 600;")
+        self.lbl_no_client_warn.setVisible(False)
+        layout.addWidget(self.lbl_no_client_warn)
+
+        # Current Client Wallet Balance Card (scoped by objectName)
+        self.wallet_card = QFrame()
+        self.wallet_card.setObjectName("VersementWalletCard")
+        self.wallet_card.setStyleSheet("""
+            QFrame#VersementWalletCard {
+                background-color: #F0FDFA;
+                border: 1px solid #BCE3DC;
+                border-radius: 6px;
+            }
+            QFrame#VersementWalletCard QLabel { border: none; background: transparent; }
+        """)
+        w_layout = QVBoxLayout(self.wallet_card)
+        w_layout.setContentsMargins(12, 8, 12, 8)
+        w_layout.setSpacing(2)
+
+        self.lbl_current_bal = QLabel("Solde Portefeuille Actuel : 0.00 DA")
+        self.lbl_current_bal.setStyleSheet("font-size: 12px; font-weight: 700; color: #007572;")
+        self.lbl_sub_bal = QLabel("Dépôt Espèces : 0.00 DA  |  Avoir Virtuel : 0.00 DA")
+        self.lbl_sub_bal.setStyleSheet("font-size: 11px; color: #64748B;")
+        w_layout.addWidget(self.lbl_current_bal)
+        w_layout.addWidget(self.lbl_sub_bal)
+        layout.addWidget(self.wallet_card)
+
+        # Amount Input
+        self.lbl_amt_title = QLabel()
+        self.lbl_amt_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        layout.addWidget(self.lbl_amt_title)
+
+        self.spin_amount = QDoubleSpinBox()
+        self.spin_amount.setRange(1.0, 100000000.0)
+        self.spin_amount.setDecimals(2)
+        self.spin_amount.setValue(10000.0)
+        self.spin_amount.setSingleStep(1000.0)
+        self.spin_amount.setFixedHeight(38)
+        self.spin_amount.setGroupSeparatorShown(True)
+        self.spin_amount.setStyleSheet("""
+            QDoubleSpinBox {
+                background-color: #FFFFFF;
+                border: 1px solid #CBD5E1;
+                border-radius: 5px;
+                padding: 4px 10px;
+                font-size: 15px;
+                font-weight: 800;
+                color: #007572;
+            }
+            QDoubleSpinBox:focus {
+                border-color: #007572;
+            }
+        """)
+        self.spin_amount.valueChanged.connect(self._recalc_projected)
+        layout.addWidget(self.spin_amount)
+
+        # Payment Method Selector (Cash / BaridiMob / CIB / CCP / Bank / Chèque)
+        lbl_meth = QLabel("طريقة الدفع :")
+        lbl_meth.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        layout.addWidget(lbl_meth)
+
+        self.cmb_method = QComboBox()
+        self.cmb_method.setFixedHeight(36)
+        _icon_map = {
+            "cash": "💵",
+            "baridimob": "📱",
+            "tpe": "💳",
+            "cib": "💳",
+            "ccp": "📮",
+            "bank": "🏦",
+            "cheque": "🧾",
+        }
+        _loaded_treasury = False
+        try:
+            db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
+            if db_obj and hasattr(db_obj, "get_db_connection"):
+                with db_obj.get_db_connection() as _conn:
+                    _cur = _conn.cursor(dictionary=True)
+                    _cur.execute(
+                        "SELECT Account_Code, Account_Type, Account_Name "
+                        "FROM treasury_accounts WHERE Is_Active = 1 "
+                        "ORDER BY Sort_Order ASC, Account_ID ASC"
+                    )
+                    _accs = _cur.fetchall() or []
+                    _cur.close()
+                for _a in _accs:
+                    _atype = str(_a.get("Account_Type") or _a.get("Account_Code") or "").strip().lower()
+                    _aname = str(_a.get("Account_Name") or _a.get("Account_Code") or "").strip()
+                    _acode = str(_a.get("Account_Code") or _aname).strip()
+                    _ico = _icon_map.get(_atype, "💳")
+                    _val = "CASH" if _atype == "cash" else _aname
+                    if _aname:
+                        self.cmb_method.addItem(f"{_ico} {_aname}", _val)
+                _loaded_treasury = self.cmb_method.count() > 0
+        except Exception:
+            _loaded_treasury = False
+        if not _loaded_treasury:
+            for _lbl, _code in (
+                ("💵 Cash (Espèces)", "CASH"),
+                ("📱 BaridiMob", "BaridiMob"),
+                ("💳 TPE", "TPE"),
+                ("📮 CCP", "CCP"),
+            ):
+                self.cmb_method.addItem(_lbl, _code)
+        self.cmb_method.setStyleSheet(
+            "QComboBox { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:6px; "
+            "padding:0 10px; font-size:12.5px; font-weight:700; color:#0F172A; }"
+            "QComboBox:focus { border-color:#007572; }"
+        )
+        layout.addWidget(self.cmb_method)
+
+        self.lbl_method_hint = QLabel("")
+        self.lbl_method_hint.setStyleSheet("font-size: 11px; color: #0369A1; font-weight: 700;")
+        self.lbl_method_hint.setVisible(False)
+        layout.addWidget(self.lbl_method_hint)
+
+        def _on_method_changed(_idx: int) -> None:
+            mc = str(self.cmb_method.currentData() or "CASH").upper()
+            if mc in ("CASH", "ESPECE", "ESPÈCE"):
+                self.lbl_method_hint.setVisible(False)
+            else:
+                self.lbl_method_hint.setText("ℹ️ لا يُضاف للدرج النقدي (Espèces) — يُسجَّل كإيداع غير نقدي")
+                self.lbl_method_hint.setVisible(True)
+        self.cmb_method.currentIndexChanged.connect(_on_method_changed)
+
+        # Notes / Reference
+        self.lbl_notes_title = QLabel()
+        self.lbl_notes_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        layout.addWidget(self.lbl_notes_title)
+
+        self.txt_notes = QLineEdit(tr("desks.caisse.versement_dialog.default_notes"))
+        self.txt_notes.setFixedHeight(34)
+        self.txt_notes.setStyleSheet("""
+            QLineEdit {
+                background-color: #FFFFFF;
+                border: 1px solid #CBD5E1;
+                border-radius: 5px;
+                padding: 4px 10px;
+                font-size: 12px;
+                color: #1E293B;
+            }
+            QLineEdit:focus {
+                border-color: #007572;
+            }
+        """)
+        layout.addWidget(self.txt_notes)
+
+        # Projected Balance Preview
+        self.lbl_projected = QLabel("Nouveau solde portefeuille après versement : 10 000.00 DA")
+        self.lbl_projected.setStyleSheet("""
+            font-size: 12px;
+            font-weight: 700;
+            color: #0F766E;
+            padding: 4px 0;
+        """)
+        layout.addWidget(self.lbl_projected)
+
+        layout.addStretch()
+
+        # Action Buttons
+        btn_box = QHBoxLayout()
+        btn_box.setSpacing(10)
+
+        self.btn_cancel = QPushButton()
+        self.btn_cancel.setFixedHeight(40)
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setStyleSheet("""
+            QPushButton {
+                background-color: #FFFFFF;
+                color: #64748B;
+                border: 1px solid #CBD5E1;
+                border-radius: 5px;
+                font-weight: 700;
+                font-size: 12px;
+                padding: 0 16px;
+            }
+            QPushButton:hover { background-color: #F1F5F9; }
+        """)
+        self.btn_cancel.clicked.connect(self.reject)
+        btn_box.addWidget(self.btn_cancel)
+
+        self.btn_confirm = QPushButton()
+        self.btn_confirm.setFixedHeight(40)
+        self.btn_confirm.setCursor(Qt.PointingHandCursor)
+        self.btn_confirm.setStyleSheet("""
+            QPushButton {
+                background-color: #007572;
+                color: #FFFFFF;
+                border: none;
+                border-radius: 5px;
+                font-weight: 800;
+                font-size: 13px;
+                padding: 0 20px;
+            }
+            QPushButton:hover { background-color: #005F5C; }
+            QPushButton:disabled { background-color: #CBD5E1; color: #94A3B8; }
+        """)
+        self.btn_confirm.clicked.connect(self._on_confirm_versement)
+        btn_box.addWidget(self.btn_confirm, 1)
+
+        layout.addLayout(btn_box)
+
+    def retranslate_ui(self) -> None:
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(tr("desks.caisse.versement_dialog.window_title"))
+        self.lbl_hdr_title.setText(tr("desks.caisse.versement_dialog.header_title"))
+        self.lbl_client_title.setText(tr("desks.caisse.versement_dialog.lbl_client"))
+        self.lbl_no_client_warn.setText(tr("desks.caisse.versement_dialog.lbl_no_client_warn"))
+        self.lbl_amt_title.setText(tr("desks.caisse.versement_dialog.lbl_amount"))
+        self.spin_amount.setSuffix(tr("desks.caisse.versement_dialog.suffix_da"))
+        self.lbl_notes_title.setText(tr("desks.caisse.versement_dialog.lbl_notes"))
+        self.btn_cancel.setText(tr("desks.caisse.versement_dialog.btn_cancel"))
+        self.btn_confirm.setText(tr("desks.caisse.versement_dialog.btn_confirm"))
+        cur_tot = float(self._wallet_info.get("current_balance") or 0.0)
+        cur_real = float(self._wallet_info.get("real_deposit_balance") or 0.0)
+        cur_virt = float(self._wallet_info.get("virtual_credit_balance") or 0.0)
+        self.lbl_current_bal.setText(
+            tr("desks.caisse.versement_dialog.lbl_current_bal", amount=format_money(cur_tot))
+        )
+        self.lbl_sub_bal.setText(
+            tr(
+                "desks.caisse.versement_dialog.lbl_sub_bal",
+                real=format_money(cur_real),
+                virt=format_money(cur_virt),
+            )
+        )
+        self._recalc_projected()
+
+    def _load_clients(self) -> None:
+        clients = []
+        if self.data_manager and hasattr(self.data_manager, "clients"):
+            try:
+                if hasattr(self.data_manager.clients, "get_all_clients"):
+                    clients = self.data_manager.clients.get_all_clients() or []
+                elif hasattr(self.data_manager.clients, "get_all_clients_with_balances"):
+                    clients = self.data_manager.clients.get_all_clients_with_balances() or []
+            except Exception as err:
+                logger.error(f"Error loading clients for versement: {err}")
+
+        self.cbo_client.blockSignals(True)
+        self.cbo_client.clear()
+
+        if not clients:
+            self.lbl_no_client_warn.setVisible(True)
+            self.btn_confirm.setEnabled(False)
+            self.cbo_client.blockSignals(False)
+            return
+
+        self.lbl_no_client_warn.setVisible(False)
+        self.btn_confirm.setEnabled(True)
+
+        target_idx = 0
+        for idx, c in enumerate(clients):
+            cid = c.get("Client_ID") or c.get("id")
+            if cid is None:
+                continue
+            name = c.get("Client_Name") or f"Client #{cid}"
+            phone = c.get("Phone") or c.get("Phone_Number") or ""
+            disp = f"{name} (ID: {cid})" + (f" - {phone}" if phone else "")
+            self.cbo_client.addItem(disp, int(cid))
+            if self.default_client_id and int(cid) == int(self.default_client_id):
+                target_idx = idx
+
+        completer = QCompleter(self.cbo_client.model(), self.cbo_client)
+        completer.setFilterMode(Qt.MatchContains)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
+        self.cbo_client.setCompleter(completer)
+
+        if self.cbo_client.count() > 0:
+            self.cbo_client.setCurrentIndex(target_idx)
+        self.cbo_client.blockSignals(False)
+
+        self._on_client_changed()
+
+    def _open_quick_add_client(self) -> None:
+        from .quick_client_dialog import QuickClientDialog
+        dlg = QuickClientDialog(data_manager=self.data_manager, parent=self)
+        if dlg.exec() == QDialog.Accepted and getattr(dlg, "created_client", None):
+            new_cid = int(dlg.created_client.get("Client_ID") or 0)
+            self._load_clients()
+            if new_cid > 0:
+                idx = self.cbo_client.findData(new_cid)
+                if idx >= 0:
+                    self.cbo_client.setCurrentIndex(idx)
+                    self._on_client_changed()
+
+    def _on_client_changed(self) -> None:
+        cid = self.cbo_client.currentData()
+        if not cid:
+            self._wallet_info = {"current_balance": 0.0, "real_deposit_balance": 0.0, "virtual_credit_balance": 0.0}
+            self.lbl_current_bal.setText(
+                tr("desks.caisse.versement_dialog.lbl_current_bal", amount=format_money(0.0))
+            )
+            self.lbl_sub_bal.setText(
+                tr(
+                    "desks.caisse.versement_dialog.lbl_sub_bal",
+                    real=format_money(0.0),
+                    virt=format_money(0.0),
+                )
+            )
+            self._recalc_projected()
+            return
+
+        if self.data_manager and hasattr(self.data_manager, "bonds"):
+            try:
+                self._wallet_info = self.data_manager.bonds.get_client_wallet(int(cid)) or {}
+            except Exception as err:
+                logger.error(f"Error fetching wallet for client #{cid}: {err}")
+                self._wallet_info = {"current_balance": 0.0, "real_deposit_balance": 0.0, "virtual_credit_balance": 0.0}
+
+        cur_tot = float(self._wallet_info.get("current_balance") or 0.0)
+        cur_real = float(self._wallet_info.get("real_deposit_balance") or 0.0)
+        cur_virt = float(self._wallet_info.get("virtual_credit_balance") or 0.0)
+
+        self.lbl_current_bal.setText(
+            tr("desks.caisse.versement_dialog.lbl_current_bal", amount=format_money(cur_tot))
+        )
+        self.lbl_sub_bal.setText(
+            tr(
+                "desks.caisse.versement_dialog.lbl_sub_bal",
+                real=format_money(cur_real),
+                virt=format_money(cur_virt),
+            )
+        )
+        self._recalc_projected()
+
+    def _recalc_projected(self) -> None:
+        amt = float(self.spin_amount.value())
+        cur_tot = float(self._wallet_info.get("current_balance") or 0.0)
+        proj = cur_tot + amt
+        self.lbl_projected.setText(
+            tr("desks.caisse.versement_dialog.lbl_projected", amount=format_money(proj))
+        )
+
+    def _on_confirm_versement(self) -> None:
+        cid = self.cbo_client.currentData()
+        if not cid:
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.versement_dialog.msg_client_req_title"),
+                tr("desks.caisse.versement_dialog.msg_client_req_body"),
+            )
+            return
+
+        amt = Decimal(str(self.spin_amount.value())).quantize(Decimal("0.01"))
+        if amt <= Decimal("0.00"):
+            QMessageBox.warning(
+                self,
+                tr("desks.caisse.versement_dialog.msg_invalid_amt_title"),
+                tr("desks.caisse.versement_dialog.msg_invalid_amt_body"),
+            )
+            return
+
+        notes = self.txt_notes.text().strip() or tr("desks.caisse.versement_dialog.default_notes")
+
+        pay_method = str(self.cmb_method.currentData() or "CASH") if hasattr(self, "cmb_method") else "CASH"
+        try:
+            if self.data_manager and hasattr(self.data_manager, "bonds"):
+                uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+                res = self.data_manager.bonds.record_real_versement(
+                    client_id=int(cid),
+                    amount_cash=amt,
+                    cashier_user_id=uid,
+                    cash_session_id=_resolve_active_cash_session_id(self.data_manager, uid),
+                    notes=notes,
+                    payment_method=pay_method,
+                )
+                try:
+                    from database.money_audit_manager import log_money_event
+                    log_money_event(
+                        "VERSEMENT",
+                        f"إيداع محفظة زبون ({self.cmb_method.currentText() if hasattr(self, 'cmb_method') else pay_method})",
+                        severity="INFO",
+                        ref_doc=f"CLIENT#{cid}",
+                        client_or_entity=self.cbo_client.currentText(),
+                        amount_after=float(amt),
+                        details=notes,
+                        user_id=uid,
+                    )
+                except Exception:
+                    pass
+            else:
+                cur_tot = float(self._wallet_info.get("current_balance") or 0.0)
+                res = {
+                    "success": True,
+                    "client_id": int(cid),
+                    "deposit_amount": float(amt),
+                    "new_wallet_balance": cur_tot + float(amt),
+                }
+
+            self.result_data = res
+            self.accept()
+        except Exception as err:
+            logger.error(f"Error in versement dialog: {err}")
+            QMessageBox.critical(self, tr("desks.caisse.versement_dialog.msg_error_title"), str(err))

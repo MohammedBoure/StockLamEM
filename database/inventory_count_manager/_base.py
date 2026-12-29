@@ -15,7 +15,6 @@ class CountBaseMixin:
 
     VALID_SCOPE_TYPES = {"ALL", "LOCATION", "FAMILY", "PRODUCT"}
     OPEN_STATUSES = {"Counting", "Review"}
-    FINAL_STATUSES = {"Applied", "Cancelled"}
 
     @staticmethod
     def _normalize_barcode(barcode) -> str:

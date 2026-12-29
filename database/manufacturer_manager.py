@@ -124,25 +124,6 @@ class ManufacturerManager:
             logging.error(f"Database error while soft deleting manufacturer {manufacturer_id}: {e}")
             return False
 
-    def reactivate_manufacturer(self, manufacturer_id):
-        """
-        إعادة تفعيل (Un-delete) شركة مصنعة محذوفة منطقياً.
-        """
-        try:
-            with self.db.get_db_connection() as conn:
-                cursor = conn.cursor()
-                query = "UPDATE Manufacturers SET Deleted_At = NULL WHERE Manuf_ID = %s AND Deleted_At IS NOT NULL"
-                cursor.execute(query, (manufacturer_id,))
-                
-                if cursor.rowcount > 0:
-                    logging.info(f"Manufacturer {manufacturer_id} reactivated successfully.")
-                    return True
-                logging.warning(f"No soft-deleted manufacturer found with ID {manufacturer_id} for reactivation.")
-                return False
-        except mysql.connector.Error as e:
-            logging.error(f"Database error while reactivating manufacturer {manufacturer_id}: {e}")
-            return False
-
     def get_manufacturer_usage_stats(self):
         """
         جلب إحصائيات استخدام كل شركة مصنعة (عدد المنتجات النشطة المرتبطة).
