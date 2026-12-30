@@ -224,8 +224,8 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
 }
 
 
-EXTRA_STOP_BONUS_DA = 400
-ON_WAY_LOCAL_STOP_BONUS_DA = 200  # Symbolic unloading fee for LOCAL_TAHER stops on the way of a distant route
+EXTRA_STOP_BONUS_DA = 300
+ON_WAY_LOCAL_STOP_BONUS_DA = 200  # Symbolic unloading fee for near/LOCAL_TAHER stops on the way of a distant route
 
 # Real Jijel market tariffs per zone: (driver_course_da, client_fee_da)
 # Anchored on Taher -> Jijel = 1 000 DA, Taher Dekkara = 700 DA, El Ancer = 2 200 DA, El Milia = 3 000 DA
