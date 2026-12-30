@@ -237,29 +237,28 @@ class DispatchReturnsCancelMixin:
         return_reason: str,
         returned_serials: List[Dict[str, Any]],
         verify_dispatched_on_invoice: bool = True,
+        refund_mode: str = "WALLET",
     ) -> Dict[str, Any]:
         """
-        Processes a Bon de Retour (سند إرجاع) and issues a Versement Virtuel into the customer's wallet.
-        - Verifies that each returned serial was actually dispatched on the referenced invoice (prevents Serial Swap Fraud).
-        - Updates physical serial state based on inspection:
-          - LIKE_NEW_RESTOCK / MINOR_BLEMISH_RESTOCK -> IN_STOCK (and increments batch Quantity_Current)
-          - DEFECTIVE_NEEDS_SAV -> IN_SAV
-          - SCRAP_TOTAL_LOSS -> SCRAPPED
-        - Strictly credits Client_Wallets (RETURN_VIRTUAL_CREDIT) with ZERO impact on physical Caisse (Δ Till_Balance = 0.00 DA).
+        Processes a Bon de Retour (سند إرجاع) and settles either:
+          - refund_mode='WALLET': Versement Virtuel into Client_Wallets (Δ Caisse = 0.00 DA)
+          - refund_mode='CASH':   Direct cash refund logged in open pos_cash_sessions (Movement_Type='Refund')
         """
         if not returned_serials:
             raise ValueError("Bon de Retour requires at least one returned serial item.")
+
+        norm_refund_mode = "CASH" if str(refund_mode or "WALLET").strip().upper() == "CASH" else "WALLET"
 
         conn = self._get_connection()
         cursor = conn.cursor(dictionary=True)
         try:
             self._safe_start_transaction(conn)
 
-            # Block virtual wallet credit for walk-in / Client Comptoir
+            # Block virtual wallet credit for walk-in / Client Comptoir (direct CASH refund is allowed!)
             cursor.execute("SELECT Client_Name FROM Clients WHERE Client_ID = %s LIMIT 1", (int(client_id),))
             cl_row = cursor.fetchone()
             cl_name_low = str((cl_row or {}).get("Client_Name") or "").strip().lower()
-            if any(tok in cl_name_low for tok in ("comptoir", "passager", "زبون عابر")):
+            if norm_refund_mode == "WALLET" and any(tok in cl_name_low for tok in ("comptoir", "passager", "زبون عابر")):
                 raise ValueError(
                     "Impossible de créditer un avoir portefeuille pour un Client Comptoir. "
                     "لا يمكن إضافة رصيد في المحفظة لزبون عابر (Client Comptoir)."
@@ -497,6 +496,59 @@ class DispatchReturnsCancelMixin:
                         f"Return condition: {condition}",
                     ),
                 )
+
+            if norm_refund_mode == "CASH":
+                cursor.execute(
+                    """
+                    SELECT Cash_Session_ID, Expected_Cash
+                    FROM pos_cash_sessions
+                    WHERE Status = 'Open'
+                    ORDER BY Cash_Session_ID DESC
+                    LIMIT 1
+                    FOR UPDATE
+                    """
+                )
+                sess = cursor.fetchone()
+                if not sess:
+                    raise ValueError(
+                        "Aucune session de caisse ouverte pour un remboursement espèces !\n"
+                        "لا توجد جلسة كاس مفتوحة لصرف المبلغ كاش! افتح لاكاس أولاً أو اختر رصيد المحفظة."
+                    )
+                sess_id = int(sess["Cash_Session_ID"])
+                cursor.execute(
+                    """
+                    INSERT INTO pos_cash_movements (
+                        Cash_Session_ID, Movement_Type, Amount, Reason, Reference, Created_By, Created_At
+                    ) VALUES (%s, 'Refund', %s, %s, %s, %s, NOW())
+                    """,
+                    (
+                        sess_id,
+                        total_return_val,
+                        f"Remboursement espèces — Bon de Retour {ret_num}",
+                        ret_num,
+                        int(received_by_user_id),
+                    ),
+                )
+                cursor.execute(
+                    """
+                    UPDATE pos_cash_sessions
+                    SET Expected_Cash = COALESCE(Expected_Cash, 0.00) - %s
+                    WHERE Cash_Session_ID = %s
+                    """,
+                    (total_return_val, sess_id),
+                )
+                conn.commit()
+                return {
+                    "success": True,
+                    "return_bond_id": return_bond_id,
+                    "return_bond_number": ret_num,
+                    "refund_mode": "CASH",
+                    "cash_session_id": sess_id,
+                    "wallet_transaction_id": None,
+                    "credited_virtual_amount": 0.0,
+                    "new_wallet_balance": None,
+                    "physical_till_delta": -float(total_return_val),
+                }
 
             # Issue Versement Virtuel into Client_Wallets (ZERO physical cash drawer impact!)
             wallet = self._get_or_create_wallet_locked(cursor, client_id)

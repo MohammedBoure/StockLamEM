@@ -71,6 +71,7 @@ def build_return_bon_html(
     original_total: float = 0.0,
     return_total: float = 0.0,
     approved_by: str = "",
+    refund_mode: str = "WALLET",
 ) -> str:
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
     br_no = _html.escape(str(return_bond_number or "BR-RET-0001"))
@@ -158,12 +159,12 @@ def build_return_bon_html(
           <td width='25%' align='center'><b>المجموع الأصلي للبون</b><br/><span dir='ltr'>{_fmt_da(original_total)}</span></td>
           <td width='25%' align='center' style='background:#FEE2E2;'><b>قيمة سند الإرجاع</b><br/><span dir='ltr' style='color:#991B1B;font-size:11pt;font-weight:bold;'>−{_fmt_da(return_total)}</span></td>
           <td width='25%' align='center'><b>الصافي بعد الإرجاع</b><br/><span dir='ltr' style='font-size:11pt;font-weight:bold;'>{_fmt_da(net_after)}</span></td>
-          <td width='25%' align='center'><b>المُضاف لمحفظة الزبون</b><br/><span dir='ltr' style='color:#065F46;font-size:11pt;font-weight:bold;'>+{_fmt_da(return_total)}</span></td>
+          <td width='25%' align='center'><b>{'صُرف كاش مباشر' if str(refund_mode).upper() == 'CASH' else 'المُضاف لمحفظة الزبون'}</b><br/><span dir='ltr' style='color:{'#991B1B' if str(refund_mode).upper() == 'CASH' else '#065F46'};font-size:11pt;font-weight:bold;'>{'−' if str(refund_mode).upper() == 'CASH' else '+'}{_fmt_da(return_total)}</span></td>
         </tr>
       </table>
 
       <p style='font-size:8.5pt;color:#475569;text-align:center;margin:6px 0 18px 0;'>
-        الأثر على صندوق الكاس الفعلي: <b>0.00 DA</b> — يُقيّد المبلغ كرصيد افتراضي (Versement Virtuel) في محفظة الزبون.<br/>
+        {('تم استرجاع المبلغ نقداً (كاش) مباشرةً من جلسة الكاس المفتوحة (Movement: Refund).' if str(refund_mode).upper() == 'CASH' else 'الأثر على صندوق الكاس الفعلي: <b>0.00 DA</b> — يُقيّد المبلغ كرصيد افتراضي (Versement Virtuel) في محفظة الزبون.')}<br/>
         البون الأصلي <span dir='ltr'>{ord_no}</span> يبقى مغلوقاً وسليماً كمرجع محاسبي دائم.
       </p>
 
@@ -192,6 +193,7 @@ def export_return_bon_pdf(
     original_total: float = 0.0,
     return_total: float = 0.0,
     approved_by: str = "",
+    refund_mode: str = "WALLET",
     output_path: Optional[str] = None,
     open_after: bool = True,
 ) -> str:
@@ -210,6 +212,7 @@ def export_return_bon_pdf(
         original_total=original_total,
         return_total=return_total,
         approved_by=approved_by,
+        refund_mode=refund_mode,
     )
     printer = QPrinter(QPrinter.HighResolution)
     printer.setOutputFormat(QPrinter.PdfFormat)

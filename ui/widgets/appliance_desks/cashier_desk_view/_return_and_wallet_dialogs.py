@@ -53,6 +53,7 @@ class BonRetourDialog(QDialog):
         self._fixed_client_id: Optional[int] = resolved_cid if resolved_cid > 0 else None
         self._has_bon_context: bool = bool(self._order_data or self._fixed_invoice_id)
         self._return_mode: str = "PARTIEL"  # "PARTIEL" | "TOTAL"
+        self._refund_mode: str = "WALLET"  # "WALLET" | "CASH"
         self.result_data: Optional[Dict[str, Any]] = None
         self._serial_detected: Optional[Dict[str, str]] = None
         self._init_ui()
@@ -384,6 +385,25 @@ class BonRetourDialog(QDialog):
         form2.addRow(self.lbl_reason, self.txt_reason)
 
         s2_lay.addLayout(form2)
+
+        # Refund method toggle: Wallet (Avoir) vs Direct Cash Refund (with Admin approval & open Caisse)
+        ref_row = QHBoxLayout()
+        ref_row.setSpacing(8)
+        self.btn_ref_wallet = QPushButton()
+        self.btn_ref_wallet.setCheckable(True)
+        self.btn_ref_wallet.setChecked(True)
+        self.btn_ref_wallet.setFixedHeight(36)
+        self.btn_ref_wallet.setCursor(Qt.PointingHandCursor)
+        self.btn_ref_wallet.clicked.connect(lambda: self._set_refund_mode("WALLET"))
+        self.btn_ref_cash = QPushButton()
+        self.btn_ref_cash.setCheckable(True)
+        self.btn_ref_cash.setFixedHeight(36)
+        self.btn_ref_cash.setCursor(Qt.PointingHandCursor)
+        self.btn_ref_cash.clicked.connect(lambda: self._set_refund_mode("CASH"))
+        ref_row.addWidget(self.btn_ref_wallet, 1)
+        ref_row.addWidget(self.btn_ref_cash, 1)
+        s2_lay.addLayout(ref_row)
+
         layout.addWidget(step2)
 
         if self.tbl_retour is not None:
@@ -498,6 +518,10 @@ class BonRetourDialog(QDialog):
             self.lbl_step2_title.setText(
                 "2. فحص الحالة وقيمة الإرجاع" if is_rtl() else "2. État physique & Valeur d'avoir"
             )
+        if hasattr(self, "btn_ref_wallet"):
+            self.btn_ref_wallet.setText("رصيد في المحفظة (Avoir)" if is_rtl() else "Avoir Portefeuille")
+            self.btn_ref_cash.setText("استرجاع كاش مباشر (Espèces)" if is_rtl() else "Remboursement Cash")
+            self._apply_refund_styles()
         if self.tbl_retour is not None:
             rtl = is_rtl()
             self.tbl_retour.setHorizontalHeaderLabels(
@@ -520,6 +544,26 @@ class BonRetourDialog(QDialog):
             self.btn_mode_full.setText("إرجاع كلي (كامل البون)" if is_rtl() else "Retour Total (tout le bon)")
             self._apply_mode_styles()
         self._refresh_impact_strip()
+
+    def _apply_refund_styles(self) -> None:
+        if not hasattr(self, "btn_ref_wallet"):
+            return
+        is_cash = self._refund_mode == "CASH"
+        w_act = "QPushButton { background:#0F766E; color:#FFFFFF; border:1.5px solid #0F766E; border-radius:8px; font-weight:800; font-size:12px; }"
+        c_act = "QPushButton { background:#DC2626; color:#FFFFFF; border:1.5px solid #DC2626; border-radius:8px; font-weight:800; font-size:12px; }"
+        idle = "QPushButton { background:#FFFFFF; color:#334155; border:1.5px solid #CBD5E1; border-radius:8px; font-weight:700; font-size:12px; } QPushButton:hover { background:#F1F5F9; }"
+        self.btn_ref_wallet.setChecked(not is_cash)
+        self.btn_ref_cash.setChecked(is_cash)
+        self.btn_ref_wallet.setStyleSheet(idle if is_cash else w_act)
+        self.btn_ref_cash.setStyleSheet(c_act if is_cash else idle)
+
+    def _set_refund_mode(self, mode: str) -> None:
+        self._refund_mode = "CASH" if str(mode).upper() == "CASH" else "WALLET"
+        self._apply_refund_styles()
+        if self.tbl_retour is not None:
+            self._recalc_table_totals()
+        else:
+            self._refresh_impact_strip()
 
     def _recalc_table_totals(self) -> None:
         if self.tbl_retour is None:
@@ -548,12 +592,20 @@ class BonRetourDialog(QDialog):
         self._apply_mode_styles()
         if hasattr(self, "lbl_imp_caisse"):
             mode_lbl = ("كلي" if rtl else "TOTAL") if all_checked_full else ("جزئي" if rtl else "PARTIEL")
-            self.lbl_imp_caisse.setText(
-                f"<b>{'الكاس' if rtl else 'Caisse'} ({mode_lbl})</b><br/><span dir='ltr' style='color:#475569;font-weight:700;'>0.00 DA</span>"
-            )
-            self.lbl_imp_wallet.setText(
-                f"<b>{'محفظة الزبون' if rtl else 'Portefeuille client'}</b><br/><span dir='ltr' style='color:#065F46;font-weight:800;'>+{format_money_ltr(tot_val)}</span>"
-            )
+            if self._refund_mode == "CASH":
+                self.lbl_imp_caisse.setText(
+                    f"<b>{'الكاس' if rtl else 'Caisse'} ({mode_lbl})</b><br/><span dir='ltr' style='color:#B91C1C;font-weight:800;'>−{format_money_ltr(tot_val)}</span>"
+                )
+                self.lbl_imp_wallet.setText(
+                    f"<b>{'محفظة الزبون' if rtl else 'Portefeuille client'}</b><br/><span dir='ltr' style='color:#475569;font-weight:700;'>0.00 DA</span>"
+                )
+            else:
+                self.lbl_imp_caisse.setText(
+                    f"<b>{'الكاس' if rtl else 'Caisse'} ({mode_lbl})</b><br/><span dir='ltr' style='color:#475569;font-weight:700;'>0.00 DA</span>"
+                )
+                self.lbl_imp_wallet.setText(
+                    f"<b>{'محفظة الزبون' if rtl else 'Portefeuille client'}</b><br/><span dir='ltr' style='color:#065F46;font-weight:800;'>+{format_money_ltr(tot_val)}</span>"
+                )
             self.lbl_imp_stock.setText(
                 f"<b>{'القطع المُرجَعة' if rtl else 'Pièces retournées'}</b><br/><span dir='ltr' style='color:#0F766E;font-weight:800;'>{tot_qty}</span>"
             )
@@ -736,12 +788,12 @@ class BonRetourDialog(QDialog):
             or ""
         ).strip()
         low_cname = resolved_client_name.lower()
-        if any(tok in low_cname for tok in ("comptoir", "passager", "زبون عابر")):
+        if self._refund_mode == "WALLET" and any(tok in low_cname for tok in ("comptoir", "passager", "زبون عابر")):
             QMessageBox.warning(
                 self,
                 "Client Comptoir / زبون عابر",
                 "Impossible de créditer un avoir portefeuille pour un Client Comptoir.\n"
-                "لا يمكن إضافة رصيد في المحفظة لزبون عابر (Client Comptoir).",
+                "اختر «استرجاع كاش مباشر» أو سجّل زبوناً لإضافة رصيد في المحفظة.",
             )
             return
         # Double-return guard: ensure cumulative returned value never exceeds original invoice total
@@ -840,6 +892,7 @@ class BonRetourDialog(QDialog):
                     return_reason=final_reason,
                     returned_serials=return_items,
                     verify_dispatched_on_invoice=True,
+                    refund_mode=self._refund_mode,
                 )
                 # Auto-generate clean printable A4 Bon de Retour PDF (BR-RET-...)
                 try:
@@ -867,6 +920,7 @@ class BonRetourDialog(QDialog):
                         original_total=float(self._order_data.get("Total_Amount_TTC") or 0.0),
                         return_total=float(self.spn_val.value() or 0.0),
                         approved_by=f"Admin #{uid}",
+                        refund_mode=self._refund_mode,
                         open_after=True,
                     )
                 except Exception as pdf_err:
