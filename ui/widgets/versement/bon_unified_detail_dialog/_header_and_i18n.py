@@ -97,8 +97,21 @@ class _UnifiedBonHeaderI18nMixin:
         self._render_history_tab()
 
     def _enable_editing_mode(self) -> None:
-        """Unlocks the unified card from read-only consultation into edit/return mode."""
+        """Unlocks the unified card from read-only consultation into edit mode (blocked on closed/delivered/full-exit bons)."""
         if not self.read_only:
+            return
+        from ui.widgets.versement.bon_delivery_edit_dialog import check_delivery_edit_lock
+        lock_msg = check_delivery_edit_lock(
+            getattr(self.data_manager, "db", None),
+            int(self.order_id or 0),
+            self._order_full or self.bon_data,
+        )
+        if lock_msg:
+            QMessageBox.warning(
+                self,
+                "البون مقفول" if is_rtl() else "Bon verrouillé",
+                lock_msg,
+            )
             return
         self.read_only = False
         if hasattr(self, "btn_unlock_edit"):
@@ -180,7 +193,17 @@ class _UnifiedBonHeaderI18nMixin:
     def _refresh_header_badges(self) -> None:
         if hasattr(self, "btn_unlock_edit"):
             st_up_chk = str(self._order_full.get("Status") or "").upper()
-            self.btn_unlock_edit.setVisible(self.read_only and self._bonds_mgr is not None and st_up_chk != "CANCELLED")
+            from ui.widgets.versement.bon_delivery_edit_dialog import check_delivery_edit_lock
+            is_locked_bon = bool(
+                check_delivery_edit_lock(
+                    getattr(self.data_manager, "db", None),
+                    int(self.order_id or 0),
+                    self._order_full or self.bon_data,
+                )
+            )
+            self.btn_unlock_edit.setVisible(
+                self.read_only and self._bonds_mgr is not None and st_up_chk != "CANCELLED" and not is_locked_bon
+            )
         if hasattr(self, "btn_hub_retour"):
             st_up_chk = str(self._order_full.get("Status") or "").upper()
             self.btn_hub_retour.setEnabled(st_up_chk != "CANCELLED" and self.data_manager is not None)

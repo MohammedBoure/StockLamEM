@@ -52,6 +52,7 @@ class BonRetourDialog(QDialog):
         resolved_cid = int(self._order_data.get("Client_ID") or 0)
         self._fixed_client_id: Optional[int] = resolved_cid if resolved_cid > 0 else None
         self._has_bon_context: bool = bool(self._order_data or self._fixed_invoice_id)
+        self._return_mode: str = "PARTIEL"  # "PARTIEL" | "TOTAL"
         self.result_data: Optional[Dict[str, Any]] = None
         self._serial_detected: Optional[Dict[str, str]] = None
         self._init_ui()
@@ -129,6 +130,37 @@ class BonRetourDialog(QDialog):
         self.lbl_step1_title = QLabel()
         self.lbl_step1_title.setStyleSheet("font-size:12px; font-weight:800; color:#0F766E;")
         s1_lay.addWidget(self.lbl_step1_title)
+
+        # Partial / Full return mode selector (shown when bon lines exist)
+        self.btn_mode_partial: Optional[QPushButton] = None
+        self.btn_mode_full: Optional[QPushButton] = None
+        self.lbl_full_summary: Optional[QLabel] = None
+        if self._bon_lines:
+            mode_row = QHBoxLayout()
+            mode_row.setSpacing(8)
+            self.btn_mode_partial = QPushButton()
+            self.btn_mode_partial.setCheckable(True)
+            self.btn_mode_partial.setChecked(True)
+            self.btn_mode_partial.setFixedHeight(34)
+            self.btn_mode_partial.setCursor(Qt.PointingHandCursor)
+            self.btn_mode_partial.clicked.connect(lambda: self._set_return_mode("PARTIEL"))
+            self.btn_mode_full = QPushButton()
+            self.btn_mode_full.setCheckable(True)
+            self.btn_mode_full.setFixedHeight(34)
+            self.btn_mode_full.setCursor(Qt.PointingHandCursor)
+            self.btn_mode_full.clicked.connect(lambda: self._set_return_mode("TOTAL"))
+            mode_row.addWidget(self.btn_mode_partial, 1)
+            mode_row.addWidget(self.btn_mode_full, 1)
+            s1_lay.addLayout(mode_row)
+
+            self.lbl_full_summary = QLabel()
+            self.lbl_full_summary.setWordWrap(True)
+            self.lbl_full_summary.setVisible(False)
+            self.lbl_full_summary.setStyleSheet(
+                "background:#FEF3C7; color:#92400E; border:1px solid #F59E0B; "
+                "border-radius:6px; padding:6px 10px; font-size:11.5px; font-weight:700;"
+            )
+            s1_lay.addWidget(self.lbl_full_summary)
 
         form = QFormLayout()
         form.setSpacing(8)
@@ -328,6 +360,53 @@ class BonRetourDialog(QDialog):
             self.lbl_step2_title.setText(
                 "2. فحص الحالة وقيمة الإرجاع" if is_rtl() else "2. État physique & Valeur d'avoir"
             )
+        if self.btn_mode_partial is not None and self.btn_mode_full is not None:
+            self.btn_mode_partial.setText("إرجاع جزئي (منتج واحد)" if is_rtl() else "Retour Partiel (1 article)")
+            self.btn_mode_full.setText("إرجاع كلي (كامل البون)" if is_rtl() else "Retour Total (tout le bon)")
+            self._apply_mode_styles()
+        self._refresh_impact_strip()
+
+    def _apply_mode_styles(self) -> None:
+        if self.btn_mode_partial is None or self.btn_mode_full is None:
+            return
+        act_qss = "QPushButton { background:#0F766E; color:#FFFFFF; border:1.5px solid #0F766E; border-radius:6px; font-weight:800; font-size:12px; }"
+        idle_qss = "QPushButton { background:#FFFFFF; color:#334155; border:1.5px solid #CBD5E1; border-radius:6px; font-weight:700; font-size:12px; } QPushButton:hover { background:#F1F5F9; }"
+        is_full = self._return_mode == "TOTAL"
+        self.btn_mode_partial.setChecked(not is_full)
+        self.btn_mode_full.setChecked(is_full)
+        self.btn_mode_partial.setStyleSheet(idle_qss if is_full else act_qss)
+        self.btn_mode_full.setStyleSheet(act_qss if is_full else idle_qss)
+
+    def _set_return_mode(self, mode: str) -> None:
+        self._return_mode = "TOTAL" if str(mode).upper() == "TOTAL" else "PARTIEL"
+        is_full = self._return_mode == "TOTAL"
+        self._apply_mode_styles()
+        if self.cbo_bon_product is not None:
+            self.cbo_bon_product.setEnabled(not is_full)
+        self.txt_serial.setEnabled(not is_full)
+        if is_full and self._bon_lines:
+            tot_val = 0.0
+            tot_qty = 0
+            parts = []
+            for ln in self._bon_lines:
+                q = max(1, int(ln.get("quantity") or ln.get("Quantity_Ordered") or 1))
+                p = float(ln.get("unit_price_ttc") or ln.get("Unit_Price_TTC") or 0.0)
+                nm = str(ln.get("name") or ln.get("Product_Name") or "")
+                tot_qty += q
+                tot_val += q * p
+                parts.append(f"• {nm} ×{q} ({format_money(q * p)})")
+            self.spn_val.setValue(round(tot_val, 2))
+            self.spn_val.setReadOnly(True)
+            if self.lbl_full_summary is not None:
+                hdr = f"سيتم إرجاع كامل البون ({tot_qty} قطعة):" if is_rtl() else f"Tout le bon sera retourné ({tot_qty} pièce(s)) :"
+                self.lbl_full_summary.setText(hdr + "\n" + "\n".join(parts))
+                self.lbl_full_summary.setVisible(True)
+        else:
+            self.spn_val.setReadOnly(False)
+            if self.lbl_full_summary is not None:
+                self.lbl_full_summary.setVisible(False)
+            if self.cbo_bon_product is not None:
+                self._on_bon_product_selected(self.cbo_bon_product.currentIndex())
         self._refresh_impact_strip()
 
     def _refresh_impact_strip(self) -> None:
@@ -337,22 +416,29 @@ class BonRetourDialog(QDialog):
         cond = str(self.cbo_condition.currentData() or "LIKE_NEW_RESTOCK")
         val = float(self.spn_val.value() or 0.0)
         val_txt = format_money(val)
+        is_full = self._return_mode == "TOTAL"
+        qty_disp = (
+            sum(max(1, int(ln.get("quantity") or ln.get("Quantity_Ordered") or 1)) for ln in self._bon_lines)
+            if (is_full and self._bon_lines)
+            else 1
+        )
+        mode_lbl = ("كلي" if rtl else "TOTAL") if is_full else ("جزئي" if rtl else "PARTIEL")
         if cond == "LIKE_NEW_RESTOCK":
             badge_txt = "✓ سليمة — تعود تلقائياً إلى المخزون الصالح (IN_STOCK)" if rtl else "✓ Bon état — Retour automatique en stock (IN_STOCK)"
             badge_style = "color:#065F46; background:#D1FAE5; border-radius:5px; padding:3px 8px; font-size:11px; font-weight:700;"
-            stock_txt = ("<b>المخزون</b><br/><span style='color:#065F46;'>+1 IN_STOCK</span>" if rtl else "<b>Stock</b><br/><span style='color:#065F46;'>+1 IN_STOCK</span>")
+            stock_txt = f"<b>{'المخزون' if rtl else 'Stock'}</b><br/><span style='color:#065F46;'>+{qty_disp} IN_STOCK</span>"
         elif cond == "DEFECTIVE_NEEDS_SAV":
             badge_txt = "⚠ معطوبة — تُحوّل إلى الصيانة SAV (لا تعود للمخزون الصالح)" if rtl else "⚠ Défectueux — Orienté SAV (hors stock vendable)"
             badge_style = "color:#92400E; background:#FEF3C7; border-radius:5px; padding:3px 8px; font-size:11px; font-weight:700;"
-            stock_txt = ("<b>المخزون</b><br/><span style='color:#92400E;'>SAV / فحص</span>" if rtl else "<b>Stock</b><br/><span style='color:#92400E;'>SAV / Inspection</span>")
+            stock_txt = f"<b>{'المخزون' if rtl else 'Stock'}</b><br/><span style='color:#92400E;'>{qty_disp} SAV</span>"
         else:
             badge_txt = "✕ تالفة بالكامل — تُسجّل في الإتلاف (Waste)" if rtl else "✕ Irréparable — Comptabilisé en perte (Waste)"
             badge_style = "color:#991B1B; background:#FEE2E2; border-radius:5px; padding:3px 8px; font-size:11px; font-weight:700;"
-            stock_txt = ("<b>المخزون</b><br/><span style='color:#991B1B;'>Waste / تلف</span>" if rtl else "<b>Stock</b><br/><span style='color:#991B1B;'>Waste / Perte</span>")
+            stock_txt = f"<b>{'المخزون' if rtl else 'Stock'}</b><br/><span style='color:#991B1B;'>{qty_disp} Waste</span>"
         self.lbl_cond_badge.setText(badge_txt)
         self.lbl_cond_badge.setStyleSheet(badge_style)
         self.lbl_imp_caisse.setText(
-            f"<b>{'الكاس الفعلي' if rtl else 'Caisse physique'}</b><br/><span style='color:#475569;'>0.00 DA</span>"
+            f"<b>{'الكاس' if rtl else 'Caisse'} ({mode_lbl})</b><br/><span style='color:#475569;'>0.00 DA</span>"
         )
         self.lbl_imp_wallet.setText(
             f"<b>{'محفظة الزبون' if rtl else 'Portefeuille client'}</b><br/><span style='color:#065F46;font-weight:800;'>+{val_txt}</span>"
@@ -402,13 +488,14 @@ class BonRetourDialog(QDialog):
             logger.debug(f"Serial auto-lookup in BonRetourDialog skipped: {err}")
 
     def _process_return(self) -> None:
-        sn = self.txt_serial.text().strip()
+        is_full = self._return_mode == "TOTAL" and bool(self._bon_lines)
+        sn = "" if is_full else self.txt_serial.text().strip()
         selected_product_id = 0
-        if self.cbo_bon_product is not None and self.cbo_bon_product.currentIndex() >= 0:
+        if not is_full and self.cbo_bon_product is not None and self.cbo_bon_product.currentIndex() >= 0:
             pdata = self.cbo_bon_product.currentData()
             if isinstance(pdata, dict):
                 selected_product_id = int(pdata.get("product_id") or 0)
-        if not sn and selected_product_id <= 0:
+        if not is_full and not sn and selected_product_id <= 0:
             QMessageBox.warning(
                 self,
                 tr("desks.caisse.bon_retour.msg_missing_title"),
@@ -448,21 +535,41 @@ class BonRetourDialog(QDialog):
         try:
             if self.data_manager and hasattr(self.data_manager, "bonds"):
                 uid = authorized_uid or int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
-                return_item: Dict[str, Any] = {
-                    "inspection_condition": self.cbo_condition.currentData(),
-                    "unit_credit_value": Decimal(str(self.spn_val.value())),
-                }
-                if sn:
-                    return_item["serial_number"] = sn
+                if is_full:
+                    cond_val = self.cbo_condition.currentData()
+                    return_items = []
+                    for ln in self._bon_lines:
+                        pid = int(ln.get("product_id") or ln.get("Product_ID") or 0)
+                        q = max(1, int(ln.get("quantity") or ln.get("Quantity_Ordered") or 1))
+                        p = float(ln.get("unit_price_ttc") or ln.get("Unit_Price_TTC") or 0.0)
+                        if pid > 0:
+                            return_items.append({
+                                "inspection_condition": cond_val,
+                                "unit_credit_value": Decimal(str(round(p * q, 2))),
+                                "product_id": pid,
+                                "quantity": q,
+                            })
+                    reason_prefix = "Retour TOTAL — "
                 else:
-                    return_item["product_id"] = selected_product_id
-                    return_item["quantity"] = 1
+                    return_item: Dict[str, Any] = {
+                        "inspection_condition": self.cbo_condition.currentData(),
+                        "unit_credit_value": Decimal(str(self.spn_val.value())),
+                    }
+                    if sn:
+                        return_item["serial_number"] = sn
+                    else:
+                        return_item["product_id"] = selected_product_id
+                        return_item["quantity"] = 1
+                    return_items = [return_item]
+                    reason_prefix = "Retour PARTIEL — "
+                raw_reason = self.txt_reason.text().strip()
+                final_reason = raw_reason if raw_reason.startswith("Retour TOTAL") or raw_reason.startswith("Retour PARTIEL") else f"{reason_prefix}{raw_reason}"
                 self.result_data = self.data_manager.bonds.process_bon_retour(
                     original_invoice_id=self.spn_inv.value(),
                     client_id=self.spn_client.value(),
                     received_by_user_id=uid,
-                    return_reason=self.txt_reason.text().strip(),
-                    returned_serials=[return_item],
+                    return_reason=final_reason,
+                    returned_serials=return_items,
                     verify_dispatched_on_invoice=True,
                 )
             else:

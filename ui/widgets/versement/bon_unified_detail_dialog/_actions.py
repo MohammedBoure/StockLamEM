@@ -102,6 +102,19 @@ class _UnifiedBonActionsMixin:
     def _delete_bon(self) -> None:
         if self.read_only or not self._bonds_mgr:
             return
+        from ui.widgets.versement.bon_delivery_edit_dialog import check_delivery_edit_lock
+        lock_msg = check_delivery_edit_lock(
+            getattr(self.data_manager, "db", None),
+            int(self.order_id or 0),
+            self._order_full or self.bon_data,
+        )
+        if lock_msg:
+            QMessageBox.warning(
+                self,
+                "حذف البون مقفول" if is_rtl() else "Suppression verrouillée",
+                lock_msg,
+            )
+            return
 
         from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
         tot_amt = float(self._order_full.get("Total_Amount_TTC") or self._total_paid or 0.0)
