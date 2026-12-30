@@ -386,8 +386,13 @@ def list_active_driver_locations(db: Any) -> Dict[str, Any]:
         finally:
             cur.close()
 
+    from ._geofence import verify_driver_gps_for_zone
+
     drivers = []
     for r in rows:
+        lat_val = float(r["Last_Lat"]) if r.get("Last_Lat") is not None else None
+        lng_val = float(r["Last_Lng"]) if r.get("Last_Lng") is not None else None
+        geo = verify_driver_gps_for_zone(lat_val, lng_val, str(r.get("Corridor_Label") or ""))
         drivers.append({
             "route_id": int(r["Route_ID"]),
             "route_code": str(r.get("Route_Code") or ""),
@@ -400,10 +405,11 @@ def list_active_driver_locations(db: Any) -> Dict[str, Any]:
             "driver_name": str(r.get("Claimed_By_Name") or ""),
             "driver_phone": str(r.get("Claimed_By_Phone") or ""),
             "claimed_at": str(r.get("Claimed_At") or "")[:16],
-            "lat": float(r["Last_Lat"]) if r.get("Last_Lat") is not None else None,
-            "lng": float(r["Last_Lng"]) if r.get("Last_Lng") is not None else None,
+            "lat": lat_val,
+            "lng": lng_val,
             "accuracy_m": float(r["Last_Accuracy_M"]) if r.get("Last_Accuracy_M") is not None else None,
             "last_location_at": str(r.get("Last_Location_At") or "")[:19] if r.get("Last_Location_At") else None,
+            **geo,
         })
     return {"success": True, "drivers": drivers, "count": len(drivers)}
 
