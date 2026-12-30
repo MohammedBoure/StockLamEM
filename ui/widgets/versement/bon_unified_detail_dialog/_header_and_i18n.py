@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QHeaderView, QMessageBox
 
 from i18n import is_rtl, tr
-from ui.formatting import format_money_ltr
+from ui.formatting import format_money, format_money_ltr
 from ._constants import _UNIFIED_BON_TYPES, _UNIFIED_BON_TYPE_STYLE
 
 
