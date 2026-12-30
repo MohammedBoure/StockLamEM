@@ -256,7 +256,7 @@ ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
     "الجناح": (1500, 1500),
     "الجمعة بني حبيبي": (1800, 1800),
     "خيري واد عجول": (1600, 1600),
-    "وجانة": (600, 600),
+    "وجانة": (800, 800),
     "القلعة (الشحنة)": (1000, 1000),
     "الشحنة": (1500, 1500),
     "وجانة / الشحنة": (1500, 1500),
@@ -413,8 +413,8 @@ COMMUNE_DOOR_SCOPED: Dict[str, List[Tuple[float, float, List[str]]]] = {
         (26.0, 1.55, ["aïn deffel", "ain deffel", "عين الدفل", "aïn tiri", "ain tiri", "عين تيري", "el moudja", "الموجة", "lahfira", "الحفيرة", "tafrent", "تافرنت", "tamyest", "تامياست"]),
     ],
     "Oudjana": [
-        (12.0, 1.2, ["aïn soltane", "ain soltane", "عين سلطان", "aïn lahmam", "ain lahmam", "عين الحمام", "amzour", "أمزار", "assemar", "أسمار", "ben khettab", "بن خطاب", "bir ali", "بئر علي", "bouafroune", "بوعفرون", "el kandoula", "القندولة", "el maïda", "el maida", "المايدة"]),
-        (7.8, 1.1, ["dar el hadj", "دار الحاج", "dar el hocine", "دار الحسين", "el mersa", "المرسى"]),
+        (15.0, 1.35, ["aïn soltane", "ain soltane", "عين سلطان", "aïn lahmam", "ain lahmam", "عين الحمام", "amzour", "أمزار", "assemar", "أسمار", "ben khettab", "بن خطاب", "bir ali", "بئر علي", "bouafroune", "بوعفرون", "el kandoula", "القندولة", "el maïda", "el maida", "المايدة"]),
+        (12.0, 1.2, ["dar el hadj", "دار الحاج", "dar el hocine", "دار الحسين", "el mersa", "المرسى"]),
     ],
     "Texenna": [
         (27.0, 1.55, ["el merdja", "المرجة", "el ouldja", "الولجة", "horma", "حرمة", "merdj youcef", "مرج يوسف", "sidi saadallah", "سيدي سعد الله", "tazrout", "تازروت", "el hout", "الحوت"]),
