@@ -245,7 +245,7 @@ class _OrderSubmitMixin:
         cuisin_names = [
             str(it.get("name") or "")
             for it in cart
-            if any(k in str(it.get("name") or "").lower() for k in ("cuisin", "طباخة", "كويزينيير"))
+            if any(k in str(it.get("name") or "").lower() for k in ("cuisin", "feux", "plaque", "طباخة", "كويزينيير", "كوشة"))
         ]
         gas_tag = ""
         if cuisin_names and not os.environ.get("PYTEST_CURRENT_TEST"):
