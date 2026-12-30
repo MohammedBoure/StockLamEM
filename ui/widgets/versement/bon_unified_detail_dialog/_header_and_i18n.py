@@ -191,24 +191,39 @@ class _UnifiedBonHeaderI18nMixin:
         nums = ", ".join(str(r.get("Return_Bond_Number") or "") for r in rows)
         tot_ret = sum(float(r.get("Total_Return_Value") or 0.0) for r in rows)
         orig_tot = float(self._order_full.get("Total_Amount_TTC") or self.bon_data.get("Total_Amount_TTC") or 0.0)
-        net_tot = max(0.0, round(orig_tot - tot_ret, 2))
-        self.lbl_retour_banner.setStyleSheet(
-            "background:#FFFBEB; color:#92400E; border:1.5px solid #F59E0B; "
-            "border-radius:8px; padding:7px 12px; font-size:12px; font-weight:800;"
+        products_tot = sum(
+            max(1, int(ln.get("quantity") or 1)) * float(ln.get("unit_price_ttc") or 0.0)
+            for ln in (self._bon_lines or [])
         )
+        all_returned = (products_tot > 0.0 and tot_ret >= products_tot - 0.01) or (orig_tot > 0.0 and tot_ret >= orig_tot - 0.01)
+        net_tot = max(0.0, round(orig_tot - tot_ret, 2))
+        if all_returned and hasattr(self, "btn_hub_retour"):
+            self.btn_hub_retour.setVisible(False)
+        if all_returned:
+            self.lbl_retour_banner.setStyleSheet(
+                "background:#ECFDF5; color:#065F46; border:1.5px solid #10B981; "
+                "border-radius:8px; padding:7px 12px; font-size:12px; font-weight:800;"
+            )
+            prefix = "✓ جميع السلع مُرجَعة بالكامل" if is_rtl() else "✓ Tous les articles retournés"
+        else:
+            self.lbl_retour_banner.setStyleSheet(
+                "background:#FFFBEB; color:#92400E; border:1.5px solid #F59E0B; "
+                "border-radius:8px; padding:7px 12px; font-size:12px; font-weight:800;"
+            )
+            prefix = "↩️ سندات إرجاع" if is_rtl() else "↩️ Retours"
         if is_rtl():
             self.lbl_retour_banner.setText(
-                f"↩️ سندات إرجاع ({nums})  |  "
+                f"{prefix} ({nums})  |  "
                 f"الأصلي: <span dir='ltr'>{format_money_ltr(orig_tot)}</span>  −  "
                 f"المُرجَع: <span dir='ltr'>{format_money_ltr(tot_ret)}</span>  =  "
-                f"الصافي: <span dir='ltr'>{format_money_ltr(net_tot)}</span>  (الكاس: <span dir='ltr'>0 DA</span>)"
+                f"الصافي: <span dir='ltr'>{format_money_ltr(net_tot)}</span>"
             )
         else:
             self.lbl_retour_banner.setText(
-                f"↩️ Retours ({nums})  |  "
+                f"{prefix} ({nums})  |  "
                 f"Original : {format_money_ltr(orig_tot)}  −  "
                 f"Retourné : {format_money_ltr(tot_ret)}  =  "
-                f"Net : {format_money_ltr(net_tot)}  (Caisse : 0 DA)"
+                f"Net : {format_money_ltr(net_tot)}"
             )
         self.lbl_retour_banner.setVisible(True)
 
