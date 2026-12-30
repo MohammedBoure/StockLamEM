@@ -206,17 +206,64 @@ def list_routes_for_driver(db: Any, driver_phone: str = "") -> Dict[str, Any]:
     return {"success": True, "open_routes": open_routes, "my_routes": my_routes, "warehouse_slips": wh_slips}
 
 
-def claim_route_atomic(db: Any, route_id: int, driver_name: str, driver_phone: str) -> Dict[str, Any]:
-    """Atomically lock an OPEN route for one driver (prevents double-claiming)."""
+TAHER_SHOP_LAT = 36.7717
+TAHER_SHOP_LNG = 5.8992
+MAX_CLAIM_DIST_NORMAL_KM = 8.0
+MAX_CLAIM_DIST_URGENT_KM = 5.0
+
+
+def claim_route_atomic(
+    db: Any,
+    route_id: int,
+    driver_name: str,
+    driver_phone: str,
+    driver_lat: Optional[float] = None,
+    driver_lng: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Atomically lock an OPEN route for one driver (prevents double-claiming and blocks distant drivers)."""
     ensure_driver_portal_schema(db)
     name = str(driver_name or "").strip()
     phone = _normalize_phone(driver_phone)
     if not name or len(phone) < 9:
         return {"success": False, "status_code": 400, "message": "أدخل الاسم الكامل ورقم الهاتف (10 أرقام)"}
 
+    # Auto-block drivers who are too far from the Taher shop
+    parsed_lat: Optional[float] = None
+    parsed_lng: Optional[float] = None
+    if driver_lat is not None and driver_lng is not None:
+        try:
+            la, lo = float(driver_lat), float(driver_lng)
+            if -90.0 <= la <= 90.0 and -180.0 <= lo <= 180.0:
+                parsed_lat, parsed_lng = la, lo
+        except (TypeError, ValueError):
+            parsed_lat = parsed_lng = None
+
     with db.get_db_connection() as conn:
         cur = conn.cursor(dictionary=True)
         try:
+            if parsed_lat is not None and parsed_lng is not None:
+                from ._geofence import haversine_km
+                cur.execute(
+                    "SELECT Corridor_Label, Period_Label, Load_Type FROM Driver_Routes_Board WHERE Route_ID = %s LIMIT 1",
+                    (int(route_id),),
+                )
+                meta = cur.fetchone() or {}
+                meta_txt = f"{meta.get('Corridor_Label') or ''} {meta.get('Period_Label') or ''} {meta.get('Load_Type') or ''}".lower()
+                is_urgent = ("urgent" in meta_txt) or ("مستعجل" in meta_txt) or ("عاجل" in meta_txt)
+                max_km = MAX_CLAIM_DIST_URGENT_KM if is_urgent else MAX_CLAIM_DIST_NORMAL_KM
+                dist_km = round(haversine_km(parsed_lat, parsed_lng, TAHER_SHOP_LAT, TAHER_SHOP_LNG), 1)
+                if dist_km > max_km:
+                    return {
+                        "success": False,
+                        "status_code": 403,
+                        "message": (
+                            f"لا يمكنك قبول الجولة لأنك بعيد عن المحل بـ {dist_km} كم "
+                            f"(الحد الأقصى: {int(max_km)} كم) — الأولوية للسائقين القريبين."
+                        ),
+                        "distance_km": dist_km,
+                        "max_distance_km": max_km,
+                    }
+
             cur.execute(
                 """
                 UPDATE Driver_Routes_Board

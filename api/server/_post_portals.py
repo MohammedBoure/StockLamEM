@@ -218,7 +218,14 @@ class PostPortalsMixin:
                 auth_name = drv_sess["name"]
                 auth_phone = drv_sess["phone"]
                 if act == "claim":
-                    res = claim_route_atomic(db_obj, rid, auth_name, auth_phone)
+                    res = claim_route_atomic(
+                        db_obj,
+                        rid,
+                        auth_name,
+                        auth_phone,
+                        driver_lat=payload.get("lat") if isinstance(payload, dict) else None,
+                        driver_lng=payload.get("lng") if isinstance(payload, dict) else None,
+                    )
                     self._send_json(res.pop("status_code", 200), res)
                     return
                 if act == "release":
