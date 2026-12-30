@@ -462,6 +462,42 @@ class _OrderSubmitMixin:
                             """,
                             (int(res["order_id"]),),
                         )
+                        # Auto-deduct from ETS Kenioua supplier balance via supplier_credit_notes
+                        if internal_partner_label and "ETS Kenioua" in internal_partner_label:
+                            _cur_tr.execute(
+                                "SELECT Supplier_ID FROM Suppliers WHERE LOWER(TRIM(Supplier_Name)) = 'ets kenioua' AND Deleted_At IS NULL LIMIT 1"
+                            )
+                            _sup_row = _cur_tr.fetchone()
+                            if _sup_row and _sup_row[0]:
+                                _sup_id = int(_sup_row[0])
+                                _cn_ref = f"AV-ETS-{order_num}"
+                                _cur_tr.execute(
+                                    "SELECT Credit_Note_ID FROM supplier_credit_notes WHERE Credit_Note_Ref = %s LIMIT 1",
+                                    (_cn_ref,),
+                                )
+                                _existing_cn = _cur_tr.fetchone()
+                                _cn_notes = f"تحويل/إرجاع سلعة إلى مخزن بوشرقة (ETS Kenioua) — البون {order_num}"
+                                if _existing_cn:
+                                    _cur_tr.execute(
+                                        """
+                                        UPDATE supplier_credit_notes
+                                        SET Total_Amount_HT = %s, Total_Amount_TTC = %s,
+                                            Status = 'Validated', Notes = %s
+                                        WHERE Credit_Note_ID = %s
+                                        """,
+                                        (float(total_ttc), float(total_ttc), _cn_notes, int(_existing_cn[0])),
+                                    )
+                                else:
+                                    _cur_tr.execute(
+                                        """
+                                        INSERT INTO supplier_credit_notes (
+                                            Credit_Note_Ref, Supplier_ID, BR_ID, Credit_Date,
+                                            Type, Status, Total_Amount_HT, Total_TVA,
+                                            Total_Amount_TTC, Notes, Created_By
+                                        ) VALUES (%s, %s, NULL, CURDATE(), 'Return_Goods', 'Validated', %s, 0.00, %s, %s, %s)
+                                        """,
+                                        (_cn_ref, _sup_id, float(total_ttc), float(total_ttc), _cn_notes, int(user_id or 1)),
+                                    )
                         _c_tr.commit()
                         _cur_tr.close()
                 except Exception:
