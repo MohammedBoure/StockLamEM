@@ -714,6 +714,44 @@ class BonRetourDialog(QDialog):
                 "لا يمكن إضافة رصيد في المحفظة لزبون عابر (Client Comptoir).",
             )
             return
+        # Double-return guard: ensure cumulative returned value never exceeds original invoice total
+        db_chk = getattr(self.data_manager, "db", None)
+        req_val = float(self.spn_val.value() or 0.0)
+        if db_chk and self.spn_inv.value() > 0 and req_val > 0:
+            try:
+                with db_chk.get_db_connection() as conn:
+                    cur = conn.cursor(dictionary=True)
+                    try:
+                        cur.execute(
+                            "SELECT COALESCE(Total_Amount_TTC, 0) AS inv_tot FROM Sales_Invoices WHERE Invoice_ID = %s LIMIT 1",
+                            (int(self.spn_inv.value()),),
+                        )
+                        ir = cur.fetchone()
+                        cur.execute(
+                            "SELECT COALESCE(SUM(Total_Return_Value), 0) AS ret_tot FROM Return_Bonds WHERE Original_Invoice_ID = %s",
+                            (int(self.spn_inv.value()),),
+                        )
+                        rr = cur.fetchone()
+                    finally:
+                        cur.close()
+                inv_tot = float((ir or {}).get("inv_tot") or 0.0)
+                ret_tot = float((rr or {}).get("ret_tot") or 0.0)
+                rem_returnable = max(0.0, round(inv_tot - ret_tot, 2))
+                if inv_tot > 0.0 and req_val > rem_returnable + 0.01:
+                    QMessageBox.warning(
+                        self,
+                        "تجاوز قيمة البون" if is_rtl() else "Dépassement du bon",
+                        (
+                            f"لا يمكن إرجاع مبلغ ({format_money(req_val)}) يتجاوز القيمة المتبقية من البون!\n"
+                            f"الأصلي: {format_money(inv_tot)} | المُرجَع سابقاً: {format_money(ret_tot)} | المتبقي القابل للإرجاع: {format_money(rem_returnable)}."
+                            if is_rtl()
+                            else f"Impossible de retourner {format_money(req_val)} : dépasse le montant restant du bon !\n"
+                            f"Original : {format_money(inv_tot)} | Déjà retourné : {format_money(ret_tot)} | Restant retournable : {format_money(rem_returnable)}."
+                        ),
+                    )
+                    return
+            except Exception as err:
+                logger.warning("Double-return guard skipped: %s", err)
         modal = AdminAuthModal(
             data_manager=self.data_manager,
             client_name=resolved_client_name or f"Client #{self.spn_client.value()}",

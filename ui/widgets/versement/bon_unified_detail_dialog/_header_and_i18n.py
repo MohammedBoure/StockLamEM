@@ -147,7 +147,7 @@ class _UnifiedBonHeaderI18nMixin:
         self._rebuild_lines_table()
         self.retranslate_ui()
 
-    def _refresh_retour_banner(self) -> None:
+    def _refresh_retour_banner(self, is_locked: bool = False) -> None:
         if not hasattr(self, "lbl_retour_banner"):
             return
         db = getattr(self.data_manager, "db", None)
@@ -174,19 +174,35 @@ class _UnifiedBonHeaderI18nMixin:
         except Exception:
             rows = []
         if not rows:
-            self.lbl_retour_banner.setVisible(False)
+            if is_locked:
+                self.lbl_retour_banner.setStyleSheet(
+                    "background:#F1F5F9; color:#334155; border:1.5px solid #94A3B8; "
+                    "border-radius:8px; padding:7px 12px; font-size:12px; font-weight:800;"
+                )
+                self.lbl_retour_banner.setText(
+                    "🔒 بون مغلوق ومُسلّم — التعديل والحذف مقفولان نهائياً. الإجراء الوحيد المتاح: Bon de Retour."
+                    if is_rtl()
+                    else "🔒 Bon fermé et livré — Modification et suppression verrouillées. Seul Bon de Retour est autorisé."
+                )
+                self.lbl_retour_banner.setVisible(True)
+            else:
+                self.lbl_retour_banner.setVisible(False)
             return
         nums = ", ".join(str(r.get("Return_Bond_Number") or "") for r in rows)
         tot_ret = sum(float(r.get("Total_Return_Value") or 0.0) for r in rows)
+        orig_tot = float(self._order_full.get("Total_Amount_TTC") or self.bon_data.get("Total_Amount_TTC") or 0.0)
+        net_tot = max(0.0, round(orig_tot - tot_ret, 2))
+        self.lbl_retour_banner.setStyleSheet(
+            "background:#FFFBEB; color:#92400E; border:1.5px solid #F59E0B; "
+            "border-radius:8px; padding:7px 12px; font-size:12px; font-weight:800;"
+        )
         if is_rtl():
             self.lbl_retour_banner.setText(
-                f"↩️ سندات إرجاع مسجّلة على هذا البون: {nums}  |  "
-                f"إجمالي الرصيد المُضاف لمحفظة الزبون: {format_money(tot_ret)}  (الكاس: 0 DA)"
+                f"↩️ سندات إرجاع ({nums})  |  الأصلي: {format_money(orig_tot)}  −  المُرجَع: {format_money(tot_ret)}  =  الصافي: {format_money(net_tot)}  (الكاس: 0 DA)"
             )
         else:
             self.lbl_retour_banner.setText(
-                f"↩️ Bons de retour enregistrés : {nums}  |  "
-                f"Total crédité au portefeuille : {format_money(tot_ret)}  (Caisse : 0 DA)"
+                f"↩️ Retours ({nums})  |  Original : {format_money(orig_tot)}  −  Retourné : {format_money(tot_ret)}  =  Net : {format_money(net_tot)}  (Caisse : 0 DA)"
             )
         self.lbl_retour_banner.setVisible(True)
 
@@ -219,8 +235,13 @@ class _UnifiedBonHeaderI18nMixin:
         if hasattr(self, "btn_hub_retour"):
             self.btn_hub_retour.setVisible(is_delivered_or_exited)
             self.btn_hub_retour.setEnabled(is_delivered_or_exited and self.data_manager is not None)
+        if is_locked_bon:
+            for attr in ("left_cat_panel", "btn_save_products", "btn_delete_bon"):
+                w = getattr(self, attr, None)
+                if w is not None:
+                    w.setVisible(False)
         if hasattr(self, "lbl_retour_banner"):
-            self._refresh_retour_banner()
+            self._refresh_retour_banner(is_locked=is_delivered_or_exited)
         self.lbl_bon_title.setText(f"Bon {self._ord_num}")
         cname = str(self._order_full.get("Client_Name") or self.bon_data.get("Client_Name") or "Client Comptoir")
         cphone = str(self._order_full.get("Client_Phone") or self.bon_data.get("Client_Phone") or "").strip()
