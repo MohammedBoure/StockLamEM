@@ -20,9 +20,10 @@ def _fmt_da(amount: Any) -> str:
         val = float(amount or 0.0)
     except Exception:
         val = 0.0
+    # Use commas (NOT spaces) so Qt QTextDocument RTL never flips digit groups
     if abs(val - round(val)) < 0.01:
-        return f"{int(round(val)):,} DA".replace(",", " ")
-    return f"{val:,.2f} DA".replace(",", " ")
+        return f"{int(round(val)):,} DA"
+    return f"{val:,.2f} DA"
 
 
 def _make_barcode_uri(code: str) -> str:
@@ -96,7 +97,7 @@ def build_return_bon_html(
             f"<tr>"
             f"<td align='center'><b>{idx}</b></td>"
             f"<td><b>{nm}</b></td>"
-            f"<td align='center'><b>{qty}</b></td>"
+            f"<td align='center' dir='ltr'><b>{qty}</b></td>"
             f"<td align='center' dir='ltr'>{sn}</td>"
             f"<td align='center'>{cond_html}</td>"
             f"<td align='center' dir='ltr'><b>{amt}</b></td>"
@@ -156,10 +157,10 @@ def build_return_bon_html(
 
       <table width='100%' border='1' cellspacing='0' cellpadding='7' style='border-collapse:collapse;background:#ECFDF5;margin-bottom:18px;'>
         <tr>
-          <td width='25%' align='center'><b>المجموع الأصلي للبون</b><br/><span dir='ltr'>{_fmt_da(original_total)}</span></td>
-          <td width='25%' align='center' style='background:#FEE2E2;'><b>قيمة سند الإرجاع</b><br/><span dir='ltr' style='color:#991B1B;font-size:11pt;font-weight:bold;'>−{_fmt_da(return_total)}</span></td>
-          <td width='25%' align='center'><b>الصافي بعد الإرجاع</b><br/><span dir='ltr' style='font-size:11pt;font-weight:bold;'>{_fmt_da(net_after)}</span></td>
-          <td width='25%' align='center'><b>{'صُرف كاش مباشر' if str(refund_mode).upper() == 'CASH' else 'المُضاف لمحفظة الزبون'}</b><br/><span dir='ltr' style='color:{'#991B1B' if str(refund_mode).upper() == 'CASH' else '#065F46'};font-size:11pt;font-weight:bold;'>{'−' if str(refund_mode).upper() == 'CASH' else '+'}{_fmt_da(return_total)}</span></td>
+          <td width='25%' align='center' dir='ltr'><b>المجموع الأصلي للبون</b><br/>{_fmt_da(original_total)}</td>
+          <td width='25%' align='center' dir='ltr' style='background:#FEE2E2;'><b>قيمة سند الإرجاع</b><br/><span style='color:#991B1B;font-size:11pt;font-weight:bold;'>-{_fmt_da(return_total)}</span></td>
+          <td width='25%' align='center' dir='ltr'><b>الصافي بعد الإرجاع</b><br/><span style='font-size:11pt;font-weight:bold;'>{_fmt_da(net_after)}</span></td>
+          <td width='25%' align='center' dir='ltr'><b>{'صُرف كاش مباشر' if str(refund_mode).upper() == 'CASH' else 'المُضاف لمحفظة الزبون'}</b><br/><span style='color:{'#991B1B' if str(refund_mode).upper() == 'CASH' else '#065F46'};font-size:11pt;font-weight:bold;'>{'-' if str(refund_mode).upper() == 'CASH' else '+'}{_fmt_da(return_total)}</span></td>
         </tr>
       </table>
 
