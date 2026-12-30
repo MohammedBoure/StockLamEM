@@ -236,10 +236,21 @@ class _UnifiedBonHeaderI18nMixin:
             self.btn_hub_retour.setVisible(is_delivered_or_exited)
             self.btn_hub_retour.setEnabled(is_delivered_or_exited and self.data_manager is not None)
         if is_locked_bon:
-            for attr in ("left_cat_panel", "btn_save_products", "btn_delete_bon"):
+            # Force true read-only so NO +/-/delete controls ever render on a closed/delivered bon!
+            was_editable = not self.read_only
+            self.read_only = True
+            for attr in ("left_cat_panel", "btn_save_products", "btn_delete_bon", "_money_act_wrap"):
                 w = getattr(self, attr, None)
                 if w is not None:
                     w.setVisible(False)
+            if hasattr(self, "cmb_client"):
+                self.cmb_client.setEnabled(False)
+            if hasattr(self, "chk_delivery"):
+                self.chk_delivery.setEnabled(False)
+            if hasattr(self, "lines_table") and self.lines_table.columnCount() > 5:
+                self.lines_table.setColumnCount(5)
+            if was_editable and hasattr(self, "_rebuild_lines_table"):
+                self._rebuild_lines_table()
         if hasattr(self, "lbl_retour_banner"):
             self._refresh_retour_banner(is_locked=is_delivered_or_exited)
         self.lbl_bon_title.setText(f"Bon {self._ord_num}")

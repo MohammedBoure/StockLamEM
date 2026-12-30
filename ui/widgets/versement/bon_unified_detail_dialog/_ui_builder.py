@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Dialog shell and 3-tab UI builder mixin for BonUnifiedDetailDialog."""
 
-from PySide6.QtCore import QDateTime, Qt
+from PySide6.QtCore import QDateTime, QSize, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -136,9 +136,11 @@ class _UnifiedBonUIBuilderMixin:
 
         self.btn_hub_retour = _hub_btn(
             tr("versement.unified.btn_hub_retour"),
-            "#FFFBEB", "#92400E", "#FCD34D", "#FEF3C7",
+            "#B45309", "#FFFFFF", "#92400E", "#92400E",
             enabled=True,
         )
+        self.btn_hub_retour.setIcon(get_duotone_icon("return_arrow_white", 16))
+        self.btn_hub_retour.setIconSize(QSize(16, 16))
         self.btn_hub_retour.setVisible(False)
         self.btn_hub_retour.clicked.connect(self._open_retour_from_hub)
 
@@ -147,6 +149,8 @@ class _UnifiedBonUIBuilderMixin:
             "#F0FDFA", "#0F766E", "#5EEAD4", "#CCFBF1",
             enabled=(not self.read_only),
         )
+        self.btn_hub_delivery.setIcon(get_duotone_icon("truck_delivery", 16))
+        self.btn_hub_delivery.setIconSize(QSize(16, 16))
         self.btn_hub_delivery.clicked.connect(self._open_delivery_edit_from_hub)
 
         for hb in (self.btn_hub_delivery, self.btn_hub_retour):

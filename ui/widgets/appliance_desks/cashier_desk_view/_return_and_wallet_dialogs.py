@@ -32,8 +32,8 @@ class BonRetourDialog(QDialog):
         invoice_id: Optional[int] = None,
     ):
         super().__init__(parent)
-        self.resize(840, 580)
-        self.setMinimumSize(620, 440)
+        self.resize(880, 620)
+        self.setMinimumSize(680, 480)
         self.setStyleSheet("""
             QDialog {
                 background-color: #FFFFFF;
@@ -68,25 +68,44 @@ class BonRetourDialog(QDialog):
         banner_card.setObjectName("RetourFirewallBanner")
         banner_card.setStyleSheet("""
             QFrame#RetourFirewallBanner {
-                background-color: #F8FAFC;
+                background-color: #0F172A;
                 border: none;
-                border-left: 3px solid #0E7471;
-                border-radius: 4px;
+                border-radius: 12px;
             }
             QLabel {
                 border: none;
                 background: transparent;
             }
         """)
-        b_layout = QVBoxLayout(banner_card)
-        b_layout.setContentsMargins(12, 8, 12, 8)
+        b_row = QHBoxLayout(banner_card)
+        b_row.setContentsMargins(16, 14, 16, 14)
+        b_row.setSpacing(14)
+
+        b_icon_box = QLabel()
+        b_icon_box.setFixedSize(46, 46)
+        b_icon_box.setAlignment(Qt.AlignCenter)
+        b_icon_box.setPixmap(get_duotone_icon("return_arrow_white", 24).pixmap(24, 24))
+        b_icon_box.setStyleSheet("background:#B45309; border-radius:12px;")
+        b_row.addWidget(b_icon_box)
+
+        b_layout = QVBoxLayout()
+        b_layout.setSpacing(3)
         self.b_title = QLabel()
-        self.b_title.setStyleSheet("font-size: 12px; font-weight: 800; color: #0E7471;")
+        self.b_title.setStyleSheet("font-size: 16px; font-weight: 900; color: #FFFFFF;")
         b_layout.addWidget(self.b_title)
         self.b_desc = QLabel()
         self.b_desc.setWordWrap(True)
-        self.b_desc.setStyleSheet("font-size: 11px; color: #64748B;")
+        self.b_desc.setStyleSheet("font-size: 11.5px; color: #CBD5E1;")
         b_layout.addWidget(self.b_desc)
+        b_row.addLayout(b_layout, 1)
+
+        b_badge = QLabel("BR-RET")
+        b_badge.setAlignment(Qt.AlignCenter)
+        b_badge.setStyleSheet(
+            "background:#FEF3C7; color:#92400E; font-size:11px; font-weight:900; "
+            "padding:5px 12px; border-radius:8px;"
+        )
+        b_row.addWidget(b_badge)
         layout.addWidget(banner_card)
 
         if self._has_bon_context:
@@ -409,11 +428,18 @@ class BonRetourDialog(QDialog):
         layout.addStretch()
 
         btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
         btn_row.addStretch()
         self.btn_cancel = QPushButton()
+        self.btn_cancel.setIcon(get_duotone_icon("close_slate", 16))
+        self.btn_cancel.setIconSize(QSize(16, 16))
         self.btn_cancel.setCursor(Qt.PointingHandCursor)
-        self.btn_cancel.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { min-height: 38px; padding: 0 14px; }")
-        self.btn_cancel.setFixedHeight(40)
+        self.btn_cancel.setStyleSheet(
+            "QPushButton { background:#F1F5F9; color:#334155; border:1.5px solid #CBD5E1; "
+            "border-radius:10px; font-size:13px; font-weight:800; padding:0 18px; }"
+            "QPushButton:hover { background:#E2E8F0; }"
+        )
+        self.btn_cancel.setFixedHeight(42)
         self.btn_cancel.clicked.connect(self.reject)
         btn_row.addWidget(self.btn_cancel)
 
@@ -421,8 +447,12 @@ class BonRetourDialog(QDialog):
         self.btn_ok.setIcon(get_duotone_icon("return_arrow_white", 16))
         self.btn_ok.setIconSize(QSize(16, 16))
         self.btn_ok.setCursor(Qt.PointingHandCursor)
-        self.btn_ok.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { min-height: 38px; padding: 0 16px; }")
-        self.btn_ok.setFixedHeight(40)
+        self.btn_ok.setStyleSheet(
+            "QPushButton { background:#B45309; color:#FFFFFF; border:none; "
+            "border-radius:10px; font-size:13px; font-weight:900; padding:0 22px; }"
+            "QPushButton:hover { background:#92400E; }"
+        )
+        self.btn_ok.setFixedHeight(42)
         self.btn_ok.clicked.connect(self._process_return)
         btn_row.addWidget(self.btn_ok)
         layout.addLayout(btn_row)
