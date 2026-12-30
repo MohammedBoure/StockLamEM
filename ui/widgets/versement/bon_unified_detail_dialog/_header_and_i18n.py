@@ -134,6 +134,49 @@ class _UnifiedBonHeaderI18nMixin:
         self._rebuild_lines_table()
         self.retranslate_ui()
 
+    def _refresh_retour_banner(self) -> None:
+        if not hasattr(self, "lbl_retour_banner"):
+            return
+        db = getattr(self.data_manager, "db", None)
+        if not db or not self.order_id:
+            self.lbl_retour_banner.setVisible(False)
+            return
+        try:
+            with db.get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                try:
+                    cur.execute(
+                        """
+                        SELECT rb.Return_Bond_Number, rb.Total_Return_Value
+                        FROM return_bonds rb
+                        INNER JOIN Sales_Invoices si ON si.Invoice_ID = rb.Original_Invoice_ID
+                        WHERE si.Order_ID = %s
+                        ORDER BY rb.Return_Bond_ID ASC
+                        """,
+                        (int(self.order_id),),
+                    )
+                    rows = cur.fetchall() or []
+                finally:
+                    cur.close()
+        except Exception:
+            rows = []
+        if not rows:
+            self.lbl_retour_banner.setVisible(False)
+            return
+        nums = ", ".join(str(r.get("Return_Bond_Number") or "") for r in rows)
+        tot_ret = sum(float(r.get("Total_Return_Value") or 0.0) for r in rows)
+        if is_rtl():
+            self.lbl_retour_banner.setText(
+                f"↩️ سندات إرجاع مسجّلة على هذا البون: {nums}  |  "
+                f"إجمالي الرصيد المُضاف لمحفظة الزبون: {format_money(tot_ret)}  (الكاس: 0 DA)"
+            )
+        else:
+            self.lbl_retour_banner.setText(
+                f"↩️ Bons de retour enregistrés : {nums}  |  "
+                f"Total crédité au portefeuille : {format_money(tot_ret)}  (Caisse : 0 DA)"
+            )
+        self.lbl_retour_banner.setVisible(True)
+
     def _refresh_header_badges(self) -> None:
         if hasattr(self, "btn_unlock_edit"):
             st_up_chk = str(self._order_full.get("Status") or "").upper()
@@ -141,6 +184,8 @@ class _UnifiedBonHeaderI18nMixin:
         if hasattr(self, "btn_hub_retour"):
             st_up_chk = str(self._order_full.get("Status") or "").upper()
             self.btn_hub_retour.setEnabled(st_up_chk != "CANCELLED" and self.data_manager is not None)
+        if hasattr(self, "lbl_retour_banner"):
+            self._refresh_retour_banner()
         self.lbl_bon_title.setText(f"Bon {self._ord_num}")
         cname = str(self._order_full.get("Client_Name") or self.bon_data.get("Client_Name") or "Client Comptoir")
         cphone = str(self._order_full.get("Client_Phone") or self.bon_data.get("Client_Phone") or "").strip()

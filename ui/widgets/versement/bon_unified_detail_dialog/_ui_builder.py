@@ -152,6 +152,16 @@ class _UnifiedBonUIBuilderMixin:
             ah_lay.addWidget(hb, 1)
         root.addWidget(action_hub)
 
+        # Clear Return / Avoir banner shown directly on the bon whenever return_bonds exist
+        self.lbl_retour_banner = QLabel("")
+        self.lbl_retour_banner.setWordWrap(True)
+        self.lbl_retour_banner.setVisible(False)
+        self.lbl_retour_banner.setStyleSheet(
+            "background:#FFFBEB; color:#92400E; border:1.5px solid #F59E0B; "
+            "border-radius:8px; padding:7px 12px; font-size:12px; font-weight:800;"
+        )
+        root.addWidget(self.lbl_retour_banner)
+
         root.addWidget(self.tabs, 1)
 
         # Footer Bar

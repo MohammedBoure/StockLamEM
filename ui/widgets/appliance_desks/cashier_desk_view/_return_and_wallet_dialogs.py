@@ -32,8 +32,8 @@ class BonRetourDialog(QDialog):
         invoice_id: Optional[int] = None,
     ):
         super().__init__(parent)
-        self.resize(560, 500)
-        self.setMinimumSize(420, 380)
+        self.resize(580, 560)
+        self.setMinimumSize(460, 440)
         self.setStyleSheet("""
             QDialog {
                 background-color: #FFFFFF;
@@ -116,8 +116,22 @@ class BonRetourDialog(QDialog):
             ctx_layout.addWidget(self.lbl_ctx_summary)
             layout.addWidget(ctx_card)
 
+        # Step 1 card: Product & optional serial
+        step1 = QFrame()
+        step1.setObjectName("RetourStep1")
+        step1.setStyleSheet(
+            "QFrame#RetourStep1 { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; }"
+            "QLabel { border:none; background:transparent; }"
+        )
+        s1_lay = QVBoxLayout(step1)
+        s1_lay.setContentsMargins(12, 10, 12, 10)
+        s1_lay.setSpacing(8)
+        self.lbl_step1_title = QLabel()
+        self.lbl_step1_title.setStyleSheet("font-size:12px; font-weight:800; color:#0F766E;")
+        s1_lay.addWidget(self.lbl_step1_title)
+
         form = QFormLayout()
-        form.setSpacing(10)
+        form.setSpacing(8)
         form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
 
         self.lbl_inv_id = QLabel()
@@ -170,6 +184,27 @@ class BonRetourDialog(QDialog):
         self.lbl_serial_info.setStyleSheet("font-size: 11px; color: #64748B;")
         form.addRow(self.lbl_serial_spacer, self.lbl_serial_info)
 
+        s1_lay.addLayout(form)
+        layout.addWidget(step1)
+
+        # Step 2 card: Inspection condition, value & reason
+        step2 = QFrame()
+        step2.setObjectName("RetourStep2")
+        step2.setStyleSheet(
+            "QFrame#RetourStep2 { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; }"
+            "QLabel { border:none; background:transparent; }"
+        )
+        s2_lay = QVBoxLayout(step2)
+        s2_lay.setContentsMargins(12, 10, 12, 10)
+        s2_lay.setSpacing(8)
+        self.lbl_step2_title = QLabel()
+        self.lbl_step2_title.setStyleSheet("font-size:12px; font-weight:800; color:#0F766E;")
+        s2_lay.addWidget(self.lbl_step2_title)
+
+        form2 = QFormLayout()
+        form2.setSpacing(8)
+        form2.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
+
         self.lbl_condition = QLabel()
         self.cbo_condition = QComboBox()
         self.cbo_condition.setFixedHeight(34)
@@ -177,7 +212,12 @@ class BonRetourDialog(QDialog):
         self.cbo_condition.addItem("", "LIKE_NEW_RESTOCK")
         self.cbo_condition.addItem("", "DEFECTIVE_NEEDS_SAV")
         self.cbo_condition.addItem("", "SCRAP_TOTAL_LOSS")
-        form.addRow(self.lbl_condition, self.cbo_condition)
+        self.cbo_condition.currentIndexChanged.connect(lambda _i: self._refresh_impact_strip())
+        form2.addRow(self.lbl_condition, self.cbo_condition)
+
+        self.lbl_cond_badge = QLabel()
+        self.lbl_cond_badge.setWordWrap(True)
+        form2.addRow(QLabel(""), self.lbl_cond_badge)
 
         self.lbl_credit_val = QLabel()
         self.spn_val = QDoubleSpinBox()
@@ -190,7 +230,8 @@ class BonRetourDialog(QDialog):
             if first_price > 0:
                 initial_val = first_price
         self.spn_val.setValue(initial_val)
-        form.addRow(self.lbl_credit_val, self.spn_val)
+        self.spn_val.valueChanged.connect(lambda _v: self._refresh_impact_strip())
+        form2.addRow(self.lbl_credit_val, self.spn_val)
 
         order_no_for_reason = str(self._order_data.get("Order_Number") or "").strip()
         default_reason = (
@@ -201,9 +242,30 @@ class BonRetourDialog(QDialog):
         self.lbl_reason = QLabel()
         self.txt_reason = QLineEdit(default_reason)
         self.txt_reason.setFixedHeight(34)
-        form.addRow(self.lbl_reason, self.txt_reason)
+        form2.addRow(self.lbl_reason, self.txt_reason)
 
-        layout.addLayout(form)
+        s2_lay.addLayout(form2)
+        layout.addWidget(step2)
+
+        # Live Financial & Stock Impact Summary Strip
+        self.impact_card = QFrame()
+        self.impact_card.setObjectName("RetourImpactCard")
+        self.impact_card.setStyleSheet(
+            "QFrame#RetourImpactCard { background:#ECFDF5; border:1.5px solid #6EE7B7; border-radius:8px; }"
+            "QLabel { border:none; background:transparent; }"
+        )
+        imp_lay = QHBoxLayout(self.impact_card)
+        imp_lay.setContentsMargins(12, 8, 12, 8)
+        imp_lay.setSpacing(12)
+        self.lbl_imp_caisse = QLabel()
+        self.lbl_imp_wallet = QLabel()
+        self.lbl_imp_stock = QLabel()
+        for lb in (self.lbl_imp_caisse, self.lbl_imp_wallet, self.lbl_imp_stock):
+            lb.setAlignment(Qt.AlignCenter)
+            lb.setWordWrap(True)
+            imp_lay.addWidget(lb, 1)
+        layout.addWidget(self.impact_card)
+
         layout.addStretch()
 
         btn_row = QHBoxLayout()
@@ -258,6 +320,44 @@ class BonRetourDialog(QDialog):
         self.cbo_condition.setItemText(2, tr("desks.caisse.bon_retour.cond_scrap"))
         self.lbl_credit_val.setText(tr("desks.caisse.bon_retour.lbl_credit_val"))
         self.spn_val.setSuffix(tr("desks.caisse.bon_retour.suffix_da"))
+        if hasattr(self, "lbl_step1_title"):
+            self.lbl_step1_title.setText(
+                "1. المنتج والرقم التسلسلي" if is_rtl() else "1. Article & Numéro de série"
+            )
+        if hasattr(self, "lbl_step2_title"):
+            self.lbl_step2_title.setText(
+                "2. فحص الحالة وقيمة الإرجاع" if is_rtl() else "2. État physique & Valeur d'avoir"
+            )
+        self._refresh_impact_strip()
+
+    def _refresh_impact_strip(self) -> None:
+        if not hasattr(self, "lbl_imp_caisse"):
+            return
+        rtl = is_rtl()
+        cond = str(self.cbo_condition.currentData() or "LIKE_NEW_RESTOCK")
+        val = float(self.spn_val.value() or 0.0)
+        val_txt = format_money(val)
+        if cond == "LIKE_NEW_RESTOCK":
+            badge_txt = "✓ سليمة — تعود تلقائياً إلى المخزون الصالح (IN_STOCK)" if rtl else "✓ Bon état — Retour automatique en stock (IN_STOCK)"
+            badge_style = "color:#065F46; background:#D1FAE5; border-radius:5px; padding:3px 8px; font-size:11px; font-weight:700;"
+            stock_txt = ("<b>المخزون</b><br/><span style='color:#065F46;'>+1 IN_STOCK</span>" if rtl else "<b>Stock</b><br/><span style='color:#065F46;'>+1 IN_STOCK</span>")
+        elif cond == "DEFECTIVE_NEEDS_SAV":
+            badge_txt = "⚠ معطوبة — تُحوّل إلى الصيانة SAV (لا تعود للمخزون الصالح)" if rtl else "⚠ Défectueux — Orienté SAV (hors stock vendable)"
+            badge_style = "color:#92400E; background:#FEF3C7; border-radius:5px; padding:3px 8px; font-size:11px; font-weight:700;"
+            stock_txt = ("<b>المخزون</b><br/><span style='color:#92400E;'>SAV / فحص</span>" if rtl else "<b>Stock</b><br/><span style='color:#92400E;'>SAV / Inspection</span>")
+        else:
+            badge_txt = "✕ تالفة بالكامل — تُسجّل في الإتلاف (Waste)" if rtl else "✕ Irréparable — Comptabilisé en perte (Waste)"
+            badge_style = "color:#991B1B; background:#FEE2E2; border-radius:5px; padding:3px 8px; font-size:11px; font-weight:700;"
+            stock_txt = ("<b>المخزون</b><br/><span style='color:#991B1B;'>Waste / تلف</span>" if rtl else "<b>Stock</b><br/><span style='color:#991B1B;'>Waste / Perte</span>")
+        self.lbl_cond_badge.setText(badge_txt)
+        self.lbl_cond_badge.setStyleSheet(badge_style)
+        self.lbl_imp_caisse.setText(
+            f"<b>{'الكاس الفعلي' if rtl else 'Caisse physique'}</b><br/><span style='color:#475569;'>0.00 DA</span>"
+        )
+        self.lbl_imp_wallet.setText(
+            f"<b>{'محفظة الزبون' if rtl else 'Portefeuille client'}</b><br/><span style='color:#065F46;font-weight:800;'>+{val_txt}</span>"
+        )
+        self.lbl_imp_stock.setText(stock_txt)
         self.lbl_reason.setText(tr("desks.caisse.bon_retour.lbl_reason"))
         self.btn_cancel.setText(tr("desks.caisse.bon_retour.btn_cancel"))
         self.btn_ok.setText(tr("desks.caisse.bon_retour.btn_confirm"))
