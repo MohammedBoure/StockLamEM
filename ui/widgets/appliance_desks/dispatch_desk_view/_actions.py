@@ -569,9 +569,24 @@ class _DispatchActionsMixin:
             self._active_dialog = None
 
     def process_scanned_barcode(self, raw_scan: str) -> None:
-        """Routes hardware HID barcode scanner input either to the active scan dialog or search bar."""
+        """Routes hardware HID barcode scanner input either to route-sheet auto-print, active scan dialog, or search bar."""
         clean = str(raw_scan or "").strip()
         if not clean:
+            return
+        from ui.widgets.appliance_desks.route_sheet_printer import (
+            handle_route_barcode_scan,
+            is_route_barcode,
+        )
+        if is_route_barcode(clean):
+            user_name = ""
+            u = getattr(self, "current_user", None)
+            if isinstance(u, dict):
+                user_name = str(u.get("Full_Name") or u.get("Username") or "")
+            elif hasattr(self.data_manager, "current_user"):
+                cu = getattr(self.data_manager, "current_user", None)
+                if isinstance(cu, dict):
+                    user_name = str(cu.get("Full_Name") or cu.get("Username") or "")
+            handle_route_barcode_scan(self, self.data_manager, clean, printed_by=user_name)
             return
         if self._active_dialog is not None and self._active_dialog.isVisible():
             self._active_dialog.process_scan(clean)

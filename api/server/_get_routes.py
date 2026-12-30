@@ -95,6 +95,31 @@ class GetRoutesMixin:
                 self._send_json(HTTPStatus.OK, list_active_driver_locations(self.data_manager.db))
                 return
 
+            if path.startswith("/api/driver/barcode/") and path.endswith(".svg"):
+                import io
+                import re
+                from urllib.parse import unquote
+                raw_code = unquote(path[len("/api/driver/barcode/"):-4]).strip().upper()
+                if not re.fullmatch(r"[A-Z0-9\-_]{3,40}", raw_code):
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"success": False, "message": "Invalid barcode"})
+                    return
+                try:
+                    import barcode
+                    from barcode.writer import SVGWriter
+                    c128 = barcode.get("code128", raw_code, writer=SVGWriter())
+                    buf = io.BytesIO()
+                    c128.write(buf, options={"write_text": True, "module_height": 11.0, "module_width": 0.32, "font_size": 9, "text_distance": 3.0, "quiet_zone": 2.5})
+                    svg_bytes = buf.getvalue()
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+                    self.send_header("Cache-Control", "public, max-age=3600")
+                    self.send_header("Content-Length", str(len(svg_bytes)))
+                    self.end_headers()
+                    self.wfile.write(svg_bytes)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"success": False, "message": str(exc)})
+                return
+
             if path == "/api/driver/routes":
                 import os
                 from http.cookies import SimpleCookie

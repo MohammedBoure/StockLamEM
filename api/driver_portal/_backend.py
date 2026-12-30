@@ -60,6 +60,9 @@ def ensure_driver_portal_schema(db: Any) -> None:
                 "ALTER TABLE Driver_Routes_Board ADD COLUMN Last_Lng DECIMAL(10,7) NULL",
                 "ALTER TABLE Driver_Routes_Board ADD COLUMN Last_Accuracy_M FLOAT NULL",
                 "ALTER TABLE Driver_Routes_Board ADD COLUMN Last_Location_At DATETIME NULL",
+                "ALTER TABLE Driver_Routes_Board ADD COLUMN Sheet_Printed_At DATETIME NULL",
+                "ALTER TABLE Driver_Routes_Board ADD COLUMN Sheet_Printed_By VARCHAR(120) DEFAULT ''",
+                "ALTER TABLE Driver_Routes_Board ADD COLUMN Sheet_Print_Count INT DEFAULT 0",
             ):
                 try:
                     cur.execute(col_sql)
@@ -142,6 +145,71 @@ def publish_route_to_board(
 
 def _normalize_phone(raw: str) -> str:
     return "".join(ch for ch in str(raw or "") if ch.isdigit())
+
+
+def get_route_by_code(db: Any, raw_code: str) -> Optional[Dict[str, Any]]:
+    """Lookup a route in Driver_Routes_Board by its Route_Code (case-insensitive)."""
+    ensure_driver_portal_schema(db)
+    code = str(raw_code or "").strip().upper()
+    if code.startswith("ROUTE:"):
+        code = code[6:].strip()
+    if not code or not db:
+        return None
+    with db.get_db_connection() as conn:
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute(
+                """
+                SELECT Route_ID, Route_Code, Corridor_Label, Period_Label, Stops_Count,
+                       Load_Type, Driver_Fee_DA, COD_Total_DA, Private_Stops_JSON,
+                       Status, Claimed_By_Name, Claimed_By_Phone, Claimed_At,
+                       Published_At, Sheet_Printed_At, Sheet_Printed_By, Sheet_Print_Count
+                FROM Driver_Routes_Board
+                WHERE UPPER(Route_Code) = %s
+                LIMIT 1
+                """,
+                (code,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return None
+            try:
+                stops = json.loads(row.get("Private_Stops_JSON") or "[]")
+            except Exception:
+                stops = []
+            row["stops"] = stops if isinstance(stops, list) else []
+            return row
+        finally:
+            cur.close()
+
+
+def mark_route_sheet_printed(db: Any, route_id: int, printed_by: str = "") -> int:
+    """Increment Sheet_Print_Count and record timestamp/user. Returns new print count."""
+    ensure_driver_portal_schema(db)
+    if not db or not route_id:
+        return 0
+    with db.get_db_connection() as conn:
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                """
+                UPDATE Driver_Routes_Board
+                SET Sheet_Print_Count = COALESCE(Sheet_Print_Count, 0) + 1,
+                    Sheet_Printed_At = NOW(),
+                    Sheet_Printed_By = %s
+                WHERE Route_ID = %s
+                """,
+                (str(printed_by or "")[:120], int(route_id)),
+            )
+            cur.execute(
+                "SELECT COALESCE(Sheet_Print_Count, 0) FROM Driver_Routes_Board WHERE Route_ID = %s",
+                (int(route_id),),
+            )
+            r = cur.fetchone()
+            conn.commit()
+            return int(r[0]) if r else 1
+        finally:
+            cur.close()
 
 
 def list_routes_for_driver(db: Any, driver_phone: str = "") -> Dict[str, Any]:
