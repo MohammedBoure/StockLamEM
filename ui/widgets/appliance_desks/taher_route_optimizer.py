@@ -407,7 +407,7 @@ COMMUNE_DOOR_SCOPED: Dict[str, List[Tuple[float, float, List[str]]]] = {
         (17.0, 1.2, ["faza", "فازة", "centre ville", "boutouil", "بوطويل"]),
     ],
     "Chahna": [
-        (26.0, 1.55, ["aïn deffel", "ain deffel", "عين الدفل", "aïn tiri", "ain tiri", "عين تيري", "el moudja", "الموجة", "khoula", "خولة", "lahfira", "الحفيرة", "tafrent", "تافرنت", "tamyest", "تامياست"]),
+        (26.0, 1.55, ["aïn deffel", "ain deffel", "عين الدفل", "aïn tiri", "ain tiri", "عين تيري", "el moudja", "الموجة", "lahfira", "الحفيرة", "tafrent", "تافرنت", "tamyest", "تامياست"]),
     ],
     "Oudjana": [
         (22.0, 1.35, ["aïn soltane", "ain soltane", "عين سلطان", "aïn lahmam", "ain lahmam", "عين الحمام", "amzour", "أمزار", "assemar", "أسمار", "ben khettab", "بن خطاب", "bir ali", "بئر علي", "bouafroune", "بوعفرون", "el kandoula", "القندولة", "el maïda", "el maida", "المايدة"]),
@@ -443,6 +443,9 @@ COMMUNE_DOOR_SCOPED: Dict[str, List[Tuple[float, float, List[str]]]] = {
 # Market-anchored 3-tier pattern built on Boucif Ouled Askeur:
 #   Center (market tariff) | Near villages (+200 DA) | Far / high-mountain villages (+400 DA)
 COMMUNE_TIER_OVERRIDES: Dict[str, List[Tuple[int, List[str]]]] = {
+    "Chahna": [
+        (1200, ["khoula", "خولة"]),
+    ],
     "Emir Abdelkader": [
         (800, ["tassoust", "تاسوست"]),
         (900, ["bouhamdoune", "بوحمدون", "boutro", "بوطرو", "hedjira", "هجيرة", "hemara", "حمارة", "medechra", "مدشرة", "tamilla", "تاميلة"]),
