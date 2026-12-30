@@ -409,15 +409,24 @@ class _DispatchTableMixin:
                     sub_lbl.setStyleSheet(
                         f"color:{deliv_color}; font-size:11px; font-weight:800;"
                     )
+                elif ln_txt.startswith("🔥"):
+                    sub_lbl.setStyleSheet(
+                        "color:#B45309; font-size:11px; font-weight:800;"
+                    )
+                elif ln_txt.startswith("🛢"):
+                    sub_lbl.setStyleSheet(
+                        "color:#0F766E; font-size:11px; font-weight:800;"
+                    )
                 else:
                     sub_lbl.setStyleSheet(
-                        f"color:{deliv_color}; font-size:11.5px; font-weight:700;"
+                        f"color:{deliv_color}; font-size:11px; font-weight:700;"
                     )
                 pill_v.addWidget(sub_lbl)
 
             deliv_lay.addWidget(pill_frame)
             self.table.setCellWidget(row_idx, 6, deliv_wrap)
-            self.table.setRowHeight(row_idx, 68)
+            row_h = max(68, 22 * len(pill_lines) + 28)
+            self.table.setRowHeight(row_idx, row_h)
 
             transporter_name = str(order.get("Transporter_Name") or "").strip()
             transporter_phone = str(order.get("Transporter_Phone") or "").strip()
