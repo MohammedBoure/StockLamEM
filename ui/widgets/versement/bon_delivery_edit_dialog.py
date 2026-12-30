@@ -560,7 +560,11 @@ class BonDeliveryEditDialog(QDialog):
                     # (never touch Admin-authorized BON_CREDIT).
                     cur.execute(
                         """
-                        SELECT o.Bond_Type, COALESCE(o.Total_Amount_TTC, 0) AS Total_Amount_TTC,
+                        SELECT o.Bond_Type,
+                               o.Delivery_Mode,
+                               o.Delivery_Cost_Payer,
+                               o.Delivery_Notes,
+                               COALESCE(o.Total_Amount_TTC, 0) AS Total_Amount_TTC,
                                COALESCE(c.Client_Name, '') AS Client_Name
                         FROM Sales_Orders_Theoretical o
                         LEFT JOIN Clients c ON c.Client_ID = o.Client_ID
@@ -574,10 +578,22 @@ class BonDeliveryEditDialog(QDialog):
                     _tot_ttc = float(_ord_row.get("Total_Amount_TTC") or self.order_data.get("Total_Amount_TTC") or 0.0)
                     _cli_nm = str(_ord_row.get("Client_Name") or self.order_data.get("Client_Name") or "").strip().lower()
 
+                    # Compute client-billed delivery fee delta (only when Delivery_Cost_Payer != MAGASIN)
+                    _db_old_mode = str(_ord_row.get("Delivery_Mode") or old_mode or "WITHOUT_DELIVERY").upper()
+                    _db_old_payer = str(_ord_row.get("Delivery_Cost_Payer") or "CLIENT").upper()
+                    _db_old_notes = str(_ord_row.get("Delivery_Notes") or old_notes or "")
+                    _m_db_fee = re.search(r"\[TRANSPORT_FEE:(\d+)\]", _db_old_notes)
+                    _db_old_fee = int(_m_db_fee.group(1)) if _m_db_fee else 0
+                    _old_cli_fee = _db_old_fee if (_db_old_mode == "WITH_DELIVERY" and _db_old_payer != "MAGASIN") else 0
+                    _new_cli_fee = new_fee if (is_deliv and str(new_payer or "CLIENT").upper() != "MAGASIN") else 0
+                    _fee_delta = round(float(_new_cli_fee - _old_cli_fee), 2)
+                    _new_tot_ttc = max(0.0, round(_tot_ttc + _fee_delta, 2))
+
                     cur.execute(
                         """
                         SELECT
                             Invoice_ID,
+                            COALESCE(Total_Amount_TTC, 0) AS inv_tot_ttc,
                             COALESCE(Amount_Paid_Cash, 0) + COALESCE(Amount_Paid_Card, 0) + COALESCE(Amount_Paid_Wallet, 0) AS inv_paid,
                             Amount_Remaining_Credit
                         FROM Sales_Invoices
@@ -590,15 +606,19 @@ class BonDeliveryEditDialog(QDialog):
                     _inv_row = cur.fetchone()
                     if _inv_row:
                         _paid = float(_inv_row.get("inv_paid") or 0.0)
-                        _rem_col = _inv_row.get("Amount_Remaining_Credit")
-                        _rem_due = float(_rem_col) if _rem_col is not None else max(0.0, round(_tot_ttc - _paid, 2))
+                        _inv_tot = float(_inv_row.get("inv_tot_ttc") or _tot_ttc)
+                        _new_inv_tot = max(0.0, round(_inv_tot + _fee_delta, 2))
+                        _rem_due = max(0.0, round(_new_inv_tot - _paid, 2))
                     else:
                         _paid = float(
                             self.order_data.get("Amount_Paid_So_Far")
                             or self.order_data.get("Total_Paid")
                             or 0.0
                         )
-                        _rem_due = max(0.0, round(_tot_ttc - _paid, 2))
+                        _new_inv_tot = _new_tot_ttc
+                        _rem_due = max(0.0, round(_new_tot_ttc - _paid, 2))
+
+                    _overpaid = round(max(0.0, _paid - _new_inv_tot), 2)
 
                     _new_bt = _cur_bt
                     if _cur_bt != "BON_CREDIT":
@@ -623,6 +643,7 @@ class BonDeliveryEditDialog(QDialog):
                         """
                         UPDATE Sales_Orders_Theoretical
                         SET Bond_Type = %s,
+                            Total_Amount_TTC = %s,
                             Delivery_Mode = %s,
                             Delivery_Address = %s,
                             Delivery_Phone = %s,
@@ -632,19 +653,38 @@ class BonDeliveryEditDialog(QDialog):
                             Delivery_Notes = %s
                         WHERE Order_ID = %s
                         """,
-                        (_new_bt, new_mode, new_addr, new_phone, new_payer, new_sched, new_req_at, final_notes, self.order_id),
+                        (_new_bt, _new_tot_ttc, new_mode, new_addr, new_phone, new_payer, new_sched, new_req_at, final_notes, self.order_id),
                     )
-                    if _inv_row and _cur_bt != "BON_CREDIT":
-                        _bst = (
-                            "BON_C_CASH" if _new_bt == "BON_C"
-                            else ("BON_LIVRAISON" if _new_bt == "BON_LIVRAISON" else "BON_VERSEMENT")
-                        )
-                        cur.execute(
-                            "UPDATE Sales_Invoices SET Bond_Settlement_Type = %s WHERE Invoice_ID = %s",
-                            (_bst, int(_inv_row["Invoice_ID"])),
-                        )
+                    if _inv_row:
+                        if _cur_bt != "BON_CREDIT":
+                            _bst = (
+                                "BON_C_CASH" if _new_bt == "BON_C"
+                                else ("BON_LIVRAISON" if _new_bt == "BON_LIVRAISON" else "BON_VERSEMENT")
+                            )
+                            cur.execute(
+                                """
+                                UPDATE Sales_Invoices
+                                SET Total_Amount_TTC = %s,
+                                    Amount_Remaining_Credit = %s,
+                                    Bond_Settlement_Type = %s
+                                WHERE Invoice_ID = %s
+                                """,
+                                (_new_inv_tot, _rem_due, _bst, int(_inv_row["Invoice_ID"])),
+                            )
+                        elif abs(_fee_delta) > 0.01:
+                            cur.execute(
+                                """
+                                UPDATE Sales_Invoices
+                                SET Total_Amount_TTC = %s,
+                                    Amount_Remaining_Credit = %s
+                                WHERE Invoice_ID = %s
+                                """,
+                                (_new_inv_tot, _rem_due, int(_inv_row["Invoice_ID"])),
+                            )
                     self.order_data["Bond_Type"] = _new_bt
+                    self.order_data["Total_Amount_TTC"] = _new_tot_ttc
                     self.order_data["Delivery_Mode"] = new_mode
+                    self.order_data["Delivery_Cost_Payer"] = new_payer
                     if is_deliv and sel_tid > 0:
                         cur.execute(
                             """
@@ -663,6 +703,53 @@ class BonDeliveryEditDialog(QDialog):
                 finally:
                     cur.close()
             self.has_changes = True
+            if abs(_fee_delta) > 0.01:
+                if _overpaid > 0.01:
+                    QMessageBox.warning(
+                        self,
+                        "فائض للزبون" if is_rtl() else "Trop-perçu client",
+                        (
+                            f"تم تحديث المجموع الكلي للبون:\n"
+                            f"{_tot_ttc:,.2f} ← {_new_tot_ttc:,.2f} DA\n\n"
+                            f"⚠️ تنبيه: المبلغ المدفوع يفوق المجموع الجديد بـ {_overpaid:,.2f} DA.\n"
+                            f"يرجى إرجاع أو تسوية الفارق للزبون في لاكاس."
+                            if is_rtl()
+                            else f"Total du bon mis à jour :\n"
+                            f"{_tot_ttc:,.2f} → {_new_tot_ttc:,.2f} DA\n\n"
+                            f"⚠️ Attention : le montant déjà payé dépasse le nouveau total de {_overpaid:,.2f} DA.\n"
+                            f"Veuillez rembourser ou ajuster la différence en caisse."
+                        ),
+                    )
+                elif _new_bt == "BON_LIVRAISON" and _rem_due > 0.01 and _cur_bt != "BON_LIVRAISON":
+                    QMessageBox.information(
+                        self,
+                        "تم التحويل إلى PL" if is_rtl() else "Basculé en PL",
+                        (
+                            f"تم تحديث المجموع الكلي للبون:\n"
+                            f"{_tot_ttc:,.2f} ← {_new_tot_ttc:,.2f} DA\n\n"
+                            f"تم تحويل البون تلقائياً إلى PL (الدفع عند الاستلام).\n"
+                            f"المتبقي المطلوب تحصيله: {_rem_due:,.2f} DA."
+                            if is_rtl()
+                            else f"Total du bon mis à jour :\n"
+                            f"{_tot_ttc:,.2f} → {_new_tot_ttc:,.2f} DA\n\n"
+                            f"Le bon a été automatiquement basculé en PL (paiement à la livraison).\n"
+                            f"Reste à encaisser : {_rem_due:,.2f} DA."
+                        ),
+                    )
+                else:
+                    QMessageBox.information(
+                        self,
+                        "تم تحديث المجموع" if is_rtl() else "Total mis à jour",
+                        (
+                            f"تم تحديث المجموع الكلي للبون:\n"
+                            f"{_tot_ttc:,.2f} ← {_new_tot_ttc:,.2f} DA\n"
+                            f"المتبقي الحالي: {_rem_due:,.2f} DA."
+                            if is_rtl()
+                            else f"Total du bon mis à jour :\n"
+                            f"{_tot_ttc:,.2f} → {_new_tot_ttc:,.2f} DA\n"
+                            f"Reste actuel : {_rem_due:,.2f} DA."
+                        ),
+                    )
             self.accept()
         except Exception as exc:
             logger.error("BonDeliveryEditDialog save failed: %s", exc, exc_info=True)
