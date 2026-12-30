@@ -185,6 +185,28 @@ class BonDeliveryEditDialog(QDialog):
         self.txt_phone.setPlaceholderText("05XX / 06XX / 07XX")
         form.addRow(self.lbl_phone_cap, self.txt_phone)
 
+        # Commune + Neighborhood location picker (auto-fills address & fee)
+        loc_row = QHBoxLayout()
+        loc_row.setSpacing(8)
+        self.cmb_commune = QComboBox()
+        self.cmb_commune.setEditable(True)
+        self.cmb_commune.addItem("— البلدية / Commune —", "")
+        try:
+            from ui.widgets.appliance_desks.jijel_locations import JIJEL_COMMUNES_MAP
+            for _comm in JIJEL_COMMUNES_MAP.keys():
+                self.cmb_commune.addItem(_comm, _comm)
+        except Exception:
+            pass
+        self.cmb_commune.currentIndexChanged.connect(self._on_commune_picked)
+        loc_row.addWidget(self.cmb_commune, 1)
+
+        self.cmb_neighborhood = QComboBox()
+        self.cmb_neighborhood.setEditable(True)
+        self.cmb_neighborhood.addItem("— الحي / Quartier —", "")
+        self.cmb_neighborhood.currentIndexChanged.connect(self._on_neighborhood_picked)
+        loc_row.addWidget(self.cmb_neighborhood, 1)
+        form.addRow("تغيير المكان / Lieu :", loc_row)
+
         self.lbl_addr_cap = QLabel()
         self.txt_addr = QLineEdit()
         form.addRow(self.lbl_addr_cap, self.txt_addr)
@@ -415,9 +437,46 @@ class BonDeliveryEditDialog(QDialog):
         self.txt_notes.setText(clean_notes)
         self._sync_enabled()
 
+    def _on_commune_picked(self, _index: int) -> None:
+        comm = str(self.cmb_commune.currentData() or "").strip()
+        self.cmb_neighborhood.blockSignals(True)
+        self.cmb_neighborhood.clear()
+        self.cmb_neighborhood.addItem("— الحي / Quartier —", "")
+        if comm:
+            try:
+                from ui.widgets.appliance_desks.jijel_locations import JIJEL_COMMUNES_MAP
+                for nb in JIJEL_COMMUNES_MAP.get(comm, []):
+                    self.cmb_neighborhood.addItem(nb, nb)
+            except Exception:
+                pass
+        self.cmb_neighborhood.blockSignals(False)
+        if comm:
+            self._apply_picked_location(comm, "")
+
+    def _on_neighborhood_picked(self, _index: int) -> None:
+        comm = str(self.cmb_commune.currentData() or "").strip()
+        nb = str(self.cmb_neighborhood.currentData() or "").strip()
+        if comm:
+            self._apply_picked_location(comm, nb)
+
+    def _apply_picked_location(self, comm: str, nb: str) -> None:
+        full_addr = f"{comm} - {nb}" if nb else comm
+        self.txt_addr.setText(full_addr)
+        try:
+            from ui.widgets.appliance_desks.taher_route_optimizer import (
+                classify_order_location,
+                estimate_zone_rates,
+            )
+            corr, _ord, zone_lbl = classify_order_location({"Delivery_Address": full_addr})
+            _drv_cost, client_fee = estimate_zone_rates(zone_lbl, corr, full_addr)
+            if client_fee > 0:
+                self.spn_fee.setValue(int(client_fee))
+        except Exception:
+            pass
+
     def _sync_enabled(self) -> None:
         on = self.chk_delivery.isChecked()
-        for w in (self.txt_phone, self.txt_addr, self.spn_fee, self.cmb_payer, self.cmb_sched, self.cmb_driver, self.chk_urgent):
+        for w in (self.txt_phone, self.cmb_commune, self.cmb_neighborhood, self.txt_addr, self.spn_fee, self.cmb_payer, self.cmb_sched, self.cmb_driver, self.chk_urgent):
             w.setEnabled(on)
         for pb in getattr(self, "_time_preset_btns", []):
             pb.setEnabled(on)
