@@ -191,22 +191,34 @@ class _UnifiedBonHeaderI18nMixin:
         self.lbl_retour_banner.setVisible(True)
 
     def _refresh_header_badges(self) -> None:
+        # Clean 3-state button visibility (zero clutter, zero grayed-out irrelevant actions):
+        #   CANCELLED          -> nothing (print/PDF/history only)
+        #   DELIVERED/CLOSED   -> Bon de Retour ONLY (hide unlock & delivery edit)
+        #   VALIDATED_EXIT     -> Bon de Retour allowed if refused; hide unlock & delivery edit
+        #   NOT DISPATCHED YET -> Unlock / Modify / Delivery edit; hide Bon de Retour
+        st_up_chk = str(self._order_full.get("Status") or "").upper()
+        notes_chk = str(self._order_full.get("Delivery_Notes") or "")
+        from ui.widgets.versement.bon_delivery_edit_dialog import check_delivery_edit_lock
+        is_locked_bon = bool(
+            check_delivery_edit_lock(
+                getattr(self.data_manager, "db", None),
+                int(self.order_id or 0),
+                self._order_full or self.bon_data,
+            )
+        )
+        is_cancelled = st_up_chk == "CANCELLED"
+        is_delivered_or_exited = is_locked_bon and not is_cancelled
+
         if hasattr(self, "btn_unlock_edit"):
-            st_up_chk = str(self._order_full.get("Status") or "").upper()
-            from ui.widgets.versement.bon_delivery_edit_dialog import check_delivery_edit_lock
-            is_locked_bon = bool(
-                check_delivery_edit_lock(
-                    getattr(self.data_manager, "db", None),
-                    int(self.order_id or 0),
-                    self._order_full or self.bon_data,
-                )
-            )
             self.btn_unlock_edit.setVisible(
-                self.read_only and self._bonds_mgr is not None and st_up_chk != "CANCELLED" and not is_locked_bon
+                self.read_only and self._bonds_mgr is not None and not is_cancelled and not is_locked_bon
             )
+        if hasattr(self, "btn_hub_delivery"):
+            self.btn_hub_delivery.setVisible(not is_cancelled and not is_locked_bon)
+            self.btn_hub_delivery.setEnabled(not self.read_only and not is_locked_bon)
         if hasattr(self, "btn_hub_retour"):
-            st_up_chk = str(self._order_full.get("Status") or "").upper()
-            self.btn_hub_retour.setEnabled(st_up_chk != "CANCELLED" and self.data_manager is not None)
+            self.btn_hub_retour.setVisible(is_delivered_or_exited)
+            self.btn_hub_retour.setEnabled(is_delivered_or_exited and self.data_manager is not None)
         if hasattr(self, "lbl_retour_banner"):
             self._refresh_retour_banner()
         self.lbl_bon_title.setText(f"Bon {self._ord_num}")

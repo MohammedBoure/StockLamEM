@@ -139,6 +139,7 @@ class _UnifiedBonUIBuilderMixin:
             "#FFFBEB", "#92400E", "#FCD34D", "#FEF3C7",
             enabled=True,
         )
+        self.btn_hub_retour.setVisible(False)
         self.btn_hub_retour.clicked.connect(self._open_retour_from_hub)
 
         self.btn_hub_delivery = _hub_btn(

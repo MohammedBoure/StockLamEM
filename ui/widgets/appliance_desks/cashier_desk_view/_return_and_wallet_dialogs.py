@@ -7,9 +7,9 @@ from typing import Any, Dict, List, Optional
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout,
+    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox,
-    QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from i18n import get_translator, is_rtl, tr
@@ -32,8 +32,8 @@ class BonRetourDialog(QDialog):
         invoice_id: Optional[int] = None,
     ):
         super().__init__(parent)
-        self.resize(580, 560)
-        self.setMinimumSize(460, 440)
+        self.resize(840, 580)
+        self.setMinimumSize(620, 440)
         self.setStyleSheet("""
             QDialog {
                 background-color: #FFFFFF;
@@ -216,6 +216,94 @@ class BonRetourDialog(QDialog):
         self.lbl_serial_info.setStyleSheet("font-size: 11px; color: #64748B;")
         form.addRow(self.lbl_serial_spacer, self.lbl_serial_info)
 
+        self._table_rows: List[Dict[str, Any]] = []
+        self.tbl_retour: Optional[QTableWidget] = None
+        if self._bon_lines:
+            # World-standard ERP table: pick exact lines, qty (1..sold), condition & optional serial per line
+            self.tbl_retour = QTableWidget(len(self._bon_lines), 7)
+            self.tbl_retour.setStyleSheet(TABLE_STYLE)
+            self.tbl_retour.setAlternatingRowColors(True)
+            self.tbl_retour.verticalHeader().setVisible(False)
+            self.tbl_retour.setSelectionMode(QTableWidget.NoSelection)
+            self.tbl_retour.setMinimumHeight(180)
+            hdr = self.tbl_retour.horizontalHeader()
+            hdr.setSectionResizeMode(0, QHeaderView.Fixed)
+            hdr.setSectionResizeMode(1, QHeaderView.Stretch)
+            hdr.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+            hdr.setSectionResizeMode(3, QHeaderView.Fixed)
+            hdr.setSectionResizeMode(4, QHeaderView.Fixed)
+            hdr.setSectionResizeMode(5, QHeaderView.Fixed)
+            hdr.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+            self.tbl_retour.setColumnWidth(0, 44)
+            self.tbl_retour.setColumnWidth(3, 82)
+            self.tbl_retour.setColumnWidth(4, 175)
+            self.tbl_retour.setColumnWidth(5, 130)
+
+            for r_idx, line in enumerate(self._bon_lines):
+                p_id = int(line.get("product_id") or line.get("Product_ID") or 0)
+                p_name = str(line.get("name") or line.get("Product_Name") or f"Produit #{p_id}")
+                p_qty = max(1, int(line.get("quantity") or line.get("Quantity_Ordered") or 1))
+                p_price = float(line.get("unit_price_ttc") or line.get("Unit_Price_TTC") or 0.0)
+                self.tbl_retour.setRowHeight(r_idx, 40)
+
+                chk = QCheckBox()
+                chk_wrap = QWidget()
+                chk_lay = QHBoxLayout(chk_wrap)
+                chk_lay.setContentsMargins(0, 0, 0, 0)
+                chk_lay.setAlignment(Qt.AlignCenter)
+                chk_lay.addWidget(chk)
+                self.tbl_retour.setCellWidget(r_idx, 0, chk_wrap)
+
+                it_name = QTableWidgetItem(p_name)
+                it_name.setFlags(Qt.ItemIsEnabled)
+                self.tbl_retour.setItem(r_idx, 1, it_name)
+
+                it_sold = QTableWidgetItem(str(p_qty))
+                it_sold.setTextAlignment(Qt.AlignCenter)
+                it_sold.setFlags(Qt.ItemIsEnabled)
+                self.tbl_retour.setItem(r_idx, 2, it_sold)
+
+                spn_q = QSpinBox()
+                spn_q.setRange(1, p_qty)
+                spn_q.setValue(p_qty)
+                spn_q.setFixedHeight(30)
+                spn_q.setAlignment(Qt.AlignCenter)
+                self.tbl_retour.setCellWidget(r_idx, 3, spn_q)
+
+                cbo_c = QComboBox()
+                cbo_c.setFixedHeight(30)
+                cbo_c.addItem("🟢 سليمة (Stock)" if is_rtl() else "🟢 Bon état (Stock)", "LIKE_NEW_RESTOCK")
+                cbo_c.addItem("🟡 معطوبة (SAV)" if is_rtl() else "🟡 Défectueux (SAV)", "DEFECTIVE_NEEDS_SAV")
+                cbo_c.addItem("🔴 تلف (Waste)" if is_rtl() else "🔴 Perte (Waste)", "SCRAP_TOTAL_LOSS")
+                self.tbl_retour.setCellWidget(r_idx, 4, cbo_c)
+
+                txt_sn = QLineEdit()
+                txt_sn.setPlaceholderText("اختياري" if is_rtl() else "Optionnel")
+                txt_sn.setFixedHeight(30)
+                self.tbl_retour.setCellWidget(r_idx, 5, txt_sn)
+
+                it_amt = QTableWidgetItem(format_money(0.0))
+                it_amt.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                it_amt.setFlags(Qt.ItemIsEnabled)
+                self.tbl_retour.setItem(r_idx, 6, it_amt)
+
+                self._table_rows.append({
+                    "product_id": p_id,
+                    "name": p_name,
+                    "sold_qty": p_qty,
+                    "unit_price": p_price,
+                    "chk": chk,
+                    "spn_qty": spn_q,
+                    "cbo_cond": cbo_c,
+                    "txt_sn": txt_sn,
+                    "it_amt": it_amt,
+                })
+                chk.toggled.connect(lambda _c: self._recalc_table_totals())
+                spn_q.valueChanged.connect(lambda _v: self._recalc_table_totals())
+                cbo_c.currentIndexChanged.connect(lambda _i: self._recalc_table_totals())
+
+            # Table added inside s1_lay; legacy step1/step2 controls hidden after step2 is created
+            s1_lay.addWidget(self.tbl_retour)
         s1_lay.addLayout(form)
         layout.addWidget(step1)
 
@@ -278,6 +366,26 @@ class BonRetourDialog(QDialog):
 
         s2_lay.addLayout(form2)
         layout.addWidget(step2)
+
+        if self.tbl_retour is not None:
+            self.lbl_serial.setVisible(False)
+            self.txt_serial.setVisible(False)
+            self.lbl_serial_spacer.setVisible(False)
+            self.lbl_serial_info.setVisible(False)
+            if self.cbo_bon_product is not None:
+                self.lbl_bon_product.setVisible(False)
+                self.cbo_bon_product.setVisible(False)
+            self.lbl_condition.setVisible(False)
+            self.cbo_condition.setVisible(False)
+            self.lbl_cond_badge.setVisible(False)
+            self.lbl_credit_val.setVisible(False)
+            self.spn_val.setVisible(False)
+            if self.lbl_full_summary is not None:
+                self.lbl_full_summary.setVisible(False)
+            self.lbl_step2_title.setText("2. سبب الإرجاع" if is_rtl() else "2. Motif du retour")
+            if self._table_rows:
+                # Default: first row checked for fast partial return
+                self._table_rows[0]["chk"].setChecked(True)
 
         # Live Financial & Stock Impact Summary Strip
         self.impact_card = QFrame()
@@ -360,11 +468,65 @@ class BonRetourDialog(QDialog):
             self.lbl_step2_title.setText(
                 "2. فحص الحالة وقيمة الإرجاع" if is_rtl() else "2. État physique & Valeur d'avoir"
             )
+        if self.tbl_retour is not None:
+            rtl = is_rtl()
+            self.tbl_retour.setHorizontalHeaderLabels(
+                ["", "المنتج", "المُباع", "كمية الإرجاع", "الحالة", "السيريال", "المبلغ"]
+                if rtl
+                else ["", "Article", "Vendu", "Qté ret.", "État", "N° Série", "Montant"]
+            )
+            self.lbl_step1_title.setText(
+                "1. اختر المنتجات والكميات المُرجَعة" if rtl else "1. Sélectionnez les articles et quantités à retourner"
+            )
+            self.lbl_step2_title.setText("2. سبب الإرجاع" if rtl else "2. Motif du retour")
+            if self.btn_mode_partial is not None and self.btn_mode_full is not None:
+                self.btn_mode_partial.setText("إلغاء التحديد (اختيار يدوي)" if rtl else "Désélectionner tout (partiel)")
+                self.btn_mode_full.setText("تحديد الكل (إرجاع كلي)" if rtl else "Tout sélectionner (total)")
+                self._apply_mode_styles()
+            self._recalc_table_totals()
+            return
         if self.btn_mode_partial is not None and self.btn_mode_full is not None:
             self.btn_mode_partial.setText("إرجاع جزئي (منتج واحد)" if is_rtl() else "Retour Partiel (1 article)")
             self.btn_mode_full.setText("إرجاع كلي (كامل البون)" if is_rtl() else "Retour Total (tout le bon)")
             self._apply_mode_styles()
         self._refresh_impact_strip()
+
+    def _recalc_table_totals(self) -> None:
+        if self.tbl_retour is None:
+            return
+        rtl = is_rtl()
+        tot_val = 0.0
+        tot_qty = 0
+        all_checked_full = bool(self._table_rows)
+        for row in self._table_rows:
+            is_chk = bool(row["chk"].isChecked())
+            q = int(row["spn_qty"].value())
+            row["spn_qty"].setEnabled(is_chk)
+            row["cbo_cond"].setEnabled(is_chk)
+            row["txt_sn"].setEnabled(is_chk)
+            amt = (q * float(row["unit_price"])) if is_chk else 0.0
+            row["it_amt"].setText(format_money(amt))
+            if is_chk:
+                tot_val += amt
+                tot_qty += q
+                if q < int(row["sold_qty"]):
+                    all_checked_full = False
+            else:
+                all_checked_full = False
+        self._return_mode = "TOTAL" if all_checked_full else "PARTIEL"
+        self.spn_val.setValue(round(tot_val, 2))
+        self._apply_mode_styles()
+        if hasattr(self, "lbl_imp_caisse"):
+            mode_lbl = ("كلي" if rtl else "TOTAL") if all_checked_full else ("جزئي" if rtl else "PARTIEL")
+            self.lbl_imp_caisse.setText(
+                f"<b>{'الكاس' if rtl else 'Caisse'} ({mode_lbl})</b><br/><span style='color:#475569;'>0.00 DA</span>"
+            )
+            self.lbl_imp_wallet.setText(
+                f"<b>{'محفظة الزبون' if rtl else 'Portefeuille client'}</b><br/><span style='color:#065F46;font-weight:800;'>+{format_money(tot_val)}</span>"
+            )
+            self.lbl_imp_stock.setText(
+                f"<b>{'القطع المُرجَعة' if rtl else 'Pièces retournées'}</b><br/><span style='color:#0F766E;font-weight:800;'>{tot_qty}</span>"
+            )
 
     def _apply_mode_styles(self) -> None:
         if self.btn_mode_partial is None or self.btn_mode_full is None:
@@ -380,6 +542,17 @@ class BonRetourDialog(QDialog):
     def _set_return_mode(self, mode: str) -> None:
         self._return_mode = "TOTAL" if str(mode).upper() == "TOTAL" else "PARTIEL"
         is_full = self._return_mode == "TOTAL"
+        if self.tbl_retour is not None:
+            for row in self._table_rows:
+                row["chk"].blockSignals(True)
+                row["spn_qty"].blockSignals(True)
+                row["chk"].setChecked(is_full)
+                if is_full:
+                    row["spn_qty"].setValue(int(row["sold_qty"]))
+                row["chk"].blockSignals(False)
+                row["spn_qty"].blockSignals(False)
+            self._recalc_table_totals()
+            return
         self._apply_mode_styles()
         if self.cbo_bon_product is not None:
             self.cbo_bon_product.setEnabled(not is_full)
@@ -488,14 +661,39 @@ class BonRetourDialog(QDialog):
             logger.debug(f"Serial auto-lookup in BonRetourDialog skipped: {err}")
 
     def _process_return(self) -> None:
+        table_selected: List[Dict[str, Any]] = []
+        if self.tbl_retour is not None:
+            for row in self._table_rows:
+                if not row["chk"].isChecked():
+                    continue
+                q = max(1, int(row["spn_qty"].value()))
+                unit_p = float(row["unit_price"])
+                sn_row = str(row["txt_sn"].text() or "").strip()
+                item_d: Dict[str, Any] = {
+                    "inspection_condition": row["cbo_cond"].currentData(),
+                    "unit_credit_value": Decimal(str(round(unit_p * q, 2))),
+                }
+                if sn_row:
+                    item_d["serial_number"] = sn_row
+                else:
+                    item_d["product_id"] = int(row["product_id"])
+                    item_d["quantity"] = q
+                table_selected.append(item_d)
+            if not table_selected:
+                QMessageBox.warning(
+                    self,
+                    "لم يتم تحديد منتج" if is_rtl() else "Aucun article sélectionné",
+                    "يرجى تحديد منتج واحد على الأقل للإرجاع." if is_rtl() else "Veuillez cocher au moins un article à retourner.",
+                )
+                return
         is_full = self._return_mode == "TOTAL" and bool(self._bon_lines)
-        sn = "" if is_full else self.txt_serial.text().strip()
+        sn = "" if (is_full or self.tbl_retour is not None) else self.txt_serial.text().strip()
         selected_product_id = 0
-        if not is_full and self.cbo_bon_product is not None and self.cbo_bon_product.currentIndex() >= 0:
+        if self.tbl_retour is None and not is_full and self.cbo_bon_product is not None and self.cbo_bon_product.currentIndex() >= 0:
             pdata = self.cbo_bon_product.currentData()
             if isinstance(pdata, dict):
                 selected_product_id = int(pdata.get("product_id") or 0)
-        if not is_full and not sn and selected_product_id <= 0:
+        if self.tbl_retour is None and not is_full and not sn and selected_product_id <= 0:
             QMessageBox.warning(
                 self,
                 tr("desks.caisse.bon_retour.msg_missing_title"),
@@ -535,7 +733,10 @@ class BonRetourDialog(QDialog):
         try:
             if self.data_manager and hasattr(self.data_manager, "bonds"):
                 uid = authorized_uid or int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
-                if is_full:
+                if self.tbl_retour is not None:
+                    return_items = table_selected
+                    reason_prefix = "Retour TOTAL — " if is_full else "Retour PARTIEL — "
+                elif is_full:
                     cond_val = self.cbo_condition.currentData()
                     return_items = []
                     for ln in self._bon_lines:
