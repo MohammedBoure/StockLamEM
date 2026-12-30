@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import get_translator, is_rtl, tr
-from ui.formatting import format_money
+from ui.formatting import format_money, format_money_ltr
 from ui.icons import get_duotone_icon
 from .._theme import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS
 from ..order_desk_view import TABLE_STYLE
@@ -301,8 +301,8 @@ class BonRetourDialog(QDialog):
                 txt_sn.setFixedHeight(30)
                 self.tbl_retour.setCellWidget(r_idx, 5, txt_sn)
 
-                it_amt = QTableWidgetItem(format_money(0.0))
-                it_amt.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                it_amt = QTableWidgetItem(format_money_ltr(0.0))
+                it_amt.setTextAlignment(Qt.AlignCenter)
                 it_amt.setFlags(Qt.ItemIsEnabled)
                 self.tbl_retour.setItem(r_idx, 6, it_amt)
 
@@ -535,7 +535,7 @@ class BonRetourDialog(QDialog):
             row["cbo_cond"].setEnabled(is_chk)
             row["txt_sn"].setEnabled(is_chk)
             amt = (q * float(row["unit_price"])) if is_chk else 0.0
-            row["it_amt"].setText(format_money(amt))
+            row["it_amt"].setText(format_money_ltr(amt))
             if is_chk:
                 tot_val += amt
                 tot_qty += q
@@ -549,13 +549,13 @@ class BonRetourDialog(QDialog):
         if hasattr(self, "lbl_imp_caisse"):
             mode_lbl = ("كلي" if rtl else "TOTAL") if all_checked_full else ("جزئي" if rtl else "PARTIEL")
             self.lbl_imp_caisse.setText(
-                f"<b>{'الكاس' if rtl else 'Caisse'} ({mode_lbl})</b><br/><span style='color:#475569;'>0.00 DA</span>"
+                f"<b>{'الكاس' if rtl else 'Caisse'} ({mode_lbl})</b><br/><span dir='ltr' style='color:#475569;font-weight:700;'>0.00 DA</span>"
             )
             self.lbl_imp_wallet.setText(
-                f"<b>{'محفظة الزبون' if rtl else 'Portefeuille client'}</b><br/><span style='color:#065F46;font-weight:800;'>+{format_money(tot_val)}</span>"
+                f"<b>{'محفظة الزبون' if rtl else 'Portefeuille client'}</b><br/><span dir='ltr' style='color:#065F46;font-weight:800;'>+{format_money_ltr(tot_val)}</span>"
             )
             self.lbl_imp_stock.setText(
-                f"<b>{'القطع المُرجَعة' if rtl else 'Pièces retournées'}</b><br/><span style='color:#0F766E;font-weight:800;'>{tot_qty}</span>"
+                f"<b>{'القطع المُرجَعة' if rtl else 'Pièces retournées'}</b><br/><span dir='ltr' style='color:#0F766E;font-weight:800;'>{tot_qty}</span>"
             )
 
     def _apply_mode_styles(self) -> None:

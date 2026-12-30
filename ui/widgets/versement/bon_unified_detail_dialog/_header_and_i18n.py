@@ -198,11 +198,17 @@ class _UnifiedBonHeaderI18nMixin:
         )
         if is_rtl():
             self.lbl_retour_banner.setText(
-                f"↩️ سندات إرجاع ({nums})  |  الأصلي: {format_money(orig_tot)}  −  المُرجَع: {format_money(tot_ret)}  =  الصافي: {format_money(net_tot)}  (الكاس: 0 DA)"
+                f"↩️ سندات إرجاع ({nums})  |  "
+                f"الأصلي: <span dir='ltr'>{format_money_ltr(orig_tot)}</span>  −  "
+                f"المُرجَع: <span dir='ltr'>{format_money_ltr(tot_ret)}</span>  =  "
+                f"الصافي: <span dir='ltr'>{format_money_ltr(net_tot)}</span>  (الكاس: <span dir='ltr'>0 DA</span>)"
             )
         else:
             self.lbl_retour_banner.setText(
-                f"↩️ Retours ({nums})  |  Original : {format_money(orig_tot)}  −  Retourné : {format_money(tot_ret)}  =  Net : {format_money(net_tot)}  (Caisse : 0 DA)"
+                f"↩️ Retours ({nums})  |  "
+                f"Original : {format_money_ltr(orig_tot)}  −  "
+                f"Retourné : {format_money_ltr(tot_ret)}  =  "
+                f"Net : {format_money_ltr(net_tot)}  (Caisse : 0 DA)"
             )
         self.lbl_retour_banner.setVisible(True)
 
