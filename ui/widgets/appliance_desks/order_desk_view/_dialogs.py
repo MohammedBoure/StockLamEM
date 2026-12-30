@@ -324,7 +324,7 @@ class OrderDeliveryDetailsDialog(QDialog):
                 estimate_zone_rates,
             )
             corr, _ord, zone_lbl = classify_order_location({"Delivery_Address": addr})
-            _drv_cost, client_fee = estimate_zone_rates(zone_lbl, corr)
+            _drv_cost, client_fee = estimate_zone_rates(zone_lbl, corr, addr)
             if client_fee > 0:
                 self._manual_fee_override = False
                 self.spn_delivery_fee.setValue(int(client_fee))
