@@ -60,7 +60,7 @@ class CashSessionManager:
                     ("Closing_Left_In_Caisse", "DECIMAL(15, 2) NULL"),
                 ):
                     try:
-                        cursor.execute(f"SHOW COLUMNS FROM POS_Cash_Sessions LIKE '{col_name}'")
+                        cursor.execute("SHOW COLUMNS FROM POS_Cash_Sessions LIKE %s", (col_name,))
                         if not cursor.fetchone():
                             cursor.execute(
                                 f"ALTER TABLE POS_Cash_Sessions ADD COLUMN {col_name} {col_def}"

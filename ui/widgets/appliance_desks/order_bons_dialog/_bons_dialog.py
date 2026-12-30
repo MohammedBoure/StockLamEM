@@ -64,12 +64,14 @@ class OrderDeskBonsDialog(QDialog):
             | Qt.WindowMaximizeButtonHint
             | Qt.WindowCloseButtonHint
         )
-        self.resize(1200, 760)
-        self.setWindowState(self.windowState() | Qt.WindowMaximized)
+        self.resize(1180, 640)
+        self.setMinimumSize(820, 480)
+        from ui.dialog_utils import fit_dialog_to_screen
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
         self.refresh_bons()
+        fit_dialog_to_screen(self, center=True)
 
     def _init_ui(self) -> None:
         self.setStyleSheet("""
@@ -245,7 +247,7 @@ class OrderDeskBonsDialog(QDialog):
                 border-radius: 4px; font-weight: 700; padding: 0 18px;
             }
             QPushButton:hover:enabled { background-color: #005A57; }
-            QPushButton:disabled { background-color: #CBD5E1; color: #FFFFFF; }
+            QPushButton:disabled { background-color: #E2E8F0; color: #475569; border: 1px solid #CBD5E1; }
         """)
         self.btn_pdf.clicked.connect(self._export_selected_pdf)
         footer.addWidget(self.btn_pdf)

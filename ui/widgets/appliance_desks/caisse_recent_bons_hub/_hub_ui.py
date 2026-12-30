@@ -6,7 +6,7 @@ from typing import Dict
 from PySide6.QtCore import QDate, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QDateEdit, QFrame, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QPushButton, QStackedWidget, QTableWidget,
+    QHeaderView, QLabel, QLineEdit, QPushButton, QSizePolicy, QStackedWidget, QTableWidget,
     QVBoxLayout, QWidget,
 )
 
@@ -79,8 +79,8 @@ class _HubUiMixin:
             QFrame#DailyCaisseStrip QLabel { border: none; background: transparent; }
         """)
         dc_lay = QHBoxLayout(self.daily_caisse_bar)
-        dc_lay.setContentsMargins(14, 9, 14, 9)
-        dc_lay.setSpacing(14)
+        dc_lay.setContentsMargins(10, 8, 10, 8)
+        dc_lay.setSpacing(8)
 
         self.lbl_daily_status_pill = QLabel()
         self.lbl_daily_status_pill.setObjectName("DailyCaisseStatusPill")
@@ -139,6 +139,8 @@ class _HubUiMixin:
         self.btn_caisse_cycle_action.setObjectName("BtnDailyCaisseCycle")
         self.btn_caisse_cycle_action.setCursor(Qt.PointingHandCursor)
         self.btn_caisse_cycle_action.setFixedHeight(36)
+        self.btn_caisse_cycle_action.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
+        self.btn_caisse_cycle_action.setMinimumWidth(140)
         self.btn_caisse_cycle_action.clicked.connect(self._on_caisse_cycle_action_clicked)
         dc_lay.addWidget(self.btn_caisse_cycle_action)
 
@@ -562,8 +564,9 @@ class _HubUiMixin:
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(48)
-        self.table.horizontalHeader().setFixedHeight(40)
+        self.table.verticalHeader().setDefaultSectionSize(46)
+        self.table.horizontalHeader().setFixedHeight(44)
+        self.table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.table.setShowGrid(False)
         self.table.setItemDelegate(_RecentTextDelegate(self.table))
         badge_del = _RecentBadgeDelegate(self.table)
@@ -593,19 +596,21 @@ class _HubUiMixin:
                 background-color: #F8FAFC;
                 color: #475569;
                 font-weight: 800;
-                font-size: 12.5px;
+                font-size: 12px;
                 border: none;
                 border-bottom: 2px solid #0E7471;
                 border-right: 1px solid #F1F5F9;
-                padding: 8px 10px;
+                padding: 4px 8px;
             }
         """)
         hh = self.table.horizontalHeader()
+        hh.setMinimumSectionSize(56)
         hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(4, QHeaderView.Stretch)
+        hh.setSectionResizeMode(4, QHeaderView.Interactive)
+        self.table.setColumnWidth(4, 180)
         hh.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(7, QHeaderView.ResizeToContents)

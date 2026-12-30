@@ -38,6 +38,34 @@ class DispatchReturnsCancelMixin:
         cursor = conn.cursor(dictionary=True) if hasattr(conn, "cursor") else None
         try:
             self._safe_start_transaction(conn)
+            if admin_user_id is not None:
+                import json as _json
+                cursor.execute(
+                    "SELECT User_ID, Role, Permissions, Is_Active FROM Users WHERE User_ID = %s",
+                    (int(admin_user_id),),
+                )
+                adm_row = cursor.fetchone()
+                if not adm_row or not adm_row.get("Is_Active", 1):
+                    raise SecurityViolationException("Compte Administrateur introuvable ou inactif.")
+                adm_role = str(adm_row.get("Role") or "").strip().lower()
+                adm_perms = adm_row.get("Permissions") or {}
+                if isinstance(adm_perms, str):
+                    try:
+                        adm_perms = _json.loads(adm_perms)
+                    except Exception:
+                        adm_perms = {}
+                if adm_role not in ("admin", "administrateur", "superadmin") and not (
+                    isinstance(adm_perms, dict)
+                    and (
+                        adm_perms.get("tab_desk_dispatch_force_auth")
+                        or adm_perms.get("CREDIT_ADMIN_AUTHORIZE")
+                        or adm_perms.get("admin")
+                        or adm_perms.get("*")
+                    )
+                ):
+                    raise SecurityViolationException(
+                        "Permissions Administrateur requises pour annuler un bon déjà sorti."
+                    )
             cursor.execute(
                 """
                 SELECT Order_ID, Order_Number, Client_ID, Bond_Type, Total_Amount_TTC, Status
@@ -265,6 +293,9 @@ class DispatchReturnsCancelMixin:
                     "لا يمكن إضافة رصيد في المحفظة لزبون عابر (Client Comptoir)."
                 )
 
+            for item in returned_serials:
+                if Decimal(str(item.get("unit_credit_value") or "0.00")) < Decimal("0.00"):
+                    raise ValueError("Return credit value cannot be negative.")
             total_return_val = sum(
                 Decimal(str(item["unit_credit_value"])).quantize(Decimal("0.01"))
                 for item in returned_serials
@@ -409,8 +440,15 @@ class DispatchReturnsCancelMixin:
                 if not s_row:
                     raise SecurityViolationException(f"Returned serial '{sn_clean}' does not exist in registry.")
 
-                if verify_dispatched_on_invoice and s_row.get("Original_Sales_Invoice_ID") is not None:
-                    if int(s_row["Original_Sales_Invoice_ID"]) != int(original_invoice_id):
+                if verify_dispatched_on_invoice:
+                    if str(s_row.get("Status") or "").upper() != "DISPATCHED":
+                        raise SecurityViolationException(
+                            f"Serial '{sn_clean}' cannot be returned (current status: {s_row.get('Status')})."
+                        )
+                    if (
+                        s_row.get("Original_Sales_Invoice_ID") is None
+                        or int(s_row["Original_Sales_Invoice_ID"]) != int(original_invoice_id)
+                    ):
                         raise SecurityViolationException(
                             f"Serial mismatch: Serial '{sn_clean}' was never dispatched on Invoice #{original_invoice_id}."
                         )

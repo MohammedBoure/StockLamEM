@@ -41,7 +41,12 @@ class CaisseCancelMixin:
                 raise ValueError(f"Order #{order_id} not found.")
 
             current_status = str(order.get("Status") or "")
-            if current_status not in ("CONFIRMED_PENDING_PAYMENT", "DISPATCHED_PENDING_COD"):
+            if current_status == "DISPATCHED_PENDING_COD":
+                raise ValueError(
+                    f"Le bon '{order.get('Order_Number')}' est déjà sorti physiquement (DISPATCHED_PENDING_COD). "
+                    "Utilisez l'annulation Sortie & Retour Stock (cancel_completed_dispatch_bon_and_return_stock)."
+                )
+            if current_status != "CONFIRMED_PENDING_PAYMENT":
                 raise ValueError(
                     f"Cannot cancel order '{order.get('Order_Number')}' in current status: {current_status}. "
                     "Only pending Caisse orders can be removed or cancelled."

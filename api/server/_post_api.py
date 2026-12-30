@@ -493,6 +493,7 @@ class PostApiMixin:
                     transporter_id=data.get("transporter_id"),
                     transporter_name=data.get("transporter_name"),
                     transporter_phone=data.get("transporter_phone"),
+                    revision_code=data.get("revision_code"),
                 )
                 self._send_json(HTTPStatus.OK, res)
             except json.JSONDecodeError:

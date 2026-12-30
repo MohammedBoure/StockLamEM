@@ -87,6 +87,8 @@ class BondOrderDeskMixin:
             )
             total_ht = (total_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
 
+            if hasattr(self, "_ensure_fulfillment_source_schema"):
+                self._ensure_fulfillment_source_schema(cursor, conn)
             for _attempt in range(10):
                 try:
                     cursor.execute(
@@ -139,6 +141,8 @@ class BondOrderDeskMixin:
                 if req_qty <= 0:
                     raise ValueError("Ordered quantity must be greater than zero.")
                 p_ttc = Decimal(str(item["unit_price_ttc"])).quantize(Decimal("0.01"))
+                if p_ttc < Decimal("0.00"):
+                    raise ValueError(f"Prix de vente refusé ({p_ttc} DA) : ne peut pas être négatif.")
                 raw_cost = item.get("purchase_price")
                 if raw_cost is not None:
                     cost_floor = Decimal(str(raw_cost)).quantize(Decimal("0.01"))
@@ -592,6 +596,8 @@ class BondOrderDeskMixin:
                     if rel_rem <= 0:
                         break
 
+            if hasattr(self, "_ensure_fulfillment_source_schema"):
+                self._ensure_fulfillment_source_schema(cursor, conn)
             cursor.execute("DELETE FROM Sales_Order_Lines_Theoretical WHERE Order_ID = %s", (int(order_id),))
 
             # 2. Insert new lines & reserve only the un-dispatched quantities
@@ -604,8 +610,8 @@ class BondOrderDeskMixin:
             line_sql = """
                 INSERT INTO Sales_Order_Lines_Theoretical (
                     Order_ID, Product_ID, Requested_Color, Quantity_Ordered, Quantity_Dispatched,
-                    Unit_Price_HT, Tax_Rate, Unit_Price_TTC, Line_Total_TTC
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    Unit_Price_HT, Tax_Rate, Unit_Price_TTC, Line_Total_TTC, Fulfillment_Source
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """
             any_dispatched = False
             any_pending_dispatch = False
@@ -615,6 +621,8 @@ class BondOrderDeskMixin:
                 if req_qty <= 0:
                     raise ValueError("La quantité commandée doit être supérieure à zéro.")
                 p_ttc = Decimal(str(it["unit_price_ttc"])).quantize(Decimal("0.01"))
+                if p_ttc < Decimal("0.00"):
+                    raise ValueError(f"Prix de vente refusé ({p_ttc} DA) : ne peut pas être négatif.")
                 raw_cost = it.get("purchase_price")
                 if raw_cost is not None:
                     cost_floor = Decimal(str(raw_cost)).quantize(Decimal("0.01"))
@@ -625,6 +633,9 @@ class BondOrderDeskMixin:
                 p_ht = (p_ttc / Decimal("1.19")).quantize(Decimal("0.01"))
                 line_ttc = (p_ttc * req_qty).quantize(Decimal("0.01"))
                 req_color = it.get("color") or it.get("coloure")
+                f_src = str(it.get("fulfillment_source") or it.get("Fulfillment_Source") or "TAHER").strip().upper()
+                if f_src not in ("TAHER", "JIJEL_CASINO", "ETS_KENIOUA"):
+                    f_src = "TAHER"
 
                 carry_disp = min(req_qty, carried_disp_by_pid.get(prod_id, 0))
                 if carry_disp > 0:
@@ -634,7 +645,7 @@ class BondOrderDeskMixin:
                 if need_to_reserve > 0:
                     any_pending_dispatch = True
 
-                if need_to_reserve > 0:
+                if need_to_reserve > 0 and f_src == "TAHER":
                     cursor.execute(
                         """
                         SELECT Batch_ID, Quantity_Current, COALESCE(Theoretical_Reserved_Qty, 0) AS Theoretical_Reserved_Qty
@@ -682,7 +693,7 @@ class BondOrderDeskMixin:
 
                 cursor.execute(
                     line_sql,
-                    (int(order_id), prod_id, req_color, req_qty, carry_disp, p_ht, Decimal("19.00"), p_ttc, line_ttc),
+                    (int(order_id), prod_id, req_color, req_qty, carry_disp, p_ht, Decimal("19.00"), p_ttc, line_ttc, f_src),
                 )
 
             # Determine updated order dispatch status cleanly

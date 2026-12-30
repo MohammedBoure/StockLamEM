@@ -105,6 +105,10 @@ class CaisseCreditCodMixin:
             res = cursor.fetchone()
             if not res:
                 raise ValueError("Order or Client not found.")
+            if str(res.get("Status") or "").upper() != "CONFIRMED_PENDING_PAYMENT":
+                raise ValueError(
+                    f"Order cannot be authorized for credit in current status: {res.get('Status')}"
+                )
 
             converted_from = None
             if target_bond_type:
@@ -115,6 +119,8 @@ class CaisseCreditCodMixin:
             total_ttc = Decimal(str(res["Total_Amount_TTC"])).quantize(Decimal("0.01"))
             dp_cash = Decimal(str(downpayment_cash or "0.00")).quantize(Decimal("0.01"))
             dp_wallet = Decimal(str(downpayment_wallet or "0.00")).quantize(Decimal("0.01"))
+            if dp_cash < Decimal("0.00") or dp_wallet < Decimal("0.00"):
+                raise ValueError("Downpayment amounts cannot be negative.")
             total_downpayment = (dp_cash + dp_wallet).quantize(Decimal("0.01"))
 
             if total_downpayment > total_ttc:
@@ -172,7 +178,7 @@ class CaisseCreditCodMixin:
                         Created_By, Cash_Session_ID, Payment_Method,
                         Bond_Settlement_Type, Amount_Paid_Cash, Amount_Paid_Wallet,
                         Amount_Remaining_Credit
-                    ) VALUES (%s, %s, %s, CURDATE(), 'Validated', %s, %s, %s, %s, %s, 'Other', 'BON_CREDIT', %s, %s, %s)
+                    ) VALUES (%s, %s, %s, CURDATE(), 'Validated', %s, %s, %s, %s, %s, %s, 'BON_CREDIT', %s, %s, %s)
                     """,
                     (
                         inv_num,
@@ -183,6 +189,7 @@ class CaisseCreditCodMixin:
                         total_ttc,
                         int(cashier_user_id),
                         int(cash_session_id) if cash_session_id else None,
+                        "Cash" if dp_cash > Decimal("0.00") else norm_method,
                         dp_cash,
                         dp_wallet,
                         remaining_credit,
@@ -202,16 +209,26 @@ class CaisseCreditCodMixin:
                     wallet_source=wallet_source,
                 )
 
-            # 5. Update physical Caisse session if cash downpayment was paid
+            # 5. Update physical Caisse session if a downpayment was paid (route Cash vs Card/Electronic)
             if cash_session_id and dp_cash > Decimal("0.00"):
-                cursor.execute(
-                    """
-                    UPDATE POS_Cash_Sessions
-                    SET Expected_Cash = COALESCE(Expected_Cash, 0.00) + %s
-                    WHERE Cash_Session_ID = %s
-                    """,
-                    (dp_cash, int(cash_session_id)),
-                )
+                if norm_method in ("Cash", "Espèce"):
+                    cursor.execute(
+                        """
+                        UPDATE POS_Cash_Sessions
+                        SET Expected_Cash = COALESCE(Expected_Cash, 0.00) + %s
+                        WHERE Cash_Session_ID = %s
+                        """,
+                        (dp_cash, int(cash_session_id)),
+                    )
+                else:
+                    cursor.execute(
+                        """
+                        UPDATE POS_Cash_Sessions
+                        SET Expected_Card = COALESCE(Expected_Card, 0.00) + %s
+                        WHERE Cash_Session_ID = %s
+                        """,
+                        (dp_cash, int(cash_session_id)),
+                    )
 
             # 6. Record immutable Admin Approval Audit Log
             auth_hash = hashlib.sha256(
@@ -344,6 +361,10 @@ class CaisseCreditCodMixin:
             order = cursor.fetchone()
             if not order:
                 raise ValueError("Order not found.")
+            if str(order.get("Status") or "").upper() != "CONFIRMED_PENDING_PAYMENT":
+                raise ValueError(
+                    f"Order cannot be validated for delivery in current status: {order.get('Status')}"
+                )
 
             converted_from = None
             if target_bond_type:
@@ -353,8 +374,12 @@ class CaisseCreditCodMixin:
 
             cash_session_id = self._resolve_cash_session_id(cursor, cash_session_id)
             total_ttc = Decimal(str(order["Total_Amount_TTC"])).quantize(Decimal("0.01"))
-            adv_cash_raw = max(Decimal("0.00"), Decimal(str(advance_cash or "0.00")).quantize(Decimal("0.01")))
-            adv_wallet_raw = max(Decimal("0.00"), Decimal(str(advance_wallet or "0.00")).quantize(Decimal("0.01")))
+            raw_in_cash = Decimal(str(advance_cash or "0.00")).quantize(Decimal("0.01"))
+            raw_in_wallet = Decimal(str(advance_wallet or "0.00")).quantize(Decimal("0.01"))
+            if raw_in_cash < Decimal("0.00") or raw_in_wallet < Decimal("0.00"):
+                raise ValueError("Advance amounts cannot be negative.")
+            adv_cash_raw = raw_in_cash
+            adv_wallet_raw = raw_in_wallet
 
             # Cap wallet deduction at order Total TTC, and compute change due if cash tendered exceeds remaining TTC
             adv_wallet = min(adv_wallet_raw, total_ttc).quantize(Decimal("0.01"))
@@ -428,9 +453,6 @@ class CaisseCreditCodMixin:
                         int(cashier_user_id),
                         int(cash_session_id) if cash_session_id else None,
                         _eff_settlement,
-                        total_ttc,
-                        int(cashier_user_id),
-                        int(cash_session_id) if cash_session_id else None,
                         adv_cash,
                         adv_wallet,
                         remaining_cod,
@@ -450,24 +472,37 @@ class CaisseCreditCodMixin:
                 )
 
             if cash_session_id and adv_cash > Decimal("0.00"):
-                cursor.execute(
-                    """
-                    UPDATE POS_Cash_Sessions
-                    SET Expected_Cash = COALESCE(Expected_Cash, 0.00) + %s
-                    WHERE Cash_Session_ID = %s
-                    """,
-                    (adv_cash, int(cash_session_id)),
-                )
+                if norm_method in ("Cash", "Espèce"):
+                    cursor.execute(
+                        """
+                        UPDATE POS_Cash_Sessions
+                        SET Expected_Cash = COALESCE(Expected_Cash, 0.00) + %s
+                        WHERE Cash_Session_ID = %s
+                        """,
+                        (adv_cash, int(cash_session_id)),
+                    )
+                else:
+                    cursor.execute(
+                        """
+                        UPDATE POS_Cash_Sessions
+                        SET Expected_Card = COALESCE(Expected_Card, 0.00) + %s
+                        WHERE Cash_Session_ID = %s
+                        """,
+                        (adv_cash, int(cash_session_id)),
+                    )
 
+            next_order_status = (
+                "PAID_PENDING_DISPATCH" if _fully_paid_at_caisse else "APPROVED_LIVRAISON_PENDING_DISPATCH"
+            )
             cursor.execute(
                 """
                 UPDATE Sales_Orders_Theoretical
-                SET Status = 'APPROVED_LIVRAISON_PENDING_DISPATCH',
+                SET Status = %s,
                     Delivery_Mode = 'WITH_DELIVERY',
                     Updated_At = NOW()
                 WHERE Order_ID = %s
                 """,
-                (int(order_id),),
+                (next_order_status, int(order_id)),
             )
 
             self.log_bon_event(
@@ -571,14 +606,24 @@ class CaisseCreditCodMixin:
                 )
 
             if cash_session_id and applied > Decimal("0.00"):
-                cursor.execute(
-                    """
-                    UPDATE POS_Cash_Sessions
-                    SET Expected_Cash = COALESCE(Expected_Cash, 0.00) + %s
-                    WHERE Cash_Session_ID = %s
-                    """,
-                    (applied, int(cash_session_id)),
-                )
+                if norm_method in ("Cash", "Espèce"):
+                    cursor.execute(
+                        """
+                        UPDATE POS_Cash_Sessions
+                        SET Expected_Cash = COALESCE(Expected_Cash, 0.00) + %s
+                        WHERE Cash_Session_ID = %s
+                        """,
+                        (applied, int(cash_session_id)),
+                    )
+                else:
+                    cursor.execute(
+                        """
+                        UPDATE POS_Cash_Sessions
+                        SET Expected_Card = COALESCE(Expected_Card, 0.00) + %s
+                        WHERE Cash_Session_ID = %s
+                        """,
+                        (applied, int(cash_session_id)),
+                    )
 
             if inv.get("Order_ID"):
                 ord_id_int = int(inv["Order_ID"])

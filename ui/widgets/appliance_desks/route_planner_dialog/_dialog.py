@@ -41,19 +41,22 @@ class RoutePlannerDialog(
             Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
         )
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
-        self.setMinimumSize(1024, 640)
+        self.setMinimumSize(900, 520)
         try:
             scr = parent.screen() if parent is not None else None
             if scr is None:
                 from PySide6.QtGui import QGuiApplication
                 scr = QGuiApplication.primaryScreen()
             avail = scr.availableGeometry() if scr is not None else None
-            ref_w = max(int(avail.width()) if avail else 0, int(parent.width()) if parent else 0, 1440)
-            ref_h = max(int(avail.height()) if avail else 0, int(parent.height()) if parent else 0, 860)
-            self.resize(max(1280, ref_w - 20), max(760, ref_h - 32))
+            _aw = int(avail.width()) if avail else 1280
+            _ah = int(avail.height()) if avail else 700
+            _pw = int(parent.window().width()) if (parent is not None and parent.window() is not None) else _aw
+            _ph = int(parent.window().height()) if (parent is not None and parent.window() is not None) else _ah
+            _w = min(_aw - 24, max(960, min(1240, _pw - 32)))
+            _h = min(_ah - 32, max(560, min(650, _ph - 36)))
+            self.resize(_w, _h)
         except Exception:
-            self.resize(1440, 860)
-        self.setWindowState(self.windowState() | Qt.WindowMaximized)
+            self.resize(1220, 640)
         self.setStyleSheet(
             "QDialog#RoutePlannerDialog { background:#F1F5F9; "
             "font-family:'Cairo','Tajawal','Segoe UI Variable','Segoe UI','Tahoma',sans-serif; }"

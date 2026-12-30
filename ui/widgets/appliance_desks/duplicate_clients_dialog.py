@@ -187,12 +187,59 @@ class DuplicateClientsDialog(QDialog):
                 d_ph = str(dup.get("Phone") or "").strip()
                 if d_ph and normalize_phone(d_ph) != k_ph and not str(keep.get("Phone_2") or "").strip():
                     cur.execute("UPDATE Clients SET Phone_2 = %s WHERE Client_ID = %s", (d_ph, kid))
-                for tbl in ("Sales_Orders_Theoretical", "Sales_Invoices", "Client_Payments"):
-                    try:
-                        cur.execute(f"UPDATE {tbl} SET Client_ID = %s WHERE Client_ID = %s", (kid, did))
-                    except Exception:
-                        pass
-                cur.execute("UPDATE Clients SET Deleted_At = NOW() WHERE Client_ID = %s", (did,))
+                for tbl in (
+                    "Sales_Orders_Theoretical",
+                    "Sales_Invoices",
+                    "Client_Payments",
+                    "Client_Payment_Schedules",
+                    "Client_Wallet_Transactions",
+                    "SAV_Tickets",
+                    "Facilite_Dossiers",
+                ):
+                    cur.execute("SHOW TABLES LIKE %s", (tbl,))
+                    if cur.fetchone():
+                        cur.execute(f"UPDATE `{tbl}` SET Client_ID = %s WHERE Client_ID = %s", (kid, did))
+                # Merge wallet balances atomically when both clients have wallets
+                cur.execute("SHOW TABLES LIKE 'Client_Wallets'")
+                if cur.fetchone():
+                    cur.execute(
+                        "SELECT Wallet_ID, COALESCE(Current_Balance, 0) AS bal, "
+                        "COALESCE(Real_Deposit_Balance, 0) AS rbal, "
+                        "COALESCE(Virtual_Credit_Balance, 0) AS vbal "
+                        "FROM Client_Wallets WHERE Client_ID = %s",
+                        (did,),
+                    )
+                    dup_w = cur.fetchone()
+                    if dup_w:
+                        dup_wid = dup_w[0] if not isinstance(dup_w, dict) else dup_w["Wallet_ID"]
+                        dup_bal = dup_w[1] if not isinstance(dup_w, dict) else dup_w["bal"]
+                        dup_rbal = dup_w[2] if not isinstance(dup_w, dict) else dup_w["rbal"]
+                        dup_vbal = dup_w[3] if not isinstance(dup_w, dict) else dup_w["vbal"]
+                        cur.execute("SELECT Wallet_ID FROM Client_Wallets WHERE Client_ID = %s", (kid,))
+                        keep_w = cur.fetchone()
+                        if keep_w:
+                            keep_wid = keep_w[0] if not isinstance(keep_w, dict) else keep_w["Wallet_ID"]
+                            cur.execute(
+                                "UPDATE Client_Wallets SET Current_Balance = Current_Balance + %s, "
+                                "Real_Deposit_Balance = Real_Deposit_Balance + %s, "
+                                "Virtual_Credit_Balance = Virtual_Credit_Balance + %s WHERE Wallet_ID = %s",
+                                (dup_bal, dup_rbal, dup_vbal, keep_wid),
+                            )
+                            cur.execute(
+                                "UPDATE Client_Wallet_Transactions SET Wallet_ID = %s WHERE Wallet_ID = %s",
+                                (keep_wid, dup_wid),
+                            )
+                            cur.execute("DELETE FROM Client_Wallets WHERE Wallet_ID = %s", (dup_wid,))
+                        else:
+                            cur.execute("UPDATE Client_Wallets SET Client_ID = %s WHERE Wallet_ID = %s", (kid, dup_wid))
+                # Sum Current_Debt onto keeper and clear on duplicate
+                cur.execute(
+                    "UPDATE Clients k JOIN Clients d ON d.Client_ID = %s "
+                    "SET k.Current_Debt = COALESCE(k.Current_Debt, 0) + COALESCE(d.Current_Debt, 0), "
+                    "d.Current_Debt = 0.00, d.Deleted_At = NOW() "
+                    "WHERE k.Client_ID = %s",
+                    (did, kid),
+                )
                 conn.commit()
             self.any_merged = True
             QMessageBox.information(

@@ -264,8 +264,11 @@ class CaisseCashVersementMixin:
             cash_session_id = self._resolve_cash_session_id(cursor, cash_session_id)
             total_ttc = Decimal(str(order["Total_Amount_TTC"])).quantize(Decimal("0.01"))
             cash_dec = Decimal(str(amount_paid_cash or "0.00")).quantize(Decimal("0.01"))
-            wallet_dec = Decimal(str(amount_paid_wallet or "0.00")).quantize(Decimal("0.01"))
+            wallet_dec_raw = Decimal(str(amount_paid_wallet or "0.00")).quantize(Decimal("0.01"))
+            if cash_dec < Decimal("0.00") or wallet_dec_raw < Decimal("0.00"):
+                raise ValueError("Les montants saisis ne peuvent pas être négatifs.")
 
+            wallet_dec = min(wallet_dec_raw, total_ttc).quantize(Decimal("0.01"))
             total_tendered = (cash_dec + wallet_dec).quantize(Decimal("0.01"))
             if total_tendered <= Decimal("0.00"):
                 raise ValueError("Le montant du versement saisi en caisse doit être supérieur à 0 DA.")
@@ -365,14 +368,24 @@ class CaisseCashVersementMixin:
                 )
 
             if cash_session_id and net_cash_retained > Decimal("0.00"):
-                cursor.execute(
-                    """
-                    UPDATE POS_Cash_Sessions
-                    SET Expected_Cash = COALESCE(Expected_Cash, 0.00) + %s
-                    WHERE Cash_Session_ID = %s
-                    """,
-                    (net_cash_retained, int(cash_session_id)),
-                )
+                if norm_method in ("Cash", "Espèce"):
+                    cursor.execute(
+                        """
+                        UPDATE POS_Cash_Sessions
+                        SET Expected_Cash = COALESCE(Expected_Cash, 0.00) + %s
+                        WHERE Cash_Session_ID = %s
+                        """,
+                        (net_cash_retained, int(cash_session_id)),
+                    )
+                else:
+                    cursor.execute(
+                        """
+                        UPDATE POS_Cash_Sessions
+                        SET Expected_Card = COALESCE(Expected_Card, 0.00) + %s
+                        WHERE Cash_Session_ID = %s
+                        """,
+                        (net_cash_retained, int(cash_session_id)),
+                    )
 
             if remaining_credit > Decimal("0.00"):
                 cursor.execute(

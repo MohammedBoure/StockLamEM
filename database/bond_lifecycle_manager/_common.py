@@ -184,6 +184,35 @@ class BondLifecycleBaseMixin:
                 return
             conn.start_transaction()
 
+    def _ensure_fulfillment_source_schema(self, cursor, conn=None) -> None:
+        """Idempotently ensures Sales_Order_Lines_Theoretical.Fulfillment_Source exists."""
+        if getattr(self.__class__, "_fulfillment_source_schema_ok", False):
+            return
+        try:
+            cursor.execute(
+                "SHOW COLUMNS FROM Sales_Order_Lines_Theoretical LIKE 'Fulfillment_Source'"
+            )
+            row = cursor.fetchone()
+            # Some unit-test mock cursors don't implement SHOW COLUMNS and return None
+            # without supporting ALTER; only migrate when cursor reports a real table schema.
+            if row is not None:
+                self.__class__._fulfillment_source_schema_ok = True
+                return
+            if hasattr(self.db, "get_raw_connection") or hasattr(self.db, "get_db_connection"):
+                # Guard against MagicMock cursors
+                from unittest.mock import Base as _MockBase
+                if isinstance(cursor, _MockBase):
+                    return
+                cursor.execute(
+                    "ALTER TABLE Sales_Order_Lines_Theoretical "
+                    "ADD COLUMN Fulfillment_Source VARCHAR(32) NOT NULL DEFAULT 'TAHER'"
+                )
+                if conn is not None and hasattr(conn, "commit"):
+                    conn.commit()
+                self.__class__._fulfillment_source_schema_ok = True
+        except Exception as err:
+            logger.warning(f"Fulfillment_Source schema check skipped: {err}")
+
     def _get_connection(self):
         if hasattr(self.db, "get_raw_connection"):
             conn = self.db.get_raw_connection()

@@ -67,12 +67,21 @@ class _UnifiedBonStateMixin:
         )
 
         # Populate editable lines
+        self._lines_load_failed = False
         raw_lines = self._order_full.get("lines") or []
         if not raw_lines and self._bonds_mgr and hasattr(self._bonds_mgr, "get_order_lines") and self.order_id:
             try:
                 raw_lines = self._bonds_mgr.get_order_lines(self.order_id) or []
-            except Exception:
+            except Exception as err:
+                logger.error(f"Error loading order lines for #{self.order_id}: {err}")
                 raw_lines = []
+                self._lines_load_failed = True
+        if not raw_lines and float(self._order_full.get("Total_Amount_TTC") or 0.0) > 0.01:
+            logger.warning(
+                f"Order #{self.order_id} ({self._ord_num}) has Total_Amount_TTC="
+                f"{self._order_full.get('Total_Amount_TTC')} but 0 loaded lines."
+            )
+            self._lines_load_failed = True
         self._bon_lines = []
         for ln in raw_lines:
             self._bon_lines.append(

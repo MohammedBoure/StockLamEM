@@ -33,7 +33,7 @@ class PostPortalsMixin:
             role = str((user_info or {}).get("Role") or (user_info or {}).get("role") or "").lower()
             if not user_info or role not in ("admin", "superadmin", "administrator", "administrateur"):
                 self._send_json(HTTPStatus.FORBIDDEN, {"success": False, "message": "هذا القسم مخصص للأدمن فقط — بيانات غير صحيحة"})
-                return
+                return True
             secret = getattr(self.server, "_admin_map_secret", None)
             if not secret:
                 secret = os.getenv("STOCKLAM_SECRET_KEY") or secrets.token_hex(32)
@@ -72,7 +72,7 @@ class PostPortalsMixin:
             tok = ck["stocklam_admin_map"].value if "stocklam_admin_map" in ck else ""
             if not secret or not verify_admin_session_token(tok, secret):
                 self._send_json(HTTPStatus.UNAUTHORIZED, {"success": False, "message": "مطلوب تسجيل دخول الأدمن"})
-                return
+                return True
             try:
                 body = self._read_body()
             except Exception:
@@ -80,7 +80,7 @@ class PostPortalsMixin:
             db_obj = getattr(self.data_manager, "db", None)
             if not db_obj:
                 self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "message": "Database unavailable"})
-                return
+                return True
             res = set_driver_pin(db_obj, body.get("name") or "", body.get("phone") or "", body.get("pin") or "")
             self._send_json(res.pop("status_code", 200), res)
             return True
@@ -95,7 +95,7 @@ class PostPortalsMixin:
             db_obj = getattr(self.data_manager, "db", None)
             if not db_obj:
                 self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"status": "ERROR", "message": "Database unavailable"})
-                return
+                return True
             result = verify_and_consume_gate_pass(
                 db_obj,
                 code=str(body.get("code") or ""),
@@ -116,11 +116,11 @@ class PostPortalsMixin:
             db_obj = getattr(self.data_manager, "db", None)
             if not db_obj:
                 self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "message": "Database unavailable"})
-                return
+                return True
             drv = verify_driver_pin(db_obj, body.get("phone") or "", body.get("pin") or "")
             if not drv:
                 self._send_json(HTTPStatus.FORBIDDEN, {"success": False, "message": "رقم الهاتف أو رمز PIN غير صحيح"})
-                return
+                return True
             secret = getattr(self.server, "_admin_map_secret", None)
             if not secret:
                 secret = os.getenv("STOCKLAM_SECRET_KEY") or secrets.token_hex(32)
@@ -161,7 +161,7 @@ class PostPortalsMixin:
             drv_sess = verify_driver_session_token(tok, secret) if secret else None
             if not drv_sess:
                 self._send_json(HTTPStatus.UNAUTHORIZED, {"success": False, "message": "مطلوب تسجيل دخول الناقل برمز PIN"})
-                return
+                return True
             parts = [p for p in path.split("/") if p]
             if len(parts) == 5 and parts[3].isdigit():
                 sid = int(parts[3])
@@ -169,15 +169,15 @@ class PostPortalsMixin:
                 db_obj = getattr(self.data_manager, "db", None)
                 if not db_obj:
                     self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "message": "Database unavailable"})
-                    return
+                    return True
                 if act == "accept":
                     res = driver_accept_slip(sid, drv_sess["name"], drv_sess["phone"], db=db_obj)
                     self._send_json(res.pop("status_code", 200), res)
-                    return
+                    return True
                 if act == "onway":
                     res = driver_mark_slip_on_way(sid, drv_sess["phone"], db=db_obj)
                     self._send_json(res.pop("status_code", 200), res)
-                    return
+                    return True
             self._send_json(HTTPStatus.NOT_FOUND, {"success": False, "message": "Invalid slip action"})
             return True
 
@@ -202,7 +202,7 @@ class PostPortalsMixin:
             drv_sess = verify_driver_session_token(tok, secret) if secret else None
             if not drv_sess:
                 self._send_json(HTTPStatus.UNAUTHORIZED, {"success": False, "message": "مطلوب تسجيل دخول الناقل برمز PIN"})
-                return
+                return True
             parts = [p for p in path.split("/") if p]
             if len(parts) == 5 and parts[3].isdigit():
                 rid = int(parts[3])
@@ -214,7 +214,7 @@ class PostPortalsMixin:
                 db_obj = getattr(self.data_manager, "db", None)
                 if not db_obj:
                     self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "message": "Database unavailable"})
-                    return
+                    return True
                 auth_name = drv_sess["name"]
                 auth_phone = drv_sess["phone"]
                 if act == "claim":
@@ -223,19 +223,19 @@ class PostPortalsMixin:
                         rid,
                         auth_name,
                         auth_phone,
-                        driver_lat=payload.get("lat") if isinstance(payload, dict) else None,
-                        driver_lng=payload.get("lng") if isinstance(payload, dict) else None,
+                        driver_lat=body.get("lat") if isinstance(body, dict) else None,
+                        driver_lng=body.get("lng") if isinstance(body, dict) else None,
                     )
                     self._send_json(res.pop("status_code", 200), res)
-                    return
+                    return True
                 if act == "release":
                     res = release_route(db_obj, rid, auth_phone, force=False)
                     self._send_json(res.pop("status_code", 200), res)
-                    return
+                    return True
                 if act == "complete":
                     res = complete_route(db_obj, rid, auth_phone)
                     self._send_json(res.pop("status_code", 200), res)
-                    return
+                    return True
                 if act == "location":
                     res = update_driver_location(
                         db_obj,
@@ -246,7 +246,7 @@ class PostPortalsMixin:
                         body.get("accuracy_m"),
                     )
                     self._send_json(res.pop("status_code", 200), res)
-                    return
+                    return True
 
         # 0. Public Customer Delivery Confirmation endpoint (HMAC token + phone last-4 gated)
         if path.startswith("/api/public/delivery/") and path.endswith("/confirm"):
@@ -255,10 +255,10 @@ class PostPortalsMixin:
             parsed_tok = verify_order_token_with_version(tok)
             if not parsed_tok:
                 self._send_json(HTTPStatus.FORBIDDEN, {"success": False, "error": "Lien invalide / رابط غير صالح"})
-                return
+                return True
             if not self.data_manager:
                 self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "error": "StockLam indisponible"})
-                return
+                return True
             try:
                 body = self._read_body()
             except Exception:
@@ -273,14 +273,14 @@ class PostPortalsMixin:
         if path == "/api/updates/report":
             if not self._is_update_authorized():
                 self._send_error(HTTPStatus.UNAUTHORIZED, "Clé API mise à jour invalide.")
-                return
+                return True
             try:
                 body = self._read_body()
                 from database.update_manager import report_terminal_status
                 db_obj = getattr(self.data_manager, "db", None)
                 if db_obj is None:
                     self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Base de données indisponible.")
-                    return
+                    return True
                 ok = report_terminal_status(
                     db_obj,
                     terminal_code=str(body.get("terminal_code") or self.client_address[0]),
@@ -302,7 +302,7 @@ class PostPortalsMixin:
         if path == "/api/updates/trigger-push":
             if not self._is_update_authorized():
                 self._send_error(HTTPStatus.UNAUTHORIZED, "Clé API mise à jour invalide.")
-                return
+                return True
             try:
                 body = self._read_body()
                 from database.update_manager import get_active_release, request_force_push_all
@@ -315,7 +315,7 @@ class PostPortalsMixin:
                 manifest = get_active_release(db=db_obj, brand_key=brand, storage_dir=storage_override or get_update_storage_dir())
                 if not manifest:
                     self._send_error(HTTPStatus.NOT_FOUND, "Aucune version active à diffuser.")
-                    return
+                    return True
                 flagged = request_force_push_all(db_obj, brand_key=brand) if (db_obj and force) else 0
                 cfg = get_env_config()
                 targets = get_update_target_ips(db=db_obj)

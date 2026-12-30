@@ -160,3 +160,14 @@ This directory contains the PySide6 UI desk modules implementing the 4-desk Elec
 - **`route_planner_dialog/`** *(package directory — split from former `route_planner_dialog.py`)*: `RoutePlannerDialog` showing optimized Harbin delivery routes departing from Taher Centre Ville (`الطاهير — وسط المدينة`) with neighborhood grouping, driver assignment, WhatsApp sharing, driver portal publishing, and PDF loading sheet export. Submodules: `_dialog.py`, `_ui.py`, `_cards.py`, `_actions.py`, and `__init__.py`.
 - **`facilite_desk_view/`** *(package directory — split from former `facilite_desk_view.py`)*: `FaciliteDeskWidget` and `NewFaciliteDossierDialog` implementing the 4th operational desk (`البيع بالتقسيط` / Facilité CCP Commercial) with schedule generation, installment collection, serial swap, cancellation, early settlement, PDF exports, CCP CSV import/export, and WhatsApp reminders. Submodules: `_new_dossier_dialog.py`, `_widget.py`, `_ui.py`, `_actions.py`, and `__init__.py`.
 - **`serial_batch_view.py`**: `SerialBatchRegistryWidget` featuring underline `inner_tabs`, emoji-free action buttons (`Aller à Achats & Entrées`, `Aller à Stock & Magasin`, `Vérifier`), clean `PolicyCard` and `SerialAuditCard` strips comparing Physical Stock vs Theoretical Reserved vs Available for Sale, and `Journal de Traçabilité & Mouvements`.
+- **`driver_cash_dialog.py`**: `DriverCashTrackingDialog` tracking remaining COD balances owed by delivery drivers.
+- **`duplicate_clients_dialog.py`**: `DuplicateClientsDialog` detecting and atomically merging duplicate client accounts, debts, and wallets.
+- **`facilite_pdf_export.py`**: ReportLab PDF generators for Facilité CCP dossiers, authorizations, and mise en demeure notices.
+- **`reschedule_delivery_dialog.py`**: Modal dialog to reschedule pending deliveries and log schedule updates.
+- **`taher_route_data.py`**: Static zone tariffs, distance constants, and Jijel neighborhood override tables for the route optimizer.
+- **`taher_route_optimizer.py`**: Delivery route clustering and Harbin mini-truck bin-packing optimizer centered on Taher Centre Ville.
+- **`today_exit_bons_dialog.py`**: Daily overview dialog listing validated `Bon de Sortie` / `Bon Rouge` documents.
+- **`warehouse_entry_dialog.py`**: Warehouse reception entry dialog reconciling incoming supplier/warehouse slips into stock.
+- **`warehouse_slip_dialog.py`**: Warehouse pickup slip creation, printing, and tracking dialog linked to `Products_Master`.
+- **`warehouse_task_dialog.py`**: Warehouse task board dialog for assigning and tracking loading/transfer tasks.
+- **`z_report_dialog.py`**: Daily Caisse Z-Report closing summary and print/export dialog.

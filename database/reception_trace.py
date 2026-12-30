@@ -202,7 +202,8 @@ def fetch_recent_reception_traces(
             items_summary = " • ".join(summary_parts) if summary_parts else "—"
 
             prefix = slip_ref or f"BE-{bid:04d}"
-            order_num = f"{prefix}" + (f" (BL {bl_ref})" if bl_ref else "")
+            _bl_disp = bl_ref if bl_ref.upper().startswith("BL") else f"BL {bl_ref}"
+            order_num = f"{prefix}" + (f" ({_bl_disp})" if bl_ref else "")
 
             results.append(
                 {
@@ -273,6 +274,7 @@ def fetch_recent_reception_traces(
             sup_name = _source_display(str(s.get("Source_Code") or ""))
             driver_name = str(s.get("Driver_Name") or "").strip()
 
+            _bl_disp = bl_ref if bl_ref.upper().startswith("BL") else f"BL {bl_ref}"
             results.append(
                 {
                     "is_entry_trace": True,
@@ -282,7 +284,7 @@ def fetch_recent_reception_traces(
                     "Slip_ID": sid,
                     "Slip_Ref": slip_ref,
                     "PO_ID": None,
-                    "Order_Number": f"{slip_ref}" + (f" (BL {bl_ref})" if bl_ref else ""),
+                    "Order_Number": f"{slip_ref}" + (f" ({_bl_disp})" if bl_ref else ""),
                     "Supplier_BL_Ref": bl_ref,
                     "Supplier_Invoice_Ref": "",
                     "Bond_Type": "BON_ENTREE",

@@ -5454,7 +5454,8 @@
           "DISPATCHED": "Sortie Magasin",
           "DISPATCH_CANCELLED": "Annulation Sortie",
           "CANCELLED": "Suppression / Annulation"
-        }
+        },
+        "lines_load_error": "Impossible de charger les lignes de produits pour ce bon — vérifiez la base de données ou actualisez."
       },
       "versement_receipt": {
         "title": "REÇU DE VERSEMENT",

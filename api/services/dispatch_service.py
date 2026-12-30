@@ -352,6 +352,7 @@ def _serialize_dispatch_order(order: Dict[str, Any]) -> Dict[str, Any]:
         "transporter_id": order.get("Transporter_ID"),
         "transporter_name": str(order.get("Transporter_Name") or ""),
         "transporter_phone": str(order.get("Transporter_Phone") or ""),
+        "revision_required": bool(str(order.get("Current_Revision_Code") or "").strip()),
         "lines": lines_out,
     }
 
@@ -493,6 +494,7 @@ def validate_mobile_bon_dispatch(
     transporter_id: Optional[int] = None,
     transporter_name: Optional[str] = None,
     transporter_phone: Optional[str] = None,
+    revision_code: Optional[str] = None,
 ) -> Dict[str, Any]:
     bonds = getattr(data_manager, "bonds", None)
     if bonds is None:
@@ -506,5 +508,6 @@ def validate_mobile_bon_dispatch(
         transporter_id=transporter_id,
         transporter_name=transporter_name,
         transporter_phone=transporter_phone,
+        revision_code=revision_code,
     )
     return {k: _json_safe_dispatch_value(v) for k, v in (res or {}).items()}

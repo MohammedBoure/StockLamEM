@@ -75,6 +75,8 @@ class CashierDeskWidget(
         return has_permission(user, perm_key)
 
     def _on_caisse_mode_changed(self, mode_idx: int) -> None:
+        if hasattr(self, "caisse_queue_actions_bar"):
+            self.caisse_queue_actions_bar.setVisible(mode_idx == 0)
         if hasattr(self, "main_stack"):
             self.main_stack.setCurrentIndex(mode_idx)
         if mode_idx == 1 and hasattr(self, "recent_bons_hub"):
@@ -234,12 +236,12 @@ class CashierDeskWidget(
             saved = QSettings("StockLamPlus", "CashierDesk").value("splitter_sizes")
             if isinstance(saved, list) and len(saved) == 2:
                 sizes = [int(s) for s in saved]
-                if sizes[0] >= 340 and sizes[1] >= 420:
+                if sizes[0] >= 300 and sizes[1] >= 340:
                     self.splitter.setSizes(sizes)
                     return
         except Exception:
             pass
-        self.splitter.setSizes([560, 480])
+        self.splitter.setSizes([480, 480])
 
     def _save_caisse_splitter(self) -> None:
         try:

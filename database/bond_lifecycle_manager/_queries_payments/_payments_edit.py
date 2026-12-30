@@ -34,13 +34,13 @@ class BondPaymentsEditMixin:
             raise ValueError("Le montant modifié doit être strictement positif.")
 
         etype = (entry_type or "CLIENT_PAYMENT").strip().upper()
-        norm_method = self._normalize_bon_payment_method(payment_method)
         pay_date_str = (payment_date or datetime.now().strftime("%Y-%m-%d")).strip()[:10]
         note_clean = (notes or "").strip()
 
         conn = self._get_connection()
         cursor = conn.cursor(dictionary=True)
         try:
+            norm_method = self._normalize_bon_payment_method(payment_method, cursor)
             self._safe_start_transaction(conn)
 
             cursor.execute(
@@ -101,7 +101,7 @@ class BondPaymentsEditMixin:
                 old_amt = Decimal(str(target.get("Amount") or "0.00")).quantize(Decimal("0.01"))
                 other_paid = (init_cash_card + init_wallet + sub_total - old_amt).quantize(Decimal("0.01"))
                 new_applied = new_dec
-                cp_method = norm_method if norm_method in ("Espèce", "Chèque", "Virement", "Versement", "Autre") else "Espèce"
+                cp_method = norm_method if norm_method in ("Espèce", "Chèque", "Virement", "Versement", "Autre", "CCP", "BaridiMob", "TPE") else "Espèce"
                 cursor.execute(
                     """
                     UPDATE Client_Payments
@@ -418,14 +418,20 @@ class BondPaymentsEditMixin:
                     )
 
             if act == "REFUND_CAISSE":
+                norm_pm = self._normalize_bon_payment_method(payment_method, cursor)
                 resolved_cs = self._resolve_cash_session_id(cursor, cash_session_id or inv.get("Cash_Session_ID"))
                 if resolved_cs:
-                    cursor.execute(
-                        "UPDATE POS_Cash_Sessions SET Expected_Cash = COALESCE(Expected_Cash, 0.00) - %s WHERE Cash_Session_ID = %s",
-                        (adj_dec, int(resolved_cs)),
-                    )
+                    if norm_pm in ("Cash", "Espèce"):
+                        cursor.execute(
+                            "UPDATE POS_Cash_Sessions SET Expected_Cash = COALESCE(Expected_Cash, 0.00) - %s WHERE Cash_Session_ID = %s",
+                            (adj_dec, int(resolved_cs)),
+                        )
+                    else:
+                        cursor.execute(
+                            "UPDATE POS_Cash_Sessions SET Expected_Card = COALESCE(Expected_Card, 0.00) - %s WHERE Cash_Session_ID = %s",
+                            (adj_dec, int(resolved_cs)),
+                        )
                 tr_code, _, _ = next_sequential_code(cursor, "Treasury_Movements", "Movement_Code", "TR-OUT")
-                norm_pm = self._normalize_bon_payment_method(payment_method, cursor)
                 cursor.execute(
                     """
                     INSERT INTO Treasury_Movements (

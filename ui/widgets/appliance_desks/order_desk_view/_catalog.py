@@ -283,12 +283,12 @@ class _OrderCatalogMixin:
         it_bc.setToolTip(tr("desks.order.barcode_tooltip", barcode=bc_val))
         self.table.setItem(row, 4, it_bc)
 
-        it_phys = QTableWidgetItem(str(phys))
+        it_phys = QTableWidgetItem(f"\u2066{phys}\u2069" if phys < 0 else str(phys))
         it_phys.setTextAlignment(Qt.AlignCenter)
         it_phys.setForeground(QColor("#64748B"))
         self.table.setItem(row, 5, it_phys)
 
-        it_avail = QTableWidgetItem(str(avail))
+        it_avail = QTableWidgetItem(f"\u2066{avail}\u2069" if avail < 0 else str(avail))
         it_avail.setTextAlignment(Qt.AlignCenter)
         it_avail.setForeground(QColor("#16A34A" if avail > 0 else ("#DC2626" if avail < 0 else "#94A3B8")))
         it_avail.setFont(QFont("Segoe UI", 10, QFont.Bold))
@@ -327,8 +327,8 @@ class _OrderCatalogMixin:
         )
         self.table.setItem(row, 7, it_price)
 
-        # Column 8: Action Cell Slot with borderless '+' button (no button border, framed cell slot)
-        can_order = (phys > 0 or avail > 0)
+        # Column 8: Action Cell Slot with borderless '+' button (strictly requires available theoretical stock > 0)
+        can_order = avail > 0
         it_action = QTableWidgetItem("+" if can_order else "—")
         it_action.setTextAlignment(Qt.AlignCenter)
         self.table.setItem(row, 8, it_action)

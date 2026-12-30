@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 from i18n import is_rtl, tr
 from ui.formatting import format_money
+from ui.widgets.flow_layout import FlowLayout
 from ui.theme_tokens import (
     BRAND_TEAL_ALT,
     BRAND_TEAL_TINT,
@@ -150,10 +151,11 @@ class _FaciliteDeskUiMixin:
         dl.setContentsMargins(12, 8, 12, 8)
         dl.setSpacing(6)
 
-        dh = QHBoxLayout()
         self.lbl_det_title = QLabel(tr("desks.facilite.det_placeholder"))
-        self.lbl_det_title.setStyleSheet(f"font-size:13.5px; font-weight:800; color:{BRAND_TEAL_ALT};")
-        dh.addWidget(self.lbl_det_title, 1)
+        self.lbl_det_title.setStyleSheet(f"font-size:13px; font-weight:800; color:{BRAND_TEAL_ALT};")
+        dl.addWidget(self.lbl_det_title)
+
+        dh = FlowLayout(margin=0, h_spacing=6, v_spacing=5)
 
         self.btn_wa_remind = QPushButton(tr("desks.facilite.btn_wa_remind"))
         self.btn_wa_remind.setFixedHeight(32)
@@ -162,7 +164,7 @@ class _FaciliteDeskUiMixin:
         self.btn_wa_remind.setStyleSheet(
             "QPushButton { background:#DCFCE7; color:#166534; border:1px solid #86EFAC; "
             "border-radius:7px; padding:0 12px; font-weight:800; font-size:11.5px; }"
-            "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#E2E8F0; }"
+            "QPushButton:disabled { background:#F1F5F9; color:#64748B; border-color:#CBD5E1; }"
         )
         self.btn_wa_remind.clicked.connect(self._send_whatsapp_reminder)
         dh.addWidget(self.btn_wa_remind)
@@ -193,7 +195,7 @@ class _FaciliteDeskUiMixin:
         self.btn_cancel_dossier.setStyleSheet(
             "QPushButton { background:#F1F5F9; color:#475569; border:1px solid #CBD5E1; "
             "border-radius:7px; padding:0 10px; font-weight:800; font-size:11.5px; }"
-            "QPushButton:disabled { background:#F8FAFC; color:#CBD5E1; border-color:#E2E8F0; }"
+            "QPushButton:disabled { background:#F1F5F9; color:#64748B; border-color:#CBD5E1; }"
         )
         self.btn_cancel_dossier.clicked.connect(self._open_cancel_dossier_dialog)
         dh.addWidget(self.btn_cancel_dossier)

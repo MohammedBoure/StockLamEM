@@ -255,7 +255,7 @@ class BondWalletMixin:
                 "payment_id": payment_id,
                 "deposited_amount": float(deposit),
                 "new_wallet_balance": float(bal_after),
-                "affects_physical_caisse": True,
+                "affects_physical_caisse": bool(affects_caisse),
             }
         except Exception as err:
             conn.rollback()

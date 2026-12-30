@@ -88,7 +88,7 @@ _PENDING_STATUSES = {
 def _fmt_money_rtl(amount: float, unit: str = "DA") -> str:
     formatted = format_money(amount)
     if is_rtl():
-        return f"\u200f\u2066{formatted}\u2069 {unit}"
+        return f"\u2066{formatted} {unit}\u2069"
     return f"{formatted} {unit}"
 
 

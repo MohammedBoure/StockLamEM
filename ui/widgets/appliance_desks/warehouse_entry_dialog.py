@@ -103,10 +103,11 @@ class WarehouseEntryDialog(QDialog):
         self._item_controls: List[Dict[str, Any]] = []
 
         self.setObjectName("WarehouseEntryDialog")
-        self.setMinimumSize(1120, 680)
+        self.setMinimumSize(880, 500)
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
-        self.resize(1360, 820)
-        self.setWindowState(self.windowState() | Qt.WindowMaximized)
+        from ui.dialog_utils import fit_dialog_to_screen
+        self.resize(1220, 640)
+        fit_dialog_to_screen(self, center=True)
         self.setStyleSheet(
             "QDialog#WarehouseEntryDialog { background:#F1F5F9; }"
             "QLabel { color:#0F172A; }"

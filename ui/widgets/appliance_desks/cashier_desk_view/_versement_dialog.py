@@ -421,7 +421,7 @@ class VersementDialog(QDialog):
         self._on_client_changed()
 
     def _open_quick_add_client(self) -> None:
-        from .quick_client_dialog import QuickClientDialog
+        from ..quick_client_dialog import QuickClientDialog
         dlg = QuickClientDialog(data_manager=self.data_manager, parent=self)
         if dlg.exec() == QDialog.Accepted and getattr(dlg, "created_client", None):
             new_cid = int(dlg.created_client.get("Client_ID") or 0)

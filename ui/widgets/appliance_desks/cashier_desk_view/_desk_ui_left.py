@@ -291,8 +291,11 @@ class _DeskLeftUiMixin:
         self.btn_new_wallet_versement.clicked.connect(self._open_versement_dialog)
         mode_row.addWidget(self.btn_new_wallet_versement)
 
+        from PySide6.QtWidgets import QWidget as _QW
+        self.caisse_queue_actions_bar = _QW(self)
+        self.caisse_queue_actions_bar.setLayout(actions_row)
         mode_top_wrap.addLayout(mode_row)
-        mode_top_wrap.addLayout(actions_row)
+        mode_top_wrap.addWidget(self.caisse_queue_actions_bar)
         root_layout.addLayout(mode_top_wrap)
 
         self.main_stack = QStackedWidget()
@@ -329,7 +332,7 @@ class _DeskLeftUiMixin:
     def _build_queue_panel(self) -> QFrame:
         left_panel = QFrame()
         left_panel.setObjectName("CaisseQueuePanel")
-        left_panel.setMinimumWidth(340)
+        left_panel.setMinimumWidth(300)
         left_panel.setStyleSheet(f"""
             QFrame#CaisseQueuePanel {{
                 background-color: {CARD_BG};

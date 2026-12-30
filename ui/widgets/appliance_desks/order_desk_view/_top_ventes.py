@@ -86,7 +86,7 @@ class _OrderTopVentesMixin:
         return ("icon", icon_name, fg, bg)
 
     def _open_top_vente_icon_menu(self, global_pos, prod: Dict[str, Any], slot_idx: int = -1) -> None:
-        from PySide6.QtWidgets import QDialog, QFileDialog, QListWidget, QListWidgetItem, QMenu
+        from PySide6.QtWidgets import QFileDialog, QListWidget, QListWidgetItem
         pid = int(prod.get("Product_ID") or 0)
         if not pid:
             return
@@ -142,7 +142,7 @@ class _OrderTopVentesMixin:
                         if ql and ql not in nm.lower() and ql not in ref.lower() and ql not in bc.lower():
                             continue
                         price = float(it.get("Unit_Price_TTC") or it.get("Selling_Price_1") or 0.0)
-                        qty = int(it.get("Available_Theoretical_Qty") or it.get("Physical_Qty") or 0)
+                        qty = int(it["Available_Theoretical_Qty"] if it.get("Available_Theoretical_Qty") is not None else (it.get("Physical_Qty") or 0))
                         li = QListWidgetItem(f"{nm}   •   {format_money(price)} DA   ({qty})")
                         li.setData(Qt.UserRole, int(it["Product_ID"]))
                         lst.addItem(li)
@@ -204,7 +204,6 @@ class _OrderTopVentesMixin:
             act_price.setIcon(qta.icon("fa5s.tag", color="#B45309"))
 
         def _pick_fixed_price() -> None:
-            from PySide6.QtWidgets import QInputDialog
             cur_raw = s.value(f"prod_{pid}/fixed_price", None)
             cur_val = float(cur_raw) if cur_raw not in (None, "", "None") else float(prod.get("Unit_Price_TTC") or prod.get("Selling_Price_1") or 0.0)
             val, ok = QInputDialog.getInt(
@@ -516,8 +515,8 @@ class _OrderTopVentesMixin:
         ]
         picks.sort(
             key=lambda x: (
-                0 if int(x.get("Available_Theoretical_Qty") or x.get("Physical_Qty") or 0) > 0 else 1,
-                -int(x.get("Available_Theoretical_Qty") or x.get("Physical_Qty") or 0),
+                0 if int(x["Available_Theoretical_Qty"] if x.get("Available_Theoretical_Qty") is not None else (x.get("Physical_Qty") or 0)) > 0 else 1,
+                -int(x["Available_Theoretical_Qty"] if x.get("Available_Theoretical_Qty") is not None else (x.get("Physical_Qty") or 0)),
                 str(x.get("Product_Name") or ""),
             )
         )
@@ -530,7 +529,7 @@ class _OrderTopVentesMixin:
             raw_fp = s_icons.value(f"prod_{pid_val}/fixed_price", None)
             has_fixed_price = raw_fp not in (None, "", "None")
             price = float(raw_fp) if has_fixed_price else float(prod.get("Unit_Price_TTC") or prod.get("Selling_Price_1") or 0.0)
-            avail = int(prod.get("Available_Theoretical_Qty") or prod.get("Physical_Qty") or 0)
+            avail = int(prod["Available_Theoretical_Qty"] if prod.get("Available_Theoretical_Qty") is not None else (prod.get("Physical_Qty") or 0))
             vis_kind, vis_val, fg_col, bg_col = self._get_top_vente_visual(pid_val, pcat, pname)
 
             card = QFrame()

@@ -224,8 +224,8 @@ class _DeskSettlementMixin:
         cmb_card_m = _QCombo()
         cmb_card_m.setFixedHeight(36)
         cmb_card_m.addItem(tr("desks.caisse.desk.split_method_tpe"), "TPE")
-        cmb_card_m.addItem("📱 BaridiMob", "BaridiMob")
-        cmb_card_m.addItem("🏛️ CCP", "CCP")
+        cmb_card_m.addItem("BaridiMob", "BaridiMob")
+        cmb_card_m.addItem("CCP", "CCP")
         form.addWidget(cmb_card_m, 0, 1)
 
         form.addWidget(QLabel(tr("desks.caisse.desk.split_card_amount_lbl")), 1, 0)
@@ -380,8 +380,8 @@ class _DeskSettlementMixin:
                 )
                 return
             try:
+                uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
                 if self.data_manager and hasattr(self.data_manager, "bonds"):
-                    uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
                     vrs_kwargs = {
                         "order_id": order_id,
                         "cashier_user_id": uid,
@@ -428,8 +428,8 @@ class _DeskSettlementMixin:
             return
 
         try:
+            uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
             if self.data_manager and hasattr(self.data_manager, "bonds"):
-                uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
                 non_cash_due = max(0.0, round(tot - w_ded, 2))
                 paid_cash_dec = Decimal(str(cash_val)) if pay_method == "Cash" else Decimal("0.00")
                 paid_card_dec = (

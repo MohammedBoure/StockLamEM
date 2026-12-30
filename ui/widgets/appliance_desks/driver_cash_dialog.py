@@ -77,8 +77,8 @@ class DriverCashTrackingDialog(QDialog):
         self.settled_any = False
 
         self.setObjectName("DriverCashTrackingDialog")
-        self.resize(1220, 680)
-        self.setMinimumSize(860, 500)
+        self.resize(1180, 630)
+        self.setMinimumSize(820, 480)
         self.setStyleSheet(
             "QDialog#DriverCashTrackingDialog { background:#F3F6FA; color:#0F172A; }"
             "QDialog#DriverCashTrackingDialog QLabel { border:none; background:transparent; }"

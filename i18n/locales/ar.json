@@ -5369,7 +5369,7 @@
         "dir_entree": "دخول ({count})",
         "trace_type_tip": "بون دخول سلعة — تتبع فقط (للقراءة فقط)",
         "trace_only_badge": "تتبع فقط",
-        "trace_qty_fmt": "+{qty} قطعة",
+        "trace_qty_fmt": "⁦+{qty}⁩ قطعة",
         "trace_stock_in": "دخل للمخزون",
         "btn_view_trace": "عرض"
       },
@@ -5454,7 +5454,8 @@
           "DISPATCHED": "خروج من المخزن",
           "DISPATCH_CANCELLED": "إلغاء خروج المخزن",
           "CANCELLED": "حذف / إلغاء البون"
-        }
+        },
+        "lines_load_error": "تعذّر تحميل سطور المنتجات لهذا السند — يرجى التحقق من قاعدة البيانات أو إعادة التحديث."
       },
       "versement_receipt": {
         "title": "وصل إيداع مالي (Versement)",

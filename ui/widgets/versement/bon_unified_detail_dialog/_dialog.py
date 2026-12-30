@@ -70,10 +70,16 @@ class BonUnifiedDetailDialog(
         )
         from PySide6.QtWidgets import QApplication
         _scr = QApplication.primaryScreen()
+        _ref_w, _ref_h = 1240, 660
+        if self.parent() is not None and hasattr(self.parent(), "window"):
+            _pw = self.parent().window()
+            if _pw is not None and _pw.width() >= 900 and _pw.height() >= 580:
+                _ref_w = min(_ref_w, max(900, _pw.width() - 40))
+                _ref_h = min(_ref_h, max(540, _pw.height() - 40))
         if _scr is not None:
             _ag = _scr.availableGeometry()
-            _w = min(_ag.width(), max(960, int(_ag.width() * 0.94)))
-            _h = min(_ag.height(), max(620, int(_ag.height() * 0.90)))
+            _w = min(_ag.width() - 24, _ref_w)
+            _h = min(_ag.height() - 32, _ref_h)
             self.setGeometry(
                 _ag.x() + (_ag.width() - _w) // 2,
                 _ag.y() + (_ag.height() - _h) // 2,
@@ -81,8 +87,8 @@ class BonUnifiedDetailDialog(
                 _h,
             )
         else:
-            self.resize(1240, 760)
-        self.setMinimumSize(760, 500)
+            self.resize(_ref_w, _ref_h)
+        self.setMinimumSize(760, 480)
 
         self._load_catalog_and_clients()
         self._init_ui()

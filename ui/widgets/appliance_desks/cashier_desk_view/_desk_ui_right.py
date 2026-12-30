@@ -26,7 +26,7 @@ class _DeskRightUiMixin:
     def _build_settlement_panel(self) -> QFrame:
         right_panel = QFrame()
         right_panel.setObjectName("CaisseSettlementPanel")
-        right_panel.setMinimumWidth(380)
+        right_panel.setMinimumWidth(340)
         right_panel.setStyleSheet(f"""
             QFrame#CaisseSettlementPanel {{
                 background-color: {CARD_BG};
@@ -439,12 +439,12 @@ class _DeskRightUiMixin:
         cash_input_row.setSpacing(6)
 
         self.txt_cash = QLineEdit("0")
-        self.txt_cash.setMinimumWidth(110)
-        self.txt_cash.setFixedHeight(46)
+        self.txt_cash.setMinimumWidth(72)
+        self.txt_cash.setFixedHeight(40)
         self.txt_cash.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.txt_cash.setStyleSheet(
             INPUT_QSS
-            + f"QLineEdit {{ font-size: 22px; font-weight: 900; color: {TEXT_PRIMARY}; padding: 0 10px; border-radius: 9px; }}"
+            + f"QLineEdit {{ font-size: 19px; font-weight: 900; color: {TEXT_PRIMARY}; padding: 0 8px; border-radius: 8px; }}"
         )
         self.txt_cash.textChanged.connect(self._recalculate_amounts)
         self.txt_cash.returnPressed.connect(self._trigger_primary_validation)
@@ -452,20 +452,20 @@ class _DeskRightUiMixin:
 
         self.btn_exact_cash = QPushButton()
         self.btn_exact_cash.setCursor(Qt.PointingHandCursor)
-        self.btn_exact_cash.setFixedHeight(46)
+        self.btn_exact_cash.setFixedHeight(40)
         self.btn_exact_cash.setStyleSheet(
             SECONDARY_OUTLINE_QSS
-            + "QPushButton { padding: 0 12px; font-size: 15px; font-weight: 800; border-radius: 9px; }"
+            + "QPushButton { padding: 0 8px; font-size: 13px; font-weight: 800; border-radius: 8px; }"
         )
         self.btn_exact_cash.clicked.connect(self._fill_exact_amount)
         cash_input_row.addWidget(self.btn_exact_cash)
 
         self.btn_split_payment = QPushButton()
         self.btn_split_payment.setCursor(Qt.PointingHandCursor)
-        self.btn_split_payment.setFixedHeight(46)
+        self.btn_split_payment.setFixedHeight(40)
         self.btn_split_payment.setStyleSheet(
             "QPushButton { background:#EFF6FF; color:#1D4ED8; border:1.5px solid #93C5FD; "
-            "border-radius:9px; padding:0 10px; font-size:13px; font-weight:800; }"
+            "border-radius:8px; padding:0 8px; font-size:11.5px; font-weight:800; }"
             "QPushButton:hover { background:#DBEAFE; border-color:#2563EB; }"
         )
         self.btn_split_payment.clicked.connect(self._open_split_payment_dialog)
@@ -616,8 +616,8 @@ class _DeskRightUiMixin:
                 kbtn = QPushButton(key_label)
                 kbtn.setCursor(Qt.PointingHandCursor)
                 kbtn.setFocusPolicy(Qt.NoFocus)
-                kbtn.setMinimumSize(0, 38)
-                kbtn.setMaximumHeight(68)
+                kbtn.setMinimumSize(0, 32)
+                kbtn.setMaximumHeight(48)
                 kbtn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
                 if key_label in {"⌫", "C"}:
                     kbtn.setStyleSheet(_numpad_danger_qss)
@@ -648,8 +648,8 @@ class _DeskRightUiMixin:
             }}
         """)
         f_layout = QVBoxLayout(r_footer)
-        f_layout.setContentsMargins(10, 8, 10, 10)
-        f_layout.setSpacing(6)
+        f_layout.setContentsMargins(8, 5, 8, 6)
+        f_layout.setSpacing(4)
 
         # 2e-bis. Dynamic Bon Mode Switcher (PC / PL / Versement / Crédit) without leaving Caisse
         self.bon_mode_strip = QFrame()

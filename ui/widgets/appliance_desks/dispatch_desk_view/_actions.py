@@ -509,6 +509,7 @@ class _DispatchActionsMixin:
         is_completed_order = self._is_order_completed(order_data)
         bonds_mgr = getattr(self.data_manager, "bonds", None) if self.data_manager else None
         needs_rev = False
+        verified_rev_code = None
         if not is_completed_order:
             needs_rev = bool(str(order_data.get("Current_Revision_Code") or "").strip())
             if oid and bonds_mgr and hasattr(bonds_mgr, "verify_bon_revision_code"):
@@ -526,10 +527,16 @@ class _DispatchActionsMixin:
             try:
                 if rev_dlg.exec() != RevisionBarcodePromptDialog.Accepted or not rev_dlg.verified:
                     return
+                verified_rev_code = getattr(rev_dlg, "verified_code", None)
             finally:
                 self._active_dialog = None
 
-        dlg = DispatchBonScanDialog(self.data_manager, order_data, parent=self)
+        dlg = DispatchBonScanDialog(
+            self.data_manager,
+            order_data,
+            parent=self,
+            verified_revision_code=verified_rev_code,
+        )
         self._active_dialog = dlg
         try:
             accepted = dlg.exec() == DispatchBonScanDialog.Accepted

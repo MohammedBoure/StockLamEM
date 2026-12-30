@@ -31,10 +31,12 @@ class DispatchBonScanDialog(
         data_manager: Any,
         order_data: Dict[str, Any],
         parent: Optional[QWidget] = None,
+        verified_revision_code: Optional[str] = None,
     ):
         super().__init__(parent)
         self.data_manager = data_manager
         self.order_data = dict(order_data or {})
+        self._verified_revision_code = verified_revision_code
         self.is_completed = bool(self.order_data.get("Is_Completed"))
         self.dispatch_result: Optional[Dict[str, Any]] = None
         self.transporter_updated: bool = False
@@ -53,9 +55,10 @@ class DispatchBonScanDialog(
             | Qt.WindowMaximizeButtonHint
             | Qt.WindowCloseButtonHint
         )
-        self.resize(1200, 760)
+        self.resize(1180, 640)
         self.setMinimumSize(620, 420)
-        self.setWindowState(self.windowState() | Qt.WindowMaximized)
+        from ui.dialog_utils import fit_dialog_to_screen
+        fit_dialog_to_screen(self, center=True)
 
         self._init_ui()
         self._load_transporters()
@@ -340,6 +343,8 @@ class DispatchBonScanDialog(
                             "force_reason": force_reason,
                         }
                     )
+                if self._verified_revision_code:
+                    kwargs["revision_code"] = self._verified_revision_code
                 res = self.data_manager.bonds.validate_and_dispatch_items(**kwargs)
             else:
                 pfx = "BRG" if exit_doc_type == "BON_ROUGE" else "BS"

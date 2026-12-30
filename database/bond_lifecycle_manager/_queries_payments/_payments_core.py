@@ -8,6 +8,7 @@ from ...document_code_generator import (
     format_invoice_number,
 )
 from .._common import (
+    SecurityViolationException,
     logger,
 )
 
@@ -347,6 +348,7 @@ class BondPaymentsCoreMixin:
         cursor = conn.cursor(dictionary=True)
         try:
             self._ensure_bond_enum_schema(cursor, conn)
+            norm_method = self._normalize_bon_payment_method(payment_method, cursor)
             self._safe_start_transaction(conn)
 
             cursor.execute(
@@ -387,6 +389,13 @@ class BondPaymentsCoreMixin:
             inv = cursor.fetchone()
 
             if not inv:
+                if (
+                    bond_type == "BON_CREDIT"
+                    and str(order.get("Status") or "").upper() == "CONFIRMED_PENDING_PAYMENT"
+                ):
+                    raise SecurityViolationException(
+                        "Un Bon Crédit en attente doit être validé via l'autorisation Administrateur (authorize_bon_credit)."
+                    )
                 if pay_dec > total_ttc + Decimal("0.01"):
                     raise ValueError(
                         f"Le montant ({pay_dec} DA) dépasse le total du bon ({total_ttc} DA)."

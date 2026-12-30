@@ -192,6 +192,7 @@ class RevisionBarcodePromptDialog(QDialog):
         res = bonds_mgr.verify_bon_revision_code(self.order_id, code)
         if res.get("valid"):
             self.verified = True
+            self.verified_code = code
             self.accept()
             return
         status = str(res.get("status") or "INVALID").upper()

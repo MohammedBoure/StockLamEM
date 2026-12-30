@@ -56,12 +56,27 @@ class DispatchSerialsMixin:
                     (int(order_id),),
                 )
                 order_row = cursor.fetchone()
-                if order_row:
-                    st = order_row.get("Status")
-                    if st in ("CANCELLED", "REJECTED"):
-                        raise SecurityViolationException(
-                            f"Sortie physique non autorisée : La commande #{order_id} est annulée/rejetée ({st})."
-                        )
+                if not order_row:
+                    raise ValueError(f"Bon #{order_id} introuvable.")
+                st = str(order_row.get("Status") or "")
+                b_type_row = str(order_row.get("Bond_Type") or "").upper()
+                if b_type_row == "BON_VERSEMENT":
+                    raise SecurityViolationException(
+                        f"Sortie physique non autorisée : Un Bon Versement (#{order_id}) ne passe pas par la sortie magasin."
+                    )
+                if st in ("CANCELLED", "REJECTED"):
+                    raise SecurityViolationException(
+                        f"Sortie physique non autorisée : La commande #{order_id} est annulée/rejetée ({st})."
+                    )
+                if st not in (
+                    "PAID_PENDING_DISPATCH",
+                    "APPROVED_CREDIT_PENDING_DISPATCH",
+                    "APPROVED_LIVRAISON_PENDING_DISPATCH",
+                    "PARTIALLY_DISPATCHED",
+                ):
+                    raise SecurityViolationException(
+                        f"Sortie physique refusée : le bon #{order_id} n'est pas validé en Caisse (Statut: {st})."
+                    )
 
                 exit_num, exit_seq, exit_yy = next_sequential_code(
                     cursor,
@@ -113,6 +128,10 @@ class DispatchSerialsMixin:
                     line = cursor.fetchone()
                     if not line:
                         raise ValueError(f"Order line {line_id} not found.")
+                    if int(line.get("Quantity_Dispatched") or 0) >= int(line.get("Quantity_Ordered") or 0):
+                        raise StateCollisionException(
+                            f"Over-dispatch rejected for order line {line_id}."
+                        )
 
                     # Lock physical serial record with SELECT ... FOR UPDATE
                     cursor.execute(
@@ -180,9 +199,9 @@ class DispatchSerialsMixin:
                     cursor.execute(
                         """
                         UPDATE Inventory_Batches
-                        SET Quantity_Current = GREATEST(0, Quantity_Current - 1),
-                            Theoretical_Reserved_Qty = GREATEST(0, COALESCE(Theoretical_Reserved_Qty, 1) - 1)
-                        WHERE Batch_ID = %s
+                        SET Quantity_Current = GREATEST(0, CAST(Quantity_Current AS SIGNED) - 1),
+                            Theoretical_Reserved_Qty = GREATEST(0, CAST(COALESCE(Theoretical_Reserved_Qty, 1) AS SIGNED) - 1)
+                        WHERE Batch_ID = %s AND Quantity_Current > 0
                         """,
                         (batch_id,),
                     )

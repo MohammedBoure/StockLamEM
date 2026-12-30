@@ -1,6 +1,7 @@
 # api/auth.py
 """Authentication and authorization utilities for StockLam API."""
 
+import hmac
 import logging
 import os
 from typing import Any, Dict, List, Mapping, Optional
@@ -13,18 +14,20 @@ def is_request_authorized(headers: Mapping[str, str], token: str = FIXED_API_TOK
     """Vérifie si la requête HTTP contient un jeton API valide.
     
     Prend en charge l'en-tête 'X-API-Key' ainsi que 'Authorization: Bearer <token>'.
+    Fail closed si le jeton attendu est vide et utilise une comparaison à temps constant.
     """
-    if not token:
-        return True
+    expected = str(token or "").strip()
+    if not expected:
+        return False
 
     api_key = headers.get("X-API-Key")
-    if api_key and api_key.strip() == token:
+    if api_key and hmac.compare_digest(api_key.strip(), expected):
         return True
 
     auth_header = headers.get("Authorization", "")
     if auth_header.startswith("Bearer "):
         bearer_token = auth_header[7:].strip()
-        if bearer_token == token:
+        if bearer_token and hmac.compare_digest(bearer_token, expected):
             return True
 
     return False

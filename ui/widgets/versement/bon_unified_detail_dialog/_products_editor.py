@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from i18n import tr
+from i18n import is_rtl, tr
 from ui.formatting import format_money_ltr
 from ui.icons import get_duotone_icon
 from ..bon_money_choice_dialog import BonMoneyChoiceDialog
@@ -262,6 +262,11 @@ class _UnifiedBonProductsEditorMixin:
 
     def _update_edit_totals(self) -> None:
         if not hasattr(self, "lbl_edit_totals"):
+            return
+        if getattr(self, "_lines_load_failed", False) and not self._bon_lines:
+            self.lbl_edit_totals.setText(tr("desks.caisse.unified.lines_load_error"))
+            if hasattr(self, "btn_save_products"):
+                self.btn_save_products.setEnabled(False)
             return
         new_tot = sum(float(ln["quantity"]) * float(ln["unit_price_ttc"]) for ln in self._bon_lines)
         rem = max(0.0, new_tot - self._total_paid)

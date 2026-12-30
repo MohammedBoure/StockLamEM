@@ -34,6 +34,7 @@ class DispatchItemsMixin:
         transporter_id: Optional[int] = None,
         transporter_name: Optional[str] = None,
         transporter_phone: Optional[str] = None,
+        revision_code: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Dispatches physical items for a confirmed order at Sortie Magasin and issues either
@@ -57,6 +58,8 @@ class DispatchItemsMixin:
             cursor = conn.cursor(dictionary=True)
             try:
                 self._ensure_transporter_schema(cursor, conn)
+                if hasattr(self, "_ensure_fulfillment_source_schema"):
+                    self._ensure_fulfillment_source_schema(cursor, conn)
                 self._safe_start_transaction(conn)
 
                 admin_username = None
@@ -106,7 +109,8 @@ class DispatchItemsMixin:
 
                 cursor.execute(
                     """
-                    SELECT Order_ID, Order_Number, Status, Bond_Type, Client_ID
+                    SELECT Order_ID, Order_Number, Status, Bond_Type, Client_ID,
+                           Current_Revision_Code
                     FROM Sales_Orders_Theoretical
                     WHERE Order_ID = %s
                     FOR UPDATE
@@ -138,6 +142,13 @@ class DispatchItemsMixin:
                         f"(Statut: {st}). Il doit être Payé complet (PC), Paiement à la Livraison (PL), "
                         f"ou Crédit approuvé Admin (CR)."
                     )
+                cur_rev_code = str(order_row.get("Current_Revision_Code") or "").strip()
+                if cur_rev_code and not force_admin_exit:
+                    provided_rev = str(revision_code or "").strip()
+                    if not provided_rev or provided_rev != cur_rev_code:
+                        raise SecurityViolationException(
+                            "Code de révision à 6 chiffres invalide ou manquant : veuillez scanner la dernière version imprimée du bon."
+                        )
 
                 self._ensure_split_dispatch_lines_for_order(cursor, int(order_id))
 
@@ -238,9 +249,15 @@ class DispatchItemsMixin:
                     line = cursor.fetchone()
                     if not line:
                         raise ValueError(f"Ligne de commande #{line_id} introuvable.")
+                    qty_ord = int(line.get("Quantity_Ordered") or 0)
+                    qty_disp = int(line.get("Quantity_Dispatched") or 0)
+                    if qty_disp >= qty_ord:
+                        raise StateCollisionException(
+                            f"Sur-sortie refusée : la ligne #{line_id} est déjà entièrement sortie ({qty_disp}/{qty_ord})."
+                        )
 
                     line_src = str(line.get("Fulfillment_Source") or "TAHER").strip().upper()
-                    is_external_source = line_src != "TAHER" or code_raw.upper().startswith("EXTERNAL_")
+                    is_external_source = line_src != "TAHER"
                     if is_external_source:
                         # External pickup (محل جيجل كنيوة / مخزن بوشرقة): mark dispatched WITHOUT touching Taher stock/serials
                         cursor.execute(
@@ -251,7 +268,7 @@ class DispatchItemsMixin:
                             """,
                             (line_id,),
                         )
-                        if line_src == "JIJEL_CASINO" or "JIJEL" in code_raw.upper():
+                        if line_src == "JIJEL_CASINO":
                             jijel_pull_items.append({"product_id": int(line["Product_ID"])})
                         continue
 
@@ -320,9 +337,9 @@ class DispatchItemsMixin:
                         cursor.execute(
                             """
                             UPDATE Inventory_Batches
-                            SET Quantity_Current = GREATEST(0, Quantity_Current - 1),
-                                Theoretical_Reserved_Qty = GREATEST(0, COALESCE(Theoretical_Reserved_Qty, 1) - 1)
-                            WHERE Batch_ID = %s
+                            SET Quantity_Current = GREATEST(0, CAST(Quantity_Current AS SIGNED) - 1),
+                                Theoretical_Reserved_Qty = GREATEST(0, CAST(COALESCE(Theoretical_Reserved_Qty, 1) AS SIGNED) - 1)
+                            WHERE Batch_ID = %s AND Quantity_Current > 0
                             """,
                             (batch_id,),
                         )
@@ -342,13 +359,17 @@ class DispatchItemsMixin:
                         )
                         batch_row = cursor.fetchone()
                         batch_id = int(batch_row["Batch_ID"]) if batch_row else None
+                        if batch_id is None and not is_forced_item:
+                            raise ValueError(
+                                f"Stock physique insuffisant pour le produit #{prod_id} (aucun lot disponible)."
+                            )
                         if batch_id is not None:
                             cursor.execute(
                                 """
                                 UPDATE Inventory_Batches
-                                SET Quantity_Current = GREATEST(0, Quantity_Current - 1),
-                                    Theoretical_Reserved_Qty = GREATEST(0, COALESCE(Theoretical_Reserved_Qty, 1) - 1)
-                                WHERE Batch_ID = %s
+                                SET Quantity_Current = GREATEST(0, CAST(Quantity_Current AS SIGNED) - 1),
+                                    Theoretical_Reserved_Qty = GREATEST(0, CAST(COALESCE(Theoretical_Reserved_Qty, 1) AS SIGNED) - 1)
+                                WHERE Batch_ID = %s AND Quantity_Current > 0
                                 """,
                                 (batch_id,),
                             )

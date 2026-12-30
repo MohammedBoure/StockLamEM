@@ -18,6 +18,8 @@ class BondQueuesMixin:
                     self._ensure_delivery_details_schema(cursor)
                 if hasattr(self, "_ensure_bon_history_schema"):
                     self._ensure_bon_history_schema(cursor)
+                if hasattr(self, "_ensure_fulfillment_source_schema"):
+                    self._ensure_fulfillment_source_schema(cursor, conn)
                 cursor.execute(
                     """
                     SELECT
@@ -98,6 +100,8 @@ class BondQueuesMixin:
                     self._ensure_delivery_details_schema(cursor)
                 if hasattr(self, "_ensure_bon_history_schema"):
                     self._ensure_bon_history_schema(cursor)
+                if hasattr(self, "_ensure_fulfillment_source_schema"):
+                    self._ensure_fulfillment_source_schema(cursor, conn)
                 cursor.execute(
                     """
                     SELECT
@@ -145,6 +149,8 @@ class BondQueuesMixin:
                     return []
 
                 order_ids = [int(o["Order_ID"]) for o in orders]
+                if hasattr(self, "_ensure_fulfillment_source_schema"):
+                    self._ensure_fulfillment_source_schema(cursor, conn)
                 lines_by_order: Dict[int, List[Dict[str, Any]]] = {}
                 placeholders = ", ".join(["%s"] * len(order_ids))
                 cursor.execute(
@@ -203,6 +209,8 @@ class BondQueuesMixin:
         try:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
+                if hasattr(self, "_ensure_fulfillment_source_schema"):
+                    self._ensure_fulfillment_source_schema(cursor, conn)
                 cursor.execute(
                     """
                     SELECT

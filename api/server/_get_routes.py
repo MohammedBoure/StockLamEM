@@ -234,7 +234,7 @@ class GetRoutesMixin:
                     return
                 safe_name = _Path(str(manifest["zip_filename"])).name
                 zip_path = (storage_base / safe_name).resolve()
-                if not str(zip_path).startswith(str(storage_base)) or not zip_path.is_file():
+                if not zip_path.is_relative_to(storage_base) or not zip_path.is_file():
                     self._send_error(HTTPStatus.NOT_FOUND, "Fichier ZIP de mise à jour manquant sur le serveur.")
                     return
                 self._stream_file_with_range(str(zip_path), safe_name)
