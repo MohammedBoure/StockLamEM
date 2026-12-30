@@ -395,10 +395,12 @@ COMMUNE_DOOR_SCOPED: Dict[str, List[Tuple[float, float, List[str]]]] = {
         (30.0, 1.0, ["kissir", "كيسير", "واد كيسير"]),
         (38.0, 1.35, ["aftis", "أفتيس"]),
         (38.0, 1.55, ["timizer", "تيمزيرت", "el khnak", "الخنق", "el hbika", "الحبيقة", "taghnimet", "تغنيمت", "bouyacoub", "بويعقوب", "hamza beni kettit", "حمزة بني كطيط", "boughoula", "بوغولة", "laakiba", "العقيبة"]),
+        (32.0, 1.0, ["t'boula", "tboula", "طبولة", "zitouna", "زيتونة"]),
     ],
     "Ziama Mansouriah": [
         (48.0, 1.35, ["taza", "تاذة", "ghar el baz", "غار الباز", "boublatène", "boublatene", "بوبلاطن", "plage rouge", "الشاطئ الأحمر"]),
         (58.0, 1.55, ["aït achour", "ait achour", "آيت عاشور", "aït saadallah", "ait saadallah", "آيت سعد الله", "aït issad", "ait issad", "آيت عيساد", "aït khalfellah", "ait khalfellah", "آيت خلف الله", "bougherda", "بوغردة", "bir ghezala", "بئر غزالة", "taghzoult", "تاغزولت"]),
+        (52.0, 1.35, ["cheria", "الشريعة"]),
     ],
     "Erraguene": [
         (48.0, 1.8, ["aïn lebna", "ain lebna", "عين لبنة", "assoumar", "أسومار", "bouamara", "بوعمارة", "el kouf", "الكوف", "hadjer ennahl", "حجر النحل", "merdj el ghoul", "مرج الغول", "ouled bourenane", "أولاد بورنان", "serghina", "سرغينة", "tighladène", "tighladene", "تيغلادان", "zenata", "زناتة"]),
@@ -412,10 +414,12 @@ COMMUNE_DOOR_SCOPED: Dict[str, List[Tuple[float, float, List[str]]]] = {
     ],
     "Oudjana": [
         (22.0, 1.35, ["aïn soltane", "ain soltane", "عين سلطان", "aïn lahmam", "ain lahmam", "عين الحمام", "amzour", "أمزار", "assemar", "أسمار", "ben khettab", "بن خطاب", "bir ali", "بئر علي", "bouafroune", "بوعفرون", "el kandoula", "القندولة", "el maïda", "el maida", "المايدة"]),
+        (19.0, 1.2, ["dar el hadj", "دار الحاج", "dar el hocine", "دار الحسين", "el mersa", "المرسى"]),
     ],
     "Texenna": [
         (27.0, 1.55, ["el merdja", "المرجة", "el ouldja", "الولجة", "horma", "حرمة", "merdj youcef", "مرج يوسف", "sidi saadallah", "سيدي سعد الله", "tazrout", "تازروت", "el hout", "الحوت"]),
         (23.0, 1.45, ["ahebassa", "أحباسة", "aïn serrak", "ain serrak", "عين السراق", "amalou", "أمالو", "assaka", "أسكا", "belaïdène", "belaidene", "بلعيدان", "beni mehrez", "بني محرز", "boukhlef", "بوخلف", "el gzira", "الجزيرة", "el hammara", "الحمارة"]),
+        (20.0, 1.4, ["gheriana", "غريانة"]),
     ],
     "Kaous": [
         (29.0, 1.55, ["el kelaâ el mroudj", "el kelaa el mroudj", "القلعة المروج", "قلعة المروج"]),
@@ -423,21 +427,25 @@ COMMUNE_DOOR_SCOPED: Dict[str, List[Tuple[float, float, List[str]]]] = {
     "El Milia": [
         (50.0, 1.2, ["bellara", "بلارة", "tanafdour", "تانفدور"]),
         (53.0, 1.55, ["beni ferguène", "بني فرقان", "aïn el kebira", "ain el kebira", "عين الكبيرة", "el khemis", "الخميس", "el khenak", "الخنق"]),
+        (50.0, 1.55, ["ouled braham", "أولاد براهم", "ouled annane", "أولاد عنان", "ouled boufaha", "أولاد بوفاحة", "ouled bouzid", "أولاد بوزيد", "el sahridj", "الصهريج", "sidi yahia", "سيدي يحيى", "tarsat", "تارصات", "zarzour", "زرزور", "cité 20 août", "حي 20 أوت"]),
     ],
     "Ouled Rabah": [
         (54.0, 1.8, ["aghaouar", "أغوار", "boumessaoud", "بومسعود", "el aanab", "العناب", "el belada", "البلادة", "ghar ed diba", "غار الذيبة", "ghedir el kettane", "غدير الكتان", "laïssaoui", "العيساوي", "meriouma", "مريومة", "ras laâoued", "رأس العود", "tamakhert", "تاماخرت", "el merdja", "المرجة"]),
     ],
     "Boudriaa Ben Yadjis": [
         (36.0, 1.8, ["afoudjou", "أفوجو", "aghaldène", "aghaldene", "أغالدان", "agrour", "أغرور", "beni faren", "بني فارن", "bouchekaïf", "bouchkaif", "بوشكايف", "boudjouada", "بوجوادة", "boukrama", "بوكرامة", "ghedir m'sila", "غدير مسيلة", "nador", "الناظور", "ras el bour", "رأس البور", "setitra", "ستيترة", "tamra", "تمرة"]),
+        (27.0, 1.6, ["saïda", "saida", "سعيدة"]),
     ],
     "Kheïri Oued Adjoul": [
         (27.0, 1.55, ["beni merouane", "بني مروان", "boulahdjar", "بولحجار", "el ghalta", "الغلطة", "el merbaa", "المربعة", "er rahala", "الرحالة", "er remila", "الرميلة", "ouled idris", "أولاد إدريس", "ouled izel", "أولاد إيزل", "ouled kaïd", "أولاد قايد", "ouled mebarek", "أولاد مبارك", "ouled m'hamed", "أولاد امحمد", "ouled yacoub", "أولاد يعقوب"]),
+        (24.0, 1.55, ["el had", "الأحد", "el kharouba", "الخروبة", "ouled el hadj", "أولاد الحاج"]),
     ],
     "Djemaa Beni Habibi": [
         (31.0, 1.55, ["aïlel", "عيلل", "boulaaneb", "بولعنب", "boualoui", "بوعلوي", "el aouiana", "العوينة", "el bacira", "البصيرة", "el houch", "الحوش", "hamdoun", "حمدون", "ihedadane", "إحدادان", "rouinet", "الروينات", "tamezrar", "تامزرار"]),
     ],
     "Ouled Yahia Khedrouche": [
         (43.0, 1.8, ["achbou", "أشبو", "aghebou", "أغبو", "aïn ahbil", "عين أحبيل", "beni hammou", "بني حمو", "beni souik", "بني سويك", "boumaâd", "بومعاد", "boumendjel", "بومنجل", "boussafsaf", "بوصفصاف", "messaïka", "مسايكة", "ouled askri", "أولاد عسكري", "ouled soltane", "أولاد سلطان", "ouled zidane", "أولاد زيدان", "talleft", "تالفت", "tamadna", "تامدنة"]),
+        (44.5, 1.8, ["bouakba", "بوعقبة", "chouf letnine", "شوف الاثنين"]),
     ],
 }
 
@@ -446,6 +454,7 @@ COMMUNE_DOOR_SCOPED: Dict[str, List[Tuple[float, float, List[str]]]] = {
 COMMUNE_TIER_OVERRIDES: Dict[str, List[Tuple[int, List[str]]]] = {
     "Chahna": [
         (1200, ["khoula", "خولة"]),
+        (1500, ["aïalène", "عيالان", "asarès", "أساراس", "dar braham", "دار براهم"]),
     ],
     "Emir Abdelkader": [
         (800, ["tassoust", "تاسوست"]),
@@ -540,17 +549,28 @@ def compute_door_to_door_tariff(address: str) -> Optional[int]:
                 return int(round(raw / 100.0) * 100)
         return None
     # Free-text address without commune name:
-    # Search the exact same COMMUNE_TIER_OVERRIDES & COMMUNE_DOOR_SCOPED tables
-    # so typing a neighborhood alone matches its full "Commune - Neighborhood" price.
+    # Pick the LONGEST matching keyword across COMMUNE_TIER_OVERRIDES & COMMUNE_DOOR_SCOPED
+    # so specific names (e.g. "ghedir el kettane", "ouled aliouane", "ouled askri")
+    # always beat shorter substrings ("ghedir", "ouled ali", "ouled askeur").
+    best_len = 0
+    best_price: Optional[int] = None
     for _c_name, tiers in COMMUNE_TIER_OVERRIDES.items():
         for tariff_da, kws in tiers:
-            if any(kw.lower() in low for kw in kws):
-                return int(tariff_da)
+            for kw in kws:
+                kl = kw.lower()
+                if kl in low and len(kl) > best_len:
+                    best_len = len(kl)
+                    best_price = int(tariff_da)
     for _c_name, rules in COMMUNE_DOOR_SCOPED.items():
         for km, mult, kws in rules:
-            if any(kw.lower() in low for kw in kws):
-                raw = max(MIN_DOOR_TARIFF_DA, BASE_LAUNCH_FEE_DA + km * BASE_DA_PER_KM * mult)
-                return int(round(raw / 100.0) * 100)
+            for kw in kws:
+                kl = kw.lower()
+                if kl in low and len(kl) > best_len:
+                    best_len = len(kl)
+                    raw = max(MIN_DOOR_TARIFF_DA, BASE_LAUNCH_FEE_DA + km * BASE_DA_PER_KM * mult)
+                    best_price = int(round(raw / 100.0) * 100)
+    if best_price is not None:
+        return best_price
     for km, mult, kws in NEIGHBORHOOD_DOOR_RULES:
         if any(kw.lower() in low for kw in kws):
             raw = max(MIN_DOOR_TARIFF_DA, BASE_LAUNCH_FEE_DA + km * BASE_DA_PER_KM * mult)
