@@ -150,9 +150,11 @@ class _DispatchDeskUiMixin:
         top_row.addStretch(1)
 
         self.lbl_status = QLabel()
+        self.lbl_status.setMinimumHeight(30)
+        self.lbl_status.setAlignment(Qt.AlignCenter)
         self.lbl_status.setStyleSheet(
-            f"font-size: 11px; font-weight: 700; color: {BRAND_TEAL}; background-color: {BRAND_TEAL_TINT}; "
-            f"border: none; border-radius: 6px; padding: 4px 9px;"
+            f"font-size: 12px; font-weight: 700; color: {BRAND_TEAL}; background-color: {BRAND_TEAL_TINT}; "
+            f"border: none; border-radius: 6px; padding: 5px 12px;"
         )
         top_row.addWidget(self.lbl_status)
 

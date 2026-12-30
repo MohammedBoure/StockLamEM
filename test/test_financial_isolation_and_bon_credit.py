@@ -305,8 +305,16 @@ class FinancialMockCursor:
             self.rowcount = 1
             return
 
+        if "SELECT INVOICE_ID, INVOICE_NO FROM SALES_INVOICES" in q_upper:
+            oid_p = int(p[0]) if p else -1
+            hits = [inv.copy() for inv in self.db.invoices.values() if int(inv.get("Order_ID") or -1) == oid_p]
+            self._rows = hits
+            return
+
         if q_upper.startswith("UPDATE SALES_ORDERS_THEORETICAL SET STATUS ="):
-            if len(p) == 1:
+            if len(p) == 2 and str(p[0]).isupper():
+                self.db.orders[int(p[1])]["Status"] = str(p[0])
+            elif len(p) == 1:
                 oid = int(p[0])
                 if "PAID_PENDING_DISPATCH" in q_upper:
                     self.db.orders[oid]["Status"] = "PAID_PENDING_DISPATCH"

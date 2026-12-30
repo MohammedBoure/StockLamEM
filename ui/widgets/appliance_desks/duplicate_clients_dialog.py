@@ -164,6 +164,8 @@ class DuplicateClientsDialog(QDialog):
 
     def _merge_pair(self, keep: Dict[str, Any], dup: Dict[str, Any]) -> None:
         kid, did = int(keep["Client_ID"]), int(dup["Client_ID"])
+        if kid == did:
+            return
         ans = QMessageBox.question(
             self,
             tr("desks.duplicate_clients.confirm_merge_title"),

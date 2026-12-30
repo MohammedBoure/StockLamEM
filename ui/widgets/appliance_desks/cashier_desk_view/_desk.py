@@ -236,12 +236,14 @@ class CashierDeskWidget(
             saved = QSettings("StockLamPlus", "CashierDesk").value("splitter_sizes")
             if isinstance(saved, list) and len(saved) == 2:
                 sizes = [int(s) for s in saved]
-                if sizes[0] >= 300 and sizes[1] >= 340:
+                tot = sizes[0] + sizes[1]
+                # Ignore stale oversized/cramped splits saved from larger monitors
+                if tot >= 880 and sizes[0] >= 440 and sizes[1] >= 420 and tot <= 1120:
                     self.splitter.setSizes(sizes)
                     return
         except Exception:
             pass
-        self.splitter.setSizes([480, 480])
+        self.splitter.setSizes([520, 480])
 
     def _save_caisse_splitter(self) -> None:
         try:

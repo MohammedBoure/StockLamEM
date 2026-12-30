@@ -105,7 +105,7 @@ class WarehouseEntryDialog(QDialog):
         self.setObjectName("WarehouseEntryDialog")
         self.setMinimumSize(880, 500)
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
-        from ui.dialog_utils import fit_dialog_to_screen
+        from ui.theme_tokens import fit_dialog_to_screen
         self.resize(1220, 640)
         fit_dialog_to_screen(self, center=True)
         self.setStyleSheet(

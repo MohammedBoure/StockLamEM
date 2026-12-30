@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from i18n import is_rtl
 from ui.icons import get_duotone_icon
 from ui.widgets.payment_account_selector import SubAccountPickerRow
 from .._theme import (
@@ -26,7 +25,7 @@ class _DeskRightUiMixin:
     def _build_settlement_panel(self) -> QFrame:
         right_panel = QFrame()
         right_panel.setObjectName("CaisseSettlementPanel")
-        right_panel.setMinimumWidth(340)
+        right_panel.setMinimumWidth(380)
         right_panel.setStyleSheet(f"""
             QFrame#CaisseSettlementPanel {{
                 background-color: {CARD_BG};
@@ -388,30 +387,30 @@ class _DeskRightUiMixin:
                 font-weight: 800;
             }}
         """)
-        pm_layout = QHBoxLayout(self.payment_method_strip)
+        pm_layout = QGridLayout(self.payment_method_strip)
         pm_layout.setContentsMargins(4, 4, 4, 4)
         pm_layout.setSpacing(4)
 
         self.payment_method_group = QButtonGroup(self)
         self.payment_method_group.setExclusive(True)
-        for code, icon_name in [
+        for idx_pm, (code, icon_name) in enumerate([
             ("Cash", "pay_cash"),
             ("BaridiMob", "pay_baridimob"),
             ("TPE", "pay_tpe"),
             ("CCP", "pay_ccp"),
-        ]:
+        ]):
             pm_btn = QPushButton()
             pm_btn.setObjectName(f"BtnPayMethod_{code}")
             pm_btn.setCheckable(True)
-            pm_btn.setIcon(get_duotone_icon(icon_name, 17))
-            pm_btn.setIconSize(QSize(17, 17))
+            pm_btn.setIcon(get_duotone_icon(icon_name, 15))
+            pm_btn.setIconSize(QSize(15, 15))
             pm_btn.setMinimumWidth(0)
-            pm_btn.setFixedHeight(44)
+            pm_btn.setFixedHeight(32)
             pm_btn.setCursor(Qt.PointingHandCursor)
             pm_btn.setProperty("payment_code", code)
             self.payment_method_group.addButton(pm_btn)
             self.payment_method_buttons[code] = pm_btn
-            pm_layout.addWidget(pm_btn, 1)
+            pm_layout.addWidget(pm_btn, idx_pm // 2, idx_pm % 2)
 
         self.payment_method_buttons["Cash"].setChecked(True)
         self._selected_payment_method = "Cash"
@@ -669,8 +668,8 @@ class _DeskRightUiMixin:
                 color: {TEXT_BODY};
                 border: 1.5px solid {BORDER_CONTROL};
                 border-radius: 6px;
-                padding: 4px 8px;
-                font-size: 12.5px;
+                padding: 2px 6px;
+                font-size: 11px;
                 font-weight: 800;
             }}
             QFrame#CaisseBonModeStrip QPushButton:hover:!checked {{
@@ -692,21 +691,22 @@ class _DeskRightUiMixin:
         self.lbl_bon_mode = QLabel()
         self.lbl_bon_mode.setVisible(False)
 
-        bm_row = QHBoxLayout()
+        bm_row = QGridLayout()
         bm_row.setContentsMargins(0, 0, 0, 0)
-        bm_row.setSpacing(8)
+        bm_row.setSpacing(4)
         self.bon_mode_group = QButtonGroup(self)
         self.bon_mode_group.setExclusive(True)
-        for b_code in ("BON_C", "BON_LIVRAISON", "BON_VERSEMENT", "BON_CREDIT"):
+        for idx_bm, b_code in enumerate(("BON_C", "BON_LIVRAISON", "BON_VERSEMENT", "BON_CREDIT")):
             m_btn = QPushButton()
             m_btn.setObjectName(f"BtnBonMode_{b_code}")
             m_btn.setCheckable(True)
-            m_btn.setFixedHeight(34)
+            m_btn.setMinimumWidth(0)
+            m_btn.setFixedHeight(28)
             m_btn.setCursor(Qt.PointingHandCursor)
             m_btn.setProperty("bon_mode_code", b_code)
             self.bon_mode_group.addButton(m_btn)
             self.bon_mode_buttons[b_code] = m_btn
-            bm_row.addWidget(m_btn, 1)
+            bm_row.addWidget(m_btn, idx_bm // 2, idx_bm % 2)
         self.bon_mode_group.buttonClicked.connect(self._on_bon_mode_clicked)
         bm_outer.addLayout(bm_row)
         f_layout.addWidget(self.bon_mode_strip)
@@ -779,16 +779,16 @@ class _DeskRightUiMixin:
         self.chk_bring_up = QCheckBox()
         self.chk_bring_up.setObjectName("ChkCaisseBringUp")
         self.chk_bring_up.setCursor(Qt.PointingHandCursor)
-        self.chk_bring_up.setFixedHeight(38)
+        self.chk_bring_up.setFixedHeight(30)
         self.chk_bring_up.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.chk_bring_up.setStyleSheet(
             """
             QCheckBox#ChkCaisseBringUp {
                 background-color: #F5F3FF;
-                border: 2px solid #C4B5FD;
-                border-radius: 8px;
-                padding: 4px 10px;
-                font-size: 13px;
+                border: 1.5px solid #C4B5FD;
+                border-radius: 7px;
+                padding: 2px 8px;
+                font-size: 11.5px;
                 font-weight: 800;
                 color: #5B21B6;
             }

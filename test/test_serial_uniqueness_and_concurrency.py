@@ -284,7 +284,7 @@ class StatefulMockCursor:
             return
 
         # 14. Dispatch: Decrement Batch Quantity_Current & Theoretical_Reserved_Qty
-        if "SET QUANTITY_CURRENT = GREATEST(0, QUANTITY_CURRENT - 1)" in q_upper:
+        if "SET QUANTITY_CURRENT = GREATEST(0," in q_upper and "- 1)" in q_upper:
             bid = int(p[0])
             b = self.db.batches[bid]
             b["Quantity_Current"] = max(0, b["Quantity_Current"] - 1)
@@ -572,6 +572,10 @@ def test_theoretical_sale_vs_physical_serial_assignment_and_concurrency():
 
     line_a_id = [l["Line_ID"] for l in db.order_lines.values() if l["Order_ID"] == ord_a["order_id"]][0]
     line_b_id = [l["Line_ID"] for l in db.order_lines.values() if l["Order_ID"] == ord_b["order_id"]][0]
+
+    # Simulate Caisse validation before Dispatch Desk physical serial assignment
+    db.orders[ord_a["order_id"]]["Status"] = "PAID_PENDING_DISPATCH"
+    db.orders[ord_b["order_id"]]["Status"] = "PAID_PENDING_DISPATCH"
 
     # Simulate two Dispatch Desk threads scanning the SAME physical serial "SN-LG-777"
     barrier = threading.Barrier(2)

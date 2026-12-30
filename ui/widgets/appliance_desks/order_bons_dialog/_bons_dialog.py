@@ -66,7 +66,7 @@ class OrderDeskBonsDialog(QDialog):
         )
         self.resize(1180, 640)
         self.setMinimumSize(820, 480)
-        from ui.dialog_utils import fit_dialog_to_screen
+        from ui.theme_tokens import fit_dialog_to_screen
         self._init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)

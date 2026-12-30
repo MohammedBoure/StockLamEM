@@ -315,16 +315,15 @@ class _HubUiMixin:
 
         c_lay.addLayout(hdr_row)
 
-        # 2b. Pane-Scoped Search + Date Filter + Status Pills Toolbar
-        tb_row = QHBoxLayout()
-        tb_row.setSpacing(8)
+        # 2b. Pane-Scoped Search + Date Filter + Status Pills Toolbar (2 compact lines so search never collapses)
+        search_row = QHBoxLayout()
+        search_row.setSpacing(8)
 
         self.txt_search = QLineEdit()
         self.txt_search.setObjectName("RecentBonsSearchInput")
         self.txt_search.setClearButtonEnabled(True)
-        self.txt_search.setFixedHeight(36)
-        self.txt_search.setMinimumWidth(220)
-        self.txt_search.setMaximumWidth(340)
+        self.txt_search.setFixedHeight(34)
+        self.txt_search.setMinimumWidth(260)
         self.txt_search.setStyleSheet("""
             QLineEdit#RecentBonsSearchInput {
                 background-color: #F8FAFC;
@@ -345,7 +344,7 @@ class _HubUiMixin:
         self._search_timer.timeout.connect(self._apply_filters)
         self.txt_search.textChanged.connect(self._search_timer.start)
         self.txt_search.returnPressed.connect(self._apply_filters)
-        tb_row.addWidget(self.txt_search, 1)
+        search_row.addWidget(self.txt_search, 1)
 
         # Date Filter (فلتر التاريخ)
         self.chk_date_filter = QCheckBox()
@@ -353,17 +352,17 @@ class _HubUiMixin:
         self.chk_date_filter.setCursor(Qt.PointingHandCursor)
         self.chk_date_filter.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
         self.chk_date_filter.toggled.connect(self._on_date_filter_toggled)
-        tb_row.addWidget(self.chk_date_filter)
+        search_row.addWidget(self.chk_date_filter)
 
         date_qss = """
             QDateEdit {
                 background-color: #F8FAFC;
                 border: 1px solid #CBD5E1;
                 border-radius: 6px;
-                padding: 0 8px;
-                font-size: 12px;
+                padding: 0 6px;
+                font-size: 11.5px;
                 color: #0F172A;
-                min-width: 112px;
+                min-width: 102px;
             }
             QDateEdit:focus {
                 background-color: #FFFFFF;
@@ -372,33 +371,37 @@ class _HubUiMixin:
         """
         self.lbl_date_from = QLabel()
         self.lbl_date_from.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #64748B; border: none;")
-        tb_row.addWidget(self.lbl_date_from)
+        search_row.addWidget(self.lbl_date_from)
 
         self.date_from = QDateEdit()
         self.date_from.setObjectName("RecentBonsDateFrom")
         self.date_from.setCalendarPopup(True)
         self.date_from.setDisplayFormat("yyyy-MM-dd")
         self.date_from.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-        self.date_from.setFixedHeight(34)
+        self.date_from.setFixedHeight(32)
         self.date_from.setStyleSheet(date_qss)
         self.date_from.setDate(QDate.currentDate())
         self.date_from.dateChanged.connect(self._on_date_range_changed)
-        tb_row.addWidget(self.date_from)
+        search_row.addWidget(self.date_from)
 
         self.lbl_date_to = QLabel()
         self.lbl_date_to.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #64748B; border: none;")
-        tb_row.addWidget(self.lbl_date_to)
+        search_row.addWidget(self.lbl_date_to)
 
         self.date_to = QDateEdit()
         self.date_to.setObjectName("RecentBonsDateTo")
         self.date_to.setCalendarPopup(True)
         self.date_to.setDisplayFormat("yyyy-MM-dd")
         self.date_to.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-        self.date_to.setFixedHeight(34)
+        self.date_to.setFixedHeight(32)
         self.date_to.setStyleSheet(date_qss)
         self.date_to.setDate(QDate.currentDate())
         self.date_to.dateChanged.connect(self._on_date_range_changed)
-        tb_row.addWidget(self.date_to)
+        search_row.addWidget(self.date_to)
+        c_lay.addLayout(search_row)
+
+        tb_row = QHBoxLayout()
+        tb_row.setSpacing(6)
 
         self._status_group = QButtonGroup(self)
         self._status_group.setExclusive(True)
@@ -596,27 +599,27 @@ class _HubUiMixin:
                 background-color: #F8FAFC;
                 color: #475569;
                 font-weight: 800;
-                font-size: 12px;
+                font-size: 11.5px;
                 border: none;
                 border-bottom: 2px solid #0E7471;
                 border-right: 1px solid #F1F5F9;
-                padding: 4px 8px;
+                padding: 4px 5px;
             }
         """)
         hh = self.table.horizontalHeader()
-        hh.setMinimumSectionSize(56)
+        hh.setMinimumSectionSize(44)
         hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(4, QHeaderView.Interactive)
-        self.table.setColumnWidth(4, 180)
+        self.table.setColumnWidth(4, 130)
         hh.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(7, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(8, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(9, QHeaderView.Fixed)
-        self.table.setColumnWidth(9, 148)
+        self.table.setColumnWidth(9, 120)
 
         self.table.itemSelectionChanged.connect(self._sync_toolbar_selection_state)
         self.table.cellDoubleClicked.connect(lambda _r, _c: self._open_unified_card_selected())

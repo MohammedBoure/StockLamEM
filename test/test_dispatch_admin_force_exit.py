@@ -214,7 +214,7 @@ def test_backend_validate_and_dispatch_force_enforces_admin_and_decrements_fifo(
                 self._one = {
                     "Order_ID": 55,
                     "Order_Number": "1-BC-0055",
-                    "Status": "READY_FOR_DISPATCH",
+                    "Status": "PAID_PENDING_DISPATCH",
                     "Bond_Type": "BON_C",
                     "Client_ID": 7,
                 }

@@ -199,9 +199,7 @@ class BondLifecycleBaseMixin:
                 self.__class__._fulfillment_source_schema_ok = True
                 return
             if hasattr(self.db, "get_raw_connection") or hasattr(self.db, "get_db_connection"):
-                # Guard against MagicMock cursors
-                from unittest.mock import Base as _MockBase
-                if isinstance(cursor, _MockBase):
+                if type(cursor).__module__.startswith("unittest.mock"):
                     return
                 cursor.execute(
                     "ALTER TABLE Sales_Order_Lines_Theoretical "

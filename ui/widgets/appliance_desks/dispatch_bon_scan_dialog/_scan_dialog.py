@@ -57,7 +57,7 @@ class DispatchBonScanDialog(
         )
         self.resize(1180, 640)
         self.setMinimumSize(620, 420)
-        from ui.dialog_utils import fit_dialog_to_screen
+        from ui.theme_tokens import fit_dialog_to_screen
         fit_dialog_to_screen(self, center=True)
 
         self._init_ui()

@@ -196,7 +196,7 @@ class _DeskQueueMixin:
             self.queue_table.setItem(row, 2, t_item)
             self.queue_table.setCellWidget(row, 2, t_wrap)
 
-            it_ttc = QTableWidgetItem(f"{format_money(float(ord_item.get('Total_Amount_TTC') or 0.0))} DA")
+            it_ttc = QTableWidgetItem(f"\u2066{format_money(float(ord_item.get('Total_Amount_TTC') or 0.0))} DA\u2069")
             it_ttc.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_ttc.setFont(QFont("Segoe UI", 11, QFont.Bold))
             it_ttc.setForeground(QColor("#0F172A"))

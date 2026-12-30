@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from i18n import is_rtl, tr
+from i18n import tr
 from ui.icons import get_colored_tile_icon, get_duotone_icon
 from ui.widgets.flow_layout import FlowLayout
 from .._theme import (
@@ -420,7 +420,10 @@ class _DeskLeftUiMixin:
 
         self.btn_filter_all.setChecked(True)
         self._caisse_filter_group.buttonClicked.connect(self._on_type_chip_clicked)
-        l_layout.addLayout(chips_row)
+        chips_wrap = QFrame()
+        chips_wrap.setStyleSheet("QFrame { background: transparent; border: none; }")
+        chips_wrap.setLayout(chips_row)
+        l_layout.addWidget(chips_wrap)
 
         scan_frame = QFrame()
         scan_frame.setObjectName("CaisseScanFrame")

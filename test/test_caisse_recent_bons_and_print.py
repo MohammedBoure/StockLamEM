@@ -36,6 +36,9 @@ class _FakeCursor:
     def fetchall(self):
         return list(self._last)
 
+    def fetchone(self):
+        return self._last[0] if self._last else None
+
 
 class _FakeDB:
     def __init__(self, responses):

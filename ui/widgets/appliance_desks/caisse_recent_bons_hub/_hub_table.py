@@ -419,15 +419,15 @@ class _HubTableMixin:
             btn_act.setObjectName("BtnRecentBonRowActions")
             btn_act.setCursor(Qt.PointingHandCursor)
             btn_act.setFixedHeight(30)
-            btn_act.setMinimumWidth(104)
+            btn_act.setMinimumWidth(92)
             btn_act.setStyleSheet("""
                 QPushButton#BtnRecentBonRowActions {
                     background-color: #F0FDFA;
                     color: #0F766E;
                     border: 1.5px solid #0E7471;
                     border-radius: 6px;
-                    padding: 0 10px;
-                    font-size: 11.5px;
+                    padding: 0 8px;
+                    font-size: 11px;
                     font-weight: 700;
                 }
                 QPushButton#BtnRecentBonRowActions:hover {
