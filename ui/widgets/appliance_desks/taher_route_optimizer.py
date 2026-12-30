@@ -307,8 +307,9 @@ NEIGHBORHOOD_DOOR_RULES: List[Tuple[float, float, List[str]]] = [
     # --- El Kennar Nouchfi (القنار نشفي) ---
     (20.0, 1.35, ["amridj", "أمريج", "beni hamza", "بني حمزة", "bouazzoun", "بوعزون", "debbouche", "دبوش", "el chorta", "الشرطة", "el m'zaïr", "el mzair", "المزاير", "ghedir", "غدير", "ras arssa", "رأس عرصة"]),
     (17.0, 1.2, ["faza", "فازة", "nouchfi", "نشفي", "نوشفي"]),
-    # --- Chahna outer villages (مداشر الشحنة البعيدة) ---
-    (26.0, 1.55, ["aïn deffel", "ain deffel", "عين الدفل", "aïn tiri", "ain tiri", "عين تيري", "el moudja", "الموجة", "khoula", "خولة", "lahfira", "الحفيرة", "tafrent", "تافرنت", "tamyest", "تامياست"]),
+    # --- Chahna (الشحنة) ---
+    (16.0, 1.55, ["khoula", "خولة"]),
+    (26.0, 1.55, ["aïn deffel", "ain deffel", "عين الدفل", "aïn tiri", "ain tiri", "عين تيري", "el moudja", "الموجة", "lahfira", "الحفيرة", "tafrent", "تافرنت", "tamyest", "تامياست"]),
     # --- Oudjana outer villages (قرى وجانة) ---
     (22.0, 1.35, ["aïn soltane", "ain soltane", "عين سلطان", "aïn lahmam", "ain lahmam", "عين الحمام", "amzour", "أمزار", "assemar", "أسمار", "ben khettab", "بن خطاب", "bir ali", "بئر علي", "bouafroune", "بوعفرون", "el kandoula", "القندولة", "el maïda", "el maida", "المايدة"]),
     # --- Texenna outer (تاكسنة) ---
