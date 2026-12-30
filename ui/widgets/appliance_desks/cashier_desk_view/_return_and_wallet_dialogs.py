@@ -811,6 +811,36 @@ class BonRetourDialog(QDialog):
                     returned_serials=return_items,
                     verify_dispatched_on_invoice=True,
                 )
+                # Auto-generate clean printable A4 Bon de Retour PDF (BR-RET-...)
+                try:
+                    from ui.widgets.appliance_desks.bon_pdf_export.return_bon_pdf import export_return_bon_pdf
+                    name_by_pid = {
+                        int(ln.get("product_id") or ln.get("Product_ID") or 0): str(ln.get("name") or ln.get("Product_Name") or "")
+                        for ln in self._bon_lines
+                    }
+                    pdf_items = []
+                    for it in return_items:
+                        it_copy = dict(it)
+                        if not it_copy.get("name"):
+                            it_copy["name"] = name_by_pid.get(int(it_copy.get("product_id") or 0), "")
+                        pdf_items.append(it_copy)
+                    br_num = str((self.result_data or {}).get("return_bond_number") or "BR-RET")
+                    export_return_bon_pdf(
+                        return_bond_number=br_num,
+                        order_number=str(self._order_data.get("Order_Number") or f"#{self._order_data.get('Order_ID') or ''}"),
+                        client_name=resolved_client_name,
+                        client_phone=str(self._order_data.get("Client_Phone") or self._order_data.get("Delivery_Phone") or ""),
+                        invoice_label=f"#{self.spn_inv.value()}",
+                        return_mode="TOTAL" if is_full else "PARTIEL",
+                        reason=final_reason,
+                        items=pdf_items,
+                        original_total=float(self._order_data.get("Total_Amount_TTC") or 0.0),
+                        return_total=float(self.spn_val.value() or 0.0),
+                        approved_by=f"Admin #{uid}",
+                        open_after=True,
+                    )
+                except Exception as pdf_err:
+                    logger.warning("Bon de Retour PDF generation skipped: %s", pdf_err)
             else:
                 self.result_data = {
                     "success": True,
