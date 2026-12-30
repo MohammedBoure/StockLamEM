@@ -421,6 +421,7 @@ class _DispatchTableMixin:
             elif "[BACS_BOUTEILLE]" in d_notes:
                 pill_lines.append("🛢️ غاز القارورة")
             _ret_amt = float(returns_by_oid.get(int(order.get("Order_ID") or 0), 0.0))
+            _ret_state = ""
             if _ret_amt > 0.01:
                 _ord_tot_v = float(order.get("Total_Amount_TTC") or 0.0)
                 _lines_tot_v = sum(
@@ -431,7 +432,18 @@ class _DispatchTableMixin:
                     (_lines_tot_v > 0.0 and _ret_amt >= _lines_tot_v - 0.01)
                     or (_ord_tot_v > 0.0 and _ret_amt >= _ord_tot_v - 0.01)
                 )
-                pill_lines.append("↩️ Retourné total" if _is_ret_total else "↩️ Retourné partiel")
+                _ret_state = "TOTAL" if _is_ret_total else "PARTIAL"
+                if _is_ret_total:
+                    deliv_bg, deliv_border, deliv_color = "#FEE2E2", "#DC2626", "#991B1B"
+                    pill_lines.append("↩️ Retourné complet")
+                else:
+                    deliv_bg, deliv_border, deliv_color = "#FEF3C7", "#D97706", "#92400E"
+                    pill_lines.append("↩️ Retourné partiel")
+                pill_frame.setStyleSheet(
+                    f"QFrame#DispatchDelivPill {{ background:{deliv_bg}; "
+                    f"border:2px solid {deliv_border}; border-radius:10px; }}"
+                    "QFrame#DispatchDelivPill QLabel { border:none; background:transparent; padding:0px; margin:0px; }"
+                )
             if not pill_lines:
                 pill_lines = [""]
             for li, ln_txt in enumerate(pill_lines):
@@ -455,13 +467,13 @@ class _DispatchTableMixin:
                     sub_lbl.setStyleSheet(
                         "color:#0F766E; font-size:11px; font-weight:800;"
                     )
-                elif "Retourné total" in ln_txt:
+                elif "Retourné complet" in ln_txt or "Retourné total" in ln_txt:
                     sub_lbl.setStyleSheet(
-                        "color:#991B1B; font-size:11px; font-weight:900;"
+                        "color:#991B1B; font-size:11.5px; font-weight:900;"
                     )
                 elif "Retourné partiel" in ln_txt:
                     sub_lbl.setStyleSheet(
-                        "color:#B45309; font-size:11px; font-weight:900;"
+                        "color:#92400E; font-size:11.5px; font-weight:900;"
                     )
                 else:
                     sub_lbl.setStyleSheet(
@@ -471,7 +483,7 @@ class _DispatchTableMixin:
 
             deliv_lay.addWidget(pill_frame)
             self.table.setCellWidget(row_idx, 6, deliv_wrap)
-            row_h = max(68, 22 * len(pill_lines) + 28)
+            row_h = max(70, 24 * len(pill_lines) + 30)
             self.table.setRowHeight(row_idx, row_h)
 
             transporter_name = str(order.get("Transporter_Name") or "").strip()
