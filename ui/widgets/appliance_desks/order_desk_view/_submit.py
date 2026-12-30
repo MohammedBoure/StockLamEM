@@ -185,7 +185,7 @@ class _OrderSubmitMixin:
                     suspicious_items.append((it.get("name", ""), p_sell, p_ref))
 
         if suspicious_items:
-            from .cashier_desk_view import AdminAuthModal
+            from ..cashier_desk_view import AdminAuthModal
             details = "\n".join(
                 tr(
                     "desks.order.low_price_item_line",
@@ -272,7 +272,7 @@ class _OrderSubmitMixin:
         is_internal_transfer = bool(internal_partner_label)
 
         if is_internal_transfer:
-            from .cashier_desk_view import AdminAuthModal
+            from ..cashier_desk_view import AdminAuthModal
             req_total_val = float(sum(Decimal(str(i["unit_price_ttc"])) * int(i["quantity"]) for i in cart))
             internal_modal = AdminAuthModal(
                 data_manager=self.data_manager,
