@@ -392,6 +392,8 @@ class _DispatchTableMixin:
             pill_lines = [ln.strip() for ln in str(deliv_pill_text or "").splitlines() if ln.strip()]
             if "[BACS_GAZ_NATUREL]" in d_notes:
                 pill_lines.append("🔥 غاز طبيعي")
+            elif "[BACS_BOUTEILLE]" in d_notes:
+                pill_lines.append("🛢️ غاز القارورة")
             if not pill_lines:
                 pill_lines = [""]
             for li, ln_txt in enumerate(pill_lines):

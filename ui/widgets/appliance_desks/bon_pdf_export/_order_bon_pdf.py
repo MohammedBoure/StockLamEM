@@ -423,6 +423,17 @@ def export_order_bon_to_pdf(
 
         for idx, ln in enumerate(lines, start=1):
             p_name = str(ln.get("Product_Name") or ln.get("name") or "")
+            _p_low = p_name.lower()
+            _ord_dnotes = str(order_data.get("Delivery_Notes") or "")
+            if (
+                any(k in _p_low for k in ("cuisin", "feux", "plaque", "طباخة", "كويزينيير", "كوشة"))
+                and "غاز طبيعي" not in p_name
+                and "غاز القارورة" not in p_name
+            ):
+                if "[BACS_GAZ_NATUREL]" in _ord_dnotes:
+                    p_name = f"{p_name} (غاز طبيعي)"
+                elif "[BACS_BOUTEILLE]" in _ord_dnotes:
+                    p_name = f"{p_name} (غاز القارورة)"
             f_src = str(ln.get("Fulfillment_Source") or ln.get("fulfillment_source") or "TAHER").strip().upper()
             if f_src == "JIJEL_CASINO":
                 p_name = f"{p_name}  [من محل جيجل كنيوة — مدخل الكازينو]"
