@@ -440,9 +440,43 @@ class BonDeliveryEditDialog(QDialog):
             else None
         )
 
-        # Preserve any internal system tags ([DÉLIVRÉ], [RETOUR_MAGASIN], [QR_VER:...], [MONTER_MAGASIN])
+        # Anti-fraud lock: changing delivery mode, address, or fee after validation requires Admin auth
+        old_mode = str(self.order_data.get("Delivery_Mode") or "WITHOUT_DELIVERY").upper()
+        old_addr = str(self.order_data.get("Delivery_Address") or "").strip()
         old_notes = str(self.order_data.get("Delivery_Notes") or "")
-        keep_tags = re.findall(r"\[(?:DÉLIVRÉ|RETOUR_MAGASIN|QR_VER:[^\]]+|QR_REPLACED|QR_REVOKED|MONTER_MAGASIN|CLIENT_APPELÉ|MAGASIN\s*→\s*CLIENT|ATTEMPT_[^\]]+)\]", old_notes)
+        _m_old_fee = re.search(r"\[TRANSPORT_FEE:(\d+)\]", old_notes)
+        old_fee = int(_m_old_fee.group(1)) if _m_old_fee else 0
+        new_fee = int(self.spn_fee.value()) if is_deliv else 0
+        old_status = str(self.order_data.get("Status") or "").upper()
+        is_validated = old_status not in ("", "DRAFT", "PENDING")
+        delivery_changed = (
+            new_mode != old_mode
+            or (new_addr or "").strip() != old_addr
+            or new_fee != old_fee
+        )
+        if is_validated and delivery_changed:
+            from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal
+            modal = AdminAuthModal(
+                data_manager=self.data_manager,
+                client_name=str(self.order_data.get("Client_Name") or ""),
+                requested_amount=float(new_fee),
+                credit_limit=0.0,
+                prior_debt=0.0,
+                parent=self,
+                window_title="Autorisation Admin — Modification Livraison",
+                header_title=(
+                    f"موافقة المدير مطلوبة لتعديل التوصيل بعد تأكيد البون\n"
+                    f"({old_addr or old_mode} ← {new_addr or new_mode} | {old_fee} ← {new_fee} DA)"
+                ),
+                amount_label="سعر التوصيل الجديد :",
+                confirm_text="موافقة على التعديل",
+                show_credit_limit=False,
+            )
+            if modal.exec() != QDialog.Accepted:
+                return
+
+        # Preserve any internal system tags ([DÉLIVRÉ], [RETOUR_MAGASIN], [QR_VER:...], [MONTER_MAGASIN], [BACS_*])
+        keep_tags = re.findall(r"\[(?:DÉLIVRÉ|RETOUR_MAGASIN|QR_VER:[^\]]+|QR_REPLACED|QR_REVOKED|MONTER_MAGASIN|CLIENT_APPELÉ|MAGASIN\s*→\s*CLIENT|ATTEMPT_[^\]]+|BACS_GAZ_NATUREL|BACS_BOUTEILLE)\]", old_notes)
         user_note = re.sub(r"\[(?:TRANSPORT_FEE:\d+|URGENT)\]", "", self.txt_notes.text().strip()).strip()
         note_parts: List[str] = []
         if is_deliv and int(self.spn_fee.value()) > 0:
