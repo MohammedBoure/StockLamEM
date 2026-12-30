@@ -539,7 +539,18 @@ def compute_door_to_door_tariff(address: str) -> Optional[int]:
                 raw = max(MIN_DOOR_TARIFF_DA, BASE_LAUNCH_FEE_DA + km * BASE_DA_PER_KM * mult)
                 return int(round(raw / 100.0) * 100)
         return None
-    # Free-text address without commune name: fallback to global neighborhood rules
+    # Free-text address without commune name:
+    # Search the exact same COMMUNE_TIER_OVERRIDES & COMMUNE_DOOR_SCOPED tables
+    # so typing a neighborhood alone matches its full "Commune - Neighborhood" price.
+    for _c_name, tiers in COMMUNE_TIER_OVERRIDES.items():
+        for tariff_da, kws in tiers:
+            if any(kw.lower() in low for kw in kws):
+                return int(tariff_da)
+    for _c_name, rules in COMMUNE_DOOR_SCOPED.items():
+        for km, mult, kws in rules:
+            if any(kw.lower() in low for kw in kws):
+                raw = max(MIN_DOOR_TARIFF_DA, BASE_LAUNCH_FEE_DA + km * BASE_DA_PER_KM * mult)
+                return int(round(raw / 100.0) * 100)
     for km, mult, kws in NEIGHBORHOOD_DOOR_RULES:
         if any(kw.lower() in low for kw in kws):
             raw = max(MIN_DOOR_TARIFF_DA, BASE_LAUNCH_FEE_DA + km * BASE_DA_PER_KM * mult)
