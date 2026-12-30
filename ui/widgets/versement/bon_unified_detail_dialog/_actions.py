@@ -58,7 +58,7 @@ class _UnifiedBonActionsMixin:
             )
             if dlg.exec() == QDialog.Accepted and dlg.has_changes:
                 self.has_changes = True
-                self._reload_bon_state()
+                self._reload_bon_state(preserve_lines=True)
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
 

@@ -31,7 +31,7 @@ class _UnifiedBonStateMixin:
         except Exception as err:
             logger.warning(f"Clients load skipped: {err}")
 
-    def _reload_bon_state(self) -> None:
+    def _reload_bon_state(self, preserve_lines: bool = False) -> None:
         if self._bonds_mgr and self.order_id:
             try:
                 fetched = self._bonds_mgr.get_order_by_id(self.order_id)
@@ -66,27 +66,28 @@ class _UnifiedBonStateMixin:
             )
         )
 
-        # Populate editable lines
-        raw_lines = self._order_full.get("lines") or []
-        if not raw_lines and self._bonds_mgr and hasattr(self._bonds_mgr, "get_order_lines") and self.order_id:
-            try:
-                raw_lines = self._bonds_mgr.get_order_lines(self.order_id) or []
-            except Exception:
-                raw_lines = []
-        self._bon_lines = []
-        for ln in raw_lines:
-            self._bon_lines.append(
-                {
-                    "product_id": int(ln.get("Product_ID") or 0),
-                    "name": str(ln.get("Product_Name") or f"Produit #{ln.get('Product_ID', '')}"),
-                    "brand": str(ln.get("Brand_Mark") or ""),
-                    "color": str(ln.get("Color_Finish") or ln.get("Requested_Color") or ""),
-                    "barcode": str(ln.get("Barcode") or ""),
-                    "quantity": max(1, int(ln.get("Quantity_Ordered") or 1)),
-                    "dispatched": int(ln.get("Quantity_Dispatched") or 0),
-                    "unit_price_ttc": float(ln.get("Unit_Price_TTC") or 0.0),
-                }
-            )
+        # Populate editable lines (keep unsaved in-memory edits when refreshing delivery/header only)
+        if not preserve_lines:
+            raw_lines = self._order_full.get("lines") or []
+            if not raw_lines and self._bonds_mgr and hasattr(self._bonds_mgr, "get_order_lines") and self.order_id:
+                try:
+                    raw_lines = self._bonds_mgr.get_order_lines(self.order_id) or []
+                except Exception:
+                    raw_lines = []
+            self._bon_lines = []
+            for ln in raw_lines:
+                self._bon_lines.append(
+                    {
+                        "product_id": int(ln.get("Product_ID") or 0),
+                        "name": str(ln.get("Product_Name") or f"Produit #{ln.get('Product_ID', '')}"),
+                        "brand": str(ln.get("Brand_Mark") or ""),
+                        "color": str(ln.get("Color_Finish") or ln.get("Requested_Color") or ""),
+                        "barcode": str(ln.get("Barcode") or ""),
+                        "quantity": max(1, int(ln.get("Quantity_Ordered") or 1)),
+                        "dispatched": int(ln.get("Quantity_Dispatched") or 0),
+                        "unit_price_ttc": float(ln.get("Unit_Price_TTC") or 0.0),
+                    }
+                )
 
         # Populate client & delivery controls
         cur_cid = int(self._order_full.get("Client_ID") or self.bon_data.get("Client_ID") or 0)
