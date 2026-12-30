@@ -890,20 +890,24 @@ def _finalize_trip(
             driver_formula = f"أوتوماتيكي: تعريفة المسار {max_stop_driver:,} DA".replace(",", " ")
     else:
         farthest_gk = max(stop_driver_rates, key=lambda k: stop_driver_rates[k]) if stop_driver_rates else ""
-        # Identify stop groups that are purely LOCAL_TAHER (en-route / top-up)
-        gk_is_local: Dict[str, bool] = {}
+        # Any stop that is purely LOCAL_TAHER/top-up, OR a near on-the-way stop (<= 900 DA)
+        # along a distant route (>= 1500 DA), pays the symbolic 200 DA unloading fee instead of 400 DA.
+        gk_is_onway: Dict[str, bool] = {}
+        is_distant_trip = max_stop_driver >= 1500
         for gk in stop_driver_rates:
             gk_orders = [o for o in trip_orders if str(o.get("_stop_group_key") or "") == gk]
-            gk_is_local[gk] = bool(gk_orders) and all(
+            is_local = bool(gk_orders) and all(
                 bool(o.get("_is_topup")) or str(o.get("_corridor_key") or "") == "LOCAL_TAHER"
                 for o in gk_orders
             )
+            is_near_on_distant = is_distant_trip and stop_driver_rates[gk] <= 900
+            gk_is_onway[gk] = is_local or is_near_on_distant
         extra_normal = 0
         extra_onway = 0
         for gk in stop_driver_rates:
             if gk == farthest_gk:
                 continue
-            if gk_is_local.get(gk):
+            if gk_is_onway.get(gk):
                 extra_onway += 1
             else:
                 extra_normal += 1
