@@ -5153,7 +5153,7 @@
         "wh_slip_pending": "🔴 وصولات المخزن ({count} لم تدخل)",
         "wh_slip_ok": "🟢 وصولات المخزن (الكل دخل)",
         "btn_drivers_map": "🛰️ تتبع الناقلين",
-        "btn_split_payment": "⚖️ مختلط\nCash+TPE",
+        "btn_split_payment": "مختلط\nCash+TPE",
         "btn_split_payment_tip": "دفع مختلط في عملية واحدة (مثلاً: 40 000 DA بالـ TPE والباقي تلقائياً Cash)",
         "lbl_transport_fee": "🚚 النقل (Transport):",
         "transport_free": "0 (مجاني)",

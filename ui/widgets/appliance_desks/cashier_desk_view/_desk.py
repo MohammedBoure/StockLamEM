@@ -243,7 +243,7 @@ class CashierDeskWidget(
                     return
         except Exception:
             pass
-        self.splitter.setSizes([520, 480])
+        self.splitter.setSizes([500, 500])
 
     def _save_caisse_splitter(self) -> None:
         try:

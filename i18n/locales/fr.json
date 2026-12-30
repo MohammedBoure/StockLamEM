@@ -5153,7 +5153,7 @@
         "wh_slip_pending": "🔴 Dépôt ({count} en attente)",
         "wh_slip_ok": "🟢 Dépôt (OK)",
         "btn_drivers_map": "🛰️ Suivi livreurs",
-        "btn_split_payment": "⚖️ Mixte\nCash+TPE",
+        "btn_split_payment": "Mixte\nCash+TPE",
         "btn_split_payment_tip": "Paiement mixte en une opération (ex. TPE + reste automatique en Cash)",
         "lbl_transport_fee": "🚚 Transport :",
         "transport_free": "0 (Gratuit)",
