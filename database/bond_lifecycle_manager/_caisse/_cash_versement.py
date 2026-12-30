@@ -179,7 +179,9 @@ class CaisseCashVersementMixin:
             cursor.execute(
                 """
                 UPDATE Sales_Orders_Theoretical
-                SET Status = 'PAID_PENDING_DISPATCH', Updated_At = NOW()
+                SET Status = 'PAID_PENDING_DISPATCH',
+                    Bond_Type = 'BON_C',
+                    Updated_At = NOW()
                 WHERE Order_ID = %s
                 """,
                 (int(order_id),),
@@ -387,10 +389,12 @@ class CaisseCashVersementMixin:
             cursor.execute(
                 """
                 UPDATE Sales_Orders_Theoretical
-                SET Status = 'COMPLETED', Updated_At = NOW()
+                SET Status = 'COMPLETED',
+                    Bond_Type = %s,
+                    Updated_At = NOW()
                 WHERE Order_ID = %s
                 """,
-                (int(order_id),),
+                ("BON_VERSEMENT" if remaining_credit > Decimal("0.00") else "BON_C", int(order_id)),
             )
 
             self.log_bon_event(

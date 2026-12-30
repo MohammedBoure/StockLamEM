@@ -272,7 +272,9 @@ class CaisseCreditCodMixin:
             cursor.execute(
                 """
                 UPDATE Sales_Orders_Theoretical
-                SET Status = 'APPROVED_CREDIT_PENDING_DISPATCH', Updated_At = NOW()
+                SET Status = 'APPROVED_CREDIT_PENDING_DISPATCH',
+                    Bond_Type = 'BON_CREDIT',
+                    Updated_At = NOW()
                 WHERE Order_ID = %s
                 """,
                 (int(order_id),),
@@ -463,6 +465,7 @@ class CaisseCreditCodMixin:
                 """
                 UPDATE Sales_Orders_Theoretical
                 SET Status = 'APPROVED_LIVRAISON_PENDING_DISPATCH',
+                    Bond_Type = 'BON_LIVRAISON',
                     Delivery_Mode = 'WITH_DELIVERY',
                     Updated_At = NOW()
                 WHERE Order_ID = %s
