@@ -390,6 +390,8 @@ class _DispatchTableMixin:
             pill_v.setAlignment(Qt.AlignCenter)
 
             pill_lines = [ln.strip() for ln in str(deliv_pill_text or "").splitlines() if ln.strip()]
+            if "[BACS_GAZ_NATUREL]" in d_notes:
+                pill_lines.append("🔥 ليباك غاز طبيعي")
             if not pill_lines:
                 pill_lines = [""]
             for li, ln_txt in enumerate(pill_lines):

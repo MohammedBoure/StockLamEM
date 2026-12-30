@@ -241,6 +241,32 @@ class _OrderSubmitMixin:
         client_id = int(client_info.get("client_id") or self._resolve_comptoir_client_id())
         client_label = str(client_info.get("client_name") or "").strip() or tr("desks.order.client_walkin")
 
+        # Fast cuisinière gas-nozzle check (default = normal bottle gas, 1 click for Gaz Naturel)
+        cuisin_names = [
+            str(it.get("name") or "")
+            for it in cart
+            if any(k in str(it.get("name") or "").lower() for k in ("cuisin", "طباخة", "كويزينيير"))
+        ]
+        gas_tag = ""
+        if cuisin_names and not os.environ.get("PYTEST_CURRENT_TEST"):
+            gbox = QMessageBox(self)
+            gbox.setIcon(QMessageBox.Question)
+            gbox.setWindowTitle("نوع الغاز — آلة الطبخ / Type de gaz (Cuisinière)")
+            gbox.setText(
+                "تحتوي السلة على آلة طبخ (Cuisinière) :\n"
+                f"• {', '.join(cuisin_names[:2])}\n\n"
+                "اختر نوع ليباك المطلوب للمخزن :"
+            )
+            btn_bouteille = gbox.addButton("عادية — غاز القارورة (Butane)", QMessageBox.AcceptRole)
+            btn_gn = gbox.addButton("🔥 مبدّلة ليباك — غاز طبيعي (Gaz Naturel)", QMessageBox.ActionRole)
+            btn_cancel_g = gbox.addButton("إلغاء", QMessageBox.RejectRole)
+            gbox.setDefaultButton(btn_bouteille)
+            gbox.exec()
+            clicked = gbox.clickedButton()
+            if clicked is btn_cancel_g or clicked is None:
+                return
+            gas_tag = "[BACS_GAZ_NATUREL]" if clicked is btn_gn else "[BACS_BOUTEILLE]"
+
         # Internal partner transfer (محل جيجل كنيوة / JIJEL-KENIOUA  OR  مخزن بوشرقة / ETS Kenioua / BOUCHERGA):
         # Always requires Admin approval, bypasses Caisse cash collection, and routes
         # straight to Sortie de Magasin + المقاصة (offsetting the corresponding supplier account).
@@ -368,6 +394,13 @@ class _OrderSubmitMixin:
             deliv_sched_type = deliv_det.get("delivery_schedule_type")
             deliv_req_at = deliv_det.get("delivery_requested_at")
             deliv_notes = deliv_det.get("delivery_notes_text")
+            if gas_tag:
+                cleaned_lines = [
+                    ln for ln in str(deliv_notes or "").splitlines()
+                    if "[BACS_GAZ_NATUREL]" not in ln and "[BACS_BOUTEILLE]" not in ln
+                ]
+                cleaned_lines.append(gas_tag)
+                deliv_notes = "\n".join(ln for ln in cleaned_lines if ln.strip())
 
             edit_meta = sdata.get("edit_order")
             if edit_meta:

@@ -95,6 +95,23 @@ def _build_delivery_card_rows(
         make_paragraph(deliv_phone_txt, styles["body"], max_width_pt=c_col1),
     ])
 
+    if "[BACS_GAZ_NATUREL]" in d_notes:
+        from reportlab.lib.styles import ParagraphStyle as _PStyleGas
+        gas_style = _PStyleGas(
+            f"{getattr(styles['body'], 'name', 'Body')}__GasNat",
+            parent=styles["body"],
+            textColor=colors.HexColor("#B45309"),
+        )
+        gas_lbl = (
+            "تنبيه للمخزن: كويزينيير مبدّلة ليباك — غاز طبيعي (Gaz Naturel)"
+            if doc_lang == "ar"
+            else "ATTENTION STOCK : Cuisinière modifiée (bacs Gaz Naturel / Ville)"
+        )
+        rows.append([
+            make_paragraph(gas_lbl, gas_style, max_width_pt=c_col0 + c_col1, bold=True),
+            make_paragraph("", styles["body"], max_width_pt=0),
+        ])
+
     if d_mode == "WITH_DELIVERY":
         if "[URGENT]" in d_notes:
             urg_lbl = "URGENT — مستعجل"
