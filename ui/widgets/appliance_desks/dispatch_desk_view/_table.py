@@ -49,6 +49,32 @@ class _DispatchTableMixin:
         self.table.setVisible(has_rows)
         self.dispatch_empty_state.setVisible(not has_rows)
         has_completed = any(self._is_order_completed(o) for o in self._dispatch_orders)
+        # Single batched lookup for Return_Bonds per Order_ID (zero N+1 queries)
+        returns_by_oid = {}
+        try:
+            _oids = [int(o.get("Order_ID") or 0) for o in self._dispatch_orders if o.get("Order_ID")]
+            _db = getattr(self.data_manager, "db", None)
+            if _oids and _db:
+                with _db.get_db_connection() as _conn:
+                    _cur = _conn.cursor(dictionary=True)
+                    try:
+                        _ph = ",".join(["%s"] * len(_oids))
+                        _cur.execute(
+                            f"""
+                            SELECT si.Order_ID, COALESCE(SUM(rb.Total_Return_Value), 0) AS ret_tot
+                            FROM Return_Bonds rb
+                            INNER JOIN Sales_Invoices si ON si.Invoice_ID = rb.Original_Invoice_ID
+                            WHERE si.Order_ID IN ({_ph})
+                            GROUP BY si.Order_ID
+                            """,
+                            tuple(_oids),
+                        )
+                        for _rr in (_cur.fetchall() or []):
+                            returns_by_oid[int(_rr["Order_ID"])] = float(_rr.get("ret_tot") or 0.0)
+                    finally:
+                        _cur.close()
+        except Exception:
+            returns_by_oid = {}
         min_action_w = 350 if has_completed else 270
         max_action_w = min_action_w
         bold_font = QFont("Segoe UI", 10, QFont.Bold)
@@ -394,6 +420,18 @@ class _DispatchTableMixin:
                 pill_lines.append("🔥 غاز طبيعي")
             elif "[BACS_BOUTEILLE]" in d_notes:
                 pill_lines.append("🛢️ غاز القارورة")
+            _ret_amt = float(returns_by_oid.get(int(order.get("Order_ID") or 0), 0.0))
+            if _ret_amt > 0.01:
+                _ord_tot_v = float(order.get("Total_Amount_TTC") or 0.0)
+                _lines_tot_v = sum(
+                    max(1, int(l.get("Quantity_Ordered") or 1)) * float(l.get("Unit_Price_TTC") or 0.0)
+                    for l in (order.get("lines") or [])
+                )
+                _is_ret_total = (
+                    (_lines_tot_v > 0.0 and _ret_amt >= _lines_tot_v - 0.01)
+                    or (_ord_tot_v > 0.0 and _ret_amt >= _ord_tot_v - 0.01)
+                )
+                pill_lines.append("↩️ Retourné total" if _is_ret_total else "↩️ Retourné partiel")
             if not pill_lines:
                 pill_lines = [""]
             for li, ln_txt in enumerate(pill_lines):
@@ -416,6 +454,14 @@ class _DispatchTableMixin:
                 elif ln_txt.startswith("🛢"):
                     sub_lbl.setStyleSheet(
                         "color:#0F766E; font-size:11px; font-weight:800;"
+                    )
+                elif "Retourné total" in ln_txt:
+                    sub_lbl.setStyleSheet(
+                        "color:#991B1B; font-size:11px; font-weight:900;"
+                    )
+                elif "Retourné partiel" in ln_txt:
+                    sub_lbl.setStyleSheet(
+                        "color:#B45309; font-size:11px; font-weight:900;"
                     )
                 else:
                     sub_lbl.setStyleSheet(
