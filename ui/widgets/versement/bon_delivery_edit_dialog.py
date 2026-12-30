@@ -44,6 +44,67 @@ _ZONE_CHIPS = [
 ]
 
 
+def check_delivery_edit_lock(
+    db: Any,
+    order_id: int,
+    order_data: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    """Return a user-facing lock reason if delivery MUST NOT be modified (full exit / delivered / completed / cancelled)."""
+    data = order_data or {}
+    st = str(data.get("Status") or "").upper()
+    notes = str(data.get("Delivery_Notes") or "")
+    has_full_exit = False
+
+    if db and order_id:
+        try:
+            with db.get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                try:
+                    cur.execute(
+                        "SELECT Status, Delivery_Notes FROM Sales_Orders_Theoretical WHERE Order_ID = %s LIMIT 1",
+                        (int(order_id),),
+                    )
+                    r = cur.fetchone()
+                    if r:
+                        st = str(r.get("Status") or st).upper()
+                        notes = str(r.get("Delivery_Notes") or notes)
+                    cur.execute(
+                        """
+                        SELECT Exit_Status FROM Delivery_Exit_Bonds
+                        WHERE Order_ID = %s AND Exit_Status = 'VALIDATED_EXIT'
+                        LIMIT 1
+                        """,
+                        (int(order_id),),
+                    )
+                    if cur.fetchone():
+                        has_full_exit = True
+                finally:
+                    cur.close()
+        except Exception as exc:
+            logger.warning("check_delivery_edit_lock failed for order %s: %s", order_id, exc)
+
+    rtl = is_rtl()
+    if st == "CANCELLED":
+        return (
+            "لا يمكن تعديل التوصيل لأن البون ملغى."
+            if rtl
+            else "Modification impossible : ce bon est annulé."
+        )
+    if "[DÉLIVRÉ]" in notes or st == "COMPLETED":
+        return (
+            "لا يمكن تعديل التوصيل لأن البون مسلّم ومكتمل نهائياً.\nلأي تعديل لاحق يرجى استخدام Bon de Retour."
+            if rtl
+            else "Modification impossible : ce bon est déjà livré et clôturé.\nUtilisez un Bon de Retour pour toute correction."
+        )
+    if has_full_exit:
+        return (
+            "لا يمكن تعديل التوصيل لأن البون لديه خروج كامل (Sortie complète / VALIDATED_EXIT).\nالسلعة خرجت فعلاً من المخزن."
+            if rtl
+            else "Modification impossible : ce bon a déjà une sortie complète (VALIDATED_EXIT).\nLa marchandise a déjà quitté le magasin."
+        )
+    return None
+
+
 class BonDeliveryEditDialog(QDialog):
     """Single clean dialog to view/edit all delivery details for a Bon (with client auto-fill)."""
 
@@ -486,6 +547,14 @@ class BonDeliveryEditDialog(QDialog):
 
     def _on_save(self) -> None:
         if not self.db or not self.order_id:
+            return
+        lock_msg = check_delivery_edit_lock(self.db, self.order_id, self.order_data)
+        if lock_msg:
+            QMessageBox.warning(
+                self,
+                "تعديل التوصيل مقفول" if is_rtl() else "Livraison verrouillée",
+                lock_msg,
+            )
             return
         is_deliv = self.chk_delivery.isChecked()
         new_mode = "WITH_DELIVERY" if is_deliv else "WITHOUT_DELIVERY"

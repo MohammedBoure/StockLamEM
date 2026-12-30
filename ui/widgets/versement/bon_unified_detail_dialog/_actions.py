@@ -3,7 +3,7 @@
 
 from PySide6.QtWidgets import QDialog, QMessageBox
 
-from i18n import tr
+from i18n import is_rtl, tr
 from ..bon_money_choice_dialog import BonMoneyChoiceDialog
 
 
@@ -32,9 +32,24 @@ class _UnifiedBonActionsMixin:
         if self.read_only or not self.data_manager:
             return
         try:
-            from ui.widgets.versement.bon_delivery_edit_dialog import BonDeliveryEditDialog
+            from ui.widgets.versement.bon_delivery_edit_dialog import (
+                BonDeliveryEditDialog,
+                check_delivery_edit_lock,
+            )
             merged = dict(self.bon_data or {})
             merged.update(self._order_full or {})
+            lock_msg = check_delivery_edit_lock(
+                getattr(self.data_manager, "db", None),
+                int(self.order_id or 0),
+                merged,
+            )
+            if lock_msg:
+                QMessageBox.warning(
+                    self,
+                    "تعديل التوصيل مقفول" if is_rtl() else "Livraison verrouillée",
+                    lock_msg,
+                )
+                return
             dlg = BonDeliveryEditDialog(
                 data_manager=self.data_manager,
                 order_data=merged,
