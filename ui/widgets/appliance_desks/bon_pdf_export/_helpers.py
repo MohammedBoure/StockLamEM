@@ -103,9 +103,9 @@ def _build_delivery_card_rows(
             textColor=colors.HexColor("#B45309"),
         )
         gas_lbl = (
-            "تنبيه للمخزن: كويزينيير مبدّلة ليباك — غاز طبيعي (Gaz Naturel)"
+            "تنبيه للمخزن: آلة الطبخ — غاز طبيعي (Gaz Naturel)"
             if doc_lang == "ar"
-            else "ATTENTION STOCK : Cuisinière modifiée (bacs Gaz Naturel / Ville)"
+            else "ATTENTION STOCK : Cuisinière — Gaz Naturel"
         )
         rows.append([
             make_paragraph(gas_lbl, gas_style, max_width_pt=c_col0 + c_col1, bold=True),

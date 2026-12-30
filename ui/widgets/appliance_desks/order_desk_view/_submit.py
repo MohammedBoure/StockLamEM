@@ -255,10 +255,10 @@ class _OrderSubmitMixin:
             gbox.setText(
                 "تحتوي السلة على آلة طبخ (Cuisinière) :\n"
                 f"• {', '.join(cuisin_names[:2])}\n\n"
-                "اختر نوع ليباك المطلوب للمخزن :"
+                "اختر نوع الغاز المطلوب :"
             )
-            btn_bouteille = gbox.addButton("عادية — غاز القارورة (Butane)", QMessageBox.AcceptRole)
-            btn_gn = gbox.addButton("🔥 مبدّلة ليباك — غاز طبيعي (Gaz Naturel)", QMessageBox.ActionRole)
+            btn_bouteille = gbox.addButton("غاز القارورة (Butane)", QMessageBox.AcceptRole)
+            btn_gn = gbox.addButton("غاز طبيعي (Gaz Naturel)", QMessageBox.ActionRole)
             btn_cancel_g = gbox.addButton("إلغاء", QMessageBox.RejectRole)
             gbox.setDefaultButton(btn_bouteille)
             gbox.exec()
