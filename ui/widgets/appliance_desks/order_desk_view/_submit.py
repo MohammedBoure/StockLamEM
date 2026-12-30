@@ -241,13 +241,15 @@ class _OrderSubmitMixin:
         client_id = int(client_info.get("client_id") or self._resolve_comptoir_client_id())
         client_label = str(client_info.get("client_name") or "").strip() or tr("desks.order.client_walkin")
 
-        # Internal sister-shop transfer (محل جيجل كنيوة / JIJEL-KENIOUA):
+        # Internal partner transfer (محل جيجل كنيوة / JIJEL-KENIOUA  OR  مخزن بوشرقة / ETS Kenioua / BOUCHERGA):
         # Always requires Admin approval, bypasses Caisse cash collection, and routes
-        # straight to Sortie de Magasin + كشف المقاصة (jijel_balance_dialog).
-        is_jijel_transfer = False
+        # straight to Sortie de Magasin + المقاصة (offsetting the corresponding supplier account).
+        internal_partner_label = None
         _cl_low = client_label.lower()
         if "جيجل كنيوة" in _cl_low or "magasin jijel" in _cl_low:
-            is_jijel_transfer = True
+            internal_partner_label = "محل جيجل كنيوة"
+        elif "بوشرقة" in _cl_low or "boucherga" in _cl_low or "ets kenioua" in _cl_low:
+            internal_partner_label = "مخزن بوشرقة / ETS Kenioua"
         elif client_id and self.data_manager and hasattr(self.data_manager, "db"):
             try:
                 with self.data_manager.db.get_db_connection() as _c_chk:
@@ -262,27 +264,30 @@ class _OrderSubmitMixin:
                         _code_chk = str(_r_chk[0] or "").strip().upper()
                         _name_chk = str(_r_chk[1] or "").strip().lower()
                         if _code_chk == "JIJEL-KENIOUA" or "جيجل كنيوة" in _name_chk or "magasin jijel" in _name_chk:
-                            is_jijel_transfer = True
+                            internal_partner_label = "محل جيجل كنيوة"
+                        elif _code_chk == "BOUCHERGA" or "بوشرقة" in _name_chk or "boucherga" in _name_chk or "ets kenioua" in _name_chk:
+                            internal_partner_label = "مخزن بوشرقة / ETS Kenioua"
             except Exception:
                 pass
+        is_internal_transfer = bool(internal_partner_label)
 
-        if is_jijel_transfer:
+        if is_internal_transfer:
             from .cashier_desk_view import AdminAuthModal
             req_total_val = float(sum(Decimal(str(i["unit_price_ttc"])) * int(i["quantity"]) for i in cart))
-            jijel_modal = AdminAuthModal(
+            internal_modal = AdminAuthModal(
                 data_manager=self.data_manager,
                 client_name=client_label,
                 requested_amount=req_total_val,
                 credit_limit=0.0,
                 prior_debt=0.0,
                 parent=self,
-                window_title="Autorisation Admin — Transfert Interne (محل جيجل كنيوة)",
-                header_title="موافقة المدير مطلوبة: تحويل داخلي لمحل جيجل كنيوة (يتجاوز الكاس مباشرة إلى Sortie de Magasin)",
+                window_title=f"Autorisation Admin — Transfert Interne ({internal_partner_label})",
+                header_title=f"موافقة المدير مطلوبة: تحويل داخلي إلى {internal_partner_label} (يتجاوز الكاس مباشرة إلى Sortie de Magasin والمقاصة)",
                 amount_label="قيمة التحويل :",
                 confirm_text="موافقة وتحويل للمقاصة",
                 show_credit_limit=False,
             )
-            if jijel_modal.exec() != QDialog.Accepted:
+            if internal_modal.exec() != QDialog.Accepted:
                 return
 
         deliv_det = sdata.get("delivery_details") or {}
@@ -445,7 +450,7 @@ class _OrderSubmitMixin:
             order_num = res["order_number"]
             total_ttc = res["total_ttc"]
 
-            if is_jijel_transfer and res.get("order_id") and self.data_manager and hasattr(self.data_manager, "db"):
+            if is_internal_transfer and res.get("order_id") and self.data_manager and hasattr(self.data_manager, "db"):
                 try:
                     with self.data_manager.db.get_db_connection() as _c_tr:
                         _cur_tr = _c_tr.cursor()
@@ -495,12 +500,12 @@ class _OrderSubmitMixin:
             }
             self._last_created_bon = bon_snapshot
 
-            if is_jijel_transfer:
+            if is_internal_transfer:
                 self.bonLivraisonGenerated.emit(res)
-                title_txt = "تحويل داخلي — محل جيجل كنيوة"
+                title_txt = f"تحويل داخلي — {internal_partner_label}"
                 msg_txt = (
-                    f"تم اعتماد التحويل الداخلي {order_num} ({format_money(total_ttc)} DA) بموافقة المدير.\n"
-                    "تجاوز الكاس بنجاح وأُرسل مباشرةً إلى Sortie de Magasin وكشف المقاصة."
+                    f"تم اعتماد التحويل الداخلي {order_num} ({format_money(total_ttc)} DA) إلى {internal_partner_label} بموافقة المدير.\n"
+                    "تجاوز الكاس بنجاح وأُرسل مباشرةً إلى Sortie de Magasin وحساب المقاصة."
                 )
             elif bond_type == "BON_C":
                 self.bonCGenerated.emit(res)
