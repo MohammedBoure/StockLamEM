@@ -240,6 +240,51 @@ class _OrderSubmitMixin:
 
         client_id = int(client_info.get("client_id") or self._resolve_comptoir_client_id())
         client_label = str(client_info.get("client_name") or "").strip() or tr("desks.order.client_walkin")
+
+        # Internal sister-shop transfer (محل جيجل كنيوة / JIJEL-KENIOUA):
+        # Always requires Admin approval, bypasses Caisse cash collection, and routes
+        # straight to Sortie de Magasin + كشف المقاصة (jijel_balance_dialog).
+        is_jijel_transfer = False
+        _cl_low = client_label.lower()
+        if "جيجل كنيوة" in _cl_low or "magasin jijel" in _cl_low:
+            is_jijel_transfer = True
+        elif client_id and self.data_manager and hasattr(self.data_manager, "db"):
+            try:
+                with self.data_manager.db.get_db_connection() as _c_chk:
+                    _cur_chk = _c_chk.cursor()
+                    _cur_chk.execute(
+                        "SELECT Client_Code, Client_Name FROM Clients WHERE Client_ID = %s LIMIT 1",
+                        (int(client_id),),
+                    )
+                    _r_chk = _cur_chk.fetchone()
+                    _cur_chk.close()
+                    if _r_chk:
+                        _code_chk = str(_r_chk[0] or "").strip().upper()
+                        _name_chk = str(_r_chk[1] or "").strip().lower()
+                        if _code_chk == "JIJEL-KENIOUA" or "جيجل كنيوة" in _name_chk or "magasin jijel" in _name_chk:
+                            is_jijel_transfer = True
+            except Exception:
+                pass
+
+        if is_jijel_transfer:
+            from .cashier_desk_view import AdminAuthModal
+            req_total_val = float(sum(Decimal(str(i["unit_price_ttc"])) * int(i["quantity"]) for i in cart))
+            jijel_modal = AdminAuthModal(
+                data_manager=self.data_manager,
+                client_name=client_label,
+                requested_amount=req_total_val,
+                credit_limit=0.0,
+                prior_debt=0.0,
+                parent=self,
+                window_title="Autorisation Admin — Transfert Interne (محل جيجل كنيوة)",
+                header_title="موافقة المدير مطلوبة: تحويل داخلي لمحل جيجل كنيوة (يتجاوز الكاس مباشرة إلى Sortie de Magasin)",
+                amount_label="قيمة التحويل :",
+                confirm_text="موافقة وتحويل للمقاصة",
+                show_credit_limit=False,
+            )
+            if jijel_modal.exec() != QDialog.Accepted:
+                return
+
         deliv_det = sdata.get("delivery_details") or {}
         deliv_phone = (
             str(deliv_det.get("delivery_phone") or "").strip()
@@ -400,6 +445,23 @@ class _OrderSubmitMixin:
             order_num = res["order_number"]
             total_ttc = res["total_ttc"]
 
+            if is_jijel_transfer and res.get("order_id") and self.data_manager and hasattr(self.data_manager, "db"):
+                try:
+                    with self.data_manager.db.get_db_connection() as _c_tr:
+                        _cur_tr = _c_tr.cursor()
+                        _cur_tr.execute(
+                            """
+                            UPDATE Sales_Orders_Theoretical
+                            SET Status = 'PAID_PENDING_DISPATCH'
+                            WHERE Order_ID = %s
+                            """,
+                            (int(res["order_id"]),),
+                        )
+                        _c_tr.commit()
+                        _cur_tr.close()
+                except Exception:
+                    pass
+
             bon_snapshot = {
                 "Order_ID": res.get("order_id"),
                 "Order_Number": order_num,
@@ -433,7 +495,14 @@ class _OrderSubmitMixin:
             }
             self._last_created_bon = bon_snapshot
 
-            if bond_type == "BON_C":
+            if is_jijel_transfer:
+                self.bonLivraisonGenerated.emit(res)
+                title_txt = "تحويل داخلي — محل جيجل كنيوة"
+                msg_txt = (
+                    f"تم اعتماد التحويل الداخلي {order_num} ({format_money(total_ttc)} DA) بموافقة المدير.\n"
+                    "تجاوز الكاس بنجاح وأُرسل مباشرةً إلى Sortie de Magasin وكشف المقاصة."
+                )
+            elif bond_type == "BON_C":
                 self.bonCGenerated.emit(res)
                 title_txt = tr("desks.order.bon_updated_title") if edit_meta else tr("desks.order.bon_c_created_title")
                 msg_txt = (
