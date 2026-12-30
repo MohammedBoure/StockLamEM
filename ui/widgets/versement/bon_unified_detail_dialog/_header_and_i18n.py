@@ -115,6 +115,12 @@ class _UnifiedBonHeaderI18nMixin:
             self.cmb_client.setEnabled(True)
         if hasattr(self, "chk_delivery"):
             self.chk_delivery.setEnabled(True)
+        if hasattr(self, "btn_hub_retour"):
+            st_cur = str(self._order_full.get("Status") or "").upper()
+            self.btn_hub_retour.setEnabled(st_cur != "CANCELLED")
+        if hasattr(self, "btn_hub_delivery"):
+            st_cur = str(self._order_full.get("Status") or "").upper()
+            self.btn_hub_delivery.setEnabled(st_cur != "CANCELLED")
         for txt in (getattr(self, "txt_deliv_addr", None), getattr(self, "txt_deliv_phone", None), getattr(self, "txt_deliv_notes", None)):
             if txt is not None:
                 txt.setReadOnly(False)
@@ -132,6 +138,9 @@ class _UnifiedBonHeaderI18nMixin:
         if hasattr(self, "btn_unlock_edit"):
             st_up_chk = str(self._order_full.get("Status") or "").upper()
             self.btn_unlock_edit.setVisible(self.read_only and self._bonds_mgr is not None and st_up_chk != "CANCELLED")
+        if hasattr(self, "btn_hub_retour"):
+            st_up_chk = str(self._order_full.get("Status") or "").upper()
+            self.btn_hub_retour.setEnabled(st_up_chk != "CANCELLED" and self.data_manager is not None)
         self.lbl_bon_title.setText(f"Bon {self._ord_num}")
         cname = str(self._order_full.get("Client_Name") or self.bon_data.get("Client_Name") or "Client Comptoir")
         cphone = str(self._order_full.get("Client_Phone") or self.bon_data.get("Client_Phone") or "").strip()

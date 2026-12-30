@@ -63,7 +63,9 @@ class _UnifiedBonActionsMixin:
             QMessageBox.warning(self, tr("common.error"), str(err))
 
     def _open_retour_from_hub(self) -> None:
-        if self.read_only or not self.data_manager:
+        if not self.data_manager:
+            return
+        if str(self._order_full.get("Status") or "").upper() == "CANCELLED":
             return
         try:
             from ui.widgets.appliance_desks.cashier_desk_view import BonRetourDialog

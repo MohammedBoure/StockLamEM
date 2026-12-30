@@ -137,7 +137,7 @@ class _UnifiedBonUIBuilderMixin:
         self.btn_hub_retour = _hub_btn(
             tr("versement.unified.btn_hub_retour"),
             "#FFFBEB", "#92400E", "#FCD34D", "#FEF3C7",
-            enabled=(not self.read_only),
+            enabled=True,
         )
         self.btn_hub_retour.clicked.connect(self._open_retour_from_hub)
 
