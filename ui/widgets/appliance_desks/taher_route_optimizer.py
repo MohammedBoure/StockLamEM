@@ -250,7 +250,7 @@ ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
     "برج الطهر (وسط المدينة)": (1300, 1300),
     "برج الطهر — الأحياء القريبة": (1500, 1500),
     "برج الطهر — المداشر البعيدة": (1700, 1700),
-    "بوراوي بلهادف": (1500, 1500),
+    "بوراوي بلهادف": (3000, 3000),
     "بوسيف أولاد عسكر": (2800, 2800),
     "سيدي عبد العزيز": (1200, 1200),
     "الجناح": (1500, 1500),
@@ -479,9 +479,9 @@ COMMUNE_TIER_OVERRIDES: Dict[str, List[Tuple[int, List[str]]]] = {
         (3200, ["boucerfane", "بوسرفان", "boulechbour", "بولشبورة", "boussafsaf", "بوصفصاف", "kaa el merdj", "قاع المرج", "nechma", "نشمة", "tamdichet", "تامديشت"]),
     ],
     "Bouraoui Belhadef": [
-        (1500, ["centre ville", "وسط المدينة", "es sebt", "السبت", "el dechra", "الدشرة"]),
-        (1700, ["beni mimoune", "بني ميمون", "bouhamed", "بوحامد", "bousbaa", "بوسبع", "dar ahmed", "دار أحمد", "el kitoune", "القيتون", "ouled amrane", "أولاد عمران"]),
-        (1900, ["bouyamène", "بويامان", "ghedir el kabch", "غدير الكبش", "ouled khellas", "أولاد خلاص", "ouled maafi", "أولاد معافي", "ouled messaouda", "أولاد مسعودة", "ouled mezni", "أولاد مزني"]),
+        (3000, ["centre ville", "وسط المدينة", "es sebt", "السبت", "el dechra", "الدشرة"]),
+        (3200, ["beni mimoune", "بني ميمون", "bouhamed", "بوحامد", "bousbaa", "بوسبع", "dar ahmed", "دار أحمد", "el kitoune", "القيتون", "ouled amrane", "أولاد عمران"]),
+        (3500, ["bouyamène", "بويامان", "ghedir el kabch", "غدير الكبش", "ouled khellas", "أولاد خلاص", "ouled maafi", "أولاد معافي", "ouled messaouda", "أولاد مسعودة", "ouled mezni", "أولاد مزني"]),
     ],
     "Djimla": [
         (1800, ["centre ville", "وسط المدينة", "tamentout", "تامنتوت", "ouled aïssa", "أولاد عيسى"]),
