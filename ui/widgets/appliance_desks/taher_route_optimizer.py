@@ -455,6 +455,8 @@ COMMUNE_TIER_OVERRIDES: Dict[str, List[Tuple[int, List[str]]]] = {
     "Chahna": [
         (1200, ["khoula", "خولة"]),
         (1500, ["aïalène", "عيالان", "asarès", "أساراس", "dar braham", "دار براهم"]),
+        (1800, ["aïn deffel", "ain deffel", "عين الدفل", "aïn tiri", "ain tiri", "عين تيري", "lahfira", "الحفيرة"]),
+        (1900, ["el moudja", "الموجة", "tafrent", "تافرنت", "tamyest", "تامياست"]),
     ],
     "Emir Abdelkader": [
         (800, ["tassoust", "تاسوست"]),
