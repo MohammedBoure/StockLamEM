@@ -166,6 +166,32 @@ class _HubTableMixin:
             return
 
         self.table_stack.setCurrentWidget(self.table)
+        # Single batched lookup for Return_Bonds per Order_ID (zero N+1 queries)
+        returns_by_oid: Dict[int, float] = {}
+        try:
+            _oids = [int(b.get("Order_ID") or 0) for b in self._filtered_bons if b.get("Order_ID") and not b.get("is_entry_trace")]
+            _db = getattr(self.data_manager, "db", None)
+            if _oids and _db:
+                with _db.get_db_connection() as _conn:
+                    _cur = _conn.cursor(dictionary=True)
+                    try:
+                        _ph = ",".join(["%s"] * len(_oids))
+                        _cur.execute(
+                            f"""
+                            SELECT si.Order_ID, COALESCE(SUM(rb.Total_Return_Value), 0) AS ret_tot
+                            FROM Return_Bonds rb
+                            INNER JOIN Sales_Invoices si ON si.Invoice_ID = rb.Original_Invoice_ID
+                            WHERE si.Order_ID IN ({_ph})
+                            GROUP BY si.Order_ID
+                            """,
+                            tuple(_oids),
+                        )
+                        for _rr in (_cur.fetchall() or []):
+                            returns_by_oid[int(_rr["Order_ID"])] = float(_rr.get("ret_tot") or 0.0)
+                    finally:
+                        _cur.close()
+        except Exception:
+            returns_by_oid = {}
         for row_idx, bon in enumerate(self._filtered_bons):
             self.table.insertRow(row_idx)
 
@@ -401,6 +427,23 @@ class _HubTableMixin:
                 else:
                     st_lbl = tr("desks.caisse.recent_bons.stock_pill_pending")
                     st_code = "STOCK_PENDING"
+            _ret_amt = float(returns_by_oid.get(int(bon.get("Order_ID") or 0), 0.0))
+            if _ret_amt > 0.01:
+                _ord_tot_v = float(bon.get("Total_Amount_TTC") or 0.0)
+                _lines_tot_v = sum(
+                    max(1, int(l.get("Quantity_Ordered") or 1)) * float(l.get("Unit_Price_TTC") or 0.0)
+                    for l in lines
+                )
+                _is_ret_total = (
+                    (_lines_tot_v > 0.0 and _ret_amt >= _lines_tot_v - 0.01)
+                    or (_ord_tot_v > 0.0 and _ret_amt >= _ord_tot_v - 0.01)
+                )
+                if _is_ret_total:
+                    st_lbl = "↩ Retourné complet"
+                    st_code = "STOCK_RETURN_TOTAL"
+                else:
+                    st_lbl = "↩ Retourné partiel"
+                    st_code = "STOCK_RETURN_PARTIAL"
             it_st = QTableWidgetItem(st_lbl)
             it_st.setData(Qt.UserRole + 1, st_code)
             it_st.setFont(QFont("Segoe UI", 10, QFont.Bold))
