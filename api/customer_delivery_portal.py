@@ -274,6 +274,7 @@ def fetch_order_for_portal(data_manager: Any, order_id: int) -> Optional[Dict[st
 def _status_badge_info(order: Dict[str, Any]) -> Tuple[str, str, str, bool]:
     """Return (label_html, fg, bg, can_confirm)."""
     st = str(order.get("Status") or "").upper()
+    btype = str(order.get("Bond_Type") or "").upper()
     notes = str(order.get("Delivery_Notes") or "")
     if st == "CANCELLED":
         return ("✕ ملغى / Annulé", "#B91C1C", "#FEE2E2", False)
@@ -283,7 +284,8 @@ def _status_badge_info(order: Dict[str, Any]) -> Tuple[str, str, str, bool]:
         return ("🔒 تم إيقاف رابط هذا البون (بلاغ ضياع)", "#B91C1C", "#FEE2E2", False)
     if "[DÉLIVRÉ]" in notes:
         return ("✓ تم التسليم / Livré", "#047857", "#D1FAE5", False)
-    if st == "COMPLETED":
+    # NOTE: Caisse stores Status='COMPLETED' on validated BON_VERSEMENT (V) orders waiting for client delivery call!
+    if st == "COMPLETED" and btype != "BON_VERSEMENT":
         return ("🚚 خرج مع السائق / En livraison", "#1E40AF", "#DBEAFE", False)
     if "[URGENT]" in notes:
         if "[QR_CONFIRMED]" in notes:
