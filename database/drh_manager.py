@@ -71,6 +71,17 @@ class DRHManager:
                 cur.execute(
                     "INSERT IGNORE INTO DRH_Settings (Setting_ID, Is_Enabled, Std_Daily_Hours, Std_Monthly_Days, Default_Overtime_Mult) VALUES (1, 1, 8.00, 26, 1.50)"
                 )
+                for _col_sql in (
+                    "ALTER TABLE DRH_Settings ADD COLUMN Pointeuse_IP VARCHAR(64) DEFAULT ''",
+                    "ALTER TABLE DRH_Settings ADD COLUMN Pointeuse_Port INT NOT NULL DEFAULT 4370",
+                    "ALTER TABLE DRH_Settings ADD COLUMN Pointeuse_Auto_Sync TINYINT(1) NOT NULL DEFAULT 0",
+                    "ALTER TABLE DRH_Settings ADD COLUMN Pointeuse_Sync_Minutes INT NOT NULL DEFAULT 15",
+                    "ALTER TABLE DRH_Settings ADD COLUMN Pointeuse_Last_Sync_At DATETIME NULL",
+                ):
+                    try:
+                        cur.execute(_col_sql)
+                    except Exception:
+                        pass
                 cur.execute(
                     """
                     CREATE TABLE IF NOT EXISTS DRH_Employees (
@@ -140,6 +151,11 @@ class DRHManager:
                     "std_daily_hours": float(r.get("Std_Daily_Hours") or 8.0),
                     "std_monthly_days": int(r.get("Std_Monthly_Days") or 26),
                     "default_overtime_mult": float(r.get("Default_Overtime_Mult") or 1.5),
+                    "pointeuse_ip": str(r.get("Pointeuse_IP") or "").strip(),
+                    "pointeuse_port": int(r.get("Pointeuse_Port") or 4370),
+                    "pointeuse_auto_sync": bool(int(r.get("Pointeuse_Auto_Sync") or 0)),
+                    "pointeuse_sync_minutes": max(1, int(r.get("Pointeuse_Sync_Minutes") or 15)),
+                    "pointeuse_last_sync_at": str(r.get("Pointeuse_Last_Sync_At") or "")[:19],
                 }
             finally:
                 cur.close()
@@ -153,6 +169,96 @@ class DRHManager:
                 conn.commit()
             finally:
                 cur.close()
+
+    def update_pointeuse_settings(
+        self,
+        ip: str,
+        port: int = 4370,
+        auto_sync: bool = False,
+        sync_minutes: int = 15,
+    ) -> None:
+        self.ensure_schema()
+        with self.db.get_db_connection() as conn:
+            cur = conn.cursor()
+            try:
+                cur.execute(
+                    """
+                    UPDATE DRH_Settings
+                    SET Pointeuse_IP = %s,
+                        Pointeuse_Port = %s,
+                        Pointeuse_Auto_Sync = %s,
+                        Pointeuse_Sync_Minutes = %s
+                    WHERE Setting_ID = 1
+                    """,
+                    (
+                        str(ip or "").strip()[:64],
+                        int(port or 4370),
+                        1 if auto_sync else 0,
+                        max(1, int(sync_minutes or 15)),
+                    ),
+                )
+                conn.commit()
+            finally:
+                cur.close()
+
+    def sync_from_zkteco(self, ip: Optional[str] = None, port: Optional[int] = None) -> Dict[str, Any]:
+        """Pull attendance punches directly from a LAN ZKTeco device (port 4370) via pyzk."""
+        st = self.get_settings()
+        host = str(ip if ip is not None else st["pointeuse_ip"]).strip()
+        prt = int(port if port is not None else st["pointeuse_port"] or 4370)
+        if not host:
+            raise ValueError("أدخل عنوان IP الخاص بجهاز البصمة أولاً (مثل: 192.168.1.201).")
+        try:
+            from zk import ZK  # type: ignore
+        except ImportError as exc:
+            raise RuntimeError(
+                "مكتبة pyzk غير مثبتة حالياً. ثبّتها عبر الأمر:\n"
+                ".\\venv\\Scripts\\pip.exe install pyzk"
+            ) from exc
+
+        emps = self.list_employees(only_active=False)
+        by_pt = {
+            str(e.get("Pointeuse_User_ID") or "").strip(): int(e["Emp_ID"])
+            for e in emps
+            if str(e.get("Pointeuse_User_ID") or "").strip()
+        }
+        zk = ZK(host, port=prt, timeout=8)
+        conn_zk = zk.connect()
+        try:
+            logs = conn_zk.get_attendance() or []
+        finally:
+            try:
+                conn_zk.disconnect()
+            except Exception:
+                pass
+
+        # Group punches by (emp_id, work_date) -> earliest check_in, latest check_out
+        grouped: Dict[tuple, List[datetime]] = {}
+        for lg in logs:
+            uid_s = str(getattr(lg, "user_id", "") or "").strip()
+            ts = getattr(lg, "timestamp", None)
+            eid = by_pt.get(uid_s)
+            if not eid or not ts:
+                continue
+            key = (eid, ts.date().isoformat())
+            grouped.setdefault(key, []).append(ts)
+
+        imported = 0
+        for (eid, wdate), punches in grouped.items():
+            punches.sort()
+            c_in = punches[0].strftime("%H:%M:%S")
+            c_out = punches[-1].strftime("%H:%M:%S") if len(punches) > 1 else c_in
+            self.record_attendance(eid, wdate, c_in, c_out, source="ZKTECO", notes=f"LAN {host}:{prt}")
+            imported += 1
+
+        with self.db.get_db_connection() as conn:
+            cur = conn.cursor()
+            try:
+                cur.execute("UPDATE DRH_Settings SET Pointeuse_Last_Sync_At = NOW() WHERE Setting_ID = 1")
+                conn.commit()
+            finally:
+                cur.close()
+        return {"imported": imported, "raw_punches": len(logs), "host": host, "port": prt}
 
     def list_employees(self, only_active: bool = False) -> List[Dict[str, Any]]:
         self.ensure_schema()

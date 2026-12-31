@@ -16,9 +16,10 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -30,6 +31,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -57,6 +59,8 @@ class DRHTab(QWidget):
         self.db = getattr(data_manager, "db", None)
         self.mgr = DRHManager(self.db) if self.db else None
         self._payroll_cache: List[Dict[str, Any]] = []
+        self._zk_timer = QTimer(self)
+        self._zk_timer.timeout.connect(lambda: self._sync_zkteco(silent=True))
         self._init_ui()
         self.refresh_data()
 
@@ -162,6 +166,48 @@ class DRHTab(QWidget):
         tab_att = QWidget()
         a_lay = QVBoxLayout(tab_att)
         a_lay.setSpacing(10)
+
+        # ZKTeco LAN Auto-Sync Settings Card
+        zk_card = QFrame()
+        zk_card.setStyleSheet("QFrame { background:#ECFDF5; border:1px solid #6EE7B7; border-radius:10px; } QLabel { border:none; background:transparent; }")
+        zk_lay = QHBoxLayout(zk_card)
+        zk_lay.setContentsMargins(12, 8, 12, 8)
+        zk_lay.setSpacing(8)
+        self.txt_zk_ip = QLineEdit()
+        self.txt_zk_ip.setPlaceholderText("192.168.1.201")
+        self.txt_zk_ip.setFixedWidth(130)
+        self.spn_zk_port = QSpinBox()
+        self.spn_zk_port.setRange(1, 65535)
+        self.spn_zk_port.setValue(4370)
+        self.spn_zk_port.setFixedWidth(72)
+        self.spn_zk_min = QSpinBox()
+        self.spn_zk_min.setRange(1, 180)
+        self.spn_zk_min.setValue(15)
+        self.spn_zk_min.setSuffix(" د" if rtl else " min")
+        self.spn_zk_min.setFixedWidth(78)
+        self.chk_zk_auto = QCheckBox("مزامنة تلقائية" if rtl else "Auto-Sync")
+        self.chk_zk_auto.setStyleSheet("font-weight:800; color:#065F46;")
+        btn_zk_save = QPushButton("💾 حفظ" if rtl else "💾 Enreg.")
+        btn_zk_save.setFixedHeight(30)
+        btn_zk_save.setStyleSheet("QPushButton { background:#0F766E; color:#FFFFFF; border:none; border-radius:6px; padding:0 10px; font-weight:800; }")
+        btn_zk_save.clicked.connect(self._save_zk_settings)
+        btn_zk_sync = QPushButton("🔄 سحب الآن (ZKTeco)" if rtl else "🔄 Sync ZKTeco")
+        btn_zk_sync.setFixedHeight(30)
+        btn_zk_sync.setStyleSheet("QPushButton { background:#059669; color:#FFFFFF; border:none; border-radius:6px; padding:0 10px; font-weight:800; }")
+        btn_zk_sync.clicked.connect(lambda: self._sync_zkteco(silent=False))
+        self.lbl_zk_last = QLabel("")
+        self.lbl_zk_last.setStyleSheet("color:#065F46; font-size:11px; font-weight:700;")
+
+        for w in (
+            QLabel("<b>" + ("البصمة LAN:" if rtl else "Pointeuse LAN:") + "</b>"),
+            QLabel("IP:"), self.txt_zk_ip,
+            QLabel("Port:"), self.spn_zk_port,
+            self.chk_zk_auto, self.spn_zk_min,
+            btn_zk_save, btn_zk_sync, self.lbl_zk_last,
+        ):
+            zk_lay.addWidget(w)
+        zk_lay.addStretch()
+        a_lay.addWidget(zk_card)
 
         top_att = QFrame()
         top_att.setStyleSheet("QFrame { background:#F8FAFC; border:1px solid #CBD5E1; border-radius:10px; } QLabel { border:none; background:transparent; }")
@@ -272,6 +318,20 @@ class DRHTab(QWidget):
             if is_on
             else "QPushButton { background:#475569; color:#FFFFFF; border:none; border-radius:8px; padding:0 12px; font-weight:800; }"
         )
+        if hasattr(self, "txt_zk_ip"):
+            if not self.txt_zk_ip.hasFocus():
+                self.txt_zk_ip.setText(st.get("pointeuse_ip") or "")
+            self.spn_zk_port.setValue(int(st.get("pointeuse_port") or 4370))
+            self.spn_zk_min.setValue(int(st.get("pointeuse_sync_minutes") or 15))
+            self.chk_zk_auto.setChecked(bool(st.get("pointeuse_auto_sync")))
+            last_s = str(st.get("pointeuse_last_sync_at") or "")
+            self.lbl_zk_last.setText((f"آخر سحب: {last_s}" if rtl else f"Dernière sync : {last_s}") if last_s else "")
+            if bool(st.get("pointeuse_auto_sync")) and st.get("pointeuse_ip"):
+                interval_ms = max(60_000, int(st.get("pointeuse_sync_minutes") or 15) * 60_000)
+                if not self._zk_timer.isActive() or self._zk_timer.interval() != interval_ms:
+                    self._zk_timer.start(interval_ms)
+            else:
+                self._zk_timer.stop()
 
         # Employees
         emps = self.mgr.list_employees(only_active=False)
@@ -422,6 +482,37 @@ class DRHTab(QWidget):
         )
         QMessageBox.information(self, "تم التسجيل", f"تم تسجيل {worked:.2f} ساعة عمل.")
         self.refresh_data()
+
+    def _save_zk_settings(self) -> None:
+        if not self.mgr:
+            return
+        self.mgr.update_pointeuse_settings(
+            ip=self.txt_zk_ip.text().strip(),
+            port=self.spn_zk_port.value(),
+            auto_sync=self.chk_zk_auto.isChecked(),
+            sync_minutes=self.spn_zk_min.value(),
+        )
+        QMessageBox.information(self, "تم الحفظ", "تم حفظ إعدادات جهاز البصمة والمزامنة التلقائية.")
+        self.refresh_data()
+
+    def _sync_zkteco(self, silent: bool = False) -> None:
+        if not self.mgr:
+            return
+        ip = self.txt_zk_ip.text().strip()
+        if silent and not ip:
+            return
+        try:
+            res = self.mgr.sync_from_zkteco(ip=ip, port=self.spn_zk_port.value())
+            if not silent:
+                QMessageBox.information(
+                    self,
+                    "مزامنة مكتملة",
+                    f"تم سحب {res['raw_punches']} بصمة من {res['host']}:{res['port']}\nوتحديث {res['imported']} يوم عمل بنجاح.",
+                )
+            self.refresh_data()
+        except Exception as exc:
+            if not silent:
+                QMessageBox.warning(self, "تعذّر الاتصال بجهاز البصمة", str(exc))
 
     def _import_csv(self) -> None:
         if not self.mgr:
