@@ -61,6 +61,10 @@ class DRHTab(QWidget):
         self._payroll_cache: List[Dict[str, Any]] = []
         self._zk_timer = QTimer(self)
         self._zk_timer.timeout.connect(lambda: self._sync_zkteco(silent=True))
+        # Auto-refresh visible RH data every 30s (skips if user is actively typing in an input)
+        self._auto_refresh_timer = QTimer(self)
+        self._auto_refresh_timer.timeout.connect(self._auto_refresh_if_visible)
+        self._auto_refresh_timer.start(30_000)
         self._init_ui()
         self.refresh_data()
 
@@ -88,12 +92,6 @@ class DRHTab(QWidget):
         t_box.addWidget(t_lbl)
         t_box.addWidget(s_lbl)
         h_lay.addLayout(t_box, 1)
-
-        btn_ref = QPushButton("🔄 تحديث" if rtl else "🔄 Actualiser")
-        btn_ref.setFixedHeight(34)
-        btn_ref.setStyleSheet("QPushButton { background:#0F766E; color:#FFFFFF; border:none; border-radius:8px; padding:0 14px; font-weight:800; }")
-        btn_ref.clicked.connect(self.refresh_data)
-        h_lay.addWidget(btn_ref)
         root.addWidget(hdr)
 
         self.tabs = QTabWidget()
@@ -309,6 +307,14 @@ class DRHTab(QWidget):
         self.tabs.addTab(self.points_tab, "العمولات" if rtl else "Commissions")
 
         root.addWidget(self.tabs, 1)
+
+    def _auto_refresh_if_visible(self) -> None:
+        if not self.isVisible():
+            return
+        fw = self.focusWidget()
+        if isinstance(fw, (QLineEdit, QDoubleSpinBox, QSpinBox, QComboBox)):
+            return
+        self.refresh_data()
 
     def refresh_data(self) -> None:
         if not self.mgr:
