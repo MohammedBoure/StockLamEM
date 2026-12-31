@@ -758,7 +758,7 @@ def handle_confirm_delivery(
             delivery_address=d_addr,
             delivery_phone=d_phone,
             scheduled_datetime=sched_dt,
-            allow_type_conversion=False,
+            allow_type_conversion=True,
         )
         # Lock QR link after 1st confirmation + attach exact tariff & protect MAGASIN payer on URGENT
         orig_payer = str(order.get("Delivery_Cost_Payer") or "").strip().upper()
