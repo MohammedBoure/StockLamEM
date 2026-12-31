@@ -321,10 +321,11 @@ class EmployeePointsTab(QWidget):
                 self.tbl_rules.setItem(idx, c, it)
 
             btn_tog = QPushButton(("نشط" if is_rtl() else "Actif") if active else ("متوقف" if is_rtl() else "Off"))
+            btn_tog.setMinimumHeight(28)
             btn_tog.setStyleSheet(
-                "background:#DCFCE7; color:#065F46; font-weight:800; border-radius:6px; padding:3px 10px;"
+                "QPushButton { background:#DCFCE7; color:#065F46; border:1px solid #6EE7B7; font-size:12.5px; font-weight:800; border-radius:7px; padding:4px 14px; }"
                 if active
-                else "background:#F1F5F9; color:#64748B; font-weight:800; border-radius:6px; padding:3px 10px;"
+                else "QPushButton { background:#F1F5F9; color:#475569; border:1px solid #CBD5E1; font-size:12.5px; font-weight:800; border-radius:7px; padding:4px 14px; }"
             )
             btn_tog.clicked.connect(lambda _c=False, r_id=rid, cur_a=active: self._toggle_rule(r_id, not cur_a))
             self.tbl_rules.setCellWidget(idx, 5, btn_tog)
