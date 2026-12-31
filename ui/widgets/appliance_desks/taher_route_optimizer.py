@@ -1015,7 +1015,8 @@ def build_harbin_routes(
     # Merge EAST_CHEKFA stops into SE_ELMILIA when both exist on the same eastern RN43 axis
     if buckets.get("SE_ELMILIA") and buckets.get("EAST_CHEKFA"):
         for east_item in buckets.pop("EAST_CHEKFA"):
-            east_item["_dist_rank"] = 0  # Delivered before El Ancer / El Milia on RN43
+            # Preserve exact west->east order before SE_ELMILIA (ranks 1..6)
+            east_item["_dist_rank"] = int(east_item.get("_dist_rank") or 0) - 20
             buckets["SE_ELMILIA"].append(east_item)
 
     routes: List[Dict[str, Any]] = []
