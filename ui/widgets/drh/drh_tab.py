@@ -77,12 +77,12 @@ class DRHTab(QWidget):
         h_lay = QHBoxLayout(hdr)
         h_lay.setContentsMargins(18, 14, 18, 14)
         t_box = QVBoxLayout()
-        t_lbl = QLabel("👥 الموارد البشرية والبصمة — DRH & Pointeuse" if rtl else "👥 DRH & Pointeuse")
+        t_lbl = QLabel("👥 الموظفون والرواتب" if rtl else "👥 Équipe & Paie")
         t_lbl.setStyleSheet("color:#FFFFFF; font-size:18px; font-weight:900;")
         s_lbl = QLabel(
-            "وحدة معزولة بالكامل (أجر بالساعة + شهري) • الاتصال الوحيد بالبرنامج: صرف الأموال من لاكاس اليومية (Cash_Out)"
+            "العمال • البصمة • الرواتب • النقاط والمكافآت"
             if rtl
-            else "Module isolé (horaire + mensuel) • Seul lien ERP : sortie d'argent depuis la caisse ouverte (Cash_Out)"
+            else "Employés • Pointeuse • Paie • Points & Primes"
         )
         s_lbl.setStyleSheet("color:#CBD5E1; font-size:12px;")
         t_box.addWidget(t_lbl)
@@ -115,35 +115,52 @@ class DRHTab(QWidget):
 
         add_e = QFrame()
         add_e.setStyleSheet("QFrame { background:#F8FAFC; border:1px solid #CBD5E1; border-radius:10px; } QLabel { border:none; background:transparent; }")
-        ae_lay = QHBoxLayout(add_e)
-        ae_lay.setContentsMargins(12, 10, 12, 10)
-        ae_lay.setSpacing(8)
+        ae_v = QVBoxLayout(add_e)
+        ae_v.setContentsMargins(12, 10, 12, 10)
+        ae_v.setSpacing(8)
+        ae_r1 = QHBoxLayout()
+        ae_r1.setSpacing(8)
+        ae_r2 = QHBoxLayout()
+        ae_r2.setSpacing(8)
         self.txt_emp_name = QLineEdit()
         self.txt_emp_name.setPlaceholderText("اسم العامل" if rtl else "Nom complet")
+        self.txt_emp_name.setFixedHeight(32)
         self.txt_emp_job = QLineEdit()
         self.txt_emp_job.setPlaceholderText("المنصب" if rtl else "Poste")
+        self.txt_emp_job.setFixedHeight(32)
         self.txt_emp_phone = QLineEdit()
         self.txt_emp_phone.setPlaceholderText("الهاتف" if rtl else "Téléphone")
+        self.txt_emp_phone.setFixedHeight(32)
         self.cbo_pay_type = QComboBox()
         self.cbo_pay_type.addItem("شهري (Mensuel)" if rtl else "Mensuel", "MONTHLY")
         self.cbo_pay_type.addItem("بالساعة (Horaire)" if rtl else "Horaire", "HOURLY")
+        self.cbo_pay_type.setFixedHeight(32)
         self.spn_rate = QDoubleSpinBox()
         self.spn_rate.setRange(0, 10000000)
         self.spn_rate.setSuffix(" DA")
+        self.spn_rate.setFixedHeight(32)
         self.spn_rate.setToolTip("الأجر الشهري أو سعر الساعة" if rtl else "Salaire mensuel ou taux horaire")
         self.txt_pt_id = QLineEdit()
         self.txt_pt_id.setPlaceholderText("ID البصمة" if rtl else "ID Pointeuse")
-        self.txt_pt_id.setFixedWidth(95)
+        self.txt_pt_id.setFixedHeight(32)
         self.txt_cnas = QLineEdit()
-        self.txt_cnas.setPlaceholderText("CNAS" if rtl else "N° CNAS")
-        self.txt_cnas.setFixedWidth(110)
-        btn_add_emp = QPushButton("➕ إضافة" if rtl else "➕ Ajouter")
+        self.txt_cnas.setPlaceholderText("رقم CNAS" if rtl else "N° CNAS")
+        self.txt_cnas.setFixedHeight(32)
+        btn_add_emp = QPushButton("➕ إضافة عامل" if rtl else "➕ Ajouter employé")
         btn_add_emp.setFixedHeight(32)
-        btn_add_emp.setStyleSheet("QPushButton { background:#0F766E; color:#FFFFFF; border:none; border-radius:7px; padding:0 12px; font-weight:800; }")
+        btn_add_emp.setStyleSheet("QPushButton { background:#0F766E; color:#FFFFFF; border:none; border-radius:7px; padding:0 16px; font-weight:800; }")
         btn_add_emp.clicked.connect(self._add_employee)
 
-        for w in (self.txt_emp_name, self.txt_emp_job, self.txt_emp_phone, self.cbo_pay_type, self.spn_rate, self.txt_pt_id, self.txt_cnas, btn_add_emp):
-            ae_lay.addWidget(w)
+        ae_r1.addWidget(self.txt_emp_name, 2)
+        ae_r1.addWidget(self.txt_emp_job, 1)
+        ae_r1.addWidget(self.txt_emp_phone, 1)
+        ae_r2.addWidget(self.cbo_pay_type, 1)
+        ae_r2.addWidget(self.spn_rate, 1)
+        ae_r2.addWidget(self.txt_pt_id, 1)
+        ae_r2.addWidget(self.txt_cnas, 1)
+        ae_r2.addWidget(btn_add_emp)
+        ae_v.addLayout(ae_r1)
+        ae_v.addLayout(ae_r2)
         e_lay.addWidget(add_e)
 
         self.tbl_emp = QTableWidget(0, 7)
@@ -285,7 +302,7 @@ class DRHTab(QWidget):
         for ci in range(1, 10):
             ph.setSectionResizeMode(ci, QHeaderView.ResizeToContents)
         p_lay.addWidget(self.tbl_pay, 1)
-        self.tabs.addTab(tab_pay, "💵 الرواتب والكاس والأوراق" if rtl else "💵 Paie, Caisse & Paperasse")
+        self.tabs.addTab(tab_pay, "💵 الرواتب والأوراق" if rtl else "💵 Paie & Docs")
 
         # --- Tab 4: Unified Points & Product Primes ---
         from ui.widgets.employee_points import EmployeePointsTab
