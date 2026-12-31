@@ -364,9 +364,87 @@ class InstallmentManager:
             finally:
                 cur.close()
 
+    def sync_overdue_statuses(self) -> Dict[str, int]:
+        """Automatically keep installment & dossier statuses up to date (LATE / OVERDUE / ACTIVE / PAID_OFF)."""
+        self.ensure_schema()
+        with self.db.get_db_connection() as conn:
+            cur = conn.cursor()
+            try:
+                # 1. Mark overdue unpaid installments as LATE
+                cur.execute(
+                    """
+                    UPDATE Facilite_Installments
+                    SET Status = 'LATE'
+                    WHERE Status IN ('PENDING', 'PARTIAL')
+                      AND Due_Date < CURDATE()
+                      AND (Amount_Due - Amount_Paid) > 0.01
+                    """
+                )
+                late_inst = cur.rowcount
+
+                # 2. Mark fully settled dossiers as PAID_OFF
+                cur.execute(
+                    """
+                    UPDATE Facilite_Dossiers d
+                    LEFT JOIN (
+                        SELECT Dossier_ID,
+                               COALESCE(SUM(CASE WHEN Status != 'PAID' THEN (Amount_Due - Amount_Paid) ELSE 0 END), 0) AS rem
+                        FROM Facilite_Installments
+                        GROUP BY Dossier_ID
+                    ) x ON x.Dossier_ID = d.Dossier_ID
+                    SET d.Status = 'PAID_OFF'
+                    WHERE d.Status IN ('ACTIVE', 'OVERDUE')
+                      AND COALESCE(x.rem, 0) <= 0.01
+                    """
+                )
+                paid_off = cur.rowcount
+
+                # 3. Mark ACTIVE dossiers with overdue installments as OVERDUE
+                cur.execute(
+                    """
+                    UPDATE Facilite_Dossiers d
+                    INNER JOIN (
+                        SELECT DISTINCT Dossier_ID
+                        FROM Facilite_Installments
+                        WHERE Status != 'PAID' AND Due_Date < CURDATE()
+                    ) x ON x.Dossier_ID = d.Dossier_ID
+                    SET d.Status = 'OVERDUE'
+                    WHERE d.Status = 'ACTIVE'
+                    """
+                )
+                marked_overdue = cur.rowcount
+
+                # 4. Restore OVERDUE dossiers back to ACTIVE if no overdue installments remain
+                cur.execute(
+                    """
+                    UPDATE Facilite_Dossiers d
+                    LEFT JOIN (
+                        SELECT DISTINCT Dossier_ID
+                        FROM Facilite_Installments
+                        WHERE Status != 'PAID' AND Due_Date < CURDATE()
+                    ) x ON x.Dossier_ID = d.Dossier_ID
+                    SET d.Status = 'ACTIVE'
+                    WHERE d.Status = 'OVERDUE' AND x.Dossier_ID IS NULL
+                    """
+                )
+                restored_active = cur.rowcount
+                conn.commit()
+                return {
+                    "late_installments": late_inst,
+                    "paid_off_dossiers": paid_off,
+                    "marked_overdue": marked_overdue,
+                    "restored_active": restored_active,
+                }
+            finally:
+                cur.close()
+
     def get_dossiers(self) -> List[Dict[str, Any]]:
         """Return all dossiers enriched with real-time paid/remaining/overdue counts."""
         self.ensure_schema()
+        try:
+            self.sync_overdue_statuses()
+        except Exception as exc:
+            logger.warning("sync_overdue_statuses skipped: %s", exc)
         with self.db.get_db_connection() as conn:
             cur = conn.cursor(dictionary=True)
             try:
