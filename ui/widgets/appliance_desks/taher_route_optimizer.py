@@ -1053,12 +1053,22 @@ def build_harbin_routes(
                 overflow.extend(trip_orders)
                 continue
 
-            # Automatic Top-Up (تكملة الهاربين) from LOCAL_TAHER ONLY for non-urgent trips
+            # Automatic Top-Up (تكملة الهاربين) from LOCAL_TAHER ONLY for non-urgent trips.
+            # NEVER pull uphill/non-coastal stops (e.g. Dekkara, Bouachir, _dist_rank > 0) into coastal routes!
+            is_coastal_corridor = c_key in ("SE_ELMILIA", "WEST_JIJEL", "EAST_CHEKFA")
             trip_has_urgent = any("[URGENT]" in str(x.get("Delivery_Notes") or "") for x in trip_orders)
             if not trip_has_urgent:
                 still_local: List[Dict[str, Any]] = []
                 for loc_item in local_pool:
                     pts = float(loc_item["_vol_pts"])
+                    loc_addr_low = str(loc_item.get("Delivery_Address") or "").lower()
+                    is_uphill_local = (
+                        int(loc_item.get("_dist_rank") or 0) > 0
+                        or any(k in loc_addr_low for k in ("dekkara", "dekara", "دكارة", "bouachir", "بوعشير"))
+                    )
+                    if is_coastal_corridor and is_uphill_local:
+                        still_local.append(loc_item)
+                        continue
                     if used_pts + pts <= cap + 0.001:
                         loc_copy = dict(loc_item)
                         loc_copy["_is_topup"] = True
