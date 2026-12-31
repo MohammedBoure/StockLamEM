@@ -24,7 +24,7 @@ class MainWindowNavigationMixin:
     """Permission gating, lazy page loading, navigation routing, and cross-page helpers."""
 
     def _init_placeholders(self):
-        for i in range(24):
+        for i in range(26):
             self.content_area.addWidget(QWidget())
 
     def has_permission(self, perm_key):
@@ -363,6 +363,8 @@ class MainWindowNavigationMixin:
                 and widget is not None
                 and hasattr(widget, "refresh_data")
             )
+            while self.content_area.count() <= page_id:
+                self.content_area.addWidget(QWidget())
             self.content_area.setCurrentIndex(page_id)
             nav_btn = self.nav_group.button(page_id) if hasattr(self, "nav_group") else None
             if nav_btn is not None and not nav_btn.isChecked():
