@@ -172,6 +172,7 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "default_driver_cost": 700,
         "default_client_fee": 700,
         "stops": [
+            (0, "بني متران (الطاهير — شرق)", ["beni metrane", "بني متران"]),
             (0, "بازول (الطاهير — شرق)", ["bazoul", "بازول"]),
             (1, "حي جيمار (الشقفة)", ["djimmar", "djimar", "جيمار", "حي جيمار"]),
             (2, "الشقفة — الأحياء البعيدة", [
@@ -232,6 +233,7 @@ ON_WAY_LOCAL_STOP_BONUS_DA = 200  # Symbolic unloading fee for near/LOCAL_TAHER 
 ZONE_TARIFFS: Dict[str, Tuple[int, int]] = {
     "الطاهير وسط المدينة": (400, 400),
     "الطاهير — دكارة / دكارة الفوق (700 DA)": (700, 600),
+    "بني متران (الطاهير — شرق)": (500, 500),
     "بازول (الطاهير — شرق)": (700, 600),
     "الأمير عبد القادر": (700, 600),
     "تاسوست": (800, 800),
@@ -676,6 +678,13 @@ def classify_order_location(order: Dict[str, Any]) -> Tuple[str, int, str]:
     # (e.g. "Larbaa" inside Ouled Rabah, "Boutaleb" inside Djimla, "Beni Ahmed" inside Jijel).
     commune = _detect_commune(addr)
     if commune:
+        if commune == "Taher":
+            for kw_east, lbl_east in (
+                (("beni metrane", "بني متران"), "بني متران (الطاهير — شرق)"),
+                (("bazoul", "بازول"), "بازول (الطاهير — شرق)"),
+            ):
+                if any(k in addr for k in kw_east):
+                    return ("EAST_CHEKFA", 0, lbl_east)
         c_low = commune.lower()
         for key in ("EAST_CHEKFA", "SOUTH_OUDJANA", "SW_KAOUS", "SE_ELMILIA", "WEST_JIJEL", "LOCAL_TAHER"):
             for rank, zone_label, keywords in CORRIDORS[key]["stops"]:
