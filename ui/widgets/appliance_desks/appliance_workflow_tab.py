@@ -276,23 +276,36 @@ class ApplianceWorkflowTab(QWidget):
 
     def _on_desk_tab_changed(self, idx: int) -> None:
         w = self.desk_tabs.widget(idx)
+        # Let Qt paint the tab switch immediately, then lazily load/focus on the next tick.
         if w is self._caisse_slot:
-            desk = self.cashier_desk
-            self._ensure_desk_loaded(desk)
-            self._sync_desk_tab_badges()
-            if hasattr(desk, "txt_scan_bon"):
-                desk.txt_scan_bon.setFocus()
+            def _load_caisse():
+                if not shiboken6.isValid(self):
+                    return
+                desk = self.cashier_desk
+                self._ensure_desk_loaded(desk)
+                self._sync_desk_tab_badges()
+                if hasattr(desk, "txt_scan_bon"):
+                    desk.txt_scan_bon.setFocus()
+            QTimer.singleShot(0, _load_caisse)
         elif w is self.order_desk:
-            self._ensure_desk_loaded(w)
-            self._sync_desk_tab_badges()
+            def _load_order():
+                if not shiboken6.isValid(self):
+                    return
+                self._ensure_desk_loaded(w)
+                self._sync_desk_tab_badges()
+            QTimer.singleShot(0, _load_order)
         elif w is self._dispatch_slot:
-            desk = self.dispatch_desk
-            self._ensure_desk_loaded(desk)
-            self._sync_desk_tab_badges()
-            if hasattr(desk, "_focus_primary_input"):
-                desk._focus_primary_input()
-            elif hasattr(desk, "txt_order_search"):
-                desk.txt_order_search.setFocus()
+            def _load_dispatch():
+                if not shiboken6.isValid(self):
+                    return
+                desk = self.dispatch_desk
+                self._ensure_desk_loaded(desk)
+                self._sync_desk_tab_badges()
+                if hasattr(desk, "_focus_primary_input"):
+                    desk._focus_primary_input()
+                elif hasattr(desk, "txt_order_search"):
+                    desk.txt_order_search.setFocus()
+            QTimer.singleShot(0, _load_dispatch)
 
     def retranslate_ui(self) -> None:
         rtl = is_rtl()
