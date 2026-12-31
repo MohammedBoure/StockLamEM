@@ -9,6 +9,7 @@ computed dynamically using:
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+import shiboken6
 from PySide6.QtCore import QDate, QSize, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont
 from PySide6.QtWidgets import (
@@ -29,39 +30,64 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import attach_loading_bar, run_async, set_loading
 from ui.formatting import format_money_ltr
 from ui.icons import get_duotone_icon
 
-try:
-    from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
-    from matplotlib.figure import Figure
-    HAS_MPL = True
-except Exception:
-    FigureCanvas = None
-    Figure = None
-    HAS_MPL = False
+# Lazy-loaded matplotlib & Arabic shaping modules (loaded on first chart render so
+# Dashboard startup pays 0 ms for the hidden MonthlyProfitTab).
+_MPL_LOADED = False
+FigureCanvas = None
+Figure = None
+HAS_MPL = False
+
+_ARABIC_SHAPING_LOADED = False
+arabic_reshaper = None
+_bidi_get_display = None
+HAS_ARABIC_SHAPING = False
 
 
-try:
-    import arabic_reshaper
-    from bidi.algorithm import get_display as _bidi_get_display
-    HAS_ARABIC_SHAPING = True
-except Exception:
-    arabic_reshaper = None
-    _bidi_get_display = None
-    HAS_ARABIC_SHAPING = False
+def _load_mpl() -> bool:
+    global _MPL_LOADED, FigureCanvas, Figure, HAS_MPL
+    if not _MPL_LOADED:
+        _MPL_LOADED = True
+        try:
+            from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as _FC
+            from matplotlib.figure import Figure as _Fig
+            FigureCanvas = _FC
+            Figure = _Fig
+            HAS_MPL = True
+        except Exception:
+            FigureCanvas = None
+            Figure = None
+            HAS_MPL = False
+    return HAS_MPL
 
 
 def _shape_mpl_text(text: str) -> str:
     """Shape & reorder Arabic text for matplotlib labels while leaving Latin text untouched."""
+    global _ARABIC_SHAPING_LOADED, arabic_reshaper, _bidi_get_display, HAS_ARABIC_SHAPING
     if not text:
         return text
     has_arabic = any("\u0600" <= ch <= "\u06FF" for ch in text)
-    if has_arabic and HAS_ARABIC_SHAPING:
-        try:
-            return _bidi_get_display(arabic_reshaper.reshape(text))
-        except Exception:
-            return text
+    if has_arabic:
+        if not _ARABIC_SHAPING_LOADED:
+            _ARABIC_SHAPING_LOADED = True
+            try:
+                import arabic_reshaper as _ar
+                from bidi.algorithm import get_display as _bidi
+                arabic_reshaper = _ar
+                _bidi_get_display = _bidi
+                HAS_ARABIC_SHAPING = True
+            except Exception:
+                arabic_reshaper = None
+                _bidi_get_display = None
+                HAS_ARABIC_SHAPING = False
+        if HAS_ARABIC_SHAPING:
+            try:
+                return _bidi_get_display(arabic_reshaper.reshape(text))
+            except Exception:
+                return text
     return text
 
 
@@ -74,14 +100,38 @@ class MonthlyProfitTab(QWidget):
         self._current_year = datetime.now().year
         self._mode = "year"  # "year" | "period"
         self._rows: List[Dict[str, Any]] = []
+        self._dirty = True
+        self._loaded_once = False
+        self._refresh_timer = QTimer(self)
+        self._refresh_timer.setSingleShot(True)
+        self._refresh_timer.timeout.connect(self._on_scheduled_refresh)
         self._init_ui()
+        self._loading_bar = attach_loading_bar(self)
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
 
+    def mark_dirty(self) -> None:
+        self._dirty = True
+
+    def refresh_if_dirty(self) -> None:
+        if self._dirty or not self._loaded_once:
+            self._schedule_refresh()
+
+    def _schedule_refresh(self) -> None:
+        if not self._refresh_timer.isActive():
+            self._refresh_timer.start(0)
+
+    def _on_scheduled_refresh(self) -> None:
+        if not shiboken6.isValid(self):
+            return
+        if self._dirty or not self._loaded_once:
+            self.refresh(sync_years=True)
+
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        # Recompute live every time the user enters this tab
-        QTimer.singleShot(0, self.refresh)
+        # Recompute asynchronously only on first show or when marked dirty
+        if self._dirty or not self._loaded_once:
+            self._schedule_refresh()
 
     def _apply_tab_style(self) -> None:
         rtl = is_rtl()
@@ -305,22 +355,16 @@ class MonthlyProfitTab(QWidget):
             kpi_row.addWidget(c, 1)
         body_lay.addLayout(kpi_row)
 
-        # 3. Chart Card (optional matplotlib, clean titleless layout to maximize data area)
+        # 3. Chart Card (matplotlib Figure/Canvas created lazily on first draw on main thread)
         self._canvas = None
         self._figure = None
-        if HAS_MPL:
-            chart_card = QFrame()
-            chart_card.setObjectName("ProfitCard")
-            chart_card.setMinimumHeight(180)
-            chart_card.setMaximumHeight(210)
-            ch_lay = QVBoxLayout(chart_card)
-            ch_lay.setContentsMargins(10, 6, 10, 4)
-            self._figure = Figure(figsize=(8, 2.0), dpi=96)
-            self._figure.patch.set_facecolor("#FFFFFF")
-            self._canvas = FigureCanvas(self._figure)
-            self._canvas.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-            ch_lay.addWidget(self._canvas)
-            body_lay.addWidget(chart_card)
+        self._chart_card = QFrame()
+        self._chart_card.setObjectName("ProfitCard")
+        self._chart_card.setMinimumHeight(180)
+        self._chart_card.setMaximumHeight(210)
+        self._chart_layout = QVBoxLayout(self._chart_card)
+        self._chart_layout.setContentsMargins(10, 6, 10, 4)
+        body_lay.addWidget(self._chart_card)
 
         # 4. Breakdown Table (8 columns including Décharges)
         table_card = QFrame()
@@ -471,26 +515,46 @@ class MonthlyProfitTab(QWidget):
             self.date_to.setDate(d_to)
             self.date_from.blockSignals(False)
             self.date_to.blockSignals(False)
+        self._dirty = True
         if refresh_now:
             self.refresh()
 
-    def _sync_years_combo(self) -> None:
-        stats = getattr(self.data_manager, "stats", None)
-        years = [datetime.now().year]
-        if stats and hasattr(stats, "get_available_profit_years"):
-            try:
-                years = stats.get_available_profit_years() or years
-            except Exception:
-                pass
-        selected = self.cbo_year.currentData() or self._current_year
+    def _apply_years_combo(self, years: List[int], selected_year: int) -> int:
+        clean_years = [int(y) for y in (years or [datetime.now().year])]
         self.cbo_year.blockSignals(True)
         self.cbo_year.clear()
-        for y in years:
-            self.cbo_year.addItem(str(y), int(y))
-        idx = self.cbo_year.findData(int(selected))
+        for y in clean_years:
+            self.cbo_year.addItem(str(y), y)
+        idx = self.cbo_year.findData(int(selected_year))
         if idx >= 0:
             self.cbo_year.setCurrentIndex(idx)
+        effective_yr = int(self.cbo_year.currentData() or selected_year)
         self.cbo_year.blockSignals(False)
+        return effective_yr
+
+    def _sync_years_combo(self) -> None:
+        stats = getattr(self.data_manager, "stats", None)
+        selected = int(self.cbo_year.currentData() or self._current_year)
+
+        def _fetch():
+            years = [datetime.now().year]
+            if stats and hasattr(stats, "get_available_profit_years"):
+                try:
+                    years = stats.get_available_profit_years() or years
+                except Exception:
+                    pass
+            return [int(y) for y in years]
+
+        def _on_success(years):
+            self._apply_years_combo(years, selected)
+
+        run_async(
+            self,
+            "monthly_profit_years",
+            _fetch,
+            _on_success,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
 
     def _on_year_changed(self) -> None:
         yr = self.cbo_year.currentData()
@@ -504,55 +568,105 @@ class MonthlyProfitTab(QWidget):
             self.refresh(sync_years=False)
 
     def refresh(self, sync_years: bool = True) -> None:
-        stats = getattr(self.data_manager, "stats", None)
+        if not shiboken6.isValid(self):
+            return
+        if self._refresh_timer.isActive():
+            self._refresh_timer.stop()
 
-        if self._mode == "period":
+        stats = getattr(self.data_manager, "stats", None)
+        mode = self._mode
+
+        if mode == "period":
             d1 = self.date_from.date()
             d2 = self.date_to.date()
             if d1 > d2:
                 d1, d2 = d2, d1
             d1_str = d1.toString("yyyy-MM-dd")
             d2_str = d2.toString("yyyy-MM-dd")
-            rows: List[Dict[str, Any]] = []
-            if stats and hasattr(stats, "get_period_profit_report"):
-                try:
-                    rows = stats.get_period_profit_report(d1_str, d2_str) or []
-                except Exception:
-                    rows = []
-            self._rows = rows
-            self._render_period_kpis_and_table(d1, d2)
-            self._render_period_chart(d1, d2)
+
+            def _fetch_period():
+                rows: List[Dict[str, Any]] = []
+                if stats and hasattr(stats, "get_period_profit_report"):
+                    try:
+                        rows = stats.get_period_profit_report(d1_str, d2_str) or []
+                    except Exception:
+                        rows = []
+                return rows
+
+            def _on_period_success(rows):
+                self._rows = list(rows or [])
+                self._dirty = False
+                self._loaded_once = True
+                self._render_period_kpis_and_table(d1, d2)
+                self._render_period_chart(d1, d2)
+
+            run_async(
+                self,
+                "monthly_profit_refresh",
+                _fetch_period,
+                _on_period_success,
+                on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+            )
             return
 
-        if sync_years:
-            self._sync_years_combo()
-        yr = int(self.cbo_year.currentData() or self._current_year)
-        self._current_year = yr
+        selected_year = int(self.cbo_year.currentData() or self._current_year)
+        should_sync_years = bool(sync_years)
 
-        rows = []
-        if stats and hasattr(stats, "get_monthly_profit_report"):
-            try:
-                rows = stats.get_monthly_profit_report(yr) or []
-            except Exception:
-                rows = []
-        if not rows:
-            rows = [
-                {
-                    "month": m,
-                    "revenue": 0.0,
-                    "avg_cost": 0.0,
-                    "decharges": 0.0,
-                    "gross_profit": 0.0,
-                    "profit": 0.0,
-                    "units_sold": 0.0,
-                    "sales_count": 0,
-                }
-                for m in range(1, 13)
-            ]
+        def _fetch_year():
+            years_list = None
+            yr = selected_year
+            if should_sync_years:
+                years_list = [datetime.now().year]
+                if stats and hasattr(stats, "get_available_profit_years"):
+                    try:
+                        years_list = stats.get_available_profit_years() or years_list
+                    except Exception:
+                        pass
+                years_list = [int(y) for y in years_list]
+                if yr not in years_list and years_list:
+                    yr = years_list[0]
 
-        self._rows = rows
-        self._render_year_kpis_and_table()
-        self._render_year_chart()
+            rows: List[Dict[str, Any]] = []
+            if stats and hasattr(stats, "get_monthly_profit_report"):
+                try:
+                    rows = stats.get_monthly_profit_report(yr) or []
+                except Exception:
+                    rows = []
+            if not rows:
+                rows = [
+                    {
+                        "month": m,
+                        "revenue": 0.0,
+                        "avg_cost": 0.0,
+                        "decharges": 0.0,
+                        "gross_profit": 0.0,
+                        "profit": 0.0,
+                        "units_sold": 0.0,
+                        "sales_count": 0,
+                    }
+                    for m in range(1, 13)
+                ]
+            return {"years": years_list, "year": yr, "rows": rows}
+
+        def _on_year_success(payload):
+            years_list = payload.get("years")
+            yr = int(payload.get("year") or selected_year)
+            if years_list is not None:
+                yr = self._apply_years_combo(years_list, yr)
+            self._current_year = yr
+            self._rows = list(payload.get("rows") or [])
+            self._dirty = False
+            self._loaded_once = True
+            self._render_year_kpis_and_table()
+            self._render_year_chart()
+
+        run_async(
+            self,
+            "monthly_profit_refresh",
+            _fetch_year,
+            _on_year_success,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
 
     def _update_kpi_totals(self, profit_label: str, best_label: str, best_text: str) -> None:
         tot_rev = sum(float(r.get("revenue") or 0.0) for r in self._rows)
@@ -719,8 +833,23 @@ class MonthlyProfitTab(QWidget):
         p_lbl = tr("dashboard.profit.total_period", start=d1.toString('dd/MM/yyyy'), end=d2.toString('dd/MM/yyyy'))
         self._append_total_row(p_lbl)
 
+    def _ensure_mpl_canvas(self) -> bool:
+        """Lazily initialize the Matplotlib FigureCanvas on the main GUI thread."""
+        if self._figure is not None and self._canvas is not None:
+            return True
+        if not _load_mpl():
+            if hasattr(self, "_chart_card") and self._chart_card is not None:
+                self._chart_card.setVisible(False)
+            return False
+        self._figure = Figure(figsize=(8, 2.0), dpi=96)
+        self._figure.patch.set_facecolor("#FFFFFF")
+        self._canvas = FigureCanvas(self._figure)
+        self._canvas.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self._chart_layout.addWidget(self._canvas)
+        return True
+
     def _draw_profit_bars(self, labels: List[str], profits: List[float], title: str = "") -> None:
-        if not (HAS_MPL and self._figure and self._canvas):
+        if not self._ensure_mpl_canvas():
             return
         self._figure.clear()
         ax = self._figure.add_subplot(111)

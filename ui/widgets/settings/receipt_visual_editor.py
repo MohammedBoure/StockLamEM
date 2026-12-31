@@ -1,7 +1,9 @@
 # ui/widgets/settings/receipt_visual_editor.py
 
+import copy
 import io
 import logging
+import shiboken6
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGroupBox, QFormLayout, 
     QComboBox, QPushButton, QLineEdit, QLabel, QCheckBox,
@@ -15,6 +17,12 @@ import barcode
 from barcode.writer import ImageWriter
 from datetime import datetime
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import (
+    attach_loading_bar,
+    is_sync_test_mode,
+    run_async,
+    set_loading,
+)
 
 try:
     from PIL import Image, ImageDraw, ImageFont
@@ -27,7 +35,9 @@ class ReceiptVisualEditor(QWidget):
         self.data_manager = data_manager
         
         self.zoom_factor = 1.0
-        self.preview_timer = QTimer()
+        self._templates_loaded = False
+        self._initial_load_scheduled = False
+        self.preview_timer = QTimer(self)
         self.preview_timer.setSingleShot(True)
         self.preview_timer.setInterval(200)
         self.preview_timer.timeout.connect(self.generate_preview)
@@ -36,7 +46,24 @@ class ReceiptVisualEditor(QWidget):
         self.init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self.trigger_preview()
+        if is_sync_test_mode():
+            self._initial_load_scheduled = True
+            self.load_templates()
+            self.trigger_preview()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._initial_load_scheduled:
+            self._initial_load_scheduled = True
+            if is_sync_test_mode():
+                self._start_initial_load()
+            else:
+                QTimer.singleShot(0, self._start_initial_load)
+
+    def _start_initial_load(self):
+        if not shiboken6.isValid(self):
+            return
+        self.load_templates()
 
     def load_config(self):
         # Default receipt config
@@ -394,7 +421,7 @@ class ReceiptVisualEditor(QWidget):
         self.splitter.addWidget(left_panel)
         self.splitter.addWidget(right_panel)
         self.splitter.setSizes([400, 600])
-        self.load_templates()
+        self._loading_bar = attach_loading_bar(self)
 
     def retranslate_ui(self):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
@@ -495,248 +522,254 @@ class ReceiptVisualEditor(QWidget):
         self.trigger_preview()
 
     def generate_preview(self):
-        try:
-            printer = getattr(self.data_manager, "printer", None)
-            if printer and hasattr(printer, "_create_receipt_image"):
-                sample_data = {
-                    "id": "2026/0001",
-                    "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                    "client": "Client Exemple",
-                    "cashier": "Caisse Demo",
-                    "currency": "DA",
-                    "logo_path": self.receipt_config["logo"].get("path") or get_logo_path(),
-                    "items": [
-                        {
-                            "name": "Produit A",
-                            "qty": 2,
-                            "unit_price_ht": 500.0,
-                            "price_before": 1000.0,
-                            "discount_percent": 5.0,
-                            "discount_amount": 50.0,
-                            "net_ht": 950.0,
-                            "tva_percent": 19.0,
-                            "tva_amount": 180.5,
-                            "total": 1130.5,
-                        },
-                        {
-                            "name": "Produit B",
-                            "qty": 1,
-                            "unit_price_ht": 1200.0,
-                            "price_before": 1200.0,
-                            "discount_percent": 0.0,
-                            "discount_amount": 0.0,
-                            "net_ht": 1200.0,
-                            "tva_percent": 19.0,
-                            "tva_amount": 228.0,
-                            "total": 1428.0,
-                        },
-                    ],
-                    "subtotal_ht": 2200.0,
-                    "remise_total": 50.0,
-                    "net_ht": 2150.0,
-                    "tva_total": 408.5,
-                    "total": 2558.5,
-                }
-                img = printer._create_receipt_image(sample_data, config_override=self.receipt_config)
-                qimg = QImage(img.convert("RGBA").tobytes("raw", "RGBA"), img.size[0], img.size[1], QImage.Format_RGBA8888)
-                final_w = int(qimg.width() * self.zoom_factor)
-                final_h = int(qimg.height() * self.zoom_factor)
-                qimg_scaled = qimg.scaled(final_w, final_h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                self.lbl_preview.setPixmap(QPixmap.fromImage(qimg_scaled))
-                self.lbl_preview.setFixedSize(final_w, final_h)
-                return
-        except Exception as e:
-            logging.error(f"Receipt preview error: {e}", exc_info=True)
+        cfg = copy.deepcopy(self.receipt_config)
+        printer = getattr(self.data_manager, "printer", None)
+        logo_path = cfg["logo"].get("path") or get_logo_path()
+        zoom = float(self.zoom_factor)
 
-        px_per_mm = 8.0 # 203 dpi
-        w_px = int(self.receipt_config["paper_width_mm"] * px_per_mm)
-        margin = int(2 * px_per_mm)
-        print_w = w_px - (margin * 2)
-        
-        # Determine total height dynamically
-        # Start with a generous height, we'll crop it at the end
-        h_px = 3000
-        img = Image.new('L', (w_px, h_px), 255)
-        draw = ImageDraw.Draw(img)
-        
-        current_y = margin
-        
-        def get_font(size_pt, bold=False):
+        def _render_rgba():
             try:
-                font_name = "arialbd.ttf" if bold else "arial.ttf"
-                return ImageFont.truetype(font_name, size_pt)
-            except:
-                return ImageFont.load_default()
-                
-        def draw_text(text, y, font, align="left", fill=0):
-            lines = text.split('\n')
-            new_y = y
-            for line in lines:
-                bbox = draw.textbbox((0, 0), line, font=font)
-                lw = bbox[2] - bbox[0]
-                lh = bbox[3] - bbox[1] + 4
-                
-                if align == "center":
-                    x = (w_px - lw) // 2
-                elif align == "right":
-                    x = w_px - margin - lw
-                else:
-                    x = margin
-                    
-                draw.text((x, new_y), line, font=font, fill=fill)
-                new_y += lh
-            return new_y
-            
-        # 1. Header
-        if self.receipt_config["header"]["show"]:
-            f_head = get_font(self.receipt_config["header"]["size"], bold=True)
-            current_y = draw_text(self.receipt_config["header"]["text"], current_y, f_head, self.receipt_config["header"]["align"])
-            current_y += 10
-            
-        # Divider
-        draw.line([(margin, current_y), (w_px-margin, current_y)], fill=0, width=2)
-        current_y += 10
-
-        # 2. Info
-        f_info = get_font(self.receipt_config["info"]["size"])
-        draw_text("Facture: #FCT-260713", current_y, f_info)
-        current_y += self.receipt_config["info"]["size"] + 4
-        
-        if self.receipt_config["info"]["show_date"]:
-            draw_text(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M')}", current_y, f_info)
-            current_y += self.receipt_config["info"]["size"] + 4
-        if self.receipt_config["info"]["show_client"]:
-            draw_text("Client: Client Passager", current_y, f_info)
-            current_y += self.receipt_config["info"]["size"] + 4
-        if self.receipt_config["info"]["show_cashier"]:
-            draw_text("Caissier: Admin", current_y, f_info)
-            current_y += self.receipt_config["info"]["size"] + 4
-
-        current_y += 5
-        draw.line([(margin, current_y), (w_px-margin, current_y)], fill=0, width=1)
-        current_y += 10
-
-        # 3. Table Headers
-        f_table = get_font(self.receipt_config["table"]["size"])
-        draw_text("Article", margin, f_table)
-        draw_text("Qte", margin + int(print_w * 0.5), f_table)
-        draw_text("Prix", margin + int(print_w * 0.7), f_table)
-        draw_text("Total", w_px - margin - 40, f_table) # Approximate right align
-        
-        current_y += self.receipt_config["table"]["size"] + 4
-        draw.line([(margin, current_y), (w_px-margin, current_y)], fill=0, width=1)
-        current_y += 10
-
-        # 4. Items (Sample)
-        items = [("Produit A", "2", "500", "1000"), ("Produit B", "1", "1200", "1200")]
-        for item, q, p, t in items:
-            draw_text(item, margin, f_table)
-            draw_text(q, margin + int(print_w * 0.5), f_table)
-            draw_text(p, margin + int(print_w * 0.7), f_table)
-            draw_text(t, w_px - margin - 40, f_table)
-            current_y += self.receipt_config["table"]["size"] + 6
-
-        draw.line([(margin, current_y), (w_px-margin, current_y)], fill=0, width=2)
-        current_y += 10
-
-        # 5. Totals
-        f_tot = get_font(self.receipt_config["totals"]["size"], bold=True)
-        draw_text("TOTAL A PAYER:", margin + int(print_w * 0.2), f_tot)
-        current_y = draw_text("2200 DA", current_y, f_tot, align="right")
-        current_y += 20
-        
-        # 6. Footer
-        if self.receipt_config["footer"]["show"]:
-            f_foot = get_font(self.receipt_config["footer"]["size"])
-            current_y = draw_text(self.receipt_config["footer"]["text"], current_y, f_foot, align="center")
-            current_y += 20
-            
-        # 7. Barcode
-        if self.receipt_config["barcode"]["show"]:
-            try:
-                bc_class = barcode.get_barcode_class('code128') 
-                writer = ImageWriter()
-                opts = {"module_width": 0.4, "module_height": 8.0, "quiet_zone": 1.0, "write_text": False}
-                
-                fp = io.BytesIO()
-                bc_obj = bc_class("FCT-260713", writer=writer)
-                bc_obj.write(fp, options=opts)
-                fp.seek(0)
-                bc_img = Image.open(fp).convert("L")
-                
-                target_w = int(print_w * 0.8)
-                target_h = int(self.receipt_config["barcode"]["height_mm"] * px_per_mm)
-                bc_img = bc_img.resize((target_w, target_h), Image.Resampling.LANCZOS)
-                
-                bc_x = (w_px - target_w) // 2
-                img.paste(bc_img, (bc_x, current_y))
-                current_y += target_h + 5
-                
-                # barcode text
-                f_bc = get_font(self.receipt_config["barcode"]["size"])
-                current_y = draw_text("FCT-260713", current_y, f_bc, align="center")
-                current_y += 20
+                if printer and hasattr(printer, "_create_receipt_image"):
+                    sample_data = {
+                        "id": "2026/0001",
+                        "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                        "client": "Client Exemple",
+                        "cashier": "Caisse Demo",
+                        "currency": "DA",
+                        "logo_path": logo_path,
+                        "items": [
+                            {
+                                "name": "Produit A",
+                                "qty": 2,
+                                "unit_price_ht": 500.0,
+                                "price_before": 1000.0,
+                                "discount_percent": 5.0,
+                                "discount_amount": 50.0,
+                                "net_ht": 950.0,
+                                "tva_percent": 19.0,
+                                "tva_amount": 180.5,
+                                "total": 1130.5,
+                            },
+                            {
+                                "name": "Produit B",
+                                "qty": 1,
+                                "unit_price_ht": 1200.0,
+                                "price_before": 1200.0,
+                                "discount_percent": 0.0,
+                                "discount_amount": 0.0,
+                                "net_ht": 1200.0,
+                                "tva_percent": 19.0,
+                                "tva_amount": 228.0,
+                                "total": 1428.0,
+                            },
+                        ],
+                        "subtotal_ht": 2200.0,
+                        "remise_total": 50.0,
+                        "net_ht": 2150.0,
+                        "tva_total": 408.5,
+                        "total": 2558.5,
+                    }
+                    img = printer._create_receipt_image(sample_data, config_override=cfg)
+                    if img is not None:
+                        rgba_bytes = img.convert("RGBA").tobytes("raw", "RGBA")
+                        w_val, h_val = img.size[0], img.size[1]
+                        if isinstance(rgba_bytes, (bytes, bytearray)) and isinstance(w_val, int) and isinstance(h_val, int):
+                            return rgba_bytes, w_val, h_val
             except Exception as e:
-                logging.error(f"Error drawing barcode: {e}")
+                logging.error(f"Receipt preview error: {e}", exc_info=True)
 
-        # Crop image to actual height used
-        img = img.crop((0, 0, w_px, current_y + margin))
+            px_per_mm = 8.0  # 203 dpi
+            w_px = int(cfg["paper_width_mm"] * px_per_mm)
+            margin = int(2 * px_per_mm)
+            print_w = w_px - (margin * 2)
 
-        # Convert to QPixmap
-        img_bytes = img.convert("RGBA").tobytes("raw", "RGBA")
-        qimg = QImage(img_bytes, img.size[0], img.size[1], QImage.Format_RGBA8888)
-        
-        final_w = int(qimg.width() * self.zoom_factor)
-        final_h = int(qimg.height() * self.zoom_factor)
-        qimg_scaled = qimg.scaled(final_w, final_h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        
-        self.lbl_preview.setPixmap(QPixmap.fromImage(qimg_scaled))
-        self.lbl_preview.setFixedSize(final_w, final_h)
+            h_px = 3000
+            img = Image.new("L", (w_px, h_px), 255)
+            draw = ImageDraw.Draw(img)
+            current_y = margin
 
+            def get_font(size_pt, bold=False):
+                try:
+                    font_name = "arialbd.ttf" if bold else "arial.ttf"
+                    return ImageFont.truetype(font_name, size_pt)
+                except Exception:
+                    return ImageFont.load_default()
+
+            def draw_text(text, y, font, align="left", fill=0):
+                lines = text.split("\n")
+                new_y = y
+                for line in lines:
+                    bbox = draw.textbbox((0, 0), line, font=font)
+                    lw = bbox[2] - bbox[0]
+                    lh = bbox[3] - bbox[1] + 4
+                    if align == "center":
+                        x = (w_px - lw) // 2
+                    elif align == "right":
+                        x = w_px - margin - lw
+                    else:
+                        x = margin
+                    draw.text((x, new_y), line, font=font, fill=fill)
+                    new_y += lh
+                return new_y
+
+            if cfg["header"]["show"]:
+                f_head = get_font(cfg["header"]["size"], bold=True)
+                current_y = draw_text(cfg["header"]["text"], current_y, f_head, cfg["header"]["align"])
+                current_y += 10
+
+            draw.line([(margin, current_y), (w_px - margin, current_y)], fill=0, width=2)
+            current_y += 10
+
+            f_info = get_font(cfg["info"]["size"])
+            draw_text("Facture: #FCT-260713", current_y, f_info)
+            current_y += cfg["info"]["size"] + 4
+
+            if cfg["info"]["show_date"]:
+                draw_text(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M')}", current_y, f_info)
+                current_y += cfg["info"]["size"] + 4
+            if cfg["info"]["show_client"]:
+                draw_text("Client: Client Passager", current_y, f_info)
+                current_y += cfg["info"]["size"] + 4
+            if cfg["info"]["show_cashier"]:
+                draw_text("Caissier: Admin", current_y, f_info)
+                current_y += cfg["info"]["size"] + 4
+
+            current_y += 5
+            draw.line([(margin, current_y), (w_px - margin, current_y)], fill=0, width=1)
+            current_y += 10
+
+            f_table = get_font(cfg["table"]["size"])
+            draw_text("Article", margin, f_table)
+            draw_text("Qte", margin + int(print_w * 0.5), f_table)
+            draw_text("Prix", margin + int(print_w * 0.7), f_table)
+            draw_text("Total", w_px - margin - 40, f_table)
+
+            current_y += cfg["table"]["size"] + 4
+            draw.line([(margin, current_y), (w_px - margin, current_y)], fill=0, width=1)
+            current_y += 10
+
+            items = [("Produit A", "2", "500", "1000"), ("Produit B", "1", "1200", "1200")]
+            for item, q, p, t in items:
+                draw_text(item, margin, f_table)
+                draw_text(q, margin + int(print_w * 0.5), f_table)
+                draw_text(p, margin + int(print_w * 0.7), f_table)
+                draw_text(t, w_px - margin - 40, f_table)
+                current_y += cfg["table"]["size"] + 6
+
+            draw.line([(margin, current_y), (w_px - margin, current_y)], fill=0, width=2)
+            current_y += 10
+
+            f_tot = get_font(cfg["totals"]["size"], bold=True)
+            draw_text("TOTAL A PAYER:", margin + int(print_w * 0.2), f_tot)
+            current_y = draw_text("2200 DA", current_y, f_tot, align="right")
+            current_y += 20
+
+            if cfg["footer"]["show"]:
+                f_foot = get_font(cfg["footer"]["size"])
+                current_y = draw_text(cfg["footer"]["text"], current_y, f_foot, align="center")
+                current_y += 20
+
+            if cfg["barcode"]["show"]:
+                try:
+                    bc_class = barcode.get_barcode_class("code128")
+                    writer = ImageWriter()
+                    opts = {"module_width": 0.4, "module_height": 8.0, "quiet_zone": 1.0, "write_text": False}
+
+                    fp = io.BytesIO()
+                    bc_obj = bc_class("FCT-260713", writer=writer)
+                    bc_obj.write(fp, options=opts)
+                    fp.seek(0)
+                    bc_img = Image.open(fp).convert("L")
+
+                    target_w = int(print_w * 0.8)
+                    target_h = int(cfg["barcode"]["height_mm"] * px_per_mm)
+                    bc_img = bc_img.resize((target_w, target_h), Image.Resampling.LANCZOS)
+
+                    bc_x = (w_px - target_w) // 2
+                    img.paste(bc_img, (bc_x, current_y))
+                    current_y += target_h + 5
+
+                    f_bc = get_font(cfg["barcode"]["size"])
+                    current_y = draw_text("FCT-260713", current_y, f_bc, align="center")
+                    current_y += 20
+                except Exception as e:
+                    logging.error(f"Error drawing barcode: {e}")
+
+            img = img.crop((0, 0, w_px, current_y + margin))
+            return img.convert("RGBA").tobytes("raw", "RGBA"), img.size[0], img.size[1]
+
+        def _apply_pixmap(payload):
+            if not payload:
+                return
+            rgba_bytes, img_w, img_h = payload
+            qimg = QImage(rgba_bytes, img_w, img_h, QImage.Format_RGBA8888).copy()
+            final_w = int(qimg.width() * zoom)
+            final_h = int(qimg.height() * zoom)
+            qimg_scaled = qimg.scaled(final_w, final_h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            self.lbl_preview.setPixmap(QPixmap.fromImage(qimg_scaled))
+            self.lbl_preview.setFixedSize(final_w, final_h)
+
+        run_async(self, "receipt_preview", _render_rgba, _apply_pixmap)
 
     def load_templates(self):
-        from database.template_manager import TemplateManager
-        if not hasattr(self, 'tpl_mgr'):
-            self.tpl_mgr = TemplateManager(self.data_manager.db)
-        
-        self.cmb_template.blockSignals(True)
-        self.cmb_template.clear()
-        
-        templates = self.tpl_mgr.get_templates('receipt')
-        if not templates:
-            # Create a default if DB is empty
-            self.tpl_mgr.save_template('receipt', 'Standard', self.receipt_config)
-            templates = self.tpl_mgr.get_templates('receipt')
-            
-        for t in templates:
-            settings = merge_receipt_config(
-                self._receipt_config_defaults,
-                t.get('settings'),
-            )
-            self.cmb_template.addItem(t['name'], settings)
-            
-        # Select active template from local config
-        active_name = self.data_manager.printer.config.get("active_receipt_template", "Standard")
-        idx = self.cmb_template.findText(active_name)
-        if idx >= 0:
-            self.cmb_template.setCurrentIndex(idx)
-            self.receipt_config = merge_receipt_config(
-                self._receipt_config_defaults,
-                self.cmb_template.itemData(idx),
-            )
-        else:
-            if self.cmb_template.count() > 0:
+        db = getattr(self.data_manager, "db", None) if self.data_manager else None
+        existing_mgr = getattr(self, "tpl_mgr", None)
+        defaults = copy.deepcopy(self._receipt_config_defaults)
+        cur_cfg = copy.deepcopy(self.receipt_config)
+        printer = getattr(self.data_manager, "printer", None) if self.data_manager else None
+        active_name = (
+            printer.config.get("active_receipt_template", "Standard")
+            if printer is not None and isinstance(getattr(printer, "config", None), dict)
+            else "Standard"
+        )
+
+        def _fetch():
+            tpl_mgr = existing_mgr
+            templates = []
+            if db is not None:
+                from database.template_manager import TemplateManager
+                if tpl_mgr is None:
+                    tpl_mgr = TemplateManager(db)
+                templates = tpl_mgr.get_templates("receipt") or []
+                if not templates:
+                    tpl_mgr.save_template("receipt", "Standard", cur_cfg)
+                    templates = tpl_mgr.get_templates("receipt") or []
+            return tpl_mgr, templates
+
+        def _on_success(payload):
+            tpl_mgr, templates = payload
+            if tpl_mgr is not None:
+                self.tpl_mgr = tpl_mgr
+            self._templates_loaded = True
+
+            self.cmb_template.blockSignals(True)
+            self.cmb_template.clear()
+            for t in (templates or []):
+                settings = merge_receipt_config(defaults, t.get("settings"))
+                self.cmb_template.addItem(t["name"], settings)
+
+            idx = self.cmb_template.findText(active_name)
+            if idx >= 0:
+                self.cmb_template.setCurrentIndex(idx)
+                self.receipt_config = merge_receipt_config(defaults, self.cmb_template.itemData(idx))
+            elif self.cmb_template.count() > 0:
                 self.cmb_template.setCurrentIndex(0)
-                self.receipt_config = merge_receipt_config(
-                    self._receipt_config_defaults,
-                    self.cmb_template.itemData(0),
-                )
-                self.data_manager.printer.config["active_receipt_template"] = self.cmb_template.currentText()
-            else:
-                pass
-            
-        self.cmb_template.blockSignals(False)
-        self.update_ui_from_config()
+                self.receipt_config = merge_receipt_config(defaults, self.cmb_template.itemData(0))
+                if printer is not None and isinstance(getattr(printer, "config", None), dict):
+                    printer.config["active_receipt_template"] = self.cmb_template.currentText()
+            self.cmb_template.blockSignals(False)
+
+            self.update_ui_from_config()
+            if self.isVisible() or is_sync_test_mode():
+                self.trigger_preview()
+
+        run_async(
+            self,
+            "receipt_templates",
+            _fetch,
+            _on_success,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
 
     def on_template_changed(self, text):
         idx = self.cmb_template.findText(text)

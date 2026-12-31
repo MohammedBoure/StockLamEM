@@ -202,8 +202,7 @@ class _WorkspaceUIBuilderMixin:
         self.txt_search.setMinimumWidth(160)
         self.txt_search.setClearButtonEnabled(True)
         self.txt_search.setPlaceholderText("Rechercher par N° Bon, client, téléphone, facture...")
-        if qta:
-            self.txt_search.addAction(qta.icon("fa5s.search", color="#94A3B8"), QLineEdit.LeadingPosition)
+        self.txt_search.addAction(get_duotone_icon("search", 14), QLineEdit.LeadingPosition)
         self.txt_search.textChanged.connect(self._apply_filters)
         self._tb_lay.addWidget(self.txt_search, 1)
 
@@ -522,9 +521,23 @@ class _WorkspaceUIBuilderMixin:
         btn.setFixedHeight(44)
         btn.setCursor(Qt.PointingHandCursor)
         if icon_name:
+            _duotone_map = {
+                "fa5s.layer-group": "statement",
+                "fa5s.check-circle": "check_circle",
+                "fa5s.truck": "truck_delivery",
+                "fa5s.file-invoice-dollar": "order_doc",
+                "fa5s.wallet": "kpi_wallet",
+                "fa5s.ban": "close_slate",
+                "fa5s.hourglass-half": "alert_warning",
+                "fa5s.plus-circle": "plus",
+            }
+            duo_name = _duotone_map.get(icon_name)
             try:
-                btn.setIcon(qta.icon(icon_name, color=accent))
-                btn.setIconSize(QSize(18, 18))
+                if duo_name:
+                    btn.setIcon(get_duotone_icon(duo_name, 16))
+                elif qta:
+                    btn.setIcon(qta.icon(icon_name, color=accent))
+                btn.setIconSize(QSize(16, 16))
             except Exception:
                 pass
         btn.setStyleSheet(

@@ -8,6 +8,7 @@ import time
 from datetime import datetime, date
 
 from i18n import tr
+from ui.async_loader import run_async, set_loading
 from ui.formatting import format_money, format_quantity, quantity_to_int
 
 
@@ -16,39 +17,52 @@ from ui.formatting import format_money, format_quantity, quantity_to_int
 # ---------------------------------------------------------------------------
 
 def load_data(self):
-    """جلب كامل البيانات من قاعدة البيانات ثم تطبيق الفلاتر"""
-    try:
-        from ._combos import refresh_filter_combos
-        refresh_filter_combos(self)
+    """جلب كامل البيانات والفلاتر في عملية خلفية واحدة غير متزامنة ثم تطبيق الفلاتر."""
+    load_timer = getattr(self, "_load_timer", None)
+    if load_timer is not None and load_timer.isActive():
+        load_timer.stop()
 
-        status_code = self.combo_status.currentData()
-        status_txt  = self.combo_status.currentText()
-        search_text = self.search_input.text().strip()
-        fetch_zero  = (status_code in ("zero", "waste") or "Épuisé" in status_txt or "Rebuts" in status_txt) or (len(search_text) > 0)
+    # قراءة كافة مدخلات الواجهة على الخيط الرئيسي قبل بدء الخيط الخلفي
+    status_code = self.combo_status.currentData()
+    status_txt  = self.combo_status.currentText()
+    search_text = self.search_input.text().strip()
+    fetch_zero  = (status_code in ("zero", "waste") or "Épuisé" in status_txt or "Rebuts" in status_txt) or (len(search_text) > 0)
+    include_automates = hasattr(self, "combo_automate") and not self.combo_automate.isHidden()
 
-        # حفظ الصف المحدد حالياً للعودة إليه بعد التحديث
-        selected_batch_id = None
-        if self.table.currentRow() >= 0:
-            item = self.table.item(self.table.currentRow(), 0)
-            if item:
-                data = item.data(0x0100)  # Qt.UserRole
-                if data:
-                    selected_batch_id = data.get('Batch_ID')
+    # حفظ الصف المحدد حالياً للعودة إليه بعد التحديث
+    selected_batch_id = None
+    if self.table.currentRow() >= 0:
+        item = self.table.item(self.table.currentRow(), 0)
+        if item:
+            data = item.data(0x0100)  # Qt.UserRole
+            if data:
+                selected_batch_id = data.get('Batch_ID')
 
-        self.all_data = self.manager.batches.get_all_batches_with_details(
+    mgr = self.manager
+
+    def _fetch():
+        from ._combos import fetch_filter_combos_data
+        combos_data = fetch_filter_combos_data(mgr, include_automates=include_automates)
+        batches = mgr.batches.get_all_batches_with_details(
             include_zero_stock=fetch_zero
-        )
+        ) or []
         try:
-            if hasattr(self.manager, 'products') and hasattr(self.manager.products, 'get_all_linked_companions_map'):
-                link_map = self.manager.products.get_all_linked_companions_map() or {}
+            if hasattr(mgr, 'products') and hasattr(mgr.products, 'get_all_linked_companions_map'):
+                link_map = mgr.products.get_all_linked_companions_map() or {}
                 by_main = link_map.get("by_main") or {}
                 by_comp = link_map.get("by_companion") or {}
-                for row in self.all_data or []:
+                for row in batches:
                     pid = int(row.get('Product_ID') or 0)
                     row['_Linked_Companions'] = by_main.get(pid) or []
                     row['_Linked_Mains'] = by_comp.get(pid) or []
         except Exception as link_err:
             logging.warning(f"Could not attach linked companions map: {link_err}")
+        return {"combos": combos_data, "batches": batches}
+
+    def _on_success(payload):
+        from ._combos import apply_filter_combos_data
+        apply_filter_combos_data(self, payload["combos"])
+        self.all_data = payload["batches"]
         apply_filters_local(self)
         self._last_load_monotonic = time.monotonic()
 
@@ -63,8 +77,17 @@ def load_data(self):
                         self.table.selectRow(r)
                         break
 
-    except Exception as e:
+    def _on_error(e):
         logging.error(f"Erreur load_data: {e}")
+
+    run_async(
+        self,
+        "batches_load",
+        _fetch,
+        _on_success,
+        on_error=_on_error,
+        on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+    )
 
 
 # ---------------------------------------------------------------------------

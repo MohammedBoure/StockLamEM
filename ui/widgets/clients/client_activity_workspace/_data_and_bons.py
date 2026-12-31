@@ -9,6 +9,7 @@ from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QCompleter, QFrame, QLabel, QPushButton, QTableWidgetItem
 
 from i18n import tr
+from ui.async_loader import run_async
 from ._delegates import _fmt_money_rtl_safe, _fmt_qty
 
 logger = logging.getLogger("ui.widgets.clients.client_activity_workspace")
@@ -18,39 +19,50 @@ class _ActivityDataBonsMixin:
     """Handles client combo sync, KPI cards, bons filtering/rendering, and bon detail inspection."""
 
     def _load_clients_combo(self) -> None:
-        self.cbo_client.blockSignals(True)
-        self.cbo_client.clear()
-        clients: List[Dict[str, Any]] = []
-        if self.client_manager and hasattr(self.client_manager, "get_all_clients"):
-            try:
-                clients = self.client_manager.get_all_clients() or []
-            except Exception as err:
-                logger.debug(f"Could not load clients combo in ClientActivityWorkspace: {err}")
+        client_mgr = self.client_manager
+        self._clients_loading = True
 
-        sel_idx = -1
-        for idx, c in enumerate(clients):
-            cid = int(c.get("Client_ID") or 0)
-            cname = str(c.get("Client_Name") or f"#{cid}").strip()
-            phone = str(c.get("Phone") or "").strip()
-            code = str(c.get("Client_Code") or "").strip()
-            suffix = " • ".join(p for p in (code, phone) if p)
-            label = f"{cname} ({suffix})" if suffix else cname
-            self.cbo_client.addItem(label, cid)
-            if self.client_id is not None and cid == self.client_id:
-                sel_idx = idx
+        def _fetch():
+            if client_mgr and hasattr(client_mgr, "get_all_clients"):
+                return client_mgr.get_all_clients() or []
+            return []
 
-        completer = QCompleter(self.cbo_client.model(), self.cbo_client)
-        completer.setFilterMode(Qt.MatchContains)
-        completer.setCaseSensitivity(Qt.CaseInsensitive)
-        self.cbo_client.setCompleter(completer)
+        def _on_success(clients):
+            self._clients_loaded = True
+            self._clients_loading = False
+            self.cbo_client.blockSignals(True)
+            self.cbo_client.clear()
 
-        if sel_idx >= 0:
-            self.cbo_client.setCurrentIndex(sel_idx)
-            if self.cbo_client.lineEdit():
-                self.cbo_client.lineEdit().setCursorPosition(0)
-        else:
-            self.cbo_client.setCurrentIndex(-1)
-        self.cbo_client.blockSignals(False)
+            sel_idx = -1
+            for idx, c in enumerate(clients or []):
+                cid = int(c.get("Client_ID") or 0)
+                cname = str(c.get("Client_Name") or f"#{cid}").strip()
+                phone = str(c.get("Phone") or "").strip()
+                code = str(c.get("Client_Code") or "").strip()
+                suffix = " • ".join(p for p in (code, phone) if p)
+                label = f"{cname} ({suffix})" if suffix else cname
+                self.cbo_client.addItem(label, cid)
+                if self.client_id is not None and cid == self.client_id:
+                    sel_idx = idx
+
+            completer = QCompleter(self.cbo_client.model(), self.cbo_client)
+            completer.setFilterMode(Qt.MatchContains)
+            completer.setCaseSensitivity(Qt.CaseInsensitive)
+            self.cbo_client.setCompleter(completer)
+
+            if sel_idx >= 0:
+                self.cbo_client.setCurrentIndex(sel_idx)
+                if self.cbo_client.lineEdit():
+                    self.cbo_client.lineEdit().setCursorPosition(0)
+            else:
+                self.cbo_client.setCurrentIndex(-1)
+            self.cbo_client.blockSignals(False)
+
+        def _on_error(err):
+            self._clients_loading = False
+            logger.debug(f"Could not load clients combo in ClientActivityWorkspace: {err}")
+
+        run_async(self, "activity_clients_combo", _fetch, _on_success, on_error=_on_error)
 
     def _on_client_combo_changed(self, idx: int) -> None:
         cid = self.cbo_client.itemData(idx)

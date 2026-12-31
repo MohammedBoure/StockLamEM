@@ -13,33 +13,42 @@ from ._constants import logger
 class _OrderMobileSessionsMixin:
     """Client resolution/cache and mobile order session synchronization API."""
 
-    def _load_clients_cache(self) -> None:
-        """Loads client records into self._clients_cache for popup client dialogs and price tiers."""
-        loaded_clients: List[Dict[str, Any]] = []
-        if self.data_manager and hasattr(self.data_manager, "clients"):
+    def _fetch_clients_raw(self) -> Optional[List[Dict[str, Any]]]:
+        """Pure-Python DB read of clients (safe to run on a background worker thread)."""
+        dm = getattr(self, "data_manager", None)
+        if dm and hasattr(dm, "clients"):
             try:
-                db_clients = self.data_manager.clients.get_all_clients() or []
-                for c in db_clients:
-                    cid = c.get("Client_ID")
-                    if cid is None:
-                        continue
-                    cname = str(
-                        c.get("Client_Name")
-                        or c.get("Full_Name")
-                        or tr("desks.order.client_id_fallback", cid=cid)
-                    ).strip()
-                    cphone = str(c.get("Phone") or "").strip()
-                    caddr = str(c.get("Address") or "").strip()
-                    c_tier = str(c.get("Price_Tier") or "Prix_1").strip()
-                    loaded_clients.append({
-                        "Client_ID": int(cid),
-                        "Client_Name": cname,
-                        "Phone": cphone,
-                        "Address": caddr,
-                        "Price_Tier": c_tier,
-                    })
+                return list(dm.clients.get_all_clients() or [])
             except Exception as err:
                 logger.debug(f"Error loading clients: {err}")
+                return []
+        return None
+
+    def _apply_clients_cache(self, raw_clients: Optional[List[Dict[str, Any]]]) -> None:
+        """Applies raw client rows into self._clients_cache on the main UI thread."""
+        loaded_clients: List[Dict[str, Any]] = []
+        if raw_clients is not None:
+            for c in raw_clients:
+                if not isinstance(c, dict):
+                    continue
+                cid = c.get("Client_ID")
+                if cid is None:
+                    continue
+                cname = str(
+                    c.get("Client_Name")
+                    or c.get("Full_Name")
+                    or tr("desks.order.client_id_fallback", cid=cid)
+                ).strip()
+                cphone = str(c.get("Phone") or "").strip()
+                caddr = str(c.get("Address") or "").strip()
+                c_tier = str(c.get("Price_Tier") or "Prix_1").strip()
+                loaded_clients.append({
+                    "Client_ID": int(cid),
+                    "Client_Name": cname,
+                    "Phone": cphone,
+                    "Address": caddr,
+                    "Price_Tier": c_tier,
+                })
         elif os.environ.get("PYTEST_CURRENT_TEST"):
             loaded_clients = [
                 {
@@ -51,6 +60,10 @@ class _OrderMobileSessionsMixin:
                 }
             ]
         self._clients_cache = loaded_clients
+
+    def _load_clients_cache(self) -> None:
+        """Loads client records into self._clients_cache for popup client dialogs and price tiers."""
+        self._apply_clients_cache(self._fetch_clients_raw())
 
     def _on_pick_session_client(self) -> None:
         """Allows assigning or switching the active session's client directly from the Cart panel."""

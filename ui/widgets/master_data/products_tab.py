@@ -1,12 +1,15 @@
 # ui/widgets/master_data/products_tab.py - Version Française Mise à Jour (Sans Code-barres ni Qté / Commande)
 
 import logging
+import time
 import traceback
+import shiboken6
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, 
                                QTableWidgetItem, QHeaderView, QPushButton, QLineEdit, 
                                QMessageBox, QAbstractItemView, QSizePolicy)
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import attach_loading_bar, is_sync_test_mode, run_async, set_loading
 from ui.widgets.flow_layout import FlowLayout
 from .dialogs import ProductDialog
 
@@ -16,15 +19,26 @@ class ProductsTab(QWidget):
     Mise à jour : Suppression des colonnes "Code-barres" et "Qté / Commande" comme demandé.
     Affichage clair et utile des informations essentielles.
     """
-    def __init__(self, data_manager):
+    def __init__(self, data_manager, defer_initial_load: bool = False):
         super().__init__()
         self.data_manager = data_manager
-        self._initialized = False
+        self._products = []
+        self._has_loaded = False
+        self._last_load_monotonic = 0.0
+        self._auto_reload_interval_seconds = 15.0
+        self._load_timer = QTimer(self)
+        self._load_timer.setSingleShot(True)
+        self._load_timer.timeout.connect(self._on_scheduled_load)
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(200)
+        self._search_timer.timeout.connect(self.load_products_data)
         self.init_ui()
+        self._loading_bar = attach_loading_bar(self)
         self.retranslate_ui()
-        self._initialized = True
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self.load_products_data()
+        if not defer_initial_load and is_sync_test_mode():
+            self.load_products_data()
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -35,7 +49,7 @@ class ProductsTab(QWidget):
         self.search_input.setMinimumHeight(35)
         self.search_input.setMinimumWidth(180)
         self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.search_input.textChanged.connect(self.load_products_data)
+        self.search_input.textChanged.connect(self._on_search_changed)
 
         from ui.theme_tokens import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, DANGER_OUTLINE_QSS, CLEAN_TABLE_QSS
         from ui.icons import apply_button_icon
@@ -115,8 +129,14 @@ class ProductsTab(QWidget):
         ])
         self.btn_edit.setText(tr("master_data.products.btn_edit"))
         self.btn_delete.setText(tr("master_data.products.btn_delete"))
-        if self._initialized:
+        if self._products:
+            self._render_products_table(self._products)
+
+    def _on_search_changed(self):
+        if is_sync_test_mode():
             self.load_products_data()
+        else:
+            self._search_timer.start()
 
     def _create_centered_item(self, text, is_numeric=False):
         item = QTableWidgetItem(str(text) if text is not None else '---')
@@ -128,58 +148,95 @@ class ProductsTab(QWidget):
                 pass
         item.setFlags(item.flags() & ~Qt.ItemIsEditable)
         return item
-    
+
+    def ensure_loaded(self, force: bool = False):
+        now = time.monotonic()
+        if force or not self._has_loaded or (now - self._last_load_monotonic) >= self._auto_reload_interval_seconds:
+            if not self._load_timer.isActive():
+                self._load_timer.start(0)
+
+    def _on_scheduled_load(self):
+        if shiboken6.isValid(self):
+            self.load_products_data()
+
     def showEvent(self, event):
         super().showEvent(event)
-        self.load_products_data()
+        self.ensure_loaded()
+
+    def _render_products_table(self, products):
+        self.table.setSortingEnabled(False)
+        self.table.setRowCount(0)
+        for row_idx, product in enumerate(products):
+            self.table.insertRow(row_idx)
+
+            # 0. ID + données complètes
+            id_item = QTableWidgetItem()
+            id_item.setData(Qt.EditRole, product['Product_ID'])
+            id_item.setData(Qt.UserRole, product)
+            self.table.setItem(row_idx, 0, id_item)
+
+            # 1. Nom du Produit
+            self.table.setItem(row_idx, 1, self._create_centered_item(product['Product_Name']))
+
+            # 2. Réf unique
+            ref_val = str(product.get('Primary_Ref') or product.get('Manuf_Cat_No') or '').strip() or '---'
+            self.table.setItem(row_idx, 2, self._create_centered_item(ref_val))
+
+            # 3. Famille
+            self.table.setItem(row_idx, 3, self._create_centered_item(product.get('Family_Name', '---')))
+
+            # 4. Marque
+            self.table.setItem(row_idx, 4, self._create_centered_item(product.get('Manuf_Name', '---')))
+
+            # 5. Seuil Min
+            min_stock = product.get('Minimum_Stock_Level', 0)
+            self.table.setItem(row_idx, 5, self._create_centered_item(min_stock, is_numeric=True))
+
+            # 6. Alertes
+            show_alerts = product.get('Show_In_Alerts', False)
+            alert_text = tr("master_data.products.val_yes") if show_alerts else tr("master_data.products.val_no")
+            self.table.setItem(row_idx, 6, self._create_centered_item(alert_text))
+
+            # 7. Code-Barres
+            bc_val = str(product.get('Barcode') or '').strip() or '---'
+            self.table.setItem(row_idx, 7, self._create_centered_item(bc_val))
+
+        self.table.setSortingEnabled(True)
 
     def load_products_data(self):
-        try:
-            self.table.setSortingEnabled(False)
-            search_term = self.search_input.text().strip()
-            products = self.data_manager.products.search_products(search_term)
-            
-            self.table.setRowCount(0)
-            for row_idx, product in enumerate(products):
-                self.table.insertRow(row_idx)
-                
-                # 0. ID + données complètes
-                id_item = QTableWidgetItem()
-                id_item.setData(Qt.EditRole, product['Product_ID'])
-                id_item.setData(Qt.UserRole, product)
-                self.table.setItem(row_idx, 0, id_item)
-                
-                # 1. Nom du Produit
-                self.table.setItem(row_idx, 1, self._create_centered_item(product['Product_Name']))
-                
-                # 2. Réf unique
-                ref_val = str(product.get('Primary_Ref') or product.get('Manuf_Cat_No') or '').strip() or '---'
-                self.table.setItem(row_idx, 2, self._create_centered_item(ref_val))
+        if self._load_timer.isActive():
+            self._load_timer.stop()
+        if self._search_timer.isActive():
+            self._search_timer.stop()
 
-                # 3. Famille
-                self.table.setItem(row_idx, 3, self._create_centered_item(product.get('Family_Name', '---')))
-                
-                # 4. Marque
-                self.table.setItem(row_idx, 4, self._create_centered_item(product.get('Manuf_Name', '---')))
-                
-                # 5. Seuil Min
-                min_stock = product.get('Minimum_Stock_Level', 0)
-                self.table.setItem(row_idx, 5, self._create_centered_item(min_stock, is_numeric=True))
+        search_term = self.search_input.text().strip()
+        products_mgr = getattr(self.data_manager, "products", None)
+        if products_mgr is None:
+            return
 
-                # 6. Alertes
-                show_alerts = product.get('Show_In_Alerts', False)
-                alert_text = tr("master_data.products.val_yes") if show_alerts else tr("master_data.products.val_no")
-                self.table.setItem(row_idx, 6, self._create_centered_item(alert_text))
+        def _fetch():
+            return products_mgr.search_products(search_term) or []
 
-                # 7. Code-Barres
-                bc_val = str(product.get('Barcode') or '').strip() or '---'
-                self.table.setItem(row_idx, 7, self._create_centered_item(bc_val))
+        def _on_success(products):
+            self._products = list(products)
+            self._has_loaded = True
+            self._last_load_monotonic = time.monotonic()
+            self._render_products_table(self._products)
+            logging.info(f"{len(self._products)} produits chargés dans le tableau.")
 
-            self.table.setSortingEnabled(True)
-            logging.info(f"{len(products)} produits chargés dans le tableau.")
-        except Exception as e:
-            logging.error(f"Erreur lors du chargement des produits : {traceback.format_exc()}")
-            QMessageBox.critical(self, tr("master_data.products.title_error"), tr("master_data.products.msg_load_error", error=e))
+        def _on_error(e):
+            logging.error(f"Erreur lors du chargement des produits : {e}", exc_info=True)
+            if self.isVisible():
+                QMessageBox.critical(self, tr("master_data.products.title_error"), tr("master_data.products.msg_load_error", error=e))
+
+        run_async(
+            self,
+            "products_load",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
 
     def open_add_dialog(self):
         try:

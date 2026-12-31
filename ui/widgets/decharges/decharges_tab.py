@@ -9,7 +9,7 @@ from any available source (Cash, BaridiMob, TPE, CCP) categorized by Types de D�
 
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QDate, QSize, Qt
+from PySide6.QtCore import QDate, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 
 from database.decharge_manager import DechargeManager
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import attach_loading_bar, is_sync_test_mode, run_async, set_loading
 from ui.formatting import format_money, format_money_ltr
 from ui.icons import apply_button_icon, get_duotone_icon
 from ui.widgets.flow_layout import FlowLayout
@@ -410,10 +411,21 @@ class DechargesTab(QWidget):
         if self._mgr is None and getattr(data_manager, "db", None) is not None:
             self._mgr = DechargeManager(data_manager.db)
         self._rows: List[Dict[str, Any]] = []
+        self._accounts_cache: List[Dict[str, Any]] = []
+        self._active_accounts_cache: List[Dict[str, Any]] = []
+        self._loading_bar = None
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(150)
+        self._search_timer.timeout.connect(self.refresh_data)
         self._init_ui()
+        self._loading_bar = attach_loading_bar(self)
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self.refresh_data()
+        if is_sync_test_mode():
+            self.refresh_data()
+        else:
+            QTimer.singleShot(0, self.refresh_data)
 
     def _init_ui(self) -> None:
         self.setObjectName("DechargesWorkspace")
@@ -552,9 +564,6 @@ class DechargesTab(QWidget):
         self.cbo_src_filter.setMinimumWidth(152)
         self.cbo_src_filter.setMaximumWidth(190)
         self.cbo_src_filter.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        self.cbo_src_filter.addItem(get_duotone_icon("filter", 15), "", "ALL")
-        for code, lbl, ic_n in SOURCE_TILES:
-            self.cbo_src_filter.addItem(get_duotone_icon(ic_n, 15), lbl, code)
         self.cbo_src_filter.currentIndexChanged.connect(self.refresh_data)
 
         self.txt_search = QLineEdit()
@@ -562,7 +571,7 @@ class DechargesTab(QWidget):
         self.txt_search.setMinimumWidth(180)
         self.txt_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.txt_search.setClearButtonEnabled(True)
-        self.txt_search.textChanged.connect(self.refresh_data)
+        self.txt_search.textChanged.connect(self._on_search_changed)
 
         self.lbl_from = QLabel("Du:")
         from_wrap = QWidget()
@@ -774,34 +783,46 @@ class DechargesTab(QWidget):
         self.txt_search.clear()
         self.refresh_data()
 
-    def _sync_source_filter(self) -> None:
+    def _on_search_changed(self, _text: str = "") -> None:
+        if is_sync_test_mode():
+            self.refresh_data()
+        else:
+            self._search_timer.start()
+
+    def _sync_source_filter(self, accounts: Optional[List[Dict[str, Any]]] = None) -> None:
+        """Pure-UI sync of cbo_src_filter from prefetched accounts (ZERO DB queries on UI thread)."""
         if not hasattr(self, "cbo_src_filter"):
             return
         cur_val = self.cbo_src_filter.currentData()
-        accounts = fetch_treasury_accounts(self.data_manager, active_only=True)
+        acct_list = accounts if accounts is not None else getattr(self, "_active_accounts_cache", None)
         icon_map = {code: ic_n for code, _lbl, ic_n in SOURCE_TILES}
         self.cbo_src_filter.blockSignals(True)
         self.cbo_src_filter.clear()
         self.cbo_src_filter.addItem(get_duotone_icon("filter", 15), tr("decharges.filter_all_sources"), "ALL")
-        for acc in accounts:
-            acode = str(acc.get("Account_Code") or "Cash")
-            atype = str(acc.get("Account_Type") or "Cash")
-            aname = str(acc.get("Account_Name") or acode)
-            disp = tr(f"decharges.sources.{acode}") if acode in icon_map and aname == acode else format_account_label(acc, show_number=False)
-            self.cbo_src_filter.addItem(get_duotone_icon(icon_map.get(atype, "pay_cash"), 15), disp, acode)
+        if acct_list:
+            for acc in acct_list:
+                acode = str(acc.get("Account_Code") or "Cash")
+                atype = str(acc.get("Account_Type") or "Cash")
+                aname = str(acc.get("Account_Name") or acode)
+                disp = tr(f"decharges.sources.{acode}") if acode in icon_map and aname == acode else format_account_label(acc, show_number=False)
+                self.cbo_src_filter.addItem(get_duotone_icon(icon_map.get(atype, "pay_cash"), 15), disp, acode)
+        else:
+            for code, _lbl, ic_n in SOURCE_TILES:
+                self.cbo_src_filter.addItem(get_duotone_icon(ic_n, 15), tr(f"decharges.sources.{code}"), code)
         idx = self.cbo_src_filter.findData(cur_val)
         if idx >= 0:
             self.cbo_src_filter.setCurrentIndex(idx)
         self.cbo_src_filter.blockSignals(False)
 
-    def _sync_type_filter(self) -> None:
-        if not self._mgr:
+    def _sync_type_filter(self, types_rows: Optional[List[Dict[str, Any]]] = None) -> None:
+        """Pure-UI sync of cbo_type_filter from prefetched types (ZERO DB queries on UI thread)."""
+        if not hasattr(self, "cbo_type_filter"):
             return
         cur_data = self.cbo_type_filter.currentData()
         self.cbo_type_filter.blockSignals(True)
         self.cbo_type_filter.clear()
         self.cbo_type_filter.addItem(get_duotone_icon("tag_family", 15), tr("decharges.filter_all_types"), None)
-        for tp in self._mgr.get_all_types(only_active=False):
+        for tp in (types_rows or []):
             self.cbo_type_filter.addItem(str(tp["Type_Name"]), int(tp["Type_ID"]))
         idx = self.cbo_type_filter.findData(cur_data)
         if idx >= 0:
@@ -809,81 +830,134 @@ class DechargesTab(QWidget):
         self.cbo_type_filter.blockSignals(False)
 
     def refresh_data(self) -> None:
-        self._sync_source_filter()
-        self._sync_type_filter()
-        if not self._mgr:
-            return
-        rows = self._mgr.get_decharges(
-            type_id=self.cbo_type_filter.currentData(),
-            payment_method=self.cbo_src_filter.currentData(),
-            start_date=self.dt_from.date().toString("yyyy-MM-dd"),
-            end_date=self.dt_to.date().toString("yyyy-MM-dd"),
-            search=self.txt_search.text().strip() or None,
+        # Capture all Qt widget filter state on the main thread BEFORE spawning worker.
+        type_id = self.cbo_type_filter.currentData()
+        payment_method = self.cbo_src_filter.currentData()
+        start_date = self.dt_from.date().toString("yyyy-MM-dd")
+        end_date = self.dt_to.date().toString("yyyy-MM-dd")
+        search_q = self.txt_search.text().strip() or None
+        mgr = self._mgr
+        dm = self.data_manager
+
+        def _fetch() -> Dict[str, Any]:
+            all_accounts = fetch_treasury_accounts(dm, active_only=False)
+            active_accounts = [
+                dict(a)
+                for a in all_accounts
+                if int(a.get("Is_Active") if a.get("Is_Active") is not None else 1)
+            ]
+            types_rows: List[Dict[str, Any]] = []
+            rows: List[Dict[str, Any]] = []
+            if mgr is not None:
+                try:
+                    types_rows = list(mgr.get_all_types(only_active=False) or [])
+                except Exception:
+                    types_rows = []
+                rows = list(
+                    mgr.get_decharges(
+                        type_id=type_id,
+                        payment_method=payment_method,
+                        start_date=start_date,
+                        end_date=end_date,
+                        search=search_q,
+                    )
+                    or []
+                )
+            return {
+                "all_accounts": all_accounts,
+                "active_accounts": active_accounts,
+                "types_rows": types_rows,
+                "rows": rows,
+            }
+
+        def _on_success(payload: Dict[str, Any]) -> None:
+            all_accounts = payload.get("all_accounts") or []
+            active_accounts = payload.get("active_accounts") or []
+            self._accounts_cache = all_accounts
+            self._active_accounts_cache = active_accounts
+            self._sync_source_filter(active_accounts)
+            if mgr is not None:
+                self._sync_type_filter(payload.get("types_rows") or [])
+            rows = payload.get("rows") or []
+            self._rows = rows
+
+            total = sum(float(r.get("Amount") or 0.0) for r in rows)
+            cash = sum(float(r.get("Amount") or 0.0) for r in rows if r.get("Payment_Method") == "Cash")
+            bank = total - cash
+            self.lbl_kpi_total.setText(f"{format_money(total)} DA")
+            self.lbl_kpi_count.setText(str(len(rows)))
+            self.lbl_kpi_cash.setText(f"{format_money(cash)} DA")
+            self.lbl_kpi_bank.setText(f"{format_money(bank)} DA")
+            self._render_table_rows(accounts=all_accounts)
+
+        def _on_loading(active: bool) -> None:
+            set_loading(getattr(self, "_loading_bar", None), active)
+
+        run_async(
+            self,
+            "decharges_list",
+            _fetch,
+            _on_success,
+            on_loading=_on_loading,
         )
-        self._rows = rows
 
-        total = sum(float(r.get("Amount") or 0.0) for r in rows)
-        cash = sum(float(r.get("Amount") or 0.0) for r in rows if r.get("Payment_Method") == "Cash")
-        bank = total - cash
-        self.lbl_kpi_total.setText(f"{format_money(total)} DA")
-        self.lbl_kpi_count.setText(str(len(rows)))
-        self.lbl_kpi_cash.setText(f"{format_money(cash)} DA")
-        self.lbl_kpi_bank.setText(f"{format_money(bank)} DA")
-        self._render_table_rows()
-
-    def _render_table_rows(self) -> None:
+    def _render_table_rows(self, accounts: Optional[List[Dict[str, Any]]] = None) -> None:
         rows = self._rows
+        acct_list = accounts if accounts is not None else getattr(self, "_accounts_cache", [])
         if hasattr(self, "table_stack"):
             self.table_stack.setCurrentWidget(self.table if rows else self.empty_state)
-        self.table.setRowCount(0)
-        bold = QFont("Segoe UI", 9.5, QFont.Bold)
-        for r_idx, r in enumerate(rows):
-            self.table.insertRow(r_idx)
-            self.table.setRowHeight(r_idx, 44)
-            it_code = QTableWidgetItem(str(r.get("Decharge_Code") or ""))
-            it_code.setFont(bold)
-            self.table.setItem(r_idx, 0, it_code)
+        self.table.setUpdatesEnabled(False)
+        try:
+            self.table.setRowCount(0)
+            bold = QFont("Segoe UI", 9.5, QFont.Bold)
+            for r_idx, r in enumerate(rows):
+                self.table.insertRow(r_idx)
+                self.table.setRowHeight(r_idx, 44)
+                it_code = QTableWidgetItem(str(r.get("Decharge_Code") or ""))
+                it_code.setFont(bold)
+                self.table.setItem(r_idx, 0, it_code)
 
-            it_dt = QTableWidgetItem(str(r.get("Decharge_Date") or "")[:16])
-            it_dt.setTextAlignment(Qt.AlignCenter)
-            self.table.setItem(r_idx, 1, it_dt)
+                it_dt = QTableWidgetItem(str(r.get("Decharge_Date") or "")[:16])
+                it_dt.setTextAlignment(Qt.AlignCenter)
+                self.table.setItem(r_idx, 1, it_dt)
 
-            self.table.setItem(r_idx, 2, QTableWidgetItem(str(r.get("Type_Name") or "")))
+                self.table.setItem(r_idx, 2, QTableWidgetItem(str(r.get("Type_Name") or "")))
 
-            accounts = fetch_treasury_accounts(self.data_manager, active_only=False)
-            src_disp = resolve_account_display_name(accounts, str(r.get("Payment_Method") or "Cash"))
-            it_src = QTableWidgetItem(src_disp)
-            it_src.setTextAlignment(Qt.AlignCenter)
-            it_src.setFont(bold)
-            self.table.setItem(r_idx, 3, it_src)
+                src_disp = resolve_account_display_name(acct_list, str(r.get("Payment_Method") or "Cash"))
+                it_src = QTableWidgetItem(src_disp)
+                it_src.setTextAlignment(Qt.AlignCenter)
+                it_src.setFont(bold)
+                self.table.setItem(r_idx, 3, it_src)
 
-            self.table.setItem(r_idx, 4, QTableWidgetItem(str(r.get("Beneficiary") or "—")))
-            self.table.setItem(r_idx, 5, QTableWidgetItem(str(r.get("Reason") or "")))
+                self.table.setItem(r_idx, 4, QTableWidgetItem(str(r.get("Beneficiary") or "—")))
+                self.table.setItem(r_idx, 5, QTableWidgetItem(str(r.get("Reason") or "")))
 
-            it_amt = QTableWidgetItem(format_money_ltr(float(r.get('Amount') or 0.0), "DA", prefix="- "))
-            it_amt.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            it_amt.setFont(bold)
-            it_amt.setForeground(QColor("#DC2626"))
-            self.table.setItem(r_idx, 6, it_amt)
+                it_amt = QTableWidgetItem(format_money_ltr(float(r.get('Amount') or 0.0), "DA", prefix="- "))
+                it_amt.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                it_amt.setFont(bold)
+                it_amt.setForeground(QColor("#DC2626"))
+                self.table.setItem(r_idx, 6, it_amt)
 
-            btn_del = QPushButton(tr("decharges.btn_cancel_row"))
-            btn_del.setObjectName("BtnDechargeCancelRow")
-            apply_button_icon(btn_del, "trash", 14)
-            btn_del.setFixedHeight(28)
-            btn_del.setCursor(Qt.PointingHandCursor)
-            btn_del.setStyleSheet(
-                "QPushButton#BtnDechargeCancelRow { background:#FFFFFF; border:1px solid #FCA5A5; border-radius:5px; "
-                "color:#B91C1C; font-size:11px; font-weight:700; padding:0 8px; min-height:26px; max-height:28px; }"
-                "QPushButton#BtnDechargeCancelRow:hover { background:#FEF2F2; border-color:#DC2626; }"
-            )
-            btn_del.clicked.connect(lambda _=False, did=int(r["Decharge_ID"]), code=r["Decharge_Code"]: self._cancel_decharge(did, code))
-            wrap = QWidget()
-            wrap.setStyleSheet("background: transparent;")
-            wl = QHBoxLayout(wrap)
-            wl.setContentsMargins(2, 2, 2, 2)
-            wl.setAlignment(Qt.AlignCenter)
-            wl.addWidget(btn_del)
-            self.table.setCellWidget(r_idx, 7, wrap)
+                btn_del = QPushButton(tr("decharges.btn_cancel_row"))
+                btn_del.setObjectName("BtnDechargeCancelRow")
+                apply_button_icon(btn_del, "trash", 14)
+                btn_del.setFixedHeight(28)
+                btn_del.setCursor(Qt.PointingHandCursor)
+                btn_del.setStyleSheet(
+                    "QPushButton#BtnDechargeCancelRow { background:#FFFFFF; border:1px solid #FCA5A5; border-radius:5px; "
+                    "color:#B91C1C; font-size:11px; font-weight:700; padding:0 8px; min-height:26px; max-height:28px; }"
+                    "QPushButton#BtnDechargeCancelRow:hover { background:#FEF2F2; border-color:#DC2626; }"
+                )
+                btn_del.clicked.connect(lambda _=False, did=int(r["Decharge_ID"]), code=r["Decharge_Code"]: self._cancel_decharge(did, code))
+                wrap = QWidget()
+                wrap.setStyleSheet("background: transparent;")
+                wl = QHBoxLayout(wrap)
+                wl.setContentsMargins(2, 2, 2, 2)
+                wl.setAlignment(Qt.AlignCenter)
+                wl.addWidget(btn_del)
+                self.table.setCellWidget(r_idx, 7, wrap)
+        finally:
+            self.table.setUpdatesEnabled(True)
 
     def open_create_dialog(self) -> None:
         if not self._mgr:

@@ -9,34 +9,37 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QTabWidget, QPushButton,
 from PySide6.QtCore import Qt, Signal, QDate
 from ui.widgets.flow_layout import FlowLayout
 
-# --- ReportLab Imports for PDF ---
-from reportlab.lib import colors
-from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Spacer
-from reportlab.lib.units import cm
-
-from .dialogs import PurchaseOrderDialog
 from .reception_history_tab import ReceptionHistoryTab
-from ui.widgets.reclamation import ReclamationTab
-from ui.widgets.procurement.po_list_view import PurchaseOrderListView
 from ui.formatting import format_quantity
-from ui.widgets.settings.pdf.pdf_stamp import SignatureFooter, get_active_stamp
-from ui.widgets.settings.pdf.pdf_document_service import (
-    build_document_header,
-    build_info_card,
-    doc_tr,
-    get_doc_metrics,
-    has_top_banner,
-    make_doc_styles,
-    make_modern_table_style,
-    make_paragraph,
-    make_stamp_header_drawer,
-    resolve_pdf_preferences,
-    rtl_row,
-    rtl_widths,
-    sanitize_barcode_value,
-    scale_widths,
-)
 from i18n import get_translator, is_rtl, tr
+
+
+class _LazyProcurementTabHost(QWidget):
+    """Lightweight placeholder that builds a hidden Procurement sub-tab on first display or attribute access."""
+
+    def __init__(self, factory, parent=None):
+        super().__init__(parent)
+        self._factory = factory
+        self._child = None
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(0)
+
+    def ensure_built(self):
+        if self._child is None:
+            child = self._factory()
+            self._child = child
+            self._layout.addWidget(child)
+        return self._child
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.ensure_built()
+
+    def __getattr__(self, name):
+        if name.startswith("__") and name.endswith("__"):
+            raise AttributeError(name)
+        return getattr(self.ensure_built(), name)
 
 
 def get_resource_path(relative_path):
@@ -68,11 +71,15 @@ class ProcurementTab(QWidget):
         
         # تهيئة الواجهات المستقلة بالاستلامات دون طلبات الشراء
         self.history_tab = ReceptionHistoryTab(self.data_manager)
-        self.reclamation_tab = ReclamationTab(self.data_manager)
+        self.reclamation_tab = _LazyProcurementTabHost(self._build_reclamation_tab, self)
 
         self.tabs.currentChanged.connect(self.on_tab_change)
 
         layout.addWidget(self.tabs)
+
+    def _build_reclamation_tab(self):
+        from ui.widgets.reclamation import ReclamationTab
+        return ReclamationTab(self.data_manager)
 
     def retranslate_ui(self):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
@@ -86,17 +93,22 @@ class ProcurementTab(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.on_tab_change(self.tabs.currentIndex())
+        # Child tabs (ReceptionHistoryTab / ReclamationTab) handle their own single
+        # deferred async refresh via showEvent — do not double-trigger here.
 
     def on_tab_change(self, index):
-        # البحث عن الواجهة النشطة حالياً بدلاً من الاعتماد على الرقم الثابت
+        # Skip spurious currentChanged fired while tabs are added before the page is visible.
+        if not self.isVisible():
+            return
         current_widget = self.tabs.currentWidget()
-
-        if current_widget == self.history_tab:
-            self.history_tab.load_data()
-        elif current_widget == self.reclamation_tab:
-            if hasattr(self.reclamation_tab, 'load_data'):
-                self.reclamation_tab.load_data()
+        if current_widget is None:
+            return
+        if isinstance(current_widget, _LazyProcurementTabHost):
+            current_widget = current_widget.ensure_built()
+        if hasattr(current_widget, "_request_show_load"):
+            current_widget._request_show_load()
+        elif hasattr(current_widget, "load_data"):
+            current_widget.load_data()
 
 
 # --- الكلاس PurchaseOrdersTab يبقى كما هو (لا يحتاج تعديل) ---
@@ -192,6 +204,7 @@ class PurchaseOrdersTab(QWidget):
         layout.addWidget(toolbar_frame)
         
         # هنا يتم إنشاء po_view الذي يحتوي على الإشارة الجديدة
+        from ui.widgets.procurement.po_list_view import PurchaseOrderListView
         self.po_view = PurchaseOrderListView(self.manager)
         layout.addWidget(self.po_view)
 
@@ -237,6 +250,7 @@ class PurchaseOrdersTab(QWidget):
 
     def open_add_dialog(self):
         try:
+            from .dialogs import PurchaseOrderDialog
             suppliers = self.manager.suppliers.get_all_suppliers() 
             products = self.manager.products.get_all_products()
             dialog = PurchaseOrderDialog(suppliers, products, self)
@@ -247,6 +261,26 @@ class PurchaseOrdersTab(QWidget):
             logging.error(f"Error: {e}")
 
     def export_po_pdf(self):
+        from reportlab.lib import colors
+        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Spacer
+        from reportlab.lib.units import cm
+        from ui.widgets.settings.pdf.pdf_stamp import SignatureFooter, get_active_stamp
+        from ui.widgets.settings.pdf.pdf_document_service import (
+            build_document_header,
+            build_info_card,
+            doc_tr,
+            get_doc_metrics,
+            has_top_banner,
+            make_doc_styles,
+            make_modern_table_style,
+            make_paragraph,
+            make_stamp_header_drawer,
+            resolve_pdf_preferences,
+            rtl_row,
+            rtl_widths,
+            sanitize_barcode_value,
+            scale_widths,
+        )
         order_summary = self.po_view.get_selected_order()
         if not order_summary:
             QMessageBox.warning(self, tr("procurement.po.msg_warn_title"), tr("procurement.po.msg_select_order"))

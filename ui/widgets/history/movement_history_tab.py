@@ -1,4 +1,5 @@
 import logging
+import shiboken6
 
 from PySide6.QtWidgets import (
     QWidget,
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QDate, QSize, QTimer
 from PySide6.QtGui import QColor, QBrush, QFont
 
+from ui.async_loader import attach_loading_bar, cancel_async, is_sync_test_mode, run_async, set_loading
 from ui.icons import get_duotone_icon
 from ui.widgets.flow_layout import FlowLayout
 from ui.widgets.inventory.dialogs import BarcodeLineEdit
@@ -154,9 +156,19 @@ class MovementHistoryTab(QWidget):
         self.search_timer.setInterval(300)
         self.search_timer.timeout.connect(self._on_debounced_search)
 
+        self._init_timer = QTimer(self)
+        self._init_timer.setSingleShot(True)
+        self._init_timer.timeout.connect(self._on_scheduled_init)
+
         self._last_serial_show_not_found = False
+        self._last_serial_query = ""
+        self._last_serial_result = None
         self.init_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def _on_scheduled_init(self):
+        if shiboken6.isValid(self):
+            self.reset_and_reload()
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -337,8 +349,12 @@ class MovementHistoryTab(QWidget):
         status_layout.addWidget(self.lbl_status, stretch=1)
         layout.addLayout(status_layout)
 
+        self._loading_bar = attach_loading_bar(self)
         self.retranslate_ui()
-        self.reset_and_reload()
+        if is_sync_test_mode():
+            self.reset_and_reload()
+        else:
+            self._init_timer.start(0)
 
     def retranslate_ui(self):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
@@ -373,13 +389,18 @@ class MovementHistoryTab(QWidget):
             self.table.setRowCount(0)
             self._append_rows_to_table(self.raw_data)
 
-        if self.serial_audit_banner.isVisible():
-            query = self.search_input.text().strip()
-            if query:
-                self._lookup_serial_badge(query, show_not_found=self._last_serial_show_not_found)
+        if self.serial_audit_banner.isVisible() and self._last_serial_query:
+            self._render_serial_badge(
+                self._last_serial_query,
+                self._last_serial_result,
+                show_not_found=self._last_serial_show_not_found,
+            )
 
     def on_search_text_changed(self):
         if not self.search_input.text().strip():
+            cancel_async(self, "history_serial_lookup")
+            self._last_serial_query = ""
+            self._last_serial_result = None
             self.lbl_serial_audit_result.setText("")
             self.serial_audit_banner.setVisible(False)
         self.search_timer.start()
@@ -389,6 +410,9 @@ class MovementHistoryTab(QWidget):
         if len(query) >= 3:
             self._lookup_serial_badge(query, show_not_found=False)
         else:
+            cancel_async(self, "history_serial_lookup")
+            self._last_serial_query = ""
+            self._last_serial_result = None
             self.lbl_serial_audit_result.setText("")
             self.serial_audit_banner.setVisible(False)
         self.reset_and_reload()
@@ -399,8 +423,14 @@ class MovementHistoryTab(QWidget):
             self.load_next_batch()
 
     def reset_and_reload(self):
+        if self._init_timer.isActive():
+            self._init_timer.stop()
+        if self.search_timer.isActive():
+            self.search_timer.stop()
+        cancel_async(self, "history_batch")
         self.current_offset = 0
         self.has_more_data = True
+        self.is_loading = False
         self.table.setRowCount(0)
         self.total_records = 0
         self.raw_data = []
@@ -426,35 +456,56 @@ class MovementHistoryTab(QWidget):
         if self.is_loading or not self.has_more_data:
             return
 
+        movement_mgr = getattr(self.manager, "movement", None)
+        if movement_mgr is None:
+            return
+
+        # Read all Qt filter inputs on the main thread before submitting worker
+        filters = self.get_active_filters()
+        offset = self.current_offset
+        limit = self.batch_size
+        need_count = (offset == 0)
+
         self.is_loading = True
         self.lbl_status.setText(tr("history.tab.status_loading"))
 
-        try:
-            filters = self.get_active_filters()
-            if self.current_offset == 0:
-                self.total_records = self.manager.movement.get_movements_count(**filters)
-
-            movements = self.manager.movement.get_movements_log(
-                limit=self.batch_size,
-                offset=self.current_offset,
+        def _fetch():
+            total = movement_mgr.get_movements_count(**filters) if need_count else None
+            movements = movement_mgr.get_movements_log(
+                limit=limit,
+                offset=offset,
                 **filters,
-            )
+            ) or []
+            return {"total": total, "movements": movements}
 
+        def _on_success(payload):
+            self.is_loading = False
+            if payload["total"] is not None:
+                self.total_records = payload["total"]
+            movements = payload["movements"]
             if not movements:
                 self.has_more_data = False
             else:
                 self.raw_data.extend(movements)
                 self._append_rows_to_table(movements)
                 self.current_offset += len(movements)
-                if len(movements) < self.batch_size:
+                if len(movements) < limit:
                     self.has_more_data = False
-
             self.update_status_ui()
-        except Exception as error:
+
+        def _on_error(error):
+            self.is_loading = False
             logging.error("Error fetching lazy movement batch: %s", error)
             self.lbl_status.setText(tr("history.tab.status_error"))
-        finally:
-            self.is_loading = False
+
+        run_async(
+            self,
+            "history_batch",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
 
     def update_status_ui(self):
         self.lbl_status.setText(f"{self.table.rowCount()}/{self.total_records}")
@@ -608,53 +659,70 @@ class MovementHistoryTab(QWidget):
             self.table.setColumnWidth(9, 220)
 
 
+    def _render_serial_badge(self, query: str, res, show_not_found: bool = True) -> None:
+        if isinstance(res, dict) and res:
+            st = str(res.get("Status") or "UNKNOWN")
+            status_labels = {
+                "IN_STOCK": (tr("history.tab.serial_status_in_stock"), "#16A34A"),
+                "DISPATCHED": (tr("history.tab.serial_status_dispatched"), "#007572"),
+                "SOLD": (tr("history.tab.serial_status_sold"), "#007572"),
+                "IN_SAV": (tr("history.tab.serial_status_in_sav"), "#D97706"),
+                "SCRAPPED": (tr("history.tab.serial_status_scrapped"), "#DC2626"),
+            }
+            st_lbl, st_col = status_labels.get(st, (st, "#334155"))
+            prod = res.get("Product_Name") or "-"
+            brand = res.get("Brand_Mark") or ""
+            color = res.get("Color_Finish") or ""
+            lot = res.get("Lot_Number") or tr("history.tab.serial_lot_fallback", batch_id=res.get("Batch_ID", "-"))
+            client = res.get("Original_Client_Name") or "-"
+            inv_no = res.get("Original_Invoice_No") or "-"
+            self.lbl_serial_audit_result.setText(
+                tr(
+                    "history.tab.serial_banner_found",
+                    brand=brand,
+                    prod=prod,
+                    color=color,
+                    lot=lot,
+                    st_col=st_col,
+                    st_lbl=st_lbl,
+                    client=client,
+                    inv_no=inv_no,
+                )
+            )
+            self.serial_audit_banner.setVisible(True)
+        elif show_not_found:
+            self.lbl_serial_audit_result.setText(
+                tr("history.tab.serial_banner_not_found", query=query)
+            )
+            self.serial_audit_banner.setVisible(True)
+        else:
+            self.lbl_serial_audit_result.setText("")
+            self.serial_audit_banner.setVisible(False)
+
     def _lookup_serial_badge(self, query: str, show_not_found: bool = True) -> None:
         self._last_serial_show_not_found = show_not_found
+        self._last_serial_query = query
         serial_mgr = getattr(self.manager, "serials", None)
         if not (serial_mgr and hasattr(serial_mgr, "get_serial_details")):
             return
-        try:
-            res = serial_mgr.get_serial_details(query)
-            if isinstance(res, dict) and res:
-                st = str(res.get("Status") or "UNKNOWN")
-                status_labels = {
-                    "IN_STOCK": (tr("history.tab.serial_status_in_stock"), "#16A34A"),
-                    "DISPATCHED": (tr("history.tab.serial_status_dispatched"), "#007572"),
-                    "SOLD": (tr("history.tab.serial_status_sold"), "#007572"),
-                    "IN_SAV": (tr("history.tab.serial_status_in_sav"), "#D97706"),
-                    "SCRAPPED": (tr("history.tab.serial_status_scrapped"), "#DC2626"),
-                }
-                st_lbl, st_col = status_labels.get(st, (st, "#334155"))
-                prod = res.get("Product_Name") or "-"
-                brand = res.get("Brand_Mark") or ""
-                color = res.get("Color_Finish") or ""
-                lot = res.get("Lot_Number") or tr("history.tab.serial_lot_fallback", batch_id=res.get("Batch_ID", "-"))
-                client = res.get("Original_Client_Name") or "-"
-                inv_no = res.get("Original_Invoice_No") or "-"
-                self.lbl_serial_audit_result.setText(
-                    tr(
-                        "history.tab.serial_banner_found",
-                        brand=brand,
-                        prod=prod,
-                        color=color,
-                        lot=lot,
-                        st_col=st_col,
-                        st_lbl=st_lbl,
-                        client=client,
-                        inv_no=inv_no,
-                    )
-                )
-                self.serial_audit_banner.setVisible(True)
-            elif show_not_found:
-                self.lbl_serial_audit_result.setText(
-                    tr("history.tab.serial_banner_not_found", query=query)
-                )
-                self.serial_audit_banner.setVisible(True)
-            else:
-                self.lbl_serial_audit_result.setText("")
-                self.serial_audit_banner.setVisible(False)
-        except Exception as err:
+
+        def _fetch():
+            return serial_mgr.get_serial_details(query)
+
+        def _on_success(res):
+            self._last_serial_result = res
+            self._render_serial_badge(query, res, show_not_found=show_not_found)
+
+        def _on_error(err):
             logging.error(f"Error auditing serial {query}: {err}")
+
+        run_async(
+            self,
+            "history_serial_lookup",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+        )
 
     def verify_serial_number(self):
         """Uses the unified search/scan field to audit a N° de Série or barcode and filter logs."""

@@ -3,7 +3,10 @@
 Master Data tab for managing Types de Décharges (Données de Base -> Types de Décharges).
 """
 
-from PySide6.QtCore import Qt
+import logging
+import time
+import shiboken6
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog,
     QFormLayout,
@@ -21,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from i18n import get_translator, is_rtl, tr
 from database.decharge_manager import DechargeManager
+from ui.async_loader import attach_loading_bar, is_sync_test_mode, run_async, set_loading
 from ui.icons import apply_button_icon
 from ui.theme_tokens import CLEAN_TABLE_QSS, DANGER_OUTLINE_QSS, PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS
 
@@ -99,17 +103,25 @@ class _DechargeTypeDialog(QDialog):
 class DechargeTypesTab(QWidget):
     """CRUD workspace for Types de Décharges inside Données de Base."""
 
-    def __init__(self, data_manager, parent=None):
+    def __init__(self, data_manager, parent=None, defer_initial_load: bool = False):
         super().__init__(parent)
         self.data_manager = data_manager
         self._mgr = getattr(data_manager, "decharges", None)
         if self._mgr is None and getattr(data_manager, "db", None) is not None:
             self._mgr = DechargeManager(data_manager.db)
         self._rows = []
+        self._has_loaded = False
+        self._last_load_monotonic = 0.0
+        self._auto_reload_interval_seconds = 15.0
+        self._load_timer = QTimer(self)
+        self._load_timer.setSingleShot(True)
+        self._load_timer.timeout.connect(self._on_scheduled_load)
         self._init_ui()
+        self._loading_bar = attach_loading_bar(self)
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self.load_data()
+        if not defer_initial_load and is_sync_test_mode():
+            self.load_data()
 
     def _init_ui(self):
         layout = QVBoxLayout(self)
@@ -183,9 +195,50 @@ class DechargeTypesTab(QWidget):
         self.btn_edit.setText(tr("master_data.decharge_types.btn_edit"))
         self.btn_delete.setText(tr("master_data.decharge_types.btn_delete"))
 
+    def ensure_loaded(self, force: bool = False):
+        now = time.monotonic()
+        if force or not self._has_loaded or (now - self._last_load_monotonic) >= self._auto_reload_interval_seconds:
+            if not self._load_timer.isActive():
+                self._load_timer.start(0)
+
+    def _on_scheduled_load(self):
+        if shiboken6.isValid(self):
+            self.load_data()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.ensure_loaded()
+
     def load_data(self):
-        self._rows = self._mgr.get_all_types(only_active=True) if self._mgr else []
-        self._apply_filter()
+        if self._load_timer.isActive():
+            self._load_timer.stop()
+
+        mgr = self._mgr
+        if mgr is None:
+            self._rows = []
+            self._apply_filter()
+            return
+
+        def _fetch():
+            return mgr.get_all_types(only_active=True) or []
+
+        def _on_success(rows):
+            self._rows = list(rows)
+            self._has_loaded = True
+            self._last_load_monotonic = time.monotonic()
+            self._apply_filter()
+
+        def _on_error(e):
+            logging.error(f"Error loading decharge types: {e}")
+
+        run_async(
+            self,
+            "decharge_types_load",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
 
     def _apply_filter(self):
         q = self.search_input.text().strip().lower()

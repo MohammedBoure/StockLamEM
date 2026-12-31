@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from i18n import is_rtl, tr
+from ui.async_loader import run_async, set_loading
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from ui.widgets.flow_layout import FlowLayout
@@ -401,19 +402,35 @@ class _FaciliteDeskUiMixin:
         self._render_dossiers()
 
     def refresh_data(self) -> None:
-        try:
-            self._dossiers = self.manager.get_dossiers() or []
-        except Exception:
-            self._dossiers = []
-        tot_rem = sum(float(d.get("Reste_Total") or 0.0) for d in self._dossiers if d.get("Status") != "CANCELLED")
-        tot_ov = sum(float(d.get("Overdue_Amount") or 0.0) for d in self._dossiers if d.get("Status") != "CANCELLED")
-        cnt_act = sum(1 for d in self._dossiers if str(d.get("Status") or "") == "ACTIVE")
-        cnt_paid = sum(1 for d in self._dossiers if str(d.get("Status") or "") == "PAID_OFF")
-        self.kpi_remaining.findChild(QLabel, "v").setText(f"\u2066{format_money(tot_rem)} DA\u2069")
-        self.kpi_overdue.findChild(QLabel, "v").setText(f"\u2066{format_money(tot_ov)} DA\u2069")
-        self.kpi_active.findChild(QLabel, "v").setText(str(cnt_act))
-        self.kpi_paid.findChild(QLabel, "v").setText(str(cnt_paid))
-        self._render_dossiers()
+        def _fetch():
+            try:
+                mgr = self.manager
+                return mgr.get_dossiers() or []
+            except Exception:
+                return []
+
+        def _on_success(dossiers) -> None:
+            self._dossiers = list(dossiers or [])
+            tot_rem = sum(float(d.get("Reste_Total") or 0.0) for d in self._dossiers if d.get("Status") != "CANCELLED")
+            tot_ov = sum(float(d.get("Overdue_Amount") or 0.0) for d in self._dossiers if d.get("Status") != "CANCELLED")
+            cnt_act = sum(1 for d in self._dossiers if str(d.get("Status") or "") == "ACTIVE")
+            cnt_paid = sum(1 for d in self._dossiers if str(d.get("Status") or "") == "PAID_OFF")
+            self.kpi_remaining.findChild(QLabel, "v").setText(f"\u2066{format_money(tot_rem)} DA\u2069")
+            self.kpi_overdue.findChild(QLabel, "v").setText(f"\u2066{format_money(tot_ov)} DA\u2069")
+            self.kpi_active.findChild(QLabel, "v").setText(str(cnt_act))
+            self.kpi_paid.findChild(QLabel, "v").setText(str(cnt_paid))
+            self._render_dossiers()
+
+        def _on_loading(active: bool) -> None:
+            set_loading(getattr(self, "_loading_bar", None), active)
+
+        run_async(
+            self,
+            "facilite_dossiers",
+            _fetch,
+            _on_success,
+            on_loading=_on_loading,
+        )
 
     def _render_dossiers(self, _text: object = None, preserve_dossier_id: object = None) -> None:
         q = self.txt_search.text().strip().lower()
@@ -522,17 +539,9 @@ class _FaciliteDeskUiMixin:
             return
         self._selected_dossier = d
         oid = int(d["Dossier_ID"])
-        self._selected_installments = self.manager.get_installments(oid) or []
-        has_overdue = any(
-            str(i.get("Effective_Status") or "").upper() == "OVERDUE"
-            for i in self._selected_installments
-        )
         d_status = str(d.get("Status") or "ACTIVE").upper()
         is_active = d_status == "ACTIVE"
-        has_unpaid = is_active and any(
-            str(i.get("Status") or "").upper() not in ("PAID", "CANCELLED")
-            for i in self._selected_installments
-        )
+
         self.lbl_det_title.setText(
             tr(
                 "desks.facilite.det_title",
@@ -543,13 +552,44 @@ class _FaciliteDeskUiMixin:
         )
         self.btn_pdf.setEnabled(True)
         self.btn_auth_pdf.setEnabled(True)
-        self.btn_notice_pdf.setEnabled(has_overdue and is_active)
         self.btn_swap_serial.setEnabled(is_active)
         self.btn_cancel_dossier.setEnabled(is_active)
-        self.btn_early_settle.setEnabled(has_unpaid)
         self.btn_wa_remind.setEnabled(is_active)
         self._sync_detail_action_tooltips()
-        self._render_installments()
+
+        mgr = self.manager
+
+        def _fetch_inst():
+            try:
+                return mgr.get_installments(oid) or []
+            except Exception:
+                return []
+
+        def _apply_inst(installments) -> None:
+            cur = getattr(self, "_selected_dossier", None)
+            if not isinstance(cur, dict) or int(cur.get("Dossier_ID") or 0) != oid:
+                return
+            self._selected_installments = list(installments or [])
+            has_overdue = any(
+                str(i.get("Effective_Status") or "").upper() == "OVERDUE"
+                for i in self._selected_installments
+            )
+            has_unpaid = is_active and any(
+                str(i.get("Status") or "").upper() not in ("PAID", "CANCELLED")
+                for i in self._selected_installments
+            )
+            self.btn_notice_pdf.setEnabled(has_overdue and is_active)
+            self.btn_early_settle.setEnabled(has_unpaid)
+            self._sync_detail_action_tooltips()
+            self._render_installments()
+
+        run_async(
+            self,
+            "facilite_installments",
+            _fetch_inst,
+            _apply_inst,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
 
     def _render_installments(self) -> None:
         self.tbl_inst.setRowCount(0)

@@ -10,7 +10,8 @@ Configuration PDF modulaire pour StockLamEM :
 import copy
 import os
 
-from PySide6.QtCore import QRectF, Qt
+import shiboken6
+from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -34,6 +35,12 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import (
+    attach_loading_bar,
+    is_sync_test_mode,
+    run_async,
+    set_loading,
+)
 from ui.navigation_permissions import has_permission
 from ..local_settings import LocalSettingsStore
 from .pdf_document_service import (
@@ -65,18 +72,107 @@ class PdfConfigWidget(QWidget):
         self.current_stamp_id = None
         self._active_doc_type = "BON_C"
         self._loading_type_fields = False
+        self._async_assets_loaded = False
+        self._async_load_scheduled = False
 
         self.settings = self.load_settings()
-
-        img_bytes = self.local_store.load_banner_bytes(self.settings)
-        if img_bytes:
-            self.banner_pixmap.loadFromData(img_bytes)
-
-        self.stamps = self.load_stamps()
 
         self.init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
+        if is_sync_test_mode():
+            self._async_load_scheduled = True
+            self._load_async_assets()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._async_assets_loaded and not self._async_load_scheduled:
+            self._async_load_scheduled = True
+            if is_sync_test_mode():
+                self._load_async_assets()
+            else:
+                QTimer.singleShot(0, self._deferred_load_assets)
+
+    def _deferred_load_assets(self):
+        if shiboken6.isValid(self) and not self._async_assets_loaded:
+            self._load_async_assets()
+
+    def _load_async_assets(self):
+        """Load banner image bytes from disk, stamps, and DB identity fields off the GUI thread."""
+        store = self.local_store
+        settings_snapshot = copy.deepcopy(self.settings)
+        stamp_mgr = self._shared_stamp_manager()
+        cs_mgr = getattr(self.data_manager, "company_settings", None)
+
+        def _fetch():
+            img_bytes = None
+            try:
+                img_bytes = store.load_banner_bytes(settings_snapshot)
+            except Exception:
+                img_bytes = None
+
+            stamps = []
+            if stamp_mgr is not None:
+                try:
+                    rows = stamp_mgr.get_stamps() or []
+                    if rows:
+                        store.save_stamps(rows)
+                        stamps = rows
+                except Exception:
+                    stamps = []
+            if not stamps:
+                try:
+                    stamps = store.load_stamps() or []
+                except Exception:
+                    stamps = []
+
+            general_cfg = {}
+            try:
+                general_cfg = store.load_general() or {}
+            except Exception:
+                general_cfg = {}
+
+            db_cfg = {}
+            if cs_mgr is not None and hasattr(cs_mgr, "get_settings"):
+                try:
+                    res = cs_mgr.get_settings() or {}
+                    if isinstance(res, dict):
+                        db_cfg = res
+                except Exception:
+                    db_cfg = {}
+
+            return {
+                "img_bytes": img_bytes,
+                "stamps": stamps,
+                "general_cfg": general_cfg,
+                "db_cfg": db_cfg,
+            }
+
+        def _on_success(payload):
+            self._async_assets_loaded = True
+            img_bytes = payload.get("img_bytes")
+            if img_bytes and not self.clear_banner_on_save:
+                pm = QPixmap()
+                pm.loadFromData(img_bytes)
+                if not pm.isNull():
+                    self.banner_pixmap = pm
+            self.lbl_path.setText(
+                tr("settings.pdf.identity.local_image_loaded")
+                if not self.banner_pixmap.isNull()
+                else tr("settings.pdf.identity.no_image")
+            )
+            self.stamps = list(payload.get("stamps") or [])
+            self.refresh_stamps_combo()
+            self._apply_identity_configs(payload.get("general_cfg") or {}, payload.get("db_cfg") or {})
+            self.preview_widget.update()
+
+        run_async(
+            self,
+            "pdf_config_assets",
+            _fetch,
+            _on_success,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
 
     def get_default_settings(self):
         doc_types = {k: default_doc_type_config(k) for k in PDF_DOC_TYPE_SPECS.keys()}
@@ -442,11 +538,11 @@ class PdfConfigWidget(QWidget):
 
         main_layout.addWidget(control_panel, 2)
         main_layout.addWidget(preview_panel, 3)
+        self._loading_bar = attach_loading_bar(self)
 
-        self.apply_settings_to_ui()
+        self.apply_settings_to_ui(include_db=False)
         self.refresh_stamps_combo()
         self._load_doc_type_fields(self._active_doc_type)
-        self._load_identity_fields()
 
 
     def _add_i18n_row(self, form_layout, field_or_layout, label_key):
@@ -515,7 +611,7 @@ class PdfConfigWidget(QWidget):
         self.edit_type_title.setPlaceholderText(tr("settings.pdf.types.title_placeholder"))
         self.edit_type_store_sig.setPlaceholderText(tr("settings.pdf.types.store_sig_placeholder"))
 
-    def apply_settings_to_ui(self):
+    def apply_settings_to_ui(self, include_db: bool = True):
         idx_p = self.cbo_paper_size.findData(normalize_paper_size(self.settings.get("document_paper_size")))
         if idx_p >= 0:
             self.cbo_paper_size.blockSignals(True)
@@ -549,20 +645,13 @@ class PdfConfigWidget(QWidget):
             sp.blockSignals(False)
 
         self._load_doc_type_fields(self._active_doc_type)
-        self._load_identity_fields()
+        if include_db:
+            self._load_identity_fields()
+        else:
+            general_cfg = self.local_store.load_general() or {}
+            self._apply_identity_configs(general_cfg, {})
 
-    def _load_identity_fields(self):
-        general_cfg = self.local_store.load_general() or {}
-        db_cfg = {}
-        manager = getattr(self.data_manager, "company_settings", None)
-        if manager is not None and hasattr(manager, "get_settings"):
-            try:
-                res = manager.get_settings() or {}
-                if isinstance(res, dict):
-                    db_cfg = res
-            except Exception:
-                db_cfg = {}
-
+    def _apply_identity_configs(self, general_cfg: dict, db_cfg: dict):
         lab_name = str(
             general_cfg.get("lab_name")
             or db_cfg.get("Company_Name")
@@ -593,6 +682,19 @@ class PdfConfigWidget(QWidget):
         finally:
             self._loading_type_fields = False
         self._refresh_phone_slot_labels()
+
+    def _load_identity_fields(self):
+        general_cfg = self.local_store.load_general() or {}
+        db_cfg = {}
+        manager = getattr(self.data_manager, "company_settings", None)
+        if manager is not None and hasattr(manager, "get_settings"):
+            try:
+                res = manager.get_settings() or {}
+                if isinstance(res, dict):
+                    db_cfg = res
+            except Exception:
+                db_cfg = {}
+        self._apply_identity_configs(general_cfg, db_cfg)
 
     def _collect_identity_payload(self) -> dict:
         p1, p2, p3, p4 = [e.text().strip() for e in self.edit_lab_phones]

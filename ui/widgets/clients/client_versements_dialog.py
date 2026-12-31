@@ -6,7 +6,8 @@ Minimalist, container-free dialog displaying a client's past Versements and curr
 import logging
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QSize, Qt, Signal
+import shiboken6
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -24,6 +25,13 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import (
+    attach_loading_bar,
+    cancel_async,
+    is_sync_test_mode,
+    run_async,
+    set_loading,
+)
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 
@@ -66,6 +74,10 @@ class ClientVersementsDialog(QDialog):
                 self._bonds_mgr = None
 
         self._initialized = False
+        self._clients_loaded = False
+        self._clients_loading = False
+        self._cached_wallet: Dict[str, Any] = {}
+        self._cached_txs: List[Dict[str, Any]] = []
         if self._embedded:
             self.setWindowFlags(Qt.Widget)
         else:
@@ -76,22 +88,37 @@ class ClientVersementsDialog(QDialog):
         self.retranslate_ui()
         self._initialized = True
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self._load_clients()
+        if not self._embedded:
+            if is_sync_test_mode():
+                self._load_clients()
+            else:
+                QTimer.singleShot(0, self._deferred_initial_load)
+
+    def _deferred_initial_load(self) -> None:
+        if shiboken6.isValid(self) and not self._clients_loaded and not self._clients_loading:
+            self._load_clients()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self._clients_loaded and not self._clients_loading:
+            if is_sync_test_mode():
+                self._load_clients()
+            else:
+                QTimer.singleShot(0, self._deferred_initial_load)
 
     def set_client(self, client_id: Optional[int]) -> None:
-        """Select the given client in the embedded Versements tab and refresh wallet data."""
-        self.default_client_id = client_id
+        """Select the given client in the embedded Versements tab and refresh wallet data asynchronously."""
+        self.default_client_id = int(client_id) if client_id is not None else None
         if client_id is None:
             return
         idx = self.cbo_client.findData(int(client_id))
-        if idx < 0:
-            self._load_clients()
-            idx = self.cbo_client.findData(int(client_id))
         if idx >= 0:
             self.cbo_client.blockSignals(True)
             self.cbo_client.setCurrentIndex(idx)
             self.cbo_client.blockSignals(False)
             self.refresh_wallet_data()
+        else:
+            self._load_clients()
 
     def _init_ui(self) -> None:
         self.setStyleSheet("""
@@ -214,6 +241,7 @@ class ClientVersementsDialog(QDialog):
         self.btn_close.clicked.connect(self.accept)
         footer.addWidget(self.btn_close)
         layout.addLayout(footer)
+        self._loading_bar = attach_loading_bar(self)
 
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
@@ -231,42 +259,58 @@ class ClientVersementsDialog(QDialog):
             self.btn_new_deposit.setText(tr("desks.caisse.desk.btn_new_wallet_versement"))
             self.btn_new_deposit.setToolTip(tr("desks.caisse.desk.btn_new_wallet_versement_tip"))
         if self._initialized:
-            self.refresh_wallet_data()
+            self._render_wallet_data()
         else:
             self.lbl_balance_summary.setText(tr("clients.versements.balance_empty"))
             self.lbl_count.setText(tr("clients.versements.count_label", count=0))
 
     def _load_clients(self) -> None:
-        self.cbo_client.blockSignals(True)
-        self.cbo_client.clear()
-
-        clients: List[Dict[str, Any]] = []
         client_mgr = getattr(self.data_manager, "clients", None)
-        if client_mgr and hasattr(client_mgr, "get_all_clients"):
-            try:
-                clients = client_mgr.get_all_clients() or []
-            except Exception as err:
-                logger.debug(f"Could not load clients in ClientVersementsDialog: {err}")
+        self._clients_loading = True
 
-        sel_idx = 0
-        for idx, c in enumerate(clients):
-            cid = int(c.get("Client_ID") or 0)
-            cname = str(c.get("Client_Name") or tr("clients.versements.client_fallback", id=cid)).strip()
-            phone = str(c.get("Phone") or "").strip()
-            label = f"{cname} — {phone}" if phone else cname
-            self.cbo_client.addItem(label, cid)
-            if self.default_client_id is not None and cid == int(self.default_client_id):
-                sel_idx = idx
+        def _fetch():
+            if client_mgr and hasattr(client_mgr, "get_all_clients"):
+                return client_mgr.get_all_clients() or []
+            return []
 
-        completer = QCompleter(self.cbo_client.model(), self.cbo_client)
-        completer.setFilterMode(Qt.MatchContains)
-        completer.setCaseSensitivity(Qt.CaseInsensitive)
-        self.cbo_client.setCompleter(completer)
+        def _on_success(clients):
+            self._clients_loaded = True
+            self._clients_loading = False
+            self.cbo_client.blockSignals(True)
+            self.cbo_client.clear()
 
-        if self.cbo_client.count() > 0:
-            self.cbo_client.setCurrentIndex(sel_idx)
-        self.cbo_client.blockSignals(False)
-        self.refresh_wallet_data()
+            sel_idx = 0
+            for idx, c in enumerate(clients or []):
+                cid = int(c.get("Client_ID") or 0)
+                cname = str(c.get("Client_Name") or tr("clients.versements.client_fallback", id=cid)).strip()
+                phone = str(c.get("Phone") or "").strip()
+                label = f"{cname} — {phone}" if phone else cname
+                self.cbo_client.addItem(label, cid)
+                if self.default_client_id is not None and cid == int(self.default_client_id):
+                    sel_idx = idx
+
+            completer = QCompleter(self.cbo_client.model(), self.cbo_client)
+            completer.setFilterMode(Qt.MatchContains)
+            completer.setCaseSensitivity(Qt.CaseInsensitive)
+            self.cbo_client.setCompleter(completer)
+
+            if self.cbo_client.count() > 0:
+                self.cbo_client.setCurrentIndex(sel_idx)
+            self.cbo_client.blockSignals(False)
+            self.refresh_wallet_data()
+
+        def _on_error(err):
+            self._clients_loading = False
+            logger.debug(f"Could not load clients in ClientVersementsDialog: {err}")
+
+        run_async(
+            self,
+            "versements_clients",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
 
     def _open_new_deposit_dialog(self) -> None:
         from ui.widgets.appliance_desks.cashier_desk_view import VersementDialog
@@ -285,13 +329,49 @@ class ClientVersementsDialog(QDialog):
         if cid:
             self.clientChanged.emit(int(cid))
         if not cid or not self._bonds_mgr:
+            cancel_async(self, "wallet_data")
+            self._cached_wallet = {}
+            self._cached_txs = []
             self.lbl_balance_summary.setText(tr("clients.versements.balance_empty"))
             self.table.setRowCount(0)
             self.lbl_count.setText(tr("clients.versements.count_label", count=0))
             return
 
-        wallet = self._bonds_mgr.get_client_wallet(int(cid)) or {}
-        txs = self._bonds_mgr.get_client_wallet_transactions(int(cid), limit=100) or []
+        client_id = int(cid)
+        bonds_mgr = self._bonds_mgr
+
+        def _fetch():
+            wallet = bonds_mgr.get_client_wallet(client_id) or {}
+            txs = bonds_mgr.get_client_wallet_transactions(client_id, limit=100) or []
+            return wallet, txs
+
+        def _on_success(payload):
+            wallet, txs = payload
+            self._cached_wallet = dict(wallet or {})
+            self._cached_txs = list(txs or [])
+            self._render_wallet_data()
+
+        def _on_error(err):
+            logger.debug(f"Could not refresh wallet data for client {client_id}: {err}")
+
+        run_async(
+            self,
+            "wallet_data",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
+
+    def _render_wallet_data(self) -> None:
+        if not self.cbo_client.currentData() or not self._bonds_mgr:
+            self.lbl_balance_summary.setText(tr("clients.versements.balance_empty"))
+            self.table.setRowCount(0)
+            self.lbl_count.setText(tr("clients.versements.count_label", count=0))
+            return
+
+        wallet = self._cached_wallet
+        txs = self._cached_txs
 
         cur_bal = float(wallet.get("current_balance") or 0.0)
         real_bal = float(wallet.get("real_deposit_balance") or 0.0)

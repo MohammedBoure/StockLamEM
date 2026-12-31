@@ -20,10 +20,12 @@ from branding import (
 
 from ._navigation import MainWindowNavigationMixin
 from ._sidebar import MainWindowSidebarMixin
+from ..async_loader import reset_async_loader, run_async, shutdown_async_loader
 
 class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow):
     def __init__(self, data_manager, current_user, connection_error=None):
         super().__init__()
+        reset_async_loader()
         self.data_manager = data_manager
         self.current_user = current_user
         self.connection_error = connection_error
@@ -172,20 +174,10 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
 
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        QTimer.singleShot(900, self._prewarm_bureaux_if_allowed)
 
     def _prewarm_bureaux_if_allowed(self):
-        """Silently pre-build Bureaux (Order/Caisse/Dispatch) after startup so first click is instant."""
-        try:
-            if getattr(self, "connection_error", None) or getattr(self, "data_manager", None) is None:
-                return
-            if 14 in self.loaded_pages:
-                return
-            if not self.has_navigation_permission("nav_appliance_workflow"):
-                return
-            self._load_page(14)
-        except Exception as exc:
-            logging.debug(f"Bureaux prewarm skipped: {exc}")
+        """Disabled: Bureaux loads lazily on navigation (or via ensure_order_desk_loaded) to keep startup responsive."""
+        return
 
     def _setup_client_updater(self):
         """Silent updater controller (writes health flag on post-update startup; zero in-app UI clutter)."""
@@ -216,7 +208,10 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
     def _format_backup_status_texts(info):
         """Format backup status pill label and detail summary in the active UI language."""
         paths = list(info.get("paths") or [])
-        existing_paths = [str(p) for p in paths if p and os.path.isdir(str(p))]
+        if "existing_paths" in info and info.get("existing_paths") is not None:
+            existing_paths = [str(p) for p in info["existing_paths"] if p]
+        else:
+            existing_paths = [str(p) for p in paths if p and os.path.isdir(str(p))]
         if not paths:
             return tr("main_window.backup.not_configured_short"), tr("main_window.backup.not_configured_detail")
         if not existing_paths:
@@ -257,14 +252,10 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
         )
         return short, detail
 
-    def refresh_backup_status_pill(self):
-        if not hasattr(self, "backup_status_btn") or not self.data_manager:
+    def _apply_backup_status_info(self, info):
+        if not isinstance(info, dict) or not hasattr(self, "backup_status_btn"):
             return
-        try:
-            info = get_backup_status_summary(self.data_manager)
-        except Exception as exc:
-            logging.debug(f"Backup status check skipped: {exc}")
-            return
+        self._last_backup_status_info = info
         short_label, detail = self._format_backup_status_texts(info)
         self.backup_status_btn.setText(short_label)
         self.backup_status_btn.setToolTip(detail)
@@ -278,11 +269,35 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
             "warn": ("#FFFBEB", "#92400E", "#FCD34D"),
             "danger": ("#FEF2F2", "#991B1B", "#FCA5A5"),
         }
-        bg, fg, br = palette.get(info["level"], palette["warn"])
+        bg, fg, br = palette.get(info.get("level"), palette["warn"])
         self.backup_status_btn.setStyleSheet(
             f"QPushButton {{ background:{bg}; color:{fg}; border:1px solid {br}; "
             f"border-radius:10px; padding:0 10px; font-size:11px; font-weight:700; }}"
             f"QPushButton:hover {{ border-width:1.5px; }}"
+        )
+
+    def refresh_backup_status_pill(self):
+        if not hasattr(self, "backup_status_btn") or not self.data_manager:
+            return
+        dm = self.data_manager
+
+        def _fetch():
+            info = get_backup_status_summary(dm)
+            if isinstance(info, dict):
+                paths = list(info.get("paths") or [])
+                existing_paths = [str(p) for p in paths if p and os.path.isdir(str(p))]
+                info = dict(info, existing_paths=existing_paths)
+            return info
+
+        def _on_error(exc):
+            logging.debug(f"Backup status check skipped: {exc}")
+
+        run_async(
+            self,
+            "backup_status_pill",
+            _fetch,
+            self._apply_backup_status_info,
+            on_error=_on_error,
         )
 
     def _on_backup_status_clicked(self):
@@ -340,13 +355,28 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
         except Exception as e:
             logging.error(f"Error loading stylesheet: {e}")
 
+    def _stop_background_workers(self):
+        """Stop timers, background threads, and UI async loader tasks cleanly."""
+        timer = getattr(self, "_backup_status_timer", None)
+        if timer is not None:
+            try:
+                timer.stop()
+            except Exception:
+                pass
+        if self.auto_backup_thread and self.auto_backup_thread.isRunning():
+            logging.info("Stopping auto-backup thread...")
+            self.auto_backup_thread.stop()
+        if getattr(self, "update_controller", None):
+            self.update_controller.stop()
+        shutdown_async_loader()
+        if getattr(self, "want_logout", False):
+            # Re-arm after draining so the subsequent login session can run async loads.
+            reset_async_loader()
+
     def closeEvent(self, event):
         """تأكيد الخروج وإيقاف المهام الخلفية قبل إغلاق التطبيق."""
         if getattr(self, "_skip_close_confirm", False):
-            if self.auto_backup_thread and self.auto_backup_thread.isRunning():
-                self.auto_backup_thread.stop()
-            if getattr(self, "update_controller", None):
-                self.update_controller.stop()
+            self._stop_background_workers()
             event.accept()
             return
         # إظهار رسالة تأكيد باللغة الفرنسية (لتطابق باقي النظام)
@@ -360,12 +390,7 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
 
         # إذا وافق المستخدم على الخروج
         if reply == QMessageBox.Yes:
-            # إيقاف خيط النسخ الاحتياطي التلقائي إن وجد
-            if self.auto_backup_thread and self.auto_backup_thread.isRunning():
-                logging.info("Stopping auto-backup thread...")
-                self.auto_backup_thread.stop()
-            if getattr(self, "update_controller", None):
-                self.update_controller.stop()
+            self._stop_background_workers()
 
             # قبول حدث الإغلاق (يتم إغلاق البرنامج)
             event.accept()

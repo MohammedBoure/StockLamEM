@@ -11,15 +11,16 @@ Unified Multi-Desk Operational Workflow Hub:
 """
 
 import logging
-import threading
 from typing import Optional, Set
 
+import shiboken6
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout, QPushButton, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import is_sync_test_mode, run_async
 from ui.hardware.raw_input_filter import MultiScannerHIDManager
 from ui.icons import get_duotone_icon
 from ui.widgets.appliance_desks._theme import (
@@ -65,6 +66,8 @@ class ApplianceWorkflowTab(QWidget):
         self.user_permissions = user_permissions
         self.hid_manager = hid_manager or MultiScannerHIDManager()
 
+        self._cashier_desk: Optional[CashierDeskWidget] = None
+        self._dispatch_desk: Optional[DispatchDeskWidget] = None
         self._last_sync_sig: Optional[str] = None
         self._sync_poll_in_flight: bool = False
         self._sync_sig_fetched.connect(self._on_sync_sig_fetched)
@@ -75,6 +78,8 @@ class ApplianceWorkflowTab(QWidget):
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
         self.apply_rbac_permissions(self.user_permissions)
+        if not is_sync_test_mode():
+            QTimer.singleShot(0, self._ensure_current_desk_loaded)
 
         # Lightweight cross-PC live sync watcher across Commandes, Caisse, and Sortie Magasin
         self._cross_pc_sync_timer = QTimer(self)
@@ -145,17 +150,20 @@ class ApplianceWorkflowTab(QWidget):
             data_manager=self.data_manager,
             hid_manager=self.hid_manager,
             parent=self,
+            defer_until_visible=True,
         )
-        self.cashier_desk = CashierDeskWidget(
-            data_manager=self.data_manager,
-            parent=self,
-        )
-        self.dispatch_desk = DispatchDeskWidget(
-            data_manager=self.data_manager,
-            hid_manager=self.hid_manager,
-            parent=self,
-        )
-        self.dispatch_desk._sync_managed_by_parent = True
+        # Lazy-mount heavy secondary desks (Caisse & Sortie Magasin) on first tab click
+        # or attribute access so Page 14 enters instantly without polishing 2 hidden desks!
+        self._caisse_slot = QWidget(self)
+        self._caisse_slot_layout = QVBoxLayout(self._caisse_slot)
+        self._caisse_slot_layout.setContentsMargins(0, 0, 0, 0)
+        self._caisse_slot_layout.setSpacing(0)
+
+        self._dispatch_slot = QWidget(self)
+        self._dispatch_slot_layout = QVBoxLayout(self._dispatch_slot)
+        self._dispatch_slot_layout.setContentsMargins(0, 0, 0, 0)
+        self._dispatch_slot_layout.setSpacing(0)
+
         self.batch_registry_desk = None
 
         self.desk_tabs.addTab(
@@ -164,12 +172,12 @@ class ApplianceWorkflowTab(QWidget):
             tr("desks.workflow.tab_orders"),
         )
         self.desk_tabs.addTab(
-            self.cashier_desk,
+            self._caisse_slot,
             get_duotone_icon("payment", 18),
             tr("desks.workflow.tab_caisse"),
         )
         self.desk_tabs.addTab(
-            self.dispatch_desk,
+            self._dispatch_slot,
             get_duotone_icon("barcode_scan", 18),
             tr("desks.workflow.tab_dispatch"),
         )
@@ -200,31 +208,91 @@ class ApplianceWorkflowTab(QWidget):
 
         layout.addWidget(self.desk_tabs, 1)
 
+    @property
+    def cashier_desk(self) -> CashierDeskWidget:
+        if self._cashier_desk is None:
+            desk = CashierDeskWidget(
+                data_manager=self.data_manager,
+                parent=self._caisse_slot,
+                defer_until_visible=True,
+            )
+            self._cashier_desk = desk
+            self._caisse_slot_layout.addWidget(desk, 1)
+            desk.orderSettled.connect(self._on_caisse_settled)
+            if hasattr(desk, "queueUpdated"):
+                desk.queueUpdated.connect(self._sync_desk_tab_badges)
+        return self._cashier_desk
+
+    @cashier_desk.setter
+    def cashier_desk(self, value: Optional[CashierDeskWidget]) -> None:
+        self._cashier_desk = value
+
+    @property
+    def dispatch_desk(self) -> DispatchDeskWidget:
+        if self._dispatch_desk is None:
+            desk = DispatchDeskWidget(
+                data_manager=self.data_manager,
+                hid_manager=self.hid_manager,
+                parent=self._dispatch_slot,
+                defer_until_visible=True,
+            )
+            desk._sync_managed_by_parent = True
+            self._dispatch_desk = desk
+            self._dispatch_slot_layout.addWidget(desk, 1)
+            if hasattr(desk, "queueUpdated"):
+                desk.queueUpdated.connect(self._sync_desk_tab_badges)
+            desk.stockDispatched.connect(self._on_dispatch_completed)
+        return self._dispatch_desk
+
+    @dispatch_desk.setter
+    def dispatch_desk(self, value: Optional[DispatchDeskWidget]) -> None:
+        self._dispatch_desk = value
+
     def _connect_cross_desk_signals(self) -> None:
         """Connect operational lifecycle transitions across desks in real time."""
         self.order_desk.bonCGenerated.connect(self._on_order_created)
         self.order_desk.bonCreditRequested.connect(self._on_order_created)
         self.order_desk.bonLivraisonGenerated.connect(self._on_order_created)
-        self.cashier_desk.orderSettled.connect(self._on_caisse_settled)
-        if hasattr(self.cashier_desk, "queueUpdated"):
-            self.cashier_desk.queueUpdated.connect(self._sync_desk_tab_badges)
-        self.dispatch_desk.stockDispatched.connect(self._on_dispatch_completed)
+        if is_sync_test_mode():
+            # Keep eager construction in sync unit tests that assert signal wiring immediately
+            _ = self.cashier_desk
+            _ = self.dispatch_desk
         self.desk_tabs.currentChanged.connect(self._on_desk_tab_changed)
+
+    def _ensure_desk_loaded(self, widget: Optional[QWidget]) -> None:
+        if widget is None or not shiboken6.isValid(widget):
+            return
+        if widget is self._caisse_slot:
+            widget = self.cashier_desk
+        elif widget is self._dispatch_slot:
+            widget = self.dispatch_desk
+        if hasattr(widget, "ensure_initial_loaded") and not getattr(widget, "_initial_load_done", False):
+            widget.ensure_initial_loaded()
+
+    def _ensure_current_desk_loaded(self) -> None:
+        if not shiboken6.isValid(self) or not hasattr(self, "desk_tabs"):
+            return
+        self._ensure_desk_loaded(self.desk_tabs.currentWidget())
 
     def _on_desk_tab_changed(self, idx: int) -> None:
         w = self.desk_tabs.widget(idx)
-        if w is self.cashier_desk:
+        if w is self._caisse_slot:
+            desk = self.cashier_desk
+            self._ensure_desk_loaded(desk)
             self._sync_desk_tab_badges()
-            if hasattr(self.cashier_desk, "txt_scan_bon"):
-                self.cashier_desk.txt_scan_bon.setFocus()
+            if hasattr(desk, "txt_scan_bon"):
+                desk.txt_scan_bon.setFocus()
         elif w is self.order_desk:
+            self._ensure_desk_loaded(w)
             self._sync_desk_tab_badges()
-        elif w is self.dispatch_desk:
+        elif w is self._dispatch_slot:
+            desk = self.dispatch_desk
+            self._ensure_desk_loaded(desk)
             self._sync_desk_tab_badges()
-            if hasattr(self.dispatch_desk, "_focus_primary_input"):
-                self.dispatch_desk._focus_primary_input()
-            elif hasattr(self.dispatch_desk, "txt_order_search"):
-                self.dispatch_desk.txt_order_search.setFocus()
+            if hasattr(desk, "_focus_primary_input"):
+                desk._focus_primary_input()
+            elif hasattr(desk, "txt_order_search"):
+                desk.txt_order_search.setFocus()
 
     def retranslate_ui(self) -> None:
         rtl = is_rtl()
@@ -258,31 +326,39 @@ class ApplianceWorkflowTab(QWidget):
         """Displays live pending counts directly on Caisse and Sortie Magasin tab labels."""
         if not hasattr(self, "desk_tabs"):
             return
-        c_count = len(getattr(self.cashier_desk, "_orders_queue", []) or [])
-        c_idx = self.desk_tabs.indexOf(self.cashier_desk)
+        c_desk = getattr(self, "_cashier_desk", None)
+        c_count = len(getattr(c_desk, "_orders_queue", []) or []) if c_desk is not None else 0
+        c_idx = self.desk_tabs.indexOf(self._caisse_slot)
         if c_idx >= 0:
             c_base = tr("desks.workflow.tab_caisse")
             self.desk_tabs.setTabText(c_idx, f"{c_base} ({c_count})" if c_count > 0 else c_base)
 
-        all_disp = getattr(self.dispatch_desk, "_all_dispatch_orders", getattr(self.dispatch_desk, "_dispatch_orders", [])) or []
+        d_desk = getattr(self, "_dispatch_desk", None)
+        all_disp = (
+            getattr(d_desk, "_all_dispatch_orders", getattr(d_desk, "_dispatch_orders", [])) or []
+            if d_desk is not None
+            else []
+        )
         d_count = sum(
             1
             for o in all_disp
             if not (o.get("Is_Completed") or str(o.get("Status") or "").upper() in ("COMPLETED", "DISPATCHED_PENDING_COD"))
         )
-        d_idx = self.desk_tabs.indexOf(self.dispatch_desk)
+        d_idx = self.desk_tabs.indexOf(self._dispatch_slot)
         if d_idx >= 0:
             d_base = tr("desks.workflow.tab_dispatch")
             self.desk_tabs.setTabText(d_idx, f"{d_base} ({d_count})" if d_count > 0 else d_base)
 
     def _on_order_created(self, payload: dict) -> None:
-        self.cashier_desk.refresh_queue()
+        if self._cashier_desk is not None:
+            self._cashier_desk.refresh_queue()
         if self.batch_registry_desk:
             self.batch_registry_desk.refresh_products()
         self._sync_desk_tab_badges()
 
     def _on_caisse_settled(self, order_num: str, bond_type: str) -> None:
-        self.dispatch_desk.refresh_dispatch_queue()
+        if self._dispatch_desk is not None:
+            self._dispatch_desk.refresh_dispatch_queue()
         self.order_desk.refresh_catalog()
         self._sync_desk_tab_badges()
 
@@ -300,7 +376,7 @@ class ApplianceWorkflowTab(QWidget):
             self.batch_registry_desk.refresh_traceability()
 
     def _poll_cross_pc_sync(self) -> None:
-        """Fetch lightweight DB sync signature off the UI thread to prevent micro-stutters."""
+        """Fetch lightweight DB sync signature off the UI thread via shared async loader."""
         from PySide6.QtWidgets import QApplication
         if self._sync_poll_in_flight:
             return
@@ -314,21 +390,21 @@ class ApplianceWorkflowTab(QWidget):
 
         self._sync_poll_in_flight = True
 
-        def _worker() -> None:
-            sig_val = ""
+        def _fetch_sig() -> str:
             try:
                 res = get_sig()
-                if isinstance(res, str):
-                    sig_val = res
+                return res if isinstance(res, str) else ""
             except Exception as err:
                 logger.debug(f"Background sync poll error: {err}")
-            finally:
-                try:
-                    self._sync_sig_fetched.emit(sig_val)
-                except RuntimeError:
-                    pass
+                return ""
 
-        threading.Thread(target=_worker, name="stocklam-sync-poll", daemon=True).start()
+        run_async(
+            self,
+            "workflow_cross_pc_sync",
+            _fetch_sig,
+            self._on_sync_sig_fetched,
+            on_error=lambda _e: setattr(self, "_sync_poll_in_flight", False),
+        )
 
     def _on_sync_sig_fetched(self, sig: str) -> None:
         """Apply sync updates safely on the Qt main thread only when DB signature changed."""
@@ -346,32 +422,36 @@ class ApplianceWorkflowTab(QWidget):
         if QApplication.activeModalWidget() is not None:
             return
 
-        # Keep Caisse synchronized only when idle (not typing scan code or cash amount)
-        if hasattr(self.cashier_desk, "refresh_queue"):
-            scan_txt = getattr(self.cashier_desk, "txt_scan_bon", None)
-            cash_txt = getattr(self.cashier_desk, "txt_cash", None)
-            caisse_busy = self.cashier_desk.isVisible() and (
+        # Keep Caisse synchronized only when instantiated and idle (not typing scan code or cash amount)
+        c_desk = getattr(self, "_cashier_desk", None)
+        if c_desk is not None and hasattr(c_desk, "refresh_queue"):
+            scan_txt = getattr(c_desk, "txt_scan_bon", None)
+            cash_txt = getattr(c_desk, "txt_cash", None)
+            caisse_busy = c_desk.isVisible() and (
                 (scan_txt is not None and bool(scan_txt.text().strip()))
                 or (cash_txt is not None and cash_txt.hasFocus())
             )
             if not caisse_busy:
-                self.cashier_desk.refresh_queue()
+                c_desk.refresh_queue()
 
-        # Keep Sortie Magasin & basement [MONTER_MAGASIN] sound alerts synchronized even when hidden
-        if hasattr(self.dispatch_desk, "refresh_dispatch_queue"):
-            d_active = getattr(self.dispatch_desk, "_active_dialog", None)
-            d_search = getattr(self.dispatch_desk, "txt_order_search", None)
-            if d_active is None and not (self.dispatch_desk.isVisible() and d_search is not None and d_search.text().strip()):
-                if hasattr(self.dispatch_desk, "_refresh_target_pc_state"):
-                    self.dispatch_desk._refresh_target_pc_state()
-                self.dispatch_desk.refresh_dispatch_queue()
+        # Keep Sortie Magasin & basement [MONTER_MAGASIN] sound alerts synchronized when instantiated
+        d_desk = getattr(self, "_dispatch_desk", None)
+        if d_desk is not None and hasattr(d_desk, "refresh_dispatch_queue"):
+            d_active = getattr(d_desk, "_active_dialog", None)
+            d_search = getattr(d_desk, "txt_order_search", None)
+            if d_active is None and not (d_desk.isVisible() and d_search is not None and d_search.text().strip()):
+                if hasattr(d_desk, "_refresh_target_pc_state"):
+                    d_desk._refresh_target_pc_state()
+                d_desk.refresh_dispatch_queue()
 
         self._sync_desk_tab_badges()
 
     def refresh_all_desks(self) -> None:
         self.order_desk.refresh_catalog()
-        self.cashier_desk.refresh_queue()
-        self.dispatch_desk.refresh_dispatch_queue()
+        if self._cashier_desk is not None:
+            self._cashier_desk.refresh_queue()
+        if self._dispatch_desk is not None:
+            self._dispatch_desk.refresh_dispatch_queue()
         if getattr(self, "facilite_desk", None) is not None and hasattr(self.facilite_desk, "refresh_data"):
             self.facilite_desk.refresh_data()
         if getattr(self, "sav_desk", None) is not None:
@@ -400,8 +480,8 @@ class ApplianceWorkflowTab(QWidget):
         desk_perm_rules = []
         for widget, allowed_set in (
             (getattr(self, "order_desk", None), {"tab_desk_order"}),
-            (getattr(self, "cashier_desk", None), {"tab_desk_caisse"}),
-            (getattr(self, "dispatch_desk", None), {"tab_desk_dispatch"}),
+            (getattr(self, "_caisse_slot", None), {"tab_desk_caisse"}),
+            (getattr(self, "_dispatch_slot", None), {"tab_desk_dispatch"}),
             (getattr(self, "facilite_desk", None), {"tab_desk_facilite"}),
             (
                 getattr(self, "sav_desk", None) if getattr(self, "include_sav", False) else None,

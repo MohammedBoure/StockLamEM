@@ -7,6 +7,7 @@ from PySide6.QtCore import QDate, Qt, Signal
 from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton, QWidget
 
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import attach_loading_bar, is_sync_test_mode, run_async, set_loading
 from ._constants import BON_TYPE_ORDER, BON_TYPE_THEME, _fmt_money_rtl, _strip_ui_symbols, logger
 from ._hub_actions import _HubActionsMixin
 from ._hub_table import _HubTableMixin
@@ -55,6 +56,9 @@ class CaisseRecentBonsHub(_HubUiMixin, _HubTableMixin, _HubActionsMixin, QWidget
             "suggested_opening_amount": 0.0,
         }
         self._initialized = False
+        self._returns_by_oid: Optional[Dict[int, float]] = None
+        self._loading_bar = None
+        self._status_loading_bar = None
 
         self.setObjectName("CaisseRecentBonsHub")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -66,6 +70,9 @@ class CaisseRecentBonsHub(_HubUiMixin, _HubTableMixin, _HubActionsMixin, QWidget
         )
 
         self._init_ui()
+        self._loading_bar = attach_loading_bar(self)
+        if hasattr(self, "caisse_status_panel") and self.caisse_status_panel is not None:
+            self._status_loading_bar = attach_loading_bar(self.caisse_status_panel)
         self.retranslate_ui()
         self._initialized = True
         get_translator().connect_retranslate(self, self.retranslate_ui)
@@ -73,87 +80,168 @@ class CaisseRecentBonsHub(_HubUiMixin, _HubTableMixin, _HubActionsMixin, QWidget
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
-    def refresh_bons(self, fallback_orders: Optional[List[Dict[str, Any]]] = None) -> None:
-        bons: List[Dict[str, Any]] = []
-        if self.data_manager and hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "get_caisse_recent_bons"):
-            try:
-                res = self.data_manager.bonds.get_caisse_recent_bons(limit=200)
-                if isinstance(res, list):
-                    bons = res
-            except Exception as err:
-                logger.error(f"Error refreshing recent Caisse bons: {err}")
-        if not bons and fallback_orders:
-            bons = [dict(o) for o in fallback_orders]
-
-        # Include all 4 Bon types (PC / PL / V / CR) + read-only Bon d'Entrée traces (BE)
-        bons = [
-            b for b in bons
-            if str(b.get("Bond_Type") or "BON_C").upper() in BON_TYPE_ORDER
-        ]
+    @staticmethod
+    def _fetch_return_totals_by_oid(data_manager: Any, bons: List[Dict[str, Any]]) -> Dict[int, float]:
+        """Single batched lookup for Return_Bonds per Order_ID (runs off the UI thread)."""
+        returns_by_oid: Dict[int, float] = {}
         try:
-            from database.reception_trace import fetch_recent_reception_traces
-            entry_traces = fetch_recent_reception_traces(data_manager=self.data_manager, limit=30)
-            bons = list(entry_traces) + list(bons)
-            bons.sort(key=lambda x: str(x.get("Order_Date") or ""), reverse=True)
-        except Exception as err:
-            logger.debug(f"Reception traces skipped in Caisse recent bons: {err}")
+            oids = [
+                int(b.get("Order_ID") or 0)
+                for b in bons
+                if b.get("Order_ID") and not b.get("is_entry_trace")
+            ]
+            db = getattr(data_manager, "db", None) if data_manager is not None else None
+            if oids and db is not None:
+                with db.get_db_connection() as conn:
+                    cur = conn.cursor(dictionary=True)
+                    try:
+                        ph = ",".join(["%s"] * len(oids))
+                        cur.execute(
+                            f"""
+                            SELECT si.Order_ID, COALESCE(SUM(rb.Total_Return_Value), 0) AS ret_tot
+                            FROM Return_Bonds rb
+                            INNER JOIN Sales_Invoices si ON si.Invoice_ID = rb.Original_Invoice_ID
+                            WHERE si.Order_ID IN ({ph})
+                            GROUP BY si.Order_ID
+                            """,
+                            tuple(oids),
+                        )
+                        for rr in (cur.fetchall() or []):
+                            if isinstance(rr, dict) and rr.get("Order_ID") is not None:
+                                returns_by_oid[int(rr["Order_ID"])] = float(rr.get("ret_tot") or 0.0)
+                    finally:
+                        cur.close()
+        except Exception:
+            returns_by_oid = {}
+        return returns_by_oid
 
-        self._all_bons = bons
-        self.bonsCountChanged.emit(len(bons))
-        self.refresh_caisse_status()
-        self._update_type_cards()
-        self._apply_filters()
+    def refresh_bons(self, fallback_orders: Optional[List[Dict[str, Any]]] = None) -> None:
+        dm = self.data_manager
+        fallback_copy = [dict(o) for o in fallback_orders] if fallback_orders else []
 
-    def refresh_caisse_status(self) -> None:
-        """Loads live daily Caisse status (ouverture, entrées, décharges, solde, transfert à main, laissé)."""
-        status: Dict[str, Any] = {
-            "status": "NOT_OPENED",
-            "session_id": None,
-            "opening_amount": 0.0,
-            "cash_sales_in": 0.0,
-            "versements_in": 0.0,
-            "total_in": 0.0,
-            "decharges_out": 0.0,
-            "decharges_total": 0.0,
-            "decharges_count": 0,
-            "current_balance": 0.0,
-            "hand_transfer_amount": 0.0,
-            "left_in_caisse": 0.0,
-            "suggested_opening_amount": 0.0,
-        }
-        loaded_from_sessions = False
-        if (
-            self.data_manager is not None
-            and hasattr(self.data_manager, "cash_sessions")
-            and hasattr(self.data_manager.cash_sessions, "get_daily_caisse_status")
-        ):
+        def _fetch() -> tuple:
+            bons: List[Dict[str, Any]] = []
+            if dm and hasattr(dm, "bonds") and hasattr(dm.bonds, "get_caisse_recent_bons"):
+                try:
+                    res = dm.bonds.get_caisse_recent_bons(limit=200)
+                    if isinstance(res, list):
+                        bons = res
+                except Exception as err:
+                    logger.error(f"Error refreshing recent Caisse bons: {err}")
+            if not bons and fallback_copy:
+                bons = list(fallback_copy)
+
+            # Include all 4 Bon types (PC / PL / V / CR) + read-only Bon d'Entrée traces (BE)
+            bons = [
+                b for b in bons
+                if str(b.get("Bond_Type") or "BON_C").upper() in BON_TYPE_ORDER
+            ]
             try:
-                res = self.data_manager.cash_sessions.get_daily_caisse_status()
-                if isinstance(res, dict) and "status" in res:
-                    status.update(res)
-                    loaded_from_sessions = True
+                from database.reception_trace import fetch_recent_reception_traces
+                entry_traces = fetch_recent_reception_traces(data_manager=dm, limit=30)
+                bons = list(entry_traces) + list(bons)
+                bons.sort(key=lambda x: str(x.get("Order_Date") or ""), reverse=True)
             except Exception as err:
-                logger.error(f"Error loading daily caisse status: {err}")
+                logger.debug(f"Reception traces skipped in Caisse recent bons: {err}")
 
-        if (
-            not loaded_from_sessions
-            and self.data_manager is not None
-            and hasattr(self.data_manager, "decharges")
-            and hasattr(self.data_manager.decharges, "get_decharges")
-        ):
-            try:
-                d_list = self.data_manager.decharges.get_decharges()
-                if isinstance(d_list, list):
-                    active_d = [d for d in d_list if str(d.get("Status") or "ACTIVE").upper() == "ACTIVE"]
-                    d_sum = round(sum(float(d.get("Amount") or 0.0) for d in active_d), 2)
-                    status["decharges_total"] = d_sum
-                    status["decharges_out"] = d_sum
-                    status["decharges_count"] = len(active_d)
-            except Exception as err:
-                logger.debug(f"Fallback decharges fetch skipped: {err}")
+            returns_by_oid = self._fetch_return_totals_by_oid(dm, bons)
+            return bons, returns_by_oid
 
-        self._daily_status = status
-        self._render_caisse_indicators()
+        def _on_success(payload: tuple) -> None:
+            bons, returns_by_oid = payload
+            self._all_bons = bons
+            self._returns_by_oid = returns_by_oid
+            self.bonsCountChanged.emit(len(bons))
+            # Avoid 10 wasted queries when Caisse Status panel lives in hidden Mode 2!
+            status_visible = bool(
+                self._embed_status_panel
+                or (hasattr(self, "caisse_status_panel") and self.caisse_status_panel.isVisible())
+                or is_sync_test_mode()
+            )
+            if status_visible:
+                self.refresh_caisse_status()
+            self._update_type_cards()
+            self._apply_filters()
+
+        def _on_loading(active: bool) -> None:
+            set_loading(getattr(self, "_loading_bar", None), active)
+
+        run_async(
+            self,
+            "recent_bons_hub",
+            _fetch,
+            _on_success,
+            on_loading=_on_loading,
+        )
+
+    def refresh_caisse_status(self, on_done: Optional[Callable[[], None]] = None) -> None:
+        """Loads live daily Caisse status asynchronously (ouverture, entrées, décharges, solde, transfert, laissé)."""
+        dm = self.data_manager
+
+        def _fetch() -> Dict[str, Any]:
+            status: Dict[str, Any] = {
+                "status": "NOT_OPENED",
+                "session_id": None,
+                "opening_amount": 0.0,
+                "cash_sales_in": 0.0,
+                "versements_in": 0.0,
+                "total_in": 0.0,
+                "decharges_out": 0.0,
+                "decharges_total": 0.0,
+                "decharges_count": 0,
+                "current_balance": 0.0,
+                "hand_transfer_amount": 0.0,
+                "left_in_caisse": 0.0,
+                "suggested_opening_amount": 0.0,
+            }
+            loaded_from_sessions = False
+            if (
+                dm is not None
+                and hasattr(dm, "cash_sessions")
+                and hasattr(dm.cash_sessions, "get_daily_caisse_status")
+            ):
+                try:
+                    res = dm.cash_sessions.get_daily_caisse_status()
+                    if isinstance(res, dict) and "status" in res:
+                        status.update(res)
+                        loaded_from_sessions = True
+                except Exception as err:
+                    logger.error(f"Error loading daily caisse status: {err}")
+
+            if (
+                not loaded_from_sessions
+                and dm is not None
+                and hasattr(dm, "decharges")
+                and hasattr(dm.decharges, "get_decharges")
+            ):
+                try:
+                    d_list = dm.decharges.get_decharges()
+                    if isinstance(d_list, list):
+                        active_d = [d for d in d_list if str(d.get("Status") or "ACTIVE").upper() == "ACTIVE"]
+                        d_sum = round(sum(float(d.get("Amount") or 0.0) for d in active_d), 2)
+                        status["decharges_total"] = d_sum
+                        status["decharges_out"] = d_sum
+                        status["decharges_count"] = len(active_d)
+                except Exception as err:
+                    logger.debug(f"Fallback decharges fetch skipped: {err}")
+            return status
+
+        def _on_success(status: Dict[str, Any]) -> None:
+            self._daily_status = status
+            self._render_caisse_indicators()
+            if callable(on_done):
+                on_done()
+
+        def _on_loading(active: bool) -> None:
+            set_loading(getattr(self, "_status_loading_bar", None), active)
+
+        run_async(
+            self,
+            "caisse_daily_status",
+            _fetch,
+            _on_success,
+            on_loading=_on_loading,
+        )
 
     def _render_caisse_indicators(self) -> None:
         st = self._daily_status
@@ -311,34 +399,36 @@ class CaisseRecentBonsHub(_HubUiMixin, _HubTableMixin, _HubActionsMixin, QWidget
         self.refresh_caisse_status()
 
     def _open_close_caisse_dialog(self) -> None:
-        self.refresh_caisse_status()
-        session_id = self._daily_status.get("session_id")
-        if not session_id:
-            return
-        dlg = _CloseCaisseDialog(status=self._daily_status, parent=self)
-        if dlg.exec() != QDialog.Accepted:
-            return
-        vals = dlg.get_values()
-        if (
-            self.data_manager is not None
-            and hasattr(self.data_manager, "cash_sessions")
-            and hasattr(self.data_manager.cash_sessions, "close_daily_caisse")
-        ):
-            ok, res = self.data_manager.cash_sessions.close_daily_caisse(
-                cash_session_id=int(session_id),
-                hand_transfer_amount=vals["hand_transfer_amount"],
-                left_in_caisse=vals["left_in_caisse"],
-                notes=vals["notes"],
-            )
-            if not ok:
-                err_msg = res.get("message", "") if isinstance(res, dict) else str(res)
-                QMessageBox.warning(
-                    self,
-                    tr("desks.caisse.recent_bons.daily_caisse.close_dialog_title"),
-                    tr("desks.caisse.recent_bons.daily_caisse.err_close_failed", error=err_msg),
-                )
+        def _after_refresh() -> None:
+            session_id = self._daily_status.get("session_id")
+            if not session_id:
                 return
-        self.refresh_caisse_status()
+            dlg = _CloseCaisseDialog(status=self._daily_status, parent=self)
+            if dlg.exec() != QDialog.Accepted:
+                return
+            vals = dlg.get_values()
+            if (
+                self.data_manager is not None
+                and hasattr(self.data_manager, "cash_sessions")
+                and hasattr(self.data_manager.cash_sessions, "close_daily_caisse")
+            ):
+                ok, res = self.data_manager.cash_sessions.close_daily_caisse(
+                    cash_session_id=int(session_id),
+                    hand_transfer_amount=vals["hand_transfer_amount"],
+                    left_in_caisse=vals["left_in_caisse"],
+                    notes=vals["notes"],
+                )
+                if not ok:
+                    err_msg = res.get("message", "") if isinstance(res, dict) else str(res)
+                    QMessageBox.warning(
+                        self,
+                        tr("desks.caisse.recent_bons.daily_caisse.close_dialog_title"),
+                        tr("desks.caisse.recent_bons.daily_caisse.err_close_failed", error=err_msg),
+                    )
+                    return
+            self.refresh_caisse_status()
+
+        self.refresh_caisse_status(on_done=_after_refresh)
 
     def select_bon_type(self, bond_type: str) -> None:
         norm = str(bond_type or "ALL").upper()

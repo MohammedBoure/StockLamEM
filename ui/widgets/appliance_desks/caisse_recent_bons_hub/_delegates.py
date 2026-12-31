@@ -74,6 +74,8 @@ class _RecentBadgeDelegate(QStyledItemDelegate):
         "STOCK_WAIT_CALL": (QColor("#FFFBEB"), QColor("#B45309"), QColor("#F59E0B")),
         "STOCK_PARTIAL": (QColor("#FFF7ED"), QColor("#C2410C"), QColor("#F97316")),
         "STOCK_PENDING": (QColor("#EFF6FF"), QColor("#1E40AF"), QColor("#3B82F6")),
+        "STOCK_RETURN_PARTIAL": (QColor("#FEF3C7"), QColor("#92400E"), QColor("#D97706")),
+        "STOCK_RETURN_TOTAL": (QColor("#FEE2E2"), QColor("#991B1B"), QColor("#DC2626")),
     }
 
     def _font(self, option: QStyleOptionViewItem) -> QFont:

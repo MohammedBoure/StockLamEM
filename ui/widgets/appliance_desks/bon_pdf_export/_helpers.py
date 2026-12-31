@@ -95,18 +95,26 @@ def _build_delivery_card_rows(
         make_paragraph(deliv_phone_txt, styles["body"], max_width_pt=c_col1),
     ])
 
-    if "[BACS_GAZ_NATUREL]" in d_notes:
+    if "[BACS_GAZ_NATUREL]" in d_notes or "[BACS_BOUTEILLE]" in d_notes:
         from reportlab.lib.styles import ParagraphStyle as _PStyleGas
+        is_gn = "[BACS_GAZ_NATUREL]" in d_notes
         gas_style = _PStyleGas(
-            f"{getattr(styles['body'], 'name', 'Body')}__GasNat",
+            f"{getattr(styles['body'], 'name', 'Body')}__GasType",
             parent=styles["body"],
-            textColor=colors.HexColor("#B45309"),
+            textColor=colors.HexColor("#B45309" if is_gn else "#0F766E"),
         )
-        gas_lbl = (
-            "تنبيه للمخزن: آلة الطبخ — غاز طبيعي (Gaz Naturel)"
-            if doc_lang == "ar"
-            else "ATTENTION STOCK : Cuisinière — Gaz Naturel"
-        )
+        if is_gn:
+            gas_lbl = (
+                "تنبيه للمخزن: آلة الطبخ — (غاز طبيعي / Gaz Naturel)"
+                if doc_lang == "ar"
+                else "ATTENTION STOCK : Cuisinière / Plaque — (Gaz Naturel)"
+            )
+        else:
+            gas_lbl = (
+                "تنبيه للمخزن: آلة الطبخ — (غاز القارورة / Butane)"
+                if doc_lang == "ar"
+                else "ATTENTION STOCK : Cuisinière / Plaque — (Gaz Butane / Carora)"
+            )
         rows.append([
             make_paragraph(gas_lbl, gas_style, max_width_pt=c_col0 + c_col1, bold=True),
             make_paragraph("", styles["body"], max_width_pt=0),
@@ -136,7 +144,7 @@ def _build_delivery_card_rows(
             sched_txt = f"{'Livraison prévue :' if doc_lang != 'ar' else 'موعد التوصيل :'} {d_req}"
         import re as _re_pdf
         # Never leak internal system tags (especially [TRANSPORT_FEE:...]) onto printed bons!
-        d_notes_clean = _re_pdf.sub(r"\[(?:TRANSPORT_FEE:\d+|URGENT|MONTER_MAGASIN|CLIENT_APPELÉ|DÉLIVRÉ|MAGASIN\s*→\s*CLIENT|QR_VER:[^\]]+)\]", "", d_notes)
+        d_notes_clean = _re_pdf.sub(r"\[(?:TRANSPORT_FEE:\d+|URGENT|MONTER_MAGASIN|CLIENT_APPELÉ|DÉLIVRÉ|MAGASIN\s*→\s*CLIENT|QR_VER:[^\]]+|BACS_GAZ_NATUREL|BACS_BOUTEILLE)\]", "", d_notes)
         d_notes_clean = _re_pdf.sub(r"(\s*\|\s*){2,}", " | ", d_notes_clean).strip(" |")
         notes_txt = f"{'Notes :' if doc_lang != 'ar' else 'ملاحظات :'} {d_notes_clean}" if d_notes_clean else ""
         if sched_txt or notes_txt:

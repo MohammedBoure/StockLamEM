@@ -2,15 +2,18 @@
 """Queue refresh, rendering, selection, and summary label mixin for CashierDeskWidget."""
 
 import os
-from typing import Any, Dict, List
+import time
+from typing import Any, Callable, Dict, List, Optional
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QTableWidgetItem, QWidget
 
 from i18n import is_rtl, tr
+from ui.async_loader import run_async, set_loading
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
+from ui.widgets.payment_account_selector import fetch_treasury_accounts
 from .._theme import (
     BOND_TYPE_BADGES, BRAND_TEAL, TEXT_BODY, TEXT_MUTED, TEXT_PRIMARY,
 )
@@ -48,82 +51,126 @@ class _DeskQueueMixin:
             self.btn_filter_bl.setText(tr("desks.caisse.desk.chip_bl", count=cnt_bl))
             self.btn_filter_vrs.setText(tr("desks.caisse.desk.chip_vrs", count=cnt_vrs))
 
-    def refresh_queue(self) -> None:
-        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
-            self.sub_account_picker.refresh_accounts()
-        orders: List[Dict[str, Any]] = []
-        if self.data_manager and hasattr(self.data_manager, "bonds"):
-            try:
-                res = self.data_manager.bonds.get_caisse_order_queue()
-                if isinstance(res, list):
-                    orders = res
-            except Exception as err:
-                logger.error(f"Error fetching caisse queue: {err}")
-                orders = []
+    def refresh_queue(self, on_done: Optional[Callable[[], None]] = None) -> None:
+        self._initial_load_done = True
+        if hasattr(self, "_wallet_cache"):
+            self._wallet_cache.clear()
 
-        if not orders and self.data_manager is None and os.environ.get("PYTEST_CURRENT_TEST"):
-            dummy_orders = getattr(self, "_pytest_dummy_orders", None)
-            if dummy_orders is None:
-                dummy_orders = [
-                    {
-                        "Order_ID": 42,
-                        "Order_Number": "1-PC-0042",
-                        "Client_ID": 1,
-                        "Client_Name": "Client Standard",
-                        "Bond_Type": "BON_C",
-                        "Total_Amount_TTC": 115000.0,
-                        "Status": "CONFIRMED_PENDING_PAYMENT",
-                        "Credit_Limit": 500000.0,
-                        "Current_Debt": 0.0,
-                    },
-                    {
-                        "Order_ID": 43,
-                        "Order_Number": "2-CR-0043",
-                        "Client_ID": 2,
-                        "Client_Name": "Client Crédit",
-                        "Bond_Type": "BON_CREDIT",
-                        "Total_Amount_TTC": 85000.0,
-                        "Status": "CONFIRMED_PENDING_PAYMENT",
-                        "Credit_Limit": 300000.0,
-                        "Current_Debt": 50000.0,
-                    },
-                    {
-                        "Order_ID": 44,
-                        "Order_Number": "3-PL-0044",
-                        "Client_ID": 3,
-                        "Client_Name": "Client Livraison",
-                        "Bond_Type": "BON_LIVRAISON",
-                        "Total_Amount_TTC": 42000.0,
-                        "Status": "CONFIRMED_PENDING_PAYMENT",
-                        "Credit_Limit": 200000.0,
-                        "Current_Debt": 0.0,
-                    },
-                ]
-                self._pytest_dummy_orders = dummy_orders
-            orders = [o for o in dummy_orders if str(o.get("Status") or "").upper() != "CANCELLED"]
+        dm = self.data_manager
+        existing_pytest_dummy = getattr(self, "_pytest_dummy_orders", None)
 
-        orders = [
-            o for o in orders
-            if str(o.get("Status") or "").upper() not in ("CANCELLED", "PAID", "PAID_PENDING_DISPATCH", "COMPLETED", "DISPATCHED")
-        ]
-        self._orders_queue = orders
-        self._update_queue_summary_and_chips()
-        self._populate_queue_table()
-        if hasattr(self, "recent_bons_hub"):
-            self.recent_bons_hub.refresh_bons(fallback_orders=orders)
-        self._update_mode_switcher_counts()
+        def _fetch() -> Dict[str, Any]:
+            # Warm the 15s TTL cache for treasury accounts off the UI thread
+            if dm is not None:
+                try:
+                    fetch_treasury_accounts(dm, active_only=True)
+                except Exception:
+                    pass
 
-        self.queueUpdated.emit()
-        if hasattr(self, "txt_scan_bon") and (self.txt_scan_bon.text().strip() or self._active_type_filter != "ALL"):
-            self._filter_queue_table(self.txt_scan_bon.text().strip())
-        elif orders and self.queue_table.rowCount() > 0:
-            self.queue_table.blockSignals(True)
-            self.queue_table.selectRow(0)
-            self.queue_table.setCurrentCell(0, 0)
-            self.queue_table.blockSignals(False)
-            self._on_order_selected()
-        else:
-            self._reset_unselected_state()
+            orders: List[Dict[str, Any]] = []
+            if dm and hasattr(dm, "bonds"):
+                try:
+                    res = dm.bonds.get_caisse_order_queue()
+                    if isinstance(res, list):
+                        orders = res
+                except Exception as err:
+                    logger.error(f"Error fetching caisse queue: {err}")
+                    orders = []
+
+            created_dummy = None
+            if not orders and dm is None and os.environ.get("PYTEST_CURRENT_TEST"):
+                dummy_orders = existing_pytest_dummy
+                if dummy_orders is None:
+                    dummy_orders = [
+                        {
+                            "Order_ID": 42,
+                            "Order_Number": "1-PC-0042",
+                            "Client_ID": 1,
+                            "Client_Name": "Client Standard",
+                            "Bond_Type": "BON_C",
+                            "Total_Amount_TTC": 115000.0,
+                            "Status": "CONFIRMED_PENDING_PAYMENT",
+                            "Credit_Limit": 500000.0,
+                            "Current_Debt": 0.0,
+                        },
+                        {
+                            "Order_ID": 43,
+                            "Order_Number": "2-CR-0043",
+                            "Client_ID": 2,
+                            "Client_Name": "Client Crédit",
+                            "Bond_Type": "BON_CREDIT",
+                            "Total_Amount_TTC": 85000.0,
+                            "Status": "CONFIRMED_PENDING_PAYMENT",
+                            "Credit_Limit": 300000.0,
+                            "Current_Debt": 50000.0,
+                        },
+                        {
+                            "Order_ID": 44,
+                            "Order_Number": "3-PL-0044",
+                            "Client_ID": 3,
+                            "Client_Name": "Client Livraison",
+                            "Bond_Type": "BON_LIVRAISON",
+                            "Total_Amount_TTC": 42000.0,
+                            "Status": "CONFIRMED_PENDING_PAYMENT",
+                            "Credit_Limit": 200000.0,
+                            "Current_Debt": 0.0,
+                        },
+                    ]
+                    created_dummy = dummy_orders
+                orders = [o for o in dummy_orders if str(o.get("Status") or "").upper() != "CANCELLED"]
+
+            orders = [
+                o for o in orders
+                if str(o.get("Status") or "").upper() not in ("CANCELLED", "PAID", "PAID_PENDING_DISPATCH", "COMPLETED", "DISPATCHED")
+            ]
+            return {"orders": orders, "created_dummy": created_dummy}
+
+        def _on_success(payload: Dict[str, Any]) -> None:
+            if payload.get("created_dummy") is not None:
+                self._pytest_dummy_orders = payload["created_dummy"]
+            orders = payload.get("orders") or []
+            if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+                self.sub_account_picker.data_manager = dm
+                self.sub_account_picker.refresh_accounts()
+            self._orders_queue = orders
+            self._update_queue_summary_and_chips()
+            self._populate_queue_table()
+
+            # Never waste 15+ DB queries refreshing hidden Recent Bons / Caisse Status tabs when Mode 0 is active!
+            cur_mode = self.main_stack.currentIndex() if hasattr(self, "main_stack") else 0
+            hub = getattr(self, "_recent_bons_hub", None)
+            if hub is not None:
+                if cur_mode == 1:
+                    hub.refresh_bons(fallback_orders=orders)
+                elif cur_mode == 2:
+                    hub.refresh_caisse_status()
+            self._update_mode_switcher_counts()
+
+            self.queueUpdated.emit()
+            if hasattr(self, "txt_scan_bon") and (self.txt_scan_bon.text().strip() or self._active_type_filter != "ALL"):
+                self._filter_queue_table(self.txt_scan_bon.text().strip())
+            elif orders and self.queue_table.rowCount() > 0:
+                self.queue_table.blockSignals(True)
+                self.queue_table.selectRow(0)
+                self.queue_table.setCurrentCell(0, 0)
+                self.queue_table.blockSignals(False)
+                self._on_order_selected()
+            else:
+                self._reset_unselected_state()
+
+            if callable(on_done):
+                on_done()
+
+        def _on_loading(active: bool) -> None:
+            set_loading(getattr(self, "_loading_bar", None), active)
+
+        run_async(
+            self,
+            "caisse_queue",
+            _fetch,
+            _on_success,
+            on_loading=_on_loading,
+        )
 
     def _populate_queue_table(self) -> None:
         if not hasattr(self, "queue_table"):
@@ -462,9 +509,24 @@ class _DeskQueueMixin:
         if self._target_bond_type == "BON_LIVRAISON":
             self._ensure_livraison_delivery_mode(ord_item)
         cid = int(ord_item.get("Client_ID") or 1)
+        selected_oid = ord_item.get("Order_ID")
+
+        default_zero_wallet = {
+            "current_balance": 0.0,
+            "real_deposit_balance": 0.0,
+            "virtual_credit_balance": 0.0,
+        }
+        wallet_cache = getattr(self, "_wallet_cache", None)
+        now_mono = time.monotonic()
+        cached_entry = wallet_cache.get(cid) if isinstance(wallet_cache, dict) else None
+        needs_wallet_fetch = False
 
         if self.data_manager and hasattr(self.data_manager, "bonds"):
-            self._wallet_info = self.data_manager.bonds.get_client_wallet(cid)
+            if cached_entry is not None and (now_mono - cached_entry[0]) < 5.0:
+                self._wallet_info = dict(cached_entry[1])
+            else:
+                self._wallet_info = dict(cached_entry[1]) if cached_entry is not None else dict(default_zero_wallet)
+                needs_wallet_fetch = True
         else:
             self._wallet_info = {
                 "current_balance": 45000.0,
@@ -490,6 +552,32 @@ class _DeskQueueMixin:
             self.txt_cash.setText(str(int(tot)) if ord_item.get("Bond_Type") == "BON_C" else "0")
         self._update_action_buttons_for_order()
         self._recalculate_amounts()
+
+        if needs_wallet_fetch:
+            dm = self.data_manager
+
+            def _fetch_wallet() -> Dict[str, Any]:
+                try:
+                    res = dm.bonds.get_client_wallet(cid)
+                    if isinstance(res, dict):
+                        return res
+                except Exception as err:
+                    logger.debug(f"Async wallet lookup error for client {cid}: {err}")
+                return dict(default_zero_wallet)
+
+            def _apply_wallet(w_info: Dict[str, Any]) -> None:
+                if isinstance(getattr(self, "_wallet_cache", None), dict):
+                    self._wallet_cache[cid] = (time.monotonic(), dict(w_info))
+                cur_sel = getattr(self, "_selected_order", None)
+                if not isinstance(cur_sel, dict):
+                    return
+                if cur_sel.get("Order_ID") != selected_oid or int(cur_sel.get("Client_ID") or 1) != cid:
+                    return
+                self._wallet_info = dict(w_info)
+                self._refresh_selected_order_labels()
+                self._recalculate_amounts()
+
+            run_async(self, "caisse_client_wallet", _fetch_wallet, _apply_wallet)
 
     def _refresh_selected_order_labels(self) -> None:
         if not self._selected_order:

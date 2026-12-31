@@ -249,7 +249,6 @@ class _DispatchDeskUiMixin:
         )
         self.btn_entry_traces_dispatch.clicked.connect(self._open_entry_traces_dialog)
         tools_row.addWidget(self.btn_entry_traces_dispatch)
-        self._refresh_entry_traces_badge()
 
         self.btn_target_pc = QPushButton()
         self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
@@ -265,7 +264,7 @@ class _DispatchDeskUiMixin:
         self.btn_target_pc.clicked.connect(self._on_toggle_target_pc)
         tools_row.addWidget(self.btn_target_pc)
         tools_row.addStretch(1)
-        self._refresh_target_pc_state()
+        self._update_target_pc_ui()
         header_v.addLayout(tools_row)
 
         # Row 2: Type Filter Chips (Tous / PC / PL / CR) + Search Input
@@ -523,9 +522,10 @@ class _DispatchDeskUiMixin:
             self.btn_today_exit_bons.setToolTip(tr("desks.dispatch.btn_today_exit_bons_tip"))
         if hasattr(self, "btn_entry_traces_dispatch"):
             self.btn_entry_traces_dispatch.setToolTip(tr("desks.dispatch.btn_entry_traces_tip"))
-            self._refresh_entry_traces_badge()
+            self._apply_entry_traces_badge_ui(getattr(self, "_entry_traces_count", 0))
         if hasattr(self, "btn_target_pc"):
             self._update_target_pc_ui()
 
         self._update_filter_counts()
-        self._populate_bons_table()
+        if getattr(self, "_initial_load_done", False) or getattr(self, "_dispatch_orders", None):
+            self._populate_bons_table()

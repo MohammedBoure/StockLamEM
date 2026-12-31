@@ -1,10 +1,14 @@
 # ui/widgets/master_data/product_families_tab.py - Version Française Mises à jour
 
+import logging
+import time
+import shiboken6
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, 
                                QTableWidgetItem, QHeaderView, QPushButton, QLineEdit, 
                                QMessageBox)
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import attach_loading_bar, is_sync_test_mode, run_async, set_loading
 from .dialogs import ProductFamilyDialog
 
 class ProductFamiliesTab(QWidget):
@@ -12,13 +16,22 @@ class ProductFamiliesTab(QWidget):
     تبويب إدارة عائلات المنتجات (Product Families).
     تم التحديث: محاذاة مركزية، ترتيب تلقائي، إخفاء عمود ID، ودعم النقر المزدوج.
     """
-    def __init__(self, manager):
+    def __init__(self, manager, defer_initial_load: bool = False):
         super().__init__()
         self.manager = manager
+        self._rows = []
+        self._has_loaded = False
+        self._last_load_monotonic = 0.0
+        self._auto_reload_interval_seconds = 15.0
+        self._load_timer = QTimer(self)
+        self._load_timer.setSingleShot(True)
+        self._load_timer.timeout.connect(self._on_scheduled_load)
         self.init_ui()
+        self._loading_bar = attach_loading_bar(self)
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self.load_data()
+        if not defer_initial_load and is_sync_test_mode():
+            self.load_data()
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -30,7 +43,7 @@ class ProductFamiliesTab(QWidget):
         
         self.search_input = QLineEdit()
         self.search_input.setMinimumHeight(35)
-        self.search_input.textChanged.connect(self.load_data)
+        self.search_input.textChanged.connect(self._apply_filter)
         
         from ui.theme_tokens import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, DANGER_OUTLINE_QSS, CLEAN_TABLE_QSS
         from ui.icons import apply_button_icon
@@ -108,11 +121,8 @@ class ProductFamiliesTab(QWidget):
         ])
         self.btn_edit.setText(tr("master_data.families.btn_edit"))
         self.btn_delete.setText(tr("master_data.families.btn_delete"))
-        if hasattr(self, "manager"):
-            try:
-                self.load_data()
-            except Exception:
-                pass
+        if self._rows:
+            self._apply_filter()
 
     def _create_centered_item(self, text, is_numeric=False):
         """دالة مساعدة لإنشاء عنصر جدول محاذى للمركز مع دعم الترتيب الرقمي."""
@@ -129,55 +139,87 @@ class ProductFamiliesTab(QWidget):
         
         item.setTextAlignment(Qt.AlignCenter)
         return item
-    
+
+    def ensure_loaded(self, force: bool = False):
+        now = time.monotonic()
+        if force or not self._has_loaded or (now - self._last_load_monotonic) >= self._auto_reload_interval_seconds:
+            if not self._load_timer.isActive():
+                self._load_timer.start(0)
+
+    def _on_scheduled_load(self):
+        if shiboken6.isValid(self):
+            self.load_data()
+
     def showEvent(self, event):
         super().showEvent(event)
-        self.load_data()
+        self.ensure_loaded()
 
     def load_data(self):
-        """تحميل بيانات عائلات المنتجات مع تطبيق التوسيط والترتيب وإخفاء الـ ID."""
-        try:
-            # إيقاف الترتيب مؤقتاً لتجنب المشاكل أثناء ملء الجدول
-            self.table.setSortingEnabled(False)
-            
-            # جلب البيانات من المدير
-            families = self.manager.families.get_all_families()
-            search_txt = self.search_input.text().strip()
-            from database.name_search_utils import matches_bilingual_query
+        """تحميل بيانات عائلات المنتجات بشكل غير متزامن مع تطبيق التوسيط والترتيب وإخفاء الـ ID."""
+        if self._load_timer.isActive():
+            self._load_timer.stop()
 
-            self.table.setRowCount(0)
-            for item in families:
-                # فلترة البحث (عربي ⇄ فرنسي)
-                if search_txt and not matches_bilingual_query(
-                    search_txt,
-                    item.get('Family_Name', ''),
-                ):
-                    continue
+        families_mgr = getattr(self.manager, "families", None)
+        if families_mgr is None:
+            return
 
-                row = self.table.rowCount()
-                self.table.insertRow(row)
+        def _fetch():
+            return families_mgr.get_all_families() or []
 
-                # 0. ID (مخفي، يحمل البيانات الكاملة في UserRole)
-                id_item = self._create_centered_item(item['Family_ID'], is_numeric=True)
-                id_item.setData(Qt.UserRole, item)
-                self.table.setItem(row, 0, id_item)
-                
-                # 1. Nom de la Famille
-                self.table.setItem(row, 1, self._create_centered_item(item.get('Family_Name', '')))
+        def _on_success(families):
+            self._rows = list(families)
+            self._has_loaded = True
+            self._last_load_monotonic = time.monotonic()
+            self._apply_filter()
 
-                # 2. SPLITE status
-                raw_split = item.get('Is_Split')
-                is_split = (bool(int(raw_split)) if isinstance(raw_split, (int, float)) or (isinstance(raw_split, str) and raw_split.isdigit()) else bool(raw_split)) and str(raw_split).strip().lower() not in ("false", "no", "non")
-                split_text = tr("master_data.families.val_split_yes") if is_split else tr("master_data.families.val_split_no")
-                split_item = self._create_centered_item(split_text)
-                if is_split:
-                    split_item.setForeground(Qt.darkGreen)
-                self.table.setItem(row, 2, split_item)
+        def _on_error(e):
+            logging.error(f"Erreur lors du chargement des familles: {e}")
 
-            # إعادة تفعيل الترتيب
-            self.table.setSortingEnabled(True)
-        except Exception as e:
-            print(f"Erreur lors du chargement des familles: {e}")
+        run_async(
+            self,
+            "families_load",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
+
+    def _apply_filter(self):
+        """فلترة وعرض العائلات المخزنة في الذاكرة دون استعلام DB."""
+        self.table.setSortingEnabled(False)
+        search_txt = self.search_input.text().strip()
+        from database.name_search_utils import matches_bilingual_query
+
+        self.table.setRowCount(0)
+        for item in self._rows:
+            # فلترة البحث (عربي ⇄ فرنسي)
+            if search_txt and not matches_bilingual_query(
+                search_txt,
+                item.get('Family_Name', ''),
+            ):
+                continue
+
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+
+            # 0. ID (مخفي، يحمل البيانات الكاملة في UserRole)
+            id_item = self._create_centered_item(item['Family_ID'], is_numeric=True)
+            id_item.setData(Qt.UserRole, item)
+            self.table.setItem(row, 0, id_item)
+
+            # 1. Nom de la Famille
+            self.table.setItem(row, 1, self._create_centered_item(item.get('Family_Name', '')))
+
+            # 2. SPLITE status
+            raw_split = item.get('Is_Split')
+            is_split = (bool(int(raw_split)) if isinstance(raw_split, (int, float)) or (isinstance(raw_split, str) and raw_split.isdigit()) else bool(raw_split)) and str(raw_split).strip().lower() not in ("false", "no", "non")
+            split_text = tr("master_data.families.val_split_yes") if is_split else tr("master_data.families.val_split_no")
+            split_item = self._create_centered_item(split_text)
+            if is_split:
+                split_item.setForeground(Qt.darkGreen)
+            self.table.setItem(row, 2, split_item)
+
+        self.table.setSortingEnabled(True)
 
     def open_add_dialog(self):
         """فتح نافذة إضافة عائلة جديدة."""

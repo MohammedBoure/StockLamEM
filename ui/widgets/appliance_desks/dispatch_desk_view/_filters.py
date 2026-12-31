@@ -4,6 +4,7 @@
 
 from typing import Any, Dict, List
 from i18n import tr
+from ui.async_loader import run_async, set_loading
 import logging
 
 logger = logging.getLogger("StockLam.UI.DispatchDesk")
@@ -13,77 +14,144 @@ class _DispatchFiltersMixin:
     """Queue refresh, type/status classification, and live filtering logic."""
 
     def refresh_dispatch_queue(self) -> None:
-        self._load_transporters_cache()
-        orders: List[Dict[str, Any]] = []
-        if self.data_manager and hasattr(self.data_manager, "bonds"):
-            try:
-                orders = self.data_manager.bonds.get_dispatch_order_queue(include_completed=True) or []
-            except TypeError:
-                orders = self.data_manager.bonds.get_dispatch_order_queue() or []
-            except Exception as err:
-                logger.error(f"Error fetching dispatch queue: {err}")
-                orders = []
+        self._initial_load_done = True
+        dm = self.data_manager
+        db_obj = getattr(dm, "db", None) if dm is not None else None
 
-        self._all_dispatch_orders = [
-            o for o in orders
-            if str(o.get("Bond_Type") or "").upper() != "BON_VERSEMENT"
-        ]
-        current_bring_up_ids = {
-            int(o.get("Order_ID"))
-            for o in self._all_dispatch_orders
-            if (
-                o.get("Order_ID")
-                and not self._is_order_completed(o)
-                and self._order_short_type(o) == "PC"
-                and self._is_bring_up_order(o)
-            )
-        }
-        seen_ids = getattr(self, "_seen_bring_up_ids", None)
-        if seen_ids is None:
-            self._seen_bring_up_ids = set(current_bring_up_ids)
-        else:
-            new_ids = current_bring_up_ids - seen_ids
-            self._seen_bring_up_ids = set(current_bring_up_ids)
-            if new_ids and self._is_bring_up_sound_enabled():
-                self._notify_bring_up_orders(new_ids)
-        current_urgent_ids = {
-            int(o.get("Order_ID"))
-            for o in self._all_dispatch_orders
-            if (
-                o.get("Order_ID")
-                and not self._is_order_completed(o)
-                and self._is_urgent_order(o)
-            )
-        }
-        seen_urg = getattr(self, "_seen_urgent_ids", None)
-        if seen_urg is None:
-            self._seen_urgent_ids = set(current_urgent_ids)
-        else:
-            new_urg = current_urgent_ids - seen_urg
-            self._seen_urgent_ids = set(current_urgent_ids)
-            if new_urg and self._is_bring_up_sound_enabled():
-                self._notify_bring_up_orders(new_urg)
+        def _fetch() -> Dict[str, Any]:
+            transporters = self._fetch_transporters_raw(dm)
+            orders: List[Dict[str, Any]] = []
+            if dm and hasattr(dm, "bonds"):
+                try:
+                    orders = dm.bonds.get_dispatch_order_queue(include_completed=True) or []
+                except TypeError:
+                    orders = dm.bonds.get_dispatch_order_queue() or []
+                except Exception as err:
+                    logger.error(f"Error fetching dispatch queue: {err}")
+                    orders = []
 
-        current_delivery_ids = {
-            int(o.get("Order_ID"))
-            for o in self._all_dispatch_orders
-            if (
-                o.get("Order_ID")
-                and not self._is_order_completed(o)
-                and str(o.get("Delivery_Mode") or "").upper() == "WITH_DELIVERY"
-            )
-        }
-        seen_deliv = getattr(self, "_seen_delivery_ids", None)
-        if seen_deliv is None:
-            self._seen_delivery_ids = set(current_delivery_ids)
-        else:
-            new_deliv = current_delivery_ids - seen_deliv
-            self._seen_delivery_ids = set(current_delivery_ids)
-            if new_deliv and self._is_bring_up_sound_enabled():
-                self._notify_bring_up_orders(new_deliv)
+            filtered_orders = [
+                o for o in orders
+                if str(o.get("Bond_Type") or "").upper() != "BON_VERSEMENT"
+            ]
+            returns_by_oid = self._fetch_return_totals_by_oid(dm, filtered_orders)
 
-        self._update_filter_counts()
-        self._apply_order_filters()
+            be_slips: List[Dict[str, Any]] = []
+            pending_be_count = 0
+            if db_obj is not None:
+                try:
+                    from database.warehouse_slip_manager import list_slips
+                    be_slips = list_slips(limit=50, only_pending=False, status_filter=None, db=db_obj) or []
+                    pending_be_count = sum(
+                        1 for s in be_slips if str(s.get("Status") or "PENDING").upper() == "PENDING"
+                    )
+                except Exception:
+                    be_slips = []
+                    pending_be_count = 0
+
+            entry_traces_count = 0
+            if dm is not None:
+                try:
+                    from database.reception_trace import count_today_receptions
+                    entry_traces_count = int(count_today_receptions(data_manager=dm) or 0)
+                except Exception:
+                    entry_traces_count = 0
+
+            target_device = self._fetch_target_pc_raw(dm)
+
+            return {
+                "transporters": transporters,
+                "orders": filtered_orders,
+                "returns_by_oid": returns_by_oid,
+                "be_slips": be_slips,
+                "pending_be_count": pending_be_count,
+                "entry_traces_count": entry_traces_count,
+                "target_device": target_device,
+            }
+
+        def _on_success(payload: Dict[str, Any]) -> None:
+            self._transporters_cache = payload.get("transporters") or []
+            self._returns_by_oid = payload.get("returns_by_oid") or {}
+            self._cached_be_slips = payload.get("be_slips") or []
+            self._pending_be_count = int(payload.get("pending_be_count") or 0)
+            self._entry_traces_count = int(payload.get("entry_traces_count") or 0)
+            self._cached_target_device = payload.get("target_device")
+            self._target_device_loaded = True
+
+            if hasattr(self, "_apply_entry_traces_badge_ui"):
+                self._apply_entry_traces_badge_ui(self._entry_traces_count)
+            self._update_target_pc_ui()
+
+            self._all_dispatch_orders = payload.get("orders") or []
+            current_bring_up_ids = {
+                int(o.get("Order_ID"))
+                for o in self._all_dispatch_orders
+                if (
+                    o.get("Order_ID")
+                    and not self._is_order_completed(o)
+                    and self._order_short_type(o) == "PC"
+                    and self._is_bring_up_order(o)
+                )
+            }
+            seen_ids = getattr(self, "_seen_bring_up_ids", None)
+            if seen_ids is None:
+                self._seen_bring_up_ids = set(current_bring_up_ids)
+            else:
+                new_ids = current_bring_up_ids - seen_ids
+                self._seen_bring_up_ids = set(current_bring_up_ids)
+                if new_ids and self._is_bring_up_sound_enabled():
+                    self._notify_bring_up_orders(new_ids)
+            current_urgent_ids = {
+                int(o.get("Order_ID"))
+                for o in self._all_dispatch_orders
+                if (
+                    o.get("Order_ID")
+                    and not self._is_order_completed(o)
+                    and self._is_urgent_order(o)
+                )
+            }
+            seen_urg = getattr(self, "_seen_urgent_ids", None)
+            if seen_urg is None:
+                self._seen_urgent_ids = set(current_urgent_ids)
+            else:
+                new_urg = current_urgent_ids - seen_urg
+                self._seen_urgent_ids = set(current_urgent_ids)
+                if new_urg and self._is_bring_up_sound_enabled():
+                    self._notify_bring_up_orders(new_urg)
+
+            current_delivery_ids = {
+                int(o.get("Order_ID"))
+                for o in self._all_dispatch_orders
+                if (
+                    o.get("Order_ID")
+                    and not self._is_order_completed(o)
+                    and str(o.get("Delivery_Mode") or "").upper() == "WITH_DELIVERY"
+                )
+            }
+            seen_deliv = getattr(self, "_seen_delivery_ids", None)
+            if seen_deliv is None:
+                self._seen_delivery_ids = set(current_delivery_ids)
+            else:
+                new_deliv = current_delivery_ids - seen_deliv
+                self._seen_delivery_ids = set(current_delivery_ids)
+                if new_deliv and self._is_bring_up_sound_enabled():
+                    self._notify_bring_up_orders(new_deliv)
+
+            self._update_filter_counts()
+            self._apply_order_filters()
+            if hasattr(self, "queueUpdated"):
+                self.queueUpdated.emit()
+
+        def _on_loading(active: bool) -> None:
+            set_loading(getattr(self, "_loading_bar", None), active)
+
+        run_async(
+            self,
+            "dispatch_queue",
+            _fetch,
+            _on_success,
+            on_loading=_on_loading,
+        )
 
     def _reset_order_filters(self) -> None:
         if hasattr(self, "btn_status_all"):

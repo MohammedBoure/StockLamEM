@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from ui.async_loader import is_sync_test_mode
 from ui.icons import get_duotone_icon
 from ui.widgets.payment_account_selector import SubAccountPickerRow
 from .._theme import (
@@ -353,10 +354,11 @@ class _DeskRightUiMixin:
         r_layout.addWidget(self.payment_method_strip)
 
         self.sub_account_picker = SubAccountPickerRow(
-            data_manager=self.data_manager,
+            data_manager=self.data_manager if is_sync_test_mode() else None,
             on_changed=self._on_sub_account_changed,
             parent=self,
         )
+        self.sub_account_picker.data_manager = self.data_manager
         self.sub_account_picker.sync_for_type("Cash")
         r_layout.addWidget(self.sub_account_picker)
 

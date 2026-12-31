@@ -3,7 +3,7 @@
 
 from PySide6.QtWidgets import QDialog, QMessageBox
 
-from i18n import tr
+from i18n import is_rtl, tr
 from ..bon_money_choice_dialog import BonMoneyChoiceDialog
 
 
@@ -32,9 +32,24 @@ class _UnifiedBonActionsMixin:
         if self.read_only or not self.data_manager:
             return
         try:
-            from ui.widgets.versement.bon_delivery_edit_dialog import BonDeliveryEditDialog
+            from ui.widgets.versement.bon_delivery_edit_dialog import (
+                BonDeliveryEditDialog,
+                check_delivery_edit_lock,
+            )
             merged = dict(self.bon_data or {})
             merged.update(self._order_full or {})
+            lock_msg = check_delivery_edit_lock(
+                getattr(self.data_manager, "db", None),
+                int(self.order_id or 0),
+                merged,
+            )
+            if lock_msg:
+                QMessageBox.warning(
+                    self,
+                    "تعديل التوصيل مقفول" if is_rtl() else "Livraison verrouillée",
+                    lock_msg,
+                )
+                return
             dlg = BonDeliveryEditDialog(
                 data_manager=self.data_manager,
                 order_data=merged,
@@ -43,12 +58,14 @@ class _UnifiedBonActionsMixin:
             )
             if dlg.exec() == QDialog.Accepted and dlg.has_changes:
                 self.has_changes = True
-                self._reload_bon_state()
+                self._reload_bon_state(preserve_lines=True)
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
 
     def _open_retour_from_hub(self) -> None:
-        if self.read_only or not self.data_manager:
+        if not self.data_manager:
+            return
+        if str(self._order_full.get("Status") or "").upper() == "CANCELLED":
             return
         try:
             from ui.widgets.appliance_desks.cashier_desk_view import BonRetourDialog
@@ -84,6 +101,19 @@ class _UnifiedBonActionsMixin:
 
     def _delete_bon(self) -> None:
         if self.read_only or not self._bonds_mgr:
+            return
+        from ui.widgets.versement.bon_delivery_edit_dialog import check_delivery_edit_lock
+        lock_msg = check_delivery_edit_lock(
+            getattr(self.data_manager, "db", None),
+            int(self.order_id or 0),
+            self._order_full or self.bon_data,
+        )
+        if lock_msg:
+            QMessageBox.warning(
+                self,
+                "حذف البون مقفول" if is_rtl() else "Suppression verrouillée",
+                lock_msg,
+            )
             return
 
         from ui.widgets.appliance_desks.cashier_desk_view import AdminAuthModal

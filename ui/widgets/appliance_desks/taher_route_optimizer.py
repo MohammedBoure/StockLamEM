@@ -213,17 +213,19 @@ CORRIDORS: Dict[str, Dict[str, Any]] = {
         "default_driver_cost": 3000,
         "default_client_fee": 1500,
         "stops": [
-            (1, "العنصر / السطارة", ["el ancer", "العنصر", "لانصر", "lancer", "l'ancer", "settara", "السطارة"]),
-            (2, "غبالة", ["ghebala", "غبالة"]),
-            (3, "أولاد يحيى خدروش", ["ouled yahia khadrouche", "ouled yahia", "أولاد يحيى خدروش", "أولاد يحيى"]),
-            (4, "الميلية", ["el milia", "الميلية"]),
-            (5, "سيدي معروف / أولاد رابح", ["sidi maarouf", "سيدي معروف", "ouled rabah", "أولاد رابح"]),
+            (1, "العنصر", ["el ancer", "العنصر", "لانصر", "lancer", "l'ancer"]),
+            (2, "السطارة", ["settara", "السطارة"]),
+            (3, "غبالة", ["ghebala", "غبالة"]),
+            (4, "أولاد يحيى خدروش", ["ouled yahia khadrouche", "ouled yahia", "أولاد يحيى خدروش", "أولاد يحيى"]),
+            (5, "الميلية", ["el milia", "الميلية"]),
+            (6, "سيدي معروف / أولاد رابح", ["sidi maarouf", "سيدي معروف", "ouled rabah", "أولاد رابح"]),
         ],
     },
 }
 
 
-EXTRA_STOP_BONUS_DA = 400
+EXTRA_STOP_BONUS_DA = 300
+ON_WAY_LOCAL_STOP_BONUS_DA = 200  # Symbolic unloading fee for near/LOCAL_TAHER stops on the way of a distant route
 
 from .taher_route_data import (
     BASE_DA_PER_KM,
@@ -543,7 +545,7 @@ def _finalize_trip(
     )
     store_paid_count = len(trip_orders) - client_paid_count
 
-    # Automatic zone-based driver payout: farthest stop course + 400 DA per extra stop
+    # Automatic zone-based driver payout: farthest stop course + 300 DA per extra stop (200 DA en-route)
     stop_driver_rates: Dict[str, int] = {}
     client_fees_total = 0
     for o in trip_orders:
@@ -589,12 +591,46 @@ def _finalize_trip(
             default_driver_cost = max_stop_driver
             driver_formula = f"أوتوماتيكي: تعريفة المسار {max_stop_driver:,} DA".replace(",", " ")
     else:
-        default_driver_cost = max_stop_driver + (extra_stops * EXTRA_STOP_BONUS_DA)
-        driver_formula = (
-            f"أوتوماتيكي: أبعد محطة {max_stop_driver:,} + {extra_stops} محطة إضافية × {EXTRA_STOP_BONUS_DA} = {default_driver_cost:,} DA".replace(",", " ")
-            if extra_stops > 0
-            else f"أوتوماتيكي: تعريفة المسار {max_stop_driver:,} DA".replace(",", " ")
+        farthest_gk = max(stop_driver_rates, key=lambda k: stop_driver_rates[k]) if stop_driver_rates else ""
+        # Any stop that is purely LOCAL_TAHER/top-up, OR a near on-the-way stop (<= 900 DA)
+        # along a distant route (>= 1500 DA), pays the symbolic 200 DA unloading fee instead of EXTRA_STOP_BONUS_DA.
+        gk_is_onway: Dict[str, bool] = {}
+        is_distant_trip = max_stop_driver >= 1500
+        for gk in stop_driver_rates:
+            gk_orders = [o for o in trip_orders if str(o.get("_stop_group_key") or "") == gk]
+            is_local = bool(gk_orders) and all(
+                bool(o.get("_is_topup")) or str(o.get("_corridor_key") or "") == "LOCAL_TAHER"
+                for o in gk_orders
+            )
+            is_near_on_distant = is_distant_trip and stop_driver_rates[gk] <= 900
+            gk_is_onway[gk] = is_local or is_near_on_distant
+        extra_normal = 0
+        extra_onway = 0
+        for gk in stop_driver_rates:
+            if gk == farthest_gk:
+                continue
+            if gk_is_onway.get(gk):
+                extra_onway += 1
+            else:
+                extra_normal += 1
+        default_driver_cost = (
+            max_stop_driver
+            + (extra_normal * EXTRA_STOP_BONUS_DA)
+            + (extra_onway * ON_WAY_LOCAL_STOP_BONUS_DA)
         )
+        parts_f: List[str] = []
+        if extra_normal > 0:
+            parts_f.append(f"{extra_normal} محطة إضافية × {EXTRA_STOP_BONUS_DA}")
+        if extra_onway > 0:
+            parts_f.append(f"{extra_onway} على الطريق × {ON_WAY_LOCAL_STOP_BONUS_DA}")
+        if parts_f:
+            driver_formula = (
+                f"أوتوماتيكي: أبعد محطة {max_stop_driver:,} + "
+                + " + ".join(parts_f)
+                + f" = {default_driver_cost:,} DA"
+            ).replace(",", " ")
+        else:
+            driver_formula = f"أوتوماتيكي: تعريفة المسار {max_stop_driver:,} DA".replace(",", " ")
     default_client_fee = (
         int(round(client_fees_total / client_paid_count))
         if client_paid_count > 0
@@ -677,6 +713,12 @@ def build_harbin_routes(
         if not o_meta.get("_pickup_sources"):
             o_meta["_pickup_sources"] = ext_sources_map.get(int(o.get("Order_ID") or 0), [])
         buckets.setdefault(c_key, []).append(o_meta)
+
+    # Merge EAST_CHEKFA stops into SE_ELMILIA when both exist on the same eastern RN43 axis
+    if buckets.get("SE_ELMILIA") and buckets.get("EAST_CHEKFA"):
+        for east_item in buckets.pop("EAST_CHEKFA"):
+            east_item["_dist_rank"] = 0  # Delivered before El Ancer / El Milia on RN43
+            buckets["SE_ELMILIA"].append(east_item)
 
     routes: List[Dict[str, Any]] = []
     overflow: List[Dict[str, Any]] = []

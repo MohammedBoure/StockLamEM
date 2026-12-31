@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, QDate, QSize
 from i18n import is_rtl, tr
+from ui.async_loader import attach_loading_bar
 from ui.icons import get_duotone_icon
 from ._helpers import _StatementCellDelegate
 
@@ -322,6 +323,7 @@ class _ClientStatementUIMixin:
         bottom_layout.addWidget(self.lbl_legend)
         bottom_layout.addStretch(1)
         layout.addLayout(bottom_layout)
+        self._loading_bar = attach_loading_bar(self)
 
     def retranslate_ui(self):
         rtl = is_rtl()
@@ -378,7 +380,10 @@ class _ClientStatementUIMixin:
         self.table.horizontalHeaderItem(7).setTextAlignment(Qt.AlignCenter)
         self.lbl_legend.setText(tr("clients.statement.legend"))
         if self._initialized:
-            self.load_ledger()
+            if self.ledger_data:
+                self._render_ledger()
+            elif self.client_id is None:
+                self.lbl_client_title.setText(tr("clients.tab.msg_select_statement"))
         else:
             self.lbl_client_title.setText(tr("clients.statement.loading_client"))
 

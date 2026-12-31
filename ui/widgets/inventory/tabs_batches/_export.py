@@ -11,32 +11,6 @@ from PySide6.QtWidgets import QMessageBox, QInputDialog, QFileDialog
 from PySide6.QtCore import Qt
 from i18n import tr
 from ui.formatting import format_money, format_quantity, quantity_to_int
-from ui.widgets.settings.pdf.pdf_document_service import (
-    build_document_header,
-    doc_tr,
-    get_doc_metrics,
-    make_doc_styles,
-    make_modern_table_style,
-    make_paragraph,
-    make_stamp_header_drawer,
-    resolve_pdf_preferences,
-    rtl_row,
-    rtl_widths,
-    scale_widths,
-)
-
-try:
-    from reportlab.lib.pagesizes import A4, landscape
-    from reportlab.platypus import (
-        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-    )
-    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-    from reportlab.lib import colors
-    from reportlab.lib.enums import TA_LEFT, TA_CENTER
-    import pandas as pd
-    HAS_PANDAS = True
-except ImportError:
-    HAS_PANDAS = False
 
 
 # ---------------------------------------------------------------------------
@@ -250,7 +224,14 @@ def export_to_excel(self):
         return
 
     try:
-        if filename.endswith('.xlsx') and HAS_PANDAS:
+        try:
+            import pandas as pd
+            has_pandas = True
+        except ImportError:
+            pd = None
+            has_pandas = False
+
+        if filename.endswith('.xlsx') and has_pandas:
             df = pd.DataFrame(rows, columns=cols)
             numeric_headers = {
                 'Stock (Actuel)', 'Qté Init.', 'Prix U.', 'Valeur (DA)',
@@ -317,6 +298,23 @@ def export_to_pdf(self):
         return
 
     try:
+        from reportlab.platypus import SimpleDocTemplate, Spacer, Table, TableStyle
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.lib.enums import TA_CENTER
+        from ui.widgets.settings.pdf.pdf_document_service import (
+            build_document_header,
+            doc_tr,
+            get_doc_metrics,
+            make_doc_styles,
+            make_modern_table_style,
+            make_paragraph,
+            make_stamp_header_drawer,
+            resolve_pdf_preferences,
+            rtl_row,
+            rtl_widths,
+            scale_widths,
+        )
+
         prefs = resolve_pdf_preferences(getattr(self, "manager", None))
         doc_lang = prefs["doc_lang"]
         metrics = get_doc_metrics(prefs["paper_size"], landscape_mode=True)

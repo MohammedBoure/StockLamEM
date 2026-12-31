@@ -6,6 +6,7 @@ import time
 from typing import Any, Dict, List
 
 from i18n import tr
+from ui.async_loader import run_async, set_loading
 from ui.formatting import format_money_ltr
 from ..bon_payments_dialogs import _resolve_bonds_manager
 
@@ -17,7 +18,7 @@ class _WorkspaceDataFiltersMixin:
     """Polls sync signatures, reloads bons, applies search/status/date/transporter filters, updates KPIs."""
 
     def _poll_sync_updates(self) -> None:
-        """Refresh Bons list automatically when another PC mutates orders while this view is visible."""
+        """Refresh Bons list automatically off the UI thread when another PC mutates orders while visible."""
         from PySide6.QtWidgets import QApplication
         if not self.isVisible() or not self._bonds_mgr:
             return
@@ -28,16 +29,31 @@ class _WorkspaceDataFiltersMixin:
         get_sig = getattr(self._bonds_mgr, "get_sync_signature", None)
         if not callable(get_sig):
             return
-        sig = get_sig()
-        if not isinstance(sig, str) or not sig:
-            return
-        if self._last_sync_sig is None:
+
+        def _fetch_sig() -> str:
+            try:
+                res = get_sig()
+                return res if isinstance(res, str) else ""
+            except Exception as err:
+                logger.debug(f"Background bon sync poll error: {err}")
+                return ""
+
+        def _on_sig(sig: str) -> None:
+            if not sig:
+                return
+            if self._last_sync_sig is None:
+                self._last_sync_sig = sig
+                return
+            if sig == self._last_sync_sig:
+                return
             self._last_sync_sig = sig
-            return
-        if sig == self._last_sync_sig:
-            return
-        self._last_sync_sig = sig
-        self.refresh_bons()
+            if not self.isVisible() or QApplication.activeModalWidget() is not None:
+                return
+            if hasattr(self, "txt_search") and self.txt_search.hasFocus():
+                return
+            self.refresh_bons()
+
+        run_async(self, "bon_payments_sync_sig", _fetch_sig, _on_sig)
 
     def _set_status_filter(self, code: str) -> None:
         self._active_status_filter = code
@@ -86,29 +102,45 @@ class _WorkspaceDataFiltersMixin:
             self.txt_search.setFocus()
 
     def refresh_bons(self) -> None:
-        """Reloads bons of the configured Bond_Type (or ALL) from BondLifecycleManager."""
+        """Reloads bons of the configured Bond_Type (or ALL) asynchronously from BondLifecycleManager."""
         self._last_refresh_monotonic = time.monotonic()
         if self._bonds_mgr is None:
             self._bonds_mgr = _resolve_bonds_manager(self.data_manager)
 
-        raw_rows: Any = []
-        if self._bonds_mgr is not None and hasattr(self._bonds_mgr, "get_bons_with_payments"):
-            try:
+        mgr = self._bonds_mgr
+        bond_type = self.bond_type
+
+        def _fetch() -> List[Dict[str, Any]]:
+            raw_rows: Any = []
+            if mgr is not None and hasattr(mgr, "get_bons_with_payments"):
                 try:
-                    raw_rows = self._bonds_mgr.get_bons_with_payments(bond_type=self.bond_type, include_cancelled=True)
-                except TypeError:
-                    raw_rows = self._bonds_mgr.get_bons_with_payments(bond_type=self.bond_type)
-            except Exception as err:
-                logger.error(f"Failed loading bons for {self.bond_type}: {err}")
-                raw_rows = []
+                    try:
+                        raw_rows = mgr.get_bons_with_payments(bond_type=bond_type, include_cancelled=True)
+                    except TypeError:
+                        raw_rows = mgr.get_bons_with_payments(bond_type=bond_type)
+                except Exception as err:
+                    logger.error(f"Failed loading bons for {bond_type}: {err}")
+                    raw_rows = []
+            if isinstance(raw_rows, (list, tuple)):
+                return [dict(r) for r in raw_rows]
+            return []
 
-        if isinstance(raw_rows, (list, tuple)):
-            self._all_bons = [dict(r) for r in raw_rows]
-        else:
-            self._all_bons = []
+        def _on_success(rows: List[Dict[str, Any]]) -> None:
+            self._last_refresh_monotonic = time.monotonic()
+            self._all_bons = rows
+            self._refresh_transporter_filter_options()
+            self._apply_filters()
 
-        self._refresh_transporter_filter_options()
-        self._apply_filters()
+        def _on_loading(active: bool) -> None:
+            set_loading(getattr(self, "_loading_bar", None), active)
+
+        run_async(
+            self,
+            "bon_payments_list",
+            _fetch,
+            _on_success,
+            on_loading=_on_loading,
+        )
 
     def _apply_filters(self) -> None:
         q = (self.txt_search.text() or "").strip().lower()

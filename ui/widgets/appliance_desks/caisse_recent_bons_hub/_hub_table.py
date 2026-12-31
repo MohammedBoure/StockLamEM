@@ -7,7 +7,8 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QTableWidgetItem, QWidget
 
-from i18n import tr
+from i18n import is_rtl, tr
+from ui.async_loader import is_sync_test_mode
 from ui.icons import get_duotone_icon
 from ._constants import (
     BON_TYPE_ORDER,
@@ -150,6 +151,13 @@ class _HubTableMixin:
         self._render_table()
 
     def _render_table(self) -> None:
+        self.table.setUpdatesEnabled(False)
+        try:
+            self._render_table_body()
+        finally:
+            self.table.setUpdatesEnabled(True)
+
+    def _render_table_body(self) -> None:
         self.table.setRowCount(0)
         if not self._filtered_bons:
             has_any = bool(self._all_bons)
@@ -167,6 +175,16 @@ class _HubTableMixin:
             return
 
         self.table_stack.setCurrentWidget(self.table)
+        # Reuse batched Return_Bonds lookup computed off the UI thread in refresh_bons();
+        # only fall back inline when a unit test populates _filtered_bons directly.
+        cached_returns = getattr(self, "_returns_by_oid", None)
+        if isinstance(cached_returns, dict):
+            returns_by_oid: Dict[int, float] = cached_returns
+        elif is_sync_test_mode() and hasattr(self, "_fetch_return_totals_by_oid"):
+            returns_by_oid = self._fetch_return_totals_by_oid(self.data_manager, self._filtered_bons)
+        else:
+            returns_by_oid = {}
+
         for row_idx, bon in enumerate(self._filtered_bons):
             self.table.insertRow(row_idx)
 
@@ -406,8 +424,29 @@ class _HubTableMixin:
                 else:
                     st_lbl = _strip_ui_symbols(tr("desks.caisse.recent_bons.stock_pill_pending"))
                     st_code = "STOCK_PENDING"
+            _ret_amt = float(returns_by_oid.get(int(bon.get("Order_ID") or 0), 0.0))
+            _ret_tip = ""
+            if _ret_amt > 0.01:
+                _ord_tot_v = float(bon.get("Total_Amount_TTC") or 0.0)
+                _lines_tot_v = sum(
+                    max(1, int(l.get("Quantity_Ordered") or 1)) * float(l.get("Unit_Price_TTC") or 0.0)
+                    for l in lines
+                )
+                _is_ret_total = (
+                    (_lines_tot_v > 0.0 and _ret_amt >= _lines_tot_v - 0.01)
+                    or (_ord_tot_v > 0.0 and _ret_amt >= _ord_tot_v - 0.01)
+                )
+                if _is_ret_total:
+                    st_lbl = "مُرجَع بالكامل" if is_rtl() else "Retourné complet"
+                    st_code = "STOCK_RETURN_TOTAL"
+                else:
+                    st_lbl = "مُرجَع جزئياً" if is_rtl() else "Retourné partiel"
+                    st_code = "STOCK_RETURN_PARTIAL"
+                _ret_tip = f"{st_lbl} — {_fmt_money_rtl(_ret_amt, 'DA')}"
             it_st = QTableWidgetItem(st_lbl)
             it_st.setData(Qt.UserRole + 1, st_code)
+            if _ret_tip:
+                it_st.setToolTip(_ret_tip)
             it_st.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
             self.table.setItem(row_idx, 8, it_st)
 

@@ -225,22 +225,24 @@ class _DeskScanWalletMixin:
             elif b_type == "BON_LIVRAISON":
                 self.btn_val_livraison.setFocus()
         else:
-            # Refresh queue and try matching once more
-            self.refresh_queue()
-            self._filter_queue_table(raw)
-            found = False
-            for row in range(self.queue_table.rowCount()):
-                if not self.queue_table.isRowHidden(row):
-                    self.queue_table.selectRow(row)
-                    self._on_order_selected()
-                    found = True
-                    break
-            if not found:
-                QMessageBox.warning(
-                    self,
-                    tr("desks.caisse.desk.msg_bon_not_found_title"),
-                    tr("desks.caisse.desk.msg_bon_not_found_body", code=raw),
-                )
+            # Refresh queue asynchronously and try matching once more when fresh data arrives
+            def _after_refresh() -> None:
+                self._filter_queue_table(raw)
+                found = False
+                for row in range(self.queue_table.rowCount()):
+                    if not self.queue_table.isRowHidden(row):
+                        self.queue_table.selectRow(row)
+                        self._on_order_selected()
+                        found = True
+                        break
+                if not found:
+                    QMessageBox.warning(
+                        self,
+                        tr("desks.caisse.desk.msg_bon_not_found_title"),
+                        tr("desks.caisse.desk.msg_bon_not_found_body", code=raw),
+                    )
+
+            self.refresh_queue(on_done=_after_refresh)
 
     def _reset_scan_filter(self) -> None:
         self._active_type_filter = "ALL"

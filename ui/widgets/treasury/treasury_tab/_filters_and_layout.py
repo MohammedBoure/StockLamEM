@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 from PySide6.QtCore import QDate, QEvent, QObject, QSize, Qt
 
 from i18n import is_rtl, tr
+from ui.async_loader import is_sync_test_mode
 from ui.formatting import format_money_ltr
 from ui.icons import get_duotone_icon
 from ui.widgets.payment_account_selector import format_account_label
@@ -116,7 +117,11 @@ class _TreasuryFiltersLayoutMixin:
 
         self._render_kpis()
         self._render_journal_table()
-        self._render_summary_table()
+        self._summary_dirty = True
+        if is_sync_test_mode() or (
+            hasattr(self, "tabs") and self.tabs.currentWidget() is getattr(self, "page_summary", None)
+        ):
+            self._render_summary_table()
 
     def _apply_kpi_grid(self, compact: bool) -> None:
         if self._kpi_compact_grid is compact:
@@ -299,7 +304,10 @@ class _TreasuryFiltersLayoutMixin:
         self.refresh_data()
 
     def _on_filter_changed(self) -> None:
-        self.refresh_data()
+        if is_sync_test_mode() or not hasattr(self, "_filter_debounce_timer"):
+            self.refresh_data()
+        else:
+            self._filter_debounce_timer.start()
 
     def _reset_filters(self) -> None:
         self._active_direction = "ALL"

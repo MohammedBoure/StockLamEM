@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """BonPaymentsWorkspaceWidget main class composing modular mixins."""
 
+import time
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QWidget
 
 from i18n import get_translator
+from ui.async_loader import attach_loading_bar, is_sync_test_mode
 from ..bon_payments_dialogs import _resolve_bonds_manager
 from ._actions import _WorkspaceActionsMixin
 from ._data_and_filters import _WorkspaceDataFiltersMixin
@@ -75,11 +77,17 @@ class BonPaymentsWorkspaceWidget(
         self._active_status_filter = "ALL"
         self._last_refresh_monotonic = 0.0
         self._last_sync_sig: Optional[str] = None
+        self._loading_bar = None
 
         self._init_ui()
+        self._loading_bar = attach_loading_bar(self)
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self.refresh_bons()
+        if is_sync_test_mode():
+            self.refresh_bons()
+        else:
+            self._last_refresh_monotonic = time.monotonic()
+            QTimer.singleShot(0, self.refresh_bons)
 
         self._sync_timer = QTimer(self)
         self._sync_timer.setInterval(8_000)

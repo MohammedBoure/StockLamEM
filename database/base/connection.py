@@ -2,6 +2,8 @@ import mysql.connector
 from mysql.connector import pooling
 import logging
 import os
+import threading
+import time
 from contextlib import contextmanager
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
@@ -9,10 +11,17 @@ from sqlalchemy.engine import URL
 
 from .config import get_env_bool, get_external_path
 
+DEFAULT_POOL_SIZE = 24
+INITIAL_WARM_CONNECTIONS = 4
+POOL_ACQUIRE_TIMEOUT_S = 3.0
+
 
 class Database:
     _instance = None
     _pool = None
+    _pool_size = 0
+    _pool_created = 0
+    _pool_lock = threading.Lock()
 
     def __new__(cls, *args, **kwargs):
         if not cls._instance:
@@ -42,15 +51,38 @@ class Database:
 
         if Database._pool is None:
             try:
-                Database._pool = pooling.MySQLConnectionPool(
+                max_allowed = int(getattr(pooling, "CNX_POOL_MAXSIZE", 32))
+                try:
+                    requested_size = int(os.getenv("DB_POOL_SIZE", DEFAULT_POOL_SIZE))
+                except (TypeError, ValueError):
+                    requested_size = DEFAULT_POOL_SIZE
+                pool_size = max(4, min(requested_size, max_allowed))
+
+                pool = pooling.MySQLConnectionPool(
                     pool_name="modernlam_pool",
-                    pool_size=10,
+                    pool_size=pool_size,
                     pool_reset_session=True,
+                )
+                pool.set_config(
                     use_pure=True,
                     auth_plugin='mysql_native_password',
-                    **self.db_config
+                    **self.db_config,
                 )
-                logging.info("Connection pool initialized successfully (Size: 32).")
+                # Pre-warm a compact baseline for fast startup and grow lazily up to pool_size.
+                warm_count = min(INITIAL_WARM_CONNECTIONS, pool_size)
+                for _ in range(warm_count):
+                    pool.add_connection()
+
+                with Database._pool_lock:
+                    Database._pool = pool
+                    Database._pool_size = pool_size
+                    Database._pool_created = warm_count
+
+                logging.info(
+                    "Connection pool initialized successfully (Max size: %s, initial: %s).",
+                    pool_size,
+                    warm_count,
+                )
             except Exception as e:
                 logging.error(f"❌ Failed to initialize Connection Pool: {e}")
                 raise
@@ -113,7 +145,10 @@ class Database:
                         delattr(instance, attr)
                     except Exception:
                         pass
-        cls._pool = None
+        with cls._pool_lock:
+            cls._pool = None
+            cls._pool_size = 0
+            cls._pool_created = 0
         cls._instance = None
 
     def _ensure_database_exists(self):
@@ -144,21 +179,83 @@ class Database:
             logging.warning(f"Could not verify database schema presence: {err}")
             return False
 
+    @classmethod
+    def _is_pool_error(cls, exc: Exception) -> bool:
+        pool_err_type = getattr(mysql.connector, "PoolError", None) or getattr(pooling, "PoolError", None)
+        if pool_err_type is not None and isinstance(exc, pool_err_type):
+            return True
+        return exc.__class__.__name__ == "PoolError"
+
+    @classmethod
+    def _acquire_pooled_connection(cls, timeout_s: float = POOL_ACQUIRE_TIMEOUT_S):
+        """Checkout a pooled connection, lazily growing up to _pool_size and retrying on PoolError."""
+        pool = cls._pool
+        if pool is None:
+            raise RuntimeError("Database connection pool is not initialized.")
+
+        deadline = time.monotonic() + max(0.0, float(timeout_s))
+        sleep_s = 0.015
+        last_err = None
+
+        while True:
+            try:
+                return pool.get_connection()
+            except Exception as err:
+                if not cls._is_pool_error(err):
+                    raise
+                last_err = err
+
+                grow = False
+                with cls._pool_lock:
+                    if cls._pool_created < cls._pool_size:
+                        cls._pool_created += 1
+                        grow = True
+
+                if grow:
+                    try:
+                        pool.add_connection()
+                        continue
+                    except Exception as grow_err:
+                        with cls._pool_lock:
+                            cls._pool_created = max(0, cls._pool_created - 1)
+                        if cls._is_pool_error(grow_err):
+                            # Another thread returned a connection concurrently; retry checkout.
+                            continue
+                        last_err = grow_err
+                        logging.warning("Lazy pool expansion failed; waiting for free connection: %s", grow_err)
+
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    logging.error("Connection pool exhausted after %.2fs wait: %s", timeout_s, last_err)
+                    raise last_err
+
+                time.sleep(min(sleep_s, max(0.005, remaining)))
+                sleep_s = min(sleep_s * 1.5, 0.06)
+
     @contextmanager
     def get_db_connection(self):
         conn = None
         try:
-            conn = Database._pool.get_connection()
+            conn = Database._acquire_pooled_connection()
             yield conn
             conn.commit()
         except mysql.connector.Error as err:
             logging.error(f"Database error: {err}")
             if conn:
-                conn.rollback()
+                try:
+                    if conn.is_connected():
+                        conn.rollback()
+                except Exception:
+                    logging.debug("Rollback skipped on broken connection.", exc_info=True)
             raise
         finally:
-            if conn and conn.is_connected():
-                conn.close()
+            if conn is not None:
+                # PooledMySQLConnection sets _cnx = None once returned; guard against double-close.
+                if getattr(conn, "_cnx", True) is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        logging.debug("Error returning pooled DB connection.", exc_info=True)
 
     def get_raw_connection(self):
-        return Database._pool.get_connection()
+        return Database._acquire_pooled_connection()

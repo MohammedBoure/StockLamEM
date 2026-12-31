@@ -157,16 +157,8 @@ class _OrderSessionsMixin:
 
     def _get_session_tab_icon(self, sid: str):
         sdata = self._sessions.get(sid, {})
-        has_event = bool(sdata.get("has_event"))
         if sdata.get("edit_order"):
-            color = "#D97706" if has_event else "#007572"
-            if qta:
-                return qta.icon("fa5s.edit", color=color)
             return get_duotone_icon("edit", 14)
-        color = "#D97706" if has_event else ("#007572" if sdata.get("scanner_id") else "#64748B")
-        if qta:
-            icon_name = "fa5s.barcode" if sdata.get("scanner_id") else "fa5s.search"
-            return qta.icon(icon_name, color=color)
         return get_duotone_icon("barcode_scan" if sdata.get("scanner_id") else "pos", 14)
 
     def _apply_session_tab_visuals(self, idx: int, sid: str) -> None:

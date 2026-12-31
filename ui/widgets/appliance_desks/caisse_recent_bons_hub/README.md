@@ -10,6 +10,6 @@ Modular package implementing the Caisse Recent Bons & Instant Printing Hub and d
 - **`_cards.py`**: `_BonTypeCard` and `_CaisseIndicatorCard` KPI card widgets.
 - **`_session_dialogs.py`**: `_OpenCaisseDialog`, `_CloseCaisseDialog`, and `_CashSessionsHistoryDialog` (with LTR `yyyy-MM-dd` date pickers) for daily cash session management and history.
 - **`_hub_ui.py`**: `_HubUiMixin` building the status panel, daily cycle bar, search/LTR-date/status/type filters, compact 10-column table fitting cleanly at 1300×700, and empty state.
-- **`_hub_table.py`**: `_HubTableMixin` handling filtering, KPI card counter updates, compact `MM-DD HH:mm` date formatting, emoji-free badge population, and selection state.
+- **`_hub_table.py`**: `_HubTableMixin` handling filtering, KPI card counter updates, compact `MM-DD HH:mm` date formatting, zero-DB-query table painting using background-fetched `Return_Bonds` totals, emoji-free badge population, and selection state.
 - **`_hub_actions.py`**: `_HubActionsMixin` handling unified detail dialog launch, icon-backed row action menu, delivery activation modal, QR revocation, driver cash dialog, and direct print/PDF export.
-- **`_hub.py`**: `CaisseRecentBonsHub` widget class combining the mixins with lifecycle, consistent `bonsCountChanged` count emission, daily Caisse refresh/open/close handlers, and `retranslate_ui`.
+- **`_hub.py`**: `CaisseRecentBonsHub` widget class combining the mixins with async `refresh_bons()` and `refresh_caisse_status()` (`ui.async_loader.run_async` + `attach_loading_bar`), visibility-gated daily caisse refresh, consistent `bonsCountChanged` count emission, open/close handlers, and `retranslate_ui`.

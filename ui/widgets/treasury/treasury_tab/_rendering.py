@@ -9,6 +9,7 @@ from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QTableWidgetItem, QWidget
 
 from i18n import tr
+from ui.async_loader import is_sync_test_mode, run_async, set_loading
 from ui.formatting import format_money, format_money_ltr
 from ui.icons import get_duotone_icon
 from ..treasury_dialogs import PAYMENT_METHOD_TILES, _resolve_treasury_manager
@@ -25,48 +26,72 @@ class _TreasuryRenderingMixin:
         if self._treasury_mgr is None:
             self._treasury_mgr = _resolve_treasury_manager(self.data_manager)
 
+        # Capture all Qt widget filter state on the main thread BEFORE spawning worker.
         start_d, end_d = self._active_date_range()
         search_q = (self.txt_search.text() or "").strip()
+        active_method = self._active_method
+        active_direction = self._active_direction
+        mgr = self._treasury_mgr
+        dm = self.data_manager
 
-        snap: Any = None
-        if self._treasury_mgr is not None and hasattr(self._treasury_mgr, "get_treasury_snapshot"):
-            try:
-                snap = self._treasury_mgr.get_treasury_snapshot(
-                    start_date=start_d,
-                    end_date=end_d,
-                    payment_method=self._active_method,
-                    direction=self._active_direction,
-                    search=search_q,
-                )
-            except Exception as exc:
-                logger.error(f"Failed loading treasury snapshot: {exc}")
-                snap = None
+        def _fetch() -> tuple:
+            snap: Any = None
+            if mgr is not None and hasattr(mgr, "get_treasury_snapshot"):
+                try:
+                    snap = mgr.get_treasury_snapshot(
+                        start_date=start_d,
+                        end_date=end_d,
+                        payment_method=active_method,
+                        direction=active_direction,
+                        search=search_q,
+                    )
+                except Exception as exc:
+                    logger.error(f"Failed loading treasury snapshot: {exc}")
+                    snap = None
 
-        if isinstance(snap, dict):
+            if not isinstance(snap, dict):
+                snap = {
+                    "total_balance": 0.0,
+                    "balances_by_method": {m: 0.0 for m, _, _ in PAYMENT_METHOD_TILES},
+                    "balances_by_account": {m: 0.0 for m, _, _ in PAYMENT_METHOD_TILES},
+                    "accounts": [],
+                    "method_summaries": [],
+                    "account_summaries": [],
+                    "movements": [],
+                    "total_count": 0,
+                    "filtered_count": 0,
+                    "period_in": 0.0,
+                    "period_out": 0.0,
+                    "period_net": 0.0,
+                }
+
+            accounts = list(snap.get("accounts") or [])
+            if not accounts:
+                accounts = fetch_treasury_accounts(dm, active_only=True)
+            return snap, accounts
+
+        def _on_success(payload: tuple) -> None:
+            snap, accounts = payload
             self._snapshot = snap
-        else:
-            self._snapshot = {
-                "total_balance": 0.0,
-                "balances_by_method": {m: 0.0 for m, _, _ in PAYMENT_METHOD_TILES},
-                "balances_by_account": {m: 0.0 for m, _, _ in PAYMENT_METHOD_TILES},
-                "accounts": [],
-                "method_summaries": [],
-                "account_summaries": [],
-                "movements": [],
-                "total_count": 0,
-                "filtered_count": 0,
-                "period_in": 0.0,
-                "period_out": 0.0,
-                "period_net": 0.0,
-            }
+            self._sync_method_chip_modes(accounts)
+            self._render_kpis()
+            self._render_journal_table()
+            self._summary_dirty = True
+            if is_sync_test_mode() or (
+                hasattr(self, "tabs") and self.tabs.currentWidget() is getattr(self, "page_summary", None)
+            ):
+                self._render_summary_table()
 
-        accounts = list(self._snapshot.get("accounts") or [])
-        if not accounts:
-            accounts = fetch_treasury_accounts(self.data_manager, active_only=True)
-        self._sync_method_chip_modes(accounts)
-        self._render_kpis()
-        self._render_journal_table()
-        self._render_summary_table()
+        def _on_loading(active: bool) -> None:
+            set_loading(getattr(self, "_loading_bar", None), active)
+
+        run_async(
+            self,
+            "treasury_snapshot",
+            _fetch,
+            _on_success,
+            on_loading=_on_loading,
+        )
 
     @staticmethod
     def _nz(val: Any) -> float:
@@ -104,6 +129,14 @@ class _TreasuryRenderingMixin:
 
     def _render_journal_table(self) -> None:
         movs: List[Dict[str, Any]] = list(self._snapshot.get("movements") or [])
+        self.table.setUpdatesEnabled(False)
+        try:
+            self._render_journal_table_body(movs)
+        finally:
+            self.table.setUpdatesEnabled(True)
+        self._adjust_table_columns()
+
+    def _render_journal_table_body(self, movs: List[Dict[str, Any]]) -> None:
         self.table.setRowCount(0)
         has_rows = len(movs) > 0
         self.table.setVisible(has_rows)
@@ -232,9 +265,13 @@ class _TreasuryRenderingMixin:
             a_lay.addWidget(btn_void)
             self.table.setCellWidget(r_idx, 9, act_w)
 
-        self._adjust_table_columns()
+    def _on_treasury_subtab_changed(self, _idx: int) -> None:
+        if hasattr(self, "tabs") and self.tabs.currentWidget() is getattr(self, "page_summary", None):
+            if getattr(self, "_summary_dirty", True) or self.summary_table.rowCount() == 0:
+                self._render_summary_table()
 
     def _render_summary_table(self) -> None:
+        self._summary_dirty = False
         summaries: List[Dict[str, Any]] = list(
             self._snapshot.get("account_summaries")
             or self._snapshot.get("method_summaries")

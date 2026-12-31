@@ -1,17 +1,27 @@
 # ui/widgets/settings/user_management_tab.py
 
 import json
+import logging
+import shiboken6
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, 
     QTableWidgetItem, QPushButton, QHeaderView, QMessageBox, 
     QAbstractItemView, QFormLayout, QLineEdit, QComboBox,
     QTreeWidget, QTreeWidgetItem, QLabel, QDialogButtonBox
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QBrush
 import qtawesome as qta
+from ui.async_loader import (
+    attach_loading_bar,
+    is_sync_test_mode,
+    run_async,
+    set_loading,
+)
 from ui.widgets.master_data.dialogs import BaseDialog
 from i18n import get_translator, is_rtl, tr
+
+logger = logging.getLogger(__name__)
 
 SYSTEM_PERMISSIONS = {
     "1. TABLEAU_DE_BORD": {
@@ -490,7 +500,14 @@ class UserManagementTab(QWidget):
         self.init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self.load_users()
+        if is_sync_test_mode():
+            self.load_users()
+        else:
+            QTimer.singleShot(0, self._deferred_initial_load)
+
+    def _deferred_initial_load(self):
+        if shiboken6.isValid(self):
+            self.load_users()
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -544,6 +561,7 @@ class UserManagementTab(QWidget):
         self.table.doubleClicked.connect(self.edit_selected_user)
         
         layout.addWidget(self.table)
+        self._loading_bar = attach_loading_bar(self)
 
     def retranslate_ui(self):
         direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
@@ -569,19 +587,40 @@ class UserManagementTab(QWidget):
                     role_item.setText(_translate_role_label(db_role))
 
     def load_users(self):
-        self.users_list = self.data_manager.users.get_all_users(include_inactive=True)
-        self.table.setRowCount(0)
-        
-        for row, u in enumerate(self.users_list):
-            self.table.insertRow(row)
-            self.table.setItem(row, 0, QTableWidgetItem(str(u['User_ID'])))
-            self.table.setItem(row, 1, QTableWidgetItem(u['Username']))
-            self.table.setItem(row, 2, QTableWidgetItem(u['Full_Name'] or ""))
-            
-            db_role = u['Role']
-            role_item = QTableWidgetItem(_translate_role_label(db_role))
-            role_item.setData(Qt.UserRole, db_role)
-            self.table.setItem(row, 3, role_item)
+        users_mgr = getattr(self.data_manager, "users", None)
+        if users_mgr is None or not hasattr(users_mgr, "get_all_users"):
+            self.users_list = []
+            self.table.setRowCount(0)
+            return
+
+        def _fetch():
+            return users_mgr.get_all_users(include_inactive=True) or []
+
+        def _on_success(users):
+            self.users_list = list(users or [])
+            self.table.setRowCount(0)
+            for row, u in enumerate(self.users_list):
+                self.table.insertRow(row)
+                self.table.setItem(row, 0, QTableWidgetItem(str(u["User_ID"])))
+                self.table.setItem(row, 1, QTableWidgetItem(u["Username"]))
+                self.table.setItem(row, 2, QTableWidgetItem(u["Full_Name"] or ""))
+
+                db_role = u["Role"]
+                role_item = QTableWidgetItem(_translate_role_label(db_role))
+                role_item.setData(Qt.UserRole, db_role)
+                self.table.setItem(row, 3, role_item)
+
+        def _on_error(exc):
+            logger.error("Failed to load users list: %s", exc, exc_info=True)
+
+        run_async(
+            self,
+            "users_list",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
 
     def get_selected_user_data(self):
         selected_row = self.table.currentRow()

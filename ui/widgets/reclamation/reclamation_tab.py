@@ -1,21 +1,34 @@
 # ui/widgets/reclamation/reclamation_tab.py
 
 import logging
+import time
+import shiboken6
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QTableWidget, QHeaderView, 
                                QTableWidgetItem, QMessageBox, QLabel, QHBoxLayout, QPushButton,
                                QAbstractItemView, QDateEdit, QFrame)
-from PySide6.QtCore import Qt, QDate
+from PySide6.QtCore import Qt, QDate, QTimer
 from PySide6.QtGui import QColor, QBrush, QFont
 import qtawesome as qta
 
 from .reclamation_dialog import ReclamationDialog
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import (
+    attach_loading_bar,
+    is_sync_test_mode,
+    run_async,
+    set_loading,
+)
 
 class ReclamationTab(QWidget):
     def __init__(self, manager):
         super().__init__()
         self.manager = manager
         self._ui_ready = False
+        self._show_load_pending = False
+        self._last_load_started = 0.0
+        self._cached_data = []
+        self._cached_start = ""
+        self._cached_end = ""
         self.init_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
 
@@ -77,9 +90,11 @@ class ReclamationTab(QWidget):
         self.table.doubleClicked.connect(self.open_details)
         
         layout.addWidget(self.table)
+        self._loading_bar = attach_loading_bar(self)
         self.retranslate_ui()
-        self.load_data()
         self._ui_ready = True
+        if is_sync_test_mode():
+            self.load_data()
 
     def retranslate_ui(self):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
@@ -94,77 +109,101 @@ class ReclamationTab(QWidget):
             self.table.setHorizontalHeaderLabels(["ID (BR)", "Fournisseur", "Date", "Type Problème", "Statut"])
 
         if self._ui_ready:
-            self.load_data()
+            self._render_table()
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.load_data()
+        self._request_show_load()
+
+    def _request_show_load(self):
+        if is_sync_test_mode():
+            if (time.monotonic() - self._last_load_started) >= 0.25:
+                self.load_data()
+            return
+        if not self._show_load_pending:
+            self._show_load_pending = True
+            QTimer.singleShot(0, self._run_deferred_show_load)
+
+    def _run_deferred_show_load(self):
+        self._show_load_pending = False
+        if not shiboken6.isValid(self) or not self.isVisible():
+            return
+        if (time.monotonic() - self._last_load_started) >= 0.25:
+            self.load_data()
 
     def load_data(self):
+        self._last_load_started = time.monotonic()
+        reception_mgr = getattr(self.manager, "reception", None)
+        if not reception_mgr or not hasattr(reception_mgr, "get_receptions_with_issues"):
+            return
+
+        start_date_str = self.date_from.date().toString("yyyy-MM-dd")
+        end_date_str = self.date_to.date().toString("yyyy-MM-dd")
+
+        def _fetch():
+            return reception_mgr.get_receptions_with_issues() or []
+
+        def _on_success(data):
+            self._cached_data = list(data or [])
+            self._cached_start = start_date_str
+            self._cached_end = end_date_str
+            self._render_table()
+
+        def _on_error(exc):
+            logging.error(f"Error loading reclamations: {exc}")
+
+        run_async(
+            self,
+            "reclamations",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
+
+    def _render_table(self):
+        self.table.setSortingEnabled(False)
         try:
-            self.table.setSortingEnabled(False) # تعطيل الفرز أثناء التحديث
             self.table.setRowCount(0)
-            
-            if hasattr(self.manager.reception, 'get_receptions_with_issues'):
-                data = self.manager.reception.get_receptions_with_issues()
-            else:
-                return 
+            start_date_str = self._cached_start or self.date_from.date().toString("yyyy-MM-dd")
+            end_date_str = self._cached_end or self.date_to.date().toString("yyyy-MM-dd")
 
-            # [جديد] الحصول على تواريخ الفلترة كنصوص للمقارنة
-            start_date_str = self.date_from.date().toString("yyyy-MM-dd")
-            end_date_str = self.date_to.date().toString("yyyy-MM-dd")
-
-            for item in data:
-                # [جديد] معالجة التاريخ والفلترة
-                raw_date = str(item.get('Reception_Date', ''))
-                # نأخذ أول 10 أحرف فقط (YYYY-MM-DD) لإزالة الوقت
-                display_date = raw_date[:10] 
-                
-                # تخطي السجل إذا كان خارج النطاق الزمني
+            for item in self._cached_data:
+                raw_date = str(item.get("Reception_Date", ""))
+                display_date = raw_date[:10]
                 if not (start_date_str <= display_date <= end_date_str):
                     continue
 
-                header_note = str(item.get('Variance_Notes') or '').strip()
-                if header_note.lower() in ('none', 'null'):
-                    header_note = ''
+                header_note = str(item.get("Variance_Notes") or "").strip()
+                if header_note.lower() in ("none", "null"):
+                    header_note = ""
 
-                prod_issues = item.get('Product_Issues_Count', 0)
-                
-                # تصنيف المشكلة
+                prod_issues = item.get("Product_Issues_Count", 0)
                 issue_desc = []
-                if header_note: issue_desc.append(tr("reclamation.tab.issue_invoice_bl"))
-                if prod_issues > 0: issue_desc.append(tr("reclamation.tab.issue_products_count", count=prod_issues))
-                
-                # إذا لم تكن هناك أي مشكلة حقيقية، نتخطى هذا السجل
+                if header_note:
+                    issue_desc.append(tr("reclamation.tab.issue_invoice_bl"))
+                if prod_issues > 0:
+                    issue_desc.append(tr("reclamation.tab.issue_products_count", count=prod_issues))
                 if not issue_desc:
                     continue
 
-                # إضافة سطر جديد (نستخدم rowCount لأننا قد نتخطى بعض السجلات في الفلترة)
                 row = self.table.rowCount()
                 self.table.insertRow(row)
 
                 final_issue = " + ".join(issue_desc)
-
-                self.table.setItem(row, 0, QTableWidgetItem(str(item['BR_ID'])))
-                self.table.setItem(row, 1, QTableWidgetItem(item.get('Supplier_Name', '')))
-                
-                # [معدل] عرض التاريخ بدون وقت
+                self.table.setItem(row, 0, QTableWidgetItem(str(item["BR_ID"])))
+                self.table.setItem(row, 1, QTableWidgetItem(item.get("Supplier_Name", "")))
                 self.table.setItem(row, 2, QTableWidgetItem(display_date))
-                
+
                 item_issue = QTableWidgetItem(final_issue)
                 item_issue.setForeground(QBrush(QColor("#c0392b")))
                 item_issue.setFont(QFont("Arial", 9, QFont.Bold))
                 self.table.setItem(row, 3, item_issue)
-                
-                self.table.setItem(row, 4, QTableWidgetItem(item.get('Status', '')))
-                
-                # تخزين البيانات المهمة
-                self.table.item(row, 0).setData(Qt.UserRole, item['BR_ID'])
-            
-            self.table.setSortingEnabled(True)
 
-        except Exception as e:
-            logging.error(f"Error loading reclamations: {e}")
+                self.table.setItem(row, 4, QTableWidgetItem(item.get("Status", "")))
+                self.table.item(row, 0).setData(Qt.UserRole, item["BR_ID"])
+        finally:
+            self.table.setSortingEnabled(True)
 
     def open_details(self):
         row = self.table.currentRow()

@@ -3,7 +3,7 @@
 
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from database.commercial_document_manager import DOC_TYPES
 from i18n import get_translator, is_rtl
+from ui.async_loader import attach_loading_bar, is_sync_test_mode, run_async, set_loading
 from ui.icons import get_duotone_icon
 from .document_editor_dialog import DocumentEditorDialog
 from .document_pdf_export import export_document_to_pdf, print_document_directly
@@ -52,10 +53,15 @@ class FacturationTab(QWidget):
         self.current_user = current_user or {}
         self._docs: List[Dict[str, Any]] = []
         self._create_btns: Dict[str, QPushButton] = {}
+        self._loading_bar = None
         self._build_ui()
+        self._loading_bar = attach_loading_bar(self)
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self.refresh_data()
+        if is_sync_test_mode():
+            self.refresh_data()
+        else:
+            QTimer.singleShot(0, self.refresh_data)
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -112,7 +118,11 @@ class FacturationTab(QWidget):
 
         self.txt_search = QLineEdit()
         self.txt_search.setFixedHeight(34)
-        self.txt_search.textChanged.connect(self.refresh_data)
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(150)
+        self._search_timer.timeout.connect(self.refresh_data)
+        self.txt_search.textChanged.connect(self._on_search_changed)
         flt_row.addWidget(self.txt_search, 1)
 
         self.btn_refresh = QPushButton()
@@ -326,19 +336,42 @@ class FacturationTab(QWidget):
             return None
         return self._docs[row]
 
+    def _on_search_changed(self, _text: str = "") -> None:
+        if is_sync_test_mode():
+            self.refresh_data()
+        else:
+            self._search_timer.start()
+
     def refresh_data(self) -> None:
         mgr = getattr(self.data_manager, "commercial_docs", None)
         if not mgr:
             return
-        try:
-            self._docs = mgr.list_documents(
-                doc_type=self.cbo_filter_type.currentData() or None,
-                search=self.txt_search.text().strip() or None,
-            )
-        except Exception as err:
+        doc_type = self.cbo_filter_type.currentData() or None
+        search_q = self.txt_search.text().strip() or None
+
+        def _fetch() -> List[Dict[str, Any]]:
+            return list(mgr.list_documents(doc_type=doc_type, search=search_q) or [])
+
+        def _on_success(rows: List[Dict[str, Any]]) -> None:
+            self._docs = rows
+            self._render_rows()
+
+        def _on_error(err: Exception) -> None:
             QMessageBox.warning(self, _L("Erreur", "خطأ"), str(err))
             self._docs = []
-        self._render_rows()
+            self._render_rows()
+
+        def _on_loading(active: bool) -> None:
+            set_loading(getattr(self, "_loading_bar", None), active)
+
+        run_async(
+            self,
+            "facturation_docs",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=_on_loading,
+        )
 
     def _render_rows(self) -> None:
         self.tbl.setRowCount(0)

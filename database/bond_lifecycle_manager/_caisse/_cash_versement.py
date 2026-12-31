@@ -91,7 +91,7 @@ class CaisseCashVersementMixin:
                 (int(order_id), invoice_num),
             )
             _existing_inv = cursor.fetchone()
-            if _existing_inv:
+            if isinstance(_existing_inv, dict) and _existing_inv.get("Invoice_ID"):
                 invoice_id = int(_existing_inv["Invoice_ID"])
                 invoice_num = str(_existing_inv["Invoice_No"] or invoice_num)
                 cursor.execute(
@@ -179,7 +179,9 @@ class CaisseCashVersementMixin:
             cursor.execute(
                 """
                 UPDATE Sales_Orders_Theoretical
-                SET Status = 'PAID_PENDING_DISPATCH', Updated_At = NOW()
+                SET Status = 'PAID_PENDING_DISPATCH',
+                    Bond_Type = 'BON_C',
+                    Updated_At = NOW()
                 WHERE Order_ID = %s
                 """,
                 (int(order_id),),
@@ -205,7 +207,7 @@ class CaisseCashVersementMixin:
                 "card_retained": float(card_applied),
                 "wallet_debited": float(wallet_applied),
                 "change_due": float(change_due),
-                "bond_type": order.get("Bond_Type") or "BON_C",
+                "bond_type": "BON_C",
                 "converted_from": converted_from,
                 "status": "PAID_PENDING_DISPATCH",
             }
@@ -291,7 +293,7 @@ class CaisseCashVersementMixin:
                 (int(order_id), invoice_num),
             )
             _existing_vrs = cursor.fetchone()
-            if _existing_vrs:
+            if isinstance(_existing_vrs, dict) and _existing_vrs.get("Invoice_ID"):
                 invoice_id = int(_existing_vrs["Invoice_ID"])
                 invoice_num = str(_existing_vrs["Invoice_No"] or invoice_num)
                 cursor.execute(
@@ -397,13 +399,16 @@ class CaisseCashVersementMixin:
                     (remaining_credit, int(order["Client_ID"])),
                 )
 
+            synced_bond_type = "BON_VERSEMENT" if remaining_credit > Decimal("0.00") else "BON_C"
             cursor.execute(
                 """
                 UPDATE Sales_Orders_Theoretical
-                SET Status = 'COMPLETED', Updated_At = NOW()
+                SET Status = 'COMPLETED',
+                    Bond_Type = %s,
+                    Updated_At = NOW()
                 WHERE Order_ID = %s
                 """,
-                (int(order_id),),
+                (synced_bond_type, int(order_id)),
             )
 
             self.log_bon_event(
@@ -426,7 +431,7 @@ class CaisseCashVersementMixin:
                 "wallet_debited": float(wallet_dec),
                 "remaining_credit": float(remaining_credit),
                 "change_due": float(change_due),
-                "bond_type": order.get("Bond_Type") or "BON_VERSEMENT",
+                "bond_type": synced_bond_type,
                 "converted_from": converted_from,
                 "status": "COMPLETED",
             }

@@ -117,12 +117,13 @@ class _UnifiedBonUIBuilderMixin:
         self.tabs.addTab(self.tab_money, "")
         self.tabs.addTab(self.tab_history, "")
 
-        # Unified 4-Tile Action Hub (dafa/recuperer • modifier/supprimer produit • retour • supprimer bon)
+        # Unified Action Hub (delivery edit when open; Bon de Retour when delivered/exited)
         action_hub = QFrame()
         action_hub.setObjectName("UnifiedActionHub")
         action_hub.setStyleSheet(
             "QFrame#UnifiedActionHub { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; }"
         )
+        self._action_hub = action_hub
         ah_lay = QHBoxLayout(action_hub)
         ah_lay.setContentsMargins(8, 6, 8, 6)
         ah_lay.setSpacing(8)
@@ -142,13 +143,12 @@ class _UnifiedBonUIBuilderMixin:
 
         self.btn_hub_retour = _hub_btn(
             tr("versement.unified.btn_hub_retour"),
-            "#FFFBEB", "#92400E", "#FCD34D", "#FEF3C7",
-            enabled=(not self.read_only),
+            "#B45309", "#FFFFFF", "#92400E", "#92400E",
+            enabled=True,
         )
-        self.btn_hub_retour.setIcon(get_duotone_icon("return_arrow", 15))
+        self.btn_hub_retour.setIcon(get_duotone_icon("return_arrow_white", 15))
         self.btn_hub_retour.setIconSize(QSize(15, 15))
-        if self.read_only:
-            self.btn_hub_retour.setToolTip(tr("desks.caisse.unified.btn_unlock_edit"))
+        self.btn_hub_retour.setVisible(False)
         self.btn_hub_retour.clicked.connect(self._open_retour_from_hub)
 
         self.btn_hub_delivery = _hub_btn(
@@ -165,6 +165,17 @@ class _UnifiedBonUIBuilderMixin:
         for hb in (self.btn_hub_delivery, self.btn_hub_retour):
             ah_lay.addWidget(hb, 1)
         root.addWidget(action_hub)
+
+        # Clear Return / Closed-Bon banner shown directly on the bon when locked or returned
+        self.lbl_retour_banner = QLabel("")
+        self.lbl_retour_banner.setObjectName("LblUnifiedRetourBanner")
+        self.lbl_retour_banner.setWordWrap(True)
+        self.lbl_retour_banner.setVisible(False)
+        self.lbl_retour_banner.setStyleSheet(
+            "background:#FFFBEB; color:#92400E; border:1.5px solid #F59E0B; "
+            "border-radius:8px; padding:7px 12px; font-size:12px; font-weight:800;"
+        )
+        root.addWidget(self.lbl_retour_banner)
 
         root.addWidget(self.tabs, 1)
 

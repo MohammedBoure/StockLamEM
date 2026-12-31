@@ -12,7 +12,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QDate, QDateTime, QTime, Qt
+from PySide6.QtCore import QDate, QDateTime, QSize, QTime, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -33,8 +33,16 @@ from PySide6.QtWidgets import (
 
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money_ltr
+from ui.icons import get_duotone_icon
 
 logger = logging.getLogger(__name__)
+
+_UI_EMOJI_RE = re.compile(r"[\U0001F000-\U0001FAFF\u2300-\u27BF\u25A0-\u25FF\uFE0F\u2190-\u21FF]+")
+
+
+def _clean_ui_text(text: Any) -> str:
+    cleaned = _UI_EMOJI_RE.sub("", str(text or ""))
+    return " ".join(cleaned.split()).strip()
 
 _ZONE_CHIPS = [
     ("tassoust", "تاسوست", 800),
@@ -42,6 +50,68 @@ _ZONE_CHIPS = [
     ("jijel_center_west", "وسط/غرب جيجل", 1200),
     ("el_aouana", "العوانة", 1600),
 ]
+
+
+def check_delivery_edit_lock(
+    db: Any,
+    order_id: int,
+    order_data: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    """Return a user-facing lock reason if delivery MUST NOT be modified (full exit / delivered / completed / cancelled)."""
+    data = order_data or {}
+    st = str(data.get("Status") or "").upper()
+    notes = str(data.get("Delivery_Notes") or "")
+    has_full_exit = False
+
+    if db and order_id:
+        try:
+            with db.get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                try:
+                    cur.execute(
+                        "SELECT Status, Delivery_Notes FROM Sales_Orders_Theoretical WHERE Order_ID = %s LIMIT 1",
+                        (int(order_id),),
+                    )
+                    r = cur.fetchone()
+                    if isinstance(r, dict):
+                        st = str(r.get("Status") or st).upper()
+                        notes = str(r.get("Delivery_Notes") or notes)
+                    cur.execute(
+                        """
+                        SELECT Exit_Status FROM Delivery_Exit_Bonds
+                        WHERE Order_ID = %s AND Exit_Status = 'VALIDATED_EXIT'
+                        LIMIT 1
+                        """,
+                        (int(order_id),),
+                    )
+                    r_exit = cur.fetchone()
+                    if isinstance(r_exit, dict) and str(r_exit.get("Exit_Status") or "").upper() == "VALIDATED_EXIT":
+                        has_full_exit = True
+                finally:
+                    cur.close()
+        except Exception as exc:
+            logger.warning("check_delivery_edit_lock failed for order %s: %s", order_id, exc)
+
+    rtl = is_rtl()
+    if st == "CANCELLED":
+        return (
+            "لا يمكن تعديل التوصيل لأن البون ملغى."
+            if rtl
+            else "Modification impossible : ce bon est annulé."
+        )
+    if "[DÉLIVRÉ]" in notes or st == "COMPLETED":
+        return (
+            "لا يمكن تعديل التوصيل لأن البون مسلّم ومكتمل نهائياً.\nلأي تعديل لاحق يرجى استخدام Bon de Retour."
+            if rtl
+            else "Modification impossible : ce bon est déjà livré et clôturé.\nUtilisez un Bon de Retour pour toute correction."
+        )
+    if has_full_exit:
+        return (
+            "لا يمكن تعديل التوصيل لأن البون لديه خروج كامل (Sortie complète / VALIDATED_EXIT).\nالسلعة خرجت فعلاً من المخزن."
+            if rtl
+            else "Modification impossible : ce bon a déjà une sortie complète (VALIDATED_EXIT).\nLa marchandise a déjà quitté le magasin."
+        )
+    return None
 
 
 class BonDeliveryEditDialog(QDialog):
@@ -66,8 +136,10 @@ class BonDeliveryEditDialog(QDialog):
 
         self.setObjectName("BonDeliveryEditDialog")
         self._ord_num = str(self.order_data.get("Order_Number") or f"#{self.order_id}")
-        self.resize(600, 560)
-        self.setMinimumSize(540, 510)
+        self.resize(620, 580)
+        self.setMinimumSize(540, 500)
+        from ui.theme_tokens import fit_dialog_to_screen
+        fit_dialog_to_screen(self, center=True)
         self.setStyleSheet(
             "QDialog#BonDeliveryEditDialog { background:#F8FAFC; }"
             "QLabel { color:#0F172A; font-size:12px; }"
@@ -93,17 +165,18 @@ class BonDeliveryEditDialog(QDialog):
                 try:
                     if cid > 0:
                         cur.execute(
-                            "SELECT Client_ID, Client_Name, Phone, Phone_2, Address, City "
+                            "SELECT Client_ID, Client_Name, Phone, Address, City "
                             "FROM Clients WHERE Client_ID = %s LIMIT 1",
                             (cid,),
                         )
-                        self._client_info = cur.fetchone() or {}
+                        _c_row = cur.fetchone()
+                        self._client_info = _c_row if isinstance(_c_row, dict) else {}
                     cur.execute(
                         "SELECT Transporter_ID, Full_Name, Phone, COALESCE(Is_Warehouse_Approved, 0) AS Approved "
                         "FROM Transporters WHERE COALESCE(Is_Active, 1) = 1 AND Deleted_At IS NULL "
                         "ORDER BY Full_Name ASC"
                     )
-                    self._transporters = cur.fetchall() or []
+                    self._transporters = [r for r in (cur.fetchall() or []) if isinstance(r, dict)]
                 finally:
                     cur.close()
         except Exception as exc:
@@ -185,6 +258,29 @@ class BonDeliveryEditDialog(QDialog):
         self.txt_phone.setPlaceholderText("05XX / 06XX / 07XX")
         form.addRow(self.lbl_phone_cap, self.txt_phone)
 
+        # Commune + Neighborhood location picker (auto-fills address & fee)
+        self.lbl_loc_cap = QLabel()
+        loc_row = QHBoxLayout()
+        loc_row.setSpacing(8)
+        self.cmb_commune = QComboBox()
+        self.cmb_commune.setEditable(True)
+        self.cmb_commune.addItem("", "")
+        try:
+            from ui.widgets.appliance_desks.jijel_locations import JIJEL_COMMUNES_MAP
+            for _comm in JIJEL_COMMUNES_MAP.keys():
+                self.cmb_commune.addItem(_comm, _comm)
+        except Exception:
+            pass
+        self.cmb_commune.currentIndexChanged.connect(self._on_commune_picked)
+        loc_row.addWidget(self.cmb_commune, 1)
+
+        self.cmb_neighborhood = QComboBox()
+        self.cmb_neighborhood.setEditable(True)
+        self.cmb_neighborhood.addItem("", "")
+        self.cmb_neighborhood.currentIndexChanged.connect(self._on_neighborhood_picked)
+        loc_row.addWidget(self.cmb_neighborhood, 1)
+        form.addRow(self.lbl_loc_cap, loc_row)
+
         self.lbl_addr_cap = QLabel()
         self.txt_addr = QLineEdit()
         form.addRow(self.lbl_addr_cap, self.txt_addr)
@@ -253,8 +349,8 @@ class BonDeliveryEditDialog(QDialog):
         for trp in self._transporters:
             nm = str(trp.get("Full_Name") or "")
             ph = str(trp.get("Phone") or "")
-            badge = "🛡️ " if int(trp.get("Approved") or 0) == 1 else ""
-            disp = f"{badge}{nm} ({ph})" if ph else f"{badge}{nm}"
+            tag = (" [معتمد]" if is_rtl() else " [Agréé]") if int(trp.get("Approved") or 0) == 1 else ""
+            disp = f"{nm} ({ph}){tag}" if ph else f"{nm}{tag}"
             self.cmb_driver.addItem(disp, int(trp["Transporter_ID"]))
         self.lbl_driver_cap = QLabel()
         form.addRow(self.lbl_driver_cap, self.cmb_driver)
@@ -268,6 +364,8 @@ class BonDeliveryEditDialog(QDialog):
         foot = QHBoxLayout()
         foot.addStretch(1)
         self.btn_cancel = QPushButton()
+        self.btn_cancel.setIcon(get_duotone_icon("close_slate", 15))
+        self.btn_cancel.setIconSize(QSize(15, 15))
         self.btn_cancel.setFixedHeight(36)
         self.btn_cancel.setStyleSheet(
             "QPushButton { background:#E2E8F0; color:#334155; border:none; border-radius:7px; padding:0 16px; font-weight:800; }"
@@ -276,6 +374,8 @@ class BonDeliveryEditDialog(QDialog):
         foot.addWidget(self.btn_cancel)
 
         self.btn_save = QPushButton()
+        self.btn_save.setIcon(get_duotone_icon("save_white", 15))
+        self.btn_save.setIconSize(QSize(15, 15))
         self.btn_save.setFixedHeight(36)
         self.btn_save.setCursor(Qt.PointingHandCursor)
         self.btn_save.setStyleSheet(
@@ -305,21 +405,27 @@ class BonDeliveryEditDialog(QDialog):
                 rem_color=rem_color,
             )
         )
-        self.chk_delivery.setText(tr("versement.delivery_edit.chk_delivery"))
-        self.chk_urgent.setText(tr("versement.delivery_edit.chk_urgent"))
-        self.lbl_zones.setText(tr("versement.delivery_edit.lbl_zones"))
+        self.chk_delivery.setText(_clean_ui_text(tr("versement.delivery_edit.chk_delivery")))
+        self.chk_urgent.setText(_clean_ui_text(tr("versement.delivery_edit.chk_urgent")))
+        self.lbl_zones.setText(_clean_ui_text(tr("versement.delivery_edit.lbl_zones")))
         for zb, z_key, z_fee in self._zone_btns:
-            zb.setText(tr("versement.delivery_edit.zone_chip_fmt", zone=tr(f"versement.delivery_edit.zone_{z_key}"), fee=z_fee))
+            zb.setText(_clean_ui_text(tr("versement.delivery_edit.zone_chip_fmt", zone=tr(f"versement.delivery_edit.zone_{z_key}"), fee=z_fee)))
 
-        self.lbl_phone_cap.setText(tr("versement.delivery_edit.lbl_phone"))
-        self.lbl_addr_cap.setText(tr("versement.delivery_edit.lbl_addr"))
-        self.txt_addr.setPlaceholderText(tr("versement.delivery_edit.addr_placeholder"))
-        self.lbl_fee_cap.setText(tr("versement.delivery_edit.lbl_fee"))
+        self.lbl_phone_cap.setText(_clean_ui_text(tr("versement.delivery_edit.lbl_phone")))
+        if hasattr(self, "lbl_loc_cap"):
+            self.lbl_loc_cap.setText("تغيير المكان :" if is_rtl() else "Lieu (Commune / Quartier) :")
+        if hasattr(self, "cmb_commune") and self.cmb_commune.count() > 0:
+            self.cmb_commune.setItemText(0, "— البلدية —" if is_rtl() else "— Commune —")
+        if hasattr(self, "cmb_neighborhood") and self.cmb_neighborhood.count() > 0:
+            self.cmb_neighborhood.setItemText(0, "— الحي —" if is_rtl() else "— Quartier —")
+        self.lbl_addr_cap.setText(_clean_ui_text(tr("versement.delivery_edit.lbl_addr")))
+        self.txt_addr.setPlaceholderText(_clean_ui_text(tr("versement.delivery_edit.addr_placeholder")))
+        self.lbl_fee_cap.setText(_clean_ui_text(tr("versement.delivery_edit.lbl_fee")))
         payer_keys = ("versement.delivery_edit.payer_client", "versement.delivery_edit.payer_store")
         for i, pk in enumerate(payer_keys):
             if i < self.cmb_payer.count():
-                self.cmb_payer.setItemText(i, tr(pk))
-        self.lbl_sched_cap.setText(tr("versement.delivery_edit.lbl_sched"))
+                self.cmb_payer.setItemText(i, _clean_ui_text(tr(pk)))
+        self.lbl_sched_cap.setText(_clean_ui_text(tr("versement.delivery_edit.lbl_sched")))
         sched_keys = (
             "versement.delivery_edit.sched_on_call",
             "versement.delivery_edit.sched_scheduled",
@@ -327,17 +433,17 @@ class BonDeliveryEditDialog(QDialog):
         )
         for i, sk in enumerate(sched_keys):
             if i < self.cmb_sched.count():
-                self.cmb_sched.setItemText(i, tr(sk))
-        self.time_sched.setToolTip(tr("versement.delivery_edit.time_tooltip"))
+                self.cmb_sched.setItemText(i, _clean_ui_text(tr(sk)))
+        self.time_sched.setToolTip(_clean_ui_text(tr("versement.delivery_edit.time_tooltip")))
         for pb, code in zip(self._time_preset_btns, self._time_preset_codes):
-            pb.setText(tr(f"versement.delivery_edit.preset_{code}"))
-        self.lbl_driver_cap.setText(tr("versement.delivery_edit.lbl_driver"))
+            pb.setText(_clean_ui_text(tr(f"versement.delivery_edit.preset_{code}")))
+        self.lbl_driver_cap.setText(_clean_ui_text(tr("versement.delivery_edit.lbl_driver")))
         if self.cmb_driver.count() > 0:
-            self.cmb_driver.setItemText(0, tr("versement.delivery_edit.driver_unassigned"))
-        self.lbl_notes_cap.setText(tr("versement.delivery_edit.lbl_notes"))
-        self.txt_notes.setPlaceholderText(tr("versement.delivery_edit.notes_placeholder"))
-        self.btn_cancel.setText(tr("common.cancel"))
-        self.btn_save.setText(tr("versement.delivery_edit.btn_save"))
+            self.cmb_driver.setItemText(0, _clean_ui_text(tr("versement.delivery_edit.driver_unassigned")))
+        self.lbl_notes_cap.setText(_clean_ui_text(tr("versement.delivery_edit.lbl_notes")))
+        self.txt_notes.setPlaceholderText(_clean_ui_text(tr("versement.delivery_edit.notes_placeholder")))
+        self.btn_cancel.setText(_clean_ui_text(tr("common.cancel")))
+        self.btn_save.setText(_clean_ui_text(tr("versement.delivery_edit.btn_save")))
 
     def _apply_zone(self, zone_name: str, fee_da: int) -> None:
         self.chk_delivery.setChecked(True)
@@ -415,9 +521,56 @@ class BonDeliveryEditDialog(QDialog):
         self.txt_notes.setText(clean_notes)
         self._sync_enabled()
 
+    def _on_commune_picked(self, _index: int) -> None:
+        comm = str(self.cmb_commune.currentData() or "").strip()
+        self.cmb_neighborhood.blockSignals(True)
+        self.cmb_neighborhood.clear()
+        self.cmb_neighborhood.addItem("— الحي —" if is_rtl() else "— Quartier —", "")
+        if comm:
+            try:
+                from ui.widgets.appliance_desks.jijel_locations import JIJEL_COMMUNES_MAP
+                for nb in JIJEL_COMMUNES_MAP.get(comm, []):
+                    self.cmb_neighborhood.addItem(nb, nb)
+            except Exception:
+                pass
+        self.cmb_neighborhood.blockSignals(False)
+        if comm:
+            self._apply_picked_location(comm, "")
+
+    def _on_neighborhood_picked(self, _index: int) -> None:
+        comm = str(self.cmb_commune.currentData() or "").strip()
+        nb = str(self.cmb_neighborhood.currentData() or "").strip()
+        if comm:
+            self._apply_picked_location(comm, nb)
+
+    def _apply_picked_location(self, comm: str, nb: str) -> None:
+        full_addr = f"{comm} - {nb}" if nb else comm
+        self.txt_addr.setText(full_addr)
+        try:
+            from ui.widgets.appliance_desks.taher_route_optimizer import (
+                classify_order_location,
+                estimate_zone_rates,
+            )
+            corr, _ord, zone_lbl = classify_order_location({"Delivery_Address": full_addr})
+            _drv_cost, client_fee = estimate_zone_rates(zone_lbl, corr, full_addr)
+            if client_fee > 0:
+                self.spn_fee.setValue(int(client_fee))
+        except Exception:
+            pass
+
     def _sync_enabled(self) -> None:
         on = self.chk_delivery.isChecked()
-        for w in (self.txt_phone, self.txt_addr, self.spn_fee, self.cmb_payer, self.cmb_sched, self.cmb_driver, self.chk_urgent):
+        for w in (
+            self.txt_phone,
+            self.cmb_commune,
+            self.cmb_neighborhood,
+            self.txt_addr,
+            self.spn_fee,
+            self.cmb_payer,
+            self.cmb_sched,
+            self.cmb_driver,
+            self.chk_urgent,
+        ):
             w.setEnabled(on)
         for pb in getattr(self, "_time_preset_btns", []):
             pb.setEnabled(on)
@@ -427,6 +580,14 @@ class BonDeliveryEditDialog(QDialog):
 
     def _on_save(self) -> None:
         if not self.db or not self.order_id:
+            return
+        lock_msg = check_delivery_edit_lock(self.db, self.order_id, self.order_data)
+        if lock_msg:
+            QMessageBox.warning(
+                self,
+                "تعديل التوصيل مقفول" if is_rtl() else "Livraison verrouillée",
+                lock_msg,
+            )
             return
         is_deliv = self.chk_delivery.isChecked()
         new_mode = "WITH_DELIVERY" if is_deliv else "WITHOUT_DELIVERY"
@@ -466,7 +627,7 @@ class BonDeliveryEditDialog(QDialog):
                 window_title="Autorisation Admin — Modification Livraison",
                 header_title=(
                     f"موافقة المدير مطلوبة لتعديل التوصيل بعد تأكيد البون\n"
-                    f"({old_addr or old_mode} ← {new_addr or new_mode} | {old_fee} ← {new_fee} DA)"
+                    f"({old_addr or old_mode} -> {new_addr or new_mode} | {old_fee} -> {new_fee} DA)"
                 ),
                 amount_label="سعر التوصيل الجديد :",
                 confirm_text="موافقة على التعديل",
@@ -501,7 +662,11 @@ class BonDeliveryEditDialog(QDialog):
                     # (never touch Admin-authorized BON_CREDIT).
                     cur.execute(
                         """
-                        SELECT o.Bond_Type, COALESCE(o.Total_Amount_TTC, 0) AS Total_Amount_TTC,
+                        SELECT o.Bond_Type,
+                               o.Delivery_Mode,
+                               o.Delivery_Cost_Payer,
+                               o.Delivery_Notes,
+                               COALESCE(o.Total_Amount_TTC, 0) AS Total_Amount_TTC,
                                COALESCE(c.Client_Name, '') AS Client_Name
                         FROM Sales_Orders_Theoretical o
                         LEFT JOIN Clients c ON c.Client_ID = o.Client_ID
@@ -510,15 +675,28 @@ class BonDeliveryEditDialog(QDialog):
                         """,
                         (self.order_id,),
                     )
-                    _ord_row = cur.fetchone() or {}
+                    _raw_ord_row = cur.fetchone()
+                    _ord_row = _raw_ord_row if isinstance(_raw_ord_row, dict) else {}
                     _cur_bt = str(_ord_row.get("Bond_Type") or self.order_data.get("Bond_Type") or "BON_C").upper()
                     _tot_ttc = float(_ord_row.get("Total_Amount_TTC") or self.order_data.get("Total_Amount_TTC") or 0.0)
                     _cli_nm = str(_ord_row.get("Client_Name") or self.order_data.get("Client_Name") or "").strip().lower()
+
+                    # Compute client-billed delivery fee delta (only when Delivery_Cost_Payer != MAGASIN)
+                    _db_old_mode = str(_ord_row.get("Delivery_Mode") or old_mode or "WITHOUT_DELIVERY").upper()
+                    _db_old_payer = str(_ord_row.get("Delivery_Cost_Payer") or "CLIENT").upper()
+                    _db_old_notes = str(_ord_row.get("Delivery_Notes") or old_notes or "")
+                    _m_db_fee = re.search(r"\[TRANSPORT_FEE:(\d+)\]", _db_old_notes)
+                    _db_old_fee = int(_m_db_fee.group(1)) if _m_db_fee else 0
+                    _old_cli_fee = _db_old_fee if (_db_old_mode == "WITH_DELIVERY" and _db_old_payer != "MAGASIN") else 0
+                    _new_cli_fee = new_fee if (is_deliv and str(new_payer or "CLIENT").upper() != "MAGASIN") else 0
+                    _fee_delta = round(float(_new_cli_fee - _old_cli_fee), 2)
+                    _new_tot_ttc = max(0.0, round(_tot_ttc + _fee_delta, 2))
 
                     cur.execute(
                         """
                         SELECT
                             Invoice_ID,
+                            COALESCE(Total_Amount_TTC, 0) AS inv_tot_ttc,
                             COALESCE(Amount_Paid_Cash, 0) + COALESCE(Amount_Paid_Card, 0) + COALESCE(Amount_Paid_Wallet, 0) AS inv_paid,
                             Amount_Remaining_Credit
                         FROM Sales_Invoices
@@ -528,18 +706,23 @@ class BonDeliveryEditDialog(QDialog):
                         """,
                         (self.order_id,),
                     )
-                    _inv_row = cur.fetchone()
+                    _raw_inv_row = cur.fetchone()
+                    _inv_row = _raw_inv_row if isinstance(_raw_inv_row, dict) else None
                     if _inv_row:
                         _paid = float(_inv_row.get("inv_paid") or 0.0)
-                        _rem_col = _inv_row.get("Amount_Remaining_Credit")
-                        _rem_due = float(_rem_col) if _rem_col is not None else max(0.0, round(_tot_ttc - _paid, 2))
+                        _inv_tot = float(_inv_row.get("inv_tot_ttc") or _tot_ttc)
+                        _new_inv_tot = max(0.0, round(_inv_tot + _fee_delta, 2))
+                        _rem_due = max(0.0, round(_new_inv_tot - _paid, 2))
                     else:
                         _paid = float(
                             self.order_data.get("Amount_Paid_So_Far")
                             or self.order_data.get("Total_Paid")
                             or 0.0
                         )
-                        _rem_due = max(0.0, round(_tot_ttc - _paid, 2))
+                        _new_inv_tot = _new_tot_ttc
+                        _rem_due = max(0.0, round(_new_tot_ttc - _paid, 2))
+
+                    _overpaid = round(max(0.0, _paid - _new_inv_tot), 2)
 
                     _new_bt = _cur_bt
                     if _cur_bt != "BON_CREDIT":
@@ -564,6 +747,7 @@ class BonDeliveryEditDialog(QDialog):
                         """
                         UPDATE Sales_Orders_Theoretical
                         SET Bond_Type = %s,
+                            Total_Amount_TTC = %s,
                             Delivery_Mode = %s,
                             Delivery_Address = %s,
                             Delivery_Phone = %s,
@@ -573,19 +757,38 @@ class BonDeliveryEditDialog(QDialog):
                             Delivery_Notes = %s
                         WHERE Order_ID = %s
                         """,
-                        (_new_bt, new_mode, new_addr, new_phone, new_payer, new_sched, new_req_at, final_notes, self.order_id),
+                        (_new_bt, _new_tot_ttc, new_mode, new_addr, new_phone, new_payer, new_sched, new_req_at, final_notes, self.order_id),
                     )
-                    if _inv_row and _cur_bt != "BON_CREDIT":
-                        _bst = (
-                            "BON_C_CASH" if _new_bt == "BON_C"
-                            else ("BON_LIVRAISON" if _new_bt == "BON_LIVRAISON" else "BON_VERSEMENT")
-                        )
-                        cur.execute(
-                            "UPDATE Sales_Invoices SET Bond_Settlement_Type = %s WHERE Invoice_ID = %s",
-                            (_bst, int(_inv_row["Invoice_ID"])),
-                        )
+                    if _inv_row:
+                        if _cur_bt != "BON_CREDIT":
+                            _bst = (
+                                "BON_C_CASH" if _new_bt == "BON_C"
+                                else ("BON_LIVRAISON" if _new_bt == "BON_LIVRAISON" else "BON_VERSEMENT")
+                            )
+                            cur.execute(
+                                """
+                                UPDATE Sales_Invoices
+                                SET Total_Amount_TTC = %s,
+                                    Amount_Remaining_Credit = %s,
+                                    Bond_Settlement_Type = %s
+                                WHERE Invoice_ID = %s
+                                """,
+                                (_new_inv_tot, _rem_due, _bst, int(_inv_row["Invoice_ID"])),
+                            )
+                        elif abs(_fee_delta) > 0.01:
+                            cur.execute(
+                                """
+                                UPDATE Sales_Invoices
+                                SET Total_Amount_TTC = %s,
+                                    Amount_Remaining_Credit = %s
+                                WHERE Invoice_ID = %s
+                                """,
+                                (_new_inv_tot, _rem_due, int(_inv_row["Invoice_ID"])),
+                            )
                     self.order_data["Bond_Type"] = _new_bt
+                    self.order_data["Total_Amount_TTC"] = _new_tot_ttc
                     self.order_data["Delivery_Mode"] = new_mode
+                    self.order_data["Delivery_Cost_Payer"] = new_payer
                     if is_deliv and sel_tid > 0:
                         cur.execute(
                             """
@@ -604,6 +807,57 @@ class BonDeliveryEditDialog(QDialog):
                 finally:
                     cur.close()
             self.has_changes = True
+            if abs(_fee_delta) > 0.01:
+                old_tot_s = format_money_ltr(_tot_ttc, currency="DA")
+                new_tot_s = format_money_ltr(_new_tot_ttc, currency="DA")
+                rem_s = format_money_ltr(_rem_due, currency="DA")
+                over_s = format_money_ltr(_overpaid, currency="DA")
+                if _overpaid > 0.01:
+                    QMessageBox.warning(
+                        self,
+                        "فائض للزبون" if is_rtl() else "Trop-perçu client",
+                        (
+                            f"تم تحديث المجموع الكلي للبون:\n"
+                            f"{old_tot_s} -> {new_tot_s}\n\n"
+                            f"تنبيه: المبلغ المدفوع يفوق المجموع الجديد بـ {over_s}.\n"
+                            f"يرجى إرجاع أو تسوية الفارق للزبون في لاكاس."
+                            if is_rtl()
+                            else f"Total du bon mis à jour :\n"
+                            f"{old_tot_s} -> {new_tot_s}\n\n"
+                            f"Attention : le montant déjà payé dépasse le nouveau total de {over_s}.\n"
+                            f"Veuillez rembourser ou ajuster la différence en caisse."
+                        ),
+                    )
+                elif _new_bt == "BON_LIVRAISON" and _rem_due > 0.01 and _cur_bt != "BON_LIVRAISON":
+                    QMessageBox.information(
+                        self,
+                        "تم التحويل إلى PL" if is_rtl() else "Basculé en PL",
+                        (
+                            f"تم تحديث المجموع الكلي للبون:\n"
+                            f"{old_tot_s} -> {new_tot_s}\n\n"
+                            f"تم تحويل البون تلقائياً إلى PL (الدفع عند الاستلام).\n"
+                            f"المتبقي المطلوب تحصيله: {rem_s}."
+                            if is_rtl()
+                            else f"Total du bon mis à jour :\n"
+                            f"{old_tot_s} -> {new_tot_s}\n\n"
+                            f"Le bon a été automatiquement basculé en PL (paiement à la livraison).\n"
+                            f"Reste à encaisser : {rem_s}."
+                        ),
+                    )
+                else:
+                    QMessageBox.information(
+                        self,
+                        "تم تحديث المجموع" if is_rtl() else "Total mis à jour",
+                        (
+                            f"تم تحديث المجموع الكلي للبون:\n"
+                            f"{old_tot_s} -> {new_tot_s}\n"
+                            f"المتبقي الحالي: {rem_s}."
+                            if is_rtl()
+                            else f"Total du bon mis à jour :\n"
+                            f"{old_tot_s} -> {new_tot_s}\n"
+                            f"Reste actuel : {rem_s}."
+                        ),
+                    )
             self.accept()
         except Exception as exc:
             logger.error("BonDeliveryEditDialog save failed: %s", exc, exc_info=True)

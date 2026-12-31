@@ -3,12 +3,14 @@
 import os
 import logging
 from datetime import datetime
+import shiboken6
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
                                QLineEdit, QPushButton, QGroupBox, QFormLayout,
                                QSpinBox, QMessageBox, QFileDialog, QCheckBox,
                                QDoubleSpinBox, QListWidget, QInputDialog)
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import attach_loading_bar, is_sync_test_mode, run_async, set_loading
 
 
 class AutoBackupTab(QWidget):
@@ -19,9 +21,22 @@ class AutoBackupTab(QWidget):
         self.settings = settings or {}
         self.data_manager = data_manager
         self.local_store = local_store
+        self._readiness_checked = False
         self.init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._readiness_checked:
+            if is_sync_test_mode():
+                self._update_readiness_banner()
+            else:
+                QTimer.singleShot(0, self._deferred_readiness_check)
+
+    def _deferred_readiness_check(self):
+        if shiboken6.isValid(self) and not self._readiness_checked:
+            self._update_readiness_banner()
 
     def _groupbox_qss(self, obj_name):
         from ui.theme_tokens import CARD_BG, BORDER_HAIRLINE, BRAND_TEAL
@@ -168,6 +183,7 @@ class AutoBackupTab(QWidget):
 
         main_layout.addLayout(left_col, 60)
         main_layout.addLayout(right_col, 40)
+        self._loading_bar = attach_loading_bar(self)
 
     def retranslate_ui(self):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
@@ -191,14 +207,11 @@ class AutoBackupTab(QWidget):
         self.lbl_manual_desc.setText(tr("settings.auto_backup.manual_desc"))
         self.btn_backup.setText(tr("settings.auto_backup.btn_backup_excel"))
         self.btn_restore.setText(tr("settings.auto_backup.btn_restore"))
-        self._update_readiness_banner()
+        if is_sync_test_mode() or self.isVisible() or self._readiness_checked:
+            self._update_readiness_banner()
 
-    def _update_readiness_banner(self):
-        if not hasattr(self, "lbl_readiness_banner"):
-            return
-        enabled = self.chk_auto_backup.isChecked()
-        paths = [self.list_backup_paths.item(i).text().strip() for i in range(self.list_backup_paths.count())]
-        missing = [p for p in paths if p and not os.path.isdir(p)]
+    def _apply_readiness_banner(self, enabled: bool, paths: list, missing: list):
+        self._readiness_checked = True
         rtl = is_rtl()
         if not enabled:
             msg = tr("settings.auto_backup.banner_disabled")
@@ -215,6 +228,28 @@ class AutoBackupTab(QWidget):
             qss = "background:#ECFDF5; color:#047857; border:1px solid #6EE7B7; border-radius:6px; padding:8px 10px; font-weight:700;"
         self.lbl_readiness_banner.setText(msg)
         self.lbl_readiness_banner.setStyleSheet(qss)
+
+    def _update_readiness_banner(self):
+        if not hasattr(self, "lbl_readiness_banner"):
+            return
+        enabled = self.chk_auto_backup.isChecked()
+        paths = [self.list_backup_paths.item(i).text().strip() for i in range(self.list_backup_paths.count())]
+        if not enabled or not paths:
+            self._apply_readiness_banner(enabled, paths, [])
+            return
+
+        paths_snapshot = list(paths)
+
+        def _check_dirs():
+            return [p for p in paths_snapshot if p and not os.path.isdir(p)]
+
+        run_async(
+            self,
+            "auto_backup_paths_check",
+            _check_dirs,
+            lambda missing: self._apply_readiness_banner(enabled, paths_snapshot, list(missing or [])),
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
 
     # --- Actions Auto-Backup ---
     def add_backup_path(self):

@@ -3,10 +3,12 @@
 
 import time
 
-from PySide6.QtCore import QEvent, QObject, Qt
+import shiboken6
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtWidgets import QBoxLayout
 
 from i18n import is_rtl, tr
+from ui.async_loader import is_sync_test_mode
 
 
 
@@ -209,7 +211,13 @@ class _WorkspaceLayoutI18nMixin:
         super().showEvent(event)
         self._apply_responsive_layout()
         if (time.monotonic() - getattr(self, "_last_refresh_monotonic", 0.0)) >= 1.5:
-            self.refresh_bons()
+            if is_sync_test_mode():
+                self.refresh_bons()
+            else:
+                def _deferred_refresh():
+                    if shiboken6.isValid(self):
+                        self.refresh_bons()
+                QTimer.singleShot(0, _deferred_refresh)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

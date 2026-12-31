@@ -9,6 +9,7 @@ from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QMenu, QTableWidgetItem
 
 from i18n import tr
+from ui.async_loader import run_async, set_loading
 from ui.formatting import format_money
 
 from ._constants import _fmt_order_money
@@ -18,86 +19,103 @@ from ._widgets import AddActionCellWidget
 class _OrderCatalogMixin:
     """Catalog filtering/loading, lazy chunking, row construction, and price tier menu."""
 
-    def refresh_catalog(self) -> None:
-        """Loads catalog items from database (or fallback showcase rows) with theoretical availability and resets lazy loading."""
-        search_txt = self.txt_search.text().strip() if hasattr(self, "txt_search") else ""
+    @staticmethod
+    def _filter_catalog_items(
+        raw_items: List[Dict[str, Any]],
+        search_txt: str,
+        mark_txt: str,
+        cat_txt: str,
+        col_txt: str,
+        only_avail: bool,
+    ) -> List[Dict[str, Any]]:
+        s_low = search_txt.lower()
+        m_low = mark_txt.lower() if mark_txt != "Tous" else ""
+        c_low = cat_txt.lower() if cat_txt != "Tous" else ""
+        col_low = col_txt.lower() if col_txt != "Tous" else ""
 
+        filtered: List[Dict[str, Any]] = []
+        for it in raw_items:
+            if only_avail:
+                avail_qty = int(it.get("Available_Theoretical_Qty") or 0)
+                has_phys = ("Physical_Qty" in it) or ("Physical_Stock_Qty" in it)
+                phys_qty = int(
+                    it.get("Physical_Qty")
+                    if "Physical_Qty" in it
+                    else (it.get("Physical_Stock_Qty") or 0)
+                )
+                if avail_qty <= 0 or (has_phys and phys_qty <= 0):
+                    continue
+            if s_low:
+                name_match = s_low in str(it.get("Product_Name", "")).lower()
+                mark_match = s_low in str(it.get("Brand_Mark", "")).lower()
+                cat_match = s_low in str(it.get("Category_Name", "")).lower()
+                col_match = s_low in str(it.get("Color_Finish", "")).lower()
+                bar_match = (
+                    s_low in str(it.get("Barcode", "")).lower()
+                    or s_low in str(it.get("Split_Partner_Barcode", "")).lower()
+                )
+                ref_match = s_low in str(
+                    it.get("Primary_Ref") or it.get("Manuf_Cat_No") or it.get("All_Refs") or ""
+                ).lower()
+                if not (name_match or mark_match or cat_match or col_match or bar_match or ref_match):
+                    continue
+            if m_low:
+                it_mark = str(it.get("Brand_Mark", "")).lower()
+                if m_low not in it_mark and it_mark not in m_low:
+                    continue
+            if c_low:
+                it_cat = str(it.get("Category_Name", "")).lower()
+                if c_low not in it_cat and it_cat not in c_low:
+                    continue
+            if col_low:
+                it_col = str(it.get("Color_Finish", "")).lower()
+                if col_low not in it_col and it_col not in col_low:
+                    continue
+            filtered.append(it)
+        return filtered
+
+    def refresh_catalog(self) -> None:
+        """Loads catalog items asynchronously from database (or fallback showcase rows) and resets lazy loading."""
+        self._initial_load_done = True
+
+        # Capture all Qt widget filter state strictly on the main thread BEFORE spawning worker.
+        search_txt = self.txt_search.text().strip() if hasattr(self, "txt_search") else ""
         mark_txt = self._extract_combo_filter_term(getattr(self, "cbo_mark", None), ("🏭", "📁"))
         cat_txt = self._extract_combo_filter_term(getattr(self, "cbo_category", None), ("📁", "🏭"))
         col_txt = self._extract_combo_filter_term(getattr(self, "cbo_color", None))
-
         only_avail = self.chk_available_only.isChecked() if hasattr(self, "chk_available_only") else True
 
-        items: List[Dict[str, Any]] = []
-        if self.data_manager and hasattr(self.data_manager, "serials"):
-            try:
-                items = self.data_manager.serials.get_catalog_with_theoretical_stock(
-                    search=search_txt,
-                    brand_mark=mark_txt,
-                    category_name=cat_txt,
-                    color_finish=col_txt,
-                    only_available=only_avail,
-                )
-            except TypeError:
-                items = self.data_manager.serials.get_catalog_with_theoretical_stock(
-                    search=search_txt,
-                    brand_mark=mark_txt,
-                    category_name=cat_txt,
-                    color_finish=col_txt,
-                )
-            self._catalog_cache = items
-            s_low = search_txt.lower()
-            m_low = mark_txt.lower() if mark_txt != "Tous" else ""
-            c_low = cat_txt.lower() if cat_txt != "Tous" else ""
-            col_low = col_txt.lower() if col_txt != "Tous" else ""
+        dm = self.data_manager
+        has_db_serials = bool(dm and hasattr(dm, "serials"))
+        existing_cache = list(getattr(self, "_catalog_cache", None) or [])
 
-            filtered_db_items = []
-            for it in items:
-                if only_avail:
-                    avail_qty = int(it.get("Available_Theoretical_Qty") or 0)
-                    has_phys = ("Physical_Qty" in it) or ("Physical_Stock_Qty" in it)
-                    phys_qty = int(
-                        it.get("Physical_Qty")
-                        if "Physical_Qty" in it
-                        else (it.get("Physical_Stock_Qty") or 0)
+        def _fetch() -> tuple:
+            if has_db_serials:
+                try:
+                    raw = dm.serials.get_catalog_with_theoretical_stock(
+                        search=search_txt,
+                        brand_mark=mark_txt,
+                        category_name=cat_txt,
+                        color_finish=col_txt,
+                        only_available=only_avail,
                     )
-                    if avail_qty <= 0 or (has_phys and phys_qty <= 0):
-                        continue
-                if s_low:
-                    name_match = s_low in str(it.get("Product_Name", "")).lower()
-                    mark_match = s_low in str(it.get("Brand_Mark", "")).lower()
-                    cat_match = s_low in str(it.get("Category_Name", "")).lower()
-                    col_match = s_low in str(it.get("Color_Finish", "")).lower()
-                    bar_match = (
-                        s_low in str(it.get("Barcode", "")).lower()
-                        or s_low in str(it.get("Split_Partner_Barcode", "")).lower()
+                except TypeError:
+                    raw = dm.serials.get_catalog_with_theoretical_stock(
+                        search=search_txt,
+                        brand_mark=mark_txt,
+                        category_name=cat_txt,
+                        color_finish=col_txt,
                     )
-                    ref_match = s_low in str(
-                        it.get("Primary_Ref") or it.get("Manuf_Cat_No") or it.get("All_Refs") or ""
-                    ).lower()
-                    if not (name_match or mark_match or cat_match or col_match or bar_match or ref_match):
-                        continue
-                if m_low:
-                    it_mark = str(it.get("Brand_Mark", "")).lower()
-                    if m_low not in it_mark and it_mark not in m_low:
-                        continue
-                if c_low:
-                    it_cat = str(it.get("Category_Name", "")).lower()
-                    if c_low not in it_cat and it_cat not in c_low:
-                        continue
-                if col_low:
-                    it_col = str(it.get("Color_Finish", "")).lower()
-                    if col_low not in it_col and it_col not in col_low:
-                        continue
-                filtered_db_items.append(it)
-            items = filtered_db_items
-        else:
-            # Fallback catalog in-memory filtering (offline / test mode)
-            if not self._catalog_cache:
-                if not os.environ.get("PYTEST_CURRENT_TEST"):
-                    self._catalog_cache = []
-                else:
-                    self._catalog_cache = [
+                raw_list = list(raw or [])
+                filtered = self._filter_catalog_items(
+                    raw_list, search_txt, mark_txt, cat_txt, col_txt, only_avail
+                )
+                return raw_list, filtered
+
+            cache_list = list(existing_cache)
+            if not cache_list:
+                if os.environ.get("PYTEST_CURRENT_TEST"):
+                    cache_list = [
                         {
                             "Product_ID": 101,
                             "Brand_Mark": "Bosch",
@@ -132,64 +150,36 @@ class _OrderCatalogMixin:
                             "Barcode": "6939962711029",
                         },
                     ]
+                else:
+                    cache_list = []
+            filtered = self._filter_catalog_items(
+                cache_list, search_txt, mark_txt, cat_txt, col_txt, only_avail
+            )
+            return cache_list, filtered
 
-            s_low = search_txt.lower()
-            m_low = mark_txt.lower() if mark_txt != "Tous" else ""
-            c_low = cat_txt.lower() if cat_txt != "Tous" else ""
-            col_low = col_txt.lower() if col_txt != "Tous" else ""
+        def _on_success(payload: tuple) -> None:
+            cache_list, filtered_items = payload
+            self._catalog_cache = cache_list
+            self._catalog_filtered_items = filtered_items
+            self._catalog_loaded_count = 0
+            self.table.setRowCount(0)
 
-            for it in self._catalog_cache:
-                if only_avail:
-                    avail_qty = int(it.get("Available_Theoretical_Qty") or 0)
-                    has_phys = ("Physical_Qty" in it) or ("Physical_Stock_Qty" in it)
-                    phys_qty = int(
-                        it.get("Physical_Qty")
-                        if "Physical_Qty" in it
-                        else (it.get("Physical_Stock_Qty") or 0)
-                    )
-                    if avail_qty <= 0 or (has_phys and phys_qty <= 0):
-                        continue
-                if s_low:
-                    name_match = s_low in str(it.get("Product_Name", "")).lower()
-                    mark_match = s_low in str(it.get("Brand_Mark", "")).lower()
-                    cat_match = s_low in str(it.get("Category_Name", "")).lower()
-                    col_match = s_low in str(it.get("Color_Finish", "")).lower()
-                    bar_match = (
-                        s_low in str(it.get("Barcode", "")).lower()
-                        or s_low in str(it.get("Split_Partner_Barcode", "")).lower()
-                    )
-                    ref_match = s_low in str(
-                        it.get("Primary_Ref") or it.get("Manuf_Cat_No") or it.get("All_Refs") or ""
-                    ).lower()
-                    if not (name_match or mark_match or cat_match or col_match or bar_match or ref_match):
-                        continue
-                if m_low:
-                    it_mark = str(it.get("Brand_Mark", "")).lower()
-                    if m_low not in it_mark and it_mark not in m_low:
-                        continue
-                if c_low:
-                    it_cat = str(it.get("Category_Name", "")).lower()
-                    if c_low not in it_cat and it_cat not in c_low:
-                        continue
-                if col_low:
-                    it_col = str(it.get("Color_Finish", "")).lower()
-                    if col_low not in it_col and it_col not in col_low:
-                        continue
-                items.append(it)
+            self._sync_catalog_colors_to_combo()
+            self._sync_catalog_brands_and_categories_to_combos()
+            self._update_catalog_filter_metrics()
+            self._refresh_quick_sale_strip()
+            self._load_next_catalog_chunk()
 
-        self._catalog_filtered_items = items
-        self._catalog_loaded_count = 0
-        self.table.setRowCount(0)
+        def _on_loading(active: bool) -> None:
+            set_loading(getattr(self, "_loading_bar", None), active)
 
-        # Synchronize dynamic color finishes, brands, and categories
-        self._sync_catalog_colors_to_combo()
-        self._sync_catalog_brands_and_categories_to_combos()
-
-        # Update filter metrics & summary information matching Stock & Magasin -> Stock Actuel
-        self._update_catalog_filter_metrics()
-        self._refresh_quick_sale_strip()
-
-        self._load_next_catalog_chunk()
+        run_async(
+            self,
+            "catalog",
+            _fetch,
+            _on_success,
+            on_loading=_on_loading,
+        )
 
     def _load_next_catalog_chunk(self) -> None:
         """Appends the next chunk of catalog rows into the table (lazy loading)."""

@@ -3,6 +3,7 @@
 
 import logging
 import time
+import shiboken6
 from PySide6.QtWidgets import (
     QAbstractItemView, QWidget, QVBoxLayout, QTableWidget, QTableWidgetItem,
     QHeaderView, QPushButton, QHBoxLayout, QMessageBox, QLineEdit,
@@ -12,11 +13,13 @@ from PySide6.QtCore import Qt, QSize, QTimer
 from PySide6.QtGui import QAction, QColor, QFont, QBrush
 
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import (
+    attach_loading_bar,
+    is_sync_test_mode,
+    run_async,
+    set_loading,
+)
 from ui.widgets.flow_layout import FlowLayout
-from ui.widgets.master_data.dialogs import ClientDialog
-from .client_statement_dialog import ClientStatementDialog
-from .client_versements_dialog import ClientVersementsDialog
-from .client_activity_workspace import ClientActivityWorkspace
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from database.client_manager import generate_unique_client_code
@@ -42,20 +45,49 @@ class ClientsTab(QWidget):
         self._is_loading = False
         self._has_more = True
         self._loaded_ids = set()
+        self._loaded_clients_cache = []
+        self._overdue_clients_cache = []
         self._active_client_id = None
         self._initialized = False
+        self._has_loaded_once = False
+        self._initial_load_scheduled = False
         self._last_load_monotonic = 0.0
+        self._statement_tab = None
+        self._versements_tab = None
+        self._activity_tab = None
 
         self.init_ui()
         self.retranslate_ui()
         self._initialized = True
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self.load_clients_data(reset=True)
+        if is_sync_test_mode():
+            self.load_clients_data(reset=True)
+        else:
+            self._initial_load_scheduled = True
+            QTimer.singleShot(0, self._trigger_initial_load)
+
+    def _trigger_initial_load(self):
+        if not shiboken6.isValid(self):
+            return
+        self._initial_load_scheduled = False
+        if not self._has_loaded_once:
+            self.load_clients_data(reset=True)
+
+    def _refresh_on_revisit(self):
+        if not shiboken6.isValid(self):
+            return
+        if (time.monotonic() - self._last_load_monotonic) >= 2.0:
+            self.load_clients_data(reset=True)
 
     def showEvent(self, event):
         super().showEvent(event)
-        if (time.monotonic() - self._last_load_monotonic) >= 2.0:
-            self.load_clients_data(reset=True)
+        if self._initial_load_scheduled and not self._has_loaded_once:
+            return
+        if self._has_loaded_once and (time.monotonic() - self._last_load_monotonic) >= 2.0:
+            if is_sync_test_mode():
+                self.load_clients_data(reset=True)
+            else:
+                QTimer.singleShot(0, self._refresh_on_revisit)
 
     def init_ui(self):
         root_layout = QVBoxLayout(self)
@@ -400,17 +432,59 @@ class ClientsTab(QWidget):
         actions_layout.addWidget(self.delete_button)
 
         main_layout.addLayout(actions_layout)
+        self._loading_bar = attach_loading_bar(self.clients_list_page)
 
-        self.statement_tab = ClientStatementDialog(self.data_manager, client_id=None, parent=self, embedded=True)
-        self.versements_tab = ClientVersementsDialog(self.data_manager, client_id=None, parent=self, embedded=True)
-        self.versements_tab.clientChanged.connect(self._sync_active_client_from_tab)
-        self.activity_tab = ClientActivityWorkspace(self.data_manager, client_id=None, parent=self)
+        self._statement_placeholder = QWidget()
+        self._versements_placeholder = QWidget()
+        self._activity_placeholder = QWidget()
 
         self.main_tabs.addTab(self.clients_list_page, get_duotone_icon("clients", 15), "")
-        self.main_tabs.addTab(self.statement_tab, get_duotone_icon("statement", 15), "")
-        self.main_tabs.addTab(self.versements_tab, get_duotone_icon("kpi_wallet", 15), "")
-        self.main_tabs.addTab(self.activity_tab, get_duotone_icon("sales_history", 15), "")
+        self.main_tabs.addTab(self._statement_placeholder, get_duotone_icon("statement", 15), "")
+        self.main_tabs.addTab(self._versements_placeholder, get_duotone_icon("kpi_wallet", 15), "")
+        self.main_tabs.addTab(self._activity_placeholder, get_duotone_icon("sales_history", 15), "")
         self.main_tabs.currentChanged.connect(self._on_main_tab_changed)
+
+    def _replace_lazy_tab(self, placeholder: QWidget, real_widget: QWidget) -> None:
+        idx = self.main_tabs.indexOf(placeholder)
+        if idx < 0:
+            return
+        was_current = self.main_tabs.currentIndex() == idx
+        icon = self.main_tabs.tabIcon(idx)
+        text = self.main_tabs.tabText(idx)
+        self.main_tabs.blockSignals(True)
+        try:
+            self.main_tabs.removeTab(idx)
+            self.main_tabs.insertTab(idx, real_widget, icon, text)
+            if was_current:
+                self.main_tabs.setCurrentIndex(idx)
+        finally:
+            self.main_tabs.blockSignals(False)
+        placeholder.deleteLater()
+
+    @property
+    def statement_tab(self):
+        if self._statement_tab is None:
+            from .client_statement_dialog import ClientStatementDialog
+            self._statement_tab = ClientStatementDialog(self.data_manager, client_id=None, parent=self, embedded=True)
+            self._replace_lazy_tab(self._statement_placeholder, self._statement_tab)
+        return self._statement_tab
+
+    @property
+    def versements_tab(self):
+        if self._versements_tab is None:
+            from .client_versements_dialog import ClientVersementsDialog
+            self._versements_tab = ClientVersementsDialog(self.data_manager, client_id=None, parent=self, embedded=True)
+            self._versements_tab.clientChanged.connect(self._sync_active_client_from_tab)
+            self._replace_lazy_tab(self._versements_placeholder, self._versements_tab)
+        return self._versements_tab
+
+    @property
+    def activity_tab(self):
+        if self._activity_tab is None:
+            from .client_activity_workspace import ClientActivityWorkspace
+            self._activity_tab = ClientActivityWorkspace(self.data_manager, client_id=None, parent=self)
+            self._replace_lazy_tab(self._activity_placeholder, self._activity_tab)
+        return self._activity_tab
 
     def _selected_client_id(self):
         row = self.clients_table.currentRow()
@@ -459,24 +533,31 @@ class ClientsTab(QWidget):
             return
         self._active_client_id = cid
         cur = self.main_tabs.currentWidget()
-        if cur is self.statement_tab:
-            self.statement_tab.set_client(cid)
-        elif cur is self.versements_tab:
-            self.versements_tab.set_client(cid)
-        elif cur is self.activity_tab:
-            self.activity_tab.set_client(cid)
+        if self._statement_tab is not None and cur is self._statement_tab:
+            self._statement_tab.set_client(cid)
+        elif self._versements_tab is not None and cur is self._versements_tab:
+            self._versements_tab.set_client(cid)
+        elif self._activity_tab is not None and cur is self._activity_tab:
+            self._activity_tab.set_client(cid)
 
     def _on_main_tab_changed(self, idx: int):
-        w = self.main_tabs.widget(idx)
         cid = self._resolve_active_client_id()
-        if cid is None:
-            return
-        if w is self.statement_tab:
-            self.statement_tab.set_client(cid)
-        elif w is self.versements_tab:
-            self.versements_tab.set_client(cid)
-        elif w is self.activity_tab:
-            self.activity_tab.set_client(cid)
+        if idx == 1:
+            tab = self.statement_tab
+            if cid is not None:
+                tab.set_client(cid)
+        elif idx == 2:
+            tab = self.versements_tab
+            if cid is not None:
+                tab.set_client(cid)
+            elif not getattr(tab, "_clients_loaded", False):
+                tab._load_clients()
+        elif idx == 3:
+            tab = self.activity_tab
+            if cid is not None:
+                tab.set_client(cid)
+            elif not getattr(tab, "_clients_loaded", False):
+                tab._load_clients_combo()
 
     def retranslate_ui(self):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
@@ -511,11 +592,37 @@ class ClientsTab(QWidget):
             tot_ov = sum(float(d.get("Current_Balance") or 0.0) for d in self._overdue_clients_cache)
             amt_clean = format_money(tot_ov).strip("\u2066\u2069")
             self.lbl_overdue_banner.setText(tr("clients.tab.overdue_banner", count=len(self._overdue_clients_cache), amount=amt_clean))
-        if self._initialized and (self._loaded_ids or self._total_count > 0):
-            self.load_clients_data(reset=True)
+        if self._initialized and (self._loaded_clients_cache or self._total_count > 0):
+            self._rerender_cached_clients()
         else:
             self.lbl_counter.setText(tr("clients.tab.counter_initial"))
             self.lbl_lazy_status.setText(tr("clients.tab.status_loading"))
+
+    def _rerender_cached_clients(self) -> None:
+        """Pure in-memory re-render for live language switches (zero DB queries)."""
+        cached = list(self._loaded_clients_cache)
+        self._loaded_ids.clear()
+        self.clients_table.setRowCount(0)
+        if cached:
+            self._append_client_rows(cached)
+        self._update_counters_ui()
+
+    def _update_counters_ui(self) -> None:
+        loaded_count = self.clients_table.rowCount()
+        self.lbl_counter.setText(
+            tr(
+                "clients.tab.counter_paged",
+                loaded=loaded_count,
+                total=self._total_count,
+                plural="s" if self._total_count > 1 else "",
+            )
+        )
+        if self._has_more:
+            self.lbl_lazy_status.setText(tr("clients.tab.status_more", loaded=loaded_count, total=self._total_count))
+            self.btn_load_more.setVisible(True)
+        else:
+            self.lbl_lazy_status.setText(tr("clients.tab.status_all", loaded=loaded_count))
+            self.btn_load_more.setVisible(False)
 
     def _create_centered_item(self, text, is_numeric=False):
         item = QTableWidgetItem()
@@ -540,8 +647,10 @@ class ClientsTab(QWidget):
     def _refresh_overdue_banner(self) -> None:
         if not hasattr(self, "overdue_banner") or not hasattr(self.client_manager, "get_debtor_clients_summary"):
             return
-        try:
-            debtors = self.client_manager.get_debtor_clients_summary() or []
+        client_mgr = self.client_manager
+
+        def _fetch_overdue():
+            debtors = client_mgr.get_debtor_clients_summary() or []
             overdue_list = [
                 d for d in debtors
                 if int(d.get("Overdue_Count") or 0) > 0 and float(d.get("Current_Balance") or 0.0) > 0.01
@@ -549,8 +658,8 @@ class ClientsTab(QWidget):
             seen_ids = {int(d.get("Client_ID") or 0) for d in overdue_list}
 
             # Fallback: include clients with direct Clients.Current_Debt > 0 not yet backed by Sales_Invoices
-            if hasattr(self.client_manager, "get_all_clients"):
-                for c in (self.client_manager.get_all_clients() or []):
+            if hasattr(client_mgr, "get_all_clients"):
+                for c in (client_mgr.get_all_clients() or []):
                     cid = int(c.get("Client_ID") or 0)
                     raw_debt = float(c.get("Current_Debt") or 0.0)
                     if cid and cid not in seen_ids and raw_debt > 0.01:
@@ -564,16 +673,24 @@ class ClientsTab(QWidget):
                         seen_ids.add(cid)
 
             overdue_list.sort(key=lambda d: float(d.get("Current_Balance") or 0.0), reverse=True)
-            self._overdue_clients_cache = overdue_list
-            if not overdue_list:
+            return overdue_list
+
+        def _apply_overdue(overdue_list):
+            self._overdue_clients_cache = list(overdue_list or [])
+            if not self._overdue_clients_cache:
                 self.overdue_banner.setVisible(False)
                 return
-            tot_overdue = sum(float(d.get("Current_Balance") or 0.0) for d in overdue_list)
+            tot_overdue = sum(float(d.get("Current_Balance") or 0.0) for d in self._overdue_clients_cache)
             amt_clean = format_money(tot_overdue).strip("\u2066\u2069")
-            self.lbl_overdue_banner.setText(tr("clients.tab.overdue_banner", count=len(overdue_list), amount=amt_clean))
+            self.lbl_overdue_banner.setText(
+                tr("clients.tab.overdue_banner", count=len(self._overdue_clients_cache), amount=amt_clean)
+            )
             self.overdue_banner.setVisible(True)
-        except Exception:
+
+        def _on_overdue_error(_exc):
             self.overdue_banner.setVisible(False)
+
+        run_async(self, "overdue_banner", _fetch_overdue, _apply_overdue, on_error=_on_overdue_error)
 
     def _show_overdue_clients_dialog(self) -> None:
         from PySide6.QtWidgets import QDialog, QDialogButtonBox
@@ -617,38 +734,45 @@ class ClientsTab(QWidget):
         dlg.exec()
 
     def load_clients_data(self, reset=True):
-        """Loads client data via Lazy Loading."""
+        """Loads client data asynchronously via Lazy Loading."""
+        self._last_load_monotonic = time.monotonic()
+        self._has_loaded_once = True
         if reset:
             self._current_offset = 0
-            self._refresh_overdue_banner()
             self._has_more = True
-            self._loaded_ids.clear()
-            self.clients_table.setRowCount(0)
-        self._last_load_monotonic = time.monotonic()
-
-        self.load_more_clients()
+            self._refresh_overdue_banner()
+            self._fetch_clients_page(is_reset=True)
+        else:
+            self.load_more_clients()
 
     def load_more_clients(self):
-        """Loads the next chunk of clients and appends them to the table."""
+        """Loads the next chunk of clients asynchronously and appends them to the table."""
         if self._is_loading or not self._has_more:
             return
+        self._fetch_clients_page(is_reset=False)
 
-        self._is_loading = True
+    def _set_clients_loading(self, active: bool) -> None:
+        self._is_loading = bool(active)
+        set_loading(getattr(self, "_loading_bar", None), active)
+
+    def _fetch_clients_page(self, is_reset: bool = False) -> None:
         search_text = self.search_input.text().strip()
+        offset = 0 if is_reset else int(self._current_offset)
+        limit = int(self.BATCH_SIZE)
+        client_mgr = self.client_manager
 
-        try:
-            if self.client_manager and hasattr(self.client_manager, "get_clients_paged"):
-                res = self.client_manager.get_clients_paged(
+        def _fetch():
+            if client_mgr and hasattr(client_mgr, "get_clients_paged"):
+                res = client_mgr.get_clients_paged(
                     search_text=search_text,
-                    offset=self._current_offset,
-                    limit=self.BATCH_SIZE
+                    offset=offset,
+                    limit=limit,
                 )
             else:
-                # Fallback if get_clients_paged is not directly provided
-                if hasattr(self.client_manager, 'get_all_clients_with_balances'):
-                    all_c = self.client_manager.get_all_clients_with_balances()
-                elif hasattr(self.client_manager, 'get_all_clients'):
-                    all_c = self.client_manager.get_all_clients()
+                if hasattr(client_mgr, "get_all_clients_with_balances"):
+                    all_c = client_mgr.get_all_clients_with_balances()
+                elif hasattr(client_mgr, "get_all_clients"):
+                    all_c = client_mgr.get_all_clients()
                 else:
                     all_c = []
 
@@ -659,16 +783,21 @@ class ClientsTab(QWidget):
                     filtered = all_c
 
                 tot = len(filtered)
-                chunk = filtered[self._current_offset:self._current_offset + self.BATCH_SIZE]
+                chunk = filtered[offset:offset + limit]
                 res = {
                     "items": chunk,
                     "total_count": tot,
-                    "has_more": (self._current_offset + len(chunk)) < tot
+                    "has_more": (offset + len(chunk)) < tot,
                 }
+            return res
 
+        def _on_success(res):
             if isinstance(res, dict):
-                items = res.get("items", [])
+                items = list(res.get("items") or [])
                 raw_tot = res.get("total_count", 0)
+            elif isinstance(res, tuple) and len(res) >= 2:
+                items = list(res[0] or [])
+                raw_tot = res[1]
             else:
                 items = []
                 raw_tot = 0
@@ -678,30 +807,41 @@ class ClientsTab(QWidget):
             except (TypeError, ValueError):
                 self._total_count = len(items)
 
-            # Append rows
-            self._append_client_rows(items)
+            if is_reset:
+                self._current_offset = 0
+                self._loaded_ids.clear()
+                self._loaded_clients_cache.clear()
+                self.clients_table.setRowCount(0)
 
+            self._append_client_rows(items)
             self._current_offset += len(items)
             self._has_more = (self._current_offset < self._total_count) and len(items) > 0
+            self._update_counters_ui()
 
-            # Update counter & status
-            loaded_count = self.clients_table.rowCount()
-            self.lbl_counter.setText(
-                tr("clients.tab.counter_paged", loaded=loaded_count, total=self._total_count, plural="s" if self._total_count > 1 else "")
-            )
+            if self._active_client_id is None and self._loaded_clients_cache:
+                first_cid = self._loaded_clients_cache[0].get("Client_ID")
+                if first_cid is not None:
+                    self._active_client_id = int(first_cid)
+                    cur = self.main_tabs.currentWidget()
+                    if self._statement_tab is not None and cur is self._statement_tab and self._statement_tab.client_id is None:
+                        self._statement_tab.set_client(self._active_client_id)
+                    elif self._versements_tab is not None and cur is self._versements_tab and self._versements_tab.default_client_id is None:
+                        self._versements_tab.set_client(self._active_client_id)
+                    elif self._activity_tab is not None and cur is self._activity_tab and self._activity_tab.client_id is None:
+                        self._activity_tab.set_client(self._active_client_id)
 
-            if self._has_more:
-                self.lbl_lazy_status.setText(tr("clients.tab.status_more", loaded=loaded_count, total=self._total_count))
-                self.btn_load_more.setVisible(True)
-            else:
-                self.lbl_lazy_status.setText(tr("clients.tab.status_all", loaded=loaded_count))
-                self.btn_load_more.setVisible(False)
+        def _on_error(exc):
+            logger.error(f"Error lazy loading clients: {exc}", exc_info=True)
+            self.lbl_lazy_status.setText(tr("clients.tab.status_error", error=str(exc)))
 
-        except Exception as e:
-            logger.error(f"Error lazy loading clients: {e}", exc_info=True)
-            self.lbl_lazy_status.setText(tr("clients.tab.status_error", error=str(e)))
-        finally:
-            self._is_loading = False
+        run_async(
+            self,
+            "clients_page",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=self._set_clients_loading,
+        )
 
     def _append_client_rows(self, clients_batch):
         """Appends a batch of client records to the table."""
@@ -720,6 +860,8 @@ class ClientsTab(QWidget):
             if cid in self._loaded_ids:
                 continue
             self._loaded_ids.add(cid)
+            if c not in self._loaded_clients_cache:
+                self._loaded_clients_cache.append(c)
 
             row_idx = self.clients_table.rowCount()
             self.clients_table.insertRow(row_idx)
@@ -846,6 +988,7 @@ class ClientsTab(QWidget):
             self.clients_table.setColumnWidth(col, w)
 
     def open_add_dialog(self):
+        from ui.widgets.master_data.dialogs import ClientDialog
         dialog = ClientDialog(self)
         if dialog.exec():
             data = dialog.get_data()
@@ -872,6 +1015,7 @@ class ClientsTab(QWidget):
             QMessageBox.warning(self, tr("clients.tab.title_error"), tr("clients.tab.msg_not_found"))
             return
 
+        from ui.widgets.master_data.dialogs import ClientDialog
         dialog = ClientDialog(self, client_data)
         if dialog.exec():
             new_data = dialog.get_data()
@@ -949,20 +1093,34 @@ class ClientsTab(QWidget):
             QMessageBox.warning(self, tr("clients.tab.title_selection"), tr("clients.tab.msg_select_statement"))
             return
 
-        self.statement_tab.set_client(client_id)
-        self.main_tabs.setCurrentWidget(self.statement_tab)
+        self._active_client_id = client_id
+        tab = self.statement_tab
+        if self.main_tabs.currentWidget() is tab:
+            tab.set_client(client_id)
+        else:
+            self.main_tabs.setCurrentWidget(tab)
 
     def open_versements_dialog(self):
         client_id = self._selected_client_id()
         if client_id is not None:
-            self.versements_tab.set_client(client_id)
-        self.main_tabs.setCurrentWidget(self.versements_tab)
+            self._active_client_id = client_id
+        tab = self.versements_tab
+        if self.main_tabs.currentWidget() is tab:
+            if client_id is not None:
+                tab.set_client(client_id)
+        else:
+            self.main_tabs.setCurrentWidget(tab)
 
     def open_activity_tab(self):
         client_id = self._selected_client_id()
         if client_id is not None:
-            self.activity_tab.set_client(client_id)
-        self.main_tabs.setCurrentWidget(self.activity_tab)
+            self._active_client_id = client_id
+        tab = self.activity_tab
+        if self.main_tabs.currentWidget() is tab:
+            if client_id is not None:
+                tab.set_client(client_id)
+        else:
+            self.main_tabs.setCurrentWidget(tab)
 
     def open_context_menu(self, pos):
         item = self.clients_table.itemAt(pos)

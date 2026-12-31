@@ -2,8 +2,9 @@
 """Navigation, RBAC gating, and lazy page loader mixin for MainWindow."""
 
 import logging
+import shiboken6
 from PySide6.QtWidgets import QWidget, QMessageBox, QApplication
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, QTimer
 from ..icons import get_duotone_icon
 from ..widgets.dashboard.dashboard_view import DashboardTab
 from ..widgets.procurement.procurement_tabs import ProcurementTab
@@ -186,8 +187,6 @@ class MainWindowNavigationMixin:
         elif page_id == 7:
             from ..widgets.history import MovementHistoryTab
             widget = MovementHistoryTab(self.data_manager)
-            if hasattr(widget, 'load_data'):
-                widget.load_data()
 
         # --- 14. Multi-Desk Appliance Store Workflow (Bureaux Opérationnels) ---
         elif page_id == 14:
@@ -330,18 +329,30 @@ class MainWindowNavigationMixin:
             if hub is not None and hasattr(hub, "select_tab_by_key"):
                 hub.select_tab_by_key(target_bons_tab)
 
+        should_refresh = False
+        widget = None
         self.content_area.setUpdatesEnabled(False)
         try:
             already_loaded = page_id in self.loaded_pages
             widget = self._load_page(page_id)
-            if already_loaded and page_id in (19, 22, 23) and widget is not None and hasattr(widget, "refresh_data"):
-                widget.refresh_data()
+            should_refresh = (
+                already_loaded
+                and page_id in (19, 22, 23)
+                and widget is not None
+                and hasattr(widget, "refresh_data")
+            )
             self.content_area.setCurrentIndex(page_id)
             nav_btn = self.nav_group.button(page_id) if hasattr(self, "nav_group") else None
             if nav_btn is not None and not nav_btn.isChecked():
                 nav_btn.setChecked(True)
         finally:
             self.content_area.setUpdatesEnabled(True)
+
+        if should_refresh and widget is not None:
+            def _deferred_refresh(target=widget):
+                if shiboken6.isValid(target) and hasattr(target, "refresh_data"):
+                    target.refresh_data()
+            QTimer.singleShot(0, _deferred_refresh)
 
     def open_product_history(self, search_text):
         """تستقبل طلب البحث من صفحة المخزون وتفتح السجل"""

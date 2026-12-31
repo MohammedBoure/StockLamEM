@@ -3,13 +3,14 @@
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget,
 )
 
 from i18n import tr
+from ui.async_loader import is_sync_test_mode, run_async
 from ui.icons import get_duotone_icon
 
 from ._constants import get_color_hex, logger, qta
@@ -107,9 +108,12 @@ class _OrderCatalogFiltersMixin:
         self.txt_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.txt_search.setPlaceholderText(tr("desks.order.search_placeholder"))
         self.txt_search.setClearButtonEnabled(True)
-        if qta:
-            self.txt_search.addAction(qta.icon("fa5s.search", color="#64748B"), QLineEdit.LeadingPosition)
-        self.txt_search.textChanged.connect(self.refresh_catalog)
+        self.txt_search.addAction(get_duotone_icon("search", 14), QLineEdit.LeadingPosition)
+        self._catalog_search_timer = QTimer(self)
+        self._catalog_search_timer.setSingleShot(True)
+        self._catalog_search_timer.setInterval(150)
+        self._catalog_search_timer.timeout.connect(self.refresh_catalog)
+        self.txt_search.textChanged.connect(self._on_catalog_search_text_changed)
         self.txt_search.returnPressed.connect(self._on_search_return_pressed)
         layout.addWidget(self.txt_search, 3)
 
@@ -128,23 +132,23 @@ class _OrderCatalogFiltersMixin:
             hl.addWidget(ctrl)
             return w
 
-        # 2. Marque Filter (compact capped width)
+        # 2. Marque Filter (compact capped width — populated asynchronously after shell render)
         self.lbl_mark_filter = make_filter_lbl(tr("desks.order.lbl_mark"))
         self.cbo_mark = QComboBox()
         self.cbo_mark.setFixedHeight(36)
         self.cbo_mark.setMinimumWidth(76)
         self.cbo_mark.setMaximumWidth(104)
-        self.populate_manufacturers()
+        self.cbo_mark.addItem(tr("desks.order.filter_all"), None)
         self.cbo_mark.currentIndexChanged.connect(self.refresh_catalog)
         layout.addWidget(_pair_widget(self.lbl_mark_filter, self.cbo_mark))
 
-        # 3. Catégorie Filter (compact capped width)
+        # 3. Catégorie Filter (compact capped width — populated asynchronously after shell render)
         self.lbl_category_filter = make_filter_lbl(tr("desks.order.lbl_category"))
         self.cbo_category = QComboBox()
         self.cbo_category.setFixedHeight(36)
         self.cbo_category.setMinimumWidth(82)
         self.cbo_category.setMaximumWidth(112)
-        self.populate_families()
+        self.cbo_category.addItem(tr("desks.order.filter_all"), None)
         self.cbo_category.currentIndexChanged.connect(self.refresh_catalog)
         layout.addWidget(_pair_widget(self.lbl_category_filter, self.cbo_category))
 
@@ -182,10 +186,7 @@ class _OrderCatalogFiltersMixin:
         # 5. Compact Reset & Refresh icon buttons
         btn_reset = QPushButton("")
         btn_reset.setObjectName("BtnResetFilter")
-        if qta:
-            btn_reset.setIcon(qta.icon("fa5s.undo", color="#475569"))
-        else:
-            btn_reset.setIcon(get_duotone_icon("return_arrow", 14))
+        btn_reset.setIcon(get_duotone_icon("return_arrow", 14))
         btn_reset.setIconSize(QSize(13, 13))
         btn_reset.setCursor(Qt.PointingHandCursor)
         btn_reset.setFixedSize(40, 40)
@@ -210,10 +211,7 @@ class _OrderCatalogFiltersMixin:
 
         btn_refresh = QPushButton("")
         btn_refresh.setObjectName("BtnRefreshCatalog")
-        if qta:
-            btn_refresh.setIcon(qta.icon("fa5s.sync-alt", color="#475569"))
-        else:
-            btn_refresh.setIcon(get_duotone_icon("refresh", 14))
+        btn_refresh.setIcon(get_duotone_icon("refresh", 14))
         btn_refresh.setIconSize(QSize(13, 13))
         btn_refresh.setCursor(Qt.PointingHandCursor)
         btn_refresh.setFixedSize(34, 34)
@@ -252,8 +250,26 @@ class _OrderCatalogFiltersMixin:
         if combo.view():
             combo.view().setMinimumWidth(max(width, combo.minimumWidth()))
 
-    def populate_manufacturers(self) -> None:
-        """Populates the Marque combobox dynamically from database manufacturers and catalog items, matching Stock & Magasin."""
+    def _on_catalog_search_text_changed(self, _text: str = "") -> None:
+        if is_sync_test_mode():
+            self.refresh_catalog()
+        elif hasattr(self, "_catalog_search_timer"):
+            self._catalog_search_timer.start()
+        else:
+            self.refresh_catalog()
+
+    def _fetch_manufacturers_raw(self) -> List[Dict[str, Any]]:
+        """Pure-Python DB read of manufacturers (safe to run on a background thread)."""
+        dm = getattr(self, "data_manager", None)
+        if dm and hasattr(dm, "manufacturers"):
+            try:
+                return list(dm.manufacturers.get_all_manufacturers() or [])
+            except Exception as e:
+                logger.debug(f"Could not load manufacturers from manager: {e}")
+        return []
+
+    def _apply_manufacturers_to_combo(self, raw_rows: List[Dict[str, Any]]) -> None:
+        """Populates cbo_mark on the main UI thread from fetched rows + catalog cache."""
         if not hasattr(self, "cbo_mark") or not self.cbo_mark:
             return
         curr_text = self.cbo_mark.currentText()
@@ -262,17 +278,11 @@ class _OrderCatalogFiltersMixin:
         self.cbo_mark.addItem(tr("desks.order.filter_all"), None)
 
         marques = set()
-        # 1. From data_manager.manufacturers
-        if self.data_manager and hasattr(self.data_manager, "manufacturers"):
-            try:
-                for m in self.data_manager.manufacturers.get_all_manufacturers():
-                    m_name = (m.get("Manuf_Name") or "").strip()
-                    if m_name:
-                        marques.add(m_name)
-            except Exception as e:
-                logger.debug(f"Could not load manufacturers from manager: {e}")
+        for m in raw_rows or []:
+            m_name = (m.get("Manuf_Name") or "").strip() if isinstance(m, dict) else ""
+            if m_name:
+                marques.add(m_name)
 
-        # 2. From _catalog_cache
         if hasattr(self, "_catalog_cache") and self._catalog_cache:
             skip_marks = {"générique", "generique", "tous", "all", "الكل", tr("desks.order.filter_all").strip().lower()}
             for item in self._catalog_cache:
@@ -295,8 +305,29 @@ class _OrderCatalogFiltersMixin:
         self._adjust_combo_view_width(self.cbo_mark)
         self.cbo_mark.blockSignals(False)
 
-    def populate_families(self) -> None:
-        """Populates the Catégorie / Famille combobox dynamically from database families and catalog items, matching Stock & Magasin."""
+    def populate_manufacturers(self) -> None:
+        """Populates the Marque combobox asynchronously from database manufacturers and catalog items."""
+        if not hasattr(self, "cbo_mark") or not self.cbo_mark:
+            return
+        run_async(
+            self,
+            "order_manufacturers",
+            self._fetch_manufacturers_raw,
+            self._apply_manufacturers_to_combo,
+        )
+
+    def _fetch_families_raw(self) -> List[Dict[str, Any]]:
+        """Pure-Python DB read of product families (safe to run on a background thread)."""
+        dm = getattr(self, "data_manager", None)
+        if dm and hasattr(dm, "families"):
+            try:
+                return list(dm.families.get_all_families() or [])
+            except Exception as e:
+                logger.debug(f"Could not load families from manager: {e}")
+        return []
+
+    def _apply_families_to_combo(self, raw_rows: List[Dict[str, Any]]) -> None:
+        """Populates cbo_category on the main UI thread from fetched rows + catalog cache."""
         if not hasattr(self, "cbo_category") or not self.cbo_category:
             return
         curr_text = self.cbo_category.currentText()
@@ -305,17 +336,11 @@ class _OrderCatalogFiltersMixin:
         self.cbo_category.addItem(tr("desks.order.filter_all"), None)
 
         families = set()
-        # 1. From data_manager.families
-        if self.data_manager and hasattr(self.data_manager, "families"):
-            try:
-                for f in self.data_manager.families.get_all_families():
-                    f_name = (f.get("Family_Name") or "").strip()
-                    if f_name:
-                        families.add(f_name)
-            except Exception as e:
-                logger.debug(f"Could not load families from manager: {e}")
+        for f in raw_rows or []:
+            f_name = (f.get("Family_Name") or "").strip() if isinstance(f, dict) else ""
+            if f_name:
+                families.add(f_name)
 
-        # 2. From _catalog_cache
         if hasattr(self, "_catalog_cache") and self._catalog_cache:
             skip_cats = {"électroménager", "electromenager", "tous", "all", "الكل", tr("desks.order.filter_all").strip().lower()}
             for item in self._catalog_cache:
@@ -345,6 +370,17 @@ class _OrderCatalogFiltersMixin:
 
         self._adjust_combo_view_width(self.cbo_category)
         self.cbo_category.blockSignals(False)
+
+    def populate_families(self) -> None:
+        """Populates the Catégorie / Famille combobox asynchronously from database families and catalog items."""
+        if not hasattr(self, "cbo_category") or not self.cbo_category:
+            return
+        run_async(
+            self,
+            "order_families",
+            self._fetch_families_raw,
+            self._apply_families_to_combo,
+        )
 
     def _sync_catalog_brands_and_categories_to_combos(self) -> None:
         """

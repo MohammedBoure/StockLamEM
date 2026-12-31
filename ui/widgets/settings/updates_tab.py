@@ -14,6 +14,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+import shiboken6
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -43,6 +44,12 @@ from database.update_manager import (
     list_terminals,
 )
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import (
+    attach_loading_bar,
+    is_sync_test_mode,
+    run_async,
+    set_loading,
+)
 from updater.config import (
     get_terminal_identity,
     get_update_client_ips,
@@ -83,19 +90,41 @@ class UpdatesTab(QWidget):
         self.current_user = current_user or getattr(data_manager, "current_user", None) or {}
         self._is_server = is_update_server()
         self._last_status_msg = ""
-
-        if self.db is not None and self._is_server:
-            ensure_update_schema(self.db)
+        self._schema_ensured = False
+        self._initial_load_scheduled = False
 
         self._build_ui()
         self.retranslate_ui()
-        self.refresh_all()
         get_translator().connect_retranslate(self, self.retranslate_ui)
 
         self._timer = QTimer(self)
         self._timer.setInterval(8000)
         self._timer.timeout.connect(self._auto_refresh)
-        self._timer.start()
+
+        if is_sync_test_mode() and self._is_server:
+            self._initial_load_scheduled = True
+            self.refresh_all()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._is_server:
+            if not self._timer.isActive():
+                self._timer.start()
+            if not self._initial_load_scheduled:
+                self._initial_load_scheduled = True
+                if is_sync_test_mode():
+                    self.refresh_all()
+                else:
+                    QTimer.singleShot(0, self._deferred_initial_refresh)
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        if hasattr(self, "_timer") and self._timer.isActive():
+            self._timer.stop()
+
+    def _deferred_initial_refresh(self) -> None:
+        if shiboken6.isValid(self) and self._is_server:
+            self.refresh_all()
 
     def _auto_refresh(self) -> None:
         if self.isVisible() and self._is_server:
@@ -311,6 +340,7 @@ class UpdatesTab(QWidget):
         self.sub_tabs.addTab(self.tbl_terminals, "")
         self.sub_tabs.addTab(self.tbl_releases, "")
         root.addWidget(self.sub_tabs, 1)
+        self._loading_bar = attach_loading_bar(self)
 
     def _make_meta_pill(self) -> QLabel:
         lb = QLabel()
@@ -488,7 +518,7 @@ class UpdatesTab(QWidget):
             QMessageBox.information(self, tr("common.done"), tr("settings.updates.msg_activated", version=ver))
             self.refresh_all()
 
-    def _compute_next_build_number(self) -> int:
+    def _compute_next_build_number(self, releases=None) -> int:
         highest = int(branding.get_app_build())
         try:
             from database.update_manager import load_latest_manifest_from_disk
@@ -497,7 +527,10 @@ class UpdatesTab(QWidget):
                 highest = max(highest, int(disk.get("build_number") or 0))
         except Exception:
             pass
-        if self.db is not None:
+        if releases is not None:
+            for r in releases:
+                highest = max(highest, int(r.get("build_number") or 0))
+        elif self.db is not None:
             try:
                 rels = list_releases(self.db, brand_key=branding.get_brand_key(), limit=5)
                 for r in rels or []:
@@ -509,102 +542,157 @@ class UpdatesTab(QWidget):
     def refresh_all(self) -> None:
         if not self._is_server:
             return
-        if hasattr(self, "txt_build"):
-            self.txt_build.setText(str(self._compute_next_build_number()))
-        if self.db is None:
-            return
-        try:
-            terms = list(list_terminals(self.db) or [])
-        except Exception:
-            terms = []
+        db = self.db
+        need_schema = (db is not None) and (not self._schema_ensured)
+        brand_key = branding.get_brand_key()
+        app_build = int(branding.get_app_build())
+        storage_dir = get_update_storage_dir()
+        static_ips = list(get_update_client_ips())
 
-        # Pre-list configured static LAN client IPs if not yet reported
-        seen_ips = {str(t.get("IP_Address") or "").strip() for t in terms if t.get("IP_Address")}
-        for cip in get_update_client_ips():
-            if cip not in seen_ips:
-                terms.append({
-                    "Terminal_Code": cip,
-                    "Terminal_Name": tr("settings.updates.client_default_name"),
-                    "IP_Address": cip,
-                    "Current_Version": "—",
-                    "Current_Build": 0,
-                    "Update_Status": "WAITING",
-                    "Progress_Pct": 0,
-                    "Last_Seen_At": tr("settings.updates.not_connected_yet"),
-                    "Last_Error": "",
-                })
-
-        self.tbl_terminals.setRowCount(len(terms))
-        for i, t in enumerate(terms):
-            st_raw = str(t.get("Update_Status") or "UP_TO_DATE").upper()
-            st_entry = _STATUS_STYLE.get(st_raw)
-            if st_entry:
-                st_key, bg_h, fg_h = st_entry
-                st_txt = tr(st_key)
-            else:
-                st_txt, bg_h, fg_h = st_raw, "#F1F5F9", "#334155"
-            ver_txt = f"{t.get('Current_Version') or '—'} (b{t.get('Current_Build') or 0})"
-            last_info = str(t.get("Last_Seen_At") or "")[:19]
-            if t.get("Last_Error"):
-                last_info += f" — ⚠️ {t.get('Last_Error')}"
-
-            vals = (
-                str(t.get("Terminal_Code") or ""),
-                str(t.get("Terminal_Name") or ""),
-                str(t.get("IP_Address") or "—"),
-                ver_txt,
-                st_txt,
-                f"{int(t.get('Progress_Pct') or 0)}%",
-                last_info,
-            )
-            for c, val in enumerate(vals):
-                it = QTableWidgetItem(val)
-                if c == 4:
-                    it.setBackground(QColor(bg_h))
-                    it.setForeground(QColor(fg_h))
-                    f = it.font()
-                    f.setBold(True)
-                    it.setFont(f)
-                    it.setTextAlignment(Qt.AlignCenter)
-                elif c in (0, 2, 3, 5):
-                    it.setTextAlignment(Qt.AlignCenter)
-                self.tbl_terminals.setItem(i, c, it)
-
-        try:
-            rels = list_releases(self.db, brand_key=branding.get_brand_key(), limit=20)
-        except Exception:
+        def _fetch():
+            # Single App_Releases fetch used for both releases table AND next build number!
+            # (list_releases / list_terminals handle schema initialization internally.)
             rels = []
-        self.tbl_releases.setRowCount(len(rels))
-        for i, r in enumerate(rels):
-            sz_mb = float(r.get("file_size_bytes") or 0) / (1024 * 1024)
-            is_act = bool(r.get("is_active"))
-            ver_s = f"{r.get('version')} (b{r.get('build_number')})"
-            meta_s = tr("settings.updates.release_active_badge") if is_act else tr("settings.updates.release_archive_badge")
-            if r.get("is_mandatory"):
-                meta_s += tr("settings.updates.release_mandatory_suffix")
-            if r.get("release_notes"):
-                meta_s += f" — {r.get('release_notes')}"
-            self.tbl_releases.setItem(i, 0, QTableWidgetItem(ver_s))
-            self.tbl_releases.setItem(i, 1, QTableWidgetItem(f"{sz_mb:.1f} MB"))
-            self.tbl_releases.setItem(i, 2, QTableWidgetItem(str(r.get("internal_file_count") or 0)))
-            self.tbl_releases.setItem(i, 3, QTableWidgetItem(f"{str(r.get('published_at') or '')[:16]} • {r.get('published_by') or ''}"))
-            it_m = QTableWidgetItem(meta_s)
-            if is_act:
-                it_m.setForeground(QColor("#065F46"))
-                f = it_m.font()
-                f.setBold(True)
-                it_m.setFont(f)
-            self.tbl_releases.setItem(i, 4, it_m)
+            if db is not None:
+                try:
+                    rels = list(list_releases(db, brand_key=brand_key, limit=20) or [])
+                except Exception:
+                    rels = []
+            schema_done = db is not None
 
-            if is_act:
-                lbl_a = QLabel(tr("settings.updates.release_active_cell"))
-                lbl_a.setAlignment(Qt.AlignCenter)
-                lbl_a.setStyleSheet("color:#065F46; font-weight:800;")
-                self.tbl_releases.setCellWidget(i, 5, lbl_a)
-            else:
-                btn_act = QPushButton(tr("settings.updates.btn_activate_release"))
-                btn_act.setFixedHeight(28)
-                btn_act.setCursor(Qt.PointingHandCursor)
-                rid = int(r.get("release_id") or 0)
-                btn_act.clicked.connect(lambda _=False, _rid=rid, _v=ver_s: self._activate_release_id(_rid, _v))
-                self.tbl_releases.setCellWidget(i, 5, btn_act)
+            highest = app_build
+            try:
+                from database.update_manager import load_latest_manifest_from_disk
+                disk = load_latest_manifest_from_disk(storage_dir)
+                if isinstance(disk, dict):
+                    highest = max(highest, int(disk.get("build_number") or 0))
+            except Exception:
+                pass
+            for r in rels:
+                highest = max(highest, int(r.get("build_number") or 0))
+            next_build = highest + 1
+
+            terms = []
+            if db is not None:
+                try:
+                    terms = list(list_terminals(db) or [])
+                except Exception:
+                    terms = []
+
+            return {
+                "schema_done": schema_done,
+                "next_build": next_build,
+                "terms": terms,
+                "rels": rels,
+                "static_ips": static_ips,
+            }
+
+        def _on_success(payload):
+            if not isinstance(payload, dict):
+                return
+            if payload.get("schema_done"):
+                self._schema_ensured = True
+            if hasattr(self, "txt_build"):
+                self.txt_build.setText(str(payload.get("next_build", app_build + 1)))
+            if db is None:
+                return
+
+            terms = list(payload.get("terms") or [])
+            seen_ips = {str(t.get("IP_Address") or "").strip() for t in terms if t.get("IP_Address")}
+            for cip in payload.get("static_ips") or []:
+                if cip not in seen_ips:
+                    terms.append({
+                        "Terminal_Code": cip,
+                        "Terminal_Name": tr("settings.updates.client_default_name"),
+                        "IP_Address": cip,
+                        "Current_Version": "—",
+                        "Current_Build": 0,
+                        "Update_Status": "WAITING",
+                        "Progress_Pct": 0,
+                        "Last_Seen_At": tr("settings.updates.not_connected_yet"),
+                        "Last_Error": "",
+                    })
+
+            self.tbl_terminals.setRowCount(len(terms))
+            for i, t in enumerate(terms):
+                st_raw = str(t.get("Update_Status") or "UP_TO_DATE").upper()
+                st_entry = _STATUS_STYLE.get(st_raw)
+                if st_entry:
+                    st_key, bg_h, fg_h = st_entry
+                    st_txt = tr(st_key)
+                else:
+                    st_txt, bg_h, fg_h = st_raw, "#F1F5F9", "#334155"
+                ver_txt = f"{t.get('Current_Version') or '—'} (b{t.get('Current_Build') or 0})"
+                last_info = str(t.get("Last_Seen_At") or "")[:19]
+                if t.get("Last_Error"):
+                    last_info += f" — ⚠️ {t.get('Last_Error')}"
+
+                vals = (
+                    str(t.get("Terminal_Code") or ""),
+                    str(t.get("Terminal_Name") or ""),
+                    str(t.get("IP_Address") or "—"),
+                    ver_txt,
+                    st_txt,
+                    f"{int(t.get('Progress_Pct') or 0)}%",
+                    last_info,
+                )
+                for c, val in enumerate(vals):
+                    it = QTableWidgetItem(val)
+                    if c == 4:
+                        it.setBackground(QColor(bg_h))
+                        it.setForeground(QColor(fg_h))
+                        f = it.font()
+                        f.setBold(True)
+                        it.setFont(f)
+                        it.setTextAlignment(Qt.AlignCenter)
+                    elif c in (0, 2, 3, 5):
+                        it.setTextAlignment(Qt.AlignCenter)
+                    self.tbl_terminals.setItem(i, c, it)
+
+            rels = list(payload.get("rels") or [])
+            self.tbl_releases.setRowCount(len(rels))
+            for i, r in enumerate(rels):
+                sz_mb = float(r.get("file_size_bytes") or 0) / (1024 * 1024)
+                is_act = bool(r.get("is_active"))
+                ver_s = f"{r.get('version')} (b{r.get('build_number')})"
+                meta_s = tr("settings.updates.release_active_badge") if is_act else tr("settings.updates.release_archive_badge")
+                if r.get("is_mandatory"):
+                    meta_s += tr("settings.updates.release_mandatory_suffix")
+                if r.get("release_notes"):
+                    meta_s += f" — {r.get('release_notes')}"
+                self.tbl_releases.setItem(i, 0, QTableWidgetItem(ver_s))
+                self.tbl_releases.setItem(i, 1, QTableWidgetItem(f"{sz_mb:.1f} MB"))
+                self.tbl_releases.setItem(i, 2, QTableWidgetItem(str(r.get("internal_file_count") or 0)))
+                self.tbl_releases.setItem(i, 3, QTableWidgetItem(f"{str(r.get('published_at') or '')[:16]} • {r.get('published_by') or ''}"))
+                it_m = QTableWidgetItem(meta_s)
+                if is_act:
+                    it_m.setForeground(QColor("#065F46"))
+                    f = it_m.font()
+                    f.setBold(True)
+                    it_m.setFont(f)
+                self.tbl_releases.setItem(i, 4, it_m)
+
+                if is_act:
+                    lbl_a = QLabel(tr("settings.updates.release_active_cell"))
+                    lbl_a.setAlignment(Qt.AlignCenter)
+                    lbl_a.setStyleSheet("color:#065F46; font-weight:800;")
+                    self.tbl_releases.setCellWidget(i, 5, lbl_a)
+                else:
+                    btn_act = QPushButton(tr("settings.updates.btn_activate_release"))
+                    btn_act.setFixedHeight(28)
+                    btn_act.setCursor(Qt.PointingHandCursor)
+                    rid = int(r.get("release_id") or 0)
+                    btn_act.clicked.connect(lambda _=False, _rid=rid, _v=ver_s: self._activate_release_id(_rid, _v))
+                    self.tbl_releases.setCellWidget(i, 5, btn_act)
+
+        def _on_error(exc):
+            logger.error("Error refreshing updates tab: %s", exc, exc_info=True)
+
+        run_async(
+            self,
+            "updates_refresh",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )

@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from typing import List, Dict, Any, Optional
 from PySide6.QtWidgets import QLabel
 from i18n import tr
+from ui.async_loader import attach_loading_bar, cancel_async, run_async, set_loading
 from ui.formatting import format_money, format_money_ltr
 
 class ChartsAggregationMixin:
@@ -207,21 +208,70 @@ class ChartsAggregationMixin:
 
         return buckets, total_in, total_out, max_val
 
+    def set_global_dates(self, global_start_date=None, global_end_date=None):
+        """Synchronise la plage de dates globale sans déclencher de requête DB."""
+        if global_start_date:
+            parsed_start = self._parse_date(global_start_date)
+            if parsed_start:
+                self._global_start_date = parsed_start
+
+        if global_end_date:
+            parsed_end = self._parse_date(global_end_date)
+            if parsed_end:
+                self._global_end_date = parsed_end
+
+    def apply_fetched_trends(
+        self,
+        consumption_data: List[Dict[str, Any]],
+        reception_data: List[Dict[str, Any]],
+        stats_manager=None,
+        global_start_date=None,
+        global_end_date=None,
+    ):
+        """Applique directement des séries déjà chargées en arrière-plan (zéro requête DB)."""
+        if stats_manager:
+            self.stats_manager = stats_manager
+        self.set_global_dates(global_start_date, global_end_date)
+        cancel_async(self, "charts_trends")
+        self._raw_consumption = list(consumption_data or [])
+        self._raw_reception = list(reception_data or [])
+        self.render_chart()
+
     def _fetch_and_render_data(self):
-        """Charge les données requises depuis stats_manager ou réagrège les données locales"""
+        """Charge les données requises de manière asynchrone depuis stats_manager ou réagrège localement."""
         start_d, end_d = self._get_active_date_range()
         s_str = start_d.strftime("%Y-%m-%d")
         e_str = end_d.strftime("%Y-%m-%d")
 
         preset = self.combo_preset.currentData()
-        if self.stats_manager and preset != "SYNC":
-            try:
-                cons_data = self.stats_manager.get_consumption_trend(s_str, e_str)
-                rec_data = self.stats_manager.get_reception_trend(s_str, e_str)
-                self._raw_consumption = cons_data or []
-                self._raw_reception = rec_data or []
-            except Exception as e:
-                logging.error(f"Erreur chargement données historiques du graphique: {e}")
+        stats = self.stats_manager
+        if stats and preset != "SYNC":
+            bar = attach_loading_bar(self.card_frame)
+
+            def _fetch():
+                cons_data = stats.get_consumption_trend(s_str, e_str) or []
+                rec_data = stats.get_reception_trend(s_str, e_str) or []
+                return cons_data, rec_data
+
+            def _on_success(result):
+                cons_data, rec_data = result
+                self._raw_consumption = cons_data
+                self._raw_reception = rec_data
+                self.render_chart()
+
+            def _on_error(exc):
+                logging.error(f"Erreur chargement données historiques du graphique: {exc}")
+                self.render_chart()
+
+            run_async(
+                self,
+                "charts_trends",
+                _fetch,
+                _on_success,
+                on_error=_on_error,
+                on_loading=lambda active: set_loading(bar, active),
+            )
+            return
 
         self.render_chart()
 
@@ -237,19 +287,11 @@ class ChartsAggregationMixin:
         if stats_manager:
             self.stats_manager = stats_manager
 
-        if global_start_date:
-            parsed_start = self._parse_date(global_start_date)
-            if parsed_start: self._global_start_date = parsed_start
-
-        if global_end_date:
-            parsed_end = self._parse_date(global_end_date)
-            if parsed_end: self._global_end_date = parsed_end
+        self.set_global_dates(global_start_date, global_end_date)
 
         preset = self.combo_preset.currentData()
         if preset == "SYNC" or not self.stats_manager:
-            self._raw_consumption = consumption_data or []
-            self._raw_reception = reception_data or []
-            self.render_chart()
+            self.apply_fetched_trends(consumption_data, reception_data)
         else:
             self._fetch_and_render_data()
 

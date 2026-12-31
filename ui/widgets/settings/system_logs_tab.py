@@ -1,15 +1,25 @@
 # ui/widgets/settings/system_logs_tab.py
 
 import json
+import logging
+import shiboken6
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, 
     QGroupBox, QLineEdit, QComboBox, QDateEdit, QTableWidget, 
     QTableWidgetItem, QHeaderView, QAbstractItemView, QDialog, QTextEdit
 )
-from PySide6.QtCore import Qt, QDate
+from PySide6.QtCore import Qt, QDate, QTimer
 from PySide6.QtGui import QFont, QColor
 import qtawesome as qta
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import (
+    attach_loading_bar,
+    is_sync_test_mode,
+    run_async,
+    set_loading,
+)
+
+logger = logging.getLogger(__name__)
 
 class LogDetailsDialog(QDialog):
     """نافذة منبثقة لعرض تفاصيل الـ JSON بشكل أنيق"""
@@ -45,12 +55,32 @@ class SystemLogsTab(QWidget):
         self.page_size = 50
         self.current_page = 1
         self.total_pages = 1
-        self.current_logs_data = [] 
+        self.current_logs_data = []
+        self._initial_load_scheduled = False
+        self._filters_loaded = False
         
         self.init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self.load_filters()
+        if is_sync_test_mode():
+            self._initial_load_scheduled = True
+            self.load_filters()
+            self.load_data()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._initial_load_scheduled:
+            self._initial_load_scheduled = True
+            if is_sync_test_mode():
+                self._start_initial_load()
+            else:
+                QTimer.singleShot(0, self._start_initial_load)
+
+    def _start_initial_load(self):
+        if not shiboken6.isValid(self):
+            return
+        if not self._filters_loaded:
+            self.load_filters()
         self.load_data()
 
     def init_ui(self):
@@ -82,10 +112,12 @@ class SystemLogsTab(QWidget):
         self.combo_users = QComboBox()
         self.combo_users.setFixedHeight(34)
         self.combo_users.setMinimumWidth(115)
+        self.combo_users.addItem(tr("common.all"), None)
 
         self.combo_modules = QComboBox()
         self.combo_modules.setFixedHeight(34)
         self.combo_modules.setMinimumWidth(130)
+        self.combo_modules.addItem(tr("common.all"), None)
 
         self.combo_action_types = QComboBox()
         self.combo_action_types.setFixedHeight(34)
@@ -177,6 +209,7 @@ class SystemLogsTab(QWidget):
         pagination_layout.addStretch()
 
         main_layout.addLayout(pagination_layout)
+        self._loading_bar = attach_loading_bar(self)
 
     def retranslate_ui(self):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
@@ -219,25 +252,55 @@ class SystemLogsTab(QWidget):
         self.btn_next.setToolTip("" if can_next else tr("settings.logs.btn_next_disabled_tip"))
 
     def load_filters(self):
-        self.combo_users.clear()
-        self.combo_modules.clear()
-        
-        self.combo_users.addItem(tr("common.all"), None)
-        self.combo_modules.addItem(tr("common.all"), None)
-        
-        try:
-            users = self.manager.users.get_all_users()
-            for u in users:
-                self.combo_users.addItem(u['username'], u['id'])
-        except Exception:
-            pass
+        users_mgr = getattr(self.manager, "users", None)
+        log_mgr = getattr(self.manager, "system_log", None)
+        prev_user = self.combo_users.currentData()
+        prev_mod = self.combo_modules.currentData()
 
-        try:
-            modules = self.manager.system_log.get_available_modules()
-            for mod in modules:
-                self.combo_modules.addItem(mod, mod)
-        except Exception:
-            pass
+        def _fetch():
+            users = []
+            modules = []
+            try:
+                if users_mgr and hasattr(users_mgr, "get_all_users"):
+                    users = users_mgr.get_all_users() or []
+            except Exception:
+                users = []
+            try:
+                if log_mgr and hasattr(log_mgr, "get_available_modules"):
+                    modules = log_mgr.get_available_modules() or []
+            except Exception:
+                modules = []
+            return users, modules
+
+        def _on_success(payload):
+            users, modules = payload
+            self._filters_loaded = True
+            self.combo_users.blockSignals(True)
+            self.combo_modules.blockSignals(True)
+            try:
+                self.combo_users.clear()
+                self.combo_modules.clear()
+                self.combo_users.addItem(tr("common.all"), None)
+                self.combo_modules.addItem(tr("common.all"), None)
+                for u in (users or []):
+                    uname = u.get("username") or u.get("Username") or ""
+                    uid = u.get("id") if "id" in u else u.get("User_ID")
+                    self.combo_users.addItem(str(uname), uid)
+                for mod in (modules or []):
+                    self.combo_modules.addItem(str(mod), mod)
+                if prev_user is not None:
+                    idx_u = self.combo_users.findData(prev_user)
+                    if idx_u >= 0:
+                        self.combo_users.setCurrentIndex(idx_u)
+                if prev_mod is not None:
+                    idx_m = self.combo_modules.findData(prev_mod)
+                    if idx_m >= 0:
+                        self.combo_modules.setCurrentIndex(idx_m)
+            finally:
+                self.combo_users.blockSignals(False)
+                self.combo_modules.blockSignals(False)
+
+        run_async(self, "system_logs_filters", _fetch, _on_success)
 
     def get_filter_params(self):
         params = {
@@ -263,44 +326,62 @@ class SystemLogsTab(QWidget):
         return params
 
     def load_data(self):
+        log_mgr = getattr(self.manager, "system_log", None)
+        if log_mgr is None:
+            return
         params = self.get_filter_params()
-        
-        try:
-            self.current_logs_data = self.manager.system_log.get_logs(**params)
-            total_logs = self.manager.system_log.get_total_logs_count(**params)
-            
-            self.total_pages = max(1, (total_logs + self.page_size - 1) // self.page_size)
-            self.lbl_page_info.setText(f"{tr('settings.logs.page_info', current=self.current_page, total=self.total_pages)} ({total_logs})")
-            
+        page_size = int(self.page_size)
+        current_page = int(self.current_page)
+
+        def _fetch():
+            logs = log_mgr.get_logs(**params) or []
+            total_logs = int(log_mgr.get_total_logs_count(**params) or 0)
+            return list(logs), total_logs
+
+        def _on_success(payload):
+            logs, total_logs = payload
+            self.current_logs_data = logs
+            self.total_pages = max(1, (total_logs + page_size - 1) // page_size)
+            self.lbl_page_info.setText(
+                f"{tr('settings.logs.page_info', current=current_page, total=self.total_pages)} ({total_logs})"
+            )
             self._sync_pagination_buttons()
 
             self.table.setRowCount(0)
             for row_idx, log in enumerate(self.current_logs_data):
                 self.table.insertRow(row_idx)
-                
                 action_display = f"{log['module']} — {log['action']}"
-
                 preview_text = "{}"
-                if log.get('details_dict'):
-                    raw_json = json.dumps(log['details_dict'], ensure_ascii=False)
-                    preview_text = (raw_json[:60] + '...') if len(raw_json) > 60 else raw_json
+                if log.get("details_dict"):
+                    raw_json = json.dumps(log["details_dict"], ensure_ascii=False)
+                    preview_text = (raw_json[:60] + "...") if len(raw_json) > 60 else raw_json
 
-                self.table.setItem(row_idx, 0, QTableWidgetItem(str(log['log_date'])))
-                self.table.setItem(row_idx, 1, QTableWidgetItem(str(log['username'])))
-                
+                self.table.setItem(row_idx, 0, QTableWidgetItem(str(log["log_date"])))
+                self.table.setItem(row_idx, 1, QTableWidgetItem(str(log["username"])))
+
                 item_action = QTableWidgetItem(action_display)
                 item_action.setFont(QFont("Arial", 10, QFont.Bold))
                 self.table.setItem(row_idx, 2, item_action)
-                
+
                 item_preview = QTableWidgetItem(preview_text)
-                item_preview.setForeground(QColor("#7f8c8d")) 
+                item_preview.setForeground(QColor("#7f8c8d"))
                 self.table.setItem(row_idx, 3, item_preview)
-                
+
             self.table.resizeColumnToContents(0)
             self.table.resizeColumnToContents(1)
             self.table.resizeColumnToContents(2)
-        except Exception as e:
-            print(f"Error loading logs: {e}")
+
+        def _on_error(exc):
+            logger.error("Error loading system logs: %s", exc, exc_info=True)
+
+        run_async(
+            self,
+            "system_logs_data",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
 
     def on_row_clicked(self, row, column):
         log = self.current_logs_data[row]

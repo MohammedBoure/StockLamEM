@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
 """CashierDeskWidget main widget uniting all Cashier Desk mixins and controls."""
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtWidgets import QPushButton, QWidget
+import shiboken6
 
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import attach_loading_bar, is_sync_test_mode, run_async, set_loading
 from ui.icons import get_duotone_icon
+from ui.widgets.payment_account_selector import fetch_treasury_accounts
 from ._constants import _call_pkg_print_bon_directly, logger
 from ._desk_queue import _DeskQueueMixin
 from ._desk_scan_and_wallet import _DeskScanWalletMixin
@@ -30,9 +33,15 @@ class CashierDeskWidget(
     orderSettled = Signal(str, str)
     queueUpdated = Signal()
 
-    def __init__(self, data_manager=None, parent=None):
+    def __init__(self, data_manager=None, parent=None, defer_until_visible: bool = False):
         super().__init__(parent)
         self.data_manager = data_manager
+        self._defer_until_visible: bool = bool(defer_until_visible)
+        self._initial_load_done: bool = False
+        self._recent_bons_hub = None
+        self._loading_bar = None
+        self._wh_slip_pending_count: Optional[int] = None
+        self._wallet_cache: Dict[int, Tuple[float, Dict[str, Any]]] = {}
         self._orders_queue: List[Dict[str, Any]] = []
         self._selected_order: Optional[Dict[str, Any]] = None
         self._target_bond_type: Optional[str] = None
@@ -51,15 +60,50 @@ class CashierDeskWidget(
             "virtual_credit_balance": 0.0,
         }
         self._init_ui()
+        self._loading_bar = attach_loading_bar(self)
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
+        if is_sync_test_mode():
+            self.ensure_initial_loaded()
+        elif not self._defer_until_visible:
+            QTimer.singleShot(0, self.ensure_initial_loaded)
+
+    def ensure_initial_loaded(self) -> None:
+        """Triggers initial async queue and badge loads once."""
+        if not shiboken6.isValid(self) or self._initial_load_done:
+            return
+        self._initial_load_done = True
         self.refresh_queue()
+        if hasattr(self, "_refresh_wh_slip_badge"):
+            self._refresh_wh_slip_badge(force=True)
+
+    def _refresh_sub_accounts_async(self) -> None:
+        """Warms the TTL-cached treasury accounts off the UI thread and updates sub_account_picker."""
+        picker = getattr(self, "sub_account_picker", None)
+        if picker is None:
+            return
+        dm = self.data_manager
+
+        def _fetch() -> List[Dict[str, Any]]:
+            return fetch_treasury_accounts(dm, active_only=True)
+
+        def _apply(_rows: List[Dict[str, Any]]) -> None:
+            if getattr(self, "sub_account_picker", None) is not None:
+                self.sub_account_picker.data_manager = dm
+                self.sub_account_picker.refresh_accounts()
+
+        run_async(self, "caisse_sub_accounts", _fetch, _apply)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
-            self.sub_account_picker.refresh_accounts()
         self._sync_numpad_default_visibility()
+        if not self._initial_load_done:
+            if is_sync_test_mode():
+                self.ensure_initial_loaded()
+            else:
+                QTimer.singleShot(0, self.ensure_initial_loaded)
+        elif hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
+            self._refresh_sub_accounts_async()
         QTimer.singleShot(0, self.focus_scan_input)
 
     def resizeEvent(self, event) -> None:
@@ -112,22 +156,61 @@ class CashierDeskWidget(
         from ui.navigation_permissions import has_permission
         return has_permission(user, perm_key)
 
+    @property
+    def recent_bons_hub(self):
+        if self._recent_bons_hub is None:
+            from ..caisse_recent_bons_hub import CaisseRecentBonsHub
+            hub = CaisseRecentBonsHub(
+                data_manager=self.data_manager,
+                on_view_articles=self._show_articles_for_bon,
+                embed_status_panel=False,
+                parent=self,
+            )
+            hub.bonsCountChanged.connect(self._update_mode_switcher_counts)
+            self._recent_bons_hub = hub
+            if hasattr(self, "main_stack"):
+                if getattr(self, "_recent_bons_placeholder", None) is not None:
+                    idx1 = self.main_stack.indexOf(self._recent_bons_placeholder)
+                    self.main_stack.removeWidget(self._recent_bons_placeholder)
+                    self._recent_bons_placeholder.deleteLater()
+                    self._recent_bons_placeholder = None
+                    self.main_stack.insertWidget(idx1 if idx1 >= 0 else 1, hub)
+                if getattr(self, "_caisse_status_placeholder", None) is not None:
+                    idx2 = self.main_stack.indexOf(self._caisse_status_placeholder)
+                    self.main_stack.removeWidget(self._caisse_status_placeholder)
+                    self._caisse_status_placeholder.deleteLater()
+                    self._caisse_status_placeholder = None
+                    self.main_stack.insertWidget(idx2 if idx2 >= 0 else 2, hub.caisse_status_panel)
+        return self._recent_bons_hub
+
+    @recent_bons_hub.setter
+    def recent_bons_hub(self, value) -> None:
+        self._recent_bons_hub = value
+
     def _on_caisse_mode_changed(self, mode_idx: int) -> None:
         if hasattr(self, "caisse_queue_actions_bar"):
             self.caisse_queue_actions_bar.setVisible(mode_idx == 0)
+        if mode_idx in (1, 2):
+            hub = self.recent_bons_hub
+            if hasattr(self, "main_stack"):
+                self.main_stack.setCurrentWidget(hub if mode_idx == 1 else hub.caisse_status_panel)
+            if mode_idx == 1:
+                hub.refresh_bons(fallback_orders=self._orders_queue)
+            else:
+                hub.refresh_caisse_status()
+            return
         if hasattr(self, "main_stack"):
             self.main_stack.setCurrentIndex(mode_idx)
-        if mode_idx == 1 and hasattr(self, "recent_bons_hub"):
-            self.recent_bons_hub.refresh_bons(fallback_orders=self._orders_queue)
-        elif mode_idx == 2 and hasattr(self, "recent_bons_hub"):
-            self.recent_bons_hub.refresh_caisse_status()
+        if mode_idx == 0 and not self._initial_load_done:
+            self.ensure_initial_loaded()
 
     def _update_mode_switcher_counts(self, recent_count: Optional[int] = None) -> None:
         if hasattr(self, "btn_mode_queue"):
             q_cnt = len(self._orders_queue or [])
             self.btn_mode_queue.setText(tr("desks.caisse.desk.mode_queue", count=q_cnt).replace("&", "&&"))
         if hasattr(self, "btn_mode_recent"):
-            r_cnt = recent_count if recent_count is not None else len(getattr(self.recent_bons_hub, "_all_bons", []))
+            hub = getattr(self, "_recent_bons_hub", None)
+            r_cnt = recent_count if recent_count is not None else (len(getattr(hub, "_all_bons", [])) if hub is not None else 0)
             self.btn_mode_recent.setText(tr("desks.caisse.desk.mode_recent", count=r_cnt).replace("&", "&&"))
         if hasattr(self, "btn_mode_caisse_status"):
             self.btn_mode_caisse_status.setText(tr("desks.caisse.desk.mode_caisse_status").replace("&", "&&"))
@@ -243,8 +326,8 @@ class CashierDeskWidget(
             self.btn_warehouse_tasks_caisse.setText(tr("desks.caisse.desk.btn_warehouse_tasks"))
         if hasattr(self, "btn_wh_slip_caisse"):
             self.btn_wh_slip_caisse.setToolTip(tr("desks.caisse.desk.btn_wh_slip_tip"))
-            if hasattr(self, "_refresh_wh_slip_badge"):
-                self._refresh_wh_slip_badge(force=True)
+            if hasattr(self, "_apply_wh_slip_badge_ui"):
+                self._apply_wh_slip_badge_ui(getattr(self, "_wh_slip_pending_count", None))
         if hasattr(self, "btn_admin_drivers_map_caisse"):
             self.btn_admin_drivers_map_caisse.setText(tr("desks.caisse.desk.btn_drivers_map"))
         if hasattr(self, "btn_split_payment"):

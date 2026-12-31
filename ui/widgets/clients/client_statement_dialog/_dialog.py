@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """ClientStatementDialog main class composing UI, ledger, and PDF mixins."""
 
-from PySide6.QtCore import Qt
+import shiboken6
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog
 
 from i18n import get_translator
+from ui.async_loader import is_sync_test_mode
 from ._statement_ledger import _ClientStatementLedgerMixin
 from ._statement_pdf import _ClientStatementPdfMixin
 from ._statement_ui import _ClientStatementUIMixin
@@ -46,8 +48,16 @@ class ClientStatementDialog(
         self.retranslate_ui()
         self._initialized = True
         get_translator().connect_retranslate(self, self.retranslate_ui)
+        self._set_preset_dates("this_month")
         if self.client_id is not None:
-            self.apply_preset("this_month")
+            if is_sync_test_mode():
+                self.load_ledger()
+            else:
+                QTimer.singleShot(0, self._deferred_initial_load)
+
+    def _deferred_initial_load(self) -> None:
+        if shiboken6.isValid(self) and self.client_id is not None:
+            self.load_ledger()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -55,9 +65,10 @@ class ClientStatementDialog(
             self.showMaximized()
 
     def set_client(self, client_id) -> None:
-        """Switch the displayed ledger to `client_id` without opening a modal dialog."""
+        """Switch the displayed ledger to `client_id` asynchronously without blocking."""
         if client_id is None:
             self.client_id = None
+            self.load_ledger()
             return
         self.client_id = int(client_id)
         self.load_ledger()

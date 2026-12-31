@@ -8,7 +8,11 @@ reveals a compact account/terminal picker ONLY when more than one active CCP
 account or TPE terminal exists.
 """
 
-from typing import Any, Callable, Dict, List, Optional
+import functools
+import threading
+import time
+import weakref
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import QSize
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QWidget
@@ -22,30 +26,151 @@ from i18n import is_rtl, tr
 from ui.formatting import format_money_ltr
 from ui.icons import get_duotone_icon
 
+_ACCOUNTS_CACHE_TTL_S: float = 15.0
+_ACCOUNTS_CACHE_LOCK = threading.Lock()
+# Keyed by (id(scope_obj), bool(active_only)) -> (expires_at, weakref_to_scope, rows)
+_ACCOUNTS_CACHE: Dict[Tuple[int, bool], Tuple[float, Any, List[Dict[str, Any]]]] = {}
 
-def fetch_treasury_accounts(data_manager: Any, active_only: bool = True) -> List[Dict[str, Any]]:
-    """Safely loads configured Treasury accounts with fallback to defaults."""
-    mgr = (
-        data_manager
-        if (data_manager is not None and hasattr(data_manager, "list_accounts"))
-        else (getattr(data_manager, "treasury", None) if data_manager is not None else None)
-    )
-    if mgr is not None and hasattr(mgr, "list_accounts"):
-        try:
-            rows = mgr.list_accounts(active_only=active_only)
-            if isinstance(rows, list) and rows:
-                return rows
-        except Exception:
-            pass
-    db = getattr(data_manager, "db", None) if data_manager is not None else None
+
+def invalidate_treasury_accounts_cache() -> None:
+    """Clear the cached Treasury accounts list (call after account CRUD mutations)."""
+    with _ACCOUNTS_CACHE_LOCK:
+        _ACCOUNTS_CACHE.clear()
+
+
+def _install_treasury_crud_invalidation_hooks() -> None:
+    """Auto-invalidate the short TTL cache whenever TreasuryManager mutates accounts."""
+    if getattr(TreasuryManager, "_accounts_cache_hooked", False):
+        return
+    for method_name in ("create_account", "update_account", "delete_or_deactivate_account"):
+        orig = getattr(TreasuryManager, method_name, None)
+        if orig is None or getattr(orig, "_invalidates_accounts_cache", False):
+            continue
+
+        @functools.wraps(orig)
+        def _wrapped(self, *args, __orig=orig, **kwargs):
+            result = __orig(self, *args, **kwargs)
+            invalidate_treasury_accounts_cache()
+            return result
+
+        _wrapped._invalidates_accounts_cache = True  # type: ignore[attr-defined]
+        setattr(TreasuryManager, method_name, _wrapped)
+    TreasuryManager._accounts_cache_hooked = True  # type: ignore[attr-defined]
+
+
+_install_treasury_crud_invalidation_hooks()
+
+
+def _resolve_cache_scope(data_manager: Any) -> Tuple[List[Any], Any, Any]:
+    """Return (mgr_candidates, db, scope_obj) for safe cache keying without cross-mock leakage."""
+    if data_manager is None:
+        return [], None, None
+
+    db = getattr(data_manager, "db", None)
+
+    if isinstance(data_manager, TreasuryManager):
+        scope_obj = db if db is not None else data_manager
+        return [data_manager], db, scope_obj
+
+    treasury = getattr(data_manager, "treasury", None)
+    if isinstance(treasury, TreasuryManager):
+        mgr_db = getattr(treasury, "db", None) or db
+        scope_obj = mgr_db if mgr_db is not None else treasury
+        return [treasury], mgr_db, scope_obj
+
+    candidates: List[Any] = []
+    if treasury is not None and hasattr(treasury, "list_accounts"):
+        candidates.append(treasury)
+    if hasattr(data_manager, "list_accounts") and data_manager not in candidates:
+        candidates.append(data_manager)
+
+    if candidates:
+        return candidates, db, data_manager
     if db is not None:
+        return [], db, db
+    return [], None, None
+
+
+def _filter_active_accounts(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [
+        dict(a)
+        for a in rows
+        if int(a.get("Is_Active") if a.get("Is_Active") is not None else 1)
+    ]
+
+
+def fetch_treasury_accounts(
+    data_manager: Any,
+    active_only: bool = True,
+    force_refresh: bool = False,
+) -> List[Dict[str, Any]]:
+    """Safely loads configured Treasury accounts with a short thread-safe TTL cache."""
+    candidates, db, scope_obj = _resolve_cache_scope(data_manager)
+    if scope_obj is None:
+        return [dict(a, Account_ID=a["Sort_Order"]) for a in DEFAULT_TREASURY_ACCOUNTS]
+
+    active_flag = bool(active_only)
+    scope_id = id(scope_obj)
+    scope_ref = None
+    try:
+        scope_ref = weakref.ref(scope_obj)
+    except TypeError:
+        scope_ref = None
+
+    now = time.monotonic()
+    if not force_refresh and scope_ref is not None:
+        with _ACCOUNTS_CACHE_LOCK:
+            entry = _ACCOUNTS_CACHE.get((scope_id, active_flag))
+            if entry is not None:
+                expires_at, ref, cached_rows = entry
+                if now < expires_at and ref() is scope_obj:
+                    return [dict(a) for a in cached_rows]
+            # Derive active_only=True from a fresh active_only=False entry without an extra DB hit.
+            if active_flag:
+                all_entry = _ACCOUNTS_CACHE.get((scope_id, False))
+                if all_entry is not None:
+                    expires_at, ref, cached_all = all_entry
+                    if now < expires_at and ref() is scope_obj:
+                        return _filter_active_accounts(cached_all)
+
+    fetched: Optional[List[Dict[str, Any]]] = None
+    for mgr in candidates:
         try:
-            rows = TreasuryManager(db).list_accounts(active_only=active_only)
+            rows = mgr.list_accounts(active_only=active_flag)
             if isinstance(rows, list) and rows:
-                return rows
+                fetched = [dict(a) for a in rows]
+                break
         except Exception:
             pass
-    return [dict(a, Account_ID=a["Sort_Order"]) for a in DEFAULT_TREASURY_ACCOUNTS]
+    if fetched is None and db is not None:
+        try:
+            rows = TreasuryManager(db).list_accounts(active_only=active_flag)
+            if isinstance(rows, list) and rows:
+                fetched = [dict(a) for a in rows]
+        except Exception:
+            pass
+
+    if fetched is None:
+        return [dict(a, Account_ID=a["Sort_Order"]) for a in DEFAULT_TREASURY_ACCOUNTS]
+
+    if scope_ref is not None:
+        expires_at = time.monotonic() + _ACCOUNTS_CACHE_TTL_S
+        with _ACCOUNTS_CACHE_LOCK:
+            # Prune stale/GC'd entries so test suites never grow the cache dict.
+            stale_keys = [
+                k
+                for k, (exp, ref, _rows) in _ACCOUNTS_CACHE.items()
+                if exp <= now or ref() is None
+            ]
+            for k in stale_keys:
+                _ACCOUNTS_CACHE.pop(k, None)
+            _ACCOUNTS_CACHE[(scope_id, active_flag)] = (
+                expires_at,
+                scope_ref,
+                [dict(a) for a in fetched],
+            )
+
+    return fetched
 
 
 def format_account_label(
@@ -166,9 +291,13 @@ class SubAccountPickerRow(QWidget):
         self._balances = dict(balances_by_account or {})
         self.sync_for_type(self._current_type, preferred_code=self.combo.currentData())
 
-    def refresh_accounts(self) -> None:
+    def refresh_accounts(self, force_refresh: bool = False) -> None:
         curr_code = self.combo.currentData()
-        self._accounts = fetch_treasury_accounts(self.data_manager, active_only=True)
+        self._accounts = fetch_treasury_accounts(
+            self.data_manager,
+            active_only=True,
+            force_refresh=force_refresh,
+        )
         self.sync_for_type(self._current_type, preferred_code=curr_code)
 
     def retranslate_ui(self) -> None:

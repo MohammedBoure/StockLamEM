@@ -363,6 +363,7 @@ class _TreasuryUIBuilderMixin:
             self.tabs.addTab(self.page_journal, "1. Journal & Opérations")
         if show_summary:
             self.tabs.addTab(self.page_summary, "2. Synthèse par Mode de Paiement")
+        self.tabs.currentChanged.connect(self._on_treasury_subtab_changed)
 
         self._root_layout.addWidget(self.tabs, 1)
 
@@ -480,8 +481,7 @@ class _TreasuryUIBuilderMixin:
         self.txt_search.setMinimumHeight(36)
         self.txt_search.setClearButtonEnabled(True)
         self.txt_search.setPlaceholderText("Rechercher par réf., motif, tiers, client, opérateur...")
-        if qta:
-            self.txt_search.addAction(qta.icon("fa5s.search", color="#94A3B8"), QLineEdit.LeadingPosition)
+        self.txt_search.addAction(get_duotone_icon("search", 14), QLineEdit.LeadingPosition)
         self.txt_search.textChanged.connect(self._on_filter_changed)
         row1.addWidget(self.txt_search, 1)
 

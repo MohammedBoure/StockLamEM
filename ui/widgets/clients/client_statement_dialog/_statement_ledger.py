@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Date presets, ledger loading, formatting, and transaction drill-down mixin."""
 
+import logging
 from datetime import date, timedelta
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -13,9 +14,12 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QDate, QSize
 from PySide6.QtGui import QFont, QColor
 from i18n import is_rtl, tr
+from ui.async_loader import cancel_async, run_async, set_loading
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from ._transaction_details_dialog import TransactionDetailsDialog
+
+logger = logging.getLogger(__name__)
 
 
 class _ClientStatementLedgerMixin:
@@ -33,11 +37,7 @@ class _ClientStatementLedgerMixin:
         if 0 <= index < len(presets):
             self.apply_preset(presets[index])
 
-    def apply_preset(self, preset_key):
-        if preset_key == "custom":
-            self.load_ledger()
-            return
-
+    def _set_preset_dates(self, preset_key):
         today = date.today()
         if preset_key == "this_month":
             start = date(today.year, today.month, 1)
@@ -84,6 +84,12 @@ class _ClientStatementLedgerMixin:
         self.date_end.setDate(QDate(end.year, end.month, end.day))
         self.date_start.blockSignals(False)
         self.date_end.blockSignals(False)
+
+    def apply_preset(self, preset_key):
+        if preset_key == "custom":
+            self.load_ledger()
+            return
+        self._set_preset_dates(preset_key)
         self.load_ledger()
 
     def _fmt_money_display(self, amount: float, currency: str) -> str:
@@ -176,19 +182,39 @@ class _ClientStatementLedgerMixin:
 
     def load_ledger(self):
         if self.client_id is None or not self.client_manager:
+            cancel_async(self, "ledger")
+            set_loading(getattr(self, "_loading_bar", None), False)
             self.ledger_data = {}
             self.lbl_client_title.setText(tr("clients.tab.msg_select_statement"))
             self.lbl_client_meta.setText("")
             if hasattr(self, "table"):
                 self.table.setRowCount(0)
             return
+        cid = int(self.client_id)
         start_str = self.date_start.date().toString("yyyy-MM-dd")
         end_str = self.date_end.date().toString("yyyy-MM-dd")
+        client_mgr = self.client_manager
 
-        self.ledger_data = self.client_manager.get_client_ledger(
-            self.client_id, start_date=start_str, end_date=end_str
+        def _fetch():
+            return client_mgr.get_client_ledger(cid, start_date=start_str, end_date=end_str) or {}
+
+        def _on_success(data):
+            self.ledger_data = data if isinstance(data, dict) else {}
+            self._render_ledger()
+
+        def _on_error(exc):
+            logger.error("Failed to load client ledger for client_id=%s: %s", cid, exc, exc_info=True)
+
+        run_async(
+            self,
+            "ledger",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
         )
 
+    def _render_ledger(self):
         client = self.ledger_data.get('client', {})
         name = client.get('Client_Name') or tr("clients.statement.unknown_client")
         contact = client.get('Phone') or client.get('Contact_Person') or ""

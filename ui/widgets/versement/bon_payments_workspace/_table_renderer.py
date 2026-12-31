@@ -16,6 +16,14 @@ class _WorkspaceTableRendererMixin:
     """Populates bons table rows, badges, tooltips, and per-row action buttons."""
 
     def _populate_table(self) -> None:
+        self.bons_table.setUpdatesEnabled(False)
+        try:
+            self._populate_table_body()
+        finally:
+            self.bons_table.setUpdatesEnabled(True)
+        self._adjust_table_columns()
+
+    def _populate_table_body(self) -> None:
         self.bons_table.setRowCount(0)
         has_rows = len(self._filtered_bons) > 0
         if hasattr(self, "bons_empty_state"):
@@ -338,4 +346,3 @@ class _WorkspaceTableRendererMixin:
 
         if self.read_only:
             self.bons_table.setColumnHidden(10, True)
-        self._adjust_table_columns()

@@ -3,6 +3,7 @@
 import copy
 import io
 import logging
+import shiboken6
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox, QFormLayout, 
     QComboBox, QPushButton, QLineEdit, QLabel, QCheckBox,
@@ -13,6 +14,12 @@ from PySide6.QtGui import QPixmap, QImage
 import barcode
 from barcode.writer import ImageWriter
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import (
+    attach_loading_bar,
+    is_sync_test_mode,
+    run_async,
+    set_loading,
+)
 from database.label_text_utils import draw_label_text, load_label_font
 
 try:
@@ -26,7 +33,9 @@ class BarcodeVisualEditor(QWidget):
         self.data_manager = data_manager
         
         self.zoom_factor = 2.0
-        self.preview_timer = QTimer()
+        self._templates_loaded = False
+        self._initial_load_scheduled = False
+        self.preview_timer = QTimer(self)
         self.preview_timer.setSingleShot(True)
         self.preview_timer.setInterval(150)
         self.preview_timer.timeout.connect(self.generate_preview)
@@ -35,7 +44,24 @@ class BarcodeVisualEditor(QWidget):
         self.init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self.trigger_preview()
+        if is_sync_test_mode():
+            self._initial_load_scheduled = True
+            self.load_templates()
+            self.trigger_preview()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._initial_load_scheduled:
+            self._initial_load_scheduled = True
+            if is_sync_test_mode():
+                self._start_initial_load()
+            else:
+                QTimer.singleShot(0, self._start_initial_load)
+
+    def _start_initial_load(self):
+        if not shiboken6.isValid(self):
+            return
+        self.load_templates()
 
     @staticmethod
     def _default_label_config():
@@ -316,7 +342,7 @@ class BarcodeVisualEditor(QWidget):
         self.splitter.addWidget(left_panel)
         self.splitter.addWidget(right_panel)
         self.splitter.setSizes([400, 600])
-        self.load_templates()
+        self._loading_bar = attach_loading_bar(self)
 
     def retranslate_ui(self):
         direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
@@ -355,7 +381,8 @@ class BarcodeVisualEditor(QWidget):
         self.btn_zout.setText(tr("settings.barcode_editor.zoom_out"))
         self.btn_zres.setText(tr("settings.barcode_editor.zoom_reset"))
         self.btn_zin.setText(tr("settings.barcode_editor.zoom_in"))
-        self.trigger_preview()
+        if self.isVisible():
+            self.trigger_preview()
 
     def update_config_from_ui(self):
         # Prevent update loop
@@ -396,116 +423,132 @@ class BarcodeVisualEditor(QWidget):
         self.trigger_preview()
 
     def generate_preview(self):
-        px_per_mm = 8.0 # 203 dpi
-        w_px = int(self.label_config["label_width_mm"] * px_per_mm)
-        h_px = int(self.label_config["label_height_mm"] * px_per_mm)
-        
+        cfg = copy.deepcopy(self.label_config)
+        px_per_mm = 8.0  # 203 dpi
+        w_px = int(cfg["label_width_mm"] * px_per_mm)
+        h_px = int(cfg["label_height_mm"] * px_per_mm)
         if w_px <= 0 or h_px <= 0:
             return
-            
-        img = Image.new('L', (w_px, h_px), 255)
-        draw = ImageDraw.Draw(img)
-        
-        els = self.label_config["elements"]
-        
-        def draw_text(text, x_mm, y_mm, size_pt, angle, font_name=None):
-            x_px = int(float(x_mm) * px_per_mm)
-            y_px = int(float(y_mm) * px_per_mm)
-            draw_label_text(img, draw, text, x_px, y_px, size_pt, angle=angle, font_name=font_name, fill=0)
 
-        # Company
-        if els["company"]["show"]:
-            draw_text(els["company"].get("text", "StockLam"), els["company"]["x"], els["company"]["y"], els["company"]["size"], els["company"]["angle"])
-            
-        # Product
-        if els["product"]["show"]:
-            sample_prod = tr("settings.barcode.sample_product")
-            draw_text(sample_prod, els["product"]["x"], els["product"]["y"], els["product"]["size"], els["product"]["angle"])
-            
-        # Réf
-        if els["ref"]["show"]:
-            draw_text(f"{els['ref'].get('prefix', 'Réf: ')}REF-2026", els["ref"]["x"], els["ref"]["y"], els["ref"]["size"], els["ref"]["angle"])
-            
-        # Barcode
-        if els["barcode"]["show"]:
-            b_el = els["barcode"]
-            try:
-                bc_class = barcode.get_barcode_class('code128')
-                writer = ImageWriter()
-                opts = {"module_width": 0.5, "module_height": 10.0, "quiet_zone": 1.0, "write_text": False}
-                
-                fp = io.BytesIO()
-                bc_obj = bc_class("123456789012", writer=writer)
-                bc_obj.write(fp, options=opts)
-                fp.seek(0)
-                bc_img = Image.open(fp).convert("L")
-                
-                target_w = int(b_el["width"] * px_per_mm)
-                target_h = int(b_el["height"] * px_per_mm)
-                bc_img = bc_img.resize((target_w, target_h), Image.Resampling.LANCZOS)
-                
-                img.paste(bc_img, (int(b_el["x"] * px_per_mm), int(b_el["y"] * px_per_mm)))
-                
-                # Barcode Text
-                f_bc = load_label_font(b_el["text_size"])
-                
-                bbox = draw.textbbox((0, 0), "123456789012", font=f_bc)
-                txt_w = bbox[2] - bbox[0]
-                text_y = int(b_el["y"] * px_per_mm) + target_h + 2
-                text_x = int(b_el["x"] * px_per_mm) + max(0, (target_w - txt_w) // 2)
-                draw.text((text_x, text_y), "123456789012", font=f_bc, fill=0)
-            except Exception as e:
-                logging.error(f"Error drawing barcode preview: {e}")
+        sample_prod = tr("settings.barcode.sample_product")
+        zoom = float(self.zoom_factor)
 
-        # Border for preview
-        draw.rectangle([0, 0, w_px-1, h_px-1], outline=0)
+        def _render_rgba():
+            img = Image.new("L", (w_px, h_px), 255)
+            draw = ImageDraw.Draw(img)
+            els = cfg["elements"]
 
-        # Convert to QPixmap
-        img_bytes = img.convert("RGBA").tobytes("raw", "RGBA")
-        qimg = QImage(img_bytes, img.size[0], img.size[1], QImage.Format_RGBA8888)
-        
-        # Scale for UI display
-        final_w = int(qimg.width() * self.zoom_factor)
-        final_h = int(qimg.height() * self.zoom_factor)
-        qimg_scaled = qimg.scaled(final_w, final_h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        
-        self.lbl_preview.setPixmap(QPixmap.fromImage(qimg_scaled))
-        self.lbl_preview.setFixedSize(final_w, final_h)
+            def draw_text(text, x_mm, y_mm, size_pt, angle, font_name=None):
+                x_px = int(float(x_mm) * px_per_mm)
+                y_px = int(float(y_mm) * px_per_mm)
+                draw_label_text(img, draw, text, x_px, y_px, size_pt, angle=angle, font_name=font_name, fill=0)
 
+            if els["company"]["show"]:
+                draw_text(els["company"].get("text", "StockLam"), els["company"]["x"], els["company"]["y"], els["company"]["size"], els["company"]["angle"])
+
+            if els["product"]["show"]:
+                draw_text(sample_prod, els["product"]["x"], els["product"]["y"], els["product"]["size"], els["product"]["angle"])
+
+            if els["ref"]["show"]:
+                draw_text(f"{els['ref'].get('prefix', 'Réf: ')}REF-2026", els["ref"]["x"], els["ref"]["y"], els["ref"]["size"], els["ref"]["angle"])
+
+            if els["barcode"]["show"]:
+                b_el = els["barcode"]
+                try:
+                    bc_class = barcode.get_barcode_class("code128")
+                    writer = ImageWriter()
+                    opts = {"module_width": 0.5, "module_height": 10.0, "quiet_zone": 1.0, "write_text": False}
+
+                    fp = io.BytesIO()
+                    bc_obj = bc_class("123456789012", writer=writer)
+                    bc_obj.write(fp, options=opts)
+                    fp.seek(0)
+                    bc_img = Image.open(fp).convert("L")
+
+                    target_w = int(b_el["width"] * px_per_mm)
+                    target_h = int(b_el["height"] * px_per_mm)
+                    bc_img = bc_img.resize((target_w, target_h), Image.Resampling.LANCZOS)
+
+                    img.paste(bc_img, (int(b_el["x"] * px_per_mm), int(b_el["y"] * px_per_mm)))
+
+                    f_bc = load_label_font(b_el["text_size"])
+                    bbox = draw.textbbox((0, 0), "123456789012", font=f_bc)
+                    txt_w = bbox[2] - bbox[0]
+                    text_y = int(b_el["y"] * px_per_mm) + target_h + 2
+                    text_x = int(b_el["x"] * px_per_mm) + max(0, (target_w - txt_w) // 2)
+                    draw.text((text_x, text_y), "123456789012", font=f_bc, fill=0)
+                except Exception as e:
+                    logging.error(f"Error drawing barcode preview: {e}")
+
+            draw.rectangle([0, 0, w_px - 1, h_px - 1], outline=0)
+            rgba_bytes = img.convert("RGBA").tobytes("raw", "RGBA")
+            return rgba_bytes, img.size[0], img.size[1]
+
+        def _apply_pixmap(payload):
+            rgba_bytes, img_w, img_h = payload
+            qimg = QImage(rgba_bytes, img_w, img_h, QImage.Format_RGBA8888).copy()
+            final_w = int(qimg.width() * zoom)
+            final_h = int(qimg.height() * zoom)
+            qimg_scaled = qimg.scaled(final_w, final_h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            self.lbl_preview.setPixmap(QPixmap.fromImage(qimg_scaled))
+            self.lbl_preview.setFixedSize(final_w, final_h)
+
+        run_async(self, "barcode_preview", _render_rgba, _apply_pixmap)
 
     def load_templates(self):
-        self.cmb_template.blockSignals(True)
-        self.cmb_template.clear()
-
-        db = getattr(self.data_manager, 'db', None) if self.data_manager else None
-        templates = []
-        if db is not None:
-            from database.template_manager import TemplateManager
-            if not hasattr(self, 'tpl_mgr'):
-                self.tpl_mgr = TemplateManager(db)
-            templates = self.tpl_mgr.get_templates('label')
-            if not templates:
-                self.tpl_mgr.save_template('label', 'Standard', self.label_config)
-                templates = self.tpl_mgr.get_templates('label')
-
-        for t in templates:
-            self.cmb_template.addItem(t['name'], t['settings'])
-
-        printer = getattr(self.data_manager, 'printer', None) if self.data_manager else None
+        db = getattr(self.data_manager, "db", None) if self.data_manager else None
+        existing_mgr = getattr(self, "tpl_mgr", None)
+        default_cfg = copy.deepcopy(self.label_config)
+        printer = getattr(self.data_manager, "printer", None) if self.data_manager else None
         active_name = printer.config.get("active_label_template", "Standard") if printer is not None else "Standard"
-        idx = self.cmb_template.findText(active_name)
-        if idx >= 0:
-            self.cmb_template.setCurrentIndex(idx)
-            self.label_config = self._normalize_label_config(self.cmb_template.itemData(idx))
-        elif self.cmb_template.count() > 0:
-            self.cmb_template.setCurrentIndex(0)
-            self.label_config = self._normalize_label_config(self.cmb_template.itemData(0))
-            if printer is not None:
-                printer.config["active_label_template"] = self.cmb_template.currentText()
 
-        self.cmb_template.blockSignals(False)
-        self._sync_printer_config(persist=False)
-        self.update_ui_from_config()
+        def _fetch():
+            tpl_mgr = existing_mgr
+            templates = []
+            if db is not None:
+                from database.template_manager import TemplateManager
+                if tpl_mgr is None:
+                    tpl_mgr = TemplateManager(db)
+                templates = tpl_mgr.get_templates("label") or []
+                if not templates:
+                    tpl_mgr.save_template("label", "Standard", default_cfg)
+                    templates = tpl_mgr.get_templates("label") or []
+            return tpl_mgr, templates
+
+        def _on_success(payload):
+            tpl_mgr, templates = payload
+            if tpl_mgr is not None:
+                self.tpl_mgr = tpl_mgr
+            self._templates_loaded = True
+
+            self.cmb_template.blockSignals(True)
+            self.cmb_template.clear()
+            for t in (templates or []):
+                self.cmb_template.addItem(t["name"], t["settings"])
+
+            idx = self.cmb_template.findText(active_name)
+            if idx >= 0:
+                self.cmb_template.setCurrentIndex(idx)
+                self.label_config = self._normalize_label_config(self.cmb_template.itemData(idx))
+            elif self.cmb_template.count() > 0:
+                self.cmb_template.setCurrentIndex(0)
+                self.label_config = self._normalize_label_config(self.cmb_template.itemData(0))
+                if printer is not None:
+                    printer.config["active_label_template"] = self.cmb_template.currentText()
+            self.cmb_template.blockSignals(False)
+
+            self._sync_printer_config(persist=False)
+            self.update_ui_from_config()
+            if self.isVisible() or is_sync_test_mode():
+                self.trigger_preview()
+
+        run_async(
+            self,
+            "barcode_templates",
+            _fetch,
+            _on_success,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
 
     def on_template_changed(self, text):
         idx = self.cmb_template.findText(text)

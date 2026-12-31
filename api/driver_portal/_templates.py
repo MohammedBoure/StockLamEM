@@ -225,6 +225,10 @@ function renderMy(list){
           📌 ${r.stops_count} محطة • ${r.load_type} • ${r.period_label}
           ${r.cod_total_da>0 ? `<br/>💰 تحصيل PL: <bdi dir="ltr" style="direction:ltr;unicode-bidi:isolate;font-weight:800;">${fmt(r.cod_total_da)}</bdi>`:''}
         </div>
+        <div style="margin:8px 0;padding:8px 10px;border-radius:10px;background:#FFFFFF;border:1.5px dashed #0F766E;text-align:center;">
+          <div style="font-size:11px;font-weight:800;color:#0F766E;margin-bottom:4px;">📷 اعرض هذا الكود لمول الماغازان لطباعة ورقة الجولة</div>
+          <img src="/api/driver/barcode/${encodeURIComponent(r.route_code)}.svg" alt="${r.route_code}" style="max-width:100%;height:72px;object-fit:contain;display:block;margin:0 auto;"/>
+        </div>
         ${stopsHtml}
         <div id="gpsBox_${r.route_id}" style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#F8FAFC;border:1px solid #CBD5E1;font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <span id="gpsLbl_${r.route_id}">📍 مشاركة الموقع أثناء الجولة (اختياري)</span>

@@ -3,10 +3,12 @@
 
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QScrollArea, QSplitter, QVBoxLayout, QWidget
+import shiboken6
 
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import attach_loading_bar, is_sync_test_mode, run_async, set_loading
 from ui.hardware.raw_input_filter import MultiScannerHIDManager
 from ._catalog_filters import _OrderCatalogFiltersMixin
 from ._catalog_panel import _OrderCatalogPanelMixin
@@ -43,10 +45,14 @@ class OrderDeskWidget(
         data_manager=None,
         hid_manager: Optional[MultiScannerHIDManager] = None,
         parent=None,
+        defer_until_visible: bool = False,
     ):
         super().__init__(parent)
         self.data_manager = data_manager
         self.hid_manager = hid_manager or MultiScannerHIDManager()
+        self._defer_until_visible: bool = bool(defer_until_visible)
+        self._initial_load_done: bool = False
+        self._loading_bar = None
 
         self._session_counter = 1
         default_s1 = tr("desks.order.session_default", n=1)
@@ -77,10 +83,43 @@ class OrderDeskWidget(
         self.scanDispatched.connect(self._process_scanned_barcode)
         self.hid_manager.register_global_callback(self._on_any_scanner_input)
 
-        self._load_clients_cache()
         self._init_ui()
+        self._loading_bar = attach_loading_bar(self)
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
+        if is_sync_test_mode():
+            self._load_initial_data()
+        elif not self._defer_until_visible:
+            QTimer.singleShot(0, self.ensure_initial_loaded)
+
+    def ensure_initial_loaded(self) -> None:
+        """Trigger initial async load once (clients, filter combos, and catalog)."""
+        if not shiboken6.isValid(self) or self._initial_load_done:
+            return
+        self._load_initial_data()
+
+    def _load_initial_data(self) -> None:
+        """Load clients, manufacturers, families, and catalog asynchronously."""
+        self._initial_load_done = True
+
+        def _fetch_meta() -> Dict[str, Any]:
+            return {
+                "clients": self._fetch_clients_raw(),
+                "manufacturers": self._fetch_manufacturers_raw(),
+                "families": self._fetch_families_raw(),
+            }
+
+        def _apply_meta(payload: Dict[str, Any]) -> None:
+            self._apply_clients_cache(payload.get("clients"))
+            self._apply_manufacturers_to_combo(payload.get("manufacturers") or [])
+            self._apply_families_to_combo(payload.get("families") or [])
+
+        run_async(
+            self,
+            "order_init_meta",
+            _fetch_meta,
+            _apply_meta,
+        )
         self.refresh_catalog()
 
     def _init_ui(self) -> None:
@@ -95,15 +134,6 @@ class OrderDeskWidget(
         self.scroll_area.setFrameShape(QFrame.NoFrame)
         self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll_area.setStyleSheet("""
-            QScrollArea#OrderDeskScrollArea {
-                background: #F8FAFC;
-                border: none;
-            }
-            QWidget#OrderDeskContentWidget {
-                background-color: #F8FAFC;
-            }
-        """)
 
         content_widget = QWidget()
         content_widget.setObjectName("OrderDeskContentWidget")
@@ -121,17 +151,6 @@ class OrderDeskWidget(
         self.splitter.setObjectName("OrderDeskMainSplitter")
         self.splitter.setChildrenCollapsible(False)
         self.splitter.setHandleWidth(8)
-        self.splitter.setStyleSheet("""
-            QSplitter#OrderDeskMainSplitter::handle {
-                background-color: transparent;
-                width: 8px;
-                margin: 8px 1px;
-                border-radius: 3px;
-            }
-            QSplitter#OrderDeskMainSplitter::handle:hover {
-                background-color: #CBD5E1;
-            }
-        """)
         self.catalog_panel = self._create_catalog_panel()
         self.cart_panel = self._create_cart_panel()
         self.catalog_panel.setMinimumWidth(460)
@@ -146,9 +165,29 @@ class OrderDeskWidget(
         self.splitter.splitterMoved.connect(self._save_splitter_state)
         self.splitter.splitterMoved.connect(lambda: self._adjust_catalog_column_widths())
         self.splitter.splitterMoved.connect(lambda: self._adjust_cart_column_widths())
+        self.splitter.setStyleSheet("""
+            QSplitter#OrderDeskMainSplitter::handle {
+                background-color: transparent;
+                width: 8px;
+                margin: 8px 1px;
+                border-radius: 3px;
+            }
+            QSplitter#OrderDeskMainSplitter::handle:hover {
+                background-color: #CBD5E1;
+            }
+        """)
         content_layout.addWidget(self.splitter, 1)
 
         self.scroll_area.setWidget(content_widget)
+        self.scroll_area.setStyleSheet("""
+            QScrollArea#OrderDeskScrollArea {
+                background: #F8FAFC;
+                border: none;
+            }
+            QWidget#OrderDeskContentWidget {
+                background-color: #F8FAFC;
+            }
+        """)
         root_layout.addWidget(self.scroll_area)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
@@ -162,6 +201,11 @@ class OrderDeskWidget(
         super().showEvent(event)
         self._adjust_catalog_column_widths()
         self._adjust_cart_column_widths()
+        if not getattr(self, "_initial_load_done", False):
+            if is_sync_test_mode():
+                self.ensure_initial_loaded()
+            else:
+                QTimer.singleShot(0, self.ensure_initial_loaded)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

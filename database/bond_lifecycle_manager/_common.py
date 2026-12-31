@@ -12,12 +12,14 @@ Implements the complete cycle of the 6 Bonds across Order Desk, Caisse, and Disp
 
 import hashlib
 import logging
+import threading
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 
 
 logger = logging.getLogger("StockLam.Backend.BondLifecycle")
+_SCHEMA_CHECK_LOCK = threading.RLock()
 
 
 class StateCollisionException(Exception):
@@ -68,56 +70,59 @@ class BondLifecycleBaseMixin:
         """
         if self._enum_schema_verified:
             return
-        try:
-            checks = [
-                (
-                    "Sales_Orders_Theoretical",
-                    "Bond_Type",
-                    "BON_VERSEMENT",
-                    "ALTER TABLE Sales_Orders_Theoretical MODIFY COLUMN Bond_Type "
-                    "ENUM('BON_C', 'BON_CREDIT', 'BON_LIVRAISON', 'BON_VERSEMENT') NOT NULL DEFAULT 'BON_C'",
-                ),
-                (
-                    "Sales_Orders_Theoretical",
-                    "Payment_Method_Requested",
-                    "VERSEMENT",
-                    "ALTER TABLE Sales_Orders_Theoretical MODIFY COLUMN Payment_Method_Requested "
-                    "ENUM('CASH', 'CREDIT', 'LIVRAISON_COD', 'CARD', 'WALLET_AVOIR', 'MIXED', 'VERSEMENT') NOT NULL DEFAULT 'CASH'",
-                ),
-                (
-                    "Sales_Invoices",
-                    "Bond_Settlement_Type",
-                    "BON_VERSEMENT",
-                    "ALTER TABLE Sales_Invoices MODIFY COLUMN Bond_Settlement_Type "
-                    "ENUM('BON_C_CASH', 'BON_CREDIT', 'BON_LIVRAISON', 'BON_WALLET_AVOIR', 'BON_MIXED', 'BON_VERSEMENT') NULL",
-                ),
-                (
-                    "Sales_Invoices",
-                    "Status",
-                    "Partial",
-                    "ALTER TABLE Sales_Invoices MODIFY COLUMN Status "
-                    "ENUM('Draft', 'Validated', 'Partial', 'Paid', 'Cancelled') DEFAULT 'Draft'",
-                ),
-            ]
-            for table_name, col_name, required_val, alter_sql in checks:
-                cursor.execute(f"SHOW COLUMNS FROM {table_name} LIKE %s", (col_name,))
-                row = cursor.fetchone()
-                if not isinstance(row, dict):
-                    continue
-                col_type = str(row.get("Type") or "")
-                if col_type and required_val not in col_type:
-                    cursor.execute(alter_sql)
-            # Clear any implicit transaction started by SHOW COLUMNS before explicit start_transaction()
-            if conn is not None and getattr(conn, "in_transaction", False):
-                conn.commit()
-            self._enum_schema_verified = True
-        except Exception as err:
-            logger.debug(f"Skipping ENUM auto-migration check: {err}")
-            if conn is not None and getattr(conn, "in_transaction", False):
-                try:
-                    conn.rollback()
-                except Exception:
-                    pass
+        with _SCHEMA_CHECK_LOCK:
+            if self._enum_schema_verified:
+                return
+            try:
+                checks = [
+                    (
+                        "Sales_Orders_Theoretical",
+                        "Bond_Type",
+                        "BON_VERSEMENT",
+                        "ALTER TABLE Sales_Orders_Theoretical MODIFY COLUMN Bond_Type "
+                        "ENUM('BON_C', 'BON_CREDIT', 'BON_LIVRAISON', 'BON_VERSEMENT') NOT NULL DEFAULT 'BON_C'",
+                    ),
+                    (
+                        "Sales_Orders_Theoretical",
+                        "Payment_Method_Requested",
+                        "VERSEMENT",
+                        "ALTER TABLE Sales_Orders_Theoretical MODIFY COLUMN Payment_Method_Requested "
+                        "ENUM('CASH', 'CREDIT', 'LIVRAISON_COD', 'CARD', 'WALLET_AVOIR', 'MIXED', 'VERSEMENT') NOT NULL DEFAULT 'CASH'",
+                    ),
+                    (
+                        "Sales_Invoices",
+                        "Bond_Settlement_Type",
+                        "BON_VERSEMENT",
+                        "ALTER TABLE Sales_Invoices MODIFY COLUMN Bond_Settlement_Type "
+                        "ENUM('BON_C_CASH', 'BON_CREDIT', 'BON_LIVRAISON', 'BON_WALLET_AVOIR', 'BON_MIXED', 'BON_VERSEMENT') NULL",
+                    ),
+                    (
+                        "Sales_Invoices",
+                        "Status",
+                        "Partial",
+                        "ALTER TABLE Sales_Invoices MODIFY COLUMN Status "
+                        "ENUM('Draft', 'Validated', 'Partial', 'Paid', 'Cancelled') DEFAULT 'Draft'",
+                    ),
+                ]
+                for table_name, col_name, required_val, alter_sql in checks:
+                    cursor.execute(f"SHOW COLUMNS FROM {table_name} LIKE %s", (col_name,))
+                    row = cursor.fetchone()
+                    if not isinstance(row, dict):
+                        continue
+                    col_type = str(row.get("Type") or "")
+                    if col_type and required_val not in col_type:
+                        cursor.execute(alter_sql)
+                # Clear any implicit transaction started by SHOW COLUMNS before explicit start_transaction()
+                if conn is not None and getattr(conn, "in_transaction", False):
+                    conn.commit()
+                self._enum_schema_verified = True
+            except Exception as err:
+                logger.debug(f"Skipping ENUM auto-migration check: {err}")
+                if conn is not None and getattr(conn, "in_transaction", False):
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
 
     def _ensure_transporter_schema(self, cursor, conn=None) -> None:
         """
@@ -127,55 +132,58 @@ class BondLifecycleBaseMixin:
         """
         if self._transporter_schema_verified:
             return
-        try:
-            cursor.execute("SHOW TABLES LIKE 'Transporters'")
-            tbl_row = cursor.fetchone()
-            if not tbl_row:
-                cursor.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS Transporters (
-                        Transporter_ID INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-                        Full_Name VARCHAR(150) NOT NULL,
-                        Phone VARCHAR(50) NULL,
-                        Vehicle_Info VARCHAR(120) NULL,
-                        Notes VARCHAR(255) NULL,
-                        Is_Active BOOLEAN NOT NULL DEFAULT TRUE,
-                        Created_At DATETIME DEFAULT CURRENT_TIMESTAMP
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-                    """
-                )
+        with _SCHEMA_CHECK_LOCK:
+            if self._transporter_schema_verified:
+                return
+            try:
+                cursor.execute("SHOW TABLES LIKE 'Transporters'")
+                tbl_row = cursor.fetchone()
+                if not tbl_row:
+                    cursor.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS Transporters (
+                            Transporter_ID INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                            Full_Name VARCHAR(150) NOT NULL,
+                            Phone VARCHAR(50) NULL,
+                            Vehicle_Info VARCHAR(120) NULL,
+                            Notes VARCHAR(255) NULL,
+                            Is_Active BOOLEAN NOT NULL DEFAULT TRUE,
+                            Created_At DATETIME DEFAULT CURRENT_TIMESTAMP
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                        """
+                    )
 
-            col_checks = [
-                ("Sales_Orders_Theoretical", "Transporter_ID", "ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Transporter_ID INT UNSIGNED NULL"),
-                ("Sales_Orders_Theoretical", "Transporter_Name", "ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Transporter_Name VARCHAR(150) NULL"),
-                ("Sales_Orders_Theoretical", "Transporter_Phone", "ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Transporter_Phone VARCHAR(50) NULL"),
-                ("Delivery_Exit_Bonds", "Transporter_ID", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_ID INT UNSIGNED NULL"),
-                ("Delivery_Exit_Bonds", "Transporter_Name", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Name VARCHAR(150) NULL"),
-                ("Delivery_Exit_Bonds", "Transporter_Phone", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Phone VARCHAR(50) NULL"),
-                ("Delivery_Exit_Bonds", "Transporter_Assigned_At", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Assigned_At DATETIME NULL"),
-                ("Delivery_Exit_Bonds", "Transporter_Assigned_By_User_ID", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Assigned_By_User_ID INT UNSIGNED NULL"),
-                ("Transporters", "Vehicle_Info", "ALTER TABLE Transporters ADD COLUMN Vehicle_Info VARCHAR(120) NULL"),
-                ("Transporters", "Vehicle_Type", "ALTER TABLE Transporters ADD COLUMN Vehicle_Type VARCHAR(100) NULL"),
-                ("Transporters", "Vehicle_Plate", "ALTER TABLE Transporters ADD COLUMN Vehicle_Plate VARCHAR(60) NULL"),
-                ("Transporters", "ID_Card_Number", "ALTER TABLE Transporters ADD COLUMN ID_Card_Number VARCHAR(80) NULL"),
-                ("Transporters", "Zone_Area", "ALTER TABLE Transporters ADD COLUMN Zone_Area VARCHAR(150) NULL"),
-                ("Transporters", "Deleted_At", "ALTER TABLE Transporters ADD COLUMN Deleted_At DATETIME NULL"),
-            ]
-            for table_name, col_name, alter_sql in col_checks:
-                cursor.execute(f"SHOW COLUMNS FROM {table_name} LIKE %s", (col_name,))
-                if not cursor.fetchone():
-                    cursor.execute(alter_sql)
+                col_checks = [
+                    ("Sales_Orders_Theoretical", "Transporter_ID", "ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Transporter_ID INT UNSIGNED NULL"),
+                    ("Sales_Orders_Theoretical", "Transporter_Name", "ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Transporter_Name VARCHAR(150) NULL"),
+                    ("Sales_Orders_Theoretical", "Transporter_Phone", "ALTER TABLE Sales_Orders_Theoretical ADD COLUMN Transporter_Phone VARCHAR(50) NULL"),
+                    ("Delivery_Exit_Bonds", "Transporter_ID", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_ID INT UNSIGNED NULL"),
+                    ("Delivery_Exit_Bonds", "Transporter_Name", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Name VARCHAR(150) NULL"),
+                    ("Delivery_Exit_Bonds", "Transporter_Phone", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Phone VARCHAR(50) NULL"),
+                    ("Delivery_Exit_Bonds", "Transporter_Assigned_At", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Assigned_At DATETIME NULL"),
+                    ("Delivery_Exit_Bonds", "Transporter_Assigned_By_User_ID", "ALTER TABLE Delivery_Exit_Bonds ADD COLUMN Transporter_Assigned_By_User_ID INT UNSIGNED NULL"),
+                    ("Transporters", "Vehicle_Info", "ALTER TABLE Transporters ADD COLUMN Vehicle_Info VARCHAR(120) NULL"),
+                    ("Transporters", "Vehicle_Type", "ALTER TABLE Transporters ADD COLUMN Vehicle_Type VARCHAR(100) NULL"),
+                    ("Transporters", "Vehicle_Plate", "ALTER TABLE Transporters ADD COLUMN Vehicle_Plate VARCHAR(60) NULL"),
+                    ("Transporters", "ID_Card_Number", "ALTER TABLE Transporters ADD COLUMN ID_Card_Number VARCHAR(80) NULL"),
+                    ("Transporters", "Zone_Area", "ALTER TABLE Transporters ADD COLUMN Zone_Area VARCHAR(150) NULL"),
+                    ("Transporters", "Deleted_At", "ALTER TABLE Transporters ADD COLUMN Deleted_At DATETIME NULL"),
+                ]
+                for table_name, col_name, alter_sql in col_checks:
+                    cursor.execute(f"SHOW COLUMNS FROM {table_name} LIKE %s", (col_name,))
+                    if not cursor.fetchone():
+                        cursor.execute(alter_sql)
 
-            if conn is not None and getattr(conn, "in_transaction", False):
-                conn.commit()
-            self._transporter_schema_verified = True
-        except Exception as err:
-            logger.debug(f"Skipping Transporter auto-migration check: {err}")
-            if conn is not None and getattr(conn, "in_transaction", False):
-                try:
-                    conn.rollback()
-                except Exception:
-                    pass
+                if conn is not None and getattr(conn, "in_transaction", False):
+                    conn.commit()
+                self._transporter_schema_verified = True
+            except Exception as err:
+                logger.debug(f"Skipping Transporter auto-migration check: {err}")
+                if conn is not None and getattr(conn, "in_transaction", False):
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
 
     def _safe_start_transaction(self, conn) -> None:
         """Starts a transaction safely without raising 'Transaction already in progress'."""
@@ -188,28 +196,31 @@ class BondLifecycleBaseMixin:
         """Idempotently ensures Sales_Order_Lines_Theoretical.Fulfillment_Source exists."""
         if getattr(self.__class__, "_fulfillment_source_schema_ok", False):
             return
-        try:
-            cursor.execute(
-                "SHOW COLUMNS FROM Sales_Order_Lines_Theoretical LIKE 'Fulfillment_Source'"
-            )
-            row = cursor.fetchone()
-            # Some unit-test mock cursors don't implement SHOW COLUMNS and return None
-            # without supporting ALTER; only migrate when cursor reports a real table schema.
-            if row is not None:
-                self.__class__._fulfillment_source_schema_ok = True
+        with _SCHEMA_CHECK_LOCK:
+            if getattr(self.__class__, "_fulfillment_source_schema_ok", False):
                 return
-            if hasattr(self.db, "get_raw_connection") or hasattr(self.db, "get_db_connection"):
-                if type(cursor).__module__.startswith("unittest.mock"):
-                    return
+            try:
                 cursor.execute(
-                    "ALTER TABLE Sales_Order_Lines_Theoretical "
-                    "ADD COLUMN Fulfillment_Source VARCHAR(32) NOT NULL DEFAULT 'TAHER'"
+                    "SHOW COLUMNS FROM Sales_Order_Lines_Theoretical LIKE 'Fulfillment_Source'"
                 )
-                if conn is not None and hasattr(conn, "commit"):
-                    conn.commit()
-                self.__class__._fulfillment_source_schema_ok = True
-        except Exception as err:
-            logger.warning(f"Fulfillment_Source schema check skipped: {err}")
+                row = cursor.fetchone()
+                # Some unit-test mock cursors don't implement SHOW COLUMNS and return None
+                # without supporting ALTER; only migrate when cursor reports a real table schema.
+                if row is not None:
+                    self.__class__._fulfillment_source_schema_ok = True
+                    return
+                if hasattr(self.db, "get_raw_connection") or hasattr(self.db, "get_db_connection"):
+                    if type(cursor).__module__.startswith("unittest.mock"):
+                        return
+                    cursor.execute(
+                        "ALTER TABLE Sales_Order_Lines_Theoretical "
+                        "ADD COLUMN Fulfillment_Source VARCHAR(32) NOT NULL DEFAULT 'TAHER'"
+                    )
+                    if conn is not None and hasattr(conn, "commit"):
+                        conn.commit()
+                    self.__class__._fulfillment_source_schema_ok = True
+            except Exception as err:
+                logger.warning(f"Fulfillment_Source schema check skipped: {err}")
 
     def _get_connection(self):
         if hasattr(self.db, "get_raw_connection"):

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import tr
+from ui.async_loader import run_async
 from ui.icons import get_colored_tile_icon, get_duotone_icon
 from ui.widgets.flow_layout import FlowLayout
 from .._theme import (
@@ -186,47 +187,61 @@ class _DeskLeftUiMixin:
             }
             QPushButton:hover { background-color: #DBEAFE; }
         """)
+        def _apply_wh_slip_badge_ui(cnt):
+            if cnt is None:
+                self.btn_wh_slip_caisse.setText(tr("desks.caisse.desk.btn_wh_slip"))
+                return
+            self._wh_slip_pending_count = int(cnt)
+            if self._wh_slip_pending_count > 0:
+                self.btn_wh_slip_caisse.setText(
+                    tr("desks.caisse.desk.wh_slip_pending", count=self._wh_slip_pending_count)
+                )
+                self.btn_wh_slip_caisse.setStyleSheet("""
+                    QPushButton {
+                        background-color: #FEE2E2;
+                        color: #991B1B;
+                        border: 1px solid #F87171;
+                        border-radius: 6px;
+                        padding: 0 10px;
+                        font-size: 11.5px;
+                        font-weight: 800;
+                    }
+                    QPushButton:hover { background-color: #FECACA; }
+                """)
+            else:
+                self.btn_wh_slip_caisse.setText(tr("desks.caisse.desk.wh_slip_ok"))
+                self.btn_wh_slip_caisse.setStyleSheet("""
+                    QPushButton {
+                        background-color: #DCFCE7;
+                        color: #065F46;
+                        border: 1px solid #4ADE80;
+                        border-radius: 6px;
+                        padding: 0 10px;
+                        font-size: 11.5px;
+                        font-weight: 800;
+                    }
+                    QPushButton:hover { background-color: #BBF7D0; }
+                """)
+
+        self._apply_wh_slip_badge_ui = _apply_wh_slip_badge_ui
+
         def _refresh_wh_slip_badge(force: bool = False):
             if not force and not self.isVisible():
                 return
-            try:
-                from database.warehouse_slip_manager import count_pending_slips
-                db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
-                cnt = int(count_pending_slips(db=db_obj) or 0)
-                if cnt > 0:
-                    self.btn_wh_slip_caisse.setText(
-                        tr("desks.caisse.desk.wh_slip_pending", count=cnt)
-                    )
-                    self.btn_wh_slip_caisse.setStyleSheet("""
-                        QPushButton {
-                            background-color: #FEE2E2;
-                            color: #991B1B;
-                            border: 1px solid #F87171;
-                            border-radius: 6px;
-                            padding: 0 10px;
-                            font-size: 11.5px;
-                            font-weight: 800;
-                        }
-                        QPushButton:hover { background-color: #FECACA; }
-                    """)
-                else:
-                    self.btn_wh_slip_caisse.setText(tr("desks.caisse.desk.wh_slip_ok"))
-                    self.btn_wh_slip_caisse.setStyleSheet("""
-                        QPushButton {
-                            background-color: #DCFCE7;
-                            color: #065F46;
-                            border: 1px solid #4ADE80;
-                            border-radius: 6px;
-                            padding: 0 10px;
-                            font-size: 11.5px;
-                            font-weight: 800;
-                        }
-                        QPushButton:hover { background-color: #BBF7D0; }
-                    """)
-            except Exception:
-                pass
+            db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
+            if db_obj is None:
+                return
+
+            def _fetch_cnt():
+                try:
+                    from database.warehouse_slip_manager import count_pending_slips
+                    return int(count_pending_slips(db=db_obj) or 0)
+                except Exception:
+                    return None
+
+            run_async(self, "caisse_wh_slip_badge", _fetch_cnt, _apply_wh_slip_badge_ui)
+
         self._refresh_wh_slip_badge = _refresh_wh_slip_badge
-        _refresh_wh_slip_badge(force=True)
 
         def _open_wh_slip_from_caisse():
             from ui.widgets.appliance_desks.warehouse_slip_dialog import WarehouseSlipDialog
@@ -316,17 +331,12 @@ class _DeskLeftUiMixin:
         self._restore_caisse_splitter()
         self.splitter.splitterMoved.connect(self._save_caisse_splitter)
 
-        self.recent_bons_hub = CaisseRecentBonsHub(
-            data_manager=self.data_manager,
-            on_view_articles=self._show_articles_for_bon,
-            embed_status_panel=False,
-            parent=self,
-        )
-        self.recent_bons_hub.bonsCountChanged.connect(self._update_mode_switcher_counts)
-
         self.main_stack.addWidget(self.splitter)
-        self.main_stack.addWidget(self.recent_bons_hub)
-        self.main_stack.addWidget(self.recent_bons_hub.caisse_status_panel)
+        from PySide6.QtWidgets import QWidget as _QW2
+        self._recent_bons_placeholder = _QW2(self)
+        self._caisse_status_placeholder = _QW2(self)
+        self.main_stack.addWidget(self._recent_bons_placeholder)
+        self.main_stack.addWidget(self._caisse_status_placeholder)
         root_layout.addWidget(self.main_stack, 1)
 
     def _build_queue_panel(self) -> QFrame:

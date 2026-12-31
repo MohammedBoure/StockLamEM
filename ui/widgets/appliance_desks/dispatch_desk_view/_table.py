@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from i18n import is_rtl, tr
+from ui.async_loader import is_sync_test_mode
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from ui.widgets.appliance_desks._theme import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS
@@ -35,7 +36,7 @@ def _format_compact_date(raw_dt: Any) -> str:
 def _clean_display_glyphs(text: Any) -> str:
     """Strip glyphs known to render as tofu boxes under Cairo/Windows fallback fonts."""
     s = str(text or "")
-    for ch in ("✓", "⚠", "⏳", "⏰", "🚨", "🛡️", "🛡", "🔥", "📥", "📤", "👁️", "👁", "⛔", "🟢", "🟡", "🔴", "🚚", "⬆", "✅", "←", "\ufe0f"):
+    for ch in ("✓", "⚠", "⏳", "⏰", "🚨", "🛡️", "🛡", "🔥", "🛢", "📥", "📤", "👁️", "👁", "⛔", "🟢", "🟡", "🔴", "🚚", "⬆", "✅", "←", "↩", "🔒", "\ufe0f"):
         if ch in s:
             s = s.replace(ch, "")
     return " ".join(s.split()).strip()
@@ -44,31 +45,110 @@ def _clean_display_glyphs(text: Any) -> str:
 class _DispatchTableMixin:
     """Dispatch bons table rendering and transporters cache loading."""
 
+    @staticmethod
+    def _fetch_return_totals_by_oid(data_manager: Any, orders: List[Dict[str, Any]]) -> Dict[int, float]:
+        """Single batched lookup for Return_Bonds per Order_ID (runs off the UI thread)."""
+        returns_by_oid: Dict[int, float] = {}
+        try:
+            oids = [int(o.get("Order_ID") or 0) for o in orders if o.get("Order_ID")]
+            db = getattr(data_manager, "db", None) if data_manager is not None else None
+            if oids and db is not None:
+                with db.get_db_connection() as conn:
+                    cur = conn.cursor(dictionary=True)
+                    try:
+                        ph = ",".join(["%s"] * len(oids))
+                        cur.execute(
+                            f"""
+                            SELECT si.Order_ID, COALESCE(SUM(rb.Total_Return_Value), 0) AS ret_tot
+                            FROM Return_Bonds rb
+                            INNER JOIN Sales_Invoices si ON si.Invoice_ID = rb.Original_Invoice_ID
+                            WHERE si.Order_ID IN ({ph})
+                            GROUP BY si.Order_ID
+                            """,
+                            tuple(oids),
+                        )
+                        for rr in (cur.fetchall() or []):
+                            if isinstance(rr, dict) and rr.get("Order_ID") is not None:
+                                returns_by_oid[int(rr["Order_ID"])] = float(rr.get("ret_tot") or 0.0)
+                    finally:
+                        cur.close()
+        except Exception:
+            returns_by_oid = {}
+        return returns_by_oid
+
+    @staticmethod
+    def _fetch_transporters_raw(data_manager: Any) -> List[Dict[str, Any]]:
+        """Pure-Python DB read of active transporters (safe on a background worker thread)."""
+        transporters: List[Dict[str, Any]] = []
+        if data_manager:
+            if hasattr(data_manager, "bonds") and hasattr(data_manager.bonds, "get_transporters"):
+                try:
+                    transporters = data_manager.bonds.get_transporters(active_only=True) or []
+                except Exception:
+                    transporters = []
+            elif hasattr(data_manager, "transporters") and hasattr(data_manager.transporters, "get_all_transporters"):
+                try:
+                    transporters = data_manager.transporters.get_all_transporters(only_active=True) or []
+                except Exception:
+                    transporters = []
+        return list(transporters)
+
     def _populate_bons_table(self) -> None:
+        self.table.setUpdatesEnabled(False)
+        try:
+            self._populate_bons_table_body()
+        finally:
+            self.table.setUpdatesEnabled(True)
+
+    def _populate_bons_table_body(self) -> None:
         self.table.setRowCount(0)
         self._table_be_slips: List[Dict[str, Any]] = []
         show_be = not (hasattr(self, "btn_status_completed") and self.btn_status_completed.isChecked())
-        # Show pending Bon d'Entrée (BE) slips inside the SAME waiting queue, pinned at top
-        try:
-            from database.warehouse_slip_manager import list_slips
-            db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
-            if show_be:
-                status_sel = ""
-                if self._status_filter_group.checkedButton():
-                    status_sel = str(self._status_filter_group.checkedButton().property("status_code") or "ALL")
-                self._table_be_slips = list_slips(
-                    limit=50,
-                    only_pending=(status_sel == "PENDING"),
-                    status_filter=("ARRIVED" if status_sel == "COMPLETED" else None),
-                    db=db_obj,
-                )
-        except Exception:
-            self._table_be_slips = []
+        # Filter pre-fetched Bon d'Entrée (BE) slips in memory (ZERO DB queries during table paint!)
+        if show_be:
+            status_sel = "ALL"
+            if self._status_filter_group.checkedButton():
+                status_sel = str(self._status_filter_group.checkedButton().property("status_code") or "ALL")
+            cached_slips = getattr(self, "_cached_be_slips", None)
+            if isinstance(cached_slips, list):
+                if status_sel == "PENDING":
+                    slips = [
+                        s for s in cached_slips
+                        if str(s.get("Status") or "PENDING").upper() == "PENDING"
+                    ]
+                    slips.sort(key=lambda s: (-int(s.get("Is_Urgent") or 0), -int(s.get("Slip_ID") or 0)))
+                    self._table_be_slips = slips
+                else:
+                    self._table_be_slips = list(cached_slips)
+            elif is_sync_test_mode():
+                db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
+                if db_obj is not None:
+                    try:
+                        from database.warehouse_slip_manager import list_slips
+                        self._table_be_slips = list_slips(
+                            limit=50,
+                            only_pending=(status_sel == "PENDING"),
+                            status_filter=("ARRIVED" if status_sel == "COMPLETED" else None),
+                            db=db_obj,
+                        )
+                    except Exception:
+                        self._table_be_slips = []
 
         be_offset = len(self._table_be_slips)
         has_rows = (be_offset + len(self._dispatch_orders)) > 0
         self.table.setVisible(has_rows)
         self.dispatch_empty_state.setVisible(not has_rows)
+
+        # Reuse batched Return_Bonds lookup computed off the UI thread in refresh_dispatch_queue();
+        # only fall back inline when a unit test populates _dispatch_orders directly.
+        cached_returns = getattr(self, "_returns_by_oid", None)
+        if isinstance(cached_returns, dict):
+            returns_by_oid: Dict[int, float] = cached_returns
+        elif is_sync_test_mode():
+            returns_by_oid = self._fetch_return_totals_by_oid(self.data_manager, self._dispatch_orders)
+        else:
+            returns_by_oid = {}
+
         max_action_w = 155
         bold_font = QFont("Segoe UI", 9.5, QFont.Bold)
 
@@ -194,8 +274,8 @@ class _DispatchTableMixin:
         if show_be and hasattr(self, "btn_entree_magasin"):
             base_be = tr("desks.dispatch.btn_entree_magasin")
             self.btn_entree_magasin.setText(f"{base_be} ({be_offset})" if be_offset > 0 else base_be)
-        else:
-            self._refresh_entree_badge()
+        elif hasattr(self, "_apply_entree_badge_ui"):
+            self._apply_entree_badge_ui(int(getattr(self, "_pending_be_count", 0) or 0))
 
         for ord_idx, order in enumerate(self._dispatch_orders):
             row_idx = be_offset + ord_idx
@@ -427,17 +507,69 @@ class _DispatchTableMixin:
             pill_v.setSpacing(1)
             pill_v.setAlignment(Qt.AlignCenter)
 
-            pill_lines = [_clean_display_glyphs(ln) for ln in str(deliv_pill_text or "").splitlines() if _clean_display_glyphs(ln)]
+            pill_entries = [
+                (_clean_display_glyphs(ln), "BASE")
+                for ln in str(deliv_pill_text or "").splitlines()
+                if _clean_display_glyphs(ln)
+            ]
             if "[BACS_GAZ_NATUREL]" in d_notes:
-                pill_lines.append("غاز طبيعي")
-            if not pill_lines:
-                pill_lines = [""]
-            for li, ln_txt in enumerate(pill_lines):
+                pill_entries.append(("غاز طبيعي", "GAS_NAT"))
+            elif "[BACS_BOUTEILLE]" in d_notes:
+                pill_entries.append(("غاز القارورة", "GAS_BUT"))
+
+            _ret_amt = float(returns_by_oid.get(int(order.get("Order_ID") or 0), 0.0))
+            if _ret_amt > 0.01:
+                _ord_tot_v = float(order.get("Total_Amount_TTC") or 0.0)
+                _lines_tot_v = sum(
+                    max(1, int(l.get("Quantity_Ordered") or 1)) * float(l.get("Unit_Price_TTC") or 0.0)
+                    for l in lines
+                )
+                _is_ret_total = (
+                    (_lines_tot_v > 0.0 and _ret_amt >= _lines_tot_v - 0.01)
+                    or (_ord_tot_v > 0.0 and _ret_amt >= _ord_tot_v - 0.01)
+                )
+                if _is_ret_total:
+                    deliv_bg, deliv_border, deliv_color = "#FEE2E2", "#DC2626", "#991B1B"
+                    ret_lbl = "مُرجَع بالكامل" if is_rtl() else "Retourné complet"
+                    pill_entries.append((ret_lbl, "RET_TOTAL"))
+                else:
+                    deliv_bg, deliv_border, deliv_color = "#FEF3C7", "#D97706", "#92400E"
+                    ret_lbl = "مُرجَع جزئياً" if is_rtl() else "Retourné partiel"
+                    pill_entries.append((ret_lbl, "RET_PARTIAL"))
+                pill_frame.setStyleSheet(
+                    f"QFrame#DispatchDelivPill {{ background:{deliv_bg}; "
+                    f"border:2px solid {deliv_border}; border-radius:9px; padding:0px; }}"
+                    "QFrame#DispatchDelivPill QLabel { border:none; background:transparent; padding:0px; margin:0px; }"
+                )
+                ret_tip_line = f"{ret_lbl} ({format_money(_ret_amt)} DA)"
+                deliv_tip = f"{deliv_tip}\n{ret_tip_line}" if deliv_tip else ret_tip_line
+                pill_frame.setToolTip(deliv_tip)
+                it_deliv.setToolTip(deliv_tip)
+
+            if not pill_entries:
+                pill_entries = [("", "BASE")]
+            for li, (ln_txt, ln_kind) in enumerate(pill_entries):
                 sub_lbl = QLabel(ln_txt)
                 sub_lbl.setAlignment(Qt.AlignCenter)
                 sub_lbl.setMinimumHeight(15)
                 sub_lbl.setToolTip(deliv_tip)
-                if len(pill_lines) == 1:
+                if ln_kind == "GAS_NAT":
+                    sub_lbl.setStyleSheet(
+                        "color:#B45309; font-size:9.5px; font-weight:800;"
+                    )
+                elif ln_kind == "GAS_BUT":
+                    sub_lbl.setStyleSheet(
+                        "color:#0F766E; font-size:9.5px; font-weight:800;"
+                    )
+                elif ln_kind == "RET_TOTAL":
+                    sub_lbl.setStyleSheet(
+                        "color:#991B1B; font-size:10px; font-weight:900;"
+                    )
+                elif ln_kind == "RET_PARTIAL":
+                    sub_lbl.setStyleSheet(
+                        "color:#92400E; font-size:10px; font-weight:900;"
+                    )
+                elif len(pill_entries) == 1:
                     sub_lbl.setStyleSheet(
                         f"color:{deliv_color}; font-size:10.5px; font-weight:800;"
                     )
@@ -457,7 +589,8 @@ class _DispatchTableMixin:
 
             deliv_lay.addWidget(pill_frame)
             self.table.setCellWidget(row_idx, 6, deliv_wrap)
-            self.table.setRowHeight(row_idx, 68 if len(pill_lines) >= 3 else 60)
+            row_h = max(60, 18 * len(pill_entries) + 22)
+            self.table.setRowHeight(row_idx, row_h)
 
             transporter_name = str(order.get("Transporter_Name") or "").strip()
             transporter_phone = str(order.get("Transporter_Phone") or "").strip()
@@ -663,16 +796,4 @@ class _DispatchTableMixin:
             self.table.scrollToTop()
 
     def _load_transporters_cache(self) -> None:
-        transporters: List[Dict[str, Any]] = []
-        if self.data_manager:
-            if hasattr(self.data_manager, "bonds") and hasattr(self.data_manager.bonds, "get_transporters"):
-                try:
-                    transporters = self.data_manager.bonds.get_transporters(active_only=True) or []
-                except Exception:
-                    transporters = []
-            elif hasattr(self.data_manager, "transporters") and hasattr(self.data_manager.transporters, "get_all_transporters"):
-                try:
-                    transporters = self.data_manager.transporters.get_all_transporters(only_active=True) or []
-                except Exception:
-                    transporters = []
-        self._transporters_cache = transporters
+        self._transporters_cache = self._fetch_transporters_raw(self.data_manager)

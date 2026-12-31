@@ -1,38 +1,40 @@
 # ui/widgets/dashboard/dashboard_view.py
 
 import logging
-import gc
+import shiboken6
 from PySide6.QtWidgets import (
-                               QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QDateEdit, QLabel,
-                               QFrame, QTabWidget, QApplication,
+    QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QDateEdit, QLabel,
+    QFrame, QTabWidget, QMessageBox,
 )
-from PySide6.QtCore import QDate, QSize, Qt
+from PySide6.QtCore import QDate, QSize, Qt, QTimer
 from PySide6.QtGui import QColor
 
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import attach_loading_bar, cancel_async, run_async, set_loading
 from ui.icons import get_duotone_icon
 
-try:
-    import matplotlib.pyplot as plt
-except ImportError:
-    plt = None
-
-from .overview_tab import OverviewTab 
+from .overview_tab import OverviewTab
 from .alerts_section import AlertsSection, is_stock_alert
 from .monthly_profit_tab import MonthlyProfitTab
+
 
 class DashboardTab(QWidget):
     def __init__(self, data_manager):
         super().__init__()
         self.data_manager = data_manager
         self._last_alerts_count = None
+        self._overview_dirty = True
+        self._alerts_dirty = True
+        self._is_refreshing = False
         self.init_ui()
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
 
-        # التحديث الأولي
-        from PySide6.QtCore import QTimer
-        QTimer.singleShot(100, self.refresh_all)
+        # التحديث الأولي بدون تجميد الواجهة
+        self._init_timer = QTimer(self)
+        self._init_timer.setSingleShot(True)
+        self._init_timer.timeout.connect(self.refresh_all)
+        self._init_timer.start(0)
 
     def init_ui(self):
         main_layout = QVBoxLayout(self)
@@ -114,13 +116,17 @@ class DashboardTab(QWidget):
 
         # 1. الصفحة المجمعة (Overview: KPIs + Charts)
         self.page_overview = OverviewTab(stats_manager=self.data_manager.stats if hasattr(self.data_manager, 'stats') else None)
-        
+
         # باقي الصفحات
         self.page_monthly_profit = MonthlyProfitTab(self.data_manager)
         self.page_alerts = AlertsSection()
 
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+
         content_layout.addWidget(self.tabs)
         main_layout.addWidget(content_container)
+
+        self._loading_bar = attach_loading_bar(self)
 
     def retranslate_tab_titles(self):
         tab_keys = (
@@ -155,7 +161,7 @@ class DashboardTab(QWidget):
 
         self.lbl_from.setText(tr("dashboard.toolbar.from_label"))
         self.lbl_to.setText(tr("dashboard.toolbar.to_label"))
-        if self.btn_refresh.isEnabled():
+        if not self._is_refreshing:
             self.btn_refresh.setText(tr("dashboard.toolbar.refresh"))
             self.btn_refresh.setToolTip("")
         else:
@@ -164,66 +170,169 @@ class DashboardTab(QWidget):
 
         self.retranslate_tab_titles()
 
+    def _set_refreshing_state(self, active: bool) -> None:
+        self._is_refreshing = bool(active)
+        set_loading(getattr(self, "_loading_bar", None), active)
+        if active:
+            self.btn_refresh.setToolTip(tr("dashboard.toolbar.refreshing_tooltip"))
+            self.btn_refresh.setText(tr("dashboard.toolbar.loading"))
+        else:
+            self.btn_refresh.setToolTip("")
+            self.btn_refresh.setText(tr("dashboard.toolbar.refresh"))
+
+    def _on_tab_changed(self, idx: int) -> None:
+        if not shiboken6.isValid(self) or not self.isVisible():
+            return
+        widget = self.tabs.widget(idx)
+        if widget is self.page_overview and self._overview_dirty:
+            self._refresh_overview_async()
+        elif widget is self.page_alerts and self._alerts_dirty:
+            self._refresh_alerts_async()
+        elif widget is self.page_monthly_profit:
+            if hasattr(self.page_monthly_profit, "refresh_if_dirty"):
+                self.page_monthly_profit.refresh_if_dirty()
+
     def refresh_all(self):
-        if not self.btn_refresh.isEnabled(): return
-        self.btn_refresh.setEnabled(False)
-        self.btn_refresh.setToolTip(tr("dashboard.toolbar.refreshing_tooltip"))
-        self.btn_refresh.setText(tr("dashboard.toolbar.loading"))
-        QApplication.processEvents()
+        if not shiboken6.isValid(self):
+            return
+        if hasattr(self, "_init_timer") and self._init_timer.isActive():
+            self._init_timer.stop()
 
-        if plt: plt.close('all')
-        gc.collect()
+        d_from = self.date_from.date()
+        d_to = self.date_to.date()
 
-        d1_str = self.date_from.date().toString("yyyy-MM-dd")
-        d2_str = self.date_to.date().toString("yyyy-MM-dd")
+        # Sync period dates on MonthlyProfitTab without blocking or eagerly querying while hidden
+        if hasattr(self, "page_monthly_profit"):
+            self.page_monthly_profit.set_period_dates(d_from, d_to, refresh_now=False)
 
-        try:
-            # --- جلب البيانات ---
-            stats_summary = self.data_manager.stats.get_kpi_summary()
-            consumption_data = self.data_manager.stats.get_detailed_consumption_report(d1_str, d2_str)
-            total_qty = sum(float(i.get('total_qty_consumed', 0)) for i in consumption_data)
-            total_val = sum(float(i.get('total_cost_ttc', 0)) for i in consumption_data)
-            
-            # 1. تحديث الصفحة المجمعة (KPIs + Charts)
-            # نصل إلى الأقسام الداخلية عبر page_overview
-            self.page_overview.kpi_section.update_data(stats_summary, total_qty, total_val)
-            
-            # [تعديل] جلب بيانات المصاريف (Consommation) والمداخيل (Réception)
-            cons_trend = self.data_manager.stats.get_consumption_trend(d1_str, d2_str)
-            rec_trend = self.data_manager.stats.get_reception_trend(d1_str, d2_str)
-            
-            # [تعديل] تمرير البيانات (المصاريف + المداخيل) للمبيان
-            self.page_overview.charts_section.update_charts(
-                cons_trend, rec_trend, 
-                stats_manager=self.data_manager.stats if hasattr(self.data_manager, 'stats') else None,
-                global_start_date=self.date_from.date(),
-                global_end_date=self.date_to.date()
+        # Mark all tabs dirty; only fetch the currently active tab asynchronously
+        self._overview_dirty = True
+        self._alerts_dirty = True
+        if hasattr(self, "page_monthly_profit") and hasattr(self.page_monthly_profit, "mark_dirty"):
+            self.page_monthly_profit.mark_dirty()
+
+        current_widget = self.tabs.currentWidget() if self.tabs.count() > 0 else None
+        if current_widget is self.page_monthly_profit:
+            cancel_async(self, "dashboard_overview")
+            cancel_async(self, "dashboard_alerts")
+            self._set_refreshing_state(False)
+            self.page_monthly_profit.refresh(sync_years=True)
+        elif current_widget is self.page_alerts:
+            cancel_async(self, "dashboard_overview")
+            self._refresh_alerts_async()
+        else:
+            cancel_async(self, "dashboard_alerts")
+            self._refresh_overview_async()
+
+    def _refresh_overview_async(self) -> None:
+        if not shiboken6.isValid(self):
+            return
+        stats = getattr(self.data_manager, "stats", None)
+        if stats is None:
+            self._overview_dirty = False
+            self._set_refreshing_state(False)
+            return
+
+        # Read all Qt widget values on the main thread before spawning worker
+        d_from = self.date_from.date()
+        d_to = self.date_to.date()
+        d1_str = d_from.toString("yyyy-MM-dd")
+        d2_str = d_to.toString("yyyy-MM-dd")
+
+        charts = self.page_overview.charts_section
+        charts.set_global_dates(d_from, d_to)
+        chart_start, chart_end = charts._get_active_date_range()
+        chart_s_str = chart_start.strftime("%Y-%m-%d")
+        chart_e_str = chart_end.strftime("%Y-%m-%d")
+
+        def _fetch():
+            stats_summary = stats.get_kpi_summary()
+            consumption_data = stats.get_detailed_consumption_report(d1_str, d2_str) or []
+            total_qty = sum(float(i.get("total_qty_consumed", 0)) for i in consumption_data)
+            total_val = sum(float(i.get("total_cost_ttc", 0)) for i in consumption_data)
+            cons_trend = stats.get_consumption_trend(chart_s_str, chart_e_str) or []
+            rec_trend = stats.get_reception_trend(chart_s_str, chart_e_str) or []
+            return {
+                "stats_summary": stats_summary,
+                "total_qty": total_qty,
+                "total_val": total_val,
+                "cons_trend": cons_trend,
+                "rec_trend": rec_trend,
+            }
+
+        def _on_success(payload):
+            self._overview_dirty = False
+            self.page_overview.kpi_section.update_data(
+                payload["stats_summary"],
+                payload["total_qty"],
+                payload["total_val"],
             )
-            
-            # 2. التبويبات الأخرى
-            if hasattr(self, "page_monthly_profit"):
-                self.page_monthly_profit.set_period_dates(self.date_from.date(), self.date_to.date(), refresh_now=True)
-            
-            alerts = self.data_manager.stats.get_active_alerts()
-            alerts = [alert for alert in alerts if is_stock_alert(alert)]
-            self.page_alerts.update_alerts(alerts)
+            self.page_overview.charts_section.apply_fetched_trends(
+                payload["cons_trend"],
+                payload["rec_trend"],
+                stats_manager=stats,
+                global_start_date=d_from,
+                global_end_date=d_to,
+            )
 
+        def _on_error(e):
+            logging.error(f"Dashboard Refresh Error: {e}", exc_info=True)
+            if self.isVisible():
+                QMessageBox.warning(
+                    self,
+                    tr("common.error"),
+                    tr("dashboard.messages.refresh_error", error=str(e)),
+                )
+
+        run_async(
+            self,
+            "dashboard_overview",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=self._set_refreshing_state,
+        )
+
+    def _refresh_alerts_async(self) -> None:
+        if not shiboken6.isValid(self):
+            return
+        stats = getattr(self.data_manager, "stats", None)
+        if stats is None:
+            self._alerts_dirty = False
+            self._set_refreshing_state(False)
+            return
+
+        def _fetch():
+            raw_alerts = stats.get_active_alerts() or []
+            return [alert for alert in raw_alerts if is_stock_alert(alert)]
+
+        def _on_success(alerts):
+            self._alerts_dirty = False
+            self.page_alerts.update_alerts(alerts)
             self._last_alerts_count = len(alerts)
             idx_alerts = self.tabs.indexOf(self.page_alerts)
             if idx_alerts != -1:
-                crit_count = sum(1 for a in alerts if a.get('Criticality') == 'High')
+                crit_count = sum(1 for a in alerts if a.get("Criticality") == "High")
                 self.tabs.setTabText(idx_alerts, tr("tabs_main.dashboard.alerts_count", count=len(alerts)))
                 if crit_count > 0:
                     self.tabs.tabBar().setTabTextColor(idx_alerts, QColor("#c0392b"))
                 else:
                     self.tabs.tabBar().setTabTextColor(idx_alerts, QColor("#27ae60"))
-        except Exception as e:
-            logging.error(f"Dashboard Refresh Error: {e}", exc_info=True)
-            from PySide6.QtWidgets import QMessageBox
-            QMessageBox.warning(self, tr("common.error"), tr("dashboard.messages.refresh_error", error=str(e)))
-        
-        finally:
-            self.btn_refresh.setEnabled(True)
-            self.btn_refresh.setToolTip("")
-            self.btn_refresh.setText(tr("dashboard.toolbar.refresh"))
-            gc.collect()
+
+        def _on_error(e):
+            logging.error(f"Dashboard Alerts Refresh Error: {e}", exc_info=True)
+            if self.isVisible():
+                QMessageBox.warning(
+                    self,
+                    tr("common.error"),
+                    tr("dashboard.messages.refresh_error", error=str(e)),
+                )
+
+        run_async(
+            self,
+            "dashboard_alerts",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=self._set_refreshing_state,
+        )

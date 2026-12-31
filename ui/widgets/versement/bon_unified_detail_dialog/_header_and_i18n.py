@@ -54,9 +54,7 @@ class _UnifiedBonHeaderI18nMixin:
         self.btn_refund_or_avoir.setText(tr("versement.unified.btn_refund_avoir_admin"))
         if hasattr(self, "btn_hub_retour"):
             self.btn_hub_retour.setText(tr("versement.unified.btn_hub_retour"))
-            self.btn_hub_retour.setToolTip(
-                tr("desks.caisse.unified.btn_unlock_edit") if self.read_only else ""
-            )
+            self.btn_hub_retour.setToolTip("")
         if hasattr(self, "btn_hub_delivery"):
             self.btn_hub_delivery.setText(tr("versement.unified.btn_hub_delivery").replace("🚚", "").strip())
             self.btn_hub_delivery.setToolTip(
@@ -103,8 +101,21 @@ class _UnifiedBonHeaderI18nMixin:
         self._render_history_tab()
 
     def _enable_editing_mode(self) -> None:
-        """Unlocks the unified card from read-only consultation into edit/return mode."""
+        """Unlocks the unified card from read-only consultation into edit mode (blocked on closed/delivered/full-exit bons)."""
         if not self.read_only:
+            return
+        from ui.widgets.versement.bon_delivery_edit_dialog import check_delivery_edit_lock
+        lock_msg = check_delivery_edit_lock(
+            getattr(self.data_manager, "db", None),
+            int(self.order_id or 0),
+            self._order_full or self.bon_data,
+        )
+        if lock_msg:
+            QMessageBox.warning(
+                self,
+                "البون مقفول" if is_rtl() else "Bon verrouillé",
+                lock_msg,
+            )
             return
         self.read_only = False
         if hasattr(self, "btn_unlock_edit"):
@@ -124,11 +135,12 @@ class _UnifiedBonHeaderI18nMixin:
         for txt in (getattr(self, "txt_deliv_addr", None), getattr(self, "txt_deliv_phone", None), getattr(self, "txt_deliv_notes", None)):
             if txt is not None:
                 txt.setReadOnly(False)
+        st_cur = str(self._order_full.get("Status") or "").upper()
         if hasattr(self, "btn_hub_retour"):
-            self.btn_hub_retour.setEnabled(True)
+            self.btn_hub_retour.setEnabled(st_cur != "CANCELLED")
             self.btn_hub_retour.setToolTip("")
         if hasattr(self, "btn_hub_delivery"):
-            self.btn_hub_delivery.setEnabled(True)
+            self.btn_hub_delivery.setEnabled(st_cur != "CANCELLED")
             self.btn_hub_delivery.setToolTip("")
         if hasattr(self, "lines_table"):
             self.lines_table.setColumnCount(6)
@@ -142,10 +154,158 @@ class _UnifiedBonHeaderI18nMixin:
         self._rebuild_lines_table()
         self.retranslate_ui()
 
+    def _sync_action_hub_visibility(self) -> None:
+        if not hasattr(self, "_action_hub"):
+            return
+        deliv_shown = hasattr(self, "btn_hub_delivery") and not self.btn_hub_delivery.isHidden()
+        retour_shown = hasattr(self, "btn_hub_retour") and not self.btn_hub_retour.isHidden()
+        self._action_hub.setVisible(deliv_shown or retour_shown)
+
+    def _refresh_retour_banner(self, is_locked: bool = False) -> None:
+        if not hasattr(self, "lbl_retour_banner"):
+            return
+        db = getattr(self.data_manager, "db", None)
+        if not db or not self.order_id:
+            self.lbl_retour_banner.setVisible(False)
+            return
+        rows = []
+        try:
+            with db.get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                try:
+                    cur.execute(
+                        """
+                        SELECT rb.Return_Bond_Number, rb.Total_Return_Value
+                        FROM Return_Bonds rb
+                        INNER JOIN Sales_Invoices si ON si.Invoice_ID = rb.Original_Invoice_ID
+                        WHERE si.Order_ID = %s
+                        ORDER BY rb.Return_Bond_ID ASC
+                        """,
+                        (int(self.order_id),),
+                    )
+                    raw_rows = cur.fetchall() or []
+                    rows = [
+                        r for r in raw_rows
+                        if isinstance(r, dict)
+                        and (r.get("Return_Bond_Number") or r.get("Total_Return_Value") is not None)
+                    ]
+                finally:
+                    cur.close()
+        except Exception:
+            rows = []
+
+        if not rows:
+            if is_locked:
+                self.lbl_retour_banner.setStyleSheet(
+                    "background:#F1F5F9; color:#334155; border:1.5px solid #94A3B8; "
+                    "border-radius:8px; padding:7px 12px; font-size:12px; font-weight:800;"
+                )
+                self.lbl_retour_banner.setText(
+                    "بون مغلوق ومُسلّم — التعديل والحذف مقفولان نهائياً. الإجراء الوحيد المتاح: Bon de Retour."
+                    if is_rtl()
+                    else "Bon fermé et livré — Modification et suppression verrouillées. Seul Bon de Retour est autorisé."
+                )
+                self.lbl_retour_banner.setVisible(True)
+            else:
+                self.lbl_retour_banner.setVisible(False)
+            return
+
+        nums = ", ".join(str(r.get("Return_Bond_Number") or "") for r in rows if r.get("Return_Bond_Number"))
+        tot_ret = sum(float(r.get("Total_Return_Value") or 0.0) for r in rows)
+        orig_tot = float(self._order_full.get("Total_Amount_TTC") or self.bon_data.get("Total_Amount_TTC") or 0.0)
+        products_tot = sum(
+            max(1, int(ln.get("quantity") or 1)) * float(ln.get("unit_price_ttc") or 0.0)
+            for ln in (self._bon_lines or [])
+        )
+        all_returned = (
+            (products_tot > 0.0 and tot_ret >= products_tot - 0.01)
+            or (orig_tot > 0.0 and tot_ret >= orig_tot - 0.01)
+        )
+        net_tot = max(0.0, round(orig_tot - tot_ret, 2))
+        if all_returned and hasattr(self, "btn_hub_retour"):
+            self.btn_hub_retour.setVisible(False)
+            self._sync_action_hub_visibility()
+        if all_returned:
+            self.lbl_retour_banner.setStyleSheet(
+                "background:#ECFDF5; color:#065F46; border:1.5px solid #10B981; "
+                "border-radius:8px; padding:7px 12px; font-size:12px; font-weight:800;"
+            )
+            prefix = "جميع السلع مُرجَعة بالكامل" if is_rtl() else "Tous les articles retournés"
+        else:
+            self.lbl_retour_banner.setStyleSheet(
+                "background:#FFFBEB; color:#92400E; border:1.5px solid #F59E0B; "
+                "border-radius:8px; padding:7px 12px; font-size:12px; font-weight:800;"
+            )
+            prefix = "سندات إرجاع" if is_rtl() else "Retours"
+        orig_s = format_money_ltr(orig_tot, currency="DA")
+        ret_s = format_money_ltr(tot_ret, currency="DA")
+        net_s = format_money_ltr(net_tot, currency="DA")
+        nums_ltr = f"\u2066{nums}\u2069" if nums else ""
+        if is_rtl():
+            self.lbl_retour_banner.setText(
+                f"{prefix} ({nums_ltr})  |  "
+                f"الأصلي: {orig_s}  -  "
+                f"المُرجَع: {ret_s}  =  "
+                f"الصافي: {net_s}"
+            )
+        else:
+            self.lbl_retour_banner.setText(
+                f"{prefix} ({nums})  |  "
+                f"Original : {orig_s}  -  "
+                f"Retourné : {ret_s}  =  "
+                f"Net : {net_s}"
+            )
+        self.lbl_retour_banner.setVisible(True)
+
     def _refresh_header_badges(self) -> None:
+        # Clean 3-state button visibility (zero clutter, zero grayed-out irrelevant actions):
+        #   CANCELLED          -> view/print/PDF/history only
+        #   DELIVERED/CLOSED   -> forced read-only + Bon de Retour ONLY (hidden when 100% returned)
+        #   OPEN               -> Unlock / Modify / Delivery edit / Delete; hide Bon de Retour
+        st_up_chk = str(self._order_full.get("Status") or "").upper()
+        from ui.widgets.versement.bon_delivery_edit_dialog import check_delivery_edit_lock
+        is_locked_bon = bool(
+            check_delivery_edit_lock(
+                getattr(self.data_manager, "db", None),
+                int(self.order_id or 0),
+                self._order_full or self.bon_data,
+            )
+        )
+        is_cancelled = st_up_chk == "CANCELLED"
+        is_delivered_or_exited = is_locked_bon and not is_cancelled
+
         if hasattr(self, "btn_unlock_edit"):
-            st_up_chk = str(self._order_full.get("Status") or "").upper()
-            self.btn_unlock_edit.setVisible(self.read_only and self._bonds_mgr is not None and st_up_chk != "CANCELLED")
+            self.btn_unlock_edit.setVisible(
+                self.read_only and self._bonds_mgr is not None and not is_cancelled and not is_locked_bon
+            )
+        if hasattr(self, "btn_hub_delivery"):
+            self.btn_hub_delivery.setVisible(not is_cancelled and not is_locked_bon)
+            self.btn_hub_delivery.setEnabled(not self.read_only and not is_locked_bon)
+            self.btn_hub_delivery.setToolTip(
+                tr("desks.caisse.unified.btn_unlock_edit") if (self.read_only and not is_locked_bon) else ""
+            )
+        if hasattr(self, "btn_hub_retour"):
+            self.btn_hub_retour.setVisible(is_delivered_or_exited)
+            self.btn_hub_retour.setEnabled(is_delivered_or_exited and self.data_manager is not None)
+        if is_locked_bon:
+            # Force true read-only so NO +/-/delete controls ever render on a closed/delivered bon
+            was_editable = not self.read_only
+            self.read_only = True
+            for attr in ("left_cat_panel", "btn_save_products", "btn_delete_bon", "_money_act_wrap"):
+                w = getattr(self, attr, None)
+                if w is not None:
+                    w.setVisible(False)
+            if hasattr(self, "cmb_client"):
+                self.cmb_client.setEnabled(False)
+            if hasattr(self, "chk_delivery"):
+                self.chk_delivery.setEnabled(False)
+            if hasattr(self, "lines_table") and self.lines_table.columnCount() > 5:
+                self.lines_table.setColumnCount(5)
+            if was_editable and hasattr(self, "_rebuild_lines_table"):
+                self._rebuild_lines_table()
+        if hasattr(self, "lbl_retour_banner"):
+            self._refresh_retour_banner(is_locked=is_delivered_or_exited)
+        self._sync_action_hub_visibility()
         self.lbl_bon_title.setText(f"Bon {self._ord_num}")
         cname = str(self._order_full.get("Client_Name") or self.bon_data.get("Client_Name") or "Client Comptoir")
         cphone = str(self._order_full.get("Client_Phone") or self.bon_data.get("Client_Phone") or "").strip()
@@ -224,7 +384,9 @@ class _UnifiedBonHeaderI18nMixin:
         else:
             s_txt = tr("desks.caisse.unified.stock_pending")
             s_css = "background:#E0F2FE; color:#0369A1; border:1px solid #BAE6FD; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
-        self.lbl_stock_badge.setText(s_txt)
+        for _g in ("✓", "⚠", "⏳", "✕", "🔒", "\ufe0f"):
+            s_txt = s_txt.replace(_g, "")
+        self.lbl_stock_badge.setText(" ".join(s_txt.split()).strip())
         self.lbl_stock_badge.setStyleSheet(s_css)
 
         if hasattr(self, "lbl_rev_code_badge"):

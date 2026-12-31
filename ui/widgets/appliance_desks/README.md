@@ -164,6 +164,7 @@ This directory contains the PySide6 UI desk modules implementing the 4-desk Elec
 - **`duplicate_clients_dialog.py`**: `DuplicateClientsDialog` detecting and atomically merging duplicate client accounts, debts, and wallets.
 - **`facilite_pdf_export.py`**: ReportLab PDF generators for Facilité CCP dossiers, authorizations, and mise en demeure notices.
 - **`reschedule_delivery_dialog.py`**: Modal dialog to reschedule pending deliveries and log schedule updates.
+- **`route_sheet_printer.py`**: Direct A4 Feuille de Route printer (`is_route_barcode`, `build_route_sheet_html`, `handle_route_barcode_scan`) triggered by scanning a driver's `RT-...` Code128 barcode in Sortie de Magasin (print-only with `ORIGINAL` / `COPIE #N` tracking, enriching stops from `Sales_Orders_Theoretical`, `Sales_Order_Lines_Theoretical`, and `Products_Master`).
 - **`taher_route_data.py`**: Static zone tariffs, distance constants, and Jijel neighborhood override tables for the route optimizer.
 - **`taher_route_optimizer.py`**: Delivery route clustering and Harbin mini-truck bin-packing optimizer centered on Taher Centre Ville.
 - **`today_exit_bons_dialog.py`**: Daily overview dialog listing validated `Bon de Sortie` / `Bon Rouge` documents.

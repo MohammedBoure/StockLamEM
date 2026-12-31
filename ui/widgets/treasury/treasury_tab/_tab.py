@@ -3,10 +3,11 @@
 
 from typing import Any, Dict, Optional
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QButtonGroup, QPushButton, QWidget
 
 from i18n import get_translator
+from ui.async_loader import attach_loading_bar, is_sync_test_mode
 from ..treasury_dialogs import PAYMENT_METHOD_TILES, _resolve_treasury_manager
 from ._actions import _TreasuryActionsMixin
 from ._filters_and_layout import _TreasuryFiltersLayoutMixin
@@ -56,8 +57,17 @@ class TreasuryTab(
         self._account_pill_buttons: Dict[str, QPushButton] = {}
         self._active_direction = "ALL"
         self._active_method = "ALL"
+        self._loading_bar = None
+        self._filter_debounce_timer = QTimer(self)
+        self._filter_debounce_timer.setSingleShot(True)
+        self._filter_debounce_timer.setInterval(120)
+        self._filter_debounce_timer.timeout.connect(self.refresh_data)
 
         self._init_ui()
+        self._loading_bar = attach_loading_bar(self)
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self.refresh_data()
+        if is_sync_test_mode():
+            self.refresh_data()
+        else:
+            QTimer.singleShot(0, self.refresh_data)

@@ -19,9 +19,10 @@
 
 import logging
 import time
+import shiboken6
 
 from PySide6.QtWidgets import QWidget
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QTimer, Signal
 
 from i18n import get_translator
 # استيراد كل الوحدات الداخلية
@@ -79,6 +80,9 @@ class BatchesTab(QWidget):
         self.current_sort_asc = True
         self._last_load_monotonic = 0.0
         self._auto_reload_interval_seconds = 15.0
+        self._load_timer = QTimer(self)
+        self._load_timer.setSingleShot(True)
+        self._load_timer.timeout.connect(self._on_scheduled_load)
 
         self.init_ui()
         self.retranslate_ui()
@@ -93,6 +97,10 @@ class BatchesTab(QWidget):
 
     retranslate_ui = retranslate_ui
 
+    def _on_scheduled_load(self):
+        if shiboken6.isValid(self):
+            self.load_data()
+
     def showEvent(self, event):
         super().showEvent(event)
         try:
@@ -101,7 +109,8 @@ class BatchesTab(QWidget):
             logging.error(f"Error applying permissions in showEvent: {e}")
         now = time.monotonic()
         if not self.all_data or (now - self._last_load_monotonic) >= self._auto_reload_interval_seconds:
-            self.load_data()
+            if not self._load_timer.isActive():
+                self._load_timer.start(0)
 
     # ------------------------------------------------------------------
     # ربط الدوال من الوحدات الخارجية بالكلاس

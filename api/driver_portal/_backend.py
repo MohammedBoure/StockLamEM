@@ -16,73 +16,91 @@ from __future__ import annotations
 
 import json
 import socket
+import threading
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+_DRIVER_PORTAL_SCHEMA_LOCK = threading.Lock()
+
 
 def ensure_driver_portal_schema(db: Any) -> None:
-    """Create Driver_Routes_Board table if it does not exist yet."""
+    """Create Driver_Routes_Board table if it does not exist yet (thread-safe)."""
     if not db:
         return
-    with db.get_db_connection() as conn:
-        cur = conn.cursor()
-        try:
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS Driver_Routes_Board (
-                    Route_ID INT NOT NULL AUTO_INCREMENT,
-                    Route_Code VARCHAR(40) NOT NULL,
-                    Corridor_Label VARCHAR(180) NOT NULL,
-                    Period_Label VARCHAR(60) DEFAULT 'كل اليوم',
-                    Stops_Count INT DEFAULT 1,
-                    Load_Type VARCHAR(80) DEFAULT 'شحنة خفيفة — توصيل سريع',
-                    Driver_Fee_DA INT DEFAULT 0,
-                    COD_Total_DA DECIMAL(12,2) DEFAULT 0.00,
-                    Private_Stops_JSON TEXT,
-                    Status VARCHAR(24) DEFAULT 'OPEN',
-                    Claimed_By_Name VARCHAR(120) DEFAULT '',
-                    Claimed_By_Phone VARCHAR(40) DEFAULT '',
-                    Claimed_At DATETIME NULL,
-                    Last_Lat DECIMAL(10,7) NULL,
-                    Last_Lng DECIMAL(10,7) NULL,
-                    Last_Accuracy_M FLOAT NULL,
-                    Last_Location_At DATETIME NULL,
-                    Published_At DATETIME DEFAULT CURRENT_TIMESTAMP,
-                    PRIMARY KEY (Route_ID),
-                    UNIQUE KEY uq_route_code (Route_Code),
-                    KEY idx_status (Status)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-                """
-            )
-            # Safe idempotent migration for existing tables
-            for col_sql in (
-                "ALTER TABLE Driver_Routes_Board ADD COLUMN Last_Lat DECIMAL(10,7) NULL",
-                "ALTER TABLE Driver_Routes_Board ADD COLUMN Last_Lng DECIMAL(10,7) NULL",
-                "ALTER TABLE Driver_Routes_Board ADD COLUMN Last_Accuracy_M FLOAT NULL",
-                "ALTER TABLE Driver_Routes_Board ADD COLUMN Last_Location_At DATETIME NULL",
-            ):
+    if getattr(db, "_driver_portal_schema_ready", None) is True:
+        return
+    with _DRIVER_PORTAL_SCHEMA_LOCK:
+        if getattr(db, "_driver_portal_schema_ready", None) is True:
+            return
+        with db.get_db_connection() as conn:
+            cur = conn.cursor()
+            try:
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS Driver_Routes_Board (
+                        Route_ID INT NOT NULL AUTO_INCREMENT,
+                        Route_Code VARCHAR(40) NOT NULL,
+                        Corridor_Label VARCHAR(180) NOT NULL,
+                        Period_Label VARCHAR(60) DEFAULT 'كل اليوم',
+                        Stops_Count INT DEFAULT 1,
+                        Load_Type VARCHAR(80) DEFAULT 'شحنة خفيفة — توصيل سريع',
+                        Driver_Fee_DA INT DEFAULT 0,
+                        COD_Total_DA DECIMAL(12,2) DEFAULT 0.00,
+                        Private_Stops_JSON TEXT,
+                        Status VARCHAR(24) DEFAULT 'OPEN',
+                        Claimed_By_Name VARCHAR(120) DEFAULT '',
+                        Claimed_By_Phone VARCHAR(40) DEFAULT '',
+                        Claimed_At DATETIME NULL,
+                        Last_Lat DECIMAL(10,7) NULL,
+                        Last_Lng DECIMAL(10,7) NULL,
+                        Last_Accuracy_M FLOAT NULL,
+                        Last_Location_At DATETIME NULL,
+                        Sheet_Printed_At DATETIME NULL,
+                        Sheet_Printed_By VARCHAR(120) DEFAULT '',
+                        Sheet_Print_Count INT DEFAULT 0,
+                        Published_At DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        PRIMARY KEY (Route_ID),
+                        UNIQUE KEY uq_route_code (Route_Code),
+                        KEY idx_status (Status)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    """
+                )
+                # Safe idempotent migration for existing tables
+                for col_sql in (
+                    "ALTER TABLE Driver_Routes_Board ADD COLUMN Last_Lat DECIMAL(10,7) NULL",
+                    "ALTER TABLE Driver_Routes_Board ADD COLUMN Last_Lng DECIMAL(10,7) NULL",
+                    "ALTER TABLE Driver_Routes_Board ADD COLUMN Last_Accuracy_M FLOAT NULL",
+                    "ALTER TABLE Driver_Routes_Board ADD COLUMN Last_Location_At DATETIME NULL",
+                    "ALTER TABLE Driver_Routes_Board ADD COLUMN Sheet_Printed_At DATETIME NULL",
+                    "ALTER TABLE Driver_Routes_Board ADD COLUMN Sheet_Printed_By VARCHAR(120) DEFAULT ''",
+                    "ALTER TABLE Driver_Routes_Board ADD COLUMN Sheet_Print_Count INT DEFAULT 0",
+                ):
+                    try:
+                        cur.execute(col_sql)
+                    except Exception:
+                        pass
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS Driver_Portal_Accounts (
+                        Driver_ID INT NOT NULL AUTO_INCREMENT,
+                        Driver_Name VARCHAR(120) NOT NULL,
+                        Phone VARCHAR(40) NOT NULL,
+                        Pin_Hash VARCHAR(128) NOT NULL,
+                        Is_Active TINYINT(1) DEFAULT 1,
+                        Created_At DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        Updated_At DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                        PRIMARY KEY (Driver_ID),
+                        UNIQUE KEY uq_driver_phone (Phone)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    """
+                )
+                conn.commit()
                 try:
-                    cur.execute(col_sql)
+                    db._driver_portal_schema_ready = True
                 except Exception:
                     pass
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS Driver_Portal_Accounts (
-                    Driver_ID INT NOT NULL AUTO_INCREMENT,
-                    Driver_Name VARCHAR(120) NOT NULL,
-                    Phone VARCHAR(40) NOT NULL,
-                    Pin_Hash VARCHAR(128) NOT NULL,
-                    Is_Active TINYINT(1) DEFAULT 1,
-                    Created_At DATETIME DEFAULT CURRENT_TIMESTAMP,
-                    Updated_At DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                    PRIMARY KEY (Driver_ID),
-                    UNIQUE KEY uq_driver_phone (Phone)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-                """
-            )
-            conn.commit()
-        finally:
-            cur.close()
+            finally:
+                cur.close()
 
 
 def get_lan_ip() -> str:
@@ -142,6 +160,71 @@ def publish_route_to_board(
 
 def _normalize_phone(raw: str) -> str:
     return "".join(ch for ch in str(raw or "") if ch.isdigit())
+
+
+def get_route_by_code(db: Any, raw_code: str) -> Optional[Dict[str, Any]]:
+    """Lookup a route in Driver_Routes_Board by its Route_Code (case-insensitive)."""
+    ensure_driver_portal_schema(db)
+    code = str(raw_code or "").strip().upper()
+    if code.startswith("ROUTE:"):
+        code = code[6:].strip()
+    if not code or not db:
+        return None
+    with db.get_db_connection() as conn:
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute(
+                """
+                SELECT Route_ID, Route_Code, Corridor_Label, Period_Label, Stops_Count,
+                       Load_Type, Driver_Fee_DA, COD_Total_DA, Private_Stops_JSON,
+                       Status, Claimed_By_Name, Claimed_By_Phone, Claimed_At,
+                       Published_At, Sheet_Printed_At, Sheet_Printed_By, Sheet_Print_Count
+                FROM Driver_Routes_Board
+                WHERE UPPER(Route_Code) = %s
+                LIMIT 1
+                """,
+                (code,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return None
+            try:
+                stops = json.loads(row.get("Private_Stops_JSON") or "[]")
+            except Exception:
+                stops = []
+            row["stops"] = stops if isinstance(stops, list) else []
+            return row
+        finally:
+            cur.close()
+
+
+def mark_route_sheet_printed(db: Any, route_id: int, printed_by: str = "") -> int:
+    """Increment Sheet_Print_Count and record timestamp/user. Returns new print count."""
+    ensure_driver_portal_schema(db)
+    if not db or not route_id:
+        return 0
+    with db.get_db_connection() as conn:
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                """
+                UPDATE Driver_Routes_Board
+                SET Sheet_Print_Count = COALESCE(Sheet_Print_Count, 0) + 1,
+                    Sheet_Printed_At = NOW(),
+                    Sheet_Printed_By = %s
+                WHERE Route_ID = %s
+                """,
+                (str(printed_by or "")[:120], int(route_id)),
+            )
+            cur.execute(
+                "SELECT COALESCE(Sheet_Print_Count, 0) FROM Driver_Routes_Board WHERE Route_ID = %s",
+                (int(route_id),),
+            )
+            r = cur.fetchone()
+            conn.commit()
+            return int(r[0]) if r else 1
+        finally:
+            cur.close()
 
 
 def list_routes_for_driver(db: Any, driver_phone: str = "") -> Dict[str, Any]:

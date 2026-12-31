@@ -2,15 +2,16 @@
 
 """Bring-up polling, target-PC identity, and order status predicates for DispatchDeskWidget."""
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 from PySide6.QtWidgets import QDialog, QMessageBox
 from i18n import tr
+from ui.async_loader import is_sync_test_mode, run_async
 
 class _DispatchTargetPcMixin:
     """Bring-up polling, target-PC designation, reminder alerts, and status predicates."""
 
     def _poll_bring_up_updates(self) -> None:
-        """Periodically check lightweight DB sync signature so cross-PC updates arrive automatically."""
+        """Periodically check lightweight DB sync signature off the UI thread so cross-PC updates arrive smoothly."""
         from PySide6.QtWidgets import QApplication
         if getattr(self, "_sync_managed_by_parent", False):
             return
@@ -22,16 +23,46 @@ class _DispatchTargetPcMixin:
             return
         if self.isVisible() and hasattr(self, "txt_order_search") and self.txt_order_search.text().strip():
             return
-        self._refresh_target_pc_state()
-        bonds = self.data_manager.bonds
-        get_sig = getattr(bonds, "get_sync_signature", None)
-        if callable(get_sig):
-            sig = get_sig()
-            if isinstance(sig, str) and sig:
+
+        dm = self.data_manager
+
+        def _fetch() -> Dict[str, Any]:
+            target = None
+            if hasattr(dm, "company_settings"):
+                getter = getattr(dm.company_settings, "get_bring_up_target_device", None)
+                if callable(getter):
+                    try:
+                        raw = getter()
+                        if isinstance(raw, dict) and (raw.get("device_id") or raw.get("hostname")):
+                            target = raw
+                    except Exception:
+                        target = None
+            sig = None
+            bonds = getattr(dm, "bonds", None)
+            get_sig = getattr(bonds, "get_sync_signature", None) if bonds is not None else None
+            if callable(get_sig):
+                try:
+                    raw_sig = get_sig()
+                    if isinstance(raw_sig, str) and raw_sig:
+                        sig = raw_sig
+                except Exception:
+                    sig = None
+            return {"target": target, "sig": sig, "has_sig_fn": callable(get_sig)}
+
+        def _on_success(payload: Dict[str, Any]) -> None:
+            if QApplication.activeModalWidget() is not None or getattr(self, "_active_dialog", None) is not None:
+                return
+            self._cached_target_device = payload.get("target")
+            self._target_device_loaded = True
+            self._update_target_pc_ui()
+            sig = payload.get("sig")
+            if payload.get("has_sig_fn") and sig:
                 if sig == self._last_sync_sig:
                     return
                 self._last_sync_sig = sig
-        self.refresh_dispatch_queue()
+            self.refresh_dispatch_queue()
+
+        run_async(self, "dispatch_bring_up_poll", _fetch, _on_success)
 
     @staticmethod
     def _local_device_identity() -> Dict[str, str]:
@@ -44,26 +75,44 @@ class _DispatchTargetPcMixin:
             host = socket.gethostname() or "StockLam PC"
             return {"hostname": host, "device_id": f"{host}-{uuid.getnode():012x}"}
 
-    def _refresh_target_pc_state(self) -> None:
-        """Reload centrally stored basement target PC from Company_Settings."""
-        target = None
-        if self.data_manager and hasattr(self.data_manager, "company_settings"):
-            getter = getattr(self.data_manager.company_settings, "get_bring_up_target_device", None)
+    @staticmethod
+    def _fetch_target_pc_raw(data_manager: Any) -> Optional[Dict[str, str]]:
+        """Pure-Python DB read of the designated basement PC (safe on a worker thread)."""
+        if data_manager and hasattr(data_manager, "company_settings"):
+            getter = getattr(data_manager.company_settings, "get_bring_up_target_device", None)
             if callable(getter):
                 try:
                     raw = getter()
                     if isinstance(raw, dict) and (raw.get("device_id") or raw.get("hostname")):
-                        target = raw
+                        return raw
                 except Exception:
-                    target = None
-        self._cached_target_device = target
-        self._target_device_loaded = True
-        self._update_target_pc_ui()
+                    return None
+        return None
+
+    def _refresh_target_pc_state(self) -> None:
+        """Reload centrally stored basement target PC from Company_Settings asynchronously."""
+        dm = self.data_manager
+
+        def _apply(target: Optional[Dict[str, str]]) -> None:
+            self._cached_target_device = target
+            self._target_device_loaded = True
+            self._update_target_pc_ui()
+
+        run_async(
+            self,
+            "dispatch_target_pc",
+            lambda: self._fetch_target_pc_raw(dm),
+            _apply,
+        )
 
     def _is_this_pc_bring_up_target(self) -> bool:
         """Return True ONLY if this PC is explicitly designated as the sous-sol PC (silent when unset)."""
         if not self._target_device_loaded:
-            self._refresh_target_pc_state()
+            if is_sync_test_mode():
+                self._refresh_target_pc_state()
+            else:
+                self._refresh_target_pc_state()
+                return False
         target = self._cached_target_device
         if not isinstance(target, dict) or not (target.get("device_id") or target.get("hostname")):
             return False

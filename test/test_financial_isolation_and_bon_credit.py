@@ -34,10 +34,12 @@ class FinancialAndSAVMockDB:
         self.cash_sessions = {
             1: {
                 "Cash_Session_ID": 1,
+                "Status": "Open",
                 "Expected_Cash": Decimal("50000.00"),
                 "Expected_Card": Decimal("0.00"),
             }
         }
+        self.cash_movements = []
         self.users = {
             1: {
                 "User_ID": 1,
@@ -62,7 +64,13 @@ class FinancialAndSAVMockDB:
                 "Client_Name": "أحمد بن علي",
                 "Credit_Limit": Decimal("100000.00"),
                 "Current_Debt": Decimal("20000.00"),
-            }
+            },
+            11: {
+                "Client_ID": 11,
+                "Client_Name": "Client Comptoir",
+                "Credit_Limit": Decimal("0.00"),
+                "Current_Debt": Decimal("0.00"),
+            },
         }
         self.wallets = {}
         self.wallet_txs = []
@@ -93,6 +101,27 @@ class FinancialAndSAVMockDB:
                 "Client_ID": 10,
                 "Bond_Type": "BON_LIVRAISON",
                 "Total_Amount_TTC": Decimal("75000.00"),
+                "Status": "CONFIRMED_PENDING_PAYMENT",
+            },
+            302: {
+                "Order_ID": 302,
+                "Client_ID": 10,
+                "Bond_Type": "BON_LIVRAISON",
+                "Total_Amount_TTC": Decimal("30000.00"),
+                "Status": "CONFIRMED_PENDING_PAYMENT",
+            },
+            401: {
+                "Order_ID": 401,
+                "Client_ID": 10,
+                "Bond_Type": "BON_VERSEMENT",
+                "Total_Amount_TTC": Decimal("50000.00"),
+                "Status": "CONFIRMED_PENDING_PAYMENT",
+            },
+            402: {
+                "Order_ID": 402,
+                "Client_ID": 10,
+                "Bond_Type": "BON_VERSEMENT",
+                "Total_Amount_TTC": Decimal("25000.00"),
                 "Status": "CONFIRMED_PENDING_PAYMENT",
             },
         }
@@ -234,8 +263,27 @@ class FinancialMockCursor:
             return
 
         # POS_Cash_Sessions (Physical Caisse Till)
+        if "FROM POS_CASH_SESSIONS" in q_upper and "WHERE STATUS = 'OPEN'" in q_upper:
+            open_sessions = [
+                s.copy() for s in self.db.cash_sessions.values()
+                if str(s.get("Status") or "Open").lower() == "open"
+            ]
+            open_sessions.sort(key=lambda s: int(s["Cash_Session_ID"]), reverse=True)
+            self._rows = open_sessions[:1]
+            return
+
+        if q_upper.startswith("INSERT INTO POS_CASH_MOVEMENTS"):
+            mv_id = self.db.alloc_id()
+            self.db.cash_movements.append({"Movement_ID": mv_id, "params": p, "query": q})
+            self.lastrowid = mv_id
+            self.rowcount = 1
+            return
+
         if q_upper.startswith("UPDATE POS_CASH_SESSIONS"):
-            if len(p) == 3:
+            if "EXPECTED_CASH = COALESCE(EXPECTED_CASH, 0.00) - %S" in q_upper:
+                cash_out, sid = Decimal(str(p[0])), int(p[1])
+                self.db.cash_sessions[sid]["Expected_Cash"] -= cash_out
+            elif len(p) == 3:
                 cash_in, card_in, sid = Decimal(str(p[0])), Decimal(str(p[1])), int(p[2])
                 self.db.cash_sessions[sid]["Expected_Cash"] += cash_in
                 self.db.cash_sessions[sid]["Expected_Card"] += card_in
@@ -265,11 +313,18 @@ class FinancialMockCursor:
                 self._rows = []
             return
 
-        # Users lookup (Admin Auth)
-        if "FROM USERS WHERE USER_ID = %S AND IS_ACTIVE = 1" in q_upper:
+        # Users lookup (Admin Auth & Cash Refund RBAC)
+        if "SELECT COUNT(*) AS CNT FROM USERS" in q_upper:
+            self._rows = [{"cnt": len(self.db.users)}]
+            return
+
+        if "FROM USERS WHERE USER_ID = %S" in q_upper:
             uid = int(p[0])
             u = self.db.users.get(uid)
-            self._rows = [u.copy()] if u else []
+            if "IS_ACTIVE = 1" in q_upper and u and not u.get("Is_Active", 1):
+                self._rows = []
+            else:
+                self._rows = [u.copy()] if u else []
             return
 
         # Insert Sales_Invoices (excluding Sales_Invoices_Credit_Approvals)
@@ -312,18 +367,34 @@ class FinancialMockCursor:
             return
 
         if q_upper.startswith("UPDATE SALES_ORDERS_THEORETICAL SET STATUS ="):
-            if len(p) == 2 and str(p[0]).isupper():
-                self.db.orders[int(p[1])]["Status"] = str(p[0])
-            elif len(p) == 1:
-                oid = int(p[0])
-                if "PAID_PENDING_DISPATCH" in q_upper:
-                    self.db.orders[oid]["Status"] = "PAID_PENDING_DISPATCH"
-                elif "APPROVED_CREDIT_PENDING_DISPATCH" in q_upper:
-                    self.db.orders[oid]["Status"] = "APPROVED_CREDIT_PENDING_DISPATCH"
-                elif "APPROVED_LIVRAISON_PENDING_DISPATCH" in q_upper:
-                    self.db.orders[oid]["Status"] = "APPROVED_LIVRAISON_PENDING_DISPATCH"
-                elif "COMPLETED" in q_upper:
-                    self.db.orders[oid]["Status"] = "COMPLETED"
+            oid = int(p[-1])
+            p_idx = 0
+            if "STATUS = %S" in q_upper:
+                self.db.orders[oid]["Status"] = str(p[p_idx])
+                p_idx += 1
+            elif "PAID_PENDING_DISPATCH" in q_upper:
+                self.db.orders[oid]["Status"] = "PAID_PENDING_DISPATCH"
+            elif "APPROVED_CREDIT_PENDING_DISPATCH" in q_upper:
+                self.db.orders[oid]["Status"] = "APPROVED_CREDIT_PENDING_DISPATCH"
+            elif "APPROVED_LIVRAISON_PENDING_DISPATCH" in q_upper:
+                self.db.orders[oid]["Status"] = "APPROVED_LIVRAISON_PENDING_DISPATCH"
+            elif "COMPLETED" in q_upper:
+                self.db.orders[oid]["Status"] = "COMPLETED"
+
+            if "BOND_TYPE = %S" in q_upper:
+                self.db.orders[oid]["Bond_Type"] = str(p[p_idx])
+                p_idx += 1
+            elif "BOND_TYPE = 'BON_C'" in q_upper:
+                self.db.orders[oid]["Bond_Type"] = "BON_C"
+            elif "BOND_TYPE = 'BON_CREDIT'" in q_upper:
+                self.db.orders[oid]["Bond_Type"] = "BON_CREDIT"
+            elif "BOND_TYPE = 'BON_LIVRAISON'" in q_upper:
+                self.db.orders[oid]["Bond_Type"] = "BON_LIVRAISON"
+            elif "BOND_TYPE = 'BON_VERSEMENT'" in q_upper:
+                self.db.orders[oid]["Bond_Type"] = "BON_VERSEMENT"
+            elif "CASE WHEN BOND_TYPE = 'BON_LIVRAISON' THEN 'BON_C'" in q_upper:
+                if self.db.orders[oid].get("Bond_Type") == "BON_LIVRAISON":
+                    self.db.orders[oid]["Bond_Type"] = "BON_C"
             self.rowcount = 1
             return
 
@@ -717,3 +788,146 @@ def test_sav_four_stage_pipeline_and_irreparable_virtual_versement():
     assert db.wallets[10]["Virtual_Credit_Balance"] == Decimal("42000.00")
     assert db.serials_by_sn["SN-BRANDT-500"]["Status"] == "SCRAPPED"
     assert db.sav_tickets[ticket_id]["Current_Stage"] == "SAV_CLOSED_DELIVERED"
+
+
+def test_bon_de_retour_cash_refund_admin_rbac_and_till_impact():
+    """
+    Verifies `process_bon_retour(..., refund_mode='CASH')`:
+    1. Non-admin cashier (#5) is rejected with `SecurityViolationException`.
+    2. Unknown user ID is rejected with `SecurityViolationException`.
+    3. Client Comptoir (#11) is rejected on `WALLET` mode, but ALLOWED on Admin-approved `CASH` mode.
+    4. Valid Admin `CASH` refund logs `POS_Cash_Movements(Movement_Type='Refund')`, decrements
+       `POS_Cash_Sessions.Expected_Cash`, and returns `physical_till_delta == -total_return_val`.
+    """
+    db = FinancialAndSAVMockDB()
+    bond_mgr = BondLifecycleManager(db)
+
+    # 1. Cashier without Admin role -> rejected
+    with pytest.raises(SecurityViolationException):
+        bond_mgr.process_bon_retour(
+            original_invoice_id=900,
+            client_id=10,
+            received_by_user_id=5,
+            return_reason="Tentative remboursement espèces non autorisée",
+            returned_serials=[
+                {
+                    "serial_number": "SN-BRANDT-500",
+                    "inspection_condition": "LIKE_NEW_RESTOCK",
+                    "unit_credit_value": "12000.00",
+                }
+            ],
+            refund_mode="CASH",
+        )
+
+    # 2. Non-existent user ID on populated Users table -> rejected
+    with pytest.raises(SecurityViolationException):
+        bond_mgr.process_bon_retour(
+            original_invoice_id=900,
+            client_id=10,
+            received_by_user_id=999,
+            return_reason="Utilisateur inconnu",
+            returned_serials=[
+                {
+                    "serial_number": "SN-BRANDT-500",
+                    "inspection_condition": "LIKE_NEW_RESTOCK",
+                    "unit_credit_value": "12000.00",
+                }
+            ],
+            refund_mode="CASH",
+        )
+
+    # 3. Client Comptoir blocked on WALLET mode
+    with pytest.raises(ValueError, match="Client Comptoir"):
+        bond_mgr.process_bon_retour(
+            original_invoice_id=900,
+            client_id=11,
+            received_by_user_id=1,
+            return_reason="Retour comptoir portefeuille",
+            returned_serials=[
+                {
+                    "serial_number": "SN-BRANDT-500",
+                    "inspection_condition": "LIKE_NEW_RESTOCK",
+                    "unit_credit_value": "12000.00",
+                }
+            ],
+            refund_mode="WALLET",
+        )
+
+    # 4. Valid Admin CASH refund on Client Comptoir -> drains physical till & logs Refund movement
+    till_before = db.cash_sessions[1]["Expected_Cash"]
+    res = bond_mgr.process_bon_retour(
+        original_invoice_id=900,
+        client_id=11,
+        received_by_user_id=1,
+        return_reason="Remboursement espèces validé Admin",
+        returned_serials=[
+            {
+                "serial_number": "SN-BRANDT-500",
+                "inspection_condition": "LIKE_NEW_RESTOCK",
+                "unit_credit_value": "12000.00",
+            }
+        ],
+        refund_mode="CASH",
+    )
+    assert res["success"] is True
+    assert res["refund_mode"] == "CASH"
+    assert res["cash_session_id"] == 1
+    assert res["wallet_transaction_id"] is None
+    assert res["physical_till_delta"] == -12000.0
+    assert db.cash_sessions[1]["Expected_Cash"] == till_before - Decimal("12000.00")
+    assert len(db.cash_movements) == 1
+    assert "POS_CASH_MOVEMENTS" in db.cash_movements[0]["query"].upper()
+    assert db.serials_by_sn["SN-BRANDT-500"]["Status"] == "IN_STOCK"
+
+
+def test_bond_type_sync_and_fully_paid_bl_becomes_bon_c():
+    """
+    Verifies F6 Bond_Type sync across Caisse settlements AND preserves `main`'s
+    `_fully_paid_at_caisse` rule for 100%-paid Bon de Livraison orders.
+    """
+    db = FinancialAndSAVMockDB()
+    bond_mgr = BondLifecycleManager(db)
+
+    # 1. Partial BL advance keeps Bond_Type='BON_LIVRAISON' and APPROVED_LIVRAISON_PENDING_DISPATCH
+    res_partial_bl = bond_mgr.validate_bon_livraison_advance(
+        order_id=301,
+        cashier_user_id=5,
+        cash_session_id=1,
+        advance_cash=Decimal("20000.00"),
+    )
+    assert res_partial_bl["status"] == "APPROVED_LIVRAISON_PENDING_DISPATCH"
+    assert db.orders[301]["Status"] == "APPROVED_LIVRAISON_PENDING_DISPATCH"
+    assert db.orders[301]["Bond_Type"] == "BON_LIVRAISON"
+
+    # 2. 100%-paid BL at Caisse converts to BON_C + PAID_PENDING_DISPATCH (main rule!)
+    res_full_bl = bond_mgr.validate_bon_livraison_advance(
+        order_id=302,
+        cashier_user_id=5,
+        cash_session_id=1,
+        advance_cash=Decimal("30000.00"),
+    )
+    assert res_full_bl["status"] == "PAID_PENDING_DISPATCH"
+    assert res_full_bl["bond_type"] == "BON_C"
+    assert db.orders[302]["Status"] == "PAID_PENDING_DISPATCH"
+    assert db.orders[302]["Bond_Type"] == "BON_C"
+
+    # 3. Partial Versement keeps Bond_Type='BON_VERSEMENT'; full Versement syncs to 'BON_C'
+    res_vrs_partial = bond_mgr.validate_bon_versement(
+        order_id=401,
+        cashier_user_id=5,
+        cash_session_id=1,
+        amount_paid_cash=Decimal("10000.00"),
+    )
+    assert res_vrs_partial["bond_type"] == "BON_VERSEMENT"
+    assert db.orders[401]["Status"] == "COMPLETED"
+    assert db.orders[401]["Bond_Type"] == "BON_VERSEMENT"
+
+    res_vrs_full = bond_mgr.validate_bon_versement(
+        order_id=402,
+        cashier_user_id=5,
+        cash_session_id=1,
+        amount_paid_cash=Decimal("25000.00"),
+    )
+    assert res_vrs_full["bond_type"] == "BON_C"
+    assert db.orders[402]["Status"] == "COMPLETED"
+    assert db.orders[402]["Bond_Type"] == "BON_C"

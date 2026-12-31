@@ -6,13 +6,13 @@ try:
     import win32print
 except ImportError:
     win32print = None
+import shiboken6
 from PySide6.QtWidgets import (
                                QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QGroupBox, QFormLayout, QSpinBox, QMessageBox, QTabWidget,
                                QComboBox, QTextEdit, QFrame,
 )
-from PySide6.QtCore import Qt
-import mysql.connector
+from PySide6.QtCore import Qt, QTimer
 import sys
 from dotenv import dotenv_values
 
@@ -26,16 +26,49 @@ from i18n import (
     set_language,
     tr,
 )
+from ui.async_loader import (
+    attach_loading_bar,
+    is_sync_test_mode,
+    run_async,
+    set_loading,
+)
 
-from .barcode_visual_editor import BarcodeVisualEditor
-from .receipt_visual_editor import ReceiptVisualEditor
-from .pdf.pdf_config_dialog import PdfConfigDialog
 from .local_settings import LocalSettingsStore
-from .system_logs_tab import SystemLogsTab
 from .lab_info_tab import LabInfoTab
 from .auto_backup_tab import AutoBackupTab
-from .mcp_settings_tab import McpSettingsTab
-from .updates_tab import UpdatesTab
+
+
+class _LazyTabHost(QWidget):
+    """Lightweight placeholder container that imports & builds its real tab on first display or attribute access."""
+
+    def __init__(self, factory, parent=None):
+        super().__init__(parent)
+        self._factory = factory
+        self._child = None
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(0)
+
+    @property
+    def is_built(self) -> bool:
+        return self._child is not None
+
+    def ensure_built(self):
+        if self._child is None:
+            child = self._factory()
+            self._child = child
+            self._layout.addWidget(child)
+        return self._child
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.ensure_built()
+
+    def __getattr__(self, name):
+        if name.startswith("__") and name.endswith("__"):
+            raise AttributeError(name)
+        child = self.ensure_built()
+        return getattr(child, name)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -134,30 +167,39 @@ class SettingsTab(QWidget):
         main_layout.addWidget(self.lang_bar)
 
         self.tabs = QTabWidget()
+        self.tabs.currentChanged.connect(self._on_settings_tab_changed)
+        self._form_label_bindings = []
 
-        # Initialize widgets only
+        # Lightweight active/immediate tabs
         self.tab_lab_info = LabInfoTab(self.settings, self)
         self.tab_auto_backup = AutoBackupTab(self.settings, self.data_manager, self.local_store, self)
         self.tab_general = self.tab_lab_info  # Compatibilité ascendante
 
+        # Hidden inline tabs are empty shells built lazily on first display or attribute access.
         self.tab_db = QWidget()
-        self._setup_database_tab()
+        self._db_tab_built = False
 
         self.tab_printer = QWidget()
-        self._setup_printer_tab()
+        self._printer_tab_built = False
+        self._printers_loaded = False
+        self._printers_loading = False
+        self._printer_enum_failed = False
 
         self.tab_system = QWidget()
-        self._setup_system_tab()
+        self._system_tab_built = False
 
-        self.tab_barcode_config = BarcodeVisualEditor(self.data_manager) if hasattr(self, 'data_manager') and self.data_manager else QWidget()
-        self.tab_receipt_config = ReceiptVisualEditor(self.data_manager) if hasattr(self, 'data_manager') and self.data_manager else QWidget()
+        # Heavy hidden sub-tabs are lazy-hosted so SettingsTab.__init__ never imports
+        # PIL/python-barcode/MCP/updater or fires DB queries while those tabs are hidden.
+        self.tab_barcode_config = _LazyTabHost(self._build_barcode_editor_tab, self)
+        self.tab_receipt_config = _LazyTabHost(self._build_receipt_editor_tab, self)
 
         self.tab_pdf_config = QWidget()
-        self._setup_pdf_launcher()
+        self._pdf_tab_built = False
+        self._pdf_prefs_loaded = False
 
-        self.tab_system_logs = SystemLogsTab(self.data_manager) if self.data_manager else QWidget()
-        self.tab_mcp = McpSettingsTab(parent=self)
-        self.tab_updates = UpdatesTab(self.data_manager, current_user=self.current_user, parent=self)
+        self.tab_system_logs = _LazyTabHost(self._build_system_logs_tab, self)
+        self.tab_mcp = _LazyTabHost(self._build_mcp_tab, self)
+        self.tab_updates = _LazyTabHost(self._build_updates_tab, self)
 
         self._populate_language_combos()
         self.combo_language.currentIndexChanged.connect(self._on_top_language_changed)
@@ -182,10 +224,145 @@ class SettingsTab(QWidget):
 
         main_layout.addLayout(btn_layout)
 
+    def _build_barcode_editor_tab(self):
+        if hasattr(self, "data_manager") and self.data_manager:
+            from .barcode_visual_editor import BarcodeVisualEditor
+            return BarcodeVisualEditor(self.data_manager)
+        return QWidget()
+
+    def _build_receipt_editor_tab(self):
+        if hasattr(self, "data_manager") and self.data_manager:
+            from .receipt_visual_editor import ReceiptVisualEditor
+            return ReceiptVisualEditor(self.data_manager)
+        return QWidget()
+
+    def _build_system_logs_tab(self):
+        if self.data_manager:
+            from .system_logs_tab import SystemLogsTab
+            return SystemLogsTab(self.data_manager)
+        return QWidget()
+
+    def _build_mcp_tab(self):
+        from .mcp_settings_tab import McpSettingsTab
+        return McpSettingsTab(parent=self)
+
+    def _build_updates_tab(self):
+        from .updates_tab import UpdatesTab
+        return UpdatesTab(self.data_manager, current_user=self.current_user, parent=self)
+
+    @staticmethod
+    def _is_tab_materialized(tab_widget) -> bool:
+        if tab_widget is None:
+            return False
+        if isinstance(tab_widget, _LazyTabHost):
+            return tab_widget.is_built
+        return True
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._activate_tab_widget(self.tabs.currentWidget())
+
+    def _on_settings_tab_changed(self, idx: int):
+        if not self.isVisible():
+            return
+        self._activate_tab_widget(self.tabs.widget(idx))
+
+    _DB_TAB_ATTRS = frozenset({
+        "grp_conn", "form_conn", "txt_db_host", "spin_db_port", "txt_db_user",
+        "txt_db_pass", "txt_db_name", "btn_test_db", "grp_connection_error", "txt_connection_error",
+    })
+    _PRINTER_TAB_ATTRS = frozenset({
+        "grp_barcode", "form_barcode", "combo_printers", "spin_width", "spin_height", "spin_gap",
+        "grp_receipt", "form_receipt", "combo_receipt_printers", "btn_test_print", "_printer_loading_bar",
+    })
+    _SYSTEM_TAB_ATTRS = frozenset({
+        "grp_sys_lang", "form_sys_lang", "combo_sys_language", "lbl_sys_lang_hint",
+        "grp_sys", "form_sys", "combo_env", "txt_secret", "spin_max_len",
+    })
+    _PDF_TAB_ATTRS = frozenset({
+        "lbl_pdf_title", "lbl_pdf_desc", "card_pdf_doc_prefs", "lbl_pdf_prefs_title",
+        "lbl_pdf_prefs_desc", "form_pdf_doc_prefs", "combo_pdf_paper_size",
+        "combo_pdf_doc_language", "lbl_pdf_doc_lang_hint", "btn_save_pdf_prefs",
+        "btn_open_pdf_config", "lbl_pdf_hint", "_pdf_loading_bar",
+    })
+
+    def __getattr__(self, name):
+        if name in self._DB_TAB_ATTRS:
+            self._ensure_db_tab()
+            return object.__getattribute__(self, name)
+        if name in self._PRINTER_TAB_ATTRS:
+            self._ensure_printer_tab()
+            return object.__getattribute__(self, name)
+        if name in self._SYSTEM_TAB_ATTRS:
+            self._ensure_system_tab()
+            return object.__getattribute__(self, name)
+        if name in self._PDF_TAB_ATTRS:
+            self._ensure_pdf_tab()
+            return object.__getattribute__(self, name)
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+
+    def _ensure_db_tab(self) -> None:
+        if self._db_tab_built:
+            return
+        self._db_tab_built = True
+        self._setup_database_tab()
+        self._retranslate_db_tab()
+
+    def _ensure_printer_tab(self) -> None:
+        if self._printer_tab_built:
+            return
+        self._printer_tab_built = True
+        self._setup_printer_tab()
+        self._retranslate_printer_tab()
+
+    def _ensure_system_tab(self) -> None:
+        if self._system_tab_built:
+            return
+        self._system_tab_built = True
+        self._setup_system_tab()
+        self._populate_language_combos()
+        self._retranslate_system_tab()
+
+    def _ensure_pdf_tab(self) -> None:
+        if self._pdf_tab_built:
+            return
+        self._pdf_tab_built = True
+        self._setup_pdf_launcher()
+        self._retranslate_pdf_tab()
+
+    def _activate_tab_widget(self, w) -> None:
+        if w is None:
+            return
+        if isinstance(w, _LazyTabHost):
+            w.ensure_built()
+        elif w is self.tab_db:
+            self._ensure_db_tab()
+        elif w is self.tab_printer:
+            self._ensure_printer_tab()
+            if not self._printers_loaded and not self._printers_loading:
+                QTimer.singleShot(0, self._deferred_refresh_printers)
+        elif w is self.tab_system:
+            self._ensure_system_tab()
+        elif w is self.tab_pdf_config:
+            self._ensure_pdf_tab()
+            if not self._pdf_prefs_loaded:
+                QTimer.singleShot(0, self._deferred_load_pdf_prefs)
+
+    def _deferred_refresh_printers(self) -> None:
+        if shiboken6.isValid(self) and not self._printers_loaded and not self._printers_loading:
+            self.refresh_printers_async()
+
+    def _deferred_load_pdf_prefs(self) -> None:
+        if shiboken6.isValid(self) and not self._pdf_prefs_loaded:
+            self._load_pdf_doc_prefs_async()
+
     def _populate_language_combos(self):
         active_lang = str(self.settings.get("language") or get_language() or DEFAULT_LANGUAGE).strip().lower()
         langs = get_available_languages()
-        for combo in (self.combo_language, getattr(self, "combo_sys_language", None)):
+        combos = [self.combo_language]
+        if getattr(self, "_system_tab_built", False):
+            combos.append(self.combo_sys_language)
+        for combo in combos:
             if combo is None:
                 continue
             combo.blockSignals(True)
@@ -203,7 +380,7 @@ class SettingsTab(QWidget):
             self._apply_language_selection(code)
 
     def _on_sys_language_changed(self):
-        if hasattr(self, "combo_sys_language"):
+        if getattr(self, "_system_tab_built", False):
             code = self.combo_sys_language.currentData()
             if code:
                 self._apply_language_selection(code)
@@ -211,7 +388,10 @@ class SettingsTab(QWidget):
     def _apply_language_selection(self, lang_code: str):
         code = str(lang_code or DEFAULT_LANGUAGE).strip().lower()
         self.settings["language"] = code
-        for combo in (self.combo_language, getattr(self, "combo_sys_language", None)):
+        combos = [self.combo_language]
+        if getattr(self, "_system_tab_built", False):
+            combos.append(self.combo_sys_language)
+        for combo in combos:
             if combo is not None:
                 combo.blockSignals(True)
                 idx = combo.findData(code)
@@ -274,7 +454,6 @@ class SettingsTab(QWidget):
         self.txt_db_pass.setEchoMode(QLineEdit.EchoMode.Password)
         self.txt_db_name = QLineEdit(str(self.settings.get("db_name", "")))
 
-        self._form_label_bindings = []
         for field, key in (
             (self.txt_db_host, "settings.database.host_label"),
             (self.spin_db_port, "settings.database.port_label"),
@@ -305,26 +484,17 @@ class SettingsTab(QWidget):
 
     def _setup_printer_tab(self):
         layout = QVBoxLayout(self.tab_printer)
+        self._printer_loading_bar = attach_loading_bar(self.tab_printer)
 
         # === 1. Section: Imprimante Code-Barres ===
         self.grp_barcode = QGroupBox()
         self.form_barcode = QFormLayout()
 
         self.combo_printers = QComboBox()
-        printer_names = []
-        self._printer_enum_failed = False
-        try:
-            printers = win32print.EnumPrinters(win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS)
-            printer_names = [p[2] for p in printers]
-            self.combo_printers.addItems(printer_names)
-        except Exception:
-            self._printer_enum_failed = True
-            self.combo_printers.addItem(tr("settings.printer.list_error"))
-
-        current_p = self.settings.get("selected_printer", "")
+        current_p = str(self.settings.get("selected_printer", "") or "").strip()
         if current_p:
-            idx = self.combo_printers.findText(current_p)
-            if idx >= 0: self.combo_printers.setCurrentIndex(idx)
+            self.combo_printers.addItem(current_p)
+            self.combo_printers.setCurrentIndex(0)
 
         self.spin_width = QSpinBox()
         self.spin_width.setRange(10, 200)
@@ -355,17 +525,10 @@ class SettingsTab(QWidget):
         self.form_receipt = QFormLayout()
 
         self.combo_receipt_printers = QComboBox()
-        try:
-            if self._printer_enum_failed:
-                raise RuntimeError("Printer enum unavailable")
-            self.combo_receipt_printers.addItems(printer_names)
-        except Exception:
-            self.combo_receipt_printers.addItem(tr("settings.printer.list_error"))
-
-        current_rp = self.settings.get("selected_receipt_printer", "")
+        current_rp = str(self.settings.get("selected_receipt_printer", "") or "").strip()
         if current_rp:
-            idx_r = self.combo_receipt_printers.findText(current_rp)
-            if idx_r >= 0: self.combo_receipt_printers.setCurrentIndex(idx_r)
+            self.combo_receipt_printers.addItem(current_rp)
+            self.combo_receipt_printers.setCurrentIndex(0)
 
         lbl_rp = QLabel()
         self.form_receipt.addRow(lbl_rp, self.combo_receipt_printers)
@@ -377,6 +540,77 @@ class SettingsTab(QWidget):
         self.btn_test_print.clicked.connect(self.test_print_label)
         layout.addWidget(self.btn_test_print)
         layout.addStretch()
+
+    def refresh_printers_async(self, force: bool = False):
+        """Enumerate Windows printers on a background worker thread so offline LAN printers never freeze UI."""
+        if not force and (self._printers_loaded or self._printers_loading):
+            return
+        self._printers_loading = True
+
+        saved_p = str(self.combo_printers.currentText() or self.settings.get("selected_printer", "") or "").strip()
+        saved_rp = str(
+            self.combo_receipt_printers.currentText() or self.settings.get("selected_receipt_printer", "") or ""
+        ).strip()
+        err_placeholder = tr("settings.printer.list_error")
+        if saved_p == err_placeholder:
+            saved_p = str(self.settings.get("selected_printer", "") or "").strip()
+        if saved_rp == err_placeholder:
+            saved_rp = str(self.settings.get("selected_receipt_printer", "") or "").strip()
+
+        def _fetch_printers():
+            if win32print is None:
+                return [], True
+            try:
+                printers = win32print.EnumPrinters(
+                    win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS
+                )
+                return [p[2] for p in printers], False
+            except Exception:
+                return [], True
+
+        def _apply_printers(payload):
+            printer_names, failed = payload
+            self._printers_loading = False
+            self._printers_loaded = True
+            self._printer_enum_failed = bool(failed)
+
+            for combo, target_name in (
+                (self.combo_printers, saved_p),
+                (self.combo_receipt_printers, saved_rp),
+            ):
+                combo.blockSignals(True)
+                try:
+                    combo.clear()
+                    if failed:
+                        if target_name:
+                            combo.addItem(target_name)
+                        else:
+                            combo.addItem(tr("settings.printer.list_error"))
+                    else:
+                        if printer_names:
+                            combo.addItems(printer_names)
+                        if target_name:
+                            idx = combo.findText(target_name)
+                            if idx >= 0:
+                                combo.setCurrentIndex(idx)
+                            else:
+                                combo.insertItem(0, target_name)
+                                combo.setCurrentIndex(0)
+                finally:
+                    combo.blockSignals(False)
+
+        def _on_error(_exc):
+            self._printers_loading = False
+            self._printer_enum_failed = True
+
+        run_async(
+            self,
+            "enum_printers",
+            _fetch_printers,
+            _apply_printers,
+            on_error=_on_error,
+            on_loading=lambda active: set_loading(getattr(self, "_printer_loading_bar", None), active),
+        )
 
     def _setup_pdf_launcher(self):
         layout = QVBoxLayout(self.tab_pdf_config)
@@ -476,10 +710,12 @@ class SettingsTab(QWidget):
         layout.addWidget(self.card_pdf_doc_prefs)
         layout.addWidget(self.lbl_pdf_hint)
         layout.addStretch()
-        self._load_pdf_doc_prefs()
+        self._pdf_loading_bar = attach_loading_bar(self.tab_pdf_config)
+        if is_sync_test_mode():
+            self._load_pdf_doc_prefs()
 
-    def _load_pdf_doc_prefs(self):
-        pdf_cfg = self.local_store.load_pdf() or {}
+    def _apply_pdf_doc_prefs(self, pdf_cfg):
+        pdf_cfg = pdf_cfg or {}
         paper = str(pdf_cfg.get("document_paper_size") or "A4").strip().upper()
         if paper not in ("A4", "A5"):
             paper = "A4"
@@ -492,6 +728,24 @@ class SettingsTab(QWidget):
         idx_l = self.combo_pdf_doc_language.findData(doc_lang)
         if idx_l >= 0:
             self.combo_pdf_doc_language.setCurrentIndex(idx_l)
+        self._pdf_prefs_loaded = True
+
+    def _load_pdf_doc_prefs(self):
+        self._apply_pdf_doc_prefs(self.local_store.load_pdf() or {})
+
+    def _load_pdf_doc_prefs_async(self):
+        store = self.local_store
+
+        def _fetch():
+            return store.load_pdf() or {}
+
+        run_async(
+            self,
+            "pdf_doc_prefs",
+            _fetch,
+            self._apply_pdf_doc_prefs,
+            on_loading=lambda active: set_loading(getattr(self, "_pdf_loading_bar", None), active),
+        )
 
     def save_pdf_doc_preferences(self):
         paper = self.combo_pdf_paper_size.currentData() or "A4"
@@ -500,6 +754,7 @@ class SettingsTab(QWidget):
         pdf_cfg["document_paper_size"] = paper
         pdf_cfg["document_language"] = doc_lang
         self.local_store.save_pdf(pdf_cfg)
+        self._pdf_prefs_loaded = True
         QMessageBox.information(
             self,
             tr("common.success"),
@@ -507,14 +762,17 @@ class SettingsTab(QWidget):
         )
 
     def open_pdf_config_dialog(self):
+        from .pdf.pdf_config_dialog import PdfConfigDialog
+
         # Flush unsaved dropdown selections into local store before opening visual editor
-        paper = self.combo_pdf_paper_size.currentData() or "A4"
-        doc_lang = self.combo_pdf_doc_language.currentData() or "fr"
-        pdf_cfg = self.local_store.load_pdf() or {}
-        if pdf_cfg.get("document_paper_size") != paper or pdf_cfg.get("document_language") != doc_lang:
-            pdf_cfg["document_paper_size"] = paper
-            pdf_cfg["document_language"] = doc_lang
-            self.local_store.save_pdf(pdf_cfg)
+        if self._pdf_prefs_loaded:
+            paper = self.combo_pdf_paper_size.currentData() or "A4"
+            doc_lang = self.combo_pdf_doc_language.currentData() or "fr"
+            pdf_cfg = self.local_store.load_pdf() or {}
+            if pdf_cfg.get("document_paper_size") != paper or pdf_cfg.get("document_language") != doc_lang:
+                pdf_cfg["document_paper_size"] = paper
+                pdf_cfg["document_language"] = doc_lang
+                self.local_store.save_pdf(pdf_cfg)
         dialog = PdfConfigDialog(
             self.data_manager,
             current_user=self.current_user,
@@ -591,28 +849,21 @@ class SettingsTab(QWidget):
             if idx_u != -1:
                 self.tabs.setTabText(idx_u, tr("settings.tabs.updates_lan"))
 
-    def retranslate_ui(self):
-        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
-        self.setLayoutDirection(direction)
-
-        self.lbl_language_bar.setText(tr("settings.language.bar_label"))
-        self.lbl_language_hint.setText(tr("settings.language.bar_hint"))
-
-        self.btn_save.setText(tr("settings.buttons.save_program"))
-        self.btn_save.setToolTip(tr("settings.buttons.save_program_tooltip"))
-        self.btn_export_env.setText(tr("settings.buttons.export_env"))
-
-        # Database tab
+    def _retranslate_db_tab(self):
         self.grp_conn.setTitle(tr("settings.database.group_conn"))
         self.grp_connection_error.setTitle(tr("settings.database.group_error"))
         self.btn_test_db.setText(tr("settings.database.btn_test"))
+        for lbl, key in self._form_label_bindings:
+            lbl.setText(tr(key))
 
-        # Printer tab
+    def _retranslate_printer_tab(self):
         self.grp_barcode.setTitle(tr("settings.printer.group_barcode"))
         self.grp_receipt.setTitle(tr("settings.printer.group_receipt"))
         self.btn_test_print.setText(tr("settings.printer.btn_test_print"))
+        for lbl, key in self._form_label_bindings:
+            lbl.setText(tr(key))
 
-        # PDF Launcher tab
+    def _retranslate_pdf_tab(self):
         self.lbl_pdf_title.setText(tr("settings.pdf.launcher_title"))
         self.lbl_pdf_desc.setText(tr("settings.pdf.launcher_desc"))
         self.lbl_pdf_prefs_title.setText(tr("settings.pdf.doc_prefs_card_title"))
@@ -625,14 +876,35 @@ class SettingsTab(QWidget):
         self.btn_save_pdf_prefs.setText(tr("settings.pdf.btn_save_doc_prefs"))
         self.btn_open_pdf_config.setText(tr("settings.pdf.launcher_btn"))
         self.lbl_pdf_hint.setText(tr("settings.pdf.launcher_hint"))
+        for lbl, key in self._form_label_bindings:
+            lbl.setText(tr(key))
 
-        # System tab
+    def _retranslate_system_tab(self):
         self.grp_sys_lang.setTitle(tr("settings.system.group_lang"))
         self.lbl_sys_lang_hint.setText(tr("settings.system.language_hint"))
         self.grp_sys.setTitle(tr("settings.system.group_env"))
-
         for lbl, key in self._form_label_bindings:
             lbl.setText(tr(key))
+
+    def retranslate_ui(self):
+        direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
+        self.setLayoutDirection(direction)
+
+        self.lbl_language_bar.setText(tr("settings.language.bar_label"))
+        self.lbl_language_hint.setText(tr("settings.language.bar_hint"))
+
+        self.btn_save.setText(tr("settings.buttons.save_program"))
+        self.btn_save.setToolTip(tr("settings.buttons.save_program_tooltip"))
+        self.btn_export_env.setText(tr("settings.buttons.export_env"))
+
+        if getattr(self, "_db_tab_built", False):
+            self._retranslate_db_tab()
+        if getattr(self, "_printer_tab_built", False):
+            self._retranslate_printer_tab()
+        if getattr(self, "_pdf_tab_built", False):
+            self._retranslate_pdf_tab()
+        if getattr(self, "_system_tab_built", False):
+            self._retranslate_system_tab()
 
         self.retranslate_tab_titles()
 
@@ -684,36 +956,47 @@ class SettingsTab(QWidget):
         # Read the laboratory settings from tab_lab_info
         if hasattr(self, 'tab_lab_info'):
             self.settings.update(self.tab_lab_info.get_settings())
-        if hasattr(self, 'tab_mcp'):
+        if self._is_tab_materialized(getattr(self, 'tab_mcp', None)):
             try:
                 self.tab_mcp.save_and_apply()
             except Exception as mcp_err:
                 logging.warning(f"Could not save MCP settings: {mcp_err}")
 
-        self.settings["db_host"] = self.txt_db_host.text()
-        self.settings["db_port"] = self.spin_db_port.value()
-        self.settings["db_user"] = self.txt_db_user.text()
-        self.settings["db_password"] = self.txt_db_pass.text()
-        self.settings["db_name"] = self.txt_db_name.text()
+        if getattr(self, "_db_tab_built", False):
+            self.settings["db_host"] = self.txt_db_host.text()
+            self.settings["db_port"] = self.spin_db_port.value()
+            self.settings["db_user"] = self.txt_db_user.text()
+            self.settings["db_password"] = self.txt_db_pass.text()
+            self.settings["db_name"] = self.txt_db_name.text()
 
-        self.settings["selected_printer"] = self.combo_printers.currentText()
-        if hasattr(self, 'combo_receipt_printers'):
-            self.settings["selected_receipt_printer"] = self.combo_receipt_printers.currentText()
-        self.settings["label_width"] = self.spin_width.value()
-        self.settings["label_height"] = self.spin_height.value()
-        self.settings["gap"] = self.spin_gap.value()
+        if getattr(self, "_printer_tab_built", False):
+            err_printer_lbl = tr("settings.printer.list_error")
+            sel_p = self.combo_printers.currentText()
+            if (self._printers_loaded or sel_p) and sel_p != err_printer_lbl:
+                self.settings["selected_printer"] = sel_p
+            if hasattr(self, 'combo_receipt_printers'):
+                sel_rp = self.combo_receipt_printers.currentText()
+                if (self._printers_loaded or sel_rp) and sel_rp != err_printer_lbl:
+                    self.settings["selected_receipt_printer"] = sel_rp
+            self.settings["label_width"] = self.spin_width.value()
+            self.settings["label_height"] = self.spin_height.value()
+            self.settings["gap"] = self.spin_gap.value()
 
         self.settings["language"] = self.combo_language.currentData() or get_language()
-        self.settings["flask_env"] = self.combo_env.currentText()
-        self.settings["secret_key"] = self.txt_secret.text()
-        self.settings["max_content_length"] = self.spin_max_len.value()
+        if getattr(self, "_system_tab_built", False):
+            self.settings["flask_env"] = self.combo_env.currentText()
+            self.settings["secret_key"] = self.txt_secret.text()
+            self.settings["max_content_length"] = self.spin_max_len.value()
 
         # --- Réglages de sauvegarde ---
         if hasattr(self, 'tab_auto_backup'):
             self.settings.update(self.tab_auto_backup.get_settings())
 
         # --- Synchroniser l'éditeur visuel de code-barres (modèle actif + réglages) ---
-        if hasattr(self, 'tab_barcode_config') and hasattr(self.tab_barcode_config, 'label_config'):
+        if (
+            self._is_tab_materialized(getattr(self, 'tab_barcode_config', None))
+            and hasattr(self.tab_barcode_config, 'label_config')
+        ):
             import copy
             bc_ed = self.tab_barcode_config
             active_tpl = bc_ed.cmb_template.currentText() if hasattr(bc_ed, 'cmb_template') and bc_ed.cmb_template.currentText() else self.settings.get("active_label_template", "Standard")
@@ -726,7 +1009,7 @@ class SettingsTab(QWidget):
                     logging.warning(f"Could not sync barcode template to DB on save: {tpl_err}")
 
         # Persist independent document paper size & print language into pdf.json as well
-        if hasattr(self, "combo_pdf_paper_size") and hasattr(self, "combo_pdf_doc_language"):
+        if self._pdf_prefs_loaded and hasattr(self, "combo_pdf_paper_size") and hasattr(self, "combo_pdf_doc_language"):
             pdf_cfg = self.local_store.load_pdf() or {}
             pdf_cfg["document_paper_size"] = self.combo_pdf_paper_size.currentData() or "A4"
             pdf_cfg["document_language"] = self.combo_pdf_doc_language.currentData() or "fr"
@@ -830,12 +1113,12 @@ class SettingsTab(QWidget):
             QMessageBox.critical(self, tr("common.error"), str(e))
 
     def set_connection_error(self, error_text):
-        if not hasattr(self, 'grp_connection_error'):
-            return
+        self._ensure_db_tab()
         self.txt_connection_error.setPlainText(str(error_text))
         self.grp_connection_error.setVisible(True)
 
     def test_db_connection(self):
+        import mysql.connector
         logging.info(f"🚀 Tentative de connexion à {self.txt_db_host.text()}...")
         try:
             conn = mysql.connector.connect(

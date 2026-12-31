@@ -1,9 +1,11 @@
 # ui/widgets/procurement/reception_history_tab.py
 
 import os
+import time
 import logging
 import traceback
 from datetime import datetime
+import shiboken6
 from PySide6.QtWidgets import (
                                QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QFrame, QMenu,
                                QTableWidgetItem, QHeaderView, QPushButton, QLineEdit,
@@ -11,7 +13,13 @@ from PySide6.QtWidgets import (
                                QComboBox, QSizePolicy,
 )
 from PySide6.QtGui import QAction
-from PySide6.QtCore import Qt, QDate
+from PySide6.QtCore import Qt, QDate, QTimer
+from ui.async_loader import (
+    attach_loading_bar,
+    is_sync_test_mode,
+    run_async,
+    set_loading,
+)
 from ui.widgets.flow_layout import FlowLayout
 
 # --- ReportLab Imports for PDF ---
@@ -59,8 +67,43 @@ class ReceptionHistoryTab(QWidget):
         self._ui_ready = False
         self._product_filter_id = None
         self._product_filter_name = ""
+        self._suppliers_loaded = False
+        self._suppliers_loading = False
+        self._show_load_pending = False
+        self._last_load_started = 0.0
+        self._cached_rows = []
         self.init_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._request_show_load()
+
+    def _request_show_load(self):
+        if is_sync_test_mode():
+            if not self._suppliers_loaded and not self._suppliers_loading:
+                self.load_suppliers()
+            if (time.monotonic() - self._last_load_started) >= 0.25:
+                self.load_data()
+            return
+        if not self._show_load_pending:
+            self._show_load_pending = True
+            QTimer.singleShot(0, self._run_deferred_show_load)
+
+    def _run_deferred_show_load(self):
+        self._show_load_pending = False
+        if not shiboken6.isValid(self) or not self.isVisible():
+            return
+        if not self._suppliers_loaded and not self._suppliers_loading:
+            self.load_suppliers()
+        if (time.monotonic() - self._last_load_started) >= 0.25:
+            self.load_data()
+
+    def _on_search_text_changed(self):
+        if is_sync_test_mode():
+            self.load_data()
+        else:
+            self._search_timer.start()
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -89,14 +132,17 @@ class ReceptionHistoryTab(QWidget):
         self.search_input = QLineEdit()
         self.search_input.setMinimumWidth(160)
         self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.search_input.textChanged.connect(self.load_data)
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(200)
+        self._search_timer.timeout.connect(self.load_data)
+        self.search_input.textChanged.connect(self._on_search_text_changed)
         
         # --- [جديد] فلتر الموردين ---
         self.supplier_filter = QComboBox()
         self.supplier_filter.setMinimumWidth(160)
         self.supplier_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.supplier_filter.addItem("", None)
-        self.load_suppliers() # تعبئة القائمة
         self.supplier_filter.currentTextChanged.connect(self.load_data)
         # -----------------------------
 
@@ -200,9 +246,12 @@ class ReceptionHistoryTab(QWidget):
         self.table.doubleClicked.connect(self.edit_reception)
         
         layout.addWidget(self.table)
+        self._loading_bar = attach_loading_bar(self)
         self.retranslate_ui()
-        self.load_data()
         self._ui_ready = True
+        if is_sync_test_mode():
+            self.load_suppliers()
+            self.load_data()
 
     def retranslate_ui(self):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
@@ -241,18 +290,41 @@ class ReceptionHistoryTab(QWidget):
             ])
 
         if self._ui_ready:
-            self.load_data()
+            self._render_receptions_table(self._cached_rows)
 
     def load_suppliers(self):
-        """[جديد] تحميل قائمة الموردين في الفلتر"""
-        try:
-            # نتأكد من وجود مدير الموردين
-            if hasattr(self.manager, 'suppliers'):
-                suppliers = self.manager.suppliers.get_all_suppliers()
-                for s in suppliers:
-                    self.supplier_filter.addItem(s['Supplier_Name'], s['Supplier_ID'])
-        except Exception as e:
-            logging.error(f"Erreur chargement fournisseurs history: {e}")
+        """تحميل قائمة الموردين في الفلتر بشكل غير متزامن."""
+        sup_mgr = getattr(self.manager, "suppliers", None)
+        if not sup_mgr or not hasattr(sup_mgr, "get_all_suppliers"):
+            self._suppliers_loaded = True
+            return
+        self._suppliers_loading = True
+
+        def _fetch():
+            return sup_mgr.get_all_suppliers() or []
+
+        def _on_success(suppliers):
+            self._suppliers_loaded = True
+            self._suppliers_loading = False
+            prev_data = self.supplier_filter.currentData()
+            self.supplier_filter.blockSignals(True)
+            try:
+                self.supplier_filter.clear()
+                self.supplier_filter.addItem(tr("procurement.reception_history.all_suppliers"), None)
+                for s in (suppliers or []):
+                    self.supplier_filter.addItem(s["Supplier_Name"], s["Supplier_ID"])
+                if prev_data is not None:
+                    idx = self.supplier_filter.findData(prev_data)
+                    if idx >= 0:
+                        self.supplier_filter.setCurrentIndex(idx)
+            finally:
+                self.supplier_filter.blockSignals(False)
+
+        def _on_error(exc):
+            self._suppliers_loading = False
+            logging.error(f"Erreur chargement fournisseurs history: {exc}")
+
+        run_async(self, "reception_suppliers", _fetch, _on_success, on_error=_on_error)
 
     def open_reclamation_dialog(self):
         """فتح نافذة صغيرة لإضافة ملاحظة عامة على الاستلام"""
@@ -348,108 +420,181 @@ class ReceptionHistoryTab(QWidget):
             logging.error(f"Error checking PO notes: {e}")
             return False
 
+    def _fetch_po_note_flags_batch(self, po_ids) -> tuple:
+        """Fetch variance-note and PO-note PO_ID sets in ONE batched IN(...) query (eliminates N+1)."""
+        unique_ids = sorted({int(pid) for pid in po_ids if pid is not None})
+        if not unique_ids:
+            return set(), set()
+        db = getattr(self.manager, "db", None)
+        if db is None or not hasattr(db, "get_db_connection"):
+            return set(), set()
+        variance_ids = set()
+        po_note_ids = set()
+        placeholders = ", ".join(["%s"] * len(unique_ids))
+        query = (
+            "SELECT DISTINCT rl.PO_ID, 'variance' AS note_kind "
+            "FROM Inventory_Batches b "
+            "JOIN Reception_Log rl ON b.BR_ID = rl.BR_ID "
+            f"WHERE rl.PO_ID IN ({placeholders}) "
+            "AND b.Reception_Note IS NOT NULL AND b.Reception_Note != '' "
+            "UNION ALL "
+            "SELECT DISTINCT PO_ID, 'po' AS note_kind "
+            "FROM PO_Details "
+            f"WHERE PO_ID IN ({placeholders}) "
+            "AND Item_Note IS NOT NULL AND Item_Note != ''"
+        )
+        params = tuple(unique_ids) + tuple(unique_ids)
+        try:
+            with db.get_db_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute(query, params)
+                for row in (cursor.fetchall() or []):
+                    pid_val, kind = row[0], row[1]
+                    if pid_val is None:
+                        continue
+                    pid_int = int(pid_val)
+                    if kind == "variance":
+                        variance_ids.add(pid_int)
+                    else:
+                        po_note_ids.add(pid_int)
+        except Exception as e:
+            logging.error(f"Error batch-checking reception/PO notes: {e}")
+        return variance_ids, po_note_ids
+
     def load_data(self):
         """
-        تحميل سجل الاستلام مع منع التكرار وفلترة البيانات.
+        تحميل سجل الاستلام بشكل غير متزامن مع منع التكرار وفلترة البيانات بدون استعلامات N+1.
         """
-        try:
-            logging.info("Actualisation de l'historique des réceptions...")
-            self.table.setSortingEnabled(False)  # إيقاف الفرز مؤقتاً لتحسين الأداء
-            
-            # جلب البيانات الخام من المدير (مفلترة حسب المنتوج إن وُجد)
-            if self._product_filter_id and hasattr(self.manager.reception, 'get_receptions_for_product'):
-                receptions = self.manager.reception.get_receptions_for_product(self._product_filter_id)
+        self._last_load_started = time.monotonic()
+        # Capture all widget state on the main thread before spawning worker.
+        product_filter_id = self._product_filter_id
+        from_date = datetime.combine(self.date_from.date().toPyDate(), datetime.min.time())
+        to_date = datetime.combine(self.date_to.date().toPyDate(), datetime.max.time())
+        search_txt = self.search_input.text().lower().strip()
+        filter_status = self.status_filter.currentData()
+        supplier_idx = self.supplier_filter.currentIndex()
+        supplier_sel = self.supplier_filter.currentText()
+        reception_mgr = getattr(self.manager, "reception", None)
+        if reception_mgr is None:
+            return
+
+        def _fetch():
+            if product_filter_id and hasattr(reception_mgr, "get_receptions_for_product"):
+                receptions = reception_mgr.get_receptions_for_product(product_filter_id) or []
             else:
-                receptions = self.manager.reception.get_all_receptions()
-            self.table.setRowCount(0)
-            
-            # 1. إعداد متغيرات الفلترة
-            from_date = datetime.combine(self.date_from.date().toPyDate(), datetime.min.time())
-            to_date = datetime.combine(self.date_to.date().toPyDate(), datetime.max.time())
-            
-            search_txt = self.search_input.text().lower().strip()
-            filter_status = self.status_filter.currentData()
-            
-            # [جديد] الحصول على المورد المختار
-            supplier_idx = self.supplier_filter.currentIndex()
-            supplier_sel = self.supplier_filter.currentText()
+                receptions = reception_mgr.get_all_receptions() or []
 
-            # 2. مجموعة لتتبع المعرفات المضافة (منع التكرار)
+            candidates = []
             added_ids = set()
-
             for reception in receptions:
-                br_id = reception.get('BR_ID')
+                br_id = reception.get("BR_ID")
                 if not br_id or br_id in added_ids:
-                    continue  
+                    continue
 
-                # 3. التحقق من التاريخ
-                r_date = reception.get('Reception_Date')
+                r_date = reception.get("Reception_Date")
+                current_r_date = None
                 try:
-                    current_r_date = None
                     if isinstance(r_date, str):
-                        current_r_date = datetime.strptime(r_date[:10], '%Y-%m-%d')
-                    elif hasattr(r_date, 'year'): 
+                        current_r_date = datetime.strptime(r_date[:10], "%Y-%m-%d")
+                    elif hasattr(r_date, "year"):
                         current_r_date = datetime(r_date.year, r_date.month, r_date.day)
-                    
                     if current_r_date and not (from_date <= current_r_date <= to_date):
                         continue
                 except Exception:
-                    pass 
+                    pass
 
-                # 4. فلترة المورد (جديد)
-                if supplier_idx > 0 and reception.get('Supplier_Name') != supplier_sel:
+                if supplier_idx > 0 and reception.get("Supplier_Name") != supplier_sel:
                     continue
 
-                # 5. البحث النصي
-                full_search_str = f"{br_id} {reception.get('Supplier_Name', '')} {reception.get('Supplier_Invoice_Ref', '')} {reception.get('Supplier_BL_Ref', '')} {reception.get('PO_ID', '')}".lower()
+                full_search_str = (
+                    f"{br_id} {reception.get('Supplier_Name', '')} "
+                    f"{reception.get('Supplier_Invoice_Ref', '')} "
+                    f"{reception.get('Supplier_BL_Ref', '')} "
+                    f"{reception.get('PO_ID', '')}"
+                ).lower()
                 if search_txt and search_txt not in full_search_str:
                     continue
-                
-                # 6. فلترة الحالة
-                po_id = reception.get('PO_ID')
-                has_notes = False
-                if po_id:
-                    has_notes = (self._has_variance_notes(po_id) or self._has_po_notes(po_id))
-                
+
+                added_ids.add(br_id)
+                display_date = current_r_date.strftime("%Y-%m-%d") if current_r_date else str(r_date)
+                candidates.append((reception, display_date))
+
+            need_notes = filter_status in ("Avec notes", "Variance détectée")
+            variance_po_ids, po_note_po_ids = (
+                self._fetch_po_note_flags_batch(
+                    [r.get("PO_ID") for r, _ in candidates if r.get("PO_ID") is not None]
+                )
+                if need_notes
+                else (set(), set())
+            )
+
+            filtered_rows = []
+            for reception, display_date in candidates:
+                po_id = reception.get("PO_ID")
+                po_int = int(po_id) if po_id is not None else None
+                db_status = reception.get("Status", "Completed")
                 status_match = True
-                db_status = reception.get('Status', 'Completed')
 
                 if filter_status == "Avec notes":
-                    if not has_notes: status_match = False
+                    has_notes = po_int is not None and (po_int in variance_po_ids or po_int in po_note_po_ids)
+                    if not has_notes:
+                        status_match = False
                 elif filter_status == "Variance détectée":
-                    if not self._has_variance_notes(po_id): status_match = False
+                    if po_int is None or po_int not in variance_po_ids:
+                        status_match = False
                 elif filter_status not in (None, "ALL") and filter_status != db_status:
                     status_match = False
-                
-                if not status_match:
-                    continue
 
-                # 7. إضافة السطر للجدول
+                if status_match:
+                    filtered_rows.append((reception, display_date))
+
+            return filtered_rows
+
+        def _on_success(rows):
+            self._cached_rows = list(rows or [])
+            self._render_receptions_table(self._cached_rows)
+
+        def _on_error(exc):
+            logging.error(f"Error loading receptions: {exc}\n{traceback.format_exc()}")
+
+        run_async(
+            self,
+            "reception_history",
+            _fetch,
+            _on_success,
+            on_error=_on_error,
+            on_loading=lambda active: set_loading(getattr(self, "_loading_bar", None), active),
+        )
+
+    def _render_receptions_table(self, rows):
+        """Render pre-fetched reception rows on the GUI thread (also used for DB-free retranslate)."""
+        self.table.setSortingEnabled(False)
+        try:
+            self.table.setRowCount(0)
+            for reception, display_date in rows:
+                br_id = reception.get("BR_ID")
+                po_id = reception.get("PO_ID")
+
                 row = self.table.rowCount()
                 self.table.insertRow(row)
-                
-                # حساب القيم المالية
-                total_ht = float(reception.get('Invoice_Total_HT') or 0)
-                total_tva = float(reception.get('Invoice_Total_TVA') or 0)
-                total_ttc = float(reception.get('Invoice_Total_TTC') or 0)
-                
-                remise = float(reception.get('Total_Discount') or 0)
+
+                total_ht = float(reception.get("Invoice_Total_HT") or 0)
+                total_tva = float(reception.get("Invoice_Total_TVA") or 0)
+                total_ttc = float(reception.get("Invoice_Total_TTC") or 0)
+
+                remise = float(reception.get("Total_Discount") or 0)
                 if remise == 0 and total_ttc > 0:
                     remise = max(0.0, (total_ht + total_tva) - total_ttc)
 
-                display_date = current_r_date.strftime('%Y-%m-%d') if current_r_date else str(r_date)
-
-                ref_invoice = reception.get('Supplier_Invoice_Ref')
-                ref_bl = reception.get('Supplier_BL_Ref')
-                
+                ref_invoice = reception.get("Supplier_Invoice_Ref")
+                ref_bl = reception.get("Supplier_BL_Ref")
                 ref_invoice = str(ref_invoice).strip() if ref_invoice else None
                 ref_bl = str(ref_bl).strip() if ref_bl else None
-
-                display_ref = ref_invoice if ref_invoice else (ref_bl if ref_bl else '---')
+                display_ref = ref_invoice if ref_invoice else (ref_bl if ref_bl else "---")
 
                 self.table.setItem(row, 0, self._create_centered_item(br_id))
-                self.table.setItem(row, 1, self._create_centered_item(display_ref)) 
-                self.table.setItem(row, 2, self._create_centered_item(reception.get('Supplier_Name', 'N/A')))
+                self.table.setItem(row, 1, self._create_centered_item(display_ref))
+                self.table.setItem(row, 2, self._create_centered_item(reception.get("Supplier_Name", "N/A")))
                 self.table.setItem(row, 3, self._create_centered_item(display_date))
                 self.table.setItem(row, 4, self._create_centered_item(format_money(total_ht), is_numeric=True, raw_value=total_ht))
                 self.table.setItem(row, 5, self._create_centered_item(format_money(total_tva), is_numeric=True, raw_value=total_tva))
@@ -462,19 +607,7 @@ class ReceptionHistoryTab(QWidget):
                         if po_id else tr("procurement.reception_history.origin_direct")
                     )
                 )
-                
                 self.table.item(row, 0).setData(Qt.UserRole, reception)
-                
-                # --- [تم إلغاء التنسيق الخاص بالملاحظات] ---
-                # if has_notes:
-
-                added_ids.add(br_id)
-
-            logging.info(f"Terminé : {self.table.rowCount()} réceptions affichées.")
-
-        except Exception as e:
-            logging.error(f"Error loading receptions: {e}\n{traceback.format_exc()}")
-        
         finally:
             self.table.setSortingEnabled(True)
 

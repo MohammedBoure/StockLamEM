@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 from i18n import is_rtl, tr
+from ui.async_loader import run_async
 from ui.widgets.appliance_desks.dispatch_bon_scan_dialog import (
     DispatchBonScanDialog,
     OrderDeliveryInfoDialog,
@@ -34,20 +35,28 @@ class _DispatchActionsMixin:
         db = getattr(self.data_manager, "db", None)
         if not db:
             return
-        try:
-            with db.get_db_connection() as conn:
-                cur = conn.cursor(dictionary=True)
-                try:
-                    cur.execute(
-                        "SELECT COUNT(*) AS cnt, "
-                        "SUM(CASE WHEN Audio_Blob IS NOT NULL THEN 1 ELSE 0 END) AS audio_cnt "
-                        "FROM Warehouse_Tasks WHERE Status = 'PENDING'"
-                    )
-                    row = cur.fetchone() or {}
-                finally:
-                    cur.close()
-            cnt = int(row.get("cnt") or 0)
-            audio_cnt = int(row.get("audio_cnt") or 0)
+
+        def _fetch() -> tuple:
+            try:
+                with db.get_db_connection() as conn:
+                    cur = conn.cursor(dictionary=True)
+                    try:
+                        cur.execute(
+                            "SELECT COUNT(*) AS cnt, "
+                            "SUM(CASE WHEN Audio_Blob IS NOT NULL THEN 1 ELSE 0 END) AS audio_cnt "
+                            "FROM Warehouse_Tasks WHERE Status = 'PENDING'"
+                        )
+                        row = cur.fetchone() or {}
+                    finally:
+                        cur.close()
+                return int(row.get("cnt") or 0), int(row.get("audio_cnt") or 0)
+            except Exception:
+                return 0, 0
+
+        def _apply(payload: tuple) -> None:
+            cnt, audio_cnt = payload
+            if not hasattr(self, "btn_warehouse_tasks_banner"):
+                return
             if cnt > 0:
                 a_txt = tr("desks.dispatch.wt_audio_suffix", count=audio_cnt) if audio_cnt > 0 else ""
                 self.btn_warehouse_tasks_banner.setText(
@@ -56,8 +65,8 @@ class _DispatchActionsMixin:
                 self.btn_warehouse_tasks_banner.setVisible(True)
             else:
                 self.btn_warehouse_tasks_banner.setVisible(False)
-        except Exception:
-            pass
+
+        run_async(self, "dispatch_wt_banner", _fetch, _apply)
 
     def _open_warehouse_tasks_from_banner(self) -> None:
         from ui.widgets.appliance_desks.warehouse_task_dialog import WarehouseTaskDialog
@@ -405,21 +414,31 @@ class _DispatchActionsMixin:
             initial_slip_id=initial_slip_id,
         )
         dlg.exec()
-        self._populate_bons_table()
+        self.refresh_dispatch_queue()
+
+    def _apply_entry_traces_badge_ui(self, cnt: int) -> None:
+        if not hasattr(self, "btn_entry_traces_dispatch"):
+            return
+        self._entry_traces_count = int(cnt or 0)
+        if self._entry_traces_count > 0:
+            txt = tr("desks.dispatch.btn_entry_traces_count", count=self._entry_traces_count)
+        else:
+            txt = tr("desks.dispatch.btn_entry_traces")
+        self.btn_entry_traces_dispatch.setText(txt)
 
     def _refresh_entry_traces_badge(self) -> None:
         if not hasattr(self, "btn_entry_traces_dispatch"):
             return
-        try:
-            from database.reception_trace import count_today_receptions
-            cnt = count_today_receptions(data_manager=self.data_manager)
-            if cnt > 0:
-                txt = tr("desks.dispatch.btn_entry_traces_count", count=cnt)
-            else:
-                txt = tr("desks.dispatch.btn_entry_traces")
-            self.btn_entry_traces_dispatch.setText(txt)
-        except Exception:
-            self.btn_entry_traces_dispatch.setText(tr("desks.dispatch.btn_entry_traces"))
+        dm = self.data_manager
+
+        def _fetch() -> int:
+            try:
+                from database.reception_trace import count_today_receptions
+                return int(count_today_receptions(data_manager=dm) or 0)
+            except Exception:
+                return 0
+
+        run_async(self, "dispatch_entry_traces_badge", _fetch, self._apply_entry_traces_badge_ui)
 
     def _open_entry_traces_dialog(self) -> None:
         from ui.widgets.appliance_desks.reception_trace_dialog import ReceptionTraceDialog
@@ -436,17 +455,30 @@ class _DispatchActionsMixin:
         dlg = TodayExitBonsDialog(parent=self, data_manager=self.data_manager)
         dlg.exec()
 
+    def _apply_entree_badge_ui(self, cnt: int) -> None:
+        if not hasattr(self, "btn_entree_magasin"):
+            return
+        self._pending_be_count = int(cnt or 0)
+        base = tr("desks.dispatch.btn_entree_magasin")
+        self.btn_entree_magasin.setText(
+            f"{base} ({self._pending_be_count})" if self._pending_be_count > 0 else base
+        )
+
     def _refresh_entree_badge(self) -> None:
         if not hasattr(self, "btn_entree_magasin"):
             return
-        try:
-            from database.warehouse_slip_manager import count_pending_slips
-            db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
-            cnt = count_pending_slips(db=db_obj)
-            base = tr("desks.dispatch.btn_entree_magasin")
-            self.btn_entree_magasin.setText(f"{base} ({cnt})" if cnt > 0 else base)
-        except Exception:
-            pass
+        db_obj = getattr(self.data_manager, "db", None) if self.data_manager else None
+        if db_obj is None:
+            return
+
+        def _fetch() -> int:
+            try:
+                from database.warehouse_slip_manager import count_pending_slips
+                return int(count_pending_slips(db=db_obj) or 0)
+            except Exception:
+                return 0
+
+        run_async(self, "dispatch_entree_badge", _fetch, self._apply_entree_badge_ui)
 
     def _open_route_planner(self) -> None:
         from ui.widgets.appliance_desks.route_planner_dialog import RoutePlannerDialog
@@ -489,8 +521,34 @@ class _DispatchActionsMixin:
             else:
                 self.open_bon_scan_dialog(self._dispatch_orders[ord_row])
 
+    def _try_handle_route_barcode(self, raw_scan: str) -> bool:
+        """Intercept driver route barcodes (RT-...) for direct Feuille de Route auto-print."""
+        clean = str(raw_scan or "").strip()
+        if not clean:
+            return False
+        from ui.widgets.appliance_desks.route_sheet_printer import (
+            handle_route_barcode_scan,
+            is_route_barcode,
+        )
+        if not is_route_barcode(clean):
+            return False
+        user_name = ""
+        u = getattr(self, "current_user", None)
+        if isinstance(u, dict):
+            user_name = str(u.get("Full_Name") or u.get("Username") or "")
+        elif self.data_manager is not None and hasattr(self.data_manager, "current_user"):
+            cu = getattr(self.data_manager, "current_user", None)
+            if isinstance(cu, dict):
+                user_name = str(cu.get("Full_Name") or cu.get("Username") or "")
+        handle_route_barcode_scan(self, self.data_manager, clean, printed_by=user_name)
+        return True
+
     def _on_search_enter(self) -> None:
-        if not self._dispatch_orders and self.txt_order_search.text().strip():
+        raw_txt = self.txt_order_search.text().strip()
+        if raw_txt and self._try_handle_route_barcode(raw_txt):
+            self.txt_order_search.clear()
+            return
+        if not self._dispatch_orders and raw_txt:
             # Allow re-scanning a completed Bon Rouge / BL barcode even when "En attente" is selected
             if hasattr(self, "btn_status_all") and not self.btn_status_all.isChecked():
                 self.btn_status_all.setChecked(True)
@@ -576,9 +634,11 @@ class _DispatchActionsMixin:
             self._active_dialog = None
 
     def process_scanned_barcode(self, raw_scan: str) -> None:
-        """Routes hardware HID barcode scanner input either to the active scan dialog or search bar."""
+        """Routes hardware HID barcode scanner input either to route-sheet auto-print, active scan dialog, or search bar."""
         clean = str(raw_scan or "").strip()
         if not clean:
+            return
+        if self._try_handle_route_barcode(clean):
             return
         if self._active_dialog is not None and self._active_dialog.isVisible():
             self._active_dialog.process_scan(clean)

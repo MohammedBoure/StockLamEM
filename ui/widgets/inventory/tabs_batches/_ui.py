@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt, QDate, QSize
 from PySide6.QtGui import QFont, QKeySequence, QShortcut
 
 from i18n import is_rtl, tr
+from ui.async_loader import attach_loading_bar
 from ui.icons import get_duotone_icon
 from ui.widgets.flow_layout import FlowLayout
 from ..location_tree_combo import LocationTreeComboBox
@@ -89,6 +90,7 @@ def _batches_tab_qss():
 
 def build_ui(self):
     """تهيئة كامل الواجهة بتصميم أبيض ناصع وعصري وربطها بـ self"""
+    self._last_qss_rtl = is_rtl()
     self.setStyleSheet(_batches_tab_qss())
     self.setObjectName("BatchesTabRoot")
 
@@ -100,6 +102,8 @@ def build_ui(self):
     layout.addWidget(_build_table(self), 1)
     layout.addWidget(_build_empty_state(self), 1)
     layout.addWidget(_build_bottom_bar(self))
+
+    self._loading_bar = attach_loading_bar(self)
 
     self._shortcut_f5 = QShortcut(QKeySequence(Qt.Key_F5), self)
     self._shortcut_f5.setContext(Qt.WidgetWithChildrenShortcut)
@@ -152,7 +156,7 @@ def _build_left_filters(self):
     self.search_input.returnPressed.connect(self.load_data)
     self.search_input.textChanged.connect(self.apply_filters_local)
 
-    self.loc_filter = LocationTreeComboBox(self.manager.locations)
+    self.loc_filter = LocationTreeComboBox(self.manager.locations, defer_load=True)
     self.loc_filter.setMinimumWidth(150)
     self.loc_filter.setVisible(False)
     self.loc_filter.currentIndexChanged.connect(self.apply_filters_local)
@@ -169,32 +173,27 @@ def _build_left_filters(self):
         combo.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
 
     self.combo_family = QComboBox()
-    self.combo_family.addItem(tr("inventory.batches.filters.families_init"), None)
+    self.combo_family.addItem(get_duotone_icon("tag_family", 15), tr("inventory.batches.filters.all_families"), None)
     _configure_filter_combo(self.combo_family, 130)
-    self.populate_families()
     self.combo_family.currentIndexChanged.connect(self.apply_filters_local)
 
     self.combo_manuf = QComboBox()
-    self.combo_manuf.addItem(tr("inventory.batches.filters.manufs_init"), None)
+    self.combo_manuf.addItem(get_duotone_icon("brand_badge", 15), tr("inventory.batches.filters.all_manufs"), None)
     _configure_filter_combo(self.combo_manuf, 130)
-    self.populate_manufacturers()
     self.combo_manuf.currentIndexChanged.connect(self.apply_filters_local)
 
     self.combo_automate = QComboBox()
-    self.combo_automate.addItem(tr("inventory.batches.filters.automates_init"), None)
+    self.combo_automate.addItem(get_duotone_icon("cpu_automate", 15), tr("inventory.batches.filters.all_automates"), None)
     _configure_filter_combo(self.combo_automate, 130)
-    self.populate_automates()
     self.combo_automate.currentIndexChanged.connect(self.apply_filters_local)
     self.combo_automate.setVisible(False)
 
     self.combo_supplier = QComboBox()
-    self.combo_supplier.addItem(tr("inventory.batches.filters.suppliers_init"), None)
+    self.combo_supplier.addItem(get_duotone_icon("supplier", 15), tr("inventory.batches.filters.all_suppliers"), None)
     _configure_filter_combo(self.combo_supplier, 135)
-    self.populate_suppliers()
     self.combo_supplier.currentIndexChanged.connect(self.apply_filters_local)
 
     self.combo_status = QComboBox()
-    from ui.icons import get_duotone_icon
     status_items = [
         ("all_pos", "inventory"),
         ("in_stock", "kpi_recovered"),
@@ -680,8 +679,11 @@ def _build_bottom_bar(self):
 
 
 def retranslate_ui(self):
-    self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
-    self.setStyleSheet(_batches_tab_qss())
+    rtl = is_rtl()
+    self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight)
+    if getattr(self, "_last_qss_rtl", None) != rtl:
+        self._last_qss_rtl = rtl
+        self.setStyleSheet(_batches_tab_qss())
 
     self.filter_group.setTitle(tr("inventory.batches.filters.group_title").replace("&&", "&").replace("&", "&&"))
     self.search_input.setPlaceholderText(tr("inventory.batches.filters.search_placeholder"))

@@ -2,13 +2,14 @@
 """Dedicated multi-tab SAV & repairs workspace (`SAVWorkspaceTab`)."""
 
 from typing import Any, Dict, List, Optional
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton,
     QStackedWidget, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 from i18n import get_translator, is_rtl, tr
+from ui.async_loader import attach_loading_bar, is_sync_test_mode, run_async, set_loading
 from ui.icons import get_duotone_icon
 
 from ._actions import SAVWorkspaceActionsMixin
@@ -31,8 +32,10 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
         self._stage_tables: Dict[str, QTableWidget] = {}
         self._stage_stacks: Dict[str, QStackedWidget] = {}
         self._stage_empty_labels: Dict[str, tuple[QLabel, QLabel]] = {}
+        self._stage_containers: Dict[str, QWidget] = {}
         self._stage_counts: Dict[str, int] = {}
         self.btn_intake: Optional[QPushButton] = None
+        self._loading_bar = None
 
         self.setObjectName("SAVWorkspaceTabRoot")
         self.setStyleSheet("""
@@ -65,9 +68,13 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
         """)
 
         self._init_ui()
+        self._loading_bar = attach_loading_bar(self)
         self.retranslate_ui()
         get_translator().connect_retranslate(self, self.retranslate_ui)
-        self.refresh_tickets()
+        if is_sync_test_mode():
+            self.refresh_tickets()
+        else:
+            QTimer.singleShot(0, self.refresh_tickets)
 
     def _can_do(self, perm_key: str) -> bool:
         """Check if current_user has granular permission. Fallbacks to True if user is None/empty."""
@@ -90,19 +97,29 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
         kpi_bar.hide()
         root_layout.addWidget(kpi_bar)
 
-        # 2. Clean Underline Tabs (one dedicated tab per stage)
+        # 2. Clean Underline Tabs (one dedicated tab per stage; secondary tabs lazy-built on first visit)
         self.tabs = QTabWidget()
         self.tabs.setObjectName("SAVTabWidget")
         self.tabs.setDocumentMode(True)
         self.tabs.tabBar().setObjectName("SAVTabBar")
         self.tabs.setIconSize(QSize(15, 15))
 
-        self.tab_all = self._create_stage_tab_widget(None, "")
-        self.tab_received = self._create_stage_tab_widget("SAV_RECEIVED", "")
-        self.tab_sent_to_tech = self._create_stage_tab_widget("SAV_SENT_TO_TECH", "")
-        self.tab_returned = self._create_stage_tab_widget("SAV_RETURNED_FROM_TECH", "")
-        self.tab_closed = self._create_stage_tab_widget("SAV_CLOSED_DELIVERED", "")
-        self.tab_irreparable = self._create_stage_tab_widget("IRREPARABLE", "")
+        eager_all = is_sync_test_mode()
+        self.tab_all = self._create_stage_tab_widget(None, "", build_now=True)
+        self.tab_received = self._create_stage_tab_widget("SAV_RECEIVED", "", build_now=eager_all)
+        self.tab_sent_to_tech = self._create_stage_tab_widget("SAV_SENT_TO_TECH", "", build_now=eager_all)
+        self.tab_returned = self._create_stage_tab_widget("SAV_RETURNED_FROM_TECH", "", build_now=eager_all)
+        self.tab_closed = self._create_stage_tab_widget("SAV_CLOSED_DELIVERED", "", build_now=eager_all)
+        self.tab_irreparable = self._create_stage_tab_widget("IRREPARABLE", "", build_now=eager_all)
+
+        self._tab_index_to_stage = {
+            0: "ALL",
+            1: "SAV_RECEIVED",
+            2: "SAV_SENT_TO_TECH",
+            3: "SAV_RETURNED_FROM_TECH",
+            4: "SAV_CLOSED_DELIVERED",
+            5: "IRREPARABLE",
+        }
 
         self.tabs.addTab(self.tab_all, get_duotone_icon("wrench_sav", 15), "")
         self.tabs.addTab(self.tab_received, get_duotone_icon("barcode_scan", 15), "")
@@ -129,7 +146,9 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
                     first_visible = tab_idx
             if first_visible is not None:
                 self.tabs.setCurrentIndex(first_visible)
+                self._ensure_stage_built(self._tab_index_to_stage.get(first_visible, "ALL"))
 
+        self.tabs.currentChanged.connect(self._on_stage_tab_changed)
         root_layout.addWidget(self.tabs, 1)
 
     def _create_top_header(self) -> QWidget:
@@ -261,15 +280,47 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
 
         return kpi_frame
 
-    def _create_stage_tab_widget(self, stage_filter: Optional[str], stage_title: str) -> QWidget:
+    def _stage_headers(self) -> List[str]:
+        return [
+            tr("sav.workspace.headers.ticket_no"),
+            tr("sav.workspace.headers.bon"),
+            tr("sav.workspace.headers.client"),
+            tr("sav.workspace.headers.product"),
+            tr("sav.workspace.headers.serial"),
+            tr("sav.workspace.headers.warranty"),
+            tr("sav.workspace.headers.symptom"),
+            tr("sav.workspace.headers.atelier"),
+            tr("sav.workspace.headers.date"),
+            tr("sav.workspace.headers.actions"),
+        ]
+
+    def _create_stage_tab_widget(
+        self, stage_filter: Optional[str], stage_title: str, build_now: bool = True
+    ) -> QWidget:
         container = QWidget()
         c_layout = QVBoxLayout(container)
         c_layout.setContentsMargins(0, 6, 0, 0)
         c_layout.setSpacing(0)
 
+        key = stage_filter or "ALL"
+        self._stage_containers[key] = container
+        if build_now:
+            self._ensure_stage_built(key)
+        return container
+
+    def _ensure_stage_built(self, key: str) -> Optional[QTableWidget]:
+        existing = self._stage_tables.get(key)
+        if existing is not None:
+            return existing
+        container = self._stage_containers.get(key)
+        if container is None:
+            return None
+        c_layout = container.layout()
+
         # Table configuration
         table = QTableWidget(0, 10)
         table.setStyleSheet(TABLE_STYLE)
+        table.setHorizontalHeaderLabels(self._stage_headers())
         table.verticalHeader().setVisible(False)
         table.verticalHeader().setDefaultSectionSize(42)
         table.horizontalHeader().setFixedHeight(36)
@@ -307,11 +358,11 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
         es_ic.setAlignment(Qt.AlignCenter)
         es_ic.setPixmap(get_duotone_icon("wrench_sav", 38).pixmap(38, 38))
         es_lay.addWidget(es_ic)
-        lbl_es_title = QLabel()
+        lbl_es_title = QLabel(tr("sav.workspace.empty_title"))
         lbl_es_title.setAlignment(Qt.AlignCenter)
         lbl_es_title.setStyleSheet("font-size: 14px; font-weight: 800; color: #0F172A;")
         es_lay.addWidget(lbl_es_title)
-        lbl_es_desc = QLabel()
+        lbl_es_desc = QLabel(tr("sav.workspace.empty_desc"))
         lbl_es_desc.setAlignment(Qt.AlignCenter)
         lbl_es_desc.setWordWrap(True)
         lbl_es_desc.setStyleSheet("font-size: 12px; color: #64748B;")
@@ -322,11 +373,16 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
         stack.addWidget(empty_state)
         c_layout.addWidget(stack, 1)
 
-        key = stage_filter or "ALL"
         self._stage_tables[key] = table
         self._stage_stacks[key] = stack
         self._stage_empty_labels[key] = (lbl_es_title, lbl_es_desc)
-        return container
+        return table
+
+    def _on_stage_tab_changed(self, idx: int) -> None:
+        stage_key = self._tab_index_to_stage.get(idx, "ALL")
+        if stage_key not in self._stage_tables:
+            self._ensure_stage_built(stage_key)
+            self._update_all_stage_views()
 
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
@@ -357,17 +413,31 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
         self._update_all_stage_views()
 
     def refresh_tickets(self) -> None:
-        """Loads SAV tickets strictly from backend (no fake/mock fallback data) and refreshes all stage tables & KPIs."""
-        tickets: List[Dict[str, Any]] = []
-        if self.data_manager and hasattr(self.data_manager, "sav"):
-            try:
-                tickets = self.data_manager.sav.get_all_sav_tickets() or []
-            except Exception as err:
-                logger.error(f"Error fetching SAV tickets: {err}")
-                tickets = []
+        """Loads SAV tickets asynchronously from backend (no fake/mock fallback data) and refreshes all stage tables & KPIs."""
+        dm = self.data_manager
 
-        self._all_tickets = tickets
-        self._update_all_stage_views()
+        def _fetch() -> List[Dict[str, Any]]:
+            if dm and hasattr(dm, "sav"):
+                try:
+                    return list(dm.sav.get_all_sav_tickets() or [])
+                except Exception as err:
+                    logger.error(f"Error fetching SAV tickets: {err}")
+            return []
+
+        def _on_success(tickets: List[Dict[str, Any]]) -> None:
+            self._all_tickets = tickets
+            self._update_all_stage_views()
+
+        def _on_loading(active: bool) -> None:
+            set_loading(getattr(self, "_loading_bar", None), active)
+
+        run_async(
+            self,
+            "sav_tickets",
+            _fetch,
+            _on_success,
+            on_loading=_on_loading,
+        )
 
     def _update_all_stage_views(self) -> None:
         """Filters tickets and updates all 6 stage table views along with counts & KPI badges."""
@@ -382,7 +452,14 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
             "IRREPARABLE": 0,
         }
 
-        for stage_key, table in self._stage_tables.items():
+        for stage_key in (
+            "ALL",
+            "SAV_RECEIVED",
+            "SAV_SENT_TO_TECH",
+            "SAV_RETURNED_FROM_TECH",
+            "SAV_CLOSED_DELIVERED",
+            "IRREPARABLE",
+        ):
             filtered = []
             for t in self._all_tickets:
                 stage = str(t.get("Current_Stage") or t.get("Status") or "")
@@ -415,7 +492,9 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
                 filtered.append(t)
 
             counts[stage_key] = len(filtered)
-            self._populate_table(table, filtered, stage_key)
+            table = self._stage_tables.get(stage_key)
+            if table is not None:
+                self._populate_table(table, filtered, stage_key)
 
         self._stage_counts = counts
 

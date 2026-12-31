@@ -266,6 +266,13 @@ class _OrderSubmitMixin:
             if clicked is btn_cancel_g or clicked is None:
                 return
             gas_tag = "[BACS_GAZ_NATUREL]" if clicked is btn_gn else "[BACS_BOUTEILLE]"
+            gas_suffix = " (غاز طبيعي)" if clicked is btn_gn else " (غاز القارورة)"
+            for _it in cart:
+                _nm = str(_it.get("name") or "")
+                _low_nm = _nm.lower()
+                if any(k in _low_nm for k in ("cuisin", "feux", "plaque", "طباخة", "كويزينيير", "كوشة")):
+                    _clean_nm = _nm.replace(" (غاز طبيعي)", "").replace(" (غاز القارورة)", "")
+                    _it["name"] = _clean_nm + gas_suffix
 
         # Internal partner transfer (محل جيجل كنيوة / JIJEL-KENIOUA  OR  مخزن بوشرقة / ETS Kenioua / BOUCHERGA):
         # Always requires Admin approval, bypasses Caisse cash collection, and routes
