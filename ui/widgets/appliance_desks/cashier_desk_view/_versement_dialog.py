@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from i18n import get_translator, is_rtl, tr
 from ui.formatting import format_money
+from ui.icons import get_duotone_icon
 from ._constants import _resolve_active_cash_session_id, logger
 
 class VersementDialog(QDialog):
@@ -165,13 +166,13 @@ class VersementDialog(QDialog):
         self.cmb_method = QComboBox()
         self.cmb_method.setFixedHeight(36)
         _icon_map = {
-            "cash": "💵",
-            "baridimob": "📱",
-            "tpe": "💳",
-            "cib": "💳",
-            "ccp": "📮",
-            "bank": "🏦",
-            "cheque": "🧾",
+            "cash": "pay_cash",
+            "baridimob": "pay_baridimob",
+            "tpe": "pay_tpe",
+            "cib": "pay_tpe",
+            "ccp": "pay_ccp",
+            "bank": "treasury",
+            "cheque": "statement",
         }
         _loaded_treasury = False
         try:
@@ -189,22 +190,21 @@ class VersementDialog(QDialog):
                 for _a in _accs:
                     _atype = str(_a.get("Account_Type") or _a.get("Account_Code") or "").strip().lower()
                     _aname = str(_a.get("Account_Name") or _a.get("Account_Code") or "").strip()
-                    _acode = str(_a.get("Account_Code") or _aname).strip()
-                    _ico = _icon_map.get(_atype, "💳")
+                    _ico_name = _icon_map.get(_atype, "pay_tpe")
                     _val = "CASH" if _atype == "cash" else _aname
                     if _aname:
-                        self.cmb_method.addItem(f"{_ico} {_aname}", _val)
+                        self.cmb_method.addItem(get_duotone_icon(_ico_name, 16), _aname, _val)
                 _loaded_treasury = self.cmb_method.count() > 0
         except Exception:
             _loaded_treasury = False
         if not _loaded_treasury:
-            for _lbl, _code in (
-                ("💵 Cash (Espèces)", "CASH"),
-                ("📱 BaridiMob", "BaridiMob"),
-                ("💳 TPE", "TPE"),
-                ("📮 CCP", "CCP"),
+            for _ico_name, _lbl, _code in (
+                ("pay_cash", "Cash (Espèces)", "CASH"),
+                ("pay_baridimob", "BaridiMob", "BaridiMob"),
+                ("pay_tpe", "TPE", "TPE"),
+                ("pay_ccp", "CCP", "CCP"),
             ):
-                self.cmb_method.addItem(_lbl, _code)
+                self.cmb_method.addItem(get_duotone_icon(_ico_name, 16), _lbl, _code)
         self.cmb_method.setStyleSheet(
             "QComboBox { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:6px; "
             "padding:0 10px; font-size:12.5px; font-weight:700; color:#0F172A; }"

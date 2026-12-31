@@ -165,7 +165,7 @@ class _TreasuryFiltersLayoutMixin:
             for c in range(self.table.columnCount())
             if c != 5 and not self.table.isColumnHidden(c)
         )
-        target_reason_w = max(160, vp_w - other_w)
+        target_reason_w = max(125, vp_w - other_w - 4)
         if self.table.columnWidth(5) != target_reason_w:
             self.table.setColumnWidth(5, target_reason_w)
 

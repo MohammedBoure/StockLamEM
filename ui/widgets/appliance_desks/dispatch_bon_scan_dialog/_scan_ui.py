@@ -166,7 +166,10 @@ class _DispatchBonScanUiMixin:
         self.btn_add_transporter.setObjectName("BtnAddTransporter")
         self.btn_add_transporter.setFixedSize(36, 36)
         self.btn_add_transporter.setCursor(Qt.PointingHandCursor)
-        self.btn_add_transporter.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 16px; font-weight: 800; padding: 0; }")
+        self.btn_add_transporter.setStyleSheet(
+            SLATE_OUTLINE_QSS
+            + "QPushButton#BtnAddTransporter { font-size: 16px; font-weight: 800; padding: 0px; }"
+        )
         self.btn_add_transporter.clicked.connect(self._open_add_transporter_dialog)
         tr_row.addWidget(self.btn_add_transporter)
 
@@ -261,22 +264,33 @@ class _DispatchBonScanUiMixin:
             tr("desks.dispatch_scan.col_last_code"),
             tr("desks.dispatch_scan.col_status"),
         ])
-        self.table.setStyleSheet(BUREAUX_TABLE_QSS)
+        self.table.setStyleSheet(
+            BUREAUX_TABLE_QSS
+            + "\nQTableWidget::item { padding: 5px 6px; font-size: 12px; }\n"
+            + "QHeaderView::section { padding: 6px 5px; font-size: 11px; }\n"
+        )
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(44)
         self.table.horizontalHeader().setFixedHeight(38)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setWordWrap(False)
+        self.table.setTextElideMode(Qt.ElideRight)
 
         hdr = self.table.horizontalHeader()
+        hdr.setMinimumSectionSize(55)
         hdr.setSectionResizeMode(0, QHeaderView.Stretch)
-        hdr.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+        for col_idx, col_w in (
+            (1, 114),
+            (2, 145),
+            (3, 88),
+            (4, 70),
+            (5, 140),
+            (6, 95),
+        ):
+            hdr.setSectionResizeMode(col_idx, QHeaderView.Interactive)
+            self.table.setColumnWidth(col_idx, col_w)
         root.addWidget(self.table, 1)
 
         # 4. Footer Actions
@@ -455,16 +469,19 @@ class _DispatchBonScanUiMixin:
 
             it_prod = QTableWidgetItem(st["product_name"])
             it_prod.setFont(QFont("Segoe UI", 10, QFont.Bold))
+            it_prod.setToolTip(st["product_name"])
             self.table.setItem(row, 0, it_prod)
 
             meta = " • ".join(p for p in (st["brand"], st["color"]) if p) or "—"
             it_meta = QTableWidgetItem(meta)
             it_meta.setTextAlignment(Qt.AlignCenter)
+            it_meta.setToolTip(meta)
             self.table.setItem(row, 1, it_meta)
 
             it_code = QTableWidgetItem(st["code_display"])
             it_code.setTextAlignment(Qt.AlignCenter)
             it_code.setFont(QFont("Consolas", 9))
+            it_code.setToolTip(st["code_display"])
             self.table.setItem(row, 2, it_code)
 
             it_req = QTableWidgetItem(str(req))
@@ -482,6 +499,7 @@ class _DispatchBonScanUiMixin:
             it_last = QTableWidgetItem(last_code)
             it_last.setTextAlignment(Qt.AlignCenter)
             it_last.setFont(QFont("Consolas", 9, QFont.Bold))
+            it_last.setToolTip(last_code)
             self.table.setItem(row, 5, it_last)
 
             if is_external:
@@ -492,11 +510,13 @@ class _DispatchBonScanUiMixin:
                 )
                 ext_bg = "#FEF3C7" if f_src == "JIJEL_CASINO" else "#DBEAFE"
                 ext_fg = "#92400E" if f_src == "JIJEL_CASINO" else "#1E40AF"
-                it_st = QTableWidgetItem(f"{ext_lbl} {tr('desks.dispatch_scan.no_scan_needed')}")
+                st_full = f"{ext_lbl} {tr('desks.dispatch_scan.no_scan_needed')}"
+                it_st = QTableWidgetItem(st_full)
                 it_st.setTextAlignment(Qt.AlignCenter)
                 it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
                 it_st.setBackground(QColor(ext_bg))
                 it_st.setForeground(QColor(ext_fg))
+                it_st.setToolTip(st_full)
             else:
                 st_text = (
                     tr("desks.dispatch_scan.status_completed")
@@ -507,6 +527,7 @@ class _DispatchBonScanUiMixin:
                 it_st.setTextAlignment(Qt.AlignCenter)
                 it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
                 it_st.setForeground(QColor("#15803D" if complete else "#D97706"))
+                it_st.setToolTip(st_text)
             self.table.setItem(row, 6, it_st)
 
         all_complete = total_req > 0 and total_done >= total_req

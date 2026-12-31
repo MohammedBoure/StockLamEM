@@ -81,7 +81,7 @@ class _DispatchTargetPcMixin:
             return
         local = self._local_device_identity()
         target = self._cached_target_device if isinstance(self._cached_target_device, dict) else None
-        btn.setToolTip("")
+        btn.setToolTip(tr("desks.dispatch.btn_target_pc_tip", local_id=local["device_id"]))
 
         if target is None:
             btn.setText(tr("desks.dispatch.btn_target_pc_set"))
@@ -92,9 +92,9 @@ class _DispatchTargetPcMixin:
             )
             if chk is not None:
                 chk.setEnabled(True)
-                chk.setToolTip("")
+                chk.setToolTip(tr("desks.dispatch.chk_sound_basement_tip"))
         elif self._is_this_pc_bring_up_target():
-            btn.setText(tr("desks.dispatch.btn_target_pc_active"))
+            btn.setText(tr("desks.dispatch.btn_target_pc_active").replace("🎯", "").strip())
             btn.setStyleSheet(
                 "QPushButton#BtnDispatchTargetPC { background:#ECFDF5; color:#047857; "
                 "border:1.5px solid #34D399; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
@@ -102,7 +102,7 @@ class _DispatchTargetPcMixin:
             )
             if chk is not None:
                 chk.setEnabled(True)
-                chk.setToolTip("")
+                chk.setToolTip(tr("desks.dispatch.chk_sound_basement_tip"))
         else:
             host = str(target.get("label") or target.get("hostname") or target.get("device_id") or "")
             btn.setText(tr("desks.dispatch.btn_target_pc_other", host=host))
@@ -113,7 +113,7 @@ class _DispatchTargetPcMixin:
             )
             if chk is not None:
                 chk.setEnabled(False)
-                chk.setToolTip("")
+                chk.setToolTip(tr("desks.dispatch.chk_sound_basement_tip"))
 
     def _on_toggle_target_pc(self) -> None:
         if not self.data_manager or not hasattr(self.data_manager, "company_settings"):

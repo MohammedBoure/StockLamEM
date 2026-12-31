@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 
 from database.decharge_manager import DechargeManager
 from i18n import get_translator, is_rtl, tr
-from ui.formatting import format_money
+from ui.formatting import format_money, format_money_ltr
 from ui.icons import apply_button_icon, get_duotone_icon
 from ui.widgets.flow_layout import FlowLayout
 from ui.widgets.payment_account_selector import (
@@ -325,6 +325,11 @@ class DechargeCreateDialog(QDialog):
 
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        for d_edit in (self.dt_from, self.dt_to):
+            d_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            d_edit.setDisplayFormat("yyyy-MM-dd")
+            if d_edit.lineEdit() is not None:
+                d_edit.lineEdit().setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self._apply_dialog_style()
         self.setWindowTitle(tr("decharges.create_dialog.window_title"))
         self.lbl_hdr_title.setText(tr("decharges.create_dialog.hdr_title"))
@@ -511,11 +516,13 @@ class DechargesTab(QWidget):
         self._apply_kpi_grid(two_by_two=True)
         root.addLayout(self.kpi_grid)
 
-        # Filter Bar (responsive wrapping FlowLayout so controls never overlap or clip)
+        # Filter Bar (single balanced row so txt_search expands cleanly without sitting as an orphaned stub)
         flt_card = QFrame()
         flt_card.setObjectName("DchPanel")
         flt_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
-        fl = FlowLayout(flt_card, margin=10, h_spacing=8, v_spacing=8)
+        fl = QHBoxLayout(flt_card)
+        fl.setContentsMargins(10, 8, 10, 8)
+        fl.setSpacing(8)
 
         self.dt_from = QDateEdit(QDate.currentDate().addMonths(-1))
         self.dt_from.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
@@ -535,15 +542,15 @@ class DechargesTab(QWidget):
 
         self.cbo_type_filter = QComboBox()
         self.cbo_type_filter.setFixedHeight(34)
-        self.cbo_type_filter.setMinimumWidth(145)
-        self.cbo_type_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.cbo_type_filter.setMinimumWidth(148)
+        self.cbo_type_filter.setMaximumWidth(190)
         self.cbo_type_filter.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.cbo_type_filter.currentIndexChanged.connect(self.refresh_data)
 
         self.cbo_src_filter = QComboBox()
         self.cbo_src_filter.setFixedHeight(34)
-        self.cbo_src_filter.setMinimumWidth(140)
-        self.cbo_src_filter.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.cbo_src_filter.setMinimumWidth(152)
+        self.cbo_src_filter.setMaximumWidth(190)
         self.cbo_src_filter.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.cbo_src_filter.addItem(get_duotone_icon("filter", 15), "", "ALL")
         for code, lbl, ic_n in SOURCE_TILES:
@@ -552,7 +559,7 @@ class DechargesTab(QWidget):
 
         self.txt_search = QLineEdit()
         self.txt_search.setFixedHeight(34)
-        self.txt_search.setMinimumWidth(250)
+        self.txt_search.setMinimumWidth(180)
         self.txt_search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.txt_search.setClearButtonEnabled(True)
         self.txt_search.textChanged.connect(self.refresh_data)
@@ -579,13 +586,14 @@ class DechargesTab(QWidget):
         fl.addWidget(to_wrap)
         fl.addWidget(self.cbo_type_filter)
         fl.addWidget(self.cbo_src_filter)
-        fl.addWidget(self.txt_search)
+        fl.addWidget(self.txt_search, 1)
         root.addWidget(flt_card)
 
         # Table
         self.table = QTableWidget(0, 8)
+        self.table.setObjectName("DechargesTable")
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(42)
+        self.table.verticalHeader().setDefaultSectionSize(44)
         self.table.horizontalHeader().setFixedHeight(36)
         self.table.horizontalHeader().setMinimumSectionSize(72)
         self.table.setAlternatingRowColors(True)
@@ -596,11 +604,15 @@ class DechargesTab(QWidget):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setStyleSheet(
             """
-            QTableWidget {
+            QTableWidget#DechargesTable {
                 background-color: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px;
                 gridline-color: #F1F5F9; font-size: 12.5px; color: #0F172A;
             }
-            QHeaderView::section {
+            QTableWidget#DechargesTable::item {
+                padding: 2px 6px;
+                border-bottom: 1px solid #F1F5F9;
+            }
+            QTableWidget#DechargesTable QHeaderView::section {
                 background-color: #F8FAFC; color: #334155; font-weight: 700; font-size: 12px;
                 border: none; border-bottom: 2px solid #0E7471; padding: 6px 8px;
             }
@@ -615,7 +627,7 @@ class DechargesTab(QWidget):
         hdr_tbl.setSectionResizeMode(5, QHeaderView.Stretch)
         hdr_tbl.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         hdr_tbl.setSectionResizeMode(7, QHeaderView.Fixed)
-        self.table.setColumnWidth(7, 96)
+        self.table.setColumnWidth(7, 108)
         self.table.setMinimumHeight(180)
 
         self.empty_state = QFrame()
@@ -707,6 +719,11 @@ class DechargesTab(QWidget):
 
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        for d_edit in (self.dt_from, self.dt_to):
+            d_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            d_edit.setDisplayFormat("yyyy-MM-dd")
+            if d_edit.lineEdit() is not None:
+                d_edit.lineEdit().setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.lbl_title.setText(tr("decharges.title"))
         self.lbl_subtitle.setText(tr("decharges.subtitle"))
         self.btn_new.setText(tr("decharges.btn_new"))
@@ -822,6 +839,7 @@ class DechargesTab(QWidget):
         bold = QFont("Segoe UI", 9.5, QFont.Bold)
         for r_idx, r in enumerate(rows):
             self.table.insertRow(r_idx)
+            self.table.setRowHeight(r_idx, 44)
             it_code = QTableWidgetItem(str(r.get("Decharge_Code") or ""))
             it_code.setFont(bold)
             self.table.setItem(r_idx, 0, it_code)
@@ -842,25 +860,28 @@ class DechargesTab(QWidget):
             self.table.setItem(r_idx, 4, QTableWidgetItem(str(r.get("Beneficiary") or "—")))
             self.table.setItem(r_idx, 5, QTableWidgetItem(str(r.get("Reason") or "")))
 
-            it_amt = QTableWidgetItem(f"- {format_money(float(r.get('Amount') or 0.0))} DA")
+            it_amt = QTableWidgetItem(format_money_ltr(float(r.get('Amount') or 0.0), "DA", prefix="- "))
             it_amt.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_amt.setFont(bold)
             it_amt.setForeground(QColor("#DC2626"))
             self.table.setItem(r_idx, 6, it_amt)
 
             btn_del = QPushButton(tr("decharges.btn_cancel_row"))
+            btn_del.setObjectName("BtnDechargeCancelRow")
             apply_button_icon(btn_del, "trash", 14)
             btn_del.setFixedHeight(28)
             btn_del.setCursor(Qt.PointingHandCursor)
             btn_del.setStyleSheet(
-                "QPushButton { background:#FFFFFF; border:1px solid #FCA5A5; border-radius:4px; "
-                "color:#B91C1C; font-size:11px; font-weight:700; padding:0 6px; }"
-                "QPushButton:hover { background:#FEF2F2; }"
+                "QPushButton#BtnDechargeCancelRow { background:#FFFFFF; border:1px solid #FCA5A5; border-radius:5px; "
+                "color:#B91C1C; font-size:11px; font-weight:700; padding:0 8px; min-height:26px; max-height:28px; }"
+                "QPushButton#BtnDechargeCancelRow:hover { background:#FEF2F2; border-color:#DC2626; }"
             )
             btn_del.clicked.connect(lambda _=False, did=int(r["Decharge_ID"]), code=r["Decharge_Code"]: self._cancel_decharge(did, code))
             wrap = QWidget()
+            wrap.setStyleSheet("background: transparent;")
             wl = QHBoxLayout(wrap)
-            wl.setContentsMargins(4, 4, 4, 4)
+            wl.setContentsMargins(2, 2, 2, 2)
+            wl.setAlignment(Qt.AlignCenter)
             wl.addWidget(btn_del)
             self.table.setCellWidget(r_idx, 7, wrap)
 

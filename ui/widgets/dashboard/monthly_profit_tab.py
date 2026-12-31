@@ -42,25 +42,27 @@ except Exception:
     HAS_MPL = False
 
 
-MONTH_NAMES_FR = [
-    "Janvier",
-    "Février",
-    "Mars",
-    "Avril",
-    "Mai",
-    "Juin",
-    "Juillet",
-    "Août",
-    "Septembre",
-    "Octobre",
-    "Novembre",
-    "Décembre",
-]
+try:
+    import arabic_reshaper
+    from bidi.algorithm import get_display as _bidi_get_display
+    HAS_ARABIC_SHAPING = True
+except Exception:
+    arabic_reshaper = None
+    _bidi_get_display = None
+    HAS_ARABIC_SHAPING = False
 
-MONTH_SHORT_FR = [
-    "Jan", "Fév", "Mar", "Avr", "Mai", "Jun",
-    "Jul", "Aoû", "Sep", "Oct", "Nov", "Déc",
-]
+
+def _shape_mpl_text(text: str) -> str:
+    """Shape & reorder Arabic text for matplotlib labels while leaving Latin text untouched."""
+    if not text:
+        return text
+    has_arabic = any("\u0600" <= ch <= "\u06FF" for ch in text)
+    if has_arabic and HAS_ARABIC_SHAPING:
+        try:
+            return _bidi_get_display(arabic_reshaper.reshape(text))
+        except Exception:
+            return text
+    return text
 
 
 class MonthlyProfitTab(QWidget):
@@ -126,16 +128,22 @@ class MonthlyProfitTab(QWidget):
                 background-color: #FFFFFF;
                 border: 1px solid #CBD5E1;
                 border-radius: 6px;
-                padding: {arrow_pad};
+                padding: 5px 28px 5px 10px;
                 min-height: 20px;
                 font-size: 12.5px;
                 font-weight: 700;
                 color: #0F172A;
             }}
-            QWidget#MonthlyProfitTabRoot QComboBox::drop-down,
-            QWidget#MonthlyProfitTabRoot QDateEdit::drop-down {{
+            QWidget#MonthlyProfitTabRoot QComboBox::drop-down {{
                 subcontrol-origin: border;
                 subcontrol-position: {arrow_pos};
+                width: 26px;
+                border: none;
+                background: transparent;
+            }}
+            QWidget#MonthlyProfitTabRoot QDateEdit::drop-down {{
+                subcontrol-origin: border;
+                subcontrol-position: center right;
                 width: 26px;
                 border: none;
                 background: transparent;
@@ -172,14 +180,15 @@ class MonthlyProfitTab(QWidget):
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
         self.lbl_title = QLabel()
+        self.lbl_title.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.lbl_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #0F172A;")
         self.lbl_sub = QLabel()
+        self.lbl_sub.setWordWrap(True)
+        self.lbl_sub.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.lbl_sub.setStyleSheet("font-size: 12px; color: #64748B;")
         title_col.addWidget(self.lbl_title)
         title_col.addWidget(self.lbl_sub)
-        tb_lay.addLayout(title_col)
-
-        tb_lay.addStretch(1)
+        tb_lay.addLayout(title_col, 1)
 
         # Mode switch buttons
         self.btn_mode_year = QPushButton()
@@ -232,8 +241,9 @@ class MonthlyProfitTab(QWidget):
         for d_edit in (self.date_from, self.date_to):
             d_edit.setCalendarPopup(True)
             d_edit.setMinimumHeight(38)
-            d_edit.setMinimumWidth(128)
-            d_edit.setDisplayFormat("dd/MM/yyyy")
+            d_edit.setMinimumWidth(138)
+            d_edit.setDisplayFormat("yyyy-MM-dd")
+            d_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             d_edit.dateChanged.connect(self._on_period_changed)
         self.lbl_au = QLabel()
         self.lbl_au.setStyleSheet("font-size: 12.5px; font-weight: 700; color: #334155;")
@@ -289,6 +299,7 @@ class MonthlyProfitTab(QWidget):
         self.lbl_kpi_best_title, self.lbl_kpi_best, card_best = self._make_kpi_card(
             "", "—", "#15803D", "trophy_best"
         )
+        self.lbl_kpi_best.setStyleSheet("font-size: 13.5px; font-weight: 800; color: #15803D;")
 
         for c in (card_profit, card_rev, card_cost, card_dech, card_best):
             kpi_row.addWidget(c, 1)
@@ -362,6 +373,11 @@ class MonthlyProfitTab(QWidget):
     def retranslate_ui(self) -> None:
         direction = Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight
         self.setLayoutDirection(direction)
+        for d_edit in (self.date_from, self.date_to):
+            d_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            d_edit.setDisplayFormat("yyyy-MM-dd")
+            if d_edit.lineEdit() is not None:
+                d_edit.lineEdit().setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self._apply_tab_style()
 
         self.lbl_title.setText(tr("dashboard.profit.title"))
@@ -655,7 +671,7 @@ class MonthlyProfitTab(QWidget):
         if best_row and float(best_row.get("profit") or 0.0) > 0:
             m_idx = int(best_row["month"])
             best_m = tr(f"dashboard.months_full.m{m_idx}") if 1 <= m_idx <= 12 else tr("dashboard.profit.month_n", num=m_idx)
-            best_text = f"{best_m} ({format_money_ltr(best_row['profit'], 'DA')})"
+            best_text = f"{best_m}\n{format_money_ltr(best_row['profit'], 'DA')}"
         else:
             best_text = "—"
 
@@ -681,7 +697,7 @@ class MonthlyProfitTab(QWidget):
     def _render_period_kpis_and_table(self, d1: QDate, d2: QDate) -> None:
         best_row = max(self._rows, key=lambda r: float(r.get("profit") or 0.0), default=None)
         if best_row and float(best_row.get("profit") or 0.0) > 0:
-            best_text = f"{best_row['date']} ({format_money_ltr(best_row['profit'], 'DA')})"
+            best_text = f"{best_row['date']}\n{format_money_ltr(best_row['profit'], 'DA')}"
         else:
             best_text = "—"
 
@@ -708,8 +724,18 @@ class MonthlyProfitTab(QWidget):
             return
         self._figure.clear()
         ax = self._figure.add_subplot(111)
+        mpl_font = ["Segoe UI", "Tahoma", "Arial", "DejaVu Sans"]
         if not labels:
-            ax.text(0.5, 0.5, self._chart_text("dashboard.profit.chart_empty"), ha="center", va="center", color="#64748B", fontsize=10)
+            ax.text(
+                0.5,
+                0.5,
+                _shape_mpl_text(tr("dashboard.profit.chart_empty")),
+                ha="center",
+                va="center",
+                color="#64748B",
+                fontsize=10,
+                fontfamily=mpl_font,
+            )
             ax.set_axis_off()
             self._canvas.draw()
             return
@@ -740,10 +766,10 @@ class MonthlyProfitTab(QWidget):
             if x_idx[-1] not in tick_pos:
                 tick_pos.append(x_idx[-1])
             ax.set_xticks(tick_pos)
-            ax.set_xticklabels([labels[i] for i in tick_pos], rotation=25, ha="right")
+            ax.set_xticklabels([labels[i] for i in tick_pos], rotation=25, ha="right", fontfamily=mpl_font)
         else:
             ax.set_xticks(x_idx)
-            ax.set_xticklabels(labels)
+            ax.set_xticklabels(labels, fontfamily=mpl_font)
 
         ax.grid(axis="y", linestyle="--", alpha=0.35, color="#94A3B8")
         ax.set_axisbelow(True)
@@ -767,27 +793,13 @@ class MonthlyProfitTab(QWidget):
         self._figure.tight_layout(pad=0.6)
         self._canvas.draw()
 
-    def _chart_text(self, key: str, **kwargs: Any) -> str:
-        """Use French strings in matplotlib charts because matplotlib lacks native Arabic shaping/BiDi."""
-        from i18n.translator import _lookup_key
-        t = get_translator()
-        text = _lookup_key(getattr(t, "_fallback_data", {}), key)
-        if text is None:
-            return tr(key, **kwargs)
-        if kwargs:
-            try:
-                return text.format(**kwargs)
-            except Exception:
-                return text
-        return text
-
     def _render_year_chart(self) -> None:
         profits = [float(r.get("profit") or 0.0) for r in self._rows]
-        short_months = [self._chart_text(f"dashboard.months_short_profit.m{i}") for i in range(1, 13)]
+        short_months = [_shape_mpl_text(tr(f"dashboard.months_short.m{i}")) for i in range(1, 13)]
         self._draw_profit_bars(
             short_months,
             profits,
-            self._chart_text("dashboard.profit.chart_year_title", year=self._current_year),
+            _shape_mpl_text(tr("dashboard.profit.chart_year_title", year=self._current_year)),
         )
 
     def _render_period_chart(self, d1: QDate, d2: QDate) -> None:
@@ -800,9 +812,11 @@ class MonthlyProfitTab(QWidget):
         self._draw_profit_bars(
             labels,
             profits,
-            self._chart_text(
-                "dashboard.profit.chart_period_title",
-                start=d1.toString('dd/MM/yyyy'),
-                end=d2.toString('dd/MM/yyyy'),
+            _shape_mpl_text(
+                tr(
+                    "dashboard.profit.chart_period_title",
+                    start=d1.toString("yyyy-MM-dd"),
+                    end=d2.toString("yyyy-MM-dd"),
+                )
             ),
         )

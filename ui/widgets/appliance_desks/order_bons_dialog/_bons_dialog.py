@@ -64,7 +64,7 @@ class OrderDeskBonsDialog(QDialog):
             | Qt.WindowMaximizeButtonHint
             | Qt.WindowCloseButtonHint
         )
-        self.resize(1180, 640)
+        self.resize(1060, 620)
         self.setMinimumSize(820, 480)
         from ui.theme_tokens import fit_dialog_to_screen
         self._init_ui()
@@ -134,6 +134,7 @@ class OrderDeskBonsDialog(QDialog):
         date_bar.addWidget(self.lbl_date_from)
 
         self.date_from = QDateEdit(QDate.currentDate().addDays(-30))
+        self.date_from.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.date_from.setCalendarPopup(True)
         self.date_from.setDisplayFormat("yyyy-MM-dd")
         self.date_from.setFixedHeight(32)
@@ -145,6 +146,7 @@ class OrderDeskBonsDialog(QDialog):
         date_bar.addWidget(self.lbl_date_to)
 
         self.date_to = QDateEdit(QDate.currentDate())
+        self.date_to.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.date_to.setCalendarPopup(True)
         self.date_to.setDisplayFormat("yyyy-MM-dd")
         self.date_to.setFixedHeight(32)
@@ -186,6 +188,8 @@ class OrderDeskBonsDialog(QDialog):
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.table.setStyleSheet("""
             QTableWidget {
                 border: 1px solid #DDE3EA; border-radius: 5px;
@@ -193,17 +197,15 @@ class OrderDeskBonsDialog(QDialog):
             }
             QHeaderView::section {
                 background-color: #F8FAFC; color: #0F172A; font-weight: 700; font-size: 12px;
-                padding: 7px; border: none; border-bottom: 2px solid #007572;
+                padding: 6px 5px; border: none; border-bottom: 2px solid #007572;
             }
         """)
         h = self.table.horizontalHeader()
-        h.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        h.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        h.setSectionResizeMode(2, QHeaderView.Stretch)
-        h.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        h.setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        h.setSectionResizeMode(5, QHeaderView.ResizeToContents)
-        h.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+        h.setMinimumSectionSize(55)
+        h.setStretchLastSection(False)
+        for c, w in ((0, 82), (1, 148), (2, 180), (3, 142), (4, 112), (5, 112), (6, 160)):
+            h.setSectionResizeMode(c, QHeaderView.Interactive)
+            self.table.setColumnWidth(c, w)
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
         self.table.cellDoubleClicked.connect(lambda r, _c: self._open_selected_details(r))
         layout.addWidget(self.table, 1)
@@ -412,11 +414,19 @@ class OrderDeskBonsDialog(QDialog):
             it_type.setFont(QFont("Segoe UI", 9, QFont.Bold))
             self.table.setItem(row, 1, it_type)
 
-            self.table.setItem(row, 2, QTableWidgetItem(str(b.get("Client_Name") or tr("desks.order_client.client_walkin"))))
-            self.table.setItem(row, 3, QTableWidgetItem(str(b.get("Order_Date") or "")[:16]))
+            client_txt = str(b.get("Client_Name") or tr("desks.order_client.client_walkin"))
+            it_client = QTableWidgetItem(client_txt)
+            it_client.setToolTip(client_txt)
+            self.table.setItem(row, 2, it_client)
+
+            raw_date = str(b.get("Order_Date") or "")[:16]
+            date_disp = f"\u2066{raw_date}\u2069" if (raw_date and is_rtl()) else raw_date
+            it_date = QTableWidgetItem(date_disp)
+            it_date.setTextAlignment(Qt.AlignCenter)
+            self.table.setItem(row, 3, it_date)
 
             tot = float(b.get("Total_Amount_TTC") or 0.0)
-            it_tot = QTableWidgetItem(f"{format_money(tot)} DA")
+            it_tot = QTableWidgetItem(format_money(tot, "DA"))
             it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_tot.setFont(QFont("Segoe UI", 9, QFont.Bold))
             self.table.setItem(row, 4, it_tot)
@@ -424,8 +434,9 @@ class OrderDeskBonsDialog(QDialog):
             rem = float(b.get("Amount_Remaining_Credit") if b.get("Amount_Remaining_Credit") is not None else tot)
             if str(b.get("Status") or "") in ("COMPLETED", "PAID_PENDING_DISPATCH"):
                 rem = 0.0
-            it_rem = QTableWidgetItem(f"{format_money(rem)} DA")
+            it_rem = QTableWidgetItem(format_money(rem, "DA"))
             it_rem.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it_rem.setFont(QFont("Segoe UI", 9, QFont.Bold))
             it_rem.setForeground(QColor("#DC2626" if rem > 0.01 else "#16A34A"))
             self.table.setItem(row, 5, it_rem)
 
@@ -438,7 +449,30 @@ class OrderDeskBonsDialog(QDialog):
             self.table.setItem(row, 6, it_st)
 
         self.lbl_count.setText(tr("desks.order_bons.count_label", count=len(filtered)))
+        self._adjust_table_columns()
         self._on_selection_changed()
+
+    def _adjust_table_columns(self) -> None:
+        """Keep Client column (col 2) >= 170px and expand smoothly across remaining width."""
+        if not hasattr(self, "table") or self.table is None:
+            return
+        viewport_w = self.table.viewport().width()
+        if viewport_w <= 0:
+            if self.table.columnWidth(2) < 170:
+                self.table.setColumnWidth(2, 170)
+            return
+        other_w = sum(self.table.columnWidth(c) for c in range(self.table.columnCount()) if c != 2)
+        target_client_w = max(170, viewport_w - other_w)
+        if self.table.columnWidth(2) != target_client_w:
+            self.table.setColumnWidth(2, target_client_w)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._adjust_table_columns()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._adjust_table_columns()
 
     def _selected_bon(self) -> Optional[Dict[str, Any]]:
         row = self.table.currentRow()

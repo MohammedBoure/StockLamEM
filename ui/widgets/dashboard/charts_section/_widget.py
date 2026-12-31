@@ -123,7 +123,7 @@ class ChartsSection(ChartsAggregationMixin, ChartsRenderingMixin, QWidget):
         self.chart.setTitle("")
         self.chart.setAnimationOptions(QChart.AnimationOption.SeriesAnimations)
         self.chart.setBackgroundVisible(False)
-        self.chart.setMargins(QMargins(6, 4, 6, 4))
+        self.chart.setMargins(QMargins(10, 6, 10, 4))
 
         # Légende
         legend = self.chart.legend()
@@ -278,16 +278,20 @@ class ChartsSection(ChartsAggregationMixin, ChartsRenderingMixin, QWidget):
         self.lbl_from.setStyleSheet("font-size: 10px; font-weight: 600; color: #64748b;")
         self.date_from = QDateEdit(QDate.currentDate().addDays(-30))
         self.date_from.setCalendarPopup(True)
+        self.date_from.setDisplayFormat("yyyy-MM-dd")
+        self.date_from.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.date_from.setFixedHeight(28)
-        self.date_from.setFixedWidth(120)
+        self.date_from.setFixedWidth(128)
         self.date_from.setStyleSheet(self._date_edit_style())
 
         self.lbl_to = QLabel()
         self.lbl_to.setStyleSheet("font-size: 10px; font-weight: 600; color: #64748b;")
         self.date_to = QDateEdit(QDate.currentDate())
         self.date_to.setCalendarPopup(True)
+        self.date_to.setDisplayFormat("yyyy-MM-dd")
+        self.date_to.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.date_to.setFixedHeight(28)
-        self.date_to.setFixedWidth(120)
+        self.date_to.setFixedWidth(128)
         self.date_to.setStyleSheet(self._date_edit_style())
 
         self.btn_apply_dates = QPushButton()

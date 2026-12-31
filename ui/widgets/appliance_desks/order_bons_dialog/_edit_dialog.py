@@ -159,7 +159,7 @@ class OrderBonEditDialog(QDialog):
             p_title = f"{p.get('Brand_Mark', '')} {p.get('Product_Name', '')}".strip()
             bc_txt = str(p.get("Barcode") or "").strip()
             p_price = float(p.get("Unit_Price_TTC") or p.get("Price_1_TTC") or 0.0)
-            label_txt = f"[{bc_txt}] {p_title} — {format_money(p_price)} DA" if bc_txt else f"{p_title} — {format_money(p_price)} DA"
+            label_txt = f"[{bc_txt}] {p_title} — {format_money(p_price, 'DA')}" if bc_txt else f"{p_title} — {format_money(p_price, 'DA')}"
             self.cbo_add_prod.addItem(label_txt, p)
         prod_comp = QCompleter(self.cbo_add_prod.model(), self.cbo_add_prod)
         prod_comp.setFilterMode(Qt.MatchContains)
@@ -334,7 +334,7 @@ class OrderBonEditDialog(QDialog):
 
             u_price = float(item["unit_price_ttc"])
             tot += u_price * int(item["quantity"])
-            it_p = QTableWidgetItem(f"{format_money(u_price)} DA")
+            it_p = QTableWidgetItem(format_money(u_price, "DA"))
             it_p.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             self.table.setItem(idx, 4, it_p)
 

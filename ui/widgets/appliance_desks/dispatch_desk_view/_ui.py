@@ -91,7 +91,7 @@ class _DispatchDeskUiMixin:
         ic.setPixmap(get_duotone_icon("barcode_scan", 18).pixmap(18, 18))
         tw_lay.addWidget(ic)
         self.lbl_title = QLabel()
-        self.lbl_title.setStyleSheet(f"font-size: 14.5px; font-weight: 800; color: {TEXT_PRIMARY};")
+        self.lbl_title.setStyleSheet(f"font-size: 13.5px; font-weight: 800; color: {TEXT_PRIMARY};")
         tw_lay.addWidget(self.lbl_title)
         top_row.addWidget(title_wrap)
 
@@ -123,10 +123,11 @@ class _DispatchDeskUiMixin:
         from PySide6.QtCore import QDate
         from PySide6.QtWidgets import QDateEdit
         self.cmb_date_filter = QComboBox()
-        self.cmb_date_filter.addItem(tr("desks.dispatch.date_all"), "ALL")
+        self.cmb_date_filter.addItem(get_duotone_icon("calendar", 14), tr("desks.dispatch.date_all").replace("📅", "").strip(), "ALL")
         self.cmb_date_filter.addItem(tr("desks.dispatch.date_today"), "TODAY")
         self.cmb_date_filter.addItem(tr("desks.dispatch.date_yesterday"), "YESTERDAY")
         self.cmb_date_filter.addItem(tr("desks.dispatch.date_custom"), "CUSTOM")
+        self.cmb_date_filter.setIconSize(QSize(14, 14))
         self.cmb_date_filter.setFixedHeight(32)
         self.cmb_date_filter.setStyleSheet(
             "QComboBox { background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:6px; "
@@ -138,6 +139,7 @@ class _DispatchDeskUiMixin:
         self.date_dispatch_filter = QDateEdit(QDate.currentDate())
         self.date_dispatch_filter.setCalendarPopup(True)
         self.date_dispatch_filter.setDisplayFormat("yyyy-MM-dd")
+        self.date_dispatch_filter.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.date_dispatch_filter.setFixedHeight(32)
         self.date_dispatch_filter.setVisible(False)
         self.date_dispatch_filter.setStyleSheet(
@@ -153,8 +155,8 @@ class _DispatchDeskUiMixin:
         self.lbl_status.setMinimumHeight(30)
         self.lbl_status.setAlignment(Qt.AlignCenter)
         self.lbl_status.setStyleSheet(
-            f"font-size: 12px; font-weight: 700; color: {BRAND_TEAL}; background-color: {BRAND_TEAL_TINT}; "
-            f"border: none; border-radius: 6px; padding: 5px 12px;"
+            f"font-size: 11px; font-weight: 700; color: {BRAND_TEAL}; background-color: {BRAND_TEAL_TINT}; "
+            f"border: none; border-radius: 6px; padding: 4px 9px;"
         )
         top_row.addWidget(self.lbl_status)
 
@@ -180,11 +182,13 @@ class _DispatchDeskUiMixin:
         sound_enabled = self._sound_settings.value("bring_up_sound_enabled", False, type=bool)
         self.btn_route_planner = QPushButton()
         self.btn_route_planner.setObjectName("BtnDispatchRoutePlanner")
+        self.btn_route_planner.setIcon(get_duotone_icon("truck_delivery", 15))
+        self.btn_route_planner.setIconSize(QSize(15, 15))
         self.btn_route_planner.setCursor(Qt.PointingHandCursor)
         self.btn_route_planner.setFixedHeight(30)
         self.btn_route_planner.setStyleSheet(
             "QPushButton#BtnDispatchRoutePlanner { background:#F0FDFA; color:#0F766E; "
-            "border:1.5px solid #5EEAD4; border-radius:6px; padding:0 12px; font-size:11.5px; font-weight:800; }"
+            "border:1.5px solid #5EEAD4; border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
             "QPushButton#BtnDispatchRoutePlanner:hover { background:#CCFBF1; border-color:#0F766E; }"
         )
         self.btn_route_planner.clicked.connect(self._open_route_planner)
@@ -192,30 +196,36 @@ class _DispatchDeskUiMixin:
 
         self.btn_entree_magasin = QPushButton()
         self.btn_entree_magasin.setObjectName("BtnDispatchEntreeMagasin")
+        self.btn_entree_magasin.setIcon(get_duotone_icon("receipt_in", 15))
+        self.btn_entree_magasin.setIconSize(QSize(15, 15))
         self.btn_entree_magasin.setCursor(Qt.PointingHandCursor)
         self.btn_entree_magasin.setFixedHeight(30)
         self.btn_entree_magasin.setStyleSheet(
-            "QPushButton { background:#ECFDF5; color:#065F46; border:1.5px solid #6EE7B7; "
+            "QPushButton#BtnDispatchEntreeMagasin { background:#ECFDF5; color:#065F46; border:1.5px solid #6EE7B7; "
             "border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
-            "QPushButton:hover { background:#D1FAE5; border-color:#10B981; }"
+            "QPushButton#BtnDispatchEntreeMagasin:hover { background:#D1FAE5; border-color:#10B981; }"
         )
         self.btn_entree_magasin.clicked.connect(self._open_entree_magasin)
         tools_row.addWidget(self.btn_entree_magasin)
 
         self.btn_request_slip_dispatch = QPushButton()
         self.btn_request_slip_dispatch.setObjectName("BtnDispatchRequestSlip")
+        self.btn_request_slip_dispatch.setIcon(get_duotone_icon("order_doc", 15))
+        self.btn_request_slip_dispatch.setIconSize(QSize(15, 15))
         self.btn_request_slip_dispatch.setCursor(Qt.PointingHandCursor)
         self.btn_request_slip_dispatch.setFixedHeight(30)
         self.btn_request_slip_dispatch.setStyleSheet(
-            "QPushButton { background:#FFF7ED; color:#C2410C; border:1.5px solid #FDBA74; "
+            "QPushButton#BtnDispatchRequestSlip { background:#FFF7ED; color:#C2410C; border:1.5px solid #FDBA74; "
             "border-radius:6px; padding:0 10px; font-size:11.5px; font-weight:800; }"
-            "QPushButton:hover { background:#FFEDD5; border-color:#F97316; }"
+            "QPushButton#BtnDispatchRequestSlip:hover { background:#FFEDD5; border-color:#F97316; }"
         )
         self.btn_request_slip_dispatch.clicked.connect(self._open_warehouse_slip_request)
         tools_row.addWidget(self.btn_request_slip_dispatch)
 
         self.btn_today_exit_bons = QPushButton()
         self.btn_today_exit_bons.setObjectName("BtnDispatchTodayExitBons")
+        self.btn_today_exit_bons.setIcon(get_duotone_icon("stock_out", 15))
+        self.btn_today_exit_bons.setIconSize(QSize(15, 15))
         self.btn_today_exit_bons.setCursor(Qt.PointingHandCursor)
         self.btn_today_exit_bons.setFixedHeight(30)
         self.btn_today_exit_bons.setStyleSheet(
@@ -243,6 +253,8 @@ class _DispatchDeskUiMixin:
 
         self.btn_target_pc = QPushButton()
         self.btn_target_pc.setObjectName("BtnDispatchTargetPC")
+        self.btn_target_pc.setIcon(get_duotone_icon("cpu_automate", 14))
+        self.btn_target_pc.setIconSize(QSize(14, 14))
         self.btn_target_pc.setCursor(Qt.PointingHandCursor)
         self.btn_target_pc.setFixedHeight(30)
         self.btn_target_pc.setStyleSheet(
@@ -283,18 +295,24 @@ class _DispatchDeskUiMixin:
             btn.setFixedHeight(32)
             btn.setCursor(Qt.PointingHandCursor)
             if code == "BRING_UP":
+                btn.setObjectName("BtnDispatchFilterBringUp")
+                btn.setIcon(get_duotone_icon("arrow_up", 14))
+                btn.setIconSize(QSize(14, 14))
                 btn.setStyleSheet(
-                    "QPushButton { background:#F5F3FF; color:#6D28D9; border:1.5px solid #C4B5FD; "
-                    "border-radius:16px; padding:0 12px; font-size:12px; font-weight:800; }"
-                    "QPushButton:checked { background:#6D28D9; color:#FFFFFF; border-color:#5B21B6; }"
-                    "QPushButton:hover:!checked { background:#EDE9FE; }"
+                    "QPushButton#BtnDispatchFilterBringUp { background:#F5F3FF; color:#6D28D9; border:1.5px solid #C4B5FD; "
+                    "border-radius:16px; padding:0 10px; font-size:12px; font-weight:800; }"
+                    "QPushButton#BtnDispatchFilterBringUp:checked { background:#6D28D9; color:#FFFFFF; border-color:#5B21B6; }"
+                    "QPushButton#BtnDispatchFilterBringUp:hover:!checked { background:#EDE9FE; }"
                 )
             elif code == "URGENT":
+                btn.setObjectName("BtnDispatchFilterUrgent")
+                btn.setIcon(get_duotone_icon("alert_warning", 14))
+                btn.setIconSize(QSize(14, 14))
                 btn.setStyleSheet(
-                    "QPushButton { background:#FEF2F2; color:#DC2626; border:1.5px solid #FCA5A5; "
-                    "border-radius:16px; padding:0 12px; font-size:12px; font-weight:800; }"
-                    "QPushButton:checked { background:#DC2626; color:#FFFFFF; border-color:#B91C1C; }"
-                    "QPushButton:hover:!checked { background:#FEE2E2; }"
+                    "QPushButton#BtnDispatchFilterUrgent { background:#FEF2F2; color:#DC2626; border:1.5px solid #FCA5A5; "
+                    "border-radius:16px; padding:0 10px; font-size:12px; font-weight:800; }"
+                    "QPushButton#BtnDispatchFilterUrgent:checked { background:#DC2626; color:#FFFFFF; border-color:#B91C1C; }"
+                    "QPushButton#BtnDispatchFilterUrgent:hover:!checked { background:#FEE2E2; }"
                 )
             else:
                 btn.setStyleSheet(FILTER_CHIP_QSS)
@@ -359,10 +377,15 @@ class _DispatchDeskUiMixin:
             tr("desks.dispatch.col_status"),
             tr("desks.dispatch.col_action"),
         ])
-        self.table.setStyleSheet(BUREAUX_TABLE_QSS)
+        self.table.setObjectName("DispatchBonsTable")
+        self.table.setStyleSheet(
+            BUREAUX_TABLE_QSS
+            + "\nQTableWidget#DispatchBonsTable::item { padding: 2px 2px; font-size: 12px; }\n"
+            + "QHeaderView::section { padding: 6px 4px; font-size: 11px; }\n"
+        )
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(68)
-        self.table.horizontalHeader().setFixedHeight(38)
+        self.table.verticalHeader().setDefaultSectionSize(62)
+        self.table.horizontalHeader().setFixedHeight(36)
         self.table.setShowGrid(True)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -371,19 +394,26 @@ class _DispatchDeskUiMixin:
         self.table.doubleClicked.connect(self._on_table_double_clicked)
 
         hdr = self.table.horizontalHeader()
-        hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        hdr.setMinimumSectionSize(36)
+        hdr.setSectionResizeMode(0, QHeaderView.Interactive)
+        self.table.setColumnWidth(0, 70)
+        hdr.setSectionResizeMode(1, QHeaderView.Interactive)
+        self.table.setColumnWidth(1, 38)
         hdr.setSectionResizeMode(2, QHeaderView.Stretch)
-        hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(3, QHeaderView.Interactive)
+        self.table.setColumnWidth(3, 74)
+        hdr.setSectionResizeMode(4, QHeaderView.Interactive)
+        self.table.setColumnWidth(4, 96)
+        hdr.setSectionResizeMode(5, QHeaderView.Interactive)
+        self.table.setColumnWidth(5, 80)
         hdr.setSectionResizeMode(6, QHeaderView.Interactive)
-        self.table.setColumnWidth(6, 245)
+        self.table.setColumnWidth(6, 158)
         hdr.setSectionResizeMode(7, QHeaderView.Interactive)
-        self.table.setColumnWidth(7, 125)
-        hdr.setSectionResizeMode(8, QHeaderView.ResizeToContents)
+        self.table.setColumnWidth(7, 95)
+        hdr.setSectionResizeMode(8, QHeaderView.Interactive)
+        self.table.setColumnWidth(8, 88)
         hdr.setSectionResizeMode(9, QHeaderView.Fixed)
-        self.table.setColumnWidth(9, 280)
+        self.table.setColumnWidth(9, 178)
         self.table.setWordWrap(False)
         self.table.setTextElideMode(Qt.ElideRight)
         layout.addWidget(self.table, 1)
@@ -475,18 +505,21 @@ class _DispatchDeskUiMixin:
             _date_keys = ("desks.dispatch.date_all", "desks.dispatch.date_today", "desks.dispatch.date_yesterday", "desks.dispatch.date_custom")
             for _di, _dk in enumerate(_date_keys):
                 if _di < self.cmb_date_filter.count():
-                    self.cmb_date_filter.setItemText(_di, tr(_dk))
+                    _dt_txt = tr(_dk)
+                    if _di == 0:
+                        _dt_txt = _dt_txt.replace("📅", "").strip()
+                    self.cmb_date_filter.setItemText(_di, _dt_txt)
         if hasattr(self, "btn_route_planner"):
-            self.btn_route_planner.setText(tr("desks.dispatch.btn_route_planner"))
+            self.btn_route_planner.setText(tr("desks.dispatch.btn_route_planner").replace("🗺️", "").replace("🗺", "").strip())
             self.btn_route_planner.setToolTip(tr("desks.dispatch.btn_route_planner_tip"))
         if hasattr(self, "btn_entree_magasin"):
             self.btn_entree_magasin.setText(tr("desks.dispatch.btn_entree_magasin"))
             self.btn_entree_magasin.setToolTip(tr("desks.dispatch.btn_entree_magasin_tip"))
         if hasattr(self, "btn_request_slip_dispatch"):
-            self.btn_request_slip_dispatch.setText(tr("desks.dispatch.btn_request_slip"))
+            self.btn_request_slip_dispatch.setText(tr("desks.dispatch.btn_request_slip").replace("📝", "").strip())
             self.btn_request_slip_dispatch.setToolTip(tr("desks.dispatch.btn_request_slip_tip"))
         if hasattr(self, "btn_today_exit_bons"):
-            self.btn_today_exit_bons.setText(tr("desks.dispatch.btn_today_exit_bons"))
+            self.btn_today_exit_bons.setText(tr("desks.dispatch.btn_today_exit_bons").replace("📤", "").strip())
             self.btn_today_exit_bons.setToolTip(tr("desks.dispatch.btn_today_exit_bons_tip"))
         if hasattr(self, "btn_entry_traces_dispatch"):
             self.btn_entry_traces_dispatch.setToolTip(tr("desks.dispatch.btn_entry_traces_tip"))

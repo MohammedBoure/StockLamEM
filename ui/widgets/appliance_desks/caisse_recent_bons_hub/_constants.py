@@ -3,6 +3,7 @@
 
 import logging
 import os
+import re
 import sys
 import tempfile
 from typing import Any, Dict, Optional
@@ -14,6 +15,14 @@ from ui.formatting import format_money
 from ..bon_pdf_export import export_order_bon_to_pdf
 
 logger = logging.getLogger("StockLam.UI.CaisseRecentBonsHub")
+
+_UI_SYMBOL_RE = re.compile(r"[\U0001F000-\U0001FAFF\u2300-\u27BF\u25A0-\u25FF\uFE0F\u2190-\u21FF]+")
+
+
+def _strip_ui_symbols(text: str) -> str:
+    """Removes pictographs, arrows, and triangle glyphs that risk tofu rendering across fonts."""
+    cleaned = _UI_SYMBOL_RE.sub("", str(text or ""))
+    return " ".join(cleaned.split()).strip()
 
 BON_TYPE_ORDER = ("BON_C", "BON_LIVRAISON", "BON_VERSEMENT", "BON_CREDIT")
 

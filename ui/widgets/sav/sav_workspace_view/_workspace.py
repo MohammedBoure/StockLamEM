@@ -6,7 +6,7 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton,
-    QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QStackedWidget, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 from i18n import get_translator, is_rtl, tr
 from ui.icons import get_duotone_icon
@@ -29,6 +29,8 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
         self.current_user = current_user or {}
         self._all_tickets: List[Dict[str, Any]] = []
         self._stage_tables: Dict[str, QTableWidget] = {}
+        self._stage_stacks: Dict[str, QStackedWidget] = {}
+        self._stage_empty_labels: Dict[str, tuple[QLabel, QLabel]] = {}
         self._stage_counts: Dict[str, int] = {}
         self.btn_intake: Optional[QPushButton] = None
 
@@ -292,10 +294,38 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
         h.setSectionResizeMode(9, QHeaderView.Fixed)
         table.setColumnWidth(9, 220)  # Actions
 
-        c_layout.addWidget(table, 1)
+        empty_state = QFrame()
+        empty_state.setObjectName("SAVEmptyState")
+        empty_state.setStyleSheet(
+            "QFrame#SAVEmptyState { background-color: #FFFFFF; border: 1px dashed #CBD5E1; border-radius: 8px; }"
+            "QFrame#SAVEmptyState QLabel { border: none; background: transparent; }"
+        )
+        es_lay = QVBoxLayout(empty_state)
+        es_lay.setAlignment(Qt.AlignCenter)
+        es_lay.setSpacing(8)
+        es_ic = QLabel()
+        es_ic.setAlignment(Qt.AlignCenter)
+        es_ic.setPixmap(get_duotone_icon("wrench_sav", 38).pixmap(38, 38))
+        es_lay.addWidget(es_ic)
+        lbl_es_title = QLabel()
+        lbl_es_title.setAlignment(Qt.AlignCenter)
+        lbl_es_title.setStyleSheet("font-size: 14px; font-weight: 800; color: #0F172A;")
+        es_lay.addWidget(lbl_es_title)
+        lbl_es_desc = QLabel()
+        lbl_es_desc.setAlignment(Qt.AlignCenter)
+        lbl_es_desc.setWordWrap(True)
+        lbl_es_desc.setStyleSheet("font-size: 12px; color: #64748B;")
+        es_lay.addWidget(lbl_es_desc)
+
+        stack = QStackedWidget()
+        stack.addWidget(table)
+        stack.addWidget(empty_state)
+        c_layout.addWidget(stack, 1)
 
         key = stage_filter or "ALL"
         self._stage_tables[key] = table
+        self._stage_stacks[key] = stack
+        self._stage_empty_labels[key] = (lbl_es_title, lbl_es_desc)
         return container
 
     def retranslate_ui(self) -> None:
@@ -320,6 +350,9 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
         ]
         for table in self._stage_tables.values():
             table.setHorizontalHeaderLabels(headers)
+        for lbl_t, lbl_d in self._stage_empty_labels.values():
+            lbl_t.setText(tr("sav.workspace.empty_title"))
+            lbl_d.setText(tr("sav.workspace.empty_desc"))
 
         self._update_all_stage_views()
 
@@ -404,6 +437,9 @@ class SAVWorkspaceTab(SAVWorkspaceActionsMixin, QWidget):
             self.tabs.setTabText(5, tr("sav.workspace.tabs.irreparable", count=counts.get('IRREPARABLE', 0)))
 
     def _populate_table(self, table: QTableWidget, tickets: List[Dict[str, Any]], stage_context: str) -> None:
+        stack = self._stage_stacks.get(stage_context)
+        if stack is not None:
+            stack.setCurrentIndex(0 if tickets else 1)
         table.setRowCount(0)
         table.setRowCount(len(tickets))
 

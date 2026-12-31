@@ -35,13 +35,15 @@ class _DeskScanWalletMixin:
                 background-color: #F1F5F9;
                 color: #475569;
                 border: 1px solid #CBD5E1;
-                border-radius: 4px;
-                padding: 2px 10px;
-                font-size: 13px;
+                border-radius: 5px;
+                padding: 1px 8px;
+                font-size: 11.5px;
                 font-weight: 700;
             """)
+            self.lbl_scan_type_badge.setVisible(False)
             return
 
+        self.lbl_scan_type_badge.setVisible(True)
         up = raw.upper()
         is_comptant = up == "1" or up.startswith(("PC-", "1-PC", "BC-", "1-BC"))
         is_credit = up == "2" or up.startswith(("CR-", "2-CR", "BCR-", "2-BCR"))
@@ -54,9 +56,9 @@ class _DeskScanWalletMixin:
                 background-color: #E6F4F1;
                 color: #007572;
                 border: 1.5px solid #007572;
-                border-radius: 4px;
-                padding: 2px 10px;
-                font-size: 13px;
+                border-radius: 5px;
+                padding: 1px 8px;
+                font-size: 11.5px;
                 font-weight: 800;
             """)
         elif is_credit:
@@ -65,9 +67,9 @@ class _DeskScanWalletMixin:
                 background-color: #EFF6FF;
                 color: #1D4ED8;
                 border: 1.5px solid #2563EB;
-                border-radius: 4px;
-                padding: 2px 10px;
-                font-size: 13px;
+                border-radius: 5px;
+                padding: 1px 8px;
+                font-size: 11.5px;
                 font-weight: 800;
             """)
         elif is_livraison:
@@ -76,9 +78,9 @@ class _DeskScanWalletMixin:
                 background-color: #FEF3C7;
                 color: #B45309;
                 border: 1.5px solid #D97706;
-                border-radius: 4px;
-                padding: 2px 10px;
-                font-size: 13px;
+                border-radius: 5px;
+                padding: 1px 8px;
+                font-size: 11.5px;
                 font-weight: 800;
             """)
         elif is_versement:
@@ -87,9 +89,9 @@ class _DeskScanWalletMixin:
                 background-color: #ECFDF5;
                 color: #047857;
                 border: 1.5px solid #047857;
-                border-radius: 4px;
-                padding: 2px 10px;
-                font-size: 13px;
+                border-radius: 5px;
+                padding: 1px 8px;
+                font-size: 11.5px;
                 font-weight: 800;
             """)
         else:
@@ -98,9 +100,9 @@ class _DeskScanWalletMixin:
                 background-color: #F8FAFC;
                 color: #334155;
                 border: 1px solid #CBD5E1;
-                border-radius: 4px;
-                padding: 2px 10px;
-                font-size: 13px;
+                border-radius: 5px;
+                padding: 1px 8px;
+                font-size: 11.5px;
                 font-weight: 700;
             """)
 
@@ -158,7 +160,9 @@ class _DeskScanWalletMixin:
                     exact_match_row = row
 
         if exact_match_row != -1:
-            self.queue_table.selectRow(exact_match_row)
+            self.queue_table.blockSignals(True)
+            self.queue_table.setCurrentCell(exact_match_row, 0)
+            self.queue_table.blockSignals(False)
             item = self.queue_table.item(exact_match_row, 0)
             if item:
                 self.queue_table.scrollToItem(item)
@@ -166,7 +170,9 @@ class _DeskScanWalletMixin:
         elif first_visible_row != -1 and q and len(q) >= 2:
             visible_count = sum(1 for r in range(self.queue_table.rowCount()) if not self.queue_table.isRowHidden(r))
             if visible_count == 1:
-                self.queue_table.selectRow(first_visible_row)
+                self.queue_table.blockSignals(True)
+                self.queue_table.setCurrentCell(first_visible_row, 0)
+                self.queue_table.blockSignals(False)
                 item = self.queue_table.item(first_visible_row, 0)
                 if item:
                     self.queue_table.scrollToItem(item)
@@ -201,7 +207,9 @@ class _DeskScanWalletMixin:
 
         if target_row != -1:
             self.queue_table.setRowHidden(target_row, False)
-            self.queue_table.selectRow(target_row)
+            self.queue_table.blockSignals(True)
+            self.queue_table.setCurrentCell(target_row, 0)
+            self.queue_table.blockSignals(False)
             item = self.queue_table.item(target_row, 0)
             if item:
                 self.queue_table.scrollToItem(item)
@@ -247,10 +255,11 @@ class _DeskScanWalletMixin:
             color: {TEXT_BODY};
             border: 1px solid {BORDER_CONTROL};
             border-radius: 5px;
-            padding: 2px 10px;
-            font-size: 13px;
+            padding: 1px 8px;
+            font-size: 11.5px;
             font-weight: 700;
         """)
+        self.lbl_scan_type_badge.setVisible(False)
         self.txt_scan_bon.setFocus()
 
     def _remove_selected_bon(self) -> None:
@@ -553,7 +562,7 @@ class _DeskScanWalletMixin:
                 self.lbl_total_montant.setText(f"{format_money(0.0)} DA")
             if hasattr(self, "lbl_rem_due"):
                 self.lbl_rem_due.setText(tr("desks.caisse.desk.lbl_reste_val", amount=format_money(0.0)))
-                self.lbl_rem_due.setStyleSheet(f"font-size: 21px; font-weight: 800; color: {TEXT_MUTED};")
+                self.lbl_rem_due.setStyleSheet(f"font-size: 16.5px; font-weight: 800; color: {TEXT_MUTED};")
             if hasattr(self, "lbl_change_due"):
                 self.lbl_change_due.setVisible(False)
             self._sync_payment_controls_state(0.0, 0.0)
@@ -602,18 +611,18 @@ class _DeskScanWalletMixin:
 
         self.lbl_rem_due.setText(tr("desks.caisse.desk.lbl_reste_val", amount=format_money(rem_after_payment)))
         due_color = STATUS_SUCCESS if rem_after_payment <= 0.01 else STATUS_DANGER
-        self.lbl_rem_due.setStyleSheet(f"font-size: 21px; font-weight: 800; color: {due_color};")
+        self.lbl_rem_due.setStyleSheet(f"font-size: 16.5px; font-weight: 800; color: {due_color};")
 
         if hasattr(self, "lbl_change_due"):
             diff = cash_val - net_due
             b_type = self._effective_bond_type()
             if diff > 0.01 and b_type != "BON_VERSEMENT":
                 self.lbl_change_due.setText(tr("desks.caisse.desk.lbl_change_due", amount=format_money(diff)))
-                self.lbl_change_due.setStyleSheet(f"font-size: 14.5px; font-weight: 800; color: {STATUS_SUCCESS};")
+                self.lbl_change_due.setStyleSheet(f"font-size: 12.5px; font-weight: 800; color: {STATUS_SUCCESS};")
                 self.lbl_change_due.setVisible(True)
             elif diff < -0.01 and b_type == "BON_C":
                 self.lbl_change_due.setText(tr("desks.caisse.desk.lbl_missing_due", amount=format_money(abs(diff))))
-                self.lbl_change_due.setStyleSheet(f"font-size: 14.5px; font-weight: 700; color: {STATUS_WARN};")
+                self.lbl_change_due.setStyleSheet(f"font-size: 12.5px; font-weight: 700; color: {STATUS_WARN};")
                 self.lbl_change_due.setVisible(True)
             else:
                 self.lbl_change_due.setVisible(False)

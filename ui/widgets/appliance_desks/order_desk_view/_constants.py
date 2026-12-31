@@ -2,7 +2,6 @@
 """Shared palette, QSS styles, optional qtawesome handle, and formatting helpers for Order Desk."""
 
 import logging
-from i18n import is_rtl
 from ui.formatting import format_money
 
 try:
@@ -202,7 +201,4 @@ SLATE_OUTLINE_BTN_STYLE = """
 
 def _fmt_order_money(amount: float, suffix: str = "DA") -> str:
     """Format currency string keeping sign, digits, and suffix in exact LTR reading order even in RTL."""
-    formatted = format_money(amount)
-    if is_rtl():
-        return f"\u2066{formatted} {suffix}\u2069"
-    return f"{formatted} {suffix}"
+    return format_money(amount, suffix)

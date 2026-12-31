@@ -26,7 +26,7 @@ class _OrderCatalogMixin:
         cat_txt = self._extract_combo_filter_term(getattr(self, "cbo_category", None), ("📁", "🏭"))
         col_txt = self._extract_combo_filter_term(getattr(self, "cbo_color", None))
 
-        only_avail = True
+        only_avail = self.chk_available_only.isChecked() if hasattr(self, "chk_available_only") else True
 
         items: List[Dict[str, Any]] = []
         if self.data_manager and hasattr(self.data_manager, "serials"):
@@ -53,10 +53,16 @@ class _OrderCatalogMixin:
 
             filtered_db_items = []
             for it in items:
-                phys_qty = int(it.get("Physical_Qty") or it.get("Physical_Stock_Qty") or 0)
-                avail_qty = int(it.get("Available_Theoretical_Qty") or 0)
-                if phys_qty <= 0 and avail_qty <= 0:
-                    continue
+                if only_avail:
+                    avail_qty = int(it.get("Available_Theoretical_Qty") or 0)
+                    has_phys = ("Physical_Qty" in it) or ("Physical_Stock_Qty" in it)
+                    phys_qty = int(
+                        it.get("Physical_Qty")
+                        if "Physical_Qty" in it
+                        else (it.get("Physical_Stock_Qty") or 0)
+                    )
+                    if avail_qty <= 0 or (has_phys and phys_qty <= 0):
+                        continue
                 if s_low:
                     name_match = s_low in str(it.get("Product_Name", "")).lower()
                     mark_match = s_low in str(it.get("Brand_Mark", "")).lower()
@@ -134,9 +140,14 @@ class _OrderCatalogMixin:
 
             for it in self._catalog_cache:
                 if only_avail:
-                    phys_qty = int(it.get("Physical_Qty") or it.get("Physical_Stock_Qty") or 0)
                     avail_qty = int(it.get("Available_Theoretical_Qty") or 0)
-                    if phys_qty <= 0 and avail_qty <= 0:
+                    has_phys = ("Physical_Qty" in it) or ("Physical_Stock_Qty" in it)
+                    phys_qty = int(
+                        it.get("Physical_Qty")
+                        if "Physical_Qty" in it
+                        else (it.get("Physical_Stock_Qty") or 0)
+                    )
+                    if avail_qty <= 0 or (has_phys and phys_qty <= 0):
                         continue
                 if s_low:
                     name_match = s_low in str(it.get("Product_Name", "")).lower()
@@ -235,7 +246,7 @@ class _OrderCatalogMixin:
         name = str(prod.get("Product_Name") or "")
         cat = str(prod.get("Category_Name") or tr("desks.order.generic_category"))
         color = str(prod.get("Color_Finish") or "Standard")
-        phys = int(prod.get("Physical_Qty") or 0)
+        phys = int(prod.get("Physical_Qty") or prod.get("Physical_Stock_Qty") or 0)
         avail = int(prod.get("Available_Theoretical_Qty") or 0)
         price = float(prod.get("Unit_Price_TTC") or 0.0)
 
@@ -312,7 +323,7 @@ class _OrderCatalogMixin:
         )
 
         price_str = _fmt_order_money(active_price, f"DA{tier_suffix}")
-        it_price = QTableWidgetItem(f"{price_str} ▾")
+        it_price = QTableWidgetItem(price_str)
         it_price.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         it_price.setForeground(QColor("#0E7471" if active_price > 0 else "#94A3B8"))
         it_price.setFont(QFont("Segoe UI", 10, QFont.Bold))
@@ -415,7 +426,7 @@ class _OrderCatalogMixin:
             ("Prix_3", tr("desks.order.price_3_label"), p3),
         ]:
             prefix = "✔ " if active_tier == tier_key else "   "
-            act = menu.addAction(f"{prefix}{label} : {format_money(val)} DA")
+            act = menu.addAction(f"{prefix}{label} : {format_money(val, 'DA')}")
             act.triggered.connect(lambda _=False, r=row, p=prod, tk=tier_key, v=val: self._apply_price_tier_to_row(r, p, tk, v))
 
         rect = self.table.visualItemRect(it_price) if it_price else self.table.rect()
@@ -434,5 +445,5 @@ class _OrderCatalogMixin:
                 if tier == "Prix_2"
                 else (tr("desks.order.price_tier_g_short") if tier == "Prix_3" else "")
             )
-            it_price.setText(f"{format_money(float(price))} DA{tier_suffix}")
+            it_price.setText(_fmt_order_money(float(price), f"DA{tier_suffix}"))
             it_price.setData(Qt.UserRole, prod)

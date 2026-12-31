@@ -3,16 +3,17 @@
 
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QMenu, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
+    QMenu, QMessageBox, QPushButton, QStackedWidget, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
 )
 
 from database.commercial_document_manager import DOC_TYPES
 from i18n import get_translator, is_rtl
+from ui.icons import get_duotone_icon
 from .document_editor_dialog import DocumentEditorDialog
 from .document_pdf_export import export_document_to_pdf, print_document_directly
 
@@ -115,8 +116,16 @@ class FacturationTab(QWidget):
         flt_row.addWidget(self.txt_search, 1)
 
         self.btn_refresh = QPushButton()
+        self.btn_refresh.setObjectName("BtnFactRefresh")
+        self.btn_refresh.setIcon(get_duotone_icon("refresh", 14))
+        self.btn_refresh.setIconSize(QSize(14, 14))
         self.btn_refresh.setFixedHeight(34)
         self.btn_refresh.setCursor(Qt.PointingHandCursor)
+        self.btn_refresh.setStyleSheet(
+            "QPushButton#BtnFactRefresh { background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; "
+            "border-radius:6px; padding:0 12px; font-weight:700; font-size:12px; }"
+            "QPushButton#BtnFactRefresh:hover { background:#F1F5F9; border-color:#94A3B8; color:#0F172A; }"
+        )
         self.btn_refresh.clicked.connect(self.refresh_data)
         flt_row.addWidget(self.btn_refresh)
         root.addLayout(flt_row)
@@ -137,7 +146,35 @@ class FacturationTab(QWidget):
         self.tbl.setEditTriggers(QTableWidget.NoEditTriggers)
         self.tbl.setAlternatingRowColors(True)
         self.tbl.doubleClicked.connect(lambda _idx: self._edit_selected())
-        root.addWidget(self.tbl, 1)
+        self.tbl.itemSelectionChanged.connect(self._update_row_actions_state)
+
+        self.empty_state = QFrame()
+        self.empty_state.setObjectName("FacturationEmptyState")
+        self.empty_state.setStyleSheet(
+            "QFrame#FacturationEmptyState { background:#FFFFFF; border:1px dashed #CBD5E1; border-radius:8px; }"
+            "QFrame#FacturationEmptyState QLabel { border:none; background:transparent; }"
+        )
+        es_lay = QVBoxLayout(self.empty_state)
+        es_lay.setAlignment(Qt.AlignCenter)
+        es_lay.setSpacing(8)
+        es_ic = QLabel()
+        es_ic.setAlignment(Qt.AlignCenter)
+        es_ic.setPixmap(get_duotone_icon("order_doc", 38).pixmap(38, 38))
+        es_lay.addWidget(es_ic)
+        self.lbl_empty_title = QLabel()
+        self.lbl_empty_title.setAlignment(Qt.AlignCenter)
+        self.lbl_empty_title.setStyleSheet("font-size:14px; font-weight:800; color:#0F172A;")
+        es_lay.addWidget(self.lbl_empty_title)
+        self.lbl_empty_desc = QLabel()
+        self.lbl_empty_desc.setAlignment(Qt.AlignCenter)
+        self.lbl_empty_desc.setWordWrap(True)
+        self.lbl_empty_desc.setStyleSheet("font-size:12px; color:#64748B;")
+        es_lay.addWidget(self.lbl_empty_desc)
+
+        self.table_stack = QStackedWidget()
+        self.table_stack.addWidget(self.tbl)
+        self.table_stack.addWidget(self.empty_state)
+        root.addWidget(self.table_stack, 1)
 
         act_row = QHBoxLayout()
         act_row.setSpacing(8)
@@ -146,35 +183,74 @@ class FacturationTab(QWidget):
         act_row.addWidget(self.lbl_count)
         act_row.addStretch()
 
+        neutral_btn_qss = (
+            "QPushButton#{name} {{ background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; "
+            "border-radius:6px; padding:0 12px; font-weight:700; font-size:12px; }}"
+            "QPushButton#{name}:hover:enabled {{ background:#F1F5F9; border-color:#94A3B8; color:#0F172A; }}"
+            "QPushButton#{name}:disabled {{ background:#F1F5F9; color:#94A3B8; border:1px solid #E2E8F0; }}"
+        )
+
         self.btn_edit = QPushButton()
+        self.btn_edit.setObjectName("BtnFactEdit")
+        self.btn_edit.setIcon(get_duotone_icon("edit", 14))
+        self.btn_edit.setIconSize(QSize(14, 14))
         self.btn_edit.setFixedHeight(36)
+        self.btn_edit.setCursor(Qt.PointingHandCursor)
+        self.btn_edit.setStyleSheet(neutral_btn_qss.format(name="BtnFactEdit"))
         self.btn_edit.clicked.connect(self._edit_selected)
         act_row.addWidget(self.btn_edit)
 
         self.btn_convert = QPushButton()
+        self.btn_convert.setObjectName("BtnFactConvert")
+        self.btn_convert.setIcon(get_duotone_icon("transfer_arrows", 14))
+        self.btn_convert.setIconSize(QSize(14, 14))
         self.btn_convert.setFixedHeight(36)
+        self.btn_convert.setCursor(Qt.PointingHandCursor)
+        self.btn_convert.setStyleSheet(
+            "QPushButton#BtnFactConvert { background:#FFFFFF; color:#0F766E; border:1px solid #99F6E4; "
+            "border-radius:6px; padding:0 14px; font-weight:700; font-size:12px; }"
+            "QPushButton#BtnFactConvert:hover:enabled { background:#F0FDFA; border-color:#0D9488; }"
+            "QPushButton#BtnFactConvert:disabled { background:#F1F5F9; color:#94A3B8; border:1px solid #E2E8F0; }"
+            "QPushButton#BtnFactConvert::menu-indicator { image: none; width: 0px; }"
+        )
         self.conv_menu = QMenu(self)
         self.btn_convert.setMenu(self.conv_menu)
         act_row.addWidget(self.btn_convert)
 
         self.btn_print = QPushButton()
+        self.btn_print.setObjectName("BtnFactPrint")
+        self.btn_print.setIcon(get_duotone_icon("print", 14))
+        self.btn_print.setIconSize(QSize(14, 14))
         self.btn_print.setFixedHeight(36)
+        self.btn_print.setCursor(Qt.PointingHandCursor)
+        self.btn_print.setStyleSheet(neutral_btn_qss.format(name="BtnFactPrint"))
         self.btn_print.clicked.connect(self._print_selected)
         act_row.addWidget(self.btn_print)
 
         self.btn_pdf = QPushButton()
+        self.btn_pdf.setObjectName("BtnFactPdf")
+        self.btn_pdf.setIcon(get_duotone_icon("pdf_white", 14))
+        self.btn_pdf.setIconSize(QSize(14, 14))
         self.btn_pdf.setFixedHeight(36)
+        self.btn_pdf.setCursor(Qt.PointingHandCursor)
         self.btn_pdf.setStyleSheet(
-            "QPushButton { background:#0F766E; color:#FFF; font-weight:700; border-radius:5px; padding:0 12px; }"
-            "QPushButton:hover { background:#0D9488; }"
+            "QPushButton#BtnFactPdf { background:#0F766E; color:#FFF; font-weight:700; border:none; border-radius:6px; padding:0 14px; font-size:12px; }"
+            "QPushButton#BtnFactPdf:hover:enabled { background:#0D9488; }"
+            "QPushButton#BtnFactPdf:disabled { background:#E2E8F0; color:#64748B; border:1px solid #CBD5E1; }"
         )
         self.btn_pdf.clicked.connect(self._pdf_selected)
         act_row.addWidget(self.btn_pdf)
 
         self.btn_cancel = QPushButton()
+        self.btn_cancel.setObjectName("BtnFactCancel")
+        self.btn_cancel.setIcon(get_duotone_icon("trash", 14))
+        self.btn_cancel.setIconSize(QSize(14, 14))
         self.btn_cancel.setFixedHeight(36)
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
         self.btn_cancel.setStyleSheet(
-            "QPushButton { color:#DC2626; border:1px solid #FCA5A5; background:#FEF2F2; border-radius:5px; padding:0 10px; font-weight:700; }"
+            "QPushButton#BtnFactCancel { color:#DC2626; border:1px solid #FCA5A5; background:#FEF2F2; border-radius:6px; padding:0 12px; font-weight:700; font-size:12px; }"
+            "QPushButton#BtnFactCancel:hover:enabled { background:#FEE2E2; border-color:#DC2626; }"
+            "QPushButton#BtnFactCancel:disabled { background:#F1F5F9; color:#94A3B8; border:1px solid #E2E8F0; }"
         )
         self.btn_cancel.clicked.connect(self._cancel_selected)
         act_row.addWidget(self.btn_cancel)
@@ -215,15 +291,34 @@ class FacturationTab(QWidget):
             _L("Stock", "المخزون"),
             _L("Réf. origine", "المرجع"),
         ])
+        self.lbl_empty_title.setText(
+            _L("Aucun document commercial", "لا توجد وثائق تجارية حالياً")
+        )
+        self.lbl_empty_desc.setText(
+            _L(
+                "Créez une facture proforma, facture définitive, bon de livraison ou bon de commande à l'aide des boutons ci-dessus.",
+                "يمكنك إنشاء فاتورة شكلية أو فاتورة حقيقية أو وصل تسليم أو وصل طلب عبر الأزرار أعلاه.",
+            )
+        )
         self.btn_edit.setText(_L("Modifier", "تعديل"))
-        self.btn_convert.setText(_L("Convertir →", "تحويل →"))
+        self.btn_convert.setText(_L("Convertir", "تحويل"))
         self.conv_menu.clear()
         for code in DOC_TYPES:
-            self.conv_menu.addAction(f"→ {_doc_label(code)}", lambda c=code: self._convert_selected(c))
+            self.conv_menu.addAction(f"{_doc_label(code)}", lambda c=code: self._convert_selected(c))
         self.btn_print.setText(_L("Imprimer", "طباعة"))
         self.btn_pdf.setText(_L("Exporter PDF", "تصدير PDF"))
         self.btn_cancel.setText(_L("Annuler", "إلغاء"))
         self._render_rows()
+
+    def _update_row_actions_state(self) -> None:
+        has_sel = self._selected_doc() is not None
+        disabled_tip = _L(
+            "Sélectionnez d'abord un document dans la liste",
+            "اختر وثيقة من القائمة أولاً",
+        )
+        for btn in (self.btn_edit, self.btn_convert, self.btn_print, self.btn_pdf, self.btn_cancel):
+            btn.setEnabled(has_sel)
+            btn.setToolTip("" if has_sel else disabled_tip)
 
     def _selected_doc(self) -> Optional[Dict[str, Any]]:
         row = self.tbl.currentRow()
@@ -272,6 +367,9 @@ class FacturationTab(QWidget):
             self.tbl.setItem(r, 6, stk_item)
             self.tbl.setItem(r, 7, QTableWidgetItem(str(doc.get("Source_Doc_Number") or "—")))
         self.lbl_count.setText(_L(f"{len(self._docs)} document(s)", f"{len(self._docs)} وثيقة"))
+        if hasattr(self, "table_stack"):
+            self.table_stack.setCurrentWidget(self.tbl if self._docs else self.empty_state)
+        self._update_row_actions_state()
 
     def _open_new(self, doc_type: str) -> None:
         dlg = DocumentEditorDialog(

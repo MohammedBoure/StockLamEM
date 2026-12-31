@@ -55,7 +55,7 @@ class DispatchBonScanDialog(
             | Qt.WindowMaximizeButtonHint
             | Qt.WindowCloseButtonHint
         )
-        self.resize(1180, 640)
+        self.resize(1040, 620)
         self.setMinimumSize(620, 420)
         from ui.theme_tokens import fit_dialog_to_screen
         fit_dialog_to_screen(self, center=True)

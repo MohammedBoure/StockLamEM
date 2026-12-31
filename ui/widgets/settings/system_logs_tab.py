@@ -57,37 +57,63 @@ class SystemLogsTab(QWidget):
         main_layout = QVBoxLayout(self)
 
         self.filter_group = QGroupBox()
-        filter_layout = QHBoxLayout(self.filter_group)
+        filter_outer = QVBoxLayout(self.filter_group)
+        filter_outer.setContentsMargins(10, 10, 10, 10)
+        filter_outer.setSpacing(8)
+        row1 = QHBoxLayout()
+        row1.setSpacing(8)
+        row2 = QHBoxLayout()
+        row2.setSpacing(8)
 
         self.date_start = QDateEdit(QDate.currentDate().addDays(-7))
         self.date_start.setCalendarPopup(True)
         self.date_start.setDisplayFormat("yyyy-MM-dd")
-        
+        self.date_start.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.date_start.setMinimumWidth(132)
+        self.date_start.setFixedHeight(34)
+
         self.date_end = QDateEdit(QDate.currentDate())
         self.date_end.setCalendarPopup(True)
         self.date_end.setDisplayFormat("yyyy-MM-dd")
+        self.date_end.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.date_end.setMinimumWidth(132)
+        self.date_end.setFixedHeight(34)
 
         self.combo_users = QComboBox()
+        self.combo_users.setFixedHeight(34)
+        self.combo_users.setMinimumWidth(115)
+
         self.combo_modules = QComboBox()
-        
+        self.combo_modules.setFixedHeight(34)
+        self.combo_modules.setMinimumWidth(130)
+
         self.combo_action_types = QComboBox()
+        self.combo_action_types.setFixedHeight(34)
+        self.combo_action_types.setMinimumWidth(105)
         self.combo_action_types.addItem(tr("common.all"), None)
         for atype in ("CREATE", "UPDATE", "DELETE", "READ", "OTHER"):
             self.combo_action_types.addItem(atype, atype)
-        
+
         self.search_box = QLineEdit()
+        self.search_box.setFixedHeight(34)
+        self.search_box.setClearButtonEnabled(True)
+        self.search_box.returnPressed.connect(self.on_search)
 
         from ui.theme_tokens import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS, CLEAN_TABLE_QSS
         self.btn_search = QPushButton()
+        self.btn_search.setObjectName("BtnLogsFilter")
         self.btn_search.setIcon(qta.icon("fa5s.search", color="white"))
-        self.btn_search.setMinimumHeight(34)
-        self.btn_search.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_search.setFixedHeight(34)
+        self.btn_search.setCursor(Qt.PointingHandCursor)
+        self.btn_search.setStyleSheet(PRIMARY_CTA_QSS.replace("QPushButton", "QPushButton#BtnLogsFilter"))
         self.btn_search.clicked.connect(self.on_search)
 
         self.btn_clear = QPushButton()
+        self.btn_clear.setObjectName("BtnLogsReset")
         self.btn_clear.setIcon(qta.icon("fa5s.sync", color="#334155"))
-        self.btn_clear.setMinimumHeight(34)
-        self.btn_clear.setStyleSheet(SLATE_OUTLINE_QSS)
+        self.btn_clear.setFixedHeight(34)
+        self.btn_clear.setCursor(Qt.PointingHandCursor)
+        self.btn_clear.setStyleSheet(SLATE_OUTLINE_QSS.replace("QPushButton", "QPushButton#BtnLogsReset"))
         self.btn_clear.clicked.connect(self.clear_filters)
 
         self.lbl_from = QLabel()
@@ -96,19 +122,23 @@ class SystemLogsTab(QWidget):
         self.lbl_class = QLabel()
         self.lbl_type = QLabel()
 
-        filter_layout.addWidget(self.lbl_from)
-        filter_layout.addWidget(self.date_start)
-        filter_layout.addWidget(self.lbl_to)
-        filter_layout.addWidget(self.date_end)
-        filter_layout.addWidget(self.lbl_user)
-        filter_layout.addWidget(self.combo_users)
-        filter_layout.addWidget(self.lbl_class)
-        filter_layout.addWidget(self.combo_modules)
-        filter_layout.addWidget(self.lbl_type)
-        filter_layout.addWidget(self.combo_action_types)
-        filter_layout.addWidget(self.search_box)
-        filter_layout.addWidget(self.btn_search)
-        filter_layout.addWidget(self.btn_clear)
+        row1.addWidget(self.lbl_from)
+        row1.addWidget(self.date_start)
+        row1.addWidget(self.lbl_to)
+        row1.addWidget(self.date_end)
+        row1.addWidget(self.lbl_user)
+        row1.addWidget(self.combo_users, 1)
+        row1.addWidget(self.lbl_class)
+        row1.addWidget(self.combo_modules, 1)
+        row1.addWidget(self.lbl_type)
+        row1.addWidget(self.combo_action_types, 1)
+
+        row2.addWidget(self.search_box, 1)
+        row2.addWidget(self.btn_search)
+        row2.addWidget(self.btn_clear)
+
+        filter_outer.addLayout(row1)
+        filter_outer.addLayout(row2)
 
         main_layout.addWidget(self.filter_group)
 
@@ -150,6 +180,11 @@ class SystemLogsTab(QWidget):
 
     def retranslate_ui(self):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
+        for d_edit in (self.date_start, self.date_end):
+            d_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            d_edit.setDisplayFormat("yyyy-MM-dd")
+            if d_edit.lineEdit() is not None:
+                d_edit.lineEdit().setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.filter_group.setTitle(tr("settings.logs.filter_group"))
         self.lbl_from.setText(tr("settings.logs.from_label"))
         self.lbl_to.setText(tr("settings.logs.to_label"))
@@ -166,13 +201,22 @@ class SystemLogsTab(QWidget):
         if isinstance(headers, list) and len(headers) == 4:
             self.table.setHorizontalHeaderLabels(headers)
         else:
-            self.table.setHorizontalHeaderLabels(["Date & Heure", "Utilisateur", "Action (Classe ➔ Fonction)", "Aperçu (Clic pour détails)"])
+            self.table.setHorizontalHeaderLabels(["Date & Heure", "Utilisateur", "Action (Classe / Fonction)", "Aperçu (Clic pour détails)"])
 
         for combo in (self.combo_users, self.combo_modules, self.combo_action_types):
             if combo.count() > 0 and combo.itemData(0) is None:
                 combo.setItemText(0, tr("common.all"))
 
         self.lbl_page_info.setText(tr("settings.logs.page_info", current=self.current_page, total=self.total_pages))
+        self._sync_pagination_buttons()
+
+    def _sync_pagination_buttons(self):
+        can_prev = self.current_page > 1
+        can_next = self.current_page < self.total_pages
+        self.btn_prev.setEnabled(can_prev)
+        self.btn_prev.setToolTip("" if can_prev else tr("settings.logs.btn_prev_disabled_tip"))
+        self.btn_next.setEnabled(can_next)
+        self.btn_next.setToolTip("" if can_next else tr("settings.logs.btn_next_disabled_tip"))
 
     def load_filters(self):
         self.combo_users.clear()
@@ -228,8 +272,7 @@ class SystemLogsTab(QWidget):
             self.total_pages = max(1, (total_logs + self.page_size - 1) // self.page_size)
             self.lbl_page_info.setText(f"{tr('settings.logs.page_info', current=self.current_page, total=self.total_pages)} ({total_logs})")
             
-            self.btn_prev.setEnabled(self.current_page > 1)
-            self.btn_next.setEnabled(self.current_page < self.total_pages)
+            self._sync_pagination_buttons()
 
             self.table.setRowCount(0)
             for row_idx, log in enumerate(self.current_logs_data):
@@ -261,7 +304,7 @@ class SystemLogsTab(QWidget):
 
     def on_row_clicked(self, row, column):
         log = self.current_logs_data[row]
-        action_name = f"{log['module']} ➔ {log['action']}"
+        action_name = f"{log['module']} — {log['action']}"
         
         details_text = "Aucun détail"
         if log.get('details_dict'):

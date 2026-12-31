@@ -337,6 +337,9 @@ class MainWindowNavigationMixin:
             if already_loaded and page_id in (19, 22, 23) and widget is not None and hasattr(widget, "refresh_data"):
                 widget.refresh_data()
             self.content_area.setCurrentIndex(page_id)
+            nav_btn = self.nav_group.button(page_id) if hasattr(self, "nav_group") else None
+            if nav_btn is not None and not nav_btn.isChecked():
+                nav_btn.setChecked(True)
         finally:
             self.content_area.setUpdatesEnabled(True)
 

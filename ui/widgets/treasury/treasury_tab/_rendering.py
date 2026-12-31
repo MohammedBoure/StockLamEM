@@ -183,24 +183,27 @@ class _TreasuryRenderingMixin:
             act_w = QWidget()
             act_w.setStyleSheet("background: transparent;")
             a_lay = QHBoxLayout(act_w)
-            a_lay.setContentsMargins(4, 4, 4, 4)
-            a_lay.setSpacing(6)
+            a_lay.setContentsMargins(6, 4, 8, 4)
+            a_lay.setSpacing(5)
 
             btn_det = QPushButton(tr("treasury.btn_details"))
+            btn_det.setObjectName("BtnTreasuryRowDet")
             btn_det.setFixedHeight(26)
             btn_det.setCursor(Qt.PointingHandCursor)
             btn_det.setStyleSheet(
                 """
-                QPushButton {
+                QPushButton#BtnTreasuryRowDet {
                     background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 5px;
-                    color: #334155; font-size: 11px; font-weight: 600; padding: 0 8px;
+                    color: #334155; font-size: 11px; font-weight: 600; padding: 0 7px;
+                    min-height: 24px; max-height: 26px;
                 }
-                QPushButton:hover { background: #F8FAFC; border-color: #94A3B8; }
+                QPushButton#BtnTreasuryRowDet:hover { background: #F8FAFC; border-color: #94A3B8; }
                 """
             )
             btn_det.clicked.connect(lambda _=False, m=mov: self._open_details(m))
 
             btn_void = QPushButton(tr("treasury.btn_void"))
+            btn_void.setObjectName("BtnTreasuryRowVoid")
             btn_void.setFixedHeight(26)
             btn_void.setCursor(Qt.PointingHandCursor)
             is_manual = bool(mov.get("is_manual")) and mov.get("movement_id") is not None
@@ -212,12 +215,13 @@ class _TreasuryRenderingMixin:
             )
             btn_void.setStyleSheet(
                 """
-                QPushButton {
+                QPushButton#BtnTreasuryRowVoid {
                     background: #FFFFFF; border: 1px solid #FECACA; border-radius: 5px;
-                    color: #DC2626; font-size: 11px; font-weight: 600; padding: 0 8px;
+                    color: #DC2626; font-size: 11px; font-weight: 600; padding: 0 7px;
+                    min-height: 24px; max-height: 26px;
                 }
-                QPushButton:hover:enabled { background: #FEF2F2; border-color: #DC2626; }
-                QPushButton:disabled {
+                QPushButton#BtnTreasuryRowVoid:hover:enabled { background: #FEF2F2; border-color: #DC2626; }
+                QPushButton#BtnTreasuryRowVoid:disabled {
                     background: #F1F5F9; color: #475569; border: 1px solid #CBD5E1;
                 }
                 """
@@ -326,18 +330,20 @@ class _TreasuryRenderingMixin:
             op_lay.setSpacing(6)
 
             b_in = QPushButton(tr("treasury.btn_entry"))
+            b_in.setObjectName("BtnTreasurySumIn")
             b_in.setFixedHeight(28)
             b_in.setCursor(Qt.PointingHandCursor)
             b_in.setStyleSheet(
-                "QPushButton { background: #0E7471; color: #FFFFFF; border: none; border-radius: 5px; font-size: 11px; font-weight: 700; padding: 0 10px; }"
+                "QPushButton#BtnTreasurySumIn { background: #0E7471; color: #FFFFFF; border: none; border-radius: 5px; font-size: 11px; font-weight: 700; padding: 0 10px; min-height: 26px; max-height: 28px; }"
             )
             b_in.clicked.connect(lambda _=False, m=code: self.open_operation_dialog("IN", default_method=m))
 
             b_out = QPushButton(tr("treasury.btn_exit"))
+            b_out.setObjectName("BtnTreasurySumOut")
             b_out.setFixedHeight(28)
             b_out.setCursor(Qt.PointingHandCursor)
             b_out.setStyleSheet(
-                "QPushButton { background: #FFFFFF; color: #DC2626; border: 1px solid #DC2626; border-radius: 5px; font-size: 11px; font-weight: 700; padding: 0 10px; }"
+                "QPushButton#BtnTreasurySumOut { background: #FFFFFF; color: #DC2626; border: 1px solid #DC2626; border-radius: 5px; font-size: 11px; font-weight: 700; padding: 0 10px; min-height: 26px; max-height: 28px; }"
             )
             b_out.clicked.connect(lambda _=False, m=code: self.open_operation_dialog("OUT", default_method=m))
 

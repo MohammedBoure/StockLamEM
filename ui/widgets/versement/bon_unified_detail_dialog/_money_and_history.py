@@ -39,7 +39,17 @@ class _UnifiedBonMoneyHistoryMixin:
             )
 
         if hasattr(self, "btn_refund_or_avoir"):
-            self.btn_refund_or_avoir.setEnabled(self._total_paid > 0.01)
+            can_refund = self._total_paid > 0.01
+            self.btn_refund_or_avoir.setEnabled(can_refund)
+            self.btn_refund_or_avoir.setToolTip(
+                ""
+                if can_refund
+                else (
+                    "لا يوجد مبلغ مدفوع بعد لإرجاعه أو تحويله إلى Avoir"
+                    if is_rtl()
+                    else "Aucun montant encaissé à rembourser ou convertir en avoir"
+                )
+            )
 
         self.money_table.setRowCount(0)
         for row_idx, entry in enumerate(self._payments):
@@ -188,12 +198,13 @@ class _UnifiedBonMoneyHistoryMixin:
             self.hist_table.setItem(row_idx, 6, QTableWidgetItem(_iso_val(h.get("Summary"))))
 
             btn_snap = QPushButton(tr("desks.revision.btn_view_stage"))
+            btn_snap.setObjectName("UnifiedHistSnapBtn")
             btn_snap.setCursor(Qt.PointingHandCursor)
             btn_snap.setFixedHeight(28)
             btn_snap.setStyleSheet(
-                "QPushButton { background:#F0FDFA; color:#0E7471; border:1px solid #99F6E4; "
-                "border-radius:5px; font-size:11px; font-weight:700; padding:0 8px; }"
-                "QPushButton:hover { background:#0E7471; color:#FFFFFF; }"
+                "QPushButton#UnifiedHistSnapBtn { background:#F0FDFA; color:#0E7471; border:1px solid #99F6E4; "
+                "border-radius:5px; font-size:11px; font-weight:700; padding:0 8px; min-height:26px; max-height:30px; }"
+                "QPushButton#UnifiedHistSnapBtn:hover { background:#0E7471; color:#FFFFFF; }"
             )
             btn_snap.clicked.connect(lambda _=False, r=row_idx: self._open_history_snapshot(r))
             self.hist_table.setCellWidget(row_idx, 7, btn_snap)

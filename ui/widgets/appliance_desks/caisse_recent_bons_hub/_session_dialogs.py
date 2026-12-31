@@ -3,7 +3,7 @@
 
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QDate, Qt
+from PySide6.QtCore import QDate, QLocale, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QDateEdit, QDialog, QDoubleSpinBox,
@@ -488,10 +488,14 @@ class _CashSessionsHistoryDialog(QDialog):
         top.addWidget(lbl_title)
         top.addStretch(1)
 
+        _ltr_locale = QLocale(QLocale.English, QLocale.UnitedStates)
         lbl_from = QLabel(tr("desks.caisse.recent_bons.daily_caisse.history_from"))
         lbl_from.setStyleSheet("font-size: 12px; font-weight: 700; color: #475569;")
         self.date_from = QDateEdit(QDate.currentDate().addDays(-30))
         self.date_from.setCalendarPopup(True)
+        self.date_from.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.date_from.setLocale(_ltr_locale)
+        self.date_from.setDisplayFormat("yyyy-MM-dd")
         self.date_from.setFixedHeight(34)
         self.date_from.setFixedWidth(125)
 
@@ -499,6 +503,9 @@ class _CashSessionsHistoryDialog(QDialog):
         lbl_to.setStyleSheet("font-size: 12px; font-weight: 700; color: #475569;")
         self.date_to = QDateEdit(QDate.currentDate())
         self.date_to.setCalendarPopup(True)
+        self.date_to.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.date_to.setLocale(_ltr_locale)
+        self.date_to.setDisplayFormat("yyyy-MM-dd")
         self.date_to.setFixedHeight(34)
         self.date_to.setFixedWidth(125)
 

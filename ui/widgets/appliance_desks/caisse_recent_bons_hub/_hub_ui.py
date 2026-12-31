@@ -3,7 +3,7 @@
 
 from typing import Dict
 
-from PySide6.QtCore import QDate, QSize, Qt, QTimer
+from PySide6.QtCore import QDate, QLocale, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QDateEdit, QFrame, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QPushButton, QSizePolicy, QStackedWidget, QTableWidget,
@@ -234,6 +234,8 @@ class _HubUiMixin:
         """)
         self.btn_driver_cash = QPushButton()
         self.btn_driver_cash.setObjectName("BtnCaisseDriverCash")
+        self.btn_driver_cash.setIcon(get_duotone_icon("truck_delivery", 14))
+        self.btn_driver_cash.setIconSize(QSize(14, 14))
         self.btn_driver_cash.setCursor(Qt.PointingHandCursor)
         self.btn_driver_cash.setFixedHeight(34)
         self.btn_driver_cash.setStyleSheet("""
@@ -373,11 +375,16 @@ class _HubUiMixin:
         self.lbl_date_from.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #64748B; border: none;")
         search_row.addWidget(self.lbl_date_from)
 
+        _ltr_locale = QLocale(QLocale.English, QLocale.UnitedStates)
         self.date_from = QDateEdit()
         self.date_from.setObjectName("RecentBonsDateFrom")
         self.date_from.setCalendarPopup(True)
-        self.date_from.setDisplayFormat("yyyy-MM-dd")
         self.date_from.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.date_from.setLocale(_ltr_locale)
+        self.date_from.setDisplayFormat("yyyy-MM-dd")
+        if self.date_from.lineEdit() is not None:
+            self.date_from.lineEdit().setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            self.date_from.lineEdit().setAlignment(Qt.AlignCenter)
         self.date_from.setFixedHeight(32)
         self.date_from.setStyleSheet(date_qss)
         self.date_from.setDate(QDate.currentDate())
@@ -391,8 +398,12 @@ class _HubUiMixin:
         self.date_to = QDateEdit()
         self.date_to.setObjectName("RecentBonsDateTo")
         self.date_to.setCalendarPopup(True)
-        self.date_to.setDisplayFormat("yyyy-MM-dd")
         self.date_to.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.date_to.setLocale(_ltr_locale)
+        self.date_to.setDisplayFormat("yyyy-MM-dd")
+        if self.date_to.lineEdit() is not None:
+            self.date_to.lineEdit().setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            self.date_to.lineEdit().setAlignment(Qt.AlignCenter)
         self.date_to.setFixedHeight(32)
         self.date_to.setStyleSheet(date_qss)
         self.date_to.setDate(QDate.currentDate())
@@ -567,8 +578,8 @@ class _HubUiMixin:
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(46)
-        self.table.horizontalHeader().setFixedHeight(44)
+        self.table.verticalHeader().setDefaultSectionSize(40)
+        self.table.horizontalHeader().setFixedHeight(36)
         self.table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.table.setShowGrid(False)
         self.table.setItemDelegate(_RecentTextDelegate(self.table))
@@ -581,7 +592,7 @@ class _HubUiMixin:
                 background-color: #FFFFFF;
                 border: 1px solid #E2E8F0;
                 border-radius: 10px;
-                font-size: 13px;
+                font-size: 11.5px;
                 color: #0F172A;
                 selection-background-color: #F0FDFA;
                 selection-color: #0F172A;
@@ -599,27 +610,27 @@ class _HubUiMixin:
                 background-color: #F8FAFC;
                 color: #475569;
                 font-weight: 800;
-                font-size: 11.5px;
+                font-size: 11px;
                 border: none;
                 border-bottom: 2px solid #0E7471;
                 border-right: 1px solid #F1F5F9;
-                padding: 4px 5px;
+                padding: 3px 4px;
             }
         """)
         hh = self.table.horizontalHeader()
-        hh.setMinimumSectionSize(44)
-        hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        hh.setMinimumSectionSize(40)
+        hh.setSectionResizeMode(0, QHeaderView.Interactive)
+        self.table.setColumnWidth(0, 100)
         hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(4, QHeaderView.Interactive)
-        self.table.setColumnWidth(4, 130)
+        hh.setSectionResizeMode(4, QHeaderView.Stretch)
         hh.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(7, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(8, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(9, QHeaderView.Fixed)
-        self.table.setColumnWidth(9, 120)
+        self.table.setColumnWidth(9, 88)
 
         self.table.itemSelectionChanged.connect(self._sync_toolbar_selection_state)
         self.table.cellDoubleClicked.connect(lambda _r, _c: self._open_unified_card_selected())

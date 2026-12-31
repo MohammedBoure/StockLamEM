@@ -131,7 +131,7 @@ def load_embedded_fonts(app=None, default_family="Cairo"):
     if not os.path.isdir(fonts_dir):
         return []
 
-    from PySide6.QtGui import QFontDatabase
+    from PySide6.QtGui import QFont, QFontDatabase
 
     loaded_families = []
     for fname in sorted(os.listdir(fonts_dir)):
@@ -141,6 +141,11 @@ def load_embedded_fonts(app=None, default_family="Cairo"):
                 for fam in QFontDatabase.applicationFontFamilies(font_id):
                     if fam not in loaded_families:
                         loaded_families.append(fam)
+
+    QFont.insertSubstitutions(
+        default_family,
+        ["Segoe UI", "Segoe UI Symbol", "Segoe UI Emoji", "Tahoma", "Arial"],
+    )
 
     if app is not None and default_family in loaded_families:
         current_font = app.font()

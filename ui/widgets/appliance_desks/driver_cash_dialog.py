@@ -10,9 +10,10 @@ into La Caisse.
 from __future__ import annotations
 
 from decimal import Decimal
+import re
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -31,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import get_translator, is_rtl, tr
+from ui.icons import get_duotone_icon
 from ui.theme_tokens import (
     BRAND_TEAL_ALT, BRAND_TEAL_TINT, CLEAN_TABLE_QSS, FILTER_CHIP_QSS, PRIMARY_CTA_QSS,
     SLATE_OUTLINE_QSS, TEXT_MUTED, fit_dialog_to_screen,
@@ -38,6 +40,11 @@ from ui.theme_tokens import (
 from ui.formatting import format_money
 
 _UNASSIGNED_KEY = "__UNASSIGNED__"
+_EMOJI_STRIP_RE = re.compile(r"[\U0001F000-\U0001FAFF\u2300-\u27BF\uFE0F]+")
+
+
+def _clean_ui_text(text: str) -> str:
+    return " ".join(_EMOJI_STRIP_RE.sub("", str(text or "")).split()).strip()
 
 
 def _resolve_active_session_id(data_manager: Any) -> Optional[int]:
@@ -48,19 +55,32 @@ def _resolve_active_session_id(data_manager: Any) -> Optional[int]:
         val = getattr(data_manager, attr, None)
         if val:
             return int(val)
+    uid = int((getattr(data_manager, "current_user", None) or {}).get("User_ID") or 1)
+    cs_mgr = getattr(data_manager, "cash_sessions", None)
+    if cs_mgr is not None:
+        for meth_name, args in (("get_open_session", (uid,)), ("get_any_open_session", ())):
+            meth = getattr(cs_mgr, meth_name, None)
+            if callable(meth):
+                try:
+                    s = meth(*args)
+                    if isinstance(s, dict):
+                        sid = s.get("Cash_Session_ID") or s.get("Session_ID") or s.get("session_id")
+                        if sid:
+                            return int(sid)
+                except Exception:
+                    pass
     if hasattr(data_manager, "cash") and hasattr(data_manager.cash, "get_open_session"):
         try:
-            uid = int((getattr(data_manager, "current_user", None) or {}).get("User_ID") or 1)
             s = data_manager.cash.get_open_session(uid)
-            if isinstance(s, dict) and (s.get("Session_ID") or s.get("session_id")):
-                return int(s.get("Session_ID") or s.get("session_id"))
+            if isinstance(s, dict) and (s.get("Cash_Session_ID") or s.get("Session_ID") or s.get("session_id")):
+                return int(s.get("Cash_Session_ID") or s.get("Session_ID") or s.get("session_id"))
         except Exception:
             pass
     if hasattr(data_manager, "bonds") and hasattr(data_manager.bonds, "get_open_cash_session"):
         try:
             s = data_manager.bonds.get_open_cash_session()
-            if isinstance(s, dict) and (s.get("Session_ID") or s.get("session_id")):
-                return int(s.get("Session_ID") or s.get("session_id"))
+            if isinstance(s, dict) and (s.get("Cash_Session_ID") or s.get("Session_ID") or s.get("session_id")):
+                return int(s.get("Cash_Session_ID") or s.get("Session_ID") or s.get("session_id"))
         except Exception:
             pass
     return 1
@@ -95,33 +115,36 @@ class DriverCashTrackingDialog(QDialog):
         root.setContentsMargins(16, 14, 16, 14)
         root.setSpacing(12)
 
-        # Header
+        # Header (2-tier layout so title, subtitle, and actions never clip at any width)
         hdr = QFrame()
         hdr.setObjectName("DrvCashHeader")
         hdr.setStyleSheet(
             "QFrame#DrvCashHeader { background:#FFFFFF; border:1px solid #D8E1EC; border-radius:12px; }"
             "QFrame#DrvCashHeader QLabel { border:none; background:transparent; }"
         )
-        hl = QHBoxLayout(hdr)
-        hl.setContentsMargins(16, 12, 16, 12)
-        hl.setSpacing(12)
+        hdr_outer = QVBoxLayout(hdr)
+        hdr_outer.setContentsMargins(14, 10, 14, 10)
+        hdr_outer.setSpacing(6)
 
-        title_v = QVBoxLayout()
-        title_v.setSpacing(2)
+        hl = QHBoxLayout()
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.setSpacing(8)
+
+        hdr_icon = QLabel()
+        hdr_icon.setPixmap(get_duotone_icon("kpi_wallet", 20).pixmap(20, 20))
+        hl.addWidget(hdr_icon)
+
         self._lbl_t = QLabel()
-        self._lbl_t.setStyleSheet(f"font-size:17px; font-weight:900; color:{BRAND_TEAL_ALT};")
-        self._lbl_s = QLabel()
-        self._lbl_s.setStyleSheet(f"font-size:12px; color:{TEXT_MUTED};")
-        title_v.addWidget(self._lbl_t)
-        title_v.addWidget(self._lbl_s)
-        hl.addLayout(title_v, 1)
+        self._lbl_t.setWordWrap(True)
+        self._lbl_t.setStyleSheet(f"font-size:15.5px; font-weight:900; color:{BRAND_TEAL_ALT};")
+        hl.addWidget(self._lbl_t, 1)
 
         self.cmb_method = QComboBox()
-        self.cmb_method.setFixedHeight(34)
+        self.cmb_method.setFixedHeight(32)
         self.cmb_method.addItems(["Cash", "BaridiMob", "CCP", "TPE"])
         self.cmb_method.setStyleSheet(
-            "QComboBox { background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; "
-            "padding:4px 10px; font-weight:700; font-size:12px; }"
+            "QComboBox { background:#F8FAFC; border:1px solid #CBD5E1; border-radius:7px; "
+            "padding:2px 8px; font-weight:700; font-size:12px; min-width:86px; }"
         )
         self._lbl_m = QLabel()
         self._lbl_m.setStyleSheet("font-size:12px; font-weight:700; color:#334155;")
@@ -130,27 +153,37 @@ class DriverCashTrackingDialog(QDialog):
 
         self._btn_pay_drv = QPushButton()
         self._btn_pay_drv.setObjectName("BtnCaissePayDriverDecharge")
-        self._btn_pay_drv.setFixedHeight(34)
+        self._btn_pay_drv.setIcon(get_duotone_icon("payment", 15))
+        self._btn_pay_drv.setIconSize(QSize(15, 15))
+        self._btn_pay_drv.setFixedHeight(32)
         self._btn_pay_drv.setCursor(Qt.PointingHandCursor)
         self._btn_pay_drv.setStyleSheet(
             "QPushButton#BtnCaissePayDriverDecharge { background:#FFFBEB; color:#B45309; "
-            "border:1.5px solid #F59E0B; border-radius:8px; padding:0 14px; font-size:12px; font-weight:800; }"
+            "border:1.5px solid #F59E0B; border-radius:7px; padding:0 10px; font-size:11.5px; font-weight:800; }"
             "QPushButton#BtnCaissePayDriverDecharge:hover { background:#FEF3C7; border-color:#D97706; }"
         )
         self._btn_pay_drv.clicked.connect(self._pay_driver_decharge_auto)
         hl.addWidget(self._btn_pay_drv)
 
         self._btn_ref = QPushButton()
-        self._btn_ref.setFixedHeight(34)
+        self._btn_ref.setIcon(get_duotone_icon("refresh", 15))
+        self._btn_ref.setIconSize(QSize(15, 15))
+        self._btn_ref.setFixedHeight(32)
         self._btn_ref.setCursor(Qt.PointingHandCursor)
-        self._btn_ref.setStyleSheet(SLATE_OUTLINE_QSS)
+        self._btn_ref.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { padding: 0 10px; font-size: 11.5px; }")
         self._btn_ref.clicked.connect(self.refresh_data)
         hl.addWidget(self._btn_ref)
+        hdr_outer.addLayout(hl)
+
+        self._lbl_s = QLabel()
+        self._lbl_s.setWordWrap(True)
+        self._lbl_s.setStyleSheet(f"font-size:11.5px; color:{TEXT_MUTED};")
+        hdr_outer.addWidget(self._lbl_s)
         root.addWidget(hdr)
 
         # KPI Strip
         kpi_row = QHBoxLayout()
-        kpi_row.setSpacing(10)
+        kpi_row.setSpacing(8)
         self.kpi_total = self._make_kpi("", "0 DA", "#DC2626", "#FEF2F2", "#FCA5A5")
         self.kpi_dispatched = self._make_kpi("", "0 DA", "#B45309", "#FFFBEB", "#FCD34D")
         self.kpi_bons = self._make_kpi("", "0", BRAND_TEAL_ALT, BRAND_TEAL_TINT, "#99F6E4")
@@ -168,26 +201,33 @@ class DriverCashTrackingDialog(QDialog):
         self._drv_group.setExclusive(True)
         root.addWidget(self.filter_wrap)
 
-        # Table
+        # Table (compact padding so all 9 columns including Remaining & Action fit cleanly at 1300x700)
         self.table = QTableWidget(0, 9)
-        self.table.setStyleSheet(CLEAN_TABLE_QSS)
+        self.table.setStyleSheet(
+            CLEAN_TABLE_QSS
+            + "QTableWidget { font-size: 11.5px; }"
+            "QTableWidget::item { padding: 3px 5px; }"
+            "QHeaderView::section { padding: 5px 5px; font-size: 11px; }"
+        )
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(48)
-        self.table.horizontalHeader().setFixedHeight(38)
+        self.table.verticalHeader().setDefaultSectionSize(44)
+        self.table.horizontalHeader().setFixedHeight(34)
         self.table.setAlternatingRowColors(True)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         hdr_v = self.table.horizontalHeader()
+        hdr_v.setMinimumSectionSize(44)
         hdr_v.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hdr_v.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        hdr_v.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        hdr_v.setSectionResizeMode(2, QHeaderView.Interactive)
+        self.table.setColumnWidth(2, 185)
         hdr_v.setSectionResizeMode(3, QHeaderView.Stretch)
         hdr_v.setSectionResizeMode(4, QHeaderView.ResizeToContents)
         hdr_v.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         hdr_v.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         hdr_v.setSectionResizeMode(7, QHeaderView.ResizeToContents)
         hdr_v.setSectionResizeMode(8, QHeaderView.Fixed)
-        self.table.setColumnWidth(8, 168)
+        self.table.setColumnWidth(8, 128)
         root.addWidget(self.table, 1)
 
         # Footer
@@ -207,16 +247,16 @@ class DriverCashTrackingDialog(QDialog):
 
     def retranslate_ui(self) -> None:
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl() else Qt.LayoutDirection.LeftToRight)
-        self.setWindowTitle(tr("desks.driver_cash.title"))
-        self._lbl_t.setText(tr("desks.driver_cash.header_title"))
+        self.setWindowTitle(_clean_ui_text(tr("desks.driver_cash.title")))
+        self._lbl_t.setText(_clean_ui_text(tr("desks.driver_cash.header_title")))
         self._lbl_s.setText(tr("desks.driver_cash.header_subtitle"))
         self.cmb_method.setToolTip(tr("desks.driver_cash.payment_method_tooltip"))
         self._lbl_m.setText(tr("desks.driver_cash.payment_method_label"))
-        self._btn_pay_drv.setText(tr("desks.driver_cash.btn_pay_driver"))
+        self._btn_pay_drv.setText(_clean_ui_text(tr("desks.driver_cash.btn_pay_driver")))
         self._btn_pay_drv.setToolTip(tr("desks.driver_cash.btn_pay_driver_tooltip"))
         self._btn_ref.setText(tr("desks.driver_cash.btn_refresh"))
         self._btn_close.setText(tr("desks.driver_cash.btn_close"))
-        self.lbl_empty.setText(tr("desks.driver_cash.empty_msg"))
+        self.lbl_empty.setText(_clean_ui_text(tr("desks.driver_cash.empty_msg")))
         for card, key in (
             (self.kpi_total, "desks.driver_cash.kpi_total"),
             (self.kpi_dispatched, "desks.driver_cash.kpi_dispatched"),
@@ -246,14 +286,15 @@ class DriverCashTrackingDialog(QDialog):
             "QFrame QLabel { border:none; background:transparent; }"
         )
         v = QVBoxLayout(f)
-        v.setContentsMargins(12, 9, 12, 9)
+        v.setContentsMargins(10, 8, 10, 8)
         v.setSpacing(2)
         lt = QLabel(title)
         lt.setObjectName("kpiTitle")
-        lt.setStyleSheet(f"font-size:11.5px; font-weight:700; color:{fg};")
+        lt.setWordWrap(True)
+        lt.setStyleSheet(f"font-size:11px; font-weight:700; color:{fg};")
         lv = QLabel(value)
         lv.setObjectName("kpiVal")
-        lv.setStyleSheet(f"font-size:19px; font-weight:900; color:{fg};")
+        lv.setStyleSheet(f"font-size:17px; font-weight:900; color:{fg};")
         v.addWidget(lt)
         v.addWidget(lv)
         return f
@@ -318,7 +359,10 @@ class DriverCashTrackingDialog(QDialog):
             it = self.filter_lay.takeAt(0)
             w = it.widget()
             if w is not None:
-                self._drv_group.removeButton(w) if isinstance(w, QPushButton) else None
+                if isinstance(w, QPushButton):
+                    self._drv_group.removeButton(w)
+                w.hide()
+                w.setParent(None)
                 w.deleteLater()
 
         totals_by_drv: Dict[str, float] = {}
@@ -326,21 +370,24 @@ class DriverCashTrackingDialog(QDialog):
             dk = r["_driver_key"]
             totals_by_drv[dk] = totals_by_drv.get(dk, 0.0) + r["_remaining"]
 
-        chips = [("__ALL__", tr("desks.driver_cash.filter_all", count=len(self._rows)))]
+        chips = [("__ALL__", tr("desks.driver_cash.filter_all", count=len(self._rows)), False)]
         for dk, amt in sorted(totals_by_drv.items(), key=lambda x: -x[1]):
-            chips.append((dk, f"🚚 {self._drv_disp(dk)}: \u2066{format_money(amt)} DA\u2069"))
+            chips.append((dk, f"{self._drv_disp(dk)}: \u2066{format_money(amt)} DA\u2069", True))
 
-        valid_keys = {k for k, _ in chips}
+        valid_keys = {k for k, _, _ in chips}
         if self._selected_driver not in valid_keys:
             self._selected_driver = "__ALL__"
 
-        for key, label in chips:
+        for key, label, is_driver in chips:
             btn = QPushButton(label)
+            if is_driver:
+                btn.setIcon(get_duotone_icon("truck_delivery", 14))
+                btn.setIconSize(QSize(14, 14))
             btn.setCheckable(True)
             btn.setChecked(key == self._selected_driver)
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setFixedHeight(32)
-            btn.setStyleSheet(FILTER_CHIP_QSS)
+            btn.setFixedHeight(30)
+            btn.setStyleSheet(FILTER_CHIP_QSS + "QPushButton { font-size: 11.5px; padding: 0 10px; }")
             btn.clicked.connect(lambda _=False, k=key: self._on_select_driver(k))
             self._drv_group.addButton(btn)
             self.filter_lay.addWidget(btn)
@@ -375,7 +422,9 @@ class DriverCashTrackingDialog(QDialog):
 
             cli = str(r.get("Client_Name") or "").strip()
             ph = str(r.get("Delivery_Phone") or r.get("Client_Phone") or "").strip()
-            it_cli = QTableWidgetItem(f"{cli} ({ph})" if ph else cli)
+            cli_disp = f"{cli} ({ph})" if ph else cli
+            it_cli = QTableWidgetItem(cli_disp)
+            it_cli.setToolTip(cli_disp)
             self.table.setItem(row_idx, 2, it_cli)
 
             addr_txt = str(r.get("Delivery_Address") or "—")
@@ -401,13 +450,13 @@ class DriverCashTrackingDialog(QDialog):
 
             notes = str(r.get("Delivery_Notes") or "")
             if "[RETOUR_MAGASIN]" in notes:
-                st_txt, st_col = tr("desks.driver_cash.status_returned"), "#B45309"
+                st_txt, st_col = _clean_ui_text(tr("desks.driver_cash.status_returned")), "#B45309"
             elif "[DÉLIVRÉ]" in notes:
-                st_txt, st_col = tr("desks.driver_cash.status_delivered_pending"), "#DC2626"
+                st_txt, st_col = _clean_ui_text(tr("desks.driver_cash.status_delivered_pending")), "#DC2626"
             elif r["_is_dispatched"]:
-                st_txt, st_col = tr("desks.driver_cash.status_dispatched"), "#1D4ED8"
+                st_txt, st_col = _clean_ui_text(tr("desks.driver_cash.status_dispatched")), "#1D4ED8"
             else:
-                st_txt, st_col = tr("desks.driver_cash.status_not_dispatched"), "#64748B"
+                st_txt, st_col = _clean_ui_text(tr("desks.driver_cash.status_not_dispatched")), "#64748B"
             it_st = QTableWidgetItem(st_txt)
             it_st.setTextAlignment(Qt.AlignCenter)
             it_st.setForeground(QColor(st_col))
@@ -415,20 +464,23 @@ class DriverCashTrackingDialog(QDialog):
             self.table.setItem(row_idx, 7, it_st)
 
             wrap = QWidget()
+            wrap.setStyleSheet("background: transparent;")
             wl = QHBoxLayout(wrap)
-            wl.setContentsMargins(6, 4, 6, 4)
+            wl.setContentsMargins(4, 3, 4, 3)
             wl.setAlignment(Qt.AlignCenter)
-            btn_settle = QPushButton(tr("desks.driver_cash.btn_received"))
-            btn_settle.setFixedHeight(32)
+            btn_settle = QPushButton(_clean_ui_text(tr("desks.driver_cash.btn_received")))
+            btn_settle.setFixedHeight(30)
             btn_settle.setCursor(Qt.PointingHandCursor)
             inv_id = r.get("Invoice_ID")
             if inv_id and r["_is_dispatched"]:
-                btn_settle.setStyleSheet(PRIMARY_CTA_QSS)
+                btn_settle.setIcon(get_duotone_icon("check_white", 13))
+                btn_settle.setIconSize(QSize(13, 13))
+                btn_settle.setStyleSheet(PRIMARY_CTA_QSS + "QPushButton { padding: 0 8px; font-size: 11px; }")
                 btn_settle.clicked.connect(lambda _=False, row=r: self._settle_row(row))
             else:
                 btn_settle.setEnabled(False)
                 btn_settle.setToolTip(tr("desks.driver_cash.btn_received_disabled_tip"))
-                btn_settle.setStyleSheet(SLATE_OUTLINE_QSS)
+                btn_settle.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { padding: 0 8px; font-size: 11px; }")
             wl.addWidget(btn_settle)
             self.table.setCellWidget(row_idx, 8, wrap)
 

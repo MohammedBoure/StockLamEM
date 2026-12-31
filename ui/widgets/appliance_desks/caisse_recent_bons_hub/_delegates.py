@@ -11,7 +11,7 @@ from ._constants import BON_TYPE_THEME
 class _RecentTextDelegate(QStyledItemDelegate):
     """Draws full-bleed row backgrounds/selection while padding text cells horizontally."""
 
-    _H_PAD = 10
+    _H_PAD = 5
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         opt = QStyleOptionViewItem(option)
@@ -78,14 +78,14 @@ class _RecentBadgeDelegate(QStyledItemDelegate):
 
     def _font(self, option: QStyleOptionViewItem) -> QFont:
         f = QFont(option.font)
-        f.setPointSize(10)
+        f.setPointSize(9)
         f.setBold(True)
         return f
 
     def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:
         txt = str(index.data(Qt.DisplayRole) or "").strip()
         fm = QFontMetrics(self._font(option))
-        return QSize(max(fm.horizontalAdvance(txt) + 38, 108), 46)
+        return QSize(max(fm.horizontalAdvance(txt) + 18, 42), 40)
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         text = str(index.data(Qt.DisplayRole) or "").strip()
@@ -136,8 +136,8 @@ class _RecentBadgeDelegate(QStyledItemDelegate):
                         code,
                         (QColor("#F1F5F9"), QColor("#475569"), QColor("#CBD5E1")),
                     )
-                pill_w = min(max(44, option.rect.width() - 12), fm.horizontalAdvance(text) + 20)
-                pill_h = 24
+                pill_w = min(max(34, option.rect.width() - 8), fm.horizontalAdvance(text) + 14)
+                pill_h = 22
                 pill_rect = QRect(
                     option.rect.x() + (option.rect.width() - pill_w) // 2,
                     option.rect.y() + (option.rect.height() - pill_h) // 2,
@@ -146,8 +146,8 @@ class _RecentBadgeDelegate(QStyledItemDelegate):
                 )
                 painter.setPen(QPen(bc, 1))
                 painter.setBrush(bg)
-                painter.drawRoundedRect(pill_rect, 11, 11)
+                painter.drawRoundedRect(pill_rect, 10, 10)
                 painter.setPen(fg)
-                painter.drawText(pill_rect, Qt.AlignCenter, fm.elidedText(text, Qt.ElideRight, max(0, pill_w - 10)))
+                painter.drawText(pill_rect, Qt.AlignCenter, fm.elidedText(text, Qt.ElideRight, max(0, pill_w - 8)))
 
         painter.restore()

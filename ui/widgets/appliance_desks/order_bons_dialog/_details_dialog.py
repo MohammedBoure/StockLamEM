@@ -188,12 +188,12 @@ class OrderBonDetailsDialog(QDialog):
             self.table.setItem(row, 3, it_qty)
 
             up = float(ln.get("Unit_Price_TTC") or 0.0)
-            it_up = QTableWidgetItem(f"{format_money(up)} DA")
+            it_up = QTableWidgetItem(format_money(up, "DA"))
             it_up.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             self.table.setItem(row, 4, it_up)
 
             lt = float(ln.get("Line_Total_TTC") if ln.get("Line_Total_TTC") is not None else up * q_ord)
-            it_lt = QTableWidgetItem(f"{format_money(lt)} DA")
+            it_lt = QTableWidgetItem(format_money(lt, "DA"))
             it_lt.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             it_lt.setFont(QFont("Segoe UI", 9, QFont.Bold))
             self.table.setItem(row, 5, it_lt)

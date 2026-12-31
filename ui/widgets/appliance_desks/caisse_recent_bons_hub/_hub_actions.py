@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QMe
 from i18n import is_rtl, tr
 from ui.icons import get_duotone_icon
 from ..bon_pdf_export import export_order_bon_to_pdf
-from ._constants import _call_pkg_print_bon_directly
+from ._constants import _call_pkg_print_bon_directly, _strip_ui_symbols
 
 
 class _HubActionsMixin:
@@ -137,29 +137,32 @@ class _HubActionsMixin:
             can_call_dispatch = not_fully_dispatched and not is_delivered_bon
             if can_call_dispatch:
                 menu.addSeparator()
-                lbl_called = (
+                lbl_called = _strip_ui_symbols(
                     tr("desks.caisse.recent_bons.act_convert_pl_called")
                     if b_type_up == "BON_VERSEMENT"
                     else tr("desks.caisse.recent_bons.act_send_called")
                 )
-                act_called = menu.addAction(lbl_called)
+                act_called = menu.addAction(get_duotone_icon("truck_delivery", 14), lbl_called)
                 act_called.setData(lambda b=b_norm: self._mark_bon_client_called(b, is_urgent=False))
-                lbl_urg = (
+                lbl_urg = _strip_ui_symbols(
                     tr("desks.caisse.recent_bons.act_convert_pl_urgent")
                     if b_type_up == "BON_VERSEMENT"
                     else tr("desks.caisse.recent_bons.act_mark_urgent")
                 )
-                act_urgent = menu.addAction(lbl_urg)
+                act_urgent = menu.addAction(get_duotone_icon("alert_warning", 14), lbl_urg)
                 act_urgent.setData(lambda b=b_norm: self._mark_bon_client_called(b, is_urgent=True))
                 d_notes_cur = str(b_norm.get("Delivery_Notes") or "")
                 if "[QR_REVOKED]" not in d_notes_cur:
-                    act_revoke_qr = menu.addAction(tr("desks.caisse.recent_bons.act_revoke_qr"))
+                    act_revoke_qr = menu.addAction(
+                        get_duotone_icon("security", 14),
+                        _strip_ui_symbols(tr("desks.caisse.recent_bons.act_revoke_qr")),
+                    )
                     act_revoke_qr.setData(lambda b=b_norm: self._revoke_bon_qr_link(b))
 
             menu.addSeparator()
             act_hub = menu.addAction(
                 get_duotone_icon("settings", 14),
-                tr("desks.caisse.recent_bons.act_center_hub"),
+                _strip_ui_symbols(tr("desks.caisse.recent_bons.act_center_hub")),
             )
             act_hub.setData(lambda b=b_norm: self._open_unified_card_bon(b, initial_tab=0))
 
@@ -169,10 +172,12 @@ class _HubActionsMixin:
                 already_monter = "[MONTER_MAGASIN]" in str(b_norm.get("Delivery_Notes") or "")
                 menu.addSeparator()
                 act_monter = menu.addAction(
-                    get_duotone_icon("arrow_up", 14),
-                    tr("desks.caisse.recent_bons.act_cancel_monter")
-                    if already_monter
-                    else tr("desks.caisse.recent_bons.act_monter_magasin"),
+                    get_duotone_icon("close_slate" if already_monter else "arrow_up", 14),
+                    _strip_ui_symbols(
+                        tr("desks.caisse.recent_bons.act_cancel_monter")
+                        if already_monter
+                        else tr("desks.caisse.recent_bons.act_monter_magasin")
+                    ),
                 )
                 act_monter.setData(lambda b=b_norm, en=(not already_monter): self._toggle_bring_up_to_shop(b, en))
 

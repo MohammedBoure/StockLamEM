@@ -17,9 +17,9 @@ class _UnifiedBonHeaderI18nMixin:
         if self.layoutDirection() != _target_dir:
             self.setLayoutDirection(_target_dir)
         self.setWindowTitle(tr("desks.caisse.unified.card_window_title", order_num=self._ord_num))
-        self.tabs.setTabText(0, tr("desks.caisse.unified.tab_products"))
-        self.tabs.setTabText(1, tr("desks.caisse.unified.tab_money"))
-        self.tabs.setTabText(2, tr("desks.caisse.unified.tab_history"))
+        self.tabs.setTabText(0, tr("desks.caisse.unified.tab_products").replace("&&", "&").replace("&", "&&"))
+        self.tabs.setTabText(1, tr("desks.caisse.unified.tab_money").replace("&&", "&").replace("&", "&&"))
+        self.tabs.setTabText(2, tr("desks.caisse.unified.tab_history").replace("&&", "&").replace("&", "&&"))
 
         self.lbl_client_sel.setText(tr("desks.caisse.unified.lbl_client"))
         if getattr(self, "_has_fallback_client_1", False) and hasattr(self, "cmb_client"):
@@ -54,8 +54,14 @@ class _UnifiedBonHeaderI18nMixin:
         self.btn_refund_or_avoir.setText(tr("versement.unified.btn_refund_avoir_admin"))
         if hasattr(self, "btn_hub_retour"):
             self.btn_hub_retour.setText(tr("versement.unified.btn_hub_retour"))
+            self.btn_hub_retour.setToolTip(
+                tr("desks.caisse.unified.btn_unlock_edit") if self.read_only else ""
+            )
         if hasattr(self, "btn_hub_delivery"):
-            self.btn_hub_delivery.setText(tr("versement.unified.btn_hub_delivery"))
+            self.btn_hub_delivery.setText(tr("versement.unified.btn_hub_delivery").replace("🚚", "").strip())
+            self.btn_hub_delivery.setToolTip(
+                tr("desks.caisse.unified.btn_unlock_edit") if self.read_only else ""
+            )
         if hasattr(self, "cmb_sched_type"):
             for i_s, sk_s in enumerate((
                 "versement.delivery_edit.sched_on_call",
@@ -118,11 +124,19 @@ class _UnifiedBonHeaderI18nMixin:
         for txt in (getattr(self, "txt_deliv_addr", None), getattr(self, "txt_deliv_phone", None), getattr(self, "txt_deliv_notes", None)):
             if txt is not None:
                 txt.setReadOnly(False)
+        if hasattr(self, "btn_hub_retour"):
+            self.btn_hub_retour.setEnabled(True)
+            self.btn_hub_retour.setToolTip("")
+        if hasattr(self, "btn_hub_delivery"):
+            self.btn_hub_delivery.setEnabled(True)
+            self.btn_hub_delivery.setToolTip("")
         if hasattr(self, "lines_table"):
             self.lines_table.setColumnCount(6)
             lh = self.lines_table.horizontalHeader()
             lh.setSectionResizeMode(5, QHeaderView.Fixed)
-            self.lines_table.setColumnWidth(5, 44)
+            self.lines_table.setColumnWidth(5, 42)
+        if hasattr(self, "_products_splitter"):
+            self._products_splitter.setSizes([420, 680])
         self._load_catalog_and_clients()
         self._filter_catalog()
         self._rebuild_lines_table()
@@ -192,7 +206,7 @@ class _UnifiedBonHeaderI18nMixin:
         else:
             p_txt = tr("desks.caisse.unified.badge_unpaid")
             p_css = "background:#FEE2E2; color:#B91C1C; border:1px solid #FCA5A5; padding:4px 10px; border-radius:10px; font-size:11.5px; font-weight:800;"
-        self.lbl_pay_badge.setText(p_txt)
+        self.lbl_pay_badge.setText(p_txt.replace("✓", "").strip())
         self.lbl_pay_badge.setStyleSheet(p_css)
 
         q_ord = sum(int(ln.get("quantity") or 0) for ln in self._bon_lines)

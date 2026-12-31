@@ -43,7 +43,7 @@ class DashboardTab(QWidget):
         toolbar = QFrame()
         toolbar.setObjectName("DashboardToolbar")
         from ui.theme_tokens import (
-            PRIMARY_CTA_QSS, BORDER_HAIRLINE, BORDER_CONTROL, CARD_BG,
+            SLATE_OUTLINE_QSS, BORDER_HAIRLINE, BORDER_CONTROL, CARD_BG,
         )
         toolbar.setStyleSheet(
             f"QFrame#DashboardToolbar {{ background-color: {CARD_BG}; border-bottom: 1px solid {BORDER_HAIRLINE}; }}"
@@ -57,7 +57,9 @@ class DashboardTab(QWidget):
         self.date_to = QDateEdit(QDate.currentDate())
         for d in [self.date_from, self.date_to]:
             d.setCalendarPopup(True)
-            d.setMinimumWidth(134)
+            d.setDisplayFormat("yyyy-MM-dd")
+            d.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            d.setMinimumWidth(138)
             d.setMinimumHeight(34)
             d.setStyleSheet(
                 f"QDateEdit {{ background: #FFFFFF; padding: 4px 26px 4px 8px; border: 1px solid {BORDER_CONTROL}; border-radius: 6px; min-height: 22px; }}"
@@ -65,11 +67,14 @@ class DashboardTab(QWidget):
             )
 
         self.btn_refresh = QPushButton()
-        self.btn_refresh.setIcon(get_duotone_icon("refresh_white", 15))
+        self.btn_refresh.setObjectName("BtnDashboardRefresh")
+        self.btn_refresh.setIcon(get_duotone_icon("refresh", 15))
         self.btn_refresh.setIconSize(QSize(15, 15))
         self.btn_refresh.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_refresh.setMinimumHeight(34)
-        self.btn_refresh.setStyleSheet(PRIMARY_CTA_QSS)
+        self.btn_refresh.setStyleSheet(
+            SLATE_OUTLINE_QSS.replace("QPushButton", "QPushButton#BtnDashboardRefresh")
+        )
         self.btn_refresh.clicked.connect(self.refresh_all)
 
         tool_layout.addStretch()
@@ -140,12 +145,12 @@ class DashboardTab(QWidget):
         rtl = is_rtl()
         direction = Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight
         self.setLayoutDirection(direction)
-        d_pad = "4px 8px 4px 26px" if rtl else "4px 26px 4px 8px"
-        d_pos = "center left" if rtl else "center right"
         for d in (self.date_from, self.date_to):
+            d.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            d.setDisplayFormat("yyyy-MM-dd")
             d.setStyleSheet(
-                f"QDateEdit {{ background: #FFFFFF; padding: {d_pad}; border: 1px solid #CBD5E1; border-radius: 6px; min-height: 22px; }}"
-                f"QDateEdit::drop-down {{ subcontrol-origin: border; subcontrol-position: {d_pos}; width: 24px; border: none; background: transparent; }}"
+                "QDateEdit { background: #FFFFFF; padding: 4px 26px 4px 8px; border: 1px solid #CBD5E1; border-radius: 6px; min-height: 22px; }"
+                "QDateEdit::drop-down { subcontrol-origin: border; subcontrol-position: center right; width: 24px; border: none; background: transparent; }"
             )
 
         self.lbl_from.setText(tr("dashboard.toolbar.from_label"))

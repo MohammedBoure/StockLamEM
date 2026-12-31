@@ -657,9 +657,13 @@ class SerialBatchRegistryWidget(QWidget):
         search_txt = self.txt_trace_search.text().strip().lower() if hasattr(self, "txt_trace_search") else ""
 
         logs = []
-        if self.data_manager and hasattr(self.data_manager, "stock_movement_log"):
+        mov_mgr = (
+            getattr(self.data_manager, "movement", None)
+            or getattr(self.data_manager, "stock_movement_log", None)
+        ) if self.data_manager else None
+        if mov_mgr is not None and hasattr(mov_mgr, "get_movements_log"):
             try:
-                logs = self.data_manager.stock_movement_log.get_movements_log(
+                logs = mov_mgr.get_movements_log(
                     limit=200,
                     movement_type=db_type,
                     search_text=search_txt or None,

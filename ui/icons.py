@@ -580,7 +580,43 @@ DUOTONE_SVGS: Dict[str, str] = {
         <line x1="18" y1="6" x2="6" y2="18"/>
         <line x1="6" y1="6" x2="18" y2="18"/>
     </svg>''',
+
+    "check": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{_TEAL_DARK}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="20 6 9 17 4 12"/>
+    </svg>''',
+
+    "check_circle": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{_GREEN}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="9.5" fill="{_GREEN_FILL}"/>
+        <polyline points="8.5 12.2 11 14.7 16 9.5"/>
+    </svg>''',
+
+    "eye_open": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{_TEAL_DARK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z" fill="{_TEAL_FILL}"/>
+        <circle cx="12" cy="12" r="2.8" fill="#FFFFFF" stroke="{_SLATE}"/>
+    </svg>''',
+
+    "clock": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{_TEAL_DARK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="9.5" fill="{_TEAL_FILL}"/>
+        <polyline points="12 7 12 12 15.5 14" stroke="{_SLATE}"/>
+    </svg>''',
+
+    "arrow_up": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{_TEAL_DARK}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="12" y1="19" x2="12" y2="5"/>
+        <polyline points="6 11 12 5 18 11"/>
+    </svg>''',
+
+    "wallet_out": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{_AMBER}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="6" width="15" height="12" rx="2.5" fill="#FEF3C7"/>
+        <path d="M16 12h6m-2.5-2.5L22 12l-2.5 2.5" stroke="{_RED}"/>
+        <circle cx="12.5" cy="12" r="1.4" fill="{_AMBER}"/>
+    </svg>''',
 }
+
+# Semantic aliases ensuring consistent resolution across legacy and new callers
+DUOTONE_SVGS["printer"] = DUOTONE_SVGS["print"]
+DUOTONE_SVGS["pdf_file"] = DUOTONE_SVGS["pdf_doc"]
+DUOTONE_SVGS["security"] = DUOTONE_SVGS["shield_admin"]
+DUOTONE_SVGS["wallet"] = DUOTONE_SVGS["kpi_wallet"]
 
 
 def get_duotone_icon(

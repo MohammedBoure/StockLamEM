@@ -9,6 +9,7 @@ from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QPushButton,
     QTableWidgetItem,
@@ -19,6 +20,26 @@ from i18n import is_rtl, tr
 from ui.formatting import format_money
 from ui.icons import get_duotone_icon
 from ui.widgets.appliance_desks._theme import PRIMARY_CTA_QSS, SLATE_OUTLINE_QSS
+
+
+def _format_compact_date(raw_dt: Any) -> str:
+    """Format YYYY-MM-DD HH:mm[:ss] compactly as MM-DD HH:mm to save horizontal table width."""
+    s = str(raw_dt or "").strip()
+    if len(s) >= 16 and s[4] == "-" and s[7] == "-":
+        return s[5:16]
+    if len(s) >= 10 and s[4] == "-" and s[7] == "-":
+        return s[5:10]
+    return s[:16]
+
+
+def _clean_display_glyphs(text: Any) -> str:
+    """Strip glyphs known to render as tofu boxes under Cairo/Windows fallback fonts."""
+    s = str(text or "")
+    for ch in ("✓", "⚠", "⏳", "⏰", "🚨", "🛡️", "🛡", "🔥", "📥", "📤", "👁️", "👁", "⛔", "🟢", "🟡", "🔴", "🚚", "⬆", "✅", "←", "\ufe0f"):
+        if ch in s:
+            s = s.replace(ch, "")
+    return " ".join(s.split()).strip()
+
 
 class _DispatchTableMixin:
     """Dispatch bons table rendering and transporters cache loading."""
@@ -48,10 +69,8 @@ class _DispatchTableMixin:
         has_rows = (be_offset + len(self._dispatch_orders)) > 0
         self.table.setVisible(has_rows)
         self.dispatch_empty_state.setVisible(not has_rows)
-        has_completed = any(self._is_order_completed(o) for o in self._dispatch_orders)
-        min_action_w = 350 if has_completed else 270
-        max_action_w = min_action_w
-        bold_font = QFont("Segoe UI", 10, QFont.Bold)
+        max_action_w = 155
+        bold_font = QFont("Segoe UI", 9.5, QFont.Bold)
 
         for be_idx, slip in enumerate(self._table_be_slips):
             self.table.insertRow(be_idx)
@@ -100,16 +119,17 @@ class _DispatchTableMixin:
             items = slip.get("items") or []
             tot_q = sum(int(it.get("qty") or 0) for it in items)
 
+            be_created_raw = str(slip.get("Created_At") or "")[:16]
             cells = [
                 (sref, True, Qt.AlignCenter, fg_main),
-                (tr("desks.dispatch.be_col_type"), True, Qt.AlignCenter, fg_main),
+                (_clean_display_glyphs(tr("desks.dispatch.be_col_type")), True, Qt.AlignCenter, fg_main),
                 (tr("desks.dispatch.be_col_from", src=slip.get("Source_Short") or "—"), True, Qt.AlignVCenter | Qt.AlignRight, fg_main),
-                (str(slip.get("Created_At") or "")[:16], True, Qt.AlignCenter, fg_main),
+                (_format_compact_date(be_created_raw), True, Qt.AlignCenter, fg_main),
                 (tr("desks.dispatch.be_col_items", lines=len(items), qty=tot_q), True, Qt.AlignCenter, fg_main),
-                (f"🚨 {fee_da} DA" if is_urg else "—", True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
-                (tr("desks.dispatch.be_col_deliv_urgent") if is_urg else tr("desks.dispatch.be_col_deliv"), True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
-                (f"🛡️ {slip.get('Driver_Name') or '—'}", True, Qt.AlignCenter, fg_main),
-                (status_txt, True, Qt.AlignCenter, status_fg),
+                (f"{fee_da} DA" if is_urg else "—", True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
+                (_clean_display_glyphs(tr("desks.dispatch.be_col_deliv_urgent") if is_urg else tr("desks.dispatch.be_col_deliv")), True, Qt.AlignCenter, QColor("#991B1B") if is_urg else fg_main),
+                (str(slip.get("Driver_Name") or "—"), True, Qt.AlignCenter, fg_main),
+                (_clean_display_glyphs(status_txt), True, Qt.AlignCenter, status_fg),
             ]
             for col_i, (txt, is_b, align, fg_c) in enumerate(cells):
                 it = QTableWidgetItem(txt)
@@ -118,6 +138,10 @@ class _DispatchTableMixin:
                 it.setForeground(fg_c)
                 if is_b:
                     it.setFont(bold_font)
+                if col_i == 3 and be_created_raw:
+                    it.setToolTip(be_created_raw)
+                elif col_i in (2, 6, 7, 8):
+                    it.setToolTip(txt)
                 self.table.setItem(be_idx, col_i, it)
 
             aw = QWidget()
@@ -125,38 +149,45 @@ class _DispatchTableMixin:
                 f"background-color: {row_bg_hex}; border-left: 4px solid {row_border_hex};"
             )
             al = QHBoxLayout(aw)
-            al.setContentsMargins(8, 4, 8, 4)
-            al.setSpacing(6)
+            al.setContentsMargins(4, 3, 4, 3)
+            al.setSpacing(4)
             if be_status in ("ARRIVED", "CONFIRMED"):
-                btn_in = QPushButton(tr("desks.dispatch.be_btn_locked"))
+                btn_in = QPushButton(_clean_display_glyphs(tr("desks.dispatch.be_btn_locked")))
+                btn_in.setObjectName("BtnDispatchBeAction")
+                btn_in.setIcon(get_duotone_icon("eye_open", 13))
+                btn_in.setIconSize(QSize(13, 13))
                 btn_in.setStyleSheet(
-                    "QPushButton { background:#FFFFFF; color:#065F46; border:1.5px solid #059669; "
-                    "border-radius:6px; padding:0 14px; font-size:12px; font-weight:800; }"
-                    "QPushButton:hover { background:#DCFCE7; }"
+                    "QPushButton#BtnDispatchBeAction { background:#FFFFFF; color:#065F46; border:1.5px solid #059669; "
+                    "border-radius:6px; padding:0 7px; font-size:11px; font-weight:800; }"
+                    "QPushButton#BtnDispatchBeAction:hover { background:#DCFCE7; }"
                 )
             elif be_status == "CANCELLED":
-                btn_in = QPushButton(tr("desks.dispatch.be_btn_cancelled"))
+                btn_in = QPushButton(_clean_display_glyphs(tr("desks.dispatch.be_btn_cancelled")))
+                btn_in.setObjectName("BtnDispatchBeAction")
                 btn_in.setStyleSheet(
-                    "QPushButton { background:#FFFFFF; color:#64748B; border:1px solid #94A3B8; "
-                    "border-radius:6px; padding:0 14px; font-size:12px; font-weight:700; }"
-                    "QPushButton:hover { background:#E2E8F0; }"
+                    "QPushButton#BtnDispatchBeAction { background:#FFFFFF; color:#64748B; border:1px solid #94A3B8; "
+                    "border-radius:6px; padding:0 7px; font-size:11px; font-weight:700; }"
+                    "QPushButton#BtnDispatchBeAction:hover { background:#E2E8F0; }"
                 )
             else:
-                btn_in = QPushButton(tr("desks.dispatch.be_btn_confirm_in"))
+                btn_in = QPushButton(_clean_display_glyphs(tr("desks.dispatch.be_btn_confirm_in")))
+                btn_in.setObjectName("BtnDispatchBeAction")
+                btn_in.setIcon(get_duotone_icon("check_white", 13))
+                btn_in.setIconSize(QSize(13, 13))
                 btn_bg = "#B91C1C" if is_urg else "#047857"
                 btn_hv = "#991B1B" if is_urg else "#065F46"
                 btn_in.setStyleSheet(
-                    f"QPushButton {{ background:{btn_bg}; color:#FFFFFF; border:none; border-radius:6px; "
-                    "padding:0 14px; font-size:12px; font-weight:800; }"
-                    f"QPushButton:hover {{ background:{btn_hv}; }}"
+                    f"QPushButton#BtnDispatchBeAction {{ background:{btn_bg}; color:#FFFFFF; border:none; border-radius:6px; "
+                    "padding:0 7px; font-size:11px; font-weight:800; }"
+                    f"QPushButton#BtnDispatchBeAction:hover {{ background:{btn_hv}; }}"
                 )
-            btn_in.setFixedHeight(36)
+            btn_in.setFixedHeight(32)
             btn_in.setCursor(Qt.PointingHandCursor)
             sid = int(slip.get("Slip_ID") or 0)
             btn_in.clicked.connect(lambda _=False, x=sid: self._open_entree_magasin(initial_slip_id=x))
             al.addWidget(btn_in)
             self.table.setCellWidget(be_idx, 9, aw)
-            hw = aw.sizeHint().width() + 24
+            hw = aw.sizeHint().width() + 8
             if hw > max_action_w:
                 max_action_w = hw
 
@@ -177,7 +208,8 @@ class _DispatchTableMixin:
             d_phone_row = str(order.get("Delivery_Phone") or "").strip()
             phone = (d_phone_row if (d_mode_row == "WITH_DELIVERY" and d_phone_row) else str(order.get("Client_Phone") or d_phone_row or "")).strip()
             client_disp = f"{client_name} ({phone})" if phone else client_name
-            date_disp = str(order.get("Order_Date") or "")[:16]
+            date_full = str(order.get("Order_Date") or "")[:16]
+            date_disp = _format_compact_date(date_full)
 
             lines = order.get("lines") or []
             total_units = sum(int(l.get("Quantity_Ordered") or 0) for l in lines)
@@ -200,15 +232,21 @@ class _DispatchTableMixin:
             it_type.setForeground(QColor(type_colors.get(short_t, "#334155")))
             self.table.setItem(row_idx, 1, it_type)
 
-            self.table.setItem(row_idx, 2, QTableWidgetItem(client_disp))
+            it_cli = QTableWidgetItem(client_disp)
+            it_cli.setToolTip(client_disp)
+            self.table.setItem(row_idx, 2, it_cli)
 
-            it_date = QTableWidgetItem(date_disp)
+            it_date = QTableWidgetItem(f"\u2066{date_disp}\u2069" if date_disp else "")
             it_date.setTextAlignment(Qt.AlignCenter)
+            it_date.setFont(QFont("Segoe UI", 8.5))
             it_date.setForeground(QColor("#475569"))
+            if date_full:
+                it_date.setToolTip(date_full)
             self.table.setItem(row_idx, 3, it_date)
 
             it_art = QTableWidgetItem(articles_disp)
             it_art.setTextAlignment(Qt.AlignCenter)
+            it_art.setFont(QFont("Segoe UI", 8.5))
             if lines:
                 tip_lines = []
                 for ln in lines:
@@ -221,7 +259,7 @@ class _DispatchTableMixin:
 
             it_tot = QTableWidgetItem(f"\u2066{format_money(total_ttc)} DA\u2069")
             it_tot.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            it_tot.setFont(bold_font)
+            it_tot.setFont(QFont("Segoe UI", 9, QFont.Bold))
             self.table.setItem(row_idx, 5, it_tot)
 
             # Column 6: Delivery summary + full tooltip
@@ -333,7 +371,7 @@ class _DispatchTableMixin:
                     deliv_border = "#C4B5FD"
                 else:
                     if d_day_label:
-                        deliv_pill_text = f"{_with_deliv} • {tr('desks.dispatch.pill_scheduled')}\n⏰ {d_day_label}"
+                        deliv_pill_text = f"{_with_deliv} • {tr('desks.dispatch.pill_scheduled')}\n{d_day_label}"
                     else:
                         deliv_pill_text = f"{_with_deliv}\n{tr('desks.dispatch.pill_unscheduled')}"
                     deliv_color = "#0F766E"
@@ -373,7 +411,7 @@ class _DispatchTableMixin:
             deliv_wrap = QWidget()
             deliv_wrap.setStyleSheet("background: transparent;")
             deliv_lay = QHBoxLayout(deliv_wrap)
-            deliv_lay.setContentsMargins(6, 4, 6, 4)
+            deliv_lay.setContentsMargins(2, 2, 2, 2)
             deliv_lay.setAlignment(Qt.AlignCenter)
 
             pill_frame = QFrame()
@@ -381,41 +419,45 @@ class _DispatchTableMixin:
             pill_frame.setToolTip(deliv_tip)
             pill_frame.setStyleSheet(
                 f"QFrame#DispatchDelivPill {{ background:{deliv_bg}; "
-                f"border:1.5px solid {deliv_border}; border-radius:10px; }}"
+                f"border:1.5px solid {deliv_border}; border-radius:9px; padding:0px; }}"
                 "QFrame#DispatchDelivPill QLabel { border:none; background:transparent; padding:0px; margin:0px; }"
             )
             pill_v = QVBoxLayout(pill_frame)
-            pill_v.setContentsMargins(12, 6, 12, 7)
-            pill_v.setSpacing(3)
+            pill_v.setContentsMargins(6, 3, 6, 3)
+            pill_v.setSpacing(1)
             pill_v.setAlignment(Qt.AlignCenter)
 
-            pill_lines = [ln.strip() for ln in str(deliv_pill_text or "").splitlines() if ln.strip()]
+            pill_lines = [_clean_display_glyphs(ln) for ln in str(deliv_pill_text or "").splitlines() if _clean_display_glyphs(ln)]
             if "[BACS_GAZ_NATUREL]" in d_notes:
-                pill_lines.append("🔥 غاز طبيعي")
+                pill_lines.append("غاز طبيعي")
             if not pill_lines:
                 pill_lines = [""]
             for li, ln_txt in enumerate(pill_lines):
                 sub_lbl = QLabel(ln_txt)
                 sub_lbl.setAlignment(Qt.AlignCenter)
-                sub_lbl.setMinimumHeight(19)
+                sub_lbl.setMinimumHeight(15)
                 sub_lbl.setToolTip(deliv_tip)
                 if len(pill_lines) == 1:
                     sub_lbl.setStyleSheet(
-                        f"color:{deliv_color}; font-size:12px; font-weight:800;"
+                        f"color:{deliv_color}; font-size:10.5px; font-weight:800;"
+                    )
+                elif len(ln_txt) > 22:
+                    sub_lbl.setStyleSheet(
+                        f"color:{deliv_color}; font-size:8.8px; font-weight:700;"
                     )
                 elif li == 0:
                     sub_lbl.setStyleSheet(
-                        f"color:{deliv_color}; font-size:11px; font-weight:800;"
+                        f"color:{deliv_color}; font-size:10px; font-weight:800;"
                     )
                 else:
                     sub_lbl.setStyleSheet(
-                        f"color:{deliv_color}; font-size:11.5px; font-weight:700;"
+                        f"color:{deliv_color}; font-size:10px; font-weight:700;"
                     )
                 pill_v.addWidget(sub_lbl)
 
             deliv_lay.addWidget(pill_frame)
             self.table.setCellWidget(row_idx, 6, deliv_wrap)
-            self.table.setRowHeight(row_idx, 68)
+            self.table.setRowHeight(row_idx, 68 if len(pill_lines) >= 3 else 60)
 
             transporter_name = str(order.get("Transporter_Name") or "").strip()
             transporter_phone = str(order.get("Transporter_Phone") or "").strip()
@@ -435,7 +477,8 @@ class _DispatchTableMixin:
             it_tr.setForeground(QColor(t_color))
             it_tr.setFont(QFont("Segoe UI", 9, QFont.Bold if (d_mode == "WITH_DELIVERY" and transporter_name) else QFont.Normal))
             if d_mode == "WITH_DELIVERY":
-                it_tr.setToolTip(tr("desks.dispatch.transporter_click_tip"))
+                tr_full_tip = f"{t_disp}\n{tr('desks.dispatch.transporter_click_tip')}" if transporter_name else tr("desks.dispatch.transporter_click_tip")
+                it_tr.setToolTip(tr_full_tip)
             self.table.setItem(row_idx, 7, it_tr)
 
             if is_comp:
@@ -461,30 +504,39 @@ class _DispatchTableMixin:
                     st_text = tr("desks.dispatch.status_pending")
                     st_color = "#D97706"
 
-            it_st = QTableWidgetItem(st_text)
+            st_clean = _clean_display_glyphs(st_text)
+            it_st = QTableWidgetItem(st_clean)
             it_st.setTextAlignment(Qt.AlignCenter)
             it_st.setFont(QFont("Segoe UI", 9, QFont.Bold))
             it_st.setForeground(QColor(st_color))
             if transporter_name:
                 tr_tip = f"{transporter_name} ({transporter_phone})" if transporter_phone else transporter_name
-                it_st.setToolTip(tr("desks.dispatch_scan.transporter_assigned_badge", name=tr_tip))
+                it_st.setToolTip(f"{st_clean}\n{tr('desks.dispatch_scan.transporter_assigned_badge', name=tr_tip)}")
+            else:
+                it_st.setToolTip(st_clean)
             self.table.setItem(row_idx, 8, it_st)
 
             # Action Button Cell
             cell_w = QWidget()
+            cell_w.setStyleSheet("background: transparent;")
             cell_lay = QHBoxLayout(cell_w)
-            cell_lay.setContentsMargins(6, 4, 6, 4)
-            cell_lay.setSpacing(6)
+            cell_lay.setContentsMargins(1, 3, 1, 3)
+            cell_lay.setSpacing(2)
             cell_lay.setAlignment(Qt.AlignCenter)
 
             if d_mode == "WITH_DELIVERY":
                 btn_deliv_info = QPushButton()
-                btn_deliv_info.setIcon(get_duotone_icon("truck_delivery", 15))
-                btn_deliv_info.setIconSize(QSize(15, 15))
-                btn_deliv_info.setFixedSize(34, 32)
+                btn_deliv_info.setObjectName("BtnDispatchDelivInfo")
+                btn_deliv_info.setIcon(get_duotone_icon("truck_delivery", 13))
+                btn_deliv_info.setIconSize(QSize(13, 13))
+                btn_deliv_info.setFixedSize(24, 28)
                 btn_deliv_info.setCursor(Qt.PointingHandCursor)
                 btn_deliv_info.setToolTip(tr("desks.dispatch.btn_delivery_info_tip"))
-                btn_deliv_info.setStyleSheet(SLATE_OUTLINE_QSS)
+                btn_deliv_info.setStyleSheet(
+                    "QPushButton#BtnDispatchDelivInfo { background:#FFFFFF; border:1px solid #CBD5E1; "
+                    "border-radius:6px; padding:0px; min-width:24px; max-width:24px; min-height:28px; max-height:28px; }"
+                    "QPushButton#BtnDispatchDelivInfo:hover { background:#F1F5F9; border-color:#94A3B8; }"
+                )
                 btn_deliv_info.clicked.connect(
                     lambda _=False, o=order: self._open_delivery_info(o)
                 )
@@ -496,14 +548,15 @@ class _DispatchTableMixin:
                 if (not is_comp) or (is_returned_shop and not already_deliv):
                     btn_resched = QPushButton(tr("desks.dispatch.btn_modify"))
                     btn_resched.setObjectName("BtnDispatchReschedule")
-                    btn_resched.setIcon(qta.icon("fa5s.edit", color="#1D4ED8"))
-                    btn_resched.setIconSize(QSize(13, 13))
-                    btn_resched.setFixedHeight(32)
+                    btn_resched.setIcon(get_duotone_icon("edit", 11))
+                    btn_resched.setIconSize(QSize(11, 11))
+                    btn_resched.setFixedHeight(28)
                     btn_resched.setCursor(Qt.PointingHandCursor)
                     btn_resched.setToolTip(tr("desks.dispatch.btn_modify_tip"))
                     btn_resched.setStyleSheet(
                         "QPushButton#BtnDispatchReschedule { background:#EFF6FF; color:#1D4ED8; "
-                        "border:1px solid #93C5FD; border-radius:6px; padding:0 9px; font-size:11px; font-weight:700; }"
+                        "border:1px solid #93C5FD; border-radius:6px; padding:0 4px; font-size:10px; font-weight:700; "
+                        "min-height:26px; max-height:28px; }"
                         "QPushButton#BtnDispatchReschedule:hover { background:#DBEAFE; border-color:#2563EB; }"
                     )
                     btn_resched.clicked.connect(
@@ -521,17 +574,18 @@ class _DispatchTableMixin:
                         )
                         btn_deliv_done.setObjectName("BtnDispatchDelivered")
                         btn_deliv_done.setIcon(
-                            qta.icon("fa5s.check-double", color="#FFFFFF" if already_deliv else "#047857")
+                            get_duotone_icon("check_white" if already_deliv else "check", 11)
                         )
-                        btn_deliv_done.setIconSize(QSize(13, 13))
-                        btn_deliv_done.setFixedHeight(32)
+                        btn_deliv_done.setIconSize(QSize(11, 11))
+                        btn_deliv_done.setFixedHeight(28)
                         btn_deliv_done.setToolTip(deliv_trace or tr("desks.dispatch.delivered_manual_hint"))
                         if already_deliv:
                             btn_deliv_done.setEnabled(False)
                             btn_deliv_done.setCursor(Qt.ArrowCursor)
                             btn_deliv_done.setStyleSheet(
                                 "QPushButton#BtnDispatchDelivered { background:#059669; color:#FFFFFF; "
-                                "border:1px solid #047857; border-radius:6px; padding:0 10px; font-size:11px; font-weight:800; }"
+                                "border:1px solid #047857; border-radius:6px; padding:0 5px; font-size:10.5px; font-weight:800; "
+                                "min-height:26px; max-height:28px; }"
                                 "QPushButton#BtnDispatchDelivered:disabled { background:#059669; color:#FFFFFF; "
                                 "border:1px solid #047857; }"
                             )
@@ -539,7 +593,8 @@ class _DispatchTableMixin:
                             btn_deliv_done.setCursor(Qt.PointingHandCursor)
                             btn_deliv_done.setStyleSheet(
                                 "QPushButton#BtnDispatchDelivered { background:#ECFDF5; color:#047857; "
-                                "border:1px solid #6EE7B7; border-radius:6px; padding:0 10px; font-size:11px; font-weight:700; }"
+                                "border:1px solid #6EE7B7; border-radius:6px; padding:0 5px; font-size:10.5px; font-weight:700; "
+                                "min-height:26px; max-height:28px; }"
                                 "QPushButton#BtnDispatchDelivered:hover { background:#D1FAE5; border-color:#059669; }"
                             )
                             btn_deliv_done.clicked.connect(
@@ -550,12 +605,15 @@ class _DispatchTableMixin:
                     if not already_deliv and d_mode == "WITH_DELIVERY" and not is_returned_shop:
                         btn_ret_shop = QPushButton(tr("desks.dispatch.btn_return_shop"))
                         btn_ret_shop.setObjectName("BtnDispatchReturnShop")
-                        btn_ret_shop.setFixedHeight(32)
+                        btn_ret_shop.setIcon(get_duotone_icon("return_arrow", 11))
+                        btn_ret_shop.setIconSize(QSize(11, 11))
+                        btn_ret_shop.setFixedHeight(28)
                         btn_ret_shop.setCursor(Qt.PointingHandCursor)
                         btn_ret_shop.setToolTip(tr("desks.dispatch.btn_return_shop_tip"))
                         btn_ret_shop.setStyleSheet(
                             "QPushButton#BtnDispatchReturnShop { background:#FFFBEB; color:#B45309; "
-                            "border:1px solid #FCD34D; border-radius:6px; padding:0 9px; font-size:11px; font-weight:800; }"
+                            "border:1px solid #FCD34D; border-radius:6px; padding:0 5px; font-size:10.5px; font-weight:800; "
+                            "min-height:26px; max-height:28px; }"
                             "QPushButton#BtnDispatchReturnShop:hover { background:#FEF3C7; border-color:#D97706; }"
                         )
                         btn_ret_shop.clicked.connect(
@@ -564,20 +622,40 @@ class _DispatchTableMixin:
                         cell_lay.addWidget(btn_ret_shop)
 
             btn_open = QPushButton(tr("desks.dispatch.btn_view_pdf") if is_comp else tr("desks.dispatch.btn_scan_bon"))
-            btn_open.setIcon(get_duotone_icon("print" if is_comp else "barcode_scan_white", 15))
-            btn_open.setIconSize(QSize(15, 15))
-            btn_open.setFixedHeight(32)
+            btn_open.setObjectName("BtnDispatchOpen")
+            btn_open.setIcon(get_duotone_icon("print" if is_comp else "barcode_scan_white", 11))
+            btn_open.setIconSize(QSize(11, 11))
+            btn_open.setFixedHeight(28)
             btn_open.setCursor(Qt.PointingHandCursor)
-            btn_open.setStyleSheet(SLATE_OUTLINE_QSS if is_comp else PRIMARY_CTA_QSS)
+            if is_comp:
+                btn_open.setStyleSheet(
+                    "QPushButton#BtnDispatchOpen { background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; "
+                    "border-radius:6px; padding:0 4px; font-size:10px; font-weight:700; min-height:26px; max-height:28px; }"
+                    "QPushButton#BtnDispatchOpen:hover { background:#F1F5F9; border-color:#94A3B8; color:#0F172A; }"
+                )
+            else:
+                btn_open.setStyleSheet(
+                    "QPushButton#BtnDispatchOpen { background:#0D9488; color:#FFFFFF; border:1px solid #0F766E; "
+                    "border-radius:6px; padding:0 4px; font-size:10px; font-weight:700; min-height:26px; max-height:28px; }"
+                    "QPushButton#BtnDispatchOpen:hover { background:#0F766E; border-color:#115E59; }"
+                )
             btn_open.clicked.connect(lambda _=False, o=order: self.open_bon_scan_dialog(o))
             cell_lay.addWidget(btn_open)
 
             self.table.setCellWidget(row_idx, 9, cell_w)
-            hint_w = cell_w.sizeHint().width() + 30
+            hint_w = cell_w.sizeHint().width() + 12
             if hint_w > max_action_w:
                 max_action_w = hint_w
 
-        self.table.setColumnWidth(9, max_action_w)
+        # Keep Status compact and Action dynamically sized so all 10 cols fit unclipped at 1300x700 (AR & FR)
+        hdr = self.table.horizontalHeader()
+        hdr.setSectionResizeMode(8, QHeaderView.Interactive)
+        self.table.setColumnWidth(8, 88)
+        self.table.setColumnWidth(9, min(max_action_w, 200) if not any(
+            self._is_order_completed(o) and str(o.get("Delivery_Mode") or "").upper() == "WITH_DELIVERY"
+            and not self._is_delivery_delivered(o) and not self._is_returned_to_shop(o)
+            for o in self._dispatch_orders
+        ) else max_action_w)
 
         if has_rows:
             self.table.selectRow(0)

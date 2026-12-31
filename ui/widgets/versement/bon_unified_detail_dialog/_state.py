@@ -150,15 +150,16 @@ class _UnifiedBonStateMixin:
                     _drv_s = str(self._order_full.get("Transporter_Name") or "").strip() or tr(
                         "versement.delivery_edit.driver_unassigned"
                     )
-                    self.lbl_deliv_summary.setText(
-                        tr(
-                            "versement.unified.deliv_summary_with",
-                            addr=_addr_s,
-                            phone=_ph_s,
-                            when=_when_s,
-                            driver=_drv_s,
-                        )
+                    _summary_txt = tr(
+                        "versement.unified.deliv_summary_with",
+                        addr=_addr_s,
+                        phone=_ph_s,
+                        when=_when_s,
+                        driver=_drv_s,
                     )
+                    for _tofu in ("⏰ ", "⏰", "🚛 ", "🚛"):
+                        _summary_txt = _summary_txt.replace(_tofu, "")
+                    self.lbl_deliv_summary.setText(_summary_txt)
                     self.lbl_deliv_summary.setStyleSheet(
                         "background:#F0FDFA; color:#0F766E; border:1px solid #99F6E4; "
                         "border-radius:7px; padding:6px 10px; font-size:12px; font-weight:700;"

@@ -11,7 +11,7 @@ from i18n import is_rtl
 class _OrderCellTextDelegate(QStyledItemDelegate):
     """Paints full-bleed row backgrounds/selection while giving text cells horizontal breathing room."""
 
-    _H_PAD = 8
+    _H_PAD = 5
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         opt = QStyleOptionViewItem(option)

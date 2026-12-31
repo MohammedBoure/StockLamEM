@@ -123,26 +123,7 @@ class _DeskQueueMixin:
             self.queue_table.blockSignals(False)
             self._on_order_selected()
         else:
-            self._selected_order = None
-            self._current_remaining_due = 0.0
-            if hasattr(self, "lbl_selected_info"):
-                self.lbl_selected_info.setText(tr("desks.caisse.desk.lbl_empty_queue"))
-            if hasattr(self, "lbl_order_type_pill"):
-                self.lbl_order_type_pill.setVisible(False)
-            if hasattr(self, "chk_caisse_urgent"):
-                self._syncing_urgent_chk = True
-                self.chk_caisse_urgent.setChecked(False)
-                self.chk_caisse_urgent.setVisible(False)
-                self._syncing_urgent_chk = False
-            if hasattr(self, "btn_view_articles"):
-                self.btn_view_articles.setEnabled(False)
-                self.btn_view_articles.setText(tr("desks.caisse.desk.btn_view_articles"))
-            if hasattr(self, "btn_print_selected_bon"):
-                self.btn_print_selected_bon.setEnabled(False)
-            if hasattr(self, "btn_remove_bon"):
-                self.btn_remove_bon.setEnabled(False)
-            self._update_action_buttons_for_order()
-            self._recalculate_amounts()
+            self._reset_unselected_state()
 
     def _populate_queue_table(self) -> None:
         if not hasattr(self, "queue_table"):
@@ -163,58 +144,60 @@ class _DeskQueueMixin:
             disp_num = f"\u2066{raw_num}\u2069" if (is_rtl() and raw_num) else raw_num
             it_num = QTableWidgetItem(disp_num)
             it_num.setData(Qt.UserRole, oid)
-            it_num.setFont(QFont("Segoe UI", 11, QFont.Bold))
+            it_num.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
             self.queue_table.setItem(row, 0, it_num)
 
-            it_cli = QTableWidgetItem(str(ord_item.get("Client_Name") or ""))
-            it_cli.setFont(QFont("Segoe UI", 11, QFont.DemiBold))
+            cli_name_str = str(ord_item.get("Client_Name") or "")
+            it_cli = QTableWidgetItem(cli_name_str)
+            it_cli.setFont(QFont("Segoe UI", 9.5, QFont.DemiBold))
+            it_cli.setToolTip(cli_name_str)
             self.queue_table.setItem(row, 1, it_cli)
 
             raw_type = str(ord_item.get("Bond_Type") or "BON_C").upper()
             type_pill_map = {
-                "BON_C": ("#ECFDF5", "#047857", "#A7F3D0", "● "),
-                "BON_CREDIT": ("#FFFBEB", "#B45309", "#FDE68A", "● "),
-                "BON_LIVRAISON": ("#EFF6FF", "#1D4ED8", "#BFDBFE", "● "),
-                "BON_VERSEMENT": ("#F5F3FF", "#6D28D9", "#DDD6FE", "● "),
+                "BON_C": ("#ECFDF5", "#047857", "#A7F3D0"),
+                "BON_CREDIT": ("#FFFBEB", "#B45309", "#FDE68A"),
+                "BON_LIVRAISON": ("#EFF6FF", "#1D4ED8", "#BFDBFE"),
+                "BON_VERSEMENT": ("#F5F3FF", "#6D28D9", "#DDD6FE"),
             }
-            t_bg, t_fg, t_bd, t_dot = type_pill_map.get(raw_type, ("#F1F5F9", "#334155", "#CBD5E1", "● "))
-            t_lbl = QLabel(f"{t_dot}{tr(f'desks.caisse.bond_types.{raw_type}', default=raw_type)}")
+            t_bg, t_fg, t_bd = type_pill_map.get(raw_type, ("#F1F5F9", "#334155", "#CBD5E1"))
+            t_lbl = QLabel(tr(f"desks.caisse.bond_types.{raw_type}", default=raw_type))
             t_lbl.setAlignment(Qt.AlignCenter)
             t_lbl.setStyleSheet(
                 f"QLabel {{ background:{t_bg}; color:{t_fg}; border:1px solid {t_bd}; "
-                "border-radius:10px; padding:2px 9px; font-size:11px; font-weight:800; }"
+                "border-radius:9px; padding:1px 5px; font-size:9.5px; font-weight:800; }"
             )
             t_wrap = QWidget()
             t_wrap.setStyleSheet("background: transparent;")
             t_lay = QHBoxLayout(t_wrap)
-            t_lay.setContentsMargins(4, 2, 4, 2)
+            t_lay.setContentsMargins(1, 2, 1, 2)
             t_lay.setAlignment(Qt.AlignCenter)
             t_lay.addWidget(t_lbl)
             t_item = QTableWidgetItem("")
             t_lbl.ensurePolished()
-            t_item.setSizeHint(QSize(t_lbl.sizeHint().width() + 14, 48))
+            t_item.setSizeHint(QSize(max(t_lbl.sizeHint().width() + 12, t_wrap.sizeHint().width() + 8), 40))
             self.queue_table.setItem(row, 2, t_item)
             self.queue_table.setCellWidget(row, 2, t_wrap)
 
             it_ttc = QTableWidgetItem(f"\u2066{format_money(float(ord_item.get('Total_Amount_TTC') or 0.0))} DA\u2069")
             it_ttc.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            it_ttc.setFont(QFont("Segoe UI", 11, QFont.Bold))
+            it_ttc.setFont(QFont("Segoe UI", 9.5, QFont.Bold))
             it_ttc.setForeground(QColor("#0F172A"))
             self.queue_table.setItem(row, 3, it_ttc)
 
             raw_status = str(ord_item.get("Status") or "")
             rem_amt = float(ord_item.get("Amount_Remaining_Credit") if ord_item.get("Amount_Remaining_Credit") is not None else (ord_item.get("Total_Amount_TTC") or 0.0))
             status_labels = {
-                "CONFIRMED_PENDING_PAYMENT": f"⏳ {tr('desks.caisse.statuses.CONFIRMED_PENDING_PAYMENT')}",
-                "PAID_PENDING_DISPATCH": f"✓ {tr('desks.caisse.statuses.PAID_PENDING_DISPATCH')}",
-                "PARTIALLY_PAID": f"◐ {tr('desks.caisse.statuses.PARTIALLY_PAID')}",
+                "CONFIRMED_PENDING_PAYMENT": tr("desks.caisse.statuses.CONFIRMED_PENDING_PAYMENT"),
+                "PAID_PENDING_DISPATCH": tr("desks.caisse.statuses.PAID_PENDING_DISPATCH"),
+                "PARTIALLY_PAID": tr("desks.caisse.statuses.PARTIALLY_PAID"),
                 "APPROVED_LIVRAISON_PENDING_DISPATCH": (
-                    f"🚚 {tr('desks.caisse.statuses.APPROVED_LIVRAISON_PENDING_DISPATCH_REM', amount=format_money(rem_amt))}"
+                    tr("desks.caisse.statuses.APPROVED_LIVRAISON_PENDING_DISPATCH_REM", amount=format_money(rem_amt))
                     if rem_amt > 0.01
-                    else f"✓ {tr('desks.caisse.statuses.APPROVED_LIVRAISON_PENDING_DISPATCH_PAID')}"
+                    else tr("desks.caisse.statuses.APPROVED_LIVRAISON_PENDING_DISPATCH_PAID")
                 ),
-                "PARTIALLY_DISPATCHED": f"◐ {tr('desks.caisse.statuses.PARTIALLY_DISPATCHED', amount=format_money(rem_amt))}",
-                "DISPATCHED_PENDING_COD": f"💰 {tr('desks.caisse.statuses.DISPATCHED_PENDING_COD')}",
+                "PARTIALLY_DISPATCHED": tr("desks.caisse.statuses.PARTIALLY_DISPATCHED", amount=format_money(rem_amt)),
+                "DISPATCHED_PENDING_COD": tr("desks.caisse.statuses.DISPATCHED_PENDING_COD"),
             }
             st_palette = {
                 "CONFIRMED_PENDING_PAYMENT": ("#FFFBEB", "#B45309", "#FCD34D"),
@@ -225,21 +208,24 @@ class _DeskQueueMixin:
                 "DISPATCHED_PENDING_COD": ("#F5F3FF", "#6D28D9", "#C4B5FD"),
             }
             st_bg, st_fg, st_bd = st_palette.get(raw_status, ("#F1F5F9", "#334155", "#CBD5E1"))
-            s_lbl = QLabel(status_labels.get(raw_status, raw_status))
+            st_full = status_labels.get(raw_status, raw_status)
+            st_disp = st_full.replace(" • ", "\n") if (" • " in st_full and len(st_full) > 18) else st_full
+            s_lbl = QLabel(st_disp)
+            s_lbl.setToolTip(st_full)
             s_lbl.setAlignment(Qt.AlignCenter)
             s_lbl.setStyleSheet(
                 f"QLabel {{ background:{st_bg}; color:{st_fg}; border:1px solid {st_bd}; "
-                "border-radius:10px; padding:2px 9px; font-size:11px; font-weight:800; }"
+                "border-radius:8px; padding:1px 6px; font-size:9.5px; font-weight:800; line-height:1.05; }"
             )
             s_wrap = QWidget()
             s_wrap.setStyleSheet("background: transparent;")
             s_lay = QHBoxLayout(s_wrap)
-            s_lay.setContentsMargins(4, 2, 4, 2)
+            s_lay.setContentsMargins(1, 1, 1, 1)
             s_lay.setAlignment(Qt.AlignCenter)
             s_lay.addWidget(s_lbl)
             s_item = QTableWidgetItem("")
             s_lbl.ensurePolished()
-            s_item.setSizeHint(QSize(s_lbl.sizeHint().width() + 14, 48))
+            s_item.setSizeHint(QSize(max(s_lbl.sizeHint().width() + 10, s_wrap.sizeHint().width() + 8), 42))
             self.queue_table.setItem(row, 4, s_item)
             self.queue_table.setCellWidget(row, 4, s_wrap)
 
@@ -354,7 +340,9 @@ class _DeskQueueMixin:
         idx = self.queue_table.indexAt(pos)
         if not idx.isValid():
             return
-        self.queue_table.selectRow(idx.row())
+        self.queue_table.blockSignals(True)
+        self.queue_table.setCurrentCell(idx.row(), 0)
+        self.queue_table.blockSignals(False)
         self._on_order_selected()
         order = self._selected_order
         if not order:
@@ -392,6 +380,46 @@ class _DeskQueueMixin:
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
 
+    def _reset_unselected_state(self) -> None:
+        """Clears stale cash input, wallet details, and selection badges when no bon is selected."""
+        self._selected_order = None
+        self._target_bond_type = None
+        self._current_remaining_due = 0.0
+        self._custom_wallet_source = None
+        self._custom_wallet_amount = 0.0
+        self._wallet_info = {
+            "current_balance": 0.0,
+            "real_deposit_balance": 0.0,
+            "virtual_credit_balance": 0.0,
+        }
+        if hasattr(self, "txt_cash"):
+            self.txt_cash.blockSignals(True)
+            self.txt_cash.setText("0")
+            self.txt_cash.blockSignals(False)
+        if hasattr(self, "cb_wallet"):
+            self.cb_wallet.blockSignals(True)
+            self.cb_wallet.setChecked(False)
+            self.cb_wallet.setEnabled(False)
+            self.cb_wallet.setToolTip(tr("desks.caisse.desk.lbl_select_bon"))
+            self.cb_wallet.blockSignals(False)
+        if hasattr(self, "btn_use_versement"):
+            self.btn_use_versement.setEnabled(False)
+            self.btn_use_versement.setToolTip(tr("desks.caisse.desk.lbl_select_bon"))
+        if hasattr(self, "applied_versement_row"):
+            self.applied_versement_row.setVisible(False)
+        if hasattr(self, "chk_caisse_urgent"):
+            self._syncing_urgent_chk = True
+            self.chk_caisse_urgent.setChecked(False)
+            self.chk_caisse_urgent.setVisible(False)
+            self._syncing_urgent_chk = False
+        if hasattr(self, "lbl_change_due"):
+            self.lbl_change_due.setVisible(False)
+        if hasattr(self, "btn_remove_bon"):
+            self.btn_remove_bon.setEnabled(False)
+        self._refresh_selected_order_labels()
+        self._update_action_buttons_for_order()
+        self._recalculate_amounts()
+
     def _on_order_selected(self) -> None:
         row = self.queue_table.currentRow()
         if row < 0 and self.queue_table.selectionModel():
@@ -399,19 +427,7 @@ class _DeskQueueMixin:
             if sel_rows:
                 row = sel_rows[0].row()
         if row < 0:
-            self._selected_order = None
-            self._target_bond_type = None
-            self._current_remaining_due = 0.0
-            self._refresh_selected_order_labels()
-            if hasattr(self, "chk_caisse_urgent"):
-                self._syncing_urgent_chk = True
-                self.chk_caisse_urgent.setChecked(False)
-                self.chk_caisse_urgent.setVisible(False)
-                self._syncing_urgent_chk = False
-            if hasattr(self, "lbl_change_due"):
-                self.lbl_change_due.setVisible(False)
-            self._update_action_buttons_for_order()
-            self._recalculate_amounts()
+            self._reset_unselected_state()
             return
 
         it = self.queue_table.item(row, 0)
@@ -427,19 +443,7 @@ class _DeskQueueMixin:
             ord_item = self._orders_queue[row]
 
         if not ord_item:
-            self._selected_order = None
-            self._target_bond_type = None
-            self._current_remaining_due = 0.0
-            self._refresh_selected_order_labels()
-            if hasattr(self, "chk_caisse_urgent"):
-                self._syncing_urgent_chk = True
-                self.chk_caisse_urgent.setChecked(False)
-                self.chk_caisse_urgent.setVisible(False)
-                self._syncing_urgent_chk = False
-            if hasattr(self, "lbl_change_due"):
-                self.lbl_change_due.setVisible(False)
-            self._update_action_buttons_for_order()
-            self._recalculate_amounts()
+            self._reset_unselected_state()
             return
 
         self._selected_order = ord_item
@@ -536,8 +540,8 @@ class _DeskQueueMixin:
                 color: {badge['fg']};
                 border: 1px solid {badge['border']};
                 border-radius: 5px;
-                padding: 2px 9px;
-                font-size: 13px;
+                padding: 1px 8px;
+                font-size: 11.5px;
                 font-weight: 800;
             """)
             self.lbl_order_type_pill.setVisible(True)
@@ -564,11 +568,11 @@ class _DeskQueueMixin:
             amount=format_money(tot),
         )
         self.lbl_selected_info.setText(
-            f"<span style='font-size:15px; font-weight:800; color:{TEXT_PRIMARY};'>{ord_item.get('Order_Number')}</span>"
+            f"<span style='font-size:12.5px; font-weight:800; color:{TEXT_PRIMARY};'>{ord_item.get('Order_Number')}</span>"
             f"  —  <b>{ord_item.get('Client_Name')}</b><br>"
             f"{total_ttc_html}"
             f"{paid_info}"
-            f"<span style='font-size:13px; color:{TEXT_MUTED};'>{articles_txt}</span>"
+            f"<span style='font-size:11px; color:{TEXT_MUTED};'>{articles_txt}</span>"
         )
         if hasattr(self, "btn_view_articles"):
             self.btn_view_articles.setEnabled(True)

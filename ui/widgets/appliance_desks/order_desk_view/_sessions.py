@@ -209,29 +209,29 @@ class _OrderSessionsMixin:
         try:
             from . import QSettings as _OrderDeskQSettings
             settings = _OrderDeskQSettings("StockLam", "OrderDesk")
-            settings.setValue("main_splitter_state_v2", self.splitter.saveState())
+            settings.setValue("main_splitter_state_v3", self.splitter.saveState())
             settings.setValue("main_splitter_sizes", self.splitter.sizes())
         except Exception as err:
             logger.debug(f"Could not persist splitter state: {err}")
 
     def _restore_splitter_state(self) -> None:
-        """Restores the user's separator position while ensuring a comfortable 60/40 Catalog/Cart split."""
+        """Restores the user's separator position while ensuring a comfortable 58/42 Catalog/Cart split."""
         try:
             from . import QSettings as _OrderDeskQSettings
             settings = _OrderDeskQSettings("StockLam", "OrderDesk")
-            saved_state = settings.value("main_splitter_state_v2")
+            saved_state = settings.value("main_splitter_state_v3")
             if saved_state:
                 self.splitter.restoreState(saved_state)
                 sizes = self.splitter.sizes()
                 if len(sizes) == 2:
                     total = sum(sizes)
-                    if total >= 950 and sizes[1] < 440:
-                        self.splitter.setSizes([max(500, total - 465), 465])
+                    if total >= 950 and sizes[1] < 430:
+                        self.splitter.setSizes([max(460, total - 442), 442])
             else:
-                self.splitter.setSizes([840, 470])
+                self.splitter.setSizes([565, 440])
         except Exception as err:
             logger.debug(f"Could not restore splitter state: {err}")
-            self.splitter.setSizes([840, 470])
+            self.splitter.setSizes([565, 440])
 
     def _update_tab_close_buttons(self) -> None:
         """Attaches sleek, human-crafted close buttons to all tabs with proper color contrast."""

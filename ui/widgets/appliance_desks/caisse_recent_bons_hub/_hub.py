@@ -7,7 +7,7 @@ from PySide6.QtCore import QDate, Qt, Signal
 from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton, QWidget
 
 from i18n import get_translator, is_rtl, tr
-from ._constants import BON_TYPE_ORDER, BON_TYPE_THEME, _fmt_money_rtl, logger
+from ._constants import BON_TYPE_ORDER, BON_TYPE_THEME, _fmt_money_rtl, _strip_ui_symbols, logger
 from ._hub_actions import _HubActionsMixin
 from ._hub_table import _HubTableMixin
 from ._hub_ui import _HubUiMixin
@@ -99,8 +99,7 @@ class CaisseRecentBonsHub(_HubUiMixin, _HubTableMixin, _HubActionsMixin, QWidget
             logger.debug(f"Reception traces skipped in Caisse recent bons: {err}")
 
         self._all_bons = bons
-        sales_only_count = sum(1 for b in bons if not b.get("is_entry_trace"))
-        self.bonsCountChanged.emit(sales_only_count)
+        self.bonsCountChanged.emit(len(bons))
         self.refresh_caisse_status()
         self._update_type_cards()
         self._apply_filters()
@@ -433,7 +432,7 @@ class CaisseRecentBonsHub(_HubUiMixin, _HubTableMixin, _HubActionsMixin, QWidget
         self.btn_save_pdf.setText(tr("desks.caisse.recent_bons.btn_save_pdf"))
         self.btn_view_items.setText(tr("desks.caisse.recent_bons.btn_view_items"))
         if hasattr(self, "btn_driver_cash"):
-            self.btn_driver_cash.setText(tr("desks.caisse.recent_bons.btn_driver_cash"))
+            self.btn_driver_cash.setText(_strip_ui_symbols(tr("desks.caisse.recent_bons.btn_driver_cash")))
             self.btn_driver_cash.setToolTip(tr("desks.caisse.recent_bons.btn_driver_cash_tip"))
         self.btn_empty_reset.setText(tr("desks.caisse.recent_bons.btn_reset_filters"))
 
@@ -451,10 +450,13 @@ class CaisseRecentBonsHub(_HubUiMixin, _HubTableMixin, _HubActionsMixin, QWidget
             tr("desks.caisse.recent_bons.headers.client"),
             tr("desks.caisse.recent_bons.headers.total"),
             tr("desks.caisse.recent_bons.headers.paid"),
-            tr("desks.caisse.unified.col_balance"),
+            tr("desks.caisse.recent_bons.headers.remaining"),
             tr("desks.caisse.unified.col_stock_status"),
             tr("desks.caisse.recent_bons.headers.actions"),
         ])
+        hdr_bal = self.table.horizontalHeaderItem(7)
+        if hdr_bal is not None:
+            hdr_bal.setToolTip(tr("desks.caisse.unified.col_balance"))
 
         self._render_caisse_indicators()
         self._update_type_cards()

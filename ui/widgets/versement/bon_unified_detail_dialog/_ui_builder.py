@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Dialog shell and 3-tab UI builder mixin for BonUnifiedDetailDialog."""
 
-from PySide6.QtCore import QDateTime, Qt
+from PySide6.QtCore import QDateTime, QSize, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -53,9 +53,15 @@ class _UnifiedBonUIBuilderMixin:
                 background: #FFFFFF; alternate-background-color: #F8FAFC;
                 border: 1px solid #E2E8F0; border-radius: 6px; gridline-color: #F1F5F9;
             }
+            QTableWidget::item {
+                padding: 4px 6px;
+            }
+            QTableWidget#UnifiedLinesTable::item {
+                padding: 0px 3px;
+            }
             QTableWidget QHeaderView::section {
-                background: #F8FAFC; color: #334155; font-weight: 700; font-size: 11.5px;
-                border: none; border-bottom: 2px solid #0E7471; padding: 6px 8px;
+                background: #F8FAFC; color: #334155; font-weight: 700; font-size: 11px;
+                border: none; border-bottom: 2px solid #0E7471; padding: 6px 5px;
             }
             """
         )
@@ -139,13 +145,21 @@ class _UnifiedBonUIBuilderMixin:
             "#FFFBEB", "#92400E", "#FCD34D", "#FEF3C7",
             enabled=(not self.read_only),
         )
+        self.btn_hub_retour.setIcon(get_duotone_icon("return_arrow", 15))
+        self.btn_hub_retour.setIconSize(QSize(15, 15))
+        if self.read_only:
+            self.btn_hub_retour.setToolTip(tr("desks.caisse.unified.btn_unlock_edit"))
         self.btn_hub_retour.clicked.connect(self._open_retour_from_hub)
 
         self.btn_hub_delivery = _hub_btn(
-            tr("versement.unified.btn_hub_delivery"),
+            tr("versement.unified.btn_hub_delivery").replace("🚚", "").strip(),
             "#F0FDFA", "#0F766E", "#5EEAD4", "#CCFBF1",
             enabled=(not self.read_only),
         )
+        self.btn_hub_delivery.setIcon(get_duotone_icon("truck_delivery", 15))
+        self.btn_hub_delivery.setIconSize(QSize(15, 15))
+        if self.read_only:
+            self.btn_hub_delivery.setToolTip(tr("desks.caisse.unified.btn_unlock_edit"))
         self.btn_hub_delivery.clicked.connect(self._open_delivery_edit_from_hub)
 
         for hb in (self.btn_hub_delivery, self.btn_hub_retour):
@@ -158,17 +172,27 @@ class _UnifiedBonUIBuilderMixin:
         foot = QHBoxLayout()
         foot.setSpacing(8)
 
+        _footer_slate_qss = (
+            "QPushButton { background:#FFFFFF; color:#0F766E; border:1px solid #99F6E4; "
+            "border-radius:7px; padding:0 14px; font-weight:700; font-size:12.5px; }"
+            "QPushButton:hover { background:#F0FDFA; border-color:#0D9488; }"
+        )
+
         self.btn_print = QPushButton()
-        self.btn_print.setIcon(get_duotone_icon("printer", 15))
+        self.btn_print.setIcon(get_duotone_icon("print", 15))
+        self.btn_print.setIconSize(QSize(15, 15))
         self.btn_print.setFixedHeight(36)
         self.btn_print.setCursor(Qt.PointingHandCursor)
+        self.btn_print.setStyleSheet(_footer_slate_qss)
         self.btn_print.clicked.connect(self._print_bon)
         foot.addWidget(self.btn_print)
 
         self.btn_pdf = QPushButton()
-        self.btn_pdf.setIcon(get_duotone_icon("pdf_file", 15))
+        self.btn_pdf.setIcon(get_duotone_icon("pdf_doc", 15))
+        self.btn_pdf.setIconSize(QSize(15, 15))
         self.btn_pdf.setFixedHeight(36)
         self.btn_pdf.setCursor(Qt.PointingHandCursor)
+        self.btn_pdf.setStyleSheet(_footer_slate_qss)
         self.btn_pdf.clicked.connect(self._export_pdf)
         foot.addWidget(self.btn_pdf)
 
@@ -330,6 +354,7 @@ class _UnifiedBonUIBuilderMixin:
         # Splitter: Left Catalog (hidden in read_only), Right Lines
         splitter = QSplitter(Qt.Horizontal)
         splitter.setChildrenCollapsible(False)
+        self._products_splitter = splitter
 
         self.left_cat_panel = QFrame()
         l_lay = QVBoxLayout(self.left_cat_panel)
@@ -348,15 +373,19 @@ class _UnifiedBonUIBuilderMixin:
         self.cat_table.setAlternatingRowColors(True)
         self.cat_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.cat_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.cat_table.setWordWrap(False)
+        self.cat_table.setTextElideMode(Qt.ElideRight)
         self.cat_table.doubleClicked.connect(self._on_catalog_double_click)
         self.cat_table.cellClicked.connect(self._on_catalog_cell_click)
         ch = self.cat_table.horizontalHeader()
         ch.setMinimumSectionSize(36)
         ch.setSectionResizeMode(0, QHeaderView.Stretch)
-        ch.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        ch.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        ch.setSectionResizeMode(1, QHeaderView.Interactive)
+        self.cat_table.setColumnWidth(1, 88)
+        ch.setSectionResizeMode(2, QHeaderView.Interactive)
+        self.cat_table.setColumnWidth(2, 56)
         ch.setSectionResizeMode(3, QHeaderView.Fixed)
-        self.cat_table.setColumnWidth(3, 52)
+        self.cat_table.setColumnWidth(3, 42)
         l_lay.addWidget(self.cat_table, 1)
         splitter.addWidget(self.left_cat_panel)
         self.left_cat_panel.setVisible(not self.read_only)
@@ -367,24 +396,28 @@ class _UnifiedBonUIBuilderMixin:
         r_lay.setSpacing(8)
 
         self.lines_table = QTableWidget(0, 6 if not self.read_only else 5)
+        self.lines_table.setObjectName("UnifiedLinesTable")
         self.lines_table.verticalHeader().setVisible(False)
-        self.lines_table.verticalHeader().setDefaultSectionSize(44)
+        self.lines_table.verticalHeader().setDefaultSectionSize(48)
         self.lines_table.setAlternatingRowColors(True)
         self.lines_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.lines_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.lines_table.setWordWrap(True)
+        self.lines_table.setWordWrap(False)
+        self.lines_table.setTextElideMode(Qt.ElideRight)
         lh = self.lines_table.horizontalHeader()
         lh.setMinimumSectionSize(38)
         lh.setSectionResizeMode(0, QHeaderView.Stretch)
         lh.setSectionResizeMode(1, QHeaderView.Fixed)
-        self.lines_table.setColumnWidth(1, 118)
-        lh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.lines_table.setColumnWidth(1, 94)
+        lh.setSectionResizeMode(2, QHeaderView.Interactive)
+        self.lines_table.setColumnWidth(2, 54)
         lh.setSectionResizeMode(3, QHeaderView.Fixed)
-        self.lines_table.setColumnWidth(3, 98)
-        lh.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        self.lines_table.setColumnWidth(3, 92)
+        lh.setSectionResizeMode(4, QHeaderView.Interactive)
+        self.lines_table.setColumnWidth(4, 92)
         if not self.read_only:
             lh.setSectionResizeMode(5, QHeaderView.Fixed)
-            self.lines_table.setColumnWidth(5, 44)
+            self.lines_table.setColumnWidth(5, 42)
         r_lay.addWidget(self.lines_table, 1)
 
         save_bar = QHBoxLayout()
@@ -394,12 +427,14 @@ class _UnifiedBonUIBuilderMixin:
         save_bar.addStretch()
 
         self.btn_save_products = QPushButton()
-        self.btn_save_products.setIcon(get_duotone_icon("check", 15))
+        self.btn_save_products.setIcon(get_duotone_icon("check_white", 15))
+        self.btn_save_products.setIconSize(QSize(15, 15))
         self.btn_save_products.setFixedHeight(38)
         self.btn_save_products.setCursor(Qt.PointingHandCursor)
         self.btn_save_products.setStyleSheet(
             "QPushButton { background:#0E7471; color:#FFFFFF; border:none; border-radius:7px; padding:0 18px; font-weight:700; }"
             "QPushButton:hover { background:#0A5C59; }"
+            "QPushButton:disabled { background:#CBD5E1; color:#64748B; }"
         )
         self.btn_save_products.clicked.connect(self._save_products_changes)
         save_bar.addWidget(self.btn_save_products)
@@ -408,8 +443,9 @@ class _UnifiedBonUIBuilderMixin:
         r_lay.addLayout(save_bar)
 
         splitter.addWidget(right_panel)
-        splitter.setStretchFactor(0, 5)
+        splitter.setStretchFactor(0, 4)
         splitter.setStretchFactor(1, 6)
+        splitter.setSizes([420, 680])
         lay.addWidget(splitter, 1)
         return w
 
@@ -442,6 +478,7 @@ class _UnifiedBonUIBuilderMixin:
         act_row = FlowLayout(margin=0, h_spacing=8, v_spacing=8)
         self.btn_add_cash = QPushButton()
         self.btn_add_cash.setIcon(get_duotone_icon("payment_white", 15))
+        self.btn_add_cash.setIconSize(QSize(15, 15))
         self.btn_add_cash.setFixedHeight(36)
         self.btn_add_cash.setCursor(Qt.PointingHandCursor)
         self.btn_add_cash.setStyleSheet(
@@ -452,12 +489,14 @@ class _UnifiedBonUIBuilderMixin:
         act_row.addWidget(self.btn_add_cash)
 
         self.btn_refund_or_avoir = QPushButton()
-        self.btn_refund_or_avoir.setIcon(get_duotone_icon("wallet_out", 15))
+        self.btn_refund_or_avoir.setIcon(get_duotone_icon("return_arrow", 15))
+        self.btn_refund_or_avoir.setIconSize(QSize(15, 15))
         self.btn_refund_or_avoir.setFixedHeight(36)
         self.btn_refund_or_avoir.setCursor(Qt.PointingHandCursor)
         self.btn_refund_or_avoir.setStyleSheet(
             "QPushButton { background:#FEF2F2; color:#B91C1C; border:1px solid #FCA5A5; border-radius:7px; padding:0 14px; font-weight:700; }"
             "QPushButton:hover { background:#FEE2E2; }"
+            "QPushButton:disabled { background:#F1F5F9; color:#94A3B8; border-color:#CBD5E1; }"
         )
         self.btn_refund_or_avoir.clicked.connect(self._on_refund_or_avoir)
         act_row.addWidget(self.btn_refund_or_avoir)

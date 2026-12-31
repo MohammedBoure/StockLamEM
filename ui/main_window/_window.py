@@ -268,6 +268,11 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
         short_label, detail = self._format_backup_status_texts(info)
         self.backup_status_btn.setText(short_label)
         self.backup_status_btn.setToolTip(detail)
+        from ..icons import get_duotone_icon
+        from PySide6.QtCore import QSize as _QSize
+        icon_name = "cloud_backup" if info.get("level") == "ok" else "alert_warning"
+        self.backup_status_btn.setIcon(get_duotone_icon(icon_name, 14))
+        self.backup_status_btn.setIconSize(_QSize(14, 14))
         palette = {
             "ok": ("#ECFDF5", "#065F46", "#6EE7B7"),
             "warn": ("#FFFBEB", "#92400E", "#FCD34D"),

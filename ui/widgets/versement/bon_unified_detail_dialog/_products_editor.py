@@ -5,7 +5,7 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, List
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -55,12 +55,15 @@ class _UnifiedBonProductsEditorMixin:
         self.cat_table.setRowCount(0)
         for row_idx, p in enumerate(self._filtered_catalog):
             self.cat_table.insertRow(row_idx)
-            it_name = QTableWidgetItem(str(p.get("Product_Name") or ""))
+            p_name = str(p.get("Product_Name") or "")
+            it_name = QTableWidgetItem(p_name)
+            it_name.setToolTip(p_name)
             self.cat_table.setItem(row_idx, 0, it_name)
 
             ref_c = str(p.get("Primary_Ref") or p.get("Manuf_Cat_No") or p.get("Barcode") or "—")
             it_ref = QTableWidgetItem(ref_c)
             it_ref.setTextAlignment(Qt.AlignCenter)
+            it_ref.setToolTip(ref_c)
             self.cat_table.setItem(row_idx, 1, it_ref)
 
             phys_raw = p.get("Physical_Qty") if p.get("Physical_Qty") is not None else p.get("Physical_Stock_Qty")
@@ -135,8 +138,10 @@ class _UnifiedBonProductsEditorMixin:
         bold = QFont("Segoe UI", 9, QFont.Bold)
         for idx, ln in enumerate(self._bon_lines):
             self.lines_table.insertRow(idx)
+            self.lines_table.setRowHeight(idx, 48)
             it_n = QTableWidgetItem(ln["name"])
             it_n.setFont(bold)
+            it_n.setToolTip(ln["name"])
             self.lines_table.setItem(idx, 0, it_n)
 
             if self.read_only:
@@ -145,37 +150,47 @@ class _UnifiedBonProductsEditorMixin:
                 self.lines_table.setItem(idx, 1, it_q)
             else:
                 q_wrap = QWidget(self.lines_table)
+                q_wrap.setStyleSheet("background: transparent;")
                 q_lay = QHBoxLayout(q_wrap)
-                q_lay.setContentsMargins(2, 2, 2, 2)
-                q_lay.setSpacing(3)
+                q_lay.setContentsMargins(1, 2, 1, 2)
+                q_lay.setSpacing(2)
+                q_lay.setAlignment(Qt.AlignCenter)
 
                 btn_minus = QPushButton("−", q_wrap)
-                btn_minus.setFixedSize(28, 28)
+                btn_minus.setObjectName("UnifiedQtyMinusBtn")
+                btn_minus.setFixedSize(22, 28)
                 btn_minus.setCursor(Qt.PointingHandCursor)
                 btn_minus.setStyleSheet(
-                    "QPushButton { background:#F1F5F9; color:#0F172A; border:1px solid #CBD5E1; "
-                    "border-radius:6px; font-size:15px; font-weight:900; padding:0; }"
-                    "QPushButton:hover { background:#FEE2E2; color:#B91C1C; border-color:#FCA5A5; }"
+                    "QPushButton#UnifiedQtyMinusBtn { background:#F1F5F9; color:#0F172A; border:1px solid #CBD5E1; "
+                    "border-radius:6px; font-size:14px; font-weight:900; padding:0px; margin:0px; "
+                    "min-width:22px; max-width:22px; min-height:28px; max-height:30px; }"
+                    "QPushButton#UnifiedQtyMinusBtn:hover { background:#FEE2E2; color:#B91C1C; border-color:#FCA5A5; }"
                 )
 
                 sp_q = QSpinBox(q_wrap)
+                sp_q.setObjectName("UnifiedQtySpin")
                 sp_q.setButtonSymbols(QAbstractSpinBox.NoButtons)
                 sp_q.setAlignment(Qt.AlignCenter)
                 sp_q.setRange(1, 9999)
                 sp_q.setValue(int(ln["quantity"]))
-                sp_q.setFixedSize(44, 28)
+                sp_q.setFixedSize(34, 28)
                 sp_q.setStyleSheet(
-                    "QSpinBox { background:#FFFFFF; color:#0F172A; border:1.5px solid #0F766E; "
-                    "border-radius:6px; font-size:13px; font-weight:900; padding:0 2px; }"
+                    "QSpinBox#UnifiedQtySpin { background:#FFFFFF; color:#0F172A; border:1.5px solid #0F766E; "
+                    "border-radius:6px; font-size:12px; font-weight:800; padding:0px 2px; margin:0px; "
+                    "min-height:28px; max-height:30px; }"
+                    "QSpinBox#UnifiedQtySpin::up-button, QSpinBox#UnifiedQtySpin::down-button "
+                    "{ width:0px; height:0px; border:none; background:transparent; }"
                 )
 
                 btn_plus = QPushButton("+", q_wrap)
-                btn_plus.setFixedSize(28, 28)
+                btn_plus.setObjectName("UnifiedQtyPlusBtn")
+                btn_plus.setFixedSize(22, 28)
                 btn_plus.setCursor(Qt.PointingHandCursor)
                 btn_plus.setStyleSheet(
-                    "QPushButton { background:#CCFBF1; color:#0F766E; border:1px solid #5EEAD4; "
-                    "border-radius:6px; font-size:15px; font-weight:900; padding:0; }"
-                    "QPushButton:hover { background:#0F766E; color:#FFFFFF; }"
+                    "QPushButton#UnifiedQtyPlusBtn { background:#CCFBF1; color:#0F766E; border:1px solid #5EEAD4; "
+                    "border-radius:6px; font-size:14px; font-weight:900; padding:0px; margin:0px; "
+                    "min-width:22px; max-width:22px; min-height:28px; max-height:30px; }"
+                    "QPushButton#UnifiedQtyPlusBtn:hover { background:#0F766E; color:#FFFFFF; }"
                 )
 
                 btn_minus.clicked.connect(lambda _=False, s=sp_q: s.setValue(max(1, s.value() - 1)))
@@ -198,15 +213,30 @@ class _UnifiedBonProductsEditorMixin:
                 it_p.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.lines_table.setItem(idx, 3, it_p)
             else:
-                sp_p = QDoubleSpinBox()
+                p_wrap = QWidget(self.lines_table)
+                p_wrap.setStyleSheet("background: transparent;")
+                p_lay = QHBoxLayout(p_wrap)
+                p_lay.setContentsMargins(1, 2, 1, 2)
+                p_lay.setAlignment(Qt.AlignCenter)
+                sp_p = QDoubleSpinBox(p_wrap)
+                sp_p.setObjectName("UnifiedPriceSpin")
                 sp_p.setButtonSymbols(QAbstractSpinBox.NoButtons)
                 sp_p.setAlignment(Qt.AlignCenter)
                 sp_p.setRange(0.0, 99999999.0)
                 sp_p.setDecimals(2)
                 sp_p.setValue(float(ln["unit_price_ttc"]))
-                sp_p.setFixedHeight(30)
+                sp_p.setFixedSize(78, 28)
+                sp_p.setStyleSheet(
+                    "QDoubleSpinBox#UnifiedPriceSpin { background:#FFFFFF; color:#0F172A; "
+                    "border:1px solid #CBD5E1; border-radius:6px; font-size:11.5px; font-weight:700; "
+                    "padding:0px 4px; margin:0px; min-height:28px; max-height:30px; }"
+                    "QDoubleSpinBox#UnifiedPriceSpin:focus { border:1.5px solid #0E7471; }"
+                    "QDoubleSpinBox#UnifiedPriceSpin::up-button, QDoubleSpinBox#UnifiedPriceSpin::down-button "
+                    "{ width:0px; height:0px; border:none; background:transparent; }"
+                )
                 sp_p.valueChanged.connect(lambda val, i=idx: self._on_price_changed(i, val))
-                self.lines_table.setCellWidget(idx, 3, sp_p)
+                p_lay.addWidget(sp_p)
+                self.lines_table.setCellWidget(idx, 3, p_wrap)
 
             ltot = float(ln["quantity"]) * float(ln["unit_price_ttc"])
             it_t = QTableWidgetItem(format_money_ltr(ltot, currency="DA"))
@@ -216,17 +246,23 @@ class _UnifiedBonProductsEditorMixin:
 
             if not self.read_only:
                 btn_rm = QPushButton()
+                btn_rm.setObjectName("UnifiedRemoveLineBtn")
                 btn_rm.setIcon(get_duotone_icon("trash", 14))
+                btn_rm.setIconSize(QSize(14, 14))
                 btn_rm.setFixedSize(28, 28)
                 btn_rm.setCursor(Qt.PointingHandCursor)
+                btn_rm.setToolTip(tr("versement.products_dialog.lines_col_remove"))
                 btn_rm.setStyleSheet(
-                    "QPushButton { background:#FEF2F2; border:1px solid #FCA5A5; border-radius:5px; }"
-                    "QPushButton:hover { background:#FEE2E2; }"
+                    "QPushButton#UnifiedRemoveLineBtn { background:#FEF2F2; border:1px solid #FCA5A5; "
+                    "border-radius:6px; padding:0px; margin:0px; min-width:28px; max-width:28px; "
+                    "min-height:28px; max-height:30px; }"
+                    "QPushButton#UnifiedRemoveLineBtn:hover { background:#FEE2E2; border-color:#DC2626; }"
                 )
                 btn_rm.clicked.connect(lambda _=False, i=idx: self._remove_line(i))
                 wrap = QWidget()
+                wrap.setStyleSheet("background: transparent;")
                 wl = QHBoxLayout(wrap)
-                wl.setContentsMargins(2, 2, 2, 2)
+                wl.setContentsMargins(1, 2, 1, 2)
                 wl.setAlignment(Qt.AlignCenter)
                 wl.addWidget(btn_rm)
                 self.lines_table.setCellWidget(idx, 5, wrap)
@@ -267,6 +303,7 @@ class _UnifiedBonProductsEditorMixin:
             self.lbl_edit_totals.setText(tr("desks.caisse.unified.lines_load_error"))
             if hasattr(self, "btn_save_products"):
                 self.btn_save_products.setEnabled(False)
+                self.btn_save_products.setToolTip(tr("desks.caisse.unified.lines_load_error"))
             return
         new_tot = sum(float(ln["quantity"]) * float(ln["unit_price_ttc"]) for ln in self._bon_lines)
         rem = max(0.0, new_tot - self._total_paid)
@@ -280,7 +317,11 @@ class _UnifiedBonProductsEditorMixin:
             + (f"   •   {tr('desks.caisse.unified.hint_empty_lines_delete')}" if not self._bon_lines and not self.read_only else "")
         )
         if hasattr(self, "btn_save_products"):
-            self.btn_save_products.setEnabled(bool(self._bon_lines) and not self.read_only)
+            can_save = bool(self._bon_lines) and not self.read_only
+            self.btn_save_products.setEnabled(can_save)
+            self.btn_save_products.setToolTip(
+                "" if can_save else tr("desks.caisse.unified.hint_empty_lines_delete")
+            )
 
     def _save_products_changes(self) -> None:
         if self.read_only or not self._bon_lines or not self._bonds_mgr:

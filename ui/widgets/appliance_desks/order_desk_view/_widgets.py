@@ -408,10 +408,10 @@ class CartRemoveCellWidget(QWidget):
 
         self.btn_delete = QPushButton()
         self.btn_delete.setObjectName("BtnCartRemove")
-        self.btn_delete.setFixedSize(32, 30)
+        self.btn_delete.setFixedSize(30, 28)
         self.btn_delete.setCursor(Qt.PointingHandCursor)
-        self.btn_delete.setIcon(get_trash_icon(16))
-        self.btn_delete.setIconSize(QSize(16, 16))
+        self.btn_delete.setIcon(get_trash_icon(15))
+        self.btn_delete.setIconSize(QSize(15, 15))
         self.btn_delete.setToolTip(tr("desks.order.remove_cart_item_tooltip"))
         self.btn_delete.setStyleSheet("""
             QPushButton#BtnCartRemove {
@@ -420,10 +420,10 @@ class CartRemoveCellWidget(QWidget):
                 border: 1px solid #FCA5A5;
                 border-radius: 5px;
                 padding: 0px;
-                min-width: 32px;
-                max-width: 32px;
-                min-height: 30px;
-                max-height: 30px;
+                min-width: 30px;
+                max-width: 30px;
+                min-height: 28px;
+                max-height: 28px;
             }
             QPushButton#BtnCartRemove:hover {
                 background-color: #FEE2E2;
@@ -454,12 +454,12 @@ class CartQtyStepper(QWidget):
     def _init_ui(self) -> None:
         layout = QHBoxLayout(self)
         layout.setContentsMargins(2, 2, 2, 2)
-        layout.setSpacing(4)
+        layout.setSpacing(2)
         layout.setAlignment(Qt.AlignCenter)
 
         self.btn_minus = QPushButton("−")
         self.btn_minus.setObjectName("BtnCartQtyMinus")
-        self.btn_minus.setFixedSize(28, 28)
+        self.btn_minus.setFixedSize(26, 26)
         self.btn_minus.setCursor(Qt.PointingHandCursor)
         self.btn_minus.setToolTip(tr("desks.order.qty_minus_tooltip"))
         self.btn_minus.setStyleSheet("""
@@ -467,14 +467,14 @@ class CartQtyStepper(QWidget):
                 background-color: #FFFFFF;
                 color: #334155;
                 font-weight: 700;
-                font-size: 16px;
+                font-size: 15px;
                 border: 1px solid #CBD5E1;
                 border-radius: 5px;
                 padding: 0px;
-                min-width: 28px;
-                max-width: 28px;
-                min-height: 28px;
-                max-height: 28px;
+                min-width: 26px;
+                max-width: 26px;
+                min-height: 26px;
+                max-height: 26px;
             }
             QPushButton#BtnCartQtyMinus:hover {
                 background-color: #F8FAFC;
@@ -489,16 +489,16 @@ class CartQtyStepper(QWidget):
         layout.addWidget(self.btn_minus)
 
         self.lbl_qty = QLabel(str(self._qty))
-        self.lbl_qty.setFixedWidth(28)
+        self.lbl_qty.setFixedWidth(20)
         self.lbl_qty.setAlignment(Qt.AlignCenter)
         self.lbl_qty.setStyleSheet(
-            "font-size: 13px; font-weight: 700; color: #0F172A; background: transparent; border: none;"
+            "font-size: 12px; font-weight: 700; color: #0F172A; background: transparent; border: none;"
         )
         layout.addWidget(self.lbl_qty)
 
         self.btn_plus = QPushButton("+")
         self.btn_plus.setObjectName("BtnCartQtyPlus")
-        self.btn_plus.setFixedSize(28, 28)
+        self.btn_plus.setFixedSize(26, 26)
         self.btn_plus.setCursor(Qt.PointingHandCursor)
         self.btn_plus.setToolTip(tr("desks.order.qty_plus_tooltip"))
         self.btn_plus.setStyleSheet("""
@@ -506,14 +506,14 @@ class CartQtyStepper(QWidget):
                 background-color: #F0FDFA;
                 color: #007572;
                 font-weight: 700;
-                font-size: 16px;
+                font-size: 15px;
                 border: 1px solid #99F6E4;
                 border-radius: 5px;
                 padding: 0px;
-                min-width: 28px;
-                max-width: 28px;
-                min-height: 28px;
-                max-height: 28px;
+                min-width: 26px;
+                max-width: 26px;
+                min-height: 26px;
+                max-height: 26px;
             }
             QPushButton#BtnCartQtyPlus:hover {
                 background-color: #CCFBF1;
@@ -554,11 +554,11 @@ class CartPriceEditor(QWidget):
             background-color: #FFFFFF;
             border: 1px solid #CBD5E1;
             border-radius: 5px;
-            padding: 2px 6px;
+            padding: 2px 4px;
             margin: 0px;
             min-height: 28px;
             max-height: 30px;
-            font-size: 12px;
+            font-size: 11.5px;
             font-weight: 600;
             color: #0F172A;
         }
@@ -572,11 +572,11 @@ class CartPriceEditor(QWidget):
             background-color: #FEF2F2;
             border: 1.5px solid #DC2626;
             border-radius: 5px;
-            padding: 2px 6px;
+            padding: 2px 4px;
             margin: 0px;
             min-height: 28px;
             max-height: 30px;
-            font-size: 12px;
+            font-size: 11.5px;
             font-weight: 600;
             color: #B91C1C;
         }

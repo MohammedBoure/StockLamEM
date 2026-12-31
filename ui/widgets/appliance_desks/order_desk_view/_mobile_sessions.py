@@ -83,15 +83,19 @@ class _OrderMobileSessionsMixin:
         cphone = str(sdata.get("client_phone") or "").strip()
         if cname:
             display = f"{cname} ({cphone})" if cphone else cname
-            self.lbl_cart_client.setText(tr("desks.order.cart_client_assigned", name=display))
-            self.lbl_cart_client.setStyleSheet("font-size: 12px; font-weight: 800; color: #0E7471;")
+            txt = tr("desks.order.cart_client_assigned", name=display)
+            self.lbl_cart_client.setText(txt)
+            self.lbl_cart_client.setToolTip(txt)
+            self.lbl_cart_client.setStyleSheet("font-size: 11.5px; font-weight: 800; color: #0E7471;")
         else:
-            self.lbl_cart_client.setText(tr("desks.order.cart_client_walkin"))
-            self.lbl_cart_client.setStyleSheet("font-size: 12px; font-weight: 600; color: #475569;")
+            txt = tr("desks.order.cart_client_walkin")
+            self.lbl_cart_client.setText(txt)
+            self.lbl_cart_client.setToolTip(txt)
+            self.lbl_cart_client.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #475569;")
 
     def _set_session_quick_comptoir(self) -> None:
         """1-click walk-in checkout shortcut: assigns real Client Comptoir directly to the active session."""
-        sdata = self._current_session()
+        sdata = self._sessions.get(self._active_session_id)
         if not sdata:
             return
         cid = self._resolve_comptoir_client_id()
@@ -101,12 +105,15 @@ class _OrderMobileSessionsMixin:
         sdata["client_address"] = ""
         sdata["delivery_address"] = ""
         sdata["delivery_details"] = None
+        sdata["client_confirmed"] = True
         if not sdata.get("edit_order"):
             sdata["label"] = "Client Comptoir"
-        if hasattr(self, "_refresh_client_context_bar"):
-            self._refresh_client_context_bar()
-        if hasattr(self, "_refresh_session_tabs"):
-            self._refresh_session_tabs()
+            if hasattr(self, "lbl_cart_header"):
+                self.lbl_cart_header.setText(tr("desks.order.cart_header", label=sdata["label"]))
+            self._update_tab_label(self._active_session_id)
+        self._refresh_session_client_strip()
+        self._refresh_session_delivery_badge(self._active_session_id)
+        self._sync_delivery_bar_from_session(self._active_session_id)
         if hasattr(self, "txt_search"):
             self.txt_search.setFocus()
 

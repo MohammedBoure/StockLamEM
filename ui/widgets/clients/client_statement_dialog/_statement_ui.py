@@ -95,6 +95,8 @@ class _ClientStatementUIMixin:
 
         self.date_start = QDateEdit()
         self.date_start.setCalendarPopup(True)
+        self.date_start.setDisplayFormat("yyyy-MM-dd")
+        self.date_start.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.date_start.setDate(QDate.currentDate().addMonths(-1))
         self.date_start.setFixedHeight(36)
         self.date_start.setMinimumWidth(132)
@@ -120,6 +122,8 @@ class _ClientStatementUIMixin:
 
         self.date_end = QDateEdit()
         self.date_end.setCalendarPopup(True)
+        self.date_end.setDisplayFormat("yyyy-MM-dd")
+        self.date_end.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.date_end.setDate(QDate.currentDate())
         self.date_end.setFixedHeight(36)
         self.date_end.setMinimumWidth(132)
@@ -322,6 +326,11 @@ class _ClientStatementUIMixin:
     def retranslate_ui(self):
         rtl = is_rtl()
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight)
+        for d_edit in (self.date_start, self.date_end):
+            d_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+            d_edit.setDisplayFormat("yyyy-MM-dd")
+            if d_edit.lineEdit() is not None:
+                d_edit.lineEdit().setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         start_align = (Qt.AlignRight if rtl else Qt.AlignLeft) | Qt.AlignAbsolute | Qt.AlignVCenter
         end_align = (Qt.AlignLeft if rtl else Qt.AlignRight) | Qt.AlignAbsolute | Qt.AlignVCenter
         self.lbl_client_title.setAlignment(start_align)
@@ -394,7 +403,7 @@ class _ClientStatementUIMixin:
 
         lbl_t = QLabel(title.upper())
         lbl_t.setObjectName("title")
-        lbl_t.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748B; letter-spacing: 0.3px;")
+        lbl_t.setStyleSheet("font-size: 11px; font-weight: 700; color: #64748B;")
         lbl_v = QLabel(default_val)
         lbl_v.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {text_color};")
         lbl_v.setObjectName("val")

@@ -272,14 +272,12 @@ class ClientsTab(QWidget):
         """)
 
         self.clients_table.setSortingEnabled(True)
-        self.clients_table.resizeColumnToContents(1)
-        if self.clients_table.columnWidth(1) < 220:
-            self.clients_table.setColumnWidth(1, 220)
         hdr = self.clients_table.horizontalHeader()
         hdr.setSectionsClickable(True)
-        hdr.setMinimumSectionSize(90)
-        hdr.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setMinimumSectionSize(56)
+        hdr.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         hdr.setStretchLastSection(False)
+        self._apply_table_column_widths()
         self.clients_table.setSelectionBehavior(QTableWidget.SelectRows)
         self.clients_table.setAlternatingRowColors(True)
         self.clients_table.verticalHeader().setDefaultSectionSize(38)
@@ -309,7 +307,12 @@ class ClientsTab(QWidget):
         )
         ob_lay = QHBoxLayout(self.overdue_banner)
         ob_lay.setContentsMargins(14, 8, 14, 8)
-        ob_lay.setSpacing(12)
+        ob_lay.setSpacing(10)
+        lbl_ov_icon = QLabel()
+        lbl_ov_icon.setFixedSize(20, 20)
+        lbl_ov_icon.setAlignment(Qt.AlignCenter)
+        lbl_ov_icon.setPixmap(get_duotone_icon("alert_warning", 18).pixmap(18, 18))
+        ob_lay.addWidget(lbl_ov_icon)
         self.lbl_overdue_banner = QLabel("")
         self.btn_view_overdue = QPushButton()
         self.btn_view_overdue.setCursor(Qt.PointingHandCursor)
@@ -506,7 +509,8 @@ class ClientsTab(QWidget):
         self.delete_button.setText(tr("clients.tab.btn_delete"))
         if hasattr(self, "_overdue_clients_cache") and self._overdue_clients_cache:
             tot_ov = sum(float(d.get("Current_Balance") or 0.0) for d in self._overdue_clients_cache)
-            self.lbl_overdue_banner.setText(tr("clients.tab.overdue_banner", count=len(self._overdue_clients_cache), amount=format_money(tot_ov)))
+            amt_clean = format_money(tot_ov).strip("\u2066\u2069")
+            self.lbl_overdue_banner.setText(tr("clients.tab.overdue_banner", count=len(self._overdue_clients_cache), amount=amt_clean))
         if self._initialized and (self._loaded_ids or self._total_count > 0):
             self.load_clients_data(reset=True)
         else:
@@ -565,7 +569,8 @@ class ClientsTab(QWidget):
                 self.overdue_banner.setVisible(False)
                 return
             tot_overdue = sum(float(d.get("Current_Balance") or 0.0) for d in overdue_list)
-            self.lbl_overdue_banner.setText(tr("clients.tab.overdue_banner", count=len(overdue_list), amount=format_money(tot_overdue)))
+            amt_clean = format_money(tot_overdue).strip("\u2066\u2069")
+            self.lbl_overdue_banner.setText(tr("clients.tab.overdue_banner", count=len(overdue_list), amount=amt_clean))
             self.overdue_banner.setVisible(True)
         except Exception:
             self.overdue_banner.setVisible(False)
@@ -723,8 +728,10 @@ class ClientsTab(QWidget):
             self.clients_table.setItem(row_idx, 0, self._create_centered_item(cid, is_numeric=True))
 
             # 1. Nom du Client
-            it_name = QTableWidgetItem(str(c.get('Client_Name') or ''))
+            c_name = str(c.get('Client_Name') or '')
+            it_name = QTableWidgetItem(c_name)
             it_name.setFont(QFont("Segoe UI", 9, QFont.Bold))
+            it_name.setToolTip(c_name)
             self.clients_table.setItem(row_idx, 1, it_name)
 
             # 2. N° Client (Unique >= 4 chiffres, O(1))
@@ -739,17 +746,32 @@ class ClientsTab(QWidget):
             self.clients_table.setItem(row_idx, 2, it_code)
 
             # 3. Contact
-            self.clients_table.setItem(row_idx, 3, self._create_centered_item(c.get('Contact_Person', '')))
+            contact_txt = str(c.get('Contact_Person') or '')
+            it_contact = self._create_centered_item(contact_txt)
+            if contact_txt:
+                it_contact.setToolTip(contact_txt)
+            self.clients_table.setItem(row_idx, 3, it_contact)
 
             # 4. Téléphone
-            self.clients_table.setItem(row_idx, 4, self._create_centered_item(c.get('Phone', '')))
+            phone_txt = str(c.get('Phone') or '')
+            it_phone = self._create_centered_item(phone_txt)
+            if phone_txt:
+                it_phone.setToolTip(phone_txt)
+            self.clients_table.setItem(row_idx, 4, it_phone)
 
             # 5. Email
-            self.clients_table.setItem(row_idx, 5, self._create_centered_item(c.get('Email', '')))
+            email_txt = str(c.get('Email') or '')
+            it_email = self._create_centered_item(email_txt)
+            if email_txt:
+                it_email.setToolTip(email_txt)
+            self.clients_table.setItem(row_idx, 5, it_email)
 
             # 6. Ville / Localisation
             loc_display = str(c.get('City') or c.get('Address') or '').strip()
-            self.clients_table.setItem(row_idx, 6, self._create_centered_item(loc_display))
+            it_loc = self._create_centered_item(loc_display)
+            if loc_display:
+                it_loc.setToolTip(loc_display)
+            self.clients_table.setItem(row_idx, 6, it_loc)
 
             # 7. Catégorie (Price_Tier)
             raw_tier = str(c.get('Price_Tier') or 'Prix_1')
@@ -803,9 +825,25 @@ class ClientsTab(QWidget):
             self.clients_table.setItem(row_idx, 11, self._create_centered_item(c.get('Commercial_Reg_No', '')))
 
         self.clients_table.setSortingEnabled(True)
-        self.clients_table.resizeColumnToContents(1)
-        if self.clients_table.columnWidth(1) < 220:
-            self.clients_table.setColumnWidth(1, 220)
+        self._apply_table_column_widths()
+
+    def _apply_table_column_widths(self) -> None:
+        """Keep wide secondary columns compact so Credit Limit and Balance stay visible at 1300x700."""
+        widths = {
+            1: 142,  # Name
+            2: 86,   # Client Code
+            3: 78,   # Contact
+            4: 106,  # Phone
+            5: 108,  # Email
+            6: 74,   # City
+            7: 104,  # Price Tier
+            8: 112,  # Credit Limit
+            9: 136,  # Balance
+            10: 90,  # NIF
+            11: 90,  # RC
+        }
+        for col, w in widths.items():
+            self.clients_table.setColumnWidth(col, w)
 
     def open_add_dialog(self):
         dialog = ClientDialog(self)

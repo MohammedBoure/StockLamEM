@@ -19,7 +19,7 @@ QMainWindow, QDialog {
 }
 
 QWidget {
-    font-family: "Cairo", "Segoe UI", "Tahoma", "Roboto", "Helvetica Neue", sans-serif;
+    font-family: "Cairo", "Segoe UI", "Segoe UI Symbol", "Segoe UI Emoji", "Tahoma", "Roboto", "Helvetica Neue", sans-serif;
     font-size: 14px;
     color: #0F172A;
 }
@@ -163,25 +163,29 @@ QPushButton:disabled {
     border: 1px solid #CBD5E1;
 }
 
-QPushButton[text^="Actualiser"], QPushButton[text^="Modifier"], QPushButton[text^="Imprimer"], QPushButton[text^="Exporter"] {
+QPushButton[text^="Actualiser"], QPushButton[text^="Modifier"], QPushButton[text^="Imprimer"], QPushButton[text^="Exporter"],
+QPushButton[text^="تحديث"], QPushButton[text^="تعديل"], QPushButton[text^="طباعة"], QPushButton[text^="تصدير"] {
     background-color: #FFFFFF;
     color: #0F766E;
     border: 1px solid #99F6E4;
 }
 
-QPushButton[text^="Actualiser"]:hover, QPushButton[text^="Modifier"]:hover, QPushButton[text^="Imprimer"]:hover, QPushButton[text^="Exporter"]:hover {
+QPushButton[text^="Actualiser"]:hover, QPushButton[text^="Modifier"]:hover, QPushButton[text^="Imprimer"]:hover, QPushButton[text^="Exporter"]:hover,
+QPushButton[text^="تحديث"]:hover, QPushButton[text^="تعديل"]:hover, QPushButton[text^="طباعة"]:hover, QPushButton[text^="تصدير"]:hover {
     border-color: #0D9488;
     background-color: #F0FDFA;
     color: #0F766E;
 }
 
-QPushButton[text^="Supprimer"], QPushButton[text^="Annuler"], QPushButton[text^="Mettre au Rebut"] {
+QPushButton[text^="Supprimer"], QPushButton[text^="Annuler"], QPushButton[text^="Mettre au Rebut"],
+QPushButton[text^="حذف"], QPushButton[text^="إلغاء"] {
     color: #DC2626;
     border: 1px solid #FCA5A5;
     background-color: #FFFFFF;
 }
 
-QPushButton[text^="Supprimer"]:hover, QPushButton[text^="Annuler"]:hover, QPushButton[text^="Mettre au Rebut"]:hover {
+QPushButton[text^="Supprimer"]:hover, QPushButton[text^="Annuler"]:hover, QPushButton[text^="Mettre au Rebut"]:hover,
+QPushButton[text^="حذف"]:hover, QPushButton[text^="إلغاء"]:hover {
     background-color: #DC2626;
     border-color: #DC2626;
     color: #FFFFFF;

@@ -193,7 +193,8 @@ class _ClientStatementLedgerMixin:
         name = client.get('Client_Name') or tr("clients.statement.unknown_client")
         contact = client.get('Phone') or client.get('Contact_Person') or ""
         city = client.get('City') or ""
-        tier = client.get('Price_Tier') or "Prix_1"
+        raw_tier = str(client.get('Price_Tier') or "Prix_1")
+        tier = tr(f"clients.tab.tiers.{raw_tier}", default=raw_tier)
         limit = float(client.get('Credit_Limit') or 0.0)
         currency = tr("clients.statement.currency")
 

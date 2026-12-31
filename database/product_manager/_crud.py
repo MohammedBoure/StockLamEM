@@ -557,6 +557,35 @@ class ProductCrudMixin:
             logging.error(f"Erreur get_product_by_id {product_id}: {err}", exc_info=True)
             return None
 
+    def get_product_by_barcode(self, barcode: str) -> Optional[Dict]:
+        """Look up a master product by exact barcode (or comma-separated barcode token) or manufacturer reference."""
+        clean = str(barcode or "").strip()
+        if not clean:
+            return None
+        try:
+            with self.db.get_db_connection() as conn:
+                cursor = conn.cursor(dictionary=True)
+                query = f"""
+                    SELECT p.*, pf.Family_Name, m.Manuf_Name, a.Automate_Name,
+                           {_SINGLE_PRIMARY_REF_SQL}, {_SINGLE_ALL_REFS_SQL}
+                    FROM Products_Master p
+                    LEFT JOIN Product_Families pf ON p.Family_ID = pf.Family_ID
+                    LEFT JOIN Manufacturers m ON p.Manuf_ID = m.Manuf_ID
+                    LEFT JOIN Automates a ON p.Preferred_Automate_ID = a.Automate_ID
+                    WHERE p.Deleted_At IS NULL
+                      AND (
+                          p.Barcode = %s
+                          OR FIND_IN_SET(%s, REPLACE(COALESCE(p.Barcode, ''), ' ', '')) > 0
+                          OR p.Manuf_Cat_No = %s
+                      )
+                    LIMIT 1
+                """
+                cursor.execute(query, (clean, clean, clean))
+                return cursor.fetchone()
+        except mysql.connector.Error as err:
+            logging.error(f"Erreur get_product_by_barcode {clean}: {err}", exc_info=True)
+            return None
+
     def delete_product(self, product_id: int) -> bool:
         try:
             with self.db.get_db_connection() as conn:

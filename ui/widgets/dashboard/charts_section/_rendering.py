@@ -110,9 +110,26 @@ class ChartsRenderingMixin:
         self.chart.addAxis(axis_y, Qt.AlignmentFlag.AlignLeft)
         series.attachAxis(axis_y)
 
+    @staticmethod
+    def _format_compact_y_tick(val: float) -> str:
+        """Format Y-axis tick values compactly (0, 500K, 1M, 2.5M) so QtCharts never elides them."""
+        if abs(val) < 0.005:
+            return "0"
+        sign = "-" if val < 0 else ""
+        av = abs(val)
+        if av >= 1_000_000:
+            scaled = av / 1_000_000.0
+            txt = f"{scaled:.2f}".rstrip("0").rstrip(".")
+            return f"{sign}{txt}M"
+        if av >= 1_000:
+            scaled = av / 1_000.0
+            txt = f"{scaled:.2f}".rstrip("0").rstrip(".")
+            return f"{sign}{txt}K"
+        return f"{sign}{int(round(av))}"
+
     def _setup_y_axis(self, axis_y: QCategoryAxis, max_val: float, title: str = "Montant (DA)"):
-        """Configure l'axe Y avec des intervalles clairs formatés en dinars (1 987 654,32 DA)"""
-        axis_y.setLabelsFont(QFont("Segoe UI", 9))
+        """Configure l'axe Y avec des graduations compactes (0, 500K, 1M, 2.5M) sans troncature."""
+        axis_y.setLabelsFont(QFont("Segoe UI", 8.5))
         axis_y.setGridLineColor(QColor("#f1f5f9"))
         axis_y.setTitleText(title)
         axis_y.setTitleFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
@@ -136,10 +153,10 @@ class ChartsRenderingMixin:
             actual_max += step
 
         axis_y.setRange(0, actual_max)
-        axis_y.append(format_money(0, "DA"), 0)
+        axis_y.append(self._format_compact_y_tick(0), 0)
         curr = step
         while curr <= actual_max:
-            axis_y.append(format_money(curr, "DA"), curr)
+            axis_y.append(self._format_compact_y_tick(curr), curr)
             curr += step
 
     def _render_net_flow_chart(self, buckets: List[Dict[str, Any]], categories: List[str], max_val: float):

@@ -23,6 +23,10 @@ TABLE_STYLE = """
         selection-background-color: #E6F4F1;
         selection-color: #0E7471;
     }
+    QTableWidget::item {
+        padding: 2px 6px;
+        border-bottom: 1px solid #F1F5F9;
+    }
     QHeaderView::section {
         background-color: #F8FAFC;
         color: #475569;
@@ -165,6 +169,7 @@ class ActionCellWidget(QWidget):
 
     def add_action_button(self, text: str, color: str, callback, tooltip: str = "", enabled: bool = True) -> QPushButton:
         btn = QPushButton(text)
+        btn.setObjectName("SavRowActionBtn")
         btn.setFixedHeight(28)
         btn.setEnabled(enabled)
         btn.setCursor(Qt.PointingHandCursor if enabled else Qt.ForbiddenCursor)
@@ -174,32 +179,36 @@ class ActionCellWidget(QWidget):
         btn.setToolTip(effective_tooltip)
         if enabled:
             btn.setStyleSheet(f"""
-                QPushButton {{
+                QPushButton#SavRowActionBtn {{
                     background-color: #FFFFFF;
                     color: {color};
                     border: 1.2px solid {color};
                     border-radius: 4px;
-                    padding: 2px 8px;
-                    font-size: 10px;
+                    padding: 0 8px;
+                    min-height: 24px;
+                    max-height: 28px;
+                    font-size: 10.5px;
                     font-weight: 700;
                 }}
-                QPushButton:hover {{
+                QPushButton#SavRowActionBtn:hover {{
                     background-color: {color};
                     color: #FFFFFF;
                 }}
-                QPushButton:pressed {{
+                QPushButton#SavRowActionBtn:pressed {{
                     background-color: {color};
                 }}
             """)
         else:
             btn.setStyleSheet("""
-                QPushButton {
+                QPushButton#SavRowActionBtn {
                     background-color: #F1F5F9;
                     color: #94A3B8;
                     border: 1px solid #CBD5E1;
                     border-radius: 4px;
-                    padding: 2px 8px;
-                    font-size: 10px;
+                    padding: 0 8px;
+                    min-height: 24px;
+                    max-height: 28px;
+                    font-size: 10.5px;
                     font-weight: 700;
                 }
             """)

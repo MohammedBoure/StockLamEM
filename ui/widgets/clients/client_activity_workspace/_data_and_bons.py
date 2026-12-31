@@ -109,7 +109,8 @@ class _ActivityDataBonsMixin:
             parts.append(tr("clients.activity.meta_phone", val=c["Phone"]))
         if c.get("City"):
             parts.append(tr("clients.activity.meta_city", val=c["City"]))
-        tier = c.get("Price_Tier") or "Prix_1"
+        raw_tier = str(c.get("Price_Tier") or "Prix_1")
+        tier = tr(f"clients.tab.tiers.{raw_tier}", default=raw_tier)
         parts.append(tr("clients.activity.meta_tier", val=tier))
         limit_val = float(c.get("Credit_Limit") or 0.0)
         limit_str = _fmt_money_rtl_safe(limit_val, cur) if limit_val > 0 else tr("clients.tab.unlimited")

@@ -7,6 +7,7 @@ from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtWidgets import QPushButton, QWidget
 
 from i18n import get_translator, is_rtl, tr
+from ui.icons import get_duotone_icon
 from ._constants import _call_pkg_print_bon_directly, logger
 from ._desk_queue import _DeskQueueMixin
 from ._desk_scan_and_wallet import _DeskScanWalletMixin
@@ -43,6 +44,7 @@ class CashierDeskWidget(
         self._custom_wallet_amount: float = 0.0
         self.payment_method_buttons: Dict[str, QPushButton] = {}
         self.bon_mode_buttons: Dict[str, QPushButton] = {}
+        self._numpad_user_toggled: bool = False
         self._wallet_info: Dict[str, Any] = {
             "current_balance": 0.0,
             "real_deposit_balance": 0.0,
@@ -57,7 +59,43 @@ class CashierDeskWidget(
         super().showEvent(event)
         if hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
             self.sub_account_picker.refresh_accounts()
+        self._sync_numpad_default_visibility()
         QTimer.singleShot(0, self.focus_scan_input)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._sync_numpad_default_visibility()
+
+    def _sync_numpad_default_visibility(self) -> None:
+        """Collapses the touch numpad by default when window height <= 760px so all primary controls stay above the fold."""
+        if self._numpad_user_toggled or not hasattr(self, "touch_numpad_frame"):
+            return
+        win = self.window()
+        win_h = win.height() if win is not None and win.height() > 0 else self.height()
+        should_expand = win_h > 760
+        if hasattr(self, "btn_toggle_numpad"):
+            self.btn_toggle_numpad.blockSignals(True)
+            self.btn_toggle_numpad.setChecked(should_expand)
+            self.btn_toggle_numpad.blockSignals(False)
+        self.touch_numpad_frame.setVisible(should_expand)
+        self._update_numpad_toggle_label()
+
+    def _on_toggle_numpad_clicked(self, checked: bool) -> None:
+        self._numpad_user_toggled = True
+        if hasattr(self, "touch_numpad_frame"):
+            self.touch_numpad_frame.setVisible(bool(checked))
+        self._update_numpad_toggle_label()
+
+    def _update_numpad_toggle_label(self) -> None:
+        btn = getattr(self, "btn_toggle_numpad", None)
+        if btn is None:
+            return
+        expanded = bool(btn.isChecked())
+        if is_rtl():
+            btn.setText("إخفاء لوحة الأرقام" if expanded else "لوحة الأرقام")
+        else:
+            btn.setText("Masquer le pavé numérique" if expanded else "Pavé numérique")
+        btn.setIcon(get_duotone_icon("collapse" if expanded else "expand", 12))
 
     def focus_scan_input(self) -> None:
         """Places keyboard focus on the barcode/bon scan field for rapid POS operation."""
@@ -225,6 +263,7 @@ class CashierDeskWidget(
         for b_code, m_btn in getattr(self, "bon_mode_buttons", {}).items():
             m_btn.setText(tr(f"desks.caisse.desk.mode_chip_{b_code}"))
             m_btn.setToolTip(tr(f"desks.caisse.desk.mode_chip_{b_code}_tip"))
+        self._update_numpad_toggle_label()
 
         self._populate_queue_table()
         self._refresh_selected_order_labels()
@@ -238,12 +277,12 @@ class CashierDeskWidget(
                 sizes = [int(s) for s in saved]
                 tot = sizes[0] + sizes[1]
                 # Ignore stale oversized/cramped splits saved from larger monitors
-                if tot >= 880 and sizes[0] >= 440 and sizes[1] >= 420 and tot <= 1120:
+                if tot >= 880 and sizes[0] >= 480 and sizes[1] >= 400 and tot <= 1120:
                     self.splitter.setSizes(sizes)
                     return
         except Exception:
             pass
-        self.splitter.setSizes([500, 500])
+        self.splitter.setSizes([565, 465])
 
     def _save_caisse_splitter(self) -> None:
         try:

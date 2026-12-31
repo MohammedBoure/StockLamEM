@@ -345,18 +345,18 @@ class _DeskLeftUiMixin:
             }}
         """)
         l_layout = QVBoxLayout(left_panel)
-        l_layout.setContentsMargins(14, 14, 14, 14)
-        l_layout.setSpacing(10)
+        l_layout.setContentsMargins(10, 8, 10, 8)
+        l_layout.setSpacing(6)
 
         # 1a. Header Row
         top_q = QHBoxLayout()
-        top_q.setSpacing(8)
+        top_q.setSpacing(6)
         q_icon = QLabel()
-        q_icon.setPixmap(get_duotone_icon("payment", 18).pixmap(18, 18))
+        q_icon.setPixmap(get_duotone_icon("payment", 16).pixmap(16, 16))
         top_q.addWidget(q_icon)
 
         self.lbl_q = QLabel()
-        self.lbl_q.setStyleSheet(f"font-size: 16px; font-weight: 800; color: {TEXT_PRIMARY};")
+        self.lbl_q.setStyleSheet(f"font-size: 14.5px; font-weight: 800; color: {TEXT_PRIMARY};")
         top_q.addWidget(self.lbl_q)
 
         self.lbl_queue_summary = QLabel()
@@ -365,8 +365,8 @@ class _DeskLeftUiMixin:
             color: {TEXT_BODY};
             border: 1px solid {BORDER_SUBTLE};
             border-radius: 10px;
-            padding: 2px 10px;
-            font-size: 13px;
+            padding: 1px 8px;
+            font-size: 12px;
             font-weight: 700;
         """)
         top_q.addWidget(self.lbl_queue_summary)
@@ -374,18 +374,18 @@ class _DeskLeftUiMixin:
 
         self.btn_remove_bon = QPushButton()
         self.btn_remove_bon.setObjectName("BtnRemoveBon")
-        self.btn_remove_bon.setIcon(get_duotone_icon("trash", 16))
-        self.btn_remove_bon.setIconSize(QSize(16, 16))
+        self.btn_remove_bon.setIcon(get_duotone_icon("trash", 15))
+        self.btn_remove_bon.setIconSize(QSize(15, 15))
         self.btn_remove_bon.setCursor(Qt.PointingHandCursor)
-        self.btn_remove_bon.setFixedHeight(40)
+        self.btn_remove_bon.setFixedHeight(32)
         self.btn_remove_bon.setStyleSheet(DANGER_OUTLINE_QSS)
         self.btn_remove_bon.clicked.connect(self._remove_selected_bon)
         self.btn_remove_bon.setVisible(False)
         top_q.addWidget(self.btn_remove_bon)
         l_layout.addLayout(top_q)
 
-        # 1b. Quick Filter Chips + Barcode Scan Bar (Touch-Friendly)
-        chips_row = FlowLayout(margin=0, h_spacing=6, v_spacing=6)
+        # 1b. Quick Filter Chips + Compact Barcode Scan Bar
+        chips_row = FlowLayout(margin=0, h_spacing=3, v_spacing=3)
         self._caisse_filter_group = QButtonGroup(self)
         self._caisse_filter_group.setExclusive(True)
 
@@ -404,13 +404,13 @@ class _DeskLeftUiMixin:
         ]
         for btn, code, icon_k, accent_hex, soft_bg, fg_hex in _chip_specs:
             btn.setCheckable(True)
-            btn.setFixedHeight(34)
+            btn.setFixedHeight(27)
             btn.setCursor(Qt.PointingHandCursor)
             btn.setIcon(get_colored_tile_icon(icon_k, bg_hex=accent_hex, size=64, fg_hex="#FFFFFF"))
-            btn.setIconSize(QSize(18, 18))
+            btn.setIconSize(QSize(13, 13))
             btn.setStyleSheet(
                 f"QPushButton {{ background:#FFFFFF; color:{fg_hex}; border:1.5px solid #CBD5E1; "
-                f"border-radius:8px; font-size:11.5px; font-weight:800; padding:0 9px; }}"
+                f"border-radius:7px; font-size:10.5px; font-weight:800; padding:0 5px; }}"
                 f"QPushButton:hover {{ background:{soft_bg}; border-color:{accent_hex}; }}"
                 f"QPushButton:checked {{ background:{accent_hex}; color:#FFFFFF; border:1.5px solid {accent_hex}; }}"
             )
@@ -440,50 +440,51 @@ class _DeskLeftUiMixin:
             }}
         """)
         scan_layout = QHBoxLayout(scan_frame)
-        scan_layout.setContentsMargins(8, 6, 8, 6)
-        scan_layout.setSpacing(8)
+        scan_layout.setContentsMargins(6, 4, 6, 4)
+        scan_layout.setSpacing(6)
 
         sc_icon = QLabel()
-        sc_icon.setPixmap(get_duotone_icon("barcode_scan", 16).pixmap(16, 16))
+        sc_icon.setPixmap(get_duotone_icon("barcode_scan", 15).pixmap(15, 15))
         scan_layout.addWidget(sc_icon)
 
         self.txt_scan_bon = QLineEdit()
         self.txt_scan_bon.setClearButtonEnabled(True)
-        self.txt_scan_bon.setFixedHeight(42)
-        self.txt_scan_bon.setStyleSheet(INPUT_QSS + "QLineEdit { font-size: 15px; }")
+        self.txt_scan_bon.setFixedHeight(36)
+        self.txt_scan_bon.setStyleSheet(INPUT_QSS + "QLineEdit { font-size: 13px; padding: 0 10px; }")
         self.txt_scan_bon.textChanged.connect(self._on_scan_text_changed)
         self.txt_scan_bon.returnPressed.connect(self._on_bon_scanned)
         scan_layout.addWidget(self.txt_scan_bon, 1)
 
         self.lbl_scan_type_badge = QLabel()
-        self.lbl_scan_type_badge.setFixedHeight(34)
+        self.lbl_scan_type_badge.setFixedHeight(28)
         self.lbl_scan_type_badge.setAlignment(Qt.AlignCenter)
+        self.lbl_scan_type_badge.setVisible(False)
         self.lbl_scan_type_badge.setStyleSheet(f"""
             background-color: {CARD_BG};
             color: {TEXT_BODY};
             border: 1px solid {BORDER_CONTROL};
             border-radius: 6px;
-            padding: 2px 10px;
-            font-size: 13px;
+            padding: 1px 8px;
+            font-size: 11.5px;
             font-weight: 700;
         """)
         scan_layout.addWidget(self.lbl_scan_type_badge)
 
         self.btn_scan_find = QPushButton()
-        self.btn_scan_find.setIcon(get_duotone_icon("search", 16))
-        self.btn_scan_find.setIconSize(QSize(16, 16))
+        self.btn_scan_find.setIcon(get_duotone_icon("search", 14))
+        self.btn_scan_find.setIconSize(QSize(14, 14))
         self.btn_scan_find.setCursor(Qt.PointingHandCursor)
-        self.btn_scan_find.setFixedHeight(42)
-        self.btn_scan_find.setStyleSheet(SECONDARY_OUTLINE_QSS + "QPushButton { font-size: 14px; padding: 0 14px; }")
+        self.btn_scan_find.setFixedHeight(36)
+        self.btn_scan_find.setStyleSheet(SECONDARY_OUTLINE_QSS + "QPushButton { font-size: 12.5px; padding: 0 10px; }")
         self.btn_scan_find.clicked.connect(self._on_bon_scanned)
         scan_layout.addWidget(self.btn_scan_find)
 
         self.btn_clear_scan = QPushButton()
-        self.btn_clear_scan.setIcon(get_duotone_icon("refresh", 16))
-        self.btn_clear_scan.setIconSize(QSize(16, 16))
+        self.btn_clear_scan.setIcon(get_duotone_icon("refresh", 14))
+        self.btn_clear_scan.setIconSize(QSize(14, 14))
         self.btn_clear_scan.setCursor(Qt.PointingHandCursor)
-        self.btn_clear_scan.setFixedHeight(42)
-        self.btn_clear_scan.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 14px; padding: 0 12px; }")
+        self.btn_clear_scan.setFixedHeight(36)
+        self.btn_clear_scan.setStyleSheet(SLATE_OUTLINE_QSS + "QPushButton { font-size: 12.5px; padding: 0 9px; }")
         self.btn_clear_scan.clicked.connect(self._reset_scan_filter)
         scan_layout.addWidget(self.btn_clear_scan)
 
@@ -493,22 +494,22 @@ class _DeskLeftUiMixin:
 
         l_layout.addWidget(scan_frame)
 
-        # 1c. Queue Table
+        # 1c. Queue Table (compact cell padding so all 5 columns fit cleanly at 1300x700)
         self.queue_table = QTableWidget(0, 5)
         if self.queue_table.horizontalHeaderItem(3) is not None:
             self.queue_table.horizontalHeaderItem(3).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.queue_table.setStyleSheet(
             BUREAUX_TABLE_QSS
-            + "QTableWidget { background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px; }"
-            "QTableWidget::item { border-bottom:1px solid #F1F5F9; padding:4px 8px; }"
+            + "QTableWidget { background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; }"
+            "QTableWidget::item { border-bottom:1px solid #F1F5F9; padding:2px 4px; }"
             "QTableWidget::item:hover { background:#F8FAFC; }"
             "QTableWidget::item:selected { background:#F0FDFA; color:#0F172A; }"
             "QHeaderView::section { background:#F8FAFC; color:#475569; font-weight:800; "
-            "font-size:12.5px; border:none; border-bottom:2px solid #E2E8F0; padding:6px 8px; }"
+            "font-size:10.5px; border:none; border-bottom:2px solid #E2E8F0; padding:3px 3px; }"
         )
         self.queue_table.verticalHeader().setVisible(False)
-        self.queue_table.verticalHeader().setDefaultSectionSize(58)
-        self.queue_table.horizontalHeader().setFixedHeight(42)
+        self.queue_table.verticalHeader().setDefaultSectionSize(46)
+        self.queue_table.horizontalHeader().setFixedHeight(34)
         self.queue_table.setShowGrid(False)
         self.queue_table.setAlternatingRowColors(False)
         self.queue_table.setSelectionBehavior(QTableWidget.SelectRows)
@@ -517,6 +518,7 @@ class _DeskLeftUiMixin:
         QScroller.grabGesture(self.queue_table.viewport(), QScroller.LeftMouseButtonGesture)
 
         qh = self.queue_table.horizontalHeader()
+        qh.setMinimumSectionSize(48)
         qh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         qh.setSectionResizeMode(1, QHeaderView.Stretch)
         qh.setSectionResizeMode(2, QHeaderView.ResizeToContents)

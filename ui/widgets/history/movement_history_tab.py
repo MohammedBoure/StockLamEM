@@ -163,7 +163,15 @@ class MovementHistoryTab(QWidget):
         layout.setSpacing(8)
         layout.setContentsMargins(10, 10, 10, 10)
 
-        filter_layout = FlowLayout(margin=0, h_spacing=8, v_spacing=8)
+        filter_box = QVBoxLayout()
+        filter_box.setContentsMargins(0, 0, 0, 0)
+        filter_box.setSpacing(6)
+        filter_row1 = QHBoxLayout()
+        filter_row1.setContentsMargins(0, 0, 0, 0)
+        filter_row1.setSpacing(10)
+        filter_row2 = QHBoxLayout()
+        filter_row2.setContentsMargins(0, 0, 0, 0)
+        filter_row2.setSpacing(8)
 
         self.date_from = QDateEdit(QDate.currentDate().addYears(-1))
         self.date_from.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
@@ -264,11 +272,14 @@ class MovementHistoryTab(QWidget):
         tw_lay.addWidget(ic_flt)
         tw_lay.addWidget(self.combo_type)
 
-        filter_layout.addWidget(date_wrap)
-        filter_layout.addWidget(type_wrap)
-        filter_layout.addWidget(self.search_input)
-        filter_layout.addWidget(self.btn_refresh)
-        layout.addLayout(filter_layout)
+        filter_row1.addWidget(date_wrap)
+        filter_row1.addWidget(type_wrap)
+        filter_row1.addStretch(1)
+        filter_row1.addWidget(self.btn_refresh)
+        filter_row2.addWidget(self.search_input, 1)
+        filter_box.addLayout(filter_row1)
+        filter_box.addLayout(filter_row2)
+        layout.addLayout(filter_box)
 
         # Compact inline audit banner updated automatically when a serial number is scanned/searched
         self.serial_audit_banner = QFrame()

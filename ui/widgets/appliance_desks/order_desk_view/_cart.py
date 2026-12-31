@@ -23,7 +23,7 @@ class _OrderCartMixin:
     def _create_cart_panel(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("OrderCartPanel")
-        panel.setMinimumWidth(430)
+        panel.setMinimumWidth(400)
         panel.setStyleSheet("""
             QFrame#OrderCartPanel {
                 background-color: #FFFFFF;
@@ -37,7 +37,7 @@ class _OrderCartMixin:
             }
         """)
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
 
         # 1. Cart Header Row: Title + Live Items Count Badge + Clear Button
@@ -110,15 +110,16 @@ class _OrderCartMixin:
             }
         """)
         cc_lay = QHBoxLayout(self.client_context_bar)
-        cc_lay.setContentsMargins(10, 6, 10, 6)
-        cc_lay.setSpacing(8)
+        cc_lay.setContentsMargins(8, 5, 8, 5)
+        cc_lay.setSpacing(5)
 
         cli_icon = QLabel()
         cli_icon.setPixmap(get_duotone_icon("clients", 15).pixmap(15, 15))
         cc_lay.addWidget(cli_icon)
 
         self.lbl_cart_client = QLabel(tr("desks.order.cart_client_walkin"))
-        self.lbl_cart_client.setStyleSheet("font-size: 12px; font-weight: 700; color: #334155;")
+        self.lbl_cart_client.setMinimumWidth(0)
+        self.lbl_cart_client.setStyleSheet("font-size: 11.5px; font-weight: 700; color: #334155;")
         cc_lay.addWidget(self.lbl_cart_client, 1)
 
         self.btn_select_client = QPushButton(tr("desks.order.btn_select_client"))
@@ -131,7 +132,7 @@ class _OrderCartMixin:
                 color: #0E7471;
                 border: 1px solid #99F6E4;
                 border-radius: 5px;
-                padding: 0 10px;
+                padding: 0 7px;
                 font-size: 11px;
                 font-weight: 700;
             }
@@ -154,7 +155,7 @@ class _OrderCartMixin:
                 color: #065F46;
                 border: 1px solid #6EE7B7;
                 border-radius: 5px;
-                padding: 0 9px;
+                padding: 0 7px;
                 font-size: 11px;
                 font-weight: 800;
             }
@@ -200,6 +201,10 @@ class _OrderCartMixin:
                 border: 1px solid #E2E8F0;
                 border-radius: 7px;
             }
+            QTableWidget#OrderCartTable QHeaderView::section {
+                font-size: 11px;
+                padding: 5px 3px;
+            }
             QTableWidget#OrderCartTable::item {
                 padding: 0px;
                 border-bottom: 1px solid #F1F5F9;
@@ -211,7 +216,7 @@ class _OrderCartMixin:
         self.cart_table.verticalHeader().setVisible(False)
         self.cart_table.verticalHeader().setDefaultSectionSize(50)
         self.cart_table.horizontalHeader().setFixedHeight(36)
-        self.cart_table.horizontalHeader().setMinimumSectionSize(42)
+        self.cart_table.horizontalHeader().setMinimumSectionSize(34)
         self.cart_table.setShowGrid(False)
         self.cart_table.setAlternatingRowColors(True)
         self.cart_table.setWordWrap(False)
@@ -226,7 +231,7 @@ class _OrderCartMixin:
 
         ch = self.cart_table.horizontalHeader()
         ch.setSectionResizeMode(0, QHeaderView.Interactive)
-        self.cart_table.setColumnWidth(0, 150)
+        self.cart_table.setColumnWidth(0, 135)
         ch.setSectionResizeMode(1, QHeaderView.Interactive)
         self.cart_table.setColumnWidth(1, 80)
         ch.setSectionResizeMode(2, QHeaderView.Interactive)
@@ -235,13 +240,13 @@ class _OrderCartMixin:
         self.cart_table.setColumnHidden(1, True)
         self.cart_table.setColumnHidden(2, True)
         ch.setSectionResizeMode(3, QHeaderView.Fixed)
-        self.cart_table.setColumnWidth(3, 96)
+        self.cart_table.setColumnWidth(3, 84)
         ch.setSectionResizeMode(4, QHeaderView.Fixed)
-        self.cart_table.setColumnWidth(4, 82)
+        self.cart_table.setColumnWidth(4, 74)
         ch.setSectionResizeMode(5, QHeaderView.Fixed)
-        self.cart_table.setColumnWidth(5, 102)
+        self.cart_table.setColumnWidth(5, 84)
         ch.setSectionResizeMode(6, QHeaderView.Fixed)
-        self.cart_table.setColumnWidth(6, 46)
+        self.cart_table.setColumnWidth(6, 38)
 
         self.cart_table.horizontalHeaderItem(0).setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.cart_table.horizontalHeaderItem(1).setTextAlignment(Qt.AlignCenter)
@@ -454,8 +459,8 @@ class _OrderCartMixin:
         try:
             viewport_w = self.cart_table.viewport().width()
             if viewport_w <= 0:
-                if self.cart_table.columnWidth(0) < 130:
-                    self.cart_table.setColumnWidth(0, 130)
+                if self.cart_table.columnWidth(0) < 135:
+                    self.cart_table.setColumnWidth(0, 135)
                 return
             other_widths = sum(
                 self.cart_table.columnWidth(c)
@@ -463,7 +468,7 @@ class _OrderCartMixin:
                 if c != 0 and not self.cart_table.isColumnHidden(c)
             )
             avail = viewport_w - other_widths
-            target = max(112, avail)
+            target = avail if avail >= 120 else 120
             if self.cart_table.columnWidth(0) != target:
                 self.cart_table.setColumnWidth(0, target)
         finally:
@@ -474,8 +479,8 @@ class _OrderCartMixin:
         if getattr(self, "_is_adjusting_cart_columns", False):
             return
         if logical_index == 0:
-            if new_size < 160:
-                self.cart_table.setColumnWidth(0, 160)
+            if new_size < 120:
+                self.cart_table.setColumnWidth(0, 120)
         else:
             self._adjust_cart_column_widths()
 
@@ -536,7 +541,7 @@ class _OrderCartMixin:
         line_tot = price_val * int(item["quantity"])
         it_tot = self.cart_table.item(index, 5)
         if it_tot:
-            it_tot.setText(f"{format_money(line_tot)} DA")
+            it_tot.setText(_fmt_order_money(line_tot, "DA"))
             it_tot.setToolTip(
                 tr(
                     "desks.order.line_total_tooltip",
@@ -546,7 +551,7 @@ class _OrderCartMixin:
             )
 
         total_ttc = sum(float(it["unit_price_ttc"]) * int(it["quantity"]) for it in cart)
-        self.lbl_total.setText(f"{format_money(total_ttc)} DA")
+        self.lbl_total.setText(_fmt_order_money(total_ttc, "DA"))
         self._update_tab_label(self._active_session_id)
         if clear_error:
             self._clear_cart_price_error()

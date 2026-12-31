@@ -141,10 +141,16 @@ class _ClientStatementPdfMixin:
             c_col0_w = max(40.0, (metrics["avail_w"] * (9.5 / 18.0)) - 2 * pad)
             c_col1_w = max(40.0, (metrics["avail_w"] * (8.5 / 18.0)) - 2 * pad)
 
+            raw_tier = str(client.get('Price_Tier') or 'Prix_1')
+            tier_key = f"clients.tab.tiers.{raw_tier}"
+            tier_label = doc_tr(tier_key, doc_lang)
+            if tier_label == tier_key:
+                tier_label = raw_tier
+
             client_rows_raw = [
                 [
                     make_paragraph(f"{doc_tr('pdf_docs.client', doc_lang)} {client_name}", styles["body"], max_width_pt=c_col0_w, bold=True),
-                    make_paragraph(f"{doc_tr('pdf_docs.tier', doc_lang)} {client.get('Price_Tier', 'Prix_1')}", styles["body"], max_width_pt=c_col1_w),
+                    make_paragraph(f"{doc_tr('pdf_docs.tier', doc_lang)} {tier_label}", styles["body"], max_width_pt=c_col1_w),
                 ],
                 [
                     make_paragraph(f"{doc_tr('pdf_docs.contact', doc_lang)} {client.get('Contact_Person', '-')}", styles["body"], max_width_pt=c_col0_w),

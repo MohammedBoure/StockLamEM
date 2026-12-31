@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 from i18n import is_rtl, tr
 from ui.formatting import format_money
+from ui.icons import get_duotone_icon
 from ui.widgets.flow_layout import FlowLayout
 from ui.theme_tokens import (
     BRAND_TEAL_ALT,
@@ -85,6 +86,8 @@ class _FaciliteDeskUiMixin:
             tb.addWidget(b)
 
         self.btn_reconcile = QPushButton(tr("desks.facilite.btn_reconcile"))
+        self.btn_reconcile.setIcon(get_duotone_icon("receipt_in", 15))
+        self.btn_reconcile.setIconSize(QSize(15, 15))
         self.btn_reconcile.setFixedHeight(34)
         self.btn_reconcile.setCursor(Qt.PointingHandCursor)
         self.btn_reconcile.setToolTip(tr("desks.facilite.btn_reconcile_tip"))
@@ -93,6 +96,8 @@ class _FaciliteDeskUiMixin:
         tb.addWidget(self.btn_reconcile)
 
         self.btn_csv = QPushButton(tr("desks.facilite.btn_csv"))
+        self.btn_csv.setIcon(get_duotone_icon("export", 15))
+        self.btn_csv.setIconSize(QSize(15, 15))
         self.btn_csv.setFixedHeight(34)
         self.btn_csv.setCursor(Qt.PointingHandCursor)
         self.btn_csv.setToolTip(tr("desks.facilite.btn_csv_tip"))
@@ -179,6 +184,8 @@ class _FaciliteDeskUiMixin:
         dh.addWidget(self.btn_auth_pdf)
 
         self.btn_swap_serial = QPushButton(tr("desks.facilite.btn_swap_serial"))
+        self.btn_swap_serial.setIcon(get_duotone_icon("transfer_arrows", 14))
+        self.btn_swap_serial.setIconSize(QSize(14, 14))
         self.btn_swap_serial.setFixedHeight(32)
         self.btn_swap_serial.setEnabled(False)
         self.btn_swap_serial.setCursor(Qt.PointingHandCursor)
@@ -214,6 +221,8 @@ class _FaciliteDeskUiMixin:
         dh.addWidget(self.btn_early_settle)
 
         self.btn_notice_pdf = QPushButton(tr("desks.facilite.btn_notice_pdf"))
+        self.btn_notice_pdf.setIcon(get_duotone_icon("alert_warning", 14))
+        self.btn_notice_pdf.setIconSize(QSize(14, 14))
         self.btn_notice_pdf.setFixedHeight(32)
         self.btn_notice_pdf.setEnabled(False)
         self.btn_notice_pdf.setCursor(Qt.PointingHandCursor)
@@ -233,6 +242,7 @@ class _FaciliteDeskUiMixin:
         self.btn_pdf.setStyleSheet(SLATE_OUTLINE_QSS)
         self.btn_pdf.clicked.connect(self._export_contract_pdf)
         dh.addWidget(self.btn_pdf)
+        self._sync_detail_action_tooltips()
         dl.addLayout(dh)
 
         self.tbl_inst = QTableWidget(0, 7)
@@ -262,6 +272,42 @@ class _FaciliteDeskUiMixin:
         splitter.addWidget(det)
         splitter.setSizes([320, 260])
         root.addWidget(splitter, 1)
+
+    def _sync_detail_action_tooltips(self) -> None:
+        """Ensure detail action buttons always carry clear explanatory tooltips when enabled or disabled."""
+        rtl = is_rtl()
+        if hasattr(self, "btn_wa_remind"):
+            if self.btn_wa_remind.isEnabled():
+                self.btn_wa_remind.setToolTip(
+                    "إرسال تذكير WhatsApp للزبون بالقسط القادم أو المتأخر"
+                    if rtl
+                    else "Envoyer un rappel WhatsApp au client pour l'échéance à venir ou en retard"
+                )
+            elif self._selected_dossier is None:
+                self.btn_wa_remind.setToolTip(
+                    "اختر ملف تقسيط نشط أولاً لإرسال تذكير WhatsApp للزبون"
+                    if rtl
+                    else "Sélectionnez d'abord un dossier actif pour envoyer un rappel WhatsApp"
+                )
+            else:
+                self.btn_wa_remind.setToolTip(
+                    "تذكير WhatsApp متاح فقط لملفات التقسيط النشطة"
+                    if rtl
+                    else "Le rappel WhatsApp est disponible uniquement pour les dossiers actifs"
+                )
+        if hasattr(self, "btn_pdf"):
+            if self.btn_pdf.isEnabled():
+                self.btn_pdf.setToolTip(
+                    "طباعة وتصدير عقد البيع بالتقسيط وجدول الأقساط PDF"
+                    if rtl
+                    else "Imprimer et exporter le contrat de facilité et l'échéancier PDF"
+                )
+            else:
+                self.btn_pdf.setToolTip(
+                    "اختر ملف تقسيط أولاً لطباعة العقد وجدول الأقساط PDF"
+                    if rtl
+                    else "Sélectionnez d'abord un dossier facilité pour imprimer le contrat PDF"
+                )
 
     def _make_kpi(self, title: str, val: str, fg: str, bg: str, br: str) -> QFrame:
         f = QFrame()
@@ -332,6 +378,7 @@ class _FaciliteDeskUiMixin:
         self.btn_notice_pdf.setText(tr("desks.facilite.btn_notice_pdf"))
         self.btn_notice_pdf.setToolTip(tr("desks.facilite.btn_notice_pdf_tip"))
         self.btn_pdf.setText(tr("desks.facilite.btn_pdf"))
+        self._sync_detail_action_tooltips()
 
         self.tbl_inst.setHorizontalHeaderLabels([
             tr("desks.facilite.inst_hdr_no"),
@@ -422,8 +469,10 @@ class _FaciliteDeskUiMixin:
             ov_cnt = int(d.get("Overdue_Count") or 0)
             ov_amt = float(d.get("Overdue_Amount") or 0.0)
             it_ov = QTableWidgetItem(
-                f"⚠ {ov_cnt} (\u2066{format_money(ov_amt)} DA\u2069)" if ov_cnt > 0 else "—"
+                f"{ov_cnt} (\u2066{format_money(ov_amt)} DA\u2069)" if ov_cnt > 0 else "—"
             )
+            if ov_cnt > 0:
+                it_ov.setIcon(get_duotone_icon("alert_warning", 14))
             it_ov.setTextAlignment(Qt.AlignCenter)
             it_ov.setForeground(QColor("#DC2626" if ov_cnt > 0 else "#94A3B8"))
             self.tbl_dossiers.setItem(ri, 6, it_ov)
@@ -462,6 +511,7 @@ class _FaciliteDeskUiMixin:
             self.btn_cancel_dossier.setEnabled(False)
             self.btn_early_settle.setEnabled(False)
             self.btn_wa_remind.setEnabled(False)
+            self._sync_detail_action_tooltips()
 
     def _on_dossier_selected(self) -> None:
         rows = self.tbl_dossiers.selectionModel().selectedRows()
@@ -498,6 +548,7 @@ class _FaciliteDeskUiMixin:
         self.btn_cancel_dossier.setEnabled(is_active)
         self.btn_early_settle.setEnabled(has_unpaid)
         self.btn_wa_remind.setEnabled(is_active)
+        self._sync_detail_action_tooltips()
         self._render_installments()
 
     def _render_installments(self) -> None:
@@ -550,6 +601,8 @@ class _FaciliteDeskUiMixin:
             btn_pay = QPushButton(tr("desks.facilite.btn_paid") if eff == "PAID" else tr("desks.facilite.btn_collect"))
             btn_pay.setFixedHeight(30)
             btn_pay.setEnabled(eff != "PAID")
+            if eff == "PAID":
+                btn_pay.setToolTip(tr("desks.facilite.inst_status_paid"))
             btn_pay.setCursor(Qt.PointingHandCursor)
             btn_pay.setStyleSheet(PRIMARY_CTA_QSS if eff != "PAID" else SLATE_OUTLINE_QSS)
             if eff != "PAID":
