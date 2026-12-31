@@ -132,6 +132,9 @@ NAVIGATION_PERMISSION_FALLBACKS = {
     ),
     "nav_employee_points": (
         "nav_users",
+        "nav_bons",
+        "nav_dashboard",
+        "nav_settings",
     ),
     "nav_sav": (
         "tab_sav_all",
