@@ -130,6 +130,9 @@ NAVIGATION_PERMISSION_FALLBACKS = {
         "tab_desk_order",
         "nav_clients",
     ),
+    "nav_employee_points": (
+        "nav_users",
+    ),
     "nav_sav": (
         "tab_sav_all",
         "tab_sav_received",

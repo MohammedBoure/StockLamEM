@@ -46,6 +46,7 @@ class MainWindowNavigationMixin:
             14: "nav_appliance_workflow",
             22: "nav_facilite",
             23: "nav_facturation",
+            24: "nav_employee_points",
             17: "nav_bons",
             19: "nav_treasury",
             20: "nav_decharges",
@@ -237,6 +238,15 @@ class MainWindowNavigationMixin:
                 parent=None,
             )
 
+        # --- 24. Employee Points & Price-Conditional Product Bonus Rules ---
+        elif page_id == 24:
+            from ..widgets.employee_points import EmployeePointsTab
+            widget = EmployeePointsTab(
+                data_manager=self.data_manager,
+                current_user=self.current_user,
+                parent=None,
+            )
+
         # --- 15. Service Après-Vente (SAV) Dedicated Workspace ---
         elif page_id == 15:
             from ..widgets.sav import SAVWorkspaceTab
@@ -310,6 +320,7 @@ class MainWindowNavigationMixin:
             14: "nav_appliance_workflow",
             22: "nav_facilite",
             23: "nav_facturation",
+            24: "nav_employee_points",
             17: "nav_bons",
             19: "nav_treasury",
             20: "nav_decharges",
@@ -334,7 +345,7 @@ class MainWindowNavigationMixin:
         try:
             already_loaded = page_id in self.loaded_pages
             widget = self._load_page(page_id)
-            if already_loaded and page_id in (19, 22, 23) and widget is not None and hasattr(widget, "refresh_data"):
+            if already_loaded and page_id in (19, 22, 23, 24) and widget is not None and hasattr(widget, "refresh_data"):
                 widget.refresh_data()
             self.content_area.setCurrentIndex(page_id)
         finally:
