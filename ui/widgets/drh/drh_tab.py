@@ -89,12 +89,6 @@ class DRHTab(QWidget):
         t_box.addWidget(s_lbl)
         h_lay.addLayout(t_box, 1)
 
-        self.btn_toggle_module = QPushButton()
-        self.btn_toggle_module.setFixedHeight(34)
-        self.btn_toggle_module.setCursor(Qt.PointingHandCursor)
-        self.btn_toggle_module.clicked.connect(self._toggle_module_enabled)
-        h_lay.addWidget(self.btn_toggle_module)
-
         btn_ref = QPushButton("🔄 تحديث" if rtl else "🔄 Actualiser")
         btn_ref.setFixedHeight(34)
         btn_ref.setStyleSheet("QPushButton { background:#0F766E; color:#FFFFFF; border:none; border-radius:8px; padding:0 14px; font-weight:800; }")
@@ -316,25 +310,11 @@ class DRHTab(QWidget):
 
         root.addWidget(self.tabs, 1)
 
-    def _toggle_module_enabled(self) -> None:
-        if not self.mgr:
-            return
-        cur_on = self.mgr.get_settings()["is_enabled"]
-        self.mgr.set_enabled(not cur_on)
-        self.refresh_data()
-
     def refresh_data(self) -> None:
         if not self.mgr:
             return
         rtl = is_rtl()
         st = self.mgr.get_settings()
-        is_on = st["is_enabled"]
-        self.btn_toggle_module.setText(("🟢 الوحدة: مفعّلة" if rtl else "🟢 Module : ON") if is_on else ("⚪ الوحدة: متوقفة" if rtl else "⚪ Module : OFF"))
-        self.btn_toggle_module.setStyleSheet(
-            "QPushButton { background:#059669; color:#FFFFFF; border:none; border-radius:8px; padding:0 12px; font-weight:800; }"
-            if is_on
-            else "QPushButton { background:#475569; color:#FFFFFF; border:none; border-radius:8px; padding:0 12px; font-weight:800; }"
-        )
         if hasattr(self, "txt_zk_ip"):
             if not self.txt_zk_ip.hasFocus():
                 self.txt_zk_ip.setText(st.get("pointeuse_ip") or "")
