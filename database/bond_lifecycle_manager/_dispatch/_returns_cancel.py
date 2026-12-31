@@ -537,6 +537,30 @@ class DispatchReturnsCancelMixin:
                     """,
                     (total_return_val, sess_id),
                 )
+                try:
+                    cursor.execute(
+                        """
+                        SELECT si.Order_ID, o.Order_Number
+                        FROM Sales_Invoices si
+                        LEFT JOIN Sales_Orders_Theoretical o ON o.Order_ID = si.Order_ID
+                        WHERE si.Invoice_ID = %s LIMIT 1
+                        """,
+                        (int(original_invoice_id),),
+                    )
+                    _ord_ev = cursor.fetchone()
+                    if _ord_ev and _ord_ev.get("Order_ID"):
+                        self.log_bon_event(
+                            cursor,
+                            order_id=int(_ord_ev["Order_ID"]),
+                            order_number=_ord_ev.get("Order_Number"),
+                            event_type="BON_RETOUR_CASH",
+                            old_value="LIVRÉ",
+                            new_value=f"{ret_num} (−{total_return_val} DA Cash)",
+                            summary=f"Bon de Retour {ret_num} — Remboursement espèces {total_return_val} DA • {return_reason}",
+                            user_id=int(received_by_user_id),
+                        )
+                except Exception as _ev_err:
+                    logger.warning("Could not log BON_RETOUR_CASH event: %s", _ev_err)
                 conn.commit()
                 return {
                     "success": True,
@@ -598,6 +622,30 @@ class DispatchReturnsCancelMixin:
                 """,
                 (wallet_tx_id, return_bond_id),
             )
+            try:
+                cursor.execute(
+                    """
+                    SELECT si.Order_ID, o.Order_Number
+                    FROM Sales_Invoices si
+                    LEFT JOIN Sales_Orders_Theoretical o ON o.Order_ID = si.Order_ID
+                    WHERE si.Invoice_ID = %s LIMIT 1
+                    """,
+                    (int(original_invoice_id),),
+                )
+                _ord_ev = cursor.fetchone()
+                if _ord_ev and _ord_ev.get("Order_ID"):
+                    self.log_bon_event(
+                        cursor,
+                        order_id=int(_ord_ev["Order_ID"]),
+                        order_number=_ord_ev.get("Order_Number"),
+                        event_type="BON_RETOUR_WALLET",
+                        old_value="LIVRÉ",
+                        new_value=f"{ret_num} (+{total_return_val} DA Avoir)",
+                        summary=f"Bon de Retour {ret_num} — Avoir portefeuille {total_return_val} DA • {return_reason}",
+                        user_id=int(received_by_user_id),
+                    )
+            except Exception as _ev_err:
+                logger.warning("Could not log BON_RETOUR_WALLET event: %s", _ev_err)
 
             conn.commit()
             return {
