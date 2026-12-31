@@ -241,6 +241,15 @@ class DRHTab(QWidget):
         p_lay.addWidget(self.tbl_pay, 1)
         self.tabs.addTab(tab_pay, "💵 الرواتب والكاس والأوراق" if rtl else "💵 Paie, Caisse & Paperasse")
 
+        # --- Tab 4: Unified Points & Product Primes ---
+        from ui.widgets.employee_points import EmployeePointsTab
+        self.points_tab = EmployeePointsTab(
+            data_manager=self.data_manager,
+            current_user=self.current_user,
+            parent=self,
+        )
+        self.tabs.addTab(self.points_tab, "🏆 النقاط والمكافآت" if rtl else "🏆 Points & Primes")
+
         root.addWidget(self.tabs, 1)
 
     def _toggle_module_enabled(self) -> None:
@@ -315,6 +324,11 @@ class DRHTab(QWidget):
                 it.setTextAlignment(Qt.AlignCenter if c != 1 else (Qt.AlignVCenter | Qt.AlignLeft))
                 self.tbl_att.setItem(idx, c, it)
 
+        if hasattr(self, "points_tab") and self.points_tab is not None:
+            try:
+                self.points_tab.refresh_data()
+            except Exception:
+                pass
         # Payroll
         self._payroll_cache = self.mgr.compute_monthly_payroll(ym)
         self.tbl_pay.setRowCount(0)
