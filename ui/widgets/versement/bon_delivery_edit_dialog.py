@@ -637,8 +637,8 @@ class BonDeliveryEditDialog(QDialog):
                 return
 
         # Preserve any internal system tags ([DÉLIVRÉ], [RETOUR_MAGASIN], [QR_VER:...], [MONTER_MAGASIN], [BACS_*])
-        keep_tags = re.findall(r"\[(?:DÉLIVRÉ|RETOUR_MAGASIN|QR_VER:[^\]]+|QR_REPLACED|QR_REVOKED|MONTER_MAGASIN|CLIENT_APPELÉ|MAGASIN\s*→\s*CLIENT|ATTEMPT_[^\]]+|BACS_GAZ_NATUREL|BACS_BOUTEILLE)\]", old_notes)
-        user_note = re.sub(r"\[(?:TRANSPORT_FEE:\d+|URGENT)\]", "", self.txt_notes.text().strip()).strip()
+        keep_tags = list(dict.fromkeys(re.findall(r"\[(?:DÉLIVRÉ|RETOUR_MAGASIN|QR_VER:[^\]]+|QR_REPLACED|QR_REVOKED|MONTER_MAGASIN|CLIENT_APPELÉ|MAGASIN\s*→\s*CLIENT|ATTEMPT_[^\]]+|BACS_GAZ_NATUREL|BACS_BOUTEILLE)\]", old_notes)))
+        user_note = re.sub(r"\[(?:TRANSPORT_FEE:\d+|URGENT|DÉLIVRÉ|RETOUR_MAGASIN|QR_VER:[^\]]+|QR_REPLACED|QR_REVOKED|MONTER_MAGASIN|CLIENT_APPELÉ|MAGASIN\s*→\s*CLIENT|ATTEMPT_[^\]]+|BACS_GAZ_NATUREL|BACS_BOUTEILLE)\]", "", self.txt_notes.text().strip()).strip()
         note_parts: List[str] = []
         if is_deliv and int(self.spn_fee.value()) > 0:
             note_parts.append(f"[TRANSPORT_FEE:{int(self.spn_fee.value())}]")
