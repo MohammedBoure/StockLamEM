@@ -90,6 +90,7 @@ class MainWindowSidebarMixin:
             (15, tr("nav.sav"), "wrench_sav"),
             (7, tr("nav.history"), "history"),
             (5, tr("nav.users"), "users"),
+            (24, "النقاط والمكافآت" if is_rtl() else "Points & Primes", "kpi_wallet"),
             (4, tr("nav.settings"), "settings"),
         ]
 
@@ -124,6 +125,7 @@ class MainWindowSidebarMixin:
             15: "#E11D48",  # SAV — Rose
             7: "#475569",   # History — Slate
             5: "#9333EA",   # Users — Purple
+            24: "#B45309",  # Points & Primes — Amber Gold
             4: "#334155",   # Settings — Deep Slate
         }
 
