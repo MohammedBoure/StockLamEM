@@ -359,7 +359,6 @@ class MainWindowNavigationMixin:
             widget = self._load_page(page_id)
             should_refresh = (
                 already_loaded
-                and page_id in (19, 22, 23, 24, 25)
                 and widget is not None
                 and hasattr(widget, "refresh_data")
             )
