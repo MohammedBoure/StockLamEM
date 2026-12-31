@@ -143,9 +143,21 @@ def _build_delivery_card_rows(
         elif d_req:
             sched_txt = f"{'Livraison prévue :' if doc_lang != 'ar' else 'موعد التوصيل :'} {d_req}"
         import re as _re_pdf
-        # Never leak internal system tags (especially [TRANSPORT_FEE:...]) onto printed bons!
-        d_notes_clean = _re_pdf.sub(r"\[(?:TRANSPORT_FEE:\d+|URGENT|MONTER_MAGASIN|CLIENT_APPELÉ|DÉLIVRÉ|MAGASIN\s*→\s*CLIENT|QR_VER:[^\]]+|BACS_GAZ_NATUREL|BACS_BOUTEILLE)\]", "", d_notes)
-        d_notes_clean = _re_pdf.sub(r"(\s*\|\s*){2,}", " | ", d_notes_clean).strip(" |")
+        # Never leak internal system/audit tags onto printed customer/store bons!
+        _clean_lines = []
+        for _ln in d_notes.splitlines():
+            _s = _re_pdf.sub(
+                r"\[(?:TRANSPORT_FEE:\d+|URGENT|MONTER_MAGASIN|CLIENT_APPELÉ|DÉLIVRÉ|MAGASIN\s*→\s*CLIENT[^\]]*|QR_VER:[^\]]+|QR_CONFIRMED|QR_REVOKED|QR_REPLACED|TARIF_CLIENT:[^\]]*|BACS_GAZ_NATUREL|BACS_BOUTEILLE)\]",
+                "",
+                _ln,
+            )
+            _s = _re_pdf.sub(r"⚠?\s*اتصل بالرقم الأصلي قبل الإرسال", "", _s)
+            _s = _re_pdf.sub(r"(?:URGENT\s*[—\-]\s*)?Client a appelé le\s+\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}(?:\s*\([^)]*\))?", "", _s, flags=_re_pdf.IGNORECASE)
+            _s = _re_pdf.sub(r"^Avec livraison\s*\|\s*(?:Client|Magasin)(?:\s*\|\s*[^|]*)*$", "", _s.strip(), flags=_re_pdf.IGNORECASE)
+            _s = _re_pdf.sub(r"(\s*\|\s*){2,}", " | ", _s).strip(" |—-")
+            if _s:
+                _clean_lines.append(_s)
+        d_notes_clean = " | ".join(_clean_lines).strip(" |")
         notes_txt = f"{'Notes :' if doc_lang != 'ar' else 'ملاحظات :'} {d_notes_clean}" if d_notes_clean else ""
         if sched_txt or notes_txt:
             rows.append([

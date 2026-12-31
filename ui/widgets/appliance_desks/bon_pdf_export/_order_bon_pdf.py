@@ -275,8 +275,8 @@ def export_order_bon_to_pdf(
             _copy_lbl_style = ParagraphStyle(
                 "CopyBannerTitle",
                 parent=styles["tbl_header_center"],
-                fontSize=15.5,
-                leading=20,
+                fontSize=12.5,
+                leading=16,
                 textColor=colors.white,
                 alignment=1,
             )
@@ -291,12 +291,12 @@ def export_order_bon_to_pdf(
             )
             _shop_banner.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#1D4ED8")),
-                ("BOX", (0, 0), (-1, -1), 1.5, colors.HexColor("#1E3A8A")),
-                ("TOPPADDING", (0, 0), (-1, -1), 8),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                ("BOX", (0, 0), (-1, -1), 1.3, colors.HexColor("#1E3A8A")),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
             ]))
             elements.append(_shop_banner)
-            elements.append(Spacer(1, metrics["spacer_sm"]))
+            elements.append(Spacer(1, 5))
 
         bc_val = sanitize_barcode_value(order_num) or f"BON-{order_id or 0}"
         elements.append(
@@ -459,10 +459,15 @@ def export_order_bon_to_pdf(
             ]
             table_rows.append(rtl_row(row_cells, doc_lang))
 
+        _tbl_metrics = dict(metrics)
+        if len(lines) >= 6:
+            _tbl_metrics["cell_pad"] = max(2.8, float(metrics["cell_pad"]) - 2.6)
+        elif len(lines) >= 4:
+            _tbl_metrics["cell_pad"] = max(3.5, float(metrics["cell_pad"]) - 1.8)
         items_table = Table(table_rows, colWidths=col_widths, repeatRows=1)
-        items_table.setStyle(TableStyle(make_modern_table_style(accent_hex, metrics)))
+        items_table.setStyle(TableStyle(make_modern_table_style(accent_hex, _tbl_metrics)))
         elements.append(items_table)
-        elements.append(Spacer(1, metrics["spacer_md"]))
+        elements.append(Spacer(1, 6))
 
         # Summary Totals
         tot_rows_raw: List[List[Any]] = [
@@ -611,9 +616,9 @@ def export_order_bon_to_pdf(
             )
 
         if pending_rev_tbl is not None:
-            elements.append(Spacer(1, metrics["spacer_md"]))
+            elements.append(Spacer(1, 6))
             elements.append(pending_rev_tbl)
-            elements.append(Spacer(1, metrics["spacer_sm"]))
+            elements.append(Spacer(1, 4))
 
         # Customer QR Code block for instant delivery confirmation by phone camera
         # SECURITY: Do NOT print the remote delivery confirmation QR on unpaid/unvalidated drafts
@@ -646,8 +651,8 @@ def export_order_bon_to_pdf(
                 _portal_url = f"{_pub_base}/livraison/{_tok}" if _pub_base else f"http://{_lan_ip}:{_port}/livraison/{_tok}"
 
                 _qr_cw = float(metrics.get("avail_w") or metrics.get("content_w") or 360.0)
-                _qr_size = 58.0 if _qr_cw < 430.0 else 64.0
-                _qr_col_w = _qr_size + 14.0
+                _qr_size = 46.0 if _qr_cw < 430.0 else 50.0
+                _qr_col_w = _qr_size + 12.0
                 _qr_txt_w = max(120.0, _qr_cw - _qr_col_w)
                 _qr_inner_txt_w = max(100.0, _qr_txt_w - 16.0)
 
@@ -692,12 +697,12 @@ def export_order_bon_to_pdf(
                     ("ALIGN", (0, 0), (-1, -1), "CENTER"),
                     ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
                     ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#CBD5E1")),
-                    ("TOPPADDING", (0, 0), (-1, -1), 6),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 7),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+                    ("TOPPADDING", (0, 0), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
                 ]))
-                elements.append(Spacer(1, 12))
+                elements.append(Spacer(1, 6))
                 elements.append(_qr_tbl)
         except Exception as _qr_err:
             import logging as _lg
@@ -729,8 +734,8 @@ def export_order_bon_to_pdf(
             _client_banner_style = _PS(
                 "ClientCopyBannerTitle",
                 parent=styles["tbl_header_center"],
-                fontSize=15.5,
-                leading=20,
+                fontSize=12.5,
+                leading=16,
                 textColor=colors.white,
                 alignment=1,
             )
@@ -745,14 +750,14 @@ def export_order_bon_to_pdf(
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#B91C1C")),
                 ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#FEE2E2")),
                 ("TEXTCOLOR", (0, 1), (-1, 1), colors.HexColor("#991B1B")),
-                ("BOX", (0, 0), (-1, -1), 1.5, colors.HexColor("#991B1B")),
-                ("TOPPADDING", (0, 0), (-1, 0), 8),
-                ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
-                ("TOPPADDING", (0, 1), (-1, 1), 5),
-                ("BOTTOMPADDING", (0, 1), (-1, 1), 5),
+                ("BOX", (0, 0), (-1, -1), 1.3, colors.HexColor("#991B1B")),
+                ("TOPPADDING", (0, 0), (-1, 0), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 4),
+                ("TOPPADDING", (0, 1), (-1, 1), 3),
+                ("BOTTOMPADDING", (0, 1), (-1, 1), 3),
             ]))
             elements.append(_warn_tbl)
-            elements.append(Spacer(1, metrics["spacer_sm"]))
+            elements.append(Spacer(1, 5))
 
             # Header WITHOUT barcode (security: Page 2 cannot be scanned at warehouse/gate)
             elements.append(
@@ -787,21 +792,21 @@ def export_order_bon_to_pdf(
             )
             elements.append(Spacer(1, metrics["spacer_sm"]))
 
-            # Full items table (complete, airy, same readable size as Page 1!)
+            # Full items table (compact padding so Page 2 never overflows to Page 3!)
             _rc_items_tbl = Table(table_rows, colWidths=col_widths, repeatRows=1)
-            _rc_items_tbl.setStyle(TableStyle(make_modern_table_style(accent_hex, metrics)))
+            _rc_items_tbl.setStyle(TableStyle(make_modern_table_style(accent_hex, _tbl_metrics)))
             elements.append(_rc_items_tbl)
-            elements.append(Spacer(1, metrics["spacer_md"]))
+            elements.append(Spacer(1, 6))
 
             # Full totals card
             elements.append(tot_table)
-            elements.append(Spacer(1, metrics["spacer_md"]))
+            elements.append(Spacer(1, 6))
 
             # Include Customer Delivery QR on Page 2 (safe: ONLY lets client confirm/change delivery time
             # from home using HMAC token + phone check — CANNOT authorize warehouse exit!)
             if "_qr_tbl" in locals() and _qr_tbl is not None:
                 elements.append(_qr_tbl)
-                elements.append(Spacer(1, metrics["spacer_sm"]))
+                elements.append(Spacer(1, 6))
 
             # Client copy signature row
             _rc_sig = Table(
