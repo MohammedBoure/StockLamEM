@@ -90,7 +90,7 @@ class MainWindowSidebarMixin:
             (15, tr("nav.sav"), "wrench_sav"),
             (7, tr("nav.history"), "history"),
             (5, tr("nav.users"), "users"),
-            (25, "الموظفون والرواتب" if is_rtl() else "Équipe & Paie", "users"),
+            (25, "الموارد البشرية" if is_rtl() else "RH", "users"),
             (4, tr("nav.settings"), "settings"),
         ]
 

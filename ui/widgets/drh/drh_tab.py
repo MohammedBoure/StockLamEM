@@ -77,12 +77,12 @@ class DRHTab(QWidget):
         h_lay = QHBoxLayout(hdr)
         h_lay.setContentsMargins(18, 14, 18, 14)
         t_box = QVBoxLayout()
-        t_lbl = QLabel("👥 الموظفون والرواتب" if rtl else "👥 Équipe & Paie")
+        t_lbl = QLabel("👥 الموارد البشرية" if rtl else "👥 RH")
         t_lbl.setStyleSheet("color:#FFFFFF; font-size:18px; font-weight:900;")
         s_lbl = QLabel(
-            "العمال • البصمة • الرواتب • النقاط والمكافآت"
+            "الموظفون • الحضور • الرواتب • العمولات"
             if rtl
-            else "Employés • Pointeuse • Paie • Points & Primes"
+            else "Employés • Présence • Paie • Commissions"
         )
         s_lbl.setStyleSheet("color:#CBD5E1; font-size:12px;")
         t_box.addWidget(t_lbl)
@@ -177,7 +177,7 @@ class DRHTab(QWidget):
         for ci in (0, 2, 3, 4, 5, 6):
             eh.setSectionResizeMode(ci, QHeaderView.ResizeToContents)
         e_lay.addWidget(self.tbl_emp, 1)
-        self.tabs.addTab(tab_emp, "👤 العمال" if rtl else "👤 Employés")
+        self.tabs.addTab(tab_emp, "الموظفون" if rtl else "Employés")
 
         # --- Tab 2: Attendance & Pointeuse ---
         tab_att = QWidget()
@@ -267,7 +267,7 @@ class DRHTab(QWidget):
         for ci in (0, 2, 3, 4, 5, 6):
             ah.setSectionResizeMode(ci, QHeaderView.ResizeToContents)
         a_lay.addWidget(self.tbl_att, 1)
-        self.tabs.addTab(tab_att, "🕒 الحضور والبصمة" if rtl else "🕒 Pointeuse")
+        self.tabs.addTab(tab_att, "الحضور" if rtl else "Présence")
 
         # --- Tab 3: Payroll, Caisse Payout & Paperasse ---
         tab_pay = QWidget()
@@ -302,7 +302,7 @@ class DRHTab(QWidget):
         for ci in range(1, 10):
             ph.setSectionResizeMode(ci, QHeaderView.ResizeToContents)
         p_lay.addWidget(self.tbl_pay, 1)
-        self.tabs.addTab(tab_pay, "💵 الرواتب والأوراق" if rtl else "💵 Paie & Docs")
+        self.tabs.addTab(tab_pay, "الرواتب" if rtl else "Paie")
 
         # --- Tab 4: Unified Points & Product Primes ---
         from ui.widgets.employee_points import EmployeePointsTab
@@ -312,7 +312,7 @@ class DRHTab(QWidget):
             parent=self,
             embedded=True,
         )
-        self.tabs.addTab(self.points_tab, "🏆 النقاط والمكافآت" if rtl else "🏆 Points & Primes")
+        self.tabs.addTab(self.points_tab, "العمولات" if rtl else "Commissions")
 
         root.addWidget(self.tabs, 1)
 
