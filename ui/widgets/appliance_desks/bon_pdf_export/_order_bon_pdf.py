@@ -616,10 +616,13 @@ def export_order_bon_to_pdf(
             elements.append(Spacer(1, metrics["spacer_sm"]))
 
         # Customer QR Code block for instant delivery confirmation by phone camera
+        # SECURITY: Do NOT print the remote delivery confirmation QR on unpaid/unvalidated drafts
+        # (CONFIRMED_PENDING_PAYMENT / CANCELLED) — only after Caisse validation.
         try:
             oid_qr = int(order_data.get("Order_ID") or 0)
             ord_no_qr = str(order_data.get("Order_Number") or "")
-            if oid_qr > 0:
+            _st_qr = str(full_order.get("Status") or order_data.get("Status") or "").strip().upper()
+            if oid_qr > 0 and _st_qr not in ("CONFIRMED_PENDING_PAYMENT", "CANCELLED"):
                 import socket
                 from reportlab.graphics.barcode import qr as _rl_qr
                 from reportlab.graphics.shapes import Drawing as _rl_drawing

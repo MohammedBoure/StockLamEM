@@ -277,6 +277,8 @@ def _status_badge_info(order: Dict[str, Any]) -> Tuple[str, str, str, bool]:
     notes = str(order.get("Delivery_Notes") or "")
     if st == "CANCELLED":
         return ("✕ ملغى / Annulé", "#B91C1C", "#FEE2E2", False)
+    if st == "CONFIRMED_PENDING_PAYMENT":
+        return ("⏳ بانتظار التأكيد والدفع في الصندوق / En attente Caisse", "#92400E", "#FEF3C7", False)
     if "[QR_REVOKED]" in notes:
         return ("🔒 تم إيقاف رابط هذا البون (بلاغ ضياع)", "#B91C1C", "#FEE2E2", False)
     if "[DÉLIVRÉ]" in notes:
@@ -723,7 +725,9 @@ def handle_confirm_delivery(
     cur_qr_ver = get_order_qr_version(existing_notes)
     if int(token_version or 1) < cur_qr_ver:
         return (403, {"success": False, "error": "🔒 تم استبدال هذه الورقة القديمة بنسخة جديدة — يرجى مسح الـ QR الجديد."})
-    if st == "CANCELLED" or "[DÉLIVRÉ]" in existing_notes:
+    if st in ("CANCELLED", "CONFIRMED_PENDING_PAYMENT") or "[DÉLIVRÉ]" in existing_notes:
+        if st == "CONFIRMED_PENDING_PAYMENT":
+            return (400, {"success": False, "error": "لا يمكن تأكيد التوصيل عن بُعد قبل مرور البون على الصندوق / Bon non validé en caisse"})
         return (400, {"success": False, "error": "هذا البون مكتمل أو ملغى / Action non disponible"})
     if "[QR_REVOKED]" in existing_notes:
         return (403, {"success": False, "error": "🔒 تم إيقاف رابط هذا البون بناءً على بلاغ ضياع — يرجى التواصل مع المحل."})
@@ -754,6 +758,7 @@ def handle_confirm_delivery(
             delivery_address=d_addr,
             delivery_phone=d_phone,
             scheduled_datetime=sched_dt,
+            allow_type_conversion=False,
         )
         # Lock QR link after 1st confirmation + attach exact tariff & protect MAGASIN payer on URGENT
         orig_payer = str(order.get("Delivery_Cost_Payer") or "").strip().upper()

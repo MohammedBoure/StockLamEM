@@ -267,6 +267,7 @@ class DispatchDeliveryMixin:
         delivery_phone: Optional[str] = None,
         delivery_cost_payer: Optional[str] = None,
         scheduled_datetime: Optional[str] = None,
+        allow_type_conversion: bool = True,
     ) -> Dict[str, Any]:
         """Mark delivery order as client-called (ready to dispatch), optionally URGENT."""
         actor_uid = int(user_id or 1)
@@ -301,14 +302,19 @@ class DispatchDeliveryMixin:
             new_btype = old_btype
             new_status = st_up
             converted_v_to_pl = False
+            needs_caisse_approval = False
             if old_btype == "BON_VERSEMENT":
-                # Keep Order_Number and ALL existing data untouched; only convert type V -> PL and queue for Sortie Magasin
-                new_btype = "BON_LIVRAISON"
-                new_status = "APPROVED_LIVRAISON_PENDING_DISPATCH"
-                converted_v_to_pl = True
+                if allow_type_conversion:
+                    # Keep Order_Number and ALL existing data untouched; only convert type V -> PL and queue for Sortie Magasin
+                    new_btype = "BON_LIVRAISON"
+                    new_status = "APPROVED_LIVRAISON_PENDING_DISPATCH"
+                    converted_v_to_pl = True
+                else:
+                    # SECURITY: Remote customer QR portal must NEVER convert V -> PL or push unpaid bon to Sortie Magasin.
+                    needs_caisse_approval = True
 
             old_dmode = str(order.get("Delivery_Mode") or "").upper()
-            new_dmode = "WITH_DELIVERY"
+            new_dmode = old_dmode if needs_caisse_approval and old_dmode else "WITH_DELIVERY"
             old_sched = str(order.get("Delivery_Schedule_Type") or "").upper()
             new_sched = "DATETIME" if old_sched in ("", "ON_CALL", "ON_STORE_CALL") else old_sched
             now_dt = datetime.now()
@@ -336,7 +342,7 @@ class DispatchDeliveryMixin:
             if is_urgent:
                 lines.insert(0, "[URGENT]")
             tag_label = "URGENT — " if is_urgent else ""
-            conv_note = " (V → PL)" if converted_v_to_pl else ""
+            conv_note = " (V → PL)" if converted_v_to_pl else (" (طلب توصيل عن بُعد — بانتظار موافقة الصندوق)" if needs_caisse_approval else "")
             lines.append(f"[CLIENT_APPELÉ] {tag_label}Client a appelé le {now_dt.strftime('%d/%m/%Y %H:%M')}{conv_note}")
             merged_notes = "\n".join(lines).strip()
 
@@ -391,7 +397,11 @@ class DispatchDeliveryMixin:
                 else (
                     "📞 اتصل الزبون — تحويل V → PL (نفس رقم البون)"
                     if converted_v_to_pl
-                    else ("🚨 مستعجل — Urgent (جاهز للخروج)" if is_urgent else "📞 اتصل الزبون — جاهز للخروج")
+                    else (
+                        "📩 طلب توصيل من الزبون عن بُعد — بانتظار موافقة الصندوق (لم يُحوّل إلى PL)"
+                        if needs_caisse_approval
+                        else ("🚨 مستعجل — Urgent (جاهز للخروج)" if is_urgent else "📞 اتصل الزبون — جاهز للخروج")
+                    )
                 )
             )
             self.log_bon_event(
