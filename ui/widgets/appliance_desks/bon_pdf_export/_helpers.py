@@ -73,11 +73,12 @@ def _build_delivery_card_rows(
     transporter_name: str = "",
     transporter_phone: str = "",
     addr_label_key: str = "pdf_docs.delivery",
+    mask_phone: bool = False,
 ) -> List[List[Any]]:
     """Builds complete delivery & transporter rows for PDF info cards."""
     rows: List[List[Any]] = []
     d_mode = str(order_dict.get("Delivery_Mode") or "").upper()
-    d_phone = str(order_dict.get("Delivery_Phone") or "").strip()
+    d_phone = str(order_dict.get("Delivery_Phone") or order_dict.get("Client_Phone") or "").strip()
     d_sched = str(order_dict.get("Delivery_Schedule_Type") or "").upper()
     d_req = str(order_dict.get("Delivery_Requested_At") or "").strip()[:16]
     d_notes = str(order_dict.get("Delivery_Notes") or "").strip()
@@ -87,9 +88,13 @@ def _build_delivery_card_rows(
     else:
         addr_detail = f"{delivery_mode_badge}  •  {delivery_addr}" if delivery_addr else delivery_mode_badge
         addr_cell_txt = f"{doc_tr(addr_label_key, doc_lang)} {addr_detail}"
-    # Mask last 4 digits on printed paper so a lost bon cannot expose the QR verification digits
-    d_phone_masked = (d_phone[:-4] + "****") if len(d_phone) >= 6 else ("****" if d_phone else "")
-    deliv_phone_txt = f"{doc_tr('pdf_docs.tel', doc_lang)} {d_phone_masked}" if (d_mode == "WITH_DELIVERY" and d_phone_masked) else ""
+    if mask_phone:
+        # Mask last 4 digits on Customer Copy so a lost bon cannot expose the QR verification digits
+        d_phone_display = (d_phone[:-4] + "****") if len(d_phone) >= 6 else ("****" if d_phone else "")
+    else:
+        # Full buyer phone on Store/Driver Copy so the driver can call the client
+        d_phone_display = d_phone
+    deliv_phone_txt = f"{doc_tr('pdf_docs.tel', doc_lang)} {d_phone_display}" if (d_mode == "WITH_DELIVERY" and d_phone_display) else ""
     rows.append([
         make_paragraph(addr_cell_txt, styles["body"], max_width_pt=c_col0),
         make_paragraph(deliv_phone_txt, styles["body"], max_width_pt=c_col1),

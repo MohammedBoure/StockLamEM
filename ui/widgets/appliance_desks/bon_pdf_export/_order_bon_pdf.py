@@ -381,6 +381,7 @@ def export_order_bon_to_pdf(
                     transporter_name=str(full_order.get("Transporter_Name") or ""),
                     transporter_phone=str(full_order.get("Transporter_Phone") or ""),
                     addr_label_key="pdf_docs.delivery",
+                    mask_phone=False,
                 )
             )
         else:
@@ -779,10 +780,34 @@ def export_order_bon_to_pdf(
             )
             elements.append(Spacer(1, metrics["spacer_sm"]))
 
-            # Full client & delivery card
+            # Full client & delivery card (mask last 4 digits of phone on Client Copy for QR security)
+            _rc_client_card_rows = [
+                [
+                    make_paragraph(f"{doc_tr('pdf_docs.client', doc_lang)} {client_name}", styles["body"], max_width_pt=c_col0, bold=True),
+                    make_paragraph(type_cell_txt, styles["body"], max_width_pt=c_col1, bold=True),
+                ],
+            ]
+            if type_cfg.get("show_delivery_address", True) or d_mode == "WITH_DELIVERY":
+                _rc_client_card_rows.extend(
+                    _build_delivery_card_rows(
+                        full_order,
+                        doc_lang,
+                        styles,
+                        c_col0,
+                        c_col1,
+                        delivery_mode_badge=delivery_mode_badge,
+                        delivery_addr=delivery_addr,
+                        transporter_name=str(full_order.get("Transporter_Name") or ""),
+                        transporter_phone=str(full_order.get("Transporter_Phone") or ""),
+                        addr_label_key="pdf_docs.delivery",
+                        mask_phone=True,
+                    )
+                )
+            else:
+                _rc_client_card_rows = client_card_rows
             elements.append(
                 build_info_card(
-                    client_card_rows,
+                    _rc_client_card_rows,
                     [10.5, 7.3],
                     doc_lang,
                     metrics,
