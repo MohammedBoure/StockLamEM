@@ -39,10 +39,17 @@ from ui.formatting import format_money_ltr
 class EmployeePointsTab(QWidget):
     """Employee sales & cashier points dashboard + price-conditional product bonus rules."""
 
-    def __init__(self, data_manager: Any = None, current_user: Optional[Dict[str, Any]] = None, parent=None):
+    def __init__(
+        self,
+        data_manager: Any = None,
+        current_user: Optional[Dict[str, Any]] = None,
+        parent=None,
+        embedded: bool = False,
+    ):
         super().__init__(parent)
         self.data_manager = data_manager
         self.current_user = current_user or {}
+        self._embedded = bool(embedded)
         self.db = getattr(data_manager, "db", None)
         self.mgr = EmployeePointsManager(self.db) if self.db else None
         self._period = "MONTH"
@@ -53,8 +60,12 @@ class EmployeePointsTab(QWidget):
         rtl = is_rtl()
         self.setLayoutDirection(Qt.RightToLeft if rtl else Qt.LeftToRight)
         root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 16)
-        root.setSpacing(12)
+        if self._embedded:
+            root.setContentsMargins(4, 6, 4, 4)
+            root.setSpacing(8)
+        else:
+            root.setContentsMargins(18, 16, 18, 16)
+            root.setSpacing(12)
 
         # Header
         hdr = QFrame()
@@ -84,6 +95,8 @@ class EmployeePointsTab(QWidget):
         )
         btn_refresh.clicked.connect(self.refresh_data)
         h_lay.addWidget(btn_refresh)
+        if self._embedded:
+            hdr.setVisible(False)
         root.addWidget(hdr)
 
         self.tabs = QTabWidget()

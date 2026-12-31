@@ -247,6 +247,7 @@ class DRHTab(QWidget):
             data_manager=self.data_manager,
             current_user=self.current_user,
             parent=self,
+            embedded=True,
         )
         self.tabs.addTab(self.points_tab, "🏆 النقاط والمكافآت" if rtl else "🏆 Points & Primes")
 
