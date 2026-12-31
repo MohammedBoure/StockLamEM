@@ -357,11 +357,24 @@ class MainWindowNavigationMixin:
         try:
             already_loaded = page_id in self.loaded_pages
             widget = self._load_page(page_id)
+            # Only auto-refresh lightweight/live-summary pages on nav switch,
+            # with a short cooldown so rapid clicking never feels heavy or laggy.
+            _now_ts = time.monotonic() if "time" in globals() else __import__("time").monotonic()
+            _last_map = getattr(self, "_nav_last_refresh_ts", None)
+            if _last_map is None:
+                _last_map = {}
+                self._nav_last_refresh_ts = _last_map
+            _eligible_auto_refresh = page_id in (17, 19, 22, 23, 24, 25)
+            _cooldown_ok = (_now_ts - float(_last_map.get(page_id, 0.0))) >= 8.0
             should_refresh = (
                 already_loaded
+                and _eligible_auto_refresh
+                and _cooldown_ok
                 and widget is not None
                 and hasattr(widget, "refresh_data")
             )
+            if should_refresh:
+                _last_map[page_id] = _now_ts
             while self.content_area.count() <= page_id:
                 self.content_area.addWidget(QWidget())
             self.content_area.setCurrentIndex(page_id)
