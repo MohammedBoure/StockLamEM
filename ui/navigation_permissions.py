@@ -136,6 +136,12 @@ NAVIGATION_PERMISSION_FALLBACKS = {
         "nav_dashboard",
         "nav_settings",
     ),
+    "nav_drh": (
+        "nav_users",
+        "nav_bons",
+        "nav_dashboard",
+        "nav_settings",
+    ),
     "nav_sav": (
         "tab_sav_all",
         "tab_sav_received",

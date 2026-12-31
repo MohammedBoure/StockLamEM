@@ -48,6 +48,7 @@ class MainWindowNavigationMixin:
             22: "nav_facilite",
             23: "nav_facturation",
             24: "nav_employee_points",
+            25: "nav_drh",
             17: "nav_bons",
             19: "nav_treasury",
             20: "nav_decharges",
@@ -246,6 +247,15 @@ class MainWindowNavigationMixin:
                 parent=None,
             )
 
+        # --- 25. Isolated DRH & Pointeuse (Hourly + Monthly Payroll, CSV Import, Caisse Cash_Out, Paperasse) ---
+        elif page_id == 25:
+            from ..widgets.drh import DRHTab
+            widget = DRHTab(
+                data_manager=self.data_manager,
+                current_user=self.current_user,
+                parent=None,
+            )
+
         # --- 15. Service Après-Vente (SAV) Dedicated Workspace ---
         elif page_id == 15:
             from ..widgets.sav import SAVWorkspaceTab
@@ -320,6 +330,7 @@ class MainWindowNavigationMixin:
             22: "nav_facilite",
             23: "nav_facturation",
             24: "nav_employee_points",
+            25: "nav_drh",
             17: "nav_bons",
             19: "nav_treasury",
             20: "nav_decharges",
@@ -348,7 +359,7 @@ class MainWindowNavigationMixin:
             widget = self._load_page(page_id)
             should_refresh = (
                 already_loaded
-                and page_id in (19, 22, 23, 24)
+                and page_id in (19, 22, 23, 24, 25)
                 and widget is not None
                 and hasattr(widget, "refresh_data")
             )
