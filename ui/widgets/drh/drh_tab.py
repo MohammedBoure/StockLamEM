@@ -92,6 +92,13 @@ class DRHTab(QWidget):
         t_box.addWidget(t_lbl)
         t_box.addWidget(s_lbl)
         h_lay.addLayout(t_box, 1)
+
+        btn_ref = QPushButton("🔄 تحديث" if rtl else "🔄 Actualiser")
+        btn_ref.setFixedHeight(34)
+        btn_ref.setCursor(Qt.PointingHandCursor)
+        btn_ref.setStyleSheet("QPushButton { background:#0F766E; color:#FFFFFF; border:none; border-radius:8px; padding:0 14px; font-weight:800; }")
+        btn_ref.clicked.connect(self.refresh_data)
+        h_lay.addWidget(btn_ref)
         root.addWidget(hdr)
 
         self.tabs = QTabWidget()
@@ -305,6 +312,10 @@ class DRHTab(QWidget):
             embedded=True,
         )
         self.tabs.addTab(self.points_tab, "العمولات" if rtl else "Commissions")
+        # Auto-refresh immediately whenever user switches tabs (inside RH or inside Commissions)
+        self.tabs.currentChanged.connect(lambda _i: self.refresh_data())
+        if hasattr(self.points_tab, "tabs"):
+            self.points_tab.tabs.currentChanged.connect(lambda _i: self.refresh_data())
 
         root.addWidget(self.tabs, 1)
 
