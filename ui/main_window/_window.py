@@ -168,6 +168,19 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
             import ui.main_window as _main_window_pkg
             self.auto_backup_thread = _main_window_pkg.AutoBackupWorker(self.data_manager)
             self.auto_backup_thread.start()
+            # Silent automatic Year-End Closing / Rollover (zero-downtime, idempotent, runs off UI thread)
+            try:
+                import threading as _threading
+                from database.fiscal_year_manager import ensure_auto_year_rollover as _auto_fy
+                _fy_db = getattr(self.data_manager, "db", None)
+                if _fy_db is not None:
+                    _threading.Thread(
+                        target=lambda: _auto_fy(_fy_db),
+                        name="AutoFiscalYearRollover",
+                        daemon=True,
+                    ).start()
+            except Exception as _fy_err:
+                logging.warning(f"Auto fiscal year rollover skipped: {_fy_err}")
 
         self._setup_backup_status_pill()
         self._setup_client_updater()
