@@ -1,0 +1,622 @@
+# -*- coding: utf-8 -*-
+"""
+api/manager_portal.py
+=====================
+Mobile & Tablet Manager Web Portal / PWA mounted at `/manager` on StockLam's
+existing HTTP server (port 8787).
+
+100% isolated from:
+  - the sellers' Flutter app (`mobile_inventory_scanner`)
+  - the customer QR delivery portal (`/livraison/<token>`)
+  - the driver portal (`/driver`)
+
+Security:
+  - Admin-only login using StockLam's real `UserManager.authenticate()`.
+  - HMAC-SHA256 signed `HttpOnly; SameSite=Lax` session cookie (12h TTL).
+  - Non-admin accounts (sellers / storekeepers) are rejected with HTTP 403.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import time
+from decimal import Decimal
+from typing import Any, Dict, List, Optional, Tuple
+
+_DEFAULT_SECRET = "stocklam-manager-portal-v1"
+_SESSION_TTL_SEC = 12 * 3600
+COOKIE_NAME = "stocklam_mgr_sess"
+
+
+def _secret() -> bytes:
+    return str(os.getenv("MANAGER_PORTAL_SECRET") or os.getenv("INVENTORY_MOBILE_API_TOKEN") or _DEFAULT_SECRET).encode("utf-8")
+
+
+def make_manager_session_token(user_id: int, username: str) -> str:
+    exp = int(time.time()) + _SESSION_TTL_SEC
+    payload = f"{int(user_id)}:{str(username)}:{exp}".encode("utf-8")
+    sig = hmac.new(_secret(), payload, hashlib.sha256).digest()[:16]
+    return base64.urlsafe_b64encode(payload + b"|" + sig).decode("ascii").rstrip("=")
+
+
+def verify_manager_session_token(token: str) -> Optional[Dict[str, Any]]:
+    try:
+        tok = str(token or "").strip()
+        if not tok:
+            return None
+        pad = "=" * (-len(tok) % 4)
+        raw = base64.urlsafe_b64decode(tok + pad)
+        if b"|" not in raw:
+            return None
+        payload_b, sig = raw.rsplit(b"|", 1)
+        expected = hmac.new(_secret(), payload_b, hashlib.sha256).digest()[:16]
+        if not hmac.compare_digest(sig, expected):
+            return None
+        parts = payload_b.decode("utf-8").split(":")
+        if len(parts) < 3:
+            return None
+        exp = int(parts[-1])
+        if exp < int(time.time()):
+            return None
+        return {"user_id": int(parts[0]), "username": ":".join(parts[1:-1]), "exp": exp}
+    except Exception:
+        return None
+
+
+def _is_admin_user(user: Dict[str, Any]) -> bool:
+    role = str(user.get("Role") or user.get("role") or "").strip().lower()
+    if role in ("admin", "administrateur", "owner", "superadmin"):
+        return True
+    perms_raw = user.get("Permissions") or user.get("permissions") or set()
+    if isinstance(perms_raw, str):
+        try:
+            perms = set(json.loads(perms_raw))
+        except Exception:
+            perms = set()
+    elif isinstance(perms_raw, (list, tuple, set)):
+        perms = set(perms_raw)
+    else:
+        perms = set()
+    return ("*" in perms) or ("admin" in perms)
+
+
+def authenticate_manager(data_manager: Any, username: str, password: str) -> Tuple[int, Dict[str, Any], Optional[str]]:
+    users = getattr(data_manager, "users", None)
+    if users is None or not hasattr(users, "authenticate"):
+        return (503, {"success": False, "error": "خدمة المستخدمين غير متاحة"}, None)
+    u = str(username or "").strip()
+    p = str(password or "")
+    if not u or not p:
+        return (400, {"success": False, "error": "أدخل اسم المستخدم وكلمة المرور"}, None)
+    user = users.authenticate(u, p)
+    if not user:
+        return (401, {"success": False, "error": "بيانات الدخول غير صحيحة"}, None)
+    if not _is_admin_user(user):
+        return (403, {"success": False, "error": "هذه البوابة خاصة بالمدير فقط (Admin)"}, None)
+    uid = int(user.get("User_ID") or 1)
+    uname = str(user.get("Username") or u)
+    tok = make_manager_session_token(uid, uname)
+    return (
+        200,
+        {"success": True, "user_id": uid, "username": uname, "full_name": str(user.get("Full_Name") or uname)},
+        tok,
+    )
+
+
+def _to_float(v: Any) -> float:
+    try:
+        return float(v or 0.0)
+    except Exception:
+        return 0.0
+
+
+def fetch_overview(db: Any) -> Dict[str, Any]:
+    with db.get_db_connection() as conn:
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute(
+                """
+                SELECT COUNT(*) AS cnt, COALESCE(SUM(Total_Amount_TTC), 0.00) AS total_ttc
+                FROM Sales_Invoices
+                WHERE Status != 'Cancelled' AND Invoice_Date = CURDATE()
+                """
+            )
+            sales = cur.fetchone() or {}
+
+            cur.execute(
+                """
+                SELECT COALESCE(SUM(Expected_Cash), 0.00) AS expected_cash, COUNT(*) AS open_sessions
+                FROM POS_Cash_Sessions WHERE LOWER(Status) = 'open'
+                """
+            )
+            caisse = cur.fetchone() or {}
+
+            cur.execute(
+                """
+                SELECT
+                    SUM(CASE WHEN Status = 'CONFIRMED_PENDING_PAYMENT' THEN 1 ELSE 0 END) AS c_cnt,
+                    SUM(CASE WHEN Status IN ('PAID_PENDING_DISPATCH', 'APPROVED_CREDIT_PENDING_DISPATCH',
+                                             'APPROVED_LIVRAISON_PENDING_DISPATCH', 'PARTIALLY_DISPATCHED') THEN 1 ELSE 0 END) AS d_cnt
+                FROM Sales_Orders_Theoretical
+                """
+            )
+            queues = cur.fetchone() or {}
+
+            cur.execute(
+                "SELECT COALESCE(SUM(Current_Debt), 0.00) AS debt, COUNT(*) AS cnt "
+                "FROM Clients WHERE COALESCE(Current_Debt, 0) > 0.01"
+            )
+            debts = cur.fetchone() or {}
+
+            cur.execute(
+                "SELECT COALESCE(SUM(Quantity_Current), 0) AS qty, "
+                "COALESCE(SUM(Quantity_Current * COALESCE(Unit_Price_Received, 0)), 0) AS val_ht "
+                "FROM Inventory_Batches WHERE COALESCE(Quantity_Current, 0) > 0"
+            )
+            stock = cur.fetchone() or {}
+
+            due_cheques = {"cnt": 0, "total": 0.0}
+            try:
+                from database.cheque_manager import ensure_cheques_table
+                ensure_cheques_table(db)
+                cur.execute(
+                    "SELECT COUNT(*) AS cnt, COALESCE(SUM(Amount), 0.00) AS total "
+                    "FROM Client_Cheques WHERE Status = 'EN_ATTENTE' AND Due_Date <= CURDATE()"
+                )
+                due_cheques = cur.fetchone() or due_cheques
+            except Exception:
+                pass
+
+            return {
+                "success": True,
+                "sales_today_count": int(sales.get("cnt") or 0),
+                "sales_today_ttc": _to_float(sales.get("total_ttc")),
+                "open_cash_expected": _to_float(caisse.get("expected_cash")),
+                "open_sessions": int(caisse.get("open_sessions") or 0),
+                "caisse_pending": int(queues.get("c_cnt") or 0),
+                "dispatch_pending": int(queues.get("d_cnt") or 0),
+                "clients_debt_total": _to_float(debts.get("debt")),
+                "clients_debt_count": int(debts.get("cnt") or 0),
+                "stock_qty": _to_float(stock.get("qty")),
+                "stock_value_ht": _to_float(stock.get("val_ht")),
+                "due_cheques_count": int(due_cheques.get("cnt") or 0),
+                "due_cheques_total": _to_float(due_cheques.get("total")),
+            }
+        finally:
+            cur.close()
+
+
+def fetch_inventory(db: Any, query: str = "", low_only: bool = False) -> List[Dict[str, Any]]:
+    q = str(query or "").strip()
+    where = ["1=1"]
+    params: List[Any] = []
+    if q:
+        like = f"%{q}%"
+        where.append("(p.Product_Name LIKE %s OR COALESCE(p.Barcode,'') LIKE %s OR COALESCE(p.Manuf_Cat_No,'') LIKE %s)")
+        params.extend([like, like, like])
+    having = "HAVING stock_qty <= 2" if low_only else ""
+    with db.get_db_connection() as conn:
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute(
+                f"""
+                SELECT p.Product_ID, p.Product_Name, COALESCE(p.Barcode, '') AS Barcode,
+                       COALESCE(p.Manuf_Cat_No, '') AS Primary_Ref,
+                       COALESCE(SUM(CASE WHEN b.Quantity_Current > 0 THEN b.Quantity_Current ELSE 0 END), 0) AS stock_qty,
+                       COALESCE(MAX(b.Selling_Price_HT), 0) AS price_ht
+                FROM Products_Master p
+                LEFT JOIN Inventory_Batches b ON b.Product_ID = p.Product_ID
+                WHERE {' AND '.join(where)}
+                GROUP BY p.Product_ID, p.Product_Name, p.Barcode, p.Manuf_Cat_No
+                {having}
+                ORDER BY stock_qty ASC, p.Product_Name ASC
+                LIMIT 80
+                """,
+                tuple(params),
+            )
+            rows = cur.fetchall() or []
+            for r in rows:
+                ht = _to_float(r.get("price_ht"))
+                r["stock_qty"] = _to_float(r.get("stock_qty"))
+                r["price_ht"] = round(ht, 2)
+                r["price_ttc"] = round(ht * 1.19, 2)
+            return rows
+        finally:
+            cur.close()
+
+
+def fetch_bons(db: Any, query: str = "") -> List[Dict[str, Any]]:
+    q = str(query or "").strip()
+    where = ["1=1"]
+    params: List[Any] = []
+    if q:
+        like = f"%{q}%"
+        where.append("(o.Order_Number LIKE %s OR COALESCE(c.Client_Name,'') LIKE %s)")
+        params.extend([like, like])
+    with db.get_db_connection() as conn:
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute(
+                f"""
+                SELECT o.Order_ID, o.Order_Number, COALESCE(c.Client_Name, '—') AS Client_Name,
+                       o.Bond_Type, o.Status, o.Delivery_Mode, o.Total_Amount_TTC,
+                       DATE_FORMAT(o.Order_Date, '%Y-%m-%d %H:%i') AS Order_Date,
+                       (SELECT si.Amount_Remaining_Credit FROM Sales_Invoices si
+                        WHERE si.Order_ID = o.Order_ID ORDER BY si.Invoice_ID DESC LIMIT 1) AS rem_due
+                FROM Sales_Orders_Theoretical o
+                LEFT JOIN Clients c ON c.Client_ID = o.Client_ID
+                WHERE {' AND '.join(where)}
+                ORDER BY o.Order_ID DESC
+                LIMIT 50
+                """,
+                tuple(params),
+            )
+            rows = cur.fetchall() or []
+            for r in rows:
+                r["Total_Amount_TTC"] = _to_float(r.get("Total_Amount_TTC"))
+                r["rem_due"] = _to_float(r.get("rem_due"))
+            return rows
+        finally:
+            cur.close()
+
+
+def fetch_clients(db: Any, query: str = "") -> List[Dict[str, Any]]:
+    q = str(query or "").strip()
+    where = ["1=1"]
+    params: List[Any] = []
+    if q:
+        like = f"%{q}%"
+        where.append("(c.Client_Name LIKE %s OR COALESCE(c.Phone,'') LIKE %s)")
+        params.extend([like, like])
+    with db.get_db_connection() as conn:
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute(
+                f"""
+                SELECT c.Client_ID, c.Client_Name, COALESCE(c.Phone, '') AS Phone,
+                       COALESCE(c.Current_Debt, 0.00) AS Current_Debt,
+                       COALESCE(w.Current_Balance, 0.00) AS Wallet_Balance
+                FROM Clients c
+                LEFT JOIN Client_Wallets w ON w.Client_ID = c.Client_ID
+                WHERE {' AND '.join(where)}
+                ORDER BY COALESCE(c.Current_Debt, 0) DESC, COALESCE(w.Current_Balance, 0) DESC, c.Client_Name ASC
+                LIMIT 80
+                """,
+                tuple(params),
+            )
+            rows = cur.fetchall() or []
+            for r in rows:
+                r["Current_Debt"] = _to_float(r.get("Current_Debt"))
+                r["Wallet_Balance"] = _to_float(r.get("Wallet_Balance"))
+            return rows
+        finally:
+            cur.close()
+
+
+def fetch_cheques(db: Any, status: str = "ALL") -> Dict[str, Any]:
+    from database.cheque_manager import ChequeManager
+    mgr = ChequeManager(db)
+    rows = mgr.list_cheques(status=status)
+    for r in rows:
+        r["Amount"] = _to_float(r.get("Amount"))
+        if r.get("Due_Date") is not None:
+            r["Due_Date"] = str(r["Due_Date"])[:10]
+        if r.get("Encashed_At") is not None:
+            r["Encashed_At"] = str(r["Encashed_At"])[:19]
+        if r.get("Created_At") is not None:
+            r["Created_At"] = str(r["Created_At"])[:19]
+        if r.get("Updated_At") is not None:
+            r["Updated_At"] = str(r["Updated_At"])[:19]
+    return {"success": True, "summary": mgr.get_summary(), "cheques": rows}
+
+
+def render_manifest_json() -> str:
+    return json.dumps(
+        {
+            "name": "StockLam المدير",
+            "short_name": "StockLam",
+            "start_url": "/manager",
+            "display": "standalone",
+            "background_color": "#0F172A",
+            "theme_color": "#0D9488",
+            "lang": "ar",
+            "dir": "rtl",
+        },
+        ensure_ascii=False,
+    )
+
+
+def render_manager_html() -> str:
+    return """<!DOCTYPE html>
+<html lang='ar' dir='rtl'>
+<head>
+<meta charset='utf-8'/>
+<meta name='viewport' content='width=device-width, initial-scale=1, maximum-scale=1'/>
+<meta name='theme-color' content='#0D9488'/>
+<link rel='manifest' href='/manager/manifest.json'/>
+<title>StockLam — لوحة المدير</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background:#F1F5F9; color:#0F172A; padding-bottom:74px; }
+  .top { background:linear-gradient(135deg,#0F172A,#0F766E); color:#fff; padding:14px 16px; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:20; box-shadow:0 3px 12px rgba(15,23,42,.2); }
+  .top h1 { margin:0; font-size:18px; font-weight:900; }
+  .top small { display:block; opacity:.82; font-size:11.5px; }
+  .btn-out { background:rgba(255,255,255,.15); color:#fff; border:1px solid rgba(255,255,255,.3); border-radius:8px; padding:6px 11px; font-weight:700; font-size:12px; cursor:pointer; }
+  .wrap { max-width:960px; margin:0 auto; padding:12px; }
+  .login-card { max-width:390px; margin:48px auto; background:#fff; border-radius:16px; padding:24px 20px; box-shadow:0 10px 28px rgba(15,23,42,.12); border:1px solid #E2E8F0; }
+  .login-card h2 { margin:0 0 6px; font-size:21px; color:#0F766E; text-align:center; }
+  .login-card p { margin:0 0 18px; font-size:13px; color:#64748B; text-align:center; }
+  .inp { width:100%; padding:11px 12px; border:1.5px solid #CBD5E1; border-radius:10px; font-size:15px; margin-bottom:10px; background:#F8FAFC; }
+  .inp:focus { outline:none; border-color:#0D9488; background:#fff; }
+  .btn-pri { width:100%; padding:12px; border:none; border-radius:11px; background:#0D9488; color:#fff; font-size:15.5px; font-weight:900; cursor:pointer; }
+  .err { color:#B91C1C; font-weight:700; font-size:13px; text-align:center; margin-top:8px; }
+  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
+  @media(min-width:720px){ .grid { grid-template-columns:repeat(3,1fr); } }
+  .kpi { background:#fff; border-radius:13px; padding:13px; border:1px solid #E2E8F0; box-shadow:0 2px 6px rgba(15,23,42,.04); }
+  .kpi .lbl { font-size:12px; color:#64748B; font-weight:700; }
+  .kpi .val { font-size:20px; font-weight:900; margin-top:4px; color:#0F172A; }
+  .kpi .sub { font-size:11.5px; color:#64748B; margin-top:2px; }
+  .kpi.teal { border-right:4px solid #0D9488; }
+  .kpi.blue { border-right:4px solid #2563EB; }
+  .kpi.amber { border-right:4px solid #D97706; background:#FFFBEB; }
+  .kpi.red { border-right:4px solid #DC2626; background:#FEF2F2; }
+  .card { background:#fff; border-radius:12px; padding:12px; margin-bottom:9px; border:1px solid #E2E8F0; box-shadow:0 1px 4px rgba(15,23,42,.04); }
+  .row-top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .row-title { font-weight:800; font-size:14px; color:#0F172A; }
+  .row-sub { font-size:12px; color:#64748B; margin-top:3px; }
+  .pill { display:inline-block; padding:3px 9px; border-radius:99px; font-size:11.5px; font-weight:800; }
+  .p-ok { background:#D1FAE5; color:#065F46; }
+  .p-warn { background:#FEF3C7; color:#92400E; }
+  .p-red { background:#FEE2E2; color:#991B1B; }
+  .p-blue { background:#DBEAFE; color:#1E40AF; }
+  .search-bar { display:flex; gap:8px; margin-bottom:10px; }
+  .search-bar input { flex:1; margin:0; }
+  .chip { padding:7px 12px; border-radius:99px; border:1.5px solid #CBD5E1; background:#fff; font-weight:700; font-size:12.5px; cursor:pointer; }
+  .chip.active { background:#0F172A; color:#fff; border-color:#0F172A; }
+  .act-row { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
+  .abtn { flex:1; min-width:95px; padding:8px 10px; border:none; border-radius:8px; font-weight:800; font-size:12px; color:#fff; cursor:pointer; }
+  .a-cash { background:#059669; } .a-bank { background:#2563EB; } .a-rej { background:#DC2626; }
+  .nav { position:fixed; bottom:0; left:0; right:0; background:#fff; border-top:1px solid #CBD5E1; display:flex; justify-content:space-around; padding:6px 4px; z-index:30; box-shadow:0 -2px 12px rgba(15,23,42,.08); }
+  .nav button { background:none; border:none; flex:1; display:flex; flex-direction:column; align-items:center; gap:2px; font-size:11px; font-weight:700; color:#64748B; padding:4px 2px; cursor:pointer; }
+  .nav button.active { color:#0D9488; }
+  .nav .ico { font-size:19px; line-height:1; }
+  .hidden { display:none !important; }
+  .empty { text-align:center; padding:26px; color:#64748B; font-weight:700; }
+</style>
+</head>
+<body>
+<div id='loginView' class='wrap'>
+  <div class='login-card'>
+    <h2>🛡️ StockLam المدير</h2>
+    <p>بوابة خاصة بالمدير فقط (Admin)</p>
+    <input id='uInp' class='inp' placeholder='اسم المستخدم' autocomplete='username'/>
+    <input id='pInp' class='inp' type='password' placeholder='كلمة المرور' autocomplete='current-password'/>
+    <button class='btn-pri' onclick='doLogin()'>دخول</button>
+    <div id='lErr' class='err'></div>
+  </div>
+</div>
+
+<div id='appView' class='hidden'>
+  <div class='top'>
+    <div>
+      <h1>StockLam — لوحة المدير</h1>
+      <small id='subInfo'>متصل مباشرة بقاعدة البيانات</small>
+    </div>
+    <div style='display:flex;gap:6px;'>
+      <button class='btn-out' onclick='refreshCurrent()'>🔄</button>
+      <button class='btn-out' onclick='doLogout()'>خروج</button>
+    </div>
+  </div>
+
+  <div class='wrap'>
+    <div id='tab-home'></div>
+    <div id='tab-stock' class='hidden'>
+      <div class='search-bar'>
+        <input id='qStock' class='inp' placeholder='🔍 بحث بالاسم أو الباركود...' oninput='debounced(loadStock)'/>
+        <button id='btnLow' class='chip' onclick='toggleLow()'>نواقص</button>
+      </div>
+      <div id='listStock'></div>
+    </div>
+    <div id='tab-bons' class='hidden'>
+      <div class='search-bar'>
+        <input id='qBons' class='inp' placeholder='🔍 رقم البون أو اسم الزبون...' oninput='debounced(loadBons)'/>
+      </div>
+      <div id='listBons'></div>
+    </div>
+    <div id='tab-clients' class='hidden'>
+      <div class='search-bar'>
+        <input id='qCli' class='inp' placeholder='🔍 اسم الزبون أو الهاتف...' oninput='debounced(loadClients)'/>
+      </div>
+      <div id='listClients'></div>
+    </div>
+    <div id='tab-cheques' class='hidden'>
+      <div id='listCheques'></div>
+    </div>
+  </div>
+
+  <nav class='nav'>
+    <button data-tab='home' class='active' onclick='switchTab("home")'><span class='ico'>📊</span><span>الرئيسية</span></button>
+    <button data-tab='stock' onclick='switchTab("stock")'><span class='ico'>📦</span><span>المخزون</span></button>
+    <button data-tab='bons' onclick='switchTab("bons")'><span class='ico'>🧾</span><span>البونات</span></button>
+    <button data-tab='clients' onclick='switchTab("clients")'><span class='ico'>👥</span><span>الديون</span></button>
+    <button data-tab='cheques' onclick='switchTab("cheques")'><span class='ico'>💳</span><span>الشيكات</span></button>
+  </nav>
+</div>
+
+<script>
+let curTab = 'home';
+let lowOnly = false;
+let _deb = null;
+
+function da(n){ return '<bdi dir="ltr">' + Math.round(Number(n||0)).toLocaleString('en-US') + ' DA</bdi>'; }
+function debounced(fn){ clearTimeout(_deb); _deb = setTimeout(fn, 240); }
+function esc(s){ return String(s||'').replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+async function api(url, opts){
+  const r = await fetch(url, opts);
+  if(r.status === 401){ showLogin(); throw new Error('unauth'); }
+  return await r.json();
+}
+
+function showLogin(){
+  document.getElementById('loginView').classList.remove('hidden');
+  document.getElementById('appView').classList.add('hidden');
+}
+function showApp(){
+  document.getElementById('loginView').classList.add('hidden');
+  document.getElementById('appView').classList.remove('hidden');
+}
+
+async function doLogin(){
+  const err = document.getElementById('lErr');
+  err.textContent = '';
+  const r = await fetch('/api/manager/login', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({username: document.getElementById('uInp').value, password: document.getElementById('pInp').value})
+  });
+  const d = await r.json();
+  if(d.success){
+    document.getElementById('subInfo').textContent = 'مرحباً ' + (d.full_name || d.username);
+    showApp(); switchTab('home');
+  } else { err.textContent = d.error || 'فشل الدخول'; }
+}
+async function doLogout(){
+  await fetch('/api/manager/logout', {method:'POST'});
+  showLogin();
+}
+
+function switchTab(t){
+  curTab = t;
+  ['home','stock','bons','clients','cheques'].forEach(k=>{
+    document.getElementById('tab-'+k).classList.toggle('hidden', k!==t);
+  });
+  document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active', b.dataset.tab===t));
+  refreshCurrent();
+}
+function refreshCurrent(){
+  if(curTab==='home') loadHome();
+  else if(curTab==='stock') loadStock();
+  else if(curTab==='bons') loadBons();
+  else if(curTab==='clients') loadClients();
+  else if(curTab==='cheques') loadCheques();
+}
+function toggleLow(){
+  lowOnly = !lowOnly;
+  document.getElementById('btnLow').classList.toggle('active', lowOnly);
+  loadStock();
+}
+
+async function loadHome(){
+  const d = await api('/api/manager/overview');
+  document.getElementById('tab-home').innerHTML = `
+    <div class='grid'>
+      <div class='kpi teal'><div class='lbl'>مبيعات اليوم</div><div class='val'>${da(d.sales_today_ttc)}</div><div class='sub'>${d.sales_today_count} فاتورة</div></div>
+      <div class='kpi blue'><div class='lbl'>الكاش المتوقع في الصندوق</div><div class='val'>${da(d.open_cash_expected)}</div><div class='sub'>${d.open_sessions} جلسة مفتوحة</div></div>
+      <div class='kpi amber'><div class='lbl'>بانتظار الصندوق / المخزن</div><div class='val'>${d.caisse_pending} / ${d.dispatch_pending}</div><div class='sub'>Caisse / Sortie Magasin</div></div>
+      <div class='kpi red'><div class='lbl'>ديون الزبائن</div><div class='val'>${da(d.clients_debt_total)}</div><div class='sub'>${d.clients_debt_count} زبون مدين</div></div>
+      <div class='kpi ${d.due_cheques_count>0?'amber':'teal'}'><div class='lbl'>شيكات مستحقة اليوم</div><div class='val'>${d.due_cheques_count}</div><div class='sub'>${da(d.due_cheques_total)}</div></div>
+      <div class='kpi blue'><div class='lbl'>قيمة المخزون (HT)</div><div class='val'>${da(d.stock_value_ht)}</div><div class='sub'>${Math.round(d.stock_qty)} قطعة متوفرة</div></div>
+    </div>`;
+}
+
+async function loadStock(){
+  const q = encodeURIComponent(document.getElementById('qStock').value.trim());
+  const d = await api(`/api/manager/inventory?q=${q}&low=${lowOnly?1:0}`);
+  const el = document.getElementById('listStock');
+  if(!d.items || !d.items.length){ el.innerHTML = "<div class='empty'>لا توجد نتائج</div>"; return; }
+  el.innerHTML = d.items.map(it=>`
+    <div class='card'>
+      <div class='row-top'>
+        <div class='row-title'>${esc(it.Product_Name)}</div>
+        <span class='pill ${it.stock_qty<=0?'p-red':(it.stock_qty<=2?'p-warn':'p-ok')}'>${it.stock_qty} قطعة</span>
+      </div>
+      <div class='row-sub'>سعر البيع TTC: <b>${da(it.price_ttc)}</b> • باركود: <span dir='ltr'>${esc(it.Barcode||'—')}</span></div>
+    </div>`).join('');
+}
+
+async function loadBons(){
+  const q = encodeURIComponent(document.getElementById('qBons').value.trim());
+  const d = await api(`/api/manager/bons?q=${q}`);
+  const el = document.getElementById('listBons');
+  if(!d.items || !d.items.length){ el.innerHTML = "<div class='empty'>لا توجد بونات</div>"; return; }
+  el.innerHTML = d.items.map(b=>`
+    <div class='card'>
+      <div class='row-top'>
+        <div class='row-title'><span dir='ltr'>${esc(b.Order_Number)}</span> — ${esc(b.Client_Name)}</div>
+        <span class='pill ${b.rem_due>0?'p-warn':'p-ok'}'>${esc(b.Bond_Type)}</span>
+      </div>
+      <div class='row-sub'>المجموع: <b>${da(b.Total_Amount_TTC)}</b> | الباقي: <b>${da(b.rem_due)}</b> • ${esc(b.Status)} • <span dir='ltr'>${esc(b.Order_Date)}</span></div>
+    </div>`).join('');
+}
+
+async function loadClients(){
+  const q = encodeURIComponent(document.getElementById('qCli').value.trim());
+  const d = await api(`/api/manager/clients?q=${q}`);
+  const el = document.getElementById('listClients');
+  if(!d.items || !d.items.length){ el.innerHTML = "<div class='empty'>لا توجد نتائج</div>"; return; }
+  el.innerHTML = d.items.map(c=>`
+    <div class='card'>
+      <div class='row-top'>
+        <div class='row-title'>${esc(c.Client_Name)}</div>
+        <span class='pill ${c.Current_Debt>0?'p-red':'p-ok'}'>دين: ${da(c.Current_Debt)}</span>
+      </div>
+      <div class='row-sub'>المحفظة: <b>${da(c.Wallet_Balance)}</b> • هاتف: <span dir='ltr'>${esc(c.Phone||'—')}</span></div>
+    </div>`).join('');
+}
+
+async function loadCheques(){
+  const d = await api('/api/manager/cheques?status=ALL');
+  const el = document.getElementById('listCheques');
+  const sm = d.summary || {};
+  let hdr = `<div class='grid' style='margin-bottom:10px;'>
+    <div class='kpi amber'><div class='lbl'>بانتظار الصرف</div><div class='val'>${(sm.EN_ATTENTE||{}).count||0}</div><div class='sub'>${da((sm.EN_ATTENTE||{}).total||0)}</div></div>
+    <div class='kpi teal'><div class='lbl'>مصروف نقداً</div><div class='val'>${(sm.ENCAISSE_CASH||{}).count||0}</div><div class='sub'>${da((sm.ENCAISSE_CASH||{}).total||0)}</div></div>
+  </div>`;
+  const rows = d.cheques || [];
+  if(!rows.length){ el.innerHTML = hdr + "<div class='empty'>لا توجد شيكات مسجلة</div>"; return; }
+  const stMap = {
+    EN_ATTENTE:['بانتظار الصرف','p-warn'],
+    ENCAISSE_CASH:['مصروف نقداً','p-ok'],
+    ENCAISSE_BANQUE:['مُودَع بالبنك','p-blue'],
+    REJETE:['مرفوض','p-red'],
+  };
+  el.innerHTML = hdr + rows.map(ch=>{
+    const [stLbl, stCls] = stMap[ch.Status] || [ch.Status,'p-blue'];
+    const actions = ch.Status==='EN_ATTENTE' ? `
+      <div class='act-row'>
+        <button class='abtn a-cash' onclick='encash(${ch.Cheque_ID},"CASH")'>💵 صرف كاش</button>
+        <button class='abtn a-bank' onclick='encash(${ch.Cheque_ID},"BANQUE")'>🏦 إيداع بنكي</button>
+        <button class='abtn a-rej' onclick='rejectCh(${ch.Cheque_ID})'>✕ رفض</button>
+      </div>` : '';
+    return `<div class='card'>
+      <div class='row-top'>
+        <div class='row-title'>${esc(ch.Client_Name)} — #${esc(ch.Cheque_Number)}</div>
+        <span class='pill ${stCls}'>${stLbl}</span>
+      </div>
+      <div class='row-sub'><b>${da(ch.Amount)}</b> • ${esc(ch.Bank_Name||'—')} • استحقاق: <span dir='ltr'>${esc(ch.Due_Date)}</span></div>
+      ${actions}
+    </div>`;
+  }).join('');
+}
+
+async function encash(id, target){
+  if(!confirm(target==='CASH'?'صرف الشيك نقداً وإضافته لدرج الصندوق؟':'إيداع الشيك في البنك؟')) return;
+  const d = await api(`/api/manager/cheques/${id}/encash`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({target})});
+  if(d.success) loadCheques(); else alert(d.error||'خطأ');
+}
+async function rejectCh(id){
+  const reason = prompt('سبب رفض الشيك:','رفض من البنك');
+  if(reason===null) return;
+  const d = await api(`/api/manager/cheques/${id}/reject`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reason})});
+  if(d.success) loadCheques(); else alert(d.error||'خطأ');
+}
+
+// Auto-probe session on load
+fetch('/api/manager/overview').then(r=>{ if(r.ok){ showApp(); loadHome(); } else showLogin(); }).catch(()=>showLogin());
+</script>
+</body>
+</html>"""

@@ -152,6 +152,74 @@ class GetRoutesMixin:
                 self._send_json(HTTPStatus.OK, list_routes_for_driver(self.data_manager.db, drv_sess["phone"]))
                 return
 
+            # 0b. Admin-only Mobile/Tablet Manager Web Portal / PWA (`/manager`)
+            if path in ("/manager", "/manager/"):
+                from api.manager_portal import render_manager_html
+                raw = render_manager_html().encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
+            if path == "/manager/manifest.json":
+                from api.manager_portal import render_manifest_json
+                raw = render_manifest_json().encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/manifest+json; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
+            if path.startswith("/api/manager/"):
+                from http.cookies import SimpleCookie
+                from api.manager_portal import (
+                    COOKIE_NAME,
+                    fetch_bons,
+                    fetch_cheques,
+                    fetch_clients,
+                    fetch_inventory,
+                    fetch_overview,
+                    verify_manager_session_token,
+                )
+                ck = SimpleCookie()
+                try:
+                    ck.load(self.headers.get("Cookie", ""))
+                except Exception:
+                    pass
+                tok = ck[COOKIE_NAME].value if COOKIE_NAME in ck else ""
+                if not verify_manager_session_token(tok):
+                    self._send_json(HTTPStatus.UNAUTHORIZED, {"success": False, "error": "مطلوب تسجيل دخول المدير"})
+                    return
+                if not self.data_manager or not getattr(self.data_manager, "db", None):
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"success": False, "error": "Database unavailable"})
+                    return
+                db_obj = self.data_manager.db
+                if path == "/api/manager/overview":
+                    self._send_json(HTTPStatus.OK, fetch_overview(db_obj))
+                    return
+                if path == "/api/manager/inventory":
+                    q_txt = (query.get("q") or [""])[0]
+                    low_only = (query.get("low") or ["0"])[0] == "1"
+                    self._send_json(HTTPStatus.OK, {"success": True, "items": fetch_inventory(db_obj, q_txt, low_only)})
+                    return
+                if path == "/api/manager/bons":
+                    q_txt = (query.get("q") or [""])[0]
+                    self._send_json(HTTPStatus.OK, {"success": True, "items": fetch_bons(db_obj, q_txt)})
+                    return
+                if path == "/api/manager/clients":
+                    q_txt = (query.get("q") or [""])[0]
+                    self._send_json(HTTPStatus.OK, {"success": True, "items": fetch_clients(db_obj, q_txt)})
+                    return
+                if path == "/api/manager/cheques":
+                    st = (query.get("status") or ["ALL"])[0]
+                    self._send_json(HTTPStatus.OK, fetch_cheques(db_obj, st))
+                    return
+                self._send_json(HTTPStatus.NOT_FOUND, {"success": False, "error": "Endpoint not found"})
+                return
+
             # 0. Public Customer Delivery Confirmation Portal (HMAC token-gated)
             if path.startswith("/livraison/"):
                 from api.customer_delivery_portal import (

@@ -248,6 +248,74 @@ class PostPortalsMixin:
                     self._send_json(res.pop("status_code", 200), res)
                     return True
 
+        # 0b. Admin-only Mobile/Tablet Manager Portal POST endpoints
+        if path.startswith("/api/manager/"):
+            from http.cookies import SimpleCookie
+            from api.manager_portal import (
+                COOKIE_NAME,
+                authenticate_manager,
+                verify_manager_session_token,
+            )
+            if path == "/api/manager/login":
+                try:
+                    body = self._read_body()
+                except Exception:
+                    body = {}
+                code, resp, tok = authenticate_manager(
+                    self.data_manager,
+                    (body or {}).get("username", ""),
+                    (body or {}).get("password", ""),
+                )
+                raw = json.dumps(resp, ensure_ascii=False).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                if tok:
+                    self.send_header("Set-Cookie", f"{COOKIE_NAME}={tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return True
+            if path == "/api/manager/logout":
+                raw = json.dumps({"success": True}).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Set-Cookie", f"{COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return True
+            ck = SimpleCookie()
+            try:
+                ck.load(self.headers.get("Cookie", ""))
+            except Exception:
+                pass
+            tok = ck[COOKIE_NAME].value if COOKIE_NAME in ck else ""
+            sess = verify_manager_session_token(tok)
+            if not sess:
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"success": False, "error": "مطلوب تسجيل دخول المدير"})
+                return True
+            if path.startswith("/api/manager/cheques/") and (path.endswith("/encash") or path.endswith("/reject")):
+                from database.cheque_manager import ChequeManager
+                try:
+                    body = self._read_body()
+                except Exception:
+                    body = {}
+                mgr = ChequeManager(getattr(self.data_manager, "db", None), getattr(self.data_manager, "bonds", None))
+                parts = path.strip("/").split("/")
+                cid = int(parts[3])
+                act = parts[4]
+                try:
+                    if act == "encash":
+                        res = mgr.encash_cheque(cid, target=(body or {}).get("target", "CASH"), cashier_user_id=sess["user_id"])
+                    else:
+                        res = mgr.reject_cheque(cid, reason=(body or {}).get("reason", ""), user_id=sess["user_id"])
+                    self._send_json(HTTPStatus.OK, res)
+                except Exception as err:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"success": False, "error": str(err)})
+                return True
+            self._send_json(HTTPStatus.NOT_FOUND, {"success": False, "error": "Endpoint not found"})
+            return True
+
         # 0. Public Customer Delivery Confirmation endpoint (HMAC token + phone last-4 gated)
         if path.startswith("/api/public/delivery/") and path.endswith("/confirm"):
             from api.customer_delivery_portal import handle_confirm_delivery, verify_order_token_with_version
