@@ -721,6 +721,15 @@ class _DeskSettlementMixin:
             if hasattr(self, "recent_bons_hub") and self.recent_bons_hub is not None:
                 self.recent_bons_hub.refresh_caisse_status()
 
+    def _open_cheques_dialog(self) -> None:
+        from ui.widgets.versement.cheques_dialog import ChequesDialog
+        sess_id = getattr(self, "_active_session_id", None) or getattr(self, "cash_session_id", None)
+        dlg = ChequesDialog(self.data_manager, cash_session_id=sess_id, parent=self)
+        dlg.exec()
+        self._on_order_selected()
+        if hasattr(self, "recent_bons_hub") and self.recent_bons_hub is not None:
+            self.recent_bons_hub.refresh_caisse_status()
+
     def _open_route_planner_from_caisse(self) -> None:
         from ui.widgets.appliance_desks.route_planner_dialog import RoutePlannerDialog
         orders: List[Dict[str, Any]] = []

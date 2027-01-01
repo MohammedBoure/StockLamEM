@@ -306,6 +306,30 @@ class _DeskLeftUiMixin:
         self.btn_new_wallet_versement.clicked.connect(self._open_versement_dialog)
         mode_row.addWidget(self.btn_new_wallet_versement)
 
+        self.btn_cheques_tracker = QPushButton("💳 الشيكات / Chèques")
+        self.btn_cheques_tracker.setObjectName("BtnChequesTracker")
+        self.btn_cheques_tracker.setCursor(Qt.PointingHandCursor)
+        self.btn_cheques_tracker.setFixedHeight(34)
+        self.btn_cheques_tracker.setStyleSheet("""
+            QPushButton#BtnChequesTracker {
+                background-color: #FFFFFF;
+                color: #1E40AF;
+                border: 1.5px solid #93C5FD;
+                border-radius: 7px;
+                padding: 0 12px;
+                font-size: 12px;
+                font-weight: 800;
+            }
+            QPushButton#BtnChequesTracker:hover {
+                background-color: #EFF6FF;
+            }
+            QPushButton#BtnChequesTracker:pressed {
+                background-color: #DBEAFE;
+            }
+        """)
+        self.btn_cheques_tracker.clicked.connect(self._open_cheques_dialog)
+        mode_row.addWidget(self.btn_cheques_tracker)
+
         from PySide6.QtWidgets import QWidget as _QW
         self.caisse_queue_actions_bar = _QW(self)
         self.caisse_queue_actions_bar.setLayout(actions_row)
