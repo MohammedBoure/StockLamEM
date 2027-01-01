@@ -488,17 +488,65 @@ def fetch_cheques(db: Any, status: str = "ALL") -> Dict[str, Any]:
     return {"success": True, "summary": mgr.get_summary(), "cheques": rows}
 
 
+def create_client_quick(db: Any, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    """Create a new client directly from the Manager mobile POS flow."""
+    name = str((payload or {}).get("client_name") or "").strip()
+    phone = str((payload or {}).get("phone") or "").strip()
+    city = str((payload or {}).get("city") or "").strip()
+    address = str((payload or {}).get("address") or "").strip()
+    if not name:
+        return (400, {"success": False, "error": "أدخل اسم الزبون"})
+    with db.get_db_connection() as conn:
+        cur = conn.cursor(dictionary=True)
+        try:
+            if phone:
+                cur.execute("SELECT Client_ID, Client_Name FROM Clients WHERE Phone = %s AND Deleted_At IS NULL LIMIT 1", (phone,))
+                ex = cur.fetchone()
+                if ex:
+                    return (200, {"success": True, "already_exists": True, "client_id": int(ex["Client_ID"]), "client_name": ex["Client_Name"], "phone": phone})
+            cur.execute(
+                """
+                INSERT INTO Clients (Client_Name, Phone, City, Address, Credit_Limit, Current_Debt)
+                VALUES (%s, %s, %s, %s, 0.00, 0.00)
+                """,
+                (name, phone or None, city or None, address or None),
+            )
+            cid = int(cur.lastrowid)
+            cur.execute("UPDATE Clients SET Client_Code = %s WHERE Client_ID = %s", (f"CLI-{cid:04d}", cid))
+            conn.commit()
+            return (200, {"success": True, "client_id": cid, "client_name": name, "phone": phone, "city": city, "address": address})
+        finally:
+            cur.close()
+
+
+def fetch_jijel_locations() -> Dict[str, Any]:
+    from api.customer_delivery_portal import _load_jijel_communes, _TARIFF_RULES
+    return {"success": True, "communes": _load_jijel_communes(), "tariffs": _TARIFF_RULES}
+
+
 def create_remote_pl_bon(data_manager: Any, user_id: int, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
-    """Create a Bon de Commande (PL - paiement à la livraison) from the Manager mobile portal."""
+    """Create a full StockLam bon (PC / V / PL, delivery/pickup, urgent, gas type, auto fee) from /manager."""
     bonds = getattr(data_manager, "bonds", None)
     db = getattr(data_manager, "db", None)
     if bonds is None or db is None:
         return (503, {"success": False, "error": "الخدمة غير متاحة حالياً"})
     client_id = int((payload or {}).get("client_id") or 0)
     raw_items = (payload or {}).get("items") or []
+    bond_type = str((payload or {}).get("bond_type") or "BON_LIVRAISON").strip().upper()
+    if bond_type not in ("BON_C", "BON_VERSEMENT", "BON_LIVRAISON"):
+        bond_type = "BON_LIVRAISON"
+    d_mode = str((payload or {}).get("delivery_mode") or "WITH_DELIVERY").strip().upper()
+    if d_mode not in ("WITH_DELIVERY", "WITHOUT_DELIVERY"):
+        d_mode = "WITH_DELIVERY"
+    payer = str((payload or {}).get("delivery_cost_payer") or "CLIENT").strip().upper()
+    if payer not in ("CLIENT", "MAGASIN"):
+        payer = "CLIENT"
+    is_urgent = bool((payload or {}).get("is_urgent"))
+    gas_type = str((payload or {}).get("gas_type") or "NONE").strip().upper()
     addr = str((payload or {}).get("delivery_address") or "").strip()
     phone = str((payload or {}).get("delivery_phone") or "").strip()
     notes = str((payload or {}).get("delivery_notes") or "").strip()
+    custom_fee = (payload or {}).get("transport_fee_da")
     if client_id <= 0:
         return (400, {"success": False, "error": "اختر الزبون أولاً"})
     if not raw_items:
@@ -539,20 +587,51 @@ def create_remote_pl_bon(data_manager: Any, user_id: int, payload: Dict[str, Any
         finally:
             cur.close()
 
-    full_note = f"[من المدير — عن بُعد] {notes}".strip()
+    tags: List[str] = ["[من المدير — عن بُعد]"]
+    if gas_type == "NATUREL":
+        tags.append("[BACS_GAZ_NATUREL]")
+    elif gas_type == "BOUTEILLE":
+        tags.append("[BACS_BOUTEILLE]")
+    if d_mode == "WITH_DELIVERY":
+        if is_urgent:
+            tags.append("[URGENT]")
+        if payer == "CLIENT":
+            fee_val = 0
+            try:
+                if custom_fee is not None and str(custom_fee).strip() != "":
+                    fee_val = max(0, int(float(custom_fee)))
+                elif addr:
+                    from api.customer_delivery_portal import _estimate_delivery_tariff
+                    sf, uf = _estimate_delivery_tariff(addr, is_urgent=is_urgent)
+                    fee_val = int(uf if is_urgent else sf)
+            except Exception:
+                fee_val = 0
+            if fee_val > 0:
+                tags.append(f"[TRANSPORT_FEE:{fee_val}]")
+    if notes:
+        tags.append(notes)
+    full_note = " ".join(tags).strip()
+
     try:
         res = bonds.create_sales_order_draft(
             client_id=client_id,
             order_desk_user_id=int(user_id or 1),
             items=items,
-            bond_type="BON_LIVRAISON",
-            delivery_mode="WITH_DELIVERY",
-            delivery_cost_payer="CLIENT",
-            delivery_address=addr or None,
-            delivery_phone=phone or None,
+            bond_type=bond_type,
+            delivery_mode=d_mode,
+            delivery_cost_payer=payer if d_mode == "WITH_DELIVERY" else None,
+            delivery_address=addr or None if d_mode == "WITH_DELIVERY" else None,
+            delivery_phone=phone or None if d_mode == "WITH_DELIVERY" else None,
             delivery_notes=full_note,
         )
-        return (200, {"success": True, "order_id": res.get("order_id"), "order_number": res.get("order_number"), "total_ttc": res.get("total_ttc")})
+        return (200, {
+            "success": True,
+            "order_id": res.get("order_id"),
+            "order_number": res.get("order_number"),
+            "bond_type": bond_type,
+            "delivery_mode": d_mode,
+            "total_ttc": res.get("total_ttc"),
+        })
     except Exception as err:
         return (400, {"success": False, "error": str(err)})
 
@@ -645,6 +724,23 @@ def render_manager_html() -> str:
   .nav .ico { font-size:18px; line-height:1; }
   .hidden { display:none !important; }
   .empty { text-align:center; padding:26px; color:var(--muted); font-weight:700; }
+
+  .pos-sheet { background:#fff; border:2px solid #0D9488; border-radius:16px; padding:14px; margin-bottom:12px; box-shadow:0 8px 24px rgba(15,23,42,.1); }
+  .pos-sec { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:12px; padding:10px; margin-bottom:10px; }
+  .pos-sec-t { font-size:12.5px; font-weight:900; color:#0F766E; margin-bottom:7px; display:flex; align-items:center; justify-content:space-between; }
+  .seg-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .seg-grid2 { display:grid; grid-template-columns:repeat(2,1fr); gap:6px; }
+  .seg-btn { background:#fff; border:1.5px solid #CBD5E1; border-radius:10px; padding:9px 4px; text-align:center; font-size:12px; font-weight:800; color:#334155; cursor:pointer; }
+  .seg-btn span { display:block; font-size:17px; margin-bottom:2px; }
+  .seg-btn.active { background:#CCFBF1; border-color:#0D9488; color:#0F766E; box-shadow:0 0 0 2px rgba(13,148,136,.15); }
+  .seg-btn.urg.active { background:#FEE2E2; border-color:#DC2626; color:#991B1B; }
+  .qty-row { display:flex; align-items:center; gap:5px; }
+  .qstep { width:28px; height:28px; border:none; border-radius:8px; background:#0F172A; color:#fff; font-size:15px; font-weight:900; cursor:pointer; }
+  .qstep.del { background:#FEE2E2; color:#B91C1C; }
+  .prod-pick-list { max-height:175px; overflow-y:auto; margin-top:6px; }
+  .prod-pick { display:flex; justify-content:space-between; align-items:center; padding:8px; background:#fff; border:1px solid #E2E8F0; border-radius:9px; margin-bottom:5px; cursor:pointer; }
+  .prod-pick:active { background:#CCFBF1; }
+  .pos-tot { background:linear-gradient(135deg,#0F172A,#0F766E); color:#fff; border-radius:12px; padding:12px 14px; display:flex; justify-content:space-between; align-items:center; margin-bottom:9px; }
 </style>
 </head>
 <body>
@@ -698,26 +794,75 @@ def render_manager_html() -> str:
         <button class='chip' onclick='setBonFilter("BON_VERSEMENT",this)'>V</button>
         <button class='chip' onclick='setBonFilter("PENDING",this)'>⏳ بالصندوق</button>
       </div>
-      <div id='newBonBox' class='card hidden' style='border:2px solid #0D9488;background:#F0FDFA;'>
-        <div class='row-top' style='margin-bottom:8px;'>
-          <div class='row-title' style='color:#0F766E;'>🧾 إنشاء بون جديد (PL — دفع عند الاستلام)</div>
-          <button class='chip' onclick='closeNewBonModal()'>✕</button>
+      <div id='newBonBox' class='pos-sheet hidden'>
+        <div class='row-top' style='margin-bottom:10px;'>
+          <div class='row-title' style='color:#0F766E;font-size:15.5px;'>🛒 نقطة البيع — إنشاء بون جديد</div>
+          <button class='chip' onclick='closeNewBonModal()'>✕ إغلاق</button>
         </div>
-        <select id='nbClient' class='inp'></select>
-        <div class='search-bar'>
-          <select id='nbProd' class='inp' style='margin:0;flex:2;'></select>
-          <input id='nbQty' class='inp' type='number' min='1' value='1' style='margin:0;width:72px;text-align:center;'/>
-          <button class='chip active' onclick='addNbItem()'>+ أضف</button>
+
+        <div class='pos-sec'>
+          <div class='pos-sec-t'><span>👤 1. الزبون</span><button class='chip active' style='padding:3px 10px;font-size:11.5px;' onclick='toggleQuickClient()'>➕ زبون جديد</button></div>
+          <select id='nbClient' class='inp' style='margin-bottom:4px;'></select>
+          <div id='quickCliBox' class='hidden' style='background:#F0FDFA;border:1.5px dashed #0D9488;border-radius:10px;padding:9px;margin-top:6px;'>
+            <input id='qcName' class='inp' placeholder='الاسم الكامل للزبون *'/>
+            <input id='qcPhone' class='inp' placeholder='رقم الهاتف (05/06/07...)' inputmode='tel'/>
+            <input id='qcAddr' class='inp' placeholder='المدينة / العنوان (اختياري)'/>
+            <button class='btn-pri' style='padding:9px;font-size:13.5px;' onclick='saveQuickClient()'>💾 حفظ واختيار الزبون</button>
+            <div id='qcMsg' class='err'></div>
+          </div>
         </div>
-        <div id='nbItems' style='margin:8px 0;'></div>
-        <input id='nbAddr' class='inp' placeholder='العنوان (البلدية / الحي)'/>
-        <input id='nbPhone' class='inp' placeholder='رقم هاتف الزبون'/>
-        <input id='nbNotes' class='inp' placeholder='ملاحظة اختيارية...'/>
-        <div class='row-top' style='margin:6px 0 10px;'>
-          <span style='font-weight:800;color:#0F766E;'>الإجمالي TTC:</span>
-          <span id='nbTotal' style='font-size:18px;font-weight:900;color:#0F172A;'>0 DA</span>
+
+        <div class='pos-sec'>
+          <div class='pos-sec-t'><span>🧾 2. نوع البون</span></div>
+          <div class='seg-grid' id='btGrid'>
+            <button type='button' class='seg-btn' data-bt='BON_C' onclick='setBonType("BON_C",this)'><span>💵</span>دفع كامل (PC)</button>
+            <button type='button' class='seg-btn' data-bt='BON_VERSEMENT' onclick='setBonType("BON_VERSEMENT",this)'><span>🪙</span>فيرسمون (V)</button>
+            <button type='button' class='seg-btn active' data-bt='BON_LIVRAISON' onclick='setBonType("BON_LIVRAISON",this)'><span>🚚</span>عند الاستلام (PL)</button>
+          </div>
         </div>
-        <button class='btn-pri' onclick='submitNewBon()'>✅ إرسال البون إلى المحل (Caisse)</button>
+
+        <div class='pos-sec'>
+          <div class='pos-sec-t'><span>📦 3. المنتوجات</span><span id='nbCntPill' class='pill p-blue'>0 منتوج</span></div>
+          <input id='nbProdSearch' class='inp' placeholder='🔍 ابحث بالاسم أو الباركود لإضافة منتوج...' oninput='renderNbProdList()' style='margin-bottom:4px;'/>
+          <div id='nbProdList' class='prod-pick-list'></div>
+          <div id='nbItems' style='margin-top:8px;'></div>
+        </div>
+
+        <div class='pos-sec'>
+          <div class='pos-sec-t'><span>🚚 4. أوراق التوصيل والملاحظات</span></div>
+          <div class='seg-grid2' style='margin-bottom:8px;'>
+            <button type='button' class='seg-btn active' data-dm='WITH_DELIVERY' onclick='setDelivMode("WITH_DELIVERY",this)'><span>🚚</span>مع التوصيل</button>
+            <button type='button' class='seg-btn' data-dm='WITHOUT_DELIVERY' onclick='setDelivMode("WITHOUT_DELIVERY",this)'><span>🏪</span>استلام من المحل</button>
+          </div>
+          <div id='delivFields'>
+            <div class='seg-grid2' style='margin-bottom:7px;'>
+              <select id='nbCommune' class='inp' style='margin:0;' onchange='onCommuneChange()'></select>
+              <select id='nbQuartier' class='inp' style='margin:0;' onchange='updateAutoFee()'></select>
+            </div>
+            <input id='nbAddr' class='inp' placeholder='علامة إضافية أو العنوان الدقيق...'/>
+            <input id='nbPhone' class='inp' placeholder='رقم هاتف التوصيل' inputmode='tel'/>
+            <div class='seg-grid2' style='margin-bottom:7px;'>
+              <button type='button' class='seg-btn active' data-py='CLIENT' onclick='setPayer("CLIENT",this)'><span>👤</span>التوصيل على الزبون</button>
+              <button type='button' class='seg-btn' data-py='MAGASIN' onclick='setPayer("MAGASIN",this)'><span>🏪</span>التوصيل على المحل</button>
+            </div>
+            <div class='search-bar' style='margin-bottom:6px;'>
+              <button type='button' id='btnUrgToggle' class='seg-btn urg' style='flex:1;padding:8px;' onclick='toggleUrgent()'>🚨 مستعجل (عادي الآن)</button>
+              <input id='nbFee' class='inp' type='number' min='0' placeholder='رسوم النقل DA' style='margin:0;width:130px;text-align:center;'/>
+            </div>
+          </div>
+          <div class='seg-grid' style='margin-top:6px;margin-bottom:7px;'>
+            <button type='button' class='seg-btn active' data-gs='NONE' onclick='setGas("NONE",this)'><span>➖</span>بدون غاز</button>
+            <button type='button' class='seg-btn' data-gs='NATUREL' onclick='setGas("NATUREL",this)'><span>🔥</span>غاز طبيعي</button>
+            <button type='button' class='seg-btn' data-gs='BOUTEILLE' onclick='setGas("BOUTEILLE",this)'><span>🛢</span>غاز قارورة</button>
+          </div>
+          <input id='nbNotes' class='inp' placeholder='ملاحظة إضافية للمخزن أو السائق...' style='margin-bottom:0;'/>
+        </div>
+
+        <div class='pos-tot'>
+          <div><div style='font-size:11.5px;opacity:.85;'>الإجمالي الصافي (TTC)</div><div id='nbSubInfo' style='font-size:11px;opacity:.8;'>PL • مع التوصيل</div></div>
+          <div id='nbTotal' style='font-size:21px;font-weight:900;'>0 DA</div>
+        </div>
+        <button class='btn-pri' onclick='submitNewBon()'>✅ إرسال البون مباشرةً إلى المحل (Caisse)</button>
         <div id='nbMsg' class='err'></div>
       </div>
       <div id='listBons'></div>
@@ -927,39 +1072,131 @@ async function loadMore(){
   document.getElementById('listMore').innerHTML=`<div class='sec'><h3>🧑‍💼 حضور العمال اليوم (RH)</h3>${emps}</div><div class='sec'><h3>🚚 آخر جولات التوصيل</h3>${rts}</div>`;
 }
 
-// --- New Remote PL Bon Builder ---
+// --- Full Desktop-Parity Mobile POS Builder ---
+let nbState={bond_type:'BON_LIVRAISON',delivery_mode:'WITH_DELIVERY',payer:'CLIENT',is_urgent:false,gas_type:'NONE'};
+let nbLocations={}, nbTariffs=[];
+
+function toggleQuickClient(){ document.getElementById('quickCliBox').classList.toggle('hidden'); }
+async function saveQuickClient(){
+  const msg=document.getElementById('qcMsg'); msg.style.color='#B91C1C'; msg.textContent='';
+  const name=document.getElementById('qcName').value.trim();
+  if(!name){ msg.textContent='أدخل اسم الزبون'; return; }
+  const d=await api('/api/manager/clients/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_name:name,phone:document.getElementById('qcPhone').value.trim(),address:document.getElementById('qcAddr').value.trim()})});
+  if(d.success){
+    const cSel=document.getElementById('nbClient');
+    let exists=Array.from(cSel.options).find(o=>Number(o.value)===Number(d.client_id));
+    if(!exists){ const opt=document.createElement('option'); opt.value=d.client_id; opt.dataset.phone=d.phone||''; opt.textContent=d.client_name+' ('+(d.phone||'—')+')'; cSel.prepend(opt); }
+    cSel.value=String(d.client_id);
+    if(d.phone) document.getElementById('nbPhone').value=d.phone;
+    document.getElementById('qcName').value=''; document.getElementById('qcPhone').value=''; document.getElementById('qcAddr').value='';
+    document.getElementById('quickCliBox').classList.add('hidden');
+  } else msg.textContent=d.error||'خطأ';
+}
+
+function setBonType(bt,el){ nbState.bond_type=bt; el.parentNode.querySelectorAll('.seg-btn').forEach(x=>x.classList.remove('active')); el.classList.add('active'); renderNbCart(); }
+function setDelivMode(dm,el){ nbState.delivery_mode=dm; el.parentNode.querySelectorAll('.seg-btn').forEach(x=>x.classList.remove('active')); el.classList.add('active'); document.getElementById('delivFields').classList.toggle('hidden',dm!=='WITH_DELIVERY'); renderNbCart(); }
+function setPayer(py,el){ nbState.payer=py; el.parentNode.querySelectorAll('.seg-btn').forEach(x=>x.classList.remove('active')); el.classList.add('active'); if(py==='MAGASIN') document.getElementById('nbFee').value='0'; else updateAutoFee(); }
+function toggleUrgent(){ nbState.is_urgent=!nbState.is_urgent; document.getElementById('btnUrgToggle').classList.toggle('active',nbState.is_urgent); updateAutoFee(); }
+function setGas(gs,el){ nbState.gas_type=gs; el.parentNode.querySelectorAll('.seg-btn').forEach(x=>x.classList.remove('active')); el.classList.add('active'); }
+
+function onCommuneChange(){
+  const c=document.getElementById('nbCommune').value;
+  const qs=nbLocations[c]||[];
+  document.getElementById('nbQuartier').innerHTML="<option value=''>اختر الحي...</option>"+qs.map(q=>`<option value='${esc(q)}'>${esc(q)}</option>`).join('');
+  updateAutoFee();
+}
+function updateAutoFee(){
+  if(nbState.payer==='MAGASIN'){ document.getElementById('nbFee').value='0'; return; }
+  const txt=(document.getElementById('nbCommune').value+' '+document.getElementById('nbQuartier').value).toLowerCase();
+  if(!txt.trim()) return;
+  let fee=700;
+  for(const rule of nbTariffs){
+    const [kws,sf,uf]=rule;
+    if(kws.some(k=>txt.includes(String(k).toLowerCase()))){ fee=nbState.is_urgent?uf:sf; break; }
+  }
+  document.getElementById('nbFee').value=String(fee);
+}
+
 async function openNewBonModal(){
   document.getElementById('newBonBox').classList.remove('hidden');
   document.getElementById('nbMsg').textContent='';
-  const [cd,pd]=await Promise.all([api('/api/manager/clients'),api('/api/manager/inventory')]);
+  const [cd,pd,ld]=await Promise.all([api('/api/manager/clients'),api('/api/manager/inventory'),api('/api/manager/locations')]);
   const cSel=document.getElementById('nbClient');
   cSel.innerHTML=(cd.items||[]).map(c=>`<option value='${c.Client_ID}' data-phone='${esc(c.Phone)}'>${esc(c.Client_Name)} (${esc(c.Phone||'—')})</option>`).join('');
   cSel.onchange=()=>{ const o=cSel.selectedOptions[0]; if(o&&o.dataset.phone) document.getElementById('nbPhone').value=o.dataset.phone; };
   if(cSel.selectedOptions[0]) document.getElementById('nbPhone').value=cSel.selectedOptions[0].dataset.phone||'';
   nbProdsCache=pd.items||[];
-  document.getElementById('nbProd').innerHTML=nbProdsCache.map(p=>`<option value='${p.Product_ID}'>${esc(p.Product_Name)} — ${Math.round(p.price_ttc).toLocaleString('en-US')} DA (${p.stock_qty})</option>`).join('');
-  nbCart=[]; renderNbCart();
+  nbLocations=(ld&&ld.communes)||{};
+  nbTariffs=(ld&&ld.tariffs)||[];
+  const comKeys=Object.keys(nbLocations);
+  document.getElementById('nbCommune').innerHTML="<option value=''>اختر البلدية...</option>"+comKeys.map(k=>`<option value='${esc(k)}'>${esc(k)}</option>`).join('');
+  nbCart=[]; renderNbProdList(); renderNbCart();
+  document.getElementById('newBonBox').scrollIntoView({behavior:'smooth',block:'start'});
 }
 function closeNewBonModal(){ document.getElementById('newBonBox').classList.add('hidden'); }
-function addNbItem(){
-  const pid=Number(document.getElementById('nbProd').value), qty=Math.max(1,Number(document.getElementById('nbQty').value||1));
-  const p=nbProdsCache.find(x=>Number(x.Product_ID)===pid); if(!p) return;
-  const ex=nbCart.find(x=>x.product_id===pid);
-  if(ex) ex.quantity+=qty; else nbCart.push({product_id:pid,name:p.Product_Name,price_ttc:Number(p.price_ttc||0),quantity:qty});
-  document.getElementById('nbQty').value='1'; renderNbCart();
+function renderNbProdList(){
+  const q=(document.getElementById('nbProdSearch').value||'').trim().toLowerCase();
+  const filtered=nbProdsCache.filter(p=>!q || String(p.Product_Name||'').toLowerCase().includes(q) || String(p.Barcode||'').toLowerCase().includes(q)).slice(0,25);
+  document.getElementById('nbProdList').innerHTML=filtered.map(p=>`
+    <div class='prod-pick' onclick='addNbById(${p.Product_ID})'>
+      <div><b style='font-size:13px;'>${esc(p.Product_Name)}</b><br/><small style='color:#64748B;'>متوفر: ${p.stock_qty} • ${esc(p.Barcode||'')}</small></div>
+      <span class='pill p-ok'>${Math.round(p.price_ttc).toLocaleString('en-US')} DA +</span>
+    </div>`).join('')||"<div class='empty' style='padding:10px;'>لا توجد نتائج</div>";
 }
+function addNbById(pid){
+  const p=nbProdsCache.find(x=>Number(x.Product_ID)===Number(pid)); if(!p) return;
+  const ex=nbCart.find(x=>x.product_id===Number(pid));
+  if(ex) ex.quantity+=1; else nbCart.push({product_id:Number(pid),name:p.Product_Name,price_ttc:Number(p.price_ttc||0),quantity:1});
+  renderNbCart();
+}
+function stepNbItem(i,delta){ nbCart[i].quantity+=delta; if(nbCart[i].quantity<=0) nbCart.splice(i,1); renderNbCart(); }
 function removeNbItem(i){ nbCart.splice(i,1); renderNbCart(); }
 function renderNbCart(){
-  let tot=0;
-  document.getElementById('nbItems').innerHTML=nbCart.map((it,i)=>{ const sub=it.price_ttc*it.quantity; tot+=sub; return `<div class='row-top' style='padding:5px 0;border-bottom:1px dashed #99F6E4;font-size:13px;'><span><b>${esc(it.name)}</b> ×${it.quantity}</span><span>${da(sub)} <button class='chip' style='padding:2px 7px;margin-right:4px;' onclick='removeNbItem(${i})'>✕</button></span></div>`; }).join('');
+  let tot=0, cnt=0;
+  document.getElementById('nbItems').innerHTML=nbCart.map((it,i)=>{
+    const sub=it.price_ttc*it.quantity; tot+=sub; cnt+=it.quantity;
+    return `<div class='row-top' style='padding:7px 8px;background:#fff;border:1px solid #99F6E4;border-radius:9px;margin-bottom:5px;font-size:13px;'>
+      <div><b>${esc(it.name)}</b><br/><small style='color:#0F766E;'>${da(sub)}</small></div>
+      <div class='qty-row'>
+        <button type='button' class='qstep' onclick='stepNbItem(${i},-1)'>−</button>
+        <b style='min-width:20px;text-align:center;'>${it.quantity}</b>
+        <button type='button' class='qstep' onclick='stepNbItem(${i},1)'>+</button>
+        <button type='button' class='qstep del' onclick='removeNbItem(${i})'>✕</button>
+      </div>
+    </div>`;
+  }).join('');
+  document.getElementById('nbCntPill').textContent=cnt+' قطعة';
   document.getElementById('nbTotal').innerHTML=da(tot);
+  const btLbl={BON_C:'PC',BON_VERSEMENT:'V',BON_LIVRAISON:'PL'}[nbState.bond_type]||nbState.bond_type;
+  document.getElementById('nbSubInfo').textContent=btLbl+' • '+(nbState.delivery_mode==='WITH_DELIVERY'?'مع التوصيل':'استلام من المحل');
 }
 async function submitNewBon(){
   const msg=document.getElementById('nbMsg'); msg.style.color='#B91C1C'; msg.textContent='';
   if(!nbCart.length){ msg.textContent='أضف منتوجاً واحداً على الأقل'; return; }
-  const d=await api('/api/manager/bons/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_id:Number(document.getElementById('nbClient').value),items:nbCart.map(x=>({product_id:x.product_id,quantity:x.quantity})),delivery_address:document.getElementById('nbAddr').value.trim(),delivery_phone:document.getElementById('nbPhone').value.trim(),delivery_notes:document.getElementById('nbNotes').value.trim()})});
-  if(d.success){ msg.style.color='#047857'; msg.textContent='🎉 تم إرسال البون '+(d.order_number||'')+' إلى الصندوق بنجاح!'; nbCart=[]; renderNbCart(); loadBons(); setTimeout(closeNewBonModal,1200); }
-  else msg.textContent=d.error||'تعذر إنشاء البون';
+  const com=document.getElementById('nbCommune').value, qrt=document.getElementById('nbQuartier').value, extra=document.getElementById('nbAddr').value.trim();
+  const fullAddr=[com,qrt,extra].filter(Boolean).join(' — ');
+  const d=await api('/api/manager/bons/create',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      client_id:Number(document.getElementById('nbClient').value),
+      bond_type:nbState.bond_type,
+      delivery_mode:nbState.delivery_mode,
+      delivery_cost_payer:nbState.payer,
+      is_urgent:nbState.is_urgent,
+      gas_type:nbState.gas_type,
+      transport_fee_da:document.getElementById('nbFee').value,
+      items:nbCart.map(x=>({product_id:x.product_id,quantity:x.quantity})),
+      delivery_address:fullAddr,
+      delivery_phone:document.getElementById('nbPhone').value.trim(),
+      delivery_notes:document.getElementById('nbNotes').value.trim()
+    })
+  });
+  if(d.success){
+    msg.style.color='#047857';
+    msg.textContent='🎉 تم إرسال البون '+(d.order_number||'')+' ('+nbState.bond_type+') إلى الصندوق!';
+    nbCart=[]; renderNbCart(); loadBons();
+    setTimeout(closeNewBonModal,1300);
+  } else msg.textContent=d.error||'تعذر إنشاء البون';
 }
 
 setInterval(()=>{ if(!document.getElementById('appView').classList.contains('hidden') && curTab==='home') loadHome(); }, 30000);

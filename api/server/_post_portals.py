@@ -294,6 +294,15 @@ class PostPortalsMixin:
             if not sess:
                 self._send_json(HTTPStatus.UNAUTHORIZED, {"success": False, "error": "مطلوب تسجيل دخول المدير"})
                 return True
+            if path == "/api/manager/clients/create":
+                from api.manager_portal import create_client_quick
+                try:
+                    body = self._read_body()
+                except Exception:
+                    body = {}
+                code, resp = create_client_quick(self.data_manager.db, body or {})
+                self._send_json(code, resp)
+                return True
             if path == "/api/manager/bons/create":
                 from api.manager_portal import create_remote_pl_bon
                 try:

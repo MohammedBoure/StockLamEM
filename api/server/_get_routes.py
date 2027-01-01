@@ -225,6 +225,10 @@ class GetRoutesMixin:
                     from api.manager_portal import fetch_rh_and_routes
                     self._send_json(HTTPStatus.OK, fetch_rh_and_routes(db_obj))
                     return
+                if path == "/api/manager/locations":
+                    from api.manager_portal import fetch_jijel_locations
+                    self._send_json(HTTPStatus.OK, fetch_jijel_locations())
+                    return
                 if path == "/api/manager/clients":
                     q_txt = (query.get("q") or [""])[0]
                     self._send_json(HTTPStatus.OK, {"success": True, "items": fetch_clients(db_obj, q_txt)})
