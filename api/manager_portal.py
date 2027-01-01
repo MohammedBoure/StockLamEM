@@ -452,6 +452,9 @@ def fetch_clients(db: Any, query: str = "") -> List[Dict[str, Any]]:
             cur.execute(
                 f"""
                 SELECT c.Client_ID, c.Client_Name, COALESCE(c.Phone, '') AS Phone,
+                       COALESCE(c.Phone_2, '') AS Phone_2,
+                       COALESCE(c.City, '') AS City,
+                       COALESCE(c.Address, '') AS Address,
                        COALESCE(c.Current_Debt, 0.00) AS Current_Debt,
                        COALESCE(w.Current_Balance, 0.00) AS Wallet_Balance
                 FROM Clients c
@@ -804,6 +807,7 @@ def render_manager_html() -> str:
           <div class='pos-sec-t'><span>👤 1. الزبون</span><button class='chip active' style='padding:3px 10px;font-size:11.5px;' onclick='toggleQuickClient()'>➕ زبون جديد</button></div>
           <input id='nbClientSearch' class='inp' placeholder='🔍 ابحث عن اسم الزبون أو هاتفه...' oninput='filterNbClients()' style='margin-bottom:5px;'/>
           <select id='nbClient' class='inp' style='margin-bottom:4px;'></select>
+          <div id='nbCliInfo' class='row-sub hidden' style='background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:6px 9px;color:#1E3A8A;margin-top:4px;'></div>
           <div id='quickCliBox' class='hidden' style='background:#F0FDFA;border:1.5px dashed #0D9488;border-radius:10px;padding:9px;margin-top:6px;'>
             <input id='qcName' class='inp' placeholder='الاسم الكامل للزبون *'/>
             <input id='qcPhone' class='inp' placeholder='رقم الهاتف (05/06/07...)' inputmode='tel'/>
@@ -1086,18 +1090,57 @@ function renderNbClients(selectedId=''){
 function filterNbClients(){ renderNbClients(document.getElementById('nbClient').value); }
 
 function toggleQuickClient(){ document.getElementById('quickCliBox').classList.toggle('hidden'); }
+function applyClientDetailsToForm(cli){
+  const info=document.getElementById('nbCliInfo');
+  if(!cli){
+    document.getElementById('nbPhone').value='';
+    document.getElementById('nbAddr').value='';
+    document.getElementById('nbCommune').value='';
+    document.getElementById('nbQuartier').innerHTML='';
+    if(info){ info.classList.add('hidden'); info.innerHTML=''; }
+    return;
+  }
+  document.getElementById('nbPhone').value=cli.Phone||cli.Phone_2||'';
+  document.getElementById('nbAddr').value=cli.Address||'';
+  const hay=(String(cli.City||'')+' '+String(cli.Address||'')).toLowerCase();
+  let matchedCom='';
+  for(const k of Object.keys(nbLocations)){
+    const parts=k.toLowerCase().replace(/[()]/g,' ').split(/\s+/).filter(x=>x.length>=3);
+    if(parts.some(p=>hay.includes(p))){ matchedCom=k; break; }
+  }
+  if(matchedCom){
+    document.getElementById('nbCommune').value=matchedCom;
+    onCommuneChange();
+    const qs=nbLocations[matchedCom]||[];
+    for(const q of qs){
+      const qparts=q.toLowerCase().replace(/[()]/g,' ').split(/\s+/).filter(x=>x.length>=3);
+      if(qparts.some(p=>hay.includes(p))){ document.getElementById('nbQuartier').value=q; break; }
+    }
+  } else {
+    document.getElementById('nbCommune').value='';
+    document.getElementById('nbQuartier').innerHTML='';
+  }
+  updateAutoFee();
+  if(info){
+    const parts=[cli.Phone?('📞 '+esc(cli.Phone)):'',cli.City?('📍 '+esc(cli.City)):'',cli.Address?('🏠 '+esc(cli.Address)):'',Number(cli.Current_Debt||0)>0?('⚠️ دين: '+da(cli.Current_Debt)):'',Number(cli.Wallet_Balance||0)>0?('💼 محفظة: '+da(cli.Wallet_Balance)):''].filter(Boolean);
+    info.innerHTML=parts.join(' &nbsp;•&nbsp; ')||'لا توجد تفاصيل عنوان مسجلة لهذا الزبون';
+    info.classList.remove('hidden');
+  }
+}
+
 async function saveQuickClient(){
   const msg=document.getElementById('qcMsg'); msg.style.color='#B91C1C'; msg.textContent='';
   const name=document.getElementById('qcName').value.trim();
   if(!name){ msg.textContent='أدخل اسم الزبون'; return; }
   const d=await api('/api/manager/clients/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_name:name,phone:document.getElementById('qcPhone').value.trim(),address:document.getElementById('qcAddr').value.trim()})});
   if(d.success){
+    const newCli={Client_ID:d.client_id,Client_Name:d.client_name,Phone:d.phone||'',City:d.city||'',Address:d.address||'',Current_Debt:0,Wallet_Balance:0};
     if(!nbClientsCache.find(x=>Number(x.Client_ID)===Number(d.client_id))){
-      nbClientsCache.unshift({Client_ID:d.client_id,Client_Name:d.client_name,Phone:d.phone||''});
+      nbClientsCache.unshift(newCli);
     }
     if(document.getElementById('nbClientSearch')) document.getElementById('nbClientSearch').value='';
     renderNbClients(String(d.client_id));
-    if(d.phone) document.getElementById('nbPhone').value=d.phone;
+    applyClientDetailsToForm(newCli);
     document.getElementById('qcName').value=''; document.getElementById('qcPhone').value=''; document.getElementById('qcAddr').value='';
     document.getElementById('quickCliBox').classList.add('hidden');
   } else msg.textContent=d.error||'خطأ';
@@ -1135,8 +1178,12 @@ async function openNewBonModal(){
   if(document.getElementById('nbClientSearch')) document.getElementById('nbClientSearch').value='';
   const cSel=document.getElementById('nbClient');
   renderNbClients('');
-  document.getElementById('nbPhone').value='';
-  cSel.onchange=()=>{ const o=cSel.selectedOptions[0]; document.getElementById('nbPhone').value=(o&&o.value&&o.dataset.phone)?o.dataset.phone:''; };
+  applyClientDetailsToForm(null);
+  cSel.onchange=()=>{
+    const cid=Number(cSel.value||0);
+    const cli=nbClientsCache.find(x=>Number(x.Client_ID)===cid)||null;
+    applyClientDetailsToForm(cli);
+  };
   nbProdsCache=pd.items||[];
   nbLocations=(ld&&ld.communes)||{};
   nbTariffs=(ld&&ld.tariffs)||[];
