@@ -294,6 +294,15 @@ class PostPortalsMixin:
             if not sess:
                 self._send_json(HTTPStatus.UNAUTHORIZED, {"success": False, "error": "مطلوب تسجيل دخول المدير"})
                 return True
+            if path == "/api/manager/bons/create":
+                from api.manager_portal import create_remote_pl_bon
+                try:
+                    body = self._read_body()
+                except Exception:
+                    body = {}
+                code, resp = create_remote_pl_bon(self.data_manager, sess["user_id"], body or {})
+                self._send_json(code, resp)
+                return True
             if path.startswith("/api/manager/cheques/") and (path.endswith("/encash") or path.endswith("/reject")):
                 from database.cheque_manager import ChequeManager
                 try:

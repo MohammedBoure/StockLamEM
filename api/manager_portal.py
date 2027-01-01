@@ -314,6 +314,75 @@ def fetch_cheques(db: Any, status: str = "ALL") -> Dict[str, Any]:
     return {"success": True, "summary": mgr.get_summary(), "cheques": rows}
 
 
+def create_remote_pl_bon(data_manager: Any, user_id: int, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    """Create a Bon de Commande (PL - paiement à la livraison) from the Manager mobile portal."""
+    bonds = getattr(data_manager, "bonds", None)
+    db = getattr(data_manager, "db", None)
+    if bonds is None or db is None:
+        return (503, {"success": False, "error": "الخدمة غير متاحة حالياً"})
+    client_id = int((payload or {}).get("client_id") or 0)
+    raw_items = (payload or {}).get("items") or []
+    addr = str((payload or {}).get("delivery_address") or "").strip()
+    phone = str((payload or {}).get("delivery_phone") or "").strip()
+    notes = str((payload or {}).get("delivery_notes") or "").strip()
+    if client_id <= 0:
+        return (400, {"success": False, "error": "اختر الزبون أولاً"})
+    if not raw_items:
+        return (400, {"success": False, "error": "أضف منتوجاً واحداً على الأقل"})
+
+    items: List[Dict[str, Any]] = []
+    with db.get_db_connection() as conn:
+        cur = conn.cursor(dictionary=True)
+        try:
+            for ri in raw_items:
+                pid = int(ri.get("product_id") or 0)
+                qty = max(1, int(ri.get("quantity") or 1))
+                cur.execute(
+                    """
+                    SELECT p.Product_ID, p.Product_Name,
+                           COALESCE(MAX(b.Selling_Price_HT), p.Default_Selling_Price_HT, 0) AS price_ht,
+                           COALESCE(p.Selling_TVA_Percent, 19.0) AS tax_rate
+                    FROM Products_Master p
+                    LEFT JOIN Inventory_Batches b ON b.Product_ID = p.Product_ID
+                    WHERE p.Product_ID = %s
+                    GROUP BY p.Product_ID, p.Product_Name, p.Default_Selling_Price_HT, p.Selling_TVA_Percent
+                    """,
+                    (pid,),
+                )
+                prow = cur.fetchone()
+                if not prow:
+                    return (400, {"success": False, "error": f"المنتوج #{pid} غير موجود"})
+                ht = round(_to_float(prow.get("price_ht")), 2)
+                tax = _to_float(prow.get("tax_rate") or 19.0)
+                ttc = round(ht * (1.0 + tax / 100.0), 2)
+                items.append({
+                    "product_id": pid,
+                    "quantity": qty,
+                    "unit_price_ht": ht,
+                    "unit_price_ttc": ttc,
+                    "tax_rate": tax,
+                })
+        finally:
+            cur.close()
+
+    full_note = f"[من المدير — عن بُعد] {notes}".strip()
+    try:
+        res = bonds.create_sales_order_draft(
+            client_id=client_id,
+            order_desk_user_id=int(user_id or 1),
+            items=items,
+            bond_type="BON_LIVRAISON",
+            delivery_mode="WITH_DELIVERY",
+            delivery_cost_payer="CLIENT",
+            delivery_address=addr or None,
+            delivery_phone=phone or None,
+            delivery_notes=full_note,
+        )
+        return (200, {"success": True, "order_id": res.get("order_id"), "order_number": res.get("order_number"), "total_ttc": res.get("total_ttc")})
+    except Exception as err:
+        return (400, {"success": False, "error": str(err)})
+
+
 def render_manifest_json() -> str:
     return json.dumps(
         {
@@ -424,6 +493,29 @@ def render_manager_html() -> str:
     <div id='tab-bons' class='hidden'>
       <div class='search-bar'>
         <input id='qBons' class='inp' placeholder='🔍 رقم البون أو اسم الزبون...' oninput='debounced(loadBons)'/>
+        <button class='chip active' onclick='openNewBonModal()'>➕ طلب PL</button>
+      </div>
+      <div id='newBonBox' class='card hidden' style='border:2px solid #0D9488;background:#F0FDFA;'>
+        <div class='row-top' style='margin-bottom:8px;'>
+          <div class='row-title' style='color:#0F766E;'>🧾 إنشاء بون جديد (PL — دفع عند الاستلام)</div>
+          <button class='chip' onclick='closeNewBonModal()'>✕</button>
+        </div>
+        <select id='nbClient' class='inp'></select>
+        <div class='search-bar'>
+          <select id='nbProd' class='inp' style='margin:0;flex:2;'></select>
+          <input id='nbQty' class='inp' type='number' min='1' value='1' style='margin:0;width:72px;text-align:center;'/>
+          <button class='chip active' onclick='addNbItem()'>+ أضف</button>
+        </div>
+        <div id='nbItems' style='margin:8px 0;'></div>
+        <input id='nbAddr' class='inp' placeholder='العنوان (البلدية / الحي)'/>
+        <input id='nbPhone' class='inp' placeholder='رقم هاتف الزبون'/>
+        <input id='nbNotes' class='inp' placeholder='ملاحظة اختيارية...'/>
+        <div class='row-top' style='margin:6px 0 10px;'>
+          <span style='font-weight:800;color:#0F766E;'>الإجمالي TTC:</span>
+          <span id='nbTotal' style='font-size:18px;font-weight:900;color:#0F172A;'>0 DA</span>
+        </div>
+        <button class='btn-pri' onclick='submitNewBon()'>✅ إرسال البون إلى المحل (Caisse)</button>
+        <div id='nbMsg' class='err'></div>
       </div>
       <div id='listBons'></div>
     </div>
@@ -613,6 +705,66 @@ async function rejectCh(id){
   if(reason===null) return;
   const d = await api(`/api/manager/cheques/${id}/reject`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reason})});
   if(d.success) loadCheques(); else alert(d.error||'خطأ');
+}
+
+// --- New Remote PL Bon Builder ---
+let nbProdsCache = [];
+let nbCart = [];
+async function openNewBonModal(){
+  document.getElementById('newBonBox').classList.remove('hidden');
+  document.getElementById('nbMsg').textContent = '';
+  const [cd, pd] = await Promise.all([api('/api/manager/clients'), api('/api/manager/inventory')]);
+  const cSel = document.getElementById('nbClient');
+  cSel.innerHTML = (cd.items||[]).map(c=>`<option value='${c.Client_ID}' data-phone='${esc(c.Phone)}'>${esc(c.Client_Name)} (${esc(c.Phone||'—')})</option>`).join('');
+  cSel.onchange = ()=>{ const opt = cSel.selectedOptions[0]; if(opt && opt.dataset.phone) document.getElementById('nbPhone').value = opt.dataset.phone; };
+  if(cSel.selectedOptions[0]) document.getElementById('nbPhone').value = cSel.selectedOptions[0].dataset.phone || '';
+  nbProdsCache = pd.items || [];
+  document.getElementById('nbProd').innerHTML = nbProdsCache.map(p=>`<option value='${p.Product_ID}'>${esc(p.Product_Name)} — ${Math.round(p.price_ttc).toLocaleString('en-US')} DA (${p.stock_qty})</option>`).join('');
+  nbCart = []; renderNbCart();
+}
+function closeNewBonModal(){ document.getElementById('newBonBox').classList.add('hidden'); }
+function addNbItem(){
+  const pid = Number(document.getElementById('nbProd').value);
+  const qty = Math.max(1, Number(document.getElementById('nbQty').value || 1));
+  const p = nbProdsCache.find(x=>Number(x.Product_ID)===pid);
+  if(!p) return;
+  const ex = nbCart.find(x=>x.product_id===pid);
+  if(ex) ex.quantity += qty; else nbCart.push({product_id:pid, name:p.Product_Name, price_ttc:Number(p.price_ttc||0), quantity:qty});
+  document.getElementById('nbQty').value = '1';
+  renderNbCart();
+}
+function removeNbItem(i){ nbCart.splice(i,1); renderNbCart(); }
+function renderNbCart(){
+  const el = document.getElementById('nbItems');
+  let tot = 0;
+  el.innerHTML = nbCart.map((it,i)=>{
+    const sub = it.price_ttc * it.quantity; tot += sub;
+    return `<div class='row-top' style='padding:5px 0;border-bottom:1px dashed #99F6E4;font-size:13px;'>
+      <span><b>${esc(it.name)}</b> ×${it.quantity}</span>
+      <span>${da(sub)} <button class='chip' style='padding:2px 7px;margin-right:4px;' onclick='removeNbItem(${i})'>✕</button></span>
+    </div>`;
+  }).join('');
+  document.getElementById('nbTotal').innerHTML = da(tot);
+}
+async function submitNewBon(){
+  const msg = document.getElementById('nbMsg'); msg.style.color='#B91C1C'; msg.textContent='';
+  if(!nbCart.length){ msg.textContent='أضف منتوجاً واحداً على الأقل'; return; }
+  const d = await api('/api/manager/bons/create', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({
+      client_id: Number(document.getElementById('nbClient').value),
+      items: nbCart.map(x=>({product_id:x.product_id, quantity:x.quantity})),
+      delivery_address: document.getElementById('nbAddr').value.trim(),
+      delivery_phone: document.getElementById('nbPhone').value.trim(),
+      delivery_notes: document.getElementById('nbNotes').value.trim(),
+    })
+  });
+  if(d.success){
+    msg.style.color='#047857';
+    msg.textContent = '🎉 تم إرسال البون ' + (d.order_number||'') + ' إلى الصندوق بنجاح!';
+    nbCart = []; renderNbCart(); loadBons();
+    setTimeout(()=>closeNewBonModal(), 1200);
+  } else { msg.textContent = d.error || 'تعذر إنشاء البون'; }
 }
 
 // Auto-probe session on load
