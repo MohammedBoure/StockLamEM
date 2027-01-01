@@ -51,6 +51,7 @@ def export_order_bon_to_pdf(
     paper_size: Optional[str] = None,
     doc_language: Optional[str] = None,
     open_after: bool = True,
+    allow_pending_commande: bool = False,
 ) -> Optional[str]:
     """Export any Order Desk bon (BC, BCredit, BL, Versement) to bilingual A4/A5 PDF."""
     if not HAS_REPORTLAB:
@@ -76,6 +77,34 @@ def export_order_bon_to_pdf(
 
     order_num = str(full_order.get("Order_Number") or full_order.get("order_number") or f"BON-{order_id or 0}")
     bond_type = str(full_order.get("Bond_Type") or full_order.get("bond_type") or "BON_C").upper()
+
+    # CRITICAL BUSINESS RULE: Block printing any final bon while still CONFIRMED_PENDING_PAYMENT
+    # (must first be validated at Caisse — even PL with 0.00 DA advance unlocks printing).
+    if not allow_pending_commande:
+        _pre_st = str(full_order.get("Status") or full_order.get("status") or "").strip().upper()
+        if order_id and data_manager is not None and hasattr(data_manager, "db"):
+            try:
+                with data_manager.db.get_db_connection() as _conn_chk:
+                    _cur_chk = _conn_chk.cursor(dictionary=True)
+                    try:
+                        _cur_chk.execute("SELECT Status FROM Sales_Orders_Theoretical WHERE Order_ID = %s", (int(order_id),))
+                        _row_chk = _cur_chk.fetchone()
+                        if _row_chk and _row_chk.get("Status"):
+                            _pre_st = str(_row_chk["Status"]).strip().upper()
+                            full_order["Status"] = _pre_st
+                    finally:
+                        _cur_chk.close()
+            except Exception:
+                pass
+        if _pre_st == "CONFIRMED_PENDING_PAYMENT":
+            if parent_widget:
+                QMessageBox.warning(
+                    parent_widget,
+                    "لا يمكن الطباعة قبل الصندوق",
+                    "لا يمكن طباعة البون النهائي قبل تأكيده في الصندوق (Caisse) — ما زال Bon de Commande.\n"
+                    "(حتى لو كان PL بعربون 0.00 DA، يكفي اعتماده في الصندوق أولاً ليُفتح زر الطباعة.)",
+                )
+            return None
 
     # If the bon's QR was revoked (lost paper), upgrade QR version BEFORE drawing header Notes:
     _raw_notes_early = str(full_order.get("Delivery_Notes") or "")
