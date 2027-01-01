@@ -788,7 +788,7 @@ def render_manager_html() -> str:
     <div id='tab-bons' class='hidden'>
       <div class='search-bar'>
         <input id='qBons' class='inp' placeholder='🔍 رقم البون أو اسم الزبون...' oninput='debounced(loadBons)'/>
-        <button class='chip active' onclick='openNewBonModal()'>➕ طلب PL</button>
+        <button class='chip active' onclick='openNewBonModal()'>➕ بون جديد</button>
       </div>
       <div class='chips'>
         <button class='chip active' onclick='setBonFilter("ALL",this)'>الكل</button>
@@ -942,7 +942,7 @@ async function loadHome(){
   const tops=(d.top_products||[]).map((t,i)=>`<div class='top-row'><span><b>${i+1}.</b> ${esc(t.name)}</span><span class='pill p-blue'>${t.qty} قطعة • ${da(t.rev)}</span></div>`).join('')||"<div class='empty'>لا توجد مبيعات كافية بعد</div>";
   document.getElementById('tab-home').innerHTML=`
     <div class='quick'>
-      <div class='qbtn hot' onclick='switchTab("bons");setTimeout(openNewBonModal,150)'><span>➕</span>طلب PL</div>
+      <div class='qbtn hot' onclick='switchTab("bons");setTimeout(openNewBonModal,150)'><span>➕</span>بون جديد</div>
       <div class='qbtn' onclick='switchTab("stock");stockMode="low";setTimeout(loadStock,120)'><span>⚠️</span>نواقص</div>
       <div class='qbtn' onclick='switchTab("cheques")'><span>💳</span>الشيكات (${d.due_cheques_count})</div>
       <div class='qbtn' onclick='switchTab("clients")'><span>👥</span>الديون</div>
