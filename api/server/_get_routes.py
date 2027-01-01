@@ -218,6 +218,12 @@ class GetRoutesMixin:
                         if not ord_data:
                             self._send_json(HTTPStatus.NOT_FOUND, {"success": False, "error": "البون غير موجود"})
                             return
+                        if str(ord_data.get("Status") or "").strip().upper() == "CONFIRMED_PENDING_PAYMENT":
+                            self._send_json(
+                                HTTPStatus.FORBIDDEN,
+                                {"success": False, "error": "لا يمكن طباعة البون قبل تأكيده في الصندوق (Caisse) — ما زال Bon de Commande."},
+                            )
+                            return
                         fd, tmp_pdf = _tf.mkstemp(suffix=".pdf")
                         _os.close(fd)
                         try:

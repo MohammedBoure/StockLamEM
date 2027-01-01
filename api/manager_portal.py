@@ -1050,6 +1050,10 @@ async function toggleBonDetail(oid){
   const phone=String(b.Delivery_Phone||b.Client_Phone||'').replace(/\s+/g,'');
   const waTxt=encodeURIComponent(`بون ${b.Order_Number}\nالزبون: ${b.Client_Name}\nالهاتف: ${phone}\nالعنوان: ${b.Delivery_Address||'—'}\nالباقي للتحصيل: ${Math.round(b.rem_due)} DA`);
   const items=(b.lines||[]).map(l=>`<div class='top-row'><span>${esc(l.Product_Name)} ×${l.Quantity_Ordered}</span><b>${da(l.Line_Total_TTC)}</b></div>`).join('');
+  const isPendingCaisse=String(b.Status||'').toUpperCase()==='CONFIRMED_PENDING_PAYMENT';
+  const printBtn=isPendingCaisse
+    ? `<span class='abtn' style='background:#FEF3C7;color:#92400E;border:1px solid #F59E0B;'>⏳ بانتظار الصندوق (لا يُطبع قبل الاعتماد)</span>`
+    : `<button class='abtn a-prt' onclick='printBon(${b.Order_ID})'>🖨️ طباعة A4</button>`;
   box.innerHTML=`<div class='detail-box' onclick='event.stopPropagation()'>
     <div><b>العنوان:</b> ${esc(b.Delivery_Address||'—')}</div>
     <div><b>الهاتف:</b> <a href='tel:${esc(phone)}' dir='ltr'>${esc(phone||'—')}</a></div>
@@ -1057,7 +1061,7 @@ async function toggleBonDetail(oid){
     ${items}
     <div class='act-row'>
       <a class='abtn a-wa' href='https://wa.me/?text=${waTxt}' target='_blank'>💬 واتساب</a>
-      <button class='abtn a-prt' onclick='printBon(${b.Order_ID})'>🖨️ طباعة A4</button>
+      ${printBtn}
     </div>
   </div>`;
 }
