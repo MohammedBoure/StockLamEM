@@ -68,6 +68,9 @@ class ApplianceWorkflowTab(QWidget):
 
         self._cashier_desk: Optional[CashierDeskWidget] = None
         self._dispatch_desk: Optional[DispatchDeskWidget] = None
+        self._cached_caisse_count: int = 0
+        self._cached_dispatch_count: int = 0
+        self._badge_fetch_in_flight: bool = False
         self._last_sync_sig: Optional[str] = None
         self._sync_poll_in_flight: bool = False
         self._sync_sig_fetched.connect(self._on_sync_sig_fetched)
@@ -80,6 +83,7 @@ class ApplianceWorkflowTab(QWidget):
         self.apply_rbac_permissions(self.user_permissions)
         if not is_sync_test_mode():
             QTimer.singleShot(0, self._ensure_current_desk_loaded)
+            QTimer.singleShot(200, self._refresh_tab_badges_async)
 
         # Lightweight cross-PC live sync watcher across Commandes, Caisse, and Sortie Magasin
         self._cross_pc_sync_timer = QTimer(self)
@@ -335,28 +339,76 @@ class ApplianceWorkflowTab(QWidget):
                 self.desk_tabs.setTabText(s_idx, sav_lbl)
         self._sync_desk_tab_badges()
 
+    def _refresh_tab_badges_async(self) -> None:
+        """Fetch live pending Caisse & Sortie Magasin counts off the UI thread (zero lag)."""
+        if self._badge_fetch_in_flight or is_sync_test_mode():
+            return
+        db = getattr(self.data_manager, "db", None)
+        if db is None:
+            return
+        self._badge_fetch_in_flight = True
+
+        def _query_counts():
+            c_cnt = 0
+            d_cnt = 0
+            with db.get_db_connection() as conn:
+                cur = conn.cursor(dictionary=True)
+                try:
+                    cur.execute(
+                        "SELECT "
+                        "SUM(CASE WHEN Status = 'CONFIRMED_PENDING_PAYMENT' THEN 1 ELSE 0 END) AS c_cnt, "
+                        "SUM(CASE WHEN Status IN ('PAID_PENDING_DISPATCH', 'APPROVED_CREDIT_PENDING_DISPATCH', "
+                        "'APPROVED_LIVRAISON_PENDING_DISPATCH', 'PARTIALLY_DISPATCHED') THEN 1 ELSE 0 END) AS d_cnt "
+                        "FROM Sales_Orders_Theoretical"
+                    )
+                    row = cur.fetchone() or {}
+                    c_cnt = int(row.get("c_cnt") or 0)
+                    d_cnt = int(row.get("d_cnt") or 0)
+                finally:
+                    cur.close()
+            return (c_cnt, d_cnt)
+
+        def _apply(res) -> None:
+            self._badge_fetch_in_flight = False
+            if isinstance(res, tuple) and len(res) == 2:
+                self._cached_caisse_count = int(res[0] or 0)
+                self._cached_dispatch_count = int(res[1] or 0)
+                self._sync_desk_tab_badges()
+
+        run_async(
+            self,
+            "workflow_badge_counts",
+            _query_counts,
+            _apply,
+            on_error=lambda _e: setattr(self, "_badge_fetch_in_flight", False),
+        )
+
     def _sync_desk_tab_badges(self) -> None:
         """Displays live pending counts directly on Caisse and Sortie Magasin tab labels."""
         if not hasattr(self, "desk_tabs"):
             return
         c_desk = getattr(self, "_cashier_desk", None)
-        c_count = len(getattr(c_desk, "_orders_queue", []) or []) if c_desk is not None else 0
+        if c_desk is not None and getattr(c_desk, "_initial_load_done", False):
+            c_count = len(getattr(c_desk, "_orders_queue", []) or [])
+            self._cached_caisse_count = c_count
+        else:
+            c_count = int(getattr(self, "_cached_caisse_count", 0) or 0)
         c_idx = self.desk_tabs.indexOf(self._caisse_slot)
         if c_idx >= 0:
             c_base = tr("desks.workflow.tab_caisse")
             self.desk_tabs.setTabText(c_idx, f"{c_base} ({c_count})" if c_count > 0 else c_base)
 
         d_desk = getattr(self, "_dispatch_desk", None)
-        all_disp = (
-            getattr(d_desk, "_all_dispatch_orders", getattr(d_desk, "_dispatch_orders", [])) or []
-            if d_desk is not None
-            else []
-        )
-        d_count = sum(
-            1
-            for o in all_disp
-            if not (o.get("Is_Completed") or str(o.get("Status") or "").upper() in ("COMPLETED", "DISPATCHED_PENDING_COD"))
-        )
+        if d_desk is not None and getattr(d_desk, "_initial_load_done", False):
+            all_disp = getattr(d_desk, "_all_dispatch_orders", getattr(d_desk, "_dispatch_orders", [])) or []
+            d_count = sum(
+                1
+                for o in all_disp
+                if not (o.get("Is_Completed") or str(o.get("Status") or "").upper() in ("COMPLETED", "DISPATCHED_PENDING_COD"))
+            )
+            self._cached_dispatch_count = d_count
+        else:
+            d_count = int(getattr(self, "_cached_dispatch_count", 0) or 0)
         d_idx = self.desk_tabs.indexOf(self._dispatch_slot)
         if d_idx >= 0:
             d_base = tr("desks.workflow.tab_dispatch")
@@ -368,12 +420,14 @@ class ApplianceWorkflowTab(QWidget):
         if self.batch_registry_desk:
             self.batch_registry_desk.refresh_products()
         self._sync_desk_tab_badges()
+        self._refresh_tab_badges_async()
 
     def _on_caisse_settled(self, order_num: str, bond_type: str) -> None:
         if self._dispatch_desk is not None:
             self._dispatch_desk.refresh_dispatch_queue()
         self.order_desk.refresh_catalog()
         self._sync_desk_tab_badges()
+        self._refresh_tab_badges_async()
 
     def _on_dispatch_completed(self, order_num: str, serials_list: list) -> None:
         self.order_desk.refresh_catalog()
@@ -382,6 +436,7 @@ class ApplianceWorkflowTab(QWidget):
             if hasattr(self.batch_registry_desk, "refresh_traceability"):
                 self.batch_registry_desk.refresh_traceability()
         self._sync_desk_tab_badges()
+        self._refresh_tab_badges_async()
 
     def _on_catalog_updated(self) -> None:
         self.order_desk.refresh_catalog()
@@ -458,6 +513,7 @@ class ApplianceWorkflowTab(QWidget):
                 d_desk.refresh_dispatch_queue()
 
         self._sync_desk_tab_badges()
+        self._refresh_tab_badges_async()
 
     def refresh_all_desks(self) -> None:
         self.order_desk.refresh_catalog()
