@@ -391,6 +391,21 @@ class DispatchDeliveryMixin:
                     int(order_id),
                 ),
             )
+            if converted_v_to_pl:
+                # Keep Sales_Invoices in sync with V -> PL conversion so Caisse/COD/Dispatch agree 100%
+                cursor.execute(
+                    """
+                    UPDATE Sales_Invoices
+                    SET Bond_Settlement_Type = 'BON_LIVRAISON',
+                        Delivery_Status = CASE
+                            WHEN COALESCE(Delivery_Status, 'NONE') IN ('', 'NONE') THEN 'PENDING_DISPATCH'
+                            ELSE Delivery_Status
+                        END,
+                        Updated_At = NOW()
+                    WHERE Order_ID = %s AND Status != 'Cancelled'
+                    """,
+                    (int(order_id),),
+                )
             summary_txt = (
                 "🚨 مستعجل — Urgent (تحويل V → PL، نفس رقم البون)"
                 if (converted_v_to_pl and is_urgent)

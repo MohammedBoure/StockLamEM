@@ -536,6 +536,23 @@ class BondPaymentsCoreMixin:
                         "UPDATE Sales_Orders_Theoretical SET Status = 'COMPLETED', Updated_At = NOW() WHERE Order_ID = %s",
                         (int(order_id),),
                     )
+                elif (
+                    bond_type == "BON_VERSEMENT"
+                    and rem <= Decimal("0.00")
+                    and order.get("Status") == "COMPLETED"
+                ):
+                    # Check if already physically delivered; if not, promote to PAID_PENDING_DISPATCH / BON_C
+                    cursor.execute(
+                        "SELECT Delivery_Notes FROM Sales_Orders_Theoretical WHERE Order_ID = %s",
+                        (int(order_id),),
+                    )
+                    _dn_row = cursor.fetchone() or {}
+                    if "[DÉLIVRÉ]" not in str(_dn_row.get("Delivery_Notes") or ""):
+                        cursor.execute(
+                            "UPDATE Sales_Orders_Theoretical SET Bond_Type = 'BON_C', Status = 'PAID_PENDING_DISPATCH', Updated_At = NOW() WHERE Order_ID = %s",
+                            (int(order_id),),
+                        )
+                        bond_type = "BON_C"
 
                 cursor.execute(
                     """
