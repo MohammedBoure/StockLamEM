@@ -376,12 +376,13 @@ class _DeskRightUiMixin:
         cash_input_row.setSpacing(4)
 
         self.txt_cash = QLineEdit("0")
-        self.txt_cash.setMinimumWidth(56)
-        self.txt_cash.setFixedHeight(34)
-        self.txt_cash.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.txt_cash.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.txt_cash.setMinimumWidth(110)
+        self.txt_cash.setFixedHeight(42)
+        self.txt_cash.setAlignment(Qt.AlignCenter)
         self.txt_cash.setStyleSheet(
             INPUT_QSS
-            + f"QLineEdit {{ font-size: 16px; font-weight: 900; color: {TEXT_PRIMARY}; padding: 0 6px; border-radius: 7px; }}"
+            + f"QLineEdit {{ font-size: 20px; font-weight: 900; color: {TEXT_PRIMARY}; padding: 0 8px; border-radius: 8px; border: 2px solid {BRAND_TEAL}; }}"
         )
         self.txt_cash.textChanged.connect(self._recalculate_amounts)
         self.txt_cash.returnPressed.connect(self._trigger_primary_validation)
@@ -426,10 +427,10 @@ class _DeskRightUiMixin:
                 background-color: #F0FDFA;
                 color: {BRAND_TEAL};
                 border: 1.5px solid #99F6E4;
-                border-radius: 6px;
-                font-size: 11px;
-                font-weight: 800;
-                padding: 0 2px;
+                border-radius: 7px;
+                font-size: 12.5px;
+                font-weight: 900;
+                padding: 0 4px;
             }}
             QPushButton:hover {{
                 background-color: #CCFBF1;
@@ -441,17 +442,17 @@ class _DeskRightUiMixin:
             }}
         """
         for label_txt, inc_val in [
-            ("\u2066+1 000\u2069", 1000),
-            ("\u2066+2 000\u2069", 2000),
-            ("\u2066+5 000\u2069", 5000),
-            ("\u2066+10 000\u2069", 10000),
+            ("+1,000", 1000),
+            ("+2,000", 2000),
+            ("+5,000", 5000),
+            ("+10,000", 10000),
         ]:
             qb = QPushButton(label_txt)
             qb.setCursor(Qt.PointingHandCursor)
             qb.setFocusPolicy(Qt.NoFocus)
             qb.setMinimumWidth(0)
-            qb.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-            qb.setFixedHeight(28)
+            qb.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            qb.setFixedHeight(34)
             qb.setStyleSheet(_quick_chip_qss)
             qb.clicked.connect(lambda _=False, v=inc_val: self._add_quick_cash(v))
             quick_cash_row.addWidget(qb, 1)
@@ -460,8 +461,8 @@ class _DeskRightUiMixin:
         btn_clear_cash = QPushButton("C")
         btn_clear_cash.setCursor(Qt.PointingHandCursor)
         btn_clear_cash.setFocusPolicy(Qt.NoFocus)
-        btn_clear_cash.setFixedHeight(28)
-        btn_clear_cash.setFixedWidth(38)
+        btn_clear_cash.setFixedHeight(34)
+        btn_clear_cash.setFixedWidth(44)
         btn_clear_cash.setStyleSheet(
             "QPushButton { background:#FEF2F2; color:#DC2626; border:1.5px solid #FCA5A5; "
             "border-radius:6px; font-size:13.5px; font-weight:800; padding: 0; }"
@@ -479,12 +480,12 @@ class _DeskRightUiMixin:
         self.btn_toggle_numpad.setChecked(False)
         self.btn_toggle_numpad.setCursor(Qt.PointingHandCursor)
         self.btn_toggle_numpad.setFocusPolicy(Qt.NoFocus)
-        self.btn_toggle_numpad.setFixedHeight(24)
-        self.btn_toggle_numpad.setIcon(get_duotone_icon("expand", 12))
-        self.btn_toggle_numpad.setIconSize(QSize(12, 12))
+        self.btn_toggle_numpad.setFixedHeight(30)
+        self.btn_toggle_numpad.setIcon(get_duotone_icon("expand", 13))
+        self.btn_toggle_numpad.setIconSize(QSize(13, 13))
         self.btn_toggle_numpad.setStyleSheet(
-            "QPushButton#BtnToggleTouchNumpad { background:#F8FAFC; color:#475569; "
-            "border:1px solid #CBD5E1; border-radius:6px; padding:0 10px; font-size:11px; font-weight:700; }"
+            "QPushButton#BtnToggleTouchNumpad { background:#F8FAFC; color:#334155; "
+            "border:1.5px solid #CBD5E1; border-radius:7px; padding:0 12px; font-size:12px; font-weight:800; }"
             "QPushButton#BtnToggleTouchNumpad:hover { background:#F0FDFA; color:#0F766E; border-color:#5EEAD4; }"
             "QPushButton#BtnToggleTouchNumpad:checked { background:#F0FDFA; color:#0F766E; border-color:#0F766E; }"
         )
@@ -576,8 +577,8 @@ class _DeskRightUiMixin:
                 kbtn = QPushButton(key_label)
                 kbtn.setCursor(Qt.PointingHandCursor)
                 kbtn.setFocusPolicy(Qt.NoFocus)
-                kbtn.setMinimumSize(0, 32)
-                kbtn.setMaximumHeight(48)
+                kbtn.setMinimumSize(0, 40)
+                kbtn.setMaximumHeight(52)
                 kbtn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
                 if key_label in {"⌫", "C"}:
                     kbtn.setStyleSheet(_numpad_danger_qss)
