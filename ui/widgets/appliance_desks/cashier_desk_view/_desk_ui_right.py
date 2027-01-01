@@ -254,9 +254,9 @@ class _DeskRightUiMixin:
 
         self.lbl_total_montant = QLabel("0,00 DA")
         self.lbl_total_montant.setObjectName("LblCaisseTotalMontant")
-        self.lbl_total_montant.setFixedHeight(32)
+        self.lbl_total_montant.setFixedHeight(36)
         self.lbl_total_montant.setStyleSheet(
-            f"font-size: 24px; font-weight: 900; color: {TEXT_PRIMARY};"
+            f"font-size: 28px; font-weight: 900; color: {TEXT_PRIMARY};"
         )
         montant_col.addWidget(self.lbl_total_montant)
         hero_metrics_row.addLayout(montant_col, 1)
@@ -274,9 +274,9 @@ class _DeskRightUiMixin:
 
         self.lbl_rem_due = QLabel("0,00 DA")
         self.lbl_rem_due.setObjectName("LblCaisseResteDue")
-        self.lbl_rem_due.setFixedHeight(32)
+        self.lbl_rem_due.setFixedHeight(36)
         self.lbl_rem_due.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.lbl_rem_due.setStyleSheet(f"font-size: 18px; font-weight: 900; color: {STATUS_DANGER};")
+        self.lbl_rem_due.setStyleSheet(f"font-size: 22px; font-weight: 900; color: {STATUS_DANGER};")
         reste_col.addWidget(self.lbl_rem_due)
         hero_metrics_row.addLayout(reste_col, 1)
 
@@ -284,7 +284,7 @@ class _DeskRightUiMixin:
 
         self.lbl_change_due = QLabel("")
         self.lbl_change_due.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.lbl_change_due.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {STATUS_SUCCESS};")
+        self.lbl_change_due.setStyleSheet(f"font-size: 15px; font-weight: 900; color: {STATUS_SUCCESS}; padding-top: 2px;")
         self.lbl_change_due.setVisible(False)
         hero_outer.addWidget(self.lbl_change_due)
         r_layout.addWidget(hero_due_card)
@@ -377,12 +377,12 @@ class _DeskRightUiMixin:
 
         self.txt_cash = QLineEdit("0")
         self.txt_cash.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-        self.txt_cash.setMinimumWidth(110)
-        self.txt_cash.setFixedHeight(42)
+        self.txt_cash.setMinimumWidth(120)
+        self.txt_cash.setFixedHeight(46)
         self.txt_cash.setAlignment(Qt.AlignCenter)
         self.txt_cash.setStyleSheet(
             INPUT_QSS
-            + f"QLineEdit {{ font-size: 20px; font-weight: 900; color: {TEXT_PRIMARY}; padding: 0 8px; border-radius: 8px; border: 2px solid {BRAND_TEAL}; }}"
+            + f"QLineEdit {{ font-size: 24px; font-weight: 900; color: {TEXT_PRIMARY}; background: #F0FDFA; padding: 0 10px; border-radius: 9px; border: 2px solid {BRAND_TEAL}; }}"
         )
         self.txt_cash.textChanged.connect(self._recalculate_amounts)
         self.txt_cash.returnPressed.connect(self._trigger_primary_validation)
@@ -427,8 +427,8 @@ class _DeskRightUiMixin:
                 background-color: #F0FDFA;
                 color: {BRAND_TEAL};
                 border: 1.5px solid #99F6E4;
-                border-radius: 7px;
-                font-size: 12.5px;
+                border-radius: 8px;
+                font-size: 13px;
                 font-weight: 900;
                 padding: 0 4px;
             }}
@@ -452,7 +452,7 @@ class _DeskRightUiMixin:
             qb.setFocusPolicy(Qt.NoFocus)
             qb.setMinimumWidth(0)
             qb.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            qb.setFixedHeight(34)
+            qb.setFixedHeight(36)
             qb.setStyleSheet(_quick_chip_qss)
             qb.clicked.connect(lambda _=False, v=inc_val: self._add_quick_cash(v))
             quick_cash_row.addWidget(qb, 1)
@@ -461,8 +461,8 @@ class _DeskRightUiMixin:
         btn_clear_cash = QPushButton("C")
         btn_clear_cash.setCursor(Qt.PointingHandCursor)
         btn_clear_cash.setFocusPolicy(Qt.NoFocus)
-        btn_clear_cash.setFixedHeight(34)
-        btn_clear_cash.setFixedWidth(44)
+        btn_clear_cash.setFixedHeight(36)
+        btn_clear_cash.setFixedWidth(46)
         btn_clear_cash.setStyleSheet(
             "QPushButton { background:#FEF2F2; color:#DC2626; border:1.5px solid #FCA5A5; "
             "border-radius:6px; font-size:13.5px; font-weight:800; padding: 0; }"
@@ -480,12 +480,12 @@ class _DeskRightUiMixin:
         self.btn_toggle_numpad.setChecked(False)
         self.btn_toggle_numpad.setCursor(Qt.PointingHandCursor)
         self.btn_toggle_numpad.setFocusPolicy(Qt.NoFocus)
-        self.btn_toggle_numpad.setFixedHeight(30)
-        self.btn_toggle_numpad.setIcon(get_duotone_icon("expand", 13))
-        self.btn_toggle_numpad.setIconSize(QSize(13, 13))
+        self.btn_toggle_numpad.setFixedHeight(24)
+        self.btn_toggle_numpad.setIcon(get_duotone_icon("expand", 12))
+        self.btn_toggle_numpad.setIconSize(QSize(12, 12))
         self.btn_toggle_numpad.setStyleSheet(
-            "QPushButton#BtnToggleTouchNumpad { background:#F8FAFC; color:#334155; "
-            "border:1.5px solid #CBD5E1; border-radius:7px; padding:0 12px; font-size:12px; font-weight:800; }"
+            "QPushButton#BtnToggleTouchNumpad { background:#F8FAFC; color:#475569; "
+            "border:1px solid #CBD5E1; border-radius:6px; padding:0 10px; font-size:11px; font-weight:700; }"
             "QPushButton#BtnToggleTouchNumpad:hover { background:#F0FDFA; color:#0F766E; border-color:#5EEAD4; }"
             "QPushButton#BtnToggleTouchNumpad:checked { background:#F0FDFA; color:#0F766E; border-color:#0F766E; }"
         )
@@ -505,8 +505,8 @@ class _DeskRightUiMixin:
             }}
         """)
         numpad_grid = QGridLayout(self.touch_numpad_frame)
-        numpad_grid.setContentsMargins(4, 4, 4, 4)
-        numpad_grid.setSpacing(4)
+        numpad_grid.setContentsMargins(6, 6, 6, 6)
+        numpad_grid.setSpacing(6)
         self.touch_numpad_buttons: List[QPushButton] = []
         _numpad_rows = [
             ("7", "8", "9", "⌫"),
@@ -519,9 +519,9 @@ class _DeskRightUiMixin:
                 background-color: #FFFFFF;
                 color: {TEXT_PRIMARY};
                 border: 1.5px solid #CBD5E1;
-                border-radius: 7px;
-                font-size: 20px;
-                font-weight: 800;
+                border-radius: 8px;
+                font-size: 23px;
+                font-weight: 900;
                 padding: 0;
             }}
             QPushButton:hover {{
@@ -577,8 +577,8 @@ class _DeskRightUiMixin:
                 kbtn = QPushButton(key_label)
                 kbtn.setCursor(Qt.PointingHandCursor)
                 kbtn.setFocusPolicy(Qt.NoFocus)
-                kbtn.setMinimumSize(0, 40)
-                kbtn.setMaximumHeight(52)
+                kbtn.setMinimumSize(0, 46)
+                kbtn.setMaximumHeight(58)
                 kbtn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
                 if key_label in {"⌫", "C"}:
                     kbtn.setStyleSheet(_numpad_danger_qss)
