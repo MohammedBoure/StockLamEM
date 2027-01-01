@@ -783,15 +783,24 @@ def handle_confirm_delivery(
             mode_lbl = "مستعجل — كُورس كامل" if is_urgent else "مبرمج — مساعد"
             audit_line = f"[QR_CONFIRMED] [TARIF_CLIENT: {agreed_fee} DA — {mode_lbl}] — ⚠️ اتصل بالرقم الأصلي قبل الإرسال"
             payer_override_sql = ""
+        if agreed_fee > 0:
+            audit_line = f"[TRANSPORT_FEE:{int(agreed_fee)}] {audit_line}"
         try:
             with data_manager.db.get_db_connection() as conn:
-                cur = conn.cursor()
+                cur = conn.cursor(dictionary=True)
                 try:
                     cur.execute(
+                        "SELECT Delivery_Notes FROM Sales_Orders_Theoretical WHERE Order_ID = %s",
+                        (int(order_id),),
+                    )
+                    _cur_notes = str((cur.fetchone() or {}).get("Delivery_Notes") or "")
+                    _clean_notes = re.sub(r"\s*\[TRANSPORT_FEE:\d+\]\s*", " ", _cur_notes).strip()
+                    _final_notes = f"{_clean_notes}\n{audit_line}".strip()
+                    cur.execute(
                         "UPDATE Sales_Orders_Theoretical "
-                        f"SET Delivery_Notes = CONCAT(COALESCE(Delivery_Notes, ''), %s){payer_override_sql} "
+                        f"SET Delivery_Notes = %s{payer_override_sql} "
                         "WHERE Order_ID = %s",
-                        (f"\n{audit_line}", int(order_id)),
+                        (_final_notes, int(order_id)),
                     )
                     conn.commit()
                 finally:
