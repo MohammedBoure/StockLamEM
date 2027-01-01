@@ -476,12 +476,22 @@ class _DispatchTableMixin:
             else:
                 # Never fall back to Clients.Address when Delivery_Mode != WITH_DELIVERY (Video 5 & 9)
                 deliv_short = tr("desks.dispatch.sans_livraison")
-                deliv_pill_text = deliv_short
-                deliv_tip = tr("desks.dispatch.sans_livraison")
-                deliv_color = "#DC2626"
-                deliv_bg = "#FEF2F2"
-                deliv_border = "#FCA5A5"
-                deliv_bold = True
+                if is_comp:
+                    deliv_pill_text = (
+                        "تم التسليم • بدون توصيل" if is_rtl() else "Livré • Sans livraison"
+                    )
+                    deliv_tip = deliv_pill_text
+                    deliv_color = "#047857"
+                    deliv_bg = "#D1FAE5"
+                    deliv_border = "#6EE7B7"
+                    deliv_bold = True
+                else:
+                    deliv_pill_text = deliv_short
+                    deliv_tip = tr("desks.dispatch.sans_livraison")
+                    deliv_color = "#DC2626"
+                    deliv_bg = "#FEF2F2"
+                    deliv_border = "#FCA5A5"
+                    deliv_bold = True
             it_deliv = QTableWidgetItem("")
             it_deliv.setTextAlignment(Qt.AlignCenter)
             if deliv_tip:
@@ -648,6 +658,17 @@ class _DispatchTableMixin:
             else:
                 it_st.setToolTip(st_clean)
             self.table.setItem(row_idx, 8, it_st)
+
+            # Calm semantic row tinting for completed bons (leaves red strictly for URGENT / full return / Bon Rouge)
+            if is_comp and _ret_amt <= 0.01:
+                if self._is_delivery_delivered(order) or d_mode != "WITH_DELIVERY":
+                    _row_tint = QColor("#F0FDF4")  # soft emerald: delivered / completed
+                else:
+                    _row_tint = QColor("#EFF6FF")  # soft sky blue: out with driver
+                for _cc in range(9):
+                    _it_bg = self.table.item(row_idx, _cc)
+                    if _it_bg is not None:
+                        _it_bg.setBackground(_row_tint)
 
             # Action Button Cell
             cell_w = QWidget()
