@@ -504,9 +504,10 @@ def fetch_cheques(db: Any, status: str = "ALL") -> Dict[str, Any]:
 
 
 def create_client_quick(db: Any, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
-    """Create a new client directly from the Manager mobile POS flow."""
+    """Create a new client directly from the Manager mobile POS flow (with Phone_2, City, Address)."""
     name = str((payload or {}).get("client_name") or "").strip()
     phone = str((payload or {}).get("phone") or "").strip()
+    phone2 = str((payload or {}).get("phone_2") or "").strip()
     city = str((payload or {}).get("city") or "").strip()
     address = str((payload or {}).get("address") or "").strip()
     if not name:
@@ -515,21 +516,21 @@ def create_client_quick(db: Any, payload: Dict[str, Any]) -> Tuple[int, Dict[str
         cur = conn.cursor(dictionary=True)
         try:
             if phone:
-                cur.execute("SELECT Client_ID, Client_Name FROM Clients WHERE Phone = %s AND Deleted_At IS NULL LIMIT 1", (phone,))
+                cur.execute("SELECT Client_ID, Client_Name, COALESCE(City,'') AS City, COALESCE(Address,'') AS Address FROM Clients WHERE Phone = %s AND Deleted_At IS NULL LIMIT 1", (phone,))
                 ex = cur.fetchone()
                 if ex:
-                    return (200, {"success": True, "already_exists": True, "client_id": int(ex["Client_ID"]), "client_name": ex["Client_Name"], "phone": phone})
+                    return (200, {"success": True, "already_exists": True, "client_id": int(ex["Client_ID"]), "client_name": ex["Client_Name"], "phone": phone, "phone_2": phone2, "city": ex["City"], "address": ex["Address"]})
             cur.execute(
                 """
-                INSERT INTO Clients (Client_Name, Phone, City, Address, Credit_Limit, Current_Debt)
-                VALUES (%s, %s, %s, %s, 0.00, 0.00)
+                INSERT INTO Clients (Client_Name, Phone, Phone_2, City, Address, Credit_Limit, Current_Debt)
+                VALUES (%s, %s, %s, %s, %s, 0.00, 0.00)
                 """,
-                (name, phone or None, city or None, address or None),
+                (name, phone or None, phone2 or None, city or None, address or None),
             )
             cid = int(cur.lastrowid)
             cur.execute("UPDATE Clients SET Client_Code = %s WHERE Client_ID = %s", (f"CLI-{cid:04d}", cid))
             conn.commit()
-            return (200, {"success": True, "client_id": cid, "client_name": name, "phone": phone, "city": city, "address": address})
+            return (200, {"success": True, "client_id": cid, "client_name": name, "phone": phone, "phone_2": phone2, "city": city, "address": address})
         finally:
             cur.close()
 
@@ -822,8 +823,15 @@ def render_manager_html() -> str:
           <div id='nbCliInfo' class='row-sub hidden' style='background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:6px 9px;color:#1E3A8A;margin-top:4px;'></div>
           <div id='quickCliBox' class='hidden' style='background:#F0FDFA;border:1.5px dashed #0D9488;border-radius:10px;padding:9px;margin-top:6px;'>
             <input id='qcName' class='inp' placeholder='الاسم الكامل للزبون *'/>
-            <input id='qcPhone' class='inp' placeholder='رقم الهاتف (05/06/07...)' inputmode='tel'/>
-            <input id='qcAddr' class='inp' placeholder='المدينة / العنوان (اختياري)'/>
+            <div class='seg-grid2' style='margin-bottom:7px;'>
+              <input id='qcPhone' class='inp' style='margin:0;' placeholder='الهاتف الرئيسي *' inputmode='tel'/>
+              <input id='qcPhone2' class='inp' style='margin:0;' placeholder='هاتف 2 (اختياري)' inputmode='tel'/>
+            </div>
+            <div class='seg-grid2' style='margin-bottom:7px;'>
+              <select id='qcCommune' class='inp' style='margin:0;' onchange='onQcCommuneChange()'></select>
+              <select id='qcQuartier' class='inp' style='margin:0;'></select>
+            </div>
+            <input id='qcAddr' class='inp' placeholder='علامة إضافية / العمارة (اختياري)'/>
             <button class='btn-pri' style='padding:9px;font-size:13.5px;' onclick='saveQuickClient()'>💾 حفظ واختيار الزبون</button>
             <div id='qcMsg' class='err'></div>
           </div>
@@ -1151,20 +1159,32 @@ function applyClientDetailsToForm(cli){
   }
 }
 
+function onQcCommuneChange(){
+  const c=document.getElementById('qcCommune').value;
+  const qs=nbLocations[c]||[];
+  document.getElementById('qcQuartier').innerHTML="<option value=''>اختر الحي...</option>"+qs.map(q=>`<option value='${esc(q)}'>${esc(q)}</option>`).join('');
+}
+
 async function saveQuickClient(){
   const msg=document.getElementById('qcMsg'); msg.style.color='#B91C1C'; msg.textContent='';
   const name=document.getElementById('qcName').value.trim();
   if(!name){ msg.textContent='أدخل اسم الزبون'; return; }
-  const d=await api('/api/manager/clients/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_name:name,phone:document.getElementById('qcPhone').value.trim(),address:document.getElementById('qcAddr').value.trim()})});
+  const com=document.getElementById('qcCommune')?.value||'';
+  const qrt=document.getElementById('qcQuartier')?.value||'';
+  const extra=document.getElementById('qcAddr').value.trim();
+  const fullAddr=[qrt,extra].filter(Boolean).join(' — ');
+  const d=await api('/api/manager/clients/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_name:name,phone:document.getElementById('qcPhone').value.trim(),phone_2:(document.getElementById('qcPhone2')?.value||'').trim(),city:com,address:fullAddr})});
   if(d.success){
-    const newCli={Client_ID:d.client_id,Client_Name:d.client_name,Phone:d.phone||'',City:d.city||'',Address:d.address||'',Current_Debt:0,Wallet_Balance:0};
+    const newCli={Client_ID:d.client_id,Client_Name:d.client_name,Phone:d.phone||'',Phone_2:d.phone_2||'',City:d.city||'',Address:d.address||'',Current_Debt:0,Wallet_Balance:0};
     if(!nbClientsCache.find(x=>Number(x.Client_ID)===Number(d.client_id))){
       nbClientsCache.unshift(newCli);
     }
     if(document.getElementById('nbClientSearch')) document.getElementById('nbClientSearch').value='';
     renderNbClients(String(d.client_id));
     applyClientDetailsToForm(newCli);
-    document.getElementById('qcName').value=''; document.getElementById('qcPhone').value=''; document.getElementById('qcAddr').value='';
+    document.getElementById('qcName').value=''; document.getElementById('qcPhone').value='';
+    if(document.getElementById('qcPhone2')) document.getElementById('qcPhone2').value='';
+    document.getElementById('qcAddr').value='';
     document.getElementById('quickCliBox').classList.add('hidden');
   } else msg.textContent=d.error||'خطأ';
 }
@@ -1211,7 +1231,12 @@ async function openNewBonModal(){
   nbLocations=(ld&&ld.communes)||{};
   nbTariffs=(ld&&ld.tariffs)||[];
   const comKeys=Object.keys(nbLocations);
-  document.getElementById('nbCommune').innerHTML="<option value=''>اختر البلدية...</option>"+comKeys.map(k=>`<option value='${esc(k)}'>${esc(k)}</option>`).join('');
+  const comOpts="<option value=''>اختر البلدية...</option>"+comKeys.map(k=>`<option value='${esc(k)}'>${esc(k)}</option>`).join('');
+  document.getElementById('nbCommune').innerHTML=comOpts;
+  if(document.getElementById('qcCommune')){
+    document.getElementById('qcCommune').innerHTML=comOpts;
+    document.getElementById('qcQuartier').innerHTML="<option value=''>اختر الحي...</option>";
+  }
   nbCart=[]; renderNbProdList(); renderNbCart();
   document.getElementById('newBonBox').scrollIntoView({behavior:'smooth',block:'start'});
 }
