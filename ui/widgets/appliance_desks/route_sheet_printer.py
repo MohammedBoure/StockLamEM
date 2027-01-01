@@ -277,13 +277,13 @@ def build_route_sheet_html(
         rows_html.append(
             f"<tr style='background:{row_bg};'>"
             f"{checkbox_cell}"
-            f"<td align='center' style='font-size:9.5pt;'><b>{idx}</b></td>"
-            f"<td align='center' style='background:#E0F2FE;color:#0369A1;'><b>#{load_seq}</b></td>"
-            f"<td align='center' dir='ltr'><b>{onum}</b></td>"
-            f"<td><b>{zone}</b></td>"
-            f"<td><b>{cli}</b><br/><span dir='ltr' style='font-size:7.8pt;color:#1E293B;font-weight:bold;'>{tel}</span></td>"
-            f"<td>{addr}</td>"
-            f"<td>{prods_txt}</td>"
+            f"<td align='center' style='background:#EFF6FF;color:#1E3A8A;font-size:11pt;font-weight:900;border-left:1.5px solid #93C5FD;border-right:1.5px solid #93C5FD;'>{idx}</td>"
+            f"<td align='center' style='background:#E0F2FE;color:#0369A1;font-size:9.5pt;font-weight:900;'>#{load_seq}</td>"
+            f"<td align='center' dir='ltr' style='font-size:8.5pt;'><b>{onum}</b></td>"
+            f"<td style='font-size:8.3pt;'><b>{zone}</b></td>"
+            f"<td style='font-size:8.3pt;'><b>{cli}</b><br/><span dir='ltr' style='font-size:7.8pt;color:#1E293B;font-weight:bold;'>{tel}</span></td>"
+            f"<td style='font-size:8pt;'>{addr}</td>"
+            f"<td style='font-size:8pt;'>{prods_txt}</td>"
             f"{pay_cell}"
             f"</tr>"
         )
@@ -365,17 +365,17 @@ def build_route_sheet_html(
         </tr>
       </table>
 
-      <table width='100%' border='1' cellspacing='0' cellpadding='{tbl_pad}' style='border-collapse:collapse;'>
-        <tr style='background:#0F172A;color:#FFFFFF;font-size:7.8pt;'>
-          <th width='4%'>تم</th>
-          <th width='4%'>نزول</th>
-          <th width='5%'>تحميل</th>
-          <th width='9%'>البون</th>
-          <th width='11%'>المنطقة</th>
-          <th width='15%'>الزبون / الهاتف</th>
-          <th width='16%'>العنوان</th>
-          <th width='20%'>السلع والملاحظات</th>
-          <th width='16%' style='background:#991B1B;'>★ التحصيل</th>
+      <table width='100%' border='1' cellspacing='0' cellpadding='{tbl_pad}' style='border-collapse:collapse;border:1.5px solid #334155;'>
+        <tr style='background:#0F172A;color:#FFFFFF;font-size:8.6pt;font-weight:bold;'>
+          <th width='4%' style='padding:5px 2px;'>تم</th>
+          <th width='6%' style='padding:5px 2px;background:#1E3A8A;'>نزول</th>
+          <th width='6%' style='padding:5px 2px;background:#0369A1;'>تحميل</th>
+          <th width='9%' style='padding:5px 3px;'>البون</th>
+          <th width='10%' style='padding:5px 3px;'>المنطقة</th>
+          <th width='15%' style='padding:5px 3px;'>الزبون / الهاتف</th>
+          <th width='15%' style='padding:5px 3px;'>العنوان</th>
+          <th width='18%' style='padding:5px 3px;'>السلع والملاحظات</th>
+          <th width='17%' style='padding:5px 3px;background:#991B1B;font-size:9pt;'>★ التحصيل</th>
         </tr>
         {''.join(rows_html) if rows_html else "<tr><td colspan='9' align='center'>لا توجد محطات مسجلة</td></tr>"}
       </table>
