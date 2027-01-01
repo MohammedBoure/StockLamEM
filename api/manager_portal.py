@@ -802,6 +802,7 @@ def render_manager_html() -> str:
 
         <div class='pos-sec'>
           <div class='pos-sec-t'><span>👤 1. الزبون</span><button class='chip active' style='padding:3px 10px;font-size:11.5px;' onclick='toggleQuickClient()'>➕ زبون جديد</button></div>
+          <input id='nbClientSearch' class='inp' placeholder='🔍 ابحث عن اسم الزبون أو هاتفه...' oninput='filterNbClients()' style='margin-bottom:5px;'/>
           <select id='nbClient' class='inp' style='margin-bottom:4px;'></select>
           <div id='quickCliBox' class='hidden' style='background:#F0FDFA;border:1.5px dashed #0D9488;border-radius:10px;padding:9px;margin-top:6px;'>
             <input id='qcName' class='inp' placeholder='الاسم الكامل للزبون *'/>
@@ -1074,7 +1075,15 @@ async function loadMore(){
 
 // --- Full Desktop-Parity Mobile POS Builder ---
 let nbState={bond_type:'BON_LIVRAISON',delivery_mode:'WITH_DELIVERY',payer:'CLIENT',is_urgent:false,gas_type:'NONE'};
-let nbLocations={}, nbTariffs=[];
+let nbLocations={}, nbTariffs=[], nbClientsCache=[];
+
+function renderNbClients(selectedId=''){
+  const q=(document.getElementById('nbClientSearch')?.value||'').trim().toLowerCase();
+  const cSel=document.getElementById('nbClient');
+  const rows=nbClientsCache.filter(c=>!q || String(c.Client_Name||'').toLowerCase().includes(q) || String(c.Phone||'').toLowerCase().includes(q));
+  cSel.innerHTML="<option value=''>— اختر الزبون —</option>"+rows.map(c=>`<option value='${c.Client_ID}' data-phone='${esc(c.Phone)}' ${String(c.Client_ID)===String(selectedId)?'selected':''}>${esc(c.Client_Name)} (${esc(c.Phone||'—')})</option>`).join('');
+}
+function filterNbClients(){ renderNbClients(document.getElementById('nbClient').value); }
 
 function toggleQuickClient(){ document.getElementById('quickCliBox').classList.toggle('hidden'); }
 async function saveQuickClient(){
@@ -1083,10 +1092,11 @@ async function saveQuickClient(){
   if(!name){ msg.textContent='أدخل اسم الزبون'; return; }
   const d=await api('/api/manager/clients/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_name:name,phone:document.getElementById('qcPhone').value.trim(),address:document.getElementById('qcAddr').value.trim()})});
   if(d.success){
-    const cSel=document.getElementById('nbClient');
-    let exists=Array.from(cSel.options).find(o=>Number(o.value)===Number(d.client_id));
-    if(!exists){ const opt=document.createElement('option'); opt.value=d.client_id; opt.dataset.phone=d.phone||''; opt.textContent=d.client_name+' ('+(d.phone||'—')+')'; cSel.prepend(opt); }
-    cSel.value=String(d.client_id);
+    if(!nbClientsCache.find(x=>Number(x.Client_ID)===Number(d.client_id))){
+      nbClientsCache.unshift({Client_ID:d.client_id,Client_Name:d.client_name,Phone:d.phone||''});
+    }
+    if(document.getElementById('nbClientSearch')) document.getElementById('nbClientSearch').value='';
+    renderNbClients(String(d.client_id));
     if(d.phone) document.getElementById('nbPhone').value=d.phone;
     document.getElementById('qcName').value=''; document.getElementById('qcPhone').value=''; document.getElementById('qcAddr').value='';
     document.getElementById('quickCliBox').classList.add('hidden');
@@ -1121,10 +1131,12 @@ async function openNewBonModal(){
   document.getElementById('newBonBox').classList.remove('hidden');
   document.getElementById('nbMsg').textContent='';
   const [cd,pd,ld]=await Promise.all([api('/api/manager/clients'),api('/api/manager/inventory'),api('/api/manager/locations')]);
+  nbClientsCache=cd.items||[];
+  if(document.getElementById('nbClientSearch')) document.getElementById('nbClientSearch').value='';
   const cSel=document.getElementById('nbClient');
-  cSel.innerHTML=(cd.items||[]).map(c=>`<option value='${c.Client_ID}' data-phone='${esc(c.Phone)}'>${esc(c.Client_Name)} (${esc(c.Phone||'—')})</option>`).join('');
-  cSel.onchange=()=>{ const o=cSel.selectedOptions[0]; if(o&&o.dataset.phone) document.getElementById('nbPhone').value=o.dataset.phone; };
-  if(cSel.selectedOptions[0]) document.getElementById('nbPhone').value=cSel.selectedOptions[0].dataset.phone||'';
+  renderNbClients('');
+  document.getElementById('nbPhone').value='';
+  cSel.onchange=()=>{ const o=cSel.selectedOptions[0]; document.getElementById('nbPhone').value=(o&&o.value&&o.dataset.phone)?o.dataset.phone:''; };
   nbProdsCache=pd.items||[];
   nbLocations=(ld&&ld.communes)||{};
   nbTariffs=(ld&&ld.tariffs)||[];
@@ -1172,6 +1184,8 @@ function renderNbCart(){
 }
 async function submitNewBon(){
   const msg=document.getElementById('nbMsg'); msg.style.color='#B91C1C'; msg.textContent='';
+  const cidVal=Number(document.getElementById('nbClient').value||0);
+  if(!cidVal){ msg.textContent='⚠️ يرجى اختيار الزبون أولاً'; return; }
   if(!nbCart.length){ msg.textContent='أضف منتوجاً واحداً على الأقل'; return; }
   const com=document.getElementById('nbCommune').value, qrt=document.getElementById('nbQuartier').value, extra=document.getElementById('nbAddr').value.trim();
   const fullAddr=[com,qrt,extra].filter(Boolean).join(' — ');
