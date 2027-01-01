@@ -68,8 +68,8 @@ def export_exit_bon_to_pdf(
     prefs = _pkg().resolve_pdf_preferences(data_manager, paper_override=eff_paper, lang_override=eff_lang)
     doc_lang = prefs["doc_lang"]
     metrics = get_doc_metrics(prefs["paper_size"])
-    accent_hex = "#B91C1C" if is_rouge else str(type_cfg.get("accent_color") or prefs["theme_color"] or "#007572")
-    accent_bg_hex = "#FEF2F2" if is_rouge else "#F0FDFA"
+    accent_hex = "#DC2626" if is_rouge else str(type_cfg.get("accent_color") or "#0F172A")
+    accent_bg_hex = "#FEF2F2" if is_rouge else "#F1F5F9"
     styles = make_doc_styles(doc_lang, metrics, accent_hex=accent_hex)
     company = prefs["company"]
 

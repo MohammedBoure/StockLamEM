@@ -126,10 +126,10 @@ def build_return_bon_html(
     return f"""
     <html dir='rtl'>
     <body style='font-family: Cairo, Segoe UI, Arial; font-size: 9.5pt; color: #0F172A;'>
-      <table width='100%' cellspacing='0' cellpadding='0' style='border-bottom:2.5px solid #B45309; padding-bottom:8px; margin-bottom:12px;'>
+      <table width='100%' cellspacing='0' cellpadding='0' style='border-bottom:2.5px solid #BE185D; padding-bottom:8px; margin-bottom:12px;'>
         <tr>
           <td style='text-align:right;'>
-            <h1 style='margin:0;color:#92400E;font-size:17pt;'>سند إرجاع بضاعة — Bon de Retour</h1>
+            <h1 style='margin:0;color:#9D174D;font-size:17pt;'>سند إرجاع بضاعة — Bon de Retour (RET)</h1>
             <div style='font-size:9.5pt;color:#475569;margin-top:3px;'>مرجع السند: <b dir='ltr'>{br_no}</b> &nbsp;|&nbsp; التاريخ: <span dir='ltr'>{now_str}</span></div>
           </td>
           <td style='text-align:left;vertical-align:top;'>

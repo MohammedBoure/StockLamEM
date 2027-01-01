@@ -58,13 +58,14 @@ PAPER_DIMENSIONS_CM: Dict[str, Tuple[float, float]] = {
 }
 
 PDF_DOC_TYPE_SPECS: Dict[str, Dict[str, Any]] = {
-    "BON_C": {"badge": "PC", "title_key": "pdf_docs.bon_c", "accent": "#0F766E"},
-    "BON_LIVRAISON": {"badge": "PL", "title_key": "pdf_docs.bon_livraison", "accent": "#B45309"},
-    "BON_CREDIT": {"badge": "CR", "title_key": "pdf_docs.bon_credit", "accent": "#1D4ED8"},
-    "BON_VERSEMENT": {"badge": "VER", "title_key": "pdf_docs.bon_versement", "accent": "#0369A1"},
-    "BON_SORTIE": {"badge": "BS", "title_key": "pdf_docs.bon_sortie", "accent": "#007572"},
-    "BON_ROUGE": {"badge": "BRG", "title_key": "pdf_docs.bon_rouge", "accent": "#B91C1C"},
-    "SAV": {"badge": "SAV", "title_key": "pdf_docs.bon_sav", "accent": "#7C3AED"},
+    "BON_C": {"badge": "PC", "title_key": "pdf_docs.bon_c", "accent": "#059669"},            # أخضر زمردي (خالص)
+    "BON_LIVRAISON": {"badge": "PL", "title_key": "pdf_docs.bon_livraison", "accent": "#D97706"},  # برتقالي كهرماني (توصيل/تحصيل)
+    "BON_CREDIT": {"badge": "CR", "title_key": "pdf_docs.bon_credit", "accent": "#4338CA"},   # نيلي داكن (كريدي)
+    "BON_VERSEMENT": {"badge": "VER", "title_key": "pdf_docs.bon_versement", "accent": "#0891B2"}, # تركواز (فيرسمون)
+    "BON_SORTIE": {"badge": "BS", "title_key": "pdf_docs.bon_sortie", "accent": "#0F172A"},   # كحلي داكن (إخراج مخزن)
+    "BON_ROUGE": {"badge": "BRG", "title_key": "pdf_docs.bon_rouge", "accent": "#DC2626"},    # أحمر قاني (إخراج استثنائي)
+    "BON_RETOUR": {"badge": "RET", "title_key": "pdf_docs.bon_retour", "accent": "#BE185D"},  # وردي غامق (مرتجع)
+    "SAV": {"badge": "SAV", "title_key": "pdf_docs.bon_sav", "accent": "#7C3AED"},            # بنفسجي (صيانة)
 }
 
 def default_doc_type_config(doc_type_key: str) -> Dict[str, Any]:
