@@ -242,25 +242,20 @@ def build_route_sheet_html(
 
         if stop_collect > 0.01:
             collect_stops_count += 1
-            bd_parts = []
-            if stop_rem > 0.01:
-                bd_parts.append(f"PL: {_fmt_da(stop_rem)}")
-            if stop_fee > 0.01:
-                bd_parts.append(f"نقل: {_fmt_da(stop_fee)}")
-            bd_txt = " + ".join(bd_parts)
+            # Show ONLY the single total to collect — NEVER expose transport fee breakdown to the driver
             pay_cell = (
                 f"<td align='center' dir='ltr' style='background:#FEE2E2;border:2px solid #DC2626;'>"
-                f"<div style='font-size:10.5pt;color:#991B1B;font-weight:900;'>{_fmt_da(stop_collect)}</div>"
-                f"<div style='font-size:6.8pt;color:#7F1D1D;font-weight:bold;'>{bd_txt}</div>"
+                f"<div style='font-size:8pt;color:#991B1B;font-weight:bold;'>تحصيل</div>"
+                f"<div style='font-size:11pt;color:#991B1B;font-weight:900;'>{_fmt_da(stop_collect)}</div>"
                 f"</td>"
             )
             row_bg = "#FFFBEB"
         else:
-            free_lbl = "✓ خالص • نقل على المحل" if payer_up == "MAGASIN" else "✓ خالص (PC)"
+            free_lbl = "✓ خالص"
             pay_cell = (
                 f"<td align='center' style='background:#ECFDF5;'>"
-                f"<b style='color:#065F46;font-size:7.8pt;'>{free_lbl}</b><br/>"
-                f"<span dir='ltr' style='color:#047857;font-size:7.5pt;'>0 DA</span>"
+                f"<b style='color:#065F46;font-size:8.5pt;'>{free_lbl}</b><br/>"
+                f"<span dir='ltr' style='color:#047857;font-size:7.8pt;'>0 DA</span>"
                 f"</td>"
             )
             row_bg = "#FFFFFF" if idx % 2 == 1 else "#F8FAFC"
@@ -354,23 +349,18 @@ def build_route_sheet_html(
 
       <table width='100%' border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse;margin-bottom:6px;'>
         <tr>
-          <td width='24%' style='background:#F8FAFC;'>
+          <td width='34%' style='background:#F8FAFC;'>
             <div style='font-size:7pt;color:#475569;'>السائق / الناقل</div>
-            <div style='font-size:9.5pt;font-weight:bold;'>{drv_disp}</div>
-            <div style='font-size:7.2pt;color:#475569;'><b>{total_stops}</b> محطات • منها <b>{collect_stops_count}</b> للتحصيل</div>
+            <div style='font-size:10pt;font-weight:bold;'>{drv_disp}</div>
+            <div style='font-size:7.5pt;color:#475569;'><b>{total_stops}</b> محطات • منها <b>{collect_stops_count}</b> للتحصيل</div>
           </td>
-          <td width='16%' align='center' dir='ltr' style='background:#E0F2FE;border:1.5px solid #0284C7;'>
-            <div style='font-size:7pt;color:#0369A1;font-weight:bold;'>أجرة السائق</div>
-            <div style='font-size:12pt;font-weight:900;color:#0C4A6E;'>{drv_fee}</div>
+          <td width='24%' align='center' dir='ltr' style='background:#E0F2FE;border:1.5px solid #0284C7;'>
+            <div style='font-size:7.5pt;color:#0369A1;font-weight:bold;'>أجرة السائق</div>
+            <div style='font-size:13.5pt;font-weight:900;color:#0C4A6E;'>{drv_fee}</div>
           </td>
-          <td width='24%' align='center' dir='ltr' style='background:#FFFBEB;border:1.5px solid #D97706;'>
-            <div style='font-size:7pt;color:#92400E;font-weight:bold;'>التفصيل (PL + النقل)</div>
-            <div style='font-size:8.5pt;color:#78350F;font-weight:bold;'>PL ({pl_stops_count}): {cod_total}</div>
-            <div style='font-size:8.5pt;color:#78350F;font-weight:bold;'>نقل: {fee_total}</div>
-          </td>
-          <td width='36%' align='center' dir='ltr' style='background:{cod_box_bg};border:2.5px solid {cod_box_bc};'>
-            <div style='font-size:8pt;color:{cod_box_fg};font-weight:bold;'>★ المطلوب تحصيله وإرجاعه للصندوق (TOTAL)</div>
-            <div style='font-size:16.5pt;font-weight:900;color:{cod_box_fg};'>{grand_total}</div>
+          <td width='42%' align='center' dir='ltr' style='background:{cod_box_bg};border:2.5px solid {cod_box_bc};'>
+            <div style='font-size:8.5pt;color:{cod_box_fg};font-weight:bold;'>★ المطلوب تحصيله وإرجاعه للصندوق</div>
+            <div style='font-size:17.5pt;font-weight:900;color:{cod_box_fg};'>{grand_total}</div>
           </td>
         </tr>
       </table>
@@ -384,17 +374,16 @@ def build_route_sheet_html(
           <th width='11%'>المنطقة</th>
           <th width='15%'>الزبون / الهاتف</th>
           <th width='16%'>العنوان</th>
-          <th width='19%'>السلع والملاحظات</th>
-          <th width='17%' style='background:#991B1B;'>★ تحصيل (PL + نقل)</th>
+          <th width='20%'>السلع والملاحظات</th>
+          <th width='16%' style='background:#991B1B;'>★ التحصيل</th>
         </tr>
         {''.join(rows_html) if rows_html else "<tr><td colspan='9' align='center'>لا توجد محطات مسجلة</td></tr>"}
       </table>
 
       <table width='100%' border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse;margin-top:6px;background:#F8FAFC;'>
         <tr>
-          <td width='46%'><b>تسوية العودة:</b> المحصَّل فعلياً: &nbsp; <span dir='ltr'>________________ DA</span></td>
-          <td width='22%' align='center' dir='ltr' style='font-size:8pt;'><b>PL:</b> {cod_total} | <b>نقل:</b> {fee_total}</td>
-          <td width='32%' align='center' dir='ltr' style='background:{cod_box_bg};border:1.5px solid {cod_box_bc};'><b>المطلوب: <span style='color:{cod_box_fg};font-size:11pt;'>{grand_total}</span></b></td>
+          <td width='56%'><b>تسوية العودة:</b> المبلغ المُحصَّل فعلياً: &nbsp;&nbsp; <span dir='ltr'>________________ DA</span></td>
+          <td width='44%' align='center' dir='ltr' style='background:{cod_box_bg};border:1.5px solid {cod_box_bc};'><b>المطلوب مطابقته: <span style='color:{cod_box_fg};font-size:11.5pt;'>{grand_total}</span></b></td>
         </tr>
       </table>
 
