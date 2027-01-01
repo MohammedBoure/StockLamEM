@@ -827,8 +827,19 @@ def render_manager_html() -> str:
         </div>
 
         <div class='pos-sec'>
-          <div class='pos-sec-t'><span>📦 3. المنتوجات</span><span id='nbCntPill' class='pill p-blue'>0 منتوج</span></div>
-          <input id='nbProdSearch' class='inp' placeholder='🔍 ابحث بالاسم أو الباركود لإضافة منتوج...' oninput='renderNbProdList()' style='margin-bottom:4px;'/>
+          <div class='pos-sec-t'><span>📦 3. المنتوجات (بحث أو مسح باركود مباشر)</span><span id='nbCntPill' class='pill p-blue'>0 منتوج</span></div>
+          <div class='search-bar' style='margin-bottom:4px;'>
+            <input id='nbProdSearch' class='inp' placeholder='🔍 ابحث أو اسكاني الباركود ثم Enter...' oninput='renderNbProdList()' onkeydown='onNbScanKey(event)' style='margin:0;'/>
+            <button type='button' class='chip active' onclick='openCamScanner()' style='padding:9px 11px;'>📷 كاميرا</button>
+          </div>
+          <div id='scanFeedback' class='row-sub hidden' style='font-weight:800;padding:4px 8px;border-radius:7px;margin-bottom:4px;'></div>
+          <div id='camWrap' class='hidden' style='background:#0F172A;border-radius:11px;padding:8px;margin-bottom:6px;text-align:center;'>
+            <video id='camVideo' autoplay playsinline muted style='width:100%;max-height:220px;border-radius:8px;background:#000;'></video>
+            <div style='margin-top:6px;display:flex;justify-content:space-between;align-items:center;'>
+              <small style='color:#E2E8F0;'>وجّه الكاميرا نحو الباركود...</small>
+              <button type='button' class='chip' onclick='closeCamScanner()'>✕ إغلاق الكاميرا</button>
+            </div>
+          </div>
           <div id='nbProdList' class='prod-pick-list'></div>
           <div id='nbItems' style='margin-top:8px;'></div>
         </div>
@@ -1192,7 +1203,89 @@ async function openNewBonModal(){
   nbCart=[]; renderNbProdList(); renderNbCart();
   document.getElementById('newBonBox').scrollIntoView({behavior:'smooth',block:'start'});
 }
-function closeNewBonModal(){ document.getElementById('newBonBox').classList.add('hidden'); }
+function closeNewBonModal(){ closeCamScanner(); document.getElementById('newBonBox').classList.add('hidden'); }
+function scanBeep(ok=true){
+  try{
+    const ctx=new (window.AudioContext||window.webkitAudioContext)();
+    const osc=ctx.createOscillator(), g=ctx.createGain();
+    osc.type='sine'; osc.frequency.value=ok?1100:260; g.gain.value=0.08;
+    osc.connect(g); g.connect(ctx.destination); osc.start();
+    osc.stop(ctx.currentTime+(ok?0.09:0.22));
+  }catch(e){}
+}
+function showScanFeedback(txt, ok=true){
+  const el=document.getElementById('scanFeedback'); if(!el) return;
+  el.textContent=txt;
+  el.style.background=ok?'#D1FAE5':'#FEE2E2';
+  el.style.color=ok?'#065F46':'#991B1B';
+  el.classList.remove('hidden');
+  clearTimeout(window._sfT); window._sfT=setTimeout(()=>el.classList.add('hidden'),2200);
+}
+function handleBarcodeValue(raw){
+  const code=String(raw||'').trim().toLowerCase();
+  if(!code) return false;
+  let found=nbProdsCache.find(p=>String(p.Barcode||'').trim().toLowerCase()===code || String(p.Primary_Ref||'').trim().toLowerCase()===code);
+  if(!found){
+    const matches=nbProdsCache.filter(p=>String(p.Product_Name||'').toLowerCase().includes(code) || String(p.Barcode||'').toLowerCase().includes(code));
+    if(matches.length===1) found=matches[0];
+  }
+  if(found){
+    addNbById(found.Product_ID);
+    scanBeep(true);
+    showScanFeedback('✓ تمت الإضافة: '+found.Product_Name, true);
+    const inp=document.getElementById('nbProdSearch');
+    if(inp){ inp.value=''; inp.focus(); renderNbProdList(); }
+    return true;
+  }
+  scanBeep(false);
+  showScanFeedback('✕ لم يُعثر على باركود: '+raw, false);
+  return false;
+}
+function onNbScanKey(ev){
+  if(ev.key==='Enter'){
+    ev.preventDefault();
+    handleBarcodeValue(ev.target.value);
+  }
+}
+let _camStream=null, _camTimer=null, _lastCamCode='', _lastCamAt=0;
+async function openCamScanner(){
+  const wrap=document.getElementById('camWrap'), vid=document.getElementById('camVideo');
+  if(!('BarcodeDetector' in window)){
+    showScanFeedback('المتصفح لا يدعم مسح الكاميرا المباشر — استخدم Chrome أو ماسح USB/Bluetooth', false);
+    return;
+  }
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+    showScanFeedback('الكاميرا تحتاج HTTPS أو localhost (استخدم Tailscale HTTPS أو ماسح USB/Bluetooth)', false);
+    return;
+  }
+  try{
+    _camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    vid.srcObject=_camStream;
+    wrap.classList.remove('hidden');
+    const det=new BarcodeDetector({formats:['ean_13','ean_8','code_128','code_39','qr_code','upc_a','upc_e']});
+    _camTimer=setInterval(async()=>{
+      if(!_camStream) return;
+      try{
+        const codes=await det.detect(vid);
+        if(codes&&codes.length){
+          const val=codes[0].rawValue||'';
+          const now=Date.now();
+          if(val && (val!==_lastCamCode || now-_lastCamAt>1500)){
+            _lastCamCode=val; _lastCamAt=now;
+            handleBarcodeValue(val);
+          }
+        }
+      }catch(e){}
+    },260);
+  }catch(e){
+    showScanFeedback('تعذّر فتح الكاميرا — تأكد من منح الإذن', false);
+  }
+}
+function closeCamScanner(){
+  if(_camTimer){ clearInterval(_camTimer); _camTimer=null; }
+  if(_camStream){ _camStream.getTracks().forEach(t=>t.stop()); _camStream=null; }
+  const wrap=document.getElementById('camWrap'); if(wrap) wrap.classList.add('hidden');
+}
 function renderNbProdList(){
   const q=(document.getElementById('nbProdSearch').value||'').trim().toLowerCase();
   const filtered=nbProdsCache.filter(p=>!q || String(p.Product_Name||'').toLowerCase().includes(q) || String(p.Barcode||'').toLowerCase().includes(q)).slice(0,25);
