@@ -273,6 +273,35 @@ class ChequeManager:
                     st = str(r.get("Status") or "").upper()
                     if st in out:
                         out[st] = {"count": int(r["cnt"] or 0), "total": float(r["total"] or 0.0)}
+                cur.execute(
+                    """
+                    SELECT COUNT(*) AS due_cnt, COALESCE(SUM(Amount), 0.00) AS due_total
+                    FROM Client_Cheques
+                    WHERE Status = 'EN_ATTENTE' AND Due_Date <= CURDATE()
+                    """
+                )
+                drow = cur.fetchone() or {}
+                out["DUE_TODAY"] = {
+                    "count": int(drow.get("due_cnt") or 0),
+                    "total": float(drow.get("due_total") or 0.0),
+                }
                 return out
             finally:
                 cur.close()
+
+
+def count_due_cheques(db: Any) -> int:
+    """Fast helper returning how many EN_ATTENTE cheques are due today or overdue."""
+    if not db:
+        return 0
+    ensure_cheques_table(db)
+    with db.get_db_connection() as conn:
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute(
+                "SELECT COUNT(*) AS cnt FROM Client_Cheques WHERE Status = 'EN_ATTENTE' AND Due_Date <= CURDATE()"
+            )
+            row = cur.fetchone() or {}
+            return int(row.get("cnt") or 0)
+        finally:
+            cur.close()

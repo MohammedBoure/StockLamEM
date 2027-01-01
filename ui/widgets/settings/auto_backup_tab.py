@@ -59,6 +59,11 @@ class AutoBackupTab(QWidget):
             }}
         """
 
+    def _open_fiscal_years_dialog(self):
+        from ui.widgets.settings.fiscal_years_dialog import FiscalYearsDialog
+        dlg = FiscalYearsDialog(self.data_manager, parent=self)
+        dlg.exec()
+
     def init_ui(self):
         main_layout = QHBoxLayout(self)
         main_layout.setContentsMargins(15, 15, 15, 15)
@@ -91,6 +96,12 @@ class AutoBackupTab(QWidget):
         self.lbl_readiness_banner.setObjectName("AutoBackupReadinessBanner")
         self.lbl_readiness_banner.setWordWrap(True)
         auto_backup_layout.addWidget(self.lbl_readiness_banner)
+
+        self.btn_fiscal_years = QPushButton("📅 السنوات المالية والأرشيف (Clôture Annuelle)")
+        self.btn_fiscal_years.setCursor(Qt.PointingHandCursor)
+        self.btn_fiscal_years.setStyleSheet(SECONDARY_OUTLINE_QSS)
+        self.btn_fiscal_years.clicked.connect(self._open_fiscal_years_dialog)
+        auto_backup_layout.addWidget(self.btn_fiscal_years)
 
         self.spin_auto_interval = QDoubleSpinBox()
         self.spin_auto_interval.setRange(0.1, 1440.0)

@@ -329,6 +329,8 @@ class _DeskLeftUiMixin:
         """)
         self.btn_cheques_tracker.clicked.connect(self._open_cheques_dialog)
         mode_row.addWidget(self.btn_cheques_tracker)
+        if hasattr(self, "_refresh_cheques_due_badge"):
+            self._refresh_cheques_due_badge()
 
         from PySide6.QtWidgets import QWidget as _QW
         self.caisse_queue_actions_bar = _QW(self)

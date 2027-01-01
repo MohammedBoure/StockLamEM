@@ -371,6 +371,27 @@ class ChequesDialog(QDialog):
         except Exception as err:
             QMessageBox.warning(self, "خطأ", str(err))
 
+    def _can_encash_cash(self) -> bool:
+        """Allow admin, '*', or users with tab_desk_caisse/perm_cheques_encash; block read-only/sales roles."""
+        user = getattr(self.data_manager, "current_user", None) or {}
+        role = str(user.get("Role") or user.get("role") or "").strip().lower()
+        if role in ("admin", "administrateur", "owner", "superadmin", ""):
+            return True
+        perms_raw = user.get("Permissions") or user.get("permissions") or set()
+        if isinstance(perms_raw, str):
+            import json as _json
+            try:
+                perms = set(_json.loads(perms_raw))
+            except Exception:
+                perms = set()
+        elif isinstance(perms_raw, (list, tuple, set)):
+            perms = set(perms_raw)
+        else:
+            perms = set()
+        if "*" in perms or "admin" in perms or "perm_cheques_encash" in perms or "tab_desk_caisse" in perms:
+            return True
+        return False
+
     def _on_encash(self, target: str) -> None:
         ch = self._selected_cheque()
         if not ch:
@@ -378,6 +399,13 @@ class ChequesDialog(QDialog):
             return
         if str(ch.get("Status") or "").upper() != "EN_ATTENTE":
             QMessageBox.information(self, "تنبيه", "هذا الشيك تمت معالجته مسبقاً.")
+            return
+        if target == "CASH" and not self._can_encash_cash():
+            QMessageBox.warning(
+                self,
+                "صلاحية غير كافية",
+                "صرف الشيك نقداً (كاش) متاح فقط للمدير أو الكاشير المخوّل.",
+            )
             return
         lbl = "نقداً (كاش — يدخل الصندوق)" if target == "CASH" else "إيداع بنكي (بدون المساس بالكاش)"
         reply = QMessageBox.question(

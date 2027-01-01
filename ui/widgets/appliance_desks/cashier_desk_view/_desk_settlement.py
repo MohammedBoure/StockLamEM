@@ -721,11 +721,53 @@ class _DeskSettlementMixin:
             if hasattr(self, "recent_bons_hub") and self.recent_bons_hub is not None:
                 self.recent_bons_hub.refresh_caisse_status()
 
+    def _refresh_cheques_due_badge(self) -> None:
+        """Update Caisse Chèques button with amber alert count if any cheque is due today/overdue."""
+        btn = getattr(self, "btn_cheques_tracker", None)
+        db = getattr(self.data_manager, "db", None)
+        if btn is None or db is None:
+            return
+        try:
+            from database.cheque_manager import count_due_cheques
+            due = count_due_cheques(db)
+        except Exception:
+            due = 0
+        if due > 0:
+            btn.setText(f"💳 الشيكات ({due} مستحقة!)")
+            btn.setStyleSheet("""
+                QPushButton#BtnChequesTracker {
+                    background-color: #FEF3C7;
+                    color: #92400E;
+                    border: 1.5px solid #D97706;
+                    border-radius: 7px;
+                    padding: 0 12px;
+                    font-size: 12px;
+                    font-weight: 900;
+                }
+                QPushButton#BtnChequesTracker:hover { background-color: #FDE68A; }
+            """)
+        else:
+            btn.setText("💳 الشيكات / Chèques")
+            btn.setStyleSheet("""
+                QPushButton#BtnChequesTracker {
+                    background-color: #FFFFFF;
+                    color: #1E40AF;
+                    border: 1.5px solid #93C5FD;
+                    border-radius: 7px;
+                    padding: 0 12px;
+                    font-size: 12px;
+                    font-weight: 800;
+                }
+                QPushButton#BtnChequesTracker:hover { background-color: #EFF6FF; }
+                QPushButton#BtnChequesTracker:pressed { background-color: #DBEAFE; }
+            """)
+
     def _open_cheques_dialog(self) -> None:
         from ui.widgets.versement.cheques_dialog import ChequesDialog
         sess_id = getattr(self, "_active_session_id", None) or getattr(self, "cash_session_id", None)
         dlg = ChequesDialog(self.data_manager, cash_session_id=sess_id, parent=self)
         dlg.exec()
+        self._refresh_cheques_due_badge()
         self._on_order_selected()
         if hasattr(self, "recent_bons_hub") and self.recent_bons_hub is not None:
             self.recent_bons_hub.refresh_caisse_status()
