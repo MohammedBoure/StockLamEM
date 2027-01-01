@@ -303,6 +303,16 @@ class PostPortalsMixin:
                 code, resp = create_remote_pl_bon(self.data_manager, sess["user_id"], body or {})
                 self._send_json(code, resp)
                 return True
+            if path.startswith("/api/manager/inventory/") and path.endswith("/price"):
+                from api.manager_portal import update_product_selling_price
+                try:
+                    body = self._read_body()
+                    pid = int(path.strip("/").split("/")[3])
+                    code, resp = update_product_selling_price(self.data_manager.db, pid, (body or {}).get("price_ttc", 0))
+                    self._send_json(code, resp)
+                except Exception as err:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"success": False, "error": str(err)})
+                return True
             if path.startswith("/api/manager/cheques/") and (path.endswith("/encash") or path.endswith("/reject")):
                 from database.cheque_manager import ChequeManager
                 try:

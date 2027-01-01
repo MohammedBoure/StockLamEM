@@ -202,12 +202,28 @@ class GetRoutesMixin:
                     return
                 if path == "/api/manager/inventory":
                     q_txt = (query.get("q") or [""])[0]
-                    low_only = (query.get("low") or ["0"])[0] == "1"
-                    self._send_json(HTTPStatus.OK, {"success": True, "items": fetch_inventory(db_obj, q_txt, low_only)})
+                    mode = (query.get("mode") or (query.get("low") or ["all"]))[0]
+                    self._send_json(HTTPStatus.OK, {"success": True, "items": fetch_inventory(db_obj, q_txt, mode)})
                     return
                 if path == "/api/manager/bons":
                     q_txt = (query.get("q") or [""])[0]
                     self._send_json(HTTPStatus.OK, {"success": True, "items": fetch_bons(db_obj, q_txt)})
+                    return
+                if path.startswith("/api/manager/bons/"):
+                    from api.manager_portal import fetch_bon_detail
+                    try:
+                        oid = int(path.strip("/").split("/")[-1])
+                        d_bon = fetch_bon_detail(db_obj, oid)
+                        if not d_bon:
+                            self._send_json(HTTPStatus.NOT_FOUND, {"success": False, "error": "البون غير موجود"})
+                        else:
+                            self._send_json(HTTPStatus.OK, {"success": True, "bon": d_bon})
+                    except Exception as err:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"success": False, "error": str(err)})
+                    return
+                if path == "/api/manager/rh":
+                    from api.manager_portal import fetch_rh_and_routes
+                    self._send_json(HTTPStatus.OK, fetch_rh_and_routes(db_obj))
                     return
                 if path == "/api/manager/clients":
                     q_txt = (query.get("q") or [""])[0]
