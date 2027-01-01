@@ -519,10 +519,9 @@ def export_order_bon_to_pdf(
         )
         elements.append(tot_table)
 
-        # Prominent, large RESTE À PAYER block (user-requested emphasis)
-        show_reste = bool(type_cfg.get("show_reste_prominent", True)) and (
-            rem_credit > 0.009 or bond_type in ("BON_LIVRAISON", "BON_CREDIT", "BON_VERSEMENT")
-        )
+        # Prominent, large RESTE À PAYER block ALWAYS shown on every bon (including PC = 0 DA in green)
+        # so drivers & storekeepers always build the habit of checking the exact same box!
+        show_reste = bool(type_cfg.get("show_reste_prominent", True))
         if show_reste:
             elements.append(Spacer(1, metrics["spacer_sm"]))
             is_a5 = bool(metrics.get("is_a5"))
