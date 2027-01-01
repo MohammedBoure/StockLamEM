@@ -290,7 +290,16 @@ class DRHTab(QWidget):
         self.tbl_pay = QTableWidget(0, 10)
         self.tbl_pay.setAlternatingRowColors(True)
         self.tbl_pay.verticalHeader().setVisible(False)
+        self.tbl_pay.verticalHeader().setDefaultSectionSize(46)
         self.tbl_pay.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.tbl_pay.setSelectionBehavior(QTableWidget.SelectRows)
+        self.tbl_pay.setStyleSheet(
+            "QTableWidget { background:#FFFFFF; alternate-background-color:#F8FAFC; border:1px solid #CBD5E1; "
+            "border-radius:8px; font-size:13px; color:#0F172A; gridline-color:#E2E8F0; }"
+            "QTableWidget::item { padding:4px 8px; }"
+            "QHeaderView::section { background:#0F172A; color:#FFFFFF; font-size:12.5px; font-weight:800; "
+            "padding:8px 6px; border:none; }"
+        )
         self.tbl_pay.setHorizontalHeaderLabels(
             ["العامل", "النظام", "الساعات", "الأساسي", "الإضافي", "مكافآت", "السلف", "الصافي للدفع", "صرف من الكاس", "أوراق PDF"]
             if rtl
@@ -298,8 +307,12 @@ class DRHTab(QWidget):
         )
         ph = self.tbl_pay.horizontalHeader()
         ph.setSectionResizeMode(0, QHeaderView.Stretch)
-        for ci in range(1, 10):
+        for ci in range(1, 8):
             ph.setSectionResizeMode(ci, QHeaderView.ResizeToContents)
+        ph.setSectionResizeMode(8, QHeaderView.Fixed)
+        ph.setSectionResizeMode(9, QHeaderView.Fixed)
+        self.tbl_pay.setColumnWidth(8, 150)
+        self.tbl_pay.setColumnWidth(9, 150)
         p_lay.addWidget(self.tbl_pay, 1)
         self.tabs.addTab(tab_pay, "الرواتب" if rtl else "Paie")
 
@@ -430,15 +443,20 @@ class DRHTab(QWidget):
                     it.setForeground(QColor("#065F46" if pr["net_to_pay_da"] > 0 else "#94A3B8"))
                 self.tbl_pay.setItem(idx, c, it)
 
+            self.tbl_pay.setRowHeight(idx, 46)
             pay_wrap = QWidget()
             pw_lay = QHBoxLayout(pay_wrap)
-            pw_lay.setContentsMargins(2, 2, 2, 2)
-            pw_lay.setSpacing(4)
+            pw_lay.setContentsMargins(4, 5, 4, 5)
+            pw_lay.setSpacing(6)
             btn_adv = QPushButton("سلفة" if rtl else "Avance")
-            btn_adv.setStyleSheet("background:#FEF3C7; color:#92400E; font-weight:800; border-radius:6px; padding:3px 8px;")
+            btn_adv.setMinimumHeight(30)
+            btn_adv.setCursor(Qt.PointingHandCursor)
+            btn_adv.setStyleSheet("QPushButton { background:#FEF3C7; color:#92400E; font-size:12px; font-weight:800; border:1px solid #F59E0B; border-radius:6px; padding:3px 10px; } QPushButton:hover { background:#FDE68A; }")
             btn_adv.clicked.connect(lambda _c=False, r=pr: self._pay_worker(r, "ADVANCE"))
             btn_sal = QPushButton("صرف" if rtl else "Payer")
-            btn_sal.setStyleSheet("background:#059669; color:#FFFFFF; font-weight:800; border-radius:6px; padding:3px 8px;")
+            btn_sal.setMinimumHeight(30)
+            btn_sal.setCursor(Qt.PointingHandCursor)
+            btn_sal.setStyleSheet("QPushButton { background:#059669; color:#FFFFFF; font-size:12px; font-weight:800; border:none; border-radius:6px; padding:3px 12px; } QPushButton:hover { background:#047857; }")
             btn_sal.clicked.connect(lambda _c=False, r=pr: self._pay_worker(r, "SALARY"))
             pw_lay.addWidget(btn_adv)
             pw_lay.addWidget(btn_sal)
@@ -446,13 +464,17 @@ class DRHTab(QWidget):
 
             pdf_wrap = QWidget()
             pdf_lay = QHBoxLayout(pdf_wrap)
-            pdf_lay.setContentsMargins(2, 2, 2, 2)
-            pdf_lay.setSpacing(4)
+            pdf_lay.setContentsMargins(4, 5, 4, 5)
+            pdf_lay.setSpacing(6)
             btn_fp = QPushButton("Paie")
-            btn_fp.setStyleSheet("background:#E0F2FE; color:#0369A1; font-weight:800; border-radius:6px; padding:3px 8px;")
+            btn_fp.setMinimumHeight(30)
+            btn_fp.setCursor(Qt.PointingHandCursor)
+            btn_fp.setStyleSheet("QPushButton { background:#E0F2FE; color:#0369A1; font-size:12px; font-weight:800; border:1px solid #7DD3FC; border-radius:6px; padding:3px 10px; } QPushButton:hover { background:#BAE6FD; }")
             btn_fp.clicked.connect(lambda _c=False, r=pr: export_fiche_de_paie_pdf(r, ym))
             btn_att = QPushButton("Attest.")
-            btn_att.setStyleSheet("background:#F1F5F9; color:#334155; font-weight:800; border-radius:6px; padding:3px 8px;")
+            btn_att.setMinimumHeight(30)
+            btn_att.setCursor(Qt.PointingHandCursor)
+            btn_att.setStyleSheet("QPushButton { background:#F1F5F9; color:#1E293B; font-size:12px; font-weight:800; border:1px solid #CBD5E1; border-radius:6px; padding:3px 10px; } QPushButton:hover { background:#E2E8F0; }")
             btn_att.clicked.connect(lambda _c=False, r=pr: export_attestation_travail_pdf(r["full_name"], r["job_title"], r["hire_date"], r["cnas_number"]))
             pdf_lay.addWidget(btn_fp)
             pdf_lay.addWidget(btn_att)
