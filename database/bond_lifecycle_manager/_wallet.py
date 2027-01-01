@@ -132,7 +132,7 @@ class BondWalletMixin:
         amount_cash: Decimal,
         cashier_user_id: int,
         cash_session_id: Optional[int] = None,
-        notes: str = "Versement espèces en caisse",
+        notes: str = "",
         payment_method: str = "CASH",
     ) -> Dict[str, Any]:
         """
@@ -161,7 +161,15 @@ class BondWalletMixin:
         }
         method_db_lbl = method_labels.get(method_key, method_raw or "Espèce")
         affects_caisse = method_key in ("CASH", "ESPECE", "ESPÈCE")
-        tx_notes = notes if affects_caisse else f"[{method_db_lbl}] {notes}"
+        clean_notes = str(notes or "").strip()
+        if not clean_notes or (not affects_caisse and clean_notes.lower() == "versement espèces en caisse"):
+            tx_notes = (
+                "Versement espèces en caisse"
+                if affects_caisse
+                else f"Dépôt portefeuille ({method_db_lbl})"
+            )
+        else:
+            tx_notes = clean_notes if affects_caisse else f"[{method_db_lbl}] {clean_notes}"
 
         conn = self._get_connection()
         cursor = conn.cursor(dictionary=True)
