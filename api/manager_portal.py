@@ -342,9 +342,15 @@ def fetch_bon_detail(db: Any, order_id: int) -> Optional[Dict[str, Any]]:
                 ln["Quantity_Ordered"] = int(ln.get("Quantity_Ordered") or 1)
                 ln["Unit_Price_TTC"] = _to_float(ln.get("Unit_Price_TTC"))
                 ln["Line_Total_TTC"] = _to_float(ln.get("Line_Total_TTC"))
-            order["Total_Amount_TTC"] = _to_float(order.get("Total_Amount_TTC"))
-            order["rem_due"] = _to_float(order.get("rem_due"))
-            order["paid"] = max(0.0, round(order["Total_Amount_TTC"] - order["rem_due"], 2))
+            tot_ttc = _to_float(order.get("Total_Amount_TTC"))
+            order["Total_Amount_TTC"] = tot_ttc
+            st_up = str(order.get("Status") or "").upper()
+            raw_rem = order.get("rem_due")
+            if raw_rem is None:
+                order["rem_due"] = 0.0 if st_up == "CANCELLED" else tot_ttc
+            else:
+                order["rem_due"] = _to_float(raw_rem)
+            order["paid"] = max(0.0, round(tot_ttc - order["rem_due"], 2))
             order["lines"] = lines
             return order
         finally:
@@ -431,8 +437,14 @@ def fetch_bons(db: Any, query: str = "") -> List[Dict[str, Any]]:
             )
             rows = cur.fetchall() or []
             for r in rows:
-                r["Total_Amount_TTC"] = _to_float(r.get("Total_Amount_TTC"))
-                r["rem_due"] = _to_float(r.get("rem_due"))
+                tot_ttc = _to_float(r.get("Total_Amount_TTC"))
+                r["Total_Amount_TTC"] = tot_ttc
+                st_up = str(r.get("Status") or "").upper()
+                raw_rem = r.get("rem_due")
+                if raw_rem is None:
+                    r["rem_due"] = 0.0 if st_up == "CANCELLED" else tot_ttc
+                else:
+                    r["rem_due"] = _to_float(raw_rem)
             return rows
         finally:
             cur.close()
