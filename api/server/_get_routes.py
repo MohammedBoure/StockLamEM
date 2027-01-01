@@ -209,6 +209,44 @@ class GetRoutesMixin:
                     q_txt = (query.get("q") or [""])[0]
                     self._send_json(HTTPStatus.OK, {"success": True, "items": fetch_bons(db_obj, q_txt)})
                     return
+                if path.startswith("/api/manager/bons/") and path.endswith("/pdf"):
+                    import os as _os, tempfile as _tf
+                    from ui.widgets.appliance_desks.bon_pdf_export._order_bon_pdf import export_order_bon_to_pdf
+                    try:
+                        oid = int(path.strip("/").split("/")[3])
+                        ord_data = self.data_manager.bonds.get_order_by_id(oid) if hasattr(self.data_manager, "bonds") else None
+                        if not ord_data:
+                            self._send_json(HTTPStatus.NOT_FOUND, {"success": False, "error": "البون غير موجود"})
+                            return
+                        fd, tmp_pdf = _tf.mkstemp(suffix=".pdf")
+                        _os.close(fd)
+                        try:
+                            out_p = export_order_bon_to_pdf(
+                                self.data_manager,
+                                ord_data,
+                                output_path=tmp_pdf,
+                                open_after=False,
+                            )
+                            if not out_p or not _os.path.exists(out_p):
+                                self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"success": False, "error": "تعذّر إنشاء PDF"})
+                                return
+                            pdf_bytes = open(out_p, "rb").read()
+                        finally:
+                            try:
+                                if _os.path.exists(tmp_pdf):
+                                    _os.remove(tmp_pdf)
+                            except Exception:
+                                pass
+                        fname = f"{str(ord_data.get('Order_Number') or oid).replace('/', '-')}.pdf"
+                        self.send_response(HTTPStatus.OK)
+                        self.send_header("Content-Type", "application/pdf")
+                        self.send_header("Content-Disposition", f'inline; filename="{fname}"')
+                        self.send_header("Content-Length", str(len(pdf_bytes)))
+                        self.end_headers()
+                        self.wfile.write(pdf_bytes)
+                    except Exception as err:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"success": False, "error": str(err)})
+                    return
                 if path.startswith("/api/manager/bons/"):
                     from api.manager_portal import fetch_bon_detail
                     try:
