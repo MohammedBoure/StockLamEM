@@ -26,7 +26,7 @@ from ui.widgets.settings.pdf.pdf_document_service import (
     shape_line,
 )
 import sys
-from ._helpers import _build_delivery_card_rows, _resolve_save_path, logger
+from ._helpers import _build_delivery_card_rows, _build_product_name_cell, _resolve_save_path, logger
 
 if HAS_REPORTLAB:
     from reportlab.lib import colors
@@ -230,27 +230,20 @@ def export_exit_bon_to_pdf(
                 qty = int(item.get("qty_required") or item.get("qty_ordered") or 1)
                 pname = str(item.get("product_name") or "")
                 f_src = str(item.get("fulfillment_source") or item.get("Fulfillment_Source") or "TAHER").strip().upper()
-                if f_src == "JIJEL_CASINO":
-                    pname = f"{pname}  [من محل جيجل كنيوة — مدخل الكازينو]"
-                elif f_src == "ETS_KENIOUA":
-                    pname = f"{pname}  [من مخزن بوشرقة — أمام مستشفى مجذوب السعيد]"
                 ref_code = str(item.get("code_display") or "—")
                 codes_str = ", ".join(item.get("scanned_codes") or []) or verified_txt
             else:
                 qty = int(item.get("Quantity_Ordered") or 1)
                 pname = str(item.get("Product_Name") or "")
                 f_src = str(item.get("Fulfillment_Source") or item.get("fulfillment_source") or "TAHER").strip().upper()
-                if f_src == "JIJEL_CASINO":
-                    pname = f"{pname}  [من محل جيجل كنيوة — مدخل الكازينو]"
-                elif f_src == "ETS_KENIOUA":
-                    pname = f"{pname}  [من مخزن بوشرقة — أمام مستشفى مجذوب السعيد]"
                 ref_code = str(item.get("Barcode") or item.get("Manuf_Cat_No") or "—")
                 codes_str = verified_txt
             total_units += qty
 
+            pname_cell = _build_product_name_cell(pname, f_src, styles, max(36.0, w_ltr[1] - 2 * pad))
             row_cells = [
                 make_paragraph(str(idx), styles["tbl_cell_center"]),
-                make_paragraph(pname, styles["tbl_cell"], max_width_pt=max(36.0, w_ltr[1] - 2 * pad)),
+                pname_cell,
                 make_paragraph(ref_code, styles["tbl_cell_center"], max_width_pt=max(24.0, w_ltr[2] - 2 * pad)),
                 make_paragraph(str(qty), styles["tbl_cell_center"]),
                 make_paragraph(codes_str, styles["tbl_cell"], max_width_pt=max(36.0, w_ltr[4] - 2 * pad)),

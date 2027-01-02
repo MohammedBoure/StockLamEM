@@ -29,7 +29,7 @@ from ui.widgets.settings.pdf.pdf_document_service import (
     shape_line,
 )
 import sys
-from ._helpers import BOND_TITLE_KEYS, _build_delivery_card_rows, _build_signature_block, _resolve_save_path, logger
+from ._helpers import BOND_TITLE_KEYS, _build_delivery_card_rows, _build_product_name_cell, _build_signature_block, _resolve_save_path, logger
 
 if HAS_REPORTLAB:
     from reportlab.lib import colors
@@ -465,13 +465,9 @@ def export_order_bon_to_pdf(
                     p_name_base = f"{p_name_base} (غاز طبيعي)"
                 elif "[BACS_BOUTEILLE]" in _ord_dnotes:
                     p_name_base = f"{p_name_base} (غاز القارورة)"
-            # Store/Driver copy (Page 1) shows pickup warehouse; Client copy (Page 2) hides internal pickup warehouse!
-            p_name = p_name_base
+            # Store/Driver copy (Page 1) shows bold pickup warehouse badge; Client copy (Page 2) hides internal pickup warehouse!
             f_src = str(ln.get("Fulfillment_Source") or ln.get("fulfillment_source") or "TAHER").strip().upper()
-            if f_src == "JIJEL_CASINO":
-                p_name = f"{p_name_base}  [من محل جيجل كنيوة — مدخل الكازينو]"
-            elif f_src == "ETS_KENIOUA":
-                p_name = f"{p_name_base}  [من مخزن بوشرقة — أمام مستشفى مجذوب السعيد]"
+            p_name_cell = _build_product_name_cell(p_name_base, f_src, styles, max(40.0, w_ltr[1] - 2 * pad))
             bc_str = str(ln.get("Barcode") or ln.get("barcode") or "").strip()
             ref_str = str(ln.get("Manuf_Cat_No") or ln.get("Primary_Ref") or ln.get("ref") or "").strip()
             if bc_str and ref_str and bc_str != ref_str:
@@ -484,7 +480,7 @@ def export_order_bon_to_pdf(
 
             row_cells = [
                 make_paragraph(str(idx), styles["tbl_cell_center"]),
-                make_paragraph(p_name, styles["tbl_cell"], max_width_pt=max(40.0, w_ltr[1] - 2 * pad)),
+                p_name_cell,
                 make_paragraph(code_str, styles["tbl_cell_center"], max_width_pt=max(24.0, w_ltr[2] - 2 * pad)),
                 make_paragraph(str(qty), styles["tbl_cell_center"]),
                 make_paragraph(format_doc_money(u_ttc, doc_lang), styles["tbl_cell_num"]),

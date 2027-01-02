@@ -178,3 +178,47 @@ def _build_delivery_card_rows(
             make_paragraph(f"{doc_tr('pdf_docs.tel', doc_lang)} {tr_p or '—'}", styles["body"], max_width_pt=c_col1),
         ])
     return rows
+
+
+def _build_product_name_cell(
+    pname_base: str,
+    fulfillment_source: str,
+    styles: Dict[str, Any],
+    max_width_pt: float,
+):
+    """Render product name with a bold, high-contrast pickup warehouse banner when outside TAHER."""
+    base_p = make_paragraph(pname_base, styles["tbl_cell"], max_width_pt=max_width_pt)
+    f_src = str(fulfillment_source or "TAHER").strip().upper()
+    if f_src == "ETS_KENIOUA":
+        tag_txt = "★ من مخزن بوشرقة — أمام مستشفى مجذوب السعيد"
+        fg_hex, bg_hex, bd_hex = "#78350F", "#FEF3C7", "#D97706"
+    elif f_src == "JIJEL_CASINO":
+        tag_txt = "★ من محل جيجل كنيوة — مدخل الكازينو"
+        fg_hex, bg_hex, bd_hex = "#1E3A8A", "#DBEAFE", "#2563EB"
+    else:
+        return base_p
+
+    from reportlab.lib import colors
+    from reportlab.lib.styles import ParagraphStyle
+    from ui.widgets.settings.pdf.pdf_document_service._fonts_bidi import register_pdf_fonts
+
+    _reg_font, bold_font = register_pdf_fonts()
+    base_style = styles["tbl_cell"]
+    base_fs = float(getattr(base_style, "fontSize", 8.5) or 8.5)
+    tag_fs = max(9.2, base_fs + 1.1)
+    tag_style = ParagraphStyle(
+        f"PickupSrcBadge_{f_src}",
+        parent=base_style,
+        fontName=bold_font,
+        fontSize=tag_fs,
+        leading=tag_fs + 2.8,
+        textColor=colors.HexColor(fg_hex),
+        backColor=colors.HexColor(bg_hex),
+        borderWidth=0.75,
+        borderColor=colors.HexColor(bd_hex),
+        borderPadding=(2, 4, 2, 4),
+        spaceBefore=2.5,
+        spaceAfter=1,
+    )
+    tag_p = make_paragraph(tag_txt, tag_style, max_width_pt=max(32.0, max_width_pt - 8.0), bold=True)
+    return [base_p, tag_p]
