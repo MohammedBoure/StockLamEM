@@ -259,11 +259,13 @@ def export_order_bon_to_pdf(
             _by_lid = {int(r["Line_ID"]): str(r["src"]).strip().upper() for r in _fs_rows if r.get("Line_ID")}
             _by_pid = {int(r["Product_ID"]): str(r["src"]).strip().upper() for r in _fs_rows if r.get("Product_ID")}
             for _ln in lines:
-                if not str(_ln.get("Fulfillment_Source") or _ln.get("fulfillment_source") or "").strip():
-                    _lid = int(_ln.get("Line_ID") or _ln.get("line_id") or 0)
-                    _pid = int(_ln.get("Product_ID") or _ln.get("product_id") or 0)
-                    _src = _by_lid.get(_lid) or _by_pid.get(_pid) or "TAHER"
-                    _ln["Fulfillment_Source"] = _src
+                _lid = int(_ln.get("Line_ID") or _ln.get("line_id") or 0)
+                _pid = int(_ln.get("Product_ID") or _ln.get("product_id") or 0)
+                _fresh_src = _by_lid.get(_lid) or _by_pid.get(_pid)
+                if _fresh_src:
+                    # ALWAYS overwrite stale in-memory Fulfillment_Source (e.g. "TAHER") with live DB value!
+                    _ln["Fulfillment_Source"] = _fresh_src
+                    _ln["fulfillment_source"] = _fresh_src
         except Exception:
             pass
 

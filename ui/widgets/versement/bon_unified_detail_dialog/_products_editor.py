@@ -643,6 +643,13 @@ class _UnifiedBonProductsEditorMixin:
         db = getattr(self.data_manager, "db", None) if self.data_manager else None
         if db is None or not self.order_id:
             ln["fulfillment_source"] = new_src
+            # Keep self._order_full["lines"] in sync so immediate Print/PDF reflects the new warehouse!
+            for _fln in (self._order_full.get("lines") or []):
+                _flid = int(_fln.get("Line_ID") or _fln.get("line_id") or 0)
+                _fpid = int(_fln.get("Product_ID") or _fln.get("product_id") or 0)
+                if (line_id > 0 and _flid == line_id) or (line_id <= 0 and _fpid == pid):
+                    _fln["Fulfillment_Source"] = new_src
+                    _fln["fulfillment_source"] = new_src
             self._rebuild_lines_table()
             return
         try:
@@ -692,6 +699,13 @@ class _UnifiedBonProductsEditorMixin:
                 except Exception:
                     pass
             ln["fulfillment_source"] = new_src
+            # Keep self._order_full["lines"] in sync so immediate Print/PDF reflects the new warehouse!
+            for _fln in (self._order_full.get("lines") or []):
+                _flid = int(_fln.get("Line_ID") or _fln.get("line_id") or 0)
+                _fpid = int(_fln.get("Product_ID") or _fln.get("product_id") or 0)
+                if (line_id > 0 and _flid == line_id) or (line_id <= 0 and _fpid == pid):
+                    _fln["Fulfillment_Source"] = new_src
+                    _fln["fulfillment_source"] = new_src
             self._rebuild_lines_table()
             if hasattr(self, "on_saved") and callable(self.on_saved):
                 try:
