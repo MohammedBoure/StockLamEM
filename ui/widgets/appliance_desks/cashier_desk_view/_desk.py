@@ -360,12 +360,12 @@ class CashierDeskWidget(
                 sizes = [int(s) for s in saved]
                 tot = sizes[0] + sizes[1]
                 # Ignore stale oversized/cramped splits saved from larger monitors
-                if tot >= 880 and sizes[0] >= 480 and sizes[1] >= 400 and tot <= 1120:
+                if tot >= 910 and sizes[0] >= 480 and sizes[1] >= 430 and tot <= 1160:
                     self.splitter.setSizes(sizes)
                     return
         except Exception:
             pass
-        self.splitter.setSizes([565, 465])
+        self.splitter.setSizes([540, 490])
 
     def _save_caisse_splitter(self) -> None:
         try:
