@@ -213,6 +213,10 @@ class OrderArticlesDialog(QDialog):
             tr("desks.caisse.articles_dialog.lbl_summary", lines=nb_lines, units=total_units)
         )
         self.btn_reprint_bon.setText(tr("desks.caisse.articles_dialog.btn_reprint_updated"))
+        _st_up = str(self.order_data.get("Status") or "").strip().upper()
+        _is_pending_caisse = _st_up == "CONFIRMED_PENDING_PAYMENT"
+        self.btn_reprint_bon.setVisible(not _is_pending_caisse)
+        self.btn_reprint_bon.setEnabled(not _is_pending_caisse)
         self.btn_close.setText(tr("desks.caisse.articles_dialog.btn_close"))
 
     def _populate_lines(self) -> None:

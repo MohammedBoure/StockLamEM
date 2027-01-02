@@ -670,8 +670,13 @@ class _DeskQueueMixin:
                 else tr("desks.caisse.desk.btn_view_articles")
             )
         if hasattr(self, "btn_print_selected_bon"):
-            self.btn_print_selected_bon.setEnabled(True)
-            self.btn_print_selected_bon.setToolTip(tr("desks.caisse.desk.btn_print_bon_tooltip"))
+            _is_pending_caisse = str(ord_item.get("Status") or "").strip().upper() == "CONFIRMED_PENDING_PAYMENT"
+            self.btn_print_selected_bon.setEnabled(not _is_pending_caisse)
+            self.btn_print_selected_bon.setToolTip(
+                "🔒 لا يمكن طباعة البون قبل تأكيد الدفع في الصندوق (Pending Caisse)."
+                if _is_pending_caisse
+                else tr("desks.caisse.desk.btn_print_bon_tooltip")
+            )
 
         self.lbl_wallet_details.setText(
             tr(
