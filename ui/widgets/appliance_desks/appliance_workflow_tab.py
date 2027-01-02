@@ -396,7 +396,9 @@ class ApplianceWorkflowTab(QWidget):
         c_idx = self.desk_tabs.indexOf(self._caisse_slot)
         if c_idx >= 0:
             c_base = tr("desks.workflow.tab_caisse")
-            self.desk_tabs.setTabText(c_idx, f"{c_base} ({c_count})" if c_count > 0 else c_base)
+            c_txt = f"{c_base} ({c_count})" if c_count > 0 else c_base
+            if self.desk_tabs.tabText(c_idx) != c_txt:
+                self.desk_tabs.setTabText(c_idx, c_txt)
 
         d_desk = getattr(self, "_dispatch_desk", None)
         if d_desk is not None and getattr(d_desk, "_initial_load_done", False):
@@ -412,7 +414,9 @@ class ApplianceWorkflowTab(QWidget):
         d_idx = self.desk_tabs.indexOf(self._dispatch_slot)
         if d_idx >= 0:
             d_base = tr("desks.workflow.tab_dispatch")
-            self.desk_tabs.setTabText(d_idx, f"{d_base} ({d_count})" if d_count > 0 else d_base)
+            d_txt = f"{d_base} ({d_count})" if d_count > 0 else d_base
+            if self.desk_tabs.tabText(d_idx) != d_txt:
+                self.desk_tabs.setTabText(d_idx, d_txt)
 
     def _on_order_created(self, payload: dict) -> None:
         if self._cashier_desk is not None:

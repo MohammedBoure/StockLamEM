@@ -103,7 +103,11 @@ class CashierDeskWidget(
             else:
                 QTimer.singleShot(0, self.ensure_initial_loaded)
         elif hasattr(self, "sub_account_picker") and self.sub_account_picker is not None:
-            self._refresh_sub_accounts_async()
+            import time as _t
+            _now = _t.monotonic()
+            if _now - float(getattr(self, "_last_sub_acc_refresh_ts", 0.0)) >= 15.0:
+                self._last_sub_acc_refresh_ts = _now
+                self._refresh_sub_accounts_async()
         QTimer.singleShot(0, self.focus_scan_input)
 
     def resizeEvent(self, event) -> None:
@@ -117,6 +121,9 @@ class CashierDeskWidget(
         win = self.window()
         win_h = win.height() if win is not None and win.height() > 0 else self.height()
         should_expand = win_h > 760
+        if getattr(self, "_last_numpad_expanded", None) is should_expand:
+            return
+        self._last_numpad_expanded = should_expand
         if hasattr(self, "btn_toggle_numpad"):
             self.btn_toggle_numpad.blockSignals(True)
             self.btn_toggle_numpad.setChecked(should_expand)
