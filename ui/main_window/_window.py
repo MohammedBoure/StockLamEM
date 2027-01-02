@@ -349,22 +349,21 @@ class MainWindow(MainWindowSidebarMixin, MainWindowNavigationMixin, QMainWindow)
     def load_stylesheet(self):
         try:
             content = load_stylesheet_content("ui/styles.qss")
-            if content:
-                self.setStyleSheet(content)
-                app = QApplication.instance()
-                if app:
-                    app.setStyleSheet(content)
-            else:
+            if not content:
                 style_path = get_brand_resource_path("ui/styles.qss")
                 style_file = QFile(style_path)
                 if style_file.open(QFile.ReadOnly | QFile.Text):
                     stream = QTextStream(style_file)
                     content = stream.readAll()
-                    self.setStyleSheet(content)
-                    app = QApplication.instance()
-                    if app:
-                        app.setStyleSheet(content)
                     style_file.close()
+            if content:
+                app = QApplication.instance()
+                if app:
+                    # Apply ONCE at QApplication level; duplicating it on MainWindow doubles Qt style-cascade/repolish cost!
+                    if app.styleSheet() != content:
+                        app.setStyleSheet(content)
+                else:
+                    self.setStyleSheet(content)
         except Exception as e:
             logging.error(f"Error loading stylesheet: {e}")
 
