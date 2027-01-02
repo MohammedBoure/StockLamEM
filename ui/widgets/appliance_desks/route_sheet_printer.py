@@ -14,8 +14,8 @@ import io
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QMarginsF
-from PySide6.QtGui import QPageLayout, QPageSize, QTextDocument
+from PySide6.QtCore import QMarginsF, QRectF, QSizeF
+from PySide6.QtGui import QPageLayout, QPageSize, QPainter, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import QMessageBox, QWidget
 
@@ -176,9 +176,7 @@ def build_route_sheet_html(
     badge_bg = "#065F46" if is_orig else "#B45309"
 
     checkbox_cell = (
-        "<td align='center'>"
-        "<span style='display:inline-block;width:12px;height:12px;border:1.5px solid #334155;'>&nbsp;</span>"
-        "</td>"
+        "<td align='center' valign='middle' style='font-size:15pt;color:#334155;'>&#9744;</td>"
     )
 
     rows_html: List[str] = []
@@ -190,11 +188,11 @@ def build_route_sheet_html(
     pl_stops_count = 0
     import re as _re
 
-    # Adaptive compact sizing so even 10-12 stops stay cleanly on ONE A4 page
-    is_dense = (total_stops + len(be_slips)) >= 8
-    tbl_pad = "2.5" if is_dense else "4"
-    body_fs = "7.5pt" if is_dense else "8.2pt"
-    bc_h = "32" if is_dense else "40"
+    # Crisp, readable typography — print_html_direct() auto-fits height to EXACTLY 1 A4 page!
+    is_dense = (total_stops + len(be_slips)) >= 9
+    tbl_pad = "4" if is_dense else "6"
+    body_fs = "8.8pt" if is_dense else "9.4pt"
+    bc_h = "38" if is_dense else "46"
 
     for idx, s in enumerate(stops, start=1):
         onum_raw = str(s.get("order_number") or "").strip()
@@ -245,18 +243,18 @@ def build_route_sheet_html(
             collect_stops_count += 1
             # Show ONLY the single total to collect — NEVER expose transport fee breakdown to the driver
             pay_cell = (
-                f"<td align='center' dir='ltr' style='background:#FEE2E2;border:2px solid #DC2626;'>"
-                f"<div style='font-size:8pt;color:#991B1B;font-weight:bold;'>تحصيل</div>"
-                f"<div style='font-size:11pt;color:#991B1B;font-weight:900;'>{_fmt_da(stop_collect)}</div>"
+                f"<td align='center' valign='middle' dir='ltr' style='background:#FEE2E2;border:2px solid #DC2626;padding:4px;'>"
+                f"<div style='font-size:8.5pt;color:#991B1B;font-weight:bold;'>تحصيل</div>"
+                f"<div style='font-size:12.5pt;color:#991B1B;font-weight:900;'>{_fmt_da(stop_collect)}</div>"
                 f"</td>"
             )
             row_bg = "#FFFBEB"
         else:
             free_lbl = "✓ خالص"
             pay_cell = (
-                f"<td align='center' style='background:#ECFDF5;'>"
-                f"<b style='color:#065F46;font-size:8.5pt;'>{free_lbl}</b><br/>"
-                f"<span dir='ltr' style='color:#047857;font-size:7.8pt;'>0 DA</span>"
+                f"<td align='center' valign='middle' style='background:#ECFDF5;padding:4px;'>"
+                f"<div style='color:#065F46;font-size:9.5pt;font-weight:bold;'>{free_lbl}</div>"
+                f"<div dir='ltr' style='color:#047857;font-size:8.5pt;'>0 DA</div>"
                 f"</td>"
             )
             row_bg = "#FFFFFF" if idx % 2 == 1 else "#F8FAFC"
@@ -269,28 +267,35 @@ def build_route_sheet_html(
             f_src = str(ln.get("Fulfillment_Source") or "TAHER").strip().upper()
             src_tag = ""
             if f_src == "ETS_KENIOUA":
-                src_tag = " <b style='color:#B45309;'>[تحميل من مخزن بوشرقة]</b>"
+                src_tag = " <b style='color:#92400E;background:#FEF3C7;'>&nbsp;★ مخزن بوشرقة&nbsp;</b>"
             elif f_src == "JIJEL_CASINO":
-                src_tag = " <b style='color:#1D4ED8;'>[تحميل من محل جيجل كنيوة]</b>"
-            parts.append(f"{_html.escape(str(ln.get('Product_Name') or ''))} <b>×{rem_q}</b>{src_tag}")
+                src_tag = " <b style='color:#1E40AF;background:#DBEAFE;'>&nbsp;★ محل جيجل&nbsp;</b>"
+            parts.append(f"<b>• {_html.escape(str(ln.get('Product_Name') or ''))}</b> <b style='color:#0F766E;'>×{rem_q}</b>{src_tag}")
         if "[BACS_GAZ_NATUREL]" in notes_raw:
             parts.append("<b style='color:#B45309;'>[غاز طبيعي]</b>")
         elif "[BACS_BOUTEILLE]" in notes_raw:
-            parts.append("<span style='color:#0F766E;'><b>[غاز القارورة]</b></span>")
+            parts.append("<b style='color:#0F766E;'>[غاز القارورة]</b>")
         if "[URGENT]" in notes_raw:
-            parts.append("<b style='color:#DC2626;'>[مستعجل]</b>")
+            parts.append("<b style='color:#DC2626;'>[★ مستعجل]</b>")
         prods_txt = "<br/>".join(parts) if parts else "—"
 
         rows_html.append(
             f"<tr style='background:{row_bg};'>"
             f"{checkbox_cell}"
-            f"<td align='center' style='background:#EFF6FF;color:#1E3A8A;font-size:11pt;font-weight:900;border-left:1.5px solid #93C5FD;border-right:1.5px solid #93C5FD;'>{idx}</td>"
-            f"<td align='center' style='background:#E0F2FE;color:#0369A1;font-size:9.5pt;font-weight:900;'>#{load_seq}</td>"
-            f"<td align='center' dir='ltr' style='font-size:8.5pt;'><b>{onum}</b></td>"
-            f"<td style='font-size:8.3pt;'><b>{zone}</b></td>"
-            f"<td style='font-size:8.3pt;'><b>{cli}</b><br/><span dir='ltr' style='font-size:7.8pt;color:#1E293B;font-weight:bold;'>{tel}</span></td>"
-            f"<td style='font-size:8pt;'>{addr}</td>"
-            f"<td style='font-size:8pt;'>{prods_txt}</td>"
+            f"<td align='center' valign='middle' style='background:#EFF6FF;border-left:1.5px solid #93C5FD;border-right:1.5px solid #93C5FD;'>"
+            f"<div style='color:#1E3A8A;font-size:13pt;font-weight:900;'>{idx}</div>"
+            f"<div style='color:#0369A1;font-size:8.2pt;font-weight:bold;'>تحميل #{load_seq}</div>"
+            f"</td>"
+            f"<td align='center' valign='middle'>"
+            f"<div dir='ltr' style='font-size:9.5pt;font-weight:900;color:#0F172A;'>{onum}</div>"
+            f"<div style='font-size:8.5pt;color:#0F766E;font-weight:bold;margin-top:2px;'>{zone}</div>"
+            f"</td>"
+            f"<td valign='middle'>"
+            f"<div style='font-size:9.5pt;font-weight:900;color:#0F172A;'>{cli}</div>"
+            f"<div dir='ltr' style='font-size:9.2pt;color:#1D4ED8;font-weight:bold;text-align:right;'>{tel}</div>"
+            f"<div style='font-size:8.3pt;color:#334155;'>{addr}</div>"
+            f"</td>"
+            f"<td valign='middle' style='font-size:8.8pt;line-height:1.35;'>{prods_txt}</td>"
             f"{pay_cell}"
             f"</tr>"
         )
@@ -300,20 +305,17 @@ def build_route_sheet_html(
         src = _html.escape(str(sl.get("Source_Short") or ""))
         saddr = _html.escape(str(sl.get("Source_Address") or "—"))
         its = "<br/>".join(
-            f"{_html.escape(str(it.get('name') or ''))} ×{int(it.get('qty') or 1)}"
+            f"<b>• {_html.escape(str(it.get('name') or ''))}</b> ×{int(it.get('qty') or 1)}"
             for it in (sl.get("items") or [])
         )
         rows_html.append(
             f"<tr style='background:#DCFCE7;'>"
             f"{checkbox_cell}"
-            f"<td align='center'><b>BE</b></td>"
-            f"<td align='center'>—</td>"
-            f"<td align='center' dir='ltr'><b>{sref}</b></td>"
-            f"<td>{src}</td>"
-            f"<td>جلب من المخزن</td>"
-            f"<td>{saddr}</td>"
-            f"<td>{its or '—'}</td>"
-            f"<td align='center'><b>إرجاع للمتجر</b></td>"
+            f"<td align='center' valign='middle'><b>BE</b></td>"
+            f"<td align='center' valign='middle'><div dir='ltr'><b>{sref}</b></div><div>{src}</div></td>"
+            f"<td valign='middle'><b>جلب من المخزن</b><br/><span style='font-size:8.2pt;'>{saddr}</span></td>"
+            f"<td valign='middle' style='font-size:8.6pt;'>{its or '—'}</td>"
+            f"<td align='center' valign='middle'><b>إرجاع للمتجر</b></td>"
             f"</tr>"
         )
 
@@ -340,70 +342,67 @@ def build_route_sheet_html(
     return f"""
     <html dir='rtl'>
     <body style='font-family: Cairo, Segoe UI, Arial; font-size: {body_fs}; color: #0F172A; margin:0; padding:0;'>
-      <table width='100%' cellspacing='0' cellpadding='0' style='border-bottom:2px solid #0F766E;padding-bottom:3px;margin-bottom:6px;'>
+      <table width='100%' cellspacing='0' cellpadding='0' style='border-bottom:3px solid #0F766E;padding-bottom:5px;margin-bottom:8px;'>
         <tr>
-          <td style='text-align:right;'>
-            <div style='margin:0;color:#0F766E;font-size:13.5pt;font-weight:900;'>ورقة الجولة والتحميل — Feuille de Route &amp; Chargement</div>
-            <div style='font-size:8pt;color:#334155;'>
-              <b dir='ltr'>{code}</b> &nbsp;|&nbsp; {corridor} &nbsp;|&nbsp; {period} &nbsp;|&nbsp; {load_type} &nbsp;|&nbsp; <span dir='ltr'>{now_str}</span> • {by_str}
+          <td style='text-align:right;vertical-align:middle;'>
+            <div style='margin:0;color:#0F766E;font-size:16pt;font-weight:900;'>ورقة الجولة والتحميل — Feuille de Route &amp; Chargement</div>
+            <div style='font-size:9.2pt;color:#334155;margin-top:2px;'>
+              <b dir='ltr' style='color:#0F172A;'>{code}</b> &nbsp;|&nbsp; {corridor} &nbsp;|&nbsp; {period} &nbsp;|&nbsp; {load_type} &nbsp;|&nbsp; <span dir='ltr'>{now_str}</span> • {by_str}
             </div>
           </td>
-          <td style='text-align:left;vertical-align:middle;'>
-            <span style='background:{badge_bg};color:#FFFFFF;padding:3px 10px;font-weight:bold;font-size:9pt;'>{copy_label}</span>
+          <td style='text-align:left;vertical-align:middle;' width='19%'>
+            <table cellspacing='0' cellpadding='5' style='background:{badge_bg};color:#FFFFFF;'><tr><td align='center' style='font-weight:900;font-size:10pt;white-space:nowrap;'>&nbsp;{copy_label}&nbsp;</td></tr></table>
           </td>
         </tr>
       </table>
 
-      <table width='100%' border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse;margin-bottom:6px;'>
+      <table width='100%' border='1' cellspacing='0' cellpadding='6' style='border-collapse:collapse;border:1.5px solid #CBD5E1;margin-bottom:8px;'>
         <tr>
-          <td width='34%' style='background:#F8FAFC;'>
-            <div style='font-size:7pt;color:#475569;'>السائق / الناقل</div>
-            <div style='font-size:10pt;font-weight:bold;'>{drv_disp}</div>
-            <div style='font-size:7.5pt;color:#475569;'><b>{total_stops}</b> محطات • منها <b>{collect_stops_count}</b> للتحصيل</div>
+          <td width='36%' style='background:#F8FAFC;' valign='middle'>
+            <div style='font-size:8pt;color:#475569;'>السائق / الناقل</div>
+            <div style='font-size:11.5pt;font-weight:900;color:#0F172A;'>{drv_disp}</div>
+            <div style='font-size:8.5pt;color:#334155;margin-top:2px;'><b>{total_stops}</b> محطات • منها <b>{collect_stops_count}</b> للتحصيل</div>
           </td>
-          <td width='24%' align='center' dir='ltr' style='background:#E0F2FE;border:1.5px solid #0284C7;'>
-            <div style='font-size:7.5pt;color:#0369A1;font-weight:bold;'>أجرة السائق</div>
-            <div style='font-size:13.5pt;font-weight:900;color:#0C4A6E;'>{drv_fee}</div>
+          <td width='22%' align='center' valign='middle' dir='ltr' style='background:#E0F2FE;border:2px solid #0284C7;'>
+            <div style='font-size:8.5pt;color:#0369A1;font-weight:bold;'>أجرة السائق</div>
+            <div style='font-size:15pt;font-weight:900;color:#0C4A6E;'>{drv_fee}</div>
           </td>
-          <td width='42%' align='center' dir='ltr' style='background:{cod_box_bg};border:2.5px solid {cod_box_bc};'>
-            <div style='font-size:8.5pt;color:{cod_box_fg};font-weight:bold;'>★ المطلوب تحصيله وإرجاعه للصندوق</div>
-            <div style='font-size:17.5pt;font-weight:900;color:{cod_box_fg};'>{grand_total}</div>
+          <td width='42%' align='center' valign='middle' dir='ltr' style='background:{cod_box_bg};border:3px solid {cod_box_bc};'>
+            <div style='font-size:9pt;color:{cod_box_fg};font-weight:bold;'>★ المطلوب تحصيله وإرجاعه للصندوق</div>
+            <div style='font-size:18pt;font-weight:900;color:{cod_box_fg};'>{grand_total}</div>
           </td>
         </tr>
       </table>
 
       <table width='100%' border='1' cellspacing='0' cellpadding='{tbl_pad}' style='border-collapse:collapse;border:1.5px solid #334155;'>
-        <tr style='background:#0F172A;color:#FFFFFF;font-size:8.6pt;font-weight:bold;'>
-          <th width='4%' style='padding:5px 2px;'>تم</th>
-          <th width='6%' style='padding:5px 2px;background:#1E3A8A;'>نزول</th>
-          <th width='6%' style='padding:5px 2px;background:#0369A1;'>تحميل</th>
-          <th width='9%' style='padding:5px 3px;'>البون</th>
-          <th width='10%' style='padding:5px 3px;'>المنطقة</th>
-          <th width='15%' style='padding:5px 3px;'>الزبون / الهاتف</th>
-          <th width='15%' style='padding:5px 3px;'>العنوان</th>
-          <th width='18%' style='padding:5px 3px;'>السلع والملاحظات</th>
-          <th width='17%' style='padding:5px 3px;background:#991B1B;font-size:9pt;'>★ التحصيل</th>
+        <tr style='background:#0F172A;color:#FFFFFF;font-size:9.4pt;font-weight:bold;'>
+          <th width='4%' style='padding:6px 2px;'>تم</th>
+          <th width='9%' style='padding:6px 2px;background:#1E3A8A;'>نزول / تحميل</th>
+          <th width='12%' style='padding:6px 3px;'>البون والمنطقة</th>
+          <th width='26%' style='padding:6px 4px;'>الزبون / الهاتف / العنوان</th>
+          <th width='32%' style='padding:6px 4px;'>السلع والملاحظات</th>
+          <th width='17%' style='padding:6px 3px;background:#991B1B;font-size:10pt;'>★ التحصيل</th>
         </tr>
-        {''.join(rows_html) if rows_html else "<tr><td colspan='9' align='center'>لا توجد محطات مسجلة</td></tr>"}
+        {''.join(rows_html) if rows_html else "<tr><td colspan='6' align='center' style='padding:12px;'>لا توجد محطات مسجلة</td></tr>"}
       </table>
 
-      <table width='100%' border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse;margin-top:6px;background:#F8FAFC;'>
+      <table width='100%' border='1' cellspacing='0' cellpadding='6' style='border-collapse:collapse;margin-top:8px;background:#F8FAFC;font-size:9.5pt;'>
         <tr>
-          <td width='56%'><b>تسوية العودة:</b> المبلغ المُحصَّل فعلياً: &nbsp;&nbsp; <span dir='ltr'>________________ DA</span></td>
-          <td width='44%' align='center' dir='ltr' style='background:{cod_box_bg};border:1.5px solid {cod_box_bc};'><b>المطلوب مطابقته: <span style='color:{cod_box_fg};font-size:11.5pt;'>{grand_total}</span></b></td>
+          <td width='56%' valign='middle'><b>تسوية العودة:</b> المبلغ المُحصَّل فعلياً: &nbsp;&nbsp; <span dir='ltr'><b>________________ DA</b></span></td>
+          <td width='44%' align='center' valign='middle' dir='ltr' style='background:{cod_box_bg};border:2px solid {cod_box_bc};'><b>المطلوب مطابقته: <span style='color:{cod_box_fg};font-size:13pt;'>{grand_total}</span></b></td>
         </tr>
       </table>
 
-      <table width='100%' cellspacing='0' cellpadding='6' style='margin-top:10px;font-size:8pt;'>
+      <table width='100%' cellspacing='0' cellpadding='8' style='margin-top:12px;font-size:9pt;'>
         <tr>
-          <td width='33%' align='center' style='border-top:1px dashed #64748B;'><b>توقيع السائق (التحميل)</b></td>
-          <td width='33%' align='center' style='border-top:1px dashed #64748B;'><b>توقيع أمين المخزن</b></td>
-          <td width='34%' align='center' style='border-top:1px dashed #64748B;'><b>توقيع الصندوق (استلام {grand_total})</b></td>
+          <td width='33%' align='center' style='border-top:1.5px dashed #64748B;'><b>توقيع السائق (التحميل)</b></td>
+          <td width='33%' align='center' style='border-top:1.5px dashed #64748B;'><b>توقيع أمين المخزن</b></td>
+          <td width='34%' align='center' style='border-top:1.5px dashed #64748B;'><b>توقيع الصندوق (استلام {grand_total})</b></td>
         </tr>
       </table>
 
-      <div style='font-size:6.8pt;color:#64748B;margin-top:2px;text-align:center;'>
-        ترتيب التحميل <b>(#N)</b> عكس ترتيب النزول — يُحمَّل رقم <b>#1</b> في عمق الهاربين أولاً. طباعة الورقة لا تغيّر حالة المخزون.
+      <div style='font-size:7.8pt;color:#64748B;margin-top:4px;text-align:center;'>
+        ترتيب التحميل <b>(#N)</b> عكس ترتيب النزول — يُحمَّل رقم <b>#1</b> في عمق الشاحنة أولاً. طباعة الورقة لا تغيّر حالة المخزون.
       </div>
       {bc_html}
     </body>
@@ -412,21 +411,51 @@ def build_route_sheet_html(
 
 
 def print_html_direct(html: str, job_name: str = "Route_Sheet") -> None:
-    """Print HTML straight to the default OS printer on ONE compact A4 page."""
+    """Print HTML straight to the default OS printer, guaranteed to fit EXACTLY 1 A4 page."""
     printer = QPrinter(QPrinter.HighResolution)
     printer.setDocName(job_name)
     printer.setPageLayout(
         QPageLayout(
             QPageSize(QPageSize.A4),
             QPageLayout.Portrait,
-            QMarginsF(7, 6, 7, 6),
+            QMarginsF(6, 5, 6, 5),
             QPageLayout.Millimeter,
         )
     )
+    page_rect_px = printer.pageRect(QPrinter.DevicePixel)
+    target_w = float(page_rect_px.width())
+    target_h = float(page_rect_px.height())
+
+    # Lay out the HTML at a clean fixed CSS width (740px ≈ crisp A4 proportions)
+    layout_w = 740.0
     doc = QTextDocument()
-    doc.setDocumentMargin(0)
+    doc.setDocumentMargin(4)
+    doc.setTextWidth(layout_w)
     doc.setHtml(html)
-    doc.print_(printer)
+    doc_h = max(1.0, float(doc.size().height()))
+
+    # Uniformly fit to 1 single A4 page (never spill to Page 2!)
+    scale_w = target_w / layout_w
+    scale_h = target_h / doc_h
+    scale = min(scale_w, scale_h)
+
+    painter = QPainter()
+    if not painter.begin(printer):
+        # Fallback to native doc.print_ if painter cannot open printer
+        doc.setPageSize(QSizeF(target_w, target_h))
+        doc.print_(printer)
+        return
+    try:
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.TextAntialiasing, True)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        # Center horizontally if constrained by height
+        x_offset = max(0.0, (target_w - layout_w * scale) / 2.0)
+        painter.translate(x_offset, 0.0)
+        painter.scale(scale, scale)
+        doc.drawContents(painter, QRectF(0.0, 0.0, layout_w, doc_h))
+    finally:
+        painter.end()
 
 
 def handle_route_barcode_scan(
