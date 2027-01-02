@@ -450,25 +450,28 @@ def export_order_bon_to_pdf(
             for i, h in enumerate(raw_headers)
         ]
         table_rows: List[List[Any]] = [rtl_row(hdr_cells, doc_lang)]
+        rc_table_rows: List[List[Any]] = [rtl_row(hdr_cells, doc_lang)]
 
         _ord_dnotes = str(order_data.get("Delivery_Notes") or "")
         for idx, ln in enumerate(lines, start=1):
-            p_name = str(ln.get("Product_Name") or ln.get("name") or "")
-            _p_low = p_name.lower()
+            p_name_base = str(ln.get("Product_Name") or ln.get("name") or "")
+            _p_low = p_name_base.lower()
             if (
                 any(k in _p_low for k in ("cuisin", "feux", "plaque", "طباخة", "كويزينيير", "كوشة"))
-                and "غاز طبيعي" not in p_name
-                and "غاز القارورة" not in p_name
+                and "غاز طبيعي" not in p_name_base
+                and "غاز القارورة" not in p_name_base
             ):
                 if "[BACS_GAZ_NATUREL]" in _ord_dnotes:
-                    p_name = f"{p_name} (غاز طبيعي)"
+                    p_name_base = f"{p_name_base} (غاز طبيعي)"
                 elif "[BACS_BOUTEILLE]" in _ord_dnotes:
-                    p_name = f"{p_name} (غاز القارورة)"
+                    p_name_base = f"{p_name_base} (غاز القارورة)"
+            # Store/Driver copy (Page 1) shows pickup warehouse; Client copy (Page 2) hides internal pickup warehouse!
+            p_name = p_name_base
             f_src = str(ln.get("Fulfillment_Source") or ln.get("fulfillment_source") or "TAHER").strip().upper()
             if f_src == "JIJEL_CASINO":
-                p_name = f"{p_name}  [من محل جيجل كنيوة — مدخل الكازينو]"
+                p_name = f"{p_name_base}  [من محل جيجل كنيوة — مدخل الكازينو]"
             elif f_src == "ETS_KENIOUA":
-                p_name = f"{p_name}  [من مخزن بوشرقة — أمام مستشفى مجذوب السعيد]"
+                p_name = f"{p_name_base}  [من مخزن بوشرقة — أمام مستشفى مجذوب السعيد]"
             bc_str = str(ln.get("Barcode") or ln.get("barcode") or "").strip()
             ref_str = str(ln.get("Manuf_Cat_No") or ln.get("Primary_Ref") or ln.get("ref") or "").strip()
             if bc_str and ref_str and bc_str != ref_str:
@@ -488,6 +491,16 @@ def export_order_bon_to_pdf(
                 make_paragraph(format_doc_money(l_ttc, doc_lang), styles["tbl_cell_num"], bold=True),
             ]
             table_rows.append(rtl_row(row_cells, doc_lang))
+
+            rc_row_cells = [
+                make_paragraph(str(idx), styles["tbl_cell_center"]),
+                make_paragraph(p_name_base, styles["tbl_cell"], max_width_pt=max(40.0, w_ltr[1] - 2 * pad)),
+                make_paragraph(code_str, styles["tbl_cell_center"], max_width_pt=max(24.0, w_ltr[2] - 2 * pad)),
+                make_paragraph(str(qty), styles["tbl_cell_center"]),
+                make_paragraph(format_doc_money(u_ttc, doc_lang), styles["tbl_cell_num"]),
+                make_paragraph(format_doc_money(l_ttc, doc_lang), styles["tbl_cell_num"], bold=True),
+            ]
+            rc_table_rows.append(rtl_row(rc_row_cells, doc_lang))
 
         _tbl_metrics = dict(metrics)
         if len(lines) >= 6:
@@ -847,8 +860,8 @@ def export_order_bon_to_pdf(
             )
             elements.append(Spacer(1, metrics["spacer_sm"]))
 
-            # Full items table (compact padding so Page 2 never overflows to Page 3!)
-            _rc_items_tbl = Table(table_rows, colWidths=col_widths, repeatRows=1)
+            # Full items table (NO internal warehouse pickup tags on Client Copy!)
+            _rc_items_tbl = Table(rc_table_rows, colWidths=col_widths, repeatRows=1)
             _rc_items_tbl.setStyle(TableStyle(make_modern_table_style(accent_hex, _tbl_metrics)))
             elements.append(_rc_items_tbl)
             elements.append(Spacer(1, 6))

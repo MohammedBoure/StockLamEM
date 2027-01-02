@@ -155,24 +155,32 @@ class _UnifiedBonProductsEditorMixin:
             n_lay.addWidget(lbl_pn, 1)
 
             f_src = str(ln.get("fulfillment_source") or "TAHER").strip().upper()
-            is_boucharka = (f_src == "ETS_KENIOUA")
-            btn_src = QPushButton("🏭 بوشرقة" if is_boucharka else "🏪 المحل", n_wrap)
+            _src_meta = {
+                "TAHER": (
+                    "🏪 المحل",
+                    "مصدر التحميل: المحل (اضغط للتحويل إلى مخزن بوشرقة)",
+                    "QPushButton { background:#F1F5F9; color:#334155; border:1px solid #CBD5E1; border-radius:6px; font-size:10.5px; font-weight:700; padding:0 7px; }"
+                    "QPushButton:hover { background:#FEF3C7; color:#92400E; border-color:#D97706; }",
+                ),
+                "ETS_KENIOUA": (
+                    "🏭 بوشرقة",
+                    "مصدر التحميل: مخزن بوشرقة (اضغط للتحويل إلى محل جيجل)",
+                    "QPushButton { background:#FEF3C7; color:#92400E; border:1.5px solid #D97706; border-radius:6px; font-size:10.5px; font-weight:800; padding:0 7px; }"
+                    "QPushButton:hover { background:#FDE68A; }",
+                ),
+                "JIJEL_CASINO": (
+                    "🏬 جيجل",
+                    "مصدر التحميل: محل جيجل كنيوة (اضغط لإرجاعه إلى المحل)",
+                    "QPushButton { background:#DBEAFE; color:#1E40AF; border:1.5px solid #2563EB; border-radius:6px; font-size:10.5px; font-weight:800; padding:0 7px; }"
+                    "QPushButton:hover { background:#BFDBFE; }",
+                ),
+            }
+            _s_lbl, _s_tip, _s_qss = _src_meta.get(f_src, _src_meta["TAHER"])
+            btn_src = QPushButton(_s_lbl, n_wrap)
             btn_src.setCursor(Qt.PointingHandCursor)
             btn_src.setFixedHeight(26)
-            btn_src.setToolTip(
-                "مصدر التحميل: مخزن بوشرقة (اضغط لإرجاعه إلى المحل)"
-                if is_boucharka
-                else "مصدر التحميل: المحل (اضغط لتحويله إلى مخزن بوشرقة)"
-            )
-            btn_src.setStyleSheet(
-                "QPushButton { background:#FEF3C7; color:#92400E; border:1.5px solid #D97706; "
-                "border-radius:6px; font-size:10.5px; font-weight:800; padding:0 7px; }"
-                "QPushButton:hover { background:#FDE68A; }"
-                if is_boucharka
-                else "QPushButton { background:#F1F5F9; color:#334155; border:1px solid #CBD5E1; "
-                "border-radius:6px; font-size:10.5px; font-weight:700; padding:0 7px; }"
-                "QPushButton:hover { background:#FEF3C7; color:#92400E; border-color:#D97706; }"
-            )
+            btn_src.setToolTip(_s_tip)
+            btn_src.setStyleSheet(_s_qss)
             btn_src.clicked.connect(lambda _=False, i=idx: self._toggle_line_source_boucharka(i))
             n_lay.addWidget(btn_src)
             self.lines_table.setCellWidget(idx, 0, n_wrap)
@@ -629,7 +637,8 @@ class _UnifiedBonProductsEditorMixin:
         line_id = int(ln.get("line_id") or 0)
         pid = int(ln.get("product_id") or 0)
         cur_src = str(ln.get("fulfillment_source") or "TAHER").strip().upper()
-        new_src = "TAHER" if cur_src == "ETS_KENIOUA" else "ETS_KENIOUA"
+        _cycle = {"TAHER": "ETS_KENIOUA", "ETS_KENIOUA": "JIJEL_CASINO", "JIJEL_CASINO": "TAHER"}
+        new_src = _cycle.get(cur_src, "ETS_KENIOUA")
 
         db = getattr(self.data_manager, "db", None) if self.data_manager else None
         if db is None or not self.order_id:
@@ -658,7 +667,12 @@ class _UnifiedBonProductsEditorMixin:
             if self._bonds_mgr and hasattr(self._bonds_mgr, "log_bon_event"):
                 try:
                     uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
-                    lbl = "مخزن بوشرقة (ETS_KENIOUA)" if new_src == "ETS_KENIOUA" else "المحل (TAHER)"
+                    _src_names = {
+                        "TAHER": "المحل (TAHER)",
+                        "ETS_KENIOUA": "مخزن بوشرقة (ETS_KENIOUA)",
+                        "JIJEL_CASINO": "محل جيجل كنيوة (JIJEL_CASINO)",
+                    }
+                    lbl = _src_names.get(new_src, new_src)
                     with db.get_db_connection() as conn2:
                         c2 = conn2.cursor()
                         try:
