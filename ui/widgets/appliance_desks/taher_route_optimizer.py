@@ -363,16 +363,11 @@ def estimate_zone_rates(zone_label: str, corridor_key: str, address: str = "") -
     return (drv, drv)
 
 
-def classify_order_location(order: Dict[str, Any]) -> Tuple[str, int, str]:
-    """Return (corridor_key, distance_rank_from_taher, zone_label) for an order."""
-    addr = " ".join([
-        str(order.get("Delivery_Address") or ""),
-        str(order.get("Client_Address") or ""),
-        str(order.get("Client_City") or ""),
-    ]).strip().lower()
-
+def _classify_addr_text(raw_addr: str) -> Optional[Tuple[str, int, str]]:
+    """Classify a single address string into (corridor_key, rank, zone_label), or None if unmatched."""
+    addr = str(raw_addr or "").strip().lower()
     if not addr:
-        return ("LOCAL_TAHER", 0, "الطاهير وسط المدينة")
+        return None
 
     # Check exact commune match first to prevent neighborhood keyword collisions
     # (e.g. "Larbaa" inside Ouled Rabah, "Boutaleb" inside Djimla, "Beni Ahmed" inside Jijel).
@@ -396,7 +391,28 @@ def classify_order_location(order: Dict[str, Any]) -> Tuple[str, int, str]:
             for kw in keywords:
                 if kw.lower() in addr:
                     return (key, int(rank), zone_label)
+    return None
 
+
+def classify_order_location(order: Dict[str, Any]) -> Tuple[str, int, str]:
+    """Return (corridor_key, distance_rank_from_taher, zone_label) for an order.
+
+    STRICT PRIORITY: the bon's actual `Delivery_Address` ALWAYS wins over the
+    client's saved home profile (`Client_Address` / `Client_City`). We NEVER
+    concatenate them, so a client living in Djimla ordering to Jijel is
+    correctly routed to WEST_JIJEL instead of SW_KAOUS.
+    """
+    d_addr = str(order.get("Delivery_Address") or "").strip()
+    c_addr = str(order.get("Client_Address") or "").strip()
+    c_city = str(order.get("Client_City") or "").strip()
+
+    for candidate in (d_addr, c_addr, c_city):
+        hit = _classify_addr_text(candidate)
+        if hit is not None:
+            return hit
+
+    if not (d_addr or c_addr or c_city):
+        return ("LOCAL_TAHER", 0, "الطاهير وسط المدينة")
     return ("LOCAL_TAHER", 99, "منطقة غير محددة")
 
 
@@ -549,11 +565,12 @@ def _finalize_trip(
     stop_driver_rates: Dict[str, int] = {}
     client_fees_total = 0
     for o in trip_orders:
-        _o_addr = " ".join([
-            str(o.get("Delivery_Address") or ""),
-            str(o.get("Client_Address") or ""),
-            str(o.get("Client_City") or ""),
-        ]).strip()
+        # Strict priority: use Delivery_Address alone when present so saved profile address never skews pricing
+        _o_addr = (
+            str(o.get("Delivery_Address") or "").strip()
+            or str(o.get("Client_Address") or "").strip()
+            or str(o.get("Client_City") or "").strip()
+        )
         drv_r, cli_r = estimate_zone_rates(
             o.get("_zone_label") or "",
             str(o.get("_corridor_key") or c_key),
