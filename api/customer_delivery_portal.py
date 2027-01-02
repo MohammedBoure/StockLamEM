@@ -411,6 +411,19 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
           <div class='step-card'>
             <div class='step-hdr'><span class='step-num'>4</span><b>متى تريد أن تصلك؟</b></div>
             <div class='slot-grid' id='slotGrid'>{slots_html}</div>
+            <button type='button' class='toggle-more' id='btnCustomDateTime'>📅 أو اختر يوماً وساعة محددة</button>
+            <div id='customDtBox' class='hidden' style='margin-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:8px;'>
+              <div>
+                <div style='font-size:11.5px;font-weight:700;color:#475569;margin-bottom:3px;'>اليوم المحدد</div>
+                <input type='date' id='customDate' min='{today.isoformat()}' value='{tmr.isoformat()}' style='width:100%;padding:9px;border:1.5px solid #0D9488;border-radius:10px;background:#F0FDFA;font-size:14px;font-weight:700;' />
+              </div>
+              <div>
+                <div style='font-size:11.5px;font-weight:700;color:#475569;margin-bottom:3px;'>الساعة المحددة</div>
+                <select id='customHour' style='width:100%;padding:9px;border:1.5px solid #0D9488;border-radius:10px;background:#F0FDFA;font-size:14px;font-weight:700;'>
+                  {"".join(f"<option value='{h:02d}:00:00' {'selected' if h==10 else ''}>{h:02d}:00</option>" for h in range(8, 21))}
+                </select>
+              </div>
+            </div>
           </div>
 
           <div class='summary-strip' id='summaryStrip'>
@@ -566,9 +579,28 @@ def render_portal_html(order: Dict[str, Any], token: str) -> str:
             selectedUrgent = btn.dataset.urgent === '1';
             document.querySelectorAll('.slot-btn').forEach(x => x.classList.remove('active'));
             btn.classList.add('active');
+            document.getElementById('customDtBox').classList.add('hidden');
             updateSummary();
           }});
         }});
+
+        function applyCustomDateTime() {{
+          const dVal = document.getElementById('customDate').value;
+          const hVal = document.getElementById('customHour').value;
+          if (!dVal || !hVal) return;
+          selectedSlot = dVal + ' ' + hVal;
+          selectedSlotLabel = dVal + ' الساعة ' + hVal.slice(0, 5);
+          selectedUrgent = false;
+          document.querySelectorAll('.slot-btn').forEach(x => x.classList.remove('active'));
+          updateSummary();
+        }}
+        document.getElementById('btnCustomDateTime').addEventListener('click', () => {{
+          const box = document.getElementById('customDtBox');
+          const willShow = box.classList.toggle('hidden') === false;
+          if (willShow) applyCustomDateTime();
+        }});
+        document.getElementById('customDate').addEventListener('change', applyCustomDateTime);
+        document.getElementById('customHour').addEventListener('change', applyCustomDateTime);
 
         updateSummary();
 
