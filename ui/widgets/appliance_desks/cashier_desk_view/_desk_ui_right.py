@@ -526,8 +526,8 @@ class _DeskRightUiMixin:
                 background-color: #FFFFFF;
                 color: {TEXT_PRIMARY};
                 border: 1.5px solid #CBD5E1;
-                border-radius: 8px;
-                font-size: 19px;
+                border-radius: 9px;
+                font-size: 21px;
                 font-weight: 800;
                 padding: 0;
             }}
@@ -544,8 +544,8 @@ class _DeskRightUiMixin:
                 background-color: #FEF2F2;
                 color: #DC2626;
                 border: 1.5px solid #FCA5A5;
-                border-radius: 8px;
-                font-size: 18px;
+                border-radius: 9px;
+                font-size: 19px;
                 font-weight: 800;
                 padding: 0;
             }
@@ -557,8 +557,8 @@ class _DeskRightUiMixin:
                 background-color: {BRAND_TEAL};
                 color: #FFFFFF;
                 border: 1.5px solid {BRAND_TEAL};
-                border-radius: 8px;
-                font-size: 20px;
+                border-radius: 9px;
+                font-size: 22px;
                 font-weight: 900;
                 padding: 0;
             }}
@@ -570,8 +570,8 @@ class _DeskRightUiMixin:
                 background-color: #F1F5F9;
                 color: #334155;
                 border: 1.5px solid #CBD5E1;
-                border-radius: 8px;
-                font-size: 16px;
+                border-radius: 9px;
+                font-size: 17px;
                 font-weight: 800;
                 padding: 0;
             }
@@ -584,9 +584,9 @@ class _DeskRightUiMixin:
                 kbtn = QPushButton(key_label)
                 kbtn.setCursor(Qt.PointingHandCursor)
                 kbtn.setFocusPolicy(Qt.NoFocus)
-                kbtn.setMinimumSize(0, 42)
-                kbtn.setFixedHeight(42)
-                kbtn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+                kbtn.setMinimumSize(0, 44)
+                kbtn.setMaximumHeight(80)
+                kbtn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
                 if key_label in {"⌫", "C"}:
                     kbtn.setStyleSheet(_numpad_danger_qss)
                 elif key_label == "✓":
@@ -602,10 +602,11 @@ class _DeskRightUiMixin:
                 numpad_grid.addWidget(kbtn, r_idx, col_pos, 1, col_span)
                 col_pos += col_span
                 self.touch_numpad_buttons.append(kbtn)
-        self.touch_numpad_frame.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.touch_numpad_frame.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.touch_numpad_frame.setVisible(False)
-        r_layout.addWidget(self.touch_numpad_frame)
-        r_layout.addStretch(1)
+        self._settlement_body_layout = r_layout
+        r_layout.addWidget(self.touch_numpad_frame, 1)
+        r_layout.addStretch(0)
 
         # Pinned footer keeps bon mode switcher, transport fee, bring-up, and primary CTA always visible
         r_footer = QFrame(right_panel)

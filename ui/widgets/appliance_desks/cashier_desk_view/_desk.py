@@ -122,13 +122,24 @@ class CashierDeskWidget(
             self.btn_toggle_numpad.setChecked(should_expand)
             self.btn_toggle_numpad.blockSignals(False)
         self.touch_numpad_frame.setVisible(should_expand)
+        self._sync_numpad_layout_stretch(should_expand)
         self._update_numpad_toggle_label()
 
     def _on_toggle_numpad_clicked(self, checked: bool) -> None:
         self._numpad_user_toggled = True
         if hasattr(self, "touch_numpad_frame"):
             self.touch_numpad_frame.setVisible(bool(checked))
+        self._sync_numpad_layout_stretch(bool(checked))
         self._update_numpad_toggle_label()
+
+    def _sync_numpad_layout_stretch(self, expanded: bool) -> None:
+        lay = getattr(self, "_settlement_body_layout", None)
+        if lay is None:
+            return
+        cnt = lay.count()
+        if cnt >= 2:
+            lay.setStretch(cnt - 2, 1 if expanded else 0)
+            lay.setStretch(cnt - 1, 0 if expanded else 1)
 
     def _update_numpad_toggle_label(self) -> None:
         btn = getattr(self, "btn_toggle_numpad", None)
