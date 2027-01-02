@@ -350,49 +350,96 @@ def export_exit_bon_to_pdf(
                 )
                 ext_accent = "#B45309" if is_jijel else "#1D4ED8"
                 ext_bg = "#FEF3C7" if is_jijel else "#DBEAFE"
+
+                # Generate/reuse persistent one-time pickup QR token for `/pickup`
+                from database.external_pickup_manager import get_or_create_pickup_token
+                from api.driver_portal import get_lan_ip
+                from reportlab.graphics.barcode import qr as _rl_qr
+                from reportlab.graphics.shapes import Drawing as _Drawing
+                from reportlab.lib.styles import ParagraphStyle as _PStyle
+                from ui.widgets.settings.pdf.pdf_document_service._fonts_bidi import register_pdf_fonts
+
+                _db_ep = getattr(data_manager, "db", None) if data_manager else None
+                ep_token = get_or_create_pickup_token(
+                    _db_ep,
+                    order_id=order_data.get("Order_ID"),
+                    order_number=str(order_data.get("Order_Number") or ""),
+                    exit_number=str(exit_num or ""),
+                    source_code=fs,
+                    client_name=str(client_name or ""),
+                    items=grp_items,
+                )
+                _lan_host = get_lan_ip() or "127.0.0.1"
+                ep_url = f"http://{_lan_host}:8787/pickup?code={ep_token}"
+                _qr_w = _rl_qr.QrCodeWidget(ep_url)
+                _qb = _qr_w.getBounds()
+                _q_sz = 2.55 * cm
+                _qr_draw = _Drawing(_q_sz, _q_sz, transform=[_q_sz / max(1.0, _qb[2] - _qb[0]), 0, 0, _q_sz / max(1.0, _qb[3] - _qb[1]), 0, 0])
+                _qr_draw.add(_qr_w)
+                _reg_f, _bold_f = register_pdf_fonts()
+
                 elements.append(PageBreak())
 
                 def _build_half_block(copy_label: str) -> List[Any]:
                     blk: List[Any] = []
-                    hdr_card = [
-                        [
-                            make_paragraph(
-                                f"وصل استلام (الزبون / السائق) — {src_short}",
-                                styles["body"],
-                                bold=True,
-                                max_width_pt=metrics["avail_w"] * 0.65,
-                            ),
-                            make_paragraph(
-                                copy_label,
-                                styles["tbl_header_center"],
-                                bold=True,
-                                max_width_pt=metrics["avail_w"] * 0.30,
-                            ),
-                        ],
-                        [
-                            make_paragraph(
-                                f"البون: {order_data.get('Order_Number') or ''}  |  الخروج: {exit_num}  |  الزبون: {client_name}",
-                                styles["body"],
-                                max_width_pt=metrics["avail_w"] * 0.65,
-                            ),
-                            make_paragraph(
-                                datetime.now().strftime("%Y-%m-%d %H:%M"),
-                                styles["tbl_cell_center"],
-                                max_width_pt=metrics["avail_w"] * 0.30,
-                            ),
-                        ],
+                    _t_st = _PStyle("EpTitle", parent=styles["body"], fontName=_bold_f, fontSize=11.5, leading=15, textColor=colors.HexColor("#0F172A"))
+                    _qr_cap = _PStyle("EpQrCap", parent=styles["tbl_cell_center"], fontName=_bold_f, fontSize=6.8, leading=9, textColor=colors.HexColor("#991B1B"))
+                    _info_stack = [
+                        make_paragraph(
+                            f"وصل استلام (الزبون / السائق) — {src_short}",
+                            _t_st,
+                            bold=True,
+                            max_width_pt=metrics["avail_w"] * 0.66,
+                        ),
+                        Spacer(1, 2),
+                        make_paragraph(
+                            f"البون: {order_data.get('Order_Number') or ''}  |  الخروج: {exit_num}  |  الزبون: {client_name}",
+                            styles["body"],
+                            max_width_pt=metrics["avail_w"] * 0.66,
+                        ),
+                        Spacer(1, 2),
+                        make_paragraph(
+                            f"{copy_label}  •  {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+                            styles["tbl_cell"],
+                            bold=True,
+                            max_width_pt=metrics["avail_w"] * 0.66,
+                        ),
                     ]
-                    blk.append(
-                        build_info_card(
-                            hdr_card,
-                            [11.8, 6.0],
-                            "ar",
-                            metrics,
-                            accent_hex=ext_accent,
-                            bg_hex=ext_bg,
-                        )
+                    _qr_stack = [
+                        _qr_draw,
+                        make_paragraph("امسح بالهاتف للتحقق", _qr_cap, bold=True),
+                        make_paragraph(ep_token, _PStyle("EpTok", parent=styles["tbl_cell_center"], fontName=_bold_f, fontSize=6.8, textColor=colors.HexColor("#0F172A"))),
+                    ]
+                    _hdr_t = Table(
+                        [rtl_row([_info_stack, _qr_stack], "ar")],
+                        colWidths=rtl_widths([metrics["avail_w"] * 0.78, metrics["avail_w"] * 0.22], "ar"),
                     )
-                    blk.append(Spacer(1, 5))
+                    _hdr_t.setStyle(
+                        TableStyle([
+                            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(ext_bg)),
+                            ("BOX", (0, 0), (-1, -1), 1.4, colors.HexColor(ext_accent)),
+                            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                            ("ALIGN", (0, 0), (0, -1), "CENTER"),
+                            ("TOPPADDING", (0, 0), (-1, -1), 5),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                            ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                            ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+                        ])
+                    )
+                    blk.append(_hdr_t)
+                    blk.append(Spacer(1, 4))
+                    _warn_t = Table(
+                        [[make_paragraph("تنبيه أمني: يُسلَّم هذا الوصل مرة واحدة فقط بعد مسح رمز QR وتأكيده عبر /pickup", _PStyle("EpWarn", parent=styles["tbl_cell_center"], fontName=_bold_f, fontSize=8.0, leading=11, textColor=colors.HexColor("#991B1B")), bold=True, max_width_pt=metrics["avail_w"] - 12)]],
+                        colWidths=[metrics["avail_w"]],
+                        style=TableStyle([
+                            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FEE2E2")),
+                            ("BOX", (0, 0), (-1, -1), 0.9, colors.HexColor("#DC2626")),
+                            ("TOPPADDING", (0, 0), (-1, -1), 3),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                        ]),
+                    )
+                    blk.append(_warn_t)
+                    blk.append(Spacer(1, 4))
                     order_tbl = Table(
                         [[make_paragraph(f"للمستلم (الزبون / السائق): توجه إلى {src_full} واستلم هذه السلعة", styles["tbl_cell_center"], bold=True, max_width_pt=metrics["avail_w"] - 16)]],
                         colWidths=[metrics["avail_w"]],

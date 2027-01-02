@@ -53,6 +53,24 @@ class GetRoutesMixin:
                 self._send_json(HTTPStatus.OK, {"success": True, "exits": exits})
                 return
 
+            # 0a-2. External Warehouse Pickup Verification Portal (`/pickup` — Boucharka / Jijel)
+            if path == "/pickup":
+                from api.external_pickup_portal import EXTERNAL_PICKUP_PORTAL_HTML
+                raw = EXTERNAL_PICKUP_PORTAL_HTML.encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
+            if path == "/api/pickup/recent":
+                from database.external_pickup_manager import list_recent_pickups
+                db_obj = getattr(self.data_manager, "db", None)
+                pickups = list_recent_pickups(db_obj, limit=20) if db_obj else []
+                self._send_json(HTTPStatus.OK, {"success": True, "pickups": pickups})
+                return
+
             # 0b. Mobile Driver Dispatch Portal (PWA)
             if path == "/driver":
                 from api.driver_portal import DRIVER_PORTAL_HTML

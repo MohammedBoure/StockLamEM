@@ -104,6 +104,41 @@ class PostPortalsMixin:
             self._send_json(HTTPStatus.OK, result)
             return True
 
+        # 0d-2. External Warehouse Pickup Verification & One-Time Confirm (`/pickup`)
+        if path == "/api/pickup/verify":
+            from database.external_pickup_manager import verify_pickup_token
+            try:
+                body = self._read_body()
+            except Exception:
+                body = {}
+            db_obj = getattr(self.data_manager, "db", None)
+            if not db_obj:
+                self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"status": "ERROR", "message": "Database unavailable"})
+                return True
+            self._send_json(HTTPStatus.OK, verify_pickup_token(db_obj, str(body.get("code") or "")))
+            return True
+
+        if path == "/api/pickup/confirm":
+            from database.external_pickup_manager import confirm_pickup_token
+            try:
+                body = self._read_body()
+            except Exception:
+                body = {}
+            db_obj = getattr(self.data_manager, "db", None)
+            if not db_obj:
+                self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"status": "ERROR", "message": "Database unavailable"})
+                return True
+            self._send_json(
+                HTTPStatus.OK,
+                confirm_pickup_token(
+                    db_obj,
+                    raw_code=str(body.get("code") or ""),
+                    confirmed_by=str(body.get("confirmed_by") or ""),
+                    serial_notes=str(body.get("serial_notes") or ""),
+                ),
+            )
+            return True
+
         # 0e. Official Driver Portal PIN Login / Logout
         if path == "/api/driver/login":
             import os
