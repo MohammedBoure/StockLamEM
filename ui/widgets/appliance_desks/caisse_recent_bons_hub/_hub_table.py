@@ -519,10 +519,17 @@ class _HubTableMixin:
         return None
 
     def _sync_toolbar_selection_state(self) -> None:
-        has_sel = self._selected_bon() is not None
-        self.btn_print_selected.setEnabled(has_sel)
-        self.btn_save_pdf.setEnabled(has_sel)
+        sel_bon = self._selected_bon()
+        has_sel = sel_bon is not None
+        _st_up = str((sel_bon or {}).get("Status") or (sel_bon or {}).get("Order_Status") or "").strip().upper()
+        _can_print = has_sel and _st_up not in ("CONFIRMED_PENDING_PAYMENT", "DRAFT", "PENDING_PAYMENT", "PENDING")
+        self.btn_print_selected.setEnabled(_can_print)
+        self.btn_save_pdf.setEnabled(_can_print)
         self.btn_view_items.setEnabled(has_sel)
-        self.btn_print_selected.setToolTip("" if has_sel else tr("desks.caisse.recent_bons.btn_print_disabled_tip"))
-        self.btn_save_pdf.setToolTip("" if has_sel else tr("desks.caisse.recent_bons.btn_print_disabled_tip"))
+        if has_sel and not _can_print:
+            _tip = "🔒 لا يمكن طباعة البون قبل تأكيد الدفع في الصندوق (Pending Caisse)."
+        else:
+            _tip = "" if has_sel else tr("desks.caisse.recent_bons.btn_print_disabled_tip")
+        self.btn_print_selected.setToolTip(_tip)
+        self.btn_save_pdf.setToolTip(_tip)
         self.btn_view_items.setToolTip("" if has_sel else tr("desks.caisse.recent_bons.btn_items_disabled_tip"))

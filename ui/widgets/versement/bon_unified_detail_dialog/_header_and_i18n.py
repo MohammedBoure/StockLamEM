@@ -90,6 +90,18 @@ class _UnifiedBonHeaderI18nMixin:
         ])
         self.btn_print.setText(tr("desks.caisse.recent_bons.btn_row_print"))
         self.btn_pdf.setText(tr("desks.caisse.recent_bons.btn_save_pdf"))
+        _bd = getattr(self, "bon_data", None) or {}
+        _cur_st = str(
+            _bd.get("Status")
+            or _bd.get("Order_Status")
+            or _bd.get("status")
+            or ""
+        ).strip().upper()
+        _is_pending_caisse = _cur_st in ("CONFIRMED_PENDING_PAYMENT", "DRAFT", "PENDING_PAYMENT", "PENDING")
+        self.btn_print.setVisible(not _is_pending_caisse)
+        self.btn_print.setEnabled(not _is_pending_caisse)
+        self.btn_pdf.setVisible(not _is_pending_caisse)
+        self.btn_pdf.setEnabled(not _is_pending_caisse)
         if hasattr(self, "btn_unlock_edit"):
             self.btn_unlock_edit.setText(tr("desks.caisse.unified.btn_unlock_edit"))
         self.btn_delete_bon.setText(tr("desks.caisse.recent_bons.act_cancel_refund"))

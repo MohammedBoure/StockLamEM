@@ -115,12 +115,14 @@ class _HubActionsMixin:
             act_hist.setData(lambda b=b_norm: self._open_unified_card_bon(b, initial_tab=2))
             menu.addSeparator()
 
-        # Print & PDF actions
-        act_print = menu.addAction(get_duotone_icon("print", 14), tr("desks.caisse.recent_bons.act_print"))
-        act_print.setData(lambda b=b_norm: self._print_bon(b))
+        # Print & PDF actions (hidden/blocked for unpaid Pending Caisse drafts)
+        _st_menu_up = str(b_norm.get("Status") or b_norm.get("Order_Status") or "").strip().upper()
+        if _st_menu_up not in ("CONFIRMED_PENDING_PAYMENT", "DRAFT", "PENDING_PAYMENT", "PENDING"):
+            act_print = menu.addAction(get_duotone_icon("print", 14), tr("desks.caisse.recent_bons.act_print"))
+            act_print.setData(lambda b=b_norm: self._print_bon(b))
 
-        act_pdf = menu.addAction(get_duotone_icon("print", 14), tr("desks.caisse.recent_bons.act_pdf"))
-        act_pdf.setData(lambda b=b_norm: export_order_bon_to_pdf(self.data_manager, b, parent_widget=self))
+            act_pdf = menu.addAction(get_duotone_icon("print", 14), tr("desks.caisse.recent_bons.act_pdf"))
+            act_pdf.setData(lambda b=b_norm: export_order_bon_to_pdf(self.data_manager, b, parent_widget=self))
 
         if callable(self._on_view_articles_cb):
             act_items = menu.addAction(get_duotone_icon("box_product", 14), tr("desks.caisse.recent_bons.act_view_items"))
