@@ -731,8 +731,10 @@ def export_order_bon_to_pdf(
                     ("LEFTPADDING", (0, 0), (-1, -1), 6),
                     ("RIGHTPADDING", (0, 0), (-1, -1), 6),
                 ]))
-                elements.append(Spacer(1, 6))
-                elements.append(_qr_tbl)
+                _has_client_copy = (bond_type == "BON_LIVRAISON" or (bond_type == "BON_C" and d_mode == "WITH_DELIVERY"))
+                if not _has_client_copy:
+                    elements.append(Spacer(1, 6))
+                    elements.append(_qr_tbl)
         except Exception as _qr_err:
             import logging as _lg
             _lg.warning(f"QR block skipped in bon PDF: {_qr_err}")
