@@ -480,8 +480,35 @@ def _order_priority_tuple(order: Dict[str, Any]) -> Tuple[int, str, int]:
     return (rank, d_req or "9999-99-99 99:99:99", oid)
 
 
-def is_order_ready_for_routing(order: Dict[str, Any]) -> bool:
-    """Only pending WITH_DELIVERY orders that are NOT waiting on ON_CALL or MONTER_MAGASIN."""
+def _extract_scheduled_date(order: Dict[str, Any]) -> Optional[date]:
+    """Return the order's scheduled delivery date from Delivery_Requested_At or Delivery_Notes."""
+    import re as _re_dt
+
+    d_req = str(order.get("Delivery_Requested_At") or "").strip()
+    if len(d_req) >= 10 and d_req[4] == "-" and d_req[7] == "-":
+        try:
+            return date.fromisoformat(d_req[:10])
+        except Exception:
+            pass
+    notes = str(order.get("Delivery_Notes") or "")
+    m = _re_dt.search(r"\b(20\d{2}-\d{2}-\d{2})\b", notes)
+    if m:
+        try:
+            return date.fromisoformat(m.group(1))
+        except Exception:
+            pass
+    return None
+
+
+def is_order_ready_for_routing(
+    order: Dict[str, Any],
+    target_date: Optional[date] = None,
+) -> bool:
+    """Only pending WITH_DELIVERY orders due on or before `target_date` (default: today).
+
+    Orders waiting on ON_CALL / MONTER_MAGASIN, or scheduled for a future date
+    (without [URGENT] or [CLIENT_APPELÉ]), are EXCLUDED from today's routes.
+    """
     if bool(order.get("Is_Completed")):
         return False
     st_up = str(order.get("Status") or "").upper()
@@ -496,6 +523,10 @@ def is_order_ready_for_routing(order: Dict[str, Any]) -> bool:
         return False
     if d_sched == "ON_CALL" and "[URGENT]" not in notes and "[CLIENT_APPELÉ]" not in notes:
         return False
+    if "[URGENT]" not in notes and "[CLIENT_APPELÉ]" not in notes:
+        sched_dt = _extract_scheduled_date(order)
+        if sched_dt is not None and sched_dt > (target_date or date.today()):
+            return False
     return True
 
 
@@ -707,13 +738,25 @@ def build_harbin_routes(
     orders: List[Dict[str, Any]],
     truck_capacity_pts: float = DEFAULT_HARBIN_CAPACITY_PTS,
     max_drivers: int = DEFAULT_DRIVER_COUNT,
+    target_date: Optional[date] = None,
 ) -> Dict[str, Any]:
     """
     Build up to `max_drivers` optimized Harbin routes departing from Taher Centre Ville.
-    Applies neighborhood ordering, LIFO load sequencing, and automatic LOCAL_TAHER Top-Up.
+    Applies neighborhood ordering, LIFO load sequencing, future-date exclusion, and automatic LOCAL_TAHER Top-Up.
     """
     cap = max(2.0, float(truck_capacity_pts or DEFAULT_HARBIN_CAPACITY_PTS))
-    ready = [o for o in (orders or []) if is_order_ready_for_routing(o)]
+    eff_date = target_date or date.today()
+    ready = [o for o in (orders or []) if is_order_ready_for_routing(o, target_date=eff_date)]
+    scheduled_later = [
+        o for o in (orders or [])
+        if str(o.get("Delivery_Mode") or "").upper() == "WITH_DELIVERY"
+        and not bool(o.get("Is_Completed"))
+        and str(o.get("Status") or "").upper() not in ("COMPLETED", "DISPATCHED_PENDING_COD", "CANCELLED")
+        and _extract_scheduled_date(o) is not None
+        and _extract_scheduled_date(o) > eff_date
+        and "[URGENT]" not in str(o.get("Delivery_Notes") or "")
+        and "[CLIENT_APPELÉ]" not in str(o.get("Delivery_Notes") or "")
+    ]
 
     ext_sources_map = _fetch_external_sources_map([int(o["Order_ID"]) for o in ready if o.get("Order_ID")])
 
@@ -811,5 +854,6 @@ def build_harbin_routes(
         "depot": BRANCH_LOCATIONS["TAHER"],
         "routes": routes,
         "unassigned_orders": overflow,
+        "scheduled_later": scheduled_later,
         "total_ready": len(ready),
     }
