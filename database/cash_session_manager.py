@@ -205,10 +205,10 @@ class CashSessionManager:
                 cursor.execute(
                     """
                     INSERT INTO POS_Cash_Sessions
-                    (Session_No, Terminal_ID, Opened_By, Opening_Amount, Notes)
-                    VALUES (%s, %s, %s, %s, %s)
+                    (Session_No, Terminal_ID, Opened_By, Opening_Amount, Expected_Cash, Notes)
+                    VALUES (%s, %s, %s, %s, %s, %s)
                     """,
-                    (session_no, terminal_id, user_id, opening_amount, notes),
+                    (session_no, terminal_id, user_id, opening_amount, opening_amount, notes),
                 )
                 session_id = cursor.lastrowid
                 return True, {
@@ -332,17 +332,19 @@ class CashSessionManager:
         self,
         target_date: Optional[str] = None,
         terminal_id: Optional[int] = None,
+        cash_session_id: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
-        Returns the live daily Caisse cycle state:
+        Single source of truth for the daily Caisse cycle state:
         - status: 'OPEN', 'CLOSED', or 'NOT_OPENED'
         - opening_amount (fond de caisse initial du matin)
-        - cash_sales_in + versements_in - decharges_out = current_balance
-        - decharges_total & decharges_count
-        - hand_transfer_amount (retrait liquide / transfert à main)
-        - left_in_caisse (solde laissé en caisse)
+        - cash_sales_in + versements_in + treasury_cash_in + pos_drawer_in - decharges_out - refunds_out - treasury_cash_out - pos_drawer_out = current_balance
+        - Strict historical isolation: requesting a past `target_date` never leaks today's open session.
         """
-        day_str = str(target_date or date.today().strftime("%Y-%m-%d"))[:10]
+        today_str = date.today().strftime("%Y-%m-%d")
+        explicit_date = target_date is not None and str(target_date).strip() != ""
+        day_str = str(target_date or today_str)[:10]
+        is_historical_date = explicit_date and day_str != today_str and not cash_session_id
         result: Dict[str, Any] = {
             "date": day_str,
             "status": "NOT_OPENED",
@@ -370,40 +372,29 @@ class CashSessionManager:
             with self.db.get_db_connection() as conn:
                 cursor = conn.cursor(dictionary=True)
 
-                # 1. Check active OPEN session
-                if terminal_id:
+                session = None
+                # 0. Explicit session ID takes top precedence (used by close_daily_caisse & Z-Report)
+                if cash_session_id:
                     cursor.execute(
-                        """
-                        SELECT * FROM POS_Cash_Sessions
-                        WHERE Status = 'Open' AND Terminal_ID = %s
-                        ORDER BY Opened_At DESC, Cash_Session_ID DESC
-                        LIMIT 1
-                        """,
-                        (int(terminal_id),),
+                        "SELECT * FROM POS_Cash_Sessions WHERE Cash_Session_ID = %s LIMIT 1",
+                        (int(cash_session_id),),
                     )
-                else:
-                    cursor.execute(
-                        """
-                        SELECT * FROM POS_Cash_Sessions
-                        WHERE Status = 'Open'
-                        ORDER BY Opened_At DESC, Cash_Session_ID DESC
-                        LIMIT 1
-                        """
-                    )
-                session = cursor.fetchone()
-
-                if session:
-                    result["status"] = "OPEN"
-                else:
-                    # 2. Check latest CLOSED session for target_date
+                    session = cursor.fetchone()
+                    if session:
+                        st = str(session.get("Status") or "").strip().lower()
+                        result["status"] = "OPEN" if st == "open" else "CLOSED"
+                        if session.get("Opened_At"):
+                            day_str = str(session["Opened_At"])[:10]
+                            result["date"] = day_str
+                elif is_historical_date:
+                    # Strict historical lookup: NEVER leak today's open session onto a past date!
                     if terminal_id:
                         cursor.execute(
                             """
                             SELECT * FROM POS_Cash_Sessions
-                            WHERE Status = 'Closed'
-                              AND Terminal_ID = %s
+                            WHERE Terminal_ID = %s
                               AND (DATE(Opened_At) = %s OR DATE(Closed_At) = %s)
-                            ORDER BY Closed_At DESC, Cash_Session_ID DESC
+                            ORDER BY (Status = 'Open') DESC, Closed_At DESC, Cash_Session_ID DESC
                             LIMIT 1
                             """,
                             (int(terminal_id), day_str, day_str),
@@ -412,16 +403,69 @@ class CashSessionManager:
                         cursor.execute(
                             """
                             SELECT * FROM POS_Cash_Sessions
-                            WHERE Status = 'Closed'
-                              AND (DATE(Opened_At) = %s OR DATE(Closed_At) = %s)
-                            ORDER BY Closed_At DESC, Cash_Session_ID DESC
+                            WHERE (DATE(Opened_At) = %s OR DATE(Closed_At) = %s)
+                            ORDER BY (Status = 'Open') DESC, Closed_At DESC, Cash_Session_ID DESC
                             LIMIT 1
                             """,
                             (day_str, day_str),
                         )
                     session = cursor.fetchone()
                     if session:
-                        result["status"] = "CLOSED"
+                        st = str(session.get("Status") or "").strip().lower()
+                        result["status"] = "OPEN" if st == "open" else "CLOSED"
+                else:
+                    # 1. Today / live mode: check active OPEN session first
+                    if terminal_id:
+                        cursor.execute(
+                            """
+                            SELECT * FROM POS_Cash_Sessions
+                            WHERE Status = 'Open' AND Terminal_ID = %s
+                            ORDER BY Opened_At DESC, Cash_Session_ID DESC
+                            LIMIT 1
+                            """,
+                            (int(terminal_id),),
+                        )
+                    else:
+                        cursor.execute(
+                            """
+                            SELECT * FROM POS_Cash_Sessions
+                            WHERE Status = 'Open'
+                            ORDER BY Opened_At DESC, Cash_Session_ID DESC
+                            LIMIT 1
+                            """
+                        )
+                    session = cursor.fetchone()
+
+                    if session:
+                        result["status"] = "OPEN"
+                    else:
+                        # 2. Check latest CLOSED session for target_date
+                        if terminal_id:
+                            cursor.execute(
+                                """
+                                SELECT * FROM POS_Cash_Sessions
+                                WHERE Status = 'Closed'
+                                  AND Terminal_ID = %s
+                                  AND (DATE(Opened_At) = %s OR DATE(Closed_At) = %s)
+                                ORDER BY Closed_At DESC, Cash_Session_ID DESC
+                                LIMIT 1
+                                """,
+                                (int(terminal_id), day_str, day_str),
+                            )
+                        else:
+                            cursor.execute(
+                                """
+                                SELECT * FROM POS_Cash_Sessions
+                                WHERE Status = 'Closed'
+                                  AND (DATE(Opened_At) = %s OR DATE(Closed_At) = %s)
+                                ORDER BY Closed_At DESC, Cash_Session_ID DESC
+                                LIMIT 1
+                                """,
+                                (day_str, day_str),
+                            )
+                        session = cursor.fetchone()
+                        if session:
+                            result["status"] = "CLOSED"
 
                 # 3. Suggested opening amount from last closed session's Closing_Left_In_Caisse
                 try:
@@ -455,7 +499,12 @@ class CashSessionManager:
                     result["notes"] = str(session.get("Notes") or "")
                     if session.get("Opened_At"):
                         win_start = str(session["Opened_At"])
-                    win_end = str(session["Closed_At"]) if result["status"] == "CLOSED" and session.get("Closed_At") else None
+                    if result["status"] == "CLOSED" and session.get("Closed_At"):
+                        win_end = str(session["Closed_At"])
+                    elif is_historical_date:
+                        win_end = f"{day_str} 23:59:59"
+                    else:
+                        win_end = None
 
                 time_cond_inv = "COALESCE(i.Created_At, CONCAT(i.Invoice_Date, ' 00:00:00')) >= %s"
                 time_params_inv: List[Any] = [win_start]
@@ -738,7 +787,7 @@ class CashSessionManager:
         if ht < 0:
             return False, {"message": "Le montant retiré ne peut pas être négatif."}
 
-        status_before = self.get_daily_caisse_status()
+        status_before = self.get_daily_caisse_status(cash_session_id=int(cash_session_id))
         available = round(float(status_before.get("current_balance") or 0.0), 2)
         if left_in_caisse is None:
             left = round(available - ht, 2)
@@ -805,6 +854,28 @@ class CashSessionManager:
                     conn.commit()
 
                 opening_amt = round(float(session.get("Opening_Amount") or 0.0), 2)
+                z_closing_id = None
+                try:
+                    from database.z_report_manager import build_z_report, save_z_report_closing
+
+                    z_rep = build_z_report(
+                        self.db,
+                        target_date=str(status_before.get("date") or date.today().strftime("%Y-%m-%d")),
+                        cash_session_id=int(cash_session_id),
+                    )
+                    z_saved = save_z_report_closing(
+                        self.db,
+                        report_data=z_rep,
+                        counted_cash=counted_total,
+                        notes=(notes or "").strip()
+                        or f"Clôture session {session.get('Session_No') or cash_session_id}",
+                        user_id=user_id,
+                        user_name="",
+                    )
+                    z_closing_id = z_saved.get("closing_id")
+                except Exception as z_exc:
+                    logging.warning(f"Auto Z-Report snapshot on clôture skipped: {z_exc}")
+
                 return True, {
                     "Cash_Session_ID": int(cash_session_id),
                     "Session_No": session.get("Session_No") or "",
@@ -813,6 +884,7 @@ class CashSessionManager:
                     "hand_transfer_amount": ht,
                     "left_in_caisse": left,
                     "cash_difference": cash_diff,
+                    "z_report_closing_id": z_closing_id,
                 }
         except Exception as e:
             logging.error(f"Could not close daily caisse session: {e}", exc_info=True)

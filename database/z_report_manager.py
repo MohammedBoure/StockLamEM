@@ -29,7 +29,7 @@ def _is_cash_method(method: str) -> bool:
     m = str(method or "").strip().lower()
     if not m:
         return True
-    return any(k in m for k in ("cash", "esp", "كاش", "نقد", "صندوق", "caisse"))
+    return any(k in m for k in ("cash", "esp", "كاش", "نقد", "صندوق", "caisse", "versement"))
 
 
 def ensure_z_report_schema(db: Any) -> None:
@@ -69,10 +69,25 @@ def ensure_z_report_schema(db: Any) -> None:
         logger.warning("ensure_z_report_schema warning: %s", exc)
 
 
-def build_z_report(db: Any, target_date: Optional[str] = None) -> Dict[str, Any]:
-    """Compute a complete daily Z-Report for `target_date` ('YYYY-MM-DD')."""
+def build_z_report(
+    db: Any,
+    target_date: Optional[str] = None,
+    cash_session_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Compute a unified daily Z-Report using `CashSessionManager.get_daily_caisse_status()`
+    as the SINGLE source of truth for all cashDrawer inflows/outflows/expected balance.
+    Guaranteed mathematical parity: `Z-Report.expected_cash === DailyCaisse.current_balance` (`DIFF = 0.00 DA`).
+    """
     ensure_z_report_schema(db)
     d_str = str(target_date or "").strip()[:10] or _date.today().isoformat()
+
+    # 0. Single Source of Truth for Cash Drawer math
+    from database.cash_session_manager import CashSessionManager
+
+    csm = CashSessionManager(db)
+    dc = csm.get_daily_caisse_status(target_date=d_str, cash_session_id=cash_session_id)
+    d_str = str(dc.get("date") or d_str)[:10]
 
     methods: Dict[str, Dict[str, float]] = {}
 
@@ -90,7 +105,8 @@ def build_z_report(db: Any, target_date: Optional[str] = None) -> Dict[str, Any]
             }
         return methods[key]
 
-    opening_cash = 0.0
+    opening_cash = round(float(dc.get("opening_amount") or 0.0), 2)
+    expected_cash = round(float(dc.get("current_balance") or 0.0), 2)
     pos_count = 0
     versement_count = 0
     bs_count = 0
@@ -115,78 +131,119 @@ def build_z_report(db: Any, target_date: Optional[str] = None) -> Dict[str, Any]
             except Exception:
                 pass
 
-            # 2. Opening cash float from POS_Cash_Sessions
-            try:
-                cur.execute(
-                    """
-                    SELECT COALESCE(SUM(Opening_Amount), 0) AS op
-                    FROM POS_Cash_Sessions
-                    WHERE DATE(Opened_At) = %s
-                    """,
-                    (d_str,),
-                )
-                r_op = cur.fetchone() or {}
-                opening_cash = float(r_op.get("op") or 0.0)
-            except Exception:
-                opening_cash = 0.0
+            # Ensure Cash bucket exists and is driven strictly by CashSessionManager
+            cash_bucket = _bucket("Cash")
+            cash_bucket["is_cash"] = 1.0
+            cash_bucket["pos_sales"] = round(float(dc.get("cash_sales_in") or 0.0), 2)
+            cash_bucket["versements"] = round(float(dc.get("versements_in") or 0.0), 2)
+            cash_bucket["manual_in"] = round(
+                float(dc.get("treasury_cash_in") or 0.0) + float(dc.get("pos_drawer_in") or 0.0),
+                2,
+            )
+            cash_bucket["expenses"] = round(
+                float(dc.get("decharges_out") or 0.0)
+                + float(dc.get("refunds_out") or 0.0)
+                + float(dc.get("treasury_cash_out") or 0.0)
+                + float(dc.get("pos_drawer_out") or 0.0),
+                2,
+            )
 
-            # 3. Caisse sales (`pos_sale_payments`)
+            # 2. Counts & Non-Cash sales (`pos_sale_payments` + non-duplicated `Sales_Invoices` card payments)
             try:
                 cur.execute(
                     """
-                    SELECT COALESCE(NULLIF(TRIM(Payment_Method), ''), 'Cash') AS M,
+                    SELECT COALESCE(NULLIF(TRIM(p.Payment_Method), ''), 'Cash') AS M,
                            COUNT(*) AS Cnt,
-                           COALESCE(SUM(Amount), 0) AS Tot
-                    FROM pos_sale_payments
-                    WHERE DATE(Created_At) = %s
+                           COALESCE(SUM(p.Amount), 0) AS Tot
+                    FROM POS_Sale_Payments p
+                    JOIN Sales_Invoices i ON i.Invoice_ID = p.Invoice_ID
+                    WHERE i.Status != 'Draft'
+                      AND i.Invoice_No NOT LIKE 'DEV-%%'
+                      AND i.Invoice_No NOT LIKE 'BC-%%'
+                      AND DATE(COALESCE(p.Created_At, i.Created_At)) = %s
                     GROUP BY M
                     """,
                     (d_str,),
                 )
                 for r in cur.fetchall() or []:
-                    b = _bucket(r["M"])
-                    b["pos_sales"] += float(r.get("Tot") or 0.0)
+                    m_name = str(r["M"] or "Cash").strip()
                     pos_count += int(r.get("Cnt") or 0)
+                    if not _is_cash_method(m_name):
+                        _bucket(m_name)["pos_sales"] += float(r.get("Tot") or 0.0)
             except Exception as exc:
                 logger.warning("Z-Report pos_sale_payments query failed: %s", exc)
 
-            # 4. Client versements (`client_payments`)
+            # Non-cash Sales_Invoices not recorded in POS_Sale_Payments
             try:
                 cur.execute(
                     """
-                    SELECT COALESCE(NULLIF(TRIM(Payment_Method), ''), 'Cash') AS M,
+                    SELECT COALESCE(NULLIF(TRIM(i.Payment_Method), ''), 'TPE') AS M,
                            COUNT(*) AS Cnt,
-                           COALESCE(SUM(Amount), 0) AS Tot
-                    FROM client_payments
-                    WHERE DATE(COALESCE(Payment_Date, Created_At)) = %s
+                           COALESCE(SUM(i.Amount_Paid_Card), 0) AS Tot
+                    FROM Sales_Invoices i
+                    WHERE i.Status != 'Draft'
+                      AND i.Invoice_No NOT LIKE 'DEV-%%'
+                      AND i.Invoice_No NOT LIKE 'BC-%%'
+                      AND COALESCE(i.Amount_Paid_Card, 0) > 0
+                      AND DATE(COALESCE(i.Created_At, CONCAT(i.Invoice_Date, ' 00:00:00'))) = %s
+                      AND NOT EXISTS (
+                          SELECT 1 FROM POS_Sale_Payments p WHERE p.Invoice_ID = i.Invoice_ID
+                      )
                     GROUP BY M
                     """,
                     (d_str,),
                 )
                 for r in cur.fetchall() or []:
-                    b = _bucket(r["M"])
-                    b["versements"] += float(r.get("Tot") or 0.0)
+                    m_name = str(r["M"] or "TPE").strip()
+                    if not _is_cash_method(m_name):
+                        _bucket(m_name)["pos_sales"] += float(r.get("Tot") or 0.0)
+                        pos_count += int(r.get("Cnt") or 0)
+            except Exception as exc:
+                logger.debug("Z-Report non-cash Sales_Invoices fallback skipped: %s", exc)
+
+            # 3. Client versements count & non-cash buckets (`client_payments`)
+            try:
+                cur.execute(
+                    """
+                    SELECT COALESCE(NULLIF(TRIM(cp.Payment_Method), ''), 'Cash') AS M,
+                           COUNT(*) AS Cnt,
+                           COALESCE(SUM(cp.Amount), 0) AS Tot
+                    FROM Client_Payments cp
+                    LEFT JOIN Sales_Invoices i ON cp.Invoice_ID = i.Invoice_ID
+                    WHERE (cp.Invoice_ID IS NULL OR (i.Status != 'Draft' AND i.Invoice_No NOT LIKE 'DEV-%%' AND i.Invoice_No NOT LIKE 'BC-%%'))
+                      AND DATE(COALESCE(cp.Payment_Date, cp.Created_At)) = %s
+                    GROUP BY M
+                    """,
+                    (d_str,),
+                )
+                for r in cur.fetchall() or []:
+                    m_name = str(r["M"] or "Cash").strip()
                     versement_count += int(r.get("Cnt") or 0)
+                    if not _is_cash_method(m_name):
+                        _bucket(m_name)["versements"] += float(r.get("Tot") or 0.0)
             except Exception as exc:
                 logger.warning("Z-Report client_payments query failed: %s", exc)
 
-            # 5. Treasury movements (`OUT` expenses & manual `IN`)
+            # 4. Non-cash Treasury movements (exclude DECHARGE handled by Decharges table & REFUND handled explicitly)
             try:
                 cur.execute(
                     """
                     SELECT COALESCE(NULLIF(TRIM(Payment_Method), ''), 'Cash') AS M,
                            UPPER(Direction) AS Dir,
                            COALESCE(SUM(Amount), 0) AS Tot
-                    FROM treasury_movements
+                    FROM Treasury_Movements
                     WHERE COALESCE(Is_Cancelled, 0) = 0
                       AND DATE(COALESCE(Movement_Date, Created_At)) = %s
-                      AND UPPER(COALESCE(Operation_Type, '')) NOT IN ('SALE', 'POS_SALE', 'CLIENT_PAYMENT', 'VERSEMENT')
+                      AND UPPER(COALESCE(Operation_Type, '')) NOT IN ('SALE', 'POS_SALE', 'CLIENT_PAYMENT', 'VERSEMENT', 'DECHARGE', 'REFUND')
                     GROUP BY M, Dir
                     """,
                     (d_str,),
                 )
                 for r in cur.fetchall() or []:
-                    b = _bucket(r["M"])
+                    m_name = str(r["M"] or "Cash").strip()
+                    if _is_cash_method(m_name):
+                        continue
+                    b = _bucket(m_name)
                     amt = float(r.get("Tot") or 0.0)
                     if str(r.get("Dir") or "") == "OUT":
                         b["expenses"] += amt
@@ -194,6 +251,25 @@ def build_z_report(db: Any, target_date: Optional[str] = None) -> Dict[str, Any]
                         b["manual_in"] += amt
             except Exception as exc:
                 logger.warning("Z-Report treasury_movements query failed: %s", exc)
+
+            # 5. Non-cash active Decharges
+            try:
+                cur.execute(
+                    """
+                    SELECT COALESCE(NULLIF(TRIM(Payment_Method), ''), 'Cash') AS M,
+                           COALESCE(SUM(Amount), 0) AS Tot
+                    FROM Decharges
+                    WHERE Status = 'ACTIVE' AND DATE(Decharge_Date) = %s
+                    GROUP BY M
+                    """,
+                    (d_str,),
+                )
+                for r in cur.fetchall() or []:
+                    m_name = str(r["M"] or "Cash").strip()
+                    if not _is_cash_method(m_name):
+                        _bucket(m_name)["expenses"] += float(r.get("Tot") or 0.0)
+            except Exception:
+                pass
 
             # 6. Bons de Sortie issued today
             try:
@@ -241,31 +317,30 @@ def build_z_report(db: Any, target_date: Optional[str] = None) -> Dict[str, Any]
             cur.close()
 
     rows_list: List[Dict[str, Any]] = []
-    cash_net = 0.0
+    cash_net = round(expected_cash - opening_cash, 2)
     non_cash_net = 0.0
     total_expenses = 0.0
 
     for b in methods.values():
-        b["net"] = b["pos_sales"] + b["versements"] + b["manual_in"] - b["expenses"]
+        b["net"] = round(b["pos_sales"] + b["versements"] + b["manual_in"] - b["expenses"], 2)
         total_expenses += b["expenses"]
-        if b["is_cash"] > 0.5:
-            cash_net += b["net"]
-        else:
+        if b["is_cash"] <= 0.5:
             non_cash_net += b["net"]
-        # Show rows that either have activity or are active treasury accounts
         rows_list.append(b)
 
-    expected_cash = opening_cash + cash_net
-    grand_total = cash_net + non_cash_net
+    grand_total = round(cash_net + non_cash_net, 2)
 
     return {
         "date": d_str,
-        "opening_cash": round(opening_cash, 2),
-        "cash_net": round(cash_net, 2),
-        "expected_cash": round(expected_cash, 2),
+        "session_id": dc.get("session_id"),
+        "session_no": dc.get("session_no") or "",
+        "session_status": dc.get("status") or "NOT_OPENED",
+        "opening_cash": opening_cash,
+        "cash_net": cash_net,
+        "expected_cash": expected_cash,
         "non_cash_total": round(non_cash_net, 2),
         "total_expenses": round(total_expenses, 2),
-        "grand_total": round(grand_total, 2),
+        "grand_total": grand_total,
         "pos_count": pos_count,
         "versement_count": versement_count,
         "bs_count": bs_count,
