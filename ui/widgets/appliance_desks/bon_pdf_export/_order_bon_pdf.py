@@ -29,7 +29,7 @@ from ui.widgets.settings.pdf.pdf_document_service import (
     shape_line,
 )
 import sys
-from ._helpers import BOND_TITLE_KEYS, _build_delivery_card_rows, _build_product_name_cell, _build_signature_block, _resolve_save_path, logger
+from ._helpers import BOND_TITLE_KEYS, _build_delivery_card_rows, _build_product_name_cell, _build_signature_block, _resolve_save_path, append_external_pickup_slip_pages, logger
 
 if HAS_REPORTLAB:
     from reportlab.lib import colors
@@ -904,6 +904,21 @@ def export_order_bon_to_pdf(
             )
             _rc_sig.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 1), (-1, 1), 16)]))
             elements.append(_rc_sig)
+
+        # Auto-append tear-off External Pickup Slip(s) with one-time QR `/pickup` whenever ANY line
+        # comes from Boucharka (ETS_KENIOUA) or Jijel (JIJEL_CASINO) — synced on Desktop AND /manager!
+        try:
+            append_external_pickup_slip_pages(
+                elements=elements,
+                data_manager=data_manager,
+                order_data=full_order,
+                lines=lines,
+                styles=styles,
+                metrics=metrics,
+                client_name=client_name,
+            )
+        except Exception as _ep_err:
+            logger.warning(f"External pickup slip append skipped: {_ep_err}")
 
         banner_drawer = make_stamp_header_drawer(prefs, metrics, accent_hex=accent_hex)
         doc.build(elements, onFirstPage=banner_drawer, onLaterPages=banner_drawer)

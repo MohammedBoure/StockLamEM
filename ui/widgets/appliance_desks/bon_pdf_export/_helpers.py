@@ -200,6 +200,13 @@ def _build_product_name_cell(
 
     from reportlab.lib import colors
     from reportlab.lib.styles import ParagraphStyle
+    from ui.widgets.settings.pdf.pdf_document_service import (
+        make_modern_table_style,
+        rtl_row,
+        rtl_widths,
+        scale_widths,
+        shape_line,
+    )
     from ui.widgets.settings.pdf.pdf_document_service._fonts_bidi import register_pdf_fonts
 
     _reg_font, bold_font = register_pdf_fonts()
@@ -222,3 +229,200 @@ def _build_product_name_cell(
     )
     tag_p = make_paragraph(tag_txt, tag_style, max_width_pt=max(32.0, max_width_pt - 8.0), bold=True)
     return [base_p, tag_p]
+
+
+def append_external_pickup_slip_pages(
+    elements: List[Any],
+    data_manager: Any,
+    order_data: Dict[str, Any],
+    lines: List[Dict[str, Any]],
+    styles: Dict[str, Any],
+    metrics: Dict[str, Any],
+    client_name: str,
+    exit_num: str = "",
+) -> int:
+    """Append 1 tear-off A4 external pickup slip page (with one-time QR `/pickup`) per external warehouse.
+
+    Returns the number of warehouse pickup pages appended. Works identically on Desktop & `/manager`.
+    """
+    ext_groups: Dict[str, List[Dict[str, Any]]] = {}
+    for item in (lines or []):
+        fs = str(item.get("Fulfillment_Source") or item.get("fulfillment_source") or "TAHER").strip().upper()
+        if fs in ("JIJEL_CASINO", "ETS_KENIOUA"):
+            ext_groups.setdefault(fs, []).append(item)
+    if not ext_groups:
+        return 0
+
+    from datetime import datetime as _dt
+    from reportlab.graphics.barcode import qr as _rl_qr
+    from reportlab.graphics.shapes import Drawing as _Drawing
+    from reportlab.lib import colors
+    from reportlab.lib.styles import ParagraphStyle as _PStyle
+    from reportlab.lib.units import cm
+    from reportlab.platypus import PageBreak, Spacer, Table, TableStyle
+    from api.driver_portal import get_lan_ip
+    from database.external_pickup_manager import get_or_create_pickup_token
+    from ui.widgets.settings.pdf.pdf_document_service import (
+        make_modern_table_style,
+        rtl_row,
+        rtl_widths,
+        scale_widths,
+        shape_line,
+    )
+    from ui.widgets.settings.pdf.pdf_document_service._fonts_bidi import register_pdf_fonts
+
+    _reg_f, _bold_f = register_pdf_fonts()
+    _db_ep = getattr(data_manager, "db", None) if data_manager else None
+    _lan_host = get_lan_ip() or "127.0.0.1"
+    appended = 0
+
+    for fs, grp_items in ext_groups.items():
+        is_jijel = fs == "JIJEL_CASINO"
+        src_short = "محل جيجل كنيوة" if is_jijel else "مخزن بوشرقة"
+        src_full = (
+            "محل جيجل كنيوة (مدخل الكازينو)"
+            if is_jijel
+            else "مخزن بوشرقة (أمام مستشفى مجذوب السعيد — الطاهير)"
+        )
+        ext_accent = "#1D4ED8" if is_jijel else "#B45309"
+        ext_bg = "#DBEAFE" if is_jijel else "#FEF3C7"
+
+        ep_token = get_or_create_pickup_token(
+            _db_ep,
+            order_id=order_data.get("Order_ID"),
+            order_number=str(order_data.get("Order_Number") or ""),
+            exit_number=str(exit_num or ""),
+            source_code=fs,
+            client_name=str(client_name or ""),
+            items=grp_items,
+        )
+        ep_url = f"http://{_lan_host}:8787/pickup?code={ep_token}"
+        _qr_w = _rl_qr.QrCodeWidget(ep_url)
+        _qb = _qr_w.getBounds()
+        _q_sz = 2.55 * cm
+        _qr_draw = _Drawing(
+            _q_sz,
+            _q_sz,
+            transform=[
+                _q_sz / max(1.0, _qb[2] - _qb[0]),
+                0,
+                0,
+                _q_sz / max(1.0, _qb[3] - _qb[1]),
+                0,
+                0,
+            ],
+        )
+        _qr_draw.add(_qr_w)
+
+        elements.append(PageBreak())
+
+        def _half(copy_label: str) -> List[Any]:
+            blk: List[Any] = []
+            _t_st = _PStyle("EpTitleO", parent=styles["body"], fontName=_bold_f, fontSize=11.5, leading=15, textColor=colors.HexColor("#0F172A"))
+            _qr_cap = _PStyle("EpQrCapO", parent=styles["tbl_cell_center"], fontName=_bold_f, fontSize=6.8, leading=9, textColor=colors.HexColor("#991B1B"))
+            ref_txt = f"البون: {order_data.get('Order_Number') or ''}"
+            if exit_num:
+                ref_txt += f"  |  الخروج: {exit_num}"
+            ref_txt += f"  |  الزبون: {client_name}"
+            _info_stack = [
+                make_paragraph(f"وصل استلام (الزبون / السائق) — {src_short}", _t_st, bold=True, max_width_pt=metrics["avail_w"] * 0.66),
+                Spacer(1, 2),
+                make_paragraph(ref_txt, styles["body"], max_width_pt=metrics["avail_w"] * 0.66),
+                Spacer(1, 2),
+                make_paragraph(f"{copy_label}  •  {_dt.now().strftime('%Y-%m-%d %H:%M')}", styles["tbl_cell"], bold=True, max_width_pt=metrics["avail_w"] * 0.66),
+            ]
+            _qr_stack = [
+                _qr_draw,
+                make_paragraph("امسح بالهاتف للتحقق", _qr_cap, bold=True),
+                make_paragraph(ep_token, _PStyle("EpTokO", parent=styles["tbl_cell_center"], fontName=_bold_f, fontSize=6.8, textColor=colors.HexColor("#0F172A"))),
+            ]
+            _hdr_t = Table(
+                [rtl_row([_info_stack, _qr_stack], "ar")],
+                colWidths=rtl_widths([metrics["avail_w"] * 0.78, metrics["avail_w"] * 0.22], "ar"),
+            )
+            _hdr_t.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(ext_bg)),
+                ("BOX", (0, 0), (-1, -1), 1.4, colors.HexColor(ext_accent)),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("ALIGN", (0, 0), (0, -1), "CENTER"),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+            ]))
+            blk.append(_hdr_t)
+            blk.append(Spacer(1, 4))
+            _warn_t = Table(
+                [[make_paragraph("تنبيه أمني: يُسلَّم هذا الوصل مرة واحدة فقط بعد مسح رمز QR وتأكيده عبر /pickup", _PStyle("EpWarnO", parent=styles["tbl_cell_center"], fontName=_bold_f, fontSize=8.0, leading=11, textColor=colors.HexColor("#991B1B")), bold=True, max_width_pt=metrics["avail_w"] - 12)]],
+                colWidths=[metrics["avail_w"]],
+                style=TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FEE2E2")),
+                    ("BOX", (0, 0), (-1, -1), 0.9, colors.HexColor("#DC2626")),
+                    ("TOPPADDING", (0, 0), (-1, -1), 3),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                ]),
+            )
+            blk.append(_warn_t)
+            blk.append(Spacer(1, 4))
+            _inst_t = Table(
+                [[make_paragraph(f"للمستلم (الزبون / السائق): توجه إلى {src_full} واستلم هذه السلعة", styles["tbl_cell_center"], bold=True, max_width_pt=metrics["avail_w"] - 16)]],
+                colWidths=[metrics["avail_w"]],
+                style=TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(ext_bg)),
+                    ("BOX", (0, 0), (-1, -1), 1.0, colors.HexColor(ext_accent)),
+                    ("TOPPADDING", (0, 0), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ]),
+            )
+            blk.append(_inst_t)
+            blk.append(Spacer(1, 4))
+
+            w_ext = rtl_widths(scale_widths([8.0, 3.6, 1.5, 4.7], metrics["avail_w"]), "ar")
+            t_rows = [rtl_row([
+                make_paragraph("المنتج / الموديل", styles["tbl_header"], bold=True),
+                make_paragraph("المرجع / الكود", styles["tbl_header_center"], bold=True),
+                make_paragraph("الكمية", styles["tbl_header_center"], bold=True),
+                make_paragraph("Numéro de Série", styles["tbl_header_center"], bold=True),
+            ], "ar")]
+            for it in grp_items:
+                pn = str(it.get("product_name") or it.get("Product_Name") or "")
+                cd = str(it.get("code_display") or it.get("Barcode") or it.get("Manuf_Cat_No") or "—")
+                qt = int(it.get("qty_required") or it.get("Quantity_Ordered") or it.get("quantity") or 1)
+                t_rows.append(rtl_row([
+                    make_paragraph(pn, styles["tbl_cell"], bold=True, max_width_pt=metrics["avail_w"] * 0.42),
+                    make_paragraph(cd, styles["tbl_cell_center"]),
+                    make_paragraph(str(qt), styles["tbl_cell_center"], bold=True),
+                    make_paragraph(shape_line("__________________"), styles["tbl_cell_center"]),
+                ], "ar"))
+            t_ext = Table(t_rows, colWidths=w_ext)
+            t_ext.setStyle(TableStyle(make_modern_table_style(ext_accent, metrics)))
+            blk.append(t_ext)
+            blk.append(Spacer(1, 10))
+
+            s_cols = rtl_widths(scale_widths([5.9, 6.0, 5.9], metrics["avail_w"]), "ar")
+            s_tbl = Table([
+                rtl_row([
+                    make_paragraph(f"مسؤول {src_short} (المُسلّم)", styles["sign"], bold=True),
+                    make_paragraph("المستلم (الزبون / السائق)", styles["sign"], bold=True),
+                    make_paragraph("مسؤول محل الطاهير (المراقبة)", styles["sign"], bold=True),
+                ], "ar"),
+                rtl_row([
+                    make_paragraph(shape_line("__________________"), styles["sign"]),
+                    make_paragraph(shape_line("__________________"), styles["sign"]),
+                    make_paragraph(shape_line("__________________"), styles["sign"]),
+                ], "ar"),
+            ], colWidths=s_cols)
+            s_tbl.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 1), (-1, 1), 14)]))
+            blk.append(s_tbl)
+            return blk
+
+        elements.extend(_half(f"نسخة {src_short}"))
+        elements.append(Spacer(1, 12))
+        elements.append(Table(
+            [[make_paragraph("- - - - - - - - - -   قص هنا   - - - - - - - - - -", _PStyle("EpCutO", parent=styles["tbl_cell_center"], fontName=_bold_f, fontSize=8.0, textColor=colors.HexColor("#64748B")))]],
+            colWidths=[metrics["avail_w"]],
+        ))
+        elements.append(Spacer(1, 12))
+        elements.extend(_half("نسخة المستلم (الزبون / السائق)"))
+        appended += 1
+    return appended

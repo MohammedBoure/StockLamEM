@@ -699,6 +699,18 @@ class _UnifiedBonProductsEditorMixin:
                 except Exception:
                     pass
             ln["fulfillment_source"] = new_src
+            # Sync external pickup QR tokens live (create/update for Boucharka/Jijel, cancel if back to TAHER)
+            try:
+                from database.external_pickup_manager import sync_order_pickup_tokens
+                sync_order_pickup_tokens(
+                    db,
+                    order_id=int(self.order_id),
+                    order_number=str(self._ord_num or ""),
+                    client_name=str((self._order_full or {}).get("Client_Name") or ""),
+                )
+            except Exception:
+                pass
+            self.has_changes = True
             # Keep self._order_full["lines"] in sync so immediate Print/PDF reflects the new warehouse!
             for _fln in (self._order_full.get("lines") or []):
                 _flid = int(_fln.get("Line_ID") or _fln.get("line_id") or 0)

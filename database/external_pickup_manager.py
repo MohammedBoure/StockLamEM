@@ -346,3 +346,89 @@ def get_pickup_status_map(db: Any, order_ids: List[int]) -> Dict[int, List[Dict[
     except Exception as exc:
         logger.debug("get_pickup_status_map skipped: %s", exc)
     return out
+
+
+def sync_order_pickup_tokens(
+    db: Any,
+    order_id: int,
+    order_number: str = "",
+    client_name: str = "",
+) -> List[str]:
+    """Synchronize external pickup QR tokens with an order's live Fulfillment_Source lines.
+
+    - Creates/updates PENDING tokens for every active external warehouse (ETS_KENIOUA / JIJEL_CASINO).
+    - Cancels obsolete PENDING tokens for warehouses that no longer have items on this order.
+    """
+    oid = int(order_id or 0)
+    if db is None or oid <= 0:
+        return []
+    ensure_external_pickup_schema(db)
+    active_groups: Dict[str, List[Dict[str, Any]]] = {}
+    ord_num = str(order_number or "")
+    cli_name = str(client_name or "")
+    try:
+        with db.get_db_connection() as conn:
+            cur = conn.cursor(dictionary=True)
+            try:
+                if not ord_num or not cli_name:
+                    cur.execute(
+                        "SELECT o.Order_Number, c.Client_Name FROM Sales_Orders_Theoretical o "
+                        "LEFT JOIN Clients c ON c.Client_ID = o.Client_ID WHERE o.Order_ID = %s LIMIT 1",
+                        (oid,),
+                    )
+                    o_row = cur.fetchone() or {}
+                    ord_num = ord_num or str(o_row.get("Order_Number") or "")
+                    cli_name = cli_name or str(o_row.get("Client_Name") or "")
+
+                cur.execute(
+                    """
+                    SELECT l.Line_ID, l.Product_ID, l.Quantity_Ordered,
+                           COALESCE(l.Fulfillment_Source, 'TAHER') AS Fulfillment_Source,
+                           COALESCE(p.Product_Name, '') AS Product_Name,
+                           COALESCE(p.Barcode, p.Manuf_Cat_No, '') AS code_display
+                    FROM Sales_Order_Lines_Theoretical l
+                    LEFT JOIN Products_Master p ON p.Product_ID = l.Product_ID
+                    WHERE l.Order_ID = %s
+                    """,
+                    (oid,),
+                )
+                for ln in (cur.fetchall() or []):
+                    fs = str(ln.get("Fulfillment_Source") or "TAHER").strip().upper()
+                    if fs in ("ETS_KENIOUA", "JIJEL_CASINO"):
+                        active_groups.setdefault(fs, []).append(ln)
+
+                # Cancel obsolete PENDING tokens whose warehouse no longer has lines on this order
+                if active_groups:
+                    keep_ph = ",".join(["%s"] * len(active_groups))
+                    cur.execute(
+                        f"UPDATE external_pickup_tokens SET Status = 'CANCELLED' "
+                        f"WHERE Order_ID = %s AND Status = 'PENDING' AND Source_Code NOT IN ({keep_ph})",
+                        (oid, *active_groups.keys()),
+                    )
+                else:
+                    cur.execute(
+                        "UPDATE external_pickup_tokens SET Status = 'CANCELLED' "
+                        "WHERE Order_ID = %s AND Status = 'PENDING'",
+                        (oid,),
+                    )
+                conn.commit()
+            finally:
+                cur.close()
+    except Exception as exc:
+        logger.warning("sync_order_pickup_tokens query failed: %s", exc)
+        return []
+
+    tokens: List[str] = []
+    for fs, grp in active_groups.items():
+        tok = get_or_create_pickup_token(
+            db,
+            order_id=oid,
+            order_number=ord_num,
+            exit_number="",
+            source_code=fs,
+            client_name=cli_name,
+            items=grp,
+        )
+        if tok:
+            tokens.append(tok)
+    return tokens
