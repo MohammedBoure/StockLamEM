@@ -116,7 +116,8 @@ def _enrich_stops_from_db(db: Any, stops: List[Dict[str, Any]]) -> Dict[str, Dic
                                    CONCAT('Produit #', l.Product_ID)
                                ) AS Product_Name,
                                l.Quantity_Ordered,
-                               COALESCE(l.Quantity_Dispatched, 0) AS Quantity_Dispatched
+                               COALESCE(l.Quantity_Dispatched, 0) AS Quantity_Dispatched,
+                               COALESCE(l.Fulfillment_Source, 'TAHER') AS Fulfillment_Source
                         FROM Sales_Order_Lines_Theoretical l
                         LEFT JOIN Products_Master p ON p.Product_ID = l.Product_ID
                         WHERE l.Order_ID IN ({oid_ph})
@@ -265,7 +266,13 @@ def build_route_sheet_html(
             rem_q = max(0, int(ln.get("Quantity_Ordered") or 0) - int(ln.get("Quantity_Dispatched") or 0))
             if rem_q <= 0:
                 rem_q = int(ln.get("Quantity_Ordered") or 1)
-            parts.append(f"{_html.escape(str(ln.get('Product_Name') or ''))} <b>×{rem_q}</b>")
+            f_src = str(ln.get("Fulfillment_Source") or "TAHER").strip().upper()
+            src_tag = ""
+            if f_src == "ETS_KENIOUA":
+                src_tag = " <b style='color:#B45309;'>[تحميل من مخزن بوشرقة]</b>"
+            elif f_src == "JIJEL_CASINO":
+                src_tag = " <b style='color:#1D4ED8;'>[تحميل من محل جيجل كنيوة]</b>"
+            parts.append(f"{_html.escape(str(ln.get('Product_Name') or ''))} <b>×{rem_q}</b>{src_tag}")
         if "[BACS_GAZ_NATUREL]" in notes_raw:
             parts.append("<b style='color:#B45309;'>[غاز طبيعي]</b>")
         elif "[BACS_BOUTEILLE]" in notes_raw:

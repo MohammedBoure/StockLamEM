@@ -87,6 +87,7 @@ class _UnifiedBonStateMixin:
             for ln in raw_lines:
                 self._bon_lines.append(
                     {
+                        "line_id": int(ln.get("Line_ID") or 0),
                         "product_id": int(ln.get("Product_ID") or 0),
                         "name": str(ln.get("Product_Name") or f"Produit #{ln.get('Product_ID', '')}"),
                         "brand": str(ln.get("Brand_Mark") or ""),
@@ -95,6 +96,7 @@ class _UnifiedBonStateMixin:
                         "quantity": max(1, int(ln.get("Quantity_Ordered") or 1)),
                         "dispatched": int(ln.get("Quantity_Dispatched") or 0),
                         "unit_price_ttc": float(ln.get("Unit_Price_TTC") or 0.0),
+                        "fulfillment_source": str(ln.get("Fulfillment_Source") or "TAHER").strip().upper(),
                     }
                 )
 

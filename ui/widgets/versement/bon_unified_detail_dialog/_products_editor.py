@@ -138,11 +138,44 @@ class _UnifiedBonProductsEditorMixin:
         bold = QFont("Segoe UI", 9, QFont.Bold)
         for idx, ln in enumerate(self._bon_lines):
             self.lines_table.insertRow(idx)
-            self.lines_table.setRowHeight(idx, 48)
-            it_n = QTableWidgetItem(ln["name"])
-            it_n.setFont(bold)
+            self.lines_table.setRowHeight(idx, 52)
+            it_n = QTableWidgetItem("")
             it_n.setToolTip(ln["name"])
             self.lines_table.setItem(idx, 0, it_n)
+            n_wrap = QWidget(self.lines_table)
+            n_wrap.setStyleSheet("background: transparent;")
+            n_lay = QHBoxLayout(n_wrap)
+            n_lay.setContentsMargins(4, 2, 4, 2)
+            n_lay.setSpacing(6)
+            from PySide6.QtWidgets import QLabel as _QLabel
+            lbl_pn = _QLabel(ln["name"], n_wrap)
+            lbl_pn.setFont(bold)
+            lbl_pn.setStyleSheet("color:#0F172A; font-size:11.5px; background:transparent;")
+            lbl_pn.setWordWrap(False)
+            n_lay.addWidget(lbl_pn, 1)
+
+            f_src = str(ln.get("fulfillment_source") or "TAHER").strip().upper()
+            is_boucharka = (f_src == "ETS_KENIOUA")
+            btn_src = QPushButton("🏭 بوشرقة" if is_boucharka else "🏪 المحل", n_wrap)
+            btn_src.setCursor(Qt.PointingHandCursor)
+            btn_src.setFixedHeight(26)
+            btn_src.setToolTip(
+                "مصدر التحميل: مخزن بوشرقة (اضغط لإرجاعه إلى المحل)"
+                if is_boucharka
+                else "مصدر التحميل: المحل (اضغط لتحويله إلى مخزن بوشرقة)"
+            )
+            btn_src.setStyleSheet(
+                "QPushButton { background:#FEF3C7; color:#92400E; border:1.5px solid #D97706; "
+                "border-radius:6px; font-size:10.5px; font-weight:800; padding:0 7px; }"
+                "QPushButton:hover { background:#FDE68A; }"
+                if is_boucharka
+                else "QPushButton { background:#F1F5F9; color:#334155; border:1px solid #CBD5E1; "
+                "border-radius:6px; font-size:10.5px; font-weight:700; padding:0 7px; }"
+                "QPushButton:hover { background:#FEF3C7; color:#92400E; border-color:#D97706; }"
+            )
+            btn_src.clicked.connect(lambda _=False, i=idx: self._toggle_line_source_boucharka(i))
+            n_lay.addWidget(btn_src)
+            self.lines_table.setCellWidget(idx, 0, n_wrap)
 
             if self.read_only:
                 it_q = QTableWidgetItem(str(int(ln["quantity"])))
@@ -585,5 +618,71 @@ class _UnifiedBonProductsEditorMixin:
             if _auto_pc_to_pl:
                 _msg_done += tr("versement.unified.msg_auto_pc_to_pl", rem=f"{_new_rem_due:,.2f}")
             QMessageBox.information(self, tr("common.success"), _msg_done)
+        except Exception as err:
+            QMessageBox.warning(self, tr("common.error"), str(err))
+
+    def _toggle_line_source_boucharka(self, idx: int) -> None:
+        """Toggle a single bon product line between shop (TAHER) and Boucharka warehouse (ETS_KENIOUA)."""
+        if not (0 <= idx < len(self._bon_lines)):
+            return
+        ln = self._bon_lines[idx]
+        line_id = int(ln.get("line_id") or 0)
+        pid = int(ln.get("product_id") or 0)
+        cur_src = str(ln.get("fulfillment_source") or "TAHER").strip().upper()
+        new_src = "TAHER" if cur_src == "ETS_KENIOUA" else "ETS_KENIOUA"
+
+        db = getattr(self.data_manager, "db", None) if self.data_manager else None
+        if db is None or not self.order_id:
+            ln["fulfillment_source"] = new_src
+            self._rebuild_lines_table()
+            return
+        try:
+            with db.get_db_connection() as conn:
+                cur = conn.cursor()
+                try:
+                    if line_id > 0:
+                        cur.execute(
+                            "UPDATE Sales_Order_Lines_Theoretical SET Fulfillment_Source = %s WHERE Line_ID = %s",
+                            (new_src, line_id),
+                        )
+                    else:
+                        cur.execute(
+                            "UPDATE Sales_Order_Lines_Theoretical SET Fulfillment_Source = %s "
+                            "WHERE Order_ID = %s AND Product_ID = %s",
+                            (new_src, int(self.order_id), pid),
+                        )
+                    conn.commit()
+                finally:
+                    cur.close()
+            # Log in bon_history_log
+            if self._bonds_mgr and hasattr(self._bonds_mgr, "log_bon_event"):
+                try:
+                    uid = int((getattr(self.data_manager, "current_user", None) or {}).get("User_ID") or 1)
+                    lbl = "مخزن بوشرقة (ETS_KENIOUA)" if new_src == "ETS_KENIOUA" else "المحل (TAHER)"
+                    with db.get_db_connection() as conn2:
+                        c2 = conn2.cursor()
+                        try:
+                            self._bonds_mgr.log_bon_event(
+                                c2,
+                                order_id=int(self.order_id),
+                                order_number=self._ord_num,
+                                event_type="SOURCE_CHANGED",
+                                old_value=cur_src,
+                                new_value=new_src,
+                                summary=f"تحويل مصدر تحميل «{ln['name']}» إلى: {lbl}",
+                                user_id=uid,
+                            )
+                            conn2.commit()
+                        finally:
+                            c2.close()
+                except Exception:
+                    pass
+            ln["fulfillment_source"] = new_src
+            self._rebuild_lines_table()
+            if hasattr(self, "on_saved") and callable(self.on_saved):
+                try:
+                    self.on_saved()
+                except Exception:
+                    pass
         except Exception as err:
             QMessageBox.warning(self, tr("common.error"), str(err))
