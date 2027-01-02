@@ -440,6 +440,7 @@ class _UnifiedBonProductsEditorMixin:
                 "quantity": int(ln["quantity"]),
                 "unit_price_ttc": Decimal(str(ln["unit_price_ttc"])).quantize(Decimal("0.01")),
                 "color": ln.get("color") or None,
+                "fulfillment_source": str(ln.get("fulfillment_source") or "TAHER").strip().upper(),
             }
             for ln in self._bon_lines
         ]
@@ -510,6 +511,17 @@ class _UnifiedBonProductsEditorMixin:
                 ),
             )
             self.has_changes = True
+            # Keep external pickup QR tokens synced after saving any line/source changes
+            try:
+                from database.external_pickup_manager import sync_order_pickup_tokens
+                sync_order_pickup_tokens(
+                    getattr(self.data_manager, "db", None),
+                    order_id=int(self.order_id),
+                    order_number=str(self._ord_num or ""),
+                    client_name=str((self._order_full or {}).get("Client_Name") or ""),
+                )
+            except Exception:
+                pass
             surplus = float((res or {}).get("surplus") or 0.0)
             if surplus > 0.01 and hasattr(self._bonds_mgr, "record_bon_money_adjustment"):
                 choice = BonMoneyChoiceDialog(
