@@ -357,7 +357,7 @@ def export_exit_bon_to_pdf(
                     hdr_card = [
                         [
                             make_paragraph(
-                                f"وصل استلام للسائق (Bon de Sortie) — {src_short}",
+                                f"وصل استلام (الزبون / السائق) — {src_short}",
                                 styles["body"],
                                 bold=True,
                                 max_width_pt=metrics["avail_w"] * 0.65,
@@ -394,7 +394,7 @@ def export_exit_bon_to_pdf(
                     )
                     blk.append(Spacer(1, 5))
                     order_tbl = Table(
-                        [[make_paragraph(f"للسائق: توجه إلى {src_full} وخذ هذه السلعة", styles["tbl_cell_center"], bold=True, max_width_pt=metrics["avail_w"] - 16)]],
+                        [[make_paragraph(f"للمستلم (الزبون / السائق): توجه إلى {src_full} واستلم هذه السلعة", styles["tbl_cell_center"], bold=True, max_width_pt=metrics["avail_w"] - 16)]],
                         colWidths=[metrics["avail_w"]],
                     )
                     order_tbl.setStyle(
@@ -446,7 +446,7 @@ def export_exit_bon_to_pdf(
                             rtl_row(
                                 [
                                     make_paragraph(f"مسؤول {src_short} (المُسلّم)", styles["sign"], bold=True),
-                                    make_paragraph("السائق (الناقل)", styles["sign"], bold=True),
+                                    make_paragraph("المستلم (الزبون / السائق)", styles["sign"], bold=True),
                                     make_paragraph("مسؤول محل الطاهير (المستلم)", styles["sign"], bold=True),
                                 ],
                                 "ar",
